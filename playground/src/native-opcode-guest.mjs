@@ -1,0 +1,281 @@
+// Wasm32 transport for scaffolding/host/native_opcode_entry.tower. Every
+// occurrence, range and dispatch count comes from the linked Tower session.
+import {locateOutputChanges, removedBytePreview} from './offsets.mjs';
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const methods = ['open','close','record','splice','image','accept','discard','problem',
+  'metrics','write','write_slots','display_base','display_slots','next_write','next_recorded','dispatch','location','change','other_prefix','previous_bytes','preview_bytes'].map(name => 'tw_native_'+name);
+
+function wasmWord(n, name, minimum = 0) {
+  if (!Number.isInteger(n) || n < minimum || n > 0xffffffff) throw Error('Invalid compiled temporal '+name);
+  return n;
+}
+
+// Translate the two ordered streams to the combined text pane. Coordinates
+// supplied by the guest refer to its own stream, including writes hidden by
+// the display limit. A stream switch removes and inserts at one display slot.
+function displayEdits(changes) {
+  const delta = [0,0], edits = [], ranges = [];
+  for (let i = 0; i < changes.length;) {
+    const first = changes[i];
+    let end = i+1;
+    while (end < changes.length && changes[end].occurrence === first.occurrence) end++;
+    for (let j = i; j < end; j++) {
+      const c = changes[j], other = 2-c.stream;
+      ranges.push({...c,previous:c.oldStart+c.otherPrefix,position:c.newStart+c.otherPrefix+delta[other]});
+    }
+    if (end === i+2 && first.stream !== changes[i+1].stream) {
+      const removed = ranges[i], added = ranges[i+1];
+      edits.push({previous:removed.previous,position:added.position,oldLength:removed.oldLength,bytes:added.bytes});
+    } else {
+      for (let j = i; j < end; j++) edits.push(ranges[j]);
+    }
+    for (; i < end; i++) delta[changes[i].stream-1] += changes[i].newLength-changes[i].oldLength;
+  }
+  return {delta,edits,ranges};
+}
+
+const displayLimit = 65536;
+
+// Each visible interval contains complete accepted writes. A replacement
+// inside a clipped transcript seeks its interval without enumerating writes.
+function visibleOffset(intervals, at) {
+  if (!intervals) return at;
+  let lo = 0, hi = intervals.length;
+  while (lo < hi) {
+    const mid = lo+Math.floor((hi-lo)/2);
+    if (intervals[mid].end <= at) lo = mid+1; else hi = mid;
+  }
+  const block = intervals[lo];
+  return block && block.start <= at ? block.display+at-block.start : undefined;
+}
+
+function patchBytes(base, edits, size) {
+  const bytes = new Uint8Array(size);
+  let old = 0, next = 0;
+  for (const edit of edits) {
+    const kept = edit.previous-old;
+    if (kept < 0 || next+kept !== edit.position) throw Error('Inconsistent compiled output coordinates');
+    bytes.set(base.subarray(old,edit.previous),next);
+    bytes.set(edit.bytes,edit.position);
+    next = edit.position+edit.bytes.length;
+    old = edit.previous+edit.oldLength;
+  }
+  if (next+base.length-old !== size) throw Error('Inconsistent compiled output size');
+  bytes.set(base.subarray(old),next);
+  return bytes;
+}
+
+// The regular output pane omits a whole write if it exceeds the remaining
+// display budget. Re-evaluate that UI rule on a size change across the limit.
+// Source dispatches and stream marks always come from the Tower candidate.
+function renderWrites(guest, ranges, total, coldChanges) {
+  const bytes = new Uint8Array(Math.min(total,displayLimit)), intervals = [];
+  let raw = 0, visible = 0, visited = 0, change = 0;
+  const slots = guest.writeSlots();
+  while (visited < slots && visible < bytes.length) {
+    const write = guest.writeAt(visited++);
+    const first = change;
+    let size = write.size;
+    while (change < ranges.length && ranges[change].occurrence === write.occurrence) {
+      size += ranges[change].newLength-ranges[change].oldLength;
+      change++;
+    }
+    if (size && visible+size <= bytes.length) {
+      coldChanges?.push({site:write.span,occurrence:write.occurrence,stream:write.stream,streamStart:write.offset,
+        outputStart:visible,outputEnd:visible+size});
+      const block = intervals.at(-1);
+      if (block?.end === raw) block.end += size;
+      else intervals.push({start:raw,end:raw+size,display:visible});
+      bytes.set(write.prefix(Math.min(size,write.size)),visible);
+      for (let j = first; j < change; j++) {
+        if (ranges[j].bytes.length) bytes.set(ranges[j].bytes,visible+ranges[j].position-raw);
+      }
+      visible += size;
+    }
+    raw += size;
+  }
+  return {bytes:bytes.subarray(0,visible),intervals:total > displayLimit ? intervals : null,visited};
+}
+
+export function compiledDisplay(guest, receipt, previous, id, sourceRevision) {
+  const {stats,dispatch} = receipt;
+  const {delta,edits,ranges} = displayEdits(receipt.changes ?? []);
+  const stdout = stats.stdoutBytes+delta[0], total = stdout+stats.stderrBytes+delta[1];
+  const resized = edits.some(change => change.oldLength !== change.bytes.length);
+  const removals = [], outputChanges = [];
+  let view;
+  if (!previous || (resized && (previous.intervals || total > displayLimit))) {
+    view = renderWrites(guest,ranges,total,previous ? undefined : outputChanges);
+  } else {
+    const intervals = previous.intervals;
+    const patches = intervals ? edits.flatMap(edit => {
+      const position = visibleOffset(intervals,edit.position);
+      return position === undefined ? [] : [{...edit,position,previous:position}];
+    }) : edits;
+    view = {intervals,visited:0,bytes:patches.length ? patchBytes(previous.bytes,patches,intervals ? previous.bytes.length : total) : previous.bytes};
+  }
+  view.id = id;
+  view.text = view.bytes === previous?.bytes ? previous.text : decoder.decode(view.bytes);
+  for (const c of ranges) {
+    const start = visibleOffset(view.intervals,c.position);
+    if (c.newLength && start !== undefined) outputChanges.push({site:c.span,occurrence:c.occurrence,stream:c.stream,
+      outputStart:start,outputEnd:start+c.newLength,streamStart:c.newStart});
+    if (c.oldLength > c.newLength) {
+      const displayStart = visibleOffset(previous.intervals,c.previous);
+      const last = visibleOffset(previous.intervals,c.previous+c.oldLength-1);
+      removals.push({start:c.oldStart,end:c.oldStart+c.oldLength,stream:c.stream,
+        displayStart,displayEnd:last === undefined ? undefined : last+1,
+        occurrence:c.occurrence,site:c.span,...removedBytePreview(c.oldPreview,c.oldLength)});
+    }
+  }
+  locateOutputChanges(view.bytes,view.text,outputChanges);
+  const stdoutRemovals = removals.filter(change => change.stream === 1);
+  const stream = {mode:'wholeProgramTemporal',backend:'llvm',version:2,executionMode:previous ? stats.executed ? 'repair' : 'noop' : 'fresh',
+    revision:id,sourceRevision,previousRevision:previous?.id,retained:!!previous,newSteps:stats.executed,
+    reusedSteps:stats.occurrences-stats.executed,reads:stats.reads,writes:stats.writes,bytes:stdout,previousBytes:previous ? stats.stdoutBytes : 0,
+    displayBytes:view.bytes.length,historyBytes:stats.history,recorderRowsChecked:stats.inspected,consumerEdgesChecked:stats.edges,
+    validatedInputBytes:stats.validated,presentationWritesInspected:view.visited,outputChanges,outputRemovals:removals,
+    stdoutRemovals,stdoutRemoval:stdoutRemovals[0],
+    effectChanges:ranges.map(({occurrence,stream,oldStart,oldLength,newStart,newLength,span}) =>
+      ({occurrence,stream,oldStart,oldLength,newStart,newLength,span}))};
+  const call = {id:1,occurrence:1,name:'compiled entry',mode:previous ? 'replay' : 'full'};
+  const trace = {revision:id,opcodeVersion:2,mapped:true,calls:dispatch.length ? [call] : [],
+    rows:dispatch.map(({span,occurrence})=>({span,occurrence,invocation:1,event:'opcode',count:1})),omitted:stats.executed-dispatch.length};
+  return {view,reply:{stream,trace,opcodeReceipt:{revision:sourceRevision},result:{status:'done',error:'',output:view.text,
+    steps:stats.executed,outputTruncated:total>displayLimit}}};
+}
+
+export function linkOpcodeGuest(compiler, object, host) {
+  return compiler.linkReactor({'guest.o':object,'host.o':host}, ['tower-wasm-ld','--no-entry','--stack-first',
+    '-z','stack-size=2097152','--export-memory','--export=malloc','--export=free',
+    ...methods.map(name => '--export='+name),'--allow-undefined','guest.o','host.o','-o','tower-output.bin']);
+}
+
+export async function openOpcodeGuest(binary, sourceMap) {
+  const files = [...(sourceMap?.files ?? [])].sort((a,b) => a.base-b.base);
+  let e, owner, scratch, capacity = 0;
+  const memory = () => new Uint8Array(e.memory.buffer);
+  const words = (ptr, count) => new Uint32Array(e.memory.buffer,ptr >>> 0,count);
+  function message(ptr) {
+    const bytes = memory(), end = bytes.indexOf(0,ptr >>> 0);
+    return ptr && end >= 0 ? decoder.decode(bytes.subarray(ptr >>> 0,end)) : 'Compiled temporal operation failed';
+  }
+  const module = await WebAssembly.compile(binary);
+  const instance = await WebAssembly.instantiate(module,{tower:{trap(ptr) { throw Error(message(ptr)); }},
+    env:{platform_write() { throw Error('Unexpected write outside the compiled temporal session'); }}});
+  e = instance.exports;
+  function check(ok, operation) {
+    if (!ok) throw Error(operation+' · '+message(e.tw_native_problem(owner)));
+  }
+  function buffer(size) {
+    if (!owner) throw Error('Compiled temporal session is closed');
+    if (size > capacity) {
+      const p = e.malloc(size) >>> 0;
+      if (!p) throw Error('Unable to allocate Wasm temporal transport buffer');
+      if (scratch) e.free(scratch);
+      scratch = p; capacity = size;
+    }
+    return scratch;
+  }
+  function upload(data) {
+    const bytes = typeof data === 'string' ? encoder.encode(data) : data;
+    if (!(bytes instanceof Uint8Array)) throw Error('Compiled temporal input must contain UTF-8 text or bytes');
+    const p = buffer(Math.max(bytes.length,1));
+    memory().set(bytes,p);
+    return [p,bytes.length];
+  }
+  function location(pointer) {
+    if (!pointer) return null;
+    const [site,start,end] = words(pointer,3);
+    let lo = 0, hi = files.length;
+    while (lo < hi) {
+      const mid = lo+Math.floor((hi-lo)/2);
+      if (files[mid].base <= start) lo = mid+1; else hi = mid;
+    }
+    const file = files[lo-1];
+    return file && end <= file.base+file.length ? {site,file:file.path,start:start-file.base,end:end-file.base} : null;
+  }
+  function metrics() {
+    const p = buffer(52);
+    check(e.tw_native_metrics(owner,p),'Cannot read compiled temporal counts');
+    const [accepted,pending,occurrences,executed,inspected,edges,validated,history,writes,changes,stdoutBytes,stderrBytes,reads] = words(p,13);
+    return {accepted,pending,occurrences,executed,inspected,edges,validated,history,writes,changes,stdoutBytes,stderrBytes,reads};
+  }
+  function writeAt(index) {
+    const p = buffer(24);
+    check(e.tw_native_display_base(owner,wasmWord(index,'write index'),p),'Cannot read compiled display write');
+    const [occurrence,stream,offset,data,size,source] = words(p,6);
+    return {occurrence,stream,offset,size,span:location(source),prefix:limit=>memory().slice(data,data+Math.min(size,limit))};
+  }
+  owner = e.tw_native_open();
+  if (!owner) throw Error('Cannot open compiled temporal session');
+  return {
+    writeAt,
+    writeSlots:() => e.tw_native_display_slots(owner) >>> 0,
+    record(id, input, traceLimit = 4096, collectWrites = true) {
+      wasmWord(id,'revision',1);
+      wasmWord(traceLimit,'trace limit');
+      check(e.tw_native_record(owner,id,...upload(input)),'Cannot record compiled guest');
+      const stats = metrics(), writes = [], dispatch = [];
+      let previous = 0;
+      while (dispatch.length < Math.min(stats.executed,traceLimit)) {
+        const occurrence = e.tw_native_next_recorded(owner,previous) >>> 0;
+        if (occurrence <= previous) throw Error('Missing cold compiled dispatch');
+        dispatch.push({occurrence,span:location(e.tw_native_location(owner,occurrence))});
+        previous = occurrence;
+      }
+      if (collectWrites) {
+        const sparse = stats.writes !== (e.tw_native_write_slots(owner) >>> 0);
+        let slot = 0;
+        for (let i = 0; i < stats.writes; i++) {
+          const next = sparse ? e.tw_native_next_write(owner,slot) >>> 0 : slot+1;
+          if (next <= slot) throw Error('Missing recorded compiled write');
+          const {prefix,size,...write} = writeAt(next-1);
+          writes.push({...write,bytes:prefix(size)});
+          slot = next;
+        }
+      }
+      return {stats,writes,dispatch};
+    },
+    prepare(base,id,input,edit,traceLimit = 4096) {
+      wasmWord(base,'base revision',1);
+      wasmWord(id,'revision',1);
+      wasmWord(traceLimit,'trace limit');
+      if (edit) {
+        if (edit.base !== undefined && edit.base !== base) throw Error('Compiled temporal edit has a stale base');
+        wasmWord(edit.offset,'byte offset');
+        wasmWord(edit.removed,'removed byte count');
+      }
+      const ok = edit ? e.tw_native_splice(owner,base,id,edit.offset,edit.removed,...upload(edit.text))
+        : e.tw_native_image(owner,base,id,...upload(input));
+      check(ok,'Cannot repair compiled guest');
+      const stats = metrics(), dispatch = [], changes = [];
+      for (let i = 0; i < Math.min(stats.executed,traceLimit); i++) {
+        const occurrence = e.tw_native_dispatch(owner,i) >>> 0;
+        if (!occurrence) throw Error('Missing compiled dispatch');
+        dispatch.push({occurrence,span:location(e.tw_native_location(owner,occurrence))});
+      }
+      for (let i = 0; i < stats.changes; i++) {
+        const range = e.tw_native_change(owner,i);
+        if (!range) throw Error('Missing compiled write range');
+        const [occurrence,stream,oldStart,oldLength,newStart,newLength] = words(range,6);
+        const p = buffer(Math.max(newLength,1));
+        check(e.tw_native_preview_bytes(owner,id,i,p,newLength),'Cannot read provisional write bytes');
+        const removed = oldLength > newLength ? e.tw_native_previous_bytes(owner,i) >>> 0 : 0;
+        changes.push({occurrence,stream,oldStart,oldLength,newStart,newLength,bytes:memory().slice(p,p+newLength),
+          oldPreview:removed ? memory().slice(removed,removed+Math.min(oldLength,32)) : undefined,
+          otherPrefix:e.tw_native_other_prefix(owner,i) >>> 0,
+          span:location(e.tw_native_location(owner,occurrence))});
+      }
+      return {stats,dispatch,changes};
+    },
+    accept(id) { check(e.tw_native_accept(owner,wasmWord(id,'revision',1)),'Cannot publish compiled repair'); },
+    discard(id) { check(e.tw_native_discard(owner,wasmWord(id,'revision',1)),'Cannot discard compiled repair'); },
+    close() {
+      if (!owner) return;
+      if (scratch) e.free(scratch);
+      e.tw_native_close(owner); owner = 0;
+    },
+  };
+}

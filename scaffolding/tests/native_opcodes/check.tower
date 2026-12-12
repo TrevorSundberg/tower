@@ -2,6 +2,7 @@ import tower;
 import oracle;
 import ..library.bytes;
 import ..host.native_opcode_session;
+import ..host.native_opcode_entry;
 import ..backend.native_opcode_types;
 import ..compiler.temporal_opcodes;
 import ..compiler.temporal_opcode_repair;
@@ -85,7 +86,7 @@ fn exact_sites(s: NativeOpcodeSession*, c: NativeCandidate*, sites: usize*, coun
 
 fn verify_sparse_sites(s: NativeOpcodeSession*, c: NativeCandidate*, revision: usize): void {
     if revision != 1 && revision != 3 && revision != 4 && revision != 5 { return; }
-    if s.history.input.length == 1 {
+    if s.cursor == 1 {
         var parity: usize[4] = {6,7,8,12};
         exact_sites(s,c,&parity[0],sizeof(decltype(parity))/sizeof(usize));
     } else {
@@ -112,12 +113,32 @@ fn edit(s:NativeOpcodeSession*, text:u8*, output:u8*, active:usize, reusable:usi
         if opcode_projection(s.history.rows.data[source.producer-1].value,source.lane)
             != opcode_projection(opcode_candidate_value(&s.history,&c.repair,source.producer),source.lane) { memory++; }
     }
+    foreach (var &span in &s.history.frozen_spans) {
+        for (var i: usize = 0; i < span.length; i++) {
+            var source = opcode_span_source(span,i);
+            if opcode_projection(s.history.rows.data[source.producer-1].value,source.lane)
+                != opcode_projection(opcode_candidate_value(&s.history,&c.repair,source.producer),source.lane) { memory++; }
+        }
+    }
     require(native_accept(s,&c),"Cannot accept candidate");
     var used=now(2)-cpu;
     var elapsed=now(1)-wall;
     check_output(s,output);
     compare_fresh(s,text,revision);
     verify_sparse_sites(s,&c,revision);
+    if revision >= 11 && revision <= 14 {
+        var left = hits(s,&c,41);
+        var right = hits(s,&c,83);
+        var product = hits(s,&c,85);
+        require((left != 0) == (revision == 11 || revision == 13)
+            && (right != 0) == (revision == 11 || revision == 12 || revision == 14)
+            && product == 0 && hits(s,&c,87) == 0 && c.ranges.length == 0,
+            "Compensating operand edits must converge before the compiled product and print");
+        if trace {
+            printf("compensated revision=%lu left=%lu right=%lu product=%lu writes=%lu\n",convert(u64,revision),
+                convert(u64,left),convert(u64,right),convert(u64,product),convert(u64,c.ranges.length),0,0,0);
+        }
+    }
     if noop { require(c.ranges.length == 0,"Identical edit produced a write mark"); }
     if trace {
         foreach (var &range in &c.ranges) {
@@ -141,24 +162,136 @@ fn edit(s:NativeOpcodeSession*, text:u8*, output:u8*, active:usize, reusable:usi
     if trace {
         foreach (var id in &c.repair.dispatched) {
             var row = &s.history.rows.data[id-1];
-            printf("dispatch revision=%lu row=%lu site=%lu value=%lu\n",convert(u64,revision),convert(u64,id),convert(u64,row.detail),row.value,0,0,0,0);
+            var source = native_source_at(tower_native_sources_v1(),row.detail);
+            printf("dispatch revision=%lu row=%lu site=%lu value=%lu source_start=%lu source_end=%lu\n",
+                convert(u64,revision),convert(u64,id),convert(u64,row.detail),row.value,
+                source == null ? 0 : convert(u64,source.start),source == null ? 0 : convert(u64,source.end),0,0);
         }
     }
 }
 
-fn check_fresh_streams(s: NativeOpcodeSession*, input: u8*, size: usize): void {
-    fresh(input,size);
-    var offsets: usize[2] = default;
-    foreach (var &effect in &s.effects) {
-        require(effect.stream == 1 || effect.stream == 2,"Unexpected stream for a typed write");
-        var stream = effect.stream-1;
-        var transcript = effect.stream == 1 ? &oracle_stdout : &oracle_stderr;
-        var length = effect.bytes.length;
-        require(offsets[stream] <= transcript.length && length <= transcript.length-offsets[stream]
-            && memcmp(effect.bytes.data,transcript.data+offsets[stream],length) == 0,"Typed write differs from fresh execution");
-        offsets[stream] += length;
+fn record_false_operand(s: NativeOpcodeSession*): void {
+    tower_native_record_v1(s);
+    require(s.problem == null && !s.history.failed, "Failed before false producer control");
+    var literal = NativeLiteralSite | convert(u64,s.sites.length+1);
+    var rows = s.history.rows.length;
+    var first = tower_native_operand_v1(s,literal,72);
+    for (var i: usize = 0; i < 256; i++) {
+        require(first != 0 && tower_native_operand_v1(s,literal,72) == first,"Loop duplicated a module literal");
     }
-    require(offsets[0] == oracle_stdout.length && offsets[1] == oracle_stderr.length,"Wrong extent for typed output");
+    require(s.history.rows.length == rows+1 && s.history.rows.data[convert(usize,first)-1].control == 0,
+        "A module literal retained its first consumer's guard");
+    foreach (var id in &s.sites) {
+        if id != 0 {
+            var row = &s.history.rows.data[id-1];
+            if row.kind == TemporalOpcode.BackendScalar {
+                tower_native_operand_v1(s,convert(u64,row.detail),row.value ^ 1);
+                return;
+            }
+        }
+    }
+    trap("Expected a dispatched scalar in the false producer control",0);
+}
+
+fn check_stream_values(s: NativeOpcodeSession*, text: u8*, length: usize): void {
+    fresh(text,length);
+    check_recorded_streams(s);
+}
+
+fn check_recorded_streams(s: NativeOpcodeSession*): void {
+    var offsets: usize[2] = default;
+    var capacity: usize = 0;
+    foreach (var &effect in &s.effects) {
+        capacity += effect.bytes.capacity;
+        var at = effect.stream-1;
+        var transcript = at == 0 ? &oracle_stdout : &oracle_stderr;
+        require(native_stream_offset(s,effect.occurrence,1) == offsets[0]
+            && native_stream_offset(s,effect.occurrence,2) == offsets[1],"Wrong prefix in an accepted output stream");
+        require(at < 2 && offsets[at] <= transcript.length && effect.bytes.length <= transcript.length-offsets[at]
+            && (effect.bytes.length == 0 || memcmp(effect.bytes.data,transcript.data+offsets[at],effect.bytes.length) == 0),"Wrong selected output byte or stream");
+        offsets[at] += effect.bytes.length;
+    }
+    require(offsets[0] == oracle_stdout.length && offsets[1] == oracle_stderr.length,"Wrong selected stream extent");
+    require(s.effect_bytes == capacity,"Accepted write capacity disagrees with history accounting");
+    require(offsets[0] == s.stream_bytes.bytes[0] && offsets[1] == s.stream_bytes.bytes[1],"Accepted stream totals disagree with output");
+}
+
+fn check_select_bindings(s: NativeOpcodeSession*): void {
+    var selects: usize = 0;
+    var h = &s.history;
+    for (var i:usize=0; i<h.rows.length; i++) {
+        var row = &h.rows.data[i];
+        if row.kind != TemporalOpcode.Select { continue; }
+        selects++;
+        var first = convert(usize,row.first);
+        require(row.count == 2 && row.operation != 0,"Select must retain its predicate, active operand and alternate identity");
+        var active = opcode_edge_operand(h,first+1).producer;
+        var found:usize=0;
+        for (var use = h.rows.data[active-1].users; use != 0; use = h.edges.data[use-1].next) {
+            if convert(usize,use) == first+2 { found++; }
+        }
+        require(found == 1,"Missing the selected producer's subscription");
+        if active != row.operation {
+            for (var use = h.rows.data[row.operation-1].users; use != 0; use = h.edges.data[use-1].next) {
+                require(convert(usize,use) != first+2,"Inactive producer still owns the selected operand");
+            }
+        }
+    }
+    require(selects != 0,"Expected a compiled select in the checked module");
+}
+
+fn check_typed_blocks(): void {
+    var s: NativeOpcodeSession = default; defer native_close(&s);
+    var c: NativeCandidate = default; defer native_candidate_close(&c);
+    var words: u32[4] = {0,~convert(u32,0),17,31};
+    var input = bits(u8*,&words[0]);
+    var size = sizeof(decltype(words));
+    require(native_record(&s,tower_native_record_v1,input,size),s.problem ?? "Cannot record typed fields");
+    check_stream_values(&s,input,size);
+    require(s.effects.length == 3 && oracle_stdout.length == 4 && oracle_stderr.length == 12,"Invalid typed fixture outputs");
+    var entry: void* = null;
+    var first_site: usize = 0;
+    var distinct_sites = false;
+    foreach (var &row in &s.history.rows) {
+        if row.kind != TemporalOpcode.BackendScalar || row.called == null { continue; }
+        if entry == null { entry = row.called; first_site = row.detail; }
+        require(row.called == entry,"Typed scalar sites used different repair entry points");
+        distinct_sites ||= row.detail != first_site;
+    }
+    require(distinct_sites,"Expected different compiled scalar sites in the typed fixture");
+    var x_write = s.effects.data[0].occurrence;
+    var y_write = s.effects.data[1].occurrence;
+    var tag_write = s.effects.data[2].occurrence;
+    var images: u32[6] = {2147483648,2143294004,2143294004,1069547520,1069547520,0};
+    var wanted: u32[6] = {2147483648,2143289344,2143289344,1077936128,1077936128,0};
+    for (var i: usize = 0; i < countof(images); i++) {
+        words[0] = images[i];
+        if i == 4 { words[1] = 8; }
+        require(native_prepare_next(&s,&c,input,size),c.problem ?? "Cannot prepare typed fields");
+        var x = false; var y = false;
+        foreach (var id in &c.repair.dispatched) {
+            x ||= id == x_write; y ||= id == y_write;
+            require(id != tag_write,"Editing a sibling field dispatched the tag write");
+        }
+        require(x == (i != 2 && i != 4) && y == (i == 4),"Wrong typed field write dispatched");
+        if i == 2 { require(c.repair.dispatched.length == 0 && c.ranges.length == 0,"Repeated typed input ran repair"); }
+        require(native_accept(&s,&c),"Cannot accept typed fields");
+        check_stream_values(&s,input,size);
+        var integer: u32 = i >= 4 ? 9 : 0;
+        require(memcmp(oracle_stdout.data,bits(u8*,&wanted[i]),4) == 0
+            && memcmp(oracle_stderr.data,bits(u8*,&integer),4) == 0,"Wrong signed zero, NaN, multiply or wrapping add");
+    }
+    words[3] = 73;
+    require(native_prepare_next(&s,&c,input,size),c.problem ?? "Cannot change the returned struct tag");
+    var tag = false;
+    foreach (var id in &c.repair.dispatched) {
+        require(id != x_write && id != y_write,"Changing the returned tag dispatched a sibling write");
+        tag ||= id == tag_write;
+    }
+    require(tag && native_accept(&s,&c),"Expected a changed tag write");
+    check_stream_values(&s,input,size);
+    require(memcmp(oracle_stderr.data+sizeof(u32),bits(u8*,&words[2]),sizeof(u64)) == 0,"Lost high bytes of the returned struct");
+    puts("Returned struct fields shared one repair entry and matched fresh float, integer and tag bytes");
 }
 
 fn check_selected_streams(): void {
@@ -167,7 +300,7 @@ fn check_selected_streams(): void {
     var size = strlen(images[0]);
     require(native_record(&s,tower_native_record_v1,images[0],size),s.problem ?? "Cannot record selected streams");
     require(s.effects.length == 3,"Expected a conditional write, its echo and a marker");
-    check_fresh_streams(&s,images[0],size);
+    check_stream_values(&s,images[0],size);
     var write = s.effects.data[0].occurrence;
     var echo = s.effects.data[1].occurrence;
     var marker = s.effects.data[2].occurrence;
@@ -194,74 +327,338 @@ fn check_selected_streams(): void {
                 && next.new_start == 0 && next.new_length == 1,"Missing new stream insertion");
         }
         require(native_accept(&s,&c),"Cannot accept the selected write");
-        check_fresh_streams(&s,images[i],size);
+        check_stream_values(&s,images[i],size);
     }
     puts("Inactive select, stream change and undo matched fresh ordered writes");
 }
-
-fn check_typed_blocks(): void {
+fn check_native_select(): void {
     var s: NativeOpcodeSession = default; defer native_close(&s);
     var c: NativeCandidate = default; defer native_candidate_close(&c);
-    var words: u32[4] = {0,~convert(u32,0),17,31};
-    var input = bits(u8*,&words[0]);
-    var size = sizeof(decltype(words));
-    require(native_record(&s,tower_native_record_v1,input,size),s.problem ?? "Cannot record typed fields");
-    check_fresh_streams(&s,input,size);
-    require(s.effects.length == 3 && oracle_stdout.length == 4 && oracle_stderr.length == 12,"Invalid typed fixture outputs");
-    var entry: void* = null;
-    var first_site: usize = 0;
-    var distinct_sites = false;
-    foreach (var &row in &s.history.rows) {
-        if row.kind != TemporalOpcode.BackendScalar || row.called == null { continue; }
-        if entry == null { entry = row.called; first_site = row.detail; }
-        require(row.called == entry,"Typed scalar sites used different repair entry points");
-        distinct_sites ||= row.detail != first_site;
-    }
-    require(distinct_sites,"Expected different compiled scalar sites in the typed fixture");
-    var x_write = s.effects.data[0].occurrence;
-    var y_write = s.effects.data[1].occurrence;
-    var tag_write = s.effects.data[2].occurrence;
-    var images: u32[6] = {2147483648,2143294004,2143294004,1069547520,1069547520,0};
-    var wanted: u32[6] = {2147483648,2143289344,2143289344,1077936128,1077936128,0};
-    for (var i: usize = 0; i < countof(images); i++) {
-        words[0] = images[i];
-        if i == 4 { words[1] = 8; }
-        native_candidate_close(&c);
-        require(native_prepare(&s,&c,input,size),c.problem ?? "Cannot prepare typed fields");
-        var x = false; var y = false;
-        foreach (var id in &c.repair.dispatched) {
-            x ||= id == x_write; y ||= id == y_write;
-            require(id != tag_write,"Editing a sibling field dispatched the tag write");
-        }
-        require(x == (i != 2 && i != 4) && y == (i == 4),"Wrong typed field write dispatched");
-        if i == 2 { require(c.repair.dispatched.length == 0 && c.ranges.length == 0,"Repeated typed input ran repair"); }
-        require(native_accept(&s,&c),"Cannot accept typed fields");
-        check_fresh_streams(&s,input,size);
-        var integer: u32 = i >= 4 ? 9 : 0;
-        require(memcmp(oracle_stdout.data,bits(u8*,&wanted[i]),4) == 0
-            && memcmp(oracle_stderr.data,bits(u8*,&integer),4) == 0,"Wrong signed zero, NaN, multiply or wrapping add");
-    }
-    words[3] = 73;
-    native_candidate_close(&c);
-    require(native_prepare(&s,&c,input,size),c.problem ?? "Cannot change the returned struct tag");
-    var tag = false;
+    require(native_record(&s,tower_native_record_v1,"AQR",3),s.problem ?? "Cannot record native select");
+    check_stream_values(&s,"AQR",3);
+    check_select_bindings(&s);
+    require(native_prepare_next(&s,&c,"AQS",3),c.problem ?? "Cannot change inactive select operand");
     foreach (var id in &c.repair.dispatched) {
-        require(id != x_write && id != y_write,"Changing the returned tag dispatched a sibling write");
-        tag ||= id == tag_write;
+        require(s.history.rows.data[id-1].kind != TemporalOpcode.Select,"Inactive operand dispatched native select");
     }
-    require(tag && native_accept(&s,&c),"Expected a changed tag write");
-    check_fresh_streams(&s,input,size);
-    require(memcmp(oracle_stderr.data+sizeof(u32),bits(u8*,&words[2]),sizeof(u64)) == 0,"Lost high bytes of the returned struct");
-    puts("Returned struct fields shared one repair entry and matched fresh float, integer and tag bytes");
+    require(c.effects.length == 0 && native_accept(&s,&c),"Inactive select operand changed a write");
+    check_stream_values(&s,"AQS",3);
+    require(native_prepare_next(&s,&c,"ARS",3) && native_accept(&s,&c),"Cannot change active select operand");
+    check_stream_values(&s,"ARS",3);
+    var stale: NativeCandidate = default; defer native_candidate_close(&stale);
+    require(native_prepare(&s,&stale,"BRS",3),"Cannot preview stream change");
+    check_stream_values(&s,"ARS",3);
+    require(native_prepare_next(&s,&c,"BRS",3) && c.ranges.length == 2,c.problem ?? "Expected a removal and insertion across streams");
+    var removed = c.ranges.data[0]; var added = c.ranges.data[1];
+    require(removed.occurrence == added.occurrence && removed.stream == 1 && added.stream == 2
+        && removed.old_start == 0 && removed.old_length == 1 && removed.new_length == 0
+        && added.new_start == 0 && added.new_length == 1 && added.old_length == 0,"Cross-stream write lost its original coordinates");
+    require(native_accept(&s,&c) && !native_accept(&s,&stale),"Only the current stream change may publish");
+    check_stream_values(&s,"BRS",3);
+    check_select_bindings(&s);
+    require(native_prepare_next(&s,&c,"ARS",3) && c.ranges.length == 2 && native_accept(&s,&c),"Cannot undo compiled write stream");
+    check_stream_values(&s,"ARS",3);
+    // On the A arm Q+1 is R; on the B arm the other byte is already R.
+    var images:u8*[5] = {"AQR","BQR","BQS","BXS","AQR"};
+    for (var i:usize=0; i<sizeof(decltype(images))/sizeof(u8*); i++) {
+        require(native_prepare_next(&s,&c,images[i],3),c.problem ?? "Cannot repair select operands");
+        if i == 2 {
+            var woke_select = false;
+            foreach (var id in &c.repair.dispatched) {
+                if s.history.rows.data[id-1].kind == TemporalOpcode.Select { woke_select = true; }
+            }
+            require(woke_select && c.effects.length != 0,"Changing the newly selected producer did not update the consumer");
+        }
+        if i == 3 {
+            require(c.effects.length == 0,"Equal-value branch flip kept the wrong producer");
+            foreach (var id in &c.repair.dispatched) {
+                require(s.history.rows.data[id-1].kind != TemporalOpcode.Select,"Obsolete operand woke its former select");
+            }
+        }
+        require(native_accept(&s,&c),"Cannot publish select operands");
+        check_select_bindings(&s);
+        check_stream_values(&s,images[i],3);
+    }
+    puts("Compiled select reused inactive consumers and moved the same write between stdout and stderr");
+}
+
+fn check_heap_moves(): void {
+    var images: u8*[7] = {"ABCDEFG!","ABCDEFX!","ZBCDEFX!","ZQCDERX!","ZQCDERX!","ABCDEFG!","ABCDEFG!"};
+    var size = strlen(images[0]);
+    var s: NativeOpcodeSession = default; defer native_close(&s);
+    var c: NativeCandidate = default; defer native_candidate_close(&c);
+    require(native_record(&s,tower_native_record_v1,images[0],size),s.problem ?? "Cannot record heap and moves");
+    var births: usize[3] = default;
+    var allocated: usize = 0; var transfers: usize = 0;
+    for (var i: usize = 0; i < s.history.rows.length; i++) {
+        var row = &s.history.rows.data[i];
+        if row.kind == TemporalOpcode.Lifetime && row.operation == NativeHeapAllocation {
+            require(allocated < sizeof(decltype(births))/sizeof(usize),"Unexpected heap birth");
+            births[allocated++] = i+1;
+        }
+        if row.kind == TemporalOpcode.TransferByte {
+            var probes: usize = 0;
+            var source = opcode_frozen_version(&s.history,row.address,row.operation,&probes);
+            require(source.producer != 0 && row.operation < i+1 && row.count == 1
+                && s.history.edges.data[convert(usize,row.first)].packed_operand == opcode_pack_operand(source),
+                "Memory transfer subscribed to a writer from inside or after its own operation");
+            transfers++;
+        }
+    }
+    require(allocated == sizeof(decltype(births))/sizeof(usize) && transfers == 2*6+size && s.effects.length == 3,
+        "Missing move, realloc or lifetime evidence");
+    var marker = s.effects.data[2].occurrence;
+    var markrow = &s.history.rows.data[marker-1];
+    var source = opcode_edge_operand(&s.history,convert(usize,markrow.first)+3);
+    require(s.history.rows.data[source.producer-1].allocation == births[2]
+        && s.history.rows.data[s.effects.data[0].occurrence-1].allocation == births[1],"Wrong heap lifetime on output");
+    printf("heap_births=%lu,%lu,%lu reused_first_address=%lu reused_realloc_address=%lu transfer_bytes=%lu retained=%lu\n",
+        convert(u64,births[0]),convert(u64,births[1]),convert(u64,births[2]),
+        s.history.rows.data[births[0]-1].detail == s.history.rows.data[births[2]-1].detail ? 1 : 0,
+        s.history.rows.data[births[1]-1].detail == s.history.rows.data[births[2]-1].detail ? 1 : 0,
+        convert(u64,transfers),convert(u64,native_retained_bytes(&s)),0);
+    for (var i: usize = 0; i < sizeof(decltype(images))/sizeof(u8*); i++) {
+        if i != 0 {
+            require(native_prepare_next(&s,&c,images[i],size),c.problem ?? "Cannot repair heap");
+            check_stream_values(&s,images[i-1],size);
+            if i == 1 || i == 4 || i == 6 {
+                require(c.repair.dispatched.length == 0 && c.effects.length == 0 && c.ranges.length == 0,
+                    "An unused or unchanged heap byte dispatched the guest");
+            }
+            foreach (var id in &c.repair.dispatched) { require(id != marker,"Earlier heap use reached a new allocation"); }
+            foreach (var &range in &c.ranges) { require(range.occurrence != marker,"Independent stderr marker changed"); }
+            printf("heap_revision=%lu guest=%lu edges=%lu ranges=%lu\n",convert(u64,i),convert(u64,c.repair.dispatched.length),
+                convert(u64,c.repair.edges_checked),convert(u64,c.ranges.length),0,0,0,0);
+            require(native_accept(&s,&c),"Cannot publish heap repair");
+        }
+        check_stream_values(&s,images[i],size);
+    }
+    var conditional = s.effects.data[1].occurrence;
+    var next_effect = marker;
+    while next_effect != 0 && native_previous_effect(&s,next_effect) != conditional { next_effect = native_previous_effect(&s,next_effect); }
+    require(next_effect != 0,"Independent heap allocation lost its preceding write");
+    var disabled = "ABCDEFG?";
+    require(native_prepare_next(&s,&c,disabled,size) && c.ranges.length == 1
+        && c.ranges.data[0].occurrence == conditional && c.ranges.data[0].stream == 2
+        && c.ranges.data[0].old_start == 0 && c.ranges.data[0].old_length == 2 && c.ranges.data[0].new_length == 0,
+        c.problem ?? "Missing retired heap write");
+    foreach (var id in &c.repair.dispatched) { require(id != conditional && id != marker,"Removing a write executed it or the later marker"); }
+    check_stream_values(&s,images[0],size);
+    require(native_accept(&s,&c) && s.history.rows.data[conditional-1].dormant
+        && native_previous_effect(&s,next_effect) == s.effects.data[0].occurrence,"Heap write remained active in effect order");
+    check_stream_values(&s,disabled,size);
+    require(native_prepare_next(&s,&c,images[0],size) && c.ranges.length == 1 && c.ranges.data[0].old_length == 0
+        && c.ranges.data[0].new_length == 2 && native_accept(&s,&c) && native_previous_effect(&s,next_effect) == conditional,
+        "Cannot restore retired heap write");
+    check_stream_values(&s,images[0],size);
+    require(!native_prepare_next(&s,&c,images[0],size-1) && !native_accept(&s,&c),
+        "A failed input length guard published a partial heap trace");
+    check_stream_values(&s,images[0],size);
+    puts("Overlapping moves, realloc and renewed heap lifetimes matched both fresh streams");
+}
+
+fn report_required_visits(s: NativeOpcodeSession*, c: NativeCandidate*): void {
+    if c.refused_to == 0 || c.repair.dispatched.length == 0 { return; }
+    var guard = c.repair.dispatched.data[c.repair.dispatched.length-1];
+    var g = &s.history.rows.data[guard-1];
+    printf("guard=%lu end=%lu arms=%lu dormant=%lu accepted_exit=%lu former_visit=%lu pending_exit=%lu restoring=%lu\n",
+        convert(u64,guard),convert(u64,g.operation),convert(u64,g.known_arms),convert(u64,g.dormant),
+        convert(u64,s.exit.guard),convert(u64,s.exit.previous_visit),convert(u64,c.exit.guard),convert(u64,c.restore_exit));
+    for (var i = guard; i < s.history.rows.length; i++) {
+        var row = &s.history.rows.data[i];
+        if row.detail != c.refused_to || opcode_is_recorder(row) { continue; }
+        printf("successor_visit=%lu control=%lu site=%lu value=%lu arguments=%lu\n",
+            convert(u64,i+1),convert(u64,row.control),convert(u64,row.detail),row.value,convert(u64,row.count),0,0,0);
+        for (var a: u32 = 0; a < row.count && a < NativeOpcodeOperands; a++) {
+            var op = opcode_edge_operand(&s.history,convert(usize,row.first+a));
+            var site: usize = op.producer >= OpcodeInitialWord ? 0 : s.history.rows.data[op.producer-1].detail;
+            printf("visit=%lu argument=%lu producer=%lu site=%lu value=%lu lane=%lu\n",
+                convert(u64,i+1),convert(u64,a),convert(u64,op.producer),convert(u64,site),
+                opcode_projection(opcode_stored_value(&s.history,op.producer),op.lane),convert(u64,op.lane),0,0);
+        }
+    }
+}
+
+fn check_base64_regions(): void {
+    var owner = tw_native_open();
+    require(owner != null,"Cannot allocate compiled Base64 session");
+    defer tw_native_close(owner);
+    require(tw_native_record(owner,1,"catdogx",7),"Cannot record partial group");
+    var before = owner.run.history.rows.length;
+    var inputs: u8*[10] = {"catdogxy","catdogxy","catdogxy","catdogowl","catdigowl",
+        "catdogx","catdogxy","catdogxyz","catdogxyz","catdogxyz"};
+    var accepted: u32 = 1;
+    var previous = "catdogx";
+    for (var i: usize = 0; i < sizeof(decltype(inputs))/sizeof(u8*); i++) {
+        var revision = convert(u32,i+2);
+        var text = inputs[i];
+        require(tw_native_image(owner,accepted,revision,text,strlen(text)),tw_native_problem(owner) ?? "Cannot prepare Base64 edit");
+        var metrics: NativeGuestMetrics;
+        require(tw_native_metrics(owner,&metrics),"Missing Base64 receipt");
+        fresh(text,strlen(text));
+        var marks: bool[12] = default;
+        require(oracle_stdout.length == countof(marks) && oracle_stderr.length == 0,"Unexpected fresh Base64 output");
+        for (var j: usize = 0; j < metrics.changes; j++) {
+            var change = tw_native_change(owner,j);
+            require(change != null && change.stream == 1 && change.old_start == change.new_start && change.old_length == change.new_length
+                && change.new_start < countof(marks) && change.new_length > 0 && change.new_length <= countof(marks)-change.new_start,
+                "Wrong partial group change coordinates");
+            var write: NativeGuestWrite;
+            var quartet: u8[4];
+            require(tw_native_write(owner,change.old_start / countof(quartet),&write) && change.occurrence == write.occurrence
+                && write.source != null && tw_native_location(owner,change.occurrence) == write.source
+                && write.size == countof(quartet) && change.old_start >= write.offset
+                && change.old_start + change.old_length <= write.offset + write.size,"Wrong partial group write attribution");
+            require(memcmp(tw_native_previous_bytes(owner,j),write.bytes+(change.old_start-write.offset),change.old_length) == 0
+                && tw_native_preview_bytes(owner,revision,j,&quartet[0],countof(quartet))
+                && memcmp(&quartet[0],oracle_stdout.data+change.new_start,change.new_length) == 0,"Wrong old or new Base64 bytes");
+            for (var k = change.new_start; k < change.new_start+change.new_length; k++) {
+                require(!marks[k],"Overlapping Base64 marks");
+                marks[k] = true;
+            }
+        }
+        for (var j: usize = 0; j < tw_native_write_slots(owner); j++) {
+            var write: NativeGuestWrite;
+            require(tw_native_write(owner,j,&write) && write.stream == 1 && write.offset <= countof(marks)
+                && write.size <= countof(marks)-write.offset,"Unexpected accepted Base64 write");
+            for (var k: usize = 0; k < write.size; k++) {
+                require(marks[write.offset+k] == (write.bytes[k] != oracle_stdout.data[write.offset+k]),"Missing or extra Base64 byte mark");
+            }
+        }
+        if strcmp(text,previous) == 0 {
+            require(metrics.executed == 0 && metrics.changes == 0,"Identical Base64 dispatched");
+        }
+        if i < 2 {
+            var count: usize = 0;
+            for (var part = &owner.extension; part != null; part = part.next) {
+                var dispatched: usize = 0;
+                for (var j: usize = 0; j < metrics.executed; j++) {
+                    var id = tw_native_dispatch(owner,j);
+                    if id > part.base && id-part.base <= part.rows.length { dispatched++; }
+                }
+                require(dispatched != 0 && dispatched == part.guest_rows,"Missing newly reached Base64 operations");
+                count++;
+            }
+            require(count >= 2 && owner.run.history.rows.length == before,"Published an incomplete branch change");
+        }
+        if i == 0 {
+            require(tw_native_discard(owner,revision) && !tw_native_accept(owner,revision),"Discarded segments could be published");
+            check_stream_values(&owner.run,"catdogx",7);
+        } else {
+            require(tw_native_accept(owner,revision),"Cannot publish complete Base64 edit");
+            check_stream_values(&owner.run,text,strlen(text));
+            accepted = revision;
+            previous = text;
+        }
+    }
+    var revisions: u8*[4] = {"catXdogxyz","catdoge","catXdogxyz","catXdogxyz"};
+    var fourth: usize = 0;
+    var birth: usize = 0; var death: usize = 0;
+    for (var i: usize = 0; i < countof(revisions); i++) {
+        var text = revisions[i];
+        var size = strlen(text);
+        var old_rows = owner.run.history.rows.length;
+        var revision = accepted+1;
+        require(tw_native_image(owner,accepted,revision,text,size),tw_native_problem(owner) ?? "Cannot repair the fourth group");
+        var metrics: NativeGuestMetrics;
+        require(tw_native_metrics(owner,&metrics),"Missing fourth-group receipt");
+        fresh(text,size);
+        var found: usize = 0;
+        for (var j: usize = 0; j < metrics.changes; j++) {
+            var change = tw_native_change(owner,j);
+            require(change.stream == 1 && tw_native_location(owner,change.occurrence) != null,"Group change lacks a stdout writer");
+            if change.old_start != 12 || change.new_start != 12 { continue; }
+            found++;
+            var bytes: u8[4];
+            if i == 1 {
+                var write: NativeGuestWrite;
+                require(change.old_length == countof(bytes) && change.new_length == 0 && change.occurrence == fourth
+                    && tw_native_write(owner,3,&write) && write.occurrence == fourth && memcmp(tw_native_previous_bytes(owner,j),write.bytes,4) == 0,
+                    "Lost previous fourth-group bytes or occurrence");
+            } else {
+                require(change.old_length == 0 && change.new_length == countof(bytes) && (fourth == 0 || fourth == change.occurrence)
+                    && tw_native_preview_bytes(owner,revision,j,&bytes[0],countof(bytes))
+                    && memcmp(&bytes[0],oracle_stdout.data+12,countof(bytes)) == 0,"Wrong fourth-group insertion");
+                fourth = change.occurrence;
+            }
+        }
+        require(found == (i==3 ? 0 : 1) && (i!=3 || (metrics.changes==0 && metrics.executed==0)),"Wrong number of fourth-group marks");
+        if i==0 {
+            for (var part=&owner.extension; part!=null; part=part.next) {
+                if part.stack.length==0 { continue; }
+                birth=part.stack.data[0].birth;
+                death=part.stack.data[0].death;
+                break;
+            }
+            require(birth>old_rows && death>birth,"Extension reused an old stack allocation identity");
+            for (var j:usize=0; j<metrics.executed; j++) {
+                var id=tw_native_dispatch(owner,j);
+                require(id!=birth && id!=death,"Stack lifetime counted as a guest dispatch");
+            }
+        }
+        if i==1 {
+            var c=&owner.preview;
+            var flags=opcode_flags(&c.repair,death);
+            require(c.stack_changed && (flags & OpcodeControlToggle)!=0,"Missing stack retirement");
+            opcode_set_flags(&c.repair,death,flags ^ OpcodeControlToggle);
+            require(!native_balanced_stack(&owner.run,c),"Accepted a withdrawn stack birth with its old end still live");
+            opcode_set_flags(&c.repair,death,flags);
+            require(native_balanced_stack(&owner.run,c),"Rejected a balanced stack retirement");
+        }
+        require(tw_native_accept(owner,revision),"Cannot publish the fourth group");
+        accepted=revision;
+        var h=&owner.run.history;
+        require(h.rows.data[birth-1].dormant==(i==1) && h.rows.data[death-1].dormant==(i==1)
+            && opcode_edge_operand(h,convert(usize,h.rows.data[death-1].first)).producer==birth,"Stack birth and death lost their identity");
+        require((opcode_allocation_at(h,h.rows.data[birth-1].detail,death,null)==birth)==(i!=1),"Wrong reaching stack lifetime");
+        check_stream_values(&owner.run,text,size);
+    }
 }
 
 export fn main(argc:i32,argv:u8**): i32 {
+    var regions = argc >= 4 && strcmp(argv[1],"base64-regions") == 0;
+    if argc >= 4 && (regions || strcmp(argv[1],"revisions") == 0) {
+        if regions { check_base64_regions(); }
+        defer bytes_dispose(&oracle_stdout); defer bytes_dispose(&oracle_stderr);
+        var run: NativeOpcodeSession = default; defer native_close(&run);
+        var edit: NativeCandidate = default; defer native_candidate_close(&edit);
+        require(native_record(&run,tower_native_record_v1,argv[2],strlen(argv[2])),run.problem ?? "Cannot record initial image");
+        check_stream_values(&run,argv[2],strlen(argv[2]));
+        for (var i: i32 = 3; i < argc; i++) {
+            var size = strlen(argv[i]);
+            if !native_prepare_next(&run,&edit,argv[i],size) {
+                var work = &edit.repair.dispatched;
+                var last_site = work.length == 0 ? 0 : run.history.rows.data[work.data[work.length-1]-1].detail;
+                printf("refused_revision=%lu input=%lu dispatched=%lu last_site=%lu previous_destination=%lu required_destination=%lu\n",
+                    convert(u64,i-2),convert(u64,size),convert(u64,work.length),convert(u64,last_site),
+                    convert(u64,edit.refused_from),convert(u64,edit.refused_to),0,0);
+                report_required_visits(&run,&edit);
+                check_stream_values(&run,argv[i-1],strlen(argv[i-1]));
+                require(false,edit.problem ?? "Cannot prepare edited image");
+            }
+            if strcmp(argv[i-1],argv[i]) == 0 {
+                require(edit.repair.dispatched.length == 0 && edit.ranges.length == 0,"Identical image dispatched or marked output");
+            }
+            require(native_accept(&run,&edit),"Cannot publish edited image");
+            check_stream_values(&run,argv[i],size);
+            printf("revision=%lu input=%lu dispatched=%lu recorder_rows=%lu recorder_edges=%lu version_probes=%lu output_ranges=%lu history_bytes=%lu\n",
+                convert(u64,i-2),convert(u64,size),convert(u64,edit.repair.dispatched.length),convert(u64,edit.repair.inspected),
+                convert(u64,edit.repair.edges_checked+edit.removed_use_checks),convert(u64,edit.version_probes),
+                convert(u64,edit.ranges.length),convert(u64,native_retained_bytes(&run)));
+        }
+        return 0;
+    }
+    if argc == 2 {
+        defer bytes_dispose(&oracle_stdout); defer bytes_dispose(&oracle_stderr);
+        if strcmp(argv[1],"typed") == 0 { check_typed_blocks(); return 0; }
+        if strcmp(argv[1],"streams") == 0 { check_selected_streams(); return 0; }
+        if strcmp(argv[1],"select") == 0 { check_selected_streams(); check_native_select(); return 0; }
+        if strcmp(argv[1],"heap") == 0 { check_heap_moves(); return 0; }
+    }
+    if argc != 5 { puts("Expected parser|parity active-site independent-site repetitions"); return 2; }
     oracle_stdout = default; oracle_stderr = default;
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
-    if argc == 2 && strcmp(argv[1],"streams") == 0 { check_selected_streams(); return 0; }
-    if argc == 2 && strcmp(argv[1],"typed") == 0 { check_typed_blocks(); return 0; }
-    if argc != 5 { puts("Expected typed or parser|parity active-site independent-site repetitions"); return 2; }
     var parser = strcmp(argv[1],"parser")==0;
     var left=convert(usize,atoi(argv[2]));
     var right=convert(usize,atoi(argv[3]));
@@ -279,9 +676,6 @@ export fn main(argc:i32,argv:u8**): i32 {
     require(recorded,s.problem ?? "Cold recording failed");
     var used=now(2)-cpu;
     var elapsed=now(1)-wall;
-    require(s.history.reads.length == 1 && s.history.input.length == strlen(initial),"Expected one read of the complete fixture");
-    var read_id = s.history.reads.data[0];
-    var read = &s.history.rows.data[read_id-1];
     if parser {
         var table = tower_native_sources_v1();
         var addition = native_source_at(table,41);
@@ -295,13 +689,18 @@ export fn main(argc:i32,argv:u8**): i32 {
             && native_source_at(table,2) == null && native_source_at(table,0) == null
             && native_source_at(table,~convert(usize,0)) == null,"Wrong compiled parser or output source span");
     }
+    require(s.reads == 1 && s.history.input.length == 1 && s.cursor == strlen(initial),"Expected one read of the complete fixture");
+    var read_id = s.history.input.data[0];
+    var read = &s.history.rows.data[read_id-1];
     require(read.kind == TemporalOpcode.ReadCount && read.count >= 3 && read.extent == strlen(initial),"Incomplete native read receipt");
     var destination = convert(usize,native_operand_value(&s.history,null,convert(usize,read.first)+1));
-    for (var i: usize = 0; i < s.history.input.length; i++) {
-        var lane = &s.history.rows.data[s.history.input.data[i]-1];
-        require(lane.kind == TemporalOpcode.InputByte && lane.operation == read_id && lane.detail == i
-            && lane.allocation != 0 && lane.allocation == read.allocation
-            && lane.address == destination+i && lane.extent == i,"Native stdin lane lost its read destination");
+    for (var i: usize = 0; i < s.cursor; i++) {
+        var source = native_input_operand(&s,i);
+        var group = &s.history.rows.data[source.producer-1];
+        var lane: usize = source.lane == TemporalWholeWord ? 0 : convert(usize,source.lane);
+        require(group.operation == read_id && group.detail+lane == i && lane < group.extent
+            && group.allocation != 0 && group.allocation == read.allocation && group.address+lane == destination+i
+            && opcode_projection(group.value,source.lane) == convert(u64,initial[i]),"Native stdin lane lost its read destination");
     }
     check_output(&s,answer);
     compare_fresh(&s,initial,0);
@@ -336,10 +735,12 @@ export fn main(argc:i32,argv:u8**): i32 {
     require(!native_accept(&s,&rejected) && !native_accept(&s,&late),"Rejected or stale candidate replaced accepted history");
     check_output(&s,answer);
     edit(&s,initial,answer,0,right,true,false,8);
-    // Deliberately misattribute a different value to a real dispatched site.
-    var id=s.sites.data[left-1];
-    tower_native_operand_v1(&s,convert(u64,left),s.history.rows.data[id-1].value ^ 1);
-    require(s.problem!=null,"Recorder accepted false SSA provenance");
+    var invalid_record: NativeOpcodeSession = default;
+    defer native_close(&invalid_record);
+    require(!native_record(&invalid_record,record_false_operand,initial,strlen(initial))
+        && invalid_record.problem != null && strcmp(invalid_record.problem,"Native SSA operand does not match its dispatched producer") == 0,
+        "Recorder accepted false SSA provenance");
+    require(invalid_record.sites.capacity == 0, "Failed recording retained its SSA lookup table");
     puts("rejected branch, stale publication and false producer controls passed");
     return 0;
 }

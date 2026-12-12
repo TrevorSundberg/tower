@@ -7,6 +7,53 @@ const wasm = await readFile(process.env.TOWER_TEST_WASM || new URL('../../build/
 const source = await readFile(new URL('../../scaffolding/tests/whole_program_bulk_expression_fixture.tower', import.meta.url),'utf8');
 const copyWrite = await readFile(new URL('../../scaffolding/tests/whole_program_copy_write_order_fixture.tower', import.meta.url),'utf8');
 const callOrder = await readFile(new URL('../../scaffolding/tests/whole_program_call_order_fixture.tower', import.meta.url),'utf8');
+const readBounds = await readFile(new URL('./fixtures/whole_program_read_bounds_fixture.tower', import.meta.url),'utf8');
+
+test('byte splices project split UTF-8, binary removals and stderr onto browser text', async () => {
+  const host = await loadTowerBytes(wasm,undefined,builtins.foundation);
+  try {
+    for (const fast of [false,true]) {
+      const handle = host.compile(readBounds,{pointerBytes:4});
+      try {
+        const session = host.openGraphInput(handle,1,{fast});
+        let revision = 0;
+        function apply(image, edit) {
+          const base = revision || undefined;
+          session.begin(image,++revision,base,edit && {base,...edit});
+          let reply;
+          while (!reply) reply = session.step(revision,128);
+          return reply;
+        }
+        const initial = apply('61é😀');
+        assert.equal(initial.result.output,'é😀\0');
+        const face = apply(undefined,{offset:4,removed:4,text:'😁'});
+        assert.equal(face.result.output,'é😁\0');
+        const marks = reply => reply.stream.outputChanges.map(c => [c.stream ?? 1,c.outputStart,c.outputEnd,c.textStart,c.textEnd]);
+        assert.deepEqual(marks(face),[[1,5,6,1,3]]);
+        for (const edit of [{base:1,offset:4},{base:2,offset:2**32+4}]) {
+          assert.throws(() => session.begin(undefined,3,2,{...edit,removed:4,text:'😀'}),/Invalid byte splice/);
+          assert.equal(session.inspectCandidate({sourceRevision:1,inputId:2,table:'rows',first:0,count:1}).items.length,1);
+        }
+        const tail = apply(undefined,{offset:8,removed:0,text:'x'});
+        assert.equal(tail.result.output,'é😁\x01');
+        assert.deepEqual(marks(tail),[[2,6,7,3,4]]);
+        const undoTail = apply(undefined,{offset:8,removed:1,text:''});
+        assert.equal(undoTail.result.output,face.result.output);
+        assert.deepEqual(marks(undoTail),marks(tail));
+        const split = apply(undefined,{offset:0,removed:2,text:'40'});
+        assert.equal(split.result.output,'é�\0');
+        const [removed] = split.stream.stdoutRemovals;
+        assert.deepEqual([removed.start,removed.end,removed.previewHex],[4,6,'98 81']);
+        const joined = apply(undefined,{offset:0,removed:2,text:'61'});
+        assert.equal(joined.result.output,face.result.output);
+        assert.deepEqual(marks(joined),[[1,4,6,1,3]]);
+        const repeated = apply(undefined,{offset:4,removed:4,text:'😁'});
+        assert.deepEqual(marks(repeated),[]);
+        assert.equal(repeated.opcodeReceipt.reexecuted,0);
+      } finally { host.destroyExecution(handle); }
+    }
+  } finally { host.close(); }
+});
 
 function opcodePages(session, sourceRevision, ticket, table, candidate) {
   const count = table === 'rows' ? 128 : 512, items = [];

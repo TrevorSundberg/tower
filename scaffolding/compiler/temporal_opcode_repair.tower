@@ -338,7 +338,7 @@ fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
     if (opcode_flags(r,id) & OpcodeValueDirty) != 0 {
         for (var at = convert(usize,row.first); at < first; at++) {
             var old = opcode_edge_operand(h,at);
-            if opcode_projection(h.rows.data[old.producer-1].value, old.lane) != opcode_read_operand(h, r, at) { return false; }
+            if opcode_projection(opcode_stored_value(h,old.producer), old.lane) != opcode_read_operand(h, r, at) { return false; }
         }
         if row.kind == TemporalOpcode.RetainedByte && row.extent < temporal_stdin_read_at(input,h.rows.data[row.operation-1].detail).count { return false; }
         if row.kind == TemporalOpcode.TransferByte && row.operation != 0 {
@@ -354,7 +354,7 @@ fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
         var old = opcode_edge_operand(h,first+i);
         var next = opcode_selected_byte(h, &r.moved, range.address+i, range.before);
         r.edges_checked++;
-        if opcode_projection(h.rows.data[old.producer-1].value, old.lane)
+        if opcode_projection(opcode_stored_value(h,old.producer), old.lane)
             != opcode_projection(opcode_candidate_value(h,r,next.producer), next.lane) { return false; }
         if old.producer != next.producer || old.lane != next.lane { rebound = true; }
     }

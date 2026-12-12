@@ -1,4 +1,5 @@
 import {test, expect} from './failure-diagnostics.mjs';
+import {openCompilerProject} from './project-helpers.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -10,6 +11,7 @@ import {compilerResources} from '../../src/compiler-build.mjs';
 test.describe.configure({mode:"parallel"});
 
 const sourcePath = 'compiler/interpreter.tower';
+const interpreterReader = 'units/compiler_interpreter.tower';
 const optional = '/compiler/first-edit/';
 const indexPath = 'compiler/first-edit/index.json';
 
@@ -163,7 +165,7 @@ async function checkRetainedCompiler(page) {
   expect(receipt.batch.links).toEqual([]);
   expect(receipt.batch.hashes).toEqual(receipt.hashes);
   if (receipt.supportsReads) {
-    const readers = ['units/compiler_interpreter.tower','units/compiler_evaluation.tower'];
+    const readers = [interpreterReader];
     expect(receipt.comment.hits).toBe(receipt.units - readers.length);
     expect(receipt.comment.compiled).toEqual(readers);
     expect(receipt.comment.equalIR).toEqual(readers);
@@ -226,9 +228,7 @@ for (const [name, original, replacement, fault, output, tag, workers] of [
           failures++;
           return route.fulfill({status:503, body:'Unavailable'});
         });
-        await page.goto('/');
-        await expect(page.locator('#status')).toContainText('Complete');
-        await page.locator('#project-kind').selectOption('tower:compiler');
+        await openCompilerProject(page);
         await page.locator('#auto-rebuild-compiler').uncheck();
         await page.getByLabel('Build workers',{exact:true}).selectOption(workers);
         await page.locator('details[data-path="compiler"] > summary').click();
@@ -261,7 +261,7 @@ for (const [name, original, replacement, fault, output, tag, workers] of [
         const hits = transport === 'healthy' && indexed;
         expect(result.stats.timings.map(t => t.entry)).toEqual(hits ? compiled : fullUnits);
         expect(result.stats.objectHits).toBe(hits ? recipe.units.length - compiled.length : 0);
-        if (hits) expect(compiled).toHaveLength(2);
+        if (hits) expect(compiled).toEqual([interpreterReader]);
         expect(result.links).toEqual(Object.keys(recipe.reactors));
         const missingIndex = transport === 'missing-index' && indexed;
         expect(failures).toBe(transport === '503' || missingIndex ? 1 : 0);
@@ -414,9 +414,7 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
     resolveDir:fileURLToPath(new URL('../../src/',import.meta.url))},bundle:true,format:'esm',write:false});
   const downloads = [];
   page.context().on('request', req => { if (req.url().includes(optional)) downloads.push(req.url()); });
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#project-kind').selectOption('tower:compiler');
+  await openCompilerProject(page);
   await page.locator('#auto-rebuild-compiler').uncheck();
   await page.getByLabel('Build workers',{exact:true}).selectOption('4');
   await page.locator('details[data-path="host"] > summary').click();

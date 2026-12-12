@@ -1,0 +1,480 @@
+import tower;
+import oracle;
+import ..host.native_opcode_entry;
+import ..host.native_opcode_session;
+import ..compiler.temporal_opcodes;
+import ..compiler.temporal_opcode_types;
+import ..library.bytes;
+
+extern fn strlen(text: u8*): usize;
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message,0); } }
+
+fn compare(owner: NativeGuestSession*, input: u8*): void {
+    fresh(input,strlen(input));
+    var offset: usize[2] = default;
+    for (var slot = tw_native_next_write(owner,0); slot != 0; slot = tw_native_next_write(owner,slot)) {
+        var write: NativeGuestWrite;
+        check(tw_native_write(owner,slot-1,&write),"Missing accepted write");
+        var out = write.stream == 1 ? &oracle_stdout : &oracle_stderr;
+        var start = offset[write.stream-1];
+        check(write.offset == start && start <= out.length && write.size <= out.length-start,"Wrong stream offset");
+        check(write.size == 0 || memcmp(write.bytes,out.data+start,write.size) == 0,"Wrong accepted bytes");
+        offset[write.stream-1] += write.size;
+    }
+    check(offset[0] == oracle_stdout.length && offset[1] == oracle_stderr.length,"Missing stream bytes");
+}
+
+fn check_rolling(owner: NativeGuestSession*): void {
+    check(tw_native_record(owner,1,"",0),"Cannot record the empty hash loop");
+    compare(owner,"");
+    check(tw_native_image(owner,1,2,"ab",2) && tw_native_discard(owner,2),"Cannot discard new iterations");
+    compare(owner,"");
+    check(tw_native_image(owner,1,3,"ab",2) && tw_native_accept(owner,3),"Cannot publish first two iterations");
+    compare(owner,"ab");
+    var prefix: usize[2] = default;
+    var slot: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(prefix))/sizeof(usize); i++) {
+        slot = tw_native_next_write(owner,slot);
+        var write: NativeGuestWrite;
+        check(slot != 0 && tw_native_write(owner,slot-1,&write),"Missing initial hash write");
+        prefix[i] = write.occurrence;
+    }
+    var tail: usize = 0;
+    var edits: u8*[4] = {"abc","ab","abc","abc"};
+    var base: u32 = 3;
+    foreach (var input in &edits) {
+        var revision = base+1;
+        check(tw_native_image(owner,base,revision,input,strlen(input)),tw_native_problem(owner) ?? "Cannot prepare hash edit");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics),"Missing hash metrics");
+        if revision == 7 {
+            check(metrics.executed == 0 && metrics.changes == 0,"Identical hash revision ran guest code");
+        } else {
+            check(metrics.changes == 1,"Hash edit changed a prefix write");
+            var range = tw_native_change(owner,0);
+            var removed = revision == 5;
+            check(range != null && range.stream == 1 && range.old_start == 2 && range.new_start == 2 &&
+                range.old_length == (removed ? 1 : 0) && range.new_length == (removed ? 0 : 1),"Incorrect hash edit range");
+            if tail == 0 { tail = range.occurrence; }
+            check(range.occurrence == tail,"Undo lost the third write's identity");
+            for (var i: usize = 0; i < metrics.executed; i++) {
+                var id = tw_native_dispatch(owner,i);
+                check(id != prefix[0] && id != prefix[1],"Hash edit dispatched a prefix write");
+            }
+        }
+        check(tw_native_accept(owner,revision),"Cannot accept hash edit");
+        compare(owner,input);
+        base = revision;
+    }
+}
+
+fn check_letter_arms(from_eof: bool): void {
+    var owner = tw_native_open();
+    check(owner != null,"Cannot allocate ROT13 session");
+    defer tw_native_close(owner);
+    var base:u32=1;
+    if from_eof {
+        check(tw_native_record(owner,base,"",0),"Cannot record initial EOF");
+        check(tw_native_image(owner,base,base+1,"1?3",3),"Cannot create the nonletter iterations");
+        var m:NativeGuestMetrics;
+        check(tw_native_metrics(owner,&m),"Missing created-iteration receipt");
+        var dormant:usize=0;
+        for (var i:usize=0;i<owner.extension.rows.length;i++) {
+            if !owner.extension.rows.data[i].dormant { continue; }
+            dormant++;
+            var id=owner.run.history.rows.length+i+1;
+            for (var j:usize=0;j<m.executed;j++) {
+                check(tw_native_dispatch(owner,j)!=id,"An inactive letter operation was counted as executed");
+            }
+        }
+        check(dormant!=0 && tw_native_accept(owner,base+1),"Cannot retain inactive letter operations");
+        base++;
+    } else { check(tw_native_record(owner,base,"1?3",3),"Cannot record nonletters"); }
+    compare(owner,"1?3");
+    var writers: usize[3] = default;
+    for (var i: usize = 0; i < 3; i++) {
+        var w: NativeGuestWrite;
+        check(tw_native_write(owner,i,&w) && w.stream == 1 && w.offset == i,"Missing original ROT13 write");
+        writers[i] = w.occurrence;
+    }
+    var inputs: u8*[4] = {"1Za","1?3","1Za","1Za"};
+    var revision = base+1;
+    foreach (var input in &inputs) {
+        check(tw_native_splice(owner,revision-1,revision,1,2,input+1,2),tw_native_problem(owner) ?? "Cannot switch letter arms");
+        var m: NativeGuestMetrics;
+        var identical=revision==base+4;
+        check(tw_native_metrics(owner,&m) && m.changes == (identical ? 0 : 2),"Unexpected ROT13 write ranges");
+        if identical { check(m.executed == 0,"Identical letter edit ran guest code"); }
+        for (var i: usize = 0; i < m.executed; i++) {
+            check(tw_native_dispatch(owner,i) != writers[0],"Unchanged first write executed");
+        }
+        for (var i: usize = 0; i < m.changes; i++) {
+            var range = tw_native_change(owner,i);
+            check(range != null && range.occurrence == writers[i+1] && range.stream == 1 &&
+                range.old_start == i+1 && range.new_start == i+1 && range.old_length == 1 && range.new_length == 1,
+                "Letter edit lost the original output position or writer");
+        }
+        check(tw_native_accept(owner,revision),"Cannot accept letter edits");
+        compare(owner,input);
+        revision++;
+    }
+}
+
+fn check_interior(owner: NativeGuestSession*): void {
+    check(tw_native_record(owner,1,"aBC",3),"Cannot record the bypass");
+    compare(owner,"aBC");
+    var retained: usize[3] = default;
+    for (var i: usize = 0; i < 3; i++) {
+        var write: NativeGuestWrite;
+        check(tw_native_write(owner,i,&write),"Missing retained marker");
+        retained[i] = write.occurrence;
+    }
+    check(tw_native_image(owner,1,2,"!BC",3) && tw_native_discard(owner,2),"Cannot discard interior insertion");
+    compare(owner,"aBC");
+    var writes: usize[4] = default;
+    var images: u8*[5] = {"!BC","!BZ","aBZ","!BZ","!BZ"};
+    var base: u32 = 1;
+    var revision: u32 = 3;
+    foreach (var input in &images) {
+        check(tw_native_image(owner,base,revision,input,3),tw_native_problem(owner) ?? "Cannot enter compiled loop");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics),"Missing interior metrics");
+        var replacing = revision == 4;
+        var removing = revision == 5;
+        check(metrics.changes == (revision == 7 ? 0 : (replacing ? 2 : 4)),"Unexpected interior write count");
+        if revision == 3 {
+            check(tw_native_write_slots(owner)==3 && tw_native_display_slots(owner)==7,"Missing inserted display slots");
+            for (var i:usize=0;i<7;i++) {
+                var slot:NativeGuestWrite;
+                check(tw_native_display_base(owner,i,&slot),"Cannot read display slot");
+                if i>=1 && i<=4 {
+                    var mark=tw_native_change(owner,i-1);
+                    check(mark!=null && slot.occurrence==mark.occurrence && slot.stream==mark.stream && slot.size==0
+                        && slot.source!=null && slot.offset==mark.old_start,"Inserted write has an incorrect display base");
+                } else {
+                    check(slot.occurrence==retained[i==0 ? 0 : i-4] && slot.size==1,"Retained marker moved out of write order");
+                }
+            }
+        }
+        if revision == 7 { check(metrics.executed == 0,"Identical interior edit dispatched guest code"); }
+        for (var i: usize = 0; i < metrics.executed; i++) {
+            var id = tw_native_dispatch(owner,i);
+            foreach (var prior in &retained) { check(id != prior,"A retained marker ran during repair"); }
+        }
+        for (var i: usize = 0; i < metrics.changes; i++) {
+            var range = tw_native_change(owner,i);
+            var slot = replacing ? i+2 : i;
+            var stderr = (slot & 1) != 0;
+            var prefix: usize = stderr ? 1 : 0;
+            var index = slot/2;
+            var old_start = prefix+(replacing || removing ? index : 0);
+            var new_start = prefix+(removing ? 0 : index);
+            check(range != null && range.stream == (stderr ? 2 : 1) && range.old_start == old_start &&
+                range.new_start == new_start && range.old_length == (replacing || removing ? 1 : 0) &&
+                range.new_length == (removing ? 0 : 1),"Interior write coordinates differ");
+            if revision == 3 { writes[slot] = range.occurrence; }
+            check(range.occurrence == writes[slot],"Interior write lost its identity");
+            var other: usize = stderr ? 0 : 1;
+            if replacing || removing { other += index+(stderr ? 1 : 0); }
+            check(tw_native_other_prefix(owner,i) == other,"Wrong old prefix in the other stream");
+            if !removing {
+                var byte: u8 = 0;
+                check(tw_native_preview_bytes(owner,revision,i,&byte,1) && byte == input[index+1],"Wrong interior preview byte");
+            }
+        }
+        check(tw_native_accept(owner,revision),"Cannot publish interior edits");
+        compare(owner,input);
+        base = revision++;
+    }
+}
+
+fn check_two_write_regions(): void {
+    var owner = tw_native_open();
+    check(owner != null,"Cannot allocate two-region session");
+    defer tw_native_close(owner);
+    check(tw_native_record(owner,1,"aBC-",4),"Cannot record both bypasses");
+    for (var revision: u32 = 2; revision <= 3; revision++) {
+        check(tw_native_image(owner,1,revision,"!BC+",4),tw_native_problem(owner) ?? "Cannot enter both write regions");
+        check(owner.final_segment != null && owner.final_segment.previous != null,"Expected two newly entered regions");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics) && metrics.writes == 15 && metrics.changes == metrics.writes &&
+            tw_native_display_slots(owner) == metrics.writes,"Missing writes from one of the regions");
+        fresh("!BC+",4);
+        var old: usize[2] = default;
+        var next: usize[2] = default;
+        for (var i: usize = 0; i < metrics.writes; i++) {
+            var slot: NativeGuestWrite;
+            var range = tw_native_change(owner,i);
+            check(range != null && tw_native_display_base(owner,i,&slot) && range.occurrence == slot.occurrence &&
+                slot.stream == range.stream && slot.source != null,"Wrong provisional write order or source");
+            var stream = range.stream-1;
+            var oracle = stream == 0 ? &oracle_stdout : &oracle_stderr;
+            var byte: u8 = 0;
+            check(slot.offset == old[stream] && range.old_start == slot.offset && range.old_length == slot.size &&
+                tw_native_other_prefix(owner,i) == old[1-stream] && range.new_start == next[stream] &&
+                range.new_length == 1 && next[stream] < oracle.length && tw_native_preview_bytes(owner,revision,i,&byte,1) &&
+                byte == oracle.data[next[stream]],"Incorrect provisional stream coordinates or bytes");
+            old[stream] += slot.size;
+            next[stream]++;
+        }
+        check(next[0] == oracle_stdout.length && next[1] == oracle_stderr.length,"Incomplete provisional transcript");
+        if revision == 2 {
+            check(tw_native_discard(owner,revision),"Cannot discard both regions");
+            compare(owner,"aBC-");
+        } else {
+            check(tw_native_accept(owner,revision),"Cannot publish both regions");
+            compare(owner,"!BC+");
+        }
+    }
+    check(tw_native_image(owner,3,4,"aBC-",4) && tw_native_accept(owner,4),"Cannot undo both write regions");
+    compare(owner,"aBC-");
+}
+
+fn check_mixed_writes(): void {
+    var owner = tw_native_open();
+    check(owner != null,"Cannot allocate mixed write session");
+    defer tw_native_close(owner);
+    check(tw_native_record(owner,1,"aBCm",4),"Cannot record mixed write bypass");
+    compare(owner,"aBCm");
+    for (var revision: u32 = 2; revision <= 3; revision++) {
+        check(tw_native_image(owner,1,revision,"!BDn",4),tw_native_problem(owner) ?? "Cannot prepare mixed writes");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics) && metrics.writes == 9 && metrics.changes == 9,"Missing mixed write changes");
+        var payload: u8* = "BDn";
+        var dispatch: usize = 0;
+        for (var i: usize = 0; i < metrics.changes; i++) {
+            var range = tw_native_change(owner,i);
+            var slot: NativeGuestWrite;
+            check(range != null && tw_native_display_base(owner,i,&slot) && slot.occurrence == range.occurrence,
+                "Mixed changes are out of write order");
+            while dispatch < metrics.executed && tw_native_dispatch(owner,dispatch) != slot.occurrence { dispatch++; }
+            check(dispatch < metrics.executed,"Mixed write dispatch is missing or out of order");
+            dispatch++;
+            var added = i > 0 && i < 7;
+            var stream: u32 = i == 0 || (i & 1) == 0 ? 2 : 1;
+            var prefix: usize = stream == 2 && i != 0 ? 1 : 0;
+            var old_start = prefix;
+            var new_start = prefix+(added ? (i-1)/2 : (i > 6 ? 3 : 0));
+            check(range.stream == stream && range.old_start == old_start && range.new_start == new_start &&
+                range.old_length == (added ? 0 : 1) && range.new_length == 1,"Wrong mixed write coordinates");
+            var byte: u8;
+            var wanted: u8 = added ? payload[(i-1)/2] : ((i == 0 ? 94 : 46) ^ payload[2]);
+            check(tw_native_preview_bytes(owner,revision,i,&byte,1) && byte == wanted,"Wrong mixed write preview");
+        }
+        if revision == 2 {
+            check(tw_native_discard(owner,revision),"Cannot discard mixed writes");
+            compare(owner,"aBCm");
+        } else {
+            check(tw_native_accept(owner,revision),"Cannot publish mixed writes");
+            compare(owner,"!BDn");
+        }
+    }
+}
+
+fn check_read_order(owner: NativeGuestSession*): void {
+    var inserted = tw_native_open();
+    check(inserted != null && tw_native_record(inserted,1,"aBC",3),"Cannot record a later nonempty read");
+    defer tw_native_close(inserted);
+    var later = native_ordered_read(&inserted.run,1);
+    var base: u32 = 1;
+    var visits: u8*[5] = {"!BC","!BC","!DC","aBC","!BC"};
+    foreach (var input in &visits) {
+        check(tw_native_image(inserted,base,base+1,input,strlen(input)),tw_native_problem(inserted) ?? "Cannot insert a consuming read");
+        var m: NativeGuestMetrics;
+        check(tw_native_metrics(inserted,&m),"Missing consuming-read receipt");
+        if base == 2 { check(m.executed == 0 && m.changes == 0,"Identical consuming-read edit dispatched"); }
+        check(tw_native_accept(inserted,++base),"Cannot accept consuming read");
+        compare(inserted,input);
+        check(native_ordered_read(&inserted.run,2) == later,"Inserting a consuming read replaced the later read");
+        if base == 2 {
+            var middle = native_ordered_read(&inserted.run,1);
+            check(inserted.run.history.rows.data[middle-1].operation == 1
+                && native_span(&inserted.run,null,later).start == 2,"Read cursor did not advance across the new region");
+        }
+    }
+    check(tw_native_record(owner,1,"a",1),"Cannot record two reads");
+    compare(owner,"a");
+    var first_read = native_ordered_read(&owner.run,0);
+    var last_read = native_ordered_read(&owner.run,1);
+    var last_write: NativeGuestWrite;
+    check(tw_native_write(owner,0,&last_write),"Missing stderr marker");
+    var middle_read: usize = 0;
+    var middle_write: usize = 0;
+    var revision: u32 = 1;
+    var images: u8*[7] = {"!","!B","!BC","!BC","!","a","!"};
+    foreach (var input in &images) {
+        check(tw_native_image(owner,revision,revision+1,input,strlen(input)),tw_native_problem(owner) ?? "Cannot repair ordered reads");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics) && metrics.reads == (revision == 6 ? 2 : 3),"Wrong number of active reads");
+        if revision == 1 {
+            var range = tw_native_change(owner,0);
+            check(metrics.changes == 1 && range != null && range.stream == 1 && range.old_length == 0,"Missing inserted output");
+            middle_write = range.occurrence;
+        }
+        if revision == 2 || revision == 3 {
+            var range = tw_native_change(owner,0);
+            check(metrics.executed == 2 && metrics.changes == 1 && range != null,"Append dispatched an independent consumer");
+            check(tw_native_dispatch(owner,0) == (revision == 2 ? middle_read : last_read) &&
+                tw_native_dispatch(owner,1) == (revision == 2 ? middle_write : last_write.occurrence) &&
+                range.occurrence == tw_native_dispatch(owner,1),"Append went to the wrong read or write");
+        }
+        if revision == 4 { check(metrics.executed == 0 && metrics.changes == 0,"Identical read sequence dispatched"); }
+        check(tw_native_accept(owner,++revision),"Cannot accept ordered reads");
+        compare(owner,input);
+        if revision == 2 { middle_read = native_ordered_read(&owner.run,1); }
+        check(native_read_count(&owner.run) == 3 && native_ordered_read(&owner.run,0) == first_read &&
+            native_ordered_read(&owner.run,1) == middle_read && native_ordered_read(&owner.run,2) == last_read,
+            "Read insertion changed the surviving occurrence identities");
+        for (var i: usize = 0; i < native_read_count(&owner.run); i++) {
+            var id = native_ordered_read(&owner.run,i);
+            check(owner.run.history.rows.data[id-1].invocation == i,"Read has the wrong execution rank");
+        }
+    }
+}
+
+fn check_zero_request(): void {
+    var owner = tw_native_open();
+    check(owner != null,"Cannot allocate zero-request session");
+    defer tw_native_close(owner);
+    check(tw_native_record(owner,1,"aX",2),"Cannot record occupied suffix");
+    var last_read = native_ordered_read(&owner.run,1);
+    var last_write: NativeGuestWrite;
+    check(tw_native_write(owner,0,&last_write),"Missing suffix write");
+    var revision: u32 = 1;
+    var images: u8*[5] = {"bX","!X","!XY","aX","bX"};
+    foreach (var input in &images) {
+        check(tw_native_image(owner,revision,revision+1,input,strlen(input)),tw_native_problem(owner) ?? "Cannot insert zero request");
+        if revision == 1 {
+            var metrics: NativeGuestMetrics;
+            check(tw_native_metrics(owner,&metrics) && metrics.changes == 1 && tw_native_change(owner,0).stream == 1,
+                "Zero request disturbed the later stream");
+            for (var i: usize = 0; i < metrics.executed; i++) {
+                var id = tw_native_dispatch(owner,i);
+                check(id != last_read && id != last_write.occurrence,"Zero request dispatched a later read or write");
+            }
+        }
+        check(tw_native_accept(owner,++revision),"Cannot accept zero request");
+        compare(owner,input);
+    }
+}
+
+fn check_jump_arm(owner: NativeGuestSession*): void {
+    var inputs: u8*[7] = {"aBB","!BB","!DB","aDB","!?C","!?C","aBB"};
+    check(tw_native_record(owner,1,inputs[0],3),"Cannot record bypass jump");
+    compare(owner,inputs[0]);
+    var marker: NativeGuestWrite;
+    check(tw_native_write(owner,0,&marker),"Missing retained output");
+    var base: u32 = 1;
+    check(tw_native_image(owner,base,2,"!DC",3) && tw_native_discard(owner,2),"Cannot discard an inserted writer");
+    check(!tw_native_accept(owner,2),"Accepted a discarded writer");
+    compare(owner,inputs[0]);
+    var bypass: usize = 0;
+    for (var i:u32=1; i<convert(u32,sizeof(decltype(inputs))/sizeof(u8*)); i++) {
+        var revision=i+2;
+        check(tw_native_image(owner,base,revision,inputs[i],3),tw_native_problem(owner) ?? "Cannot switch jump arm");
+        if i == 1 {
+            bypass = owner.extension.last_old_member;
+            check(bypass != 0,"Missing occurrence of the old jump");
+        }
+        var m: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&m),"Missing jump receipt");
+        if i == 1 {
+            for (var j:usize=0;j<m.executed;j++) { check(tw_native_dispatch(owner,j)!=marker.occurrence,"Equal store reran the retained output"); }
+        }
+        if i == 5 { check(m.executed == 0 && m.changes == 0,"Identical jump edit executed work"); }
+        check(tw_native_accept(owner,revision),"Cannot publish jump arm");
+        base=revision;
+        check(owner.run.history.rows.data[bypass-1].dormant == (inputs[i][0] == 33),"Wrong bypass jump activity");
+        if i == 1 {
+            var row=&owner.run.history.rows.data[marker.occurrence-1];
+            var source=opcode_edge_operand(&owner.run.history,convert(usize,row.first)+3);
+            check(source.producer>owner.run.cold_rows && owner.run.history.rows.data[source.producer-1].kind==TemporalOpcode.Store,
+                "Equal byte kept its old memory producer");
+        }
+        compare(owner,inputs[i]);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var owner = tw_native_open();
+    check(owner != null,"Cannot allocate host");
+    defer tw_native_close(owner);
+    defer bytes_dispose(&oracle_stdout);
+    defer bytes_dispose(&oracle_stderr);
+    if argc == 2 && strcmp(argv[1],"jumps") == 0 {
+        check_jump_arm(owner);
+        printf("jump_arm_revisions=7 identical_guest=0\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"reads") == 0 {
+        check_read_order(owner);
+        check_zero_request();
+        printf("ordered_reads=3 append_dispatches=2 identical_guest=0\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"interior") == 0 {
+        check_two_write_regions();
+        check_interior(owner);
+        check_mixed_writes();
+        var checked = tw_native_open();
+        check(checked != null,"Cannot allocate trap fixture");
+        defer tw_native_close(checked);
+        check(tw_native_record(checked,1,"aBC",3),"Cannot record checked bypass");
+        check(!tw_native_image(checked,1,2,"!é",3) && !tw_native_accept(checked,2),"Accepted a trapping iteration");
+        var reason = tw_native_problem(checked);
+        check(reason != null && strcmp(reason,"Numeric conversion out of range; use bits for bit reinterpretation") == 0 &&
+            checked.preview.problem_offset != 0,"Missing original conversion diagnostic");
+        compare(checked,"aBC");
+        check(tw_native_image(checked,1,3,"!BC",3) && tw_native_accept(checked,3),"Cannot retry after conversion failure");
+        compare(checked,"!BC");
+        printf("interior_new_writes=4 retained_markers=3 identical_guest=0\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"rolling") == 0 {
+        check_rolling(owner);
+        printf("rolling_hash_revisions=7 reused_prefix_writes=2 identical_guest=0\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    check_letter_arms(false);
+    check_letter_arms(true);
+    check(tw_native_record(owner,1,"car",3),"Cannot record");
+    compare(owner,"car");
+    var ends: usize[2] = {oracle_stdout.length,oracle_stderr.length};
+    check(tw_native_splice(owner,1,2,3,0,"!aS",3),tw_native_problem(owner) ?? "Cannot append");
+    check(tw_native_discard(owner,2),"Cannot discard first append");
+    compare(owner,"car");
+    check(tw_native_image(owner,1,3,"car!aS",6),tw_native_problem(owner) ?? "Cannot repeat append");
+    check(!tw_native_accept(owner,2),"Accepted discarded ticket");
+    var preview: NativeGuestMetrics;
+    check(tw_native_metrics(owner,&preview) && preview.changes != 0,"Missing preview");
+    var offsets: usize[2] = {ends[0],ends[1]};
+    fresh("car!aS",6);
+    for (var i: usize = 0; i < preview.changes; i++) {
+        var range = tw_native_change(owner,i);
+        check(range != null && range.old_length == 0 && range.new_length == 1,"Incorrect appended range");
+        var stream = range.stream-1;
+        var out = stream == 0 ? &oracle_stdout : &oracle_stderr;
+        check(range.old_start == ends[stream] && range.new_start == offsets[stream] && offsets[stream] < out.length,"Incorrect preview coordinates");
+        check(tw_native_other_prefix(owner,i) == ends[1-stream],"Incorrect previous coordinates across streams");
+        var byte: u8 = 0;
+        check(tw_native_preview_bytes(owner,3,i,&byte,1) && byte == out.data[offsets[stream]],"Incorrect appended byte");
+        check(tw_native_location(owner,range.occurrence) != null,"Missing original span for appended write");
+        offsets[stream]++;
+    }
+    check(tw_native_accept(owner,3),"Cannot publish append");
+    compare(owner,"car!aS");
+    var accepted: NativeGuestMetrics;
+    check(tw_native_metrics(owner,&accepted) && preview.reads == accepted.reads && preview.writes == accepted.writes &&
+        preview.occurrences == accepted.occurrences && preview.executed == accepted.executed,"Preview counts differ from accepted history");
+    check(tw_native_splice(owner,3,4,5,1,"T",1) && tw_native_accept(owner,4),"Cannot repair appended byte");
+    compare(owner,"car!aT");
+    check(tw_native_image(owner,4,5,"car!aT",6) && tw_native_metrics(owner,&accepted) &&
+        accepted.executed == 0 && accepted.changes == 0 && tw_native_accept(owner,5),"Identical revision produced marks");
+    printf("accepted_extension_guest=%lu writes_added=%lu reads=%lu identical_guest=0\n",convert(u64,preview.executed),
+        convert(u64,preview.changes),convert(u64,preview.reads),0,0,0,0,0);
+    return 0;
+}

@@ -1,0 +1,23 @@
+import tower;
+import library.platform;
+
+var bytes: u8[4] = default;
+var count = platform_read(0, &bytes[0], sizeof(decltype(bytes)));
+var prefix: u8 = 94 ^ bytes[3];
+platform_write(2, &prefix, 1);
+if count > 0 && bytes[0] == 33 {
+    for (var index: usize = 1; index < convert(usize, count); index++) {
+        convert(u8, convert(u32, bytes[index]) + 128);
+        platform_write(1, &bytes[index], 1);
+        platform_write(2, &bytes[index], 1);
+    }
+}
+var marker: u8 = 46 ^ bytes[3];
+platform_write(1, &marker, 1);
+if bytes[3] == 43 {
+    for (var index: usize = 1; index < convert(usize,count); index++) {
+        platform_write(2, &bytes[index], 1);
+        platform_write(1, &bytes[index], 1);
+    }
+}
+platform_write(2, &marker, 1);

@@ -11,23 +11,100 @@ import platform_output;
 
 // A session borrows its loaded module (including repair functions and global
 // addresses) until close. The caller serializes cold entries into one module.
-struct NativeEffect { occurrence: usize; stream: u32; bytes: ByteBuffer; }
+struct NativeEffect { occurrence: usize; stream: u32; operand_capacity: u32; bytes: ByteBuffer; }
+struct NativeStreamLengths { bytes: usize[2]; }
+struct NativeControlScope { join: usize; previous: usize; }
+struct NativeExit { guard: usize; previous_visit: usize; last_effect: usize; recorded_decision: u64; }
+// A moved load can acquire a new edge range. Its SSA address stays in the
+// same operand slot for the lifetime of the occurrence.
+struct NativeExitOperand { occurrence: usize; slot: usize; original: usize; selected: usize; }
+struct NativeIncomingOperand { guard: usize; producer: usize; }
+// A leading phi survives a change in which iteration enters its block.
+// The previous incoming edge stays available until that branch is restored.
+struct NativeJoinedValue {
+    occurrence: usize;
+    entry: usize;
+    direct_source: usize;
+    other_source: usize;
+    previous_control: usize;
+    previous: usize;
+    previous_arm: bool;
+    first_guard: usize;
+    guard: usize;
+    producer: usize;
+    inserted: bool;
+    incoming_arm: bool;
+    incoming_value: u64;
+}
+// A write interval names its producing occurrence, guest allocation and
+// byte range. For stdin it also names the first file byte delivered.
+struct NativeWriterSpan { writer: usize; start: usize; address: usize; allocation: usize; extent: usize; }
+// The continuation owns the frozen result bytes until this ticket is
+// accepted or discarded. The span supplies the allocation and target width.
+struct NativeInsertedCursor { rank: usize; end: usize; }
+struct NativeInsertedWriter { guard: usize; span: NativeWriterSpan; bytes: u8*; }
 struct NativeOpcodeSession {
     history: TemporalOpcodeHistory;
     sites: work_vector(usize);
     effects: work_vector(NativeEffect);
+    dormant_writes: usize;
+    effect_bytes: usize; // Capacity owned by individual variable writes.
+    fixed_bytes: ByteBuffer; // After recording, leading fixed writes borrow slices of this buffer.
+    last_borrowed_write: usize; // Cold occurrence IDs survive changes to effect order.
+    stream_bytes: NativeStreamLengths;
+    // Equal-size leading writes with fixed size and stream have arithmetic
+    // offsets. The remaining even Fenwick slots carry both stream totals.
+    fixed_output_prefix: usize;
+    lengths: work_vector(NativeStreamLengths);
     input: u8*;
     length: usize;
     cursor: usize;
+    unread: ByteBuffer; // File bytes past the last read. Observed bytes already live in history.
+    short_reads: usize; // Reads whose request exceeded the available input.
+    reads: usize;
+    last_read: usize;
+    other_reads: work_vector(u32); // Empty cold reads and reads first reached during repair, in execution order.
+    cold_rows: usize;
+    writer_spans: work_vector(NativeWriterSpan);
+    recorded_end: usize;
+    input_block_shift: u32;
+    input_blocks: work_vector(u32); // Ordinal of the nonempty read covering each block boundary.
+    empty_heap: work_vector(usize); // Live allocator results with an address but no accessible bytes.
+    control_scopes: work_vector(NativeControlScope); // Cold stack, drained before publishing.
+    deferred_control: usize; // Guard for the next descriptor inside a checked continuation.
+    pending_switch: usize; // Cleared by the first block reached through the compiled switch.
+    exit: NativeExit;
+    exit_operands: work_vector(NativeExitOperand);
+    exit_inactive: work_vector(usize); // Originally dormant rows in the retired interval, in execution order.
+    joined_values: work_vector(NativeJoinedValue);
+    extra_incoming: work_vector(NativeIncomingOperand); // In dynamic guard order, then phi order.
+    joins_unordered: bool;
+    stack_depth: usize;
     ticket: u64;
+    accepted_ticket: u64;
     length_source: usize;
     problem: u8*;
+    problem_offset: usize;
 }
 
 fn native_close(s: NativeOpcodeSession*): void {
-    foreach (var &effect in &s.effects) { bytes_dispose(&effect.bytes); }
+    work_vector_dispose(&s.other_reads);
+    work_vector_dispose(&s.writer_spans);
+    bytes_dispose(&s.unread);
+    foreach (var &effect in &s.effects) {
+        if effect.occurrence > s.last_borrowed_write { bytes_dispose(&effect.bytes); }
+    }
+    bytes_dispose(&s.fixed_bytes);
     work_vector_dispose(&s.effects);
+    work_vector_dispose(&s.lengths);
     work_vector_dispose(&s.sites);
+    work_vector_dispose(&s.input_blocks);
+    work_vector_dispose(&s.empty_heap);
+    work_vector_dispose(&s.control_scopes);
+    work_vector_dispose(&s.exit_operands);
+    work_vector_dispose(&s.exit_inactive);
+    work_vector_dispose(&s.joined_values);
+    work_vector_dispose(&s.extra_incoming);
     opcode_history_close(&s.history);
     *s = default;
 }
@@ -36,10 +113,145 @@ export fn tower_native_global_v1(s: NativeOpcodeSession*, address: u64, size: u6
     opcode_birth(&s.history, null, convert(usize,address), convert(usize,size));
 }
 
+// LLVM keeps constant definitions immutable for the lifetime of the module.
+// The lifetime row identifies the version shared by all bytes in that object.
+var NativeImmutableGlobal: usize = 1;
+fn native_immutable(h: TemporalOpcodeHistory*, allocation: usize): bool {
+    return allocation != 0 && h.rows.data[allocation-1].operation == NativeImmutableGlobal;
+}
+
+export fn tower_native_constant_v1(s: NativeOpcodeSession*, address: u64, size: u64): void {
+    tower_native_global_v1(s,address,size);
+    if size != 0 && !s.history.failed {
+        var birth = s.history.live.data[s.history.live.length-1].birth;
+        s.history.rows.data[birth-1].operation = NativeImmutableGlobal;
+    }
+}
+
+fn native_constant_word(address: usize, size: usize): u64 {
+    var result: u64 = 0;
+    copy(&result,bits(u8*,address),size);
+    return result;
+}
+
+// The final retained word may cover a repeated suffix of the initial image.
+// Its subscribers retain their actual addresses for partial writes.
+var NativeInitializedGlobal: usize = 3;
+export fn tower_native_initialized_v1(s: NativeOpcodeSession*, raw: u64, bytes: u64): void {
+    var h = &s.history;
+    var address = convert(usize,raw); var size = convert(usize,bytes);
+    var birth = opcode_begin_lifetime(h,null,address,size);
+    if birth == 0 { return; }
+    h.rows.data[birth-1].operation = NativeInitializedGlobal;
+    var captured = size;
+    var partial = size%sizeof(u64);
+    if partial != 0 && size > sizeof(u64) {
+        var tail = bits(u8*,address+size-partial);
+        if bytes_compare(tail,partial,tail-sizeof(u64),partial) == 0 { captured -= partial; }
+    }
+    if captured >= 2*sizeof(u64) && captured%sizeof(u64) == 0 {
+        var last = native_constant_word(address+captured-sizeof(u64),sizeof(u64));
+        while captured >= 2*sizeof(u64) && native_constant_word(address+captured-2*sizeof(u64),sizeof(u64)) == last {
+            captured -= sizeof(u64);
+        }
+    }
+    var words = 1+(captured-1)/sizeof(u64);
+    h.rows.data[birth-1].extent = words;
+    if words > h.limit-h.rows.length-h.initial_words.length || words > OpcodeInitialWord-h.initial_words.length {
+        h.occurrence_limit_reached = true; h.failed = true; return;
+    }
+    var end = h.initial_words.length+words;
+    if !work_vector_reserve(&h.initial_words,h.budget,end) || !work_vector_reserve(&h.initial_users,h.budget,end)
+        || !work_vector_push(&h.initial_births,h.budget,birth) { h.failed = true; return; }
+    fill(h.initial_users.data+h.initial_users.length,0,words*sizeof(u32));
+    h.initial_users.length = end;
+    h.rows.data[birth-1].address = OpcodeInitialWord+h.initial_words.length;
+    for (var i: usize = 0; i < captured;) {
+        var width = captured-i < sizeof(u64) ? captured-i : sizeof(u64);
+        h.initial_words.data[h.initial_words.length++] = native_constant_word(address+i,width);
+        i += width;
+    }
+}
+
+fn native_initial_operand(h: TemporalOpcodeHistory*, allocation: usize, address: usize): TemporalOperand {
+    if allocation == 0 { return default; }
+    var birth = &h.rows.data[allocation-1];
+    if birth.operation != NativeInitializedGlobal { return default; }
+    var i = address-birth.detail;
+    if convert(u64,i) >= birth.value { return default; }
+    var word = i/sizeof(u64);
+    if word >= birth.extent { word = birth.extent-1; }
+    return {producer:birth.address+word,lane:convert(u32,i%sizeof(u64))};
+}
+
+fn native_site_slot(s: NativeOpcodeSession*, site: u64): usize* {
+    var index = convert(usize,site);
+    if index == 0 || convert(u64,index) != site || !work_vector_reserve(&s.sites,s.history.budget,index) {
+        s.history.failed = true; return null;
+    }
+    while s.sites.length < index { s.sites.data[s.sites.length++] = 0; }
+    return &s.sites.data[index-1];
+}
+
+var NativeStackAllocation: usize = 2;
+var NativeHeapAllocation: usize = 4;
+
+export fn tower_native_stack_v1(s: NativeOpcodeSession*, site: u64, event: NativeStackEvent,
+    address_site: u64, raw: u64, bytes: u64): void {
+    var h = &s.history;
+    if h.failed || s.problem != null { return; }
+    var slot = native_site_slot(s,site);
+    if slot == null { return; }
+    var address = convert(usize,raw);
+    var size = convert(usize,bytes);
+    var pointer: usize = 0;
+    if event == NativeStackEvent.Address {
+        pointer = opcode_row(h,TemporalOpcode.BackendScalar,null,raw,convert(usize,site));
+        *slot = pointer;
+        if pointer == 0 || size == 0 { return; }
+    } else {
+        pointer = convert(usize,tower_native_operand_v1(s,address_site,raw));
+        if pointer == 0 { return; }
+    }
+    if event == NativeStackEvent.End {
+        var birth = native_range(h,address,size);
+        if birth == 0 || h.rows.data[birth-1].operation != NativeStackAllocation
+            || h.rows.data[birth-1].detail != address || h.rows.data[birth-1].value != bytes {
+            s.problem = "Native stack lifetime end does not match its allocation"; return;
+        }
+        opcode_death(h,null,address,size);
+        if !h.failed { h.rows.data[h.rows.length-1].extent = convert(usize,site); s.stack_depth--; }
+        return;
+    }
+    if native_range(h,address,1) != 0 { s.problem = "Overlapping live native stack storage"; return; }
+    var birth = opcode_begin_lifetime(h,null,address,size);
+    if birth == 0 { return; }
+    h.rows.data[birth-1].operation = NativeStackAllocation;
+    h.rows.data[birth-1].extent = convert(usize,site);
+    opcode_arg(h,birth,pointer);
+    s.stack_depth++;
+}
+
 export fn tower_native_operand_v1(s: NativeOpcodeSession*, site: u64, value: u64): u64 {
     var h = &s.history;
     if s.problem != null || h.failed { return 0; }
     if site == 0 { return convert(u64,opcode_row(h,TemporalOpcode.Constant,null,value,0)); }
+    if (site & NativeLiteralSite) != 0 {
+        var slot = native_site_slot(s,site & ~NativeLiteralSite);
+        if slot == null { return 0; }
+        if *slot == 0 {
+            *slot = opcode_row(h,TemporalOpcode.Constant,null,value,0);
+            if *slot != 0 {
+                h.rows.data[*slot-1].control = 0;
+                h.rows.data[*slot-1].taken_arm = false;
+            }
+            return convert(u64,*slot);
+        }
+        if h.rows.data[*slot-1].value != value {
+            s.problem = "Native module literal changed during recording"; return 0;
+        }
+        return convert(u64,*slot);
+    }
     if site <= convert(u64,s.sites.length) {
         var id = s.sites.data[convert(usize,site)-1];
         if id != 0 && h.rows.data[id-1].value == value { return convert(u64,id); }
@@ -51,22 +263,79 @@ export fn tower_native_operand_v1(s: NativeOpcodeSession*, site: u64, value: u64
 fn native_operand_value(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, edge: usize): u64 {
     if r != null { return opcode_read_operand(h,r,edge); }
     var op = opcode_edge_operand(h,edge);
-    return opcode_projection(h.rows.data[op.producer-1].value,op.lane);
+    return opcode_projection(opcode_stored_value(h,op.producer),op.lane);
 }
 
-fn native_effect_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, out: ByteBuffer*): bool {
+fn native_print_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, out: ByteBuffer*): bool {
     var row = &h.rows.data[id-1];
     var first = convert(usize,row.first);
-    if row.kind == TemporalOpcode.Print {
-        var text: u8[80];
-        var length = runtime_format_value(&text[0],sizeof(decltype(text)),convert(u32,native_operand_value(h,r,first)),
-            native_operand_value(h,r,first+1),convert(u32,native_operand_value(h,r,first+2)));
-        return length != 0 && bytes_append(out,&text[0],length);
+    var text: u8[80];
+    var length = runtime_format_value(&text[0],sizeof(decltype(text)),convert(u32,native_operand_value(h,r,first)),
+        native_operand_value(h,r,first+1),convert(u32,native_operand_value(h,r,first+2)));
+    return length != 0 && bytes_append(out,&text[0],length);
+}
+
+fn native_fixed_output_bytes(s: NativeOpcodeSession*, count: usize, stream: u32): usize {
+    if count == 0 || s.effects.data[0].stream != stream { return 0; }
+    return count*s.effects.data[0].bytes.length;
+}
+
+fn native_index_effect(s: NativeOpcodeSession*, effect: NativeEffect*, extends_prefix: bool): bool {
+    var slot = s.effects.length+1;
+    if extends_prefix {
+        s.fixed_output_prefix++;
+        s.last_borrowed_write = effect.occurrence;
+        return true;
     }
-    for (var i: usize = 3; i < convert(usize,row.count); i++) {
-        if !bytes_push(out,convert(u8,native_operand_value(h,r,first+i))) { return false; }
+    if (slot & 1) != 0 { return true; }
+    var first = slot & (slot-1);
+    var sum: NativeStreamLengths = default;
+    sum.bytes[effect.stream-1] = effect.bytes.length;
+    var preceding = &s.effects.data[slot-2];
+    sum.bytes[preceding.stream-1] += preceding.bytes.length;
+    var at = slot-2;
+    while at > first && at > s.fixed_output_prefix {
+        var pair = &s.lengths.data[at/2-1-s.fixed_output_prefix/2];
+        sum.bytes[0] += pair.bytes[0]; sum.bytes[1] += pair.bytes[1];
+        at &= at-1;
     }
+    if at > first { sum.bytes[s.effects.data[0].stream-1] += (at-first)*s.effects.data[0].bytes.length; }
+    return work_vector_push(&s.lengths,s.history.budget,sum);
+}
+
+fn native_append_effect(s: NativeOpcodeSession*, effect: NativeEffect*, extends_prefix: bool): bool {
+    if !work_vector_reserve(&s.effects,s.history.budget,s.effects.length+1) || !native_index_effect(s,effect,extends_prefix) { return false; }
+    s.effects.data[s.effects.length++] = *effect;
+    s.effect_bytes += effect.bytes.capacity;
+    s.stream_bytes.bytes[effect.stream-1] += effect.bytes.length;
     return true;
+}
+
+fn native_stream_offset(s: NativeOpcodeSession*, id: usize, stream: u32): usize {
+    var at = s.history.rows.data[id-1].operation-1;
+    if at <= s.fixed_output_prefix { return native_fixed_output_bytes(s,at,stream); }
+    var offset: usize = 0;
+    if (at & 1) != 0 {
+        var last = &s.effects.data[at-1];
+        if last.stream == stream { offset = last.bytes.length; }
+        at--;
+    }
+    while at > s.fixed_output_prefix { offset += s.lengths.data[at/2-1-s.fixed_output_prefix/2].bytes[stream-1]; at &= at-1; }
+    return offset+native_fixed_output_bytes(s,at,stream);
+}
+
+fn native_effect_offset(s: NativeOpcodeSession*, effect: NativeEffect*): usize {
+    return native_stream_offset(s,effect.occurrence,effect.stream);
+}
+
+// The recorded order includes dormant slots. Inspect the preceding write or
+// read in the accepted path without dispatching a guest instruction.
+fn native_previous_effect(s: NativeOpcodeSession*, id: usize): usize {
+    var previous = s.history.rows.data[id-1].previous_effect;
+    while previous != 0 && s.history.rows.data[previous-1].dormant {
+        previous = s.history.rows.data[previous-1].previous_effect;
+    }
+    return previous;
 }
 
 fn native_range(h: TemporalOpcodeHistory*, address: usize, count: usize): usize {
@@ -78,45 +347,495 @@ fn native_range(h: TemporalOpcodeHistory*, address: usize, count: usize): usize 
     return 0;
 }
 
-fn native_memory_edges(h: TemporalOpcodeHistory*, id: usize, address: usize, count: usize): bool {
-    for (var i: usize = 0; i < count; i++) {
-        var at = opcode_byte_slot(h,address+i);
-        if at >= h.memory.length || h.memory.data[at].address != address+i { return false; }
-        opcode_edge(h,id,opcode_unpack_operand(h.memory.data[at].packed_source));
+fn native_write_slots(bytes: usize, word_bytes: usize): usize {
+    return bytes-word_bytes+word_bytes/sizeof(u64);
+}
+
+// Replacing eight byte edges with one word edge saves seven slots. This
+// identifies the packed prefix without adding metadata to individual writes.
+fn native_write_word_bytes(h: TemporalOpcodeHistory*, row: TemporalOccurrence*): usize {
+    if row.kind != TemporalOpcode.Write || native_immutable(h,row.allocation) { return 0; }
+    return (row.extent-(convert(usize,row.count)-3))/(sizeof(u64)-1)*sizeof(u64);
+}
+
+fn native_write_byte(h: TemporalOpcodeHistory*, repair: TemporalOpcodeRepair*, first: usize, word_bytes: usize, index: usize): u8 {
+    if index < word_bytes {
+        var word = native_operand_value(h,repair,first+index/sizeof(u64));
+        return convert(u8,(word >> (8*(index%sizeof(u64)))) & 255);
+    }
+    return convert(u8,native_operand_value(h,repair,first+native_write_slots(index,word_bytes)));
+}
+
+fn native_copy_write(h: TemporalOpcodeHistory*, repair: TemporalOpcodeRepair*, row: TemporalOccurrence*,
+    word_bytes: usize, start: usize, dest: u8*, size: usize): void {
+    var first = convert(usize,row.first)+3;
+    var end = start+size;
+    while start < end && start < word_bytes {
+        var lane = start%sizeof(u64);
+        var count = sizeof(u64)-lane;
+        if count > end-start { count = end-start; }
+        var word = native_operand_value(h,repair,first+start/sizeof(u64)) >> (8*lane);
+        // The supported LLVM guest ABIs pack byte zero in the low-order lane.
+        copy(dest,&word,count);
+        start += count;
+        dest += count;
+    }
+    while start < end {
+        *dest = convert(u8,native_operand_value(h,repair,first+native_write_slots(start,word_bytes)));
+        dest++; start++;
+    }
+}
+
+fn native_memory_edges(h: TemporalOpcodeHistory*, id: usize, address: usize, count: usize, writing: bool): bool {
+    var at = opcode_byte_slot(h,address);
+    var allocation = h.rows.data[id-1].allocation;
+    var prefix: usize = 0;
+    if writing {
+        while count-prefix >= sizeof(u64) && at+prefix < h.memory.length {
+            var op = opcode_unpack_operand(h.memory.data[at+prefix].packed_source);
+            if h.rows.data[op.producer-1].allocation != allocation || !native_full_transfer_word(h,at+prefix,address+prefix,op) { break; }
+            prefix += sizeof(u64);
+        }
+    }
+    var needed = native_write_slots(count,prefix);
+    if needed > OpcodeEdgeLimit-h.edges.length || !work_vector_reserve(&h.edges,h.budget,h.edges.length+needed) { return false; }
+    for (var i: usize = 0; i < prefix; i += sizeof(u64)) {
+        var op = opcode_unpack_operand(h.memory.data[at+i].packed_source);
+        opcode_append_reserved_edge(h,id,opcode_pack_operand(opcode_word(op.producer)));
+    }
+    at += prefix;
+    for (var i = prefix; i < count; i++) {
+        var packed: usize = 0;
+        if at < h.memory.length && h.memory.data[at].address == address+i {
+            packed = h.memory.data[at++].packed_source;
+        } else { packed = opcode_pack_operand(native_initial_operand(h,allocation,address+i)); }
+        var producer = opcode_unpack_operand(packed).producer;
+        if producer == 0 { return false; }
+        if producer >= OpcodeInitialWord {
+            if allocation == 0 || allocation >= id { return false; }
+            var birth = &h.rows.data[allocation-1];
+            if birth.operation != NativeInitializedGlobal || producer-birth.address >= birth.extent {
+                return false;
+            }
+        } else { if producer >= id || h.rows.data[producer-1].allocation != allocation { return false; } }
+        opcode_append_reserved_edge(h,id,packed);
     }
     return !h.failed;
+}
+
+// Open one gap in the address map when every byte in the interval is new.
+fn native_insert_fresh_range(h: TemporalOpcodeHistory*, at: usize, address: usize, size: usize): bool {
+    var memory = &h.memory;
+    if size == 0 || (at < memory.length && memory.data[at].address-address < size) { return false; }
+    if size > ~convert(usize,0)-memory.length || !work_vector_reserve(memory,h.budget,memory.length+size) {
+        h.failed = true; return false;
+    }
+    if at < memory.length { copy(memory.data+at+size,memory.data+at,(memory.length-at)*sizeof(TemporalByteVersion)); }
+    memory.length += size;
+    return true;
+}
+
+// A whole-word edge is accurate only if every source byte comes from that
+// word, in order. A gap, an intervening store or a partial word ends the run.
+fn native_full_transfer_word(h: TemporalOpcodeHistory*, at: usize, address: usize, op: TemporalOperand): bool {
+    if op.lane != 0 || h.memory.length-at < sizeof(u64) { return false; }
+    var packed = opcode_pack_operand(op);
+    for (var lane: usize = 0; lane < sizeof(u64); lane++) {
+        var cell = &h.memory.data[at+lane];
+        if cell.address != address+lane || cell.packed_source != packed+lane { return false; }
+    }
+    return true;
+}
+
+// Capture every source before installing any destination. The allocator may
+// already have released the old physical block when realloc returns.
+fn native_transfer(s: NativeOpcodeSession*, operation: usize, from: usize, to: usize, size: usize,
+    source: usize, destination: usize, reallocation: bool): void {
+    var h = &s.history;
+    var first = h.rows.length;
+    var at = opcode_byte_slot(h,from);
+    var immutable = native_immutable(h,source);
+    for (var i: usize = 0; i < size;) {
+        if reallocation {
+            if at == h.memory.length { break; }
+            i = h.memory.data[at].address-from;
+            if i >= size { break; }
+        }
+        var slot = at;
+        var op: TemporalOperand = default;
+        if at < h.memory.length && h.memory.data[at].address == from+i {
+            op = opcode_unpack_operand(h.memory.data[at++].packed_source);
+            if h.rows.data[op.producer-1].allocation != source { op = default; }
+        }
+        if op.producer == 0 {
+            if reallocation { i++; continue; } // Only initialized cells survive realloc.
+            op = native_initial_operand(h,source,from+i);
+        }
+        var value: u64 = 0;
+        var width: usize = 1;
+        if immutable {
+            // A module constant has one lifetime and no intervening writers.
+            // Save the bytes in destination order, including an unaligned tail.
+            width = size-i < sizeof(u64) ? size-i : sizeof(u64);
+            op = opcode_word(source);
+            value = native_constant_word(from+i,width);
+        } else {
+            if op.producer == 0 { s.problem = "Native memory transfer has an unrecorded source byte"; return; }
+            if at != slot && size-i >= sizeof(u64) && native_full_transfer_word(h,slot,from+i,op) {
+                width = sizeof(u64);
+                op = opcode_word(op.producer);
+                at = slot+width;
+            } else { if at == slot && op.lane == 0 && h.rows.data[source-1].operation == NativeInitializedGlobal {
+                // The initializer already owns these lanes in one word. Any
+                // recorded store at a higher address ends this unmodified run.
+                width = size-i < sizeof(u64) ? size-i : sizeof(u64);
+                if at < h.memory.length && h.memory.data[at].address-(from+i) < width {
+                    width = h.memory.data[at].address-(from+i);
+                }
+                if width > 1 { op = opcode_word(op.producer); }
+            }
+            }
+            value = opcode_projection(opcode_stored_value(h,op.producer),op.lane);
+            if width < sizeof(u64) { value &= (convert(u64,1) << (8*width))-1; }
+        }
+        var id = opcode_row(h,width == 1 ? TemporalOpcode.TransferByte : TemporalOpcode.TransferWord,null,value,to+i);
+        if id == 0 { return; }
+        var row = &h.rows.data[id-1];
+        row.address = from+i;
+        row.allocation = destination;
+        row.operation = operation;
+        row.extent = width;
+        // A transfer cell starts with one source edge. Retain its largest
+        // operand slice when a later source splits or coalesces that word.
+        row.invocation = 1;
+        if width != 1 {
+            var heads = &h.input_users;
+            var count = convert(usize,TemporalWholeWord)+1;
+            if count > OpcodeEdgeLimit-heads.length || !work_vector_reserve(heads,h.budget,heads.length+count) {
+                h.failed = true; return;
+            }
+            row.users = convert(u32,heads.length);
+            fill(heads.data+heads.length,0,count*sizeof(u32));
+            heads.length += count;
+        }
+        opcode_edge(h,id,op);
+        if h.failed { return; }
+        i += width;
+    }
+    for (var i = first; i < h.rows.length;) {
+        var start = h.rows.data[i].detail;
+        var length = h.rows.data[i].extent;
+        var end = i+1;
+        while end < h.rows.length && h.rows.data[end].detail-start == length { length += h.rows.data[end++].extent; }
+        var next = opcode_byte_slot(h,start);
+        var fresh = native_insert_fresh_range(h,next,start,length);
+        if h.failed { return; }
+        while i < end {
+            var row = &h.rows.data[i++];
+            for (var lane: usize = 0; lane < row.extent; lane++) {
+                var operand = init(TemporalOperand){producer:i,lane:row.extent == 1 ? TemporalWholeWord : convert(u32,lane)};
+                if fresh { h.memory.data[next++] = {address:row.detail+lane,packed_source:opcode_pack_operand(operand),version:0}; }
+                else {
+                    opcode_bind_byte(h,next++,row.detail+lane,operand);
+                    if h.failed { return; }
+                }
+            }
+        }
+    }
+}
+
+fn native_heap_event(s: NativeOpcodeSession*, id: usize, kind: NativeOpcode, args: u64*, result: u64): void {
+    var h = &s.history;
+    var old = kind == NativeOpcode.Allocate ? 0 : convert(usize,args[0]);
+    var previous: usize = 0;
+    var old_size: usize = 0;
+    var empty = s.empty_heap.length;
+    if old != 0 {
+        previous = native_range(h,old,1);
+        if previous != 0 && h.rows.data[previous-1].operation == NativeHeapAllocation && h.rows.data[previous-1].detail == old {
+            old_size = convert(usize,h.rows.data[previous-1].value);
+        } else {
+            empty = 0;
+            while empty < s.empty_heap.length && h.rows.data[s.empty_heap.data[empty]-1].value != convert(u64,old) { empty++; }
+            if empty == s.empty_heap.length { s.problem = "Native heap operation requires a live allocation base"; return; }
+            previous = s.empty_heap.data[empty];
+        }
+        h.rows.data[id-1].allocation = previous;
+    }
+    var size: usize = 0;
+    if kind != NativeOpcode.Free {
+        var at: usize = kind == NativeOpcode.Reallocate ? 1 : 0;
+        var count = convert(usize,args[at]); var width = convert(usize,args[at+1]);
+        if width != 0 && count > ~convert(usize,0)/width {
+            if result != 0 { s.problem = "Native allocation returned storage for an overflowing extent"; }
+            return;
+        }
+        size = count*width;
+        if result == 0 && size != 0 { return; } // Failed nonzero realloc preserves the old allocation.
+    }
+    if empty < s.empty_heap.length {
+        s.empty_heap.length--;
+        s.empty_heap.data[empty] = s.empty_heap.data[s.empty_heap.length];
+    } else { if old_size != 0 { opcode_death(h,null,old,old_size); } }
+    if kind == NativeOpcode.Free || result == 0 { return; }
+    if size == 0 {
+        if !work_vector_push(&s.empty_heap,h.budget,id) { h.failed = true; }
+        return;
+    }
+    var address = convert(usize,result);
+    var birth = opcode_begin_lifetime(h,null,address,size);
+    if birth == 0 { return; }
+    h.rows.data[birth-1].operation = NativeHeapAllocation;
+    opcode_arg(h,birth,id);
+    if old_size != 0 && !h.failed {
+        native_transfer(s,id,old,address,old_size < size ? old_size : size,previous,birth,true);
+    }
 }
 
 fn native_row_kind(kind: NativeOpcode): TemporalOpcode {
     match kind {
         NativeOpcode.Load => { return TemporalOpcode.Load; }
         NativeOpcode.Store => { return TemporalOpcode.Store; }
+        NativeOpcode.Fill => { return TemporalOpcode.Store; }
         NativeOpcode.Branch => { return TemporalOpcode.Guard; }
+        NativeOpcode.Conditional => { return TemporalOpcode.Guard; }
         NativeOpcode.Return => { return TemporalOpcode.Result; }
         NativeOpcode.Read => { return TemporalOpcode.ReadCount; }
         NativeOpcode.Write => { return TemporalOpcode.Write; }
         NativeOpcode.Print => { return TemporalOpcode.Print; }
+        NativeOpcode.Phi => { return TemporalOpcode.Forward; }
+        NativeOpcode.IncomingPhi => { return TemporalOpcode.Forward; }
+        NativeOpcode.JoinPhi => { return TemporalOpcode.Forward; }
         NativeOpcode.Select => { return TemporalOpcode.Select; }
+        NativeOpcode.Move => { return TemporalOpcode.Fixed; }
+        NativeOpcode.Allocate => { return TemporalOpcode.Fixed; }
+        NativeOpcode.Reallocate => { return TemporalOpcode.Fixed; }
+        NativeOpcode.Free => { return TemporalOpcode.Fixed; }
         _ => { return TemporalOpcode.BackendScalar; }
+    }
+}
+
+export fn tower_native_join_v1(s: NativeOpcodeSession*, site: u64): void {
+    var h = &s.history;
+    if h.failed || s.problem != null { return; }
+    if (site & NativeOptionalGuardSite) != 0 {
+        if h.control == 0 || convert(u64,h.rows.data[h.control-1].detail) != ((site & ~NativeOptionalGuardSite) >> 1) {
+            s.problem = "Optional native block has no matching conditional"; return;
+        }
+        var guard = &h.rows.data[h.control-1];
+        if guard.value == (site & 1) { guard.known_arms = 1; }
+        return;
+    }
+    var scopes = &s.control_scopes;
+    if scopes.length != 0 && convert(u64,scopes.data[scopes.length-1].join) == site {
+        var previous = scopes.data[--scopes.length].previous;
+        // Nested decisions and loop visits can share a postdominator. Close
+        // every recorded bypass ending here before returning to its parent.
+        for (var id = h.control; id != previous && id != 0;) {
+            var guard = &h.rows.data[id-1];
+            if guard.known_arms != 0 && convert(u64,guard.extent) == site { guard.operation = h.rows.length; }
+            id = guard.control;
+        }
+        h.control = previous;
+    }
+}
+
+export fn tower_native_successor_v1(s: NativeOpcodeSession*, site: u64): void {
+    if s.pending_switch != 0 {
+        s.history.rows.data[s.pending_switch-1].value = site;
+        s.pending_switch = 0;
+    }
+}
+
+// For the accepted path, a scalar thunk is deterministic and a phi names
+// its selected producer. These two row kinds have no memory/effect operation.
+// Loads, selects, IO and address births keep their ordinary dependencies.
+var NativeFixedValue: usize = 1;
+var NativeIncomingValue: usize = 2;
+fn native_fixed_value(row: TemporalOccurrence*): bool {
+    return row.kind == TemporalOpcode.Constant || ((row.kind == TemporalOpcode.BackendScalar
+        || row.kind == TemporalOpcode.Forward) && row.operation == NativeFixedValue);
+}
+
+fn native_deferred_operand(s: NativeOpcodeSession*, site: u64, literal: u64): usize {
+    if (site & NativeLiteralSite) != 0 { return convert(usize,tower_native_operand_v1(s,site,literal)); }
+    if site != 0 && site <= convert(u64,s.sites.length) {
+        var definition = s.sites.data[convert(usize,site)-1];
+        if definition != 0 { return definition; }
+    }
+    s.problem = "Deferred native operand has no reaching definition";
+    return 0;
+}
+
+fn native_record_deferred(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, width: u64, callback: void*,
+    literal: u64, value_site: u64, address_site: u64, address: u64): void {
+    var h = &s.history;
+    var guard = h.control;
+    if guard == 0 { s.problem = "Deferred native arm has no conditional"; return; }
+    var decision = &h.rows.data[guard-1];
+    var targets = bits(NativeConditionalTargets*,decision.address);
+    if targets == null || targets.optional_arm == 0 { s.problem = "Deferred native arm has no bypass"; return; }
+    if targets.optional_arm == NativeTwoStraightArms {
+        if ((site & NativeDeferredTrueSite) != 0) == (decision.value != 0) { return; }
+        site &= ~NativeDeferredTrueSite;
+    } else { if convert(u64,targets.optional_arm) == decision.value+1 { return; } }
+    decision.known_arms = 1;
+    var store = kind == NativeOpcode.DeferredStore;
+    var load = kind == NativeOpcode.DeferredLoad;
+    var scalar = kind == NativeOpcode.DeferredScalar;
+    var write = kind == NativeOpcode.DeferredWrite;
+    var printing = kind == NativeOpcode.DeferredPrint;
+    var filling = kind == NativeOpcode.DeferredFill;
+    var check = kind == NativeOpcode.DeferredCheck;
+    var select = kind == NativeOpcode.DeferredSelect;
+    var output = write || printing;
+    var value: usize = 0; var location: usize = 0;
+    var arguments: usize[3] = default;
+    if scalar || output || filling || select {
+        var sites: u64[3] = {value_site,address_site,address};
+        var literals: u64[3] = {width,convert(u64,bits(usize,callback)),literal};
+        if printing { literals[0] = width >> 32; literals[1] = literal; literals[2] = width & convert(u64,~convert(u32,0)); }
+        if filling { literals[0] = convert(u64,bits(usize,callback)); literals[1] = width; }
+        if select { literals[0] = 0; literals[1] = width; }
+        for (var i: u32 = 0; i < NativeOpcodeOperands && sites[i] != 0; i++) {
+            arguments[i] = native_deferred_operand(s,sites[i],scalar ? 0 : literals[i]);
+            if arguments[i] == 0 { return; }
+        }
+    }
+    if store || check {
+        value = native_deferred_operand(s,value_site,literal);
+        if value == 0 { return; }
+    }
+    if store || load {
+        location = native_deferred_operand(s,address_site,address);
+        if location == 0 { return; }
+    }
+    var previous = h.last_control;
+    var operation = scalar ? TemporalOpcode.BackendScalar : (store ? TemporalOpcode.Store : (load ? TemporalOpcode.Load : TemporalOpcode.Guard));
+    if write { operation = TemporalOpcode.Write; }
+    if printing { operation = TemporalOpcode.Print; }
+    if filling { operation = TemporalOpcode.Store; }
+    if select { operation = TemporalOpcode.Select; }
+    if s.deferred_control != 0 { h.control = s.deferred_control; }
+    var id = opcode_row(h,operation,null,check ? width : 0,convert(usize,site));
+    h.control = guard;
+    h.last_control = previous;
+    if id == 0 { return; }
+    var row = &h.rows.data[id-1];
+    row.dormant = true;
+    if s.deferred_control == 0 { row.taken_arm = !row.taken_arm; }
+    row.called = output || filling || check ? null : callback;
+    h.guest_rows--;
+    if check {
+        row.address = bits(usize,callback);
+        opcode_arg(h,id,value);
+        s.deferred_control = id;
+    }
+    if select {
+        // Start with the false edge bound. Activation evaluates the real
+        // condition before publishing the selected producer or its value.
+        opcode_arg(h,id,arguments[0]); opcode_arg(h,id,arguments[2]);
+        row.operation = arguments[1];
+    }
+    if scalar || output || filling {
+        if scalar { row.extent = convert(usize,width); }
+        if filling { row.operation = convert(usize,NativeOpcode.Fill); }
+        foreach (var producer in &arguments) { if producer != 0 { opcode_arg(h,id,producer); } }
+    } else { if store || load {
+        row.extent = convert(usize,width/8);
+        if store { opcode_arg(h,id,value); }
+        opcode_arg(h,id,location);
+    } }
+    if h.failed { return; }
+    for (var i: u32 = 0; i < row.count; i++) { opcode_unlink_use(h,convert(usize,row.first+i)+1); }
+    if load { row.operation = convert(usize,row.count); }
+    if output {
+        var effect: NativeEffect = {occurrence:id,stream:1,operand_capacity:row.count,..default};
+        if !native_append_effect(s,&effect,false) { h.failed = true; return; }
+        row.operation = s.effects.length;
+        s.dormant_writes++;
+    }
+    if load || scalar || write || select {
+        var slot = native_site_slot(s,site);
+        if slot != null { *slot = id; }
+    }
+}
+
+export fn tower_native_incoming_v1(s: NativeOpcodeSession*, site: u64, operand: u64, value: u64): void {
+    var h = &s.history;
+    if h.failed || s.problem != null { return; }
+    if h.control == 0 || h.rows.data[h.control-1].detail != convert(usize,site) {
+        s.problem = "Missing predecessor for compiled phi operand"; return;
+    }
+    var producer = tower_native_operand_v1(s,operand,value);
+    if producer != 0 && !work_vector_push(&s.extra_incoming,h.budget,init(NativeIncomingOperand){h.control,convert(usize,producer)}) {
+        h.failed = true;
     }
 }
 
 export fn tower_native_step_v2(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, width: u64,
     callback: void*, observed: u64, first: u64, second: u64, third: u64): u64 {
     var h = &s.history;
+    if kind == NativeOpcode.DeferredStore || kind == NativeOpcode.DeferredLoad || kind == NativeOpcode.DeferredBranch
+        || kind == NativeOpcode.DeferredScalar || kind == NativeOpcode.DeferredWrite || kind == NativeOpcode.DeferredPrint
+        || kind == NativeOpcode.DeferredFill || kind == NativeOpcode.DeferredCheck || kind == NativeOpcode.DeferredSelect {
+        if !h.failed && s.problem == null { native_record_deferred(s,site,kind,width,callback,observed,first,second,third); }
+        return 0;
+    }
+    s.deferred_control = 0;
     if h.failed || s.problem != null { return 0; }
-    var index = convert(usize,site);
-    if !work_vector_reserve(&s.sites,h.budget,index) { h.failed = true; return 0; }
-    while s.sites.length < index { s.sites.data[s.sites.length++] = 0; }
+    if kind == NativeOpcode.Trap { s.problem = bits(u8*,callback); s.problem_offset = convert(usize,observed); return 0; }
+    if kind == NativeOpcode.Abort { s.problem = "Compiled guest called abort"; return 0; }
+    if kind == NativeOpcode.IndirectCall { s.problem = "Reached an uninstrumented indirect call"; return 0; }
+    var alternate_producer: usize = 0;
+    var branch_input: usize = 0;
+    if kind == NativeOpcode.Conditional && second != 0 {
+        branch_input = convert(usize,second);
+        second = 0;
+    }
+    var join_guard: usize = 0;
+    if kind == NativeOpcode.JoinPhi {
+        // The incoming edge may leave an inner loop. Its predicate and
+        // the outer decision naming the direct edge share this join.
+        join_guard = h.control;
+        while join_guard != 0 && convert(u64,h.rows.data[join_guard-1].detail) != width {
+            join_guard = h.rows.data[join_guard-1].control;
+        }
+        // A dominating definition is already in scope before the decision.
+        // A producer in the bypassed block belongs to this exact decision.
+        if join_guard != 0 && h.rows.data[join_guard-1].known_arms != 0 {
+            if (third & NativeLiteralSite) != 0 { alternate_producer = convert(usize,tower_native_operand_v1(s,third,second)); }
+            else { if third != 0 && third <= convert(u64,s.sites.length) {
+                alternate_producer = s.sites.data[convert(usize,third)-1];
+                if alternate_producer > join_guard {
+                    var alternative = &h.rows.data[alternate_producer-1];
+                    var parent = alternative.control;
+                    while parent > join_guard { parent = h.rows.data[parent-1].control; }
+                    if !alternative.dormant || parent != join_guard { alternate_producer = 0; }
+                }
+            } }
+        }
+        second = 0; third = 0;
+    }
+    var slot = native_site_slot(s,site);
+    if slot == null { return 0; }
     var ids: u64[3] = {first,second,third};
     var values: u64[3] = default;
+    var fixed_value = kind == NativeOpcode.Scalar || kind == NativeOpcode.Phi;
     for (var i: u32 = 0; i < NativeOpcodeOperands; i++) {
-        if ids[i] != 0 { values[i] = h.rows.data[convert(usize,ids[i])-1].value; }
+        if ids[i] != 0 {
+            var producer = &h.rows.data[convert(usize,ids[i])-1];
+            values[i] = producer.value;
+            if fixed_value { fixed_value = native_fixed_value(producer); }
+        }
     }
-    var address = convert(usize,kind == NativeOpcode.Load ? values[0] : values[1]);
+    var address: usize = 0;
     var extent = convert(usize,width / 8);
     var result = observed;
     var io = kind == NativeOpcode.Read || kind == NativeOpcode.Write;
+    if io || kind == NativeOpcode.Store { address = convert(usize,values[1]); }
+    if kind == NativeOpcode.Load { address = convert(usize,values[0]); }
+    if kind == NativeOpcode.Fill { address = convert(usize,values[0]); extent = convert(usize,values[2]); result = values[1]; }
     if io {
         extent = convert(usize,values[2]);
         result = values[2];
@@ -130,73 +849,224 @@ export fn tower_native_step_v2(s: NativeOpcodeSession*, site: u64, kind: NativeO
         }
     }
     var allocation: usize = 0;
-    if (io || kind == NativeOpcode.Load || kind == NativeOpcode.Store) && extent != 0 {
+    var immutable = false;
+    if (io || kind == NativeOpcode.Load || kind == NativeOpcode.Store || kind == NativeOpcode.Fill) && extent != 0 {
         allocation = native_range(h,address,extent);
-        if allocation == 0 { s.problem = "Native temporal access outside a registered global"; return 0; }
+        if allocation == 0 { s.problem = "Native temporal access outside a live allocation"; return 0; }
+        immutable = h.rows.data[allocation-1].operation == NativeImmutableGlobal;
+        if immutable && (kind == NativeOpcode.Store || kind == NativeOpcode.Read || kind == NativeOpcode.Fill) {
+            s.problem = "Native temporal write to a module constant"; return 0;
+        }
     }
-    var id = opcode_row(h,native_row_kind(kind),null,result,index);
+    var id = opcode_row(h,native_row_kind(kind),null,result,convert(usize,site));
     if h.failed { return 0; }
     var row = &h.rows.data[id-1];
     row.called = callback;
-    if io || kind == NativeOpcode.Load || kind == NativeOpcode.Store { row.address = address; }
-    row.extent = kind == NativeOpcode.Scalar || kind == NativeOpcode.Select ? convert(usize,width) : extent;
+    if fixed_value { row.operation = NativeFixedValue; }
+    if io || kind == NativeOpcode.Load || kind == NativeOpcode.Store || kind == NativeOpcode.Fill { row.address = address; }
+    if kind == NativeOpcode.Fill { row.operation = convert(usize,kind); }
+    if kind == NativeOpcode.Conditional {
+        var targets = bits(NativeConditionalTargets*,callback);
+        if targets == null || targets.on_false == 0 || targets.on_true == 0 || observed > 1 {
+            s.problem = "Invalid compiled branch destinations"; return 0;
+        }
+        row.address = bits(usize,targets);
+        row.called = null;
+        if convert(u64,targets.optional_arm) == observed+1 { row.known_arms = 1; }
+        if (targets.optional_arm == NativeIncomingOnTrue && observed == 0)
+            || (targets.optional_arm == NativeIncomingOnFalse && observed != 0) { row.known_arms = 1; }
+    }
+    row.extent = kind == NativeOpcode.Scalar || row.kind == TemporalOpcode.Guard ? convert(usize,width) : extent;
     row.allocation = allocation;
-    s.sites.data[index-1] = id;
-    foreach (var source in &ids) { if source != 0 { opcode_arg(h,id,convert(usize,source)); } }
+    if branch_input != 0 { row.allocation = branch_input; }
+    if kind == NativeOpcode.IncomingPhi {
+        row.operation = NativeIncomingValue;
+        row.extent = convert(usize,width);
+        row.invocation = row.control;
+    }
+    if kind == NativeOpcode.JoinPhi {
+        row.invocation = join_guard;
+        row.extent = convert(usize,width);
+        row.allocation = alternate_producer;
+    }
+    // An earlier visit can take an exit already reached by a later visit.
+    if (kind == NativeOpcode.Conditional || (kind == NativeOpcode.Branch && callback != null)) && *slot != 0 {
+        h.rows.data[*slot-1].invocation = id;
+    }
+    *slot = id;
+    if kind == NativeOpcode.Select {
+        // Keep the other producer's identity for a later predicate change.
+        // Only the condition and the chosen value can wake this occurrence.
+        opcode_arg(h,id,convert(usize,first));
+        opcode_arg(h,id,convert(usize,values[0] != 0 ? second : third));
+        row.operation = convert(usize,values[0] != 0 ? third : second);
+        row.known_arms = convert(u8,values[0]);
+    } else {
+        foreach (var source in &ids) { if source != 0 { opcode_arg(h,id,convert(usize,source)); } }
+    }
     if h.failed { return 0; }
+    if row.kind == TemporalOpcode.Fixed {
+        row.operation = convert(usize,kind);
+        row.previous_effect = h.last_effect; h.last_effect = id;
+        if kind == NativeOpcode.Move {
+            var size = convert(usize,values[2]);
+            if size == 0 { return result; }
+            var to = convert(usize,values[0]); var from = convert(usize,values[1]);
+            var destination = native_range(h,to,size); var source = native_range(h,from,size);
+            if destination == 0 || source == 0 || native_immutable(h,destination) {
+                s.problem = "Native memory transfer outside a live source or writable destination"; return 0;
+            }
+            row.address = to; row.extent = size; row.allocation = destination;
+            native_transfer(s,id,from,to,size,source,destination,false);
+            h.rows.data[id-1].invocation = h.rows.length-id;
+        } else { native_heap_event(s,id,kind,&values[0],result); }
+        return result;
+    }
     if kind == NativeOpcode.Read {
         opcode_arg(h,id,s.length_source);
         if h.failed { return 0; }
-        if !work_vector_push(&h.reads,h.budget,id) { h.failed = true; return 0; }
-        for (var i: usize = 0; i < extent; i++) {
-            var position = s.cursor++;
-            var byte = s.input[position];
-            var producer = opcode_row(h,TemporalOpcode.InputByte,null,convert(u64,byte),position);
-            if h.failed { return 0; }
-            var lane = &h.rows.data[producer-1];
-            lane.operation = id;
-            lane.allocation = allocation;
-            lane.address = address+i;
-            lane.extent = i;
-            if !work_vector_push(&h.input,h.budget,producer) { h.failed = true; return 0; }
-            opcode_binding(h,lane.address,opcode_word(producer));
-            bits(u8*,address)[i] = byte;
+        s.reads++;
+        row.invocation = s.last_read == 0 ? 0 : h.rows.data[s.last_read-1].invocation+1;
+        if extent == 0 && !work_vector_push(&s.other_reads,h.budget,convert(u32,id)) { h.failed = true; return 0; }
+        s.last_read = id;
+        if result < values[2] { s.short_reads++; }
+        // An empty read has no memory footprint. Its address argument
+        // remains observable through the SSA producer on the second edge.
+        if extent == 0 { row.address = 0; }
+        var cell = opcode_byte_slot(h,address);
+        var memory = &h.memory;
+        var fresh = native_insert_fresh_range(h,cell,address,extent);
+        if h.failed { return 0; }
+        row.operation = s.cursor;
+        if extent != 0 {
+            if !work_vector_push(&h.input,h.budget,id) { h.failed = true; return 0; }
         }
+        for (var i: usize = 0; i < extent;) {
+            var count = extent-i < sizeof(u64) ? extent-i : sizeof(u64);
+            var position = s.cursor+i;
+            var word = native_constant_word(bits(usize,s.input+position),count);
+            var producer = opcode_row(h,count == 1 ? TemporalOpcode.InputByte : TemporalOpcode.InputWord,null,word,position);
+            if h.failed { return 0; }
+            var group = &h.rows.data[producer-1];
+            group.operation = id;
+            group.allocation = allocation;
+            group.address = address+i;
+            group.extent = count;
+            if count != 1 { group.first = 0; }
+            for (var j: usize = 0; j < count; j++) {
+                var src = init(TemporalOperand){producer:producer,lane:count == 1 ? TemporalWholeWord : convert(u32,j)};
+                if fresh { memory.data[cell++] = {address:group.address+j,packed_source:opcode_pack_operand(src),version:0}; }
+                else { opcode_bind_byte(h,cell++,group.address+j,src); }
+            }
+            i += count;
+        }
+        if extent != 0 { copy(bits(u8*,address),s.input+s.cursor,extent); }
+        s.cursor += extent;
     }
-    if (kind == NativeOpcode.Load || kind == NativeOpcode.Write) && !native_memory_edges(h,id,address,extent) {
+    if (kind == NativeOpcode.Load || kind == NativeOpcode.Write) && immutable {
+        opcode_arg(h,id,allocation);
+    }
+    if (kind == NativeOpcode.Load || kind == NativeOpcode.Write) && !immutable
+        && !native_memory_edges(h,id,address,extent,kind == NativeOpcode.Write) {
         s.problem = "Native temporal read has an unrecorded byte producer"; return 0;
     }
     if kind == NativeOpcode.Load {
+        row.operation = convert(usize,row.count); // Capacity for this load's contiguous operands.
         var reconstructed: u64 = 0;
-        for (var i: usize = 0; i < extent; i++) {
-            reconstructed |= native_operand_value(h,null,convert(usize,row.first)+1+i) << (8*i);
+        if immutable { reconstructed = native_constant_word(address,extent); }
+        else {
+            for (var i: usize = 0; i < extent; i++) {
+                reconstructed |= native_operand_value(h,null,convert(usize,row.first)+1+i) << (8*i);
+            }
         }
         if reconstructed != observed { s.problem = "Native load differs from its recorded bytes"; return 0; }
     }
-    if kind == NativeOpcode.Store {
+    if kind == NativeOpcode.Store || kind == NativeOpcode.Fill {
+        var cell = opcode_byte_slot(h,address);
         for (var i: usize = 0; i < extent; i++) {
-            opcode_binding(h,address+i,init(TemporalOperand){producer:id,lane:convert(u32,i)});
+            opcode_bind_byte(h,cell++,address+i,init(TemporalOperand){producer:id,lane:kind == NativeOpcode.Fill ? TemporalWholeWord : convert(u32,i)});
+            if h.failed { return 0; }
         }
     }
     if kind == NativeOpcode.Print || kind == NativeOpcode.Write {
-        var effect: NativeEffect = {occurrence:id,stream:kind == NativeOpcode.Print ? 1 : convert(u32,values[0]),..default};
-        if !native_effect_bytes(h,null,id,&effect.bytes) || !work_vector_push(&s.effects,h.budget,effect) {
+        var effect: NativeEffect = {occurrence:id,stream:kind == NativeOpcode.Print ? 1 : convert(u32,values[0]),operand_capacity:row.count,..default};
+        var extends_prefix = kind == NativeOpcode.Write
+            && native_fixed_value(&h.rows.data[convert(usize,first)-1])
+            && native_fixed_value(&h.rows.data[convert(usize,third)-1])
+            && s.fixed_output_prefix == s.effects.length
+            && (s.effects.length == 0 || (s.effects.data[0].stream == effect.stream && s.effects.data[0].bytes.length == extent));
+        var saved: bool;
+        if extends_prefix {
+            effect.bytes.length = extent;
+            saved = extent == 0 || bytes_append(&s.fixed_bytes,bits(u8*,address),extent);
+        } else {
+            saved = kind == NativeOpcode.Print ? native_print_bytes(h,null,id,&effect.bytes)
+                : bytes_append(&effect.bytes,bits(u8*,address),extent);
+        }
+        if !saved || !native_append_effect(s,&effect,extends_prefix) {
             bytes_dispose(&effect.bytes); h.failed = true; return 0;
         }
         row.operation = s.effects.length;
     }
-    if kind == NativeOpcode.Branch && first != 0 { h.control = id; }
+    if (kind == NativeOpcode.Branch || kind == NativeOpcode.Conditional) && first != 0 {
+        var scopes = &s.control_scopes;
+        var join = row.extent;
+        // Successive loop tests can share the same join. Each test still
+        // records the guard controlling that visit, but a single pop
+        // restores the guard from before the loop.
+        if join != 0 && (scopes.length == 0 || scopes.data[scopes.length-1].join != join)
+            && !work_vector_push(scopes,h.budget,init(NativeControlScope){join:join,previous:h.control}) {
+            h.failed = true; return 0;
+        }
+        h.control = id;
+        if kind == NativeOpcode.Branch && callback != null { s.pending_switch = id; }
+    }
+    if kind == NativeOpcode.Return {
+        for (var at = h.live.length; at != 0 && s.stack_depth != 0 && !h.failed;) {
+            var region = h.live.data[--at];
+            if h.rows.data[region.birth-1].operation != NativeStackAllocation { continue; }
+            opcode_death(h,null,region.start,region.size);
+            s.stack_depth--;
+        }
+    }
     return result;
 }
 
 fn native_record(s: NativeOpcodeSession*, entry: function(void,NativeOpcodeSession*), input: u8*, length: usize): bool {
-    if s.history.rows.length != 0 { return false; }
+    if s.history.rows.length != 0 || (input == null && length != 0) { return false; }
+    s.history.fixed_writers = true;
     if s.history.limit == 0 { s.history.limit = ~convert(usize,0); }
     s.length_source = opcode_row(&s.history,TemporalOpcode.StdinObservation,null,convert(u64,length),0);
     s.input = input; s.length = length;
     entry(s);
     s.input = null;
-    return s.problem == null && !s.history.failed;
+    s.recorded_end = s.cursor;
+    // Both vectors can grow during recording. Install borrowed views only
+    // after the final write, when their backing bytes have a stable address.
+    if s.fixed_output_prefix != 0 && s.fixed_bytes.length != 0 {
+        var width = s.effects.data[0].bytes.length;
+        for (var i: usize = 0; i < s.fixed_output_prefix; i++) {
+            s.effects.data[i].bytes.data = s.fixed_bytes.data+i*width;
+        }
+    }
+    if s.pending_switch != 0 && s.problem == null { s.problem = "Compiled switch did not record its successor"; }
+    if s.problem == null && !s.history.failed && s.cursor < length
+        && !bytes_append(&s.unread,input+s.cursor,length-s.cursor) { s.problem = "Cannot retain unread stdin bytes"; }
+    // New paths resolve live inputs through the recorded site directory.
+    work_vector_dispose(&s.empty_heap);
+    work_vector_dispose(&s.control_scopes);
+    if s.problem == null && !s.history.failed && !native_index_input(s) {
+        s.problem = "Cannot retain native stdin intervals";
+    }
+    if s.problem == null && !s.history.failed && !opcode_freeze_versions(&s.history) {
+        s.problem = "Cannot retain native memory versions";
+    }
+    if s.problem != null || s.history.failed {
+        work_vector_dispose(&s.sites);
+        return false;
+    }
+    opcode_trim_recording(&s.history);
+    return true;
 }
 
 struct NativeWriteRange {
@@ -208,23 +1078,1007 @@ struct NativeWriteRange {
     new_length: usize;
 }
 
+struct NativePreparedEffect {
+    occurrence: usize;
+    stream: u32;
+    // A fixed-address write borrows accepted bytes and names its changed
+    // ranges. A formatted write owns its provisional bytes until publication.
+    sparse: bool;
+    immutable: bool;
+    first_range: usize;
+    range_count: usize;
+    old_offset: usize;
+    first_rebound: usize; // Candidate operand for the first newly bound byte.
+    rebound_word_bytes: usize;
+    extent: usize; // New byte count for a sparse write.
+    bytes: ByteBuffer;
+}
+
 struct NativeCandidate {
     owner: NativeOpcodeSession*;
     ticket: u64;
     complete: bool;
+    publication_reserved: bool;
+    stack_changed: bool;
+    fixed_output_prefix: usize;
+    dormant_writes: usize;
+    short_reads: usize;
+    reads: usize;
+    exit: NativeExit;
+    restore_exit: bool;
+    exit_operands: work_vector(NativeExitOperand);
+    exit_inactive: work_vector(usize); // Originally dormant rows in the retired interval, in execution order.
+    joined_values: work_vector(NativeJoinedValue);
+    joins_unordered: bool;
+    observed_end: usize;
+    writer_spans: work_vector(NativeWriterSpan);
+    inserted_writers: work_vector(NativeInsertedWriter);
+    inserted_cursors: work_vector(NativeInsertedCursor);
+    inserted_uses: work_vector(usize);
+    refused_from: usize;
+    refused_to: usize;
+    removed_use_checks: usize;
+    cursor_changed: bool;
     repair: TemporalOpcodeRepair;
-    effects: work_vector(NativeEffect);
+    effects: work_vector(NativePreparedEffect);
     ranges: work_vector(NativeWriteRange);
+    moved_reads: work_vector(NativeReadBinding);
+    read_operands: work_vector(usize); // Packed sources for each moved read of mutable memory.
+    version_probes: usize;
+    join_probes: usize; // Sparse incoming-operand entries examined by the recorder.
+    spare_output: ByteBuffer;
+    unread_offset: usize;
+    unread_removed: usize;
+    unread_insert: ByteBuffer;
+    unread_consumed: usize;
     validated: usize;
+    validated_words: usize;
+    input_seeks: usize; // Initial lookups for contiguous source and destination ranges.
     problem: u8*;
+    problem_offset: usize;
 }
 
+struct NativeReadBinding { occurrence: usize; address: usize; allocation: usize; extent: usize; kept: usize; word_bytes: usize; }
+
 fn native_candidate_close(c: NativeCandidate*): void {
+    work_vector_dispose(&c.writer_spans);
+    work_vector_dispose(&c.inserted_writers);
+    work_vector_dispose(&c.inserted_cursors);
+    work_vector_dispose(&c.inserted_uses);
+    work_vector_dispose(&c.exit_operands);
+    work_vector_dispose(&c.exit_inactive);
+    work_vector_dispose(&c.joined_values);
+    bytes_dispose(&c.unread_insert);
+    bytes_dispose(&c.spare_output);
     foreach (var &effect in &c.effects) { bytes_dispose(&effect.bytes); }
     work_vector_dispose(&c.effects);
     work_vector_dispose(&c.ranges);
+    work_vector_dispose(&c.moved_reads);
+    work_vector_dispose(&c.read_operands);
     opcode_repair_close(&c.repair);
     *c = default;
+}
+
+// The caller has finished inspecting this candidate. Keep its allocations
+// for another ticket on the same session. Each outstanding candidate owns
+// a separate set of buffers, including the previous bytes of an accepted write.
+fn native_prepare_next(s: NativeOpcodeSession*, c: NativeCandidate*, input: u8*, length: usize): bool {
+    return native_recycle(s,c) && native_prepare(s,c,input,length);
+}
+
+fn native_prepare_replacement_next(s: NativeOpcodeSession*, c: NativeCandidate*, base: u64,
+    offset: usize, bytes: u8*, count: usize): bool {
+    return native_recycle(s,c) && native_prepare_replacement(s,c,base,offset,bytes,count);
+}
+
+fn native_recycle(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
+    if c.owner == null { return true; }
+    if c.owner != s { return false; }
+    var edits = c.repair.edits;
+    var dispatched = c.repair.dispatched;
+    var ready = c.repair.ready;
+    var write_edges = c.repair.write_edges;
+    // Rehash inserts in entry order. Removing in reverse order keeps the
+    // probe path to every remaining key live, even after a rejected edit.
+    while edits.entries.length != 0 {
+        var key = edits.entries.data[edits.entries.length-1].id;
+        edits.buckets.data[opcode_edit_bucket(&edits,key)] = 0;
+        edits.entries.length--;
+    }
+    edits.failed = false;
+    c.repair.edits = default;
+    c.repair.dispatched = default;
+    c.repair.ready = default;
+    c.repair.write_edges = default;
+    opcode_repair_close(&c.repair);
+    c.repair = default;
+    dispatched.length = 0;
+    ready.length = 0;
+    write_edges.length = 0;
+    c.repair.write_edges = write_edges;
+    c.repair.ready = ready;
+    c.repair.edits = edits;
+    c.repair.dispatched = dispatched;
+    foreach (var &effect in &c.effects) {
+        if c.spare_output.capacity < effect.bytes.capacity {
+            var smaller = c.spare_output;
+            c.spare_output = effect.bytes;
+            effect.bytes = smaller;
+        }
+        bytes_dispose(&effect.bytes);
+    }
+    c.spare_output.length = 0;
+    c.unread_offset = 0;
+    c.unread_removed = 0;
+    c.unread_insert.length = 0;
+    c.unread_consumed = 0;
+    c.writer_spans.length = 0;
+    c.inserted_writers.length = 0;
+    c.inserted_cursors.length = 0;
+    c.inserted_uses.length = 0;
+    c.cursor_changed = false;
+    c.effects.length = 0;
+    c.ranges.length = 0;
+    c.moved_reads.length = 0;
+    c.read_operands.length = 0;
+    c.exit = default;
+    c.restore_exit = false;
+    c.exit_operands.length = 0;
+    c.exit_inactive.length = 0;
+    c.joined_values.length = 0;
+    c.joins_unordered = false;
+    c.version_probes = 0;
+    c.join_probes = 0;
+    c.complete = false;
+    c.publication_reserved = false;
+    c.stack_changed = false;
+    c.problem = null;
+    c.refused_from = 0;
+    c.refused_to = 0;
+    c.problem_offset = 0;
+    c.validated = 0;
+    c.validated_words = 0;
+    c.removed_use_checks = 0;
+    c.input_seeks = 0;
+    c.owner = null;
+    c.ticket = 0;
+    return true;
+}
+
+fn native_extra_count(s: NativeOpcodeSession*, end: usize): usize {
+    return end <= s.recorded_end ? 0 : 1+(end-s.recorded_end-1)/sizeof(u64);
+}
+
+fn native_extra_operand(offset: usize): TemporalOperand {
+    return {producer:OpcodeExtraInput+offset/sizeof(u64),lane:convert(u32,offset%sizeof(u64))};
+}
+
+// The storage row for a file byte can belong to a different cold read.
+// Order writes by the occurrence which delivered the byte into this
+// allocation. A later store and a later read both supersede that version.
+struct NativeMemorySource { writer: usize; operand: TemporalOperand; }
+fn native_span_operand(s: NativeOpcodeSession*, span: NativeWriterSpan, address: usize): TemporalOperand {
+    var lane = address-span.address;
+    var row = &s.history.rows.data[span.writer-1];
+    if row.kind == TemporalOpcode.Store {
+        return {producer:span.writer,lane:row.operation == convert(usize,NativeOpcode.Fill) ? TemporalWholeWord : convert(u32,lane)};
+    }
+    if row.kind == TemporalOpcode.Fixed {
+        // The cold destination cells partition the move, in byte order.
+        // A relocated move needs one interval, irrespective of its length.
+        var cold = row.address+lane;
+        var lo = span.writer; var hi = lo+row.invocation;
+        while lo+1 < hi {
+            var mid = lo+(hi-lo)/2;
+            if s.history.rows.data[mid].detail <= cold { lo = mid; } else { hi = mid; }
+        }
+        var cell = &s.history.rows.data[lo];
+        return {producer:lo+1,lane:cell.kind == TemporalOpcode.TransferByte ? TemporalWholeWord : convert(u32,cold-cell.detail)};
+    }
+    return native_file_operand(s,span.start+lane);
+}
+fn native_recorded_writer(s: NativeOpcodeSession*, c: NativeCandidate*, frozen: TemporalOperand,
+    before: usize, allocation: usize, address: usize, probes: usize*): NativeMemorySource {
+    var h = &s.history;
+    var op = frozen;
+    var writer: usize = 0;
+    while op.producer != 0 {
+        var row = &h.rows.data[op.producer-1];
+        if row.allocation != allocation { op = default; break; }
+        var input = row.kind == TemporalOpcode.InputWord || row.kind == TemporalOpcode.InputByte;
+        var moved = native_transfer_row(row) && h.rows.data[row.operation-1].operation == convert(usize,NativeOpcode.Move);
+        if !input && !moved && row.kind != TemporalOpcode.Store { writer = op.producer; break; }
+        var owner = input || moved ? row.operation : op.producer;
+        var span = native_span(s,c,owner);
+        if span.allocation == allocation && address >= span.address && address-span.address < span.extent {
+            writer = span.writer;
+            var recorded = &h.rows.data[owner-1];
+            if span.address != recorded.address || (input && span.start != recorded.operation) {
+                op = native_span_operand(s,span,address);
+            }
+            break;
+        }
+        op = opcode_frozen_version(h,address,op.producer,probes);
+    }
+    var accepted = native_span_slot(h,&s.writer_spans,before);
+    var staged = c == null ? 0 : native_span_slot(h,&c.writer_spans,before);
+    while accepted != 0 || staged != 0 {
+        var prior = accepted == 0 ? 0 : s.writer_spans.data[accepted-1].writer;
+        var next = staged == 0 ? 0 : c.writer_spans.data[staged-1].writer;
+        var span: NativeWriterSpan;
+        if !opcode_precedes(h,next,prior) {
+            span = c.writer_spans.data[--staged];
+            if prior == next { accepted--; }
+        } else { span = s.writer_spans.data[--accepted]; }
+        if !opcode_precedes(h,writer,span.writer) { break; }
+        if span.allocation == allocation && address >= span.address && address-span.address < span.extent
+            && !opcode_dormant(&h.rows.data[span.writer-1],c == null ? null : &c.repair,span.writer) {
+            return {span.writer,native_span_operand(s,span,address)};
+        }
+    }
+    if op.producer != 0 { return {writer,op}; }
+    op = native_initial_operand(h,allocation,address);
+    return {op.producer == 0 ? 0 : allocation,op};
+}
+
+fn native_writer(s: NativeOpcodeSession*, c: NativeCandidate*, frozen: TemporalOperand,
+    before: usize, allocation: usize, address: usize, probes: usize*): NativeMemorySource {
+    var reaching = native_recorded_writer(s,c,frozen,before,allocation,address,probes);
+    if c != null {
+        for (var n = c.inserted_writers.length; n != 0; n--) {
+            var store = &c.inserted_writers.data[n-1];
+            if !opcode_precedes(&s.history,store.guard,before) { continue; }
+            if opcode_precedes(&s.history,store.guard,reaching.writer) { break; }
+            var span = &store.span;
+            (*probes)++;
+            if span.allocation == allocation && address >= span.address && address-span.address < span.extent {
+                var offset = address-span.address;
+                var source = store.bytes == null ? native_file_operand(s,span.start+offset)
+                    : init(TemporalOperand){span.writer,convert(u32,offset)};
+                return {span.writer,source};
+            }
+        }
+    }
+    return reaching;
+}
+
+// A write to stdout or stderr reads guest memory just as a load does. Resolve
+// both against the versions preceding the instruction in this invocation.
+fn native_stage_read_address(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, address: usize, extent: usize, kept: usize): u8* {
+    var h = &s.history;
+    var row = &h.rows.data[id-1];
+    var before = native_transfer_row(row) ? row.operation : id;
+    var allocation = extent == 0 ? 0 : opcode_allocation_at(h,address,before,&c.repair.edits);
+    if extent != 0 {
+        if allocation == 0 { return "Changed native access has no registered allocation"; }
+        var birth = &h.rows.data[allocation-1];
+        if extent > convert(usize,birth.value)-(address-birth.detail) {
+            return "Changed native access crosses the end of its allocation";
+        }
+    }
+    var writing = h.rows.data[id-1].kind == TemporalOpcode.Write;
+    var words = native_kept_word_bytes(s,&h.rows.data[id-1],kept);
+    if !work_vector_push(&c.moved_reads,h.budget,init(NativeReadBinding){id,address,allocation,extent,kept,words}) {
+        return "Cannot stage changed native address";
+    }
+    if kept == extent || native_immutable(h,allocation) { return null; }
+    var cell = opcode_frozen_slot(h,address+kept,&c.version_probes);
+    for (var i = kept; i < extent; i++) {
+        var op = opcode_frozen_next(h,&cell,address+i,before,&c.version_probes);
+        var reaching = native_writer(s,c,op,before,allocation,address+i,&c.version_probes);
+        op = reaching.operand;
+        if op.producer == 0 {
+            return "Changed native access has no recorded byte producer in this allocation";
+        }
+        if !work_vector_push(&c.read_operands,h.budget,opcode_pack_operand(op)) { return "Cannot stage native byte producer"; }
+        if writing && words >= kept && i+1-words == sizeof(u64) {
+            var lanes = c.read_operands.data+(c.read_operands.length-sizeof(u64));
+            var base = opcode_unpack_operand(lanes[0]);
+            if base.lane == 0 {
+                var lane: usize = 1;
+                while lane < sizeof(u64) && lanes[lane] == lanes[0]+lane { lane++; }
+                if lane == sizeof(u64) {
+                    lanes[0] = opcode_pack_operand(opcode_word(base.producer));
+                    c.read_operands.length -= sizeof(u64)-1;
+                    words += sizeof(u64);
+                }
+            }
+        }
+    }
+    c.moved_reads.data[c.moved_reads.length-1].word_bytes = words;
+    return null;
+}
+
+fn native_memory_value(h: TemporalOpcodeHistory*, c: NativeCandidate*, op: TemporalOperand): u64 {
+    if op.producer > h.rows.length && op.producer < OpcodeInitialWord {
+        var lo:usize=0; var hi=c.inserted_writers.length;
+        while lo < hi {
+            var mid=lo+(hi-lo)/2;
+            if c.inserted_writers.data[mid].span.writer < op.producer { lo=mid+1; } else { hi=mid; }
+        }
+        if lo >= c.inserted_writers.length || c.inserted_writers.data[lo].span.writer != op.producer { trap("Missing staged store",0); }
+        var store = &c.inserted_writers.data[lo];
+        if op.lane == TemporalWholeWord { return native_constant_word(bits(usize,store.bytes),store.span.extent); }
+        return convert(u64,store.bytes[op.lane]);
+    }
+    return opcode_projection(opcode_candidate_value(h,&c.repair,op.producer),op.lane);
+}
+
+fn native_rebound_byte(h: TemporalOpcodeHistory*, c: NativeCandidate*, slot: usize): u64 {
+    return native_memory_value(h,c,opcode_unpack_operand(c.read_operands.data[slot]));
+}
+
+fn native_transfer_row(row: TemporalOccurrence*): bool {
+    return row.kind == TemporalOpcode.TransferWord || row.kind == TemporalOpcode.TransferByte;
+}
+
+fn native_staged_write_byte(h: TemporalOpcodeHistory*, c: NativeCandidate*, effect: NativePreparedEffect*, index: usize): u8 {
+    var words = effect.rebound_word_bytes;
+    if index < words {
+        var word = native_rebound_byte(h,c,effect.first_rebound+index/sizeof(u64));
+        return convert(u8,(word >> (8*(index%sizeof(u64)))) & 255);
+    }
+    return convert(u8,native_rebound_byte(h,c,effect.first_rebound+native_write_slots(index,words)));
+}
+
+// Only the memory producer changed. Check the actual bytes observed by this
+// write against the replacement producers already staged for publication.
+fn native_same_write_input(h: TemporalOpcodeHistory*, c: NativeCandidate*, input: NativePreparedEffect*, accepted: u8*): bool {
+    var edge = input.first_rebound;
+    var bytes: usize = 0;
+    while bytes < input.rebound_word_bytes {
+        c.repair.edges_checked++;
+        if native_rebound_byte(h,c,edge++) != native_constant_word(bits(usize,accepted+bytes),sizeof(u64)) { return false; }
+        bytes += sizeof(u64);
+    }
+    while bytes < input.extent {
+        c.repair.edges_checked++;
+        if native_rebound_byte(h,c,edge++) != convert(u64,accepted[bytes++]) { return false; }
+    }
+    return true;
+}
+
+fn native_write_kept(h: TemporalOpcodeHistory*, row: TemporalOccurrence*, extent: usize, word_bytes: usize): usize {
+    var previous = row.extent;
+    var kept = previous < extent ? previous : extent;
+    if kept < word_bytes { return kept-kept%sizeof(u64); }
+    // Growing through the next word boundary can rejoin its old partial
+    // tail and the newly exposed lanes into one whole-word subscription.
+    if extent > previous && kept > word_bytes && kept-word_bytes < sizeof(u64) && extent-word_bytes >= sizeof(u64)
+        && !native_immutable(h,row.allocation) {
+        var edge = convert(usize,row.first)+3+word_bytes/sizeof(u64);
+        var base = opcode_edge_operand(h,edge);
+        if base.lane == 0 {
+            var lane: usize = 1;
+            while lane < kept-word_bytes && h.edges.data[edge+lane].packed_operand == opcode_pack_operand(base)+lane { lane++; }
+            if lane == kept-word_bytes { return word_bytes; }
+        }
+    }
+    return kept;
+}
+
+var NativeSelectRebind: u8 = 64;
+
+// A direct edge bypasses the recorded sibling. Leading phis at its join
+// survive and select the incoming definitions from the chosen edge.
+fn native_arm_activity(c: NativeCandidate*, row: TemporalOccurrence*, id: usize, active: bool): void {
+    var r = &c.repair;
+    var flags = opcode_flags(r,id);
+    var toggled = (flags & OpcodeControlToggle) != 0;
+    var already_active = toggled ? row.dormant : !row.dormant;
+    if already_active == active { return; }
+    if row.kind == TemporalOpcode.Lifetime {
+        c.stack_changed = true;
+        opcode_set_flags(r,id,flags ^ OpcodeControlToggle);
+        return;
+    }
+    if toggled {
+        // A reactivated inner predicate can retract its ancestor's tentative
+        // admission before this occurrence reaches the ready queue.
+        opcode_set_flags(r,id,(flags & ~OpcodeControlToggle) | OpcodeValueDirty);
+        if row.dormant { r.created--; } else { r.retired--; }
+    } else {
+        opcode_queue_flags(r,id,OpcodeControlToggle);
+        if row.dormant { r.created++; } else { r.retired++; }
+    }
+    if row.kind == TemporalOpcode.Write || row.kind == TemporalOpcode.Print {
+        if active { c.dormant_writes--; } else { c.dormant_writes++; }
+    }
+}
+
+var NativeJoinRebind: u8 = 128;
+fn native_join_slot(c: NativeCandidate*, joins: work_vector(NativeJoinedValue)*, unordered: bool, id: usize): usize {
+    if !unordered && joins.length != 0 {
+        var last = joins.length-1;
+        c.join_probes++;
+        if joins.data[last].occurrence <= id { return joins.data[last].occurrence == id ? last : joins.length; }
+        var lo: usize = 0; var hi = last;
+        while lo < hi {
+            var mid = lo+(hi-lo)/2;
+            c.join_probes++;
+            if joins.data[mid].occurrence == id { return mid; }
+            if joins.data[mid].occurrence < id { lo = mid+1; } else { hi = mid; }
+        }
+        return joins.length;
+    }
+    for (var i: usize = 0; i < joins.length; i++) {
+        if joins.data[i].occurrence == id { c.join_probes += i+1; return i; }
+    }
+    c.join_probes += joins.length;
+    return joins.length;
+}
+
+fn native_stage_join(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, guard: usize, direct: bool, entry: usize): bool {
+    var h = &s.history;
+    var row = &h.rows.data[id-1];
+    if row.invocation == 0 || opcode_dormant(row,&c.repair,id) { return false; }
+    var phi = opcode_position(h,id);
+    // A join before a shortened loop retains its own incoming producers.
+    if c.exit.guard != 0 && phi >= opcode_position(h,c.exit.guard) { return false; }
+    if s.exit.guard != 0 && phi >= opcode_position(h,s.exit.guard) {
+        // Only the restored interval keeps its original incoming edges. The
+        // continuation after previous_visit may have rebound operands.
+        if !c.restore_exit || opcode_position(h,guard) <= opcode_position(h,s.exit.guard)
+            || opcode_position(h,id) >= opcode_position(h,s.exit.previous_visit) { return false; }
+    }
+    var pending = native_join_slot(c,&c.joined_values,c.joins_unordered,id);
+    if pending != c.joined_values.length {
+        var binding = &c.joined_values.data[pending];
+        if opcode_position(h,guard) < opcode_position(h,binding.first_guard) { binding.first_guard = guard; }
+        return binding.entry == entry;
+    }
+    var slot = native_join_slot(c,&s.joined_values,s.joins_unordered,id);
+    var change: NativeJoinedValue = default;
+    if slot != s.joined_values.length {
+        change = s.joined_values.data[slot];
+        if change.entry != entry { return false; }
+        change.first_guard = opcode_position(h,guard) < opcode_position(h,change.guard) ? guard : change.guard;
+    } else {
+        if !direct || opcode_position(h,row.control) <= opcode_position(h,guard) { return false; }
+        var incoming = &h.rows.data[row.control-1];
+        var old = opcode_edge_operand(h,convert(usize,row.first)).producer;
+        if row.operation != NativeIncomingValue {
+            var deciding = &h.rows.data[row.invocation-1];
+            if incoming.kind != TemporalOpcode.Guard || incoming.address == 0 || deciding.kind != TemporalOpcode.Guard || deciding.address == 0 { return false; }
+            var targets = bits(NativeConditionalTargets*,incoming.address);
+            if convert(usize,incoming.value == 0 ? targets.on_false : targets.on_true) != entry { return false; }
+            var destinations = bits(NativeConditionalTargets*,deciding.address);
+            var direct_selected = convert(usize,deciding.value == 0 ? destinations.on_false : destinations.on_true) == entry;
+            change.direct_source = direct_selected ? old : row.allocation;
+            change.other_source = direct_selected ? row.allocation : old;
+        }
+        change.occurrence = id;
+        change.previous_control = row.control;
+        change.previous = old;
+        change.previous_arm = row.taken_arm;
+        change.first_guard = guard;
+        change.entry = entry;
+    }
+    change.producer = 0;
+    if c.joined_values.length != 0 && c.joined_values.data[c.joined_values.length-1].occurrence > id { c.joins_unordered = true; }
+    if !work_vector_push(&c.joined_values,h.budget,change) { return false; }
+    opcode_queue_flags(&c.repair,id,NativeJoinRebind);
+    return true;
+}
+
+fn native_incoming_producer(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, index: usize): usize {
+    if index == 0 { return s.history.rows.data[guard-1].allocation; }
+    var lo: usize = 0; var hi = s.extra_incoming.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        c.join_probes++;
+        if s.extra_incoming.data[mid].guard < guard { lo = mid+1; } else { hi = mid; }
+    }
+    if index > s.extra_incoming.length-lo { return 0; }
+    var source = &s.extra_incoming.data[lo+index-1];
+    return source.guard == guard ? source.producer : 0;
+}
+
+// All predecessors of this dynamic join have settled. Find the live edge
+// entering its block in this invocation and read its incoming SSA value.
+fn native_resolve_join(s: NativeOpcodeSession*, c: NativeCandidate*, binding: NativeJoinedValue*): bool {
+    var h = &s.history;
+    var r = &c.repair;
+    var row = &h.rows.data[binding.occurrence-1];
+    var first = opcode_position(h,binding.first_guard);
+    for (var pos = opcode_position(h,binding.occurrence); pos > first; pos--) {
+        var id = opcode_at(h,pos-1);
+        var pred = &h.rows.data[id-1];
+        r.inspected++;
+        if pred.kind != TemporalOpcode.Guard || pred.address == 0 || opcode_dormant(pred,r,id) { continue; }
+        var targets = bits(NativeConditionalTargets*,pred.address);
+        var taken = opcode_candidate_value(h,r,id);
+        if convert(usize,taken == 0 ? targets.on_false : targets.on_true) != binding.entry { continue; }
+        if row.operation == NativeIncomingValue {
+            var selects_input = (targets.optional_arm == NativeIncomingOnFalse && taken == 0)
+                || (targets.optional_arm == NativeIncomingOnTrue && taken != 0);
+            var selected = selects_input ? native_incoming_producer(s,c,id,row.detail-binding.entry)
+                : (id == binding.previous_control ? binding.previous : 0);
+            if selected==0 && row.detail<convert(usize,tower_native_entry_count_v1()) {
+                var step=&tower_native_entries_v1()[row.detail];
+                if step.tag!=convert(u32,NativeOpcode.IncomingPhi)+1 { return false; }
+                var input=convert(usize,compiled_phi_input(step,pred.detail));
+                var site=input & ~CompiledLiteralSite;
+                if site==0 || site>s.sites.length { return false; }
+                var definition=s.sites.data[site-1];
+                if definition==0 { return false; }
+                selected=(input & CompiledLiteralSite)!=0 ? definition : native_reaching_site(h,c,definition,id);
+            }
+            if selected == 0 || opcode_dormant(&h.rows.data[selected-1],r,selected) { return false; }
+            binding.producer = selected;
+            binding.guard = id == binding.previous_control ? 0 : id;
+            return true;
+        }
+        var direct = pred.detail == row.extent;
+        if !direct && pred.detail != h.rows.data[binding.previous_control-1].detail { return false; }
+        var definition = direct ? binding.direct_source : binding.other_source;
+        if definition == 0 { return false; }
+        var selected = definition;
+        if h.rows.data[definition-1].kind != TemporalOpcode.Constant {
+            selected = native_reaching_site(h,c,definition,id);
+        }
+        if selected == 0 { return false; }
+        binding.producer = selected;
+        binding.guard = id == row.invocation || id == binding.previous_control ? 0 : id;
+        return true;
+    }
+    return false;
+}
+
+fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, target: u64): bool {
+    var h = &s.history;
+    var decision = &h.rows.data[guard-1];
+    var first = opcode_position(h,guard);
+    var last = opcode_position(h,decision.operation);
+    if decision.known_arms == 0 || last <= first { return false; }
+    // LLVM places the landing phis before the join notification. A direct
+    // exit from an earlier iteration still executes these phis, even though
+    // it retires the later predicate that originally selected their inputs.
+    var entry: usize = 0; var direct = false;
+    if decision.address != 0 {
+        var targets = bits(NativeConditionalTargets*,decision.address);
+        if targets.optional_arm == 1 || targets.optional_arm == 2 {
+            entry = convert(usize,targets.optional_arm == 1 ? targets.on_true : targets.on_false);
+            direct = targets.optional_arm == (target == 0 ? 2 : 1);
+        }
+        if targets.optional_arm == NativeIncomingOnTrue || targets.optional_arm == NativeIncomingOnFalse {
+            var on_true = targets.optional_arm == NativeIncomingOnTrue;
+            entry = convert(usize,on_true ? targets.on_true : targets.on_false);
+            direct = on_true == (target != 0);
+        }
+    }
+    for (var pos = first+1; pos <= last; pos++) {
+        var id = opcode_at(h,pos);
+        var row = &h.rows.data[id-1];
+        c.repair.inspected++;
+        if row.kind == TemporalOpcode.Constant || row.kind == TemporalOpcode.InputWord || row.kind == TemporalOpcode.InputByte { continue; }
+        if entry != 0 && row.kind == TemporalOpcode.Forward && row.operation == NativeIncomingValue && row.extent == entry {
+            if !native_stage_join(s,c,id,guard,direct,entry) { return false; }
+            continue;
+        }
+        if entry != 0 && row.kind == TemporalOpcode.Forward && row.extent == decision.detail && row.invocation != guard
+            && row.detail >= entry && row.detail < decision.extent {
+            if !native_stage_join(s,c,id,guard,direct,entry) { return false; }
+            continue;
+        }
+        if row.kind == TemporalOpcode.Forward && row.extent == decision.detail && row.invocation == guard {
+            if row.allocation == 0 { return false; }
+            opcode_queue_flags(&c.repair,id,NativeSelectRebind);
+            continue;
+        }
+        var stack = row.kind == TemporalOpcode.Lifetime && native_paired_stack_event(h,id,first,last)!=0;
+        var parent_position = opcode_position(h,row.control);
+        if parent_position < first || parent_position >= pos || (row.kind != TemporalOpcode.Print && row.kind != TemporalOpcode.Write
+            && row.kind != TemporalOpcode.ReadCount && row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Select
+            && row.kind != TemporalOpcode.Load && row.kind != TemporalOpcode.Store
+            && row.kind != TemporalOpcode.Forward && !stack
+            && (row.kind != TemporalOpcode.Guard || row.called != null)) { return false; }
+        var active = row.taken_arm == (target != 0);
+        if row.control != guard {
+            var parent = &h.rows.data[row.control-1];
+            // A joined phi executes after either successor of its predicate.
+            var joined = row.kind == TemporalOpcode.Forward && row.extent == parent.detail;
+            active = !opcode_dormant(parent,&c.repair,row.control)
+                && (joined || row.taken_arm == (opcode_candidate_value(h,&c.repair,row.control) != 0));
+        }
+        native_arm_activity(c,row,id,active);
+    }
+    return true;
+}
+
+// The two sparse lists carry accepted and tentative departures from the
+// recorded destination. One candidate owns its changes through publication.
+fn native_span_slot(h: TemporalOpcodeHistory*, spans: work_vector(NativeWriterSpan)*, writer: usize): usize {
+    var lo: usize = 0; var hi = spans.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if opcode_precedes(h,spans.data[mid].writer,writer) { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+fn native_span(s: NativeOpcodeSession*, c: NativeCandidate*, writer: usize): NativeWriterSpan {
+    if c != null {
+        var idx = native_span_slot(&s.history,&c.writer_spans,writer);
+        if idx < c.writer_spans.length && c.writer_spans.data[idx].writer == writer { return c.writer_spans.data[idx]; }
+    }
+    var idx = native_span_slot(&s.history,&s.writer_spans,writer);
+    if idx < s.writer_spans.length && s.writer_spans.data[idx].writer == writer { return s.writer_spans.data[idx]; }
+    var row = &s.history.rows.data[writer-1];
+    var input = row.kind == TemporalOpcode.ReadCount;
+    var count = input ? (c == null ? row.value : opcode_candidate_value(&s.history,&c.repair,writer)) : convert(u64,row.extent);
+    if row.kind == TemporalOpcode.Fixed {
+        count = native_operand_value(&s.history,c == null ? null : &c.repair,convert(usize,row.first)+2);
+    } else { if row.kind == TemporalOpcode.Store && row.operation == convert(usize,NativeOpcode.Fill) {
+        count = native_operand_value(&s.history,c == null ? null : &c.repair,convert(usize,row.first)+2);
+    } }
+    if row.dormant || (c != null && c.repair.retired != 0) {
+        if opcode_dormant(row,c == null ? null : &c.repair,writer) { count = 0; }
+    }
+    return {writer,input ? row.operation : 0,row.address,row.allocation,convert(usize,count)};
+}
+fn native_implicit_span(s: NativeOpcodeSession*, span: NativeWriterSpan): bool {
+    if s.cold_rows != 0 && span.writer > s.cold_rows { return span.extent == 0; }
+    var row = &s.history.rows.data[span.writer-1];
+    return span.extent == 0 || (span.extent <= row.extent && (row.kind != TemporalOpcode.ReadCount || row.operation == span.start)
+        && row.address == span.address && row.allocation == span.allocation);
+}
+fn native_read_count(s: NativeOpcodeSession*): usize {
+    return s.history.input.length+s.other_reads.length;
+}
+
+fn native_other_read_slot(s: NativeOpcodeSession*, ordinal: usize): usize {
+    var lo: usize = 0; var hi = s.other_reads.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        var id = convert(usize,s.other_reads.data[mid]);
+        if s.history.rows.data[id-1].invocation < ordinal { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+// Cold nonempty reads already own the observed file bytes. The second
+// directory supplies just the occurrences missing from that first index.
+fn native_ordered_read(s: NativeOpcodeSession*, ordinal: usize): usize {
+    var cold = &s.history.input;
+    if s.other_reads.length == 0 { return cold.data[ordinal]; }
+    if cold.length == 0 || ordinal > s.history.rows.data[cold.data[cold.length-1]-1].invocation {
+        return convert(usize,s.other_reads.data[ordinal-cold.length]);
+    }
+    var slot = native_other_read_slot(s,ordinal);
+    if slot < s.other_reads.length {
+        var id = convert(usize,s.other_reads.data[slot]);
+        if s.history.rows.data[id-1].invocation == ordinal { return id; }
+    }
+    return cold.data[ordinal-slot];
+}
+fn native_read_rank(s: NativeOpcodeSession*, guard: usize): usize {
+    var lo: usize = 0; var hi = native_read_count(s);
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if opcode_precedes(&s.history,native_ordered_read(s,mid),guard) { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn native_cursor_before(s: NativeOpcodeSession*, c: NativeCandidate*, ordinal: usize, checks: usize*): usize {
+    var inserted: NativeInsertedCursor = default;
+    if c != null {
+        for (var i = c.inserted_cursors.length; i != 0; i--) {
+            if c.inserted_cursors.data[i-1].rank <= ordinal { inserted = c.inserted_cursors.data[i-1]; break; }
+        }
+    }
+    loop {
+        if ordinal == inserted.rank { return inserted.end; }
+        (*checks)++;
+        var read = native_ordered_read(s,--ordinal);
+        var row = &s.history.rows.data[read-1];
+        if opcode_dormant(row,c == null ? null : &c.repair,read) { continue; }
+        var span = native_span(s,c,read);
+        if span.extent != 0 { return span.start+span.extent; }
+    }
+}
+// Count and byte observations of subsequent empty reads often still agree
+// when the cursor moves with EOF. Stop as soon as one read needs new work.
+fn native_queue_following(s: NativeOpcodeSession*, c: NativeCandidate*, ordinal: usize, start: usize): void {
+    var h = &s.history;
+    var length = opcode_candidate_value(h,&c.repair,s.length_source);
+    var remaining = length > convert(u64,start) ? length-convert(u64,start) : 0;
+    for (var i = ordinal; i < native_read_count(s); i++) {
+        var read = native_ordered_read(s,i);
+        var row = &h.rows.data[read-1];
+        c.repair.edges_checked++;
+        if opcode_dormant(row,&c.repair,read) { continue; }
+        var demand = opcode_read_operand(h,&c.repair,convert(usize,row.first)+2);
+        var count = demand < remaining ? demand : remaining;
+        var span = native_span(s,c,read);
+        if count != convert(u64,span.extent) || (count != 0 && start != span.start) { opcode_queue(&c.repair,read); return; }
+        if count != 0 { return; }
+    }
+}
+
+// Both visits are to the same conditional in the inlined module. The SSA
+// definition feeding its successor must dominate that incoming CFG edge.
+// Look up only operands entering the continuation from the bypassed visits.
+fn native_reaching_site(h: TemporalOpcodeHistory*, c: NativeCandidate*, source: usize, before: usize): usize {
+    var definition = &h.rows.data[source-1];
+    for (var pos = opcode_position(h,before); pos != 0; pos--) {
+        var id = opcode_at(h,pos);
+        var row = &h.rows.data[id-1];
+        c.repair.inspected++;
+        if row.kind == definition.kind && row.detail == definition.detail && !opcode_dormant(row,&c.repair,id) { return id; }
+    }
+    return 0;
+}
+
+// A lifetime end on the retained continuation still closes the same
+// stack allocation when its birth precedes the shortened loop.
+fn native_surviving_stack_end(h: TemporalOpcodeHistory*, row: TemporalOccurrence*, guard_position: usize): bool {
+    if row.kind != TemporalOpcode.Lifetime || row.value != 0 || row.count != 1 { return false; }
+    var birth = opcode_edge_operand(h,convert(usize,row.first)).producer;
+    if birth == 0 || birth > h.rows.length || opcode_position(h,birth) >= guard_position { return false; }
+    var allocation = &h.rows.data[birth-1];
+    return allocation.kind == TemporalOpcode.Lifetime && allocation.operation == NativeStackAllocation
+        && allocation.detail == row.detail && allocation.value != 0 && !allocation.dormant;
+}
+
+// A branch can withdraw a stack slot when both events belong to its arm.
+// Different births at the same address remain distinct in the lifetime index.
+fn native_paired_stack_event(h: TemporalOpcodeHistory*, id: usize, first: usize, last: usize): usize {
+    var row=&h.rows.data[id-1];
+    if row.kind!=TemporalOpcode.Lifetime || row.count!=1 { return 0; }
+    var birth=row.value==0 ? opcode_edge_operand(h,convert(usize,row.first)).producer : id;
+    if birth==0 || birth>h.rows.length || opcode_position(h,birth)<=first { return 0; }
+    var allocation=&h.rows.data[birth-1];
+    if allocation.kind!=TemporalOpcode.Lifetime || allocation.operation!=NativeStackAllocation { return 0; }
+    if birth!=id { return birth; }
+    var index=opcode_range_after(h,row.detail);
+    while index!=0 {
+        var range=&h.lifetimes.data[--index];
+        if range.start!=row.detail { break; }
+        if range.size!=convert(usize,row.value) { continue; }
+        var at=opcode_event_slot(h,&range.events,opcode_position(h,id));
+        for (var j=at+1; j<range.events.length; j++) {
+            var end=range.events.data[j];
+            if opcode_position(h,end)>last { break; }
+            var event=&h.rows.data[end-1];
+            if event.value==0 && opcode_edge_operand(h,convert(usize,event.first)).producer==id { return end; }
+        }
+        break;
+    }
+    return 0;
+}
+
+fn native_exit_displaces(h: TemporalOpcodeHistory*, producer: usize, first: usize, stop: usize): bool {
+    if producer == 0 || producer > h.rows.length { return false; }
+    var position = opcode_position(h,producer);
+    return position > first && position <= stop && h.rows.data[producer-1].kind != TemporalOpcode.Constant;
+}
+
+// Select values use their true/false operand numbers. Only the chosen
+// value has a subscription and its physical slot changes on a predicate flip.
+fn native_selected_slot(row: TemporalOccurrence*): usize { return row.known_arms != 0 ? 1 : 2; }
+
+fn native_exit_original(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, slot: usize, op: TemporalOperand): TemporalOperand {
+    foreach (var &prior in &s.exit_operands) {
+        c.repair.edges_checked++;
+        if prior.occurrence == id && prior.slot == slot { return opcode_word(prior.original); }
+    }
+    return op;
+}
+
+fn native_stage_exit_operand(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, slot: usize,
+    op: TemporalOperand, guard: usize, active: bool): bool {
+    var h = &s.history;
+    if h.rows.data[id-1].dormant || op.lane != TemporalWholeWord || opcode_is_recorder(&h.rows.data[op.producer-1]) { return false; }
+    var selected = native_reaching_site(h,c,op.producer,guard);
+    if selected == 0 || !work_vector_push(&c.exit_operands,h.budget,init(NativeExitOperand){id,slot,op.producer,selected}) { return false; }
+    if !active { return true; }
+    var row = &h.rows.data[id-1];
+    // The reaching definition precedes this guard and has settled. Publish
+    // the new subscription even if it delivers the same word. Memory reads
+    // resolve the allocation and byte versions behind their address.
+    if row.kind != TemporalOpcode.Load && row.kind != TemporalOpcode.Write {
+        var physical = row.kind == TemporalOpcode.Select && slot != 0 ? 1 : slot;
+        var accepted = native_operand_value(h,null,convert(usize,row.first)+physical);
+        c.repair.edges_checked++;
+        if accepted == opcode_candidate_value(h,&c.repair,selected) { return true; }
+    }
+    opcode_queue(&c.repair,id);
+    return true;
+}
+
+fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, target: u64): bool {
+    var h = &s.history;
+    var first = opcode_position(h,guard);
+    foreach (var &join in &c.joined_values) {
+        if join.producer == 0 || opcode_position(h,join.occurrence) >= first { return false; }
+    }
+    var visit = h.rows.data[guard-1].invocation;
+    var last: usize = 0;
+    while visit != 0 {
+        var decision = &h.rows.data[visit-1];
+        c.repair.inspected++;
+        if decision.value == target && (!decision.dormant || visit == s.exit.previous_visit
+            || !opcode_dormant(decision,&c.repair,visit)) { last = visit; }
+        visit = decision.invocation;
+    }
+    if last == 0 { return false; }
+    var stop = opcode_position(h,last);
+    if stop <= first { return false; }
+    foreach (var &join in &s.joined_values) {
+        var phi = opcode_position(h,join.occurrence);
+        if phi <= first { continue; }
+        // A nested join retains its incoming edge while the whole interval
+        // is dormant. A join crossing the cut would need a second rebinding.
+        if phi > stop || opcode_position(h,join.guard) <= first
+            || opcode_position(h,join.previous_control) <= first { return false; }
+    }
+    // The root return can close surviving stack allocations after emitting
+    // its result. Each corresponding birth must precede this shortened loop.
+    var result = h.rows.length;
+    while result > stop && native_surviving_stack_end(h,&h.rows.data[opcode_at(h,result)-1],first) {
+        c.repair.inspected++;
+        result--;
+    }
+    if result <= stop || h.rows.data[opcode_at(h,result)-1].kind != TemporalOpcode.Result { return false; }
+    var previous_first = opcode_position(h,s.exit.guard);
+    var previous_stop = opcode_position(h,s.exit.previous_visit);
+    if s.exit.guard != 0 {
+        if last != s.exit.previous_visit || (!c.restore_exit && first >= previous_first) { return false; }
+        c.restore_exit = true;
+    }
+    // The reached continuation keeps its effect slots. An independent
+    // write can survive a shorter loop even when its stream offset moves.
+    for (var pos = stop; pos < h.rows.length; pos++) {
+        var id = opcode_at(h,pos+1);
+        var row = &h.rows.data[id-1];
+        c.repair.inspected++;
+        if row.kind == TemporalOpcode.Constant { continue; }
+        var reads_memory = row.kind == TemporalOpcode.Write || row.kind == TemporalOpcode.Load;
+        var memory_or_effect = reads_memory || row.kind == TemporalOpcode.Store || row.kind == TemporalOpcode.Print
+            || row.kind == TemporalOpcode.ReadCount;
+        // Each delivered input cell names its read occurrence and destination
+        // allocation. A surviving read keeps those identities across the join.
+        var input_cell = row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.InputWord;
+        if input_cell && (native_exit_displaces(h,row.operation,first,stop)
+            || native_exit_displaces(h,row.allocation,first,stop)) { return false; }
+        var control = row.control == s.exit.guard && c.restore_exit ? s.exit.previous_visit : row.control;
+        var control_position = opcode_position(h,control);
+        // A select keeps its unselected producer outside the active edge list.
+        // That producer must still be available on a later predicate flip.
+        var select = row.kind == TemporalOpcode.Select;
+        if select {
+            var other = 3-native_selected_slot(row);
+            var latent = native_exit_original(s,c,id,other,opcode_word(row.operation));
+            if native_exit_displaces(h,latent.producer,first,stop)
+                && !native_stage_exit_operand(s,c,id,other,latent,guard,false) { return false; }
+        }
+        var swaps_join = row.kind == TemporalOpcode.Forward && (opcode_flags(&c.repair,id) & NativeSelectRebind) != 0;
+        if row.kind == TemporalOpcode.Forward && row.allocation != 0 {
+            var latent = swaps_join ? opcode_edge_operand(h,convert(usize,row.first)).producer : row.allocation;
+            if native_exit_displaces(h,latent,first,stop) { return false; }
+        }
+        if (row.dormant && control_position <= stop) || (control != 0 && control_position < stop)
+            || (row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Guard
+                && row.kind != TemporalOpcode.Forward && row.kind != TemporalOpcode.Result && !memory_or_effect && !select && !input_cell
+                && !native_surviving_stack_end(h,row,first)) { return false; }
+        for (var a: u32 = 0; a < row.count; a++) {
+            var edge = convert(usize,row.first+a);
+            var slot = select && a == 1 ? native_selected_slot(row) : convert(usize,a);
+            var op = native_exit_original(s,c,id,slot,opcode_edge_operand(h,edge));
+            if swaps_join { op = opcode_word(row.allocation); }
+            if !native_exit_displaces(h,op.producer,first,stop) { continue; }
+            // A dormant arm can be reached on the next edit. Its recorded
+            // operands must survive even though it has no current subscriptions.
+            if row.dormant { return false; }
+            // Withdrawing the writer queues this byte use. Resolve its
+            // allocation and reaching producer after all earlier visits settle.
+            if reads_memory && convert(usize,a) >= native_memory_prefix(row) { continue; }
+            // A surviving write reads its buffer through the second SSA
+            // operand. Keep the stream, width and ordered effect in place.
+            if memory_or_effect && !(row.kind == TemporalOpcode.Load || (row.kind == TemporalOpcode.Write && slot == 1)) { return false; }
+            if !native_stage_exit_operand(s,c,id,slot,op,guard,true) { return false; }
+        }
+    }
+    // Dormant reads are admissible here when the new path already observed
+    // EOF. Their old bytes have no observation in the accepted input extent.
+    var inactive: usize = 0;
+    for (var pos = first; pos < stop; pos++) {
+        var id = opcode_at(h,pos+1);
+        var row = &h.rows.data[id-1];
+        c.repair.inspected++;
+        if row.kind == TemporalOpcode.Constant { continue; }
+        if row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.InputWord {
+            if row.detail < c.observed_end { return false; }
+            continue;
+        }
+        var in_previous = pos >= previous_first && pos < previous_stop;
+        while inactive < s.exit_inactive.length && opcode_position(h,s.exit_inactive.data[inactive]) < pos+1 { inactive++; }
+        var already_inactive = in_previous ? inactive < s.exit_inactive.length && s.exit_inactive.data[inactive] == id : row.dormant;
+        if already_inactive {
+            // Only a dormant child of a withdrawn guard is independent of the
+            // loop exit. Its own guard can still activate it after restoration.
+            if opcode_position(h,row.control) <= first || !opcode_dormant(row,&c.repair,id)
+                || !work_vector_push(&c.exit_inactive,h.budget,id) { return false; }
+            continue;
+        }
+        if (row.kind == TemporalOpcode.ReadCount && row.operation < c.observed_end)
+            || (row.kind != TemporalOpcode.Guard && row.kind != TemporalOpcode.BackendScalar
+                && row.kind != TemporalOpcode.Forward && row.kind != TemporalOpcode.Select
+                && row.kind != TemporalOpcode.Load && row.kind != TemporalOpcode.Store
+                && row.kind != TemporalOpcode.ReadCount && row.kind != TemporalOpcode.Write && row.kind != TemporalOpcode.Print
+                && native_paired_stack_event(h,id,first,stop)==0) {
+            return false;
+        }
+        native_arm_activity(c,row,id,false);
+    }
+    c.exit = {guard,last,c.restore_exit ? s.exit.last_effect : h.last_effect,h.rows.data[guard-1].value};
+    return true;
+}
+
+fn native_restore_exit(s: NativeOpcodeSession*, c: NativeCandidate*): void {
+    var h = &s.history;
+    c.restore_exit = true;
+    var stop = opcode_position(h,s.exit.previous_visit);
+    var inactive: usize = 0;
+    for (var pos = opcode_position(h,s.exit.guard); pos < stop; pos++) {
+        var id = opcode_at(h,pos+1);
+        if inactive < s.exit_inactive.length && s.exit_inactive.data[inactive] == id { inactive++; continue; }
+        var row = &h.rows.data[id-1];
+        c.repair.inspected++;
+        if !opcode_is_recorder(row) || row.kind == TemporalOpcode.Lifetime { native_arm_activity(c,row,id,true); }
+    }
+    foreach (var &binding in &s.exit_operands) {
+        var row = &h.rows.data[binding.occurrence-1];
+        if row.kind != TemporalOpcode.Select || binding.slot == 0 || binding.slot == native_selected_slot(row) {
+            opcode_queue(&c.repair,binding.occurrence);
+        }
+    }
+}
+
+// A conditional wholly inside the surviving continuation can exchange its
+// arms when the loop exit has no operand rebindings in that interval.
+fn native_arm_after_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, end: usize): bool {
+    var exit = c.exit.guard != 0 ? &c.exit : &s.exit;
+    var h = &s.history;
+    var first = opcode_position(h,guard);
+    if exit.guard == 0 || first <= opcode_position(h,exit.previous_visit) { return false; }
+    var last = opcode_position(h,end);
+    var operands = c.exit.guard != 0 ? &c.exit_operands : &s.exit_operands;
+    foreach (var &binding in operands) {
+        var consumer = opcode_position(h,binding.occurrence);
+        c.repair.edges_checked++;
+        if consumer > first && consumer <= last { return false; }
+    }
+    return true;
+}
+
+fn native_exit_argument(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, slot: usize, alternate: usize): u64 {
+    foreach (var &binding in &c.exit_operands) {
+        if binding.occurrence == id && binding.slot == slot { return opcode_candidate_value(&s.history,&c.repair,binding.selected); }
+    }
+    if alternate != 0 { return opcode_candidate_value(&s.history,&c.repair,alternate); }
+    if c.restore_exit {
+        foreach (var &binding in &s.exit_operands) {
+            if binding.occurrence == id && binding.slot == slot { return opcode_candidate_value(&s.history,&c.repair,binding.original); }
+        }
+    }
+    var row = &s.history.rows.data[id-1];
+    if row.kind == TemporalOpcode.Select && slot != 0 {
+        if slot != native_selected_slot(row) { return opcode_candidate_value(&s.history,&c.repair,row.operation); }
+        slot = 1;
+    }
+    return opcode_read_operand(&s.history,&c.repair,convert(usize,row.first)+slot);
+}
+
+// The recorded cells partition the original destination. A shorter copy may
+// stop inside a word or withdraw whole cells. Their identities survive undo.
+fn native_move_width(h: TemporalOpcodeHistory*, operation: usize, id: usize, size: usize): usize {
+    var move = &h.rows.data[operation-1];
+    var start = h.rows.data[id-1].detail-move.address;
+    if size <= start { return 0; }
+    var end = id == operation+move.invocation ? move.extent : h.rows.data[id].detail-move.address;
+    return (size < end ? size : end)-start;
 }
 
 // Slot zero always points into the candidate, not into accepted history.
@@ -243,8 +2097,9 @@ fn native_repair_one(entry: void*, site: usize, inputs: u64*): u64 {
     return result;
 }
 
-fn native_batchable(row: TemporalOccurrence*): bool {
-    return row.kind == TemporalOpcode.BackendScalar && row.called != null;
+fn native_batchable(c: NativeCandidate*, row: TemporalOccurrence*): bool {
+    return row.kind == TemporalOpcode.BackendScalar && row.called != null && !row.dormant
+        && c.exit.guard == 0 && !c.restore_exit && c.repair.retired == 0;
 }
 
 fn native_bind_block(batch: NativeRepairBatch*, id: usize): u32 {
@@ -271,7 +2126,7 @@ export fn tower_native_next_repair_v2(batch: NativeRepairBatch*): u32 {
     opcode_change(h,r,batch.occurrence,batch.result);
     if r.pending == 0 || r.queue_failed || r.edits.failed { return 0; }
     var id = opcode_first_ready(h,r);
-    if id == 0 || !native_batchable(&h.rows.data[id-1]) { return 0; }
+    if id == 0 || !native_batchable(c,&h.rows.data[id-1]) { return 0; }
     opcode_next_ready(h,r); r.inspected++; r.pending--;
     return native_bind_block(batch,id);
 }
@@ -280,46 +2135,321 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
     var r = &c.repair;
     var h = &s.history;
     var row = &h.rows.data[id-1];
-    var first = convert(usize,row.first);
     var value = row.value;
-    if row.kind == TemporalOpcode.Select {
-        var condition = opcode_read_operand(h,r,first);
-        var selected = first + (condition != 0 ? convert(usize,1) : convert(usize,2));
-        if condition == native_operand_value(h,null,first)
-            && opcode_read_operand(h,r,selected) == native_operand_value(h,null,selected) { return null; }
-    }
-    if !work_vector_push(&r.dispatched,h.budget,id) { return "Cannot retain native dispatch receipt"; }
-    var args: u64[3] = default;
-    for (var i: usize = 0; i < convert(usize,row.count) && i < convert(usize,NativeOpcodeOperands); i++) {
-        args[i] = opcode_read_operand(h,r,first+i);
-    }
-    if row.kind == TemporalOpcode.Guard {
-        if args[0] != value { return "Changed native branch requires a new path"; }
-    }
-    if row.kind == TemporalOpcode.ReadCount && (args[0] != 0 || args[1] != convert(u64,row.address)
-        || args[2] != native_operand_value(h,null,first+2)) {
-        return "Changed native read arguments require a new read observation";
-    }
-    if row.called != null {
-        if row.kind == TemporalOpcode.Load {
-            if args[0] != convert(u64,row.address) { return "Changed native load address requires new byte versions"; }
-            args[1] = 0;
-            for (var i: usize = 0; i < row.extent; i++) {
-                args[1] |= opcode_read_operand(h,r,first+1+i) << (8*i);
+    if (row.dormant || r.retired != 0) && opcode_dormant(row,r,id) {
+        if !row.dormant && row.kind == TemporalOpcode.ReadCount {
+            var old = native_span(s,null,id);
+            var start = native_cursor_before(s,c,row.invocation,&c.repair.edges_checked);
+            if old.extent != 0 {
+                if !native_stage_span(s,c,old,init(NativeWriterSpan){writer:id,start:start,..default}) { return c.problem; }
+                c.cursor_changed = true;
+            }
+            // A read that saw EOF can retire with an outstanding cursor change.
+            // The next active reader inherits the same unread bytes.
+            native_queue_following(s,c,row.invocation+1,start);
+            c.reads--;
+            if row.value < native_operand_value(h,null,convert(usize,row.first)+2) { c.short_reads--; }
+        }
+        if !row.dormant && row.kind == TemporalOpcode.Store {
+            var old = native_span(s,null,id);
+            if !native_stage_span(s,c,old,init(NativeWriterSpan){writer:id,..default}) { return c.problem; }
+        }
+        if !row.dormant && (row.kind == TemporalOpcode.Write || row.kind == TemporalOpcode.Print) {
+            var effect = &s.effects.data[row.operation-1];
+            if !work_vector_push(&c.effects,h.budget,init(NativePreparedEffect){occurrence:id,stream:effect.stream,..default}) {
+                return "Cannot stage retired native write";
             }
         }
-        if row.kind == TemporalOpcode.Store && args[1] != convert(u64,row.address) {
-            return "Changed native store address requires a new binding";
+        return null;
+    }
+    if native_transfer_row(row) {
+        if r.dispatched.length == 0 || r.dispatched.data[r.dispatched.length-1] != row.operation {
+            if !work_vector_push(&r.dispatched,h.budget,row.operation) { return "Cannot retain native transfer receipt"; }
+        }
+        var source = c.read_operands.length;
+        var rebind = (opcode_flags(r,id) & OpcodeMemoryDirty) != 0;
+        var address = row.address;
+        var width = row.extent;
+        var immutable = false;
+        if rebind {
+            var move = &h.rows.data[row.operation-1];
+            if move.operation == convert(usize,NativeOpcode.Move) {
+                var args = convert(usize,move.first);
+                address = convert(usize,opcode_read_operand(h,r,args+1))+(row.detail-move.address);
+                width = native_move_width(h,row.operation,id,convert(usize,opcode_read_operand(h,r,args+2)));
+            }
+            var error = native_stage_read_address(s,c,id,address,width,0);
+            if error != null { return error; }
+            immutable = native_immutable(h,c.moved_reads.data[c.moved_reads.length-1].allocation);
+        }
+        var value: u64 = 0;
+        if immutable { value = native_constant_word(address,width); }
+        else { if !rebind && row.count == 1 {
+            value = opcode_read_operand(h,r,convert(usize,row.first));
+            if width < sizeof(u64) { value &= (convert(u64,1) << (8*width))-1; }
+        } else {
+            for (var i: usize = 0; i < width; i++) {
+                var byte = rebind ? native_rebound_byte(h,c,source+i) : opcode_read_operand(h,r,convert(usize,row.first)+i);
+                value |= byte << (8*i);
+            }
+        } }
+        opcode_change(h,r,id,value);
+        return null;
+    }
+    if row.kind == TemporalOpcode.Fixed {
+        if row.operation != convert(usize,NativeOpcode.Move) { return "Changed native allocation requires new lifetime bindings"; }
+        var args = convert(usize,row.first);
+        var count = opcode_read_operand(h,r,args+2);
+        if count > convert(u64,row.extent) { return "Changed native move requires new destination cells"; }
+        if !work_vector_push(&r.dispatched,h.budget,id) { return "Cannot retain native transfer receipt"; }
+        var old = native_span(s,null,id);
+        var destination = convert(usize,opcode_read_operand(h,r,args));
+        if destination != old.address || count != convert(u64,old.extent) {
+            var allocation: usize = 0;
+            if count != 0 {
+                allocation = opcode_allocation_at(h,destination,id,&c.repair.edits);
+                if allocation == 0 || native_immutable(h,allocation) { return "Changed native move has no writable allocation"; }
+                var birth = &h.rows.data[allocation-1];
+                if count > birth.value-convert(u64,destination-birth.detail) { return "Changed native move crosses its allocation"; }
+            }
+            var next: NativeWriterSpan = {writer:id,address:destination,allocation:allocation,extent:convert(usize,count),..default};
+            if !native_stage_span(s,c,old,next) { return c.problem; }
+        }
+        var from = convert(usize,opcode_read_operand(h,r,args+1));
+        var moved = from != convert(usize,native_operand_value(h,null,args+1));
+        if !moved && count == convert(u64,old.extent) { return null; }
+        if count != 0 {
+            var source = opcode_allocation_at(h,from,id,&c.repair.edits);
+            if source == 0 { return "Changed native move has no live source"; }
+            var birth = &h.rows.data[source-1];
+            if count > birth.value-convert(u64,from-birth.detail) { return "Changed native move crosses its source allocation"; }
+        }
+        for (var i = id; i < id+row.invocation; i++) {
+            var cell = &h.rows.data[i];
+            var width = native_move_width(h,id,i+1,convert(usize,count));
+            if width != cell.extent || (width != 0 && moved) { opcode_queue_flags(r,i+1,OpcodeMemoryDirty); }
+        }
+        return null;
+    }
+    var args: u64[3] = default;
+    var boundary = c.restore_exit ? s.exit.previous_visit : c.exit.previous_visit;
+    var remapped = boundary != 0 && opcode_position(h,id) > opcode_position(h,boundary);
+    if row.kind == TemporalOpcode.Forward && (opcode_flags(r,id) & NativeJoinRebind) != 0 {
+        var slot = native_join_slot(c,&c.joined_values,c.joins_unordered,id);
+        if slot == c.joined_values.length { return "Missing incoming operand at native control join"; }
+        var binding = &c.joined_values.data[slot];
+        if !binding.inserted && !native_resolve_join(s,c,binding) { return "Could not resolve the selected incoming native operand"; }
+        args[0] = binding.inserted ? binding.incoming_value : opcode_candidate_value(h,r,binding.producer);
+        r.edges_checked++;
+        if args[0] == row.value { return null; }
+    } else { if row.kind == TemporalOpcode.Select {
+        var edge = convert(usize,row.first);
+        args[0] = remapped ? native_exit_argument(s,c,id,0,0) : opcode_read_operand(h,r,edge);
+        var active: usize = args[0] != 0 ? 1 : 2;
+        var flip = active != native_selected_slot(row);
+        args[active] = remapped ? native_exit_argument(s,c,id,active,0)
+            : (flip ? opcode_candidate_value(h,r,row.operation) : opcode_read_operand(h,r,edge+1));
+        // A restored producer can itself be reactivated and change. Its
+        // current word becomes known here, after the earlier visits settle.
+        // The restored edge is published even when the guest thunk is reused.
+        if c.restore_exit && remapped && !flip && !row.dormant {
+            r.edges_checked++;
+            if args[active] == native_operand_value(h,null,edge+1) { return null; }
+        }
+        if flip { opcode_set_flags(r,id,opcode_flags(r,id) | NativeSelectRebind); }
+    } else {
+        var arguments = row.kind == TemporalOpcode.Load ? 1 : convert(usize,NativeOpcodeOperands);
+        var alternate = row.kind == TemporalOpcode.Forward && (opcode_flags(r,id) & NativeSelectRebind) != 0 ? row.allocation : 0;
+        for (var i: usize = 0; i < convert(usize,row.count) && i < arguments; i++) {
+            var edge = convert(usize,row.first)+i;
+            args[i] = remapped || alternate != 0 ? native_exit_argument(s,c,id,i,alternate) : opcode_read_operand(h,r,edge);
+        }
+    } }
+    if row.kind != TemporalOpcode.Write && !work_vector_push(&r.dispatched,h.budget,id) { return "Cannot retain native dispatch receipt"; }
+    if row.kind == TemporalOpcode.Forward {
+        value = args[0];
+    }
+    if row.kind == TemporalOpcode.Guard {
+        var target = args[0];
+        if row.called != null {
+            target = native_repair_one(row.called,row.detail,&args[0]);
+        }
+        var reached = target == value;
+        if !reached {
+            if row.address != 0 {
+                var destinations = bits(NativeConditionalTargets*,row.address);
+                if destinations.optional_arm == (target == 0 ? NativeTrapOnFalse : NativeTrapOnTrue) {
+                    var trap = bits(NativeConditionalTrap*,row.address);
+                    c.problem_offset = trap.offset;
+                    return trap.message;
+                }
+            }
+            if s.exit.guard == id { native_restore_exit(s,c); reached = true; }
+            else { if row.known_arms != 0 && opcode_position(h,row.operation) > opcode_position(h,id) {
+                var first = opcode_position(h,id);
+                var last = opcode_position(h,row.operation);
+                var accepted_exit = opcode_position(h,s.exit.guard);
+                if c.exit.guard == 0 && !c.restore_exit && first < accepted_exit && last >= opcode_position(h,s.exit.previous_visit) {
+                    native_restore_exit(s,c);
+                }
+                if (c.exit.guard == 0 && (s.exit.guard == 0 || c.restore_exit || last < accepted_exit))
+                    || native_arm_after_exit(s,c,id,row.operation) {
+                    reached = native_toggle_arm(s,c,id,target);
+                }
+            } else { if c.exit.guard == 0 && (row.address != 0 || row.called != null) { reached = native_choose_exit(s,c,id,target); } } }
+        }
+        if !reached {
+            if row.address != 0 {
+                var targets = bits(NativeConditionalTargets*,row.address);
+                c.refused_from = convert(usize,value == 0 ? targets.on_false : targets.on_true);
+                c.refused_to = convert(usize,target == 0 ? targets.on_false : targets.on_true);
+            } else { if row.called != null {
+                c.refused_from = convert(usize,value); c.refused_to = convert(usize,target);
+            } }
+            return "Changed native branch requires a new path";
+        }
+        value = target;
+    }
+    if row.kind == TemporalOpcode.ReadCount {
+        if args[0] != 0 { return "Native temporal read requires stdin"; }
+        var length = opcode_candidate_value(h,r,s.length_source);
+        var start = native_cursor_before(s,c,row.invocation,&c.repair.edges_checked);
+        var remaining = length > convert(u64,start) ? length-convert(u64,start) : 0;
+        var count = args[2] < remaining ? args[2] : remaining;
+        var end = start+convert(usize,count);
+        var old = native_span(s,null,id);
+        var next: NativeWriterSpan = {writer:id,start:start,address:convert(usize,args[1]),extent:convert(usize,count),..default};
+        if next.extent != 0 {
+            next.allocation = old.extent != 0 && old.address == next.address ? old.allocation : opcode_allocation_at(h,next.address,id,&c.repair.edits);
+            if next.allocation == 0 || native_immutable(h,next.allocation) { return "Changed native read has no writable allocation"; }
+            var birth = &h.rows.data[next.allocation-1];
+            if next.extent > convert(usize,birth.value)-(next.address-birth.detail) { return "Growing native read exceeds its writable allocation"; }
+            if !native_observe_to(s,c,end) { return c.problem; }
+        }
+        if !native_stage_span(s,c,old,next) { return c.problem; }
+        var previous = native_operand_value(h,null,convert(usize,row.first)+2);
+        if row.dormant {
+            c.reads++;
+            if count < args[2] { c.short_reads++; }
+        } else {
+            if previous <= value && count < args[2] { c.short_reads++; }
+            if args[2] <= count && value < previous { c.short_reads--; }
+        }
+        value = count;
+        if old.extent != next.extent || (next.extent != 0 && next.start != old.start) {
+            c.cursor_changed = true;
+            native_queue_following(s,c,row.invocation+1,end);
+        } else { if count == remaining || (value < previous && end < convert(usize,length)) {
+            native_queue_following(s,c,row.invocation+1,end);
+        } }
+    }
+    if row.kind == TemporalOpcode.Store && row.operation == convert(usize,NativeOpcode.Fill) {
+        var old = native_span(s,null,id);
+        var dest = convert(usize,args[0]);
+        var size = convert(usize,args[2]);
+        if old.address != dest || old.extent != size {
+            var next: NativeWriterSpan = {writer:id,address:dest,extent:size,..default};
+            if size != 0 {
+                next.allocation = opcode_allocation_at(h,dest,id,&c.repair.edits);
+                if next.allocation == 0 || native_immutable(h,next.allocation) { return "Changed native fill has no writable allocation"; }
+                var birth = &h.rows.data[next.allocation-1];
+                if size > convert(usize,birth.value)-(dest-birth.detail) { return "Changed native fill crosses its allocation"; }
+            }
+            if !native_stage_span(s,c,old,next) { return c.problem; }
+        }
+        value = args[1];
+    }
+    if row.called != null && row.kind != TemporalOpcode.Guard {
+        if row.kind == TemporalOpcode.Load {
+            var address = convert(usize,args[0]);
+            var moved = row.dormant || address != row.address || (opcode_flags(r,id) & OpcodeMemoryDirty) != 0;
+            var first = c.read_operands.length;
+            var allocation = row.allocation;
+            if moved {
+                var error = native_stage_read_address(s,c,id,address,row.extent,0);
+                if error != null { return error; }
+                allocation = c.moved_reads.data[c.moved_reads.length-1].allocation;
+            }
+            if native_immutable(h,allocation) {
+                args[1] = native_constant_word(address,row.extent);
+            } else {
+                args[1] = 0;
+                for (var i: usize = 0; i < row.extent; i++) {
+                    var byte = moved ? native_rebound_byte(h,c,first+i) : opcode_read_operand(h,r,convert(usize,row.first)+1+i);
+                    args[1] |= byte << (8*i);
+                }
+            }
+        }
+        if row.kind == TemporalOpcode.Store {
+            var old = native_span(s,null,id);
+            var address = convert(usize,args[1]);
+            if old.address != address || old.extent != row.extent {
+                var allocation = opcode_allocation_at(h,address,id,&c.repair.edits);
+                if allocation == 0 || native_immutable(h,allocation) { return "Changed native store has no writable allocation"; }
+                var birth = &h.rows.data[allocation-1];
+                if row.extent > convert(usize,birth.value)-(address-birth.detail) { return "Changed native store crosses its allocation"; }
+                var next: NativeWriterSpan = {writer:id,address:address,allocation:allocation,extent:row.extent,..default};
+                if !native_stage_span(s,c,old,next) { return c.problem; }
+            }
         }
         value = native_repair_one(row.called,row.detail,&args[0]);
     }
     if row.kind == TemporalOpcode.Print || row.kind == TemporalOpcode.Write {
         var current = &s.effects.data[row.operation-1];
-        if row.kind == TemporalOpcode.Write && ((args[0] != 1 && args[0] != 2) || args[1] != convert(u64,row.address)
-            || args[2] != convert(u64,row.extent)) { return "Changed native write range requires new byte versions"; }
-        var stream = row.kind == TemporalOpcode.Write ? convert(u32,args[0]) : current.stream;
-        var effect: NativeEffect = {occurrence:id,stream:stream,..default};
-        if !native_effect_bytes(h,r,id,&effect.bytes) || !work_vector_push(&c.effects,h.budget,effect) {
+        var writing = row.kind == TemporalOpcode.Write;
+        if writing && args[0] != 1 && args[0] != 2 { return "Native temporal write requires stdout or stderr"; }
+        if writing && args[2] > convert(u64,OpcodeEdgeLimit-3) { return "Native write exceeds the operand index"; }
+        var extent = convert(usize,args[2]);
+        if writing { value = args[2]; }
+        var stream = writing ? convert(u32,args[0]) : current.stream;
+        if id <= s.last_borrowed_write && (extent != row.extent || stream != current.stream) {
+            return "Native fixed write changed its stream or width on the recorded path";
+        }
+        var moved = writing && (row.dormant || args[1] != convert(u64,row.address));
+        var change = opcode_edit_find(&r.edits,id);
+        if writing && (change.flags & OpcodeMemoryDirty) != 0 && convert(usize,change.memory_offset) < extent { moved = true; }
+        var first = c.read_operands.length;
+        // Shrinking through a word replaces its surviving lanes with byte
+        // edges. Each preceding complete word keeps its original edge.
+        var word_bytes = native_write_word_bytes(h,row);
+        var kept: usize = moved || !writing ? 0 : native_write_kept(h,row,extent,word_bytes);
+        var allocation = row.allocation;
+        var rebound_words: usize = 0;
+        if writing && (moved || extent != row.extent) {
+            var error = native_stage_read_address(s,c,id,convert(usize,args[1]),extent,kept);
+            if error != null { return error; }
+            var binding = &c.moved_reads.data[c.moved_reads.length-1];
+            allocation = binding.allocation;
+            if binding.word_bytes > kept { rebound_words = binding.word_bytes-kept; }
+        }
+        // A reinstated fixed write already has a destination slice. Its new
+        // bytes are available from the newly bound producers until accept.
+        var reinstated = row.dormant && id <= s.last_borrowed_write && args[1] == convert(u64,row.address);
+        var effect: NativePreparedEffect = {occurrence:id,stream:stream,extent:extent,first_rebound:first,
+            rebound_word_bytes:rebound_words,sparse:writing && (!moved || reinstated) && stream == current.stream,immutable:native_immutable(h,allocation),..default};
+        if writing {
+            if moved && !row.dormant && !effect.immutable && allocation == row.allocation
+                && args[1] == convert(u64,row.address) && extent == current.bytes.length && stream == current.stream
+                && native_same_write_input(h,c,&effect,current.bytes.data) { return null; }
+            if !work_vector_push(&r.dispatched,h.budget,id) { return "Cannot retain native write dispatch"; }
+        }
+        if !effect.sparse {
+            effect.bytes = c.spare_output;
+            c.spare_output = default;
+            if writing {
+                if !bytes_reserve(&effect.bytes,extent) { bytes_dispose(&effect.bytes); return "Cannot stage native write bytes"; }
+                effect.bytes.length = extent;
+                if native_immutable(h,allocation) {
+                    copy(effect.bytes.data,bits(u8*,convert(usize,args[1])),extent);
+                } else {
+                    for (var i: usize = 0; i < extent; i++) {
+                        effect.bytes.data[i] = i < kept ? native_write_byte(h,r,convert(usize,row.first)+3,word_bytes,i)
+                            : native_staged_write_byte(h,c,&effect,i-kept);
+                    }
+                }
+            } else { if !native_print_bytes(h,r,id,&effect.bytes) { bytes_dispose(&effect.bytes); return "Cannot stage native output"; } }
+        }
+        if !work_vector_push(&c.effects,h.budget,effect) {
             bytes_dispose(&effect.bytes); return "Cannot stage native effect bytes";
         }
     }
@@ -327,123 +2457,1047 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
     return null;
 }
 
+fn native_mark_write(s: NativeOpcodeSession*, c: NativeCandidate*, effect: NativePreparedEffect*,
+    previous: usize, position: usize, size: usize): bool {
+    var last = effect.range_count == 0 ? null : &c.ranges.data[c.ranges.length-1];
+    if last != null && last.old_start+last.old_length == previous {
+        last.old_length += size; last.new_length += size;
+        return true;
+    }
+    if !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){occurrence:effect.occurrence,
+        stream:effect.stream,old_start:previous,old_length:size,new_start:position,new_length:size}) { return false; }
+    effect.range_count++;
+    return true;
+}
+
 // Coordinates belong to each ordered stream. Compare only writes dispatched
 // by this candidate. A shifted but reusable write creates no new mark.
 fn native_ranges(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
-    var old_offset: usize[2] = default;
-    var new_offset: usize[2] = default;
-    var at: usize = 0;
-    foreach (var &old in &s.effects) {
-        if at == c.effects.length { break; }
-        var next = &c.effects.data[at];
+    var replaced: usize[2] = default;
+    var staged: usize[2] = default;
+    c.fixed_output_prefix = s.fixed_output_prefix;
+    opcode_sort_write_edges(&c.repair);
+    foreach (var &next in &c.effects) {
+        var slot = s.history.rows.data[next.occurrence-1].operation;
+        var old = &s.effects.data[slot-1];
+        var length = next.sparse ? next.extent : next.bytes.length;
+        if slot <= c.fixed_output_prefix && length != old.bytes.length { c.fixed_output_prefix = slot-1; }
         var stream = old.stream-1;
-        var size = old.bytes.length;
-        if old.occurrence == next.occurrence {
-            at++;
-            size = next.bytes.length;
-            if old.stream != next.stream {
-                var target = next.stream-1;
-                if old.bytes.length != 0 && !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
-                    occurrence:old.occurrence,stream:old.stream,old_start:old_offset[stream],old_length:old.bytes.length,
-                    new_start:new_offset[stream],..default}) { return false; }
-                if size != 0 && !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
-                    occurrence:old.occurrence,stream:next.stream,old_start:old_offset[target],
-                    new_start:new_offset[target],new_length:size,..default}) { return false; }
-                old_offset[stream] += old.bytes.length;
-                new_offset[target] += size;
-                continue;
-            }
-            var common = size < old.bytes.length ? size : old.bytes.length;
-            var i: usize = 0;
-            while i < common {
-                var start = i;
-                while i < common && old.bytes.data[i] != next.bytes.data[i] { i++; }
-                if i > start && !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
-                    occurrence:old.occurrence,stream:old.stream,old_start:old_offset[stream]+start,old_length:i-start,
-                    new_start:new_offset[stream]+start,new_length:i-start}) { return false; }
-                if i < common { i++; }
-            }
-            if size != old.bytes.length && !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
-                occurrence:old.occurrence,stream:old.stream,old_start:old_offset[stream]+common,old_length:old.bytes.length-common,
-                new_start:new_offset[stream]+common,new_length:size-common}) { return false; }
+        var offset = native_effect_offset(s,old);
+        var position = offset-replaced[stream]+staged[stream];
+        if next.stream != old.stream {
+            var dest = next.stream-1;
+            var previous = native_stream_offset(s,old.occurrence,next.stream);
+            if old.bytes.length != 0 && !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
+                occurrence:old.occurrence,stream:old.stream,old_start:offset,old_length:old.bytes.length,new_start:position,new_length:0}) { return false; }
+            if next.bytes.length != 0 && !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
+                occurrence:old.occurrence,stream:next.stream,old_start:previous,old_length:0,
+                new_start:previous-replaced[dest]+staged[dest],new_length:next.bytes.length}) { return false; }
+            replaced[stream] += old.bytes.length; staged[dest] += next.bytes.length;
+            continue;
         }
-        old_offset[stream] += old.bytes.length;
-        new_offset[stream] += size;
+        if next.sparse {
+            var row = &s.history.rows.data[next.occurrence-1];
+            var first = convert(usize,row.first)+3;
+            next.first_range = c.ranges.length;
+            next.old_offset = offset;
+            var edges = &c.repair.write_edges;
+            var word_bytes = native_write_word_bytes(&s.history,row);
+            var checked = native_immutable(&s.history,row.allocation) ? edges.length : opcode_first_write_edge(&c.repair,first);
+            for (var j = checked; j < edges.length; j++) {
+                var edge = edges.data[j];
+                var slot = convert(usize,edge)-first;
+                var whole = slot < word_bytes/sizeof(u64);
+                var lane = whole ? slot*sizeof(u64) : word_bytes+(slot-word_bytes/sizeof(u64));
+                if lane >= old.bytes.length || lane >= next.extent { break; }
+                if j != 0 && edges.data[j-1] == edge { continue; }
+                var value = opcode_read_operand(&s.history,&c.repair,convert(usize,edge));
+                var end = lane+(whole ? sizeof(u64) : 1);
+                if whole && end <= next.extent {
+                    var difference = native_constant_word(bits(usize,old.bytes.data+lane),sizeof(u64)) ^ value;
+                    if difference == 0 { continue; }
+                    // An XOR lane equal to zero denotes an unchanged byte.
+                    var lane_ones = ~convert(u64,0)/255;
+                    if ((difference-lane_ones) & ~difference & (lane_ones << 7)) == 0 {
+                        if !native_mark_write(s,c,next,offset+lane,position+lane,sizeof(u64)) { return false; }
+                        continue;
+                    }
+                }
+                while lane < end && lane < next.extent {
+                    var different = old.bytes.data[lane] != convert(u8,value & 255);
+                    value >>= 8;
+                    if different && !native_mark_write(s,c,next,offset+lane,position+lane,1) { return false; }
+                    lane++;
+                }
+            }
+            if next.extent != old.bytes.length {
+                var common = next.extent < old.bytes.length ? next.extent : old.bytes.length;
+                if !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
+                    occurrence:old.occurrence,stream:old.stream,old_start:offset+common,old_length:old.bytes.length-common,
+                    new_start:position+common,new_length:next.extent-common}) { return false; }
+                next.range_count++;
+                replaced[stream] += old.bytes.length;
+                staged[stream] += next.extent;
+            }
+            continue;
+        }
+        var size = next.bytes.length;
+        var common = size < old.bytes.length ? size : old.bytes.length;
+        var i: usize = 0;
+        while i < common {
+            var start = i;
+            while i < common && old.bytes.data[i] != next.bytes.data[i] { i++; }
+            if i > start && !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
+                occurrence:old.occurrence,stream:old.stream,old_start:offset+start,old_length:i-start,
+                new_start:position+start,new_length:i-start}) { return false; }
+            if i < common { i++; }
+        }
+        if size != old.bytes.length && !work_vector_push(&c.ranges,s.history.budget,init(NativeWriteRange){
+            occurrence:old.occurrence,stream:old.stream,old_start:offset+common,old_length:old.bytes.length-common,
+            new_start:position+common,new_length:size-common}) { return false; }
+        replaced[stream] += old.bytes.length;
+        staged[stream] += size;
     }
-    return at == c.effects.length;
+    return true;
 }
 
 // Only changed observed lanes seed the shared reverse-use graph. Fixed-shape
 // refusal and caller cancellation discard all staged values and effect bytes.
-fn native_prepare(s: NativeOpcodeSession*, c: NativeCandidate*, input: u8*, length: usize): bool {
+fn native_begin_candidate(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
     var h = &s.history;
     if s.problem != null || h.failed || h.rows.length == 0 || c.owner != null || s.ticket == ~convert(u64,0) { return false; }
     c.owner = s;
+    c.dormant_writes = s.dormant_writes;
+    c.short_reads = s.short_reads;
+    c.reads = s.reads;
+    c.observed_end = s.cursor;
+    if h.input_page_count > opcode_input_page_count(h.extra_words) { opcode_trim_input_pages(h); }
     c.ticket = ++s.ticket;
-    var cursor: usize = 0;
-    foreach (var id in &h.reads) {
-        var row = &h.rows.data[id-1];
-        var requested = convert(usize,native_operand_value(h,null,convert(usize,row.first)+2));
-        var count = length-cursor;
-        if count > requested { count = requested; }
-        if count != row.extent { c.problem = "Changed native read extent requires new byte producers"; return false; }
-        cursor += count;
-    }
-    var changed = convert(u64,length) != h.rows.data[s.length_source-1].value;
-    foreach (var id in &h.input) {
-        var row = &h.rows.data[id-1];
-        c.validated++;
-        changed ||= row.value != convert(u64,input[row.detail]);
-    }
-    if !changed { c.complete = true; return true; }
     opcode_repair_open(h,&c.repair);
-    opcode_change(h,&c.repair,s.length_source,convert(u64,length));
-    foreach (var id in &h.input) {
-        var row = &h.rows.data[id-1];
-        opcode_change(h,&c.repair,id,convert(u64,input[row.detail]));
+    c.repair.track_write_bytes = true;
+    return true;
+}
+
+// A file length is observable only at a crossed read boundary. Select the
+// earliest changed count, then follow cursor dependencies in execution order.
+fn native_stage_input_length(s: NativeOpcodeSession*, c: NativeCandidate*, length: usize): bool {
+    var h = &s.history;
+    if convert(u64,length) == h.rows.data[s.length_source-1].value { return true; }
+    var edit = opcode_edit_touch(&c.repair.edits,s.length_source);
+    if edit == null { c.problem = "Cannot stage native input length"; return false; }
+    edit.value = convert(u64,length);
+    edit.changed = true;
+    if length < s.cursor { c.observed_end = length; }
+    if length < s.cursor || (length > s.cursor && s.short_reads != 0) {
+        var first = native_read_count(s);
+        var boundary = length < s.cursor ? length : s.cursor;
+        for (var i = native_read_count(s); i != 0;) {
+            var read = native_ordered_read(s,--i);
+            var row = &h.rows.data[read-1];
+            c.repair.edges_checked++;
+            if row.dormant { continue; }
+            var span = native_span(s,null,read);
+            if span.extent != 0 && span.start+span.extent < boundary { break; }
+            first = i;
+            if span.extent != 0 && span.start < boundary { break; }
+        }
+        // A full read ending exactly at the old EOF consumes the same bytes.
+        // Skip it before testing the next reader against the new boundary.
+        var start = native_cursor_before(s,null,first,&c.repair.edges_checked);
+        for (var i = first; i < native_read_count(s); i++) {
+            var read = native_ordered_read(s,i);
+            var row = &h.rows.data[read-1];
+            if row.dormant { continue; }
+            var available = length > start ? length-start : 0;
+            var demand = native_operand_value(h,null,convert(usize,row.first)+2);
+            var count = demand < convert(u64,available) ? demand : convert(u64,available);
+            if count != row.value { opcode_queue(&c.repair,read); break; }
+            start += convert(usize,count);
+        }
     }
+    return true;
+}
+
+var NativeInputMinBlockShift: u32 = 5;
+
+// Freeze only the nonempty intervals. Empty reads keep their SSA and effect
+// occurrences but supply no bytes. The directory never needs more entries
+// than the number of nonempty reads, even after a very large first read.
+fn native_index_input(s: NativeOpcodeSession*): bool {
+    var h = &s.history;
+    if h.input.length <= 2 { return true; }
+    var shift = NativeInputMinBlockShift;
+    while ((s.cursor-1) >> shift) >= h.input.length { shift++; }
+    var blocks = ((s.cursor-1) >> shift)+1;
+    if blocks == 1 { return true; }
+    if h.input.length-1 > OpcodeEdgeLimit || !work_vector_reserve(&s.input_blocks,h.budget,blocks) { return false; }
+    var slot: usize = 0;
+    for (var at:usize=0; at<blocks; at++) {
+        var boundary = at << shift;
+        while slot+1 < h.input.length && h.rows.data[h.input.data[slot+1]-1].operation <= boundary { slot++; }
+        s.input_blocks.data[at] = convert(u32,slot);
+    }
+    s.input_blocks.length = blocks;
+    s.input_block_shift = shift;
+    return true;
+}
+
+// All groups for one read immediately follow its occurrence. Empty reads
+// have no input interval and never take part in byte lookup.
+fn native_input_read_slot(s: NativeOpcodeSession*, position: usize): usize {
+    var h = &s.history;
+    var slot: usize = 0;
+    var end = h.input.length;
+    if s.input_blocks.length != 0 {
+        var block = position >> s.input_block_shift;
+        slot = convert(usize,s.input_blocks.data[block]);
+        if block+1 < s.input_blocks.length { end = convert(usize,s.input_blocks.data[block+1])+1; }
+    }
+    // A coarse block may contain a dense cluster of one-byte observations.
+    // Seek inside this one block without walking all those read occurrences.
+    while end-slot > 1 {
+        var mid = slot+(end-slot)/2;
+        if h.rows.data[h.input.data[mid]-1].operation <= position { slot = mid; }
+        else { end = mid; }
+    }
+    return slot;
+}
+
+fn native_input_operand(s: NativeOpcodeSession*, position: usize): TemporalOperand {
+    if position >= s.cursor { return default; }
+    return native_file_operand(s,position);
+}
+fn native_file_operand(s: NativeOpcodeSession*, position: usize): TemporalOperand {
+    if position >= s.recorded_end { return native_extra_operand(position-s.recorded_end); }
+    var h = &s.history;
+    var read_id = h.input.data[native_input_read_slot(s,position)];
+    var read = &h.rows.data[read_id-1];
+    var offset = position-read.operation;
+    var id = read_id+1+offset/sizeof(u64);
+    return {producer:id,lane:h.rows.data[id-1].kind == TemporalOpcode.InputWord ? convert(u32,offset % sizeof(u64)) : TemporalWholeWord};
+}
+
+// Byte positions in one splice range increase consecutively. Between reads,
+// the next nonempty read is already adjacent in the input directory.
+struct NativeInputWalk { next_slot: usize; read: usize; begin: usize; end: usize; }
+fn native_walk_group(s: NativeOpcodeSession*, c: NativeCandidate*, walk: NativeInputWalk*, position: usize): usize {
+    if position >= walk.end {
+        if walk.read == 0 {
+            walk.next_slot = native_input_read_slot(s,position);
+            c.input_seeks++;
+        }
+        walk.read = s.history.input.data[walk.next_slot++];
+        var row = &s.history.rows.data[walk.read-1];
+        walk.begin = row.operation;
+        walk.end = walk.begin+row.extent;
+    }
+    return walk.read+1+(position-walk.begin)/sizeof(u64);
+}
+
+struct NativeInputSlice { id: usize; lane: usize; count: usize; value: u64; }
+fn native_input_slice(s: NativeOpcodeSession*, c: NativeCandidate*, walk: NativeInputWalk*, position: usize): NativeInputSlice {
+    if position < s.recorded_end {
+        var id = native_walk_group(s,c,walk,position);
+        var row = &s.history.rows.data[id-1];
+        var lane = position-row.detail;
+        return {id,lane,row.extent-lane,row.value};
+    }
+    var op = native_extra_operand(position-s.recorded_end);
+    var lane = convert(usize,op.lane);
+    var value = op.producer-OpcodeExtraInput < s.history.extra_words ? opcode_stored_value(&s.history,op.producer) : 0;
+    return {op.producer,lane,sizeof(u64)-lane,value};
+}
+
+fn native_stage_word(s: NativeOpcodeSession*, c: NativeCandidate*, slice: NativeInputSlice*, word: u64): void {
+    if slice.id >= OpcodeExtraInput && slice.id-OpcodeExtraInput >= s.history.extra_words {
+        var edit = opcode_edit_touch(&c.repair.edits,slice.id);
+        if edit != null { edit.value = word; edit.changed = true; }
+    } else {
+        if word != slice.value { opcode_change(&s.history,&c.repair,slice.id,word); }
+    }
+}
+
+fn native_prepare(s: NativeOpcodeSession*, c: NativeCandidate*, input: u8*, length: usize): bool {
+    if (length != 0 && input == null) || !native_begin_candidate(s,c) || !native_stage_input_length(s,c,length) { return false; }
+    var h = &s.history;
+    foreach (var read_id in &h.input) {
+        var read = &h.rows.data[read_id-1];
+        if read.operation >= c.observed_end { break; }
+        var id = read_id+1;
+        for (var i: usize = 0; i < read.extent && read.operation+i < c.observed_end; id++) {
+            var group = &h.rows.data[id-1];
+            var take = c.observed_end-group.detail;
+            if take > group.extent { take = group.extent; }
+            var word = group.value;
+            copy(&word,input+group.detail,take);
+            if word != group.value { opcode_change(h,&c.repair,id,word); }
+            c.validated += take;
+            c.validated_words++;
+            i += group.extent;
+        }
+    }
+    var walk: NativeInputWalk = default;
+    for (var pos = s.recorded_end; pos < c.observed_end;) {
+        var slice = native_input_slice(s,c,&walk,pos);
+        var take = c.observed_end-pos < slice.count ? c.observed_end-pos : slice.count;
+        var word = slice.value;
+        copy(&word,input+pos,take);
+        native_stage_word(s,c,&slice,word);
+        c.validated += take; c.validated_words++;
+        pos += take;
+    }
+    var tail = length-c.observed_end;
+    if tail != s.unread.length || (tail != 0 && bytes_compare(s.unread.data,tail,input+c.observed_end,tail) != 0) {
+        c.unread_removed = s.unread.length;
+        if tail != 0 && !bytes_append(&c.unread_insert,input+c.observed_end,tail) {
+            c.problem = "Cannot stage unread stdin image"; return false;
+        }
+    }
+    return native_repair_ready(s,c);
+}
+
+// The accepted input is immutable until publication. Copy from the old
+// producer even if another group in this candidate has staged new bytes.
+fn native_copy_accepted(s: NativeOpcodeSession*, c: NativeCandidate*, source: NativeInputWalk*,
+    position: usize, dest: u8*, count: usize): void {
+    while count != 0 && position < s.cursor {
+        var slice = native_input_slice(s,c,source,position);
+        var take = slice.count;
+        if take > s.cursor-position { take = s.cursor-position; }
+        if take > count { take = count; }
+        copy(dest,bits(u8*,&slice.value)+slice.lane,take);
+        position += take;
+        dest += take;
+        count -= take;
+    }
+    if count != 0 { copy(dest,s.unread.data+(position-s.cursor),count); }
+}
+
+fn native_stage_splice_words(s: NativeOpcodeSession*, c: NativeCandidate*, offset: usize,
+    old_suffix: usize, new_suffix: usize, inserted: u8*, source: NativeInputWalk*): void {
+    var end = c.observed_end;
+    if old_suffix == new_suffix && new_suffix < end { end = new_suffix; }
+    var dest: NativeInputWalk = default;
+    for (var pos = offset; pos < end;) {
+        var slice = native_input_slice(s,c,&dest,pos);
+        var take = slice.count;
+        if take > end-pos { take = end-pos; }
+        var word = slice.value;
+        var target = bits(u8*,&word)+slice.lane;
+        var prefix: usize = 0;
+        if pos < new_suffix {
+            prefix = new_suffix-pos < take ? new_suffix-pos : take;
+            if prefix == 1 { *target = inserted[pos-offset]; }
+            else { copy(target,inserted+(pos-offset),prefix); }
+        }
+        if prefix < take {
+            native_copy_accepted(s,c,source,old_suffix+(pos+prefix-new_suffix),target+prefix,take-prefix);
+        }
+        native_stage_word(s,c,&slice,word);
+        c.validated += take;
+        c.validated_words++;
+        pos += take;
+    }
+}
+
+// Split the edited file at the last observed byte. The unchanged suffix
+// stays in the accepted buffer until publication. Only inserted bytes and
+// old observations displaced across the split need candidate storage.
+fn native_prepare_splice(s: NativeOpcodeSession*, c: NativeCandidate*, base: u64,
+    offset: usize, removed: usize, bytes: u8*, count: usize): bool {
+    if s.length_source == 0 || base != s.accepted_ticket || (bytes == null && count != 0) { return false; }
+    var h = &s.history;
+    var length = convert(usize,h.rows.data[s.length_source-1].value);
+    if offset > length || removed > length-offset || count > ~convert(usize,0)-(length-removed)
+        || !native_begin_candidate(s,c) { return false; }
+    if count != removed {
+        if !native_stage_input_length(s,c,length-removed+count) { return false; }
+    }
+    var old_suffix = offset+removed;
+    var new_suffix = offset+count;
+    var cursor = s.cursor;
+    var source: NativeInputWalk = default;
+    native_stage_splice_words(s,c,offset,old_suffix,new_suffix,bytes,&source);
+    if c.observed_end != cursor {
+        // The revised observations reach EOF. A previously unread suffix
+        // can disappear when a deletion crosses that boundary.
+        c.unread_removed = s.unread.length;
+        return native_repair_ready(s,c);
+    }
+    if count == removed && new_suffix <= cursor { return native_repair_ready(s,c); }
+    var tail_start = offset > cursor ? offset : cursor;
+    c.unread_offset = tail_start-cursor;
+    if new_suffix > tail_start && !bytes_append(&c.unread_insert,bytes+(tail_start-offset),new_suffix-tail_start) {
+        c.problem = "Cannot stage inserted stdin bytes"; return false;
+    }
+    // First old suffix byte that remains unread after this edit.
+    var kept = old_suffix + (new_suffix < cursor ? cursor-new_suffix : 0);
+    if kept < cursor {
+        var displaced = cursor-kept;
+        var size = c.unread_insert.length+displaced;
+        if !bytes_reserve(&c.unread_insert,size) {
+            c.problem = "Cannot stage displaced stdin bytes"; return false;
+        }
+        native_copy_accepted(s,c,&source,kept,c.unread_insert.data+c.unread_insert.length,displaced);
+        c.unread_insert.length = size;
+        kept = cursor;
+    }
+    c.unread_removed = kept-tail_start;
+    return native_repair_ready(s,c);
+}
+
+fn native_prepare_replacement(s: NativeOpcodeSession*, c: NativeCandidate*, base: u64,
+    offset: usize, bytes: u8*, count: usize): bool {
+    return native_prepare_splice(s,c,base,offset,count,bytes,count);
+}
+
+// Schedule only consumers of the overwritten version whose observed memory
+// intersects the new footprint. SSA uses of the same producer stay intact.
+fn native_queue_memory_users(s: NativeOpcodeSession*, c: NativeCandidate*, head: u32,
+    read: usize, address: usize, size: usize): bool {
+    var h = &s.history;
+    while head != 0 {
+        var edge = &h.edges.data[convert(usize,head)-1];
+        var row = &h.rows.data[edge.consumer-1];
+        var index = convert(usize,head)-1;
+        head = edge.next;
+        c.removed_use_checks++;
+        if !opcode_precedes(h,read,edge.consumer) || row.dormant { continue; }
+        var offset = address > row.address ? address-row.address : 0;
+        if offset >= row.extent || (row.address > address && row.address-address >= size) { continue; }
+        var transfer = native_transfer_row(row);
+        if transfer && !opcode_precedes(h,read,row.operation) { continue; } // Moves observe sources before writing any destination.
+        if !transfer && row.kind != TemporalOpcode.Write && row.kind != TemporalOpcode.Load { continue; }
+        var first = convert(usize,row.first)+native_memory_prefix(row);
+        if index < first { continue; }
+        var slot = index-first;
+        var word_bytes = native_write_word_bytes(h,row);
+        if transfer && row.count == 1 && row.kind == TemporalOpcode.TransferWord { word_bytes = sizeof(u64); }
+        var packed = slot < word_bytes/sizeof(u64);
+        var start = packed ? slot*sizeof(u64) : word_bytes+(slot-word_bytes/sizeof(u64));
+        var width: usize = packed ? sizeof(u64) : 1;
+        if offset >= start+width || (start > offset && row.address+start-address >= size) { continue; }
+        if start > offset { offset = start; }
+        var old = opcode_edit_find(&c.repair.edits,edge.consumer);
+        if old != null && (old.flags & OpcodeMemoryDirty) != 0 && convert(usize,old.memory_offset) <= offset { continue; }
+        opcode_queue_flags(&c.repair,edge.consumer,OpcodeMemoryDirty);
+        var edit = opcode_edit_find(&c.repair.edits,edge.consumer);
+        if edit == null { c.problem = "Cannot queue changed native memory binding"; return false; }
+        edit.memory_offset = convert(u32,offset);
+    }
+    return true;
+}
+
+// Consumers still subscribe to the accepted producer until publication.
+// Reinstating a store or growing a read can cover that producer again.
+fn native_queue_covered_users(s: NativeOpcodeSession*, c: NativeCandidate*, writer: usize, allocation: usize,
+    address: usize, count: usize): bool {
+    var h = &s.history;
+    var cell = opcode_frozen_slot(h,address,&c.version_probes);
+    var producer: usize = 0;
+    var first: usize = 0;
+    for (var i: usize = 0; i < count; i++) {
+        var before = opcode_frozen_next(h,&cell,address+i,writer,&c.version_probes);
+        var op = native_writer(s,null,before,writer,allocation,address+i,&c.version_probes).operand;
+        if op.producer != producer {
+            if producer != 0 && !native_queue_memory_users(s,c,*opcode_user_head(h,opcode_word(producer)),writer,address+first,i-first) {
+                return false;
+            }
+            first = i;
+            producer = op.producer;
+        }
+        if op.producer == 0 { continue; }
+        if op.lane == TemporalWholeWord { continue; }
+        var lanes = op.producer >= OpcodeExtraInput;
+        if op.producer < OpcodeInitialWord {
+            var row = &h.rows.data[op.producer-1];
+            lanes = row.kind == TemporalOpcode.TransferWord || (row.kind == TemporalOpcode.InputWord && row.first != 0);
+        }
+        if lanes && !native_queue_memory_users(s,c,*opcode_user_head(h,op),writer,address+i,1) { return false; }
+    }
+    return producer == 0 || native_queue_memory_users(s,c,*opcode_user_head(h,opcode_word(producer)),writer,address+first,count-first);
+}
+
+// Rebind subscribers of the former write and of the versions which the
+// new write covers. A shared prefix with identical provenance stays reusable.
+fn native_stage_span(s: NativeOpcodeSession*, c: NativeCandidate*, old: NativeWriterSpan, next: NativeWriterSpan): bool {
+    var common: usize = 0;
+    if old.start == next.start && old.address == next.address && old.allocation == next.allocation {
+        common = old.extent < next.extent ? old.extent : next.extent;
+        if old.extent == next.extent { return true; }
+    }
+    if old.extent == 0 && next.extent == 0 { return true; }
+    var slot = native_span_slot(&s.history,&s.writer_spans,old.writer);
+    var explicit = slot < s.writer_spans.length && s.writer_spans.data[slot].writer == old.writer;
+    if (explicit || !native_implicit_span(s,next)) && !work_vector_push(&c.writer_spans,s.history.budget,next) {
+        c.problem = "Cannot retain changed native writer interval"; return false;
+    }
+    var owner = &s.history.rows.data[old.writer-1];
+    if owner.kind == TemporalOpcode.Fixed {
+        for (var i = old.writer; i < old.writer+owner.invocation; i++) {
+            var cell = &s.history.rows.data[i];
+            var offset = cell.detail-owner.address;
+            if offset >= old.extent || offset+cell.extent <= common { continue; }
+            var unchanged = offset < common ? common-offset : 0;
+            var address = old.address+offset;
+            var users = *opcode_user_head(&s.history,opcode_word(i+1));
+            if !native_queue_memory_users(s,c,users,old.writer,address+unchanged,cell.extent-unchanged) { return false; }
+            if cell.kind == TemporalOpcode.TransferWord {
+                for (var lane = unchanged; lane < cell.extent; lane++) {
+                    var op: TemporalOperand = {producer:i+1,lane:convert(u32,lane)};
+                    if !native_queue_memory_users(s,c,*opcode_user_head(&s.history,op),old.writer,address+lane,1) { return false; }
+                }
+            }
+        }
+    } else { if owner.kind == TemporalOpcode.Store {
+        if old.extent > common && !native_queue_memory_users(s,c,owner.users,
+            old.writer,old.address+common,old.extent-common) { return false; }
+    } else { if !native_queue_withdrawn_input(s,c,old,common) { return false; } } }
+    return next.extent == common || native_queue_covered_users(s,c,next.writer,next.allocation,next.address+common,next.extent-common);
+}
+fn native_queue_withdrawn_input(s: NativeOpcodeSession*, c: NativeCandidate*, old: NativeWriterSpan, common: usize): bool {
+    var walk: NativeInputWalk = default;
+    for (var i = common; i < old.extent;) {
+        var slice = native_input_slice(s,c,&walk,old.start+i);
+        var take = old.extent-i < slice.count ? old.extent-i : slice.count;
+        var whole = *opcode_user_head(&s.history,opcode_word(slice.id));
+        if !native_queue_memory_users(s,c,whole,old.writer,old.address+i,take) { return false; }
+        var lanes = slice.id >= OpcodeExtraInput;
+        if !lanes {
+            var row = &s.history.rows.data[slice.id-1];
+            lanes = row.kind == TemporalOpcode.InputWord && row.first != 0;
+        }
+        if lanes {
+            for (var j: usize = 0; j < take; j++) {
+                var op: TemporalOperand = {producer:slice.id,lane:convert(u32,slice.lane+j)};
+                if !native_queue_memory_users(s,c,*opcode_user_head(&s.history,op),old.writer,old.address+i+j,1) { return false; }
+            }
+        }
+        i += take;
+    }
+    return true;
+}
+
+fn native_observe_to(s: NativeOpcodeSession*, c: NativeCandidate*, end: usize): bool {
+    var begin = c.observed_end;
+    if end <= begin { return true; }
+    var words = native_extra_count(s,end);
+    if words > OpcodeExtraInput || words > s.history.limit-s.history.rows.length-s.history.initial_words.length {
+        c.problem = "Native input growth exceeds the history occurrence limit"; return false;
+    }
+    var available = s.unread.length-c.unread_removed+c.unread_insert.length;
+    if end-begin > available-c.unread_consumed { c.problem = "Missing bytes for changed native read"; return false; }
+    c.observed_end = end;
+    var walk: NativeInputWalk = default;
+    for (var position = begin; position < end;) {
+        var slice = native_input_slice(s,c,&walk,position);
+        var take = end-position < slice.count ? end-position : slice.count;
+        var word = slice.value;
+        if slice.lane != 0 {
+            var prior = opcode_edit_find(&c.repair.edits,slice.id);
+            if prior != null { word = prior.value; }
+        }
+        native_copy_unread(s,c,c.unread_consumed+(position-begin),bits(u8*,&word)+slice.lane,take);
+        native_stage_word(s,c,&slice,word);
+        c.validated += take; c.validated_words++;
+        position += take;
+    }
+    c.unread_consumed += end-begin;
+    return true;
+}
+
+// The tentative unread file consists of the accepted prefix, replacement
+// bytes and accepted suffix. Reads can cross either splice boundary.
+fn native_copy_unread(s: NativeOpcodeSession*, c: NativeCandidate*, position: usize, dest: u8*, count: usize): void {
+    if position < c.unread_offset {
+        var size = c.unread_offset-position;
+        if size > count { size = count; }
+        copy(dest,s.unread.data+position,size);
+        count -= size; position += size; dest += size;
+    }
+    if count == 0 { return; }
+    var offset = position-c.unread_offset;
+    if offset < c.unread_insert.length {
+        var size = c.unread_insert.length-offset;
+        if size > count { size = count; }
+        copy(dest,c.unread_insert.data+offset,size);
+        count -= size; offset += size; dest += size;
+    }
+    if count != 0 { copy(dest,s.unread.data+c.unread_offset+c.unread_removed+(offset-c.unread_insert.length),count); }
+}
+
+// Move the observed/unread boundary while preserving the pending file edit.
+// The suffix beyond its two boundaries stays in the accepted buffer.
+fn native_rebase_unread(s: NativeOpcodeSession*, c: NativeCandidate*, begin: usize, end: usize): bool {
+    var consumed = c.unread_consumed;
+    var old_prefix = c.unread_offset;
+    var prefix = consumed < old_prefix ? old_prefix-consumed : 0;
+    var skipped = consumed > old_prefix ? consumed-old_prefix : 0;
+    var replaced = c.unread_insert.length;
+    var kept = skipped < replaced ? replaced-skipped : 0;
+    var restored = end-begin;
+    var size = restored+prefix+kept;
+    if !bytes_reserve(&c.unread_insert,size) { c.problem = "Cannot retain bytes released by a native read"; return false; }
+    if kept != 0 && restored+prefix != skipped {
+        copy(c.unread_insert.data+restored+prefix,c.unread_insert.data+skipped,kept);
+    }
+    if prefix != 0 { copy(c.unread_insert.data+restored,s.unread.data+consumed,prefix); }
+    var walk: NativeInputWalk = default;
+    for (var pos = begin; pos < end;) {
+        var slice = native_input_slice(s,c,&walk,pos);
+        var size = end-pos < slice.count ? end-pos : slice.count;
+        var edit = opcode_edit_find(&c.repair.edits,slice.id);
+        var word = edit != null && edit.changed ? edit.value : slice.value;
+        copy(c.unread_insert.data+(pos-begin),bits(u8*,&word)+slice.lane,size);
+        pos += size;
+    }
+    c.unread_insert.length = size;
+    c.unread_removed += old_prefix+(skipped > replaced ? skipped-replaced : 0);
+    c.unread_offset = 0;
+    c.unread_consumed = 0;
+    return true;
+}
+
+fn native_repair_ready(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
+    var h = &s.history;
     while c.repair.pending != 0 {
         if c.repair.queue_failed || c.repair.edits.failed { c.problem = "Cannot reserve native ready occurrences"; return false; }
-        var id = opcode_next_ready(h,&c.repair);
-        if id == 0 { c.problem = "Missing ready native operand"; return false; }
+        var position = opcode_next_ready(h, &c.repair);
+        if position == 0 { c.problem = "Missing ready native operand"; return false; }
         c.repair.inspected++;
         c.repair.pending--;
-        var row = &h.rows.data[id-1];
-        if native_batchable(row) {
+        var row = &h.rows.data[position-1];
+        if native_batchable(c,row) {
             var batch: NativeRepairBatch = {candidate:c,..default};
-            var site = native_bind_block(&batch,id);
+            var site = native_bind_block(&batch,position);
             if site != 0 {
                 var execute = bits(function(void,u32,void**,NativeRepairBatch*),row.called);
                 execute(site,&batch.slots[0],&batch);
             }
-        } else { c.problem = native_dispatch(s,c,id); }
-        if c.problem != null { return false; }
+        } else { c.problem = native_dispatch(s,c,position); }
+        if c.problem != null {
+            c.repair.cursor = position;
+            return false;
+        }
     }
-    if c.repair.edits.failed || c.repair.queue_failed { c.problem = "Cannot retain native operand changes"; return false; }
+    if c.repair.queue_failed || c.repair.edits.failed { c.problem = "Cannot reserve native ready occurrences"; return false; }
+    if c.cursor_changed {
+        var end = native_cursor_before(s,c,native_read_count(s),&c.repair.edges_checked);
+        if end < c.observed_end {
+            if !native_rebase_unread(s,c,end,c.observed_end) { return false; }
+            c.observed_end = end;
+        }
+    }
+    if c.unread_consumed != 0 && !native_rebase_unread(s,c,0,0) { return false; }
     if !native_ranges(s,c) { c.problem = "Cannot stage native write ranges"; return false; }
     c.complete = c.repair.pending == 0;
     return c.complete;
 }
 
-fn native_accept(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
-    if !c.complete || c.owner != s || c.ticket != s.ticket { return false; }
+// Growing a memory read may move its contiguous operands. Only this occurrence's
+// reverse links move. Later shrink/grow cycles reuse its high-water capacity.
+fn native_operand_capacity(old: usize, needed: usize, variable_extent: bool): usize {
+    if needed <= old { return old; }
+    if variable_extent && old <= OpcodeEdgeLimit/2 && old*2 > needed { return old*2; }
+    return needed;
+}
+
+fn native_kept_word_bytes(s: NativeOpcodeSession*, row: TemporalOccurrence*, kept: usize): usize {
+    var bytes = native_write_word_bytes(&s.history,row);
+    return kept < bytes ? kept : bytes;
+}
+
+fn native_memory_prefix(row: TemporalOccurrence*): usize {
+    return row.kind == TemporalOpcode.Write ? 3 : (row.kind == TemporalOpcode.Load ? 1 : 0);
+}
+
+fn native_edge_capacity(s: NativeOpcodeSession*, row: TemporalOccurrence*): usize {
+    if row.kind == TemporalOpcode.Write { return convert(usize,s.effects.data[row.operation-1].operand_capacity); }
+    if native_transfer_row(row) { return row.invocation; }
+    return row.kind == TemporalOpcode.Load ? row.operation : convert(usize,row.count);
+}
+
+fn native_reserve_bindings(s: NativeOpcodeSession*, c: NativeCandidate*, added_edges: usize): bool {
     var h = &s.history;
+    var inserted: usize = 0;
+    foreach (var &binding in &c.joined_values) {
+        if binding.inserted && binding.producer>h.rows.length { inserted++; }
+    }
+    foreach (var packed in &c.read_operands) {
+        var op = opcode_unpack_operand(packed);
+        if op.producer > h.rows.length && op.producer < OpcodeInitialWord { inserted++; }
+        else { if !opcode_prepare_input_lane(h,op) { return false; } }
+    }
+    if !work_vector_reserve(&c.inserted_uses,h.budget,inserted) { return false; }
+    var end = h.edges.length;
+    foreach (var &binding in &c.moved_reads) {
+        var row = &h.rows.data[binding.occurrence-1];
+        var writing = row.kind == TemporalOpcode.Write;
+        var prefix = native_memory_prefix(row);
+        var old = native_edge_capacity(s,row);
+        var payload = native_immutable(h,binding.allocation) ? 1 : native_write_slots(binding.extent,binding.word_bytes);
+        var cap = native_operand_capacity(old,prefix+payload,writing);
+        if cap == old { continue; }
+        var extra = convert(usize,row.first)+old == end ? cap-old : cap;
+        if extra > OpcodeEdgeLimit-end { return false; }
+        end += extra;
+    }
+    if added_edges > OpcodeEdgeLimit-end { return false; }
+    end += added_edges;
+    if end > h.edges.length && !work_vector_reserve(&h.edges,h.budget,end) { return false; }
+    foreach (var &effect in &c.effects) {
+        if effect.sparse && effect.occurrence > s.last_borrowed_write {
+            var current = &s.effects.data[h.rows.data[effect.occurrence-1].operation-1];
+            if effect.extent > current.bytes.length && effect.extent > current.bytes.capacity {
+                var previous = current.bytes.capacity;
+                if !bytes_reserve(&current.bytes,effect.extent) { return false; }
+                s.effect_bytes += current.bytes.capacity-previous;
+            }
+        }
+    }
+    return true;
+}
+
+fn native_resize_operands(s: NativeOpcodeSession*, id: usize, needed: usize, linked: usize): void {
+    var h = &s.history;
+    var row = &h.rows.data[id-1];
+    var first = convert(usize,row.first);
+    var writing = row.kind == TemporalOpcode.Write;
+    var old = native_edge_capacity(s,row);
+    var cap = native_operand_capacity(old,needed,writing);
+    if cap != old {
+        if first+old == h.edges.length { h.edges.length += cap-old; }
+        else {
+            var dest = h.edges.length;
+            h.edges.length += cap;
+            for (var i: usize = 0; i < linked; i++) {
+                opcode_unlink_use(h,first+i+1);
+                h.edges.data[dest+i] = {packed_operand:h.edges.data[first+i].packed_operand,consumer:id,..default};
+                opcode_link_use(h,dest+i+1);
+            }
+            row.first = convert(u32,dest);
+            first = dest;
+        }
+        if writing { s.effects.data[row.operation-1].operand_capacity = convert(u32,cap); }
+        else { if row.kind == TemporalOpcode.Load { row.operation = cap; } else { row.invocation = cap; } }
+    }
+    for (var i = needed; i < linked; i++) { opcode_unlink_use(h,first+i+1); }
+    row.count = convert(u32,needed);
+}
+
+fn native_balanced_stack(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
     foreach (var &edit in &c.repair.edits.entries) {
-        if edit.changed { h.rows.data[edit.id-1].value = edit.value; }
+        if (edit.flags & OpcodeControlToggle)==0 || edit.id>s.history.rows.length { continue; }
+        var row=&s.history.rows.data[edit.id-1];
+        if row.kind!=TemporalOpcode.Lifetime { continue; }
+        var mate=native_paired_stack_event(&s.history,edit.id,0,s.history.rows.length);
+        if mate==0 || opcode_dormant(&s.history.rows.data[mate-1],&c.repair,mate)!=opcode_dormant(row,&c.repair,edit.id) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Preparing the displayed receipt and publishing its acknowledgement share
+// one reservation. No consumer links or effect contents change before accept.
+fn native_reserve_publication(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
+    if !c.complete || c.owner != s || c.ticket != s.ticket { return false; }
+    if c.publication_reserved { return true; }
+    if c.stack_changed && !native_balanced_stack(s,c) { c.problem="Unbalanced stack lifetime in native repair"; return false; }
+    var joins = s.joined_values.length;
+    foreach (var &binding in &c.joined_values) {
+        if binding.producer == 0 { c.problem = "Unresolved incoming native phi operand"; return false; }
+        if binding.guard != 0 && native_join_slot(c,&s.joined_values,s.joins_unordered,binding.occurrence) == s.joined_values.length { joins++; }
+    }
+    if joins > s.joined_values.capacity && !work_vector_reserve(&s.joined_values,s.history.budget,joins) {
+        c.problem = "Cannot publish incoming native phi operands"; return false;
+    }
+    if c.fixed_output_prefix < s.fixed_output_prefix
+        && !work_vector_reserve(&s.lengths,s.history.budget,s.effects.length/2-c.fixed_output_prefix/2) {
+        c.problem = "Cannot reserve changed output offsets"; return false;
+    }
+    if (c.moved_reads.length!=0 || c.joined_values.length!=0) && !native_reserve_bindings(s,c,0) { c.problem = "Cannot reserve native operand bindings"; return false; }
+    if c.unread_insert.length > c.unread_removed &&
+        !bytes_reserve(&s.unread,s.unread.length-c.unread_removed+c.unread_insert.length) {
+        c.problem = "Cannot reserve unread stdin"; return false;
+    }
+    if c.writer_spans.length != 0 && !work_vector_reserve(&s.writer_spans,s.history.budget,s.writer_spans.length+c.writer_spans.length) {
+        c.problem = "Cannot publish native writer intervals"; return false;
+    }
+    var words = native_extra_count(s,c.observed_end);
+    if words > s.history.extra_words && !opcode_reserve_input_pages(&s.history,words) {
+        c.problem = "Cannot reserve added stdin observations"; return false;
+    }
+    c.publication_reserved = true;
+    return true;
+}
+
+fn native_bind_exit(h: TemporalOpcodeHistory*, operands: work_vector(NativeExitOperand)*, restore: bool): void {
+    foreach (var &binding in operands) {
+        var row = &h.rows.data[binding.occurrence-1];
+        var slot = binding.slot;
+        var producer = restore ? binding.original : binding.selected;
+        if row.kind == TemporalOpcode.Select && slot != 0 {
+            if slot != native_selected_slot(row) { row.operation = producer; continue; }
+            slot = 1;
+        }
+        opcode_rebind_use(h,convert(usize,row.first)+slot+1,opcode_word(producer));
+    }
+}
+
+fn native_publish_exit(s: NativeOpcodeSession*, c: NativeCandidate*): void {
+    var h = &s.history;
+    var shortened = c.exit.guard != 0;
+    var exit = shortened ? &c.exit : &s.exit;
+    var original = exit.previous_visit;
+    var previous = c.restore_exit ? s.exit.guard : original;
+    var next = shortened ? c.exit.guard : original;
+    // A replacement exit is admitted only for the same recorded visit.
+    // Its last publication moved every direct child to the current guard.
+    // The compiled history keeps its rows across these edits.
+    var start = opcode_position(h,original);
+    c.repair.inspected += h.rows.length-start;
+    for (var pos = start; pos < h.rows.length; pos++) {
+        var row = &h.rows.data[opcode_at(h,pos+1)-1];
+        if row.control == previous { row.control = next; }
+    }
+    h.last_effect = exit.last_effect;
+    if shortened {
+        while h.last_effect != 0 {
+            var row = &h.rows.data[h.last_effect-1];
+            c.repair.inspected++;
+            if !row.dormant { break; }
+            h.last_effect = row.previous_effect;
+        }
+    }
+}
+
+fn native_accept(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
+    if !native_reserve_publication(s,c) { return false; }
+    if c.fixed_output_prefix < s.fixed_output_prefix {
+        // Materialize only the even Fenwick slots formerly implicit in the
+        // uniform prefix. Later slots already include their old prefix bytes.
+        var first = c.fixed_output_prefix/2;
+        var added = s.fixed_output_prefix/2-first;
+        var lengths = &s.lengths;
+        if added != 0 && lengths.length != 0 {
+            copy(lengths.data+added,lengths.data,lengths.length*sizeof(NativeStreamLengths));
+        }
+        lengths.length += added;
+        for (var i: usize = 0; i < added; i++) {
+            var slot = (first+i+1)*2;
+            var sum: NativeStreamLengths = default;
+            sum.bytes[s.effects.data[0].stream-1] = (slot & (~slot+1))*s.effects.data[0].bytes.length;
+            lengths.data[i] = sum;
+        }
+        s.fixed_output_prefix = c.fixed_output_prefix;
+    }
+    if c.unread_removed != 0 || c.unread_insert.length != 0 {
+        var tail = &s.unread;
+        var size = tail.length-c.unread_removed+c.unread_insert.length;
+        var kept = c.unread_offset+c.unread_removed;
+        if c.unread_removed != c.unread_insert.length && kept < tail.length {
+            copy(tail.data+c.unread_offset+c.unread_insert.length,tail.data+kept,tail.length-kept);
+        }
+        if c.unread_insert.length != 0 { copy(tail.data+c.unread_offset,c.unread_insert.data,c.unread_insert.length); }
+        tail.length = size;
+        if size == 0 { bytes_dispose(tail); }
+    }
+    var h = &s.history;
+    s.accepted_ticket = c.ticket;
+    s.dormant_writes = c.dormant_writes;
+    s.short_reads = c.short_reads;
+    s.reads = c.reads;
+    s.cursor = c.observed_end;
+    foreach (var &span in &c.writer_spans) {
+        var spans = &s.writer_spans;
+        var pos = native_span_slot(h,spans,span.writer);
+        var exists = pos < spans.length && spans.data[pos].writer == span.writer;
+        if native_implicit_span(s,*span) {
+            if exists { spans.length--; copy(spans.data+pos,spans.data+pos+1,(spans.length-pos)*sizeof(NativeWriterSpan)); }
+        } else {
+            if !exists { copy(spans.data+pos+1,spans.data+pos,(spans.length-pos)*sizeof(NativeWriterSpan)); spans.length++; }
+            spans.data[pos] = *span;
+        }
+    }
+    var operand: usize = 0;
+    if c.repair.created != 0 {
+        foreach (var &edit in &c.repair.edits.entries) {
+            if (edit.flags & OpcodeControlToggle) == 0 { continue; }
+            var row = &h.rows.data[edit.id-1];
+            if !row.dormant || row.kind==TemporalOpcode.Lifetime { continue; }
+            // Loads and writes resolve all their memory bytes again. Only
+            // their SSA arguments still name the definitions in scope.
+            var count = row.kind == TemporalOpcode.Load ? 1 : (row.kind == TemporalOpcode.Write ? 3 : convert(usize,row.count));
+            for (var i: usize = 0; i < count; i++) { opcode_link_use(h,convert(usize,row.first)+i+1); }
+        }
+    }
+    foreach (var &binding in &c.moved_reads) {
+        var row = &h.rows.data[binding.occurrence-1];
+        var prefix = native_memory_prefix(row);
+        var old_payload: usize = row.dormant ? 0 : convert(usize,row.count)-prefix;
+        var immutable = native_immutable(h,binding.allocation);
+        var word_bytes = native_kept_word_bytes(s,row,binding.kept);
+        var payload = immutable ? 1 : native_write_slots(binding.extent,binding.word_bytes);
+        if prefix+payload != convert(usize,row.count) { native_resize_operands(s,binding.occurrence,prefix+payload,prefix+old_payload); }
+        var first = convert(usize,row.first);
+        row.address = binding.address;
+        if !native_transfer_row(row) { row.allocation = binding.allocation; }
+        row.extent = binding.extent;
+        for (var i = immutable ? 0 : native_write_slots(binding.kept,word_bytes); i < payload; i++) {
+            var edge = first+prefix+i;
+            var packed = immutable ? opcode_pack_operand(opcode_word(binding.allocation)) : c.read_operands.data[operand++];
+            var op = opcode_unpack_operand(packed);
+            if op.producer > h.rows.length && op.producer < OpcodeInitialWord {
+                // The new store receives its row later in this publication.
+                // Attach the reserved reverse link as soon as that row exists.
+                if i < old_payload { opcode_unlink_use(h,edge+1); }
+                h.edges.data[edge] = {packed_operand:packed,consumer:binding.occurrence,..default};
+                c.inserted_uses.data[c.inserted_uses.length++] = edge+1;
+            } else { if i < old_payload { opcode_rebind_use(h,edge+1,op); }
+            else {
+                h.edges.data[edge] = {packed_operand:packed,consumer:binding.occurrence,..default};
+                opcode_link_use(h,edge+1);
+            } }
+        }
+    }
+    // Reconstruct the previous incoming edge before a surrounding
+    // branch exchanges it with the direct edge's phi operand.
+    if c.restore_exit { native_bind_exit(h,&s.exit_operands,true); }
+    foreach (var &edit in &c.repair.edits.entries) {
+        if edit.id >= OpcodeExtraInput { opcode_extra_word(h,edit.id).value = edit.value; continue; }
+        var row = &h.rows.data[edit.id-1];
+        if (edit.flags & OpcodeControlToggle) != 0 {
+            if row.dormant && row.kind==TemporalOpcode.Lifetime {
+                for (var j:u32=0; j<row.count; j++) { opcode_link_use(h,convert(usize,row.first+j)+1); }
+            }
+            if !row.dormant {
+                for (var i: u32 = 0; i < row.count; i++) { opcode_unlink_use(h,convert(usize,row.first)+convert(usize,i)+1); }
+            }
+            row.dormant = !row.dormant;
+        }
+        if (edit.flags & NativeSelectRebind) != 0 && (edit.flags & NativeJoinRebind) == 0 {
+            var selected = convert(usize,row.first);
+            var alternate = &row.allocation;
+            if row.kind == TemporalOpcode.Select { selected++; alternate = &row.operation; row.known_arms ^= 1; }
+            var previous = opcode_edge_operand(h,selected).producer;
+            opcode_rebind_use(h,selected+1,opcode_word(*alternate));
+            *alternate = previous;
+            if row.kind == TemporalOpcode.Forward { row.taken_arm = !row.taken_arm; }
+        }
+        if edit.changed { row.value = edit.value; }
+    }
+    if c.restore_exit || c.exit.guard != 0 { native_publish_exit(s,c); }
+    var removed_joins = false;
+    foreach (var &binding in &c.joined_values) {
+        var row = &h.rows.data[binding.occurrence-1];
+        var edge=convert(usize,row.first)+1;
+        if binding.inserted && binding.producer>h.rows.length {
+            opcode_unlink_use(h,edge);
+            h.edges.data[edge-1]={packed_operand:opcode_pack_operand(opcode_word(binding.producer)),consumer:binding.occurrence,..default};
+            c.inserted_uses.data[c.inserted_uses.length++]=edge;
+        } else { opcode_rebind_use(h,edge,opcode_word(binding.producer)); }
+        var slot = native_join_slot(c,&s.joined_values,s.joins_unordered,binding.occurrence);
+        if binding.guard == 0 {
+            if slot < s.joined_values.length { s.joined_values.data[slot].guard = 0; removed_joins = true; }
+            row.control = binding.previous_control;
+            row.taken_arm = binding.previous_arm;
+            if row.operation != NativeIncomingValue && binding.producer != binding.previous {
+                row.allocation = binding.previous;
+                row.taken_arm = !row.taken_arm;
+            }
+        } else {
+            if slot == s.joined_values.length {
+                if slot != 0 && s.joined_values.data[slot-1].occurrence > binding.occurrence { s.joins_unordered = true; }
+                s.joined_values.length++;
+            }
+            s.joined_values.data[slot] = *binding;
+            s.joined_values.data[slot].inserted = false;
+            row.control = binding.guard;
+            row.taken_arm = binding.inserted ? binding.incoming_arm : h.rows.data[binding.guard-1].value != 0;
+        }
+    }
+    if removed_joins {
+        var live: usize = 0;
+        s.joins_unordered = false;
+        for (var i: usize = 0; i < s.joined_values.length; i++) {
+            var binding = &s.joined_values.data[i];
+            if binding.guard == 0 { continue; }
+            if live != 0 && s.joined_values.data[live-1].occurrence > binding.occurrence { s.joins_unordered = true; }
+            if live != i { s.joined_values.data[live] = *binding; }
+            live++;
+        }
+        s.joined_values.length = live;
+    }
+    if c.restore_exit {
+        // Moving the exit earlier retires the previous guard. Its body
+        // still represents its original successor when later reactivated.
+        var previous = &h.rows.data[s.exit.guard-1];
+        if previous.dormant { previous.value = s.exit.recorded_decision; }
+        if c.exit.guard == 0 { work_vector_swap(&s.exit_operands,&c.exit_operands); s.exit_operands.length = 0; }
+        s.exit_inactive.length = 0;
+        s.exit = default;
+    }
+    if c.exit.guard != 0 {
+        native_bind_exit(h,&c.exit_operands,false);
+        work_vector_move(&s.exit_operands,&c.exit_operands);
+        work_vector_swap(&s.exit_inactive,&c.exit_inactive);
+        s.exit = c.exit;
     }
     foreach (var &effect in &c.effects) {
         var current = &s.effects.data[h.rows.data[effect.occurrence-1].operation-1];
         var old = current.bytes;
+        var size = effect.sparse ? effect.extent : effect.bytes.length;
+        if old.length != size || current.stream != effect.stream {
+            s.stream_bytes.bytes[current.stream-1] -= old.length;
+            s.stream_bytes.bytes[effect.stream-1] += size;
+            var at = h.rows.data[effect.occurrence-1].operation;
+            if (at & 1) != 0 { at++; }
+            while at <= s.effects.length {
+                var pair = &s.lengths.data[at/2-1-s.fixed_output_prefix/2];
+                pair.bytes[current.stream-1] -= old.length;
+                pair.bytes[effect.stream-1] += size;
+                var step = at & (~at+1);
+                if step > s.effects.length-at { break; }
+                at += step;
+            }
+        }
+        if effect.sparse {
+            var row = &h.rows.data[effect.occurrence-1];
+            var word_bytes = native_write_word_bytes(h,row);
+            for (var i: usize = 0; i < effect.range_count; i++) {
+                var range = &c.ranges.data[effect.first_range+i];
+                var start = range.old_start-effect.old_offset;
+                if native_immutable(h,row.allocation) {
+                    if range.new_length != 0 { copy(current.bytes.data+start,bits(u8*,row.address)+start,range.new_length); }
+                } else {
+                    native_copy_write(h,null,row,word_bytes,start,current.bytes.data+start,range.new_length);
+                }
+            }
+            current.bytes.length = size;
+            continue;
+        }
+        if effect.occurrence <= s.last_borrowed_write {
+            if size != 0 { copy(current.bytes.data,effect.bytes.data,size); }
+            current.bytes.length = size;
+            continue;
+        }
         current.stream = effect.stream;
         current.bytes = effect.bytes;
+        s.effect_bytes = s.effect_bytes-old.capacity+current.bytes.capacity;
         effect.bytes = old;
     }
+    h.extra_words = native_extra_count(s,s.cursor);
+    h.guest_rows = h.guest_rows-c.repair.retired+c.repair.created;
+    opcode_trim_input_pages(h);
     c.complete = false;
     return true;
 }
 
 fn native_retained_bytes(s: NativeOpcodeSession*): usize {
-    var size = opcode_index_bytes(&s.history) + s.sites.capacity*sizeof(usize) + s.effects.capacity*sizeof(NativeEffect);
-    foreach (var &effect in &s.effects) { size += effect.bytes.capacity; }
-    return size;
+    var size = opcode_index_bytes(&s.history) + s.sites.capacity*sizeof(usize) + s.effects.capacity*sizeof(NativeEffect) + s.unread.capacity;
+    size += s.lengths.capacity*sizeof(NativeStreamLengths)+s.input_blocks.capacity*sizeof(u32);
+    size += s.writer_spans.capacity*sizeof(NativeWriterSpan)+s.other_reads.capacity*sizeof(u32);
+    return size+s.effect_bytes+s.fixed_bytes.capacity+s.exit_operands.capacity*sizeof(NativeExitOperand)+s.exit_inactive.capacity*sizeof(usize)
+        +s.joined_values.capacity*sizeof(NativeJoinedValue)+s.extra_incoming.capacity*sizeof(NativeIncomingOperand);
 }

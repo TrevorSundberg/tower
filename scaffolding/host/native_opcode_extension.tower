@@ -1,0 +1,1236 @@
+import tower;
+import memory;
+import native_opcode_session;
+import .library.bytes;
+import .library.bytes_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import .compiler.temporal_opcodes;
+import .compiler.temporal_opcode_types;
+import .compiler.temporal_opcode_repair;
+import .backend.native_opcode_types;
+
+
+struct NewDefinition {
+    site:usize; value:u64; next_visit:usize; first:usize; count:usize; control:usize;
+    allocation:usize; first_writer:usize; alternate:usize; address:usize; input_start:usize;
+    join_guard:usize; arm_end:usize; dormant:bool;
+}
+struct WrittenByte {allocation:usize; address:usize; writer:usize; source:TemporalOperand; value:u8;}
+struct NativeStackVisit { address:usize; size:usize; birth:usize; death:usize; range:usize; }
+struct Continuation {
+    candidate: NativeCandidate*;
+    previous: Continuation*;
+    next: Continuation*;
+    base: usize;
+    guard: usize;
+    ticket: u64;
+    visits: work_vector(usize);
+    reaching_position: usize;
+    writes: work_vector(NativeEffect);
+    added_reads: usize;
+    added_short: usize;
+    added_spans: usize;
+    guest_rows: usize;
+    site_count: usize;
+    return_control:usize;
+    terminal_test:usize;
+    stack_landing:usize;
+    interior_landing: usize;
+    first_phi: usize;
+    last_phi: usize;
+    last_old_member: usize;
+    write_slot: usize;
+    old_output_start: NativeStreamLengths;
+    terminal_inputs:usize[3];
+    rows:work_vector(NewDefinition);
+    data:work_vector(TemporalOperand);
+    deliveries:work_vector(usize);
+    memory:work_vector(WrittenByte);
+    stack:work_vector(NativeStackVisit);
+    live_stack:work_vector(usize);
+    scopes:work_vector(NativeControlScope);
+    output:ByteBuffer[2];
+    output_start: NativeStreamLengths;
+    input_checks:usize;
+    cursor:usize;
+    previous_effect:usize;
+    following_effect:usize;
+    effects:work_vector(usize);
+}
+
+
+fn native_segment_close(run: Continuation*): void {
+    if run.candidate != null { run.candidate.inserted_writers.length = 0; }
+    foreach (var &write in &run.writes) { bytes_dispose(&write.bytes); }
+    work_vector_dispose(&run.writes);
+    work_vector_dispose(&run.visits);
+    work_vector_dispose(&run.rows);
+    work_vector_dispose(&run.data);
+    work_vector_dispose(&run.deliveries);
+    work_vector_dispose(&run.memory);
+    work_vector_dispose(&run.stack);
+    work_vector_dispose(&run.live_stack);
+    work_vector_dispose(&run.scopes);
+    work_vector_dispose(&run.effects);
+    bytes_dispose(&run.output[0]);
+    bytes_dispose(&run.output[1]);
+    *run = default;
+}
+
+fn native_extension_close(root: Continuation*): void {
+    var part = root.next;
+    while part != null {
+        var next = part.next;
+        native_segment_close(part);
+        free(part);
+        part = next;
+    }
+    native_segment_close(root);
+}
+
+extern fn tower_native_lookup_literal_v1(site:u64,value:u64*):u32;
+
+// The accepted prefix and its candidate edits are stable while this region
+// executes. A backwards scan supplies the latest live producer for every
+// encountered site, including stack addresses from the start of the guest.
+fn native_entry_producer(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*, site: usize, old: usize): usize {
+    var h = &s.history;
+    if site >= run.visits.length || h.rows.data[old-1].detail != site {
+        return native_reaching_site(h,c,old,run.guard);
+    }
+    while run.visits.data[site] == 0 && run.reaching_position != 0 {
+        var id = opcode_at(h,run.reaching_position--);
+        var row = &h.rows.data[id-1];
+        c.repair.inspected++;
+        var key = row.detail;
+        if key == 0 || key >= run.visits.length || key > s.sites.length || run.visits.data[key] != 0 { continue; }
+        var definition = s.sites.data[key-1];
+        if definition != 0 && h.rows.data[definition-1].kind == row.kind
+            && h.rows.data[definition-1].detail == key && !opcode_dormant(row,&c.repair,id) { run.visits.data[key] = id; }
+    }
+    return run.visits.data[site];
+}
+
+fn entry_definition(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation*,bound:usize,site:u32,arm:usize):usize {
+    var rows = &run.rows;
+    var literal = (convert(usize,site) & CompiledLiteralSite) != 0;
+    var sid = convert(usize,site) & ~CompiledLiteralSite;
+    if sid == 0 { c.problem="Invalid compiled site"; return 0; }
+    if literal && (sid>s.sites.length || s.sites.data[sid-1]==0) {
+        for (var part = run; part != null; part = part.previous) {
+            for (var i:usize=0;i<part.rows.length;i++) {
+                if part.rows.data[i].site == convert(usize,site) { return part.base+i+1; }
+            }
+        }
+        var word:u64=0;
+        if !(tower_native_lookup_literal_v1(NativeLiteralSite | convert(u64,sid),&word)==1) { c.problem="Unavailable compiled literal"; return 0; }
+        if !(work_vector_push(rows,s.history.budget,init(NewDefinition){site:convert(usize,site),value:word,..default})) { c.problem="Cannot stage literal"; return 0; }
+        return run.base+rows.length;
+    }
+    if !literal {
+        for (var i = bound; i != 0; i--) {
+            var row = &rows.data[i-1];
+            if row.site == sid && (!row.dormant || row.control == arm) {
+                return run.base+i;
+            }
+        }
+    }
+    var old = sid <= s.sites.length ? s.sites.data[sid-1] : 0;
+    if literal && old != 0 && s.history.rows.data[old-1].kind != TemporalOpcode.Constant { c.problem="Invalid module constant"; return 0; }
+    var producer = old == 0 || literal ? old : native_entry_producer(s,c,run,sid,old);
+    for (var part = run.previous; part != null && !literal; part = part.previous) {
+        if producer != 0 && opcode_precedes(&s.history,part.guard,producer) { break; }
+        for (var i = part.rows.length; i != 0; i--) {
+            var row = &part.rows.data[i-1];
+            if row.site == sid && !row.dormant { return part.base+i; }
+        }
+    }
+    if !(producer != 0) { c.problem="No reaching compiled occurrence"; return 0; }
+    return producer;
+}
+fn entry_operand(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation*,bound:usize,site:u32,edges:work_vector(TemporalOperand)*):u64 {
+    var producer = entry_definition(s,c,run,bound,site,0);
+    if c.problem!=null { return 0; }
+    if !(work_vector_push(edges,s.history.budget,opcode_word(producer))) { c.problem="Cannot retain active value edge"; return 0; }
+    return entry_value(s,c,run,opcode_word(producer));
+}
+fn entry_load(s:NativeOpcodeSession*,c:NativeCandidate*,address:usize,size:usize,versioned:usize*,edges:work_vector(TemporalOperand)*,lifetime:usize*,writers:work_vector(usize)*):u64 {
+    var h = &s.history; var guard = c.repair.cursor;
+    var owner = opcode_allocation_at(h,address,guard,&c.repair.edits);
+    if !(owner != 0) { c.problem="New block load has no live allocation"; return 0; }
+    *lifetime = owner;
+    var birth = &h.rows.data[owner-1];
+    if !(size != 0 && size <= 8 && size <= convert(usize,birth.value)-(address-birth.detail)) { c.problem="New block load crosses allocation"; return 0; }
+    if native_immutable(h,owner) {
+        if !(work_vector_push(edges,s.history.budget,opcode_word(owner))) { c.problem="Cannot retain immutable image dependency"; return 0; }
+        return native_constant_word(address,size);
+    }
+    var result:u64 = 0;
+    for (var i:usize = 0; i < size; i++) {
+        var frozen = opcode_frozen_version(h,address+i,guard,&c.version_probes);
+        var memory = native_writer(s,c,frozen,guard,owner,address+i,&c.version_probes);
+        var source = memory.operand;
+        if !(memory.writer != 0 && work_vector_push(writers,s.history.budget,memory.writer)) { c.problem="Cannot retain delivering operation"; return 0; }
+        if !(source.producer != 0) { c.problem="New block load has no version"; return 0; }
+        if !(work_vector_push(edges,s.history.budget,source)) { c.problem="Cannot store byte producer and lane"; return 0; }
+        var value = native_memory_value(h,c,source);
+        result |= (value & 255) << convert(u64,i*8);
+        (*versioned)++;
+    }
+    return result;
+}
+
+fn load_byte(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, address:usize, allocation:usize):u8 {
+    for (var i=run.memory.length; i!=0; i--) {
+        var byte=&run.memory.data[i-1];
+        if byte.allocation != allocation || byte.address != address { continue; }
+        if !(work_vector_push(&run.data,s.history.budget,byte.source) && work_vector_push(&run.deliveries,s.history.budget,byte.writer)) { c.problem="Cannot retain byte and writer"; return 0; }
+        return byte.value;
+    }
+    if allocation > s.history.rows.length { c.problem="No initialized byte in the new stack lifetime"; return 0; }
+    var owner:usize = 0;
+    var word = entry_load(s,c,address,1,&run.input_checks,&run.data,&owner,&run.deliveries);
+    if c.problem!=null { return 0; }
+    if !(owner == allocation) { c.problem="Allocation changed during load"; return 0; }
+    return convert(u8,word);
+}
+fn defined_extent(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, address:usize, size:usize):usize {
+    if size == 0 { return 0; }
+    foreach (var index in &run.live_stack) {
+        var slot=&run.stack.data[index];
+        if address<slot.address || address-slot.address>=slot.size { continue; }
+        if size>slot.size-(address-slot.address) { c.problem="Entry crosses stack allocation"; return 0; }
+        return slot.birth;
+    }
+    var owner=opcode_allocation_at(&s.history,address,c.repair.cursor,&c.repair.edits);
+    if !(owner != 0) { c.problem="Missing allocation during entry"; return 0; }
+    var row=&s.history.rows.data[owner-1];
+    var offset=address-row.detail;
+    if !(offset < convert(usize,row.value) && size<=convert(usize,row.value)-offset) { c.problem="Entry crosses allocation"; return 0; }
+    return owner;
+}
+
+fn stage_stack_visit(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, id:usize, start:usize, size:usize, begin:bool):bool {
+    var h=&s.history;
+    if size==0 || size>~convert(usize,0)-start { c.problem="Invalid compiled stack extent"; return false; }
+    for (var i=run.live_stack.length; i!=0; i--) {
+        var slot=&run.stack.data[run.live_stack.data[i-1]];
+        if start>=slot.address+slot.size || slot.address>=start+size { continue; }
+        if begin || slot.address!=start || slot.size!=size { c.problem="Incompatible compiled stack lifetime"; return false; }
+        slot.death=id;
+        run.live_stack.data[i-1]=run.live_stack.data[--run.live_stack.length];
+        run.data.data[run.data.length-1]=opcode_word(slot.birth);
+        return true;
+    }
+    if !begin { c.problem="Stack end has no matching new birth"; return false; }
+    var matched=h.lifetimes.length;
+    var index=opcode_range_after(h,start+size-1);
+    while index!=0 {
+        var range=&h.lifetimes.data[--index];
+        if range.prefix_end<=start { break; }
+        if range.start+range.size<=start { continue; }
+        var point=start<range.start ? range.start : start;
+        if opcode_allocation_at(h,point,run.guard,&c.repair.edits)!=0 { c.problem="New stack lifetime overlaps a live allocation"; return false; }
+        if range.start==start && range.size==size { matched=index; }
+    }
+    if matched==h.lifetimes.length { c.problem="No recorded range for new stack slot"; return false; }
+    if !work_vector_push(&run.live_stack,h.budget,run.stack.length)
+        || !work_vector_push(&run.stack,h.budget,init(NativeStackVisit){start,size,id,0,matched}) { c.problem="Cannot retain new stack birth"; return false; }
+    return true;
+}
+
+fn native_jump_target(site: usize): usize {
+    if site == 0 || site >= convert(usize,tower_native_entry_count_v1()) { return 0; }
+    var step = &tower_native_entries_v1()[site];
+    if step.tag != convert(u32,NativeOpcode.Branch)+1 || step.inputs[0] != 0 { return 0; }
+    return convert(usize,step.width);
+}
+
+// A restored visit recovers its original incoming edges up to the old
+// continuation. A region inside that interval can use those edges again.
+fn native_entry_exit_boundary(s: NativeOpcodeSession*, c: NativeCandidate*, fork:usize, end:usize): bool {
+    var h=&s.history;
+    if c.exit.guard!=0 && end>=opcode_position(h,c.exit.guard) { return false; }
+    if s.exit.guard==0 { return true; }
+    var start=opcode_position(h,s.exit.guard);
+    return end<start || (c.restore_exit && fork>start && end<opcode_position(h,s.exit.previous_visit));
+}
+
+fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*): bool {
+    var h = &s.history;
+    var guard = c.repair.cursor;
+    run.guard = guard;
+    run.base = run.previous == null ? h.rows.length : run.previous.base+run.previous.rows.length;
+    var at = opcode_position(h,guard);
+    if at >= h.rows.length { return false; }
+    var first = opcode_at(h,at+1);
+    var test = &h.rows.data[first-1];
+    if test.kind == TemporalOpcode.Lifetime && test.extent == c.refused_from && h.rows.data[guard-1].extent == c.refused_from {
+        // Stack lifetime ends consume the allocation birth. Closing the same
+        // allocations after extra iterations does not depend on their bytes.
+        var pos = at+1;
+        while pos <= h.rows.length {
+            var row = &h.rows.data[opcode_at(h,pos)-1];
+            c.repair.inspected++;
+            if row.control != test.control || opcode_dormant(row,&c.repair,opcode_at(h,pos)) { return false; }
+            if row.kind == TemporalOpcode.Result && row.count == 0 && pos == h.rows.length {
+                run.stack_landing = first;
+                return true;
+            }
+            if !native_surviving_stack_end(h,row,at) { return false; }
+            pos++;
+        }
+        return false;
+    }
+    var decision_row = &h.rows.data[guard-1];
+    if decision_row.address != 0 && decision_row.extent != 0 {
+        // Walk the recorded arm to the postdominator. Match every site and
+        // edge to this guard occurrence before staging its retirement.
+        var site = c.refused_from;
+        var pos = at+1;
+        var last_member: usize = 0;
+        while pos <= h.rows.length {
+            if !native_entry_exit_boundary(s,c,at,pos) { break; }
+            var id = opcode_at(h,pos);
+            var landing = &h.rows.data[id-1];
+            if landing.kind == TemporalOpcode.Constant || opcode_dormant(landing,&c.repair,id) { pos++; continue; }
+            if landing.detail != site { break; }
+            if site == decision_row.extent {
+                // Several loop visits can share the scope popped at this
+                // postdominator. Its parent must precede and enclose the fork.
+                var enclosing = decision_row.control;
+                while enclosing != 0 && enclosing != landing.control {
+                    var parent = h.rows.data[enclosing-1].control;
+                    if !opcode_precedes(h,parent,enclosing) { break; }
+                    enclosing = parent;
+                    c.repair.inspected++;
+                }
+                if enclosing == landing.control && landing.kind != TemporalOpcode.Result
+                    && landing.kind != TemporalOpcode.Forward && !opcode_is_recorder(landing) {
+                    run.interior_landing = id;
+                    run.last_old_member = last_member;
+                    return true;
+                }
+                break;
+            }
+            // Every accepted member must be controlled by this visit or by
+            // an earlier guard already verified on this path.
+            var parent = opcode_position(h,landing.control);
+            if parent < at || parent >= pos { break; }
+            if landing.kind==TemporalOpcode.Forward && landing.operation==NativeIncomingValue
+                && landing.extent==c.refused_from && landing.control==guard && landing.count==1 {
+                if run.first_phi==0 { run.first_phi=id; }
+                else { if pos!=opcode_position(h,run.last_phi)+1 { break; } }
+                run.last_phi=id;
+                site++;
+                pos++;
+                continue;
+            }
+            if run.first_phi!=0 { break; }
+            if landing.kind == TemporalOpcode.Guard {
+                if landing.called != null { break; }
+                if landing.address != 0 && landing.count == 1 {
+                    var targets = bits(NativeConditionalTargets*,landing.address);
+                    site = convert(usize,landing.value == 0 ? targets.on_false : targets.on_true);
+                } else {
+                    if landing.count != 0 { break; }
+                    site = native_jump_target(site);
+                }
+                if site == 0 { break; }
+            } else {
+                var eof = landing.kind == TemporalOpcode.ReadCount && landing.extent == 0;
+                if !eof && landing.kind != TemporalOpcode.BackendScalar && landing.kind != TemporalOpcode.Load
+                    && landing.kind != TemporalOpcode.Store && landing.kind != TemporalOpcode.Select { break; }
+                site++;
+            }
+            last_member = id;
+            pos++;
+        }
+    }
+    run.first_phi=0;
+    run.last_phi=0;
+    if test.detail != c.refused_from || test.dormant { return false; }
+    if test.kind == TemporalOpcode.Result { return test.count == 0; }
+    var previous_control = guard;
+    if s.exit.guard != 0 {
+        if !c.restore_exit || s.exit.previous_visit != guard { return false; }
+        previous_control = s.exit.guard;
+    }
+    if h.rows.length-at != 3 || test.kind != TemporalOpcode.BackendScalar || test.count > NativeOpcodeOperands
+        || test.control != previous_control || c.exit.guard != 0 { return false; }
+    var branch = opcode_at(h,at+2);
+    var decision = &h.rows.data[branch-1];
+    var result = &h.rows.data[opcode_at(h,at+3)-1];
+    if decision.kind != TemporalOpcode.Guard || decision.control != previous_control || decision.address == 0 || decision.dormant
+        || decision.count != 1 || opcode_edge_operand(h,convert(usize,decision.first)).producer != first
+        || result.kind != TemporalOpcode.Result || result.count != 0 || result.dormant || result.control != branch { return false; }
+    run.terminal_test = branch;
+    return true;
+}
+
+// Reaching the old successor is insufficient: another loop visit can take
+// that edge with different live-ins. Reuse the test only on equal words,
+// and publish the reaching producers even when the words did not change.
+fn unchanged_terminal_test(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*, d: CompiledEntryStep*): bool {
+    var h = &s.history;
+    var test = &h.rows.data[opcode_at(h,opcode_position(h,c.repair.cursor)+1)-1];
+    var n: usize = 0;
+    for (var i: usize = 0; i < convert(usize,NativeOpcodeOperands); i++) {
+        if d.inputs[i] == 0 { continue; }
+        if n >= convert(usize,test.count) { return false; }
+        var id = entry_definition(s,c,run,run.rows.length,d.inputs[i],0);
+        if id == 0 { return false; }
+        var value = entry_value(s,c,run,opcode_word(id));
+        if value != native_operand_value(h,null,convert(usize,test.first)+n) { return false; }
+        run.terminal_inputs[n++] = id;
+    }
+    return n == convert(usize,test.count);
+}
+
+fn native_straight_entry(steps:CompiledEntryStep*,begin:u32,end:u32,direct:u32):bool {
+    if begin>=end || end>=tower_native_entry_count_v1() { return false; }
+    for (var site=begin;site<end;site++) {
+        var step=&steps[site];
+        if step.tag==0 || step.callback==null { return false; }
+        var kind=bits(NativeOpcode,convert(u64,step.tag-1));
+        if kind!=NativeOpcode.Scalar && kind!=NativeOpcode.Select && kind!=NativeOpcode.Load && kind!=NativeOpcode.Store { return false; }
+    }
+    var exit_step=&steps[end];
+    return exit_step.tag==convert(u32,NativeOpcode.Branch)+1 && exit_step.inputs[0]==0 && exit_step.width==direct;
+}
+
+// Dormant rows retain static operands, with no value subscriptions or
+// memory access until their guard first activates them.
+fn stage_dormant_arm(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, guard:usize,
+    steps:CompiledEntryStep*, first_site:usize, last_site:usize, limit:usize):bool {
+    for (var site=first_site;site<=last_site;site++) {
+        var step=&steps[site];
+        var kind=bits(NativeOpcode,convert(u64,step.tag-1));
+        var first=run.data.length;
+        var alternate:usize=0;
+        for (var i:usize=0;i<3 && step.inputs[i]!=0;i++) {
+            var source=entry_definition(s,c,run,run.rows.length,step.inputs[i],guard);
+            if source==0 { return false; }
+            if kind==NativeOpcode.Select && i==1 { alternate=source; continue; }
+            if !work_vector_push(&run.data,s.history.budget,opcode_word(source)) { c.problem="Cannot retain dormant operand"; return false; }
+        }
+        if run.rows.length>=limit || !work_vector_push(&run.rows,s.history.budget,init(NewDefinition){
+            site:site,first:first,count:run.data.length-first,control:guard,alternate:alternate,dormant:true,..default}) {
+            c.problem="Cannot retain dormant compiled arm"; return false;
+        }
+    }
+    return true;
+}
+
+fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:usize):bool {
+    c.problem=null;
+    var h=&s.history;
+    var sites = convert(usize,tower_native_entry_count_v1());
+    if !work_vector_reserve(&run.visits,h.budget,sites) { c.problem = "Cannot reserve reaching definitions"; return false; }
+    fill(run.visits.data,0,sites*sizeof(usize));
+    run.visits.length = sites;
+    run.reaching_position = opcode_position(h,run.guard);
+    var pc=c.refused_to;
+    var guard=c.repair.cursor;
+    var parent=guard;
+    var pred=h.rows.data[guard-1].detail;
+    // On the direct edge the old landing already left this control scope.
+    // A new backedge may visit more guards with that same postdominator.
+    // Keep the original parent until the new path reaches the landing.
+    if run.interior_landing != 0 || h.rows.data[guard-1].extent == c.refused_from {
+        var landing = run.interior_landing != 0 ? run.interior_landing : opcode_at(h,opcode_position(h,guard)+1);
+        var scope: NativeControlScope = {join:h.rows.data[guard-1].extent,previous:h.rows.data[landing-1].control};
+        if !work_vector_push(&run.scopes,h.budget,scope) { c.problem="Cannot retain entry control scope"; return false; }
+    }
+    var frontier:usize=0;
+    var steps=tower_native_entries_v1();
+    var length=convert(usize,opcode_candidate_value(h,&c.repair,s.length_source));
+    run.cursor = native_cursor_before(s,c,native_read_rank(s,guard),&c.repair.inspected);
+    for (var pos=opcode_position(h,guard);pos!=0;pos--) {
+        var id=opcode_at(h,pos);
+        var row=&s.history.rows.data[id-1];
+        if opcode_dormant(row,&c.repair,id) { continue; }
+        if row.kind==TemporalOpcode.ReadCount || row.kind==TemporalOpcode.Write || row.kind==TemporalOpcode.Print
+            || row.kind==TemporalOpcode.Fixed { run.previous_effect=id; break; }
+    }
+    for (var part = run.previous; part != null; part = part.previous) {
+        if part.effects.length == 0 { continue; }
+        if !opcode_precedes(h,part.guard,run.previous_effect) { run.previous_effect = part.previous_effect; }
+        break;
+    }
+    while run.rows.length < limit {
+        while run.scopes.length!=0 && run.scopes.data[run.scopes.length-1].join==pc {
+            if parent>run.base {
+                var reached=&run.rows.data[parent-run.base-1];
+                if reached.arm_end!=0 && convert(usize,steps[reached.site].width)==pc { reached.arm_end=run.base+run.rows.length; }
+            }
+            run.scopes.length--;
+            parent=run.scopes.data[run.scopes.length].previous;
+        }
+        if run.stack_landing != 0 && pc == c.refused_from && run.scopes.length == 0 && parent == h.rows.data[run.stack_landing-1].control {
+            run.return_control = parent;
+            return true;
+        }
+        if run.interior_landing != 0 && pc == h.rows.data[run.interior_landing-1].detail && run.scopes.length == 0 && parent == h.rows.data[run.interior_landing-1].control {
+            run.return_control = parent;
+            return true;
+        }
+        if !(pc!=0 && pc<convert(usize,tower_native_entry_count_v1())) { c.problem="Entry left code directory"; return false; }
+        var d=&steps[pc];
+        if !(d.tag!=0) { c.problem="Undescribed entry operation"; return false; }
+        var kind=bits(NativeOpcode,convert(u64,d.tag-1));
+        if run.first_phi!=0 && pc>=c.refused_from && pc< h.rows.data[run.interior_landing-1].detail {
+            if kind!=NativeOpcode.IncomingPhi || parent<=run.base || run.rows.data[parent-run.base-1].site!=pred {
+                c.problem="No incoming branch for retained phi"; return false;
+            }
+            var id=opcode_at(h,opcode_position(h,run.first_phi)+pc-c.refused_from);
+            var input=compiled_phi_input(d,pred);
+            if input==0 || h.rows.data[id-1].detail!=pc { c.problem="Missing retained phi predecessor"; return false; }
+            var source=entry_definition(s,c,run,frontier,input,0);
+            if source==0 { return false; }
+            var original=&h.rows.data[id-1];
+            if native_join_slot(c,&s.joined_values,s.joins_unordered,id)!=s.joined_values.length
+                || native_join_slot(c,&c.joined_values,c.joins_unordered,id)!=c.joined_values.length {
+                c.problem="Overlapping incoming native phi changes"; return false;
+            }
+            var binding:NativeJoinedValue={occurrence:id,entry:c.refused_from,previous_control:original.control,
+                previous:opcode_edge_operand(h,convert(usize,original.first)).producer,previous_arm:original.taken_arm,
+                first_guard:guard,guard:parent,producer:source,inserted:true,incoming_value:entry_value(s,c,run,opcode_word(source)),
+                incoming_arm:run.rows.data[parent-run.base-1].value!=0,..default};
+            if c.joined_values.length!=0 && c.joined_values.data[c.joined_values.length-1].occurrence>id { c.joins_unordered=true; }
+            if !work_vector_push(&c.joined_values,h.budget,binding) { c.problem="Cannot retain new phi predecessor"; return false; }
+            opcode_queue_flags(&c.repair,id,NativeJoinRebind);
+            pc++;
+            continue;
+        }
+        if run.terminal_test != 0 && pc == c.refused_from && pred == h.rows.data[guard-1].detail {
+            if kind == NativeOpcode.Scalar && unchanged_terminal_test(s,c,run,d) {
+                run.return_control = parent;
+                return true;
+            }
+            if c.problem != null { return false; }
+        }
+        if kind==NativeOpcode.Return {
+            if !(pc==c.refused_from) { c.problem="New path returned at a different site"; return false; }
+            run.return_control=parent;
+            return true;
+        }
+        var id=run.base+run.rows.length+1; var next=pc+1; var value:u64=0;
+        var first=run.data.length; var memory=run.deliveries.length; var allocation:usize=0;
+        var alternate:usize=0; var join_guard:usize=0; var args:u64[3]=default;
+        var address:usize=0; var input_start=run.cursor;
+        var phi=kind==NativeOpcode.Phi || kind==NativeOpcode.JoinPhi || kind==NativeOpcode.IncomingPhi;
+        if phi {
+            var site=compiled_phi_input(d,pred);
+            if !(site!=0) { c.problem="Missing incoming edge"; return false; }
+            value=entry_operand(s,c,run,frontier,site,&run.data);
+            if c.problem!=null { return false; }
+            if kind==NativeOpcode.JoinPhi && d.width==2 && parent>run.base {
+                var decision=&run.rows.data[parent-run.base-1];
+                if decision.site==convert(usize,d.inputs[1]) && decision.arm_end!=0 {
+                    var incoming=bits(u32*,d.callback);
+                    var other_site=convert(usize,incoming[0])==pred ? incoming[3] : incoming[1];
+                    alternate=entry_definition(s,c,run,frontier,other_site,parent);
+                    if alternate==0 { return false; }
+                    join_guard=parent;
+                }
+            }
+        } else {
+            for (var j:usize=0;j<3;j++) {
+                var site=d.inputs[j];
+                if kind==NativeOpcode.Conditional && j!=0 { break; }
+                if site==0 {continue;}
+                if kind==NativeOpcode.Select && j>0 && j!=(args[0]!=0?1:2) {
+                    alternate=entry_definition(s,c,run,run.rows.length,site,0); if c.problem!=null { return false; } continue;
+                }
+                args[j]=entry_operand(s,c,run,run.rows.length,site,&run.data);
+                if c.problem!=null { return false; }
+            }
+            id=run.base+run.rows.length+1;
+            if kind==NativeOpcode.StackBegin || kind==NativeOpcode.StackEnd {
+                address=convert(usize,args[0]);
+                if !stage_stack_visit(s,c,run,id,address,convert(usize,d.width),kind==NativeOpcode.StackBegin) { return false; }
+                value=kind==NativeOpcode.StackBegin ? convert(u64,d.width) : 0;
+            } else { if kind==NativeOpcode.Conditional {
+                var targets=bits(NativeConditionalTargets*,d.callback);
+                if targets.optional_arm == (args[0]==0 ? NativeTrapOnFalse : NativeTrapOnTrue) {
+                    var failure = bits(NativeConditionalTrap*,d.callback);
+                    c.problem = failure.message;
+                    c.problem_offset = failure.offset;
+                    return false;
+                }
+                value=args[0]; next=convert(usize,value!=0?targets.on_true:targets.on_false);
+            } else { if kind==NativeOpcode.Branch {
+                if d.inputs[0]==0 {next=convert(usize,d.width);}
+                else {
+                    if !(d.callback!=null) { c.problem="Missing switch target function"; return false; }
+                    value=native_repair_one(d.callback,pc,&args[0]); next=convert(usize,value);
+                }
+            } else { if kind==NativeOpcode.Read || kind==NativeOpcode.Write {
+                var stream=convert(usize,args[0]); var ptr=convert(usize,args[1]); var size=convert(usize,args[2]);
+                address=ptr;
+                if kind==NativeOpcode.Read {
+                    if !(stream==0 && run.cursor<=length) { c.problem="Invalid read cursor"; return false; }
+                    if size>length-run.cursor {size=convert(usize,length)-run.cursor;}
+                    if !(native_observe_to(s,c,run.cursor+size)) { c.problem=c.problem ?? "Cannot observe added input"; return false; }
+                    if !(work_vector_push(&run.data,s.history.budget,opcode_word(s.length_source))) { c.problem="Cannot retain length"; return false; }
+                } else { if !(stream==1 || stream==2) { c.problem="Unknown write stream"; return false; } }
+                allocation=defined_extent(s,c,run,ptr,size);
+                if c.problem!=null { return false; }
+                for (var j:usize=0;j<size;j++) {
+                    if kind==NativeOpcode.Read {
+                        var at=run.cursor+j;
+                        var op=native_file_operand(s,at);
+                        var word=opcode_candidate_value(h,&c.repair,op.producer);
+                        var byte=convert(u8,opcode_projection(word,op.lane));
+                        if !(work_vector_push(&run.memory,s.history.budget,init(WrittenByte){allocation,ptr+j,id,op,byte})) { c.problem="Cannot retain read delivery"; return false; }
+                    } else {
+                        var byte=load_byte(s,c,run,ptr+j,allocation);
+                        if c.problem!=null { return false; }
+                        if !(bytes_append(&run.output[stream-1],&byte,1)) { c.problem="Cannot retain write"; return false; }
+                    }
+                }
+                if kind==NativeOpcode.Read {run.cursor+=size;}
+                value=convert(u64,size);
+                if !(work_vector_push(&run.effects,s.history.budget,run.previous_effect)) { c.problem="Cannot retain effect order"; return false; } run.previous_effect=id;
+            } else {
+                if kind==NativeOpcode.Load {
+                    var ptr=convert(usize,args[0]); var size=convert(usize,d.width/8);
+                    address=ptr;
+                    allocation=defined_extent(s,c,run,ptr,size);
+                    if c.problem!=null { return false; }
+                    for (var j:usize=0;j<size;j++) {args[1] |= convert(u64,load_byte(s,c,run,ptr+j,allocation))<<convert(u64,j*8); if c.problem!=null { return false; }}
+                }
+                if !(d.callback!=null) { c.problem="Missing compiled callback"; return false; } value=native_repair_one(d.callback,pc,&args[0]);
+                if kind==NativeOpcode.Store {
+                    var ptr=convert(usize,args[1]); var size=convert(usize,d.width/8);
+                    address=ptr;
+                    allocation=defined_extent(s,c,run,ptr,size);
+                    if c.problem!=null { return false; }
+                    for (var j:usize=0;j<size;j++) {
+                        var source:TemporalOperand={producer:id,lane:convert(u32,j)};
+                        if !(work_vector_push(&run.memory,s.history.budget,init(WrittenByte){allocation,ptr+j,id,source,convert(u8,(value>>convert(u64,j*8)) & 255)})) { c.problem="Cannot retain store version"; return false; }
+                    }
+                }
+            } } } }
+        }
+        if !(work_vector_push(&run.rows,s.history.budget,init(NewDefinition){pc,value,0,first,run.data.length-first,parent,allocation,memory,alternate,address,input_start,join_guard,0,false})) { c.problem="Cannot retain reached operation"; return false; }
+        if kind==NativeOpcode.Conditional || (kind==NativeOpcode.Branch && d.inputs[0]!=0) {
+            if kind==NativeOpcode.Conditional && d.inputs[2]!=0 {
+                var targets=bits(NativeConditionalTargets*,d.callback);
+                if targets.optional_arm==1 || targets.optional_arm==2 {
+                    var direct=targets.optional_arm==1 ? targets.on_true : targets.on_false;
+                    var begin=targets.optional_arm==1 ? targets.on_false : targets.on_true;
+                    var end=d.inputs[2];
+                    if native_straight_entry(steps,begin,end,direct) {
+                        run.rows.data[id-run.base-1].arm_end=id;
+                        if next==convert(usize,direct) && !stage_dormant_arm(s,c,run,id,steps,convert(usize,begin),convert(usize,end),limit) { return false; }
+                    }
+                }
+            }
+            if kind==NativeOpcode.Conditional && d.width!=0 && run.rows.data[id-run.base-1].arm_end==0 {
+                var targets=bits(NativeConditionalTargets*,d.callback);
+                var untaken=convert(usize,value==0 ? targets.on_true : targets.on_false);
+                if untaken!=next && native_jump_target(untaken)==convert(usize,d.width) {
+                    // This arm contains exactly the jump. Retain its occurrence
+                    // for an edit that takes it after this invocation returns.
+                    run.rows.data[id-run.base-1].arm_end=id;
+                    if !stage_dormant_arm(s,c,run,id,steps,untaken,untaken,limit) { return false; }
+                }
+            }
+            if d.width!=0 && (run.scopes.length==0 || run.scopes.data[run.scopes.length-1].join!=convert(usize,d.width)) {
+                if !(work_vector_push(&run.scopes,s.history.budget,init(NativeControlScope){convert(usize,d.width),parent})) { c.problem="Cannot enter control scope"; return false; }
+            }
+            parent=id;
+        }
+        if kind==NativeOpcode.Conditional || kind==NativeOpcode.Branch {pred=pc;frontier=run.rows.length;}
+        pc=next;
+    }
+    c.problem = "Compiled entry exceeded the occurrence limit"; return false;
+}
+
+fn entry_value(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation*,operand:TemporalOperand):u64 {
+    if operand.producer> s.history.rows.length && operand.producer<OpcodeInitialWord {
+        var part = run;
+        while part != null && operand.producer <= part.base { part = part.previous; }
+        if part == null || operand.producer-part.base > part.rows.length { trap("Missing staged definition",0); }
+        return opcode_projection(part.rows.data[operand.producer-part.base-1].value,operand.lane);
+    }
+    return opcode_projection(opcode_candidate_value(&s.history,&c.repair,operand.producer),operand.lane);
+}
+
+fn native_crossing_definition(h: TemporalOpcodeHistory*, sites: work_vector(usize)*, fork: usize, last: usize, producer: usize): bool {
+    if producer == 0 || producer > h.rows.length { return false; }
+    var row = &h.rows.data[producer-1];
+    if opcode_is_recorder(row) { return false; }
+    var pos = opcode_position(h,producer);
+    if pos > fork { return pos <= last; }
+    return row.detail < sites.length && sites.data[row.detail] != 0;
+}
+
+// A producer in an earlier loop visit can have the same site as a new
+// definition. Check the SSA inputs which cross the fork, including dormant
+// alternatives. Memory inputs resolve by allocation, address and writer.
+fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*): bool {
+    var h = &s.history;
+    var sites = &run.visits;
+    var overlap = false;
+    foreach (var &row in &run.rows) {
+        var site = row.site;
+        if site >= sites.length || site > s.sites.length || s.sites.data[site-1] == 0 { continue; }
+        sites.data[site] = 1;
+        overlap = true;
+    }
+    if !overlap && run.last_old_member == 0 { return true; }
+    var fork = opcode_position(h,c.repair.cursor);
+    var last = opcode_position(h,run.last_old_member);
+    for (var pos = opcode_position(h,run.interior_landing); pos <= h.rows.length; pos++) {
+        var id = opcode_at(h,pos);
+        var row = &h.rows.data[id-1];
+        c.repair.inspected++;
+        if opcode_is_recorder(row) { continue; }
+        var count = convert(usize,row.count);
+        if row.kind == TemporalOpcode.Load && count>1 { count=1; }
+        if row.kind == TemporalOpcode.Write && count>3 { count=3; }
+        var alternate = row.kind == TemporalOpcode.Select ? row.operation : (row.kind == TemporalOpcode.Forward ? row.allocation : 0);
+        // The new path popped its scopes at this same landing. An enclosing
+        // guard remains the same occurrence across another visit to its site.
+        var control=opcode_position(h,row.control);
+        if row.control!=0 && (control==fork || (control>fork && control<=last)) {
+            c.problem = "Interior join retires a retained control decision";
+            return false;
+        }
+        var restore=c.restore_exit && pos>opcode_position(h,s.exit.previous_visit);
+        if restore && row.kind==TemporalOpcode.Select {
+            alternate=native_exit_original(s,c,id,3-native_selected_slot(row),opcode_word(alternate)).producer;
+        }
+        if native_crossing_definition(h,sites,fork,last,alternate) {
+            c.problem = "Interior join changes a retained alternate input";
+            return false;
+        }
+        for (var i:usize=0;i<count;i++) {
+            var input = opcode_edge_operand(h,convert(usize,row.first)+i);
+            if restore {
+                var slot=row.kind==TemporalOpcode.Select && i==1 ? native_selected_slot(row) : i;
+                input=native_exit_original(s,c,id,slot,input);
+            }
+            c.repair.edges_checked++;
+            if native_crossing_definition(h,sites,fork,last,input.producer) {
+                c.problem = "Interior join changes a retained value input";
+                return false;
+            }
+        }
+    }
+    foreach (var &incoming in &s.extra_incoming) {
+        if native_crossing_definition(h,sites,fork,last,incoming.producer) { c.problem="Interior join changes a saved incoming value"; return false; }
+    }
+    for (var list:usize=0;list<2;list++) {
+        var joins=list==0 ? &s.joined_values : &c.joined_values;
+        foreach (var &join in joins) {
+            if opcode_position(h,join.occurrence) <= fork { continue; }
+            if native_crossing_definition(h,sites,fork,last,join.direct_source) || native_crossing_definition(h,sites,fork,last,join.other_source)
+                || native_crossing_definition(h,sites,fork,last,join.previous) || native_crossing_definition(h,sites,fork,last,join.producer) {
+                c.problem = "Interior join changes a saved phi input"; return false;
+            }
+        }
+    }
+    fill(sites.data,0,sites.length*sizeof(usize));
+    return true;
+}
+
+// Merge existing changes and new writes in execution order. Each region keeps
+// accepted coordinates for removals and candidate coordinates for publication.
+fn native_insert_write_ranges(s: NativeOpcodeSession*, c: NativeCandidate*, first: Continuation*): bool {
+    var count: usize = 0;
+    var has_writes = false;
+    for (var part = first; part != null; part = part.next) {
+        foreach (var &write in &part.writes) {
+            has_writes = true;
+            if write.bytes.length != 0 { count++; }
+        }
+    }
+    if !has_writes { return true; }
+    var ranges = &c.ranges;
+    if count > ~convert(usize,0)-ranges.length || !work_vector_reserve(ranges,s.history.budget,ranges.length+count) { return false; }
+    if count != 0 && ranges.length != 0 {
+        copy(ranges.data+count,ranges.data,ranges.length*sizeof(NativeWriteRange));
+    }
+    ranges.length += count;
+    var source = count;
+    var dest: usize = 0;
+    var changed_effect: usize = 0;
+    var inserted_ranges: usize = 0;
+    var inserted_slots: usize = 0;
+    var inserted: NativeStreamLengths = default;
+    var removed: NativeStreamLengths = default;
+    var replaced: NativeStreamLengths = default;
+    var part = first;
+    loop {
+        // The final pass consumes the remaining retained writes.
+        var boundary = part == null ? s.effects.length : part.write_slot;
+        while source < ranges.length && s.history.rows.data[ranges.data[source].occurrence-1].operation <= boundary {
+            var range = ranges.data[source++];
+            var stream = range.stream-1;
+            removed.bytes[stream] += range.old_length;
+            replaced.bytes[stream] += range.new_length;
+            range.new_start += inserted.bytes[stream];
+            ranges.data[dest++] = range;
+        }
+        while changed_effect < c.effects.length {
+            var effect = &c.effects.data[changed_effect];
+            if s.history.rows.data[effect.occurrence-1].operation > boundary { break; }
+            if effect.sparse { effect.first_range += inserted_ranges; }
+            changed_effect++;
+        }
+        if part == null { break; }
+        if part.writes.length != 0 && boundary < c.fixed_output_prefix { c.fixed_output_prefix = boundary; }
+        part.write_slot += inserted_slots;
+        inserted_slots += part.writes.length;
+        for (var stream: usize = 0; stream < 2; stream++) {
+            part.output_start.bytes[stream] = part.old_output_start.bytes[stream]-removed.bytes[stream]+replaced.bytes[stream]+inserted.bytes[stream];
+        }
+        var position = part.output_start;
+        foreach (var &write in &part.writes) {
+            var size = write.bytes.length;
+            if size == 0 { continue; }
+            var stream = write.stream-1;
+            ranges.data[dest++] = {occurrence:write.occurrence,stream:write.stream,
+                old_start:part.old_output_start.bytes[stream],old_length:0,new_start:position.bytes[stream],new_length:size};
+            position.bytes[stream] += size;
+            inserted.bytes[stream] += size;
+            inserted_ranges++;
+        }
+        part = part.next;
+    }
+    return true;
+}
+
+fn native_prepare_extension(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*): bool {
+    if c.owner != s || c.ticket != s.ticket || c.ticket == s.accepted_ticket || c.refused_to == 0
+        || c.complete || run.candidate != null { return false; }
+    run.candidate = c;
+    if run.live_stack.length!=0 { c.problem="New stack lifetime crosses the retained continuation"; return false; }
+    var h=&s.history;
+    var base=run.base;
+    var guard=run.guard;
+    var at=opcode_position(h,guard);
+    var landing=opcode_at(h,at+1);
+    var tail=&h.rows.data[landing-1];
+    if run.interior_landing == 0 && landing != run.stack_landing && !(tail.detail==c.refused_from && (run.terminal_test!=0 || (tail.kind==TemporalOpcode.Result && tail.count==0))) { c.problem = "Missing validated continuation at the join"; return false; }
+    if h.children.enabled || base > h.limit || h.initial_words.length > h.limit-base
+        || run.rows.length > h.limit-base-h.initial_words.length {
+        c.problem = "Cannot fit the new occurrences";
+        return false;
+    }
+    run.write_slot = s.effects.length;
+    run.old_output_start = s.stream_bytes;
+    if run.interior_landing != 0 {
+        var lo: usize = 0; var hi = s.effects.length;
+        while lo < hi {
+            var mid = lo+(hi-lo)/2;
+            if opcode_precedes(h,s.effects.data[mid].occurrence,guard) { lo = mid+1; } else { hi = mid; }
+        }
+        run.write_slot = lo;
+        if lo < s.effects.length {
+            var next = s.effects.data[lo].occurrence;
+            run.old_output_start.bytes[0] = native_stream_offset(s,next,1);
+            run.old_output_start.bytes[1] = native_stream_offset(s,next,2);
+        }
+        for (var pos=opcode_position(h,run.interior_landing);pos<=h.rows.length;pos++) {
+            var id=opcode_at(h,pos);
+            var row=&h.rows.data[id-1];
+            c.repair.inspected++;
+            if row.kind==TemporalOpcode.ReadCount || row.kind==TemporalOpcode.Write || row.kind==TemporalOpcode.Print
+                || row.kind==TemporalOpcode.Fixed { run.following_effect=id; break; }
+        }
+    }
+    var direction=h.rows.data[guard-1].called==null ? native_operand_value(h,&c.repair,convert(usize,h.rows.data[guard-1].first)) : convert(u64,c.refused_to);
+    opcode_change(h,&c.repair,guard,direction);
+    // The equal live-ins checked at rejoin already settle this scalar. No
+    // other dirty occurrence or control change may cross the terminal join.
+    if run.terminal_test != 0 && c.repair.pending == 1 && opcode_first_ready(h,&c.repair) == landing
+        && opcode_flags(&c.repair,landing) == OpcodeValueDirty {
+        opcode_next_ready(h,&c.repair);
+        opcode_set_flags(&c.repair,landing,0);
+        c.repair.pending--;
+        c.repair.inspected++;
+    }
+    c.problem=null;
+    var effects = &run.writes;
+    var offsets:usize[2]=default;
+    var added_reads:usize=0; var added_short:usize=0; var spans:usize=0;
+    var visits = &run.visits;
+    var sites=visits.length;
+    fill(visits.data,0,sites*sizeof(usize));
+    if run.interior_landing != 0 && !native_interior_inputs(s,c,run) { return false; }
+    var needed:usize=0;
+    for (var index:usize=0;index<run.rows.length;index++) {
+        var op=&run.rows.data[index];
+        var site = op.site & ~CompiledLiteralSite;
+        if site > run.site_count { run.site_count = site; }
+        if (op.site & CompiledLiteralSite) != 0 || op.dormant { continue; }
+        var desc=&tower_native_entries_v1()[op.site];
+        var kind=bits(NativeOpcode,convert(u64,desc.tag-1));
+        if kind==NativeOpcode.StackBegin || kind==NativeOpcode.StackEnd { c.repair.inspected++; continue; }
+        run.guest_rows++;
+        var occurrence=base+index+1;
+        if !(work_vector_push(&c.repair.dispatched,h.budget,occurrence)) { c.problem = "Cannot retain new dispatch receipt"; return false; }
+        if (kind==NativeOpcode.Conditional || (kind==NativeOpcode.Branch && desc.inputs[0]!=0)) && visits.data[op.site]==0 {
+            visits.data[op.site]=occurrence; needed++;
+        }
+        if kind==NativeOpcode.Read {
+            added_reads++;
+            if entry_value(s,c,run,run.data.data[op.first+2])>op.value { added_short++; }
+        }
+        if (kind==NativeOpcode.Read && op.value!=0) || kind==NativeOpcode.Store { spans++; }
+        if run.interior_landing != 0 && op.allocation<=h.rows.length && (kind == NativeOpcode.Store || (kind == NativeOpcode.Read && op.value != 0)) {
+            var read = kind == NativeOpcode.Read;
+            var span: NativeWriterSpan = {writer:occurrence,address:op.address,allocation:op.allocation,
+                extent:read ? convert(usize,op.value) : convert(usize,desc.width/8),start:read ? op.input_start : 0};
+            if !work_vector_push(&c.inserted_writers,h.budget,init(NativeInsertedWriter){guard,span,read ? null : bits(u8*,&op.value)}) {
+                c.problem = "Cannot retain inserted memory writer"; return false;
+            }
+
+            if !native_queue_covered_users(s,c,guard,span.allocation,span.address,span.extent) { return false; }
+        }
+        if kind!=NativeOpcode.Write { continue; }
+        var stream=convert(u32,entry_value(s,c,run,run.data.data[op.first]));
+        var size=convert(usize,op.value);
+        var buf=&run.output[stream-1]; var pos=offsets[stream-1]; offsets[stream-1]+=size;
+        if !(pos<=buf.length && size<=buf.length-pos) { c.problem = "Missing staged output"; return false; }
+        var ef:NativeEffect={occurrence:occurrence,stream:stream,operand_capacity:convert(u32,op.count),..default};
+        if !bytes_append(&ef.bytes,buf.data+pos,size) || !work_vector_push(effects,h.budget,ef) {
+            bytes_dispose(&ef.bytes);
+            c.problem = "Cannot stage output ownership";
+            return false;
+        }
+    }
+    if run.interior_landing != 0 {
+        // Retained consumers of the overwritten bytes now have a memory
+        // dependency to check along with any independent input changes.
+        if run.last_old_member != 0 {
+            var last = opcode_position(h,run.last_old_member);
+            for (var pos=at+1;pos<=last;pos++) {
+                var id = opcode_at(h,pos);
+                var row = &h.rows.data[id-1];
+                if row.kind != TemporalOpcode.Constant { native_arm_activity(c,row,id,false); }
+            }
+        }
+        if added_reads != 0 {
+            var rank = native_read_rank(s,guard);
+            var start = native_cursor_before(s,c,rank,&c.repair.inspected);
+            if run.cursor != start {
+                if !work_vector_push(&c.inserted_cursors,h.budget,init(NativeInsertedCursor){rank,run.cursor}) {
+                    c.problem = "Cannot retain inserted input cursor"; return false;
+                }
+                c.cursor_changed = true;
+                native_queue_following(s,c,rank,run.cursor);
+            }
+        }
+        if c.repair.pending != 0 {
+            var next = opcode_first_ready(h,&c.repair);
+            if next == 0 || opcode_position(h,next) <= at { c.problem = "Unsettled input at the fork"; return false; }
+        }
+        c.refused_from = 0;
+        c.refused_to = 0;
+        if !native_repair_ready(s,c) {
+            if c.refused_to == 0 || !opcode_precedes(h,guard,c.repair.cursor)
+                || opcode_precedes(h,c.repair.cursor,run.interior_landing) { return false; }
+        }
+        c.complete = false;
+        if c.exit.guard!=0 || c.restore_exit {
+            var boundary=opcode_position(h,run.interior_landing);
+            if run.following_effect!=0 && run.effects.length!=0 {
+                boundary=opcode_position(h,run.following_effect);
+            }
+            if !native_entry_exit_boundary(s,c,at,boundary) {
+                c.problem="Interior continuation overlaps the changed loop exit"; return false;
+            }
+            for (var index:usize=0;index<2;index++) {
+                var bindings=index==0 ? &s.exit_operands : &c.exit_operands;
+                foreach (var &binding in bindings) {
+                    // Restoring an exit drops its shortened-path subscription.
+                    var sides:usize=index==0 && c.restore_exit ? 1 : 2;
+                    for (var side:usize=0;side<sides;side++) {
+                        var source=side==0 ? binding.original : binding.selected;
+                        c.repair.edges_checked++;
+                        if source==0 || source>h.rows.length { continue; }
+                        var position=opcode_position(h,source);
+                        if position>at {
+                            if position<=opcode_position(h,run.last_old_member) { c.problem="Loop exit consumes a retired definition"; return false; }
+                        } else {
+                            var site=h.rows.data[source-1].detail;
+                            foreach (var &row in &run.rows) {
+                                c.repair.inspected++;
+                                if row.site==site && !row.dormant { c.problem="Loop exit needs a new reaching definition"; return false; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        if c.repair.edits.failed || c.repair.queue_failed || c.repair.pending != 0 || c.observed_end != run.cursor {
+            c.problem = "Pending dependencies at terminal join"; return false;
+        }
+        c.refused_from = 0;
+        c.refused_to = 0;
+        if !(native_rebase_unread(s,c,0,0) && native_ranges(s,c)) { c.problem = "Cannot prepare accepted input and effects"; return false; }
+    }
+    for (var pos=at;pos!=0 && needed!=0;pos--) {
+        var id=opcode_at(h,pos); var old=&h.rows.data[id-1];
+        if old.kind==TemporalOpcode.Guard && (old.address!=0 || old.called!=null) && old.detail<sites && visits.data[old.detail]>base {
+            visits.data[old.detail]=id; needed--;
+        }
+    }
+    // If the first new visit precedes every retained visit of this guard,
+    // its successor is the first old visit after the insertion.
+    for (var pos=at+1;run.interior_landing!=0 && pos<=h.rows.length && needed!=0;pos++) {
+        var id=opcode_at(h,pos); var old=&h.rows.data[id-1];
+        c.repair.inspected++;
+        if old.kind==TemporalOpcode.Guard && (old.address!=0 || old.called!=null) && old.detail<sites && visits.data[old.detail]>base {
+            run.rows.data[visits.data[old.detail]-base-1].next_visit=id;
+            visits.data[old.detail]=0; needed--;
+        }
+    }
+    run.added_reads = added_reads;
+    run.added_short = added_short;
+    run.added_spans = spans;
+    run.ticket = c.ticket;
+    return true;
+}
+
+fn native_reserve_segments(s: NativeOpcodeSession*, c: NativeCandidate*, first: Continuation*): bool {
+    var h = &s.history;
+    var base = h.rows.length;
+    var row_count: usize = 0;
+    var edges: usize = 0;
+    var spans: usize = 0;
+    var reads: usize = 0;
+    var writes: usize = 0;
+    var sites: usize = 0;
+    var stack_events: work_vector(usize) = default;
+    defer work_vector_dispose(&stack_events);
+    for (var part = first; part != null; part = part.next) {
+        row_count += part.rows.length;
+        edges += part.data.length;
+        spans += part.added_spans;
+        reads += part.added_reads;
+        writes += part.writes.length;
+        if part.site_count > sites { sites = part.site_count; }
+        if part.stack.length!=0 {
+            if stack_events.length==0 {
+                if !work_vector_reserve(&stack_events,h.budget,h.lifetimes.length) { c.problem="Cannot reserve stack range counts"; return false; }
+                stack_events.length=h.lifetimes.length;
+                fill(stack_events.data,0,stack_events.length*sizeof(usize));
+            }
+            foreach (var &slot in &part.stack) { stack_events.data[slot.range]+=2; }
+        }
+        foreach (var &operand in &part.data) {
+            if (operand.producer<=base || operand.producer>=OpcodeInitialWord) && !opcode_prepare_input_lane(h,*operand) {
+                c.problem = "Cannot reserve input lane"; return false;
+            }
+        }
+    }
+    c.complete = true;
+    var reserved = native_reserve_publication(s,c);
+    c.complete = false;
+    if !reserved { return false; }
+    for (var i:usize=0; i<stack_events.length; i++) {
+        if stack_events.data[i]==0 { continue; }
+        var events=&h.lifetimes.data[i].events;
+        var capacity=events.capacity;
+        if !work_vector_reserve(events,h.budget,events.length+stack_events.data[i]) { c.problem="Cannot reserve stack lifetime events"; return false; }
+        h.lifetime_bytes+=(events.capacity-capacity)*sizeof(usize);
+    }
+    if !(work_vector_reserve(&s.sites,h.budget,sites)
+        && opcode_reserve_order(h,base,opcode_position(h,first.guard),row_count)
+        && work_vector_reserve(&h.rows,h.budget,base+row_count)
+        && native_reserve_bindings(s,c,edges)
+        && work_vector_reserve(&s.other_reads,h.budget,s.other_reads.length+reads)
+        && work_vector_reserve(&s.writer_spans,h.budget,s.writer_spans.length+c.writer_spans.length+spans)
+        && work_vector_reserve(&s.effects,h.budget,s.effects.length+writes)
+        && work_vector_reserve(&s.lengths,h.budget,(s.effects.length+writes)/2)) { c.problem = "Cannot reserve continuation"; return false; }
+    return true;
+}
+
+fn native_extension_invariant(ok: bool, reason: u8*): void {
+    if !ok { trap(reason,0); }
+}
+
+fn native_publish_segment(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*): void {
+    var h = &s.history;
+    var base = h.rows.length;
+    var at = opcode_position(h,run.guard);
+    var landing = opcode_at(h,at+1);
+    var effects = &run.writes;
+    var visits = &run.visits;
+    run.ticket = 0;
+    if s.cold_rows==0 { s.cold_rows=base; }
+    var saved_control=h.control;
+    var saved_last=h.last_control;
+    var last_effect=h.last_effect;
+    var write_count=s.effects.length;
+    var inserted=effects.length;
+    if inserted!=0 && run.write_slot<write_count {
+        copy(s.effects.data+run.write_slot+inserted,s.effects.data+run.write_slot,(write_count-run.write_slot)*sizeof(NativeEffect));
+        s.effects.length=run.write_slot;
+        s.lengths.length=run.write_slot/2-s.fixed_output_prefix/2;
+    }
+    var read_count = native_read_count(s);
+    var ordinal = read_count;
+    var read_slot = s.other_reads.length;
+    var writer_slot = run.interior_landing == 0 ? s.writer_spans.length : native_span_slot(h,&s.writer_spans,run.guard);
+    // The guard owns no memory version. Insert the new spans before the
+    // retained suffix, whose occurrence IDs can be smaller than the new IDs.
+    var new_spans = run.added_spans;
+    if new_spans != 0 && writer_slot < s.writer_spans.length {
+        copy(s.writer_spans.data+writer_slot+new_spans,s.writer_spans.data+writer_slot,(s.writer_spans.length-writer_slot)*sizeof(NativeWriterSpan));
+    }
+    s.writer_spans.length += new_spans;
+    if run.added_reads != 0 && run.interior_landing != 0 {
+        ordinal = native_read_rank(s,run.guard);
+        read_slot = native_other_read_slot(s,ordinal);
+        // The immutable input directory keeps its file-byte index. Only the
+        // read ranks past the fork move, including dormant occurrences.
+        for (var i = ordinal-read_slot; i < h.input.length; i++) { h.rows.data[h.input.data[i]-1].invocation += run.added_reads; }
+        for (var i = read_slot; i < s.other_reads.length; i++) { h.rows.data[s.other_reads.data[i]-1].invocation += run.added_reads; }
+        if read_slot < s.other_reads.length {
+            copy(s.other_reads.data+read_slot+run.added_reads,s.other_reads.data+read_slot,(s.other_reads.length-read_slot)*sizeof(u32));
+        }
+    }
+    var terminal_reads = ordinal == read_count;
+    s.other_reads.length += run.added_reads;
+    var write:usize=0; var event:usize=0;
+    while s.sites.length < run.site_count { s.sites.data[s.sites.length++] = 0; }
+    for (var i:usize=0;i<run.rows.length;i++) {
+        var op=&run.rows.data[i]; h.control=op.control;
+        var site = op.site & ~CompiledLiteralSite;
+        // Keep a representative for sites first reached after recording.
+        // Each subsequent entry resolves the actual reaching visit in order.
+        if s.sites.data[site-1] == 0 { s.sites.data[site-1] = base+i+1; }
+        if (op.site & CompiledLiteralSite) != 0 {
+            native_extension_invariant(opcode_row(h,TemporalOpcode.Constant,null,op.value,0)==base+i+1,"Cannot publish literal");
+            continue;
+        }
+        var desc=&tower_native_entries_v1()[op.site];
+        var kind=bits(NativeOpcode,convert(u64,desc.tag-1));
+        if kind==NativeOpcode.StackBegin || kind==NativeOpcode.StackEnd {
+            var lifetime=opcode_row(h,TemporalOpcode.Lifetime,null,op.value,op.address);
+            native_extension_invariant(lifetime==base+i+1,"Invalid new stack occurrence");
+            var row=&h.rows.data[lifetime-1];
+            row.extent=op.site;
+            if kind==NativeOpcode.StackBegin { row.operation=NativeStackAllocation; }
+            opcode_append_reserved_edge(h,lifetime,opcode_pack_operand(run.data.data[op.first]));
+            continue;
+        }
+        var id=opcode_row(h,native_row_kind(kind),null,op.value,op.site);
+        native_extension_invariant(id==base+i+1,"Invalid new occurrence");
+        var row=&h.rows.data[id-1];
+        row.allocation=op.allocation; row.address=op.address;
+        for (var j:usize=0;j<op.count;j++) { opcode_append_reserved_edge(h,id,opcode_pack_operand(run.data.data[op.first+j])); }
+        if kind==NativeOpcode.Scalar || kind==NativeOpcode.Select || kind==NativeOpcode.Load || kind==NativeOpcode.Store {
+            row.called=desc.callback;
+        }
+        row.extent=convert(usize,desc.width);
+        if kind==NativeOpcode.Load || kind==NativeOpcode.Store { row.extent/=8; }
+        if kind==NativeOpcode.Load {row.operation=op.count;}
+        if kind==NativeOpcode.Select {
+            row.known_arms=convert(u8,!op.dormant && native_operand_value(h,null,convert(usize,row.first))!=0);
+            row.operation=op.alternate;
+        }
+        if op.dormant {
+            row.dormant=true; row.taken_arm=!row.taken_arm; h.guest_rows--;
+            for (var j:u32=0;j<row.count;j++) { opcode_unlink_use(h,convert(usize,row.first+j)+1); }
+            continue;
+        }
+        if op.join_guard!=0 {
+            row.invocation=op.join_guard;
+            row.extent=convert(usize,desc.inputs[1]);
+            row.allocation=op.alternate;
+        }
+        if kind==NativeOpcode.Conditional || (kind==NativeOpcode.Branch && desc.inputs[0]!=0) {
+            if op.arm_end>id { row.known_arms=1; row.operation=op.arm_end; }
+            if kind==NativeOpcode.Conditional { row.address=bits(usize,desc.callback); }
+            else { row.called=desc.callback; }
+            var previous=visits.data[op.site];
+            if previous <= base {
+                for (var part = run.previous; part != null; part = part.previous) {
+                    var visit = part.visits.data[op.site];
+                    if visit <= part.base || visit > part.base+part.rows.length { continue; }
+                    if opcode_precedes(h,previous,visit) { previous = visit; }
+                    break;
+                }
+            }
+            if previous!=0 && previous<id {
+                row.invocation=h.rows.data[previous-1].invocation;
+                h.rows.data[previous-1].invocation=id;
+            } else { row.invocation=op.next_visit; }
+            visits.data[op.site]=id;
+        }
+        if kind==NativeOpcode.Read || kind==NativeOpcode.Write {
+            row.previous_effect=run.effects.data[event++]; row.extent=convert(usize,op.value);
+            if kind==NativeOpcode.Read {
+                row.invocation=ordinal++; row.operation=op.input_start;
+                if row.extent==0 {row.address=0;}
+                s.other_reads.data[read_slot++]=convert(u32,id);
+                if terminal_reads { s.last_read=id; }
+            } else {
+                var ef=&effects.data[write++]; ef.occurrence=id;
+                native_extension_invariant(native_append_effect(s,ef,false),"Cannot attach reserved write");
+                ef.bytes = default;
+                row.operation=s.effects.length;
+            }
+        }
+        if (kind==NativeOpcode.Read || kind==NativeOpcode.Store) && row.extent!=0 {
+            s.writer_spans.data[writer_slot++]={writer:id,address:row.address,allocation:row.allocation,extent:row.extent,start:kind==NativeOpcode.Read ? op.input_start : 0};
+        }
+    }
+    if inserted!=0 && run.write_slot<write_count {
+        for (var i=run.write_slot+inserted;i<write_count+inserted;i++) {
+            var effect=&s.effects.data[i];
+            native_extension_invariant(native_index_effect(s,effect,false),"Cannot index retained write after insertion");
+            h.rows.data[effect.occurrence-1].operation=++s.effects.length;
+        }
+    }
+    native_extension_invariant(opcode_insert_order(h,base,at,run.rows.length),"Cannot publish dispatch order");
+    foreach (var &slot in &run.stack) {
+        native_extension_invariant(opcode_index_lifetime(h,slot.birth) && opcode_index_lifetime(h,slot.death),"Cannot publish reserved stack lifetimes");
+    }
+    h.control=saved_control; h.last_control=saved_last;
+    if run.interior_landing!=0 {
+        var decision=&h.rows.data[run.guard-1];
+        decision.known_arms=1;
+        decision.operation=run.last_phi!=0 ? run.last_phi : (run.last_old_member!=0 ? run.last_old_member : base+run.rows.length);
+        if run.following_effect!=0 && run.effects.length!=0 {
+            h.rows.data[run.following_effect-1].previous_effect=run.previous_effect;
+            h.last_effect=last_effect;
+        }
+    }
+    if run.terminal_test != 0 {
+        var test = &h.rows.data[landing-1];
+        for (var j: u32 = 0; j < test.count; j++) {
+            opcode_rebind_use(h,convert(usize,test.first+j)+1,opcode_word(run.terminal_inputs[j]));
+        }
+        h.rows.data[run.terminal_test-1].control = run.return_control;
+        h.rows.data[run.terminal_test-1].taken_arm = run.return_control!=0 && h.rows.data[run.return_control-1].value!=0;
+    }
+    if run.interior_landing==0 {
+        h.rows.data[landing-1].control=run.return_control;
+        h.rows.data[landing-1].taken_arm=run.return_control!=0 && h.rows.data[run.return_control-1].value!=0;
+    }
+    s.reads+=run.added_reads; s.short_reads+=run.added_short;
+}
+
+fn native_accept_extension(s: NativeOpcodeSession*, c: NativeCandidate*, first: Continuation*): bool {
+    if c.owner != s || c.ticket != s.ticket { return false; }
+    for (var part = first; part != null; part = part.next) {
+        if part.ticket == 0 || part.ticket != c.ticket || part.candidate != c { return false; }
+    }
+    c.complete = true;
+    if !native_accept(s,c) { c.complete = false; return false; }
+    for (var part = first; part != null; part = part.next) { native_publish_segment(s,c,part); }
+    foreach (var edge in &c.inserted_uses) { opcode_link_use(&s.history,edge); }
+    return true;
+}

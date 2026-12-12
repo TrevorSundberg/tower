@@ -37,6 +37,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       await put(`third_party/llvm-project/${name}/LICENSE.TXT`, `synthetic ${name} notice\n`);
     await put('build/browser-wasi/tower.wasm');
     await put('build/browser-wasi/frame-math.o');
+    await put('build/browser-wasi/native_opcode_host.o');
     await put('build/browser-wasi/script_watch.wasm');
     await put('build/browser-wasi/stream_history.wasm');
     await put('build/browser-wasi/script_runtime.wasm');
@@ -78,6 +79,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     const checkManifest = async () => {
       assert.equal(await readFile(path.join(dist, 'CNAME'), 'utf8'), cname);
       const manifest = JSON.parse(await readFile(path.join(dist, 'deployment-manifest.json')));
+      assert.ok(manifest.assets['native_opcode_host.o'], 'missing compiled temporal host');
       for (const worker of ['temporal-project-worker.js', 'graphics-worker.js'])
         assert.ok(manifest.assets[worker], 'missing project worker: ' + worker);
       for (const scene of ['shader_vertex_color', 'shader_perspective'])

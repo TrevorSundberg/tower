@@ -220024,3 +220024,870 @@ Proposals, not implemented:
   receiver's type, as `sem_type_query_add` does for type spellings, so that
   method calls stay on workers.
 - Give completion a reliable Tower-document signal.
+### Compiled Playground repair through a previously unvisited EOF successor
+
+The Wasm worker links the instrumented user object with its guest session and reads the occurrences and ordered write changes from that session. The instrumenter emits a directory of instructions and successors with operand references and a lookup for module literals. A candidate can enter a newly selected path after the original EOF, prepare its occurrences and write ranges, and publish them when the displayed revision is acknowledged. The current extension requires a terminal join at a retained operand-free return and supports no earlier modified writes in the same candidate. Other joins and arbitrary checked result types remain open. The owner's direction is to retain the actual checked type and target layout for each operation, including floating-point and aggregate results. The current scalar callback still transports words.
+
+In a private integration the previous compiled browser host refused the append from `car` to `car!`. Rebuilding the Wasm LLVM reactor and relocatable guest host on the same machine fixed that revision. Desktop Chromium ran the existing ordinary-program workflow across all three panes. In the compiled pane `cat` produced `png` with 86 cold occurrences. Editing to `car` dispatched 13, repeating it dispatched zero, and appending punctuation dispatched 20 with one changed output byte. Shrinking to `ca` dispatched four and removed two writes. Restoring `car!` dispatched 46 and added two writes. The test also checked source marks and exercised a program with a loop-carried sum. The separate blank-project Base64 deletion test passed on the same site. Playwright reported 16.48 s and 9.65 s respectively on one desktop worker. These are focused tests. Native x64 and Wasm linked guest tests separately compare the accepted output against ordinary execution, including an edit to an appended byte after a provisional append was discarded. Branch and heap fixtures which formerly expected a compiler refusal now check execution against the ordinary guest on each target.
+
+The source inputs, compiler and host object hashes, Playwright JSON with worker receipts, command timing and compiled revision table are in `build/fast-output-evidence/compiled-mapping.iHDTsDr6/browser-compiler.4nHdioPV/rot13-revisions/publication/browser-eof.hLt68VFR/` in the publication checkout. The focused site reused the other assets from the previous build. Full local qualification uses the integrated sources and the current main bootstrap.
+
+### Compiled repair direction and the EOF candidate's first full build
+
+The [typed repair block direction](temporal-opcode.md#direction-typed-repair-blocks) replaces the fixed-word callback as a design target. Tower should choose same-path regions from lowered def-use edges and drain ready occurrences inside the generated dispatcher. A single consumer proves neither that it is ready in this visit nor that an edit changes its input. The parity example in the design keeps an intermediate change check; the wrapping bijective chain can omit it. These are compiler rules to implement and measure, not a property of today's LLVM output.
+
+The first full local build of tree `e8a01e15e0` on `5ce23414e3` found two failures outside the focused EOF studies. The native execution tests still called `opcode_prepare_later_birth`, but the candidate had picked up half of a separate Graph heap-lifetime change. Keeping main's lifetime rules in this integration allowed the unchanged test object to compile. The editable compiler's 25 Wasm objects also occupied 4,240,000 bytes, exceeding the existing 4 MiB cap by 45,696. Both the IDE interpreter and the LLVM evaluation object contained `ix_step`, scalar formatting and continuation copying. The replacement recipe links the same interpreter object into the three browser reactors, with separate host callbacks for compiler invocations. It does not raise the cap or omit any first-edit checks. Full validation of the revised package must use its own tree.
+
+The replacement tree `721c19f3aa` on `5ce23414e3` passed site packaging: 25 objects, 4,095,310 bytes, 98,994 below the unchanged cap. Its native artifact and native language lanes passed. The local 15-minute limit expired after 102 browser passes and 12 failures out of 216 scheduled cases. Some fixtures still expected two editable interpreter objects or no compiled output marks. With those expectations corrected, a serial run against the same packaged site passed both compiler first-edit workflows and the graphics cancellation/return workflow. Three of six selected checks still failed: returning to the Base64 project on desktop and mobile, and mobile automatic stdin edits.
+
+On a clean packaged Base64 run, all three backends encoded `catdogx` as `Y2F0ZG9neA==`. Appending `y` gave `Y2F0ZG9neHk=` on Graph and Fast. LLVM refused the changed branch and kept the previous revision and its output. Separate `check.tower` differential drivers linked with the candidate's ordinary and retained objects isolated the transition on both targets. With `revisions catdogx catdogxy`, x64 dispatched 25 occurrences before site 43 needed successor 44 instead of 54. Wasm dispatched 26 before site 46 needed 47 instead of 56. The old x64 successor stores the padding byte 61; this is not the terminal return handled by the ROT13 extension. The next control-flow test for typed repair blocks is to enter this successor, rejoin the live computation, publish the right output byte writers, then undo and repeat without disturbing an independent group. Do not register a fresh run as retained repair. No exact-tree release receipt, commit or deployment was produced.
+
+The full recipe log, object index, serial browser results, three-backend output comparison (`base64-append.jsonl`) and target-specific IR/driver logs (`append-edge/`) are in `qualified-scope.Q07f1kmx/` inside the `browser-eof.hLt68VFR/` evidence directory above in the publication checkout.
+
+### Why Wasm output needs its own write history
+
+On the public Playground checked after Jenkins 534, the Base64 deletion removed 16 output bytes at old offsets 376–392. Graph and Fast attributed them to four writes of four bytes each. Wasm produced the same text by running the program afresh and exposed no temporal receipt or marks. Wasm's structured control flow did not cause the missing highlights. A fresh output string cannot say which dynamic writes changed. The unpublished compiled worker can supply its own ranges on this deletion; the later `catdogx` append refusal above remains a separate release blocker.
+
+The compiled parser is the baseline for selective repair. For `(2+3)*(7-4)` → `(2+8)*(7-4)`, the Wasm trace recorded 13 guest dispatches including parsing and output. Site 41 produced `10` and site 85 multiplied by the retained `3` to produce `30`. The right subtraction at site 83 did not run; repeating the edit dispatched zero. Its instrumented LLVM IR defines 49 static `tower.opcode` helpers, not 49 calls per edit. ROT13 had 16 helpers with 12 distinct bodies after normalizing names; the independent two-stream guest had six with five distinct bodies. These are pre-link counts, not a speed or binary-size comparison. The evidence is in the publication checkout: `source-projection.j7frWupy/public-recheck.1htvirVB/browser.log` under `build/fast-output-evidence/`, and `initial-recipe/wasm32-unknown-unknown/bulk_expression.{cells.ll,trace}` in the compiled-mapping integration workspace.
+
+The [compiled repair goals](temporal-opcode.md#compiled-repair-goals) use these examples as acceptance tests for a Tower-side graph walk and a batch of typed repair blocks. Keep the existing callbacks as a comparison, not as the architecture to extend to floats and structs. The native and Wasm terminal-EOF checks already exercise newly retained reads and writes, cancellation, stale acknowledgement and follow-up edits. The next control-flow case must rejoin *before* a surviving write, not merely reach a terminal return.
+
+### Compiled repair of a partial Base64 quartet
+
+`catdogx` → `catdogxy` now changes only output bytes [9, 11), `A=` → `Hk`, in the same final write. The LLVM pass turns a nested conditional with a common exit into two consecutive conditionals. A typed phi carries the second decision; neither arm's loads or stores execute on its bypass. This is a control-flow fix for the existing recorder, not the proposed batch dispatcher. When a loop is shortened, the host remembers which rows were already inactive and leaves them inactive on undo. Failed cold recording now releases its site table.
+
+On base `5ce23414e3`, `scaffolding/tests/native_opcodes/run.sh` passed on x64 and Wasm. The regression checks append, replacement of the appended byte, undo, repeat, and zero dispatches through the preceding quartet. The prior long deletion still removed four attributed writes on both targets. Three of four focused Chromium workflows passed on the rebuilt reactor and guest: desktop and mobile returning-workspace edits, and the blank project's sixteen-byte removal. The compiler-object bundle was not rebuilt by that focused browser run.
+
+The remaining mobile test reached a later edit: from `catdog` (six bytes) to `catdoge` repeated twelve times (84 bytes). Graph and Fast produced 112 output bytes; LLVM refused the new path and retained revision 22's eight bytes. The linked `revisions` driver reproduced that edit after the same input history. The read loop now fills a group instead of reading again: x64 guard 4 needs successor 20 instead of 5 after seven dispatches; Wasm guard 5 needs 25 instead of 6 after ten. This is distinct from the repaired padding branch. Next: bind the full-count incoming value at that loop exit, preserve read and write order, and test the following append and undo against fresh execution. Do not count a refused candidate or fresh fallback as repair.
+
+Receipts are in `nested-rejoin.JKlSRREZ/` under `qualified-scope.Q07f1kmx/` in the publication checkout: `suite-*.2.log`, `browser.log`, and `{x64,wasm}/long-sequence.log`. These checks do not qualify a release on the newer upstream commit.
+
+### Replay experiments from Self-Adjusting Machines, PSAC++ and DC
+
+Matthew A. Hammer's *Self-Adjusting Machines* (2012 dissertation) separates update points (restart), memo points (possible reuse) and stack-delimited cuts (bound the interval). See §§3.5–3.7 and Fig. 6.10, printed p. 185: the match must lie within the current frame's remaining interval. §§4.4–4.5 and §5.8 distinguish a return destination that survives a call from a temporary that need never leave the stack. On pp. 153–156, several straight-line actions can share a timestamp without losing their order. These are precedents for the [generated helper contract](temporal-opcode.md#restart-and-rejoin-in-a-generated-helper), not a proof for Tower's byte accesses or external effects.
+
+[PSAC++](https://github.com/cmuparlay/psac) separates locating affected reads from propagating through serial or parallel branches. Borrow that scheduling distinction, not write-once memory or programmer-written tracking macros. [DC](https://arxiv.org/pdf/1104.2293) batches notifications in atomic blocks and measures the cost of constraint size (§§4, 7.5). For Tower, apply a host splice as one candidate revision, then propagate. Do not coalesce ordered *guest* stores: after a store disappears a later load may see an earlier writer, even at the same address with the same bits.
+
+**Experiments, in order.** These are proposed comparisons, not benchmark results.
+
+1. Establish the serial history oracle on x64 and Wasm. In an unchanged helper, switch between two producers of equal bytes. Accept the edit, change only the new producer, then change only the old one. Compare each result to a fresh run; check that the first change wakes the consumer and the second does not. Repeat across an EOF append, edit of the appended byte, shrink, undo and identical edit. Check ordered write identities, stream/ranges and zero dispatches for the identical input, not just the final string.
+2. Pack straight-line trace records without changing the dispatcher or which operations execute. Compare retained bytes and cold recording time with per-operation headers. Then hold layout fixed and compare per-site calls with a helper that drains ready entries. Report helper calls, queue trips, executed occurrences, code size and edit latency against optimized fresh execution. Use the same source, edits, target, build flags and worker count. Report cold cost separately so the number of edits needed to repay tracking is visible (cf. dissertation §7.1 and Table 7.2).
+3. Test lifetime before concurrency: cancel a candidate that retires an allocation while the displayed revision or the next simulation tick still holds a handle. Retain the accepted state and its writes. Hammer §6.2 separates trace-private allocations from escaping or feedback data; an irreversible foreign effect needs its own host contract. Only then compare a proven-independent parallel batch with the serial helper, checking identical ordered effects and measuring actual overlap.
+
+### Typed LLVM repair blocks on native and Wasm
+
+The owner asked for compiled repair to preserve the checked type and to remove the indirect call per primitive site. The backend now emits one internal `tower.repair` function for an instrumented module. Its entry accepts a site number and addresses for the result and live operands. Each block emits the original typed operation. The dynamic occurrence supplies the operands for this particular call or loop visit. After a batched scalar, the runtime compares the result, updates the candidate's dependents and selects the next ready occurrence. It binds fresh slot addresses after any edit-table growth. Memory and effect repair continue to resolve their observed writers in the host.
+
+The bulk parser's native IR changed from 49 separate repair functions to one. The parity fixture changed from seven to one. Both native and Wasm IR passed LLVM verification. With the same bulk read of `(2+3)*(7-4)`, changing the left operand dispatched 13 guest occurrences. An identical image dispatched zero. Changing the right operand dispatched 11. The native parser retained 20,528 bytes and the Wasm parser retained 12,704 bytes. The harness checks the opposite subtree by occurrence and checks each output against ordinary execution. Swapping the expected native sites makes the harness fail.
+
+The Playground checks exercise the independent LLVM receipt in the desktop and mobile panes. The mobile test grows six input bytes to 84, appends one byte, then removes the final quartet and checks its previous coordinates. All three focused browser tests passed on the combined backend and host. The host and LLVM Wasm reactor were rebuilt for this check. The remaining site assets came from the preceding qualification workspace.
+
+This implementation still checks readiness and convergence after each scalar. A direct branch past that check needs proof that the next occurrence must run. Scalar history currently stores up to one word per result. A checked struct can be split into fields by the ordinary compiler. An unsplit aggregate wider than a word still needs layout-sized retained storage. This increment does not establish compiler self-application or performance on a representative compiler edit.
+
+The typed fixture passes a 16-byte struct into a function and returns it by value. Separate writes expose the multiplied float, wrapped integer and unchanged 64-bit tag. A tag edit changes its high four bytes with zero dispatches of either sibling write. Native and Wasm each compared every revision with their ordinary executable and checked that distinct scalar sites shared a repair entry. Both seven-fixture suites passed after freezing the updated fixture and driver together.
+
+On a Xeon Gold 6130, 15 alternating release x64 runs of the parser, pinned to CPU 2 with no concurrent builds, used the same ordinary program, edits and host checks. The table gives median wall / process CPU microseconds. The baseline used the preceding LLVM per-site functions with the same retained control repair. Both versions were serial with zero worker overlap. Raw traces and GNU time samples are in the local evidence directory `build/typed-repair/measure`.
+
+| Parser operation | Per-site functions | Typed blocks |
+| --- | ---: | ---: |
+| Ordinary cold execution | 9.1 / 7.4 | 10.1 / 8.2 |
+| First recording | 309.9 / 307.0 | 348.4 / 341.9 |
+| Sparse left edit, 13 guest occurrences | 96.3 / 94.2 | 101.3 / 99.2 |
+| Identical edit, zero guest occurrences | 4.6 / 3.0 | 5.2 / 3.3 |
+| Broad edit, 35 guest occurrences | 147.3 / 145.6 | 165.4 / 163.4 |
+
+The object text shrank from 7,818 to 6,642 bytes. Both versions retained 20,528 bytes, validated 11 input bytes per edit and changed 3, 0 and 9 memory bytes for the three edit rows above. Median process peak RSS was 1,892 and 1,896 KiB respectively. The shared entry reduced emitted text and preserved sparse dispatch. These measurements showed higher median latency for the shared entry, including variation in the ordinary control.
+
+The combined tree e038cf69f0714bc78c6c00e0f6755ca631b6d1d7 on 90233b676d464c3613f8555766d022666dea5498 failed local qualification. The cold checkout took 48.39 seconds. Native, ASan and TSan core checks passed in 456 seconds. The recipe timed out at 15m00.57s with 168 reported browser passes and seven failures. The two compiler first-edit cases took 3.6 and 5.5 minutes. Full output, partial checkpoints, browser traces and the per-symbol debugger counts are under `build/typed-repair` in the tower-fast-digest checkout. No commit was made.
+
+With optimization disabled, the actual Playground module refused `catdogx` to `catdogxy`. Its LLVM branch at site 436 changed from target 467 to 448. The entered arm contains a loop, then rejoins the following calculation. The existing native continuation admits terminal joins. It refused this interior join while three dependencies were pending. The optimized module accepted that append but refused a later shrink in the complete browser sequence. Independently, some older browser checks still expect LLVM to provide no receipt. Making an empty branch eligible as a straight-line arm did not solve the interior loop. That trial was discarded. Preserve the combined staged implementation and original failures while qualifying typed blocks separately on the published backend.
+
+The optimized Playground Wasm object accepted catdogx, catdogxy, catdogxyz
+and catXdogxyz, then refused catdoge at site 17 (occurrence 253). Its next
+recorded visit was 272 and five occurrences were pending. The exit selector
+rejected every candidate with a staged phi binding, even when that binding
+had settled in the prefix. An isolated experiment restricted that check
+to unresolved or overlapping bindings. The resulting seven-byte contraction
+matched fresh ordered writes. Reversing it still stopped at site 5. Allowing
+that join to cross the accepted shortened loop produced a wrong result on
+undo. The fresh module wrote 16 bytes and the trial wrote 12, with one write
+still dormant. The trial did not restore guard 253 before publication.
+The production candidate retains the refusal. The Wasm reproducer, fresh
+comparison, experimental diff and failing transcript are in
+`build/typed-repair/repro/sequence-*`. This needs a dependency on the
+continued reachability of the shortened loop when an earlier guard changes.
+The deferred unoptimized arm that rejoins before return is a separate case.
+
+Tracing the accepted read sequence found the missing byte on undo. The first
+read of the last partial group grew from one byte to three. Its immediate
+successor, an EOF read, was queued for the fourth byte and then retired by
+the repaired guard. The old retirement path forwarded its cursor only when
+the old read had a nonzero extent. The following active read still reported
+EOF even though the revised input had one byte left. Forwarding the cursor
+when the empty read retires restores the final write. The candidate now also
+admits a settled phi before the exit and keeps its producers. The x64 and
+Wasm differential fixtures both pass 7 → 8 → 9 → 10 → 7 → 10 → 7 bytes.
+Each revision's write positions, bytes and complete stream extent matched
+a separate fresh object. The captured optimized Playground Wasm object
+passed the same edits and oracle. A later change to five UTF-8 bytes still
+refuses at guard site 5 with an existing cut at a different loop visit.
+The unoptimized append still needs interior rejoin. This candidate has
+focused evidence only. Its full browser and package qualification is pending.
+
+A reduced ordinary program isolates the LLVM interior-join refusal without
+Base64, a length change or a second stdin read. It reads four bytes at most.
+If the first is an exclamation mark, a loop writes each remaining byte. The
+program always writes a final period. Fresh execution and an identical edit
+pass for both `aBC` (one period) and `!BC` (two letters then a period).
+Editing `aBC` to `!BC` refuses at occurrence 18, site 7, going from site 10
+to site 8. The ready queue is empty at refusal. The marker write already
+exists and must follow both new writes. The extension currently calculates
+the first new write's offset from the end of the accepted stream. Admitting
+this path requires inserting effects before the marker and preserving its
+identity. A bounds trap in the newly reached loop is another possible exit.
+Matching just the numerical address of the join would leave both requirements
+unproved. The Tower source, verified LLVM, Wasm object and independent fresh
+object are under `build/typed-repair/repro/interior-join` in the wider checkout.
+The x64 object reproduces the same edit at occurrence 18, site 7. Its old
+and new target sites are 8 and 11. The cold executions and identical edits
+again match the independently linked fresh object. This rules out Wasm
+structured branches as the cause of this refusal.
+
+After `325a67b80` published the shared typed entry, the wider candidate
+incorporated that commit and the Intgine change. Its expanded opcode enum
+keeps the published numeric tag for Select. The branch fixture runs both the
+published exact write/removal assertions and the wider producer-rebinding
+checks. The former loop-exit and heap-move compilation refusals have positive
+differential checks on both targets. The loop case compares `ABC` → `AXC`
+→ `A` → `ABC` → `ABC` with a fresh object, including the surviving stderr
+marker. On x64 those edits executed 1, 10, 34 and 0 occurrences and produced
+1, 2, 2 and 0 output ranges. All eight fixtures passed on x64 and Wasm32.
+The two focused invocations used separate link directories and ran concurrently.
+Their elapsed times of 32.41 and 31.64 seconds include building the fixtures,
+so they measure validation time only. The tested source tree was
+`aa70b67cf7f51fecaf1874294e3a3ce9230e3420` and the logs are
+`build/typed-repair/wide-{x64,wasm}-325a.log`. The 12-line interior-join
+reproducer still describes a separate limitation.
+Relinking the original x64 and Wasm guest objects from the published
+typed-entry checkout against the wider recorder also passed the original
+selected-stream test on both targets. The guest objects were reused byte
+for byte. The check covers inactive operands, write identity, removal and
+insertion coordinates, and undo. Hashes and logs are under
+`build/typed-repair/compatibility-325a`.
+
+The published typed-entry commit is `325a67b806ff36517adc684ef5c025534de77bdd`.
+Its exact tree `e4cf5c1fc715656aeafe65fad68d8fe730f59a14` passed the local
+recipe and push check in 886.49 seconds combined. Jenkins 548 took 924.983
+seconds with 1 ms of queue wait. Both gates reported 215 browser passes and
+one configured skip. The archived Pages receipt and live receipt agreed on
+SHA-256 `ac90fd5edd1b54aa3caab989ba29ab13a66222ab7591f4bdd2ed712218cb860d`.
+The console, stage checkpoints and receipts are in the typed-repair checkout
+under `build/typed-repair/qualification-548.json` and its referenced files.
+
+The separate wider tree `61298f2543be32d6da32624a5e29770607be6a43` failed
+local qualification at 15m00.54s with 164 browser passes and four failures.
+Two source-trace cases expected a complete stdin image in each worker
+message. LLVM received the byte splice. The corrected browser observer
+checks all three backend requests for the accepted revision and reconstructs
+the expected bytes from the actual splice and base revision. Desktop and
+mobile both passed on the frozen site, in 12.7 seconds together. Two actual
+backend comparison failures remain for Base64 edits with optimization on
+and off. The complete failed log, partial checkpoint timings and browser
+failure contexts are under `build/typed-repair/wider-325a-*` in the
+tower-fast-digest checkout. The slow shader-emitter and package stages
+overlap the suite. No test was removed.
+
+The wider CLI used to reject the unoptimized opcode profile before invoking
+LLVM. Admitting the same request as the browser exposed unused private
+functions which still imported ordinary platform reads after inlining. An
+x64 differential executable could not link those unused imports. LLVM
+global dead-code elimination after inlining removed them. The unoptimized
+Base64 object then linked and matched fresh execution for replacement, undo
+and identical input on both targets. Replacing one byte executed 222 guest
+occurrences on x64 and 221 on Wasm, and identical input executed zero.
+Growing seven bytes to eight still refuses at site 434 on x64 and 436 on
+Wasm. Each requires entering an inner loop and reconnecting its effects and
+live values to the later computation. The nine-fixture runs and browser
+observer cover the respective changes in tree
+`64b41884fbe4b946d60662584cd9e39f97e5ab52`. These are focused checks.
+
+For five alternating warm runs per profile after one warm-up, a one-worker
+x64 compilation of the unchanged Base64 source on CPU 2 took a median
+0.53 s wall, 0.52 s CPU and 96,000 KiB peak RSS for ordinary output. The
+unoptimized temporal object took 0.56 s wall, 0.55 s CPU and 100,596 KiB.
+Removing the unused definitions reduced x64 text from 96,139 to 93,056 bytes
+and Wasm text from 156,387 to 150,874 bytes. These are compilation costs.
+The compiler, source, flags, object hashes, raw samples and linker receipts
+are in `build/typed-repair/repro/noopt-cli`.
+
+### Re-entering a hash loop created by a previous edit
+
+Starting the ordinary rolling hash on empty stdin left its body unexecuted.
+Appending `ab` produced two writes. On the next append, both compiled
+targets refused the new iteration with `No recorded definition of live input`.
+The previous hash was produced by the first edit. The session's site directory
+only contained producers reached during cold recording. On x64 the failed
+lookup happened while repairing guard occurrence 34 at site 14. On Wasm the
+same site failed at occurrence 33. There was no other queued dependency.
+
+The candidate reserves the space for new site identities during preparation.
+Acceptance publishes a representative for each newly reached site, including
+module literals. A later entry then resolves the reaching dynamic producer in
+occurrence order. The first fix admitted the second append on both targets.
+Removing the third byte then exposed a separate control edge. Several loop
+guards shared the same exit. On entry from an old direct exit, the new
+iterations must inherit the enclosing control scope from the accepted landing.
+Keeping that parent when the new path reaches the exit lets the intervening
+iterations retire and the previous third write be restored on undo.
+
+The rolling hash fixture uses a local eight-bit accumulator and addressable
+input and output bytes. Its differential test starts at EOF, discards the
+first proposed append, accepts two bytes, appends another, shrinks, undoes
+the shrink, then submits identical bytes. Both prefix writes execute zero
+times during the last four edits. The third write keeps its identity and its
+byte range at offset two across removal and restoration. The identical edit
+executes zero guest operations and reports zero ranges. Each accepted stream
+matches its independently compiled ordinary entry. The shared x64 and Wasm
+drivers each passed all ten fixtures, in 35.33 and 35.47 seconds respectively.
+Their source tree was `1c64b8646d0199ca8274fddee23eaf6eb5404f08`.
+The original refusal, intermediate contraction failure and passing receipts
+are under `build/typed-repair/repro/loop-carried`. The two suite logs and
+per-fixture traces are under `build/typed-repair/rolling-{x64,wasm}`.
+
+An x64 microbenchmark used identical compiled guest and oracle objects with
+the previous and revised hosts on CPU 2 of the Xeon Gold 6130. Four alternating
+process pairs each ran 300 sessions. The first 20 sessions per process warmed
+the benchmark. Median wall time for the first append was 138.8 and 138.0 µs,
+and median process CPU time was 138.0 and 137.1 µs. Both versions executed
+21 guest operations and retained 8,776 bytes. Identical input took 1.91 and
+1.97 µs wall with zero dispatched operations. Replacing the second byte took
+7.64 and 7.70 µs wall with five operations. Peak RSS across those processes
+was 1,852 and 1,940 KiB. In a separate 280-sample run of the repaired sequence,
+the second append, shrink and undo took median wall times of 90.6, 20.6 and
+10.5 µs and dispatched 12, 3 and 12 guest operations. Their accepted histories
+retained 13,600, 13,584 and 13,600 bytes. These are serial repair costs.
+The benchmark checked each accepted write against fresh execution outside
+the timed interval. Its source, frozen object hashes, samples and RSS reports
+are in `build/typed-repair/repro/loop-carried/profile`.
+
+The broader candidate still fails two Base64 edits. Fresh links against the
+revised host confirmed the optimized UTF-8 contraction stops at x64 site 4 or
+Wasm site 5 with five pending occurrences. With optimization disabled, the
+first append stops at x64 site 434 or Wasm site 436 with three pending.
+The growing inner loop must rejoin a live continuation. The optimized
+contraction must reconcile two changed loop exits. The ROT13 replacement
+`1?3` to `!Za` also exposes an unentered alternate arm at site 15 from
+both a populated cold run and a loop built after EOF. A hash with two
+stack-local I/O buffers reaches retained stack lifetime ends before its
+return and still refuses entry. These remain open on both targets. See the
+reproducer transcripts under `repro/repeated-append-{x64,wasm}` and
+`repro/loop-carried/verify-*`. The wider tree remains uncommitted.
+
+### Compiled loop exits with surviving stack objects and ordered writes
+
+A rolling hash using two stack-local I/O bytes refused to grow from EOF.
+Its cold exit led through the lifetime ends for those two allocations.
+An admitted repair now checks each end's original live birth, its enclosing
+control decision, its activity, and the final void return. The byte values do
+not enter the lifetime-end test. Native x64 and Wasm both accepted empty →
+`ab` → `abc` → `ab` → `abc`. The two original writes survived the
+second append, shrink and undo. Earlier global-buffer coverage did not test
+this exit.
+
+In a second program the reached conditional copies input letters to both
+streams. Another write follows the loop. The previous compiled CFG used a
+literal checked-conversion trap as a competing exit when computing the join.
+The pass now finds the common continuation along completing paths. Each
+guard retains both real destinations and the original trap message and
+offset. While admitting that continuation the runtime checks the dynamic
+parent, the reaching sites, and any pending memory, read or effect changes.
+Output slots are inserted at the guard's execution position. The next
+surviving ordered effect links to the last new effect, and each write's
+position is calculated independently on its stream.
+
+The new fixture starts on the bypass. It adds four writes, changes two
+bytes, removes the four writes and restores the same write IDs. All three
+surrounding marker writes executed zero times on each edit. Per-stream
+addition and removal intervals, their previous coordinates on the other
+stream, rejected and discarded revisions, the original conversion error
+on a non-ASCII byte, retry and a no-op are checked against the independent
+ordinary module. A refused candidate leaves the previous effects readable.
+The 11-fixture x64 and Wasm runs passed in 38.02 and 36.56 seconds,
+respectively, before the additional ROT13 control-flow change below.
+
+Four process pairs each ran 300 serial x64 sessions on CPU 2 of the Xeon
+Gold 6130. The same guest, runtime and ordinary oracle objects were linked
+against both host versions. Discarding the first 20 sessions per process,
+median cold recording wall time was 118.5 µs before and 118.8 µs after, with
+14 dispatched operations and 11,200 retained bytes in both. Normal execution
+through the linked output oracle took 1.93 µs. Identical edits were 2.07 and
+2.10 µs with zero guest dispatches. Changing a byte on the untaken arm was
+8.39 and 8.56 µs, also with zero dispatches. The previous host refused the
+interior insertion. On the new host its wall/CPU time was 164.2/163.2 µs,
+with 36 guest operations, 14 recorder inspections, four changes and 19,768
+retained bytes. Changing a letter on that arm took 9.82/8.89 µs and ran four
+operations. Removal and undo took 54.5/53.5 and 46.3/45.3 µs. Maximum process
+RSS in the paired observations was 1,896 KiB before and 1,904 KiB after.
+These are one-worker observations. The exact objects, samples and receipts
+are under `build/typed-repair/rejoin/profile`. Native and Wasm traces for
+the stack and two-stream fixtures are under `build/typed-repair/rejoin`.
+
+A separate ROT13 edit on three bytes reached a shared store with different
+phi inputs for uppercase and lowercase letters. In the old recording the
+outer predicate had no reusable arm for the punctuation-to-letter change.
+The lowering pass now carries the inner decision alongside the existing
+two-predecessor phis when the guarded block falls through to the same exit.
+The arithmetic and the store remain inside the original condition. Starting
+with `1?3`, both compiled targets matched ordinary execution on `!Za`,
+undo and a further edit to `z!A`. The shared test additionally checks the
+unchanged first write, exact ranges, write identities and zero guest work on
+identical input. Starting instead at EOF and appending `1?3` still exposes
+a gap. The new guards created by that append lack the dormant arm and phi
+subscriptions that cold recording creates. The subsequent `!Za` edit
+refused at site 15. See `rejoin/letter_case-{x64,wasm}`.
+
+Rechecking the frozen browser Base64 sequence with the compiled guests
+confirmed that the optimized contraction still meets a changed inner read
+exit while another outer exit is retained. In the unoptimized append the
+old branch is an unconditional jump into the continuation. The new path
+updates stack variables inside a loop before reaching that same continuation.
+These need reaching-memory and control rebinding. The per-target traces in
+`rejoin/sequence-{x64,wasm}` show the refused guard, static destinations
+and remaining pending operations. The combined browser change remains
+uncommitted pending those fixes and complete qualification.
+
+### LLVM repair after EOF and display of inserted writes
+
+The punctuation-to-letter edit above now also passes after the session starts
+at EOF. An entry into the loop carries the compiler's straight-arm bounds
+and the controlling site of each two-predecessor join. If an iteration takes
+the bypass, the host retains the other arm's operand producers without
+executing its operations or subscribing inactive loads to memory. A later
+edit activates that arm through the recorded guard. Branch visits stay in
+execution order when new iterations precede old ones.
+
+The native x64 and Wasm suites each passed all eleven independently compiled
+fixtures, including the rolling hash, interior writes and ROT13, following
+the change. In each target the ROT13 receipt checks cold input and growth
+from EOF, a later letter-case change, two-stream write identity where
+applicable and zero guest work on identical input. Both produced 78 guest
+dispatches, three new writes and seven reads on the extension fixture.
+The full fixture runs took 88.33 s and 85.83 s respectively alongside an
+independent build. These elapsed times describe validation under load.
+The commands are in scaffolding/tests/native_opcodes/run.sh and the
+per-target receipts are under build/typed-repair/dormant-and-display-*.
+
+The Playground display now asks the guest for each write in candidate order
+when a size change requires applying the 65,536-byte output limit. Inserted
+writes have an empty previous range. Existing writes keep their previous
+bytes until acceptance. A linked Wasm run through openOpcodeGuest and
+compiledDisplay used a 65,532-byte fixed write between the new loop writes
+and two trailing markers. The six revisions displayed 65,535, 7, 7, 65,535,
+7 and 7 bytes. All bytes, the four insertions, the four previous removal
+coordinates on stdout and stderr and the final zero-dispatch edit matched
+the assertions. See build/typed-repair/rejoin/clipped/display.log. This
+exercised the guest and the production presentation module in Node. The
+optimized Base64 contraction and unoptimized append above remain open.
+
+### Independent writes and an inserted EOF read at an interior join
+
+In the compiled conditional-copy fixture, the fourth input byte also feeds
+one write before the conditional and two writes after it. A simultaneous
+branch and payload edit previously refused with "Interior join needs memory,
+input or ordered effect rebinding". Once the new arm's live inputs and memory
+at the join pass validation, repair now drains the retained ready queue.
+It merges newly inserted writes with existing changes in occurrence order,
+preserving the old coordinates and adjusting the new suffix offsets on each
+stream. A discarded preview and its retry each returned all nine writes in
+dispatch order with the exact preview byte and old/new coordinates. The
+accepted result matched ordinary execution on x64 and Wasm.
+
+A separate input program starts with a command read and a later stderr
+write. Changing the command from `a` to `!` inserts another stdin read
+before the old final read. At EOF the inserted read consumes no bytes.
+The old host refused this revision. The recorder now merges new read
+occurrences and cold empty reads into one ordered index alongside the
+unchanged directory of originally observed file bytes. Only reads displaced
+by an insertion receive a new rank. Appending `B` dispatched the inserted
+read and its stdout write. Appending `C` dispatched the retained last read
+and its stderr write. Each edit ran exactly two operations and changed one
+write. Repeating the input dispatched zero guest operations. Both targets
+passed the seven-revision check including contraction and undo. All three
+read identities survived and both streams matched the independent ordinary
+module after each accepted revision. The checks and red/green traces are
+under build/typed-repair/rejoin/{ordered_read,mixed_effects}-{x64,wasm}.
+
+The clipped display sequence also passed in locked Chromium with the real
+Wasm guest and the production display module. All six DOM results matched
+the expected bytes, including the four removed marks on shrinking back below
+the limit. See build/typed-repair/rejoin/clipped/chromium.log. Remaining
+Base64 cases need live-in rebinding where an inserted path changes memory
+or arrives at a retained phi from a different predecessor.
+
+The ordered-read regression also starts with `aX` and inserts a
+zero-length request before the read of `X`. The end of the session's
+previous observations lies beyond that fork. The zero-length request
+leaves the cursor at the fork unchanged and the existing read and write
+both execute zero times. A subsequent edit increases the request to one,
+so the two reads exchange which one receives `X`. Five revisions matched
+fresh execution on x64 and Wasm, including removal and recreation of the
+middle read. Traces are under build/typed-repair/rejoin/read_request-*.
+
+Four paired x64 runs of 300 serial sessions each used the same instrumented
+guest, ordinary oracle and runtime objects for each fixture. The before host
+was tree ff5632cd4923b5ec02eadf0afa1193b9ccd3bce3. The after host includes
+the ordered-read change above. Each process was pinned to CPU 2 on the Xeon
+Gold 6130. No build or other measurement ran concurrently. After discarding
+the first twenty sessions of each process, the fixed-demand read fixture
+took 85.32/85.72 µs median wall time to record before/after and 1.85/1.84 µs
+for identical input. Fresh execution took 1.73 µs. The previous host refused
+the inserted read. The new host inserted it in 55.37 µs wall, 54.53 µs CPU,
+dispatching six guest operations and inspecting four recorder rows. Retained
+history grew from 6,384 to 6,592 bytes. Appending the first and second byte
+cost 26.44 and 2.93 µs and each dispatched two guest operations. History
+peaked at 8,256 bytes. Peak process RSS was 1,924/1,948 KiB before/after.
+
+The simultaneous write fixture recorded in 114.16/117.25 µs before/after.
+Fresh execution took 1.74 µs. Identical input took 1.85/1.88 µs with zero
+guest dispatches. The previous host refused the branch and payload edit.
+The new host took 201.54 µs wall, 200.66 µs CPU, dispatched 59 guest
+operations and inspected 34 recorder rows. All nine marked writes matched
+the ordinary guest. Undo that retired the six inserted writes took 47.62 µs
+and four guest operations. Retained history ranged from 11,344 to 20,696
+bytes. Process RSS peaked at 1,840/2,000 KiB. Both fixtures ran on one
+worker. Objects, raw samples, resource logs and medians are under
+build/typed-repair/rejoin/order-profile.
+
+The twelve-fixture differential suite on the ordered-read tree completed on
+both emitted targets. The native x64 run took 38.98 seconds wall, 35.36 user
+and 4.45 system, with 494,180 KiB peak RSS. Wasm took 40.08 seconds wall,
+35.80 user and 5.48 system, with 514,608 KiB peak RSS. These are whole harness
+costs including guest compilation and linking. The per-edit measurements are
+above. Both receipts have zero guest dispatches for identical input. The full
+logs are in build/typed-repair/ordered-final-{x64,wasm}.log and the adjacent
+.time files. The longer Base64 sequence still refuses the optimized contraction
+to 日é and the first unoptimized append. The old successor of the latter is
+a distinct unconditional jump at site 465 into the common continuation at
+466. Its original guard at 434 takes site 446 on the append. The existing
+direct-edge entry test cannot establish that rejoin.
+
+### New stores before a retained reader on a compiled branch
+
+The unoptimized Base64 append initially stopped at x64 guard 434. Its old
+successor 465 contains only an unconditional jump to the join at 466.
+Verify every jump target against the recorded visit and the compiler's site
+directory. Retire the old jumps on the changed path. When a newly executed
+inner guard has an untaken one-jump arm, retain its dependency on that guard
+for later edits. A discarded candidate leaves those occurrences unpublished.
+
+A store in the new arm can now supply an existing load, move source or output
+write after the join. The candidate retains the allocation, address, target
+width, occurrence and borrowed result bytes for each new store. Existing
+reverse uses identify the readers of the covered memory. A later reaching
+writer still wins. The suffix reads provisional bytes, and publication attaches
+its prepared reverse links when the inserted store receives its row. The
+continuation owns the result storage until this ticket is accepted or discarded.
+When a static site repeats in a loop, check the actual SSA operands crossing
+the fork, including dormant alternatives and saved phi inputs. Repetition alone
+does not require rerunning consumers in a later visit.
+
+The unoptimized jump-arm fixture passed on emitted x64 and Wasm. It records
+a final write of B, discards an edit whose new store would produce D, then
+accepts a branch that stores B. The old output executes zero times on that
+equal-byte insertion, and its source edge now names the new store. Changing
+the source to D updates the output. Closing the branch restores B. Seven
+accepted revisions exercise the nested branch, identical edit and undo.
+Both streams match ordinary execution after every acknowledgement. Candidate
+and guest assembly receipts are under build/typed-repair/rejoin/jump_arm-x64
+and jump_arm-wasm. The initial Wasm-only diagnostic driver used a parameterless
+main, producing a duplicate export. The integrated driver uses the two-argument
+entry shared with the other native/Wasm fixtures.
+
+The full unoptimized Base64 append gets past guard 434 on x64, then encounters
+a second changed guard at site 615 in the same candidate. Its accepted arm
+contains two stores and a load before the jump to the common site 641.
+General retirement of that old arm and publication of multiple new regions in
+one revision are still open. The accepted display must retain its old history
+when any of the required continuations cannot yet be prepared.
+
+The jump walk also accepts an old arm consisting of loads, stores, scalar
+operations, selects and unconditional branches before the same join. The
+seven-revision fixture now writes the third input byte on the old arm and the
+second on the new arm. Native x64 and Wasm both passed with those two distinct
+writers. Undo reactivated the old writer. A change to one input affected the
+retained output only on the arm that consumed that byte. The selective SSA
+check rejects a retained operand still supplied by a retired operation.
+
+The earlier wide local qualification also failed its site packaging test.
+The synthetic bundle lacked native_opcode_host.o, so its first-edit build
+never reached the deliberately missing browser executable. Supplying the
+required guest object in the fixture restores that diagnostic. The retained
+manifest test now checks its entry as well. The Node 22.23.5 packaging test
+passed with the locked npm dependencies and the release asset packager.
+
+The complete native-opcode differential driver passed on the frozen staged
+tree 60215fbec5bdad9ff622f740fd369becad80d7ab. Its thirteen checks ran in
+41.92 s on x64 and 38.71 s on Wasm. Both verified the seven jump-arm revisions.
+The logs and GNU time records are build/typed-repair/inserted-stores-full-{x64,wasm}.
+
+On idle CPU 2, the same linked x64 guest and fresh execution oracle ran in
+four alternating pairs of 300 independent sessions. Each median below uses
+the last 280 sessions of each run. The earlier engine refused the first
+branch change, leaving its preceding revision intact. Both stdout and stderr
+were checked after every accepted revision. Ordinary execution took 1.97 µs
+wall and 1.00 µs CPU. Recording took 275.8/274.8 µs wall/CPU before, and
+285.2/284.3 µs after. The first identical edit took 2.12/1.20 µs before and
+2.20/1.29 µs after, with zero guest instructions on both. The newly accepted
+equal-byte writer replacement took 249.4/248.4 µs. It dispatched 34 guest
+operations and inspected 741 recorder rows. The next payload edit took
+11.65/10.71 µs and dispatched ten operations. The first return to the old
+arm took 67.93/66.96 µs and dispatched 17. The final repeated undo took
+16.40/15.46 µs and dispatched 17. The fresh run wins on latency for this
+small fixture. Session history was 24,272 bytes after recording, 28,304 bytes
+after the first branch change, and 28,632 bytes after both measured returns
+to the original input. Across the four processes, peak RSS was 1,760–1,980
+KiB before and 1,848–2,020 KiB after. One thread ran each edit. Raw clocks,
+guest and recorder counters, write-range counts and pinned object hashes are
+under build/typed-repair/rejoin/store-profile.
+
+### Compiled Base64 edits with two changed branches
+
+The unoptimized append from catdogx to catdogxy changes two branches in one
+revision. The first chooses the path that reads the second byte of the final
+group. The second chooses the new character in place of padding. Both
+branches can insert real operations before a retained load and write. A
+single continuation stopped at the second branch.
+
+The candidate now owns an ordered list of new regions. Each has its own
+guard occurrence, new row range, join, and target result storage. A later
+region resolves earlier values and memory against the accepted operations
+between the two forks. The recorder reserves the combined row, edge, order
+and memory bindings before acknowledging the revision. Occurrence IDs remain
+stable across publication. Discard releases the candidate-owned regions.
+Earlier regions may currently insert stores. Handling an inserted stdin or
+output effect in an earlier region still requires staging the resulting
+stream cursor or output position across the next fork.
+
+The regression uses the existing unoptimized Base64 guest. It discards the
+first preview and checks the old output, then acknowledges the same append.
+The two bytes at stdout offsets 9 and 10 belong to the original final-group
+write. The independent prefix and write coordinates survive. The fixture
+counts actual guest dispatches in each new region, compares the result with
+ordinary execution, and exercises identical input, undo and reappend. The
+Linux x64 and Wasm guest binaries both passed. The older same-length
+replacement checks run on the same compiled guest as before.
+
+Separate reproduction of catdogxy to catdogowl still refuses unoptimized
+site 197. Its old last group observed a zero-length read. Filling the group
+takes the loop-capacity exit before that read. No later recorded visit of
+that guard took the required edge in this invocation. The old loop-exit
+lookup therefore cannot supply a landing. The two paths do meet at the
+return from read_group. Its static guard descriptor has no postdominator
+because the explicit platform-read error path can terminate. A sound repair
+needs the actual incoming values, retired read observation and surviving
+control through this join. The accepted revision remains intact on refusal.
+
+The postdominator calculation now distinguishes a nonreturning trap edge
+from whether its diagnostic can be materialized as an immutable string.
+This gives the successful paths past site 197 their shared return from
+read_group. The newly entered region follows each executed branch, including
+another visit to a loop guard. A candidate may insert a consuming stdin
+read before another region. Later retained reads see its staged cursor,
+and loads see its delivered bytes through their actual writer. In the
+conditional-read fixture, changing aBC to !BC inserts the read of B and
+moves the retained read to C. Both x64 and Wasm passed the read-order
+checks, including the independent output streams and a zero-length request.
+
+The ordinary unoptimized Base64 example now passes ten consecutive previews
+on both targets. These include a discarded append, identical replacements,
+the edits catdogxy to catdogowl and catdogowl to catdigowl, same-session
+undo, and a full third group. Each changed range identifies the accepted
+write and source site. Its previous bytes match that write, its new bytes
+match independent execution, and the union of ranges marks exactly the
+changed bytes. The unchanged previews executed zero guest instructions.
+The driver is check_base64_regions in scaffolding/tests/native_opcodes/check.tower.
+Target logs are build/typed-repair/rejoin/region_exit-{x64,wasm}/marks.log
+and build/typed-repair/rejoin/read_request-{x64,wasm}/insert.log.
+
+A fourth group, catdogxyz to catXdogxyz, still refuses site 313 on x64.
+The ordinary compiled guest enters the first stack lifetime for encode_group
+there. The recording path knows its address producer and size. The compiled
+repair directory currently lacks that begin-lifetime operation. The necessary
+follow-up is to stage each birth and matching end with a distinct allocation
+identity so reused stack addresses cannot bind to the previous group's writes.
+
+On the frozen x64 Base64 guest, four alternating pairs of 30 sessions on CPU 2
+gave these median wall/CPU times in microseconds across the last 28 sessions
+of each run. Ordinary execution was 2.61/1.64 before and 2.70/1.72 after
+adding multiple regions. Recording was 3533.90/3532.22 and 3558.41/3556.89
+for 4547 guest operations and 1081344 retained bytes. Identical repair was
+2.95/2.11 and 3.08/2.23 with zero dispatches. The earlier engine refused
+the first append. The new engine took 2475.41/2474.03, dispatched 547 guest
+operations, inspected 906487 recorder rows, followed 2013 edges, and retained
+1097208 bytes. A later same-length edit took 43.88/42.99 with 222 dispatches
+and 222 rows inspected. Undo and reappend on a later cycle took 132.78/131.90
+and 205.19/204.20. Peak RSS was 3756–4044 KiB before and 3828–4040 KiB
+after. All timed repairs ran serially. The raw evidence is under
+build/typed-repair/rejoin/segment-profile/{before,after}. The repeated
+backward scans on first append motivated caching the reaching occurrence
+of each compiled site within the region during its first backward walk.
+
+The later stack lifetime repair created the fourth Base64 write on both x64 and
+Wasm. The test inserts X into catdogxyz, removes the fourth group, appends it
+again and repeats the same input. It compares bytes with fresh execution,
+checks the added and removed four-byte ranges at offset 12, follows their
+write and source identities and checks that an identical edit dispatches no
+guest operations. New stack births and ends use distinct occurrence IDs on
+each first visit. The current insertion path requires a previously observed
+stack extent and a matching end inside the new region.
+
+The reaching-site index reduced the first append from 2419.66 to 840.53
+microseconds wall and from 2418.40 to 839.18 microseconds CPU. Recorder rows
+inspected fell from 906487 to 12103. Both paths dispatched 547 guest operations,
+followed 2013 edges and retained 1097208 bytes. Four alternating runs per engine
+used the same frozen guest on CPU 2, each with 30 sessions and the first two
+omitted from medians. Initial recording wall time was 3525.06 versus 3558.35
+microseconds. Identical input was 3.038 versus 2.941 microseconds with zero
+dispatches. Ordinary execution was 2.620 versus 2.574 microseconds. Process peak
+RSS was 3756–4040 versus 4048–4052 KiB. All work in this comparison was serial.
+Samples are in build/typed-repair/rejoin/segment-profile and index-pair-medians.txt.
+
+Both 13-fixture compiled opcode suites passed on tree
+350879bd115eef32794250f12db5501563d1aed0 with compiler optimization enabled
+where specified by run.sh. The Wasm rerun supplied the WASI SDK 34 libc archive
+after the first invocation reported its missing environment variable.
+Compiler lowering keeps the original postdominators for leading phis and uses
+additional normal-path joins only for boundaries the original pass did not
+establish. Both target logs and process timings are in
+build/typed-repair/rejoin/strict-matrix. The additional x64 edit sequence in
+rejoin/normal_join-x64/strict.log passed all revisions including multibyte
+input, empty input and reappend. Optimized x64 still refused the shrink from
+catdigxyz to 日é at guard site 4. The old arm enters phi site 20 directly.
+The new arm reads EOF and reaches that phi from another predecessor. A later
+loop already has a shortened exit. This sequence needs the actual incoming
+producer retained across that join.
+
+### Compiled Base64 reentry after an empty revision
+
+The optimized read loop can enter its count phi directly on a full read or
+reach it through the EOF predecessor on a short group. The retained phi
+keeps its occurrence when the new predecessor supplies a different SSA
+definition. Its candidate carries that producer and its typed operation's
+result until publication can link the inserted definition. A restored loop
+can also contain such a join. At the suffix consumer of a restored exit,
+check the original producer which that consumer is about to regain. Checking
+the displaced producer from the shortened loop refused a valid edit. In the
+native trace, site 17's slot zero recovered producer 312 in place of 9.
+
+The x64 and Wasm differential drivers each accepted all 13 revisions in one
+optimized Base64 session. After insertion, deletion, undo and replacement,
+catdigxyz became 日é, then empty twice, then x, xy and xyz. Each accepted
+write and the complete output matched a separate ordinary guest. Logs are
+in build/typed-repair/rejoin/select_phi-{x64,wasm}/restore_operand.log.
+The display receipt fixture now exercises these edits and checks the removal
+coordinates and bytes at EOF. These targeted results precede full qualification.
+
+Both complete 13-fixture target suites passed on staged tree
+51dcbf541302a7fdc6ae08e3a5cab27ce4b439bb. The target logs and process
+measurements are in build/typed-repair/rejoin/restored-matrix. The additional
+range check compared each preview with both ordinary output versions, including
+all gaps between changes and the final suffix. It passed on optimized x64 and
+Wasm. The slot-restoration failure occurred before the ordinary oracle could
+compare revision 11 on the prior implementation.
+
+The native comparison used one frozen optimized guest and its independent
+ordinary object on CPU 2 after all qualification and compiler processes had
+exited. Two 30-session runs per host alternated old, new, new, old. The
+first two sessions of each run were omitted from medians. The old host from
+be530ea387c4236491af32150358f2772e528b29 refused the Unicode shrink and
+retained the preceding output in all 60 sessions. On 610ddce45 the shrink
+took 117.35 µs wall and 116.46 µs CPU, with 95 guest dispatches, 691
+recorder rows inspected and 382 edges checked. Empty input retired both
+writes in 48.88 µs wall with four guest dispatches. Repeating empty input
+took 2.58 µs and dispatched zero. Reentry at x took 144.01 µs wall,
+143.12 µs CPU, 70 guest dispatches, 1308 recorder rows and 385 edges.
+Retained bytes were 76520 after shrink and 78368 after reentry. On the new
+host ordinary initial execution took 1.90 µs, and initial recording took
+202.22 µs and retained 38056 bytes. The preceding host took 2.04 µs and
+219.80 µs respectively. Process peak RSS was 1860–2008 KiB on the new host
+and 1848–1896 KiB on the previous one. The repair ran on one thread.
+The before/after source trees, guest digests, raw samples and process times
+are in build/typed-repair/rejoin/reentry-profile.
+
+The focused Chromium run also passed the 13-edit Base64 sequence with mobile
+optimization enabled and desktop optimization disabled, including subsequent
+source and binary-input edits. The blank project attributed the sixteen
+removed bytes to their former writes in all three panes. The three tests
+finished in 34.7 s on adf942e9a. Portable and threaded reactors and the
+relocatable guest recorder were rebuilt. The LLVM reactor used this tree's
+five affected object files with the existing release linker inputs.
+The focused site included LLVM and threads. Full packaging and compiler
+self-application remain separate, outstanding checks. The reactor commands,
+asset hashes, Chromium traces and logs are in
+build/typed-repair/rejoin/browser-reentry.
+
+On main 037d22b1c the complete 13-program LLVM differential matrix passed
+on x86_64-pc-linux-gnu and wasm32-unknown-unknown. The frozen staged tree was
+a737fd1449ad711b611ab29c59f19a4d78f8f84d and the rebuilt Release driver
+SHA-256 was 20b2a7578451acd156ae9f13ea4f1fa3345c161c132cfd1a7ef26d2a01cb661b.
+Each run used scaffolding/tests/native_opcodes/run.sh, LLVM 19, the checked-in
+bootstrap and the staged scaffolding source. The Wasm link used WASI SDK 34.
+Both targets passed the seven rolling-hash revisions, including prefix reuse
+and a zero-dispatch repeat. The native swapped-site negative control failed
+with the expected dispatch assertion. Build and per-fixture outputs, emitted
+IR, traces and command timings are under build/typed-repair/rejoin/037d-matrix.
+The two matrices completed in 42.15 and 44.48 seconds while running together.
+These are qualification checks. Isolated edit latency measurements are above.
+
+A separate LLVM repair limit appeared while tracing write ownership across
+two newly entered branches. The candidate could extend through a second
+branch only when its first continuation contained no writes. The metrics,
+display-slot lookup and provisional byte lookup also used the final region
+for all inserted writes. The working change merges write ranges after all
+regions and retained effects are known, then publishes their slots in
+execution order. The new test changes aBC- to !BC+ with two separate
+write-producing branches, checks provisional bytes and offsets in both
+streams, discards the first candidate, accepts a retry, and checks undo
+against fresh execution. Sources for the control and candidate are in
+build/typed-repair/rejoin/multiple-write-regions. The control uses the
+previous recorder with the same new fixture. Validation is pending while
+the independent byte-writer qualification owns the machine.
+
+Both write regions in the final fixture have an input-dependent loop bound.
+The initial static second arm could already be admitted on the baseline and
+did not isolate the refusal. With both loops, the previous recorder on
+e717697f7724c533ea73afee2bc2f8d4d01cab1d refused the same guest object
+with "Following branch needs inserted output positions". On the reconciled
+tree 4e26f0f719621d02dec53d1e2b4c365e7961b3a3 the native regression
+verified twelve inserted writes and three changed retained writes in their
+exact combined and per-stream order, including discard, retry and undo.
+Each preview range supplied the expected old and new offsets and its byte
+from the independent ordinary execution.
+
+With no builds running, two 30-session runs per recorder alternated on CPU 2.
+Medians exclude the first two samples of each run. The previous recorder
+refused all 60 first insertions. On the new recorder, ordinary execution took
+1.81 µs wall and 0.93 µs CPU, recording 124.34 µs wall and 123.45 µs CPU.
+The initial joint insertion took 377.37 µs wall and 376.44 µs CPU, with 102
+guest dispatches, 45 recorder rows inspected and 16 edges checked. The
+identical repeat took 2.20 µs wall and dispatched zero guest operations.
+Replacing one byte in both loops took 3.91 µs wall with six guest dispatches
+and four changed writes. Undoing both branch insertions took 64.21 µs wall
+and 63.34 µs CPU with 16 dispatches. Retained history occupied 11,648 bytes
+after recording, 23,792 after insertion and 23,600 after undo. Process peaks
+were 1,880–2,100 KiB on the new host and 1,864–2,016 KiB on the old host.
+This serial fixture measures one recorder and two streams. Raw samples,
+guest hashes, timings and the frozen sources are in
+build/typed-repair/rejoin/multiple-write-regions.
+
+The 13-program differential matrix passed on native x86-64 and Wasm32,
+including the two-region test and the native swapped-site negative control.
+The byte-writer fix was published separately as b9f3f2008. Its exact-tree
+receipt records 897.974 seconds, 215 browser passes, one configured mobile
+skip and archive eb5a300998a8cd14369b3e2f59533d07cef07d8fd57d6f34a851c2be0aa93e80.
+The complete local release run for the compiled replay changes uses that
+commit as its base. Compiler self-application remains open.
+
+Jenkins 556 passed in 986.406 seconds. The deployed byte-writer revision
+b9f3f2008 has archive SHA-256
+8ece6a65d7849d3cdd3218d1288719c90406dbb0eb1f2f61c30439d8d514ad69.
+The first local full run of the compiled replay candidate on that base
+(tree 444a457fb869d8e9388fdd1475495b6c9b6f3b76) reached 154 browser
+passes before the 15-minute cutoff. The blank-project Base64 removal and
+three-backend input repair cases passed. Partial checkpoints are in
+build/typed-repair/rejoin/multiple-write-regions/qualified-b9f3-checkpoints.log.
+The shader emitter browser check took 9.1 minutes under concurrent load.
+
+The compiler browser fixtures now open the compiler project directly. They
+previously executed the unrelated default program once per fresh context
+before selecting the compiler. The tests still edit, rebuild, activate and
+reset the actual compiler and compare its shipped and rebuilt results.
+On the same packaged site, a single-worker desktop rebuild and reset passed
+in 56.77 seconds wall before and 56.28 seconds after. The test runner and
+its waited children used 12.60 and 12.50 CPU seconds respectively and
+peaked at 320,400 and 313,688 KiB. This single pair establishes equivalent
+coverage and does not quantify a release-suite speedup. The first isolated
+attempt lacked the compiler recipe at the browser test's default source
+path. Both measurements set TOWER_TEST_COMPILER_PROJECT to the served
+package's compiler directory. Logs and timings are beside the checkpoints.
+
+On the new bootstrap base d72520b21, tree
+3a9d05383ea3dba0449a56cd426d8ad9ed2f814b reached 153 of 217 browser
+cases with passing results before the 15-minute cold qualification expired.
+Native and sanitizer core checks took 547 seconds, WASI 347, bootstrap
+comparison 521 and Node tests 649. The remaining browser and language work
+was interrupted. The terminal log and partial stage and test timings are in
+build/typed-repair/rejoin/multiple-write-regions/qualified-d725-checkpoints.log
+and its adjacent qualified-d725.log.
+
+The same checkout exposed a missing browser-host connection. The execution
+worker could submit an explicit stdin splice, but its Graph and Fast host
+accepted only a complete image. The output pane also lost stderr byte marks
+and treated UTF-8 byte positions as character positions. Reconciled the
+previous Temporal host changes with the active backend and span projection.
+The regression passes both actual interpreter sessions the same edited
+characters. It checks the individual changed byte within a four-byte emoji,
+the displayed character span, an added stderr byte, a binary removal
+preview, stale edit rejection, undo, and zero guest dispatch on a repeat.
+The old host returned a single NUL after the emoji edit. With the new host
+both interpreters returned the expected text and all marks.
+
+Six additional complete-image host cases passed before and after on
+the same reactor (SHA-256 37b949b0e7340d7dc0ac329efd2dad1e94d225affebfc48dcfb121902bfde69a).
+With Node 22.23.5 on CPU 2 the two runs took 5.67 and 5.69 seconds wall,
+5.66 and 5.68 seconds CPU and 187,696 and 187,288 KiB peak RSS. These
+single-process samples measure the browser host and both pointer layouts.
+The source patch, failed control and passing results are in
+build/typed-repair/rejoin/multiple-write-regions/graph-display-handoff.
+
+The next complete local run used base d72520b21493fc7bd116ab6dee673b3ccf36c9a8
+and tree b7a13425814f4df7295f46d7a6d0d53cb2bef9de. The native and sanitizer
+lanes passed in 318 seconds. The mobile project ZIP case failed on the first
+sparse Graph request after reopening. The observer expected the entry path in
+each request. A retained worker receives the source revision and displayed
+input revision on a repair and already owns the checked source. Main advanced
+to 0ae9eab8b during the run. The failed recipe was stopped at 9m56s. The
+partial stage times, trace and assertion are under
+build/typed-repair/rejoin/multiple-write-regions/qualified-d725-splice-checkpoints.log
+and mobile-zip-d725/error-context.md in that directory.
+
+The editor test now resolves the actual source and input from successful
+requests on that worker, checking the source revision, displayed revision,
+stream key and splice base before reconstructing stdin. The delayed Base64
+test identifies its keystroke at dispatch and checks each worker's actual
+reply and revision. On the same packaged site the first focused run passed
+18 of 20 browser cases, including mobile ZIP, delayed replies, the parser
+and Fast's rolling hash. Both remaining assertions used combined display
+coordinates for stdout after a stderr write, or assumed every marked byte
+came from stdout. The repaired tests check stream identity, the original
+stdout interval and the interleaved display interval independently. For
+aé😀|!ABCDEFG shrinking to a|!A the second removal is stdout bytes [9,15)
+and display bytes [10,16). Both cases passed against the same site in
+8.8 seconds. Logs and failure traces are under observer-splice and
+observer-streams in the same evidence directory.
+
+The eight checked-editor cases on the packaged site also passed with Auto
+execute disabled in local storage before loading the blank fixture. It took
+52.64 seconds wall, 37.63 seconds CPU and 376,312 KiB peak RSS. The normal UI
+setup took 52.04 seconds wall, 37.02 seconds CPU and 382,312 KiB peak RSS.
+Kept the normal UI setup. Both runs used the same CPU mask, Node 22 and
+Playwright configuration, with one desktop and one mobile worker.
+
+On upstream 0ae9eab8b3da01f2bef1073aed45a0096b4f2983 the compiler and
+runtime were rebuilt. The complete cold recipe for tree
+259849b559a530eeedfe2605b62eaf353e043402 reached the 900-second limit
+with 180 browser cases passed and one failing assertion. Core lanes took
+506 seconds, WASI 305, bootstrap comparison 440, Node 616, platform
+handoffs 590 and site packaging 68. These stages overlapped. The mobile ZIP
+regression passed. The desktop ordinary-read project still expected only
+two marks on its first combined display of aa!aa. Its middle byte was a
+fresh stderr write. The test now checks that all three backends mark both
+stdout writes and associate the stderr mark at display bytes [2,3) with
+the correct effect occurrence. Changing only unread input bytes dispatches
+zero guest instructions, and subsequent input edits leave the fixed stderr
+byte unmarked. This case passed on the exact packaged site in 7.7 seconds.
+No test was removed. See qualified-0ae9-checkpoints.log, qualified-0ae9.time,
+mixed-stream-project-0ae9 and observer-split-streams.log in
+build/typed-repair/rejoin/multiple-write-regions. The next full run retains
+the identical, hook-verified compiler inputs, using the same 14-job recipe,
+six browser workers and sixteen physical cores across both NUMA nodes.

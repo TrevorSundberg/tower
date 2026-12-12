@@ -158,6 +158,11 @@ from any base commit recorded by a packaging script.
 
 ## Platform edits for temporal files and Playground stdin
 
+- For [generated replay helpers](docs/temporal-opcode.md#restart-and-rejoin-in-a-generated-helper),
+  distinguish a restart site from a safe rejoin. After an equal-valued change of
+  producer, edit the new producer and the displaced one separately to check
+  both the new subscription and removal of the old one.
+
 - Follow the [typed repair block direction](docs/temporal-opcode.md#direction-typed-repair-blocks).
   Use each operation's checked target type and layout for its inputs and results.
   Batch ready occurrences in a generated entry. Fuse a chain or continue a loop

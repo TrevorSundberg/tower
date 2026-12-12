@@ -19,7 +19,9 @@ function observeTerminals() {
     if (request.command === 'cancel' && owners.has(this))
       probe.order.push({action:'cancel',worker:owners.get(this),id:request.id});
     if (request.streamKey) {
-      const {id,backend,stdin} = request;
+      const {id,backend} = request;
+      // Identify the keystroke being delayed even when the worker receives only a byte splice.
+      const stdin = request.stdin ?? input.value;
       const receive = this.onmessage;
       if (!owners.has(this)) {
         const worker = ++nextOwner;

@@ -1,0 +1,14 @@
+import tower;
+import library.platform;
+
+fn digest(): void {
+    var byte: u8 = 0;
+    var hash: u8 = 7;
+    while platform_read(0, &byte, 1) == 1 {
+        hash = (hash ^ byte) + 17;
+        var output = hash;
+        platform_write(1, &output, 1);
+    }
+}
+
+digest();

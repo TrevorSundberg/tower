@@ -74,7 +74,7 @@ function paneSnapshot() {
 }
 
 for (const profile of ['bundled','standard']) {
-  test(profile + ' automatic stdin edits highlight the changed Graph and Fast stdout bytes', {tag:profile === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
+  test(profile + ' automatic stdin edits highlight the changed stdout bytes in all three panes', {tag:profile === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
     test.setTimeout(90000);
     if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
     await page.addInitScript(() => localStorage.setItem('tower-project-selected-v1','example:base64'));
@@ -89,7 +89,7 @@ for (const profile of ['bundled','standard']) {
       const expected = Buffer.from(text).toString('base64');
       await expect(page.locator('#execution-output')).toHaveJSProperty('textContent',expected,
         runs.length ? {} : {timeout:45000});
-      await expect(status).toHaveText('Finished · backends match');
+      await expect(status).toHaveText('Finished · backends match', {timeout:45000});
       const panes = await page.evaluate(paneSnapshot);
       for (const pane of panes) expect(pane.text).toBe(expected);
       const reply = await page.evaluate(() => window.graphReplies.at(-1));
@@ -136,8 +136,9 @@ for (const profile of ['bundled','standard']) {
     for (const [index, changes] of expectedChanges.entries()) {
       const {panes,reply} = runs[index];
       const [graph,fast,llvm] = panes;
-      expect(llvm.marks).toEqual([]);
-      expect(llvm.stream).toBeNull();
+      expect(llvm.stream).toMatchObject({backend:'llvm',revision:graph.stream.revision});
+      expect(llvm.marks.map(({start,end}) => [start,end])).toEqual(changes);
+      expect(llvm.marks.map(mark => mark.occurrence)).toEqual(llvm.stream.outputChanges.map(change => change.occurrence));
       expect(fast.stream).toMatchObject({backend:'fast',revision:graph.stream.revision});
       for (const pane of [graph,fast]) {
         expect(pane.marks.map(({start,end}) => [start,end])).toEqual(changes);
@@ -186,14 +187,15 @@ for (const profile of ['bundled','standard']) {
       expect(invocation).toBe(call ? String(call.id) : null);
       const appended = await edit(base+'f');
       expectGraphWork(appended[0].stream,'repair');
-      expect(appended[0].marks).toMatchObject([{start:length,end:length+4,text:'Zg=='}]);
+      for (const pane of appended) expect(pane.marks).toMatchObject([{start:length,end:length+4,text:'Zg=='}]);
+      expect(appended[2].stream).toMatchObject({backend:'llvm',retained:true,previousRevision:extended[2].stream.revision});
       const shortened = await edit(base);
-      for (const pane of shortened.slice(0,2)) {
+      for (const pane of shortened) {
         expect(pane.marks).toEqual([]);
         expect(pane.stream.stdoutRemoval).toMatchObject({start:length,end:length+4,preview:'Zg=='});
       }
-      const removed = page.locator('#interpreter-column .stdout-removal, #fast-column .stdout-removal');
-      await expect(removed).toHaveText(['4 bytes removed · "Zg=="','4 bytes removed · "Zg=="']);
+      const removed = page.locator('#execution-output ~ .stdout-removal, #fast-output ~ .stdout-removal, #llvm-output ~ .stdout-removal');
+      await expect(removed).toHaveText(Array(3).fill('4 bytes removed · "Zg=="'));
       await input.focus();
       await input.evaluate(el => el.setSelectionRange(3,4));
       await input.press('d');
@@ -242,8 +244,11 @@ test('Graph shows disjoint removals at their previous display coordinates', {tag
       expect(effect).toMatchObject({start:removal.start,end:removal.end,stream:1,
         ordinal:previous.ordinal,site:previous.previousSpan});
     }
-    for (const id of ['execution-output','fast-output','llvm-output'])
+    for (const id of ['execution-output','fast-output','llvm-output']) {
       await expect(page.locator('#'+id)).toHaveJSProperty('textContent', display);
+      const stream = JSON.parse(await page.locator('#'+id).getAttribute('data-stream'));
+      expect(stream.stdoutRemovals).toMatchObject(removals);
+    }
     const selected = await pane.evaluate(output => {
       const range = document.createRange();
       range.selectNodeContents(output);
@@ -263,7 +268,8 @@ test('Graph shows disjoint removals at their previous display coordinates', {tag
         body:await page.locator('#interpreter-column').screenshot(), contentType:'image/png',
       });
     }
-    expect(frame.map(row => row.title)).toEqual(removals.map(({start,end}) => `Previous stdout bytes [${start}, ${end})`));
+    expect(frame.map(row => row.title)).toEqual(removals.map(({start,end,displayStart,displayEnd}) =>
+      `Previous stdout bytes [${start}, ${end})`+(displayStart !== start ? ` · Previous display bytes [${displayStart}, ${displayEnd})` : '')));
     for (const [i, removal] of removals.entries()) {
       const sample = removal.previewHex ? 'hex ' + removal.previewHex : JSON.stringify(removal.preview);
       expect(frame[i].text).toContain(sample + (removal.clipped ? '…' : ''));
@@ -271,7 +277,8 @@ test('Graph shows disjoint removals at their previous display coordinates', {tag
     }
   }
   const wide = 'aé😀';
-  const removed = [{start:1,end:7,preview:'é😀',clipped:false}, {start:10,end:16,preview:'BCDEFG',clipped:false}];
+  const removed = [{start:1,end:7,displayStart:1,displayEnd:7,preview:'é😀',clipped:false},
+    {start:9,end:15,displayStart:10,displayEnd:16,preview:'BCDEFG',clipped:false}];
   await run('initial',wide,wide+'|!ABCDEFG','fresh',[]);
   await run('shrink','a','a|!A','repair',removed);
   await run('unchanged','a','a|!A','noop',[]);
@@ -285,17 +292,19 @@ test('Graph shows disjoint removals at their previous display coordinates', {tag
   expectGraphWork(JSON.parse(await pane.getAttribute('data-stream')),'noop');
   previousId = JSON.parse(await pane.getAttribute('data-stream')).revision;
   await expect(badges).toHaveCount(0);
-  await run('empty','','|!','repair',[{start:0,end:1,preview:'a',clipped:false}, {start:3,end:4,preview:'A',clipped:false}]);
+  await run('empty','','|!','repair',[{start:0,end:1,displayStart:0,displayEnd:1,preview:'a',clipped:false},
+    {start:2,end:3,displayStart:3,displayEnd:4,preview:'A',clipped:false}]);
   await run('restore','é','é|!AB','repair',[]);
   await run('partial-scalar','a','a|!A','repair',[
-    {start:1,end:2,previewHex:'a9',clipped:false}, {start:5,end:6,preview:'B',clipped:false},
+    {start:1,end:2,displayStart:1,displayEnd:2,previewHex:'a9',clipped:false},
+    {start:4,end:5,displayStart:5,displayEnd:6,preview:'B',clipped:false},
   ]);
   const long = 'a' + 'x'.repeat(31) + '🌊';
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   await run('grow',long,long+'|!'+alphabet,'repair',[]);
   await run('clipped','a','a|!A','repair',[
-    {start:1,end:36,preview:'x'.repeat(31),clipped:true},
-    {start:39,end:74,preview:alphabet.slice(1,33),clipped:true},
+    {start:1,end:36,displayStart:1,displayEnd:36,preview:'x'.repeat(31),clipped:true},
+    {start:38,end:73,displayStart:39,displayEnd:74,preview:alphabet.slice(1,33),clipped:true},
   ]);
   await run('unicode',wide,wide+'|!ABCDEFG','repair',[]);
   await run('continuation-bytes','aê😁','aê😁|!ABCDEFG','repair',[]);

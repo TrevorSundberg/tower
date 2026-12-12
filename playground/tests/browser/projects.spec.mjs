@@ -262,7 +262,17 @@ test('temporal input observes ordinary reads and keeps stderr outside the stdout
     const calls = await page.locator('#trace-call option').filter({hasText:' platform_write '}).allTextContents();
     expect(calls).toEqual(dispatch.writes.map(call =>
       expect.stringContaining('output [' + call.outputStart + ', ' + call.outputEnd + ')')));
-    await expect(pane.locator('mark')).toHaveText(input === 'axy' ? [] : [expected.slice(0,2),expected.slice(3,5)]);
+    for (const id of ['execution-output','fast-output','llvm-output']) {
+      const output = page.locator('#'+id);
+      await expect(output.locator('mark.stdout-change')).toHaveText(input === 'axy' ? [] : [expected.slice(0,2),expected.slice(3,5)]);
+      await expect(output.locator('mark.stderr-change')).toHaveText(mode === 'fresh' ? ['!'] : []);
+      if (mode === 'fresh') {
+        const changed = JSON.parse(await output.getAttribute('data-stream')).outputChanges;
+        const write = changed.find(change => change.stream === 2);
+        expect(write).toMatchObject({outputStart:2,outputEnd:3});
+        await expect(output.locator('mark.stderr-change')).toHaveAttribute('data-occurrence',String(write.occurrence));
+      }
+    }
     records.push({input,expected,calls,receipt});
   }
   await page.locator('#file-tree button[data-path="transform.tower"]').click();
@@ -322,7 +332,7 @@ test('a returning fare workspace opens Base64 and keeps the old edit recoverable
   await executeProject(page,'Y2F0ZG9neHk=');
   for (const id of ['execution-output','fast-output','llvm-output']) {
     const mark = page.locator('#'+id+' mark');
-    await expect(mark).toHaveText(id === 'llvm-output' ? [] : ['Hk']);
+    await expect(mark).toHaveText(['Hk']);
     await page.locator('#'+id).scrollIntoViewIfNeeded();
     await page.locator('#'+id).screenshot({path:info.outputPath(id+'-highlight.png')});
   }

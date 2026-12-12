@@ -626,6 +626,7 @@ fn graph_copy_index(from: TemporalOpcodeHistory*, to: TemporalOpcodeHistory*): b
         last_effect: from.last_effect, last_result: from.last_result, guest_rows: from.guest_rows, unused_edges: from.unused_edges, ..default };
     to.definitions.root = from.definitions.root;
     to.order_prefix = from.order_prefix;
+    to.order_wide = from.order_wide;
     to.children.enabled = from.children.enabled;
     to.children.free_span = from.children.free_span;
     foreach (var &range in &from.lifetimes) {

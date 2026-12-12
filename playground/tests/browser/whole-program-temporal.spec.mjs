@@ -36,7 +36,7 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
         const post = this.postMessage;
         this.postMessage = function (message, ...transfer) {
           const {backend, id, wholeProgramTemporal, streamKey, displayedStreamId, entry, files} = message;
-          if (backend) requests.set(id, {backend, wholeProgramTemporal, streamKey, displayedStreamId,
+          if (backend) requests.set(id, {backend, command:message.command, sourceRevision:message.sourceRevision, wholeProgramTemporal, streamKey, displayedStreamId,
             entry, source:files?.find(file => file.path === entry)?.text});
           return post.call(this, message, ...transfer);
         };
@@ -84,28 +84,32 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     expect(new Set(replies.map(reply => reply.id)).size).toBe(1);
     for (const reply of replies) {
       expect(reply.result.status, JSON.stringify(reply.result)).toBe('done');
-      expect(reply.entry).toBe('main.tower');
-      expect(reply.source).toBe(source);
+      if (reply.command === 'repairInput') {
+        const previous = evidence.at(-2).replies.find(item => item.backend === reply.backend);
+        expect(reply.sourceRevision).toBe(previous.stream.sourceRevision);
+        expect(reply.stream.previousRevision).toBe(previous.id);
+      } else {
+        expect(reply.entry).toBe('main.tower');
+        expect(reply.source).toBe(source);
+      }
       const pane = page.locator('#' + panes[reply.backend]);
       await expect(pane).toHaveJSProperty('textContent', stdout);
-      if (!temporal || reply.backend === 'llvm') {
+      if (!temporal) {
         expect(reply.stream).toBeUndefined();
         await expect(pane.locator('mark.stdout-change')).toHaveCount(0);
-      } else if (reply.backend === 'fast') {
-        expect(reply.stream).toMatchObject({mode,backend:'fast',revision:reply.id,bytes:Buffer.byteLength(stdout)});
+      } else if (reply.backend !== 'interpreter') {
+        expect(reply.stream).toMatchObject({mode,backend:reply.backend,revision:reply.id,bytes:Buffer.byteLength(stdout)});
         expect(JSON.parse(await pane.getAttribute('data-stream'))).toEqual(reply.stream);
         const marks = await pane.locator('mark.stdout-change').evaluateAll(nodes =>
           nodes.map(mark => ({text:mark.textContent,occurrence:Number(mark.dataset.occurrence)})));
         expect(marks).toEqual(reply.stream.outputChanges.map(({outputStart,outputEnd,occurrence}) =>
           ({text:stdout.slice(outputStart,outputEnd),occurrence})));
         const sourceBytes = Buffer.from(source);
-        for (const {site} of [...reply.stream.outputChanges,...reply.stream.stdoutRemovals.flatMap(group => group.effects)]) {
+        for (const {site} of [...reply.stream.outputChanges,...reply.stream.stdoutRemovals.flatMap(group => group.effects ?? [group])]) {
           expect(site?.file).toBe('main.tower');
           expect(sourceBytes.subarray(site.start,site.end).toString()).toMatch(/^platform_write\(1, &(byte|digit), 1\)$/);
         }
       }
-      if (temporal && reply.backend === 'llvm')
-        expect(reply.streamStatus).toBe('Full run · no temporal output receipt');
     }
     await expect(page.locator('#execution-status')).toHaveText(/Finished.*backends match/);
     const graph = replies.find(reply => reply.backend === 'interpreter');
@@ -156,6 +160,15 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     expect(changes(fast)).toEqual(ranges);
     expect(fast.executionMode).toBe(stream.executionMode);
     expect(fast.stdoutRemovals.map(({start,end}) => ({start,end}))).toEqual(removal ? [removal] : []);
+    const llvm = evidence.at(-1).replies.find(reply => reply.backend === 'llvm').stream;
+    expect(llvm).toMatchObject({retained:true,previousRevision:previous.id,executionMode:stream.executionMode});
+    expect(changes(llvm)).toEqual(ranges);
+    // These guests write one byte per occurrence. LLVM preserves each removed writer.
+    const lost = removal ? Array.from({length:removal.end-removal.start}, (_,i) => removal.start+i) : [];
+    expect(llvm.stdoutRemovals.map(({start,end}) => [start,end])).toEqual(lost.map(i => [i,i+1]));
+    const badges = page.locator('#llvm-output ~ .stdout-removal');
+    expect(await badges.evaluateAll(nodes => nodes.map(n => [n.title, Number(n.dataset.occurrences)])))
+      .toEqual(llvm.stdoutRemovals.map(r => [`Previous stdout bytes [${r.start}, ${r.end})`,r.occurrence]));
     const write = Buffer.byteLength(source.slice(0, source.indexOf('platform_write(1,')));
     for (const change of stream.outputChanges ?? []) {
       expect(change.site).toMatchObject({file:'main.tower', start:write});
@@ -271,4 +284,140 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     await info.attach('whole-program-worker-replies.json',
       {body:JSON.stringify(evidence, null, 2), contentType:'application/json'});
   }
+});
+
+async function openTemporalProject(page, name, source) {
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  page.once('dialog',dialog => dialog.accept(name));
+  await page.locator('#new-project').click();
+  const editor = page.getByRole('textbox',{name:'Tower source'});
+  await editor.click();
+  await editor.press('ControlOrMeta+a');
+  await page.keyboard.insertText(source);
+  await page.locator('#build-targets summary').click();
+  for (const key of ['interpreter','fast','wasm']) await page.locator('#target-'+key).check();
+  await page.locator('#whole-program-temporal').check();
+  await page.locator('#build-targets summary').click();
+}
+
+test('blank project attributes sixteen removed Base64 bytes to the previous writes in every pane', {tag:'@desktop-only'}, async ({page}, info) => {
+  test.setTimeout(120000);
+  await page.addInitScript(() => {
+    window.quartetTraces = {};
+    window.quartetErrors = {};
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message',({data}) => {
+          if (data.backend === 'fast' && typeof data.optimizedFoundation === 'string')
+            window.quartetFoundation = data.optimizedFoundation;
+          const error = data.error ?? (data.result?.status === 'error' ? data.result.error : undefined);
+          if (error) window.quartetErrors[data.backend] = {revision:data.id,error};
+          if (data.stream?.mode === 'wholeProgramTemporal' && data.result?.status === 'done')
+            window.quartetTraces[data.backend] = data.trace;
+        });
+      }
+    };
+  });
+  const source = (await readFile(new URL('../../../scaffolding/examples/base64/main.tower',import.meta.url),'utf8'))
+    .replaceAll('encode_group','make_quartet');
+  const writeCall = 'platform_write(1, bytes + offset, count - offset)';
+  const start = Buffer.from(source).indexOf(writeCall);
+  expect(start).toBeGreaterThanOrEqual(0);
+  const writeSite = {file:'main.tower',start,end:start+Buffer.byteLength(writeCall)};
+  await openTemporalProject(page,'Quartets',source);
+  await page.locator('#build-targets summary').click();
+  await page.getByLabel('Trace execution',{exact:true}).check();
+  await page.locator('#build-targets summary').click();
+  const original = 'catgogj'.repeat(42);
+  const shortened = original.slice(0,138) + original.slice(150);
+  const versions = [
+    [original,'fresh'], [shortened,'repair'], [shortened,'noop'], [original,'repair'],
+    [original.slice(0,-12),'repair'],
+  ];
+  const evidence = {};
+  let previousOutput = '';
+  for (const [input,executionMode] of versions) {
+    await page.locator('#program-input').fill(input);
+    const previous = evidence.interpreter?.at(-1)?.revision ?? 0;
+    const output = Buffer.from(input).toString('base64');
+    await page.locator('#execute').click();
+    for (const [backend,id] of Object.entries(panes)) {
+      const pane = page.locator('#'+id);
+      await expect.poll(async () => {
+        const error = await page.evaluate(key => window.quartetErrors[key],backend);
+        if (error && error.revision > previous) {
+          const foundation = await page.evaluate(() => window.quartetFoundation);
+          if (foundation) await info.attach('fast-foundation.tower',{body:foundation,contentType:'text/plain'});
+          throw Error(backend+' revision '+error.revision+' rejected '+JSON.stringify(input)+': '+error.error);
+        }
+        return JSON.parse(await pane.getAttribute('data-stream'))?.revision ?? 0;
+      },{timeout:45000}).toBeGreaterThan(previous);
+      const receipt = JSON.parse(await pane.getAttribute('data-stream'));
+      (evidence[backend] ??= []).push(receipt);
+      expect(receipt).toMatchObject({mode,executionMode});
+      for (const change of receipt.outputChanges) expect(change.site).toMatchObject(writeSite);
+      if (previous) expect(receipt.previousRevision).toBe(previous);
+      await page.getByLabel('Trace backend').selectOption(backend);
+      const trace = await page.evaluate(key => window.quartetTraces[key],backend);
+      expect(trace.revision).toBe(receipt.revision);
+      const spans = new Set(trace.rows.filter(row => row.span?.file === 'main.tower' && row.span.start < row.span.end)
+        .map(({span}) => span.start+'-'+span.end));
+      expect(spans.size === 0).toBe(executionMode === 'noop');
+      const painted = await page.locator('#editor .cm-content').evaluate(element => {
+        const view = element.cmView.rootView.view;
+        const spans = [];
+        for (const decorations of view.state.facet(view.constructor.decorations)) {
+          if (typeof decorations === 'function') continue;
+          for (let mark = decorations.iter(); mark.value; mark.next()) {
+            if (mark.value.spec.class !== 'tw-executed') continue;
+            const attrs = mark.value.spec.attributes;
+            spans.push(attrs['data-trace-start']+'-'+attrs['data-trace-end']);
+          }
+        }
+        return spans;
+      });
+      expect(new Set(painted)).toEqual(spans);
+      await expect(pane).toHaveJSProperty('textContent',output);
+      const badges = pane.locator('..').locator('.stdout-removal');
+      const removals = receipt.stdoutRemovals ?? [];
+      await expect(badges).toHaveCount(removals.length);
+      if (executionMode === 'noop') {
+        expect(receipt.newSteps).toBe(0);
+        expect(receipt.outputChanges).toEqual([]);
+        await expect(pane.locator('mark')).toHaveCount(0);
+      }
+      if (executionMode === 'repair') {
+        const changedBytes = [...output].flatMap((byte,i) => byte === previousOutput[i] ? [] : [i]);
+        const ranges = receipt.outputChanges.flatMap(({outputStart,outputEnd}) =>
+          Array.from({length:outputEnd-outputStart},(_,i) => outputStart+i));
+        expect(ranges).toEqual(changedBytes);
+        expect((await pane.locator('mark').allTextContents()).join('')).toBe(changedBytes.map(i => output[i]).join(''));
+      }
+      if (executionMode !== 'repair' || input === original) {
+        expect(removals).toEqual([]);
+        continue;
+      }
+      const originalOutput = Buffer.from(original).toString('base64');
+      const oldWrites = evidence[backend][0].outputChanges.filter(change => change.outputStart >= output.length);
+      expect(oldWrites).toHaveLength(4);
+      expect(new Set(oldWrites.map(write => write.occurrence)).size).toBe(4);
+      for (const write of oldWrites) expect(write.occurrence).toBeGreaterThan(0);
+      const retired = removals.flatMap(removal => removal.effects ?? [removal]);
+      for (const effect of retired) expect(effect.site).toMatchObject(writeSite);
+      expect(retired.map(({start,end,occurrence}) => [start,end,occurrence])).toEqual(
+        oldWrites.map(({outputStart,outputEnd,occurrence}) => [outputStart,outputEnd,occurrence]));
+      for (const [i,removal] of removals.entries()) {
+        const ids = (removal.effects ?? [removal]).map(effect => effect.occurrence);
+        expect(removal.preview).toBe(originalOutput.slice(removal.start,removal.end));
+        await expect(badges.nth(i)).toHaveAttribute('data-occurrences',ids.join(' '));
+        await expect(badges.nth(i)).toHaveAttribute('title',`Previous stdout bytes [${removal.start}, ${removal.end})`);
+      }
+    }
+    previousOutput = output;
+    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+  }
+  await info.attach('quartet-writes.json',{body:JSON.stringify(evidence),contentType:'application/json'});
 });

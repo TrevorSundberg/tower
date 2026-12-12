@@ -1,11 +1,51 @@
 import tower;
 
-// ABI between the post-optimization LLVM pass and a retained native session.
-enum NativeOpcode: u64 { Scalar, Load, Store, Branch, Return, Read, Write, Print, Select }
-var NativeOpcodeOperands: u32 = 3;
+struct CompiledEntryStep {
+    tag:u32;
+    width:u32;
+    inputs:u32[3];
+    callback:void*;
+}
+extern fn tower_native_entries_v1(): CompiledEntryStep*;
+extern fn tower_native_entry_count_v1(): u32;
+var CompiledLiteralSite: usize = convert(usize,1) << 31;
 
-// The instrumented module owns the count and sorted triples in this table.
-// A site without a surviving checked source span has no entry.
+fn compiled_phi_input(step: CompiledEntryStep*, predecessor: usize): u32 {
+    var incoming = bits(u32*,step.callback);
+    for (var i:u32=0; i<step.width; i++) {
+        if convert(usize,incoming[2*i])==predecessor { return incoming[2*i+1]; }
+    }
+    return step.inputs[0];
+}
+
+// ABI between the post-optimization LLVM pass and a retained native session.
+enum NativeOpcode: u64 { Scalar, Load, Store, Branch, Return, Read, Write, Print, Select, Phi, Allocate, Reallocate, Free, Move, Conditional, JoinPhi, Fill, Abort, DeferredStore, DeferredBranch, IndirectCall, DeferredLoad, DeferredScalar, DeferredWrite, Trap, DeferredPrint, DeferredFill, DeferredCheck, DeferredSelect, IncomingPhi, StackBegin, StackEnd }
+enum NativeStackEvent: u32 { Address, Begin, End }
+var NativeOpcodeOperands: u32 = 3;
+// Module constants have no dynamic instruction occurrence.
+var NativeLiteralSite: u64 = convert(u64,1) << 63;
+// A join notification tagged with this bit describes the just-executed
+// conditional. One successor goes directly to its phi-free join and the
+// other reaches that join after one straight-line block.
+var NativeOptionalGuardSite: u64 = convert(u64,1) << 63;
+
+// Pre-instrumentation entry sites include the destination's leading phis.
+// The module owns one immutable descriptor for all visits to the branch.
+struct NativeConditionalTargets { on_false: u32; on_true: u32; optional_arm: u32; }
+// Values 1 and 2 select an optional arm. A terminal trap instead owns
+// its message in immutable module storage and has no continuation.
+var NativeTrapOnFalse: u32 = 3;
+var NativeTrapOnTrue: u32 = 4;
+var NativeTwoStraightArms: u32 = 5;
+var NativeIncomingOnTrue: u32 = 6;
+var NativeIncomingOnFalse: u32 = 7;
+// Original instruction sites fit in 32 bits. Tag the static description
+// of the true successor when both successors have deferred instructions.
+var NativeDeferredTrueSite: u64 = convert(u64,1) << 63;
+struct NativeConditionalTrap { targets: NativeConditionalTargets; message: u8*; offset: usize; }
+
+// The module owns this sorted table for its entire lifetime. The first
+// u32 is the number of triples, followed by site, start and end per entry.
 struct NativeOpcodeSource { site: u32; start: u32; end: u32; }
 fn native_source_at(table: u32*, site: usize): NativeOpcodeSource* {
     if table == null || site == 0 { return null; }

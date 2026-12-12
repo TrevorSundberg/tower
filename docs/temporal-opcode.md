@@ -7,14 +7,45 @@ site identifies the code to execute. A dynamic occurrence identifies a
 particular call and loop visit, the producers of its live inputs, and storage
 for its results. The original activation may have returned before an edit.
 
-The LLVM temporal target emits one `tower.repair` function with a block for
-each admitted value operation. Blocks load their live operands by reference
-and store the result with its LLVM type. A wrapping `u32` addition produces
-a `u32`. An `f32` multiply uses the checked operation's rounding and exception
-semantics. Struct values keep their ordinary target layout. Fields lowered to
-scalar loads and stores can repair independently, including fields beyond the
-first eight bytes. The recorder currently retains scalar bits in word-sized
-slots. Unsplit aggregate instructions still need typed history storage.
+LLVM emits one repair function for the instrumented module. Each site has a
+basic block that reads its operands by address and stores the result using
+the original LLVM type. A wrapping `u32` add stores 32 bits. An `f32`
+multiply uses the compiled floating-point operation. These blocks share one
+entry address on native and Wasm targets.
+
+The recorder currently retains scalar results in word-sized slots. It can
+repair independently observed scalar fields of a struct. Supporting a
+larger aggregate as one result requires storage sized and aligned to its
+target layout, with ownership across revisions and dependencies on the
+bytes each consumer observes.
+
+### Restart and rejoin in a generated helper
+
+The compiler supplies code for a static repair site. The runtime supplies the
+specific call or loop visit, its live typed operands, and the revision being
+repaired. Several sites can be labels in one generated function: the digest's
+byte-update entry and former loop-exit entry do not require two functions.
+Keep a result that can change after return in typed storage owned by the
+retained call occurrence. A temporary used only within one ready block can
+stay in a register. Neither choice changes the source function's signature.
+
+Restart when an observed input changes. Rejoin an old continuation only in the
+matching call and loop interval, with the right reaching producers for the
+values and memory ranges it consumes. At EOF, a new read may now supply the
+same zero count as the old read. Equality can spare the comparison's users;
+it cannot spare moving the dependency to the new read. An edit of that read
+must wake the comparison, and an edit of the displaced read alone must not.
+If the match cannot be established, continue the new path. Retire displaced
+visits and their writes; do not skip pending effects at a matching code label.
+
+Keep the unit of storage independent of the unit of execution. A straight-line
+visit could share one header, with a static ordinal for each operation. Each
+operation still has its own consumers and write identity. Sharing a header is
+not a reason to run the add after `(x & 1)` converges. Likewise a batch of
+ready entries can run serially in one helper; running them concurrently also
+requires independent memory accesses, lifetimes and observable effects.
+
+See the [research notes and experiment order](temporal-opcode-research-journal.md#replay-experiments-from-self-adjusting-machines-psac-and-dc).
 
 ### Choosing and entering a block
 
@@ -36,12 +67,12 @@ after this edit. An uncertain proof leaves the sites separately schedulable.
 Use one generated repair entry to drain ready occurrences. Branch on the
 static site once on entry to a chain. A proven ready successor can be reached
 by a direct branch. LLVM can lower the selection to branches or a jump table.
-Wasm can express it with structured branches and `br_table`. The implemented
-entry checks convergence and takes the next ready scalar occurrence from the
-queue before dispatching its block. This can run multiple sites in one call.
-Direct branches between sites still need a proof of readiness and propagation
-along that edge. Measure emitted size, calls, queue trips, latency and retained
-bytes before choosing either layout.
+Wasm can express it with structured branches and `br_table`. The public pass
+currently checks convergence and polls the ready queue after each batched
+scalar. It then branches to the next ready site's block inside the same
+function. Direct branches along statically proven chains are a further
+optimization. Measure emitted size, calls, queue trips, latency and retained
+bytes on the same edits when changing this layout.
 
 ### Resuming a recorded loop visit
 
@@ -62,6 +93,8 @@ removed output bytes to their write and stream. A cancelled candidate leaves
 the displayed revision's history usable. Qualify native and Wasm independently
 with wrapping arithmetic, float bits, independently consumed struct fields,
 control changes and the bulk-read parser.
+
+A backend must attribute a changed or removed output range to its own recorded write. An output diff or another backend’s trace does not identify that occurrence.
 
 Temporal-opcode is the idea that we can undo and redo changes made by a language opcode; go back in time and fast forward. In a typical undo/redo stack, when we undo back to a point and make a different change, that typically wipes out the redo future. However, temporal-opcode differs in that it rigorously tracks all load/store/operation dependencies in a way that we can know only exactly what was affected by changing the past, making fast forwarding take zero time if the change didn't affect the future. Similar to the butterfly effect, but with dependency tracking to minimize the changes that the butterfly wings could affect.
 

@@ -3,6 +3,8 @@ import {createStreamHistory} from './stream-history.mjs';
 import {scriptImageKey} from './script-image-inputs.mjs';
 import {initialScriptImage, openProgramRecording, scriptImage} from './script-program.mjs';
 import { executeWasm } from './llvm-host.mjs';
+import {compiledDisplay, linkOpcodeGuest, openOpcodeGuest} from './native-opcode-guest.mjs';
+import {fetchBytes} from './fetch-bytes.mjs';
 import {resolveShaderAssets, requireTowerShaderSources} from './shader-assets.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 import { executionSpanProjection, originalDiagnostic, projectExecutionTrace } from './foundation-source.mjs';
@@ -12,7 +14,7 @@ import {liveComputeProject, projectDiagnostic} from './projects.mjs';
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
 let desired, executionPermit, wasmProduct, download, streamHistory, retiring = false, programRecording, recordingKey, checkedScript;
-let computeSession, fastLowering, graphInput;
+let computeSession, fastLowering, graphInput, compiledInput, compiledHost;
 async function closeCompute() {
   const owner = computeSession; computeSession = undefined;
   await owner?.close();
@@ -24,7 +26,96 @@ async function permitExecution(event, graphics) {
     postMessage({id:event.data.id,backend:event.data.backend,ready:true,graphics});
   });
 }
+async function runCompiledInput(session,event,timings,send) {
+  const {id,stdin,displayedStreamId:displayed} = event.data;
+  if (session.pending) {
+    if (displayed === session.pending.id) {
+      if (session.accepted) session.guest.accept(displayed);
+      session.accepted = session.pending;
+    } else if (session.accepted) {
+      session.guest.discard(session.pending.id);
+    } else {
+      session.guest.close();
+      session.guest = undefined;
+    }
+    session.pending = undefined;
+  }
+  if (session.accepted && displayed !== session.accepted.id) throw Error('No matching displayed compiled input revision');
+  session.guest ??= await openOpcodeGuest(session.binary,session.sourceMap);
+  if (desired !== event) return;
+  send({phase:'Executing…',guestStarted:true});
+  const at = performance.now();
+  try {
+    const previous = session.accepted;
+    const edit = event.data.stdinReplacement;
+    const candidate = previous ? session.guest.prepare(previous.id,id,stdin,edit?.base === previous.id ? edit : undefined)
+      : session.guest.record(id,stdin,4096,false);
+    timings.execute = performance.now()-at;
+    const painting = performance.now();
+    const {view,reply} = compiledDisplay(session.guest,candidate,previous,id,session.sourceRevision);
+    timings.outputProjection = performance.now()-painting;
+    session.pending = view;
+    send({...reply,supportsSplice:true,timings});
+  } catch (error) {
+    if (session.accepted) error.graphInputRejected = {version:2,acceptedRevision:session.accepted.id,sourceRevision:session.sourceRevision};
+    else { session.guest.close(); session.guest = undefined; }
+    throw error;
+  }
+}
+
+async function runGraphInput(session,event,displayed,timings,send) {
+  const {id,stdin} = event.data;
+  try {
+    const start = performance.now();
+    session.begin(stdin,id,displayed,event.data.stdinReplacement);
+    send({phase:'Executing…',guestStarted:true});
+    while (desired === event) {
+      const reply = session.step(id,10000);
+      if (reply) {
+        timings.execute = performance.now() - start;
+        // The checked candidate grants reuse of the complete ordered table.
+        // Both fields in the reply refer to it. Leave the worker's retained
+        // display intact when the receiver already owns this exact table.
+        if (displayed != null && event.data.retainedWriteTable === displayed &&
+            reply.opcodeReceipt.writeBase === displayed) {
+          delete reply.opcodeReceipt.writes;
+          delete reply.stream.effects;
+        }
+        send({...reply,supportsSplice:session.supportsSplice,timings});
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve,0));
+    }
+  } finally { session.discardRunning(); }
+}
+
+// A displayed source revision identifies the immutable checked program in this
+// worker. The host can submit a splice without transferring that program again.
+async function repairInput(event) {
+  const {id,backend,streamKey,sourceRevision,displayedStreamId:displayed,stdinReplacement:edit} = event.data;
+  const compiled = backend === 'llvm';
+  const owner = compiled ? compiledInput : graphInput;
+  const send = data => postMessage({id,backend,...data});
+  const timings = compiled ? {reusedCompiledFrontend:true,wasmBuild:'Reused executable'} : {reusedGraphFrontend:true};
+  try {
+    if (!owner || owner.backend !== backend || owner.streamKey !== streamKey || sourceRevision !== owner.sourceRevision ||
+        displayed == null || event.data.graphTemporalVersion !== 2 || event.data.wholeProgramTemporal !== true)
+      throw Error('No matching retained temporal program');
+    const matches = compiled ? displayed === owner.pending?.id || displayed === owner.accepted?.id : owner.session.matches(displayed);
+    if (!matches) throw Error('No matching displayed temporal input revision');
+    const byteCount = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+    if (edit ? edit.base !== displayed || typeof edit.text !== 'string' || !byteCount(edit.offset) ||
+        !byteCount(edit.removed) || (!compiled && !owner.session.supportsSplice) : typeof event.data.stdin !== 'string')
+      throw Object.assign(Error('Invalid temporal input edit for the displayed revision'),
+        {graphInputRejected:{version:2,sourceRevision,acceptedRevision:displayed}});
+    if (!await permitExecution(event,false)) return;
+    if (compiled) await runCompiledInput(owner,event,timings,send);
+    else await runGraphInput(owner.session,event,displayed,timings,send);
+  } catch (error) { send({error:error.message,graphInputRejected:error.graphInputRejected,timings}); }
+}
+
 async function receive(event) {
+  if (event.data.command === 'repairInput') return repairInput(event);
   const {command, id, source, foundation, bedrock, backend, stdin, testMode, testSuffix, pointerBytes=4, inputs={}, files, drive=[], builtins={}, entry='input.tower', bytecode, optimize=true, comments=true, compiler, library='.tower'} = event.data;
   if (command === 'closeCompute') {
     try { await closeCompute(); postMessage({closedCompute:true}); }
@@ -34,24 +125,27 @@ async function receive(event) {
   }
   const temporal = event.data.scriptProgram;
   const whole = event.data.wholeProgramTemporal === true;
+  const opcodeInput = whole && (backend === 'interpreter' || backend === 'fast' || backend === 'llvm');
   const graphVersion = event.data.graphTemporalVersion ?? 2;
-  const temporalInterpreter = whole && (backend === 'interpreter' || backend === 'fast');
-  const interpreterName = backend === 'fast' ? 'Fast' : 'Graph';
-  if (temporalInterpreter && graphVersion !== 2) {
-    postMessage({id,backend,error:`Unsupported ${interpreterName} temporal version`});
+  if (opcodeInput && graphVersion !== 2) {
+    postMessage({id,backend,error:'Unsupported Graph temporal version'});
     return;
   }
   const changedCompiler = useCompiler(compiler);
   const streamKey = event.data.wholeProgramTemporal === false ? undefined : event.data.streamKey;
-  const graphKey = temporalInterpreter && streamKey !== undefined
-    ? JSON.stringify([backend, streamKey, graphVersion, entry, library, pointerBytes, files?.[0]?.text ?? source, drive, builtins, foundation, bedrock]) : null;
+  const graphKey = opcodeInput && streamKey !== undefined
+    ? JSON.stringify([streamKey, backend, graphVersion, entry, library, pointerBytes, optimize, comments, files?.[0]?.text ?? source, drive, builtins, foundation, bedrock]) : null;
   if (!changedCompiler && graphInput?.key === graphKey && !graphInput.session.matches(event.data.displayedStreamId)) {
-    postMessage({id,backend,error:`No matching displayed ${interpreterName} input revision`});
+    postMessage({id,backend,error:'No matching displayed Graph input revision'});
     return;
   }
   if (graphInput && (changedCompiler || (command !== 'warm' && graphInput.key !== graphKey))) {
     graphInput.tower.destroyExecution(graphInput.handle);
     graphInput = undefined;
+  }
+  if (compiledInput && (changedCompiler || (command !== 'warm' && compiledInput.key !== graphKey))) {
+    compiledInput.guest?.close();
+    compiledInput = undefined;
   }
   if (changedCompiler) { download = undefined; wasmProduct = undefined; fastLowering = undefined; }
   if (changedCompiler || (command !== 'warm' && streamHistory && streamHistory.key !== streamKey)) {
@@ -71,7 +165,6 @@ async function receive(event) {
   let admitted = false, recording = false;
   let fullRunReason = 'no eligible byte-group instrumentation';
   function finishStream(result) {
-    if (whole && result.status === 'done') return {streamStatus:'Full run · no temporal output receipt'};
     if (result.status === 'done' && streamKey !== undefined && !admitted)
       return {streamStatus:'Full run · ' + (fullRunReason)};
     if (!recording || result.status !== 'done' || result.outputTruncated) return {};
@@ -106,7 +199,7 @@ async function receive(event) {
   try {
     if (whole && (temporal || testMode || Object.keys(inputs).length || liveComputeProject(event.data.shaderPackage)))
       throw Error('Whole-program temporal stdin requires an ordinary source program without external devices or objects');
-    if (temporalInterpreter && graphKey === null) throw Error('Missing temporal program identity');
+    if (opcodeInput && graphKey === null) throw Error('Missing temporal program identity');
     requireTowerShaderSources(drive);
     if (liveComputeProject(event.data.shaderPackage)) {
       if (backend !== 'llvm' || temporal) throw Error('Editable compute imports require WebAssembly with script recording off');
@@ -136,6 +229,10 @@ async function receive(event) {
     if (graphKey !== null && graphInput?.key === graphKey) {
       ({tower,handle,formatted} = graphInput);
       timings.reusedGraphFrontend = true;
+    }
+    if (graphKey !== null && compiledInput?.key === graphKey) {
+      formatted = compiledInput.formatted;
+      timings.reusedCompiledFrontend = true;
     }
     if (!formatted) {
       if (command === 'disassemble') {
@@ -229,12 +326,13 @@ async function receive(event) {
       return {...result, script:programRecording.publish()};
     };
     if (backend === 'interpreter' || backend === 'fast') {
+      // An input edit borrows the same packed execution and its displayed history.
       if (backend === 'fast' && !graphInput) {
-        const prebuilt = !whole && optimize && bundle?.fast;
+        const prebuilt = optimize && bundle?.fast;
         // LLVM consumes canonical text in this worker's fixed builtin environment.
         // Keep its last successful lowering. Each run still owns a new machine.
         let compiled = prebuilt;
-        if (!whole && !compiled && fastLowering?.source === formatted.source && fastLowering.optimize === optimize && fastLowering.pointerBytes === pointerBytes) {
+        if (!compiled && !whole && fastLowering?.source === formatted.source && fastLowering.optimize === optimize && fastLowering.pointerBytes === pointerBytes) {
           compiled = fastLowering.compiled;
           timings.reusedFastLowering = true;
         }
@@ -244,14 +342,14 @@ async function receive(event) {
           const loaded = await getCompiler('./tower-llvm.wasm.gz');
           timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
           const at = performance.now();
-          const target = pointerBytes === 8 ? 'wasm64-unknown-unknown' : 'wasm32-unknown-unknown';
-          compiled = whole ? loaded.compiler.compileTemporalFoundation({entry,files:drive,builtins:{...builtins,foundation,bedrock},library},
-            files?.[0]?.text ?? source,optimize,target) : loaded.compiler.compile(formatted.source,{emit:'foundation',optimize,target});
+          const target = pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown';
+          compiled = whole ? loaded.compiler.compileTemporalProject({entry,files:drive,builtins:{...builtins,foundation,bedrock},library},
+            files?.[0]?.text ?? source,optimize,'foundation',target) : loaded.compiler.compile(formatted.source,{emit:'foundation',optimize,target});
           timings.optimize = performance.now() - at;
           if (!whole && compiled.status !== 'error') fastLowering = {source:formatted.source,optimize,pointerBytes,compiled};
         }
         if(compiled.status==='error'){send({result:whole ? compiled : originalDiagnostic(compiled,formatted.spans,formatted.sourceMap),timings});return;}
-        if (whole) projectSpan = executionSpanProjection([{...compiled,source:compiled.foundation}]);
+        if (whole) projectSpan = executionSpanProjection([{source:compiled.foundation,sourceMap:compiled.sourceMap,executionRanges:compiled.executionRanges}]);
         if (handle) { tower.destroyExecution(handle); handle = undefined; }
         const canonical = await getCanonicalTower();
         if (desired !== event) return;
@@ -285,24 +383,11 @@ async function receive(event) {
         send({bytecode:artifact.bytecode,disassembly:artifact.disassembly,cache:artifact.cache,timings});
       }
       if (!await permitExecution(event, formatted?.graphics)) return;
-      if (temporalInterpreter) {
+      if (opcodeInput) {
         const displayed = graphInput ? event.data.displayedStreamId : undefined;
-        graphInput ??= {tower,handle,key:graphKey,formatted,session:tower.openGraphInput(handle,id,{fast:backend === 'fast',projectSpan})};
-        const session = graphInput.session;
-        try {
-          const start = performance.now();
-          session.begin(stdin,id,displayed);
-          send({phase:'Executing…',guestStarted:true});
-          while (desired === event) {
-            const reply = session.step(id,10000);
-            if (reply) {
-              timings.execute = performance.now() - start;
-              send({...reply,timings});
-              break;
-            }
-            await new Promise(resolve => setTimeout(resolve,0));
-          }
-        } finally { session.discardRunning(); }
+        graphInput ??= {tower,handle,key:graphKey,formatted,backend,streamKey,sourceRevision:id,
+          session:tower.openGraphInput(handle,id,{fast:backend === 'fast',projectSpan})};
+        await runGraphInput(graphInput.session,event,displayed,timings,send);
         return;
       }
       const tracing = backend === 'interpreter' && (traceStages ? !!tower.exports.tw_exec_trace_enable :
@@ -402,7 +487,22 @@ async function receive(event) {
         artifact = download.artifact;
       }
       send({ llvm: { before: artifact.before, after: artifact.after, disassembly: artifact.disassembly, wasm: artifact.wasm }, timings });
+      if (whole && !compiledInput) {
+        send({phase:'Instrumenting LLVM…'});
+        const start = performance.now();
+        const object = loaded.compiler.compileTemporalProject({entry,files:drive,builtins:{...builtins,foundation,bedrock},library},
+          files?.[0]?.text ?? source,optimize);
+        if (object.status === 'error') { send({result:object,timings}); return; }
+        compiledHost ??= await fetchBytes('./native_opcode_host.o');
+        const binary = linkOpcodeGuest(loaded.compiler,object.object,compiledHost);
+        timings.instrument = performance.now()-start;
+        compiledInput = {key:graphKey,backend,streamKey,formatted,binary,sourceMap:object.sourceMap,sourceRevision:id};
+      }
       if (!await permitExecution(event, formatted?.graphics)) return;
+      if (whole) {
+        await runCompiledInput(compiledInput,event,timings,send);
+        return;
+      }
       if (formatted.graphics) {
         gpu = await openProjectGraphics();
         if (retiring) throw Error('Graphics run cancelled');

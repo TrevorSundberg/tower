@@ -9,6 +9,8 @@ extern fn fresh_root(): void;
 var oracle_input: u8*;
 var oracle_size: usize;
 var oracle_position: usize;
+var oracle_reads: usize;
+var oracle_short_reads: usize;
 var oracle_stdout: ByteBuffer;
 var oracle_stderr: ByteBuffer;
 
@@ -16,6 +18,8 @@ export fn fresh_read(stream:u32, dest:u8*, size:usize): i64 {
     if stream != 0 { return -1; }
     var count = oracle_size-oracle_position;
     if count > size { count = size; }
+    oracle_reads++;
+    if count < size { oracle_short_reads++; }
     if count != 0 { copy(dest,oracle_input+oracle_position,count); }
     oracle_position += count;
     return convert(i64,count);
@@ -35,6 +39,7 @@ export fn fresh_print(kind:u32,value:u64,width:u32): void {
 
 fn fresh(input:u8*,size:usize): void {
     oracle_input=input; oracle_size=size; oracle_position=0;
+    oracle_reads=0; oracle_short_reads=0;
     oracle_stdout.length=0; oracle_stderr.length=0;
     fresh_root();
     oracle_input=null;

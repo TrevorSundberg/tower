@@ -1,0 +1,162 @@
+import tower;
+import bindings;
+import import_bindings;
+import temporal_scalar;
+import native_opcode_types;
+import .library.vector;
+
+extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
+extern fn LLVMConstArray2(element: void*, values: void**, count: u64): void*;
+
+fn entry_export(ctx:void*,m:void*,name:u8*,value:void*):void {
+    var b = LLVMCreateBuilderInContext(ctx); defer LLVMDisposeBuilder(b);
+    var f = LLVMAddFunction(m,name,LLVMFunctionType(LLVMTypeOf(value),null,0,0));
+    LLVMPositionBuilderAtEnd(b,LLVMAppendBasicBlockInContext(ctx,f,"entry"));
+    LLVMBuildRet(b,value);
+}
+
+fn static_id(step:void*,stack:void*,call:void*):u64 {
+    if LLVMIsACallInst(call) == null { return 0; }
+    if stack != null && LLVMGetCalledValue(call) == stack { return LLVMConstIntGetZExtValue(LLVMGetOperand(call,1)); }
+    if LLVMGetCalledValue(call) != step { return 0; }
+    var id = LLVMConstIntGetZExtValue(LLVMGetOperand(call,1));
+    var op = bits(NativeOpcode,LLVMConstIntGetZExtValue(LLVMGetOperand(call,2)));
+    if op == NativeOpcode.DeferredScalar || op == NativeOpcode.DeferredLoad || op == NativeOpcode.DeferredStore
+        || op == NativeOpcode.DeferredSelect || op == NativeOpcode.DeferredBranch || op == NativeOpcode.DeferredCheck
+        || op == NativeOpcode.DeferredWrite || op == NativeOpcode.DeferredPrint || op == NativeOpcode.DeferredFill { return 0; }
+    return id;
+}
+
+fn boundary_site(step:void*,stack:void*,block:void*,first:bool):u64 {
+    var result:u64 = 0;
+    for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+        var site = static_id(step,stack,i);
+        if site == 0 { continue; }
+        result = site;
+        if first { break; }
+    }
+    return result;
+}
+
+fn pack_source(sid:void*):u64 {
+    if LLVMIsAConstantInt(sid) == null { return 0; }
+    var raw = LLVMConstIntGetZExtValue(sid);
+    var site = raw & ~NativeLiteralSite;
+    if site == 0 || site >= (convert(u64,1) << 31) { return 0; }
+    return site | ((raw & NativeLiteralSite) >> 32);
+}
+
+// The recording pass already emits inactive-arm descriptions after its
+// conditional. Export the end of a contiguous straight arm for new visits.
+fn native_deferred_end(step:void*, guard:void*):u64 {
+    var previous:u64=0;
+    for (var i=LLVMGetNextInstruction(guard); i!=null; i=LLVMGetNextInstruction(i)) {
+        if LLVMIsACallInst(i)==null || LLVMGetCalledValue(i)!=step { continue; }
+        var site=LLVMConstIntGetZExtValue(LLVMGetOperand(i,1));
+        var kind=bits(NativeOpcode,LLVMConstIntGetZExtValue(LLVMGetOperand(i,2)));
+        if site==0 || site>=(convert(u64,1)<<31) || (previous!=0 && site!=previous+1) { return 0; }
+        if kind==NativeOpcode.DeferredBranch { return previous!=0 ? site : 0; }
+        if kind!=NativeOpcode.DeferredScalar && kind!=NativeOpcode.DeferredSelect
+            && kind!=NativeOpcode.DeferredStore && kind!=NativeOpcode.DeferredLoad { return 0; }
+        previous=site;
+    }
+    return 0;
+}
+
+fn native_emit_entries(ctx:void*,m:void*):bool {
+    var record = LLVMGetNamedFunction(m,"tower_native_record_v1");
+    var step = LLVMGetNamedFunction(m,"tower_native_step_v2");
+    var stack = LLVMGetNamedFunction(m,"tower_native_stack_v1");
+    var operand = LLVMGetNamedFunction(m,"tower_native_operand_v1");
+    if record == null || step == null || operand == null { return false; }
+    var i32type = LLVMIntTypeInContext(ctx,32);
+    var zero = LLVMConstNull(i32type);
+    var none = LLVMConstNull(LLVMPointerTypeInContext(ctx,0));
+    // Site zero and unsupported instructions have an empty descriptor.
+    var empty: void*[6] = {zero,zero,zero,zero,zero,none};
+    var vacant = LLVMConstStructInContext(ctx,&empty[0],6,0);
+    var entries: vector(void*) = default; defer vector_dispose(&entries);
+    for (var block = LLVMGetFirstBasicBlock(record); block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+            if LLVMIsACallInst(i) == null { continue; }
+            if stack != null && LLVMGetCalledValue(i) == stack {
+                var event = bits(NativeStackEvent,convert(u32,LLVMConstIntGetZExtValue(LLVMGetOperand(i,2))));
+                if event == NativeStackEvent.Address { continue; }
+                var site = LLVMConstIntGetZExtValue(LLVMGetOperand(i,1));
+                var extent = LLVMConstIntGetZExtValue(LLVMGetOperand(i,5));
+                var source = pack_source(LLVMGetOperand(i,3));
+                if site == 0 || site > convert(u64,~convert(u32,0)) || extent > convert(u64,~convert(u32,0)) || source == 0 { continue; }
+                var tag = event == NativeStackEvent.Begin ? NativeOpcode.StackBegin : NativeOpcode.StackEnd;
+                var fields: void*[6] = {LLVMConstInt(i32type,convert(u64,tag)+1,0),LLVMConstInt(i32type,extent,0),
+                    LLVMConstInt(i32type,source,0),zero,zero,none};
+                while convert(u64,entries.length) <= site { if !vector_push(&entries,vacant) { return false; } }
+                entries.data[convert(usize,site)] = LLVMConstStructInContext(ctx,&fields[0],6,0);
+                continue;
+            }
+            if LLVMGetCalledValue(i) != step { continue; }
+            var site = LLVMConstIntGetZExtValue(LLVMGetOperand(i,1));
+            var kind = bits(NativeOpcode,LLVMConstIntGetZExtValue(LLVMGetOperand(i,2)));
+            if site == 0 || site > convert(u64,~convert(u32,0)) { continue; }
+            var phi = kind == NativeOpcode.Phi || kind == NativeOpcode.JoinPhi || kind == NativeOpcode.IncomingPhi;
+            if !phi && kind != NativeOpcode.Scalar && kind != NativeOpcode.Load && kind != NativeOpcode.Select
+                && kind != NativeOpcode.Conditional && kind != NativeOpcode.Branch && kind != NativeOpcode.Store
+                && kind != NativeOpcode.Read && kind != NativeOpcode.Write && kind != NativeOpcode.Return { continue; }
+            var args: void*[6] = {LLVMConstInt(i32type,convert(u64,kind)+1,0),zero,zero,zero,zero,none};
+            args[1] = LLVMConstInt(i32type,LLVMConstIntGetZExtValue(LLVMGetOperand(i,3)),0);
+            args[5] = LLVMGetOperand(i,4);
+            var supported = true;
+            if kind == NativeOpcode.Conditional { args[4] = LLVMConstInt(i32type,native_deferred_end(step,i),0); }
+            if phi {
+                if kind == NativeOpcode.JoinPhi { args[3] = args[1]; }
+                var use = LLVMGetOperand(i,6);
+                if LLVMIsACallInst(use) == null || LLVMGetCalledValue(use) != operand { continue; }
+                var selector = LLVMGetOperand(use,1);
+                if LLVMIsAConstantInt(selector) != null {
+                    args[2] = LLVMConstInt(i32type,pack_source(selector),0);
+                    args[1] = zero;
+                } else {
+                    var edges:vector(void*) = default; defer vector_dispose(&edges);
+                    var n = LLVMCountIncoming(selector);
+                    for (var j:u32 = 0; j < n; j++) {
+                        var pred = boundary_site(step,stack,LLVMGetIncomingBlock(selector,j),false);
+                        var source = pack_source(LLVMGetIncomingValue(selector,j));
+                        if pred == 0 || source == 0 { supported = false; break; }
+                        if !vector_push(&edges,LLVMConstInt(i32type,pred,0)) || !vector_push(&edges,LLVMConstInt(i32type,source,0)) { return false; }
+                    }
+                    if !supported || n == 0 { continue; }
+                    var array = LLVMConstArray2(i32type,edges.data,convert(u64,edges.length));
+                    var g = LLVMAddGlobal(m,LLVMTypeOf(array),"tower.native.incoming");
+                    LLVMSetGlobalConstant(g,1); LLVMSetInitializer(g,array); LLVMSetLinkage(g,TemporalInternalLinkage);
+                    args[1] = LLVMConstInt(i32type,convert(u64,n),0); args[5] = g;
+                }
+            } else { if kind == NativeOpcode.Branch && LLVMGetNumSuccessors(LLVMGetBasicBlockTerminator(block)) == 1 {
+                var term = LLVMGetBasicBlockTerminator(block);
+
+                var target = boundary_site(step,stack,LLVMGetSuccessor(term,0),true);
+                if target == 0 { continue; }
+                args[1] = LLVMConstInt(i32type,target,0);
+            } else { for (var a:u32 = 0; a < NativeOpcodeOperands; a++) {
+                if kind == NativeOpcode.Conditional && a != 0 { break; }
+                var v = LLVMGetOperand(i,6+a);
+                if LLVMIsAConstantInt(v) != null && LLVMConstIntGetZExtValue(v) == 0 { continue; }
+                if LLVMIsACallInst(v) == null || LLVMGetCalledValue(v) != operand { supported = false; break; }
+                var sid = LLVMGetOperand(v,1);
+                if LLVMIsAConstantInt(sid) == null { supported = false; break; }
+                var source = pack_source(sid);
+                if source == 0 { supported = false; break; }
+                args[2+a] = LLVMConstInt(i32type,source,0);
+            }
+            } }
+            if !supported { continue; }
+            while convert(u64,entries.length) <= site { if !vector_push(&entries,vacant) { return false; } }
+            entries.data[convert(usize,site)] = LLVMConstStructInContext(ctx,&args[0],6,0);
+        }
+    }
+    if entries.length == 0 && !vector_push(&entries,vacant) { return false; }
+    var array = LLVMConstArray2(LLVMTypeOf(vacant),entries.data,convert(u64,entries.length));
+    var global = LLVMAddGlobal(m,LLVMTypeOf(array),"tower.native.entries");
+    LLVMSetInitializer(global,array); LLVMSetGlobalConstant(global,1); LLVMSetLinkage(global,TemporalInternalLinkage);
+    entry_export(ctx,m,"tower_native_entries_v1",global);
+    entry_export(ctx,m,"tower_native_entry_count_v1",LLVMConstInt(i32type,convert(u64,entries.length),0));
+    return true;
+}

@@ -8,7 +8,7 @@ fn opcode_call_before(h: TemporalOpcodeHistory*, left: usize, right: usize): boo
     if a.invocation != b.invocation { return a.invocation < b.invocation; }
     if a.node != b.node { return bits(usize,a.node) < bits(usize,b.node); }
     if h.positions.length == 0 { return left < right; }
-    return opcode_order_lookup(&h.positions,h.order_prefix,left) < opcode_order_lookup(&h.positions,h.order_prefix,right);
+    return opcode_order_lookup(h,&h.positions,left) < opcode_order_lookup(h,&h.positions,right);
 }
 
 fn opcode_call_slot(h: TemporalOpcodeHistory*, id: usize): usize {

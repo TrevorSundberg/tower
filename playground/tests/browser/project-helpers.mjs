@@ -26,16 +26,16 @@ export function expectGraphWork(receipt, mode) {
 }
 
 export async function expectBackendReceipts(page) {
-  const fast = page.locator('#fast-output');
-  await expect(fast).toHaveAttribute('title', /^Whole-program temporal/);
-  const receipt = JSON.parse(await fast.getAttribute('data-stream'));
-  expect(receipt).toMatchObject({mode:'wholeProgramTemporal',backend:'fast',version:2});
-  const seen = await fast.locator('mark.stdout-change').evaluateAll(marks => marks.map(mark => Number(mark.dataset.occurrence)));
-  for (const id of seen) expect(receipt.effects).toContainEqual(expect.objectContaining({stream:1,occurrence:id}));
-  const llvm = page.locator('#llvm-output');
-  await expect(llvm).toHaveAttribute('title','Full run · no temporal output receipt');
-  expect(await llvm.getAttribute('data-stream')).toBeNull();
-  await expect(llvm.locator('mark')).toHaveCount(0);
+  const {revision} = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+  for (const backend of ['fast','llvm']) {
+    const pane = page.locator('#'+backend+'-output');
+    await expect(pane).toHaveAttribute('title', /^Whole-program temporal/);
+    const receipt = JSON.parse(await pane.getAttribute('data-stream'));
+    expect(receipt).toMatchObject({mode:'wholeProgramTemporal',backend,version:2,revision});
+    const seen = await pane.locator('mark.stdout-change').evaluateAll(marks => marks.map(mark => Number(mark.dataset.occurrence)));
+    const writes = backend === 'fast' ? receipt.effects : receipt.outputChanges;
+    for (const occurrence of seen) expect(writes).toContainEqual(expect.objectContaining({stream:1,occurrence}));
+  }
 }
 
 // The narrow layout stacks panes vertically. A user must be able to scroll
@@ -72,6 +72,12 @@ export async function openIncrement(page) {
   await expect(page.locator('#filename')).toHaveText('increment.tower');
   await expect(page.locator('#file-tree button[data-path=".tower/foundation.tower"]')).toBeVisible();
   await expect(page.locator('#status')).toContainText('Complete');
+}
+export async function openCompilerProject(page) {
+  const preference = await page.addInitScript(() => localStorage.setItem('tower-project-selected-v1', 'tower:compiler'));
+  await page.goto('/');
+  await preference.dispose();
+  await expect(page.locator('#compiler-controls')).toBeVisible();
 }
 export async function selectDocument(page, name) {
   // Project hydration continues after navigation's load event. An empty tree

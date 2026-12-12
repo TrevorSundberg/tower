@@ -174,6 +174,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       }
       return {
         matches,
+        supportsSplice:!!exports.tw_exec_graph_temporal_splice,
         inspectCandidate({sourceRevision: source, inputId, table, first, count}) {
           if (source !== sourceRevision || !pending || inputId !== pending.id)
             throw new Error('No matching prepared opcode revision');
@@ -187,13 +188,24 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           const items = readPage(table,first,count,input);
           return {version:2,sourceRevision,displayedStreamId,table,first,items};
         },
-        begin(stdin, id, displayed) {
+        begin(stdin, id, displayed, replacement) {
           if (!Number.isInteger(id) || id < 1 || id > 0xffffffff || !matches(displayed))
             throw rejection('Invalid temporal input or displayed revision');
+          if (replacement) {
+            const size = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+            if (displayed == null || replacement.base !== displayed || typeof replacement.text !== 'string' ||
+                !size(replacement.offset) || (replacement.removed !== undefined && !size(replacement.removed)))
+              throw rejection('Invalid byte splice for the displayed temporal revision');
+            if (!exports.tw_exec_graph_temporal_splice && typeof stdin !== 'string')
+              throw rejection('This compiler requires a complete stdin image');
+          }
           if (pending && pending.id === displayed) acceptDisplayed();
           else cancel();
-          withSource(stdin ?? '', (data,size) => {
-            if (!exports.tw_exec_graph_temporal_begin(handle,sourceRevision,id,data,size))
+          const direct = replacement && accepted && accepted.id === replacement.base && exports.tw_exec_graph_temporal_splice;
+          withSource(direct ? replacement.text : stdin ?? '', (data,size) => {
+            const began = direct ? exports.tw_exec_graph_temporal_splice(handle,sourceRevision,accepted.id,id,replacement.offset,replacement.removed ?? size,data,size)
+              : exports.tw_exec_graph_temporal_begin(handle,sourceRevision,id,data,size);
+            if (!began)
               throw rejection(`Cannot begin temporal ${backendName} input (stale identity, input limit or allocation failure)`);
             return 1;
           }, rejection);
@@ -210,27 +222,42 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
             throw rejection(message);
           }
           if (status !== 2) throw new Error(`Missing temporal ${backendName} candidate`);
-          const ptr = exports.tw_exec_graph_temporal_preview(handle);
+          const ptr = accepted && exports.tw_exec_graph_temporal_preview_changes
+            ? exports.tw_exec_graph_temporal_preview_changes(handle,accepted.id)
+            : exports.tw_exec_graph_temporal_preview(handle);
           if (!ptr) throw rejection(`Cannot prepare completed temporal ${backendName} receipt`);
           const receipt = JSON.parse(string(ptr));
           if (receipt.backend !== (fast ? 'fast' : 'graph')) throw rejection('Unexpected temporal interpreter');
           if (receipt.version !== 2 || receipt.revision !== sourceRevision || receipt.input !== id)
             throw rejection(`Unexpected ${backendName} opcode receipt version or revision`);
-          const data = exports.tw_exec_graph_temporal_preview_output(handle);
-          if (!data && receipt.outputBytes) throw rejection(`Missing temporal ${backendName} output`);
-          const output = new Uint8Array(exports.memory.buffer,data,receipt.outputBytes).slice();
+          let output, text;
+          if (receipt.outputBase !== undefined) {
+            if (receipt.outputBase !== accepted?.id || receipt.outputBytes !== accepted.bytes.length)
+              throw rejection('Missing base for reusable temporal output');
+            output = accepted.bytes; text = accepted.text;
+          } else {
+            const data = exports.tw_exec_graph_temporal_preview_output(handle);
+            if (!data && receipt.outputBytes) throw rejection(`Missing temporal ${backendName} output`);
+            output = new Uint8Array(exports.memory.buffer,data,receipt.outputBytes).slice();
+            text = new TextDecoder().decode(output);
+          }
           const trace = host.sourceTrace(handle);
           if (trace.revision !== id) throw rejection(`Unexpected ${backendName} opcode trace revision`);
           trace.opcodeVersion = receipt.version;
           if (projectSpan) projectExecutionTrace(trace,projectSpan);
-          for (const write of receipt.writes) write.span = executionSite(write.span);
+          if (receipt.writeBase !== undefined) {
+            if (receipt.writeBase !== accepted?.id) throw rejection('Missing base for reusable temporal writes');
+            receipt.writes = accepted.writes;
+          } else {
+            for (const write of receipt.writes) write.span = executionSite(write.span);
+          }
           for (const change of receipt.changes) {
             if (change.previousSpan) change.previousSpan = executionSite(change.previousSpan);
           }
           receipt.rewindSource = executionSite(receipt.rewindSource);
-          const {display,stream} = graphInputDisplay(receipt,trace,output,accepted,accepted?.id);
-          pending = {...display,id}; running = undefined;
-          return {stream,trace,opcodeReceipt:receipt,result:{status:'done',error:'',output:new TextDecoder().decode(output),
+          const {display,stream} = graphInputDisplay(receipt,trace,output,accepted,accepted?.id,text);
+          pending = {...display,id,text}; running = undefined;
+          return {stream,trace,opcodeReceipt:receipt,result:{status:'done',error:'',output:text,
             steps:receipt.reexecuted,outputTruncated:receipt.truncated}};
         },
         discardRunning() { if (running) cancel(); }

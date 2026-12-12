@@ -163,7 +163,7 @@ function downloadName(key, extension) { return $('filename').textContent.replace
 const selectedNativeKeys = () => nativeTargetKeys.filter(key => selectedTargets[key]);
 const buildKeys = () => frameTargets(project, [...selectedNativeKeys(), ...Object.keys(sourceTargets).filter(key=>selectedTargets[key])]);
 let autoTimer = 0, documentRevision = 0, executedRevision = -1;
-let temporalSessionRevision = 0;
+let temporalSessionRevision = 0, artifactRevision = 0;
 const compositionRetryMs = 200;
 let diagnosticPhase = null;
 const diagnosticDelay = new DiagnosticDelay((channel, value) => {
@@ -308,6 +308,7 @@ function clearWasm() {
   showCode('wasm-disassembly',''); delete llvmViews.wasm;
 }
 function clearCompiled() {
+  ++artifactRevision;
   outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly','');
   for(const key of [...nativeTargetKeys,...Object.keys(sourceTargets)]) { clearNative(key); setPhase(key); }
   clearWasm(); llvmViews={}; $('steps').textContent = '';
@@ -677,11 +678,15 @@ function execute(freshProgram = true) {
     worker.onerror = event => { event.preventDefault(); runner.crashed = true; if (id === executionId) fail(event.message || 'Execution worker stopped'); };
     worker.onmessage = async ({ data }) => {
       if (id !== executionId || data.id !== id) return;
-      if (data.draining) { runner.draining = true; return; }
-      if (data.trace?.revision === id && !standaloneScript(activePath)) {
-        if (data.stream?.mode === 'wholeProgramTemporal' && $('trace-source').checked) showBackendTrace(backend,data.trace);
-        else if (backend === 'interpreter') showSourceTrace(data.trace);
+      if (data.opcodeReceipt?.writeBase !== undefined && data.opcodeReceipt.writes === undefined) {
+        if (data.opcodeReceipt.writeBase !== worker.displayedStreamId || !worker.displayedWrites ||
+            data.opcodeReceipt.revision !== worker.displayedGraphSource || runner.graphInputKey !== worker.displayedGraphKey) {
+          fail('Missing displayed temporal write table');
+          return;
+        }
+        data.opcodeReceipt.writes = data.stream.effects = worker.displayedWrites;
       }
+      if (data.draining) { runner.draining = true; return; }
       if (data.ready) {
         runner.graphics = data.graphics;
         if (graphics && runner.graphics) runnerPanes.get(backend).setGraphicsStatus('Drawing…');
@@ -702,7 +707,8 @@ function execute(freshProgram = true) {
         const rejected = data.graphInputRejected;
         runner.retainedGraph = runner.graphInputKey && rejected?.version === 2 &&
           rejected.acceptedRevision === worker.displayedStreamId && rejected.sourceRevision === worker.displayedGraphSource;
-        fail(runner.retainedGraph ? `${data.error} · displaying ${backend === 'fast' ? 'Fast' : 'Graph'} revision ${rejected.acceptedRevision}` : data.error);
+        const engine = backend === 'llvm' ? 'LLVM' : backend === 'fast' ? 'Fast' : 'Graph';
+        fail(runner.retainedGraph ? data.error + ' · displaying ' + engine + ' revision ' + rejected.acceptedRevision : data.error);
         return;
       }
       if (data.guestStarted) {
@@ -757,6 +763,12 @@ function execute(freshProgram = true) {
           }
           while (panel.children.length > rows.length) panel.lastElementChild.remove();
         }
+      } else if (data.stream && answer.status !== 'executing') {
+        // A temporal terminal reply owns the complete displayed text.
+        // showStream installs its text and marks together below.
+        runner.output = answer.output ?? '';
+        runner.displayStarted = true;
+        reportProblem(errorId(backend),null);
       } else {
         if (!runner.displayStarted) {
           runnerPanes.get(backend).clearOutputReceipt();
@@ -791,10 +803,19 @@ function execute(freshProgram = true) {
       if (data.stream) {
         runnerPanes.get(backend).showStream(runner.output,data.stream);
         worker.displayedStreamId = id;
+        worker.displayedWrites = data.opcodeReceipt?.writes;
         worker.displayedGraphSource = data.opcodeReceipt?.revision;
         worker.displayedGraphKey = runner.graphInputKey;
+        worker.displayedStdin = runner.stdin;
+        worker.supportsInputSplice = data.supportsSplice;
+        worker.artifactRevision = artifactRevision;
       }
       else if (data.streamStatus) runnerPanes.get(backend).streamStatus(data.streamStatus);
+      if (data.trace?.revision === id && !standaloneScript(activePath)) {
+        if (data.stream?.mode === 'wholeProgramTemporal' && $('trace-source').checked)
+          showBackendTrace(backend,data.trace);
+        else if (backend === frontendBackend) showSourceTrace(data.trace);
+      }
       runner.result = { ...answer, output: runner.output };
       setPhase(backend,answer.status === 'error' ? 'Failed' : '');
       if (answer.status === 'error') {
@@ -807,16 +828,39 @@ function execute(freshProgram = true) {
       }
       finish();
     };
-    const request = {scriptProgram, freshProgram, trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, shaderPackage:project.shaderPackage, checkedShader:project.checkedShader, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
-    request.wholeProgramTemporal = project.temporalInput === true && !scriptProgram;
-    if (request.wholeProgramTemporal) {
-      request.displayedStreamId = worker.displayedStreamId;
-      request.streamKey = JSON.stringify([project.id,documentRevision,temporalSessionRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
-      if (backend === 'interpreter' || backend === 'fast') {
-        request.graphTemporalVersion = 2;
-        runner.graphInputKey = request.streamKey;
+    const entry = editingModule ? activePath : projectSources(project)[0]?.path;
+    const pointerBytes = selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8;
+    const optimize = $('optimize').checked, comments = $('preserve-comments').checked;
+    const wholeProgramTemporal = project.temporalInput === true && !scriptProgram;
+    const stdin = project.stdin ?? '';
+    const temporalInput = {};
+    if (wholeProgramTemporal) {
+      const streamKey = JSON.stringify([project.id,documentRevision,temporalSessionRevision,entry,pointerBytes,optimize,comments]);
+      runner.graphInputKey = streamKey;
+      runner.stdin = stdin;
+      Object.assign(temporalInput,{streamKey,graphTemporalVersion:2,displayedStreamId:worker.displayedStreamId});
+      if (worker.displayedGraphKey === streamKey) {
+        if (stdinEdit && stdinEdit.previous === worker.displayedStdin && stdinEdit.current === stdin) {
+          temporalInput.stdinReplacement = {base:worker.displayedStreamId,offset:stdinEdit.offset,removed:stdinEdit.removed,text:stdinEdit.text};
+        } else if (stdin === worker.displayedStdin) {
+          temporalInput.stdinReplacement = {base:worker.displayedStreamId,offset:0,removed:0,text:''};
+        }
+        if (!compute && worker.supportsInputSplice && worker.artifactRevision === artifactRevision) {
+          runner.formatted = true;
+          runner.compiled = backend === 'llvm';
+          runner.hasBytecode = backend === 'fast';
+          worker.postMessage({command:'repairInput',id,backend,wholeProgramTemporal,sourceRevision:worker.displayedGraphSource,
+            ...temporalInput,...(worker.displayedWrites && {retainedWriteTable:worker.displayedStreamId}),
+            ...(!temporalInput.stdinReplacement && {stdin})});
+          continue;
+        }
       }
     }
+    const request = {scriptProgram, freshProgram, trace:backend === 'interpreter' && $('trace-source').checked,
+      compiler:compilerSelection(),library:project.library ?? '.tower',id,source:text,foundation,bedrock,backend,
+      files:editingModule ? undefined : projectSources(project),drive:project.files,shaderPackage:project.shaderPackage,
+      checkedShader:project.checkedShader,builtins:project.builtins,stdin,entry,pointerBytes,inputs:linkInputsForTarget(linkInputs,'wasm'),
+      optimize,comments,wholeProgramTemporal,...temporalInput};
     if (compute) {
       request.entry = projectSources(project)[0].path;
       request.sourceRevision = computeSourceRevision;
@@ -1276,8 +1320,33 @@ onCompilerSelection(selection => {
   $('reset-compiler').disabled = !selection.tower;
   ++generation; dirty = true; executedRevision = -1; clearCompiled(); clearInspection(); controls(); schedule();
 });
+let stdinSelection, stdinEdit;
+const stdinEncoder = new TextEncoder();
+$('program-input').onbeforeinput = event => {
+  const editor = event.target;
+  stdinSelection = !event.isComposing && /^(insert|delete)/.test(event.inputType)
+    ? {previous:editor.value, start:editor.selectionStart, end:editor.selectionEnd, type:event.inputType} : undefined;
+};
 $('program-input').oninput = () => {
   const stdin = $('program-input').value;
+  const selection = stdinSelection;
+  stdinSelection = undefined;
+  stdinEdit = undefined;
+  if (selection && selection.previous === project.stdin) {
+    const {previous,type} = selection;
+    let {start,end} = selection;
+    if (start === end && previous.length > stdin.length) {
+      const deleted = previous.length - stdin.length;
+      if (type.endsWith('Backward')) start = Math.max(0, start - deleted);
+      if (type.endsWith('Forward')) end = Math.min(previous.length, end + deleted);
+    }
+    const prefix = previous.slice(0,start), suffix = previous.slice(end);
+    if (start + suffix.length <= stdin.length && stdin.startsWith(prefix) && stdin.endsWith(suffix)
+        && !/[\uD800-\uDBFF]$/.test(prefix) && !/^[\uDC00-\uDFFF]/.test(suffix)) {
+      stdinEdit = {previous,current:stdin,offset:stdinEncoder.encode(prefix).length,
+        removed:stdinEncoder.encode(previous.slice(start,end)).length,text:stdin.slice(start,stdin.length-suffix.length)};
+    }
+  }
   project.stdin = stdin;
   ++saveSequence;
   persist();

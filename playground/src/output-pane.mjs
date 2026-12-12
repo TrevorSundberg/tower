@@ -1,6 +1,20 @@
 import {byteOffsets} from './offsets.mjs';
 import { CodeOutput } from './code-output.mjs';
 
+// The DOM exposes a self-contained receipt for inspection. The worker can
+// reuse the displayed immutable list of writes across many input revisions.
+const writeTableJSON = new WeakMap();
+function streamJSON(receipt) {
+  if (receipt.mode !== 'wholeProgramTemporal' || !Array.isArray(receipt.effects)) return JSON.stringify(receipt);
+  const {effects,...fields} = receipt;
+  let table = writeTableJSON.get(effects);
+  if (table === undefined) {
+    table = JSON.stringify(effects);
+    writeTableJSON.set(effects,table);
+  }
+  return JSON.stringify(fields).slice(0,-1) + ',"effects":' + table + '}';
+}
+
 function element(tag, className, id, text) {
   const value = document.createElement(tag);
   if (className) value.className = className;
@@ -53,7 +67,7 @@ export class OutputPane {
   }
   clearStreamActivity() {
     if (!this.output.hasAttribute('data-stream')) return;
-    for (const mark of this.output.querySelectorAll('mark.stdout-change')) mark.replaceWith(...mark.childNodes);
+    for (const mark of this.output.querySelectorAll('mark.stdout-change,mark.stderr-change')) mark.replaceWith(...mark.childNodes);
     this.clearOutputReceipt();
   }
   setGraphicsStatus(text) {
@@ -71,29 +85,38 @@ export class OutputPane {
   showRemovals(ranges) {
     while (this.removals.length > ranges.length) this.removals.pop().remove();
     for (let i = 0; i < ranges.length; i++) {
-      const {start,end,preview,previewHex,clipped} = ranges[i];
+      const {start,end,displayStart,displayEnd,preview,previewHex,clipped,stream,occurrence,effects} = ranges[i];
+      const name = stream === 2 ? 'stderr' : 'stdout';
       let badge = this.removals[i];
       if (!badge) {
         badge = element('span','stdout-removal');
         (this.removals.at(-1) ?? this.output).after(badge);
         this.removals.push(badge);
       }
+      badge.className = name+'-removal';
+      const occurrences = effects?.map(effect => effect.occurrence).filter(id => id !== undefined)
+        ?? (occurrence === undefined ? [] : [occurrence]);
+      if (occurrences.length) badge.dataset.occurrences = occurrences.join(' ');
+      else delete badge.dataset.occurrences;
       const count = end - start;
       const coordinates = '[' + start + ', ' + end + ')';
       const sample = previewHex === undefined ? JSON.stringify(preview) : 'hex ' + previewHex;
       badge.textContent = count + (count === 1 ? ' byte removed' : ' bytes removed')
         + (ranges.length > 1 ? ' ' + coordinates : '')
         + (sample === undefined ? '' : ' · ' + sample + (clipped ? '…' : ''));
-      badge.title = 'Previous stdout bytes ' + coordinates;
+      badge.title = 'Previous '+name+' bytes ' + coordinates;
+      if (displayStart !== undefined && displayEnd !== undefined && displayStart !== start)
+        badge.title += ' · Previous display bytes ['+displayStart+', '+displayEnd+')';
     }
   }
   showStream(text, receipt) {
+    delete this.output.dataset.generation;
     const {entered, reused, reads, writes, replayedStores, bytes, previousBytes} = receipt;
     const wholeProgram = receipt.mode === 'wholeProgramTemporal';
     const summary = wholeProgram
       ? `Whole-program temporal · ${receipt.newSteps} steps executed · ${receipt.reusedSteps} steps reused`
       : `Driver from entry · ${entered} group entries · ${reused} reused · ${reads} loads · ${writes} body stores · ${replayedStores} replayed stores`;
-    const ranges = receipt.stdoutRemovals ?? (receipt.stdoutRemoval ? [receipt.stdoutRemoval] : []);
+    const ranges = receipt.outputRemovals ?? receipt.stdoutRemovals ?? (receipt.stdoutRemoval ? [receipt.stdoutRemoval] : []);
     let sizeChange = '';
     if (ranges.length) {
       const removed = ranges.reduce((total, {start,end}) => total + (end - start), 0);
@@ -102,32 +125,53 @@ export class OutputPane {
       sizeChange = ' · Stdout length ' + previousBytes + ' → ' + bytes + ' bytes';
     }
     this.streamStatus(summary + sizeChange);
-    this.output.dataset.stream = JSON.stringify(receipt);
+    this.output.dataset.stream = streamJSON(receipt);
     this.showRemovals(ranges);
     const changes = receipt.outputChanges;
-    const offsets = changes?.length && byteOffsets(text);
-    if (!offsets || offsets.length !== receipt.displayBytes + 1) {
+    const offsets = changes?.length && text.length !== receipt.displayBytes && changes[0].textStart === undefined ? byteOffsets(text) : null;
+    if (!changes?.length || (offsets && offsets.length !== receipt.displayBytes + 1)) {
       this.output.textContent = text;
       return;
     }
-    let cursor = 0;
+    const startOf = change => change.textStart ?? offsets?.[change.outputStart] ?? change.outputStart;
+    const endOf = change => {
+      if (change.textEnd !== undefined || !offsets) return change.textEnd ?? change.outputEnd;
+      let end = change.outputEnd;
+      while (end < receipt.displayBytes && offsets[end] === offsets[change.outputEnd-1]) end++;
+      return offsets[end];
+    };
+    let cursor = 0, first = 0, next = 0;
     const parts = [];
-    for (const {id,site,occurrence,outputStart:first,outputEnd:limit} of changes) {
-      // A write can split a UTF-8 character shared with the next write.
-      let end = limit;
-      while (end < receipt.displayBytes && offsets[end] === offsets[limit-1]) end++;
-      const start = Math.max(cursor, offsets[first]);
-      if (start > cursor) parts.push(text.slice(cursor,start));
-      if (offsets[end] > start) {
-        const mark = element('mark','stdout-change','',text.slice(start,offsets[end]));
-        if (id !== undefined) mark.dataset.invocation = String(id);
-        if (occurrence !== undefined) mark.dataset.occurrence = String(occurrence);
-        mark.title = (wholeProgram ? 'Changed temporal stdout bytes · '+(receipt.backend === 'fast' ? 'Fast' : 'Graph')+' output' : 'Changed temporal stdout bytes · Graph platform_write')
-          + (id === undefined ? '' : ' #' + id)
-          + (site ? ' · ' + site.file + ' bytes [' + site.start + ', ' + site.end + ')' : '');
-        parts.push(mark);
+    // Projected starts and ends stay ordered. Several adjacent byte ranges can
+    // cover the same displayed character, even across stdout and stderr.
+    while (first < changes.length) {
+      if (first === next && cursor < startOf(changes[next])) {
+        const start = startOf(changes[next]);
+        parts.push(text.slice(cursor,start));
+        cursor = start;
       }
-      cursor = Math.max(cursor,offsets[end]);
+      while (next < changes.length && startOf(changes[next]) <= cursor) next++;
+      while (first < next && endOf(changes[first]) <= cursor) first++;
+      if (first === next) continue;
+      const finish = Math.min(endOf(changes[first]),next < changes.length ? startOf(changes[next]) : Infinity);
+      const mark = element('mark','','',text.slice(cursor,finish));
+      for (let i = first; i < next; i++) {
+        const {id,occurrence,site,stream} = changes[i];
+        const name = stream === 2 ? 'stderr' : 'stdout';
+        mark.classList.add(name+'-change');
+        if (next === first+1) {
+          if (id !== undefined) mark.dataset.invocation = String(id);
+          if (occurrence !== undefined) mark.dataset.occurrence = String(occurrence);
+        } else if (occurrence !== undefined) {
+          mark.dataset.occurrences = (mark.dataset.occurrences ? mark.dataset.occurrences+' ' : '')+occurrence;
+        }
+        mark.title += (i === first ? '' : '\n')
+          + (wholeProgram ? 'Changed temporal '+name+' bytes · temporal output' : 'Changed temporal stdout bytes · Graph platform_write')
+          + (occurrence === undefined && id === undefined ? '' : ' #' + (occurrence ?? id))
+          + (site ? ' · ' + site.file + ' bytes [' + site.start + ', ' + site.end + ')' : '');
+      }
+      parts.push(mark);
+      cursor = finish;
     }
     parts.push(text.slice(cursor));
     this.output.replaceChildren(...parts);

@@ -51,7 +51,10 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     memoryCapacityBytes: () => e.memory.buffer.byteLength,
     configureModules: modules.configure,
     compileTemporalFoundation(project, source, optimize, target) {
-      return modules.withProject(project,() => this.compile(source,{emit:'foundation',optimize,target,temporal:true}));
+      return this.compileTemporalProject(project, source, optimize, 'foundation', target);
+    },
+    compileTemporalProject(project, source, optimize, emit = 'object', target) {
+      return modules.withProject(project,() => this.compile(source,{emit,target,optimize,executionProfile:'tower.temporal.opcodes.v1'}));
     },
     dependencies: e.frontend_modules_used_count && e.frontend_modules_used_name ? modules.dependencies : undefined,
     scriptRoots: modules.scriptRoots,
@@ -143,8 +146,10 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
     },
-    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, previousRaw, collect = false, inspect = true, target = 'wasm32-unknown-unknown' } = {}) {
+    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? 'tower.temporal.opcodes.v1' : undefined, previousRaw, collect = false, inspect = true, target = 'wasm32-unknown-unknown' } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
+      if (executionProfile !== undefined && (executionProfile !== 'tower.temporal.opcodes.v1' || !['object','foundation'].includes(emit) || library || liveIndexedCompute))
+        throw new Error('Temporal opcodes require a top-level object or Foundation');
       const triple = new TextEncoder().encode(target + '\0'), triplePointer = e.malloc(triple.length);
       if (!triplePointer) throw new Error('Unable to allocate target name');
       try {
@@ -168,7 +173,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       let trace;
       try {
         new Uint8Array(e.memory.buffer).set(text, pointer);
-        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8) | (liveIndexedCompute ? 16 : 0) | (temporal ? 32 : 0);
+        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8) | (liveIndexedCompute ? 16 : 0) | (executionProfile ? 32 : 0);
         const collectObject = collect && flags === 3 && target === 'wasm32-unknown-unknown';
         if (collectObject && canTrace) trace = e.frontend_object_trace_open(modules.environment);
         let response;
@@ -177,8 +182,8 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
           response = withBytes(previousRaw,p => e.tw_llvm_check_library_object(pointer,text.length,modules.environment,p));
         } else response = e.tw_llvm_compile_options(pointer,text.length,flags,modules.environment);
         const result = JSON.parse(string(response));
-        if (temporal && result.status !== 'error' && result.executionProfile !== 'tower.temporal.opcodes.v1')
-          throw Error('Selected compiler did not emit temporal source mappings');
+        if (executionProfile && result.status !== 'error' && result.executionProfile !== executionProfile)
+          throw new Error('Selected compiler did not emit the requested temporal profile');
         if (result.status === 'reuse-object') return {...result,receipt:collectObject ? objectReceipt(trace,false) : undefined};
         if (result.status === 'error') return moduleDiagnostic(result, modules.sourceMap());
         if (emit === 'foundation') return {...result, foundation:string(e.tw_llvm_foundation()), before:string(e.tw_llvm_before()), after:string(e.tw_llvm_after())};

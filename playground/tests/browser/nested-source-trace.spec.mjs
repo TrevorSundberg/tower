@@ -24,7 +24,7 @@ test('Graph distinguishes entered blocks from reached expressions in each invoca
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   await page.locator('#build-targets summary').click();
-  await page.getByLabel('Trace Graph execution').check();
+  await page.getByLabel('Trace execution', {exact:true}).check();
   await page.locator('#build-targets summary').click();
   const editor = page.getByRole('textbox', {name:'Tower source'});
   await page.locator('#editor').click({position:{x:60,y:20}});

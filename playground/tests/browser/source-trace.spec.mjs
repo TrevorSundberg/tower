@@ -148,11 +148,28 @@ for (const profile of ['bundled', 'standard']) {
       const requests = window.base64StdinRequests = [];
       const post = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function(message, ...rest) {
-        if (message.streamKey) requests.push({backend:message.backend, stdin:message.stdin, id:message.id});
+        if (message.streamKey) requests.push({backend:message.backend, stdin:message.stdin, edit:message.stdinReplacement, id:message.id});
         return post.call(this,message,...rest);
       };
     });
+    function expectInputRequests(requests, receipt, previous, current) {
+      expect(requests.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
+      for (const request of requests) {
+        expect(request.id).toBe(receipt.revision);
+        if (request.stdin !== undefined || request.edit === undefined) expect(request.stdin).toBe(current);
+        if (request.edit === undefined) continue;
+        const {base,offset,removed,text} = request.edit;
+        const bytes = Buffer.from(previous);
+        expect(base).toBe(receipt.previousRevision);
+        expect(offset).toBeGreaterThanOrEqual(0);
+        expect(removed).toBeGreaterThanOrEqual(0);
+        expect(offset + removed).toBeLessThanOrEqual(bytes.length);
+        expect(Buffer.concat([bytes.subarray(0,offset),Buffer.from(text),bytes.subarray(offset+removed)]))
+          .toEqual(Buffer.from(current));
+      }
+    }
     await input.focus();
+    let previousStdin = await input.inputValue();
     for (const [key,stdin,mark] of [['w','catdwge','Hd'],['o','catdoge','G9']]) {
       await input.evaluate(el => el.setSelectionRange(4,5));
       await input.press(key);
@@ -162,8 +179,9 @@ for (const profile of ['bundled', 'standard']) {
       const receipt = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
       expectGraphWork(receipt,'repair');
       expect(receipt).toMatchObject({stdoutEdges:[5,7]});
-      expect(await page.evaluate(text => window.base64StdinRequests.filter(r => r.stdin === text)
-        .map(r => r.backend).sort(),stdin)).toEqual(['fast','interpreter','llvm']);
+      const requests = await page.evaluate(id => window.base64StdinRequests.filter(r => r.id === id),receipt.revision);
+      expectInputRequests(requests,receipt,previousStdin,stdin);
+      previousStdin = stdin;
     }
     expect((await editor.evaluate(traceDecorations)).length).toBeGreaterThan(0);
     const readStream = async () => JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
@@ -180,8 +198,7 @@ for (const profile of ['bundled', 'standard']) {
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
     await expect(page.locator('#guest-run')).toHaveText('Guest · finished · 0 steps');
     const requests = await page.evaluate(start => window.base64StdinRequests.slice(start),requestCount);
-    expect(requests.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
-    for (const request of requests) expect(request).toMatchObject({id:same.revision,stdin:'catdoge'});
+    expectInputRequests(requests,same,previousStdin,'catdoge');
     expect(await editor.evaluate(traceDecorations)).toEqual([]);
     for (const id of ['execution-output','fast-output','llvm-output']) {
       await expect(page.locator('#'+id)).toHaveText('Y2F0ZG9nZQ==');
@@ -356,12 +373,10 @@ for (const profile of ['bundled', 'standard']) {
           expect(stream.stdoutEdges).toEqual(expectedRanges.flat());
           expect(stream.outputChanges.map(c => ({start:c.outputStart,end:c.outputEnd,id:c.id}))).toEqual(attributed);
           expect(marks).toEqual(attributed.map(mark => ({...mark,text:encoded.slice(mark.start,mark.end)})));
-        } else if (id === 'fast-output') {
-          expect(stream).toMatchObject({revision,backend:'fast',executionMode:mode});
-          expect(marks.map(({start,end}) => [start,end])).toEqual(stdoutRanges[mode]);
         } else {
-          expect(stream).toBeNull();
-          expect(marks).toEqual([]);
+          const backend = id === 'fast-output' ? 'fast' : 'llvm';
+          expect(stream).toMatchObject({revision,backend,executionMode:mode});
+          expect(marks.map(({start,end}) => [start,end])).toEqual(stdoutRanges[mode]);
         }
         panes[id] = {encoded,stream,marks};
       }

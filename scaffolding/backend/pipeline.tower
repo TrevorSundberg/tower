@@ -1,5 +1,6 @@
 import tower;
 import bindings;
+import import_bindings;
 import context;
 import native_opcodes;
 import observation_types;
@@ -7,6 +8,16 @@ import observation_types;
 // Pass-by-pass verification is a debugging policy. Production still verifies
 // lowering and the complete optimized module at the stage boundaries.
 var BackendVerifyEach: i32 = 0;
+
+fn backend_request_scalar_instructions(b: Backend*): void {
+    // default<O2> constructs its own vectorizer options. The actual
+    // functions carry this scalar profile through inlining and optimization.
+    var kind = LLVMGetEnumAttributeKindForName("noimplicitfloat",15);
+    var attribute = LLVMCreateEnumAttribute(b.context,kind,0);
+    for (var function = LLVMGetFirstFunction(b.module); function != null; function = LLVMGetNextFunction(function)) {
+        LLVMAddAttributeAtIndex(function,BackendFunctionAttributeIndex,attribute);
+    }
+}
 
 fn backend_verify(b: Backend*): bool {
     var message: u8* = null;
@@ -29,6 +40,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
         return false;
     }
     if optimize {
+        if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 { backend_request_scalar_instructions(b); }
         var options = LLVMCreatePassBuilderOptions();
         LLVMPassBuilderOptionsSetVerifyEach(options, BackendVerifyEach);
         var error = LLVMRunPasses(b.module, "function(sroa,mem2reg,instcombine<no-verify-fixpoint>,simplifycfg),default<O2>", b.machine, options);

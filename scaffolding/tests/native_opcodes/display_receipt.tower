@@ -1,0 +1,207 @@
+import tower;
+import oracle;
+import ..host.native_opcode_entry;
+import ..compiler.temporal_opcodes;
+import ..library.bytes;
+import ..library.bytes_types;
+import ..host.memory;
+extern fn strlen(text:u8*):usize;
+extern fn memcmp(a:u8*,b:u8*,size:usize):i32;
+
+extern fn printf(text:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,i:u64):i32;
+fn check(ok:bool,message:u8*):void { if !ok { trap(message,0); } }
+fn compare_recorded_writes(owner:NativeGuestSession*):void {
+    var offset:usize = 0;
+    for (var slot = tw_native_next_write(owner,0); slot != 0; slot = tw_native_next_write(owner,slot)) {
+        var write:NativeGuestWrite = default;
+        check(tw_native_write(owner,slot-1,&write) && write.stream == 1 && write.offset == offset,"Wrong accepted output write");
+        check(write.size <= oracle_stdout.length-offset && memcmp(oracle_stdout.data+offset,write.bytes,write.size) == 0,"Output differs from ordinary execution");
+        offset += write.size;
+    }
+    check(offset == oracle_stdout.length && oracle_stderr.length == 0,"Wrong terminal extent");
+}
+fn compare_writes(owner:NativeGuestSession*,input:u8*,size:usize):void {
+    fresh(input,size);
+    compare_recorded_writes(owner);
+}
+fn check_short_group(): void {
+    var owner = tw_native_open(); check(owner != null,"No short-group session"); defer tw_native_close(owner);
+    check(tw_native_record(owner,1,"catdogx",7),"Cannot record partial final group");
+    var revision: u32 = 1;
+    var images: u8*[8] = {"catdogxy","catdogxz","catdogxyz","catdogxy","catdogx","catdogxyz","catdogxy","catdogxy"};
+    var before: NativeGuestWrite;
+    check(tw_native_write(owner,2,&before) && before.offset == 8 && before.size == 4,"Missing partial quartet");
+    var prefix: NativeGuestWrite;
+    check(tw_native_write(owner,1,&prefix),"Missing independent quartet");
+    foreach (var text in &images) {
+        var size = strlen(text);
+        check(tw_native_image(owner,revision,revision+1,text,size),tw_native_problem(owner) ?? "Cannot repair final group");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics),"Missing short-group receipt");
+        if revision == 1 {
+            check(metrics.executed != 0 && metrics.changes == 1,"Unchanged group reported a write");
+            var change = tw_native_change(owner,0);
+            check(change.occurrence == before.occurrence && change.old_start == 9 && change.new_start == 9
+                && change.old_length == 2 && change.new_length == 2,"Wrong changed partial quartet bytes");
+        }
+        for (var i: usize = 0; i < metrics.executed; i++) {
+            check(opcode_position(&owner.run.history,tw_native_dispatch(owner,i)) > opcode_position(&owner.run.history,prefix.occurrence),
+                "Partial group edit revisited the independent prefix");
+        }
+        if convert(usize,revision) == sizeof(decltype(images))/sizeof(u8*) { check(metrics.executed == 0 && metrics.changes == 0,"Identical final group dispatched"); }
+        check(tw_native_accept(owner,++revision),"Cannot acknowledge short-group edit");
+        compare_writes(owner,text,size);
+    }
+}
+fn check_contraction_and_undo(): void {
+    var owner = tw_native_open(); check(owner != null,"No contraction session"); defer tw_native_close(owner);
+    var images: u8*[7] = {"catdogx","catdogxy","catdogxyz","catXdogxyz","catdoge","catXdogxyz","catdoge"};
+    check(tw_native_record(owner,1,images[0],strlen(images[0])),"Cannot record the first group");
+    compare_writes(owner,images[0],strlen(images[0]));
+    for (var i: usize = 1; i < countof(images); i++) {
+        var revision = convert(u32,i);
+        var size = strlen(images[i]);
+        check(tw_native_image(owner,revision,revision+1,images[i],size),tw_native_problem(owner) ?? "Cannot repair the group");
+        check(tw_native_accept(owner,revision+1),"Cannot accept the group");
+        compare_writes(owner,images[i],size);
+    }
+}
+
+fn check_empty_reentry(): void {
+    var images: u8*[13] = {"catdogx","catdogxy","catdogxyz","catdogxyz","catXdogxyz","catdogxyz","catdigxyz","日é","","","x","xy","xyz"};
+    var owner = tw_native_open(); check(owner != null,"No reentry session"); defer tw_native_close(owner);
+    check(tw_native_record(owner,1,images[0],strlen(images[0])),"Cannot record first quartet");
+    compare_writes(owner,images[0],strlen(images[0]));
+    var previous: ByteBuffer = default;
+    defer bytes_dispose(&previous);
+    for (var i: usize = 1; i < countof(images); i++) {
+        var revision = convert(u32,i+1);
+        var size = strlen(images[i]);
+        check(tw_native_image(owner,revision-1,revision,images[i],size),tw_native_problem(owner) ?? "Cannot repair grouped input");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics),"Missing group reentry receipt");
+        if size==strlen(images[i-1]) && memcmp(images[i],images[i-1],size)==0 {
+            check(metrics.executed==0 && metrics.changes==0,"Identical grouped input produced marks");
+        }
+        previous.length=0;
+        check(bytes_append(&previous,oracle_stdout.data,oracle_stdout.length),"Cannot save previous expected output");
+        fresh(images[i],size);
+        var old_at:usize=0;
+        var new_at:usize=0;
+        for (var j:usize=0;j<metrics.changes;j++) {
+            var change=tw_native_change(owner,j);
+            check(change.occurrence!=0 && tw_native_location(owner,change.occurrence)!=null,"Quartet change lacks a source");
+            check(change.stream==1 && change.old_start>=old_at && change.old_start<=previous.length
+                && change.old_length<=previous.length-change.old_start && change.new_start>=new_at
+                && change.new_start<=oracle_stdout.length && change.new_length<=oracle_stdout.length-change.new_start,
+                "Invalid quartet edit coordinates");
+            var gap=change.old_start-old_at;
+            check(change.new_start-new_at==gap && (gap==0 || memcmp(previous.data+old_at,oracle_stdout.data+new_at,gap)==0),
+                "Missing quartet edit before a reported change");
+            if change.old_length!=0 {
+                check(memcmp(tw_native_previous_bytes(owner,j),previous.data+change.old_start,change.old_length)==0,
+                    "Wrong previous quartet bytes");
+            }
+            var quartet:u8[4];
+            check(tw_native_preview_bytes(owner,revision,j,&quartet[0],sizeof(quartet))
+                && (change.new_length==0 || memcmp(&quartet[0],oracle_stdout.data+change.new_start,change.new_length)==0),
+                "Wrong replacement quartet bytes");
+            old_at=change.old_start+change.old_length;
+            new_at=change.new_start+change.new_length;
+        }
+        var tail=previous.length-old_at;
+        check(oracle_stdout.length-new_at==tail && (tail==0 || memcmp(previous.data+old_at,oracle_stdout.data+new_at,tail)==0),
+            "Missing trailing quartet edit");
+        check(tw_native_accept(owner,revision),"Cannot accept group reentry");
+        compare_recorded_writes(owner);
+    }
+}
+
+fn check_group_extension(): void {
+    var owner = tw_native_open(); check(owner != null,"No group-extension session"); defer tw_native_close(owner);
+    check(tw_native_record(owner,1,"catdogx",7),"Cannot record final group");
+    var image: u8[85];
+    var pattern = "catdoge";
+    for (var i: usize = 0; i < sizeof(image)-1; i++) { image[i] = pattern[i % strlen(pattern)]; }
+    image[sizeof(image)-1] = *"f";
+    var revision: u32 = 1;
+    var edits: u8*[7] = {"catdoge","catdwge","catdwge","catdoge","cat","catdwge","catdog"};
+    foreach (var text in &edits) {
+        check(tw_native_image(owner,revision,revision+1,text,strlen(text)),tw_native_problem(owner) ?? "Cannot change final group");
+        check(tw_native_accept(owner,++revision),"Cannot accept final group");
+        compare_writes(owner,text,strlen(text));
+    }
+    var sizes: usize[11] = {sizeof(image)-1,sizeof(image),sizeof(image)-1,3,6,9,6,9,sizeof(image)-1,sizeof(image),sizeof(image)-1};
+    foreach (var size in &sizes) {
+        check(tw_native_image(owner,revision,revision+1,&image[0],size),tw_native_problem(owner) ?? "Cannot extend grouped reads");
+        fresh(&image[0],size);
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics),"Missing group extension receipt");
+        for (var i: usize = 0; i < metrics.changes; i++) {
+            var change = tw_native_change(owner,i);
+            var quartet: u8[4];
+            check(change.stream == 1 && change.new_start <= oracle_stdout.length && change.new_length <= oracle_stdout.length-change.new_start
+                && change.new_length <= sizeof(quartet) && tw_native_preview_bytes(owner,revision+1,i,&quartet[0],sizeof(quartet))
+                && memcmp(&quartet[0],oracle_stdout.data+change.new_start,change.new_length) == 0,"Wrong staged quartet bytes or offset");
+        }
+        check(tw_native_accept(owner,++revision),"Cannot publish group extension");
+        compare_writes(owner,&image[0],size);
+    }
+}
+export fn main(argc:i32,argv:u8**):i32 {
+    var input:u8[294];
+    var revised:u8[282];
+    var pattern = "catgogj";
+    for (var i:usize = 0; i < sizeof(decltype(input)); i++) { input[i] = pattern[i%strlen(pattern)]; }
+    var offset:usize = 138;
+    var removed = sizeof(decltype(input))-sizeof(decltype(revised));
+    copy(&revised[0],&input[0],offset);
+    copy(&revised[offset],&input[offset+removed],sizeof(decltype(revised))-offset);
+    var owner = tw_native_open(); check(owner != null,"No session"); defer tw_native_close(owner);
+    defer bytes_dispose(&oracle_stdout); defer bytes_dispose(&oracle_stderr);
+    check_short_group();
+    check_contraction_and_undo();
+    check_empty_reentry();
+    check_group_extension();
+    check(tw_native_record(owner,1,&input[0],sizeof(decltype(input))),"Cannot record the ordinary Base64 entry");
+    compare_writes(owner,&input[0],sizeof(decltype(input)));
+    var original:NativeGuestWrite[4];
+    var slots = tw_native_write_slots(owner);
+    for (var i:usize = 0; i < 4; i++) {
+        check(tw_native_write(owner,slots-4+i,&original[i]) && original[i].offset == 376+i*4 && original[i].size == 4
+            && original[i].source != null,"Missing previous write identity");
+    }
+    check(tw_native_splice(owner,1,2,offset,removed,null,0),tw_native_problem(owner) ?? "Cannot prepare deletion");
+    var metrics:NativeGuestMetrics = default;
+    check(tw_native_metrics(owner,&metrics) && metrics.pending == 2 && metrics.executed > 0,"Missing repair dispatches");
+    var lost:usize = 0; var mapped:usize = 0;
+    for (var i:usize = 0; i < metrics.changes; i++) {
+        var change = tw_native_change(owner,i);
+        check(change != null && change.stream == 1,"Missing output edit");
+        if change.new_length != 0 { continue; }
+        check(lost < 4,"Extra removal");
+        var write = &original[lost++];
+        check(change.old_length == write.size && change.old_start == write.offset && change.occurrence == write.occurrence
+            && tw_native_location(owner,change.occurrence) == write.source
+            && memcmp(tw_native_previous_bytes(owner,i),write.bytes,write.size) == 0,"Wrong removal coordinates, source or bytes");
+    }
+    for (var i:usize = 0; i < metrics.executed; i++) {
+        var id = tw_native_dispatch(owner,i);
+        check(id != 0,"Dispatched instruction lacks an occurrence");
+        if tw_native_location(owner,id) != null { mapped++; }
+    }
+    check(lost == 4 && mapped != 0 && tw_native_accept(owner,2),"Cannot accept deletion with attributed removals");
+    printf("delete dispatches=%lu mapped=%lu write_ranges=%lu removed_writes=%lu history=%lu\n",
+        convert(u64,metrics.executed),convert(u64,mapped),convert(u64,metrics.changes),convert(u64,lost),convert(u64,metrics.history),0,0,0);
+    compare_writes(owner,&revised[0],sizeof(decltype(revised)));
+    check(tw_native_image(owner,2,3,&revised[0],sizeof(decltype(revised))) && tw_native_metrics(owner,&metrics)
+        && metrics.executed == 0 && metrics.changes == 0 && tw_native_accept(owner,3),"Identical input produced new marks");
+    check(tw_native_splice(owner,3,4,offset,0,&input[offset],removed) && tw_native_discard(owner,4),"Cannot discard undo");
+    check(!tw_native_accept(owner,4),"Late acknowledgement replaced accepted output");
+    compare_writes(owner,&revised[0],sizeof(decltype(revised)));
+    check(tw_native_splice(owner,3,5,offset,0,&input[offset],removed) && tw_native_metrics(owner,&metrics)
+        && metrics.executed != 0 && tw_native_accept(owner,5),"Cannot publish undo after discarding its predecessor");
+    compare_writes(owner,&input[0],sizeof(decltype(input)));
+    printf("noop=0 undo=%lu fresh_outputs=4 stale_ack_rejected=1\n",convert(u64,metrics.executed),0,0,0,0,0,0,0);
+    return 0;
+}

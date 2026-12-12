@@ -1,47 +1,83 @@
-import {removedBytePreview} from './offsets.mjs';
+import {locateOutputChanges, removedBytePreview} from './offsets.mjs';
+
+function writeIndex(writes, offset) {
+  let low = 0, high = writes.length;
+  while (low < high) {
+    const mid = low + Math.floor((high-low)/2);
+    if (writes[mid].offset + writes[mid].length <= offset) low = mid+1;
+    else high = mid;
+  }
+  return low;
+}
+
+function otherStreamPrefixes(writes) {
+  const bytes = [0,0];
+  return Uint32Array.from(writes, write => {
+    const stream = write.stream === 2 ? 1 : 0;
+    bytes[stream] += write.length;
+    return bytes[1-stream];
+  });
+}
 
 // Keep the last displayed bytes for removal previews. All write comparisons,
-// stdin observations and instruction counts come from this interpreter's execution.
-export function graphInputDisplay(receipt, trace, output, previous, previousRevision) {
-  const stdout = receipt.writes.filter(write => write.stream === 1);
+// stdin observations and instruction counts come from the checked Graph run.
+export function graphInputDisplay(receipt, trace, output, previous, previousRevision, text) {
+  const reusable = previous && previous.writes === receipt.writes;
+  const stdout = reusable ? previous.stdout : receipt.writes.filter(write => write.stream === 1);
+  // The receipt addresses the interleaved display. Index the opposite
+  // stream's prefix once per write table for previous-stream removals.
+  const mixed = stdout.length !== receipt.writes.length && stdout.length !== 0;
+  const otherPrefixes = reusable ? previous.otherPrefixes : mixed ? otherStreamPrefixes(receipt.writes) : null;
   const calls = new Map();
   for (const call of trace.calls) {
     if (call.outputEnd > call.outputStart) calls.set(call.outputStart,call);
   }
   const outputCalls = [];
-  for (const effect of stdout) {
-    const call = calls.get(effect.offset);
-    if (call && call.outputEnd === effect.offset + effect.length) outputCalls.push(call);
+  for (const call of calls.values()) {
+    const effect = stdout[writeIndex(stdout,call.outputStart)];
+    if (effect?.offset === call.outputStart && effect.offset+effect.length === call.outputEnd) outputCalls.push(call);
   }
+  outputCalls.sort((a,b) => a.outputStart-b.outputStart);
   const outputChanges = [];
-  let write = 0;
   for (let i = 0; i < receipt.stdoutEdges.length; i += 2) {
     const first = receipt.stdoutEdges[i], end = receipt.stdoutEdges[i+1];
-    while (write < stdout.length && stdout[write].offset + stdout[write].length <= first) write++;
-    const effect = stdout[write];
+    const effect = stdout[writeIndex(stdout,first)];
     const call = calls.get(effect.offset);
     outputChanges.push({outputStart:first, outputEnd:end, site:effect.span, id:call?.id, occurrence:effect.occurrence});
   }
   const removals = [];
+  let stderrChanged = false;
   for (const change of receipt.changes) {
-    if (!change.before || change.previousStream !== 1) continue;
     const next = change.after && receipt.writes[change.ordinal];
-    const retained = next?.stream === 1 ? next.length : 0;
+    const edges = change.stderrEdges;
+    for (let i = 0; i < (edges?.length ?? 0); i += 2) {
+      outputChanges.push({outputStart:edges[i],outputEnd:edges[i+1],stream:2,site:next.span,occurrence:next.occurrence});
+      stderrChanged = true;
+    }
+    if (!change.before) continue;
+    const retained = next?.stream === change.previousStream ? next.length : 0;
     if (retained >= change.previousLength) continue;
-    const start = change.previousOffset + retained, end = change.previousOffset + change.previousLength;
+    const displayStart = change.previousOffset + retained, displayEnd = change.previousOffset + change.previousLength;
+    const other = previous.otherPrefixes?.[writeIndex(previous.writes,displayStart)] ?? 0;
+    const start = displayStart-other, end = displayEnd-other;
     let removal = removals.at(-1);
-    if (removal?.end === start) removal.end = end;
-    else { removal = {start,end}; removals.push(removal); }
+    if (removal?.displayEnd === displayStart && removal.stream === change.previousStream) {
+      removal.end = end;
+      removal.displayEnd = displayEnd;
+    } else { removal = {start,end,displayStart,displayEnd,stream:change.previousStream}; removals.push(removal); }
     (removal.effects ??= []).push({start,end,ordinal:change.ordinal,occurrence:change.previousOccurrence,
       stream:change.previousStream,site:change.previousSpan});
   }
+  if (stderrChanged) outputChanges.sort((a,b) => a.outputStart-b.outputStart);
+  if (text !== undefined) locateOutputChanges(output,text,outputChanges);
+  const stdoutRemovals = removals.filter(removal => removal.stream === 1);
   for (const removal of removals) {
-    const {start,end} = removal;
-    Object.assign(removal,removedBytePreview(previous.bytes.subarray(start,end)));
+    const {displayStart,displayEnd} = removal;
+    Object.assign(removal,removedBytePreview(previous.bytes.subarray(displayStart,displayEnd)));
   }
-  const bytes = stdout.reduce((sum,w) => sum+w.length,0);
+  const bytes = reusable ? previous.stdoutBytes : stdout.reduce((sum,w) => sum+w.length,0);
   return {
-    display:{bytes:output,stdoutBytes:bytes},
+    display:{bytes:output,stdoutBytes:bytes,writes:receipt.writes,stdout,otherPrefixes},
     stream:{mode:'wholeProgramTemporal', backend:receipt.backend, version:receipt.version, executionMode:receipt.mode, revision:receipt.input,
       recorderRowsChecked:receipt.recorderRowsChecked, recorderDispatches:receipt.recorderDispatches,
       changedInputBytes:receipt.changedInputBytes, consumerEdgesChecked:receipt.consumerEdgesChecked,
@@ -50,6 +86,6 @@ export function graphInputDisplay(receipt, trace, output, previous, previousRevi
       rewindInputOffset:receipt.rewindInputOffset, rewindSource:receipt.rewindSource, cursor:receipt.cursor,
       writes:stdout.length, effects:receipt.writes, effectChanges:receipt.changes,
       bytes, previousBytes:previous?.stdoutBytes ?? 0, displayBytes:output.length, stdoutEdges:receipt.stdoutEdges,
-      outputCalls, outputChanges, stdoutRemovals:removals, stdoutRemoval:removals[0]}
+      outputCalls, outputChanges, outputRemovals:removals, stdoutRemovals, stdoutRemoval:stdoutRemovals[0]}
   };
 }

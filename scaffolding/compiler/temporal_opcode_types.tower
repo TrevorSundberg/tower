@@ -30,7 +30,6 @@ var OpcodeExtraInput: usize = (~convert(usize,0) >> (OpcodeLaneBits+1))+1;
 // A full occurrence occupies more than 64 bytes on either supported ABI.
 // The next lower tag therefore also lies outside any addressable row table.
 var OpcodeInitialWord: usize = OpcodeExtraInput >> 1;
-struct TemporalInitialWord { value: u64; allocation: usize; users: u32; }
 struct TemporalExtraWord { value: u64; heads: u32[9]; }
 var OpcodeInputPageWords: usize = 16;
 var OpcodeEdgeLimit: usize = convert(usize,~convert(u32,0));
@@ -118,11 +117,17 @@ struct TemporalOpcodeHistory {
     exit_edges: work_vector(TemporalExitEdge);
     exit_registers: work_vector(TemporalExitRegister);
     rows: work_vector(TemporalOccurrence);
-    initial_words: work_vector(TemporalInitialWord);
+    // Initialized word IDs are consecutive within each global. Births are
+    // sorted by their first such ID, independently of the guest addresses.
+    initial_births: work_vector(usize);
+    initial_words: work_vector(u64);
+    initial_users: work_vector(u32);
     // Row IDs and positions outside the displaced interval have identity order.
     order_prefix: usize;
-    order: work_vector(usize);
-    positions: work_vector(usize);
+    // Both maps use one u32 per ID until an insertion needs a wider ID.
+    order_wide: bool;
+    order: work_vector(u32);
+    positions: work_vector(u32);
     appended_versions: work_vector(usize);
     edges: work_vector(TemporalUse);
     // Graph and Fast keep public edge pages dense when a write changes size.
@@ -165,10 +170,13 @@ fn opcode_recording_error(h: TemporalOpcodeHistory*, fallback: u8*): u8* {
     return h.occurrence_limit_reached ? "Temporal recording reached its instruction occurrence limit" : fallback;
 }
 
-fn opcode_order_lookup(entries: work_vector(usize)*, prefix: usize, id: usize): usize {
+fn opcode_order_lookup(h: TemporalOpcodeHistory*, entries: work_vector(u32)*, id: usize): usize {
     // A position at or before the prefix wraps past every addressable slot.
-    var slot = id-prefix-1;
-    return slot < entries.length ? entries.data[slot] : id;
+    var slot = id-h.order_prefix-1;
+    if h.order_wide {
+        return slot < entries.length/(sizeof(usize)/sizeof(u32)) ? bits(usize*,entries.data)[slot] : id;
+    }
+    return slot < entries.length ? convert(usize,entries.data[slot]) : id;
 }
 
 fn opcode_edge_operand(h: TemporalOpcodeHistory*, index: usize): TemporalOperand {

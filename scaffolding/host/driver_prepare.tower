@@ -200,8 +200,8 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             driver_error("Unsupported target for the requested temporal profile: ",options.target); return 1;
         }
         if options.profile == BackendExecutionProfile.TemporalOpcodesV1 {
-            if options.library || !options.optimize || options.symbol != null || options.providers != null {
-                driver_error("Temporal opcodes require an optimized checked whole-program entry", ""); return 1;
+            if options.library || options.symbol != null || options.providers != null {
+                driver_error("Temporal opcodes require a checked whole-program entry", ""); return 1;
             }
         }
         if options.profile != BackendExecutionProfile.TemporalOpcodesV1 && options.profile != BackendExecutionProfile.Ordinary && !options.library {

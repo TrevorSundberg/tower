@@ -1,6 +1,7 @@
 import tower;
 import source_api;
 import session;
+import target;
 import text;
 import context;
 import import_bindings;
@@ -20,9 +21,11 @@ struct BackendSource {
     foundation: vector(u8);
 }
 
+var BackendSourceObject: u32 = 1;
 var BackendSourceImport: u32 = 4;
 var BackendSourceUnoptimized: u32 = 8;
 var BackendSourceTemporalOpcodes: u32 = 32;
+var BackendTemporalObjectRequest: u32 = BackendSourceObject | BackendSourceTemporalOpcodes;
 var BackendTemporalImportRequest: u32 = BackendSourceImport | BackendSourceTemporalOpcodes;
 
 export fn backend_source_create(runtime: u8*, length: usize): BackendSource* {
@@ -223,10 +226,16 @@ export fn backend_source_compile_world(source: BackendSource*, world: void*, tex
     }
     if (flags & BackendSourceTemporalOpcodes) != 0 {
         var request = flags & ~BackendSourceUnoptimized;
-        if request != BackendTemporalImportRequest {
-            return backend_session_failure(backend, "Temporal source projection requires a top-level Foundation request", 0);
+        if request == BackendTemporalImportRequest {
+            backend.backend.map_import_source = true;
+        } else {
+            if request != BackendTemporalObjectRequest {
+                return backend_session_failure(backend, "Temporal opcodes require a top-level object or Foundation", 0);
+            }
+            if !backend_enable_temporal_profile(backend.backend, BackendExecutionProfile.TemporalOpcodesV1) {
+                return backend_session_failure(backend, backend_error(backend.backend), 0);
+            }
         }
-        backend.backend.map_import_source = true;
     }
     // The frontend's source owner accepts terminated text. Its input bytes are
     // validated above and copied once, so it never reads past the caller's span.

@@ -2335,6 +2335,16 @@ export fn interpreter_invocation_step(invocation: IMInvocation*, budget: usize):
     ix_step(&execution, budget);
 }
 
+export fn interpreter_invocation_fail(invocation: IMInvocation*, text: u8*, offset: usize): void {
+    var execution: IMExecution = {state:&invocation.state, context:&invocation.context};
+    ix_fail(&execution, text, offset);
+}
+
+export fn interpreter_invocation_append(invocation: IMInvocation*, text: u8*, count: usize): void {
+    var execution: IMExecution = {state:&invocation.state, context:&invocation.context};
+    ix_append(&execution, text, count);
+}
+
 export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     interpreter_storage_dispose(&invocation.state);
     work_vector_dispose(&invocation.context.error);

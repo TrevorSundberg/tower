@@ -171,10 +171,32 @@ if(TOWER_BROWSER)
     endfunction()
     tower_browser_module(tower-stream-history host/stream_history.tower stream_history)
     tower_browser_module(tower-script-watch host/ide_script_watch.tower script_watch)
+    # The emitted guest and its recorder share one linear memory and indirect
+    # function table. Package a relocatable input for the browser linker.
+    get_filename_component(bootstrap_dir "${TOWER_BOOTSTRAP_COMPILER}" DIRECTORY)
+    get_filename_component(sdk_bin "${CMAKE_C_COMPILER}" DIRECTORY)
+    set(guest_runtime "${bootstrap_dir}/share/tower/runtime-wasm32.ll")
+    execute_process(COMMAND "${CMAKE_C_COMPILER}" --print-file-name=libc.a
+      OUTPUT_VARIABLE guest_libc OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    set(host_entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/native_opcode_entry.tower")
+    add_custom_command(OUTPUT native_opcode_entry.o
+      COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${host_entry}" --library --emit object --jobs 1
+        --target wasm32-unknown-unknown -o native_opcode_entry.o --depfile native_opcode_entry.d
+      DEPFILE native_opcode_entry.d DEPENDS "${host_entry}" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
+    add_custom_command(OUTPUT native_opcode_runtime.o
+      COMMAND "${CMAKE_C_COMPILER}" --target=wasm32-unknown-unknown -O2 -c "${guest_runtime}" -o native_opcode_runtime.o
+      DEPENDS "${guest_runtime}" VERBATIM)
+    add_custom_command(OUTPUT native_opcode_host.o COMMAND "${sdk_bin}/wasm-ld" -r
+      native_opcode_entry.o native_opcode_runtime.o "${guest_libc}" -o native_opcode_host.o
+      DEPENDS native_opcode_entry.o native_opcode_runtime.o "${guest_libc}" VERBATIM)
+    add_custom_target(tower-native-opcode-host ALL DEPENDS native_opcode_host.o)
   endif()
   include(cmake/TowerWorkTests.cmake)
   if(TOWER_BROWSER_LLVM)
-    tower_compiler_evaluation()
+    # The editable interpreter object is shared with the IDE; compile-only
+    # reactors supply invocation-owned callbacks instead of the IDE host.
+    get_property(triple GLOBAL PROPERTY TOWER_COMPILER_TRIPLE)
+    tower_runtime_object(tower-compiler-invocation-host "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/invocation_execution.tower" "${triple}")
     set(TOWER_LLVM_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/llvm-project" CACHE PATH "LLVM source checkout")
     include_directories(${TOWER_LLVM_SOURCE_DIR}/wasi-include)
     if(TOWER_BROWSER_CROSS)
@@ -211,7 +233,8 @@ if(TOWER_BROWSER)
       target_include_directories(${name} PRIVATE ${TOWER_LLVM_SOURCE_DIR}/llvm/include ${CMAKE_CURRENT_BINARY_DIR}/third_party/llvm-project/llvm/include
         "${CMAKE_CURRENT_BINARY_DIR}")
       set_target_properties(${name} PROPERTIES LINKER_LANGUAGE CXX)
-      target_link_libraries(${name} PRIVATE tower-compiler-evaluation tower-compiler-parser-nodes tower-compiler-semantics tower-compiler-entities tower-compiler-utilities tower-compiler-memory)
+      target_sources(${name} PRIVATE "${tower-compiler-invocation-host_OBJECT}")
+      target_link_libraries(${name} PRIVATE tower-compiler-interpreter tower-compiler-parser-nodes tower-compiler-semantics tower-compiler-entities tower-compiler-utilities tower-compiler-memory)
       target_compile_options(${name} PRIVATE -fno-exceptions -UNDEBUG)
       target_link_options(${name} PRIVATE -mexec-model=reactor
         -Wl,--export=malloc -Wl,--export=free

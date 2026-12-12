@@ -13,16 +13,37 @@ const writes = await source('./disjoint_stdout.tower');
 
 function observe() {
   window.graphEdits = [];
+  const owners = new WeakMap();
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function (message, ...args) {
     if (message.wholeProgramTemporal && message.backend === 'interpreter') {
       window.graphOwner = this;
-      const {entry, id, graphTemporalVersion, displayedStreamId, stdin, streamKey, pointerBytes, optimize, comments} = message;
-      const source = message.files?.find(file => file.path === entry)?.text;
+      const {id, graphTemporalVersion, displayedStreamId, streamKey, stdinReplacement:edit} = message;
+      if (!owners.has(this)) owners.set(this,new Map());
+      const revisions = owners.get(this);
+      const previous = revisions.get(displayedStreamId);
+      const repair = message.command === 'repairInput';
+      const matches = previous && previous.streamKey === streamKey &&
+        previous.opcodeReceipt.revision === message.sourceRevision;
+      const program = repair ? (matches ? previous : {}) : message;
+      const {entry,pointerBytes,optimize,comments} = program;
+      const source = repair ? program.source : message.files?.find(file => file.path === entry)?.text;
+      let stdin = message.stdin;
+      if (repair && matches && edit && stdin === undefined && edit.base === displayedStreamId) {
+        const bytes = new TextEncoder().encode(previous.stdin);
+        if (edit.offset >= 0 && edit.removed >= 0 && edit.offset + edit.removed <= bytes.length) {
+          const decode = new TextDecoder('utf-8',{fatal:true});
+          stdin = decode.decode(bytes.subarray(0,edit.offset)) + edit.text +
+            decode.decode(bytes.subarray(edit.offset + edit.removed));
+        }
+      }
       const terminal = ({data}) => {
         if (data.id !== id || (!data.error && !['done','error'].includes(data.result?.status))) return;
         this.removeEventListener('message',terminal);
-        window.graphEdits.push({entry,id,graphTemporalVersion,displayedStreamId,stdin,streamKey,source,pointerBytes,optimize,comments,...data});
+        const reply = {entry,id,graphTemporalVersion,displayedStreamId,stdin,streamKey,source,pointerBytes,optimize,comments,
+          command:message.command,sourceRevision:message.sourceRevision,stdinReplacement:edit,...data};
+        window.graphEdits.push(reply);
+        if (data.result?.status === 'done' && data.opcodeReceipt) revisions.set(id,reply);
       };
       this.addEventListener('message',terminal);
     }
@@ -95,7 +116,7 @@ async function checked(page,reply) {
     recorderDispatches:r.recorderDispatches,recorderRowsChecked:r.recorderRowsChecked});
   for (const c of stream.outputChanges) {
     const write = r.writes.find(w => w.occurrence === c.occurrence);
-    expect(write).toMatchObject({stream:1,span:c.site});
+    expect(write).toMatchObject({stream:c.stream ?? 1,span:c.site});
     expect(write.offset).toBeLessThanOrEqual(c.outputStart);
     expect(c.outputEnd).toBeLessThanOrEqual(write.offset+write.length);
   }
@@ -324,7 +345,8 @@ for (const [name, program, edits] of [
     }
     if (name === 'write extents' && stdin === 'a') {
       const removed = reply.stream.stdoutRemovals;
-      expect(removed.map(r => [r.start,r.end,r.preview])).toEqual([[1,3,'bc'],[6,8,'BC']]);
+      expect(removed.map(r => [r.start,r.end,r.displayStart,r.displayEnd,r.preview]))
+        .toEqual([[1,3,1,3,'bc'],[5,7,6,8,'BC']]);
       for (const r of removed) expect(r.effects[0]).toMatchObject({stream:1,occurrence:expect.any(Number)});
       await expect(page.locator('#execution-output ~ .stdout-removal')).toHaveCount(2);
     }

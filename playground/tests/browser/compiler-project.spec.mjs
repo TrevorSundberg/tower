@@ -2,7 +2,7 @@ import {test, expect} from './failure-diagnostics.mjs';
 import {test as lifecycleTest} from './worker-lifecycle.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {savedProject} from './project-helpers.mjs';
+import {openCompilerProject, savedProject} from './project-helpers.mjs';
 import {outputText} from './output-text.mjs';
 async function edit(page,text) {
   const editor = page.getByRole('textbox',{name:'Tower source'});
@@ -27,9 +27,7 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
   page.on('worker', worker => {
     if (worker.url().endsWith('/compiler-build-worker.js')) builds.push(worker.url());
   });
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#project-kind').selectOption('tower:compiler');
-  await expect(page.locator('#compiler-controls')).toBeVisible();
+  await openCompilerProject(page);
   await expect(page.locator('#filename')).toHaveText('units/compiler_parser_nodes.tower');
   await expect(page.getByRole('textbox',{name:'Tower source'})).toContainText('import tower resolves the project file tower.tower');
   await expect(page.locator('button[data-path="tower.tower"]')).toBeVisible();
@@ -93,8 +91,7 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   test.skip(info.project.name !== 'desktop','Full successor builds also run through the portable host test; mobile checks UI/cancellation.');
   test.setTimeout(600000);
   const errors=[]; page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#project-kind').selectOption('tower:compiler');
+  await openCompilerProject(page);
   await page.locator('#auto-rebuild-compiler').uncheck();
   await page.getByLabel('Build workers',{exact:true}).selectOption('4');
   await page.locator('details[data-path="compiler"] > summary').click();
