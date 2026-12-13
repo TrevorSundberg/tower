@@ -520,8 +520,11 @@ fn check_zero_request(): void {
 }
 
 fn check_jump_arm(owner: NativeGuestSession*): void {
-    var inputs: u8*[7] = {"aBB","!BB","!DB","aDB","!?C","!?C","aBB"};
-    check(tw_native_record(owner,1,inputs[0],3),"Cannot record bypass jump");
+    // Each append extends the previous exit. Removing both bytes must
+    // retire both iterations, including the one added by the second edit.
+    var inputs: u8*[12] = {"aBB","!BB","!DB","aDB","!?C","!?C","aBB",
+        "aBBx","aBBxy","aBB","aBBxy","aBBxy"};
+    check(tw_native_record(owner,1,inputs[0],strlen(inputs[0])),"Cannot record bypass jump");
     compare(owner,inputs[0]);
     var marker: NativeGuestWrite;
     check(tw_native_write(owner,0,&marker),"Missing retained output");
@@ -530,9 +533,9 @@ fn check_jump_arm(owner: NativeGuestSession*): void {
     check(!tw_native_accept(owner,2),"Accepted a discarded writer");
     compare(owner,inputs[0]);
     var bypass: usize = 0;
-    for (var i:u32=1; i<convert(u32,sizeof(decltype(inputs))/sizeof(u8*)); i++) {
+    for (var i:u32=1; i<convert(u32,countof(inputs)); i++) {
         var revision=i+2;
-        check(tw_native_image(owner,base,revision,inputs[i],3),tw_native_problem(owner) ?? "Cannot switch jump arm");
+        check(tw_native_image(owner,base,revision,inputs[i],strlen(inputs[i])),tw_native_problem(owner) ?? "Cannot switch jump arm");
         if i == 1 {
             bypass = owner.extension.last_old_member;
             check(bypass != 0,"Missing occurrence of the old jump");
@@ -542,7 +545,15 @@ fn check_jump_arm(owner: NativeGuestSession*): void {
         if i == 1 {
             for (var j:usize=0;j<m.executed;j++) { check(tw_native_dispatch(owner,j)!=marker.occurrence,"Equal store reran the retained output"); }
         }
-        if i == 5 { check(m.executed == 0 && m.changes == 0,"Identical jump edit executed work"); }
+        if strcmp(inputs[i-1],inputs[i]) == 0 {
+            check(m.executed == 0 && m.changes == 0,"Identical jump edit executed work");
+        }
+        if strlen(inputs[i-1]) != strlen(inputs[i]) {
+            var change = tw_native_change(owner,0);
+            check(m.changes == 1 && change != null && change.occurrence == marker.occurrence && change.stream == 1
+                && change.old_start == 0 && change.new_start == 0 && change.old_length == 1 && change.new_length == 1,
+                "Changed loop result lost its retained write");
+        }
         check(tw_native_accept(owner,revision),"Cannot publish jump arm");
         base=revision;
         check(owner.run.history.rows.data[bypass-1].dormant == (inputs[i][0] == 33),"Wrong bypass jump activity");
@@ -609,7 +620,7 @@ fn check_extension(argc: i32, argv: u8**): i32 {
     }
     if argc == 2 && strcmp(argv[1],"jumps") == 0 {
         check_jump_arm(owner);
-        printf("jump_arm_revisions=7 identical_guest=0\n",0,0,0,0,0,0,0,0);
+        printf("jump_arm_revisions=12 identical_guest=0\n",0,0,0,0,0,0,0,0);
         return 0;
     }
     if argc == 2 && strcmp(argv[1],"reads") == 0 {

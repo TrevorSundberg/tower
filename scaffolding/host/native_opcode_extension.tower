@@ -1314,6 +1314,14 @@ fn native_publish_segment(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
     h.control=saved_control; h.last_control=saved_last;
     var fork=&h.rows.data[run.guard-1];
     var destination=&h.rows.data[landing-1];
+    // A loop's last condition can end several enclosing arms. An inserted
+    // visit belongs to each such arm, even across intervening jumps.
+    for (var parent = fork.control; parent != 0 && run.rows.length != 0; parent = h.rows.data[parent-1].control) {
+        var arm = &h.rows.data[parent-1];
+        if arm.kind != TemporalOpcode.Guard || arm.known_arms == 0 { continue; }
+        if arm.operation != run.guard { break; }
+        arm.operation = base+run.rows.length;
+    }
     if run.interior_landing==0 && run.terminal_test==0 && run.stack_landing==0
         && destination.kind==TemporalOpcode.Result && destination.count==0 && fork.address!=0
         && fork.extent==destination.detail && run.return_control==fork.control && run.rows.length!=0 {

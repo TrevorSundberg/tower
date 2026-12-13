@@ -1,8 +1,8 @@
 import tower;
 import library.platform;
 
-var input: u8[3] = default;
-platform_read(0, &input[0], sizeof(decltype(input)));
+var input: u8[5] = default;
+var length = platform_read(0, &input[0], sizeof(decltype(input)));
 var result: u8 = 66;
 if input[0] == 33 {
     if input[1] != 63 {
@@ -12,5 +12,8 @@ if input[0] == 33 {
     result = input[1];
 } else {
     result = input[2];
+}
+for (var i: usize = 3; i < convert(usize, length); i++) {
+    result += input[i] + 1;
 }
 platform_write(1, &result, 1);

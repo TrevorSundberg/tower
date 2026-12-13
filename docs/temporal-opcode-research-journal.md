@@ -223391,3 +223391,58 @@ for the original three edits and 91,700–91,860 KiB for all eleven new
 edits. These different lengths preclude a whole-run speed comparison.
 Local evidence is in `build/typed-repair/fast-rot13-72f4` and
 `build/typed-repair/guard-ancestry-989ff/browser/suite`.
+
+### Retire iterations added beyond an earlier loop exit
+
+On December 13 the 79 default optimized Playground revisions on ceccf7a44
+matched the packaged site and fresh stdout, including the five Fast ROT13
+revisions that had failed. Jenkins 602 took 960.232 s after a 1 ms queue
+wait. The live receipt matched the selected Pages archive. Visible source
+marks had dispatch rows. Some optimized steps have no source location.
+For example, the optimized parity fixture folds the arithmetic to one
+byte mask with 49. On the 3 to 5 edit Fast and compiled Wasm both returned
+no usable source span for that work. Their unoptimized traces do identify
+the parity calculation. No output bytes changed in either profile.
+
+The unoptimized compiled digest revealed a separate correctness problem.
+Start with a two-byte read, shrink to one, try four bytes, discard, accept
+four bytes and shrink to one again. The second iteration could still
+store into the hash after its controlling branch had retired. A prior
+nonzero byte in the input buffer exposed the stale read. Both x86-64 and
+Wasm32 returned a wrong output preview on the unmodified host.
+
+When an earlier exit becomes another iteration, inserting the new rows
+after its guard also extends every enclosing arm that ended at that guard.
+Update those endpoints when publishing the candidate. Walk the recorded
+control links through intermediate jumps. The ordinary branch toggle now
+visits every added iteration on shrink and on reactivation. No new
+dependencies, storage or guest instructions are needed to maintain the
+endpoints. The unoptimized jump-arm test keeps the existing bypass,
+equal-store, stream and discard checks. With the same recording it now
+appends twice, removes both bytes, restores them and repeats the input.
+Both original targets failed with “Wrong accepted bytes”. Both fixed
+targets match ordinary execution and retain the write identity and byte
+coordinates. The shrink dispatched 22 guest operations and changed one
+output byte on Linux x86-64. The repeat dispatched zero and retained
+85,504 bytes of history.
+
+With LLVM 19, the Linux x64 bootstrap, one worker pinned to CPU 31 and
+the same unoptimized guest object, five alternating batches of 2,048
+recordings plus two appends and fresh checks took median 2.14 s wall
+and 2.13 s CPU before, 2.14 s wall and 2.14 s CPU after. Peak process
+RSS ranged from 2,044 to 2,160 KiB before and 1,936 to 2,164 KiB after.
+Both retained 84,064 bytes after the second append. The corrected longer
+sequence including shrink, undo and no-op took 3.02 s wall and 3.01 s CPU
+for 2,048 trials. It had no correct baseline. These are serial results.
+
+Across 6,859 seven-edit sequences per target the unoptimized run now
+completed 5,833 and explicitly refused 1,026. Both targets agreed and
+each accepted edit and provisional preview matched fresh execution.
+The optimized grid stayed at 5,092 complete and 1,767 refused, with
+identical per-sequence outcomes to the prior host. An empty initial
+recording can still lack a stack lifetime range on unoptimized code.
+The separate experiment reserving new ranges and merging top-level
+returns is excluded. It helped empty starts but still refused other
+paths. Logs, drivers, receipts, frozen inputs and timings are under
+`build/typed-repair/stack-birth-cecc` and
+`build/typed-repair/fast-rot13-72f4`.
