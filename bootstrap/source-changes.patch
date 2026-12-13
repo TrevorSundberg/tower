@@ -1,162 +1,718 @@
+diff --git a/cmake/TowerLanguageTests.cmake.in b/cmake/TowerLanguageTests.cmake.in
+index cc13e85c6c6b2ca65dd9c2a14badb36a15c38d4b..87e6919fda2647b50e9804616a25173eea137448 100644
+--- a/cmake/TowerLanguageTests.cmake.in
++++ b/cmake/TowerLanguageTests.cmake.in
+@@ -62,7 +62,7 @@ if(driver_tests)
+   # Default owner discovery also reaches the three hex_text declarations.
+   register_language_tests(sha256 library/sha256 10)
+   register_language_tests(arithmetic library/arithmetic 1)
+-  register_language_tests(ar-archive library/ar_archive 11 ${archive_links})
++  register_language_tests(ar-archive library/ar_archive 12 ${archive_links})
+   register_language_tests(hex-text library/hex_text 3)
+   register_language_tests(decimal-text library/decimal_text 5)
+   register_language_tests(libc library/libc 1)
+@@ -92,7 +92,7 @@ if(driver_tests)
+   register_language_tests(crc32 library/crc32 3)
+   register_language_tests(zip-crc32 library/zip_archive 1 --test-suffix _crc_test.tower ${archive_links})
+   # Three bytes tests, three CRC tests and three gzip tests.
+-  register_language_tests(gzip library/gzip 9 ${archive_links})
++  register_language_tests(gzip library/gzip 10 ${archive_links})
+ endif()
+ 
+ # Select the ownership companion that registers and verifies held references.
+diff --git a/scaffolding/compiler/completion.tower b/scaffolding/compiler/completion.tower
+index 90a2369750f540417f7f68371209d4dc939482cc..819602411126f79bd4654392f49978feda952152 100644
+--- a/scaffolding/compiler/completion.tower
++++ b/scaffolding/compiler/completion.tower
+@@ -13,6 +13,7 @@ import semantic_modules;
+ import semantic_statements;
+ import semantic_support;
+ import semantic_types;
++import semantic_values;
+ import .library.vector;
+ import .library.work_budget_types;
+ 
+@@ -938,7 +939,8 @@ fn completion_methods(q: CompletionQuery*, record: void*): void {
+     var type_name = sem_name(sem_get(record));
+     var cut: usize = 0;
+     while type_name[cut] != 0 && type_name[cut] != *"(" { cut++; }
+-    var stem = alloc(u8, cut + 2) defer free(stem);
++    var stem = alloc(u8, cut + 2);
++    defer free(stem);
+     if stem == null { return; }
+     copy(stem, type_name, cut);
+     stem[cut] = *"_";
+@@ -947,23 +949,31 @@ fn completion_methods(q: CompletionQuery*, record: void*): void {
+     if context.generics != null {
+         declaration = generic_definition(context.generics, generic_specialization(context.generics, record) ?? record) ?? record;
+     }
+-    var module = sem_owner(context, declaration);
+-    var prefix: u8* = stem;
++    // Methods are named after the type or after its module without `_types`,
++    // and may live in a module beside the type's: offer the visible ones.
++    var prefixes: u8*[2] = { stem, null };
++    var module_stem = sem_method_stem(context, sem_owner(context, declaration));
++    if module_stem != null && !sem_equal(sem_cat(context, module_stem, "_"), stem) { prefixes[1] = sem_cat(context, module_stem, "_"); }
+     if completion_semantic_failed(q) || !sem_ok(context) { return; }
+-    var nodes: vector(void*) = default;
+-    defer vector_dispose(&nodes);
+-    var scope: SemanticScope = { parent: null, names: context.functions };
+-    sem_scope_locals(context, &scope, &nodes);
+-    scope.names = context.templates;
+-    sem_scope_locals(context, &scope, &nodes);
+-    foreach(var node in &nodes) {
+-        if completion_semantic_failed(q) { return; }
+-        var name = completion_name(node);
+-        if name == null || module != null && sem_owner(context, node) != module { continue; }
+-        var length: usize = 0;
+-        while prefix[length] != 0 && name[length] == prefix[length] { length++; }
+-        if prefix[length] != 0 || name[length] == 0 { continue; }
+-        completion_offer(q, &name[length], "method", name, 3);
++    var tables: SemanticTable*[2] = { context.functions, context.templates };
++    for (var k = 0 .. countof(tables)) {
++        var nodes: vector(void*) = default;
++        defer nodes.dispose();
++        var scope: SemanticScope = { parent: null, names: tables[k] };
++        sem_scope_locals(context, &scope, &nodes);
++        foreach(var node in &nodes) {
++            if completion_semantic_failed(q) { return; }
++            var name = completion_name(node);
++            if name == null || !sem_completion_visible(context, &q.editor, tables[k], node) { continue; }
++            for (var p = 0 .. countof(prefixes)) {
++                var prefix = prefixes[p];
++                if prefix == null { continue; }
++                var length: usize = 0;
++                while prefix[length] != 0 && name[length] == prefix[length] { length++; }
++                if prefix[length] != 0 || name[length] == 0 { continue; }
++                completion_offer(q, &name[length], "method", name, 3);
++            }
++        }
+     }
+ }
+ 
 diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
-index 9759d5233dd1356f59052767aee0657cd698d79c..0d991d4d0d7e88053e9289de32865f540bf21fee 100644
+index 0d991d4d0d7e88053e9289de32865f540bf21fee..8f878be421b9faf3d99bd424aef7d19fb2231f18 100644
 --- a/scaffolding/compiler/semantic_body_work.tower
 +++ b/scaffolding/compiler/semantic_body_work.tower
-@@ -279,9 +279,14 @@ struct SemanticBodyWork {
+@@ -279,14 +279,9 @@ struct SemanticBodyWork {
      declaration: SemanticDeclaration*;
      bound_declaration: void*;
      initialization: SemanticDeclaration*;
-+    // The expression query of a declaration's cleanup clause, which prepares
-+    // its calls, such as a generic disposer, before a worker registers it.
-+    cleanup: SemanticDeclaration*;
+-    // The expression query of a declaration's cleanup clause, which prepares
+-    // its calls, such as a generic disposer, before a worker registers it.
+-    cleanup: SemanticDeclaration*;
      expression_header: void*;
      expression_statement: void*;
      prepared_value: void*;
-+    // The checked expression of the prepared declaration's cleanup clause.
-+    prepared_cleanup: void*;
+-    // The checked expression of the prepared declaration's cleanup clause.
+-    prepared_cleanup: void*;
      prepared_header: void*;
      prepared_statement: void*;
      deferred_statement: void*;
-@@ -437,11 +442,20 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
+@@ -442,22 +437,6 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
      return true;
  }
  
--// A declaration with a cleanup clause registers that defer, which can
--// specialize a generic disposer. The coordinator checks it whole, like any
--// other statement it has not prepared, instead of admitting a declaration.
-+// The expression of a declaration's cleanup clause, when it is one statement.
-+fn sem_body_cleanup_value(node: void*): void* {
-+    var cleanup = sem_member(node, "cleanup");
-+    if cleanup == null { return null; }
-+    var body = sem_member(cleanup, "body");
-+    return sem_is(body, "TowerExpressionStatement") ? sem_member(body, "value") : null;
-+}
-+
-+// A declaration is admitted with its cleanup clause's expression, whose
-+// query prepares calls such as a generic disposer. A block cleanup can hold
-+// several statements, so the coordinator checks that declaration whole, like
-+// any other statement it has not prepared.
- fn sem_body_declaration(c: SemanticContext*, node: void*): bool {
--    return sem_is(node, "CoreDeclare") && sem_member(node, "cleanup") == null;
-+    return sem_is(node, "CoreDeclare") && (sem_member(node, "cleanup") == null || sem_body_cleanup_value(node) != null);
- }
- 
+-// The expression of a declaration's cleanup clause, when it is one statement.
+-fn sem_body_cleanup_value(node: void*): void* {
+-    var cleanup = sem_member(node, "cleanup");
+-    if cleanup == null { return null; }
+-    var body = sem_member(cleanup, "body");
+-    return sem_is(body, "TowerExpressionStatement") ? sem_member(body, "value") : null;
+-}
+-
+-// A declaration is admitted with its cleanup clause's expression, whose
+-// query prepares calls such as a generic disposer. A block cleanup can hold
+-// several statements, so the coordinator checks that declaration whole, like
+-// any other statement it has not prepared.
+-fn sem_body_declaration(c: SemanticContext*, node: void*): bool {
+-    return sem_is(node, "CoreDeclare") && (sem_member(node, "cleanup") == null || sem_body_cleanup_value(node) != null);
+-}
+-
  fn sem_body_boundary(c: SemanticContext*, result: SemanticBodyWork*, subject: void*, header: bool): void {
-@@ -898,6 +912,19 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
+     if !sem_ok(c) { return; }
+     if !vector_reserve(&result.boundaries, result.boundaries.length + 1) {
+@@ -892,7 +871,7 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
+             }
+             // The lexical name must exist before a type/initializer query can
+             // observe a self-reference. Only this body owns its scope table.
+-            if sem_ok(c) && sem_body_declaration(c, header) && sem_declaration_bind(c, header) {
++            if sem_ok(c) && sem_is(header, "CoreDeclare") && sem_declaration_bind(c, header) {
+                 result.bound_declaration = header;
+             }
+             return;
+@@ -912,19 +891,6 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
                  if value != null { sem_get(statement).value = value; }
                  sem_require(sem_member(statement, "value") == null || sem_get(statement).value != null);
                  sem_declaration_finish(c, statement);
-+                // Register the cleanup with its prepared expression, as a
-+                // deferred statement would be; the block step then skips it.
-+                if result.prepared_cleanup != null && sem_ok(c) {
-+                    var cleanup = sem_member(statement, "cleanup");
-+                    var state: SemanticDeferCursor;
-+                    if sem_defer_begin(c, cleanup, cursor.depth + 1, &state) {
-+                        var body = sem_member(cleanup, "body");
-+                        var cleanup_flow = sem_expression_statement(c, body, result.prepared_cleanup);
-+                        cleanup_flow = sem_statement_complete(c, body, cleanup_flow);
-+                        sem_defer_finish(c, cleanup, &state, cleanup_flow);
-+                    }
-+                    result.prepared_cleanup = null;
-+                }
+-                // Register the cleanup with its prepared expression, as a
+-                // deferred statement would be; the block step then skips it.
+-                if result.prepared_cleanup != null && sem_ok(c) {
+-                    var cleanup = sem_member(statement, "cleanup");
+-                    var state: SemanticDeferCursor;
+-                    if sem_defer_begin(c, cleanup, cursor.depth + 1, &state) {
+-                        var body = sem_member(cleanup, "body");
+-                        var cleanup_flow = sem_expression_statement(c, body, result.prepared_cleanup);
+-                        cleanup_flow = sem_statement_complete(c, body, cleanup_flow);
+-                        sem_defer_finish(c, cleanup, &state, cleanup_flow);
+-                    }
+-                    result.prepared_cleanup = null;
+-                }
              } else {
                  flow = sem_is(statement, "CoreReturn") ? sem_return_statement(c, statement, value)
                      : sem_is(statement, "TowerExpressionStatement") ? sem_expression_statement(c, statement, value)
-@@ -1230,6 +1257,7 @@ fn sem_body_preparation_failed(c: SemanticContext*, result: SemanticBodyWork*):
+@@ -1032,7 +998,7 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
+     var cursor = sem_body_cursor(result);
+     var node = sem_unwrap(sem_child(cursor.subject, cursor.next));
+     // Standalone local declarations were admitted together before this loop.
+-    sem_require(!sem_body_declaration(c, node));
++    sem_require(!sem_is(node, "CoreDeclare"));
+     if result.boundaries.data[result.boundary].header {
+         if !sem_body_enter(c, result, node, null) && sem_ok(c) {
+             sem_block_step(c, cursor);
+@@ -1257,7 +1223,6 @@ fn sem_body_preparation_failed(c: SemanticContext*, result: SemanticBodyWork*):
      result.done = true;
      result.preparation = 0;
      result.initialization = null;
-+    result.cleanup = null;
+-    result.cleanup = null;
      result.expression_header = null;
      result.expression_statement = null;
      result.iteration_plan = default;
-@@ -1588,22 +1616,37 @@ fn sem_body_initializers_start(c: SemanticContext*, batch: SemanticBodyWork**, c
+@@ -1504,7 +1469,7 @@ fn sem_body_declarations_start(c: SemanticContext*, batch: SemanticBodyWork**, c
+             header = node;
+             node = sem_child(sem_member(node, "initial"), 0);
+         }
+-        if !sem_body_declaration(c, node) && header == null { continue; }
++        if !sem_is(node, "CoreDeclare") && header == null { continue; }
+         var ticket: WorkTicket;
+         if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
+         var saved: SemanticBodyScope;
+@@ -1616,37 +1581,22 @@ fn sem_body_initializers_start(c: SemanticContext*, batch: SemanticBodyWork**, c
          var node = declaration.subject;
          var value = sem_get(node);
          var source = sem_member(node, "value");
--        if source == null || value.value != null { continue; }
--        sem_require(declaration.storage_ready);
--        result.initialization = sem_expression_add_result(c, source, &value.type, &declaration.lexical, SemanticExpressionMode.Initializer);
--        if result.initialization == null { return; }
--        if !sem_work_query(c, result.subject, work_depend(&c.queries, result.initialization.query, declaration.query)) { return; }
--        initializers++;
-+        var waits = false;
-+        if source != null && value.value == null {
-+            sem_require(declaration.storage_ready);
-+            result.initialization = sem_expression_add_result(c, source, &value.type, &declaration.lexical, SemanticExpressionMode.Initializer);
-+            if result.initialization == null { return; }
-+            if !sem_work_query(c, result.subject, work_depend(&c.queries, result.initialization.query, declaration.query)) { return; }
-+            waits = true;
-+        }
-+        var cleanup = sem_body_cleanup_value(node);
-+        if cleanup != null && result.cleanup == null {
-+            // The cleanup reads the declared name, so it follows its type and,
-+            // when there is one, its initializer.
-+            result.cleanup = sem_expression_add_result(c, cleanup, null, &declaration.lexical, SemanticExpressionMode.Discard);
-+            if result.cleanup == null { return; }
-+            if !sem_work_query(c, result.subject, work_depend(&c.queries, result.cleanup.query, declaration.query)) { return; }
-+            if result.initialization != null
-+                && !sem_work_query(c, result.subject, work_depend(&c.queries, result.cleanup.query, result.initialization.query)) { return; }
-+            waits = true;
-+        }
-+        if waits { initializers++; }
+-        var waits = false;
+-        if source != null && value.value == null {
+-            sem_require(declaration.storage_ready);
+-            result.initialization = sem_expression_add_result(c, source, &value.type, &declaration.lexical, SemanticExpressionMode.Initializer);
+-            if result.initialization == null { return; }
+-            if !sem_work_query(c, result.subject, work_depend(&c.queries, result.initialization.query, declaration.query)) { return; }
+-            waits = true;
+-        }
+-        var cleanup = sem_body_cleanup_value(node);
+-        if cleanup != null && result.cleanup == null {
+-            // The cleanup reads the declared name, so it follows its type and,
+-            // when there is one, its initializer.
+-            result.cleanup = sem_expression_add_result(c, cleanup, null, &declaration.lexical, SemanticExpressionMode.Discard);
+-            if result.cleanup == null { return; }
+-            if !sem_work_query(c, result.subject, work_depend(&c.queries, result.cleanup.query, declaration.query)) { return; }
+-            if result.initialization != null
+-                && !sem_work_query(c, result.subject, work_depend(&c.queries, result.cleanup.query, result.initialization.query)) { return; }
+-            waits = true;
+-        }
+-        if waits { initializers++; }
++        if source == null || value.value != null { continue; }
++        sem_require(declaration.storage_ready);
++        result.initialization = sem_expression_add_result(c, source, &value.type, &declaration.lexical, SemanticExpressionMode.Initializer);
++        if result.initialization == null { return; }
++        if !sem_work_query(c, result.subject, work_depend(&c.queries, result.initialization.query, declaration.query)) { return; }
++        initializers++;
      }
      if initializers != 0 {
          sem_declaration_discover(c);
          if !sem_ok(c) { return; }
          for(var i: usize = 0; i < count && i <= failed; i++) {
              var result = batch[i];
--            if result.initialization == null { continue; }
-+            var last = result.cleanup ?? result.initialization;
-+            if last == null { continue; }
+-            var last = result.cleanup ?? result.initialization;
+-            if last == null { continue; }
++            if result.initialization == null { continue; }
              var ticket: WorkTicket;
              if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
--            if !sem_work_query(c, result.subject, work_suspend(&c.queries, &ticket, result.initialization.query)) { return; }
-+            if !sem_work_query(c, result.subject, work_suspend(&c.queries, &ticket, last.query)) { return; }
+-            if !sem_work_query(c, result.subject, work_suspend(&c.queries, &ticket, last.query)) { return; }
++            if !sem_work_query(c, result.subject, work_suspend(&c.queries, &ticket, result.initialization.query)) { return; }
          }
      }
  }
-@@ -1626,6 +1669,10 @@ fn sem_body_declarations_publish(c: SemanticContext*, batch: SemanticBodyWork**,
+@@ -1669,10 +1619,6 @@ fn sem_body_declarations_publish(c: SemanticContext*, batch: SemanticBodyWork**,
              producer = result.initialization;
              sem_declaration_report(c, producer.subject);
          }
-+        if sem_ok(c) && result.cleanup != null {
-+            sem_declaration_report(c, result.cleanup.subject);
-+            if !sem_ok(c) { producer = result.cleanup; }
-+        }
+-        if sem_ok(c) && result.cleanup != null {
+-            sem_declaration_report(c, result.cleanup.subject);
+-            if !sem_ok(c) { producer = result.cleanup; }
+-        }
          if sem_ok(c) { if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; } }
          else {
              sem_declaration_capture_error(c, producer);
-@@ -1703,8 +1750,10 @@ fn sem_body_declarations_publish(c: SemanticContext*, batch: SemanticBodyWork**,
+@@ -1750,11 +1696,9 @@ fn sem_body_declarations_publish(c: SemanticContext*, batch: SemanticBodyWork**,
              result.done = true;
          }
          if !result.for_tail || !ok { result.preparation = 0; }
-+        result.prepared_cleanup = result.cleanup != null ? result.cleanup.value : null;
+-        result.prepared_cleanup = result.cleanup != null ? result.cleanup.value : null;
          result.declaration = null;
          result.initialization = null;
-+        result.cleanup = null;
-         result.expression_header = null;
+-        result.cleanup = null;
+-        result.expression_header = null;
++            result.expression_header = null;
          result.expression_statement = null;
          if result.prepared_header == null { result.iteration_plan = default; }
-@@ -1823,6 +1872,7 @@ fn sem_body_clear(result: SemanticBodyWork*): void {
+         if !result.for_tail {
+@@ -1872,7 +1816,6 @@ fn sem_body_clear(result: SemanticBodyWork*): void {
      result.declaration = null;
      result.bound_declaration = null;
      result.initialization = null;
-+    result.cleanup = null;
+-    result.cleanup = null;
      result.expression_header = null;
      result.expression_statement = null;
      result.prepared_value = null;
+diff --git a/scaffolding/compiler/semantic_control.tower b/scaffolding/compiler/semantic_control.tower
+index e6e27d2a1f2a27aa7af7f949bba52e9712f81b66..a94fcb6234b0d144390a89545ef887b4f7f5952c 100644
+--- a/scaffolding/compiler/semantic_control.tower
++++ b/scaffolding/compiler/semantic_control.tower
+@@ -470,11 +470,6 @@ fn sem_control_for_scope(c: SemanticContext*, n: void*, depth: u32, state: Seman
+         sem_fail(c, n, "for lowering exceeds Foundation block nesting limit of 128");
+         return false;
+     }
+-    var initial = sem_child(sem_member(n, "initial"), 0);
+-    if sem_is(initial, "CoreDeclare") && sem_member(initial, "cleanup") != null {
+-        sem_fail(c, sem_member(initial, "cleanup"), "A declaration's defer clause requires a block");
+-        return false;
+-    }
+     if sem_node_result(c, n, KBlock) == null { return default; }
+     state.saved = c.scope;
+     var scope = sem_scope(c, state.saved);
+diff --git a/scaffolding/compiler/semantic_expressions.tower b/scaffolding/compiler/semantic_expressions.tower
+index 11b2650a2b96b91dd428200511b7be1757f03d76..ce56d9180d2f406d01fdcd49261c689940468a20 100644
+--- a/scaffolding/compiler/semantic_expressions.tower
++++ b/scaffolding/compiler/semantic_expressions.tower
+@@ -594,39 +594,6 @@ fn sem_surface_operator(c: SemanticContext*, n: void*, left: void*): u8* {
+     }
+     var op = sem_tokens(c, sem_child(n, index));
+     if !sem_ok(c) { return default; }
+-    if sem_equal(op, "not") {
+-        return "!";
+-    }
+-    if sem_equal(op, "compl") {
+-        return "~";
+-    }
+-    if sem_equal(op, "bitand") {
+-        return "&";
+-    }
+-    if sem_equal(op, "bitor") {
+-        return "|";
+-    }
+-    if sem_equal(op, "xor") {
+-        return "^";
+-    }
+-    if sem_equal(op, "and") {
+-        return "&&";
+-    }
+-    if sem_equal(op, "or") {
+-        return "||";
+-    }
+-    if sem_equal(op, "not_eq") {
+-        return "!=";
+-    }
+-    if sem_equal(op, "and_eq") {
+-        return "&=";
+-    }
+-    if sem_equal(op, "or_eq") {
+-        return "|=";
+-    }
+-    if sem_equal(op, "xor_eq") {
+-        return "^=";
+-    }
+     return op;
+ }
+ 
+diff --git a/scaffolding/compiler/semantic_modules.tower b/scaffolding/compiler/semantic_modules.tower
+index 7e025fce2f1c1d2cd7a4f75315c25b3d440067ae..0f7952caceb7410bebf7fb04154bded409778d64 100644
+--- a/scaffolding/compiler/semantic_modules.tower
++++ b/scaffolding/compiler/semantic_modules.tower
+@@ -530,7 +530,8 @@ fn sem_import_spelling(c: SemanticContext*, importer: u8*, target: u8*): u8* {
+     for (var i: usize = 0; i < importer_dir && target[i] == importer[i]; i++) { if target[i] == b'/' { shared = i + 1; } }
+     var spelling = "";
+     for (var i = shared .. importer_dir) { if importer[i] == b'/' { spelling = sem_cat(c, spelling, "."); } }
+-    var part: vector(u8) = default defer part.dispose();
++    var part: vector(u8) = default;
++    defer part.dispose();
+     for (var i = shared .. length - 6) {
+         var byte = target[i] == b'/' ? b'.' : target[i];
+         if byte == b'.' && target[i] != b'/' || byte == b'-' { return null; }
 diff --git a/scaffolding/compiler/semantic_statements.tower b/scaffolding/compiler/semantic_statements.tower
-index 50ef3d2bb1f4fce3b421d10413a93c0608cbfa37..e3df335ea9edfe6205ecbef91891739e09fdf366 100644
+index e3df335ea9edfe6205ecbef91891739e09fdf366..7e0b17c669356de19c1087b17205ba717a7953c0 100644
 --- a/scaffolding/compiler/semantic_statements.tower
 +++ b/scaffolding/compiler/semantic_statements.tower
-@@ -399,7 +399,8 @@ fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*
+@@ -397,10 +397,6 @@ fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*
+     if(cursor.flow &FlowNext) != 0 {
+         cursor.flow =(cursor.flow & ~FlowNext) | next;
      }
-     // A declaration's cleanup clause is the defer statement that follows it.
-     var cleanup = sem_is(at, "CoreDeclare") ? sem_member(at, "cleanup") : null;
--    if cleanup != null && sem_ok(c) { sem_defer_register(c, cleanup, cursor.depth + 1); }
-+    // Body work registers a prepared cleanup itself, before this step.
-+    if cleanup != null && sem_get(cleanup) == null && sem_ok(c) { sem_defer_register(c, cleanup, cursor.depth + 1); }
+-    // A declaration's cleanup clause is the defer statement that follows it.
+-    var cleanup = sem_is(at, "CoreDeclare") ? sem_member(at, "cleanup") : null;
+-    // Body work registers a prepared cleanup itself, before this step.
+-    if cleanup != null && sem_get(cleanup) == null && sem_ok(c) { sem_defer_register(c, cleanup, cursor.depth + 1); }
  }
  
  fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {
+@@ -790,10 +786,6 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
+     }
+     var kind: u8* = sem_label(n);
+     if sem_equal(kind, "CoreDeclare") {
+-        if sem_member(n, "cleanup") != null && c.current == c.program.root && c.scope.parent == null {
+-            sem_fail(c, sem_member(n, "cleanup"), "A declaration's defer clause requires a block");
+-            return FlowNext;
+-        }
+         if !sem_declaration_bind(c, n) { return FlowNext; }
+         if c.current == c.program.root && !sem_get(n).global && c.declaration_subjects == null
+             && c.entity_stage == null && c.query_reads == null {
+diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
+index 1b48a3e51150cc0ce946d60aedd3e22549549207..4c810cfe4aef15c21beb8eb4f28dc1024ac6f054 100644
+--- a/scaffolding/compiler/semantic_syntax_values.tower
++++ b/scaffolding/compiler/semantic_syntax_values.tower
+@@ -1015,7 +1015,8 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
+     var key_digits = sem_syntax_hex_digits(records.data[records.length - 1].key - key_base);
+     var index_digits = child ? sem_syntax_hex_digits(index_top) : 0;
+     var value_digits = presence ? 0 : sem_syntax_hex_digits(value_top - value_base);
+-    var encoded: vector(u8) = default defer encoded.dispose();
++    var encoded: vector(u8) = default;
++    defer encoded.dispose();
+     foreach (var &record in records) {
+         if !sem_syntax_hex_append(&encoded, record.key - key_base, key_digits)
+             || !sem_syntax_hex_append(&encoded, record.index, index_digits)
+@@ -1097,7 +1098,8 @@ fn sem_syntax_lookup_failure(c: SemanticContext*, query: FoundationNode*): u8* {
+ // Many rows read a table; few keep the branch form, whose output is unchanged.
+ fn sem_syntax_lookup_build(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, hex: void**): void* {
+     if !sem_syntax_table_eligible(convert(SyntaxProperty, query.op)) { return sem_syntax_lookup(c, query, entities, roots, false); }
+-    var records: vector(SyntaxLookupRecord) = default defer records.dispose();
++    var records: vector(SyntaxLookupRecord) = default;
++    defer records.dispose();
+     if !sem_syntax_table_records(c, query, entities, roots, &records) { return null; }
+     if records.length < SyntaxLookupTableRows { return sem_syntax_lookup(c, query, entities, roots, false); }
+     *hex ??= sem_syntax_hex_function(c);
+diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
+index 2e5aad3341f97077e3169e94a808056b2d2a1859..ecd7cb540f90eb83d930c63db20d911c2862f7c7 100644
+--- a/scaffolding/compiler/semantic_values.tower
++++ b/scaffolding/compiler/semantic_values.tower
+@@ -1325,18 +1325,28 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
+     var module = sem_owner(c, declaration);
+     plan.method = sem_cat(c, sem_identifier(c, sem_member(declaration, "name")), sem_cat(c, "_", name));
+     if !sem_ok(c) { return true; }
+-    plan.function = sem_owned(c.functions, module, plan.method);
+-    plan.definition = sem_owned(c.templates, module, plan.method);
+-    // Types declared in a companion module, such as work_vector_types, keep
+-    // their functions in a module the caller imports.
+-    if plan.function == null && plan.definition == null {
+-        plan.definition = sem_resolve(c, c.templates, field, plan.method);
+-        if plan.definition == null { plan.function = sem_resolve(c, c.functions, field, plan.method); }
++    sem_method_find(c, plan, module, field);
++    // A type's functions may also be named after its module, without a
++    // `_types` suffix: ByteBuffer from bytes_types has bytes_append.
++    var stem = sem_method_stem(c, module);
++    var named = plan.method;
++    var alternative: u8* = null;
++    if plan.function == null && plan.definition == null && stem != null {
++        alternative = sem_cat(c, stem, sem_cat(c, "_", name));
+         if !sem_ok(c) { return true; }
++        if sem_equal(alternative, named) { alternative = null; }
++        else {
++            plan.method = alternative;
++            sem_method_find(c, plan, module, field);
++            if plan.function == null && plan.definition == null { plan.method = named; }
++        }
+     }
++    if !sem_ok(c) { return true; }
+     if plan.function == null && plan.definition == null {
++        var wanted = alternative == null ? sem_cat(c, "'", sem_cat(c, named, "'"))
++            : sem_cat(c, "'", sem_cat(c, named, sem_cat(c, "' or '", sem_cat(c, alternative, "'"))));
+         sem_fail(c, n, sem_cat(c, sem_cat(c, "Unknown field or method '", name), sem_cat(c, sem_cat(c, "' in '",
+-            sem_name(sem_get(type.record))), sem_cat(c, "'; a method is a function '", sem_cat(c, plan.method, "' in the type's module or in scope")))));
++            sem_name(sem_get(type.record))), sem_cat(c, "'; a method is a function ", sem_cat(c, wanted, " in the type's module or in scope")))));
+         return true;
+     }
+     // A by-value receiver passes its address unless a plain function takes
+@@ -1363,6 +1373,41 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
+     return true;
+ }
+ 
++// The function plan.method in the type's module, or failing that visible
++// where the call is written: types declared in a companion module, such as
++// work_vector_types, keep their functions in a module the caller imports.
++fn sem_method_find(c: SemanticContext*, plan: SemanticMethodPlan*, module: void*, field: void*): void {
++    plan.function = sem_owned(c.functions, module, plan.method);
++    plan.definition = sem_owned(c.templates, module, plan.method);
++    if plan.function != null || plan.definition != null { return; }
++    plan.definition = sem_resolve(c, c.templates, field, plan.method);
++    if plan.definition == null { plan.function = sem_resolve(c, c.functions, field, plan.method); }
++}
++
++// For a type declared in a companion `NAME_types` module, NAME: the prefix
++// its functions take beside it, as bytes_types holds ByteBuffer and bytes
++// holds bytes_append. Null for any other module.
++fn sem_method_stem(c: SemanticContext*, module: void*): u8* {
++    var path = sem_module_path(c, module);
++    var start: usize = 0;
++    var length = sem_length(path);
++    for (var i = 0 .. length) { if path[i] == b'/' { start = i + 1; } }
++    if length < start + 7 || path[length - 6] != b'.' { return null; }
++    var end = length - 6;
++    if !(end - start > 6 && path[end - 6] == b'_' && path[end - 5] == b't' && path[end - 4] == b'y'
++        && path[end - 3] == b'p' && path[end - 2] == b'e' && path[end - 1] == b's') { return null; }
++    end -= 6;
++    var stem: vector(u8) = default;
++    defer stem.dispose();
++    for (var i = start .. end) {
++        var byte = path[i];
++        var letter = byte >= b'a' && byte <= b'z' || byte >= b'A' && byte <= b'Z' || byte == b'_' || i != start && byte >= b'0' && byte <= b'9';
++        if !letter || !stem.push(byte) { return null; }
++    }
++    if !stem.push(0) { return null; }
++    return sem_cat(c, stem.data, "");
++}
++
+ fn sem_method_call(c: SemanticContext*, n: void*, args: vector(void*)*): bool {
+     var plan: SemanticMethodPlan;
+     if !sem_method_plan(c, n, args, &plan) { return false; }
+diff --git a/scaffolding/library/bytes_test.tower b/scaffolding/library/bytes_test.tower
+index 60366820f82ab20ca0f5eb8a5b28294e280056f2..1ce87e5109330a99fc07704f5a67073060829e50 100644
+--- a/scaffolding/library/bytes_test.tower
++++ b/scaffolding/library/bytes_test.tower
+@@ -57,3 +57,13 @@ test() {
+     bytes_dispose(&buffer);
+     assert(buffer.data == null && buffer.length == 0 && buffer.capacity == 0);
+ }
++
++// ByteBuffer is declared in bytes_types, so its methods are the bytes_
++// functions: buffer.append(...) is bytes_append(&buffer, ...).
++test() {
++    var buffer: ByteBuffer = default;
++    defer buffer.dispose();
++    assert(buffer.append("abc", 3), "append grows the buffer");
++    assert(buffer.push(b'd'), "push adds one byte");
++    assert(buffer.length == 4 && buffer.data[3] == b'd', "methods write the receiver");
++}
+diff --git a/scaffolding/tests/declaration_cleanup.expected b/scaffolding/tests/declaration_cleanup.expected
+deleted file mode 100644
+index 2923536b000ecf74fba5ac529c1d7c3801a408f6..0000000000000000000000000000000000000000
+--- a/scaffolding/tests/declaration_cleanup.expected
++++ /dev/null
+@@ -1,19 +0,0 @@
+-60
+-1
+-3
+-2
+-100
+-1
+-7
+-4
+-3
+-2
+-100
+-1
+-8
+-0
+-50
+-1
+-51
+-9
+-99
+diff --git a/scaffolding/tests/declaration_cleanup.tower b/scaffolding/tests/declaration_cleanup.tower
+deleted file mode 100644
+index 54aeed87c49e1dfc00c9ce72deebd52cd7468584..0000000000000000000000000000000000000000
+--- a/scaffolding/tests/declaration_cleanup.tower
++++ /dev/null
+@@ -1,58 +0,0 @@
+-import tower;
+-
+-// A local declaration can name its cleanup after its value. The clause is the
+-// defer statement that would follow the declaration: it runs when the
+-// enclosing block exits, after any cleanup registered later.
+-fn report(label: i32): void {
+-    print(label);
+-}
+-
+-var released = 0;
+-
+-fn release(T: type, slot: T**): void {
+-    free(*slot);
+-    *slot = null;
+-    released++;
+-}
+-
+-// A generic disposer is prepared like any other deferred call.
+-fn total(count: usize): i32 {
+-    var values = alloc(i32, count) defer release(&values);
+-    for (var i: usize = 0 .. count) {
+-        values[i] = convert(i32, i) * 10;
+-    }
+-    var sum = 0;
+-    for (var i: usize = 0 .. count) {
+-        sum += values[i];
+-    }
+-    return sum;
+-}
+-
+-// Without a value the declaration is zero-initialized; a block can clean up.
+-// Every exit runs the pending cleanup in reverse order.
+-fn early(stop: bool): i32 {
+-    var first = 1 defer report(first);
+-    var second: i32 defer {
+-        report(second);
+-        report(100);
+-    }
+-    second = 2;
+-    defer report(3);
+-    if stop { return 7; }
+-    report(4);
+-    return 8;
+-}
+-
+-print(total(4));
+-print(released);
+-print(early(true));
+-print(early(false));
+-// Each iteration's declaration cleans up at the end of that iteration.
+-for (var round = 0 .. 2) {
+-    var marker = round + 50 defer report(marker);
+-    report(round);
+-}
+-{
+-    var scoped = 9 defer report(scoped);
+-}
+-print(99);
+diff --git a/scaffolding/tests/method_calls.tower b/scaffolding/tests/method_calls.tower
+index 337a240f216d7eabb3b69db08adc4f81f6b0c50e..16882401460cab27be631923a31127822e1d11e1 100644
+--- a/scaffolding/tests/method_calls.tower
++++ b/scaffolding/tests/method_calls.tower
+@@ -73,7 +73,8 @@ fn drain(numbers: pile(i32)*): i32 {
+ }
+ 
+ fn stack_up(count: i32): i32 {
+-    var numbers: pile(i32) = default defer numbers.clear();
++    var numbers: pile(i32) = default;
++    defer numbers.clear();
+     for (var i = 0 .. count) {
+         if !numbers.add(i * 10) {
+             return -100;
+diff --git a/scaffolding/tests/operator_inputs/cleanup_for.tower b/scaffolding/tests/operator_inputs/cleanup_for.tower
+deleted file mode 100644
+index d85a033b9ee9dfd643300c63c1b8cd4e27360c35..0000000000000000000000000000000000000000
+--- a/scaffolding/tests/operator_inputs/cleanup_for.tower
++++ /dev/null
+@@ -1,5 +0,0 @@
+-import tower;
+-
+-print(123);
+-fn report(value: i32): void { print(value); }
+-for (var i = 0 defer report(i); i < 2; i++) {}
+diff --git a/scaffolding/tests/operator_inputs/cleanup_module.tower b/scaffolding/tests/operator_inputs/cleanup_module.tower
+deleted file mode 100644
+index 8f7ef80daa3f1e871e183d7ae28d472775eacf1d..0000000000000000000000000000000000000000
+--- a/scaffolding/tests/operator_inputs/cleanup_module.tower
++++ /dev/null
+@@ -1,5 +0,0 @@
+-import tower;
+-
+-print(123);
+-fn report(value: i32): void { print(value); }
+-var top = 1 defer report(top);
+diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
+index 7f70d7f6acc139678516ea971820be668bdf61e9..4aaee396071ab4bb706142df6fc5fb08b0abe3b0 100644
+--- a/scaffolding/tests/operator_inputs/rejections_test.tower
++++ b/scaffolding/tests/operator_inputs/rejections_test.tower
+@@ -77,12 +77,6 @@ test() {
+     // An enum converts to integers, but its arithmetic stays explicit.
+     expect_rejection("operator_inputs/enum_arithmetic",
+     "Enum values require a named member or an explicit conversion");
+-    // A declaration's cleanup runs when its block exits; module variables and
+-    // for initializers have no such block.
+-    expect_rejection("operator_inputs/cleanup_module",
+-    "A declaration's defer clause requires a block");
+-    expect_rejection("operator_inputs/cleanup_for",
+-    "A declaration's defer clause requires a block");
+     // A method is a function named after the receiver's type in that type's
+     // module; Foundation modules call fields exactly as written.
+     expect_rejection("operator_inputs/method_unknown",
+diff --git a/scaffolding/tests/operators.tower b/scaffolding/tests/operators.tower
+index a505d7e96c1025eae0c941bd1607e0431d1963ee..9954e891d6d0d43314fde5c839e6913324a191ce 100644
+--- a/scaffolding/tests/operators.tower
++++ b/scaffolding/tests/operators.tower
+@@ -76,14 +76,14 @@ print(~u);
+ print(u >> 63);
+ var minimum: i32 = -2147483648;
+ print(minimum);
+-print(not false and true or false);
+-print(compl a == ~a);
+-print(3 bitand 1 bitor 4 xor 2);
+-a and_eq 7;
+-a xor_eq 2;
+-a or_eq 8;
++print(!false && true || false);
++print(~a == ~a);
++print(3 & 1 | 4 ^ 2);
++a &= 7;
++a ^= 2;
++a |= 8;
+ print(a);
+-print(a not_eq 0);
++print(a != 0);
+ print(--a);
+ print(a--);
+ print(a);
+diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
+index 0fda9acf6e93b455ff2764cb5fb07c20e8841095..d2cf6ae1c993583c77d51fc0e08dcc96dee06b86 100644
+--- a/scaffolding/tower.tower
++++ b/scaffolding/tower.tower
+@@ -44,7 +44,7 @@ parse TowerExpression |= IntegerLiteral;
+ parse TowerExpression |= 'implicit' => replace { init(ImplicitConversion) { lossless: true } };
+ [precedence(150, left)] parse TowerPostfixOperator = '++' | '--';
+ [precedence(150, left)] parse TowerExpression |= $left:TowerExpression TowerPostfixOperator;
+-[precedence(140, right)] parse TowerPrefixOperator = '+' | '-' | '!' | '~' | '&' | '++' | '--' | 'not' | 'compl' | 'bitand';
++[precedence(140, right)] parse TowerPrefixOperator = '+' | '-' | '!' | '~' | '&' | '++' | '--';
+ [precedence(140, right)] parse TowerExpression |= TowerPrefixOperator $right:TowerExpression | '*' $right:TowerExpression;
+ [precedence(140, right)] parse TowerExpression |= '*';
+ [precedence(130, left)] parse TowerExpression |= $left:TowerExpression '*';
+@@ -65,24 +65,24 @@ parse TowerExpression |= 'implicit' => replace { init(ImplicitConversion) { loss
+ // A syntax handle is a narrower rule when its unit productions selected it.
+ // Naming one rule keeps this alternative from reopening the type grammar.
+ [precedence(90, left)] parse TowerExpression |= $tested:TowerExpression 'is' $kind:Identifier '(' $rule:Identifier ')';
+-[precedence(80, left)] parse TowerEqualityOperator = '==' | '!=' | 'not_eq';
++[precedence(80, left)] parse TowerEqualityOperator = '==' | '!=';
+ [precedence(80, left)] parse TowerExpression |= $left:TowerExpression TowerEqualityOperator $right:TowerExpression;
+-[precedence(70, left)] parse TowerBitAndOperator = '&' | 'bitand';
++[precedence(70, left)] parse TowerBitAndOperator = '&';
+ [precedence(70, left)] parse TowerExpression |= $left:TowerExpression TowerBitAndOperator $right:TowerExpression;
+-[precedence(60, left)] parse TowerBitXorOperator = '^' | 'xor';
++[precedence(60, left)] parse TowerBitXorOperator = '^';
+ [precedence(60, left)] parse TowerExpression |= $left:TowerExpression TowerBitXorOperator $right:TowerExpression;
+-[precedence(50, left)] parse TowerBitOrOperator = '|' | 'bitor';
++[precedence(50, left)] parse TowerBitOrOperator = '|';
+ [precedence(50, left)] parse TowerExpression |= $left:TowerExpression TowerBitOrOperator $right:TowerExpression;
+-[precedence(40, left)] parse TowerAndOperator = '&&' | 'and';
++[precedence(40, left)] parse TowerAndOperator = '&&';
+ [precedence(40, left)] parse TowerExpression |= $left:TowerExpression TowerAndOperator $right:TowerExpression;
+-[precedence(30, left)] parse TowerOrOperator = '||' | 'or';
++[precedence(30, left)] parse TowerOrOperator = '||';
+ [precedence(30, left)] parse TowerExpression |= $left:TowerExpression TowerOrOperator $right:TowerExpression;
+ // `?? return VALUE` returns from the function when the left operand is null.
+ [precedence(20, right)] parse TowerExpression |= $left:TowerExpression '??' $right:TowerExpression
+                         | $left:TowerExpression '??' 'return' $result:TowerExpression;
+ [precedence(10, right)] parse TowerExpression |= $condition:TowerExpression '?' $body:TowerComma ':' $otherwise:TowerExpression;
+ [precedence(10, right)] parse TowerAssignmentOperator = '=' | '+=' | '-=' | '*=' | '/=' | '%=' | '<<=' | '>>=' | '>>>=' | '&=' | '^='
+-                               | '|=' | '&&=' | '||=' | '??=' | 'and_eq' | 'xor_eq' | 'or_eq';
++                               | '|=' | '&&=' | '||=' | '??=';
+ [precedence(10, right)] parse TowerExpression |= $left:TowerExpression TowerAssignmentOperator $right:TowerExpression;
+ parse TowerComma = TowerExpression | $left:TowerComma ',' $right:TowerExpression;
+ // Invoke computed function values without adding precedence to Foundation.
+@@ -167,12 +167,6 @@ parse TowerInitializer = '{' $fields:TowerInitializerFields '}'
+ parse TowerExpression |= TowerInitializer;
+ parse TowerExpressionStatement = $value:TowerComma ';';
+ parse TowerDefer = 'defer' $body:TowerExpressionStatement | 'defer' $body:CoreBlock;
+-// A local declaration can name its cleanup: `var file = open(path) defer
+-// close(file);`. The clause is the ordinary defer that would follow the
+-// declaration, registered once the name is in scope.
+-parse CoreDeclare |= 'var' $name:Identifier ':' $type:CoreType $cleanup:TowerDefer
+-                   | 'var' $name:Identifier ':' $type:CoreType '=' $value:CoreValue $cleanup:TowerDefer
+-                   | 'var' $name:Identifier '=' $value:CoreValue $cleanup:TowerDefer;
+ // A scoped initializer, a bool test before each iteration, and an update after
+ // the body (including continue). Empty clauses mean no initialization/test/update.
+ // Borrowed finite traversal resolves ordinary functions on the nominal owner.

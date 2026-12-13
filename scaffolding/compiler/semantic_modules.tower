@@ -530,7 +530,8 @@ fn sem_import_spelling(c: SemanticContext*, importer: u8*, target: u8*): u8* {
     for (var i: usize = 0; i < importer_dir && target[i] == importer[i]; i++) { if target[i] == b'/' { shared = i + 1; } }
     var spelling = "";
     for (var i = shared .. importer_dir) { if importer[i] == b'/' { spelling = sem_cat(c, spelling, "."); } }
-    var part: vector(u8) = default defer part.dispose();
+    var part: vector(u8) = default;
+    defer part.dispose();
     for (var i = shared .. length - 6) {
         var byte = target[i] == b'/' ? b'.' : target[i];
         if byte == b'.' && target[i] != b'/' || byte == b'-' { return null; }

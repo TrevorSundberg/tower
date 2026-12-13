@@ -397,10 +397,6 @@ fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*
     if(cursor.flow &FlowNext) != 0 {
         cursor.flow =(cursor.flow & ~FlowNext) | next;
     }
-    // A declaration's cleanup clause is the defer statement that follows it.
-    var cleanup = sem_is(at, "CoreDeclare") ? sem_member(at, "cleanup") : null;
-    // Body work registers a prepared cleanup itself, before this step.
-    if cleanup != null && sem_get(cleanup) == null && sem_ok(c) { sem_defer_register(c, cleanup, cursor.depth + 1); }
 }
 
 fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {
@@ -790,10 +786,6 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
     }
     var kind: u8* = sem_label(n);
     if sem_equal(kind, "CoreDeclare") {
-        if sem_member(n, "cleanup") != null && c.current == c.program.root && c.scope.parent == null {
-            sem_fail(c, sem_member(n, "cleanup"), "A declaration's defer clause requires a block");
-            return FlowNext;
-        }
         if !sem_declaration_bind(c, n) { return FlowNext; }
         if c.current == c.program.root && !sem_get(n).global && c.declaration_subjects == null
             && c.entity_stage == null && c.query_reads == null {

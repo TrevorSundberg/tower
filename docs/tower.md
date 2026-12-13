@@ -128,7 +128,8 @@ fn Point_sum(point: Point*): i32 {
 }
 
 fn total(): i32 {
-    var values: vector(i32) = default defer values.dispose();
+    var values: vector(i32) = default;
+    defer values.dispose();              // vector_dispose(&values)
     values.push(3);                      // vector_push(&values, 3)
     var point: Point = {x: 1, y: 2};
     var at = &point;
@@ -154,7 +155,10 @@ The diagnostics say which function was looked for:
 - `The receiver does not match the first parameter of 'Point_grow'`
 
 The method name follows the type's own name, not an alias: `vector(u8)`'s
-methods are `vector_*` functions even where the type is spelled `bytes`. A
+methods are `vector_*` functions. A type declared in a companion module
+named `NAME_types` may also take functions named `NAME_*`: `ByteBuffer`, from
+`library/bytes_types.tower`, calls `bytes_append` as `buffer.append(text,
+count)` and `bytes_dispose` as `buffer.dispose()`. A
 method whose name is a reserved word, such as `vector_init`, keeps its
 ordinary call because `values.init()` does not parse.
 
@@ -1159,31 +1163,6 @@ Values and call arguments are read when cleanup executes. Assigning a new pointe
 therefore changes what `defer free(pointer);` will free; use a separate binding
 when the original pointer must be retained. A registration skipped by an earlier
 exit never runs. Defers in a nested block finish when that block exits.
-
-A local declaration can name its cleanup after its value or type:
-
-```tower
-fn total(count: usize): i32 {
-    var values = alloc(i32, count) defer free(values);
-    var sum: i32 defer print(sum);
-    for (var i: usize = 0 .. count) {
-        values[i] = 2;
-        sum += values[i];
-    }
-    return sum;
-}
-```
-
-`total(3)` prints 6 as it returns 6. A generic disposer such as
-`var items: vector(i32) = default defer vector_dispose(&items);` works the
-same way.
-
-The clause is exactly the `defer` statement that would follow the
-declaration: it registers once the name is in scope and runs with the rest
-of the block's cleanup. Module variables are initialized in dependency order
-and a `for` initializer has no block of its own, so both reject the clause
-with `A declaration's defer clause requires a block`; write a separate `defer`
-there.
 
 Cleanup blocks can declare locals, use their own loops and register nested
 cleanup. They cannot return or jump out of their cleanup scope. The initial

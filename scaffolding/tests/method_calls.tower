@@ -73,7 +73,8 @@ fn drain(numbers: pile(i32)*): i32 {
 }
 
 fn stack_up(count: i32): i32 {
-    var numbers: pile(i32) = default defer numbers.clear();
+    var numbers: pile(i32) = default;
+    defer numbers.clear();
     for (var i = 0 .. count) {
         if !numbers.add(i * 10) {
             return -100;

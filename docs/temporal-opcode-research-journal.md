@@ -221944,3 +221944,89 @@ rerun. The next cold qualification uses 16 distinct physical cores on one
 Xeon socket, within the same CPU quota. The two-socket runs also had 16
 physical cores. Both retain the Jenkins build settings and six browser
 workers. This is a scheduling experiment, with no test or stage removed.
+### Methods for types in companion modules
+
+Implemented on 2026-12-13, as step 7 of the Language plan. ByteBuffer is
+declared in library/bytes_types.tower, and its 2,001 `bytes_*(&buffer, ...)`
+calls could not be methods, because method lookup used only the type's name
+(`ByteBuffer_append`).
+
+The proposal recorded before this weighed three options:
+
+- a prefix attribute, which would make method lookup depend on staged
+  metadata;
+- a `bytes` type alias, which clashes with the many variables named
+  `bytes`;
+- a renaming sweep, which the project rules exclude.
+
+The rule chosen uses the existing companion-module convention instead. A
+type declared in a module named `NAME_types` may also take functions named
+`NAME_*` (`sem_method_stem`). The lookup tries the type's name first, then
+`NAME_`, each in the type's module and then in scope (`sem_method_find`).
+An unknown method names both candidates, for example "'ByteBuffer_shove'
+or 'bytes_shove'". Other modules gain nothing: a first version applied
+every module's file name, which let `Point` in method_unknown.tower accept
+`method_unknown_grow` and changed that rejection, so the stem is limited to
+`_types` modules. Completion now offers visible functions under both
+prefixes rather than only those the type's module owns, which also
+completes `work_vector`'s methods beside work_vector_types.
+
+Evidence: a probe resolves `buffer.append`, `buffer.push` and a cleanup
+clause's `buffer.dispose()` to the `bytes_*` functions in both
+interpreters. A new test in library/bytes_test.tower checks them. That file
+runs natively through the owner discovery of ar_archive and gzip, whose
+counts rise from 11 to 12 and from 9 to 10; the first qualification failed
+on the ar_archive count. Its four tests pass in the interpreter and
+natively.
+
+### Removing declaration cleanup clauses
+
+Removed on 2026-12-13 at the owner's direction. Asked whether other
+languages attach a cleanup expression to a declaration, the answer was no.
+C# `using var`, Java try-with-resources and Python `with` tie cleanup to a
+declaration, but with a prefix keyword and the type's own dispose method,
+while Go, Zig and Swift write a separate `defer`. The owner chose separate
+statements: "remove that then, do not do ideas that are wildly uncommon
+here", then "make it separate".
+
+Removed:
+
+- the `CoreDeclare |= ... $cleanup:TowerDefer` alternatives in tower.tower;
+- the registration in `sem_block_accept`;
+- the module-scope and for-initializer rejections;
+- the body-work cleanup query from f5c94bf4f (`cleanup`,
+  `prepared_cleanup`, `sem_body_cleanup_value`), with
+  `sem_body_declaration` folded back into plain `CoreDeclare` checks;
+- the declaration_cleanup fixture, its two rejection inputs and the
+  reference section.
+
+Every use became a declaration followed by its own `defer` statement:
+
+- compiler/completion.tower, semantic_modules.tower,
+  semantic_syntax_values.tower and semantic_values.tower;
+- library/bytes_test.tower and tests/method_calls.tower;
+- the reference's method example.
+
+Plain `defer` and `defer { ... }` are unchanged.
+Removing the alternatives restores the while_braces continuation sample
+(`'not_eq'` again), and a two-line program costs 3,558,821,703
+instructions, against 3,621,258,164 with the clause (-1.7%).
+
+### Removing word spellings of operators
+
+Removed on 2026-12-13 at the owner's direction: "don't add extra bloat to the
+language if we already have a perfectly good option". Tower had accepted
+C++'s alternative tokens since 0939c91d9: prefix `not`, `compl` and
+`bitand`, binary `not_eq`, `bitand`, `bitor`, `xor`, `and` and `or`, and
+compound `and_eq`, `xor_eq` and `or_eq`. The grammar no longer lists them,
+and `sem_surface_operator` no longer maps them. `x is not null` stays: it
+is the same form as C#'s `is not null`.
+
+The only uses were in tests/operators.tower, which now spells each with
+its symbol, and the expected output is unchanged. The editor grammar
+highlights only `is` and `not` as word operators. The while_braces
+continuation sample now names `'<=>'`.
+
+Cost: a two-line program costs 3,322,248,776 instructions with this
+compiler, against 3,621,135,058 with the f5c94bf4f pin (-8.3%), together
+with the cleanup clause removal above.

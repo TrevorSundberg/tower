@@ -1325,18 +1325,28 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
     var module = sem_owner(c, declaration);
     plan.method = sem_cat(c, sem_identifier(c, sem_member(declaration, "name")), sem_cat(c, "_", name));
     if !sem_ok(c) { return true; }
-    plan.function = sem_owned(c.functions, module, plan.method);
-    plan.definition = sem_owned(c.templates, module, plan.method);
-    // Types declared in a companion module, such as work_vector_types, keep
-    // their functions in a module the caller imports.
-    if plan.function == null && plan.definition == null {
-        plan.definition = sem_resolve(c, c.templates, field, plan.method);
-        if plan.definition == null { plan.function = sem_resolve(c, c.functions, field, plan.method); }
+    sem_method_find(c, plan, module, field);
+    // A type's functions may also be named after its module, without a
+    // `_types` suffix: ByteBuffer from bytes_types has bytes_append.
+    var stem = sem_method_stem(c, module);
+    var named = plan.method;
+    var alternative: u8* = null;
+    if plan.function == null && plan.definition == null && stem != null {
+        alternative = sem_cat(c, stem, sem_cat(c, "_", name));
         if !sem_ok(c) { return true; }
+        if sem_equal(alternative, named) { alternative = null; }
+        else {
+            plan.method = alternative;
+            sem_method_find(c, plan, module, field);
+            if plan.function == null && plan.definition == null { plan.method = named; }
+        }
     }
+    if !sem_ok(c) { return true; }
     if plan.function == null && plan.definition == null {
+        var wanted = alternative == null ? sem_cat(c, "'", sem_cat(c, named, "'"))
+            : sem_cat(c, "'", sem_cat(c, named, sem_cat(c, "' or '", sem_cat(c, alternative, "'"))));
         sem_fail(c, n, sem_cat(c, sem_cat(c, "Unknown field or method '", name), sem_cat(c, sem_cat(c, "' in '",
-            sem_name(sem_get(type.record))), sem_cat(c, "'; a method is a function '", sem_cat(c, plan.method, "' in the type's module or in scope")))));
+            sem_name(sem_get(type.record))), sem_cat(c, "'; a method is a function ", sem_cat(c, wanted, " in the type's module or in scope")))));
         return true;
     }
     // A by-value receiver passes its address unless a plain function takes
@@ -1361,6 +1371,41 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
     if !sem_ok(c) || !sem_push_checked(c, plan.values, plan.first) { return true; }
     foreach(var argument in args) { if !sem_push_checked(c, plan.values, argument) { return true; } }
     return true;
+}
+
+// The function plan.method in the type's module, or failing that visible
+// where the call is written: types declared in a companion module, such as
+// work_vector_types, keep their functions in a module the caller imports.
+fn sem_method_find(c: SemanticContext*, plan: SemanticMethodPlan*, module: void*, field: void*): void {
+    plan.function = sem_owned(c.functions, module, plan.method);
+    plan.definition = sem_owned(c.templates, module, plan.method);
+    if plan.function != null || plan.definition != null { return; }
+    plan.definition = sem_resolve(c, c.templates, field, plan.method);
+    if plan.definition == null { plan.function = sem_resolve(c, c.functions, field, plan.method); }
+}
+
+// For a type declared in a companion `NAME_types` module, NAME: the prefix
+// its functions take beside it, as bytes_types holds ByteBuffer and bytes
+// holds bytes_append. Null for any other module.
+fn sem_method_stem(c: SemanticContext*, module: void*): u8* {
+    var path = sem_module_path(c, module);
+    var start: usize = 0;
+    var length = sem_length(path);
+    for (var i = 0 .. length) { if path[i] == b'/' { start = i + 1; } }
+    if length < start + 7 || path[length - 6] != b'.' { return null; }
+    var end = length - 6;
+    if !(end - start > 6 && path[end - 6] == b'_' && path[end - 5] == b't' && path[end - 4] == b'y'
+        && path[end - 3] == b'p' && path[end - 2] == b'e' && path[end - 1] == b's') { return null; }
+    end -= 6;
+    var stem: vector(u8) = default;
+    defer stem.dispose();
+    for (var i = start .. end) {
+        var byte = path[i];
+        var letter = byte >= b'a' && byte <= b'z' || byte >= b'A' && byte <= b'Z' || byte == b'_' || i != start && byte >= b'0' && byte <= b'9';
+        if !letter || !stem.push(byte) { return null; }
+    }
+    if !stem.push(0) { return null; }
+    return sem_cat(c, stem.data, "");
 }
 
 fn sem_method_call(c: SemanticContext*, n: void*, args: vector(void*)*): bool {

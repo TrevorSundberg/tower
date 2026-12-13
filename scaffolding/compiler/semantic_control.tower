@@ -470,11 +470,6 @@ fn sem_control_for_scope(c: SemanticContext*, n: void*, depth: u32, state: Seman
         sem_fail(c, n, "for lowering exceeds Foundation block nesting limit of 128");
         return false;
     }
-    var initial = sem_child(sem_member(n, "initial"), 0);
-    if sem_is(initial, "CoreDeclare") && sem_member(initial, "cleanup") != null {
-        sem_fail(c, sem_member(initial, "cleanup"), "A declaration's defer clause requires a block");
-        return false;
-    }
     if sem_node_result(c, n, KBlock) == null { return default; }
     state.saved = c.scope;
     var scope = sem_scope(c, state.saved);

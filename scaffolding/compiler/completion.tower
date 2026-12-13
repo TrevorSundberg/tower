@@ -13,6 +13,7 @@ import semantic_modules;
 import semantic_statements;
 import semantic_support;
 import semantic_types;
+import semantic_values;
 import .library.vector;
 import .library.work_budget_types;
 
@@ -938,7 +939,8 @@ fn completion_methods(q: CompletionQuery*, record: void*): void {
     var type_name = sem_name(sem_get(record));
     var cut: usize = 0;
     while type_name[cut] != 0 && type_name[cut] != *"(" { cut++; }
-    var stem = alloc(u8, cut + 2) defer free(stem);
+    var stem = alloc(u8, cut + 2);
+    defer free(stem);
     if stem == null { return; }
     copy(stem, type_name, cut);
     stem[cut] = *"_";
@@ -947,23 +949,31 @@ fn completion_methods(q: CompletionQuery*, record: void*): void {
     if context.generics != null {
         declaration = generic_definition(context.generics, generic_specialization(context.generics, record) ?? record) ?? record;
     }
-    var module = sem_owner(context, declaration);
-    var prefix: u8* = stem;
+    // Methods are named after the type or after its module without `_types`,
+    // and may live in a module beside the type's: offer the visible ones.
+    var prefixes: u8*[2] = { stem, null };
+    var module_stem = sem_method_stem(context, sem_owner(context, declaration));
+    if module_stem != null && !sem_equal(sem_cat(context, module_stem, "_"), stem) { prefixes[1] = sem_cat(context, module_stem, "_"); }
     if completion_semantic_failed(q) || !sem_ok(context) { return; }
-    var nodes: vector(void*) = default;
-    defer vector_dispose(&nodes);
-    var scope: SemanticScope = { parent: null, names: context.functions };
-    sem_scope_locals(context, &scope, &nodes);
-    scope.names = context.templates;
-    sem_scope_locals(context, &scope, &nodes);
-    foreach(var node in &nodes) {
-        if completion_semantic_failed(q) { return; }
-        var name = completion_name(node);
-        if name == null || module != null && sem_owner(context, node) != module { continue; }
-        var length: usize = 0;
-        while prefix[length] != 0 && name[length] == prefix[length] { length++; }
-        if prefix[length] != 0 || name[length] == 0 { continue; }
-        completion_offer(q, &name[length], "method", name, 3);
+    var tables: SemanticTable*[2] = { context.functions, context.templates };
+    for (var k = 0 .. countof(tables)) {
+        var nodes: vector(void*) = default;
+        defer nodes.dispose();
+        var scope: SemanticScope = { parent: null, names: tables[k] };
+        sem_scope_locals(context, &scope, &nodes);
+        foreach(var node in &nodes) {
+            if completion_semantic_failed(q) { return; }
+            var name = completion_name(node);
+            if name == null || !sem_completion_visible(context, &q.editor, tables[k], node) { continue; }
+            for (var p = 0 .. countof(prefixes)) {
+                var prefix = prefixes[p];
+                if prefix == null { continue; }
+                var length: usize = 0;
+                while prefix[length] != 0 && name[length] == prefix[length] { length++; }
+                if prefix[length] != 0 || name[length] == 0 { continue; }
+                completion_offer(q, &name[length], "method", name, 3);
+            }
+        }
     }
 }
 

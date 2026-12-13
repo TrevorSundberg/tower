@@ -594,39 +594,6 @@ fn sem_surface_operator(c: SemanticContext*, n: void*, left: void*): u8* {
     }
     var op = sem_tokens(c, sem_child(n, index));
     if !sem_ok(c) { return default; }
-    if sem_equal(op, "not") {
-        return "!";
-    }
-    if sem_equal(op, "compl") {
-        return "~";
-    }
-    if sem_equal(op, "bitand") {
-        return "&";
-    }
-    if sem_equal(op, "bitor") {
-        return "|";
-    }
-    if sem_equal(op, "xor") {
-        return "^";
-    }
-    if sem_equal(op, "and") {
-        return "&&";
-    }
-    if sem_equal(op, "or") {
-        return "||";
-    }
-    if sem_equal(op, "not_eq") {
-        return "!=";
-    }
-    if sem_equal(op, "and_eq") {
-        return "&=";
-    }
-    if sem_equal(op, "or_eq") {
-        return "|=";
-    }
-    if sem_equal(op, "xor_eq") {
-        return "^=";
-    }
     return op;
 }
 

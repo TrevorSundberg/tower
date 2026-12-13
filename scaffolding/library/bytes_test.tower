@@ -57,3 +57,13 @@ test() {
     bytes_dispose(&buffer);
     assert(buffer.data == null && buffer.length == 0 && buffer.capacity == 0);
 }
+
+// ByteBuffer is declared in bytes_types, so its methods are the bytes_
+// functions: buffer.append(...) is bytes_append(&buffer, ...).
+test() {
+    var buffer: ByteBuffer = default;
+    defer buffer.dispose();
+    assert(buffer.append("abc", 3), "append grows the buffer");
+    assert(buffer.push(b'd'), "push adds one byte");
+    assert(buffer.length == 4 && buffer.data[3] == b'd', "methods write the receiver");
+}
