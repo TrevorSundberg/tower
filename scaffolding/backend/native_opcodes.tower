@@ -52,7 +52,7 @@ var NativeLLVMPtrToInt: u32 = 39;
 var NativeLLVMIntToPtr: u32 = 40;
 var NativeLLVMFreeze: u32 = 68;
 
-struct NativeRepairLink { entry: void*; successor: bool; }
+struct NativeRepairLink { entry: void*; consumer_site: usize; }
 
 struct NativeLowering {
     b: Backend*;
@@ -433,22 +433,54 @@ fn native_scalar_opcode(b: Backend*, inst: void*, op: u32): bool {
         || (op == NativeLLVMPtrToInt && LLVMTypeOf(LLVMGetOperand(inst,0)) == b.pointer_type);
 }
 
-// Inspect the original SSA use lists before installing recorder calls.
+// A repeated operand (x*x) still has one consumer. Walk the original SSA
+// uses before instrumentation adds calls that also read the result.
+fn native_single_consumer(producer: void*): void* {
+    var use = LLVMGetFirstUse(producer);
+    if use == null { return null; }
+    var consumer = LLVMGetUser(use);
+    for (use = LLVMGetNextUse(use); use != null; use = LLVMGetNextUse(use)) {
+        if LLVMGetUser(use) != consumer { return null; }
+    }
+    return consumer;
+}
+
+// A shared input can put a sibling ahead of the consumer. Avoid adding
+// a long edge for that case. The scheduler still decides actual readiness.
+fn native_has_competing_user(producer: void*, op: u32): bool {
+    var count = native_scalar_operands(producer,op);
+    for (var i: u32 = 0; i < count; i++) {
+        var input = LLVMGetOperand(producer,i);
+        if LLVMIsAInstruction(input) != null && native_single_consumer(input) != producer { return true; }
+    }
+    return false;
+}
+
 fn native_plan_repair_links(t: NativeLowering*, instructions: vector(void*)*): bool {
-    for (var i: usize = 0; i+1 < instructions.length; i++) {
+    // Scan backwards so each producer knows the end of the scalar run.
+    // Crossing a load to reach a join often predicts the wrong next site.
+    var limit = instructions.length;
+    var i = limit;
+    while i != 0 {
+        i--;
         var producer = instructions.data[i];
-        var consumer = instructions.data[i+1];
-        if LLVMGetNextInstruction(producer) != consumer { continue; }
-        var use = LLVMGetFirstUse(producer);
-        if use == null || LLVMGetNextUse(use) != null || LLVMGetUser(use) != consumer { continue; }
-        if !native_scalar_opcode(t.b,producer,LLVMGetInstructionOpcode(producer))
-            || !native_scalar_opcode(t.b,consumer,LLVMGetInstructionOpcode(consumer)) { continue; }
+        var op = LLVMGetInstructionOpcode(producer);
+        if op == TemporalSelect { continue; }
+        if !native_scalar_opcode(t.b,producer,op) { limit = i; continue; }
+        if i+1 >= limit { continue; }
+        var consumer = native_single_consumer(producer);
+        if consumer == null { continue; }
+        var site = native_index_get(&t.sites,consumer);
+        if site == null { continue; }
+        var destination = convert(usize,LLVMConstIntGetZExtValue(site));
+        if destination <= i+1 || destination > limit || LLVMGetInstructionOpcode(consumer) == TemporalSelect { continue; }
+        if destination > i+2 && native_has_competing_user(producer,op) { continue; }
         if t.links.length == 0 {
             if !vector_reserve(&t.links,instructions.length) { return false; }
             t.links.length = instructions.length;
             fill(t.links.data,0,t.links.length*sizeof(NativeRepairLink));
         }
-        t.links.data[i].successor = true;
+        t.links.data[i].consumer_site = destination;
     }
     return true;
 }
@@ -461,8 +493,8 @@ fn native_link_repair_cases(t: NativeLowering*, next: void*, done: void*): void 
     var state = LLVMGetParam(t.repair,2);
     for (var i: usize = 0; i+1 < t.links.length; i++) {
         var link = &t.links.data[i];
-        if !link.successor { continue; }
-        var target = t.links.data[i+1].entry;
+        if link.consumer_site == 0 { continue; }
+        var target = t.links.data[link.consumer_site-1].entry;
         if link.entry == null || target == null { continue; }
         var advance = LLVMAppendBasicBlockInContext(b.context,t.repair,"chain");
         LLVMInstructionEraseFromParent(LLVMGetBasicBlockTerminator(link.entry));
@@ -472,7 +504,7 @@ fn native_link_repair_cases(t: NativeLowering*, next: void*, done: void*): void 
         // This publishes the result, checks convergence and binds the actual
         // next occurrence's live-ins, even on a different visit to this site.
         var ready = native_call(builder,next,&state,1);
-        var consumer_site = LLVMConstInt(b.i32,convert(u64,i+2),0);
+        var consumer_site = LLVMConstInt(b.i32,convert(u64,link.consumer_site),0);
         LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,ready,consumer_site,""),target,select);
         LLVMAddIncoming(site,&ready,&advance,1);
     }

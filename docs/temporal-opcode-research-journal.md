@@ -223731,3 +223731,111 @@ runs used four local Chromium processes, one project at a time per
 process. See frozen-ui.sha256, local-audit.log, browser/local-*.jsonl,
 streams/local.jsonl and unicode/local.jsonl in the Graph evidence directory.
 These targeted observations cannot qualify a failed release recipe.
+
+## Guarded edges to nonadjacent scalar consumers
+
+The preceding Graph change ff7b04647 passed local qualification and push
+in 895 s. Jenkins 608 passed 217 browser tests but measured a 38.1 ms
+cached Tower load against a 20 ms deployment limit. Three local repeats
+passed. Jenkins 609 on the same revision passed in 858.790 s after a
+6.652 s queue wait. The public receipt matched the archive and 305 live
+submissions passed the source and write audits. See
+`build/typed-repair/graph-packet-0154/qualification-journal.md`. The
+unrestricted fetch on continuation failed with five unresolved deltas in
+an unrelated ref. Fetching and pulling main alone confirmed ff7b04647.
+
+The LLVM pass used to ask whether the next instruction consumed the
+producer exactly once. That excluded both a multiply reading the same
+operand twice and independent instructions scheduled in between. In
+`native_plan_repair_links` we now walk the original LLVM uses for a single
+distinct user before instrumentation. A backwards scan bounds the search
+to each run of scalar operations and selects. The instruction list includes
+the terminators, so each run stays within one basic block. Both endpoints
+must be scalar. A competing user of an input rules out a nonadjacent link.
+The lowering owns the temporary site and link tables and the coordinator
+finishes all branches before disposing them. Run-time readiness, convergence
+and operand binding still belong to `tower_native_next_repair_v2`. The
+shortcut eliminates only a switch. Each visit has its own dispatch receipt.
+
+### What the branch profiles changed
+
+Evidence lives under `build/typed-repair/ssa-consumers-ff7b`. We compared
+the base compiler (`old`), unrestricted same-block links (`new`), a
+backwards scan bounded by loads and other nonscalar work (`tuned`), and
+the additional competing-user check (`final`). All used identical fixture
+sources, including the new square. The arbitrary same-block links predicted
+a multiply's consumer across the next byte load in the unrolled hash. They
+added 109 misses for one additional direct branch. The bounded scan still
+predicted a compare even when the read count also fed a sibling. The last
+rule removed these extra branches. Base64, hash and jump-arm objects are
+byte-identical to the base. Only the typed and parser instrumented objects
+changed among the 17 programs on each target. The ordinary guest, check
+and runtime objects matched.
+
+For x86-64 we instrumented the emitted cells with LLVM 19
+`opt -passes='pgo-instr-gen,instrprof'`, linked the ordinary check,
+fresh and runtime objects, and ran the normal fixture arguments. We
+merged the counters with llvm-profdata and read the branch weights on
+each `chain` terminator with `opt -passes=pgo-instr-use`. Numbers count
+direct branches and returns to the dispatcher. Wasm was independently
+compiled and executed. The table reports Wasm code size, without inferring
+branch counts on that target.
+
+| Fixture | Base taken / other | Final taken / other | x64 object bytes before → after | Wasm object bytes before → after |
+| --- | --- | --- | --- | --- |
+| Bulk parser | 47 / 0 | 51 / 9 | 22384 → 22352 | 12507 → 12556 |
+| Typed fields | 0 / 0 | 2 / 1 | 12784 → 12824 | 3552 → 3578 |
+| Bulk hash | 69 / 0 | 69 / 0 | 17856 → 17856 | 11369 → 11369 |
+| Base64 | 1673 / 50 | 1673 / 50 | 23312 → 23312 | 13312 → 13312 |
+| Jump arm | 9 / 7 | 9 / 7 | 45288 → 45288 | 36232 → 36232 |
+
+The typed add feeds both square operands across four float sites on
+x86-64 and three on Wasm. Integer-only edits executed the add and
+square once apiece. The square of 9 and wrapping −9 is 81, so the
+converged edit dispatched zero integer writes and produced zero marks.
+Editing both fields required the intervening float work. Forcing the
+new branch to always take the square in a private copy of the x86 IR
+failed with `Wrong typed field write dispatched` (exit 1). The test
+checks the shared producer, distinct stream, previous and new byte
+coordinates and the untouched tag against fresh execution.
+
+### Frozen timings and limits
+
+Linux x64 Xeon Gold 6130, Release Ninja towerc, LLVM 19 and Node 22.23.5.
+Built with `cmake --build build/typed-repair/native --target towerc --parallel 9`.
+Ran `bash scaffolding/tests/native_opcodes/run.sh COMPILER WORK TARGET CONFIGURED`
+for x86_64-pc-linux-gnu and wasm32-unknown-unknown in separate directories.
+The final concurrent suites took 33.41 and 34.04 s. All 34 traces matched
+the base after normalizing timer fields and relocated native addresses.
+The one-read parser dispatched 13 guest operations for the left edit and
+11 for the right, changing 3 and 2 memory bytes respectively on both
+targets. Identical input dispatched zero and changed zero bytes.
+
+The separate `final-profile/measure_links.tower` used the real
+`tw_native_image`, metrics and accept entry points and checked both
+streams against an ordinary run after every revision, outside the timer.
+One worker pinned to CPU 31, no pool overlap. Eleven alternating process
+pairs per target and program, 2,400 edits with undo per mode on the
+same recording. Parser edits change one digit on the left, both sides,
+then the right. Typed edits change the integer, both fields, then the
+float sign. Times are median wall / process CPU microseconds per batch,
+base → final. The recording column measures one cold recording. RSS is
+the median process peak in KiB including the host and oracle.
+
+| Target | Record | Identical | Left or integer | Both | Right or float | RSS |
+| --- | --- | --- | --- | --- | --- | --- |
+| x64 parser | 194/193 → 208/206 | 5702/3215 → 5990/3386 | 7905/5725 → 7873/5712 | 9053/7039 → 9266/7220 | 7033/4936 → 6909/4845 | 1804 → 1840 |
+| Wasm parser | 1723/1704 → 1728/1706 | 102608/89749 → 101904/79993 | 43752/37729 → 42478/36424 | 24855/18798 → 24475/18527 | 14778/8785 → 14628/8659 | 82952 → 82940 |
+| x64 typed | 199/198 → 201/200 | 4976/2803 → 4882/2750 | 7482/5303 → 7312/5183 | 9697/7607 → 9744/7680 | 7082/5029 → 7035/5002 | 1860 → 1820 |
+| Wasm typed | 1540/1515 → 1568/1544 | 93055/81583 → 99847/78637 | 37674/31499 → 37797/31456 | 23254/17368 → 21735/15191 | 13651/7660 → 13645/7633 | 83376 → 83420 |
+
+The parser retained 20,528 / 12,704 bytes (x64 / Wasm) and executed
+0, 13, 21 and 11 of 64 guest occurrences per edit in the four modes.
+Typed retained 13,040 / 6,712 bytes and executed 0, 9, 19, 10 of 29
+on x64 and 0, 5, 11, 6 of 16 on Wasm. All per-mode counters matched.
+No-op edits produced zero output ranges. Host timing and Wasm tiering
+are included. Some medians rose, including native simultaneous edits.
+There is no demonstrated general latency gain. Do not infer whole-loop
+fusion, compiler self-application or a checkpoint comparison from this
+test. The next performance question is whether a proven change through
+a chain can safely remove a scheduler call while retaining every receipt.

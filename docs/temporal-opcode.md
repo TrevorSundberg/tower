@@ -67,16 +67,26 @@ after this edit. An uncertain proof leaves the sites separately schedulable.
 Use one generated repair entry to drain ready occurrences. Branch on the
 static site once on entry to a chain. A proven ready successor can be reached
 by a direct branch. LLVM can lower the selection to branches or a jump table.
-Wasm can express it with structured branches and `br_table`. The public
-pass checks the original SSA uses before inserting instrumentation. If a
-scalar has exactly one use in the immediately following scalar instruction
-of the same basic block, the compiler emits a conditional branch to that
-consumer's repair block. After publishing the typed result, the runtime
-checks convergence and returns the site of the next ready occurrence with
-its operands bound. A match takes the direct branch. Other sites use the
-shared dispatcher. Each visited instruction still has its own receipt.
-The current lowering saves multiway dispatches. It still makes one
-readiness call per batched scalar.
+Wasm can express it with structured branches and `br_table`.
+
+The [LLVM lowering](../scaffolding/backend/native_opcodes.tower) walks the
+original SSA uses before inserting recorder calls. It scans backwards to
+find runs of scalar operations within a basic block. A select may occur
+inside a run. Loads, stores, ordinary calls and terminators end it. A scalar
+can branch to its sole scalar consumer in the run, even when that consumer
+uses the result twice. For a nonadjacent pair the compiler also checks for
+competing users of the producer's inputs. It leaves those pairs on the
+shared dispatcher.
+
+In the [typed fixture](../scaffolding/tests/whole_program_typed_blocks_fixture.tower)
+the integer add feeds both operands of `next * next` across an independent
+float calculation. Each step still publishes a typed result and calls the
+scheduler to check convergence and bind the next ready occurrence. If the
+scheduler selects the square after the add, a direct branch skips the
+multiway dispatch. If the float needs work first, the dispatcher handles it.
+With wrapping `u32` arithmetic, changing `next` from 9 to −9 executes the
+square once. Both results are 81, so the integer write stays reusable and
+stderr gets no new mark. Each dispatched instruction keeps its own receipt.
 
 ### Resuming a recorded loop visit
 

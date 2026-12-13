@@ -5,8 +5,9 @@ struct Sample { x: f32; y: u32; tag: u64; }
 
 fn adjusted(input: Sample): Sample {
     var result = input;
+    var next = input.y + 1;
     result.x *= convert(f32,2);
-    result.y += 1;
+    result.y = next * next;
     return result;
 }
 

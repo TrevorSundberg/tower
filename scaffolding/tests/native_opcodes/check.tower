@@ -264,22 +264,57 @@ fn check_typed_blocks(): void {
     var x_write = s.effects.data[0].occurrence;
     var y_write = s.effects.data[1].occurrence;
     var tag_write = s.effects.data[2].occurrence;
-    var images: u32[6] = {2147483648,2143294004,2143294004,1069547520,1069547520,0};
-    var wanted: u32[6] = {2147483648,2143289344,2143289344,1077936128,1077936128,0};
+    var images: u32[8] = {2147483648,2143294004,2143294004,1069547520,1069547520,0,0,1069547520};
+    var wanted: u32[8] = {2147483648,2143289344,2143289344,1077936128,1077936128,0,0,1077936128};
+    var add: usize = 0;
+    var square: usize = 0;
     for (var i: usize = 0; i < countof(images); i++) {
+        var changed_x = words[0] != images[i];
         words[0] = images[i];
         if i == 4 { words[1] = 8; }
+        // The add feeds both operands of the square across the float work.
+        // 9 and -9 have the same square. Then change both fields together.
+        if i == 6 { words[1] = ~convert(u32,9); }
+        if i == 7 { words[1] = 9; }
         require(native_prepare_next(&s,&c,input,size),c.problem ?? "Cannot prepare typed fields");
         var x = false; var y = false;
+        var adds: usize = 0; var squares: usize = 0;
         foreach (var id in &c.repair.dispatched) {
+            var row = &s.history.rows.data[id-1];
+            if i == 4 && row.kind == TemporalOpcode.BackendScalar {
+                if add == 0 { add = id; }
+                else { square = id; }
+            }
+            if id == add { adds++; }
+            if id == square { squares++; }
             x ||= id == x_write; y ||= id == y_write;
             require(id != tag_write,"Editing a sibling field dispatched the tag write");
         }
-        require(x == (i != 2 && i != 4) && y == (i == 4),"Wrong typed field write dispatched");
+        if i == 4 {
+            require(square != 0,"Missing integer chain");
+            var row = &s.history.rows.data[square-1];
+            require(row.count == 2 && opcode_edge_operand(&s.history,convert(usize,row.first)).producer == add
+                && opcode_edge_operand(&s.history,convert(usize,row.first)+1).producer == add,"Square lost its shared producer");
+        }
+        var changed_y = i == 4 || i == 7;
+        var visits: usize = changed_y || i == 6 ? 1 : 0;
+        require(adds == visits && squares == visits,"Wrong integer chain dispatch count");
+        require(x == changed_x && y == changed_y,"Wrong typed field write dispatched");
         if i == 2 { require(c.repair.dispatched.length == 0 && c.ranges.length == 0,"Repeated typed input ran repair"); }
+        if i == 6 { require(c.ranges.length == 0,"Converged square marked output"); }
+        if changed_y {
+            var marks: usize = 0;
+            foreach (var &range in &c.ranges) {
+                if range.occurrence != y_write { continue; }
+                require(range.stream == 2 && range.old_start == 0 && range.new_start == 0
+                    && range.old_length == 1 && range.new_length == 1,"Wrong changed square byte");
+                marks++;
+            }
+            require(marks == 1,"Missing or repeated square mark");
+        }
         require(native_accept(&s,&c),"Cannot accept typed fields");
         check_stream_values(&s,input,size);
-        var integer: u32 = i >= 4 ? 9 : 0;
+        var integer: u32 = i < 4 ? 0 : (i == 7 ? 100 : 81);
         require(memcmp(oracle_stdout.data,bits(u8*,&wanted[i]),4) == 0
             && memcmp(oracle_stderr.data,bits(u8*,&integer),4) == 0,"Wrong signed zero, NaN, multiply or wrapping add");
     }
