@@ -1,1 +1,1 @@
-Binary operators require scalar or pointer operands
+Binary operators require scalar or pointer operands; to define this one for Item, declare a function 'Item_equal'

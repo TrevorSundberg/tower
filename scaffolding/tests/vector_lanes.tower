@@ -1,0 +1,37 @@
+import tower;
+import .library.float_vectors;
+
+// A vector-like struct, with two to four fields of one type named x, y, z, w
+// or r, g, b, a, reads its lanes under either naming.
+var color: f32_4 = {r: 1.0, g: 2.0, b: 3.0, a: 4.0};
+print(color.x + color.w);
+color.y = 20.0;
+print(color.g);
+
+// Several letters read a swizzle, `color.bgr` a three-lane vector, through
+// lanes4_swizzle3 in the library. The receiver is evaluated once.
+var reversed = color.bgr;
+print(reversed.x);
+print(color.wzyx.x);
+
+// Writing several lanes stores the right side whole, so swapping works.
+var point: f32_2 = {x: 3.0, y: -2.0};
+point.xy = point.yx;
+print(point.x);
+color.rg = point;
+print(color.r);
+
+// Unary minus and a scalar on the left call lanes3_negate and
+// lanes3_scalar_multiply.
+var light: f32_3 = {x: 1.0, y: 0.5, z: 0.25};
+var flipped = -light;
+print(flipped.y);
+var doubled = 2.0 * light;
+print(doubled.z);
+
+// A user struct whose fields are x and y is vector-like too.
+struct Cell { x: i32; y: i32; }
+fn Cell_negate(value: Cell): Cell { return {x: -value.x, y: -value.y}; }
+var cell: Cell = {x: 4, y: 7};
+print(cell.r * 10 + cell.g);
+print((-cell).x);

@@ -214,6 +214,15 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         }
     }
     if value.binding == null {
+        // A vector-like struct names its lanes x, y, z, w or r, g, b, a
+        // interchangeably, and several lanes read as a swizzle.
+        var lane = sem_lane_alias(c, parent.record, sem_name(value));
+        if lane != null {
+            value.binding = lane;
+            if !sem_set_name(c, value, sem_name(sem_get(lane))) { return default; }
+        } else if sem_swizzle_read(c, n, value, parent) || !sem_ok(c) { return n; }
+    }
+    if value.binding == null {
         var step82 = sem_name(value);
         var step84 = sem_cat(c, sem_cat(c, "Unknown field '", step82), "' in '");
         if !sem_ok(c) { return default; }
@@ -1363,6 +1372,177 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
     if !sem_ok(c) || !sem_push_checked(c, plan.values, plan.first) { return true; }
     foreach(var argument in args) { if !sem_push_checked(c, plan.values, argument) { return true; } }
     return true;
+}
+
+// The function an operator on a struct calls, named after the type as a
+// method is: `a + b` on Point calls Point_add(a, b), as C++'s operator+,
+// Rust's Add and Python's __add__ let a type define its operators. Null for
+// an operator that a type cannot define.
+fn sem_operator_function(op: u32): u8* {
+    if op == OAdd { return "add"; }
+    if op == OSub { return "subtract"; }
+    if op == OMul { return "multiply"; }
+    if op == ODiv { return "divide"; }
+    if op == ORem { return "remainder"; }
+    if op == OEq || op == ONe { return "equal"; }
+    return null;
+}
+
+// The same names for an operator's spelling, as declaration checking reads
+// it from syntax.
+fn sem_operator_text_function(operation: u8*): u8* {
+    if sem_equal(operation, "+") { return "add"; }
+    if sem_equal(operation, "-") { return "subtract"; }
+    if sem_equal(operation, "*") { return "multiply"; }
+    if sem_equal(operation, "/") { return "divide"; }
+    if sem_equal(operation, "%") { return "remainder"; }
+    if sem_equal(operation, "==") || sem_equal(operation, "!=") { return "equal"; }
+    return null;
+}
+
+// The declaration that names a struct type's methods and operators: the
+// generic function for a type it returns, such as lanes3 for vec(f32, 3).
+fn sem_operator_declaration(c: SemanticContext*, type: FoundationType*): void* {
+    return generic_definition(c.generics, generic_specialization(c.generics, type.record) ?? type.record);
+}
+
+// TYPE_suffix, the name of a struct type's operator function.
+fn sem_operator_name(c: SemanticContext*, type: FoundationType*, suffix: u8*): u8* {
+    var declaration = sem_operator_declaration(c, type);
+    return sem_cat(c, sem_identifier(c, sem_member(declaration, "name")), sem_cat(c, "_", suffix));
+}
+
+// The lane count of a vector-like struct: two to four fields of one scalar
+// type, named x, y, z, w or r, g, b, a in order. Zero for any other record.
+fn sem_lane_count(c: SemanticContext*, record: void*): usize {
+    var fields = &sem_get(record).items;
+    if fields.length < 2 || fields.length > 4 { return 0; }
+    var first = &sem_get(fields.data[0]).type;
+    if first.pointers != 0 || first.scalar == SStruct || first.scalar == SArray { return 0; }
+    var position = sem_name(sem_get(fields.data[0]));
+    var colors = sem_equal(position, "r");
+    if !colors && !sem_equal(position, "x") { return 0; }
+    var names = colors ? "rgba" : "xyzw";
+    for (var i = 0 .. fields.length) {
+        var field = sem_get(fields.data[i]);
+        var name = sem_name(field);
+        if name[0] != names[i] || name[1] != 0 || !semantic_type_equal(&field.type, first) { return 0; }
+    }
+    return fields.length;
+}
+
+// The lane a selector letter names: x, y, z, w or r, g, b, a. 4 for none.
+fn sem_lane_index(letter: u8): usize {
+    var positions: u8* = "xyzw";
+    var colors: u8* = "rgba";
+    for (var i: usize = 0; i < 4; i++) {
+        if letter == positions[i] || letter == colors[i] { return i; }
+    }
+    return 4;
+}
+
+// Whether a lane letter is one of r, g, b, a.
+fn sem_lane_color(letter: u8): bool {
+    return letter == b'r' || letter == b'g' || letter == b'b' || letter == b'a';
+}
+
+// The field a one-letter selector of the other naming reaches: `.x` on an
+// r, g, b, a vector. Null when the record is not vector-like or the letter
+// names no lane of it.
+fn sem_lane_alias(c: SemanticContext*, record: void*, name: u8*): void* {
+    if name[0] == 0 || name[1] != 0 { return null; }
+    var count = sem_lane_count(c, record);
+    var index = sem_lane_index(name[0]);
+    if count == 0 || index >= count { return null; }
+    return sem_get(record).items.data[index];
+}
+
+// Reads the lanes a selector of two to four letters names, such as `.yx`,
+// into indices, all from one naming. Returns the letter count, or 0 when the
+// name is not a selector. A lane past the record's width is an error.
+fn sem_swizzle_lanes(c: SemanticContext*, n: void*, record: void*, name: u8*, lanes: usize*): usize {
+    var count = sem_lane_count(c, record);
+    if count == 0 { return 0; }
+    var length = sem_length(name);
+    if length < 2 || length > 4 { return 0; }
+    var colors = sem_lane_color(name[0]);
+    for (var i = 0 .. length) {
+        var index = sem_lane_index(name[i]);
+        if index == 4 || sem_lane_color(name[i]) != colors { return 0; }
+        if index >= count {
+            sem_fail(c, n, sem_cat(c, sem_cat(c, "Lane '", sem_text(c, name + i, 1)), sem_cat(c, "' is outside ",
+                sem_cat(c, sem_name(sem_get(record)), count == 2 ? ", which has two lanes" : ", which has three lanes"))));
+            return length;
+        }
+        lanes[i] = index;
+    }
+    return length;
+}
+
+// `v.yx` on a vector-like struct calls T_swizzle2(v, 1, 0); three and four
+// letters call T_swizzle3 and T_swizzle4. The receiver is evaluated once, as
+// the first argument. Returns false when the name is not a selector.
+fn sem_swizzle_read(c: SemanticContext*, n: void*, value: FoundationNode*, parent: FoundationType*): bool {
+    var lanes: usize[4] = default;
+    var length = sem_swizzle_lanes(c, n, parent.record, sem_name(value), &lanes[0]);
+    if length == 0 || !sem_ok(c) { return length != 0; }
+    var record_type = sem_type_copy(c, parent);
+    if !sem_ok(c) { return true; }
+    record_type.pointers = 0;
+    var suffix = sem_cat(c, "swizzle", length == 2 ? "2" : length == 3 ? "3" : "4");
+    var function = sem_operator_lookup(c, n, record_type, suffix);
+    if !sem_ok(c) { return true; }
+    if function == null {
+        sem_fail(c, n, sem_cat(c, "Reading several lanes needs a function '", sem_cat(c, sem_operator_name(c, record_type, suffix), "'")));
+        return true;
+    }
+    var signature = sem_get(function);
+    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    if signature.parameters.length != length + 1 || !semantic_type_equal(record_type, &sem_get(signature.parameters.data[0]).type) {
+        sem_fail(c, n, sem_cat(c, "A swizzle function takes the vector and one usize per lane; '", sem_cat(c, sem_name(signature), "' does not")));
+        return true;
+    }
+    var receiver = value.left;
+    if parent.pointers != 0 {
+        receiver = sem_control_node(c, n, KLoad);
+        if receiver == null { return true; }
+        sem_get(receiver).value = value.left;
+        sem_set_type(&sem_get(receiver).type, record_type);
+    }
+    var index_type = sem_type_new(c, SUSize, 0, null);
+    if !sem_ok(c) { return true; }
+    value.kind = KCall;
+    value.left = null;
+    value.indirect = false;
+    value.binding = function;
+    sem_set_type(&value.type, &signature.type);
+    if !sem_push_checked(c, &value.items, receiver) { return true; }
+    for (var i = 0 .. length) {
+        if !sem_push_checked(c, &value.items, sem_surface_constant(c, n, index_type, convert(u64, lanes[i]))) { return true; }
+    }
+    return true;
+}
+
+// Whether `a op right` on a struct type takes T_op_scalar: a literal or any
+// other value that is not a struct. A struct of another type takes T_op and
+// fails as a mismatch, as `f32_4 + f32_3` should.
+fn sem_operator_scalar_right(c: SemanticContext*, right: void*): bool {
+    if sem_literal(c, right) { return true; }
+    var probed = sem_operand(c, right, null);
+    if !sem_ok(c) || probed == null { return false; }
+    var type = &sem_get(probed).type;
+    return type.scalar != SStruct || type.pointers != 0;
+}
+
+// The plain function TYPE_suffix for a struct operand in a Tower module: in
+// the type's module, or failing that visible from the expression. Null when
+// there is none.
+fn sem_operator_lookup(c: SemanticContext*, n: void*, type: FoundationType*, suffix: u8*): void* {
+    if type.scalar != SStruct || type.pointers != 0 || suffix == null { return null; }
+    if c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, n), c.language_module, true) { return null; }
+    var name = sem_operator_name(c, type, suffix);
+    if !sem_ok(c) { return null; }
+    return sem_owned(c.functions, sem_owner(c, sem_operator_declaration(c, type)), name) ?? sem_resolve(c, c.functions, n, name);
 }
 
 // The function plan.method in the type's module, or failing that visible

@@ -165,6 +165,70 @@ ordinary call because `values.init()` does not parse.
 Method calls belong to Tower. A Foundation-only module still reports `Unknown
 field`. The editor completes method names after `receiver.`, after its fields.
 
+## Operators on structs
+
+A struct type defines an operator by declaring a function named after the
+type, as it declares methods. C++'s `operator+`, Rust's `Add` and Python's
+`__add__` work the same way:
+
+```tower
+struct Point { x: i32; y: i32; }
+fn Point_add(left: Point, right: Point): Point { return {x: left.x + right.x, y: left.y + right.y}; }
+fn Point_multiply_scalar(value: Point, scale: i32): Point { return {x: value.x * scale, y: value.y * scale}; }
+fn Point_equal(left: Point, right: Point): bool { return left.x == right.x && left.y == right.y; }
+
+var a: Point = {x: 1, y: 2};
+var b = (a + a) * 3;     // Point_multiply_scalar(Point_add(a, a), 3)
+print(a != b);           // !Point_equal(a, b)
+```
+
+`+`, `-`, `*`, `/` and `%` call `T_add`, `T_subtract`, `T_multiply`,
+`T_divide` and `T_remainder` when the right operand has the struct's type.
+For a literal or another non-struct right operand they call the same name
+with `_scalar`, as Rust's `Mul<Vec3>` and `Mul<f32>` differ by the right
+operand. The function's second parameter gives that operand its type. `==`
+calls `T_equal`, which returns bool, and `!=` negates it. The left operand
+must be the struct; a struct of another type on the right is a mismatch.
+
+The functions are plain, not generic. A type returned by a generic function
+takes that function's name, so `vec(f32, 3)` from library/float_vectors.tower
+uses `lanes3_add`. That library declares lane-wise `+`, `-`, `*` and `/`,
+scaling by an f32, and exact `==` for its 2-, 3- and 4-lane f32 vectors.
+
+Unary minus calls `T_negate(v)`. A scalar on the left of `*` calls
+`T_scalar_multiply(s, v)`, so `2.0 * v` keeps its operands in source order;
+only simple operands (literals, names, fields, elements, calls and loads)
+take this form.
+
+Without a function, the error names the one to declare: "Binary operators
+require scalar or pointer operands; to define this one for Pair, declare a
+function 'Pair_add'".
+
+## Vector lanes and swizzles
+
+A struct with two to four fields of one scalar type, named `x y z w` or
+`r g b a` in order, is vector-like. Its lanes answer to either naming, so
+`color.x` is `color.r` and `uv.g` is `uv.y`, for reading and writing.
+Several letters select lanes in any order, as in GLSL and HLSL:
+
+```tower
+var color: f32_4 = {r: 1.0, g: 2.0, b: 3.0, a: 4.0};
+var reversed = color.bgr;     // lanes4_swizzle3(color, 2, 1, 0)
+var point: f32_2 = {x: 3.0, y: -2.0};
+point.xy = point.yx;          // lanes2_swizzle2_store(&point, point.yx, 0, 1)
+```
+
+A read of two to four lanes calls `T_swizzle2` to `T_swizzle4` with the
+vector and one usize per lane, evaluating the receiver once. A write calls
+`T_swizzle2_store` to `T_swizzle4_store` with a pointer to the vector, the
+value and the lanes. The destination is evaluated before the right side,
+which is passed whole, so overlapping writes such as `v.xy = v.yx` read both
+lanes first. One selector uses one naming. A write names each lane once
+("A swizzle destination writes each lane once; 'yy' repeats one"), and a
+lane must exist ("Lane 'z' is outside Cell, which has two lanes").
+library/float_vectors.tower declares the swizzle functions for f32_2,
+f32_3 and f32_4.
+
 ## Type queries and compile-time execution
 
 The published compiler accepts `decltype(expression)` and `comptime(expression)`
@@ -1284,6 +1348,33 @@ by the current boolean collection API.
 
 The playground has **Match** and **Collections** examples. Imported library files
 appear in the builtin tree and can be opened or edited there.
+
+## Compile-time limits
+
+One `comptime(...)` evaluation may run 1,000,000 interpreter steps
+(`EvaluationFuel` in compiler/semantic_evaluation.tower). Past that it fails
+with "Compile-time evaluation fuel exhausted". The limit is a policy value;
+changing it is the owner's decision.
+
+`syntax_snapshot` spends about 85 steps per record, so one evaluation copies
+about 11,800 records: a flat bracketed list of roughly 5,950 items, where
+each item is a value record and its token. Measured on 2026-12-13 with the
+pin of that day:
+
+| Builder | Largest flat list |
+| --- | --- |
+| struct literal per record | 5,750-5,781 items |
+| direct field stores (current) | 5,937-5,968 items |
+| without the five `syntax_info` reads (experiment only) | 6,640-6,776 items |
+
+The cost is linear: lists nested ten deep per group reach a similar record
+count. Most steps go to the call, loop, `alloc` and stores of each record,
+not to the syntax queries, so a large snapshot needs either a
+compiler-provided copy or a higher limit. Split very large captures into
+several `comptime` evaluations meanwhile.
+
+Static data has its own limits outside the language layer: workers reported
+4 MiB storage limits for large initialized data, which is backend work.
 
 ## Compiler work graph
 

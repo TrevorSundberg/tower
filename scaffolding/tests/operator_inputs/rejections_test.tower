@@ -63,6 +63,15 @@ test() {
     "Unknown function 'strlen'; 'strlen' is declared in library/libc.tower; import that module");
     expect_rejection("operator_inputs/import_hint_range",
     "Unknown type constructor 'range'; 'range' is declared in library/range.tower; import that module");
+    // A struct operator needs the type's operator function, which takes the
+    // left operand's type first.
+    expect_rejection("operator_inputs/operator_missing", "Binary operators require scalar or pointer operands; to define this one for Pair, declare a function 'Pair_add'");
+    expect_rejection("operator_inputs/operator_signature", "An operator function takes the left operand's type and one more parameter; 'Pair_add' does not");
+    // Lane selectors write each lane once and stay inside the vector, and
+    // unary minus on a struct needs the type's negate function.
+    expect_rejection("operator_inputs/lanes_duplicate", "A swizzle destination writes each lane once; 'yy' repeats one");
+    expect_rejection("operator_inputs/lanes_range", "Lane 'z' is outside Cell, which has two lanes");
+    expect_rejection("operator_inputs/negate_missing", "Unary minus requires a numeric operand; to define it for Cell, declare a function 'Cell_negate'");
     // Every name of a multiple selection must exist in the imported module.
     expect_rejection("operator_inputs/selection_missing", "No declaration in imported module named range_lenght");
     // A whole array is copied, never compared or printed as one value.

@@ -474,9 +474,201 @@ fn sem_text_comparison(c: SemanticContext*, n: void*, left: void*, right: void*,
     return sem_ok(c);
 }
 
+// Rewrites `a op b`, whose left operand `first` is a struct value, as a call
+// of the type's operator function: T_op when the right operand has the same
+// type, T_op_scalar for a literal or any other type, as Rust's Mul<Vec3> and
+// Mul<f32> differ by the right operand. `a != b` is `!T_equal(a, b)`. Returns
+// false, without a diagnostic, when no such function is visible; *wanted
+// then names the function to declare.
+fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, op: u32, wanted: u8**): bool {
+    var type = &sem_get(first).type;
+    var suffix = sem_operator_function(op);
+    if suffix == null || type.scalar != SStruct || type.pointers != 0 { return false; }
+    var equality = op == OEq || op == ONe;
+    if !equality && sem_operator_scalar_right(c, right) { suffix = sem_cat(c, suffix, "_scalar"); }
+    if !sem_ok(c) { return false; }
+    *wanted = sem_operator_name(c, type, suffix);
+    var function = sem_operator_lookup(c, n, type, suffix);
+    if !sem_ok(c) || function == null { return false; }
+    var name = sem_name(sem_get(function));
+    var signature = sem_get(function);
+    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    if signature.parameters.length != 2 || !semantic_type_equal(type, &sem_get(signature.parameters.data[0]).type) {
+        sem_fail(c, n, sem_cat(c, "An operator function takes the left operand's type and one more parameter; '", sem_cat(c, name, "' does not")));
+        return true;
+    }
+    var second = sem_operand(c, right, &sem_get(signature.parameters.data[1]).type);
+    if !sem_ok(c) { return true; }
+    var value = sem_get(n);
+    var call: void* = n;
+    if equality {
+        call = sem_control_node(c, n, KCall);
+        if call == null { return true; }
+        if signature.type.pointers != 0 || signature.type.scalar != SBool {
+            sem_fail(c, n, sem_cat(c, "An equality operator function returns bool; '", sem_cat(c, name, "' does not")));
+            return true;
+        }
+    } else {
+        value.kind = KCall;
+        value.left = null;
+        value.right = null;
+        value.op = 0;
+    }
+    var invoked = sem_get(call);
+    invoked.binding = function;
+    sem_set_type(&invoked.type, &signature.type);
+    if !sem_push_checked(c, &invoked.items, first) || !sem_push_checked(c, &invoked.items, second) { return true; }
+    if equality {
+        value.op = op;
+        value.left = call;
+        value.right = sem_control_literal(c, n, 1);
+        sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
+    }
+    return true;
+}
+
+// `v.xy = w` on a vector-like struct calls T_swizzle2_store(&v, w, 0, 1).
+// The destination is evaluated before the right side, which is passed whole,
+// so `v.xy = v.yx` reads both lanes before writing either. Each lane may be
+// written once. Returns false when the target is not a selector.
+fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*): bool {
+    var target = sem_surface_unwrap(left);
+    if !sem_is(target, "CoreLocation") || sem_member(target, "base") == null || sem_member(target, "field") == null { return false; }
+    var name = sem_identifier(c, sem_member(target, "field"));
+    if !sem_ok(c) || sem_length(name) < 2 || sem_length(name) > 4 { return false; }
+    for (var i = 0 .. sem_length(name)) { if sem_lane_index(name[i]) == 4 { return false; } }
+    var base = sem_location_base(c, sem_member(target, "base"), 1);
+    if !sem_ok(c) || base == null { return false; }
+    var base_type = &sem_get(base).type;
+    if base_type.scalar != SStruct || base_type.pointers > 1 { return false; }
+    sem_layout(c, base_type.record);
+    if !sem_ok(c) { return true; }
+    foreach (var field in &sem_get(base_type.record).items) {
+        if sem_equal(sem_name(sem_get(field)), name) { return false; }
+    }
+    var lanes: usize[4] = default;
+    var length = sem_swizzle_lanes(c, target, base_type.record, name, &lanes[0]);
+    if length == 0 || !sem_ok(c) { return length != 0; }
+    for (var i = 0 .. length) {
+        for (var j = 0 .. i) {
+            if lanes[i] == lanes[j] {
+                sem_fail(c, target, sem_cat(c, "A swizzle destination writes each lane once; '", sem_cat(c, name, "' repeats one")));
+                return true;
+            }
+        }
+    }
+    var record_type = sem_type_copy(c, base_type);
+    if !sem_ok(c) { return true; }
+    record_type.pointers = 0;
+    var suffix = sem_cat(c, "swizzle", length == 2 ? "2_store" : length == 3 ? "3_store" : "4_store");
+    var function = sem_operator_lookup(c, n, record_type, suffix);
+    if !sem_ok(c) { return true; }
+    if function == null {
+        sem_fail(c, n, sem_cat(c, "Writing several lanes needs a function '", sem_cat(c, sem_operator_name(c, record_type, suffix), "'")));
+        return true;
+    }
+    var signature = sem_get(function);
+    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    var pointer = sem_type_copy(c, record_type);
+    if !sem_ok(c) { return true; }
+    pointer.pointers = 1;
+    if signature.parameters.length != length + 2 || !semantic_type_equal(pointer, &sem_get(signature.parameters.data[0]).type) {
+        sem_fail(c, n, sem_cat(c, "A swizzle store function takes a pointer to the vector, the value and one usize per lane; '",
+            sem_cat(c, sem_name(signature), "' does not")));
+        return true;
+    }
+    var destination = base;
+    if base_type.pointers == 0 {
+        if !sem_surface_addressable(base) {
+            sem_fail(c, target, "A swizzle destination must be a variable, field, element or pointer");
+            return true;
+        }
+        destination = sem_control_node(c, n, KAddress);
+        if destination == null { return true; }
+        sem_get(destination).value = base;
+        sem_set_type(&sem_get(destination).type, pointer);
+    }
+    var stored = sem_operand(c, right, &sem_get(signature.parameters.data[1]).type);
+    if !sem_ok(c) { return true; }
+    var index_type = sem_type_new(c, SUSize, 0, null);
+    var call = sem_node_result(c, n, KCall);
+    if !sem_ok(c) || call == null { return true; }
+    call.binding = function;
+    sem_set_type(&call.type, &signature.type);
+    if !sem_push_checked(c, &call.items, destination) || !sem_push_checked(c, &call.items, stored) { return true; }
+    for (var i = 0 .. length) {
+        if !sem_push_checked(c, &call.items, sem_surface_constant(c, n, index_type, convert(u64, lanes[i]))) { return true; }
+    }
+    return true;
+}
+
+// `-v` on a struct calls T_negate(v), named as binary operator functions are.
+fn sem_operator_negate(c: SemanticContext*, n: void*, operand: void*): void {
+    var type = &sem_get(operand).type;
+    var function = sem_operator_lookup(c, n, type, "negate");
+    if !sem_ok(c) { return; }
+    if function == null {
+        sem_fail(c, n, sem_cat(c, "Unary minus requires a numeric operand; to define it for ", sem_cat(c, sem_name(sem_get(type.record)),
+            sem_cat(c, ", declare a function '", sem_cat(c, sem_operator_name(c, type, "negate"), "'")))));
+        return;
+    }
+    var signature = sem_get(function);
+    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    if signature.parameters.length != 1 || !semantic_type_equal(type, &sem_get(signature.parameters.data[0]).type) {
+        sem_fail(c, n, sem_cat(c, "A negate function takes one parameter of the operand's type; '", sem_cat(c, sem_name(signature), "' does not")));
+        return;
+    }
+    var call = sem_node_result(c, n, KCall);
+    if call == null { return; }
+    call.binding = function;
+    sem_set_type(&call.type, &signature.type);
+    sem_push_checked(c, &call.items, operand);
+}
+
+// `s * v`, a scalar times a struct, calls T_scalar_multiply(s, v): the
+// arguments keep source order, so s is evaluated first. Only simple operands
+// (literals, names, fields, elements, calls and loads) are examined, so other
+// multiplications are checked once as before. Returns false when this is not
+// such a product.
+fn sem_scalar_product(c: SemanticContext*, n: void*, left: void*, right: void*): bool {
+    if !sem_implicit_probe(right) || !sem_literal(c, left) && !sem_implicit_probe(left) { return false; }
+    var vector = sem_operand(c, right, null);
+    if !sem_ok(c) || vector == null { return false; }
+    var type = &sem_get(vector).type;
+    if type.scalar != SStruct || type.pointers != 0 { return false; }
+    if !sem_literal(c, left) {
+        var scalar = sem_operand(c, left, null);
+        if !sem_ok(c) || scalar == null { return false; }
+        var left_type = &sem_get(scalar).type;
+        if left_type.scalar == SStruct || left_type.pointers != 0 { return false; }
+    }
+    var function = sem_operator_lookup(c, n, type, "scalar_multiply");
+    if !sem_ok(c) { return true; }
+    if function == null {
+        sem_fail(c, n, sem_cat(c, "Binary operators require scalar or pointer operands; to define this one for ", sem_cat(c, sem_name(sem_get(type.record)),
+            sem_cat(c, ", declare a function '", sem_cat(c, sem_operator_name(c, type, "scalar_multiply"), "'")))));
+        return true;
+    }
+    var signature = sem_get(function);
+    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    if signature.parameters.length != 2 || !semantic_type_equal(type, &sem_get(signature.parameters.data[1]).type) {
+        sem_fail(c, n, sem_cat(c, "A scalar operator function takes the scalar and then the right operand's type; '", sem_cat(c, sem_name(signature), "' does not")));
+        return true;
+    }
+    var first = sem_operand(c, left, &sem_get(signature.parameters.data[0]).type);
+    if !sem_ok(c) { return true; }
+    var call = sem_node_result(c, n, KCall);
+    if call == null { return true; }
+    call.binding = function;
+    sem_set_type(&call.type, &signature.type);
+    if sem_push_checked(c, &call.items, first) { sem_push_checked(c, &call.items, vector); }
+    return true;
+}
+
 fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, op: u32, expected_type: FoundationType*): void* {
     if sem_text_comparison(c, n, left, right, op) { return sem_surface_expected(c, n, expected_type); }
     if !sem_ok(c) { return n; }
+    if op == OMul && (sem_scalar_product(c, n, left, right) || !sem_ok(c)) { return sem_surface_expected(c, n, expected_type); }
     var value = sem_node_result(c, n, KBinary);
     if value == null { return default; }
     value.op = op;
@@ -507,7 +699,12 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
         return n;
     }
     if semantic_aggregate(input) {
-        sem_fail(c, n, "Binary operators require scalar or pointer operands");
+        var wanted: u8* = null;
+        if sem_operator_call(c, n, value.left, right, op, &wanted) || !sem_ok(c) { return sem_surface_expected(c, n, expected_type); }
+        if wanted != null {
+            sem_fail(c, n, sem_cat(c, "Binary operators require scalar or pointer operands; to define this one for ",
+                sem_cat(c, sem_name(sem_get(input.record)), sem_cat(c, ", declare a function '", sem_cat(c, wanted, "'")))));
+        } else { sem_fail(c, n, "Binary operators require scalar or pointer operands"); }
         return n;
     }
     var offset = input.pointers != 0;
@@ -835,6 +1032,10 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         if !sem_ok(c) {
             return n;
         }
+        if sem_equal(op, "-") && sem_get(operand).type.scalar == SStruct && sem_get(operand).type.pointers == 0 {
+            sem_operator_negate(c, n, operand);
+            return sem_surface_expected(c, n, expected_type);
+        }
         if semantic_float(&sem_get(operand).type) && (sem_equal(op, "-") || sem_equal(op, "+")) {
             if sem_equal(op, "+") { return sem_surface_expected(c, operand, expected_type); }
             var type = &sem_get(operand).type;
@@ -979,6 +1180,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         sem_set_type(&value.type, &first.type);
         return sem_surface_expected(c, n, expected_type);
     }
+    if assignment && (sem_swizzle_store(c, n, left, right) || !sem_ok(c)) { return sem_surface_expected(c, n, expected_type); }
     if assign {
         var value = sem_node_result(c, n, SurfaceAssign);
         if value == null { return default; }

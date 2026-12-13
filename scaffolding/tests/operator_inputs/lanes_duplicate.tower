@@ -1,0 +1,6 @@
+import tower;
+
+print(123);
+struct Cell { x: i32; y: i32; }
+var cell: Cell = {x: 1, y: 2};
+cell.yy = cell;

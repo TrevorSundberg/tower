@@ -54,3 +54,222 @@ fn vec_scale(V: type, value: V, scale: f32): V {
     for (var i: usize = 0; i < count; i++) { output[i] = input[i] * scale; }
     return result;
 }
+
+
+// Operators on the f32 vectors. Arithmetic between two vectors works lane by
+// lane: `a + b`, `a - b`, `a * b` and `a / b`. A vector times or divided by an
+// f32 scales every lane: `a * 2.0` calls lanes3_multiply_scalar, and
+// `2.0 * a` calls lanes3_scalar_multiply. `-a` calls lanes3_negate. `a == b`
+// compares every lane exactly, as GLSL's == does. The functions are named
+// after the types vec(f32, n) returns, as methods are, and are plain, so each
+// width declares its own.
+fn lanes2_add(left: f32_2, right: f32_2): f32_2 {
+    return {x: left.x + right.x, y: left.y + right.y};
+}
+fn lanes2_subtract(left: f32_2, right: f32_2): f32_2 {
+    return {x: left.x - right.x, y: left.y - right.y};
+}
+fn lanes2_multiply(left: f32_2, right: f32_2): f32_2 {
+    return {x: left.x * right.x, y: left.y * right.y};
+}
+fn lanes2_divide(left: f32_2, right: f32_2): f32_2 {
+    return {x: left.x / right.x, y: left.y / right.y};
+}
+fn lanes2_multiply_scalar(value: f32_2, scale: f32): f32_2 {
+    return {x: value.x * scale, y: value.y * scale};
+}
+fn lanes2_divide_scalar(value: f32_2, scale: f32): f32_2 {
+    return {x: value.x / scale, y: value.y / scale};
+}
+fn lanes2_equal(left: f32_2, right: f32_2): bool { return left.x == right.x && left.y == right.y; }
+
+fn lanes3_add(left: f32_3, right: f32_3): f32_3 {
+    return {x: left.x + right.x, y: left.y + right.y, z: left.z + right.z};
+}
+fn lanes3_subtract(left: f32_3, right: f32_3): f32_3 {
+    return {x: left.x - right.x, y: left.y - right.y, z: left.z - right.z};
+}
+fn lanes3_multiply(left: f32_3, right: f32_3): f32_3 {
+    return {x: left.x * right.x, y: left.y * right.y, z: left.z * right.z};
+}
+fn lanes3_divide(left: f32_3, right: f32_3): f32_3 {
+    return {x: left.x / right.x, y: left.y / right.y, z: left.z / right.z};
+}
+fn lanes3_multiply_scalar(value: f32_3, scale: f32): f32_3 {
+    return {x: value.x * scale, y: value.y * scale, z: value.z * scale};
+}
+fn lanes3_divide_scalar(value: f32_3, scale: f32): f32_3 {
+    return {x: value.x / scale, y: value.y / scale, z: value.z / scale};
+}
+fn lanes3_equal(left: f32_3, right: f32_3): bool {
+    return left.x == right.x && left.y == right.y && left.z == right.z;
+}
+
+fn lanes4_add(left: f32_4, right: f32_4): f32_4 {
+    return {r: left.r + right.r, g: left.g + right.g, b: left.b + right.b, a: left.a + right.a};
+}
+fn lanes4_subtract(left: f32_4, right: f32_4): f32_4 {
+    return {r: left.r - right.r, g: left.g - right.g, b: left.b - right.b, a: left.a - right.a};
+}
+fn lanes4_multiply(left: f32_4, right: f32_4): f32_4 {
+    return {r: left.r * right.r, g: left.g * right.g, b: left.b * right.b, a: left.a * right.a};
+}
+fn lanes4_divide(left: f32_4, right: f32_4): f32_4 {
+    return {r: left.r / right.r, g: left.g / right.g, b: left.b / right.b, a: left.a / right.a};
+}
+fn lanes4_multiply_scalar(value: f32_4, scale: f32): f32_4 {
+    return {r: value.r * scale, g: value.g * scale, b: value.b * scale, a: value.a * scale};
+}
+fn lanes4_divide_scalar(value: f32_4, scale: f32): f32_4 {
+    return {r: value.r / scale, g: value.g / scale, b: value.b / scale, a: value.a / scale};
+}
+fn lanes4_equal(left: f32_4, right: f32_4): bool {
+    return left.r == right.r && left.g == right.g && left.b == right.b && left.a == right.a;
+}
+
+fn lanes2_negate(value: f32_2): f32_2 {
+    return {x: -value.x, y: -value.y};
+}
+fn lanes2_scalar_multiply(scale: f32, value: f32_2): f32_2 {
+    return {x: scale * value.x, y: scale * value.y};
+}
+
+fn lanes3_negate(value: f32_3): f32_3 {
+    return {x: -value.x, y: -value.y, z: -value.z};
+}
+fn lanes3_scalar_multiply(scale: f32, value: f32_3): f32_3 {
+    return {x: scale * value.x, y: scale * value.y, z: scale * value.z};
+}
+
+fn lanes4_negate(value: f32_4): f32_4 {
+    return {r: -value.r, g: -value.g, b: -value.b, a: -value.a};
+}
+fn lanes4_scalar_multiply(scale: f32, value: f32_4): f32_4 {
+    return {r: scale * value.r, g: scale * value.g, b: scale * value.b, a: scale * value.a};
+}
+
+// Swizzles on the f32 vectors. `v.yx` reads lanes 1 and 0 through
+// lanes4_swizzle2(v, 1, 0), and `v.xy = w` writes through
+// lanes4_swizzle2_store(&v, w, 0, 1). The compiler checks the lane letters,
+// so these functions see only valid, distinct destination lanes.
+fn lanes2_swizzle2(value: f32_2, first: usize, second: usize): f32_2 {
+    var result: f32_2;
+    var input = bits(f32*, &value);
+    var output = bits(f32*, &result);
+    output[0] = input[first];
+    output[1] = input[second];
+    return result;
+}
+fn lanes2_swizzle3(value: f32_2, first: usize, second: usize, third: usize): f32_3 {
+    var result: f32_3;
+    var input = bits(f32*, &value);
+    var output = bits(f32*, &result);
+    output[0] = input[first];
+    output[1] = input[second];
+    output[2] = input[third];
+    return result;
+}
+fn lanes2_swizzle4(value: f32_2, first: usize, second: usize, third: usize, fourth: usize): f32_4 {
+    var result: f32_4;
+    var input = bits(f32*, &value);
+    var output = bits(f32*, &result);
+    output[0] = input[first];
+    output[1] = input[second];
+    output[2] = input[third];
+    output[3] = input[fourth];
+    return result;
+}
+fn lanes2_swizzle2_store(target: f32_2*, value: f32_2, first: usize, second: usize): void {
+    var input = bits(f32*, &value);
+    var output = bits(f32*, target);
+    output[first] = input[0];
+    output[second] = input[1];
+}
+fn lanes3_swizzle2(value: f32_3, first: usize, second: usize): f32_2 {
+    var result: f32_2;
+    var input = bits(f32*, &value);
+    var output = bits(f32*, &result);
+    output[0] = input[first];
+    output[1] = input[second];
+    return result;
+}
+fn lanes3_swizzle3(value: f32_3, first: usize, second: usize, third: usize): f32_3 {
+    var result: f32_3;
+    var input = bits(f32*, &value);
+    var output = bits(f32*, &result);
+    output[0] = input[first];
+    output[1] = input[second];
+    output[2] = input[third];
+    return result;
+}
+fn lanes3_swizzle4(value: f32_3, first: usize, second: usize, third: usize, fourth: usize): f32_4 {
+    var result: f32_4;
+    var input = bits(f32*, &value);
+    var output = bits(f32*, &result);
+    output[0] = input[first];
+    output[1] = input[second];
+    output[2] = input[third];
+    output[3] = input[fourth];
+    return result;
+}
+fn lanes3_swizzle2_store(target: f32_3*, value: f32_2, first: usize, second: usize): void {
+    var input = bits(f32*, &value);
+    var output = bits(f32*, target);
+    output[first] = input[0];
+    output[second] = input[1];
+}
+fn lanes3_swizzle3_store(target: f32_3*, value: f32_3, first: usize, second: usize, third: usize): void {
+    var input = bits(f32*, &value);
+    var output = bits(f32*, target);
+    output[first] = input[0];
+    output[second] = input[1];
+    output[third] = input[2];
+}
+fn lanes4_swizzle2(value: f32_4, first: usize, second: usize): f32_2 {
+    var result: f32_2;
+    var input = bits(f32*, &value);
+    var output = bits(f32*, &result);
+    output[0] = input[first];
+    output[1] = input[second];
+    return result;
+}
+fn lanes4_swizzle3(value: f32_4, first: usize, second: usize, third: usize): f32_3 {
+    var result: f32_3;
+    var input = bits(f32*, &value);
+    var output = bits(f32*, &result);
+    output[0] = input[first];
+    output[1] = input[second];
+    output[2] = input[third];
+    return result;
+}
+fn lanes4_swizzle4(value: f32_4, first: usize, second: usize, third: usize, fourth: usize): f32_4 {
+    var result: f32_4;
+    var input = bits(f32*, &value);
+    var output = bits(f32*, &result);
+    output[0] = input[first];
+    output[1] = input[second];
+    output[2] = input[third];
+    output[3] = input[fourth];
+    return result;
+}
+fn lanes4_swizzle2_store(target: f32_4*, value: f32_2, first: usize, second: usize): void {
+    var input = bits(f32*, &value);
+    var output = bits(f32*, target);
+    output[first] = input[0];
+    output[second] = input[1];
+}
+fn lanes4_swizzle3_store(target: f32_4*, value: f32_3, first: usize, second: usize, third: usize): void {
+    var input = bits(f32*, &value);
+    var output = bits(f32*, target);
+    output[first] = input[0];
+    output[second] = input[1];
+    output[third] = input[2];
+}
+fn lanes4_swizzle4_store(target: f32_4*, value: f32_4, first: usize, second: usize, third: usize, fourth: usize): void {
+    var input = bits(f32*, &value);
+    var output = bits(f32*, target);
+    output[first] = input[0];
+    output[second] = input[1];
+    output[third] = input[2];
+    output[fourth] = input[3];
+}

@@ -284,7 +284,9 @@ destination lanes for assignment. Evaluate the destination once and snapshot the
 right side before overlapping writes (`v.xy = v.yx`). Diagnose out-of-range lanes
 and duplicate writable selectors. Longer vectors still need ordinary indexed
 lane operations; four-letter aliases must not become a language-wide lane limit.
-These spellings are proposals, not accepted syntax today.
+Implemented on 2026-12-13 for vector-like structs through named library
+functions (see [Vector lanes and swizzles](tower.md#vector-lanes-and-swizzles));
+mask vectors and GPU lowering of the library functions remain open.
 
 Attach vector element/count/type identity and operations to the existing ECS
 entities; use the same checking, interpreter, formatter and backend inputs.

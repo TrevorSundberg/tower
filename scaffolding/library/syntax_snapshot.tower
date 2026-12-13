@@ -16,16 +16,22 @@ struct SyntaxSnapshot {
     count: usize;
 }
 
+// Each field is stored directly: a struct literal would build a temporary
+// and copy it, which costs evaluation steps on every record.
 fn syntax_snapshot_into(node: SyntaxSnapshot*, h: syntax()): void {
     var count = syntax_info(h).child_count;
-    *node = {
-        handle: h, name: syntax_info(h).name, rule: syntax_info(h).rule, text: null,
-        start: syntax_info(h).source_start, end: syntax_info(h).source_end, children: null, count: count
-    };
+    node.handle = h;
+    node.name = syntax_info(h).name;
+    node.rule = syntax_info(h).rule;
+    node.start = syntax_info(h).source_start;
+    node.end = syntax_info(h).source_end;
+    node.count = count;
+    node.children = null;
     if count == 0 {
         node.text = syntax_info(h).text;
         return;
     }
+    node.text = null;
     node.children = alloc(SyntaxSnapshot, count);
     for (var i = 0 .. count) { syntax_snapshot_into(&node.children[i], h[i]); }
 }

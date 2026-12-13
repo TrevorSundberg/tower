@@ -1,0 +1,38 @@
+import tower;
+import .library.float_vectors;
+
+// An operator on a struct calls a function named after the type, as a method
+// does: `a + b` on Point calls Point_add(a, b). C++'s operator+, Rust's Add
+// and Python's __add__ let a type define operators the same way.
+struct Point { x: i32; y: i32; }
+fn Point_add(left: Point, right: Point): Point { return {x: left.x + right.x, y: left.y + right.y}; }
+fn Point_subtract(left: Point, right: Point): Point { return {x: left.x - right.x, y: left.y - right.y}; }
+// A right operand of another type calls Point_multiply_scalar, whose second
+// parameter supplies its type, so a point scales by an integer.
+fn Point_multiply_scalar(value: Point, scale: i32): Point { return {x: value.x * scale, y: value.y * scale}; }
+// `a != b` is `!Point_equal(a, b)`.
+fn Point_equal(left: Point, right: Point): bool { return left.x == right.x && left.y == right.y; }
+
+var a: Point = {x: 1, y: 2};
+var b: Point = {x: 10, y: 20};
+var sum = a + b;
+print(sum.y);
+var scaled: Point = (b - a) * 3;
+print(scaled.x);
+print(a == a);
+print(a != b);
+
+fn path_length(start: Point, end: Point): i32 {
+    var step = end - start;
+    var back = start + step * 2 - end;
+    return back.x * 100 + back.y;
+}
+print(path_length(a, b));
+
+// The f32 vectors define their operators in library/float_vectors.tower.
+var light: f32_3 = {x: 1.0, y: 0.5, z: 0.25};
+var shade = light * 2.0 - light;
+print(shade.y);
+var color: f32_4 = {r: 0.5, g: 0.5, b: 0.5, a: 1.0};
+print((color + color).r);
+print(color == color * 1.0);

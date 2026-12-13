@@ -312,6 +312,14 @@ fn sem_declaration_builtin_projection(c: SemanticContext*, node: void*, builtin:
     return type;
 }
 
+// An expression whose operator a type may define, such as `a + b` or `-a`.
+fn sem_declaration_operator(c: SemanticContext*, node: void*): bool {
+    if !sem_is(node, "TowerExpression") || sem_member(node, "condition") != null || sem_member(node, "right") == null { return false; }
+    var left = sem_member(node, "left");
+    if left == null { return sem_equal(sem_surface_operator(c, node, null), "-"); }
+    return sem_operator_text_function(sem_surface_operator(c, node, left)) != null;
+}
+
 fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, layout: void**, depth: usize): FoundationType* {
     if node == null || depth > SemanticProjectionDepthLimit { return null; }
     node = sem_surface_unwrap(node);
@@ -320,6 +328,70 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
     }
     if sem_is(node, "CoreSyntaxCapture") { return sem_explicit_capture_type(c, node); }
     if sem_is(node, "CoreSyntaxOperand") { return sem_syntax_operand_type(c, node); }
+    if sem_declaration_operator(c, node) && sem_member(node, "left") == null {
+        var operand = sem_declaration_location(c, sem_member(node, "right"), waiting, layout, depth + 1);
+        if operand == null { return null; }
+        var function = sem_operator_lookup(c, node, operand, "negate");
+        if !sem_ok(c) || function == null { return null; }
+        var query = sem_declaration_query(c, function);
+        if query != 0 && work_task(&c.queries, query).state != WorkState.Succeeded {
+            *waiting = query;
+            return null;
+        }
+        return &sem_get(function).type;
+    }
+    if sem_declaration_operator(c, node) {
+        // An operator on a struct calls the type's operator function; its
+        // signature must be ready before the expression is checked.
+        var left = sem_declaration_location(c, sem_member(node, "left"), waiting, layout, depth + 1);
+        if *waiting != 0 || *layout != null { return null; }
+        var operation = sem_surface_operator(c, node, sem_member(node, "left"));
+        if (left == null || left.scalar != SStruct || left.pointers != 0) && sem_equal(operation, "*") {
+            // `2.0 * v` calls T_scalar_multiply(2.0, v).
+            var vector = sem_declaration_location(c, sem_member(node, "right"), waiting, layout, depth + 1);
+            if vector == null { return null; }
+            var product = sem_operator_lookup(c, node, vector, "scalar_multiply");
+            if !sem_ok(c) || product == null { return null; }
+            var product_query = sem_declaration_query(c, product);
+            if product_query != 0 && work_task(&c.queries, product_query).state != WorkState.Succeeded {
+                *waiting = product_query;
+                return null;
+            }
+            return &sem_get(product).type;
+        }
+        if left == null { return null; }
+        var suffix = sem_operator_text_function(operation);
+        var equality = sem_equal(operation, "==") || sem_equal(operation, "!=");
+        // The right operand selects T_op or T_op_scalar. When its type is not
+        // projected yet, wait for both, so either is ready for checking.
+        var right = sem_member(node, "right");
+        var same = equality;
+        var scalar = !equality && sem_literal(c, right);
+        if !same && !scalar {
+            var right_type = sem_declaration_location(c, right, waiting, layout, depth + 1);
+            if *waiting != 0 || *layout != null { return null; }
+            if right_type != null {
+                same = right_type.scalar == SStruct && right_type.pointers == 0;
+                scalar = !same;
+            }
+        }
+        var result: FoundationType* = null;
+        for (var pass: usize = 0; pass < 2; pass++) {
+            if pass == 0 && scalar || pass == 1 && same { continue; }
+            var function = sem_operator_lookup(c, node, left, pass == 0 ? suffix : sem_cat(c, suffix, "_scalar"));
+            if !sem_ok(c) { return null; }
+            if function == null { continue; }
+            var query = sem_declaration_query(c, function);
+            if query != 0 && work_task(&c.queries, query).state != WorkState.Succeeded {
+                *waiting = query;
+                return null;
+            }
+            result = result ?? &sem_get(function).type;
+        }
+        if result == null { return null; }
+        if equality { return sem_type_new(c, SBool, 0, null); }
+        return result;
+    }
     if sem_is(node, "TowerExpression") && sem_member(node, "condition") != null {
         var left = sem_declaration_location(c, sem_member(node, "body"), waiting, layout, depth + 1);
         if left == null { return null; }
@@ -448,7 +520,26 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
         if sem_equal(name, sem_name(field)) { return &field.type; }
         index++;
     }
-    return null;
+    // A lane alias reads a field; a swizzle calls T_swizzleN, whose
+    // signature must be ready before the expression is checked.
+    var lane = sem_lane_alias(c, type.record, name);
+    if lane != null { return &sem_get(lane).type; }
+    var length = sem_lane_count(c, type.record) == 0 ? 0 : sem_length(name);
+    if length < 2 || length > 4 { return null; }
+    for (var i = 0 .. length) {
+        if sem_lane_index(name[i]) >= sem_lane_count(c, type.record) { return null; }
+    }
+    var value_type = sem_type_copy(c, type);
+    if !sem_ok(c) { return default; }
+    value_type.pointers = 0;
+    var function = sem_operator_lookup(c, node, value_type, length == 2 ? "swizzle2" : length == 3 ? "swizzle3" : "swizzle4");
+    if !sem_ok(c) || function == null { return null; }
+    var signature = sem_declaration_query(c, function);
+    if signature != 0 && work_task(&c.queries, signature).state != WorkState.Succeeded {
+        *waiting = signature;
+        return null;
+    }
+    return &sem_get(function).type;
 }
 
 // A qualified type reads the declaration in the imported module. Its base
@@ -643,7 +734,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             }
             continue;
         }
-        if !type && (sem_is(node, "CoreLocation") || sem_is(node, "TowerNullAccess")) {
+        if !type && (sem_is(node, "CoreLocation") || sem_is(node, "TowerNullAccess") || sem_declaration_operator(c, node)) {
             sem_declaration_location(c, node, &waiting, layout, 0);
         }
         var index: usize = 0;

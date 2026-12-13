@@ -1,0 +1,7 @@
+import tower;
+
+print(123);
+struct Pair { a: i32; b: i32; }
+fn Pair_add(left: i32, right: Pair): Pair { return right; }
+var p: Pair = {a: 1, b: 2};
+var q = p + p;

@@ -222380,3 +222380,123 @@ timings are under qualification-print-interaction-e230. A four-second sample
 after the build drained still showed 61 percent utilization on CPU 1. The
 next attempt allows the scheduler to use all 32 physical cores under the
 machine's same 15.36-CPU quota, 14 build jobs and six browser workers.
+### Compile-time limits report
+
+Measured on 2026-12-13 for plan step 10, with the pin of that day and a
+stage that snapshots a flat `[0 1 2 ...]` capture
+(`comptime(syntax_snapshot(captured))`). Bisection to 50 items:
+
+| Builder | Largest flat list | Steps per record |
+| --- | --- | --- |
+| struct literal | 5,750-5,781 items | about 87 |
+| direct field stores | 5,937-5,968 items | about 84 |
+| no `syntax_info` reads (experiment) | 6,640-6,776 items | about 74 |
+| direct stores, nested by ten | 4,808-4,960 items | linear |
+
+The fuel is 1,000,000 steps (`EvaluationFuel`). The five property queries
+take about 12% of a record. The struct literal's temporary takes about 3%,
+and library/syntax_snapshot.tower now stores fields directly. `syntax_info(h)`
+is not a value in the grammar (only `syntax_info(h).name` and the like), so
+the library cannot read it once per record. Nesting does not change the
+per-record cost, so `h[i]` is not quadratic.
+
+Proposed, not implemented: a compiler-provided snapshot copy, which would
+remove the interpreted per-record work, or a higher limit (the owner's
+call). Static-data storage limits are backend work.
+
+### Operators on structs by named functions
+
+Implemented on 2026-12-13 for plan step 9. A binary operator whose left
+operand is a struct calls `T_add`, `T_subtract`, `T_multiply`, `T_divide`,
+`T_remainder` or `T_equal`, found as methods are: in the type's module, then
+in scope, under the generic definition's name for a generic type. A right
+operand that is a literal or a non-struct selects `T_op_scalar`; `!=` is the
+negated `T_equal`.
+
+The changes:
+
+- **Checker:** `sem_operator_call` in semantic_expressions turns the KBinary
+  into a KCall in place. Equality keeps a KBinary comparing the call with
+  true. The lookup and naming live beside the method rules in
+  semantic_values.
+- **Declaration phase:** body workers see finished signatures, but a module
+  global's initializer can be checked before the operator function's
+  signature. Without waiting, `var c = a + a;` at module scope with one job
+  read an unfinished signature and typed `c` wrongly ("Field access requires
+  a struct"). `sem_declaration_location` now projects operator expressions,
+  waiting for `T_op` and/or `T_op_scalar` as it waits for a called
+  function. `sem_declaration_waiting` asks about binary operators as it does
+  about calls.
+- **Library:** library/float_vectors.tower declares lane-wise add, subtract,
+  multiply and divide, `_scalar` multiply and divide by f32, and exact equal
+  for f32_2, f32_3 and f32_4.
+
+Evidence:
+
+- **Fixture:** tests/operator_functions.tower (Point arithmetic, scaling,
+  equality, nested expressions in a function body, f32_3 and f32_4) gives
+  the same output in both interpreters at 1 and 4 jobs, natively, and after
+  formatting.
+- **Rejections:** operator_missing and operator_signature are new.
+- **Frozen oracle:** of tests/cpu_vector_oracle, compiled against a copy
+  with relative imports, add, add2, subtract, multiply, divide, scale3 and
+  scale_right now print 1 after their lane-bit assertions, where the pin
+  rejected them. wrong_width and lookalike are rejected as "Expected
+  lanes4(f32), got lanes3(f32)" and "... got Lookalike". negate,
+  scale_left and the swizzle cases (aliases, read, overlap, write_effects,
+  duplicate_destination, out_of_range_destination) still fail as before:
+  unary operators, scalar-left multiplication and swizzles are the next
+  work.
+
+### Unary minus, scalar products, lane aliases and swizzles
+
+Implemented on 2026-12-13 for plan step 9, after struct operators. All
+follow the named-function rule:
+
+- **Unary minus:** `-v` on a struct calls `T_negate(v)`.
+- **Scalar on the left:** `s * v` calls `T_scalar_multiply(s, v)`, keeping
+  source order (the oracle's scale_left trace requires the scalar first).
+  The checker examines both operands only when they are literals, names,
+  fields, elements, calls or loads. The tiny program and the operators
+  fixture cost the same within 0.01%.
+- **Vector-like structs:** two to four fields of one scalar type named
+  x, y, z, w or r, g, b, a in order. A one-letter selector of the other
+  naming binds the field at its position (`sem_lane_alias`), renamed to the
+  real field so Foundation round-trips.
+- **Swizzle reads:** two to four letters call `T_swizzleK(v, lanes...)`;
+  the receiver is the first argument, so it is evaluated once.
+- **Swizzle writes:** `T_swizzleK_store(&v, value, lanes...)` is
+  intercepted before the ordinary assignment. The destination is evaluated
+  before the right side, which is a whole value, so `v.xy = v.yx` reads
+  both lanes first.
+- **Diagnostics:** duplicate destination lanes and lanes past the width.
+- **Declaration phase:** `sem_declaration_location` projects negation,
+  scalar products and swizzles and waits for their functions, as for binary
+  operators, so module globals type correctly with one job.
+- **Library:** library/float_vectors.tower declares negate,
+  scalar_multiply, the nine swizzle reads and the six stores for f32_2,
+  f32_3 and f32_4.
+
+Evidence:
+
+- **Fixture:** tests/vector_lanes.tower (aliases, reads, overlapping
+  writes, a user Cell struct) gives the same output in both interpreters
+  at 1 and 4 jobs and natively.
+- **Rejections:** lanes_duplicate, lanes_range and negate_missing are new.
+- **Frozen CPU vector oracle**, compiled against a copy with relative
+  imports:
+  - all 14 positive cases print 1 after their lane-bit and effect-order
+    assertions in both interpreters (control, add, add2, aliases, divide,
+    multiply, negate, overlap, read, scale3, scale_left, scale_right,
+    subtract, write_effects);
+  - read, write_effects, overlap and aliases also pass at 4 jobs and
+    natively;
+  - the four invalid programs are rejected for their intended reasons:
+    wrong_width "Expected lanes4(f32), got lanes3(f32)", lookalike "...
+    got Lookalike", duplicate_destination "A swizzle destination writes
+    each lane once; 'xx' repeats one", and out_of_range_destination "Lane
+    'z' is outside lanes2(f32), which has two lanes".
+
+Not done: mask vectors, `select`/`any`/`all`, GPU lowering of the
+library functions (rendering owns shader adoption), and scalar-left forms
+of operators other than `*`.

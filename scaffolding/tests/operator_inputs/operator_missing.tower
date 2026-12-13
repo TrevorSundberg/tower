@@ -1,0 +1,6 @@
+import tower;
+
+print(123);
+struct Pair { a: i32; b: i32; }
+var p: Pair = {a: 1, b: 2};
+var q = p + p;
