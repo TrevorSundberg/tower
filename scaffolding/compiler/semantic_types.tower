@@ -704,7 +704,7 @@ fn sem_array_length_value(c: SemanticContext*, node: void*, element: FoundationT
         sem_fail(c, node, "An array cannot have void elements");
         return 0;
     }
-    return convert(usize, length);
+    return length;
 }
 
 // Canonical identity publication is coordinator-owned. Worker receipts carry
@@ -1069,7 +1069,7 @@ fn sem_function_reference(c: SemanticContext*, source: void*, name: void*): bool
     if sem_value_binding(c, name) != null { return false; }
     var function = sem_resolve(c, c.functions, name, sem_identifier(c, name));
     if function == null { return false; }
-    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    sem_query_input(c, function, SemanticQuery.Declaration);
     var definition = sem_get(function);
     var value = sem_node_result(c, source, KFunctionReference);
     if value == null { return true; }
@@ -1123,7 +1123,7 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
         step4 = step6;
     }
     if step4 {
-        sem_query_input(c, n, convert(u32, SemanticQuery.Declaration));
+        sem_query_input(c, n, SemanticQuery.Declaration);
         return sem_ok(c);
     }
     if state.number == 1 {

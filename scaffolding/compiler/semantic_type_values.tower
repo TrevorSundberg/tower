@@ -50,7 +50,7 @@ fn sem_type_value_prepared(c: SemanticContext*, node: void*): void* {
     if result == null || !result.integer_argument || result.integer_evaluation == null { return null; }
     var evaluation = result.integer_evaluation;
     if !evaluation.ready.ready || evaluation.ready.failed { return null; }
-    sem_query_input(c, node, convert(u32, SemanticQuery.IntegerArgument));
+    sem_query_input(c, node, SemanticQuery.IntegerArgument);
     return evaluation.literal;
 }
 

@@ -91,9 +91,9 @@ fn sem_executable_request(c: SemanticContext*, subject: void*): usize {
     if !sem_query_check(c, subject, id != 0 && work_depend(&c.queries, id, work_find(&c.queries, subject, BodyQuery, 0))) { return 0; }
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     if !sem_query_check(c, subject,
-        work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), body.ordinal, 1, WorkAccessMode.Read)
-        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)
-        && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), id, 1, WorkAccessMode.Write)
+        work_access(&c.queries, id, domain, SemanticAccess.Body, body.ordinal, 1, WorkAccessMode.Read)
+        && work_access(&c.queries, id, domain, SemanticAccess.Layout, 0, maxof(usize), WorkAccessMode.Read)
+        && work_access(&c.queries, id, domain, SemanticAccess.Expression, id, 1, WorkAccessMode.Write)
         && work_seal(&c.queries, id)) { return 0; }
     sem_executables_begin(c);
     if !sem_ok(c) { return 0; }
@@ -227,9 +227,9 @@ fn sem_executables_pump(c: SemanticContext*): SemanticPumpResult {
         result.ticket = ticket;
         // A late stage can request a function after ordinary lowering. Its
         // canonical operations must be copied once, never lifted a second time.
-        var preparation = work_find(&c.queries, subject, convert(u32, SemanticQuery.AggregatePrepare), 0);
+        var preparation = work_find(&c.queries, subject, SemanticQuery.AggregatePrepare, 0);
         result.prepared = preparation != 0 && work_task(&c.queries, preparation).state == WorkState.Succeeded;
-        var lowering = work_find(&c.queries, subject, convert(u32, SemanticQuery.Lowering), 0);
+        var lowering = work_find(&c.queries, subject, SemanticQuery.Lowering, 0);
         result.lowered = lowering != 0 && work_task(&c.queries, lowering).state == WorkState.Succeeded;
         if (result.prepared && !result.query_reads.push(preparation))
             || (result.lowered && !result.query_reads.push(lowering)) {

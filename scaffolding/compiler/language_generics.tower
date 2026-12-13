@@ -21,109 +21,115 @@ extern fn format_dependent_summary(result: FormatResult*, entity: void*, match_k
 extern fn format_dependent_view(result: FormatResult*, entity: void*, subject: void*, annotation: void*, match_kind: void*, substitutions: FormatSubstitution*): void;
 
 fn language_generic_kind(info: GenericInfo*): u8* {
-    if info.kind == GenericInfoKind.PrimitiveType { return "primitive type constructor"; }
-    if info.kind == GenericInfoKind.Call { return "call"; }
-    if info.kind == GenericInfoKind.Return { return "return"; }
-    if info.kind == GenericInfoKind.Member {
-        return "member access";
-    }
-    if info.kind == GenericInfoKind.Index {
-        return "indexed element";
-    }
-    if info.kind == GenericInfoKind.Binary {
-        return "binary operation";
-    }
-    if info.kind == GenericInfoKind.Value {
-        return "value";
-    }
-    if info.kind == GenericInfoKind.Load {
-        return "pointer dereference";
-    }
-    if info.kind == GenericInfoKind.Assignment {
-        return "assignment";
-    }
-    if info.kind == GenericInfoKind.Function {
-        return "function template";
-    }
-    if info.kind == GenericInfoKind.Constructor {
-        return "type function";
-    }
-    if info.kind == GenericInfoKind.TypeParameter {
-        return "type parameter";
-    }
-    if info.kind == GenericInfoKind.ConstantParameter {
-        return "compile-time parameter";
-    }
-    if info.kind == GenericInfoKind.Parameter {
-        return "parameter";
-    }
-    if info.kind == GenericInfoKind.Structure {
-        return "struct type";
-    }
-    if info.kind == GenericInfoKind.Field {
-        return "field";
-    }
-    if info.kind == GenericInfoKind.Variable {
-        return "local variable";
-    }
-    if info.kind == GenericInfoKind.TypeExpression {
-        return "type";
+    match info.kind {
+        GenericInfoKind.PrimitiveType => { return "primitive type constructor"; }
+        GenericInfoKind.Call => { return "call"; }
+        GenericInfoKind.Return => { return "return"; }
+        GenericInfoKind.Member => {
+            return "member access";
+        }
+        GenericInfoKind.Index => {
+            return "indexed element";
+        }
+        GenericInfoKind.Binary => {
+            return "binary operation";
+        }
+        GenericInfoKind.Value => {
+            return "value";
+        }
+        GenericInfoKind.Load => {
+            return "pointer dereference";
+        }
+        GenericInfoKind.Assignment => {
+            return "assignment";
+        }
+        GenericInfoKind.Function => {
+            return "function template";
+        }
+        GenericInfoKind.Constructor => {
+            return "type function";
+        }
+        GenericInfoKind.TypeParameter => {
+            return "type parameter";
+        }
+        GenericInfoKind.ConstantParameter => {
+            return "compile-time parameter";
+        }
+        GenericInfoKind.Parameter => {
+            return "parameter";
+        }
+        GenericInfoKind.Structure => {
+            return "struct type";
+        }
+        GenericInfoKind.Field => {
+            return "field";
+        }
+        GenericInfoKind.Variable => {
+            return "local variable";
+        }
+        GenericInfoKind.TypeExpression => {
+            return "type";
+        }
+        _ => {}
     }
     return "";
 }
 
 fn language_generic_description(info: GenericInfo*): u8* {
-    if info.kind == GenericInfoKind.Call { return "Calls this function with the supplied arguments."; }
-    if info.kind == GenericInfoKind.PrimitiveType {
-        return "Constructs a type from an explicit representation. Its arguments are evaluated during compilation.";
-    }
-    if info.kind == GenericInfoKind.Member {
-        return "Accesses a named field. Its type is not yet known for this template.";
-    }
-    if info.kind == GenericInfoKind.Index {
-        return "Selects one element using its index. The first element has index zero.";
-    }
-    if info.kind == GenericInfoKind.Binary {
-        if info.resolved == null {
-            return "A valid result type has not been established for this expression.";
+    match info.kind {
+        GenericInfoKind.Call => { return "Calls this function with the supplied arguments."; }
+        GenericInfoKind.PrimitiveType => {
+            return "Constructs a type from an explicit representation. Its arguments are evaluated during compilation.";
         }
-        return "Uses the two operands to compute a new value.";
-    }
-    if info.kind == GenericInfoKind.Value {
-        return "A value used by this expression.";
-    }
-    if info.kind == GenericInfoKind.Load {
-        return "A pointer holds a memory address. This reads the value stored at that address.";
-    }
-    if info.kind == GenericInfoKind.Assignment {
-        return "Changes the value on the left to the value on the right. The previous value is overwritten.";
-    }
-    if info.kind == GenericInfoKind.Function {
-        return "Reusable code that accepts types as inputs. Each set of type arguments is checked separately; the remaining parameters receive values when the function runs.";
-    }
-    if info.kind == GenericInfoKind.Constructor {
-        return "Runs during compilation to produce a type. Its arguments choose the types and sizes used in the result.";
-    }
-    if info.kind == GenericInfoKind.TypeParameter {
-        return "A type you supply when calling this function. Uses of this name refer to that supplied type.";
-    }
-    if info.kind == GenericInfoKind.ConstantParameter {
-        return "A value supplied during compilation. It can determine the shape or size of the resulting type.";
-    }
-    if info.kind == GenericInfoKind.Parameter {
-        return "A named input to the function. Each call supplies a value; its type can depend on the type arguments.";
-    }
-    if info.kind == GenericInfoKind.Structure {
-        return "Groups named fields into a type. The field types and memory layout are determined for each set of arguments.";
-    }
-    if info.kind == GenericInfoKind.Field {
-        return "A named part of this struct. Each value of the struct has its own copy of the field.";
-    }
-    if info.kind == GenericInfoKind.Variable {
-        return "A named place to store a value. You can read it or change it later by assigning a new value.";
-    }
-    if info.kind == GenericInfoKind.Return {
-        return "Ends this function and gives its result back to the code that called it.";
+        GenericInfoKind.Member => {
+            return "Accesses a named field. Its type is not yet known for this template.";
+        }
+        GenericInfoKind.Index => {
+            return "Selects one element using its index. The first element has index zero.";
+        }
+        GenericInfoKind.Binary => {
+            if info.resolved == null {
+                return "A valid result type has not been established for this expression.";
+            }
+            return "Uses the two operands to compute a new value.";
+        }
+        GenericInfoKind.Value => {
+            return "A value used by this expression.";
+        }
+        GenericInfoKind.Load => {
+            return "A pointer holds a memory address. This reads the value stored at that address.";
+        }
+        GenericInfoKind.Assignment => {
+            return "Changes the value on the left to the value on the right. The previous value is overwritten.";
+        }
+        GenericInfoKind.Function => {
+            return "Reusable code that accepts types as inputs. Each set of type arguments is checked separately; the remaining parameters receive values when the function runs.";
+        }
+        GenericInfoKind.Constructor => {
+            return "Runs during compilation to produce a type. Its arguments choose the types and sizes used in the result.";
+        }
+        GenericInfoKind.TypeParameter => {
+            return "A type you supply when calling this function. Uses of this name refer to that supplied type.";
+        }
+        GenericInfoKind.ConstantParameter => {
+            return "A value supplied during compilation. It can determine the shape or size of the resulting type.";
+        }
+        GenericInfoKind.Parameter => {
+            return "A named input to the function. Each call supplies a value; its type can depend on the type arguments.";
+        }
+        GenericInfoKind.Structure => {
+            return "Groups named fields into a type. The field types and memory layout are determined for each set of arguments.";
+        }
+        GenericInfoKind.Field => {
+            return "A named part of this struct. Each value of the struct has its own copy of the field.";
+        }
+        GenericInfoKind.Variable => {
+            return "A named place to store a value. You can read it or change it later by assigning a new value.";
+        }
+        GenericInfoKind.Return => {
+            return "Ends this function and gives its result back to the code that called it.";
+        }
+        _ => {}
     }
     if info.dependent {
         return "Describes a type using this function's parameters. Supplying the arguments determines the concrete type.";
@@ -133,16 +139,16 @@ fn language_generic_description(info: GenericInfo*): u8* {
 
 // Both dependent previews and checked operations describe the same primitives.
 fn language_type_construction_description(kind: u32): u8* {
-    if kind == convert(u32, TypeConstructionKind.Integer) {
+    if kind == TypeConstructionKind.Integer {
         return "Constructs an integer type. Width is 8, 16, 32 or 64 bits; signedness is 0 for unsigned or 1 for signed. An optional third integer selects the allowed binary arithmetic operations.";
     }
-    if kind == convert(u32, TypeConstructionKind.Floating) {
+    if kind == TypeConstructionKind.Floating {
         return "Constructs a floating-point type with a width of 32 or 64 bits. An optional integer selects the allowed binary arithmetic operations.";
     }
-    if kind == convert(u32, TypeConstructionKind.Pointer) {
+    if kind == TypeConstructionKind.Pointer {
         return "Constructs a raw pointer type for the supplied element type.";
     }
-    if kind == convert(u32, TypeConstructionKind.Array) {
+    if kind == TypeConstructionKind.Array {
         return "Constructs an inline array type from an element type and an element count.";
     }
     return null;
@@ -156,14 +162,14 @@ fn language_generic_present(q: CompletionQuery*, node: void*, candidate: Languag
     if info.kind == GenericInfoKind.PrimitiveType {
         var name = sem_identifier(&q.context, sem_member(info.declaration, "name"));
         if name == "integer_type" {
-            candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Integer));
+            candidate.description = language_type_construction_description(TypeConstructionKind.Integer);
         }
-        if name == "float_type" { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Floating)); }
+        if name == "float_type" { candidate.description = language_type_construction_description(TypeConstructionKind.Floating); }
         if name == "address_type" { candidate.description = "Constructs the target's unsigned address-sized integer type."; }
         if name == "boolean_type" { candidate.description = "Constructs the boolean type, whose values are true and false."; }
         if name == "empty_type" { candidate.description = "Constructs the type with no value, used for functions that return no result."; }
-        if name == "pointer_type" { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Pointer)); }
-        if name == "array_type" { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Array)); }
+        if name == "pointer_type" { candidate.description = language_type_construction_description(TypeConstructionKind.Pointer); }
+        if name == "array_type" { candidate.description = language_type_construction_description(TypeConstructionKind.Array); }
     }
     candidate.structural = false;
 }

@@ -84,7 +84,7 @@ fn sem_known_stage(c: SemanticContext*, node: void*, binding: SemanticKnownBindi
     sem_evaluation_request(c, result);
     if !sem_ok(c) { return; }
     if !work_depend(&c.queries,
-        work_find(&c.queries, subject, convert(u32, SemanticQuery.KnownClone), 0), binding.input_query) {
+        work_find(&c.queries, subject, SemanticQuery.KnownClone, 0), binding.input_query) {
         sem_type_resource(c, node, sem_query_error(c)); return;
     }
     var input = bits(IMValueInput*, entity_component_data(entity_component_get(node, c.value_inputs)));
@@ -150,7 +150,7 @@ export fn sem_known_infer(c: SemanticContext*): void {
     defer { if !sem_ok(c) { sem_query_cancel_failure(c); } }
     // Absence of writes is a whole-program fact. One joined proof query records
     // that prerequisite without a functions-times-bindings dependency cross product.
-    var proof = work_request(&c.queries, c.program.root, convert(u32, SemanticQuery.KnownProof), 0);
+    var proof = work_request(&c.queries, c.program.root, SemanticQuery.KnownProof, 0);
     if !sem_known_query_check(c, c.program.root, proof != 0) { return; }
     var nodes = sem_list(c);
     if !sem_ok(c) { return; }
@@ -226,7 +226,7 @@ export fn sem_known_infer(c: SemanticContext*): void {
     // inputs by releasing only this pointer vector; the deferred owner is empty.
     scans.dispose();
     foreach(var job in &inputs) {
-        var query = work_find(&c.queries, job.subject, convert(u32, SemanticQuery.KnownInputs), 0);
+        var query = work_find(&c.queries, job.subject, SemanticQuery.KnownInputs, 0);
         foreach(var &candidate in &job.candidates) { sem_known_binding(c, candidate.subject).input_query = query; }
     }
     sem_known_jobs_dispose(&inputs);
@@ -244,12 +244,12 @@ export fn sem_known_infer(c: SemanticContext*): void {
     // Lowering consumes this joined receipt, rather than relying on a hidden
     // phase-order rule while inferred expressions still borrow runtime nodes.
     // One shared edge per function avoids a functions-times-captures graph.
-    var snapshot = work_request(&c.queries, c.program.root, convert(u32, SemanticQuery.KnownSnapshot), 0);
+    var snapshot = work_request(&c.queries, c.program.root, SemanticQuery.KnownSnapshot, 0);
     if !sem_known_query_check(c, c.program.root, snapshot != 0 && work_depend(&c.queries, snapshot, proof)) { return; }
     foreach(var job in &c.evaluation_jobs) {
         var evaluation = bits(SemanticEvaluation*, job);
         if !evaluation.inferred { continue; }
-        var clone = work_find(&c.queries, evaluation.subject, convert(u32, SemanticQuery.KnownClone), 0);
+        var clone = work_find(&c.queries, evaluation.subject, SemanticQuery.KnownClone, 0);
         if !sem_known_query_check(c, evaluation.subject, clone != 0 && work_depend(&c.queries, snapshot, clone)) { return; }
     }
     if !sem_known_query_check(c, c.program.root, work_seal(&c.queries, snapshot)) { return; }

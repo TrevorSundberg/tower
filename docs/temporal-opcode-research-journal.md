@@ -222557,3 +222557,45 @@ Evidence:
 - **Rejection:** compare_bool is new.
 
 Not implemented: `<=>` on structs, which keeps its scalar-only rule.
+
+### Adopting match in checker files
+
+Implemented on 2026-12-13, as the sixth batch of plan step 6. A second tool
+(scratchpad adopt_match.py) rewrites two shapes into `match`, when every
+test compares one plain subject (a name or field path) with enum members or
+integer literals, `S == A || S == B` becoming `A | B`:
+
+- **Chains:** `if S == A {...} else if S == B {...} ... else {...}` with at
+  least three arms. The final `else` becomes `_`.
+- **Sequences:** at least three consecutive `if S == K {...}` statements
+  without `else`, each body ending in return, break or continue. They
+  become one match with an empty `_` arm, followed by the code that
+  followed them.
+
+A plain subject reads the same value whether evaluated once or before each
+test, and the sequences' bodies all leave, so the rewrites keep behavior.
+Duplicate patterns are left alone.
+
+Repository-wide, only about 30 such chains exist. The audit's 463 "enum
+if-chains" counted comparisons with enum members, and most checker tests
+compare `var` constants such as `KCall`, which match cannot use as
+patterns. This batch rewrote 10 in language_generics, semantic_body_work,
+semantic_constructor_work, semantic_context, semantic_definitions,
+semantic_evaluation, semantic_generic_info and semantic_generic_values.
+
+Evidence: match lowers to its own comparisons, so the Foundation is not
+expected to be identical. The adopted compiler builds itself, reproduces
+its pin, and passes the interpreter fixtures, rejections and
+fixture_diagnostics. A two-line program costs the same within 0.001%.
+
+The same batch also removes explicit conversions that the compiler now
+inserts. A third tool (scratchpad adopt_widen.py) finds `convert(T, x)` with
+a numeric T and a simple operand (no top-level operator, so precedence
+cannot change). It removes all of a file's candidates, compiles the
+semantics unit, and keeps the removals only if the normalized, sorted
+Foundation is identical to the baseline; otherwise it halves the set and
+retries. Over the semantic, language service and completion files it kept
+215 of 359 removals in 381 compiles. Most are enum members passed to
+integer parameters (`convert(u32, SemanticQuery.Declaration)`) and
+widenings to u64 or usize. The kept set is cumulative, so the final sources
+compile to the baseline Foundation.

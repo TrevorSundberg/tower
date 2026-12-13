@@ -120,7 +120,7 @@ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: 
         return 0;
     }
     // A zero-length allocation still has an address and no readable element.
-    var array = sem_array_intern(c, &element, count == 0 ? 1 : convert(usize, count), result.subject);
+    var array = sem_array_intern(c, &element, count == 0 ? 1 : count, result.subject);
     if array == null { return 0; }
     var declaration = sem_control_node(c, result.subject, KDeclare);
     if declaration == null { return 0; }
@@ -928,7 +928,7 @@ fn sem_staged_tables(c: SemanticContext*): void {
     var counts: vector(usize) = default;
     defer counts.dispose();
     if filled != 0 {
-        var length_digits = sem_syntax_hex_digits(convert(u64, StagedFillRecord));
+        var length_digits = sem_syntax_hex_digits(StagedFillRecord);
         var head = object_digits + offset_digits + length_digits;
         foreach (var job in &c.evaluation_jobs) {
             var result = bits(SemanticEvaluation*, job);

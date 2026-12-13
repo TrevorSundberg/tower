@@ -139,7 +139,7 @@ fn sem_constructor_prepared(c: SemanticContext*, node: void*): FoundationType* {
         && sem_child_count(node) == 1 { node = sem_surface_unwrap(sem_child(node, 0)); }
     var result = bits(SemanticConstructor*, entity_component_data(entity_component_get(node, c.type_constructors)));
     if result == null || result.phase != SemanticConstructorPhase.Ready { return null; }
-    sem_query_input(c, node, convert(u32, SemanticQuery.TypeConstruction));
+    sem_query_input(c, node, SemanticQuery.TypeConstruction);
     return &result.type;
 }
 
@@ -331,180 +331,183 @@ fn sem_constructor_instance(c: SemanticContext*, call: SemanticDeclaration*): Se
 fn sem_constructor_step(c: SemanticContext*, result: SemanticDeclaration*): bool {
     if !sem_ok(c) { return false; }
     var work = result.constructor;
-    if work.phase == SemanticConstructorPhase.Parameters {
-        var parameters = sem_collect(c, sem_member(work.definition, "params"), "CoreParameter");
-        if !sem_ok(c) { return false; }
-        work.phase = SemanticConstructorPhase.Call;
-        for (var i = 0 .. parameters.length) {
-            if generic_type_parameter(c.generics, work.definition, i) { continue; }
-            var type = sem_type(c, sem_member(parameters.data[i], "type"));
+    match work.phase {
+        SemanticConstructorPhase.Parameters => {
+            var parameters = sem_collect(c, sem_member(work.definition, "params"), "CoreParameter");
             if !sem_ok(c) { return false; }
-            if !sem_numeric_parameter(type) {
-                work.definition = null;
-                work.phase = SemanticConstructorPhase.Execute;
-                break;
+            work.phase = SemanticConstructorPhase.Call;
+            for (var i = 0 .. parameters.length) {
+                if generic_type_parameter(c.generics, work.definition, i) { continue; }
+                var type = sem_type(c, sem_member(parameters.data[i], "type"));
+                if !sem_ok(c) { return false; }
+                if !sem_numeric_parameter(type) {
+                    work.definition = null;
+                    work.phase = SemanticConstructorPhase.Execute;
+                    break;
+                }
             }
+            result.calls_scanned = false;
+            result.call_index = 0;
+            result.type_frontier = 0;
+            result.calls.length = 0;
+            return true;
         }
-        result.calls_scanned = false;
-        result.call_index = 0;
-        result.type_frontier = 0;
-        result.calls.length = 0;
-        return true;
-    }
-    if work.phase == SemanticConstructorPhase.Call {
-        if work.definition == null && sem_type_identity_call(c, result.subject) {
-            var type = sem_type_call(c, result.subject);
-            result.checked = sem_ok(c) && type != null;
-            if result.checked {
-                work.type = *type;
-                work.phase = SemanticConstructorPhase.Ready;
+        SemanticConstructorPhase.Call => {
+            if work.definition == null && sem_type_identity_call(c, result.subject) {
+                var type = sem_type_call(c, result.subject);
+                result.checked = sem_ok(c) && type != null;
+                if result.checked {
+                    work.type = *type;
+                    work.phase = SemanticConstructorPhase.Ready;
+                }
+                return false;
             }
-            return false;
-        }
-        var primitive = sem_type_primitive(c, result.subject, sem_identifier(c, sem_member(result.subject, "name")));
-        if !sem_ok(c) { return default; }
-        if primitive != null {
-            work.type = *primitive;
-            work.phase = SemanticConstructorPhase.Ready;
-            result.checked = sem_ok(c);
-            return false;
-        }
-        if work.definition == null {
-            var name = sem_member(result.subject, "name");
-            var spelling = sem_identifier(c, name);
+            var primitive = sem_type_primitive(c, result.subject, sem_identifier(c, sem_member(result.subject, "name")));
             if !sem_ok(c) { return default; }
-            if sem_resolve(c, c.functions, name, spelling) != null || sem_resolve(c, c.templates, name, spelling) != null {
-                work.phase = SemanticConstructorPhase.Execute;
-                result.calls_scanned = false;
-                result.call_index = 0;
-                result.type_frontier = 0;
-                result.calls.length = 0;
-                return true;
-            }
-        }
-        if work.instance == null {
-            work.arguments = sem_constructor_arguments(c, result.subject, work.definition);
-            if !sem_ok(c) { return false; }
-            var resource_error = WorkBudgetError.None;
-            work.instance = generic_instantiate_deferred_result(c.generics, work.definition, result.subject,
-                work.arguments.data, work.arguments.length, &resource_error);
-            if resource_error != WorkBudgetError.None {
-                sem_resource_record(c.program, resource_error, sem_offset(c, result.subject));
+            if primitive != null {
+                work.type = *primitive;
+                work.phase = SemanticConstructorPhase.Ready;
+                result.checked = sem_ok(c);
                 return false;
             }
-            if !sem_generic_ok(c, result.subject) || work.instance == null { return false; }
-            var scratch_entry42 = sem_state(c, c.source_bases, work.instance);
-            if scratch_entry42 == null { return default; }
-            scratch_entry42.number = sem_source_base(c, work.definition);
-        }
-        // Structural statement checking can have reached this instance first.
-        // Its retained failure predates query registration; discovery must not
-        // overwrite it with an empty diagnostic or reuse its partial identity.
-        var prior = sem_declaration_state_result(c, work.instance);
-        if prior == null { return false; }
-        if prior.query == 0 && sem_declaration_restore_error(c, prior) { return false; }
-        var instance = sem_constructor_instance(c, result);
-        if instance == null { return false; }
-        sem_declaration_discover(c);
-        if !sem_ok(c) { return false; }
-        if instance == null || instance.query == 0 {
-            sem_resource_record(c.program, sem_query_error(c), sem_offset(c, result.subject));
-            return false;
-        }
-        if sem_declaration_input(c, result, instance.query)
-            || work_task(&c.queries, instance.query).state != WorkState.Succeeded {
-            result.waiting = instance.query;
-            return false;
-        }
-        work.type = instance.constructor.type;
-        work.phase = SemanticConstructorPhase.Ready;
-        result.checked = true;
-        return false;
-    }
-    if work.phase == SemanticConstructorPhase.Clone {
-        if generic_body_pending(c.generics, work.instance) {
-            var copy = sem_generic_body_request(c, work.instance, 0);
-            if !sem_ok(c) { return false; }
-            if copy == null || copy.query == 0 {
-                sem_resource_record(c.program, sem_query_error(c), sem_offset(c, result.subject));
-                return false;
+            if work.definition == null {
+                var name = sem_member(result.subject, "name");
+                var spelling = sem_identifier(c, name);
+                if !sem_ok(c) { return default; }
+                if sem_resolve(c, c.functions, name, spelling) != null || sem_resolve(c, c.templates, name, spelling) != null {
+                    work.phase = SemanticConstructorPhase.Execute;
+                    result.calls_scanned = false;
+                    result.call_index = 0;
+                    result.type_frontier = 0;
+                    result.calls.length = 0;
+                    return true;
+                }
             }
-            result.waiting = copy.query;
-            return false;
-        }
-        work.syntax = generic_type_result(c.generics, work.instance);
-        if !sem_generic_ok(c, work.instance) || work.syntax == null { return false; }
-        var scratch_entry81 = sem_state(c, c.source_bases, work.syntax);
-        if scratch_entry81 == null { return default; }
-        scratch_entry81.number = sem_source_base(c, work.definition);
-        if sem_is(work.syntax, "CoreStruct") {
-            sem_type_header(c, work.syntax, sem_instance_name(c, work.definition, work.arguments));
-            if !sem_ok(c) { return false; }
-            work.type = sem_get(work.syntax).type;
-            work.phase = SemanticConstructorPhase.Ready;
-            var scratch_entry87 = sem_state(c, c.type_results, work.instance);
-            if scratch_entry87 == null { return default; }
-            scratch_entry87.value = bits(void*, &work.type);
-            if !sem_push_checked(c, &c.generated, work.syntax) { return default; }
-            sem_declaration_add(c, work.syntax);
+            if work.instance == null {
+                work.arguments = sem_constructor_arguments(c, result.subject, work.definition);
+                if !sem_ok(c) { return false; }
+                var resource_error = WorkBudgetError.None;
+                work.instance = generic_instantiate_deferred_result(c.generics, work.definition, result.subject,
+                    work.arguments.data, work.arguments.length, &resource_error);
+                if resource_error != WorkBudgetError.None {
+                    sem_resource_record(c.program, resource_error, sem_offset(c, result.subject));
+                    return false;
+                }
+                if !sem_generic_ok(c, result.subject) || work.instance == null { return false; }
+                var scratch_entry42 = sem_state(c, c.source_bases, work.instance);
+                if scratch_entry42 == null { return default; }
+                scratch_entry42.number = sem_source_base(c, work.definition);
+            }
+            // Structural statement checking can have reached this instance first.
+            // Its retained failure predates query registration; discovery must not
+            // overwrite it with an empty diagnostic or reuse its partial identity.
+            var prior = sem_declaration_state_result(c, work.instance);
+            if prior == null { return false; }
+            if prior.query == 0 && sem_declaration_restore_error(c, prior) { return false; }
+            var instance = sem_constructor_instance(c, result);
+            if instance == null { return false; }
             sem_declaration_discover(c);
             if !sem_ok(c) { return false; }
-            if !work_demand(&c.queries, sem_declaration_query(c, work.syntax)) {
+            if instance == null || instance.query == 0 {
                 sem_resource_record(c.program, sem_query_error(c), sem_offset(c, result.subject));
                 return false;
             }
+            if sem_declaration_input(c, result, instance.query)
+                || work_task(&c.queries, instance.query).state != WorkState.Succeeded {
+                result.waiting = instance.query;
+                return false;
+            }
+            work.type = instance.constructor.type;
+            work.phase = SemanticConstructorPhase.Ready;
             result.checked = true;
             return false;
         }
-        work.phase = SemanticConstructorPhase.Alias;
-        result.calls_scanned = false;
-        result.call_index = 0;
-        result.type_frontier = 0;
-        result.calls.length = 0;
-        return true;
-    }
-    if work.phase == SemanticConstructorPhase.Alias {
-        var type = sem_type(c, work.syntax);
-        if !sem_ok(c) { return false; }
-        work.type = *type;
-        result.checked = sem_ok(c);
-        return false;
-    }
-    if work.phase == SemanticConstructorPhase.Execute {
-        if work.evaluation == null {
-            var previous = c.integer_arguments;
-            c.integer_arguments = true;
-            defer { c.integer_arguments = previous; }
-            sem_executables_begin(c);
-            if !sem_ok(c) { return false; }
-            sem_captures_begin(c);
-            if !sem_ok(c) { return false; }
-            var value = sem_operand(c, result.subject, sem_type_new(c, SType, 0, null));
-            if !sem_ok(c) { return false; }
-            var output = sem_evaluation_node(c, result.subject);
-            if output == null { return false; }
-            var expression = sem_defer_clone(c, output, value, sem_table(c), sem_list(c));
-            if !sem_ok(c) { return default; }
-            sem_evaluation_expression(c, output, expression, null, false);
-            if !sem_ok(c) { return false; }
-            work.evaluation = sem_evaluation_get(c, output);
-            if work.evaluation == null { sem_type_resource(c, result.subject, WorkBudgetError.Invalid); return false; }
-            sem_evaluation_work_register(c, false);
-            if !sem_ok(c) { return false; }
+        SemanticConstructorPhase.Clone => {
+            if generic_body_pending(c.generics, work.instance) {
+                var copy = sem_generic_body_request(c, work.instance, 0);
+                if !sem_ok(c) { return false; }
+                if copy == null || copy.query == 0 {
+                    sem_resource_record(c.program, sem_query_error(c), sem_offset(c, result.subject));
+                    return false;
+                }
+                result.waiting = copy.query;
+                return false;
+            }
+            work.syntax = generic_type_result(c.generics, work.instance);
+            if !sem_generic_ok(c, work.instance) || work.syntax == null { return false; }
+            var scratch_entry81 = sem_state(c, c.source_bases, work.syntax);
+            if scratch_entry81 == null { return default; }
+            scratch_entry81.number = sem_source_base(c, work.definition);
+            if sem_is(work.syntax, "CoreStruct") {
+                sem_type_header(c, work.syntax, sem_instance_name(c, work.definition, work.arguments));
+                if !sem_ok(c) { return false; }
+                work.type = sem_get(work.syntax).type;
+                work.phase = SemanticConstructorPhase.Ready;
+                var scratch_entry87 = sem_state(c, c.type_results, work.instance);
+                if scratch_entry87 == null { return default; }
+                scratch_entry87.value = bits(void*, &work.type);
+                if !sem_push_checked(c, &c.generated, work.syntax) { return default; }
+                sem_declaration_add(c, work.syntax);
+                sem_declaration_discover(c);
+                if !sem_ok(c) { return false; }
+                if !work_demand(&c.queries, sem_declaration_query(c, work.syntax)) {
+                    sem_resource_record(c.program, sem_query_error(c), sem_offset(c, result.subject));
+                    return false;
+                }
+                result.checked = true;
+                return false;
+            }
+            work.phase = SemanticConstructorPhase.Alias;
+            result.calls_scanned = false;
+            result.call_index = 0;
+            result.type_frontier = 0;
+            result.calls.length = 0;
+            return true;
         }
-        var query = work_find(&c.queries, work.evaluation.subject, EvaluationQuery, 0);
-        if query == 0 {
-            sem_resource_record(c.program, sem_query_error(c), sem_offset(c, result.subject));
+        SemanticConstructorPhase.Alias => {
+            var type = sem_type(c, work.syntax);
+            if !sem_ok(c) { return false; }
+            work.type = *type;
+            result.checked = sem_ok(c);
             return false;
         }
-        if sem_declaration_input(c, result, query) || work_task(&c.queries, query).state != WorkState.Succeeded {
-            result.waiting = query;
+        SemanticConstructorPhase.Execute => {
+            if work.evaluation == null {
+                var previous = c.integer_arguments;
+                c.integer_arguments = true;
+                defer { c.integer_arguments = previous; }
+                sem_executables_begin(c);
+                if !sem_ok(c) { return false; }
+                sem_captures_begin(c);
+                if !sem_ok(c) { return false; }
+                var value = sem_operand(c, result.subject, sem_type_new(c, SType, 0, null));
+                if !sem_ok(c) { return false; }
+                var output = sem_evaluation_node(c, result.subject);
+                if output == null { return false; }
+                var expression = sem_defer_clone(c, output, value, sem_table(c), sem_list(c));
+                if !sem_ok(c) { return default; }
+                sem_evaluation_expression(c, output, expression, null, false);
+                if !sem_ok(c) { return false; }
+                work.evaluation = sem_evaluation_get(c, output);
+                if work.evaluation == null { sem_type_resource(c, result.subject, WorkBudgetError.Invalid); return false; }
+                sem_evaluation_work_register(c, false);
+                if !sem_ok(c) { return false; }
+            }
+            var query = work_find(&c.queries, work.evaluation.subject, EvaluationQuery, 0);
+            if query == 0 {
+                sem_resource_record(c.program, sem_query_error(c), sem_offset(c, result.subject));
+                return false;
+            }
+            if sem_declaration_input(c, result, query) || work_task(&c.queries, query).state != WorkState.Succeeded {
+                result.waiting = query;
+                return false;
+            }
+            work.type = sem_get(work.evaluation.literal).element;
+            work.phase = SemanticConstructorPhase.Ready;
+            result.checked = true;
             return false;
         }
-        work.type = sem_get(work.evaluation.literal).element;
-        work.phase = SemanticConstructorPhase.Ready;
-        result.checked = true;
-        return false;
+        _ => {}
     }
     result.checked = true;
     return false;

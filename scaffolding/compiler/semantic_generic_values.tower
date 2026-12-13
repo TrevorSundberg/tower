@@ -159,14 +159,17 @@ fn generic_view_dependent(a: GenericAnalysis*, node: void*, bindings: GenericBin
     }
     var info = generic_info(node, a.component);
     if info != null {
-        if info.kind == GenericInfoKind.TypeParameter {
-            return true;
-        }
-        if info.kind == GenericInfoKind.ConstantParameter {
-            return true;
-        }
-        if info.kind == GenericInfoKind.Structure {
-            return true;
+        match info.kind {
+            GenericInfoKind.TypeParameter => {
+                return true;
+            }
+            GenericInfoKind.ConstantParameter => {
+                return true;
+            }
+            GenericInfoKind.Structure => {
+                return true;
+            }
+            _ => {}
         }
     }
     for (var i = 0 .. sem_child_count(node)) {

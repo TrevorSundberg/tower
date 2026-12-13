@@ -415,7 +415,7 @@ fn language_grammar_details(q: CompletionQuery*, leaf: void*, node: void*): void
     if syntax == null {
         return;
     }
-    if syntax.kind == convert(u32, SyntaxKind.Attribute) {
+    if syntax.kind == SyntaxKind.Attribute {
         var attribute = grammar_attribute_kind(&syntax.name);
         language_string(q, "kind", "grammar attribute");
         language_string(q, "name", syntax.name.data);
@@ -432,9 +432,9 @@ fn language_grammar_details(q: CompletionQuery*, leaf: void*, node: void*): void
         language_string(q, "description", description);
         return;
     }
-    if syntax.kind == convert(u32, SyntaxKind.AttributeName)
-        || syntax.kind == convert(u32, SyntaxKind.AttributeString)
-        || syntax.kind == convert(u32, SyntaxKind.AttributeInteger) {
+    if syntax.kind == SyntaxKind.AttributeName
+        || syntax.kind == SyntaxKind.AttributeString
+        || syntax.kind == SyntaxKind.AttributeInteger {
         language_string(q, "kind", "grammar attribute argument");
         language_string(q, "description", "An argument to this grammar attribute, interpreted by that attribute's rule.");
         language_string(q, "value", syntax.text.data);

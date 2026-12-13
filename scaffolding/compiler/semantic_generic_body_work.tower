@@ -109,7 +109,7 @@ export fn sem_generic_body_request(c: SemanticContext*, subject: void*, predeces
     var result = sem_generic_body_work(c, subject);
     if result == null { return null; }
     if result.query != 0 { return result; }
-    var id = work_request(&c.queries, subject, convert(u32, SemanticQuery.GenericBody), 0);
+    var id = work_request(&c.queries, subject, SemanticQuery.GenericBody, 0);
     if id == 0 || (predecessor != 0 && !work_depend(&c.queries, id, predecessor)) {
         sem_generic_body_resource(c, subject, sem_query_error(c));
         return null;
@@ -117,9 +117,9 @@ export fn sem_generic_body_request(c: SemanticContext*, subject: void*, predeces
     // Immutable inputs and one private output per instance. Query identity
     // keeps function and type-instance write ranges in the same namespace.
     var domain = convert(u64, SemanticWorkDomain.Compiler);
-    if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)
-        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read)
-        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.GenericBody), id, 1, WorkAccessMode.Write)
+    if !work_access(&c.queries, id, domain, SemanticAccess.Layout, 0, maxof(usize), WorkAccessMode.Read)
+        || !work_access(&c.queries, id, domain, SemanticAccess.TypeIndex, 0, maxof(usize), WorkAccessMode.Read)
+        || !work_access(&c.queries, id, domain, SemanticAccess.GenericBody, id, 1, WorkAccessMode.Write)
         || !work_seal(&c.queries, id) || !work_demand(&c.queries, id) {
         sem_generic_body_resource(c, subject, sem_query_error(c));
         return null;
@@ -130,7 +130,7 @@ export fn sem_generic_body_request(c: SemanticContext*, subject: void*, predeces
 
 fn sem_generic_body_dependency(c: SemanticContext*, subject: void*, id: usize): void {
     if !sem_ok(c) { return; }
-    var cloned = work_find(&c.queries, subject, convert(u32, SemanticQuery.GenericBody), 0);
+    var cloned = work_find(&c.queries, subject, SemanticQuery.GenericBody, 0);
     if cloned != 0 && !work_depend(&c.queries, id, cloned) {
         sem_generic_body_resource(c, subject, sem_query_error(c));
     }
@@ -196,7 +196,7 @@ export fn sem_generic_copies_execute(c: SemanticContext*): bool {
     }
     var ticket: WorkTicket;
     while batch.length < SemanticPreparationWindow
-        && work_take_query(&c.queries, &ticket, convert(u32, SemanticQuery.GenericBody)) {
+        && work_take_query(&c.queries, &ticket, SemanticQuery.GenericBody) {
         var result = sem_generic_body_work(c, work_task(&c.queries, ticket.task).subject);
         if result == null { return false; }
         result.ticket = ticket;

@@ -165,21 +165,21 @@ fn sem_lower_register_first(c: SemanticContext*, signature: bool, first: usize*)
         if i < *first { *first = i; }
         var id = work_request(&c.queries, subject, query_kind, 0);
         if !sem_query_check(c, subject, id != 0) { return null; }
-        var body = work_find(&c.queries, subject, convert(u32, SemanticQuery.Body), 0);
+        var body = work_find(&c.queries, subject, SemanticQuery.Body, 0);
         if body != 0 && !sem_query_check(c, subject, work_depend(&c.queries, id, body)) { return null; }
-        var snapshot = work_find(&c.queries, c.program.root, convert(u32, SemanticQuery.KnownSnapshot), 0);
+        var snapshot = work_find(&c.queries, c.program.root, SemanticQuery.KnownSnapshot, 0);
         if snapshot != 0 && !sem_query_check(c, subject, work_depend(&c.queries, id, snapshot)) { return null; }
         if !signature {
-            var preparation = work_find(&c.queries, subject, convert(u32, SemanticQuery.AggregatePrepare), 0);
+            var preparation = work_find(&c.queries, subject, SemanticQuery.AggregatePrepare, 0);
             if preparation != 0 && !sem_query_check(c, subject, work_depend(&c.queries, id, preparation)) { return null; }
         }
         var domain = convert(u64, SemanticWorkDomain.Compiler);
         if !sem_query_check(c, subject,
             work_access(&c.queries, id, domain, convert(u64, signature ? SemanticAccess.Aggregate : SemanticAccess.Lowering), i, 1, WorkAccessMode.Write)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), i, 1, WorkAccessMode.Write)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Layout), 0, maxof(usize), WorkAccessMode.Read)) { return null; }
+            && work_access(&c.queries, id, domain, SemanticAccess.Body, i, 1, WorkAccessMode.Write)
+            && work_access(&c.queries, id, domain, SemanticAccess.Layout, 0, maxof(usize), WorkAccessMode.Read)) { return null; }
         if !signature && !sem_query_check(c, subject,
-            work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Aggregate), i, 1, WorkAccessMode.Read)) { return null; }
+            work_access(&c.queries, id, domain, SemanticAccess.Aggregate, i, 1, WorkAccessMode.Read)) { return null; }
         var error: WorkBudgetError = WorkBudgetError.None;
         if *kind == null { *kind = sem_kind_result(c.program.root, sizeof(SemanticLowering), alignof(SemanticLowering), &error); }
         if *kind == null { sem_lower_resource(c, subject, error); work_cancel(&c.queries); return null; }
@@ -276,7 +276,7 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
           var phase = convert(u32, mixed || signature ? SemanticLoweringPhase.Signature : SemanticLoweringPhase.Expression);
           var end = mixed ? convert(u32, SemanticLoweringPhase.Count) : phase + 1;
           for(; phase < end && count < SemanticPreparationWindow; phase++) {
-            var preparing = phase == convert(u32, SemanticLoweringPhase.Signature);
+            var preparing = phase == SemanticLoweringPhase.Signature;
             if index < (mixed && preparing ? signature_first : first) { continue; }
             var result_kind = preparing ? c.aggregate_preparations : c.lowering_results;
             if result_kind == null { continue; }

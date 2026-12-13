@@ -266,7 +266,7 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
     if sem_ok(c) && result.evaluation == null {
         var value = binding.value;
         if value != null && !binding.global {
-            var checked = work_find(&c.queries, subject, convert(u32, SemanticQuery.CheckedBinding), 0);
+            var checked = work_find(&c.queries, subject, SemanticQuery.CheckedBinding, 0);
             // A for initializer can publish through its expression query before
             // the enclosing body resumes. That completed producer is the same
             // checked-prefix evidence, without depending on the whole body.
@@ -374,7 +374,7 @@ fn sem_captures_finalize(c: SemanticContext*): void {
     sem_require(c.workers.running == 0 && c.queries.running == 0);
     foreach(var &task in &c.queries.tasks) {
         if !task.demanded { continue; }
-        if task.query == convert(u32, SemanticQuery.CaptureInput) {
+        if task.query == SemanticQuery.CaptureInput {
             sem_require(task.state == WorkState.Succeeded);
         }
         if task.query == EvaluationQuery {

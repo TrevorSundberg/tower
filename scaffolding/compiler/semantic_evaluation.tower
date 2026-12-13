@@ -36,7 +36,7 @@ extern fn interpreter_type_result(invocation: IMInvocation*, reference: u64, typ
 extern fn entity_view_open(anchor: void*): void*;
 extern fn entity_view_close(view: void*): void;
 
-var EvaluationQuery: u32 = convert(u32, SemanticQuery.Evaluation);
+var EvaluationQuery: u32 = SemanticQuery.Evaluation;
 var EvaluationFuel: u64 = 1000000;
 var EvaluationResourceDiagnosticBytes: usize = 128;
 
@@ -155,12 +155,17 @@ fn sem_evaluation_failed(c: SemanticContext*, result: SemanticEvaluation*): bool
     var message: u8* = null;
     if result.resource_error != WorkBudgetError.None {
         message = "Compile-time evaluation storage reservation failed";
-        if result.resource_error == WorkBudgetError.Capacity {
-            message = "Compile-time evaluation memory budget exceeded";
-        } else if result.resource_error == WorkBudgetError.Memory {
-            message = "Cannot allocate compile-time evaluation storage";
-        } else if result.resource_error == WorkBudgetError.Invalid {
-            message = "Invalid compile-time evaluation storage request";
+        match result.resource_error {
+            WorkBudgetError.Capacity => {
+                message = "Compile-time evaluation memory budget exceeded";
+            }
+            WorkBudgetError.Memory => {
+                message = "Cannot allocate compile-time evaluation storage";
+            }
+            WorkBudgetError.Invalid => {
+                message = "Invalid compile-time evaluation storage request";
+            }
+            _ => {}
         }
     } else if message == null || message[0] == 0 { message = "Compile-time evaluation failed"; }
     sem_evaluation_fail(c, result, message, sem_get(result.subject).start);
@@ -269,12 +274,12 @@ export fn sem_evaluation_request(c: SemanticContext*, result: SemanticEvaluation
         sem_type_resource(c, result.subject, sem_query_error(c)); return;
     }
     if result.inferred {
-        var body = work_find(&c.queries, result.owner, convert(u32, SemanticQuery.Body), 0);
+        var body = work_find(&c.queries, result.owner, SemanticQuery.Body, 0);
         if body != 0 && !work_depend(&c.queries, preparation, body) {
             sem_type_resource(c, result.subject, sem_query_error(c)); return;
         }
-        var proof = work_find(&c.queries, c.program.root, convert(u32, SemanticQuery.KnownProof), 0);
-        var clone = work_request(&c.queries, result.subject, convert(u32, SemanticQuery.KnownClone), 0);
+        var proof = work_find(&c.queries, c.program.root, SemanticQuery.KnownProof, 0);
+        var clone = work_request(&c.queries, result.subject, SemanticQuery.KnownClone, 0);
         if proof == 0 || clone == 0 || !work_depend(&c.queries, clone, proof)
             || !work_depend(&c.queries, preparation, clone) {
             sem_type_resource(c, result.subject, sem_query_error(c)); return;
@@ -294,8 +299,8 @@ export fn sem_evaluation_request(c: SemanticContext*, result: SemanticEvaluation
         if !sem_ok(c) { return; }
     }
     var domain = convert(u64, SemanticWorkDomain.Compiler);
-    if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), id, 1, WorkAccessMode.Write)
-        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), 0, maxof(usize), WorkAccessMode.Read)
+    if !work_access(&c.queries, id, domain, SemanticAccess.Evaluation, id, 1, WorkAccessMode.Write)
+        || !work_access(&c.queries, id, domain, SemanticAccess.Expression, 0, maxof(usize), WorkAccessMode.Read)
         || !work_seal(&c.queries, id) { sem_type_resource(c, result.subject, sem_query_error(c)); }
 }
 

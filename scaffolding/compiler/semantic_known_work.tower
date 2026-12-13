@@ -170,7 +170,7 @@ fn semantic_known_kernel(result: SemanticKnownWork*): void {
                 }
             }
             if value.kind == KCall && value.binding != null {
-                if !sem_query_input_checked(&context, value.binding, convert(u32, SemanticQuery.Body)) {
+                if !sem_query_input_checked(&context, value.binding, SemanticQuery.Body) {
                     sem_scratch_error(&context, subject, WorkBudgetError.Memory);
                     return;
                 }
@@ -259,27 +259,27 @@ fn sem_known_jobs_begin(c: SemanticContext*, kind: void*, count: usize, query_ki
         return jobs;
     }
     foreach(var result in &jobs) {
-        var id = work_request(&c.queries, result.subject, convert(u32, query_kind), 0);
+        var id = work_request(&c.queries, result.subject, query_kind, 0);
         if !sem_known_query_check(c, result.subject, id != 0) { return jobs; }
         if query_kind == SemanticQuery.KnownScan || query_kind == SemanticQuery.KnownOrder {
-            var proof = work_find(&c.queries, c.program.root, convert(u32, SemanticQuery.KnownProof), 0);
+            var proof = work_find(&c.queries, c.program.root, SemanticQuery.KnownProof, 0);
             if !sem_known_query_check(c, result.subject, proof != 0 && work_depend(&c.queries, proof, id)) { return jobs; }
         }
         if query_kind == SemanticQuery.KnownInputs {
-            var proof = work_find(&c.queries, c.program.root, convert(u32, SemanticQuery.KnownProof), 0);
+            var proof = work_find(&c.queries, c.program.root, SemanticQuery.KnownProof, 0);
             if !sem_known_query_check(c, result.subject, proof != 0 && work_depend(&c.queries, id, proof)) { return jobs; }
         }
         var input_kind = query_kind == SemanticQuery.KnownPublish ? SemanticQuery.Lowering : SemanticQuery.Body;
         var input = result.action == SemanticKnownAction.Bind ? 0
-            : work_find(&c.queries, result.subject, convert(u32, input_kind), 0);
+            : work_find(&c.queries, result.subject, input_kind, 0);
         if input != 0 && !sem_known_query_check(c, result.subject, work_depend(&c.queries, id, input)) { return jobs; }
         var domain = convert(u64, SemanticWorkDomain.Compiler);
         if !sem_known_query_check(c, result.subject,
-            work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownAnalysis), result.ordinal, 1, WorkAccessMode.Write)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), 0, maxof(usize), WorkAccessMode.Read)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.KnownBinding), 0, maxof(usize), WorkAccessMode.Read)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression), 0, maxof(usize), WorkAccessMode.Read)
-            && work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation), 0, maxof(usize), WorkAccessMode.Read)
+            work_access(&c.queries, id, domain, SemanticAccess.KnownAnalysis, result.ordinal, 1, WorkAccessMode.Write)
+            && work_access(&c.queries, id, domain, SemanticAccess.Body, 0, maxof(usize), WorkAccessMode.Read)
+            && work_access(&c.queries, id, domain, SemanticAccess.KnownBinding, 0, maxof(usize), WorkAccessMode.Read)
+            && work_access(&c.queries, id, domain, SemanticAccess.Expression, 0, maxof(usize), WorkAccessMode.Read)
+            && work_access(&c.queries, id, domain, SemanticAccess.Evaluation, 0, maxof(usize), WorkAccessMode.Read)
             && work_seal(&c.queries, id) && work_demand(&c.queries, id)) { return jobs; }
     }
     return jobs;
@@ -293,7 +293,7 @@ fn sem_known_jobs_pump(c: SemanticContext*, jobs: vector(SemanticKnownWork*)*, q
     if !sem_ok(c) || !work_ok(&c.queries) { return SemanticPumpResult.Failed; }
     while *first < jobs.length {
         var result = jobs.data[*first];
-        var id = work_find(&c.queries, result.subject, convert(u32, query_kind), 0);
+        var id = work_find(&c.queries, result.subject, query_kind, 0);
         if !sem_known_query_check(c, result.subject, id != 0) { return SemanticPumpResult.Failed; }
         if work_task(&c.queries, id).state != WorkState.Succeeded { break; }
         (*first)++;
@@ -306,7 +306,7 @@ fn sem_known_jobs_pump(c: SemanticContext*, jobs: vector(SemanticKnownWork*)*, q
     }
     for(var index = *first; index < jobs.length && batch.length < SemanticPreparationWindow; index++) {
         var result = jobs.data[index];
-        var id = work_find(&c.queries, result.subject, convert(u32, query_kind), 0);
+        var id = work_find(&c.queries, result.subject, query_kind, 0);
         if !sem_known_query_check(c, result.subject, id != 0) { return SemanticPumpResult.Failed; }
         var state = work_task(&c.queries, id).state;
         if state == WorkState.Succeeded {

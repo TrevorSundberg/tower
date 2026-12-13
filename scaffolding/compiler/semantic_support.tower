@@ -268,7 +268,7 @@ export fn semantic_alignment(t: FoundationType*): usize {
 
 export fn semantic_width(t: FoundationType*): u32 {
     var step2 = semantic_size(t) *8;
-    return convert(u32, step2);
+    return step2;
 }
 
 export fn semantic_mask(t: FoundationType*): u64 {

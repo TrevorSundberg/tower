@@ -128,14 +128,17 @@ fn generic_info_dependent(node: void*, component: void*, depth: usize): bool {
     }
     var meaning = generic_info(node, component);
     if meaning != null {
-        if meaning.kind == GenericInfoKind.TypeParameter {
-            return true;
-        }
-        if meaning.kind == GenericInfoKind.ConstantParameter {
-            return true;
-        }
-        if meaning.kind == GenericInfoKind.Structure {
-            return true;
+        match meaning.kind {
+            GenericInfoKind.TypeParameter => {
+                return true;
+            }
+            GenericInfoKind.ConstantParameter => {
+                return true;
+            }
+            GenericInfoKind.Structure => {
+                return true;
+            }
+            _ => {}
         }
     }
     for (var i = 0 .. sem_child_count(node)) {

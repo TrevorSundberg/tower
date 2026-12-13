@@ -24,7 +24,7 @@ fn sem_observe(c: SemanticContext*, phase: GrammarPhase, entering: bool, first: 
 
 fn sem_worker_observe(world: void*, job: void*, ordinal: usize, lanes: usize, entering: bool): void {
     if job == null { grammar_observe(world, GrammarPhase.SemanticDispatch, entering, ordinal, lanes); }
-    else { grammar_observe(world, GrammarPhase.SemanticKernel, entering, ordinal, convert(usize, bits(CompilerKernel*, job).kind)); }
+    else { grammar_observe(world, GrammarPhase.SemanticKernel, entering, ordinal, bits(CompilerKernel*, job).kind); }
 }
 
 // The coordinator records joined results in source order. A worker may call
@@ -38,12 +38,15 @@ export fn sem_resource_record(program: SemanticProgram*, error: WorkBudgetError,
 // Output boundaries can report a retained failure even if diagnostic storage
 // was unavailable or an editor intentionally cleared ordinary source errors.
 export fn sem_resource_message(error: WorkBudgetError): u8* {
-    if error == WorkBudgetError.None { return ""; }
-    if error == WorkBudgetError.Capacity { return "Semantic memory budget exceeded"; }
-    if error == WorkBudgetError.Memory { return "Cannot allocate semantic storage"; }
-    if error == WorkBudgetError.Busy { return "Semantic worker admission failed"; }
-    if error == WorkBudgetError.Stale { return "Stale semantic resource reservation"; }
-    if error == WorkBudgetError.Exhausted { return "Semantic resource reservation identifiers exhausted"; }
+    match error {
+        WorkBudgetError.None => { return ""; }
+        WorkBudgetError.Capacity => { return "Semantic memory budget exceeded"; }
+        WorkBudgetError.Memory => { return "Cannot allocate semantic storage"; }
+        WorkBudgetError.Busy => { return "Semantic worker admission failed"; }
+        WorkBudgetError.Stale => { return "Stale semantic resource reservation"; }
+        WorkBudgetError.Exhausted => { return "Semantic resource reservation identifiers exhausted"; }
+        _ => {}
+    }
     return "Invalid semantic resource request";
 }
 

@@ -72,7 +72,7 @@ fn sem_layout_dependency(c: SemanticContext*, consumer: usize, type: FoundationT
         var dependency = sem_layout_request(c, type.record);
         if dependency == 0 { return false; }
         if !work_depend(&c.queries, consumer, dependency)
-            || !work_access(&c.queries, consumer, convert(u64, SemanticWorkDomain.Compiler), convert(u64, SemanticAccess.Layout), dependency, 1, WorkAccessMode.Read) {
+            || !work_access(&c.queries, consumer, SemanticWorkDomain.Compiler, SemanticAccess.Layout, dependency, 1, WorkAccessMode.Read) {
             sem_type_resource(c, type.record, sem_query_error(c));
             return false;
         }
@@ -93,7 +93,7 @@ export fn sem_layout_discover(c: SemanticContext*, n: void*): usize {
         var task = work_task(graph, id);
         var subject = task.subject;
         var type = sem_get(subject);
-        if !work_access(graph, id, convert(u64, SemanticWorkDomain.Compiler), convert(u64, SemanticAccess.Layout), id, 1, WorkAccessMode.Write) {
+        if !work_access(graph, id, SemanticWorkDomain.Compiler, SemanticAccess.Layout, id, 1, WorkAccessMode.Write) {
             sem_type_resource(c, subject, sem_query_error(c));
             return 0;
         }
@@ -156,7 +156,7 @@ export fn sem_layout_execute(c: SemanticContext*): usize {
                 var id = c.queries.ready.data[i];
                 if id == 0 { continue; }
                 var task = work_task(&c.queries, id);
-                if task.query != convert(u32, SemanticQuery.Layout) || task.state != WorkState.Ready { continue; }
+                if task.query != SemanticQuery.Layout || task.state != WorkState.Ready { continue; }
                 inspected++;
                 var job = bits(SemanticLayoutWork*, entity_component_data(entity_component_get(task.subject, c.layout_results)));
                 if job.offsets.length >= SemanticLayoutParallelFields { ready++; }
@@ -168,9 +168,9 @@ export fn sem_layout_execute(c: SemanticContext*): usize {
         var completed = bits(CompilerKernel*, work_pool_receive(&c.workers, false));
         if completed != null { result = bits(SemanticLayoutWork*, completed.payload); }
         var ticket: WorkTicket;
-        while result == null && work_take_query(&c.queries, &ticket, convert(u32, SemanticQuery.Layout)) {
+        while result == null && work_take_query(&c.queries, &ticket, SemanticQuery.Layout) {
             var task = work_task(&c.queries, ticket.task);
-            sem_require(task.query == convert(u32, SemanticQuery.Layout));
+            sem_require(task.query == SemanticQuery.Layout);
             var component = entity_component_get(task.subject, c.layout_results);
             var job = bits(SemanticLayoutWork*, entity_component_data(component));
             job.ticket = ticket;
@@ -215,7 +215,7 @@ fn sem_layout(c: SemanticContext*, n: void*): void {
     if !sem_ok(c) { return; }
     // Body workers only consume completed layouts. Avoid touching the shared
     // demand scratch/index for an already-published result.
-    var known = work_find(&c.queries, n, convert(u32, SemanticQuery.Layout), 0);
+    var known = work_find(&c.queries, n, SemanticQuery.Layout, 0);
     if known != 0 && work_task(&c.queries, known).state == WorkState.Succeeded {
         sem_query_read(c, known);
         return;

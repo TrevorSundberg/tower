@@ -128,11 +128,11 @@ export fn sem_type_execution_request(c: SemanticContext*, owner: void*, request:
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     // Interning is ordered coordinator publication. The invocation result has
     // the same exclusive range as its suspended evaluation, never a worker view.
-    if !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex),
+    if !work_access(&c.queries, id, domain, SemanticAccess.TypeIndex,
         0, maxof(usize), WorkAccessMode.Write)
-        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Evaluation),
+        || !work_access(&c.queries, id, domain, SemanticAccess.Evaluation,
             receipt.task, 1, WorkAccessMode.Write)
-        || !work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Expression),
+        || !work_access(&c.queries, id, domain, SemanticAccess.Expression,
             0, maxof(usize), WorkAccessMode.Read)
         || !work_seal(&c.queries, id) {
         sem_type_execution_resource(c, request.subject, sem_query_error(c));
@@ -218,10 +218,10 @@ export fn sem_type_execution_pump(c: SemanticContext*): SemanticPumpResult {
         return SemanticPumpResult.Failed;
     }
     var request = state.request;
-    var integer = request.kind == convert(u32, TypeConstructionKind.Integer);
-    var floating = request.kind == convert(u32, TypeConstructionKind.Floating);
-    var pointer = request.kind == convert(u32, TypeConstructionKind.Pointer);
-    var array = request.kind == convert(u32, TypeConstructionKind.Array);
+    var integer = request.kind == TypeConstructionKind.Integer;
+    var floating = request.kind == TypeConstructionKind.Floating;
+    var pointer = request.kind == TypeConstructionKind.Pointer;
+    var array = request.kind == TypeConstructionKind.Array;
     if !state.constructed {
         if integer || floating {
             var scalar = integer ? type_integer_scalar(request.first, request.second != 0) : type_float_scalar(request.first);
@@ -268,7 +268,7 @@ export fn sem_type_execution_pump(c: SemanticContext*): SemanticPumpResult {
                             return SemanticPumpResult.Progress;
                         }
                     }
-                    var type = sem_array_intern(c, &request.input, convert(usize, request.second), request.subject);
+                    var type = sem_array_intern(c, &request.input, request.second, request.subject);
                     if !sem_ok(c) { return SemanticPumpResult.Failed; }
                     state.type = *type;
                 }

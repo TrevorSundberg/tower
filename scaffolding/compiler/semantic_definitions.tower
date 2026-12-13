@@ -95,14 +95,17 @@ export fn semantic_operator(op: u32): u8* {
 
 export fn semantic_builtin_name(kind: u32): u8* {
     if kind == KTypeReference { return "type_value"; }
-    if kind == 31 {
-        return "label";
-    }
-    if kind == 32 {
-        return "jump";
-    }
-    if kind == 33 {
-        return "trap";
+    match kind {
+        31 => {
+            return "label";
+        }
+        32 => {
+            return "jump";
+        }
+        33 => {
+            return "trap";
+        }
+        _ => {}
     }
     if kind == KPrint {
         return "print";
@@ -139,14 +142,17 @@ export fn semantic_builtin_name(kind: u32): u8* {
 
 export fn semantic_builtin_arity(kind: u32): usize {
     if kind == KTypeReference { return 1; }
-    if kind == 31 {
-        return 1;
-    }
-    if kind == 32 {
-        return 1;
-    }
-    if kind == 33 {
-        return 2;
+    match kind {
+        31 => {
+            return 1;
+        }
+        32 => {
+            return 1;
+        }
+        33 => {
+            return 2;
+        }
+        _ => {}
     }
     if kind == KPrint {
         return 1;
@@ -225,19 +231,19 @@ export fn semantic_builtin_kind(name: u8*): u32 {
 }
 
 export fn semantic_builtin_at(index: usize): u32 {
-    if index == convert(usize, FoundationBuiltinIndex.Print) { return KPrint; }
-    if index == convert(usize, FoundationBuiltinIndex.Allocate) { return KAllocate; }
-    if index == convert(usize, FoundationBuiltinIndex.Reallocate) { return KReallocate; }
-    if index == convert(usize, FoundationBuiltinIndex.Free) { return KFree; }
-    if index == convert(usize, FoundationBuiltinIndex.Copy) { return KCopy; }
-    if index == convert(usize, FoundationBuiltinIndex.Fill) { return KFill; }
-    if index == convert(usize, FoundationBuiltinIndex.SizeOf) { return KSizeOf; }
-    if index == convert(usize, FoundationBuiltinIndex.AlignOf) { return KAlignOf; }
-    if index == convert(usize, FoundationBuiltinIndex.Convert) { return KConvert; }
-    if index == convert(usize, FoundationBuiltinIndex.Bits) { return KBits; }
-    if index == convert(usize, FoundationBuiltinIndex.Label) { return KLabel; }
-    if index == convert(usize, FoundationBuiltinIndex.Jump) { return KJump; }
-    if index == convert(usize, FoundationBuiltinIndex.Trap) { return KTrap; }
-    if index == convert(usize, FoundationBuiltinIndex.TypeValue) { return KTypeReference; }
+    if index == FoundationBuiltinIndex.Print { return KPrint; }
+    if index == FoundationBuiltinIndex.Allocate { return KAllocate; }
+    if index == FoundationBuiltinIndex.Reallocate { return KReallocate; }
+    if index == FoundationBuiltinIndex.Free { return KFree; }
+    if index == FoundationBuiltinIndex.Copy { return KCopy; }
+    if index == FoundationBuiltinIndex.Fill { return KFill; }
+    if index == FoundationBuiltinIndex.SizeOf { return KSizeOf; }
+    if index == FoundationBuiltinIndex.AlignOf { return KAlignOf; }
+    if index == FoundationBuiltinIndex.Convert { return KConvert; }
+    if index == FoundationBuiltinIndex.Bits { return KBits; }
+    if index == FoundationBuiltinIndex.Label { return KLabel; }
+    if index == FoundationBuiltinIndex.Jump { return KJump; }
+    if index == FoundationBuiltinIndex.Trap { return KTrap; }
+    if index == FoundationBuiltinIndex.TypeValue { return KTypeReference; }
     return 0;
 }

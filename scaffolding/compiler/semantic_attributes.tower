@@ -319,7 +319,7 @@ fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: Foundat
     if call == null { return null; }
     var result = sem_get(call);
     result.binding = function;
-    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    sem_query_input(c, function, SemanticQuery.Declaration);
     sem_set_type(&result.type, expected_type);
     if !sem_push_checked(c, &result.items, node) { return null; }
     return call;

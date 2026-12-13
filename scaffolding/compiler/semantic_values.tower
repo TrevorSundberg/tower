@@ -1234,7 +1234,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
         if value == null { return default; }
         var callee: FoundationNode* = sem_get(instance);
         value.binding = instance;
-        sem_query_input(c, instance, convert(u32, SemanticQuery.Declaration));
+        sem_query_input(c, instance, SemanticQuery.Declaration);
         sem_set_type(&value.type, &callee.type);
         for(var i: usize = 0; i < values.length && sem_ok(c); i++) {
             if !sem_push_checked(c, &value.items, sem_operand(c, values.data[i], &sem_get(callee.parameters.data[i]).type)) { return default; }
@@ -1254,7 +1254,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
         return n;
     }
     var callee: FoundationNode* = sem_get(value.binding);
-    sem_query_input(c, value.binding, convert(u32, SemanticQuery.Declaration));
+    sem_query_input(c, value.binding, SemanticQuery.Declaration);
     sem_set_type(&value.type, &callee.type);
     var step54 = args.length != callee.parameters.length;
     // A completion snapshot may end before later arguments have been written.
@@ -1499,7 +1499,7 @@ fn sem_swizzle_read(c: SemanticContext*, n: void*, value: FoundationNode*, paren
         return true;
     }
     var signature = sem_get(function);
-    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    sem_query_input(c, function, SemanticQuery.Declaration);
     if signature.parameters.length != length + 1 || !semantic_type_equal(record_type, &sem_get(signature.parameters.data[0]).type) {
         sem_fail(c, n, sem_cat(c, "A swizzle function takes the vector and one usize per lane; '", sem_cat(c, sem_name(signature), "' does not")));
         return true;
@@ -1602,7 +1602,7 @@ fn sem_method_call(c: SemanticContext*, n: void*, args: vector(void*)*): bool {
     if call == null { return true; }
     var signature = sem_get(instance);
     call.binding = instance;
-    sem_query_input(c, instance, convert(u32, SemanticQuery.Declaration));
+    sem_query_input(c, instance, SemanticQuery.Declaration);
     sem_set_type(&call.type, &signature.type);
     if plan.values.length != signature.parameters.length {
         sem_fail(c, n, sem_cat(c, "Wrong argument count for '", sem_cat(c, plan.method, "'")));

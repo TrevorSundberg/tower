@@ -467,7 +467,7 @@ fn sem_text_comparison(c: SemanticContext*, n: void*, left: void*, right: void*,
     if !sem_ok(c) || call == null { return false; }
     var invoked = sem_get(call);
     invoked.binding = callee;
-    sem_query_input(c, callee, convert(u32, SemanticQuery.Declaration));
+    sem_query_input(c, callee, SemanticQuery.Declaration);
     sem_set_type(&invoked.type, sem_type_new(c, SBool, 0, null));
     if !sem_push_checked(c, &invoked.items, left_text ? second : first) || !sem_push_checked(c, &invoked.items, left_text ? first : second) { return false; }
     if op == ONe {
@@ -500,7 +500,7 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
     if !sem_ok(c) || function == null { return false; }
     var name = sem_name(sem_get(function));
     var signature = sem_get(function);
-    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    sem_query_input(c, function, SemanticQuery.Declaration);
     if signature.parameters.length != 2 || !semantic_type_equal(type, &sem_get(signature.parameters.data[0]).type) {
         sem_fail(c, n, sem_cat(c, "An operator function takes the left operand's type and one more parameter; '", sem_cat(c, name, "' does not")));
         return true;
@@ -587,7 +587,7 @@ fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*): 
         return true;
     }
     var signature = sem_get(function);
-    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    sem_query_input(c, function, SemanticQuery.Declaration);
     var pointer = sem_type_copy(c, record_type);
     if !sem_ok(c) { return true; }
     pointer.pointers = 1;
@@ -632,7 +632,7 @@ fn sem_operator_negate(c: SemanticContext*, n: void*, operand: void*): void {
         return;
     }
     var signature = sem_get(function);
-    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    sem_query_input(c, function, SemanticQuery.Declaration);
     if signature.parameters.length != 1 || !semantic_type_equal(type, &sem_get(signature.parameters.data[0]).type) {
         sem_fail(c, n, sem_cat(c, "A negate function takes one parameter of the operand's type; '", sem_cat(c, sem_name(signature), "' does not")));
         return;
@@ -669,7 +669,7 @@ fn sem_scalar_product(c: SemanticContext*, n: void*, left: void*, right: void*):
         return true;
     }
     var signature = sem_get(function);
-    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    sem_query_input(c, function, SemanticQuery.Declaration);
     if signature.parameters.length != 2 || !semantic_type_equal(type, &sem_get(signature.parameters.data[1]).type) {
         sem_fail(c, n, sem_cat(c, "A scalar operator function takes the scalar and then the right operand's type; '", sem_cat(c, sem_name(signature), "' does not")));
         return true;

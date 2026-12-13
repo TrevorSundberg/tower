@@ -24,7 +24,7 @@ struct SemanticAggregateSignature {
 fn sem_aggregate_signature(c: SemanticContext*, subject: void*): SemanticAggregateSignature* {
     if !sem_ok(c) { return default; }
     if c.aggregate_signatures == null { return null; }
-    sem_query_input(c, subject, convert(u32, SemanticQuery.AggregatePrepare));
+    sem_query_input(c, subject, SemanticQuery.AggregatePrepare);
     return bits(SemanticAggregateSignature*, entity_component_data(entity_component_get(subject, c.aggregate_signatures)));
 }
 

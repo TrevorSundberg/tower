@@ -40,8 +40,8 @@ fn sem_syntax_view(revision: FrontendRevision*, name: u8*, length: usize): Synta
 fn sem_syntax_token_entity(revision: FrontendRevision*, tree: void*): SyntaxRuleView* {
     var parsed = sem_match(tree);
     if revision == null || parsed == null || parsed.rule != maxof(usize) { return null; }
-    if parsed.id == convert(u32, SyntaxTokenId.Name) { return syntax_revision_token_view(revision, "Identifier", 10); }
-    if parsed.id == convert(u32, SyntaxTokenId.String) { return syntax_revision_token_view(revision, "String", 6); }
+    if parsed.id == SyntaxTokenId.Name { return syntax_revision_token_view(revision, "Identifier", 10); }
+    if parsed.id == SyntaxTokenId.String { return syntax_revision_token_view(revision, "String", 6); }
     var base = convert(u32, SyntaxTokenId.Token);
     if parsed.id < base || convert(usize, parsed.id - base) >= revision.token_labels.length { return null; }
     var name = revision.token_labels.data[convert(usize, parsed.id - base)];
@@ -589,7 +589,7 @@ fn sem_syntax_reach(c: SemanticContext*, root: CapturedSyntax*, entity: void*, n
 
 // Members and narrowings have one lookup per name; other properties share one.
 fn sem_syntax_named(op: u32): bool {
-    return op == convert(u32, SyntaxProperty.Member) || op == convert(u32, SyntaxProperty.Narrow) || op == convert(u32, SyntaxProperty.Selects);
+    return op == SyntaxProperty.Member || op == SyntaxProperty.Narrow || op == SyntaxProperty.Selects;
 }
 
 // Item lookups compare the list's identity first, then the index.
@@ -1160,7 +1160,7 @@ var SyntaxLookupNodesPerRow: usize = 10;
 // large for run-time lookups at its first query instead of an unrelated node.
 fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, count: usize, entities: vector(void*)*, roots: vector(void*)*,
     runtime: SemanticTable*): bool {
-    var used: bool[convert(usize, SyntaxProperty.Invalid)] = default;
+    var used: bool[SyntaxProperty.Invalid] = default;
     var functions: usize = 0;
     var tables: usize = 0;
     var first: void* = null;
@@ -1211,11 +1211,11 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));
         if use.kind != KSyntaxProperty || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
-        items ||= use.op == convert(u32, SyntaxProperty.Child);
-        walks ||= use.op == convert(u32, SyntaxProperty.Child)
+        items ||= use.op == SyntaxProperty.Child;
+        walks ||= use.op == SyntaxProperty.Child
             && sem_syntax_list_element(bits(SyntaxRuleView*, sem_get(use.value).type.record)) == null;
-        units ||= use.op == convert(u32, SyntaxProperty.Narrow) || use.op == convert(u32, SyntaxProperty.Selects);
-        if use.op != convert(u32, SyntaxProperty.Member) { continue; }
+        units ||= use.op == SyntaxProperty.Narrow || use.op == SyntaxProperty.Selects;
+        if use.op != SyntaxProperty.Member { continue; }
         var known = false;
         foreach (var name in names) { known ||= sem_equal(bits(u8*, name), use.name.data); }
         if !known && !sem_push_checked(c, names, bits(void*, use.name.data)) { return; }
@@ -1228,9 +1228,9 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, units, walks, true, visited, entities, roots); }
     }
     if !sem_syntax_lookup_budget(c, kind, registry, count, entities, roots, runtime) { return; }
-    var helpers: void*[convert(usize, SyntaxProperty.Invalid)] = default;
+    var helpers: void*[SyntaxProperty.Invalid] = default;
     // A query that only stages reach shares a trap with no rows instead.
-    var staged: void*[convert(usize, SyntaxProperty.Invalid)] = default;
+    var staged: void*[SyntaxProperty.Invalid] = default;
     var unreached = sem_list(c);
     var hex: void* = null;
     var named_uses = sem_list(c);
@@ -1267,7 +1267,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         sem_get(key).value = use.value;
         sem_get(key).type = sem_type_value(c, SU64, 0, null);
         if !sem_push_checked(c, &use.items, key) { return; }
-        if use.op == convert(u32, SyntaxProperty.Child) {
+        if use.op == SyntaxProperty.Child {
             if !sem_push_checked(c, &use.items, use.right) { return; }
             use.right = null;
         }

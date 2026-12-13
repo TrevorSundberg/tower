@@ -167,11 +167,11 @@ fn sem_iteration_resolutions(c: SemanticContext*, batch: SemanticBodyWork**, cou
         result.role = role;
         result.kernel.kind = CompilerKernelKind.Iteration;
         result.kernel.payload = bits(void*, result);
-        var id = work_request(&c.queries, owner.expression_header, convert(u32, SemanticQuery.IterationResolution), convert(u64, role));
+        var id = work_request(&c.queries, owner.expression_header, SemanticQuery.IterationResolution, role);
         sem_require(id != 0 && work_depend(&c.queries, id, source.query));
-        sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Iteration), owner.ordinal, 1, WorkAccessMode.Write));
-        sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.Body), owner.ordinal, 1, WorkAccessMode.Write));
-        sem_require(work_access(&c.queries, id, domain, convert(u64, SemanticAccess.TypeIndex), 0, maxof(usize), WorkAccessMode.Read));
+        sem_require(work_access(&c.queries, id, domain, SemanticAccess.Iteration, owner.ordinal, 1, WorkAccessMode.Write));
+        sem_require(work_access(&c.queries, id, domain, SemanticAccess.Body, owner.ordinal, 1, WorkAccessMode.Write));
+        sem_require(work_access(&c.queries, id, domain, SemanticAccess.TypeIndex, 0, maxof(usize), WorkAccessMode.Read));
         sem_require(work_seal(&c.queries, id));
         var ticket: WorkTicket;
         sem_require(work_take_task(&c.queries, &ticket, owner.preparation));
@@ -181,7 +181,7 @@ fn sem_iteration_resolutions(c: SemanticContext*, batch: SemanticBodyWork**, cou
     if jobs.length == 0 { return 0; }
     // Reserve every receipt before a worker can observe the shared graph.
     foreach(var result in &jobs) {
-        var id = work_find(&c.queries, result.owner.expression_header, convert(u32, SemanticQuery.IterationResolution), convert(u64, role));
+        var id = work_find(&c.queries, result.owner.expression_header, SemanticQuery.IterationResolution, role);
         sem_require(work_take_task(&c.queries, &result.ticket, id));
     }
     var context: SemanticContext;

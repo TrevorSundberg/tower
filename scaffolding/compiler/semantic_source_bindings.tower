@@ -245,7 +245,7 @@ fn sem_source_bindings_publish(c: SemanticContext*, jobs: vector(SemanticKnownWo
     var complete = true;
     foreach(var job in jobs) { complete &&= !job.binding_incomplete; }
     foreach(var job in jobs) {
-        var query = work_find(&c.queries, job.subject, convert(u32, SemanticQuery.SourceBindings), 0);
+        var query = work_find(&c.queries, job.subject, SemanticQuery.SourceBindings, 0);
         foreach(var &candidate in &job.candidates) {
             var binding = bits(SemanticSourceBinding*, entity_component_data(entity_component_get(candidate.subject, c.source_bindings)));
             *binding = { owner: job.owner, query: query, ordinal: candidate.ordinal, immutable: complete };
@@ -291,7 +291,7 @@ fn sem_source_binding_roots(c: SemanticContext*): void {
 
 fn sem_source_bindings_begin(c: SemanticContext*, owner: void*): usize {
     var subject = owner ?? c.program.root;
-    var existing = work_find(&c.queries, subject, convert(u32, SemanticQuery.SourceBindingProof), 0);
+    var existing = work_find(&c.queries, subject, SemanticQuery.SourceBindingProof, 0);
     if existing != 0 { return existing; }
     sem_source_binding_roots(c);
     if !sem_ok(c) { return 0; }
@@ -317,11 +317,11 @@ fn sem_source_bindings_begin(c: SemanticContext*, owner: void*): usize {
     }
     pipeline.jobs = sem_known_jobs_begin(c, kind, count, SemanticQuery.SourceBindings);
     if !sem_ok(c) { return 0; }
-    pipeline.query = work_request(&c.queries, subject, convert(u32, SemanticQuery.SourceBindingProof), 0);
+    pipeline.query = work_request(&c.queries, subject, SemanticQuery.SourceBindingProof, 0);
     if !sem_known_query_check(c, subject, pipeline.query != 0) { return 0; }
     foreach(var job in &pipeline.jobs) {
         if !sem_known_query_check(c, subject, work_depend(&c.queries, pipeline.query,
-            work_find(&c.queries, job.subject, convert(u32, SemanticQuery.SourceBindings), 0))) { return 0; }
+            work_find(&c.queries, job.subject, SemanticQuery.SourceBindings, 0))) { return 0; }
     }
     if !sem_known_query_check(c, subject, work_seal(&c.queries, pipeline.query)) { return 0; }
     if owner == null { c.source_binding_proof = pipeline.query; }
@@ -337,8 +337,8 @@ export fn sem_source_binding_request(c: SemanticContext*, subject: void*): usize
     foreach(var function in &c.program.functions) {
         foreach(var local in &sem_get(function).locals) {
             if local == subject {
-                if work_find(&c.queries, function, convert(u32, SemanticQuery.SourceBindings), 0) != 0 {
-                    var query = work_find(&c.queries, function, convert(u32, SemanticQuery.SourceBindingProof), 0);
+                if work_find(&c.queries, function, SemanticQuery.SourceBindings, 0) != 0 {
+                    var query = work_find(&c.queries, function, SemanticQuery.SourceBindingProof, 0);
                     return query == 0 ? c.source_binding_proof : query;
                 }
                 return sem_source_bindings_begin(c, function);

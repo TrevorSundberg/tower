@@ -195,7 +195,7 @@ fn language_candidate(q: CompletionQuery*, node: void*, candidate: LanguageCandi
         presented.from = span.start;
         presented.to = span.start + span.length;
         var rank = language_component_present(q, node, component, checked, &presented);
-        if convert(u32, rank) > convert(u32, priority) {
+        if convert(u32, rank) > priority {
             priority = rank;
             copy(candidate, &presented, sizeof(LanguageCandidate));
         }

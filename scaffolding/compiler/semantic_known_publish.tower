@@ -139,7 +139,7 @@ export fn semantic_known_publish_kernel(result: SemanticKnownWork*): void {
         var binding = sem_known_binding(&context, declaration ? subject : value.kind == KOperand ? value.binding : null);
         if binding == null || binding.evaluation == null { continue; }
         var evaluation = sem_evaluation_get(&context, binding.evaluation);
-        if !sem_query_input_checked(&context, binding.evaluation, convert(u32, SemanticQuery.Evaluation)) {
+        if !sem_query_input_checked(&context, binding.evaluation, SemanticQuery.Evaluation) {
             sem_publish_result(result, WorkBudgetError.Memory);
             return;
         }
