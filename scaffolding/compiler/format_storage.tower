@@ -40,7 +40,7 @@ fn format_storage_reserve(result: FormatResult*, needed: usize, spans: bool): bo
     }
     if needed <= capacity { return true; }
     if !result.checked {
-        var ready = spans ? vector_reserve(&result.spans, needed) : vector_reserve(&result.text, needed);
+        var ready = spans ? result.spans.reserve(needed) : result.text.reserve(needed);
         if ready { return true; }
         format_storage_fail(result, WorkBudgetError.Memory); return false;
     }

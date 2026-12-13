@@ -24,10 +24,10 @@ struct CEmitter {
 }
 
 fn ce_dispose(c: CEmitter*): void {
-    vector_dispose(&c.nodes);
-    vector_dispose(&c.owners);
-    vector_dispose(&c.active);
-    vector_dispose(&c.returning);
+    c.nodes.dispose();
+    c.owners.dispose();
+    c.active.dispose();
+    c.returning.dispose();
     if c.error.length != 0 { c.text.length = 0; }
 }
 
@@ -150,7 +150,7 @@ fn ce_reserved(name: vector(u8)*): bool {
 fn ce_function_name(c: CEmitter*, entity: void*): void {
     var n = sem_get(entity);
     if n.external {
-        if sem_equal(sem_name(n), "platform_write") {
+        if sem_name(n) == "platform_write" {
             ce_text(c, "tc_platform_write");
             return;
         }
@@ -196,7 +196,7 @@ fn ce_function_name(c: CEmitter*, entity: void*): void {
         }
         // Preserve the explicit link name. C keywords/reserved names are rejected
         // below instead of silently changing an external ABI.
-        if sem_equal(sem_name(n), "main") {
+        if sem_name(n) == "main" {
             ce_fail(c, "C target reserves main for the program entry point");
         }
         ce_text(c, sem_name(n));
@@ -373,10 +373,10 @@ fn ce_collect(c: CEmitter*, entity: void*, owner: void*): void {
     if n.kind == KFunction {
         owner = entity;
     }
-    sem_require(vector_push(&c.nodes, entity));
-    sem_require(vector_push(&c.owners, owner));
-    sem_require(vector_push(&c.active, false));
-    sem_require(vector_push(&c.returning, true));
+    sem_require(c.nodes.push(entity));
+    sem_require(c.owners.push(owner));
+    sem_require(c.active.push(false));
+    sem_require(c.returning.push(true));
     // Labels point back to their block. Types contain recursive nominal edges.
     if n.kind == KLabel {
         return;
@@ -1211,7 +1211,7 @@ export fn c_emit(text: vector(u8)*, error: vector(u8)*, root: void*, pointer_byt
         }
         if n.kind == KFunction {
             var platform = n.external;
-            platform &&= sem_equal(sem_name(n), "platform_write");
+            platform &&= sem_name(n) == "platform_write";
             if !platform {
                 ce_signature(&c, entity);
                 ce_text(&c, ";\n");

@@ -28,16 +28,14 @@ export fn tower_utf8_decode(data: u8*, size: usize, value: u32*): usize {
         count = 2;
         minimum = 128;
         scalar = first & 31;
+    } else if first <= 239 {
+        count = 3;
+        minimum = 2048;
+        scalar = first & 15;
     } else {
-        if first <= 239 {
-            count = 3;
-            minimum = 2048;
-            scalar = first & 15;
-        } else {
-            count = 4;
-            minimum = 65536;
-            scalar = first & 7;
-        }
+        count = 4;
+        minimum = 65536;
+        scalar = first & 7;
     }
     if size < count {
         return 0;

@@ -35,7 +35,7 @@ var FixtureStepLimit: usize = 100000;
 fn fixture_leaf_matches(path: u8*, name: u8*, length: usize): bool {
     var leaf = path;
     for(var i: usize = 0; path[i] != 0; i++) {
-        if path[i] == *"/" {
+        if path[i] == b'/' {
             leaf = path + i + 1;
         }
     }
@@ -68,7 +68,7 @@ fn execution_fixture_grant(session: ExecutionSession*, at: usize*): TestFixtureP
 
 fn execution_fixture_fail(session: ExecutionSession*, reason: u8*, path: u8*, at: usize): u64 {
     var message: vector(u8) = default;
-    defer vector_dispose(&message);
+    defer message.dispose();
     if path != null && test_file_append(&message, reason, strlen(reason))
     && test_file_append(&message, ": ", 2) && test_file_append(&message, path, strlen(path) + 1) {
         reason = message.data;
@@ -103,7 +103,7 @@ fn execution_fixture_diagnostic(session: ExecutionSession*, child: ExecutionSess
     copy(target + length, child.error.data, child.error.length);
     var fields: usize[5] = {length, child.error.length, local, line, column};
     var word: FoundationType = {scalar: SUSize, pointer_bytes: session.program.pointer_bytes, ..default};
-    for (var i: usize = 0; i < sizeof(decltype(fields)) / sizeof(usize); i++) {
+    for (var i: usize = 0 .. countof(fields)) {
         interpreter_write(&session.machine, args[2 + i], convert(u64, fields[i]), &word, at);
     }
     return address;
@@ -124,7 +124,7 @@ fn execution_fixture_load(session: ExecutionSession*, args: u64*, count: usize, 
     var run = !diagnostic && args[2] != 0;
     var path = source ? pair.source.data : pair.oracle.data;
     var text: vector(u8) = default;
-    defer vector_dispose(&text);
+    defer text.dispose();
     var modules = session.fixtures.modules;
     var frozen: ModuleInput* = null;
     if !source && pair.inputs.length != 0 {

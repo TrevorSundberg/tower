@@ -329,15 +329,13 @@ fn format_type(f: FormatEngine*, t: FoundationType*): void {
         format_text(f, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ");
         format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
         format_text(f, ")");
-    } else {
-        if t.denied_arithmetic != 0 && semantic_integer(t) {
-            format_text(f, "integer_type(");
-            format_unsigned(f, convert(u64, semantic_width(t)));
-            format_text(f, semantic_signed(t) ? ", 1, " : ", 0, ");
-            format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
-            format_text(f, ")");
-        } else { format_text(f, f.source_names ? semantic_scalar_name(t.scalar) : type_primitive_spelling(t.scalar)); }
-    }
+    } else if t.denied_arithmetic != 0 && semantic_integer(t) {
+        format_text(f, "integer_type(");
+        format_unsigned(f, convert(u64, semantic_width(t)));
+        format_text(f, semantic_signed(t) ? ", 1, " : ", 0, ");
+        format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
+        format_text(f, ")");
+    } else { format_text(f, f.source_names ? semantic_scalar_name(t.scalar) : type_primitive_spelling(t.scalar)); }
     format_repeat(f, 42, convert(usize, t.pointers));
 }
 

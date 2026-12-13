@@ -95,11 +95,9 @@ id: u32*, start: usize*, length: usize*): void* {
         if value.resource_error == WorkBudgetError.None { value.resource_error = result.resource_error; }
         parser_stream_resource_fail(stream, result.resource_error);
         *id = convert(u32, SyntaxTokenId.End);
-    } else {
-        if result.error is not null {
-            parser_stream_set_error(stream, result.error);
-            *id = convert(u32, SyntaxTokenId.End);
-        }
+    } else if result.error is not null {
+        parser_stream_set_error(stream, result.error);
+        *id = convert(u32, SyntaxTokenId.End);
     }
     return node;
 }
@@ -217,8 +215,8 @@ fn syntax_session_operand_version(value: SyntaxSession*, name: vector(u8)*, erro
         return null;
     }
     var entry: SyntaxOperandTable = { base: base, version: version, ..default };
-    if !bytes_assign_text(&entry.name, name.data, name.length) || !vector_push(&value.operands, entry) {
-        vector_dispose(&entry.name);
+    if !bytes_assign_text(&entry.name, name.data, name.length) || !value.operands.push(entry) {
+        entry.name.dispose();
         *error = WorkBudgetError.Memory;
         return null;
     }
@@ -232,9 +230,9 @@ export fn syntax_session_operands_dispose(value: SyntaxSession*): void {
     foreach (var &entry in &value.operands) {
         syntax_version_release(entry.version);
         syntax_version_release(entry.base);
-        vector_dispose(&entry.name);
+        entry.name.dispose();
     }
-    vector_dispose(&value.operands);
+    value.operands.dispose();
 }
 
 // An operand diagnostic is complete; the enclosing construct reports it as is.
@@ -287,9 +285,8 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
         if syntax_revision_token_view(outer.grammar, name.data, name.length) != null {
             return syntax_session_operand_token(stream, value, name, speculative, declined);
         }
-        var message: vector(u8);
-        vector_init(&message);
-        defer vector_dispose(&message);
+        var message: vector(u8) = default;
+        defer message.dispose();
         var prefix = "syntax(Rule, operand) needs a grammar rule or token; '";
         var suffix = "' is not visible";
         var known = bytes_assign_text(&message, prefix, syntax_text_length(prefix)) && bytes_append(&message, name.data, name.length)
@@ -334,9 +331,8 @@ fn syntax_session_operand_tree(stream: ParserStream*, value: SyntaxSession*, nam
             *declined = true;
             return null;
         }
-        var message: vector(u8);
-        vector_init(&message);
-        defer vector_dispose(&message);
+        var message: vector(u8) = default;
+        defer message.dispose();
         var reason = parser_recognizer_get_error(bits(void*, recognizer));
         var length = syntax_text_length(reason);
         if length != 0 && reason[length - 1] == b'.' { length--; }
@@ -385,9 +381,8 @@ fn syntax_session_operand_token(stream: ParserStream*, value: SyntaxSession*, na
         *declined = true;
         return null;
     }
-    var message: vector(u8);
-    vector_init(&message);
-    defer vector_dispose(&message);
+    var message: vector(u8) = default;
+    defer message.dispose();
     var known = bytes_assign_text(&message, "Expected a ", 11) && bytes_append(&message, name.data, name.length)
         && bytes_append(&message, " token in the operand of syntax(", 32) && bytes_append(&message, name.data, name.length)
         && bytes_append(&message, ", ...)", 7);
@@ -401,9 +396,8 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
     var parts: void*[6] = default;
     defer { for (var k = 0 .. countof(parts)) { if parts[k] != null { entity_release(parts[k]); } } }
     var begin: usize = 0;
-    var name: vector(u8);
-    vector_init(&name);
-    defer vector_dispose(&name);
+    var name: vector(u8) = default;
+    defer name.dispose();
     for (var k: usize = 0 .. 4) {
         var token_id: u32 = 0;
         var token_start: usize = 0;
@@ -413,7 +407,7 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
         parts[k] = syntax_session_read(stream, value, &input, &token_id, &token_start, &token_length);
         if parts[k] == null { return null; }
         if k == 0 { begin = token_start; }
-        if k == 2 && (!syntax_identifier_decode(&value.source[token_start], token_length, &name) || !vector_push(&name, 0)) {
+        if k == 2 && (!syntax_identifier_decode(&value.source[token_start], token_length, &name) || !name.push(0)) {
             parser_stream_resource_fail(stream, WorkBudgetError.Memory);
             return null;
         }
@@ -455,11 +449,10 @@ fn syntax_session_recent(value: SyntaxSession*, k: usize): SyntaxRecentToken* {
 // in either direction, so `var e: syntax(Expression) = i++;` keeps its
 // ordinary initializer and needs no table rooted at the rule.
 fn syntax_session_unit_reaches(grammar: FrontendRevision*, from: u8*, from_length: usize, to: u8*, to_length: usize): bool {
-    var pending: vector(void*);
-    vector_init(&pending);
-    defer vector_dispose(&pending);
+    var pending: vector(void*) = default;
+    defer pending.dispose();
     var first = syntax_revision_rule(grammar, from, from_length);
-    if first == null || !vector_push(&pending, bits(void*, first)) { return false; }
+    if first == null || !pending.push(bits(void*, first)) { return false; }
     for (var i = 0 .. pending.length) {
         var rule = bits(SyntaxRuleView*, pending.data[i]);
         if rule.name_length == to_length && bytes_compare(rule.name, to_length, to, to_length) == 0 { return true; }
@@ -473,7 +466,7 @@ fn syntax_session_unit_reaches(grammar: FrontendRevision*, from: u8*, from_lengt
             var child = syntax_revision_rule(grammar, term.text.data, term.text.length);
             var known = child == null;
             for (var k: usize = 0; !known && k < pending.length; k++) { known = pending.data[k] == bits(void*, child); }
-            if !known && !vector_push(&pending, bits(void*, child)) { return false; }
+            if !known && !pending.push(bits(void*, child)) { return false; }
         }
     }
     return false;
@@ -532,10 +525,9 @@ fn syntax_session_operand_node(stream: ParserStream*, value: SyntaxSession*, par
 fn syntax_session_declared(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
     *id = convert(u32, SyntaxTokenId.End);
     var rule = syntax_session_recent(value, 3);
-    var name: vector(u8);
-    vector_init(&name);
-    defer vector_dispose(&name);
-    if !syntax_identifier_decode(&value.source[rule.start], rule.end - rule.start, &name) || !vector_push(&name, 0) {
+    var name: vector(u8) = default;
+    defer name.dispose();
+    if !syntax_identifier_decode(&value.source[rule.start], rule.end - rule.start, &name) || !name.push(0) {
         parser_stream_resource_fail(stream, WorkBudgetError.Memory);
         return null;
     }

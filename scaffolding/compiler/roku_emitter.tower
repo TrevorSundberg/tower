@@ -170,7 +170,7 @@ fn re_address(r: RokuEmitter*, entity: void*): void {
 fn re_function(r: RokuEmitter*, entity: void*): void {
     var n = sem_get(entity);
     if n.external {
-        if sem_equal(sem_name(n), "platform_write") {
+        if sem_name(n) == "platform_write" {
             var valid = n.parameters.length == 3;
             if valid {
                 var stream = sem_get(n.parameters.data[0]);

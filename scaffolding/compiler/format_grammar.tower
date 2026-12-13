@@ -84,13 +84,11 @@ fn format_grammar_term(f: FormatEngine*, entity: void*): void {
             i++;
         }
         format_text(f, "]");
-    } else {
-        if term.literal {
-            format_quote(f, &term.text);
-        }
-        else {
-            format_identifier(f, &term.text);
-        }
+    } else if term.literal {
+        format_quote(f, &term.text);
+    }
+    else {
+        format_identifier(f, &term.text);
     }
     if term.repetition != 0 {
         format_char(f, term.repetition);
@@ -311,18 +309,16 @@ fn format_grammar(f: FormatEngine*, entity: void*): void {
                 format_identifier(f, &n.style);
             }
             format_text(f, ";\n");
-        } else {
-            if n.kind == 4 {
-                format_alternative(f, entity);
-                format_replacement(f, n);
+        } else if n.kind == 4 {
+            format_alternative(f, entity);
+            format_replacement(f, n);
+        }
+        else {
+            if n.kind == 5 {
+                format_grammar_term(f, entity);
             }
             else {
-                if n.kind == 5 {
-                    format_grammar_term(f, entity);
-                }
-                else {
-                    format_bytes(f, &n.text);
-                }
+                format_bytes(f, &n.text);
             }
         }
     }

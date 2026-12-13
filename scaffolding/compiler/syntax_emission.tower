@@ -90,7 +90,7 @@ fn emission_hash(text: u8*, length: usize): usize {
 }
 
 fn emission_rehash(value: SyntaxEmission*, size: usize): bool {
-    if !vector_reserve(&value.buckets, size) {
+    if !value.buckets.reserve(size) {
         return false;
     }
     value.buckets.length = size;
@@ -163,9 +163,9 @@ fn emission_name(value: SyntaxEmission*, text: u8*, length: usize): usize {
     }
     fill(entry, 0, sizeof(SyntaxEmissionEntry));
     var ok = bytes_assign_text(&entry.text, text, length);
-    ok &&= vector_push(&value.names, entry);
+    ok &&= value.names.push(entry);
     if !ok {
-        vector_dispose(&entry.text);
+        entry.text.dispose();
         free(entry);
         value.failed = true;
         return lr_none();
@@ -338,7 +338,7 @@ fn emission_wrapper(value: SyntaxEmission*, name: usize): usize {
     } else {
         value.failed = true;
     }
-    vector_dispose(&prefix);
+    prefix.dispose();
     return entry.wrapper;
 }
 
@@ -851,7 +851,7 @@ fn emission_visit(value: SyntaxEmission*, name: usize): void {
         return;
     }
     state.visited = true;
-    if !vector_push(&value.queue, rule) {
+    if !value.queue.push(rule) {
         value.failed = true;
     }
 }
@@ -922,29 +922,27 @@ fn emission_first(value: SyntaxEmission*): void {
                     var ok: bool = true;
                     if term.literal {
                         ok = emission_insert(&state.first, name, &changed);
-                    } else {
-                        if missing {
-                            var marker: u8 = 1;
-                            value.scratch.length = 0;
-                            ok = bytes_append(&value.scratch, &marker, 1);
-                            ok &&= bytes_append(&value.scratch, term.text.data, term.text.length);
-                            if ok {
-                                name = emission_name(value, value.scratch.data, value.scratch.length);
-                                if value.failed {
-                                    return;
-                                }
-                                ok = emission_insert(&state.first, name, &changed);
+                    } else if missing {
+                        var marker: u8 = 1;
+                        value.scratch.length = 0;
+                        ok = bytes_append(&value.scratch, &marker, 1);
+                        ok &&= bytes_append(&value.scratch, term.text.data, term.text.length);
+                        if ok {
+                            name = emission_name(value, value.scratch.data, value.scratch.length);
+                            if value.failed {
+                                return;
                             }
-                        } else {
-                            var dependency = &value.states.data[target];
-                            complete &&= dependency.first_complete;
-                            nullable = dependency.nullable;
-                            var item: usize = 0;
-                            for(; item != dependency.first.length; item++) {
-                                ok = emission_insert(&state.first, dependency.first.data[item], &changed);
-                                if !ok {
-                                    break;
-                                }
+                            ok = emission_insert(&state.first, name, &changed);
+                        }
+                    } else {
+                        var dependency = &value.states.data[target];
+                        complete &&= dependency.first_complete;
+                        nullable = dependency.nullable;
+                        var item: usize = 0;
+                        for(; item != dependency.first.length; item++) {
+                            ok = emission_insert(&state.first, dependency.first.data[item], &changed);
+                            if !ok {
+                                break;
                             }
                         }
                     }
@@ -1000,7 +998,7 @@ fn emission_starts(value: SyntaxEmission*, text: u8*): void {
 
 fn emission_prepare_visits(value: SyntaxEmission*): bool {
     var count = value.input.count;
-    if !vector_reserve(&value.states, count) {
+    if !value.states.reserve(count) {
         value.failed = true;
         return false;
     }
@@ -1091,8 +1089,8 @@ fn emission_index_helpers(value: SyntaxEmission*): bool {
     if size <= captures {
         return false;
     }
-    var ok = vector_reserve(&value.capture_buckets, size);
-    ok &&= vector_reserve(&value.capture_next, value.helpers.length);
+    var ok = value.capture_buckets.reserve(size);
+    ok &&= value.capture_next.reserve(value.helpers.length);
     if !ok {
         return false;
     }
@@ -1129,10 +1127,10 @@ fn emission_discard_scratch(value: SyntaxEmission*): void {
     foreach(var & state in &value.states) {
         vector_dispose(&(*state).first);
     }
-    vector_dispose(&value.states);
-    vector_dispose(&value.queue);
-    vector_dispose(&value.terminals);
-    vector_dispose(&value.scratch);
+    value.states.dispose();
+    value.queue.dispose();
+    value.terminals.dispose();
+    value.scratch.dispose();
 }
 
 export fn syntax_emission_destroy(value: SyntaxEmission*): void {
@@ -1140,17 +1138,17 @@ export fn syntax_emission_destroy(value: SyntaxEmission*): void {
         return;
     }
     foreach(var entry in &value.names) {
-        vector_dispose(&entry.text);
+        entry.text.dispose();
         free(entry);
     }
     emission_discard_scratch(value);
-    vector_dispose(&value.names);
-    vector_dispose(&value.buckets);
-    vector_dispose(&value.productions);
-    vector_dispose(&value.helpers);
-    vector_dispose(&value.repetitions);
-    vector_dispose(&value.capture_buckets);
-    vector_dispose(&value.capture_next);
+    value.names.dispose();
+    value.buckets.dispose();
+    value.productions.dispose();
+    value.helpers.dispose();
+    value.repetitions.dispose();
+    value.capture_buckets.dispose();
+    value.capture_next.dispose();
     emission_dispose_lexical(&value.lexical);
     free(value);
 }

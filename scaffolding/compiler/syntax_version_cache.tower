@@ -19,7 +19,7 @@ export fn syntax_version_cache_dispose(value: SyntaxVersionCache*): void {
     foreach(var & version in &value.versions) {
         syntax_version_release(*version);
     }
-    vector_dispose(&value.versions);
+    value.versions.dispose();
     parser_structure_cache_dispose(&value.structures);
     frontend_revision_release(value.bedrock);
     value.bedrock = null;
@@ -32,7 +32,7 @@ export fn syntax_version_cache_copy(target: SyntaxVersionCache*, source: SyntaxV
     }
     var prepared: SyntaxVersionCache = default;
     defer syntax_version_cache_dispose(&prepared);
-    if !vector_reserve(&prepared.versions, source.versions.length) ||
+    if !prepared.versions.reserve(source.versions.length) ||
     !frontend_cache_copy(&prepared.index, &source.index) ||
     !parser_structure_cache_copy(&prepared.structures, &source.structures) {
         return false;
@@ -89,7 +89,7 @@ export fn syntax_version_cached_reusing(value: SyntaxVersionCache*, world: void*
     if version is null {
         return null;
     }
-    if !vector_reserve(&value.versions, FrontendCacheLimit) {
+    if !value.versions.reserve(FrontendCacheLimit) {
         return version;
     }
     if value.versions.length == 0 {

@@ -84,8 +84,8 @@ export fn parser_recognizer_destroy(request: ParserRequest*): void {
     if request.read_node_or_null != null {
         entity_release(request.read_node_or_null);
     }
-    work_vector_dispose(&request.lookahead_error);
-    work_vector_dispose(&request.error);
+    request.lookahead_error.dispose();
+    request.error.dispose();
     var storage = request.storage;
     work_buffer_dispose(&storage);
 }
@@ -376,7 +376,7 @@ fn parser_recognizer_advance(request: ParserRequest*, running: bool*, waiting: b
                 if request.resource_error != WorkBudgetError.None {
                     parser_request_fail(request, "Unable to format unexpected parser input within its memory budget");
                 } else {
-                    work_vector_dispose(&request.error);
+                    request.error.dispose();
                     var length: usize = 0;
                     while message.data[length] != 0 { length++; }
                     request.error = {data: message.data, length: length, capacity: message.capacity, reservation: message.reservation};
@@ -484,8 +484,8 @@ export fn parser_diagnostic_destroy(result: ParserDiagnostic*): void {
     }
     var owner = bits(ParserDiagnosticOwner*, result);
     foreach(var & label in &owner.labels) { work_buffer_dispose(label); }
-    work_vector_dispose(&owner.labels);
-    work_vector_dispose(&owner.options);
+    owner.labels.dispose();
+    owner.options.dispose();
     frontend_diagnostic_destroy(bits(FrontendDiagnostic*, result.probe));
     var storage = owner.storage;
     work_buffer_dispose(&storage);
@@ -579,9 +579,9 @@ export fn parser_recognizer_diagnostic_result(request: ParserRequest*, reader: P
     if *error != WorkBudgetError.None { return null; }
     var index: usize = 0;
     var count = frontend_diagnostic_count(probe);
-    *error = work_vector_reserve_result(&owner.options, budget, count);
+    *error = owner.options.reserve_result(budget, count);
     if *error != WorkBudgetError.None { return null; }
-    *error = work_vector_reserve_result(&owner.labels, budget, count);
+    *error = owner.labels.reserve_result(budget, count);
     if *error != WorkBudgetError.None { return null; }
     while index < count {
         var value = frontend_diagnostic_expected(probe, index);

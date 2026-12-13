@@ -172,7 +172,7 @@ fn frontend_units_snapshot(batch: FrontendUnits*, inputs: FrontendSnapshot*, cou
 fn frontend_units_snapshot_result(batch: FrontendUnits*, inputs: FrontendSnapshot*, count: usize): WorkBudgetError {
     if count == 0 || count > FrontendSnapshotLimit { return WorkBudgetError.Invalid; }
     var bytes: usize = 0;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i: usize = 0 .. count) {
         var length = inputs[i].length;
         if length == ~convert(usize, 0) { return WorkBudgetError.Invalid; }
         var allocated = compiler_buffer_allocation_size(length + 1);
@@ -181,9 +181,9 @@ fn frontend_units_snapshot_result(batch: FrontendUnits*, inputs: FrontendSnapsho
     }
     var copies: FrontendText[FrontendSnapshotLimit] = default;
     defer {
-        for(var i: usize = 0; i < count; i++) { work_buffer_dispose(&copies[i].storage); }
+        for (var i: usize = 0 .. count) { work_buffer_dispose(&copies[i].storage); }
     }
-    for(var i: usize = 0; i < count; i++) {
+    for (var i: usize = 0 .. count) {
         var input = &inputs[i];
         var output = &copies[i];
         var error = work_buffer_resize(&output.storage, &batch.budget, input.length + 1, 0);
@@ -192,7 +192,7 @@ fn frontend_units_snapshot_result(batch: FrontendUnits*, inputs: FrontendSnapsho
         output.storage.data[input.length] = 0;
         output.length = input.length;
     }
-    for(var i: usize = 0; i < count; i++) {
+    for (var i: usize = 0 .. count) {
         work_buffer_move(&inputs[i].output.storage, &copies[i].storage);
         inputs[i].output.length = copies[i].length;
     }
@@ -247,7 +247,7 @@ fn frontend_unit_compile(job: FrontendUnit*): void {
     // the environment retains source locations and depfile names for callers.
     if job.success { frontend_modules_reset_compilation(job.modules); }
     if !job.success && job.program.resource.error == WorkBudgetError.None {
-        if vector_reserve(&job.program.error, job.program.error.length + 1) {
+        if job.program.error.reserve(job.program.error.length + 1) {
             job.program.error.data[job.program.error.length] = 0;
         } else {
             job.program.error.length = 0;
@@ -426,7 +426,7 @@ revision: u64, profile: u64, bedrock: u8*, foundation: u8*, library: u8*, error:
     inputs[0] = { output: &batch.bedrock, source: bedrock, length: frontend_source_length(bedrock) };
     inputs[1] = { output: &batch.foundation, source: foundation, length: frontend_source_length(foundation) };
     inputs[2] = { output: &batch.library, source: library, length: frontend_source_length(library) };
-    *error = frontend_units_snapshot_result(batch, &inputs[0], sizeof(decltype(inputs)) / sizeof(FrontendSnapshot));
+    *error = frontend_units_snapshot_result(batch, &inputs[0], countof(inputs));
     if *error != WorkBudgetError.None {
         frontend_units_close(batch);
         return null;
@@ -481,7 +481,7 @@ export fn frontend_units_source(batch: FrontendUnits*, ordinal: usize, path: u8*
     var inputs: FrontendSnapshot[2];
     inputs[0] = { output: &job.path, source: path, length: frontend_source_length(path) };
     inputs[1] = { output: &job.source, source: source, length: length };
-    if !frontend_units_snapshot(batch, &inputs[0], sizeof(decltype(inputs)) / sizeof(FrontendSnapshot)) { return false; }
+    if !frontend_units_snapshot(batch, &inputs[0], countof(inputs)) { return false; }
     frontend_modules_configure(job.modules, job.path.storage.data, batch.library.storage.data);
     job.configured = true;
     return true;

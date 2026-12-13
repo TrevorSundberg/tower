@@ -148,9 +148,8 @@ fn syntax_session_install(value: SyntaxSession*, candidate: FrontendRevision*, d
 }
 
 fn syntax_session_declare(value: SyntaxSession*, construct: void*, declarations: ParserStructureCache*): bool {
-    var error: vector(u8);
-    vector_init(&error);
-    defer vector_dispose(&error);
+    var error: vector(u8) = default;
+    defer error.dispose();
     var kind = compiler_world_type_result(value.inputs.world, CompilerSyntax, &value.resource_error);
     if kind is null { return false; }
     var candidate = syntax_revision_declare_result(value.pins.grammar, construct, kind, &error, &value.resource_error);
@@ -164,9 +163,8 @@ fn syntax_session_declare(value: SyntaxSession*, construct: void*, declarations:
 }
 
 fn syntax_session_read_declaration(value: SyntaxSession*, construct: void*, rule: bool, skipped: bool): bool {
-    var error: vector(u8);
-    vector_init(&error);
-    defer vector_dispose(&error);
+    var error: vector(u8) = default;
+    defer error.dispose();
     var match_kind = compiler_world_type_result(value.inputs.world, CompilerParserMatch, &value.resource_error);
     if match_kind is null { return false; }
     var syntax_kind = compiler_world_type_result(value.inputs.world, CompilerSyntax, &value.resource_error);
@@ -198,7 +196,7 @@ fn syntax_session_pattern(value: SyntaxSession*, construct: void*): bool {
         if value.resource_error != WorkBudgetError.None { return false; }
         var needed = value.error.length + entry.name.length + 1;
         var error = needed <= value.error.length ? WorkBudgetError.Invalid
-            : work_vector_reserve_result(&value.error, compiler_world_work_budget(value.inputs.world), needed);
+            : value.error.reserve_result(compiler_world_work_budget(value.inputs.world), needed);
         if error != WorkBudgetError.None {
             syntax_session_resource_fail(value, error);
             return false;
@@ -380,9 +378,9 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
             if error != WorkBudgetError.None {
                 syntax_session_resource_fail(value, error);
                 // Keep the original syntax text without another allocation.
-                work_vector_move(&value.error, &recognizer.error);
+                value.error.move(&recognizer.error);
             } else {
-                work_vector_dispose(&value.error);
+                value.error.dispose();
                 value.error = {data: message.data, length: syntax_text_length(message.data), capacity: message.capacity,
                     reservation: message.reservation};
                 message = default;

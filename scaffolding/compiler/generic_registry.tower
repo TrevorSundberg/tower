@@ -168,16 +168,15 @@ export fn generic_argument(context: GenericContext*, node: Entity*, index: usize
 // reservation; only the ordinary clone kernel decides whether it can compile.
 fn generic_body_measure(body: Entity*, limit: usize): usize {
     compiler_entity_require(limit <= GenericNodeLimit);
-    var pending: vector(Entity*);
-    vector_init(&pending);
-    defer vector_dispose(&pending);
+    var pending: vector(Entity*) = default;
+    defer pending.dispose();
     var count: usize = 0;
     var current = body;
     while current != null {
         var children = entity_child_count(current);
         if children > limit - count - pending.length { return limit + 1; }
-        if !vector_reserve(&pending, pending.length + children) { return limit + 1; }
-        for(var i: usize = 0; i < children; i++) {
+        if !pending.reserve(pending.length + children) { return limit + 1; }
+        for (var i: usize = 0 .. children) {
             pending.data[pending.length++] = entity_child_at(current, i);
         }
         if pending.length == 0 { break; }

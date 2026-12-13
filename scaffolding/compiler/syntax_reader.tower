@@ -363,7 +363,7 @@ fn syntax_reader_term(reader: SyntaxReader*, node: void*): bool {
             var ok = syntax_reader_quoted(reader, item, &value.text);
             ok &&= syntax_reader_literal(reader, &value.text);
             if ok {
-                ok = vector_push(&term.items, item);
+                ok = term.items.push(item);
                 ok = syntax_reader_ok(reader, ok);
             }
             if !ok {
@@ -440,7 +440,7 @@ fn syntax_reader_sequence(reader: SyntaxReader*, node: void*): bool {
         }
         var ok = syntax_reader_term(reader, term);
         if ok {
-            ok = vector_push(&sequence.items, term);
+            ok = sequence.items.push(term);
             ok = syntax_reader_ok(reader, ok);
         }
         if !ok {
@@ -499,20 +499,20 @@ fn syntax_reader_expression_attribute(reader: SyntaxReader*, expression: void*, 
     }
     if !syntax_reader_name(reader, syntax_reader_required(reader, node, "name"), &value.name) { return false; }
     var pending: vector(void*) = default;
-    defer vector_dispose(&pending);
+    defer pending.dispose();
     var arguments = syntax_reader_member(node, "args");
-    if arguments != null && !syntax_reader_ok(reader, vector_push(&pending, arguments)) { return false; }
+    if arguments != null && !syntax_reader_ok(reader, pending.push(arguments)) { return false; }
     while pending.length != 0 {
         var argument = pending.data[--pending.length];
         var span = syntax_reader_span(reader, argument);
         if span == null { return false; }
         if grammar_attribute_equal(&span.label, "CoreCallArgument") {
             if !syntax_reader_attribute_value(reader, argument)
-                || !syntax_reader_ok(reader, vector_push(&value.items, argument)) { return false; }
+                || !syntax_reader_ok(reader, value.items.push(argument)) { return false; }
         } else {
             var count = entity_child_count(argument);
             while count != 0 {
-                if !syntax_reader_ok(reader, vector_push(&pending, entity_child_at(argument, --count))) { return false; }
+                if !syntax_reader_ok(reader, pending.push(entity_child_at(argument, --count))) { return false; }
             }
         }
     }
@@ -537,12 +537,12 @@ fn syntax_reader_attributes(reader: SyntaxReader*, node: void*, owner: SyntaxNod
             while arguments != null {
                 var argument = syntax_reader_required(reader, arguments, "argument");
                 if argument == null || !syntax_reader_attribute_value(reader, argument)
-                    || !syntax_reader_ok(reader, vector_push(&value.items, argument)) { return false; }
+                    || !syntax_reader_ok(reader, value.items.push(argument)) { return false; }
                 arguments = syntax_reader_member(arguments, "previous");
             }
             syntax_reader_reverse(&value.items);
         }
-        if !syntax_reader_ok(reader, vector_push(&owner.attributes, attribute)) { return false; }
+        if !syntax_reader_ok(reader, owner.attributes.push(attribute)) { return false; }
         attributes = syntax_reader_member(attributes, "previous");
     }
     syntax_reader_reverse(&owner.attributes);
@@ -720,7 +720,7 @@ fn syntax_reader_rule(reader: SyntaxReader*, node: void*): bool {
             data.associativity = rule.associativity;
         }
         if ok {
-            ok = vector_push(&rule.items, sequence);
+            ok = rule.items.push(sequence);
             ok = syntax_reader_ok(reader, ok);
         }
         if !ok {
@@ -803,11 +803,9 @@ fn syntax_reader_token(reader: SyntaxReader*, node: void*, skipped: bool): bool 
     var present = label != null;
     if present {
         ok = syntax_reader_name(reader, label, &value.style);
-    } else {
-        if !skipped {
-            ok = node_text_set(&value.style, "identifier");
-            ok = syntax_reader_ok(reader, ok);
-        }
+    } else if !skipped {
+        ok = node_text_set(&value.style, "identifier");
+        ok = syntax_reader_ok(reader, ok);
     }
     if !ok {
         return false;

@@ -84,8 +84,8 @@ fn execution_session_close(execution: ExecutionSession*): void {
     if execution.fast != null {
         fast_interpreter_dispose(execution.fast);
     }
-    work_vector_dispose(&execution.error);
-    work_vector_dispose(&execution.output);
+    execution.error.dispose();
+    execution.output.dispose();
     interpreter_storage_dispose(&execution.machine);
     var root = execution.program.root;
     semantic_program_dispose(&execution.program);
@@ -162,7 +162,7 @@ fn execution_session_compile_mode(execution: ExecutionSession*, world: void*, so
         return false;
     }
     var empty = false;
-    for(var i: usize = 0; i < count; i++) {
+    for (var i: usize = 0 .. count) {
         var input = &sources[i];
         if input.length == ~convert(usize, 0) || (input.length != 0 && input.data == null) {
             execution_session_resource_fail(execution, WorkBudgetError.Invalid);
@@ -178,15 +178,15 @@ fn execution_session_compile_mode(execution: ExecutionSession*, world: void*, so
     // Preserve the session's null-plus-zero-length input compatibility without
     // copying ordinary nonempty text or changing the caller's descriptors.
     var normalized: work_vector(FrontendSource) = default;
-    defer work_vector_dispose(&normalized);
+    defer normalized.dispose();
     var inputs = sources;
     if empty {
-        var error = work_vector_reserve_result(&normalized, compiler_world_work_budget(world), count);
+        var error = normalized.reserve_result(compiler_world_work_budget(world), count);
         if error != WorkBudgetError.None {
             execution_session_resource_fail(execution, error);
             return false;
         }
-        for(var i: usize = 0; i < count; i++) {
+        for (var i: usize = 0 .. count) {
             normalized.data[i] = sources[i];
             if normalized.data[i].data == null { normalized.data[i].data = ""; }
         }
@@ -351,10 +351,8 @@ fn execution_session_graph_begin(execution: ExecutionSession*, revision: u32,
         machine.heap = InterpreterStackBytes;
         execution.started = false;
         execution_session_start(execution);
-    } else {
-        if !graph_checkpoint_restore(machine, &prior.checkpoints.data[run.reused_reads]) {
-            graph_stop(graph, "Cannot restore temporal Graph stdin checkpoint", 0);
-        }
+    } else if !graph_checkpoint_restore(machine, &prior.checkpoints.data[run.reused_reads]) {
+        graph_stop(graph, "Cannot restore temporal Graph stdin checkpoint", 0);
     }
     machine.graph = &graph.observer;
     return true;

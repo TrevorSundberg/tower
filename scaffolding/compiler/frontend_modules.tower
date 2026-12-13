@@ -221,7 +221,7 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
         var rooted = path[2] == 47;
         rooted ||= path[2] == 92;
         if !rooted {
-            vector_dispose(&parts);
+            parts.dispose();
             return false;
         }
         var letter = path[0];
@@ -233,7 +233,7 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
         var valid = letter >= 65;
         valid &&= letter <= 90;
         if !valid {
-            vector_dispose(&parts);
+            parts.dispose();
             return false;
         }
         module_require(vector_push(result, letter));
@@ -304,11 +304,11 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
                 }
             }
             if absolute {
-                vector_dispose(&parts);
+                parts.dispose();
                 return false;
             }
         }
-        module_require(vector_push(&parts, result.length));
+        module_require(parts.push(result.length));
         if result.length != 0 {
             var last = result.length -1;
             var slash = result.data[last] == 47;
@@ -320,7 +320,7 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
         module_require(bytes_append(result, segment, length));
     }
     var complete = parts.length >= protected_parts;
-    vector_dispose(&parts);
+    parts.dispose();
     if !complete {
         return false;
     }
@@ -354,12 +354,12 @@ export fn frontend_modules_fallback(environment: ModuleEnvironment*, directory: 
 fn module_directory_member(directory: vector(u8)*, file: u8*, member: u8*): bool {
     if directory.length == 0 { return false; }
     if module_equal(directory.data, ".") { return module_equal(file, member); }
-    for (var i: usize = 0; i < directory.length; i++) {
+    for (var i: usize = 0 .. directory.length) {
         if file[i] != directory.data[i] { return false; }
     }
     var offset = directory.length;
-    if directory.data[offset - 1] != *"/" {
-        if file[offset] != *"/" { return false; }
+    if directory.data[offset - 1] != b'/' {
+        if file[offset] != b'/' { return false; }
         offset++;
     }
     return module_equal(file + offset, member);
@@ -389,8 +389,8 @@ export fn frontend_modules_source(environment: ModuleEnvironment*, name: u8*, te
     if ok {
         foreach(var & previous in &environment.inputs) {
             if module_equal(previous.name.data, input.name.data) {
-                vector_dispose(&previous.name);
-                vector_dispose(&previous.text);
+                previous.name.dispose();
+                previous.text.dispose();
                 copy(previous, &input, sizeof(ModuleInput));
                 return true;
             }
@@ -398,15 +398,15 @@ export fn frontend_modules_source(environment: ModuleEnvironment*, name: u8*, te
     }
     if ok {
         var count = environment.inputs.length + 1;
-        ok = vector_reserve(&environment.inputs, count);
+        ok = environment.inputs.reserve(count);
         if ok {
             copy(&environment.inputs.data[environment.inputs.length], &input, sizeof(ModuleInput));
             environment.inputs.length = count;
         }
     }
     if !ok {
-        vector_dispose(&input.name);
-        vector_dispose(&input.text);
+        input.name.dispose();
+        input.text.dispose();
     }
     return ok;
 }
@@ -538,7 +538,7 @@ fn module_new_result(graph: ModuleGraph*, name: u8*, text: u8*, length: usize): 
         module_clone_fail(graph, WorkBudgetError.Invalid, "Invalid module source span");
         return null;
     }
-    if !vector_reserve(&graph.entities, graph.entities.length + 1) {
+    if !graph.entities.reserve(graph.entities.length + 1) {
         module_clone_memory(graph);
         return null;
     }
@@ -588,12 +588,12 @@ export fn frontend_modules_observe_source(environment: ModuleEnvironment*, conte
 fn module_complete_result(module: FrontendModule*): bool {
     var graph = module.graph;
     if graph.resource_error != WorkBudgetError.None || graph.clone_error != null { return false; }
-    if !vector_reserve(&graph.order, graph.order.length + 1) {
+    if !graph.order.reserve(graph.order.length + 1) {
         module_clone_memory(graph);
         return false;
     }
     if graph.tracked {
-        if !vector_reserve(&graph.environment.used, graph.environment.used.length + 1) {
+        if !graph.environment.used.reserve(graph.environment.used.length + 1) {
             module_clone_memory(graph);
             return false;
         }
@@ -756,7 +756,7 @@ fn module_grammar_add(grammar: ModuleGrammar*, entity: void*): void {
             entry.name = value.name.data;
             entry.name_length = value.name.length;
             var needed = grammar.rules.length + 1;
-            module_require(vector_reserve(&grammar.rules, needed));
+            module_require(grammar.rules.reserve(needed));
             copy(&grammar.rules.data[grammar.rules.length], &entry, sizeof(SyntaxRuleView));
             grammar.rules.length = needed;
         }
@@ -795,7 +795,7 @@ fn module_grammar_add(grammar: ModuleGrammar*, entity: void*): void {
                 return;
             }
         }
-        module_require(vector_push(&grammar.tokens, entity));
+        module_require(grammar.tokens.push(entity));
     }
 }
 
@@ -826,7 +826,7 @@ export fn frontend_module_grammar(module: FrontendModule*): ModuleGrammar* {
     var seen: vector(FrontendModule*);
     vector_init(&seen);
     module_grammar_visit(module, &module.grammar, &seen);
-    vector_dispose(&seen);
+    seen.dispose();
     return &module.grammar;
 }
 
@@ -847,9 +847,9 @@ fn module_candidate(base: u8*, name: u8*, literal: bool, result: vector(u8)*): b
     if !literal {
         module_require(bytes_append(&path, ".tower", 6));
     }
-    module_require(vector_push(&path, 0));
+    module_require(path.push(0));
     var ok = module_path(path.data, result);
-    vector_dispose(&path);
+    path.dispose();
     return ok;
 }
 
@@ -859,7 +859,7 @@ export fn frontend_modules_builtin(environment: ModuleEnvironment*, name: u8*, p
     module_require(node_text_set(&alias.name, name));
     module_require(module_path(path, &alias.path));
     var count = environment.aliases.length + 1;
-    module_require(vector_reserve(&environment.aliases, count));
+    module_require(environment.aliases.reserve(count));
     copy(&environment.aliases.data[environment.aliases.length], &alias, sizeof(ModuleAlias));
     environment.aliases.length = count;
 }
@@ -949,7 +949,7 @@ fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vecto
         text.length = 0;
         module_require(node_text_set(&base, directory));
         module_require(bytes_append(&base, "/", 1));
-        module_require(vector_push(&base, 0));
+        module_require(base.push(0));
         base.length--;
         ok = module_candidate(base.data, name, literal, path);
         if ok {
@@ -963,8 +963,8 @@ fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vecto
             module_require(node_text_set(path, case_path.data));
         }
     }
-    vector_dispose(&case_path);
-    vector_dispose(&base);
+    case_path.dispose();
+    base.dispose();
     return status;
 }
 
@@ -976,7 +976,7 @@ export fn frontend_module_instance(module: FrontendModule*): u8* {
 // field once, so nested configurations grow linearly with the import chain.
 fn module_instance_field(key: vector(u8)*, field: u8*): bool {
     for (var i: usize = 0; field[i] != 0; i++) {
-        if (field[i] == *"|" || field[i] == *"%") && !vector_push(key, *"%") { return false; }
+        if (field[i] == b'|' || field[i] == b'%') && !vector_push(key, b'%') { return false; }
         if !vector_push(key, field[i]) { return false; }
     }
     return true;
@@ -986,16 +986,16 @@ fn module_load(parent: FrontendModule*, name: u8*, literal: bool, property: u8*)
     if frontend_module_error(parent)[0] != 0 { return null; }
     var path: vector(u8) = default;
     var text: vector(u8) = default;
-    defer vector_dispose(&path);
-    defer vector_dispose(&text);
+    defer path.dispose();
+    defer text.dispose();
     var status = module_resolve(parent, name, literal, &path, &text);
     var instance: vector(u8) = default;
-    defer vector_dispose(&instance);
+    defer instance.dispose();
     if status == ModuleReady && property != null {
         var ok = parent.instance.length != 0 ? bytes_append(&instance, parent.instance.data, parent.instance.length)
             : bytes_append(&instance, "./", 2) && module_instance_field(&instance, parent.source.name.data);
-        if !ok || !vector_push(&instance, *"|") || !module_instance_field(&instance, path.data)
-            || !vector_push(&instance, *"|") || !module_instance_field(&instance, property) || !vector_push(&instance, 0) {
+        if !ok || !instance.push(b'|') || !module_instance_field(&instance, path.data)
+            || !instance.push(b'|') || !module_instance_field(&instance, property) || !instance.push(0) {
             module_clone_memory(parent.graph); return null;
         }
     }
@@ -1132,13 +1132,13 @@ export fn frontend_fixture_snapshot(parent: ModuleEnvironment*, selection: TestF
     if ok {
         frontend_modules_configure(snapshot, module_text(&parent.entry), module_text(&parent.library));
         frontend_modules_fallback(snapshot, module_text(&parent.fallback));
-        for (var i: usize = 0; i < parent.aliases.length; i++) {
+        for (var i: usize = 0 .. parent.aliases.length) {
             var alias = &parent.aliases.data[i];
             frontend_modules_builtin(snapshot, alias.name.data, alias.path.data);
         }
-        for (var i: usize = 0; i < parent.sources.length; i++) {
+        for (var i: usize = 0 .. parent.sources.length) {
             var source = parent.sources.data[i];
-            ok = vector_push(&snapshot.bases, parent.bases.data[i]) && vector_push(&snapshot.sources, source);
+            ok = snapshot.bases.push(parent.bases.data[i]) && snapshot.sources.push(source);
             if !ok { break; }
             syntax_source_retain(source);
         }
@@ -1173,7 +1173,7 @@ export fn frontend_fixture_read(environment: ModuleEnvironment*, path: u8*, text
 export fn frontend_module_load_companion(owner: FrontendModule*, path: u8*): FrontendModule* {
     if frontend_module_error(owner)[0] != 0 { return null; }
     var text: vector(u8) = default;
-    defer vector_dispose(&text);
+    defer text.dispose();
     var status = module_read(owner.graph.environment, path, &text);
     return module_load_input(owner, path, path, &text, status, null);
 }
@@ -1182,7 +1182,7 @@ export fn frontend_module_load_companion(owner: FrontendModule*, path: u8*): Fro
 // lexical normalizer before becoming part of a selection's exact identity.
 export fn frontend_test_selection_open(selection: TestFileSelection*, rule: TestFileRule*, entry: u8*): bool {
     var path: vector(u8) = default;
-    defer vector_dispose(&path);
+    defer path.dispose();
     return module_path(entry, &path) && test_file_selection_freeze(selection, rule, path.data);
 }
 
@@ -1193,7 +1193,7 @@ export fn frontend_modules_enter_test_root(environment: ModuleEnvironment*, sele
     var path = test_file_selection_root(selection);
     var input = module_registered_input(environment, path);
     var next: vector(u8) = default;
-    if input == null || !node_text_set(&next, path) { vector_dispose(&next); return null; }
+    if input == null || !node_text_set(&next, path) { next.dispose(); return null; }
     *saved = environment.entry;
     environment.entry = next;
     *length = input.text.length;
@@ -1201,7 +1201,7 @@ export fn frontend_modules_enter_test_root(environment: ModuleEnvironment*, sele
 }
 
 export fn frontend_modules_leave_test_root(environment: ModuleEnvironment*, saved: vector(u8)*): void {
-    vector_dispose(&environment.entry);
+    environment.entry.dispose();
     environment.entry = *saved;
     *saved = default;
 }
@@ -1219,22 +1219,20 @@ export fn frontend_modules_test_input_root(world: void*, environment: ModuleEnvi
 fn module_fixture_snapshot(owner: FrontendModule*, selection: TestFileSelection*, pair: TestFixturePair*,
     path: vector(u8)*, registered: bool): bool {
     var input: ModuleInput = default;
-    defer vector_dispose(&input.name);
-    defer vector_dispose(&input.text);
+    defer input.name.dispose();
+    defer input.text.dispose();
     var env = owner.graph.environment;
     var status = ModuleMissing;
     if registered {
         var found = module_registered_input(env, path.data);
         if found != null && bytes_assign_text(&input.text, found.text.data, found.text.length) { status = ModuleReady; }
-    } else {
-        if selection.open_sibling != null {
-            var file = selection.open_sibling(path.data);
-            if file != null { status = module_read_stream(file, path.data, &input.text); }
-        }
+    } else if selection.open_sibling != null {
+        var file = selection.open_sibling(path.data);
+        if file != null { status = module_read_stream(file, path.data, &input.text); }
     }
     if status != ModuleReady { module_fail(owner, "Cannot read declared fixture: ", path.data); return false; }
     if env.observe_source != null { env.observe_source(env.observe_context, path.data, input.text.data, input.text.length); }
-    if !node_text_set(&input.name, path.data) || !vector_reserve(&pair.inputs, pair.inputs.length + 1) {
+    if !node_text_set(&input.name, path.data) || !pair.inputs.reserve(pair.inputs.length + 1) {
         module_fail(owner, "Cannot retain declared fixture: ", path.data); return false;
     }
     pair.inputs.data[pair.inputs.length] = input;
@@ -1247,20 +1245,20 @@ fn module_fixture_snapshot(owner: FrontendModule*, selection: TestFileSelection*
 // for compilation and its literal .expected bytes for comparison.
 fn module_fixture_set(owner: FrontendModule*, selection: TestFileSelection*, pair: TestFixturePair*, registered: bool): bool {
     var path: vector(u8) = default;
-    defer vector_dispose(&path);
+    defer path.dispose();
     if !test_file_replace_suffix(pair.source.data, selection.rule.source_suffix, ".fixtures", &path) {
         module_fail(owner, "Cannot name fixture declaration for ", pair.source.data); return false;
     }
     if !module_fixture_snapshot(owner, selection, pair, &path, registered) { return false; }
     var list = pair.inputs.data[0].text;
     var directory = path.length;
-    while directory != 0 && path.data[directory - 1] != *"/" { --directory; }
+    while directory != 0 && path.data[directory - 1] != b'/' { --directory; }
     var at: usize = 0;
     while at < list.length {
         var start = at;
         while at < list.length && list.data[at] != 10 {
             var ch = list.data[at];
-            if !(ch >= *"a" && ch <= *"z" || ch >= *"0" && ch <= *"9" || ch == *"_") {
+            if !(ch >= b'a' && ch <= b'z' || ch >= b'0' && ch <= b'9' || ch == b'_') {
                 module_fail(owner, "Invalid sibling fixture name in ", pair.inputs.data[0].name.data); return false;
             }
             ++at;
@@ -1298,12 +1296,12 @@ export fn frontend_module_discover_tests(root: FrontendModule*, selection: TestF
     root.graph.tests_started = true;
     root.graph.single_companion = selection.owner.data != null;
     var path: vector(u8) = default;
-    defer vector_dispose(&path);
+    defer path.dispose();
     var grants: vector(TestFixturePair) = default;
     defer test_fixture_pairs_dispose(&grants);
     var found: vector(TestFileCompanion) = default;
-    defer vector_dispose(&found);
-    for (var i: usize = 0; i < frontend_module_count(root); i++) {
+    defer found.dispose();
+    for (var i: usize = 0 .. frontend_module_count(root)) {
         var owner = frontend_module_at(root, i);
         if selection.owner.data != null && owner != root { continue; }
         var name = frontend_module_name(owner);
@@ -1336,10 +1334,10 @@ export fn frontend_module_discover_tests(root: FrontendModule*, selection: TestF
             if declared && !module_fixture_set(owner, selection, &grants.data[grants.length - 1], probe == null) { return false; }
         }
         var pair: TestFileCompanion = {owner: bits(void*, owner), module: bits(void*, module)};
-        if !vector_push(&found, pair) { module_fail(owner, "Cannot retain companion: ", path.data); return false; }
+        if !found.push(pair) { module_fail(owner, "Cannot retain companion: ", path.data); return false; }
     }
     test_fixture_pairs_dispose(&selection.fixtures);
-    vector_move(&selection.fixtures, &grants);
+    selection.fixtures.move(&grants);
     selection.registered_fixtures = probe == null;
     vector_move(pairs, &found);
     return true;
@@ -1355,7 +1353,7 @@ export fn frontend_module_collect_tests(root: FrontendModule*): void {
     var discovery = root.graph.environment.test_discovery;
     if discovery == null || frontend_module_error(root)[0] != 0 { return; }
     var companions: vector(TestFileCompanion) = default;
-    defer vector_dispose(&companions);
+    defer companions.dispose();
     frontend_module_discover_tests(root, discovery.selection, discovery.context, discovery.probe, &companions);
 }
 
@@ -1382,9 +1380,8 @@ fn module_import_name(reader: SyntaxReader*, node: void*, value: SyntaxNode*): b
     } else {
         // Prefix dots are literal terms on their parse entities. Keep them in
         // source order before the identifier segments, including during clones.
-        var parents: vector(void*);
-        vector_init(&parents);
-        defer vector_dispose(&parents);
+        var parents: vector(void*) = default;
+        defer parents.dispose();
         loop {
             var parent = syntax_reader_member(node, "parent");
             var done = parent == null;
@@ -1397,7 +1394,7 @@ fn module_import_name(reader: SyntaxReader*, node: void*, value: SyntaxNode*): b
             }
             prefix.literal = true;
             module_require(node_text_set(&prefix.text, "."));
-            module_require(vector_push(&parents, node));
+            module_require(parents.push(node));
             node = parent;
         }
         var segments = syntax_reader_member(node, "segments");
@@ -1426,7 +1423,7 @@ fn module_import_name(reader: SyntaxReader*, node: void*, value: SyntaxNode*): b
                 }
                 ok = syntax_reader_name(reader, segment, &part.text);
                 ok &&= part.text.length != 0;
-                ok &&= vector_push(&value.items, segment);
+                ok &&= value.items.push(segment);
                 if !ok {
                     return false;
                 }
@@ -1438,9 +1435,9 @@ fn module_import_name(reader: SyntaxReader*, node: void*, value: SyntaxNode*): b
             copy(&value.items, &parents, sizeof(vector(void*)));
             vector_init(&parents);
             foreach(var & identifier in &identifiers) {
-                module_require(vector_push(&value.items, *identifier));
+                module_require(value.items.push(*identifier));
             }
-            vector_dispose(&identifiers);
+            identifiers.dispose();
             var i: usize = 0;
             var separator: bool = false;
             loop {
@@ -1522,7 +1519,7 @@ fn module_read_import(reader: SyntaxReader*, node: void*): bool {
         }
         var end = value.name.length;
         var start = end;
-        while start != 0 && value.name.data[start - 1] != *"/" { start--; }
+        while start != 0 && value.name.data[start - 1] != b'/' { start--; }
         if value.literal && end - start > 6 && module_equal(value.name.data + end - 6, ".tower") { end -= 6; }
         if end == start || !bytes_assign_text(&value.text, value.name.data + start, end - start) { return false; }
     }
@@ -1578,9 +1575,9 @@ export fn frontend_module_import(module: FrontendModule*, node: void*, source: S
         property == null ? null : frontend_syntax(property, reader.syntax_kind).text.data);
     if dependency != null {
         if !module_script_root(module.graph, value, dependency) { return false; }
-        module_require(vector_push(&module.dependencies, dependency));
+        module_require(module.dependencies.push(dependency));
         entity_retain(node);
-        module_require(vector_push(&module.imports, node));
+        module_require(module.imports.push(node));
     }
     var clean = dependency != null && frontend_module_error(module)[0] == 0;
     return clean;
@@ -1605,16 +1602,16 @@ export fn frontend_module_record_grammar(module: FrontendModule*, root: void*, d
             return;
         }
         entity_retain(node);
-        module_require(vector_push(&module.declarations, node));
+        module_require(module.declarations.push(node));
     } else {
-        if !vector_reserve(&module.roots, module.roots.length + 1)
-            || !vector_push(&module.root_grammars, revision) {
+        if !module.roots.reserve(module.roots.length + 1)
+            || !module.root_grammars.push(revision) {
             module_clone_memory(module.graph);
             return;
         }
         frontend_revision_retain(revision);
         entity_retain(root);
-        module_require(vector_push(&module.roots, root));
+        module_require(module.roots.push(root));
     }
     module.body = true;
 }
@@ -1631,20 +1628,20 @@ export fn frontend_module_finish(module: FrontendModule*): void {
     // Keep the accepted snapshots after semantic checking releases the edges.
     if graph.environment.script_roots.length == 0 || frontend_module_error(module)[0] != 0 { return; }
     var pending: vector(FrontendModule*) = default;
-    defer vector_dispose(&pending);
+    defer pending.dispose();
     foreach (var current in &graph.order) {
         if current.script_root {
-            if !vector_push(&pending, current) { module_clone_memory(graph); return; }
+            if !pending.push(current) { module_clone_memory(graph); return; }
             current.script_file = true;
         }
     }
-    for (var i: usize = 0; i < pending.length; i++) {
+    for (var i: usize = 0 .. pending.length) {
         var current = pending.data[i];
-        if !vector_push(&graph.environment.script_files, current.source) { module_clone_memory(graph); return; }
+        if !graph.environment.script_files.push(current.source) { module_clone_memory(graph); return; }
         syntax_source_retain(current.source);
         foreach (var child in &current.dependencies) {
             if child.script_file { continue; }
-            if !vector_push(&pending, child) { module_clone_memory(graph); return; }
+            if !pending.push(child) { module_clone_memory(graph); return; }
             child.script_file = true;
         }
     }
@@ -1656,10 +1653,10 @@ export fn frontend_module_finish(module: FrontendModule*): void {
 fn module_reaches_result(start: FrontendModule*, target: FrontendModule*, error: WorkBudgetError*): bool {
     var pending: work_vector(FrontendModule*) = default;
     var seen: work_vector(FrontendModule*) = default;
-    defer work_vector_dispose(&pending);
-    defer work_vector_dispose(&seen);
+    defer pending.dispose();
+    defer seen.dispose();
     var budget = compiler_world_work_budget(start.graph.world);
-    *error = work_vector_push_result(&pending, budget, start);
+    *error = pending.push_result(budget, start);
     if *error != WorkBudgetError.None { return false; }
     var found = false;
     while pending.length != 0 {
@@ -1676,7 +1673,7 @@ fn module_reaches_result(start: FrontendModule*, target: FrontendModule*, error:
         if duplicate {
             continue;
         }
-        *error = work_vector_push_result(&seen, budget, current);
+        *error = seen.push_result(budget, current);
         if *error != WorkBudgetError.None { return false; }
         i = 0;
         for(; i < current.dependencies.length; i++) {
@@ -1686,7 +1683,7 @@ fn module_reaches_result(start: FrontendModule*, target: FrontendModule*, error:
                 found = true;
                 break;
             }
-            *error = work_vector_push_result(&pending, budget, dependency);
+            *error = pending.push_result(budget, dependency);
             if *error != WorkBudgetError.None { return false; }
         }
         if found {
@@ -1762,8 +1759,8 @@ export fn frontend_module_cyclic_result(module: FrontendModule*, error: WorkBudg
 }
 
 export fn frontend_module_comment(module: FrontendModule*, first: usize, last: usize): void {
-    module_require(vector_push(&module.comments, first));
-    module_require(vector_push(&module.comments, last));
+    module_require(module.comments.push(first));
+    module_require(module.comments.push(last));
 }
 
 // Borrowed paired lexer offsets, retained for the module's lifetime.
@@ -1880,24 +1877,24 @@ fn module_graph_destroy(graph: ModuleGraph*): void {
             entity_release(current.imports.data[n]);
             n++;
         }
-        vector_dispose(&current.imports);
+        current.imports.dispose();
         module_grammar_clear(&current.grammar);
-        vector_dispose(&current.grammar.rules);
-        vector_dispose(&current.grammar.tokens);
-        vector_dispose(&current.declarations);
+        current.grammar.rules.dispose();
+        current.grammar.tokens.dispose();
+        current.declarations.dispose();
         foreach (var revision in &current.root_grammars) { frontend_revision_release(revision); }
-        vector_dispose(&current.root_grammars);
-        vector_dispose(&current.roots);
-        vector_dispose(&current.comments);
-        vector_dispose(&current.dependencies);
-        vector_dispose(&current.instance);
+        current.root_grammars.dispose();
+        current.roots.dispose();
+        current.comments.dispose();
+        current.dependencies.dispose();
+        current.instance.dispose();
         syntax_source_release(current.source);
         entity_release(current.entity);
         i++;
     }
-    vector_dispose(&graph.entities);
-    vector_dispose(&graph.order);
-    vector_dispose(&graph.error);
+    graph.entities.dispose();
+    graph.order.dispose();
+    graph.error.dispose();
     var kind = graph.kind != null;
     if kind {
         entity_release(graph.kind);
@@ -2014,25 +2011,25 @@ export fn frontend_modules_destroy(environment: ModuleEnvironment*): void {
     for(; i != environment.cache.length; i++) {
         frontend_module_destroy(environment.cache.data[i]);
     }
-    vector_dispose(&environment.cache);
+    environment.cache.dispose();
     frontend_modules_clear(environment);
     frontend_modules_used_clear(environment);
-    vector_dispose(&environment.inputs);
+    environment.inputs.dispose();
     i = 0;
     for(; i != environment.aliases.length; i++) {
         vector_dispose(&environment.aliases.data[i].name);
         vector_dispose(&environment.aliases.data[i].path);
     }
-    vector_dispose(&environment.aliases);
-    vector_dispose(&environment.entry);
-    vector_dispose(&environment.library);
-    vector_dispose(&environment.fallback);
-    vector_dispose(&environment.used);
-    vector_dispose(&environment.script_roots);
-    vector_dispose(&environment.script_files);
+    environment.aliases.dispose();
+    environment.entry.dispose();
+    environment.library.dispose();
+    environment.fallback.dispose();
+    environment.used.dispose();
+    environment.script_roots.dispose();
+    environment.script_files.dispose();
     frontend_modules_sources_clear(environment);
-    vector_dispose(&environment.sources);
-    vector_dispose(&environment.bases);
+    environment.sources.dispose();
+    environment.bases.dispose();
     if environment.anchor is not null { entity_release(environment.anchor); }
     free(environment);
 }
@@ -2058,12 +2055,12 @@ fn module_cache_valid(module: FrontendModule*): bool {
     // source without a second read or a persistent validity/cache identity.
     var path: vector(u8) = default;
     var text: vector(u8) = default;
-    defer vector_dispose(&path);
-    defer vector_dispose(&text);
+    defer path.dispose();
+    defer text.dispose();
     var environment = module.graph.environment;
     var mark = environment.read_mark == null ? 0 : environment.read_mark(environment.disk_context);
     foreach(var current in &module.graph.order) {
-        for(var i: usize = 0; i < current.dependencies.length; i++) {
+        for (var i: usize = 0 .. current.dependencies.length) {
             path.length = 0;
             text.length = 0;
             var declaration = bits(SyntaxNode*, compiler_node_get(current.imports.data[i], CompilerSyntax));
@@ -2118,16 +2115,16 @@ fn module_clone(graph: ModuleGraph*, source: FrontendModule*): FrontendModule* {
         if dependency == null {
             return null;
         }
-        if !vector_push(&result.dependencies, dependency) { module_clone_memory(graph); return null; }
+        if !result.dependencies.push(dependency) { module_clone_memory(graph); return null; }
     }
     i = 0;
     for(; i != source.declarations.length; i++) {
         var declaration = source.declarations.data[i];
-        if !vector_push(&result.declarations, declaration) { module_clone_memory(graph); return null; }
+        if !result.declarations.push(declaration) { module_clone_memory(graph); return null; }
         entity_retain(declaration);
     }
     foreach (var revision in &source.root_grammars) {
-        if !vector_push(&result.root_grammars, revision) { module_clone_memory(graph); return null; }
+        if !result.root_grammars.push(revision) { module_clone_memory(graph); return null; }
         frontend_revision_retain(revision);
     }
     foreach(var root in &source.roots) {
@@ -2140,14 +2137,14 @@ fn module_clone(graph: ModuleGraph*, source: FrontendModule*): FrontendModule* {
                 : "Cannot allocate cached module clone within its memory budget");
             return null;
         }
-        if !vector_push(&result.roots, tree) {
+        if !result.roots.push(tree) {
             entity_release(tree);
             module_clone_memory(graph);
             return null;
         }
     }
     foreach(var span in &source.comments) {
-        if !vector_push(&result.comments, span) { module_clone_memory(graph); return null; }
+        if !result.comments.push(span) { module_clone_memory(graph); return null; }
     }
     i = 0;
     loop {
@@ -2177,7 +2174,7 @@ fn module_clone(graph: ModuleGraph*, source: FrontendModule*): FrontendModule* {
         if !module_script_root(graph, frontend_syntax(declaration, reader.syntax_kind), result.dependencies.data[i]) {
             entity_release(declaration); return null;
         }
-        if !vector_push(&result.imports, declaration) {
+        if !result.imports.push(declaration) {
             entity_release(declaration);
             module_clone_memory(graph);
             return null;
@@ -2213,7 +2210,7 @@ fn module_cache_store(module: FrontendModule*): bool {
     // Reserve the publication slot before retiring any prior valid snapshot.
     var needed = environment.cache.length == ModuleCacheEntries
         ? ModuleCacheEntries : environment.cache.length + 1;
-    if !vector_reserve(&environment.cache, needed) {
+    if !environment.cache.reserve(needed) {
         module_clone_memory(module.graph);
         module_graph_destroy(graph);
         return false;
@@ -2333,7 +2330,7 @@ export fn frontend_object_trace_reads(trace: ObjectLookupTrace*, output: u8*, ca
 export fn frontend_object_trace_close(trace: ObjectLookupTrace*): void {
     if trace == null { return; }
     frontend_modules_observe_disk(trace.environment, null, null);
-    vector_dispose(&trace.missing);
+    trace.missing.dispose();
     free(trace);
 }
 
@@ -2342,7 +2339,7 @@ export fn frontend_object_trace_close(trace: ObjectLookupTrace*): void {
 export fn frontend_object_spares(reads: u8*, size: usize, changed: u8*): bool {
     if reads == null || size == 0 || changed == null || changed[0] == 0 { return false; }
     var start: usize = 0;
-    for (var i: usize = 0; i < size; i++) {
+    for (var i: usize = 0 .. size) {
         if reads[i] == 0 {
             if i == start || module_equal(reads + start, changed) { return false; }
             start = i + 1;
@@ -2370,8 +2367,8 @@ export fn frontend_modules_sources_clear(environment: ModuleEnvironment*): void 
 export fn frontend_module_position(module: FrontendModule*, base: usize): void {
     var environment = module.graph.environment;
     syntax_source_retain(module.source);
-    module_require(vector_push(&environment.sources, module.source));
-    module_require(vector_push(&environment.bases, base));
+    module_require(environment.sources.push(module.source));
+    module_require(environment.bases.push(base));
 }
 
 export fn frontend_module_diagnostic(module: FrontendModule*, offset: usize): void {
@@ -2482,7 +2479,7 @@ export fn frontend_modules_depfile_append(environment: ModuleEnvironment*, outpu
 }
 
 fn module_make_prerequisites(text: vector(u8)*, paths: u8**, count: usize): void {
-    for (var i: usize = 0; i < count; i++) {
+    for (var i: usize = 0 .. count) {
         module_require(bytes_append(text, " ", 1));
         module_make_path(text, paths[i]);
     }
@@ -2517,7 +2514,7 @@ fn module_write_depfile(environment: ModuleEnvironment*, output: u8*, path: u8*,
             module_make_path(&text, environment.used.data[i]);
             module_require(bytes_append(&text, ":\n", 2));
         }
-        for (var i: usize = 0; i < count; i++) {
+        for (var i: usize = 0 .. count) {
             module_make_path(&text, inputs[i]);
             module_require(bytes_append(&text, ":\n", 2));
         }
@@ -2531,7 +2528,7 @@ fn module_write_depfile(environment: ModuleEnvironment*, output: u8*, path: u8*,
             ok = false;
         }
     }
-    vector_dispose(&text);
+    text.dispose();
     return ok;
 }
 

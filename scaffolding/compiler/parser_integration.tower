@@ -44,10 +44,8 @@ export fn parser_set_debug_trace(enabled: bool): bool {
         var attached = entity_attach(marker, owner, "parser.trace");
         entity_release(marker);
         return attached;
-    } else {
-        if present {
-            return entity_attach(entity_child_at(owner, slot), null, null);
-        }
+    } else if present {
+        return entity_attach(entity_child_at(owner, slot), null, null);
     }
     return true;
 }

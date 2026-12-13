@@ -86,7 +86,7 @@ fn emission_lexical_rows(value: SyntaxEmission*, ordered: SyntaxEmissionEntry**)
         var entry = ordered[index];
         var ok = true;
         if entry.used {
-            ok = vector_push(&out.reserved, entry.text.data);
+            ok = out.reserved.push(entry.text.data);
         }
         var word = lexicon_word(entry.text.data, entry.text.length);
         if entry.start {
@@ -99,10 +99,10 @@ fn emission_lexical_rows(value: SyntaxEmission*, ordered: SyntaxEmissionEntry**)
             var row: SyntaxEmissionLiteral = { text: entry.text.data, length: entry.text.length, id: entry.literal };
             copy(&out.literals[out.literal_count], &row, sizeof(SyntaxEmissionLiteral));
             ++out.literal_count;
-            ok &&= vector_push(&out.ids, entry.literal);
+            ok &&= out.ids.push(entry.literal);
             ok &&= lr_append(SyntaxEmissionEntry*, &out.by_id, &entry);
             if word {
-                ok &&= vector_push(&out.keywords, entry.text.data);
+                ok &&= out.keywords.push(entry.text.data);
             }
         }
         if !ok {
@@ -155,7 +155,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
             }
         }
         var ok = lr_append(LexiconToken, &out.tokens, &row);
-        ok &&= vector_push(&out.token_names, name);
+        ok &&= out.token_names.push(name);
         if !ok {
             return false;
         }
@@ -198,15 +198,15 @@ fn emission_dispose_lexical(value: SyntaxEmissionLexical*): void {
         free(value.holes.data[index]);
         ++index;
     }
-    vector_dispose(&value.holes);
+    value.holes.dispose();
     free(value.literals);
-    vector_dispose(&value.ids);
-    vector_dispose(&value.by_id);
-    vector_dispose(&value.reserved);
-    vector_dispose(&value.keywords);
-    vector_dispose(&value.starts);
-    vector_dispose(&value.tokens);
-    vector_dispose(&value.token_names);
+    value.ids.dispose();
+    value.by_id.dispose();
+    value.reserved.dispose();
+    value.keywords.dispose();
+    value.starts.dispose();
+    value.tokens.dispose();
+    value.token_names.dispose();
 }
 
 export fn syntax_emission_literal(value: SyntaxEmission*, text: u8*): u32 {
@@ -304,9 +304,9 @@ fn emission_display_hole(value: SyntaxEmission*, name: u8*): bool {
     var text: vector(u8);
     vector_init(&text);
     var ok = node_text_set(&text, name);
-    ok &&= vector_push(&value.lexical.holes, text.data);
+    ok &&= value.lexical.holes.push(text.data);
     if !ok {
-        vector_dispose(&text);
+        text.dispose();
     }
     return ok;
 }
@@ -369,15 +369,13 @@ export fn syntax_emission_token_into(value: SyntaxEmission*, id: u32, output: Fo
             var string = id == convert(u32, SyntaxTokenId.String);
             if identifier {
                 text = value.lexical.identifier;
+            } else if string {
+                text = value.lexical.string;
             } else {
-                if string {
-                    text = value.lexical.string;
-                } else {
-                    var ordinal = id -convert(u32, SyntaxTokenId.Token);
-                    present = convert(usize, ordinal) < value.lexical.token_names.length;
-                    if present {
-                        text = value.lexical.token_names.data[ordinal];
-                    }
+                var ordinal = id -convert(u32, SyntaxTokenId.Token);
+                present = convert(usize, ordinal) < value.lexical.token_names.length;
+                if present {
+                    text = value.lexical.token_names.data[ordinal];
                 }
             }
         }
@@ -463,8 +461,8 @@ export fn syntax_emission_completion_close_result(value: SyntaxEmission*, comple
     var ids: vector(u32);
     vector_init(&ids);
     var ok = emission_suffix_candidates(value, &words, &ids);
-    ok &&= vector_push(&words, type_name);
-    ok &&= vector_push(&ids, convert(u32, SyntaxTokenId.Name));
+    ok &&= words.push(type_name);
+    ok &&= ids.push(convert(u32, SyntaxTokenId.Name));
     if !ok { *error = WorkBudgetError.Memory; }
     var result: FormatResult = default;
     var format: FormatEngine = default;
@@ -487,8 +485,8 @@ export fn syntax_emission_completion_close_result(value: SyntaxEmission*, comple
             if !ok { *error = WorkBudgetError.Memory; }
         }
     }
-    vector_dispose(&words);
-    vector_dispose(&ids);
+    words.dispose();
+    ids.dispose();
     if ok {
         var text = format_parser_host_text(&result);
         if text is null { *error = WorkBudgetError.Memory; }

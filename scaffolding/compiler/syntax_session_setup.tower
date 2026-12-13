@@ -44,7 +44,7 @@ fn syntax_session_error_assign(value: SyntaxSession*, text: u8*, length: usize):
     if inside && (offset > value.error.length || length > value.error.length - offset) {
         syntax_session_resource_fail(value, WorkBudgetError.Invalid); return;
     }
-    var error = work_vector_reserve_result(&value.error, compiler_world_work_budget(value.inputs.world), length + 1);
+    var error = value.error.reserve_result(compiler_world_work_budget(value.inputs.world), length + 1);
     if error != WorkBudgetError.None { syntax_session_resource_fail(value, error); return; }
     if inside { text = &value.error.data[offset]; }
     if length != 0 { copy(value.error.data, text, length); }
@@ -58,7 +58,7 @@ fn syntax_session_version_error(value: SyntaxSession*, diagnostic: SyntaxVersion
     // A checked table/session diagnostic already owns the required bytes.
     // Transfer its grant before the revision diagnostic goes out of scope.
     if diagnostic.text_storage.data != null {
-        work_vector_dispose(&value.error);
+        value.error.dispose();
         value.error = {data: diagnostic.text.data, length: diagnostic.text.length,
             capacity: diagnostic.text.capacity, reservation: diagnostic.text_storage.reservation};
         diagnostic.text = default;

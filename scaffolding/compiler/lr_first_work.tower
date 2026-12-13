@@ -120,7 +120,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize): 
     var next: work_vector(usize);
     work_vector_init(&frontier);
     work_vector_init(&next);
-    defer { work_vector_dispose(&frontier); work_vector_dispose(&next); }
+    defer { frontier.dispose(); next.dispose(); }
     for (var i = 0 .. value.nonterminal_count) {
         error = lr_push_result(&frontier, i, value.budget);
         if error != WorkBudgetError.None { return error; }
@@ -203,7 +203,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize): 
             if target.first.data == &target.initial_first[0] {
                 target.first = result.ranges;
                 result.ranges = default;
-            } else { work_vector_swap(&target.first, &result.ranges); }
+            } else { target.first.swap(&result.ranges); }
             target.nullable = result.nullable;
             foreach(var dependent in &dependents[index]) {
                 if !queued[dependent] {
@@ -213,7 +213,7 @@ fn lr_analysis_work_result(value: LRAnalysis*, anchor: void*, capacity: usize): 
                 }
             }
         }
-        work_vector_swap(&frontier, &next);
+        frontier.swap(&next);
     }
     return WorkBudgetError.None;
 }

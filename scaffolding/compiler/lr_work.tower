@@ -480,9 +480,8 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
     var incoming_arena: WorkArena = default;
     if !work_arena_init(&incoming_arena, value.budget, value.scratch.chunk_bytes) { return WorkBudgetError.Invalid; }
     defer work_arena_dispose(&incoming_arena);
-    var targets: work_vector(usize);
-    work_vector_init(&targets);
-    defer work_vector_dispose(&targets);
+    var targets: work_vector(usize) = default;
+    defer targets.dispose();
     var kind: void* = null;
     var nodes: void*[WorkPoolMaximumCapacity];
     var jobs: LRPropagationTask*[WorkPoolMaximumCapacity];
@@ -607,8 +606,8 @@ fn lr_propagation_waves_result(value: LRPropagation*, owner: void*, graph: WorkG
             var row = &value.nodes[index];
             // Both buffers remain graph-owned across later waves. An older
             // independent buffer must retire once before becoming scratch.
-            if row.range_owned { work_vector_dispose(&row.ranges); }
-            work_vector_swap(&row.ranges, &results[index]);
+            if row.range_owned { row.ranges.dispose(); }
+            row.ranges.swap(&results[index]);
             row.range_owned = false;
             lr_propagation_queue(value, index);
         }

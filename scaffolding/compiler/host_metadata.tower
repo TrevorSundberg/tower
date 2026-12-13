@@ -65,7 +65,7 @@ fn metadata_name(node: Entity*, text: vector(u8)*): void {
     vector_init(&pending);
     vector_init(text);
     if node != null {
-        compiler_entity_require(vector_push(&pending, node));
+        compiler_entity_require(pending.push(node));
     }
     while pending.length != 0 {
         pending.length--;
@@ -86,11 +86,11 @@ fn metadata_name(node: Entity*, text: vector(u8)*): void {
             var count = entity_child_count(current);
             while count != 0 {
                 count--;
-                compiler_entity_require(vector_push(&pending, entity_child_at(current, count)));
+                compiler_entity_require(pending.push(entity_child_at(current, count)));
             }
         }
     }
-    vector_dispose(&pending);
+    pending.dispose();
     var length = text.length;
     compiler_entity_require(vector_push(text, 0));
     text.length = syntax_identifier_decode_in_place(text.data, length);
@@ -112,7 +112,7 @@ export fn compiler_name_is(node: Entity*, name: u8*): bool {
     var text: vector(u8);
     metadata_name(node, &text);
     var equal = metadata_text_equal(text.data, name);
-    vector_dispose(&text);
+    text.dispose();
     return equal;
 }
 
@@ -129,11 +129,11 @@ export fn compiler_name_equal(left: Entity*, right: Entity*): bool {
     metadata_name(left, &x);
     metadata_name(right, &y);
     var equal = x.length == y.length;
-    for(var index: usize = 0; index < x.length; index++) {
+    for (var index: usize = 0 .. x.length) {
         equal &&= x.data[index] == y.data[index];
     }
-    vector_dispose(&x);
-    vector_dispose(&y);
+    x.dispose();
+    y.dispose();
     return equal;
 }
 

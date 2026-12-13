@@ -135,7 +135,7 @@ fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(F
     var entry: HistoricalEntry = { trace: trace, invocations: invocations, function: node, stack_base: base, fuel: fuel, ..default };
     var fresh = false;
     var growth: work_vector(FMState*) = default;
-    defer work_vector_dispose(&growth);
+    defer growth.dispose();
     if fast {
         foreach(var cache in entries) {
             if cache.functions.data[0].node == node { entry.prepared = cache; break; }
@@ -147,7 +147,7 @@ fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(F
             if entry.prepared == null { return 0; }
             // Admit replacement storage before invoking the guest. Publish it only
             // with a successful recording, including the first empty allocation.
-            if entries.length == entries.capacity && !work_vector_reserve(&growth, budget,
+            if entries.length == entries.capacity && !growth.reserve(budget,
                 entries.capacity == 0 ? 1 : entries.capacity * 2) {
                 fast_interpreter_dispose(bits(void*, entry.prepared));
                 return 0;

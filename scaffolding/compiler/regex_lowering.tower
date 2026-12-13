@@ -535,17 +535,15 @@ fn regex_lower(context: RegexLowering*, root: void*, output: RegexFragment*): vo
                         }
                     }
                 }
-            } else {
-                if grouped {
-                    regex_pop(context, &result);
+            } else if grouped {
+                regex_pop(context, &result);
+            }
+            else {
+                var value = regex_member(node, "value");
+                if value == null {
+                    value = node;
                 }
-                else {
-                    var value = regex_member(node, "value");
-                    if value == null {
-                        value = node;
-                    }
-                    regex_atom(context, value, &result);
-                }
+                regex_atom(context, value, &result);
             }
         }
         regex_push(context, &result);

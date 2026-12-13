@@ -18,7 +18,7 @@ fn syntax_highlight_style(value: SyntaxHighlights*, text: u8*): u8* {
             return style.data;
         }
     }
-    if !vector_reserve(&value.styles, value.styles.length + 1) {
+    if !value.styles.reserve(value.styles.length + 1) {
         return null;
     }
     var style = &value.styles.data[value.styles.length];
@@ -40,13 +40,13 @@ export fn syntax_highlights_clear(value: SyntaxHighlights*): void {
 
 export fn syntax_highlights_dispose(value: SyntaxHighlights*): void {
     syntax_highlights_clear(value);
-    vector_dispose(&value.styles);
-    vector_dispose(&value.items);
+    value.styles.dispose();
+    value.items.dispose();
 }
 
 export fn syntax_highlights_push(value: SyntaxHighlights*, start: usize, end: usize, revision: usize, style: u8*, id: u32, opaque: bool): bool {
     var name = syntax_highlight_style(value, style);
-    if name is null || !vector_reserve(&value.items, value.items.length + 1) {
+    if name is null || !value.items.reserve(value.items.length + 1) {
         return false;
     }
     var row = &value.items.data[value.items.length++];

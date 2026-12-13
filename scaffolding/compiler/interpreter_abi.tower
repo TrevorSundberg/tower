@@ -31,7 +31,7 @@ fn im_function_reference(m: IMState*, function: void*): u64 {
         var previous = m.function_values.length;
         var needed = index + 1;
         var result = needed == 0 ? WorkBudgetError.Invalid
-            : work_vector_reserve_result(&m.function_values, m.budget, needed);
+            : m.function_values.reserve_result(m.budget, needed);
         if !im_storage_result(m, result) { return 0; }
         for(var i = previous; i < needed; i++) { m.function_values.data[i] = null; }
         m.function_values.length = needed;
@@ -56,7 +56,7 @@ fn im_function_signature(function: void*, type: FoundationType*, exact: bool): b
     var compatible = exact ? semantic_type_equal(&definition.type, &signature.element)
         : im_call_type_equal(&definition.type, &signature.element);
     if !compatible || definition.parameters.length != signature.parameters.length { return false; }
-    for(var i: usize = 0; i < signature.parameters.length; i++) {
+    for (var i: usize = 0 .. signature.parameters.length) {
         var actual = &im_node(definition.parameters.data[i]).type;
         var wanted = &im_node(signature.parameters.data[i]).type;
         if !(exact ? semantic_type_equal(actual, wanted) : im_call_type_equal(actual, wanted)) { return false; }

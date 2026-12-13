@@ -222599,3 +222599,39 @@ retries. Over the semantic, language service and completion files it kept
 integer parameters (`convert(u32, SemanticQuery.Declaration)`) and
 widenings to u64 or usize. The kept set is cumulative, so the final sources
 compile to the baseline Foundation.
+
+### Adopting published forms in the remaining compiler files
+
+Implemented on 2026-12-13, as the seventh batch of plan step 6. The tool ran
+over the 159 compiler files that no other worker changed since 2026-12-11.
+The files the Temporal and Library workers are changing are left to them.
+
+Forms applied:
+
+- 407 method calls;
+- 31 range `for` loops;
+- 18 `else if`;
+- 15 `= default` with a separate `defer`;
+- 20 `b'x'`;
+- 5 `countof`;
+- 4 string `==`.
+
+The declaration cleanup clause has no adoption: it was removed at the
+owner's direction, so declaration-then-defer pairs stay as they are.
+
+Evidence: every unit in compiler/units compiles to Foundation with the
+pin, before and after (61 units; host_platform_windows fails the same way
+both times). With generated names normalized and lines sorted, the
+differences are only these kinds:
+
+- `*"x"` loads become constants;
+- `countof` folds the sizeof quotient;
+- `vector_init` calls become zero fills;
+- `i++` copies of the counter disappear under range `for`, which the
+  reference defines as the `i += 1` loop re-reading `end`;
+- sem_equal becomes text_equal, whose body joins the units that now call
+  it;
+- `trap` source offsets shift as the source shrinks.
+
+parser_modules and its check units show the most (153 lines), the 32
+other changed units fewer.

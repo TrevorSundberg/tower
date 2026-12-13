@@ -247,12 +247,10 @@ fn template_remap_node(input: SyntaxTemplateRemap*, node: void*, revision: Synta
     }
     if source != null {
         data.rule = template_destination(input, source);
+    } else if destination != null {
+        data.rule = syntax_emission_rule_index(destination, label);
     } else {
-        if destination != null {
-            data.rule = syntax_emission_rule_index(destination, label);
-        } else {
-            data.rule = template_named(input, label);
-        }
+        data.rule = template_named(input, label);
     }
     var id = lr_grammar_lookup(bits(LRGrammar*, input.grammar), label, lr_name_hash(label));
     var missing = id == lr_none();
@@ -296,7 +294,7 @@ export fn syntax_template_remap_revisions_result(input: SyntaxTemplateRemap*, so
     vector_init(&pending);
     var bytes = input.count *sizeof(usize);
     fill(input.uses, 0, bytes);
-    var ok = vector_push(&pending, input.root);
+    var ok = pending.push(input.root);
     if !ok { *error = WorkBudgetError.Memory; }
     loop {
         if !ok {
@@ -314,13 +312,13 @@ export fn syntax_template_remap_revisions_result(input: SyntaxTemplateRemap*, so
         var index: usize = 0;
         var count = entity_child_count(node);
         for(; index != count; index++) {
-            ok = vector_push(&pending, entity_child_at(node, index));
+            ok = pending.push(entity_child_at(node, index));
             if !ok {
                 *error = WorkBudgetError.Memory;
                 break;
             }
         }
     }
-    vector_dispose(&pending);
+    pending.dispose();
     return ok;
 }

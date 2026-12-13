@@ -13,7 +13,7 @@ fn parser_structure_release(value: ParserStructure*): void {
     if value.references != 0 { return; }
     lr_runtime_destroy(value.runtime);
     work_buffer_dispose(&value.context_storage);
-    work_vector_dispose(&value.states);
+    value.states.dispose();
     lr_grammar_destroy(value.grammar);
     var storage = value.storage;
     work_buffer_dispose(&storage);
@@ -21,7 +21,7 @@ fn parser_structure_release(value: ParserStructure*): void {
 
 export fn parser_structure_cache_dispose(cache: ParserStructureCache*): void {
     foreach(var entry in &cache.entries) { parser_structure_release(entry); }
-    work_vector_dispose(&cache.entries);
+    cache.entries.dispose();
     *cache = default;
 }
 
@@ -29,7 +29,7 @@ export fn parser_structure_cache_dispose(cache: ParserStructureCache*): void {
 export fn parser_structure_cache_copy(target: ParserStructureCache*, source: ParserStructureCache*): bool {
     if target == source { return true; }
     var prepared: ParserStructureCache = {world: source.world, budget: source.budget, limit: source.limit, ..default};
-    if work_vector_reserve_result(&prepared.entries, source.budget, source.entries.length) != WorkBudgetError.None { return false; }
+    if prepared.entries.reserve_result(source.budget, source.entries.length) != WorkBudgetError.None { return false; }
     foreach(var entry in &source.entries) {
         entry.references++;
         prepared.entries.data[prepared.entries.length++] = entry;
@@ -109,10 +109,10 @@ fn parser_structure_publish(table: ParserHostTable*, specialize: bool): void {
     table.structure = entry;
     // Table aliases keep one pin even when the optional index cannot grow.
     if cache.entries.length < cache.limit {
-        if work_vector_push_result(&cache.entries, cache.budget, entry) != WorkBudgetError.None { return; }
+        if cache.entries.push_result(cache.budget, entry) != WorkBudgetError.None { return; }
     } else {
         parser_structure_release(cache.entries.data[0]);
-        for(var i: usize = 1; i < cache.entries.length; i++) { cache.entries.data[i - 1] = cache.entries.data[i]; }
+        for (var i: usize = 1 .. cache.entries.length) { cache.entries.data[i - 1] = cache.entries.data[i]; }
         cache.entries.data[cache.entries.length - 1] = entry;
     }
     entry.references++;

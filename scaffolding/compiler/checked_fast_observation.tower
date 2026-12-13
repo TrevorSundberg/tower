@@ -40,13 +40,13 @@ fn checked_fast_result_same(a: FMState*, b: FMState*): bool {
             && op != FMSignExtend && !(op >= FMIntegerBinaryBase
                 && op < FMIntegerBinaryBase + (convert(usize, OGe) + 1) * FMIntegerTypeCount) { return false; }
     }
-    for (var i: usize = 0; i < a.functions.length; i++) {
+    for (var i: usize = 0 .. a.functions.length) {
         var x = &a.functions.data[i]; var y = &b.functions.data[i];
         if x.external || y.external || x.entry != y.entry || x.frame_size != y.frame_size
             || x.pinned != y.pinned || x.registers != y.registers || x.parameters != y.parameters
             || x.parameter_count != y.parameter_count { return false; }
     }
-    for (var i: usize = 0; i < a.conversions.length; i++) {
+    for (var i: usize = 0 .. a.conversions.length) {
         var x = &a.conversions.data[i]; var y = &b.conversions.data[i];
         if !checked_scalar_type_same(x.from, y.from) || !checked_scalar_type_same(x.to, y.to) { return false; }
     }

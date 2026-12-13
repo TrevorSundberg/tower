@@ -201,8 +201,8 @@ export fn bytecode_encode(f: FMState*, source: u8*, source_size: usize, width: u
     total = total + constants;
     total += BytecodeHeaderSize;
     var next: work_vector(u8) = default;
-    defer work_vector_dispose(&next);
-    var result = work_vector_reserve_result(&next, f.budget, total);
+    defer next.dispose();
+    var result = next.reserve_result(f.budget, total);
     if result != WorkBudgetError.None { return result; }
     var data = next.data;
     fill(data, 0, BytecodeHeaderSize);

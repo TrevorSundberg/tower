@@ -51,7 +51,7 @@ export fn syntax_trace_release(trace: SyntaxExpansion*): void {
 export fn syntax_trace_dispose(trace: SyntaxExpansion*): void {
     var previous = trace.previous;
     trace.previous = null;
-    work_vector_dispose(&trace.rule);
+    trace.rule.dispose();
     syntax_trace_release(previous);
 }
 
@@ -61,7 +61,7 @@ export fn syntax_origin_dispose(origin: SyntaxOrigin*): void {
     foreach(var & splice in &origin.splices) {
         syntax_trace_release(*splice);
     }
-    work_vector_dispose(&origin.splices);
+    origin.splices.dispose();
 }
 
 export fn syntax_origin_get(world: CompilerWorld*, node: Entity*): SyntaxOrigin* {
@@ -97,7 +97,7 @@ export fn syntax_trace_create_result(world: CompilerWorld*, invocation: Entity*,
     var length: usize = 0;
     for(; rule[length] != 0; length++) {}
     if length == maxof(usize) { *error = WorkBudgetError.Invalid; entity_release(owner); return null; }
-    *error = work_vector_reserve_result(&trace.rule, world.work_budget, length + 1);
+    *error = trace.rule.reserve_result(world.work_budget, length + 1);
     if *error != WorkBudgetError.None {
         entity_release(owner);
         return null;
@@ -149,12 +149,12 @@ fn syntax_origin_copy_owned_result(world: CompilerWorld*, source: Entity*, desti
         return WorkBudgetError.None;
     }
     var pending: work_vector(SyntaxExpansion*) = default;
-    var error = work_vector_reserve_result(&pending, world.work_budget, prior.splices.length);
+    var error = pending.reserve_result(world.work_budget, prior.splices.length);
     if error != WorkBudgetError.None { return error; }
     var target = bits(SyntaxOrigin*, compiler_world_component_result(world, destination, CompilerSyntaxOrigin, &error));
     missing = target == null;
     if missing {
-        work_vector_dispose(&pending);
+        pending.dispose();
         return error;
     }
     for (var index = 0 .. prior.splices.length) {
@@ -169,7 +169,7 @@ fn syntax_origin_copy_owned_result(world: CompilerWorld*, source: Entity*, desti
     target.template_end = prior.template_end;
     target.generated = prior.generated;
     target.expansion = prior.expansion;
-    work_vector_move(&target.splices, &pending);
+    target.splices.move(&pending);
     return WorkBudgetError.None;
 }
 
@@ -197,12 +197,12 @@ export fn syntax_origin_copy_staged_result(world: CompilerWorld*, source: Entity
     if prior.splices.length >= maxof(usize) / sizeof(Entity*)
         || prior.splices.length > maxof(usize) / sizeof(SyntaxExpansion*) { return WorkBudgetError.Invalid; }
     var pending: work_vector(SyntaxExpansion*) = default;
-    defer work_vector_dispose(&pending);
+    defer pending.dispose();
     var references: work_vector(Entity*) = default;
-    defer work_vector_dispose(&references);
-    var error = work_vector_reserve_result(&pending, world.work_budget, prior.splices.length);
+    defer references.dispose();
+    var error = pending.reserve_result(world.work_budget, prior.splices.length);
     if error != WorkBudgetError.None { return error; }
-    error = work_vector_reserve_result(&references, world.work_budget, prior.splices.length + 1);
+    error = references.reserve_result(world.work_budget, prior.splices.length + 1);
     if error != WorkBudgetError.None { return error; }
     var target = bits(SyntaxOrigin*, compiler_world_component_result(world, destination, CompilerSyntaxOrigin, &error));
     if target == null { return error; }
@@ -220,7 +220,7 @@ export fn syntax_origin_copy_staged_result(world: CompilerWorld*, source: Entity
     target.template_end = prior.template_end;
     target.generated = prior.generated;
     target.expansion = prior.expansion;
-    work_vector_move(&target.splices, &pending);
+    target.splices.move(&pending);
     return WorkBudgetError.None;
 }
 
@@ -245,7 +245,7 @@ export fn syntax_origin_mark_result(world: CompilerWorld*, trace: SyntaxExpansio
     var splice = !generated;
     splice &&= existing != null;
     if splice {
-        var error = work_vector_push_result(&existing.splices, world.work_budget, trace);
+        var error = existing.splices.push_result(world.work_budget, trace);
         if error == WorkBudgetError.None {
             syntax_trace_retain(trace);
         }

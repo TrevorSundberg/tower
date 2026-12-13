@@ -139,7 +139,7 @@ export fn format_parser_tree(result: FormatResult*, root: void*, kind: void*): v
             }
         }
     }
-    work_vector_dispose(&pending);
+    pending.dispose();
 }
 
 enum ParserScalar: u32 {

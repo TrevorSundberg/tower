@@ -22,7 +22,7 @@ fn parser_format_push(request: ParserFormat*, kind: ParserFormatTask, a: usize, 
         return;
     }
     var size = request.frames.length + 1;
-    var error = size == 0 ? WorkBudgetError.Invalid : work_vector_reserve_result(&request.frames, request.result.budget, size);
+    var error = size == 0 ? WorkBudgetError.Invalid : request.frames.reserve_result(request.result.budget, size);
     var ok = error == WorkBudgetError.None;
     if ok {
         var frame = &request.frames.data[request.frames.length];
@@ -286,13 +286,11 @@ fn parser_format_frame(request: ParserFormat*, frame: ParserFormatFrame*): void 
                 else {
                     format_text(&f, "shift/reduce");
                 }
-            } else {
-                if right {
-                    format_text(&f, "shift/reduce");
-                }
-                else {
-                    format_text(&f, "shift/shift");
-                }
+            } else if right {
+                format_text(&f, "shift/reduce");
+            }
+            else {
+                format_text(&f, "shift/shift");
             }
             format_text(&f, ") on ");
             parser_format_text_later(request, ". Make these alternatives distinct; their order does not resolve the conflict.");
@@ -393,7 +391,7 @@ export fn parser_format_destroy(request: ParserFormat*): void {
         return;
     }
     format_dispose(&request.result);
-    work_vector_dispose(&request.frames);
+    request.frames.dispose();
     var storage = request.storage;
     work_buffer_dispose(&storage);
 }

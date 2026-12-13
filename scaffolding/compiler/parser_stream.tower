@@ -159,7 +159,7 @@ export fn parser_stream_discard(stream: ParserStream*): void {
 export fn parser_stream_dispose(stream: ParserStream*): void {
     if stream.kind == ParserInputService.Utf8 {
         var data = bits(ParserUtf8Stream*, parser_stream_get_userdata(stream));
-        vector_dispose(&data.source);
+        data.source.dispose();
     }
     parser_stream_error_dispose(&stream.error, &stream.error_owner, &stream.error_work);
     parser_stream_error_dispose(&stream.buffered_error, &stream.buffered_error_owner, &stream.buffered_error_work);

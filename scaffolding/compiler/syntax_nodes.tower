@@ -109,7 +109,7 @@ export fn syntax_comments_push(comments: vector(vector(u8))*, text: u8*, length:
     }
     var snapshot: vector(u8);
     vector_init(&snapshot);
-    var ok = vector_reserve(&snapshot, needed);
+    var ok = snapshot.reserve(needed);
     if ok {
         if length != 0 {
             copy(snapshot.data, text, length);
@@ -125,22 +125,22 @@ export fn syntax_comments_push(comments: vector(vector(u8))*, text: u8*, length:
         target.capacity = snapshot.capacity;
         comments.length = count;
     } else {
-        vector_dispose(&snapshot);
+        snapshot.dispose();
     }
     return ok;
 }
 
 export fn syntax_node_dispose(value: SyntaxNode*): void {
-    vector_dispose(&value.name);
-    vector_dispose(&value.text);
-    vector_dispose(&value.capture);
-    vector_dispose(&value.style);
-    vector_dispose(&value.items);
-    vector_dispose(&value.attributes);
+    value.name.dispose();
+    value.text.dispose();
+    value.capture.dispose();
+    value.style.dispose();
+    value.items.dispose();
+    value.attributes.dispose();
     foreach(var & comment in &value.comments) {
         vector_dispose(comment);
     }
-    vector_dispose(&value.comments);
+    value.comments.dispose();
     syntax_node_source(value, null);
     syntax_node_pattern(value, null);
     syntax_node_replacement(value, null);
@@ -266,7 +266,7 @@ export fn syntax_nodes_equal_result(left: void*, right: void*, kind: void*, loca
             ok = syntax_comparison_push(&pending, x.attributes.data[index], y.attributes.data[index], &storage, budget, error);
         }
     }
-    if budget == null { vector_dispose(&pending); } else { work_buffer_dispose(&storage); }
+    if budget == null { pending.dispose(); } else { work_buffer_dispose(&storage); }
     return result;
 }
 

@@ -44,7 +44,7 @@ fn parser_table_clear_runtime(table: ParserHostTable*): void {
     } else {
         lr_runtime_destroy(table.runtime);
         work_buffer_dispose(&table.context_storage);
-        work_vector_dispose(&table.states);
+        table.states.dispose();
     }
     table.runtime = null;
     table.built = false;
@@ -115,7 +115,7 @@ export fn parser_table_open_host(root: void*, userdata: void*, presentation: Par
 
 fn parser_table_contexts(table: ParserHostTable*, analysis: void*, states: void*): bool {
     var count = lr_states_count(states);
-    table.resource_error = work_vector_reserve_result(&table.states, table.budget, count);
+    table.resource_error = table.states.reserve_result(table.budget, count);
     var ok = table.resource_error == WorkBudgetError.None;
     if !ok {
         return false;

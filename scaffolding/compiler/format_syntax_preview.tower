@@ -260,6 +260,6 @@ source_b: u8*, size_b: usize, syntax: void*, kind: void*, budget: WorkBudget*, e
         pair.right = pending.data[pending.length].right;
         same = format_preview_pair(&pair, source_a, size_a, source_b, size_b, syntax, kind, &pending, budget, error);
     }
-    work_vector_dispose(&pending);
+    pending.dispose();
     return same;
 }

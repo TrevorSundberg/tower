@@ -132,10 +132,9 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
     syntax_session_pin_revision(&session.pins.bedrock, version.bedrock);
     syntax_session_pin_version(&session.pins.version, grammar);
     var emission = grammar.emission;
-    var captures: vector(SyntaxTemplateCapture);
-    vector_init(&captures);
-    defer vector_dispose(&captures);
-    if !vector_reserve(&captures, replacement.captures.length) {
+    var captures: vector(SyntaxTemplateCapture) = default;
+    defer captures.dispose();
+    if !captures.reserve(replacement.captures.length) {
         return template_build_memory(owner, "Unable to allocate replacement capture storage");
     }
     foreach (var &capture in &replacement.captures) {
@@ -222,10 +221,9 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
     entity_retain(body);
     entity_attach(body, null, null);
     syntax_replacement_tree(owner, body);
-    var uses: vector(usize);
-    vector_init(&uses);
-    defer vector_dispose(&uses);
-    if !vector_reserve(&uses, captures.length) {
+    var uses: vector(usize) = default;
+    defer uses.dispose();
+    if !uses.reserve(captures.length) {
         return template_build_memory(owner, "Unable to allocate replacement template mapping");
     }
     uses.length = captures.length;

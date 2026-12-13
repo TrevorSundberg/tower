@@ -17,7 +17,7 @@ fn ix_initialize_frame(m: IMExecution*, base: usize, size: usize): bool {
     }
     var end = base + size;
     var result = end < base ? WorkBudgetError.Invalid
-        : work_vector_reserve_result(&m.context.initialized, m.state.budget, end);
+        : m.context.initialized.reserve_result(m.state.budget, end);
     if result != WorkBudgetError.None {
         if m.state.storage_error == WorkBudgetError.None { m.state.storage_error = result; }
         ix_fail(m, "Cannot allocate strict evaluation initialization state", 0);
@@ -114,12 +114,10 @@ fn ix_initialized(m: IMExecution*, address: u64, size: usize, writing: bool, off
     while i < size {
         if writing {
             bytes.data[first + i] = IMByteData;
-        } else {
-            if bytes.data[first + i] == 0 {
-                ix_fail(m, heap ? "Compile-time evaluation reads uninitialized heap storage"
-                    : "Strict evaluation reads an uninitialized local", offset);
-                return false;
-            }
+        } else if bytes.data[first + i] == 0 {
+            ix_fail(m, heap ? "Compile-time evaluation reads uninitialized heap storage"
+                : "Strict evaluation reads an uninitialized local", offset);
+            return false;
         }
         i++;
     }

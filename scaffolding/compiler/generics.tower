@@ -35,7 +35,7 @@ fn generic_parameters(context: GenericContext*, template: GenericTemplate*, node
         return;
     }
     if compiler_node_label(node, "CoreParameter") {
-        if template.count == sizeof(decltype(template.parameters)) / sizeof(Entity*) {
+        if template.count == countof(template.parameters) {
             context.error = "A template supports at most 64 parameters";
             return;
         }
@@ -250,7 +250,7 @@ export fn compiler_clone_tree_owned_result(source: Entity*, limit: usize, copied
     if source == null || copied == null { return null; }
     var remaining = limit;
     var scratch: CloneStack = { budget: compiler_world_work_budget(compiler_node_world(source)), source_owner: owner, ..default };
-    defer work_vector_dispose(&scratch.frames);
+    defer scratch.frames.dispose();
     var result = compiler_clone_branch(source, &remaining, null, null, null, null, null, null, &scratch);
     *copied = limit - remaining;
     *storage_error = scratch.error;
@@ -306,7 +306,7 @@ fn generic_instantiate_body(context: GenericContext*, definition: Entity*, use: 
         // mismatch. Other templates may have a different argument count.
         same &&= current.count == count;
         if same {
-            for(var i: usize = 0; i < count; i++) {
+            for (var i: usize = 0 .. count) {
                 if current.arguments[i] != arguments[i] {
                     same = false;
                     break;
@@ -331,7 +331,7 @@ fn generic_instantiate_body(context: GenericContext*, definition: Entity*, use: 
         body_source = compiler_node_member(definition, "body");
     }
     var scratch: CloneStack = { budget: compiler_world_work_budget(compiler_node_world(context.root)), ..default };
-    defer work_vector_dispose(&scratch.frames);
+    defer scratch.frames.dispose();
     var node = compiler_clone_branch(definition, &remaining, context, use, null, null, null, body_source, &scratch);
     var copied = before -remaining;
     context.copied = context.copied + copied;
@@ -348,7 +348,7 @@ fn generic_instantiate_body(context: GenericContext*, definition: Entity*, use: 
     }
     var instance = bits(GenericInstance*, data);
     *instance = {definition: definition, use: use, node: node, body_source: body_source, count: count, ..default};
-    for(var i: usize = 0; i < count; i++) {
+    for (var i: usize = 0 .. count) {
         instance.arguments[i] = arguments[i];
     }
     *error = entity_attach_result(node, context.root, null);
@@ -437,13 +437,11 @@ export fn generic_type_result_read(instance: Entity*, error: u8**): Entity* {
                     return null;
                 }
                 structure = statement;
+            } else if is_return {
+                returned = compiler_node_member(statement, "value");
             } else {
-                if is_return {
-                    returned = compiler_node_member(statement, "value");
-                } else {
-                    *error = "Type constructors currently support a struct and return; general compile-time execution is not implemented";
-                    return null;
-                }
+                *error = "Type constructors currently support a struct and return; general compile-time execution is not implemented";
+                return null;
             }
         }
     }
@@ -510,12 +508,12 @@ export fn compiler_generic_body_kernel(payload: void*): void {
     var destination = compiler_node_member(node, "body");
     var remaining = result.limit;
     var scratch: CloneStack = { budget: result.budget, ..default };
-    defer work_vector_dispose(&scratch.frames);
+    defer scratch.frames.dispose();
     result.copied = 0;
     result.storage_error = WorkBudgetError.None;
     result.success = generic_body_pending(context, node) && destination != null;
     if !result.success { result.storage_error = WorkBudgetError.Invalid; return; }
-    for(var i: usize = 0; i < entity_child_count(instance.body_source); i++) {
+    for (var i: usize = 0 .. entity_child_count(instance.body_source)) {
         var source = entity_child_at(instance.body_source, i);
         var role = entity_child_name(instance.body_source, i);
         if compiler_clone_branch(source, &remaining, context, instance.use, stage, destination, role, null, &scratch) == null {

@@ -47,7 +47,7 @@ fn source_comment_sort(targets: vector(void*)*): void {
     var scratch: vector(void*);
     vector_init(&scratch);
     foreach(var & target in targets) {
-        sem_require(vector_push(&scratch, *target));
+        sem_require(scratch.push(*target));
     }
     var width: usize = 1;
     loop {
@@ -109,7 +109,7 @@ fn source_comment_sort(targets: vector(void*)*): void {
         scratch.capacity = capacity;
         width = width * 2;
     }
-    vector_dispose(&scratch);
+    scratch.dispose();
 }
 
 fn source_comment_append(n: FoundationNode*, source: u8*, first: usize, last: usize): void {
@@ -137,12 +137,12 @@ fn source_comment_append(n: FoundationNode*, source: u8*, first: usize, last: us
             break;
         }
         var c = source[first];
-        sem_require(vector_push(&n.comments, c));
+        sem_require(n.comments.push(c));
         var next = first + 1;
         if c == 42 {
             if next < last {
                 if source[next] == 47 {
-                    sem_require(vector_push(&n.comments, 32));
+                    sem_require(n.comments.push(32));
                 }
             }
         }
@@ -161,14 +161,14 @@ export fn semantic_source_comments(root: void*, source: u8*, spans: usize*, coun
     source_comment_targets(root, base, limit, &targets);
     source_comment_sort(&targets);
     source_comments_attach(root, &targets, source, spans, count, base, limit);
-    vector_dispose(&targets);
+    targets.dispose();
 }
 
 // Semantic checking has joined. The graph and its positions stay stable while
 // each module attaches trivia. A comment at EOF still falls back to the root.
 export fn semantic_modules_comments(root: void*, modules: void**, bases: usize*, module_count: usize): void {
     var targets: vector(void*) = default;
-    defer vector_dispose(&targets);
+    defer targets.dispose();
     for(var i: usize = 0; i < module_count; ++i) {
         var current = modules[i];
         if frontend_module_roots(current) == 0 { continue; }

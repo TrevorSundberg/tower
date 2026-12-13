@@ -14,7 +14,7 @@ enum GrammarAssociativity: u32 { None, Left, Right, Nonassociative }
 
 fn grammar_attribute_equal(text: vector(u8)*, spelling: u8*): bool {
     // Attribute metadata is also used by inspection, without a parser session.
-    for (var i: usize = 0; i < text.length; i++) {
+    for (var i: usize = 0 .. text.length) {
         if spelling[i] == 0 || text.data[i] != spelling[i] { return false; }
     }
     return spelling[text.length] == 0;

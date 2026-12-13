@@ -9,9 +9,9 @@ import .library.work_budget_types;
 var InterpreterTraceLimit: usize = 8192;
 
 fn im_trace_dispose(t: IMTrace*): void {
-    work_vector_dispose(&t.rows);
-    work_vector_dispose(&t.slots);
-    work_vector_dispose(&t.calls);
+    t.rows.dispose();
+    t.slots.dispose();
+    t.calls.dispose();
     *t = default;
 }
 
@@ -19,8 +19,8 @@ fn im_trace_open(t: IMTrace*, budget: WorkBudget*, revision: u32, limit: usize):
     if t.limit != 0 || limit == 0 || limit > InterpreterTraceLimit { return false; }
     var slots: usize = 2;
     while slots < limit * 2 { slots *= 2; }
-    if !work_vector_reserve(&t.rows, budget, limit) || !work_vector_reserve(&t.calls, budget, limit)
-        || !work_vector_reserve(&t.slots, budget, slots) {
+    if !t.rows.reserve(budget, limit) || !t.calls.reserve(budget, limit)
+        || !t.slots.reserve(budget, slots) {
         im_trace_dispose(t);
         return false;
     }

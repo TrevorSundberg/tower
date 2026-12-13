@@ -59,21 +59,19 @@ export fn host_json_quote(out: ByteBuffer*, source: u8*, count: usize): bool {
             at++;
             out.data[at] = c;
             at++;
+        } else if c < 32 {
+            out.data[at] = 92;
+            at++;
+            out.data[at] = 117;
+            at++;
+            out.data[at] = 48;
+            at++;
+            out.data[at] = 48;
+            at++;
+            at += hex_unsigned(&out.data[at], convert(u64, c), 2);
         } else {
-            if c < 32 {
-                out.data[at] = 92;
-                at++;
-                out.data[at] = 117;
-                at++;
-                out.data[at] = 48;
-                at++;
-                out.data[at] = 48;
-                at++;
-                at += hex_unsigned(&out.data[at], convert(u64, c), 2);
-            } else {
-                out.data[at] = c;
-                at++;
-            }
+            out.data[at] = c;
+            at++;
         }
     }
     out.data[at] = 34;

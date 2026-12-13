@@ -163,7 +163,7 @@ fn expansion_mark(state: ExpansionState*, node: void*): bool {
 fn expansion_push_frame(state: ExpansionState*, node: void*, index: usize): bool {
     var count = state.frames.length;
     var needed = count + 1;
-    if vector_reserve(&state.frames, needed) {
+    if state.frames.reserve(needed) {
         state.frames.data[count].node = node;
         state.frames.data[count].next = 0;
         state.frames.data[count].index = index;
@@ -322,7 +322,7 @@ fn expansion_hole(state: ExpansionState*, rule: SyntaxExpansionRule*, trace: voi
             }
         }
         state.items.length = 0;
-        ok = vector_reserve(&state.items, count);
+        ok = state.items.reserve(count);
         if ok {
             for(; count != 0; count--) {
                 var item = entity_take_last_child(value);
@@ -362,7 +362,7 @@ fn expansion_instantiate(state: ExpansionState*, rule: SyntaxExpansionRule*, inv
         }
         previous = syntax_expansion_previous(previous);
     }
-    var ok = vector_reserve(&state.captures, rule.count);
+    var ok = state.captures.reserve(rule.count);
     if !ok {
         expansion_memory(state);
         return null;
@@ -386,7 +386,7 @@ fn expansion_instantiate(state: ExpansionState*, rule: SyntaxExpansionRule*, inv
         expansion_memory(state);
         return null;
     }
-    if !vector_push(&state.traces, trace) {
+    if !state.traces.push(trace) {
         syntax_trace_release(trace);
         expansion_memory(state);
         return null;
@@ -587,19 +587,19 @@ export fn syntax_expand(input: SyntaxExpansionInput*, result: SyntaxExpansionRes
     state.input = input;
     state.result = result;
     var ok = expansion_run(&state);
-    vector_dispose(&state.normal);
-    vector_dispose(&state.frames);
-    vector_dispose(&state.work);
-    vector_dispose(&state.clones);
-    vector_dispose(&state.captures);
-    vector_dispose(&state.items);
+    state.normal.dispose();
+    state.frames.dispose();
+    state.work.dispose();
+    state.clones.dispose();
+    state.captures.dispose();
+    state.items.dispose();
     foreach(var & trace in &state.traces) {
         syntax_trace_release(*trace);
     }
-    vector_dispose(&state.traces);
+    state.traces.dispose();
     return ok;
 }
 
 export fn syntax_expansion_result_dispose(result: SyntaxExpansionResult*): void {
-    vector_dispose(&result.error);
+    result.error.dispose();
 }

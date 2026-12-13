@@ -110,8 +110,8 @@ tokens: void**, token_count: usize, kind: void*, error: WorkBudgetError*): Front
     var total_tokens = before_tokens + token_count;
     var ok = total >= before && total_tokens >= before_tokens;
     if !ok { *error = WorkBudgetError.Invalid; return null; }
-    ok &&= vector_reserve(&selected, total);
-    ok &&= vector_reserve(&lexical, total_tokens);
+    ok &&= selected.reserve(total);
+    ok &&= lexical.reserve(total_tokens);
     if ok {
         for(var i: usize = 0; i < before; ++i) {
             copy(&selected.data[i], &base.rules.data[i], sizeof(SyntaxRuleView));
@@ -148,8 +148,8 @@ tokens: void**, token_count: usize, kind: void*, error: WorkBudgetError*): Front
     if ok {
         revision = syntax_revision_create(selected.data, selected.length, lexical.data, lexical.length);
     }
-    vector_dispose(&selected);
-    vector_dispose(&lexical);
+    selected.dispose();
+    lexical.dispose();
     if revision is null { *error = WorkBudgetError.Memory; }
     return revision;
 }
@@ -199,7 +199,7 @@ export fn syntax_revision_declare_result(base: FrontendRevision*, entity: void*,
     var before = node.append ? previous.count: 0;
     var total = before + node.items.length;
     if total < before { *resource_error = WorkBudgetError.Invalid; return null; }
-    var ok = vector_reserve(&alternatives, total);
+    var ok = alternatives.reserve(total);
     if !ok { *resource_error = WorkBudgetError.Memory; }
     var result: FrontendRevision* = null;
     if ok {
@@ -212,7 +212,7 @@ export fn syntax_revision_declare_result(base: FrontendRevision*, entity: void*,
         var rule: SyntaxRuleView = { name: node.name.data, name_length: node.name.length, alternatives: alternatives.data, count: total };
         result = syntax_revision_overlay_result(base, &rule, 1, null, 0, kind, resource_error);
     }
-    vector_dispose(&alternatives);
+    alternatives.dispose();
     return result;
 }
 
@@ -236,7 +236,7 @@ export fn syntax_revision_ready_result(base: FrontendRevision*, waiting: void**,
     var rules: vector(SyntaxRuleView);
     vector_init(&rules);
     var result: FrontendRevision* = null;
-    if vector_reserve(&rules, count) {
+    if rules.reserve(count) {
         for(var i: usize = 0; i < base.rules.length; ++i) {
             if waiting[i] is null {
                 copy(&rules.data[rules.length], &base.rules.data[i], sizeof(SyntaxRuleView));
@@ -245,7 +245,7 @@ export fn syntax_revision_ready_result(base: FrontendRevision*, waiting: void**,
         }
         result = frontend_revision_create(rules.data, count, base.tokens.data, base.tokens.length);
     }
-    vector_dispose(&rules);
+    rules.dispose();
     if result is null { *error = WorkBudgetError.Memory; }
     return result;
 }
@@ -262,7 +262,7 @@ export fn syntax_revision_document(document: void*, kind: void*): FrontendRevisi
         revision = next;
         ++i;
     }
-    vector_dispose(&error);
+    error.dispose();
     return revision;
 }
 

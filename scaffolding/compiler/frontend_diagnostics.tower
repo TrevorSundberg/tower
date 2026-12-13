@@ -53,11 +53,11 @@ export fn frontend_diagnostic_destroy(d: FrontendDiagnostic*): void {
     lr_probe_destroy(d.original);
     lr_probe_destroy(d.stack);
     lr_probe_destroy(d.continuation);
-    work_vector_dispose(&d.current.contexts);
+    d.current.contexts.dispose();
     foreach(var & option in &d.options) {
         work_vector_dispose(&(*option).contexts);
     }
-    work_vector_dispose(&d.options);
+    d.options.dispose();
     var storage = d.storage;
     work_buffer_dispose(&storage);
 }
@@ -107,7 +107,7 @@ export fn frontend_diagnostic_create_result(parser: LRParser*, prefix: bool,
     var state = frames[last].state;
     var actions = lr_runtime_actions(d.runtime, state);
     d.count = lr_runtime_action_count(d.runtime, state);
-    var capacity = sizeof(decltype(d.candidates)) / sizeof(u32);
+    var capacity = countof(d.candidates);
     if d.count > capacity {
         d.count = capacity;
         d.complete = false;
@@ -199,7 +199,7 @@ export fn frontend_diagnostic_contexts(d: FrontendDiagnostic*, items: FrontendCo
                     var context: FrontendRulePosition;
                     context.production = item.production;
                     context.term = item.term;
-                    var error = work_vector_push_result(&d.current.contexts, d.owner, context);
+                    var error = d.current.contexts.push_result(d.owner, context);
                     if error != WorkBudgetError.None {
                         lr_probe_failure(&d.budget, error);
                         d.complete = false;
@@ -324,7 +324,7 @@ export fn frontend_diagnostic_next(d: FrontendDiagnostic*): u32 {
                 lr_probe_destroy(end);
             }
             if d.budget.resource_error != WorkBudgetError.None { d.done = true; return 0; }
-            var error = work_vector_push_result(&d.options, d.owner, d.current);
+            var error = d.options.push_result(d.owner, d.current);
             if error != WorkBudgetError.None {
                 lr_probe_failure(&d.budget, error);
                 d.complete = false;

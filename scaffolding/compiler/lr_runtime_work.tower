@@ -105,9 +105,9 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
     var value = lr_runtime_open(budget, error);
     if value == null { return null; }
     defer lr_runtime_destroy(value);
-    *error = work_vector_reserve_result(&value.rules, budget, source.analysis.rule_count);
-    if *error == WorkBudgetError.None { *error = work_vector_reserve_result(&value.states, budget, source.states.length); }
-    if *error == WorkBudgetError.None { *error = work_vector_reserve_result(&value.rows, budget, source.states.length); }
+    *error = value.rules.reserve_result(budget, source.analysis.rule_count);
+    if *error == WorkBudgetError.None { *error = value.states.reserve_result(budget, source.states.length); }
+    if *error == WorkBudgetError.None { *error = value.rows.reserve_result(budget, source.states.length); }
     if *error != WorkBudgetError.None { return null; }
     copy(value.rules.data, source.analysis.rules, source.analysis.rule_count * sizeof(LRProduction));
     value.rules.length = source.analysis.rule_count;
@@ -129,10 +129,10 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
         }
     }
     var buckets: work_vector(usize) = default;
-    defer work_vector_dispose(&buckets);
+    defer buckets.dispose();
     if source.states.length > (maxof(usize) - 1) / 2 { *error = WorkBudgetError.Invalid; return null; }
     var bucket_count = source.states.length * 2 + 1;
-    *error = work_vector_reserve_result(&buckets, budget, bucket_count);
+    *error = buckets.reserve_result(budget, bucket_count);
     if *error != WorkBudgetError.None { return null; }
     buckets.length = bucket_count;
     fill(buckets.data, 255, buckets.length * sizeof(usize));
@@ -214,7 +214,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
         }
         if existing == lr_none() {
             if !lr_row_index(row, error) { return null; }
-            *error = work_vector_push_result(&value.rows, budget, row);
+            *error = value.rows.push_result(budget, row);
             if *error != WorkBudgetError.None { return null; }
             row.next = buckets.data[bucket];
             buckets.data[bucket] = value.rows.length - 1;
@@ -222,7 +222,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
         result.row = null;
         var state = &value.states.data[i];
         state.row = row;
-        work_vector_move(&state.gotos, &result.state.gotos);
+        state.gotos.move(&result.state.gotos);
     }
     var published = value;
     value = null;

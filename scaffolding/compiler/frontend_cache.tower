@@ -31,15 +31,15 @@ export fn frontend_revision_release(revision: FrontendRevision*): void {
     for(; i != revision.tokens.length; i++) {
         entity_release(revision.tokens.data[i]);
     }
-    vector_dispose(&revision.rules);
-    vector_dispose(&revision.names);
-    vector_dispose(&revision.alternatives);
-    vector_dispose(&revision.tokens);
-    vector_dispose(&revision.token_views);
-    vector_dispose(&revision.token_names);
-    vector_dispose(&revision.token_labels);
-    vector_dispose(&revision.list_views);
-    vector_dispose(&revision.list_names);
+    revision.rules.dispose();
+    revision.names.dispose();
+    revision.alternatives.dispose();
+    revision.tokens.dispose();
+    revision.token_views.dispose();
+    revision.token_names.dispose();
+    revision.token_labels.dispose();
+    revision.list_views.dispose();
+    revision.list_names.dispose();
     free(revision);
 }
 
@@ -57,15 +57,15 @@ fn frontend_revision_token_views(revision: FrontendRevision*): bool {
         var node = bits(SyntaxNode*, compiler_node_get(declaration, CompilerSyntax));
         if node != null { bytes += node.name.length + 1; }
     }
-    if !vector_reserve(&revision.token_views, revision.tokens.length) || !vector_reserve(&revision.token_names, bytes)
-        || !vector_reserve(&revision.token_labels, revision.tokens.length) { return false; }
+    if !revision.token_views.reserve(revision.tokens.length) || !revision.token_names.reserve(bytes)
+        || !revision.token_labels.reserve(revision.tokens.length) { return false; }
     foreach (var declaration in &revision.tokens) {
         var node = bits(SyntaxNode*, compiler_node_get(declaration, CompilerSyntax));
         revision.token_labels.data[revision.token_labels.length++] = null;
         if node == null || node.name.length == 0 { continue; }
         var name = revision.token_names.data + revision.token_names.length;
         revision.token_labels.data[revision.token_labels.length - 1] = name;
-        if !bytes_append(&revision.token_names, node.name.data, node.name.length) || !vector_push(&revision.token_names, 0) { return false; }
+        if !bytes_append(&revision.token_names, node.name.data, node.name.length) || !revision.token_names.push(0) { return false; }
         revision.token_views.data[revision.token_views.length] = { name: name, name_length: node.name.length, alternatives: null, count: 0 };
         revision.token_views.length++;
     }
@@ -74,8 +74,8 @@ fn frontend_revision_token_views(revision: FrontendRevision*): bool {
 
 fn frontend_revision_list_view(revision: FrontendRevision*, element: SyntaxRuleView*): bool {
     var name = revision.list_names.data + revision.list_names.length;
-    if !bytes_append(&revision.list_names, element.name, element.name_length) || !vector_push(&revision.list_names, *"*")
-        || !vector_push(&revision.list_names, 0) { return false; }
+    if !bytes_append(&revision.list_names, element.name, element.name_length) || !revision.list_names.push(b'*')
+        || !revision.list_names.push(0) { return false; }
     revision.list_views.data[revision.list_views.length] = {
         name: name, name_length: element.name_length + 1, alternatives: bits(void**, element), count: 0 };
     revision.list_views.length++;
@@ -88,8 +88,8 @@ fn frontend_revision_list_views(revision: FrontendRevision*): bool {
     var bytes: usize = 0;
     foreach (var &rule in &revision.rules) { bytes += rule.name_length + 2; }
     foreach (var &view in &revision.token_views) { bytes += view.name_length + 2; }
-    if !vector_reserve(&revision.list_views, revision.rules.length + revision.token_views.length)
-        || !vector_reserve(&revision.list_names, bytes) { return false; }
+    if !revision.list_views.reserve(revision.rules.length + revision.token_views.length)
+        || !revision.list_names.reserve(bytes) { return false; }
     foreach (var &rule in &revision.rules) {
         if !frontend_revision_list_view(revision, rule) { return false; }
     }
@@ -152,9 +152,9 @@ fn frontend_revision_create(rules: SyntaxRuleView*, count: usize, tokens: void**
         }
         alternatives = next;
     }
-    ok &&= vector_reserve(&revision.rules, count);
-    ok &&= vector_reserve(&revision.names, names);
-    ok &&= vector_reserve(&revision.alternatives, alternatives);
+    ok &&= revision.rules.reserve(count);
+    ok &&= revision.names.reserve(names);
+    ok &&= revision.alternatives.reserve(alternatives);
     i = 0;
     loop {
         if !ok {
@@ -172,7 +172,7 @@ fn frontend_revision_create(rules: SyntaxRuleView*, count: usize, tokens: void**
             target.alternatives = &revision.alternatives.data[revision.alternatives.length];
         }
         ok = bytes_append(&revision.names, rules[i].name, rules[i].name_length);
-        ok &&= vector_push(&revision.names, 0);
+        ok &&= revision.names.push(0);
         ok &&= frontend_revision_nodes(&revision.alternatives, rules[i].alternatives, rules[i].count);
         revision.rules.length++;
         i++;
@@ -255,7 +255,7 @@ export fn frontend_cache_dispose(cache: FrontendCache*): void {
     foreach(var & entry in &cache.entries) {
         frontend_revision_release(*entry);
     }
-    vector_dispose(&cache.entries);
+    cache.entries.dispose();
     cache.builds = 0;
     cache.hits = 0;
 }
@@ -264,7 +264,7 @@ export fn frontend_cache_dispose(cache: FrontendCache*): void {
 // keep independent recency, counters and compiled-table handle ownership.
 export fn frontend_cache_copy(target: FrontendCache*, source: FrontendCache*): bool {
     var count = source.entries.length;
-    if !vector_reserve(&target.entries, count) {
+    if !target.entries.reserve(count) {
         return false;
     }
     for(var i: usize = 0; i != count; i++) {
@@ -325,7 +325,7 @@ tokens: void**, token_count: usize): usize {
         frontend_cache_touch(cache, 0);
     } else {
         revision.slot = cache.entries.length;
-        if !vector_push(&cache.entries, revision) {
+        if !cache.entries.push(revision) {
             frontend_revision_release(revision);
             return lr_none();
         }

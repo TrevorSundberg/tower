@@ -35,13 +35,13 @@ export fn syntax_version_diagnostic_dispose(value: SyntaxVersionDiagnostic*): vo
     if value.text_storage.data != null {
         work_buffer_dispose(&value.text_storage);
         value.text = default;
-    } else { vector_dispose(&value.text); }
+    } else { value.text.dispose(); }
 }
 
 export fn syntax_version_diagnostic_text(value: SyntaxVersionDiagnostic*): u8* {
     if value.text_storage.data != null { return value.text.data; }
     if value.text.length != 0 {
-        if vector_reserve(&value.text, value.text.length + 1) {
+        if value.text.reserve(value.text.length + 1) {
             value.text.data[value.text.length] = 0;
             return value.text.data;
         }
@@ -58,10 +58,9 @@ fn syntax_version_validate(definitions: FrontendRevision*, kind: void*, diagnost
     diagnostic.fallback = "Unable to allocate grammar revision";
     if definitions is null { diagnostic.resource_error = WorkBudgetError.Invalid; return null; }
     diagnostic.fallback = "Unable to allocate grammar validation";
-    var waiting: vector(void*);
-    vector_init(&waiting);
-    defer vector_dispose(&waiting);
-    if !vector_reserve(&waiting, definitions.rules.length) {
+    var waiting: vector(void*) = default;
+    defer waiting.dispose();
+    if !waiting.reserve(definitions.rules.length) {
         diagnostic.resource_error = WorkBudgetError.Memory;
         return null;
     }
@@ -84,12 +83,11 @@ export fn syntax_version_seed(value: SyntaxVersion*, definitions: FrontendRevisi
 
 export fn syntax_version_seed_result(value: SyntaxVersion*, definitions: FrontendRevision*, category: u8*, parent: SyntaxEmission*, error: WorkBudgetError*): bool {
     *error = WorkBudgetError.Memory;
-    var reserved: vector(u8*);
-    vector_init(&reserved);
-    defer vector_dispose(&reserved);
+    var reserved: vector(u8*) = default;
+    defer reserved.dispose();
     var pending = bits(SyntaxPendingRevision*, value.pending);
     for (var i: usize = 0; i < syntax_pending_count(pending); ++i) {
-        if !vector_push(&reserved, syntax_pending_name(pending, i)) { return false; }
+        if !reserved.push(syntax_pending_name(pending, i)) { return false; }
     }
     var input: SyntaxEmissionInput = {
         rules: definitions.rules.data, count: definitions.rules.length,
@@ -129,7 +127,7 @@ fn syntax_version_replacements(value: SyntaxVersion*, diagnostic: SyntaxVersionD
     if ready && syntax_replacement_freeze_result(owner, &diagnostic.resource_error) { return true; }
     value.replacement_error_offset = plan.offset;
     if plan.offset != lr_none() { diagnostic.offset = plan.offset; }
-    vector_move(&diagnostic.text, &plan.error);
+    diagnostic.text.move(&plan.error);
     return false;
 }
 

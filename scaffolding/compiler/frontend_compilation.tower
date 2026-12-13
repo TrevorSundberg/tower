@@ -95,8 +95,8 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
     var modules: vector(void*);
     var published: vector(void*) = default;
     var published_bases: vector(usize) = default;
-    defer vector_dispose(&published);
-    defer vector_dispose(&published_bases);
+    defer published.dispose();
+    defer published_bases.dispose();
     vector_init(&source);
     vector_init(&roots);
     vector_init(&bases);
@@ -125,7 +125,7 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
             sem_resource_record(program, startup_error, 0);
             break;
         }
-        if !vector_push(&modules, module) {
+        if !modules.push(module) {
             frontend_module_destroy(module);
             sem_resource_record(program, WorkBudgetError.Memory, 0);
             break;
@@ -193,13 +193,13 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
             if duplicate { dependency++; continue; }
             var base = source.length;
             if !sem_module_record(program, current, base) || !sem_module_position(program, current, base) { break; }
-            sem_require(vector_push(&published, current));
-            sem_require(vector_push(&published_bases, base));
+            sem_require(published.push(current));
+            sem_require(published_bases.push(base));
             frontend_module_position(current, base);
             var data = frontend_module_source(current);
             var length = frontend_module_size(current);
             sem_require(bytes_append(&source, data, length));
-            sem_require(vector_push(&source, 10));
+            sem_require(source.push(10));
             var n: usize = 0;
             var trees = frontend_module_roots(current);
             loop {
@@ -222,9 +222,9 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
                     break;
                 }
                 var target = sem_get(program.root);
-                sem_require(vector_push(&target.items, node));
-                sem_require(vector_push(&roots, root));
-                sem_require(vector_push(&bases, base));
+                sem_require(target.items.push(node));
+                sem_require(roots.push(root));
+                sem_require(bases.push(base));
                 n++;
             }
             if !sem_module_ok(program) { break; }
@@ -237,7 +237,7 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
     // discard intermediate baseline/import plans before semantic work begins.
     if world != null { syntax_world_structures_clear(world); }
     if program.resource.error == WorkBudgetError.None && program.error.length == 0 {
-        sem_require(vector_push(&source, 0));
+        sem_require(source.push(0));
         semantic_compile(program, roots.data, bases.data, roots.length, source.data);
     }
     if program.resource.error == WorkBudgetError.None && program.error.length == 0 {
@@ -247,8 +247,8 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
     for(; index != modules.length; index++) {
         frontend_module_destroy(modules.data[index]);
     }
-    vector_dispose(&modules);
-    vector_dispose(&source);
-    vector_dispose(&roots);
-    vector_dispose(&bases);
+    modules.dispose();
+    source.dispose();
+    roots.dispose();
+    bases.dispose();
 }

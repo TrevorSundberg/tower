@@ -45,11 +45,11 @@ fn replacement_dispose(value: SyntaxReplacement*): void {
     replacement_release(value.tree);
     foreach(var & capture in &value.captures) {
         replacement_release(capture.source);
-        vector_dispose(&capture.name);
+        capture.name.dispose();
     }
-    vector_dispose(&value.captures);
-    vector_dispose(&value.rule);
-    vector_dispose(&value.category);
+    value.captures.dispose();
+    value.rule.dispose();
+    value.category.dispose();
     *value = default;
 }
 
@@ -76,14 +76,14 @@ export fn syntax_replacement_owner_destroy(value: SyntaxReplacementOwner*): void
     foreach(var & entry in &value.entries) {
         replacement_dispose(entry);
     }
-    vector_dispose(&value.entries);
-    vector_dispose(&value.productions);
-    vector_dispose(&value.captures);
-    vector_dispose(&value.rules);
-    vector_dispose(&value.index);
-    vector_dispose(&value.category);
-    vector_dispose(&value.uses);
-    vector_dispose(&value.diagnostic);
+    value.entries.dispose();
+    value.productions.dispose();
+    value.captures.dispose();
+    value.rules.dispose();
+    value.index.dispose();
+    value.category.dispose();
+    value.uses.dispose();
+    value.diagnostic.dispose();
     free(value);
 }
 
@@ -131,7 +131,7 @@ export fn syntax_replacement_capture(context: void*, name: u8*, source: void*): 
     }
     var capture: SyntaxReplacementCapture = default;
     if !node_text_set(&capture.name, name) || !vector_reserve(captures, captures.length + 1) {
-        vector_dispose(&capture.name);
+        capture.name.dispose();
         value.failed = true;
         return;
     }
@@ -210,7 +210,7 @@ export fn syntax_replacement_select(context: void*): void {
         return;
     }
     var captures = &value.current.captures;
-    value.failed = !node_text_set(&value.category, node_text_get(&value.current.category)) || !vector_reserve(&value.uses, captures.length);
+    value.failed = !node_text_set(&value.category, node_text_get(&value.current.category)) || !value.uses.reserve(captures.length);
     if value.failed {
         return;
     }
@@ -240,14 +240,14 @@ export fn syntax_replacement_commit(context: void*, alternative: usize): void {
     if index < value.productions.length && value.productions.data[index] == production {
         return;
     }
-    value.failed = !vector_reserve(&value.entries, value.entries.length + 1) || !vector_reserve(&value.productions, value.productions.length + 1);
+    value.failed = !value.entries.reserve(value.entries.length + 1) || !value.productions.reserve(value.productions.length + 1);
     if value.failed {
         return;
     }
     replacement_release(current.tree);
     current.tree = value.selected;
     value.selected = null;
-    vector_move(&current.category, &value.category);
+    current.category.move(&value.category);
     for(var i: usize = 0; i < current.captures.length; ++i) {
         current.captures.data[i].uses = value.uses.data[i];
     }
@@ -290,9 +290,9 @@ export fn syntax_replacement_freeze_result(value: SyntaxReplacementOwner*, error
         *error = WorkBudgetError.Invalid;
         return false;
     }
-    if !vector_reserve(&value.captures, total) ||
-    !vector_reserve(&value.rules, count) ||
-    !vector_reserve(&value.index, slots) {
+    if !value.captures.reserve(total) ||
+    !value.rules.reserve(count) ||
+    !value.index.reserve(slots) {
         *error = WorkBudgetError.Memory;
         return false;
     }
