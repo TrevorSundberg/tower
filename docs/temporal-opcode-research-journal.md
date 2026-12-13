@@ -221668,3 +221668,33 @@ Cost: a two-line program costs 3,620,315,815 instructions with this
 compiler, against 3,678,839,840 with the 9822f7028 pin (-1.6%). The removed
 alternatives each followed a value expression with `if` or `unless`, which
 enlarged the lookahead of every expression state.
+
+### Hexadecimal, binary and grouped integer literals
+
+Implemented on 2026-12-13, as step 2 of the Language plan. The transcript
+audit found workers writing `0x7fffffff`, `0xff00ff` and `0xffffffff`,
+rejected with "Unexpected 'x7fffffff'", and 928 large decimal constants in
+the code (masks, hashes, float bit patterns such as
+`bits(f32, convert(u32, 2143289600))`).
+
+Grammar: tower.tower spells these literals with the byte literal in one
+contextual number token, `IntegerLiteral` (`b'x'`, `0x` hex digits, `0b`
+binary digits, or a decimal with `_` between digit groups; a separator must
+sit between digits), and one `TowerExpression` alternative. A separate
+token and alternative cost a two-line program 3,685,430,905 instructions,
+against 3,619,317,899 with the ab27110b5 pin (+1.8%); sharing the byte
+literal's alternative costs 3,621,258,164 (+0.05%). Foundation's `Number` token is
+unchanged. Checking: `semantic_decimal_magnitude` reads the base from the
+prefix and skips separators, so every integer path, including range checks
+and the expected type, is shared with decimal literals. In a floating
+context a hex or binary literal reports "A hexadecimal or binary literal
+needs an integer type, not f32", while a grouped decimal parses without its
+separators. Canonical Foundation spells each value in decimal. The editor
+grammar highlights hexadecimal, binary and grouped decimal numbers.
+
+Evidence: tests/number_literals.tower prints 4278255360, 165, 1000000,
+18446744073709551615, -128, 19, 16711935, true and 1.0e3 in the
+interpreter, the fast interpreter, a native executable and after a
+Foundation round trip; its Foundation holds no `0x` or `0b`. Rejections:
+`var small: u8 = 0x100;` reports "Integer literal out of range for u8", and
+`var ratio: f32 = 0x10;` reports the floating-context diagnostic.

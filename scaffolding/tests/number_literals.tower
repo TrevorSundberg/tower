@@ -1,0 +1,21 @@
+import tower;
+
+// Hexadecimal, binary and grouped decimal integer literals take the integer
+// type their context gives, like any decimal literal. Foundation spells the
+// values in decimal.
+var mask: u32 = 0xff00_ff00;
+var flags: u8 = 0b1010_0101;
+var million = 1_000_000;
+var widest: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+var low: i32 = -0x80;
+var quiet_nan: u32 = 0x7fc0_0000;
+var scale: f64 = 1_000;
+print(mask);
+print(flags);
+print(million);
+print(widest);
+print(low);
+print(0x10 + 0b11);
+print(mask >> 0x8);
+print(bits(f32, quiet_nan) != bits(f32, quiet_nan));
+print(scale);

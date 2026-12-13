@@ -746,6 +746,24 @@ The checker rejects a body that is not exactly one byte:
 this one is empty` for `b''`. A context that is not an integer reports
 `A byte literal needs an integer type, not f32`.
 
+## Hexadecimal, binary and grouped literals
+
+`0xff` and `0b1010` are integer literals in base 16 and base 2, and `_` may
+separate digit groups in any of them, as in `1_000_000` or `0xff00_ff00`.
+Like a decimal literal, each takes the integer type its context expects and
+is `i32` otherwise, and Foundation spells the value in decimal.
+
+```tower
+var mask: u32 = 0xff00_ff00;
+var flags: u8 = 0b1010_0101;
+var quiet_nan: u32 = 0x7fc0_0000;   // bits(f32, quiet_nan) is a NaN
+var scale: f64 = 1_000;             // a grouped decimal suits floats too
+```
+
+A value too large for its type reports `Integer literal out of range for u8`, and a
+floating context reports `A hexadecimal or binary literal needs an integer
+type, not f32`.
+
 ## Implicit conversions
 
 A value whose type differs from the type its use expects converts through a

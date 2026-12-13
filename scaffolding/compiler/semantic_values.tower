@@ -689,8 +689,20 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
                         sem_set_type(&value.type, step80);
                     }
                     if semantic_float(&value.type) {
+                        if semantic_literal_base(text) != 10 {
+                            sem_fail(c, n, sem_cat(c, "A hexadecimal or binary literal needs an integer type, not ", sem_type_name(c, &value.type)));
+                            return n;
+                        }
+                        // Digit groups read as the digits alone.
+                        var digits = sem_cat(c, text, "");
+                        if !sem_ok(c) { return default; }
+                        var kept: usize = 0;
+                        for (var i: usize = 0; digits[i] != 0; i++) {
+                            if digits[i] != b'_' { digits[kept] = digits[i]; kept++; }
+                        }
+                        digits[kept] = 0;
                         var status: FloatParseStatus;
-                        value.bits = float_parse(text, semantic_width(&value.type), &status);
+                        value.bits = float_parse(digits, semantic_width(&value.type), &status);
                         if status != FloatParseStatus.Valid {
                             sem_fail(c, n, status == FloatParseStatus.Overflow ? "Floating literal out of range" :
                                 (status == FloatParseStatus.DigitLimit ? "Floating literal exceeds decimal digit budget" : "Invalid floating literal"));

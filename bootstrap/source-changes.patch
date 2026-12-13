@@ -1,202 +1,250 @@
-diff --git a/scaffolding/compiler/semantic_statements.tower b/scaffolding/compiler/semantic_statements.tower
-index 2cbdf706be8a9e86d5a71320260d54b1813ba3e5..50ef3d2bb1f4fce3b421d10413a93c0608cbfa37 100644
---- a/scaffolding/compiler/semantic_statements.tower
-+++ b/scaffolding/compiler/semantic_statements.tower
-@@ -600,32 +600,6 @@ export fn sem_exit(c: SemanticContext*, owner: void*, keyword: void*, returned:
-     return exit;
- }
+diff --git a/scaffolding/compiler/semantic_integer_literal.tower b/scaffolding/compiler/semantic_integer_literal.tower
+index 3338af4e755488b30d2b9309f8844b862368f1b1..9aba6230f61e65158083ff22496d0679c8c1ca81 100644
+--- a/scaffolding/compiler/semantic_integer_literal.tower
++++ b/scaffolding/compiler/semantic_integer_literal.tower
+@@ -1,15 +1,33 @@
+ import tower;
  
--// `EXIT if CONDITION;` and `EXIT unless CONDITION;` are a conditional whose
--// taken branch holds the exit.
--fn sem_guarded_exit(c: SemanticContext*, n: void*): u32 {
--    if sem_is(sem_child(n, 0), "try") { return sem_try(c, n); }
--    if !sem_shape(c, n, "condition") { return FlowNext; }
--    var negated = false;
--    for (var i = 0 .. sem_child_count(n)) {
--        var child = sem_child(n, i);
--        negated ||= sem_is(child, "TowerExitGuard") && sem_is(sem_child(child, 0), "unless");
--    }
--    var condition = sem_control_expression(c, sem_member(n, "condition"), sem_type_new(c, SBool, 0, null), SemanticExpressionMode.Operand);
--    if !sem_ok(c) { return FlowNext; }
--    var value = sem_node_result(c, n, KIf);
--    if value == null { return FlowStop; }
--    value.value = condition;
--    var taken = sem_control_node(c, n, KBlock);
--    var skipped = sem_control_node(c, n, KBlock);
--    if taken == null || skipped == null { return FlowStop; }
--    var flow: u32 = FlowStop;
--    var exit = sem_exit(c, n, sem_child(n, 0), sem_member(n, "result"), &flow);
--    if exit == null || !sem_push_checked(c, &sem_get(taken).items, exit) { return FlowStop; }
--    value.body = negated ? skipped : taken;
--    value.otherwise = negated ? taken : skipped;
--    return negated ? sem_if_finish(c, n, FlowNext, flow) : sem_if_finish(c, n, flow, FlowNext);
--}
--
- // `try VALUE;` keeps the value in a local and returns it unless it is the
- // type's zero value, which error enums name None.
- fn sem_try(c: SemanticContext*, n: void*): u32 {
-@@ -798,7 +772,7 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
-         return sem_defer_register(c, n, depth);
++// The base of an integer literal's text: 16 after 0x, 2 after 0b, else 10.
++fn semantic_literal_base(text: u8*): u64 {
++    var i: usize = text[0] == b'-' ? 1 : 0;
++    if text[i] != b'0' { return 10; }
++    if text[i + 1] == b'x' || text[i + 1] == b'X' { return 16; }
++    if text[i + 1] == b'b' || text[i + 1] == b'B' { return 2; }
++    return 10;
++}
++
++// Decimal, 0x hexadecimal and 0b binary digits, with `_` between digit groups.
+ // Preserve the accumulated prefix on error for the semantic caller.
+ fn semantic_decimal_magnitude(text: u8*, magnitude: u64*): bool {
+     var number: u64 = 0;
+-    for (var i: usize = text[0] == 45 ? 1 : 0; text[i] != 0; i++) {
+-        var digit = convert(u64, text[i]) - 48;
+-        if digit > 9 || number > (maxof(u64) - digit) / 10 {
++    var base = semantic_literal_base(text);
++    var i: usize = text[0] == b'-' ? 1 : 0;
++    if base != 10 { i += 2; }
++    for (; text[i] != 0; i++) {
++        var c = text[i];
++        if c == b'_' { continue; }
++        var digit: u64 = 16;
++        if c >= b'0' && c <= b'9' { digit = c - b'0'; }
++        else if c >= b'a' && c <= b'f' { digit = c - b'a' + 10; }
++        else if c >= b'A' && c <= b'F' { digit = c - b'A' + 10; }
++        if digit >= base || number > (maxof(u64) - digit) / base {
+             *magnitude = number;
+             return false;
+         }
+-        number = number * 10 + digit;
++        number = number * base + digit;
      }
-     if sem_is(n, "TowerExitStatement") {
--        return sem_guarded_exit(c, n);
-+        return sem_try(c, n);
-     }
-     if sem_is(n, "TowerForeach") {
-         return sem_iteration(c, n, depth);
-diff --git a/scaffolding/tests/declaration_cleanup.tower b/scaffolding/tests/declaration_cleanup.tower
-index 4e8b18101e540bb266540a4a495f6ad457d41540..54aeed87c49e1dfc00c9ce72deebd52cd7468584 100644
---- a/scaffolding/tests/declaration_cleanup.tower
-+++ b/scaffolding/tests/declaration_cleanup.tower
-@@ -38,7 +38,7 @@ fn early(stop: bool): i32 {
-     }
-     second = 2;
-     defer report(3);
--    return 7 if stop;
-+    if stop { return 7; }
-     report(4);
-     return 8;
- }
-diff --git a/scaffolding/tests/method_calls.tower b/scaffolding/tests/method_calls.tower
-index dea428302a0b1738781513cae5f9b79044278cdc..337a240f216d7eabb3b69db08adc4f81f6b0c50e 100644
---- a/scaffolding/tests/method_calls.tower
-+++ b/scaffolding/tests/method_calls.tower
-@@ -35,14 +35,14 @@ fn pile(T: type): type {
- }
- 
- fn pile_add(T: type, into: pile(T)*, item: T): bool {
--    return false if into.count == countof(into.items);
-+    if into.count == countof(into.items) { return false; }
-     into.items[into.count] = item;
-     into.count++;
+     *magnitude = number;
      return true;
+diff --git a/scaffolding/compiler/semantic_modules.tower b/scaffolding/compiler/semantic_modules.tower
+index 5cb416b3e28691edf0641be6cb31cbd9c7c21b93..2160f1ab5d4a189735f4ba8b268b12b910190b80 100644
+--- a/scaffolding/compiler/semantic_modules.tower
++++ b/scaffolding/compiler/semantic_modules.tower
+@@ -495,6 +495,38 @@ fn sem_suggestion_text(c: SemanticContext*, s: SemanticSuggestion*): u8* {
+     return sem_cat(c, "; did you mean '", sem_cat(c, s.text, "'?"));
  }
  
- fn pile_take(T: type, from: pile(T)*, item: T*): bool {
--    return false if from.count == 0;
-+    if from.count == 0 { return false; }
-     from.count--;
-     *item = from.items[from.count];
-     return true;
++// When no spelling is close, a loaded module that this one does not open
++// may declare the exact name: say which, so the fix is one import.
++fn sem_import_hint(c: SemanticContext*, s: SemanticSuggestion*, tables: SemanticTable**, count: usize, owner: void*): u8* {
++    if s.text != null || owner == null { return sem_suggestion_text(c, s); }
++    var owners: void*[4] = default;
++    for (var k = 0 .. count) {
++        var found = sem_text_owners(tables[k], s.name, &owners[0], countof(owners));
++        if found > countof(owners) { found = countof(owners); }
++        for (var i = 0 .. found) {
++            var module = owners[i];
++            if module == owner || sem_suggestion_reaches(c, owner, module, true) { continue; }
++            var path = sem_module_path(c, module);
++            if path[0] == 0 { continue; }
++            return sem_cat(c, "; '", sem_cat(c, s.name, sem_cat(c, "' is declared in ", sem_cat(c, path, ", which this module does not import"))));
++        }
++    }
++    var library = sem_library_home(s.name);
++    if library == null { return ""; }
++    return sem_cat(c, "; '", sem_cat(c, s.name, sem_cat(c, "' is declared in ", sem_cat(c, library, "; import that module"))));
++}
++
++// Standard library modules that declare common names, for code that has not
++// loaded them at all: a program importing only tower that writes vector(i32).
++fn sem_library_home(name: u8*): u8* {
++    if name == "vector" { return "library/vector.tower"; }
++    if name == "stack" { return "library/stack.tower"; }
++    if name == "queue" { return "library/queue.tower"; }
++    if name == "work_vector" { return "library/work_vector.tower"; }
++    if name == "ByteBuffer" { return "library/bytes_types.tower"; }
++    return null;
++}
++
+ // An import with an alias keeps its declarations qualified. When one binds
+ // the exact name, the suggestion is the qualified spelling, as `left.helper`.
+ fn sem_suggest_aliased(c: SemanticContext*, s: SemanticSuggestion*, tables: SemanticTable**, count: usize, owner: void*): void {
+@@ -522,7 +554,7 @@ fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
+     sem_suggest_table(c, &s, c.type_functions, owner, false);
+     var tables: SemanticTable*[3] = {c.functions, c.templates, c.type_functions};
+     sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
+-    return sem_suggestion_text(c, &s);
++    return sem_import_hint(c, &s, &tables[0], countof(tables), owner);
+ }
+ 
+ fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
+@@ -532,7 +564,7 @@ fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
+     sem_suggest_table(c, &s, c.globals, owner, false);
+     var tables: SemanticTable*[1] = {c.globals};
+     sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
+-    return sem_suggestion_text(c, &s);
++    return sem_import_hint(c, &s, &tables[0], countof(tables), owner);
+ }
+ 
+ fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
+@@ -541,7 +573,7 @@ fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
+     sem_suggest_table(c, &s, c.types, owner, true);
+     var tables: SemanticTable*[1] = {c.types};
+     sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
+-    return sem_suggestion_text(c, &s);
++    return sem_import_hint(c, &s, &tables[0], countof(tables), owner);
+ }
+ 
+ fn sem_alias_edge(owner: void*, name: u8*): void* {
+diff --git a/scaffolding/compiler/semantic_types.tower b/scaffolding/compiler/semantic_types.tower
+index b35a9e49a72eaaa3dfd38ad211b3e062fdb670da..7662d5f152ce87deb86e307e126deaf17578471d 100644
+--- a/scaffolding/compiler/semantic_types.tower
++++ b/scaffolding/compiler/semantic_types.tower
+@@ -451,7 +451,7 @@ fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*):
+     if definition == null {
+         var step6 = sem_cat(c, "Unknown type constructor '", name);
+         if !sem_ok(c) { return default; }
+-        var step7 = sem_cat(c, step6, "'");
++        var step7 = sem_cat(c, step6, sem_cat(c, "'", sem_suggest_callable(c, sem_member(n, "name"), name)));
+         if !sem_ok(c) { return default; }
+         sem_fail(c, n, step7);
+         return null;
+diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
+index 2b65d0f93585bb6b744dc7a53f1ef84109e87432..2e5aad3341f97077e3169e94a808056b2d2a1859 100644
+--- a/scaffolding/compiler/semantic_values.tower
++++ b/scaffolding/compiler/semantic_values.tower
+@@ -689,8 +689,20 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
+                         sem_set_type(&value.type, step80);
+                     }
+                     if semantic_float(&value.type) {
++                        if semantic_literal_base(text) != 10 {
++                            sem_fail(c, n, sem_cat(c, "A hexadecimal or binary literal needs an integer type, not ", sem_type_name(c, &value.type)));
++                            return n;
++                        }
++                        // Digit groups read as the digits alone.
++                        var digits = sem_cat(c, text, "");
++                        if !sem_ok(c) { return default; }
++                        var kept: usize = 0;
++                        for (var i: usize = 0; digits[i] != 0; i++) {
++                            if digits[i] != b'_' { digits[kept] = digits[i]; kept++; }
++                        }
++                        digits[kept] = 0;
+                         var status: FloatParseStatus;
+-                        value.bits = float_parse(text, semantic_width(&value.type), &status);
++                        value.bits = float_parse(digits, semantic_width(&value.type), &status);
+                         if status != FloatParseStatus.Valid {
+                             sem_fail(c, n, status == FloatParseStatus.Overflow ? "Floating literal out of range" :
+                                 (status == FloatParseStatus.DigitLimit ? "Floating literal exceeds decimal digit budget" : "Invalid floating literal"));
+diff --git a/scaffolding/tests/number_literals.expected b/scaffolding/tests/number_literals.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..17f95f32499e264b52585d452c2f73743806c8d2
+--- /dev/null
++++ b/scaffolding/tests/number_literals.expected
+@@ -0,0 +1,9 @@
++4278255360
++165
++1000000
++18446744073709551615
++-128
++19
++16711935
++true
++1.0e3
+diff --git a/scaffolding/tests/number_literals.tower b/scaffolding/tests/number_literals.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..6391ffe34d2c8194ce7980837f3e57a7140b8e98
+--- /dev/null
++++ b/scaffolding/tests/number_literals.tower
+@@ -0,0 +1,21 @@
++import tower;
++
++// Hexadecimal, binary and grouped decimal integer literals take the integer
++// type their context gives, like any decimal literal. Foundation spells the
++// values in decimal.
++var mask: u32 = 0xff00_ff00;
++var flags: u8 = 0b1010_0101;
++var million = 1_000_000;
++var widest: u64 = 0xFFFF_FFFF_FFFF_FFFF;
++var low: i32 = -0x80;
++var quiet_nan: u32 = 0x7fc0_0000;
++var scale: f64 = 1_000;
++print(mask);
++print(flags);
++print(million);
++print(widest);
++print(low);
++print(0x10 + 0b11);
++print(mask >> 0x8);
++print(bits(f32, quiet_nan) != bits(f32, quiet_nan));
++print(scale);
+diff --git a/scaffolding/tests/operator_inputs/hex_float.tower b/scaffolding/tests/operator_inputs/hex_float.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac74514c23e765e762aba47f1f900d04d4ffb20a
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/hex_float.tower
+@@ -0,0 +1,4 @@
++import tower;
++
++print(123);
++var ratio: f32 = 0x10;
+diff --git a/scaffolding/tests/operator_inputs/hex_range.tower b/scaffolding/tests/operator_inputs/hex_range.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f66ce4cd23e4f9ab231974015900aa4796f6108
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/hex_range.tower
+@@ -0,0 +1,4 @@
++import tower;
++
++print(123);
++var small: u8 = 0x100;
 diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
-index 76af724f015a0b7bdddb60c377706c3533cedb28..82d40861358daf80bcd71193b25c8e71331ca3e7 100644
+index 82d40861358daf80bcd71193b25c8e71331ca3e7..8476e7f633d6ae606dfbe72523a759bd421fd9a0 100644
 --- a/scaffolding/tests/operator_inputs/rejections_test.tower
 +++ b/scaffolding/tests/operator_inputs/rejections_test.tower
-@@ -51,13 +51,11 @@ test() {
+@@ -51,6 +51,9 @@ test() {
      "A byte literal holds one byte; this one is empty");
      expect_rejection("operator_inputs/byte_literal_float",
      "A byte literal needs an integer type, not f32");
--    // Guarded exits, try and ?? return keep the rules of the code they spell.
-+    // try and ?? return keep the rules of the code they spell.
++    // Prefixed literals keep the integer range checks; floats need decimals.
++    expect_rejection("operator_inputs/hex_range", "Integer literal out of range for u8");
++    expect_rejection("operator_inputs/hex_float", "A hexadecimal or binary literal needs an integer type, not f32");
+     // try and ?? return keep the rules of the code they spell.
      expect_rejection("operator_inputs/guard_scalar",
      "Null coalescing requires a pointer or null-conditional access");
-     expect_rejection("operator_inputs/try_void",
-     "try requires an enclosing function that returns a scalar error value");
--    expect_rejection("operator_inputs/unless_integer",
--    "Expected bool, got i32; use an explicit conversion");
-     // Narrowing happens only where a value is stored, passed or returned;
-     // floating values never convert to integers or from u64 implicitly.
-     expect_rejection("operator_inputs/implicit_float",
-diff --git a/scaffolding/tests/operator_inputs/unless_integer.tower b/scaffolding/tests/operator_inputs/unless_integer.tower
-deleted file mode 100644
-index 8b468b7f9c65b8b5b556f046ee32c009302cf746..0000000000000000000000000000000000000000
---- a/scaffolding/tests/operator_inputs/unless_integer.tower
-+++ /dev/null
-@@ -1,4 +0,0 @@
--import tower;
--
--print(123);
--fn f(n: i32): i32 { return 1 unless n; return 2; }
-diff --git a/scaffolding/tests/statement_forms.tower b/scaffolding/tests/statement_forms.tower
-index 4eb34a176fe2dce4222c3611c3e120d1dcd61dcc..d1990a50137fa45b9147cb70482310adb281c8cb 100644
---- a/scaffolding/tests/statement_forms.tower
-+++ b/scaffolding/tests/statement_forms.tower
-@@ -10,16 +10,15 @@ fn run(fail: bool): Outcome {
-     return Outcome.None;
- }
- 
--// Guarded exits name their condition after the exit.
- fn first(values: i32*, count: usize): i32 {
--    return -1 if count == 0;
--    return values[0] unless values == null;
-+    if count == 0 { return -1; }
-+    if values != null { return values[0]; }
-     return -2;
- }
- 
- fn find(values: i32*, count: usize, wanted: i32): i32* {
-     for (var i = 0 .. count) {
--        continue unless values[i] == wanted;
-+        if values[i] != wanted { continue; }
-         return &values[i];
-     }
-     return null;
-@@ -28,14 +27,14 @@ fn find(values: i32*, count: usize, wanted: i32): i32* {
- fn last_below(values: i32*, count: usize, limit: i32): i32 {
-     var result = -1;
-     for (var i = 0 .. count) {
--        break if values[i] >= limit;
-+        if values[i] >= limit { break; }
-         result = values[i];
-     }
-     return result;
- }
- 
- fn quiet(flag: bool): void {
--    return if flag;
-+    if flag { return; }
-     print(5);
- }
- 
-@@ -60,8 +59,8 @@ fn looped(): i32 {
-     for (var i = 0; i < 4; i++) {
-         var mark = 30 + i;
-         defer note(&mark);
--        continue if i == 1;
--        break if i == 3;
-+        if i == 1 { continue; }
-+        if i == 3 { break; }
-         total += i;
-     }
-     return total;
-diff --git a/scaffolding/tests/text_equality.tower b/scaffolding/tests/text_equality.tower
-index a4ca1282aed3bbd23d70b75f217330ae929f027c..aae11240a6d0a6f1b76afdd8738e5c43f5741b5e 100644
---- a/scaffolding/tests/text_equality.tower
-+++ b/scaffolding/tests/text_equality.tower
-@@ -3,9 +3,9 @@ import tower;
- // == and != between a u8 pointer and a string literal compare the bytes up
- // to the terminating zero, on either side. A null pointer equals no string.
- fn kind(name: u8*): i32 {
--    return 1 if name == "convert";
--    return 2 if "bits" == name;
--    return 3 if name == "";
-+    if name == "convert" { return 1; }
-+    if "bits" == name { return 2; }
-+    if name == "" { return 3; }
-     return 0;
- }
- 
 diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
-index f4da24c898dca8fe42c73622a5817aacd2b7e3ad..f0f5b1cdd0cec38125fb67b405b9a0b39ba71691 100644
+index f0f5b1cdd0cec38125fb67b405b9a0b39ba71691..0fda9acf6e93b455ff2764cb5fb07c20e8841095 100644
 --- a/scaffolding/tower.tower
 +++ b/scaffolding/tower.tower
-@@ -196,16 +196,9 @@ parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
- // flow and lowering see ordinary nested conditionals.
- parse TowerElseIf = $statement:CoreIf;
- parse CoreIf |= 'if' $condition:CoreOperand $body:CoreBlock 'else' $otherwise:TowerElseIf;
--// Exits name their guard after the exit: `return -1 if count == 0;`,
--// `continue unless found;`. `try value;` returns a call's error code unless it
--// is zero. The checker expands these to the conditionals, locals and cleanup
--// they spell.
--parse TowerExitGuard = 'if' | 'unless';
--parse TowerExitStatement = 'return' $result:TowerExpression TowerExitGuard $condition:TowerExpression ';'
--                         | 'return' TowerExitGuard $condition:TowerExpression ';'
--                         | 'break' TowerExitGuard $condition:TowerExpression ';'
--                         | 'continue' TowerExitGuard $condition:TowerExpression ';'
--                         | 'try' $value:TowerExpression ';';
-+// `try value;` returns a call's error code when it is not zero. The checker
-+// expands it to the local, conditional and cleanup it spells.
-+parse TowerExitStatement = 'try' $value:TowerExpression ';';
- // Reuse the ordinary conditional and block grammar. At module scope the
- // selected block contributes declarations to its enclosing module.
- parse TowerConditionalDeclaration = 'comptime' $selection:CoreIf;
+@@ -30,11 +30,13 @@ parse Statement = ';';
+ parse Attribute = '[' $name:Identifier ']' | '[' $name:Identifier '(' $args:AttributeArguments ')' ']';
+ parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String | 'true' | 'false' | 'null'
+                        | '(' $value:TowerComma ')';
+-// A byte literal spells one byte's value, as b'a' or b'\n'. Either quote
+-// delimits a string, so the prefix marks the byte; the checker reports text
+-// that is not exactly one byte.
+-[contextual][number] token ByteLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'/;
+-parse TowerExpression |= ByteLiteral;
++// Integer literals beyond decimal digits share one token: a byte literal
++// spells one byte's value, as b'a' or b'\n' (either quote delimits a string,
++// so the prefix marks the byte), and `0xff`, `0b1010` and digit groups such as
++// `1_000_000` spell a number. Each takes the integer type its context gives,
++// and the checker reports a byte literal that is not exactly one byte.
++[contextual][number] token IntegerLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'|0[xX][0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?|0[bB][01]([01_]*[01])?|[0-9]+(_[0-9]+)+/;
++parse TowerExpression |= IntegerLiteral;
+ // `implicit` is the marker value of an implicit conversion; the marker type
+ // and the primitive conversions are in the type prelude, types.tower.
+ // The rule sits among the expression rules; one after the last declaration

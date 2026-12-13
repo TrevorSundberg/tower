@@ -1,15 +1,33 @@
 import tower;
 
+// The base of an integer literal's text: 16 after 0x, 2 after 0b, else 10.
+fn semantic_literal_base(text: u8*): u64 {
+    var i: usize = text[0] == b'-' ? 1 : 0;
+    if text[i] != b'0' { return 10; }
+    if text[i + 1] == b'x' || text[i + 1] == b'X' { return 16; }
+    if text[i + 1] == b'b' || text[i + 1] == b'B' { return 2; }
+    return 10;
+}
+
+// Decimal, 0x hexadecimal and 0b binary digits, with `_` between digit groups.
 // Preserve the accumulated prefix on error for the semantic caller.
 fn semantic_decimal_magnitude(text: u8*, magnitude: u64*): bool {
     var number: u64 = 0;
-    for (var i: usize = text[0] == 45 ? 1 : 0; text[i] != 0; i++) {
-        var digit = convert(u64, text[i]) - 48;
-        if digit > 9 || number > (maxof(u64) - digit) / 10 {
+    var base = semantic_literal_base(text);
+    var i: usize = text[0] == b'-' ? 1 : 0;
+    if base != 10 { i += 2; }
+    for (; text[i] != 0; i++) {
+        var c = text[i];
+        if c == b'_' { continue; }
+        var digit: u64 = 16;
+        if c >= b'0' && c <= b'9' { digit = c - b'0'; }
+        else if c >= b'a' && c <= b'f' { digit = c - b'a' + 10; }
+        else if c >= b'A' && c <= b'F' { digit = c - b'A' + 10; }
+        if digit >= base || number > (maxof(u64) - digit) / base {
             *magnitude = number;
             return false;
         }
-        number = number * 10 + digit;
+        number = number * base + digit;
     }
     *magnitude = number;
     return true;

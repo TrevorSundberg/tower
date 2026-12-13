@@ -51,6 +51,9 @@ test() {
     "A byte literal holds one byte; this one is empty");
     expect_rejection("operator_inputs/byte_literal_float",
     "A byte literal needs an integer type, not f32");
+    // Prefixed literals keep the integer range checks; floats need decimals.
+    expect_rejection("operator_inputs/hex_range", "Integer literal out of range for u8");
+    expect_rejection("operator_inputs/hex_float", "A hexadecimal or binary literal needs an integer type, not f32");
     // try and ?? return keep the rules of the code they spell.
     expect_rejection("operator_inputs/guard_scalar",
     "Null coalescing requires a pointer or null-conditional access");

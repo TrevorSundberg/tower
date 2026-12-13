@@ -1,0 +1,4 @@
+import tower;
+
+print(123);
+var small: u8 = 0x100;

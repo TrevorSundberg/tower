@@ -30,11 +30,13 @@ parse Statement = ';';
 parse Attribute = '[' $name:Identifier ']' | '[' $name:Identifier '(' $args:AttributeArguments ')' ']';
 parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String | 'true' | 'false' | 'null'
                        | '(' $value:TowerComma ')';
-// A byte literal spells one byte's value, as b'a' or b'\n'. Either quote
-// delimits a string, so the prefix marks the byte; the checker reports text
-// that is not exactly one byte.
-[contextual][number] token ByteLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'/;
-parse TowerExpression |= ByteLiteral;
+// Integer literals beyond decimal digits share one token: a byte literal
+// spells one byte's value, as b'a' or b'\n' (either quote delimits a string,
+// so the prefix marks the byte), and `0xff`, `0b1010` and digit groups such as
+// `1_000_000` spell a number. Each takes the integer type its context gives,
+// and the checker reports a byte literal that is not exactly one byte.
+[contextual][number] token IntegerLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'|0[xX][0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?|0[bB][01]([01_]*[01])?|[0-9]+(_[0-9]+)+/;
+parse TowerExpression |= IntegerLiteral;
 // `implicit` is the marker value of an implicit conversion; the marker type
 // and the primitive conversions are in the type prelude, types.tower.
 // The rule sits among the expression rules; one after the last declaration
