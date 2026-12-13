@@ -114,7 +114,7 @@ fn completion_attach(q: CompletionQuery*, root: void*, base: usize): bool {
     var target = sem_get(q.program.root);
     sem_push(&target.items, node);
     sem_push(&q.roots, root);
-    sem_require(vector_push(&q.bases, base));
+    sem_require(q.bases.push(base));
     return true;
 }
 
@@ -124,14 +124,14 @@ fn completion_parse(q: CompletionQuery*, source: u8*, mode: u32, future: bool): 
     var base = q.input.length;
     var length = sem_length(source);
     sem_require(bytes_append(&q.input, source, length));
-    sem_require(vector_push(&q.input, 10));
+    sem_require(q.input.push(10));
     var session = completion_session(q, source, mode, base);
     if session == null { return false; }
     var retained = false;
     defer { completion_semantic_failed(q); if !retained { syntax_destroy(session); } }
     var entries: vector(void*);
     vector_init(&entries);
-    defer { foreach(var entry in &entries) { entity_release(entry); } vector_dispose(&entries); }
+    defer { foreach(var entry in &entries) { entity_release(entry); } entries.dispose(); }
     var count: usize = 0;
     loop {
         if count == 1024 {
@@ -168,7 +168,7 @@ fn completion_parse(q: CompletionQuery*, source: u8*, mode: u32, future: bool): 
                     return false;
                 }
                 sem_push(&q.roots, root);
-                sem_require(vector_push(&q.bases, base));
+                sem_require(q.bases.push(base));
             }
             entity_release(root);
         }
@@ -217,12 +217,12 @@ fn completion_parse(q: CompletionQuery*, source: u8*, mode: u32, future: bool): 
                     if !sem_module_position(&q.program, dependency, dependency_base) { return false; }
                     if q.inspection {
                         sem_push(&q.comment_modules, dependency);
-                        sem_require(vector_push(&q.comment_bases, dependency_base));
+                        sem_require(q.comment_bases.push(dependency_base));
                     }
                     var data = frontend_module_source(dependency);
                     var bytes = frontend_module_size(dependency);
                     sem_require(bytes_append(&q.input, data, bytes));
-                    sem_require(vector_push(&q.input, 10));
+                    sem_require(q.input.push(10));
                     var n: usize = 0;
                     var trees = frontend_module_roots(dependency);
                     loop {
@@ -252,7 +252,7 @@ fn completion_parse(q: CompletionQuery*, source: u8*, mode: u32, future: bool): 
         if present {
             syntax_capture_comments(session, module);
             sem_push(&q.comment_modules, module);
-            sem_require(vector_push(&q.comment_bases, base));
+            sem_require(q.comment_bases.push(base));
         }
     }
     return clean;
@@ -294,14 +294,14 @@ export fn completion_analyze_target(q: CompletionQuery*, active: void*, mode: u3
     loop {
         var accepted = syntax_completion_identifier(active, hole.data);
         if completion_session_failed(q, active) {
-            vector_dispose(&hole);
+            hole.dispose();
             return;
         }
         if accepted {
             break;
         }
         if attempt == 6 {
-            vector_dispose(&hole);
+            hole.dispose();
             return;
         }
         var spelling: u8* = "a";
@@ -330,19 +330,19 @@ export fn completion_analyze_target(q: CompletionQuery*, active: void*, mode: u3
     vector_init(&text);
     sem_require(bytes_append(&text, q.source, q.from));
     completion_text(&text, hole.data);
-    vector_dispose(&hole);
+    hole.dispose();
     var prefix_end = text.length;
     var suffix_length = q.length -q.to;
     sem_require(bytes_append(&text, &q.source[q.to], suffix_length));
     sem_require(host_text_terminate(&text));
     if !completion_initialize(q, width) {
-        vector_dispose(&text);
+        text.dispose();
         return;
     }
     var root = q.program.root;
     var valid = completion_parse(q, text.data, mode, false);
     if q.resource_error != WorkBudgetError.None {
-        vector_dispose(&text);
+        text.dispose();
         return;
     }
     // Prefer the actual suffix, so later operands and declarations participate
@@ -351,7 +351,7 @@ export fn completion_analyze_target(q: CompletionQuery*, active: void*, mode: u3
         semantic_program_dispose(&q.program);
         entity_release(root);
         if !completion_initialize(q, width) {
-            vector_dispose(&text);
+            text.dispose();
             return;
         }
         root = q.program.root;
@@ -361,7 +361,7 @@ export fn completion_analyze_target(q: CompletionQuery*, active: void*, mode: u3
         text.length = prefix_end;
         sem_require(host_text_terminate(&text));
         var probe = completion_session(q, text.data, mode, 0);
-        if probe == null { vector_dispose(&text); return; }
+        if probe == null { text.dispose(); return; }
         syntax_completion_enable(probe);
         for(var i: usize = 0; i != 1024; i++) {
             var root = syntax_next(probe);
@@ -372,13 +372,13 @@ export fn completion_analyze_target(q: CompletionQuery*, active: void*, mode: u3
         }
         if completion_session_failed(q, probe) {
             syntax_destroy(probe);
-            vector_dispose(&text);
+            text.dispose();
             return;
         }
         var suffix = syntax_completion_close(probe, semantic_scalar_name(SVoid));
         if completion_session_failed(q, probe) || suffix == null {
             syntax_destroy(probe);
-            vector_dispose(&text);
+            text.dispose();
             return;
         }
         // host_text_terminate writes beyond length; append replaces that terminator.
@@ -387,12 +387,12 @@ export fn completion_analyze_target(q: CompletionQuery*, active: void*, mode: u3
         syntax_destroy(probe);
         valid = completion_parse(q, text.data, mode, false);
         if !valid {
-            vector_dispose(&text);
+            text.dispose();
             return;
         }
         completion_parse(q, q.recovered.data, mode, true);
     }
-    vector_dispose(&text);
+    text.dispose();
     if q.resource_error != WorkBudgetError.None { return; }
     var i: usize = 0;
     sem_require(host_text_terminate(&q.input));
@@ -651,7 +651,7 @@ export fn completion_begin_world(world: void*, environment: void*, source: u8*, 
     // Bounded recovery; deeply malformed input still gets grammar suggestions.
     if depth < 256 {
         for(; depth != 0; depth--) {
-            sem_require(vector_push(&q.recovered, 125));
+            sem_require(q.recovered.push(125));
         }
     }
     sem_require(host_text_terminate(&q.recovered));
@@ -782,11 +782,9 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
                 }
             }
         }
-    } else {
-        if category != 2 {
-            if !q.editor.found {
-                return;
-            }
+    } else if category != 2 {
+        if !q.editor.found {
+            return;
         }
     }
     var mode = q.mode;
@@ -862,7 +860,7 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
     if q.count >= 128 {
         return;
     }
-    sem_require(vector_push(&q.names, name));
+    sem_require(q.names.push(name));
     if q.count != 0 {
         completion_text(&q.output, ",");
     }
@@ -889,7 +887,7 @@ fn completion_semantic_node(q: CompletionQuery*, node: void*, kind: u8*, categor
                 return;
             }
         }
-        sem_require(vector_push(&q.bindings, name));
+        sem_require(q.bindings.push(name));
     }
     if category != 1 {
         if q.editor.value_required {
@@ -938,12 +936,12 @@ fn completion_methods(q: CompletionQuery*, record: void*): void {
     // An instance such as vector(i32) is named after its template.
     var type_name = sem_name(sem_get(record));
     var cut: usize = 0;
-    while type_name[cut] != 0 && type_name[cut] != *"(" { cut++; }
+    while type_name[cut] != 0 && type_name[cut] != b'(' { cut++; }
     var stem = alloc(u8, cut + 2);
     defer free(stem);
     if stem == null { return; }
     copy(stem, type_name, cut);
-    stem[cut] = *"_";
+    stem[cut] = b'_';
     stem[cut + 1] = 0;
     var declaration = record;
     if context.generics != null {
@@ -998,7 +996,7 @@ fn completion_table(q: CompletionQuery*, table: SemanticTable*, kind: u8*, categ
             completion_semantic_node(q, candidate, kind, category);
         }
     }
-    vector_dispose(&nodes);
+    nodes.dispose();
 }
 
 fn completion_templates(q: CompletionQuery*, table: SemanticTable*, kind: u8*, detail: u8*, category: u32): void {
@@ -1042,7 +1040,7 @@ fn completion_templates(q: CompletionQuery*, table: SemanticTable*, kind: u8*, d
             completion_offer(q, completion_name(node), kind, detail, category);
         }
     }
-    vector_dispose(&nodes);
+    nodes.dispose();
 }
 
 fn completion_types(q: CompletionQuery*): void {
@@ -1206,10 +1204,8 @@ export fn completion_symbols(q: CompletionQuery*): void {
             if jump {
                 if q.context.labels == null {
                     eligible = false;
-                } else {
-                    if q.context.labels.count == 0 {
-                        eligible = false;
-                    }
+                } else if q.context.labels.count == 0 {
+                    eligible = false;
                 }
             }
         }
@@ -1253,14 +1249,14 @@ export fn completion_dispose(q: CompletionQuery*): void {
     if q.inspection_session != null {
         syntax_destroy(q.inspection_session);
     }
-    vector_dispose(&q.comment_modules);
-    vector_dispose(&q.comment_bases);
-    vector_dispose(&q.input);
-    vector_dispose(&q.roots);
-    vector_dispose(&q.bases);
-    vector_dispose(&q.recovered);
-    vector_dispose(&q.names);
-    vector_dispose(&q.bindings);
-    vector_dispose(&q.output);
+    q.comment_modules.dispose();
+    q.comment_bases.dispose();
+    q.input.dispose();
+    q.roots.dispose();
+    q.bases.dispose();
+    q.recovered.dispose();
+    q.names.dispose();
+    q.bindings.dispose();
+    q.output.dispose();
     free(q);
 }

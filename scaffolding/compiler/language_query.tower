@@ -133,7 +133,7 @@ fn language_documentation(q: CompletionQuery*, value: FoundationNode*): void {
         }
         if last > first {
             if text.length != 0 {
-                sem_require(vector_push(&text, 10));
+                sem_require(text.push(10));
             }
             var count = last -first;
             sem_require(bytes_append(&text, &value.comments.data[first], count));
@@ -144,7 +144,7 @@ fn language_documentation(q: CompletionQuery*, value: FoundationNode*): void {
         completion_text(&q.output, ",\"documentation\":");
         sem_require(host_json_quote(&q.output, text.data, text.length));
     }
-    vector_dispose(&text);
+    text.dispose();
 }
 
 fn language_declaration_location(q: CompletionQuery*, subject: void*): void {
@@ -228,19 +228,15 @@ fn language_leaf(q: CompletionQuery*, leaf: void*, candidate: LanguageCandidate*
         if candidate.generic != null {
             value = null;
             language_generic_format(q, candidate.generic, &formatted, true);
+        } else if candidate.structural {
+            value = null;
+        } else if candidate.grammar {
+            format_grammar_preview(&formatted, subject, null);
         } else {
-            if candidate.structural {
-                value = null;
+            if sem_is(subject, "TowerExpression") || sem_is(subject, "TowerComma") || sem_is(subject, "TowerNullAccess") {
+                format_dependent_summary(&formatted, subject, null);
             } else {
-                if candidate.grammar {
-                    format_grammar_preview(&formatted, subject, null);
-                } else {
-                    if sem_is(subject, "TowerExpression") || sem_is(subject, "TowerComma") || sem_is(subject, "TowerNullAccess") {
-                        format_dependent_summary(&formatted, subject, null);
-                    } else {
-                        format_summary(&formatted, subject, null, null, null);
-                    }
-                }
+                format_summary(&formatted, subject, null, null, null);
             }
         }
     }
@@ -401,7 +397,7 @@ export fn language_document_inspect(q: CompletionQuery*, checked: bool): bool {
     var offset = q.program.error_offset;
     q.program.error = default;
     defer {
-        vector_dispose(&q.program.error);
+        q.program.error.dispose();
         q.program.error = previous;
         if previous.length != 0 { q.program.error_offset = offset; }
     }

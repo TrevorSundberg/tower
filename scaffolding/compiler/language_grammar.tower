@@ -60,7 +60,7 @@ fn language_match_snapshot(q: CompletionQuery*, node: void*, session: void*, dep
         var entry: LanguageGrammar = { node: node, matched: true, total: 1, ..default };
         language_grammar_keep(&entry, target);
         var needed = q.grammar.length + 1;
-        sem_require(vector_reserve(&q.grammar, needed));
+        sem_require(q.grammar.reserve(needed));
         copy(&q.grammar.data[q.grammar.length], &entry, sizeof(LanguageGrammar));
         q.grammar.length = needed;
     }
@@ -187,7 +187,7 @@ fn language_snapshot(q: CompletionQuery*, node: void*, session: void*, depth: us
         }
         if grammar_condition12 {
             var needed = q.grammar.length + 1;
-            sem_require(vector_reserve(&q.grammar, needed));
+            sem_require(q.grammar.reserve(needed));
             copy(&q.grammar.data[q.grammar.length], &entry, sizeof(LanguageGrammar));
             q.grammar.length = needed;
         }
@@ -237,10 +237,10 @@ fn language_grammar_dispose(q: CompletionQuery*): void {
         foreach(var & target in &entry.targets) {
             entity_release(*target);
         }
-        vector_dispose(&entry.targets);
-        vector_dispose(&entry.category);
+        entry.targets.dispose();
+        entry.category.dispose();
     }
-    vector_dispose(&q.grammar);
+    q.grammar.dispose();
 }
 
 fn language_grammar_find(q: CompletionQuery*, node: void*): LanguageGrammar* {
@@ -350,7 +350,7 @@ fn language_grammar_docs(q: CompletionQuery*, node: void*): void {
                 }
                 completion_text(&q.output, ",\"documentation\":");
                 language_quote(q, text.data, text.length);
-                vector_dispose(&text);
+                text.dispose();
                 return;
             }
         }
@@ -403,7 +403,7 @@ fn language_grammar_targets(q: CompletionQuery*, entry: LanguageGrammar*, docume
     }
     completion_text(&q.output, ",\"definition\":");
     language_quote(q, text.data, text.length);
-    vector_dispose(&text);
+    text.dispose();
     language_grammar_location(q, entry.targets.data[0]);
     if documentation {
         language_grammar_docs(q, entry.targets.data[0]);
@@ -612,14 +612,14 @@ fn language_capture_categories(q: CompletionQuery*, declaration: SyntaxNode*, ca
                         }
                     }
                     if !known {
-                        sem_require(vector_push(&categories, term.text.data));
+                        sem_require(categories.push(term.text.data));
                     }
                 }
             }
         }
     }
     if categories.length == 0 {
-        sem_require(vector_push(&categories, capture.text.data));
+        sem_require(categories.push(capture.text.data));
     }
     var text: vector(u8);
     vector_init(&text);
@@ -632,8 +632,8 @@ fn language_capture_categories(q: CompletionQuery*, declaration: SyntaxNode*, ca
     }
     completion_text(&q.output, ",\"category\":");
     language_quote(q, text.data, text.length);
-    vector_dispose(&text);
-    vector_dispose(&categories);
+    text.dispose();
+    categories.dispose();
 }
 
 fn language_template_role(node: void*, kind: u8**, description: u8**): bool {

@@ -222216,3 +222216,23 @@ The checked-in bootstrap was rebuilt from the qualified Tower source with the op
 
 Stale compiler worktrees and generated outputs from this investigation were removed. The cleanup released approximately 19.5 GB, retaining LLVM source/toolchain caches and Burst checkpoint evidence.
 
+
+### Adopting published forms in the language service
+
+Implemented on 2026-12-13, as the fourth batch of plan step 6. The tool now
+also rewrites `*"x"`, a load of a one-character string's first byte, as
+`b'x'`, where the `*` follows an operator, bracket, comma or `return`
+rather than a value. It ran over completion and the language_* files (none
+changed by another worker in the last week), and again over the three
+earlier batches, which exposed further `else if` chains:
+
+- 47 method calls in completion, language_grammar, language_query and
+  language_generics;
+- 11 `else if`;
+- 2 `b'x'` in completion.
+
+Evidence: the semantics unit, which compiles the language service through
+services.tower, has identical normalized Foundation for the language files.
+For the whole batch it differs only by the two byte loads becoming
+constants (`*'_'` becomes 95, `*'('` becomes 40). parser_core is identical.
+The remaining `*"x"` uses (395) are in tools, tests, backend and host files.

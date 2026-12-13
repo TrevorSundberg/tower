@@ -1011,10 +1011,8 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
                     else {
                         sem_fail(c, n, "Only += and -= (or ??=) apply to pointers");
                     }
-                } else {
-                    if !semantic_numeric_binary(input, code) || shift {
-                        sem_surface_integer(c, value.target);
-                    }
+                } else if !semantic_numeric_binary(input, code) || shift {
+                    sem_surface_integer(c, value.target);
                 }
                 if shift {
                     input = null;

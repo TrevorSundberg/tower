@@ -457,15 +457,13 @@ fn regex_lower(context: RegexLowering*, root: void*, output: RegexFragment*): vo
                         regex_visit(context, regex_member(node, "right"), depth, false);
                         regex_visit(context, left, depth, false);
                     }
-                } else {
-                    if repeat {
-                        regex_visit(context, regex_member(node, "atom"), depth, false);
-                    }
-                    else {
-                        if grouped {
-                            var deeper = depth + 1;
-                            regex_visit(context, group, deeper, false);
-                        }
+                } else if repeat {
+                    regex_visit(context, regex_member(node, "atom"), depth, false);
+                }
+                else {
+                    if grouped {
+                        var deeper = depth + 1;
+                        regex_visit(context, group, deeper, false);
                     }
                 }
             }
@@ -513,42 +511,40 @@ fn regex_lower(context: RegexLowering*, root: void*, output: RegexFragment*): vo
                         }
                     }
                 }
+            } else if repeat {
+                regex_pop(context, &result);
+                var suffix = regex_match(context, regex_member(node, "suffix"));
+                if suffix == null { return; }
+                var nonempty = result.start >= 0;
+                var suffixed = suffix.length != 0;
+                if nonempty {
+                    if suffixed {
+                        var operation = context.source[suffix.start];
+                        var split = regex_state(context, 1, result.start, -1, false);
+                        if operation == 63 {
+                            regex_end(context, &result, split, true);
+                        }
+                        else {
+                            regex_patch(context, &result, split);
+                            result.first = regex_none();
+                            result.last = regex_none();
+                            regex_end(context, &result, split, true);
+                        }
+                        if !(operation == 43) {
+                            result.start = split;
+                        }
+                    }
+                }
             } else {
-                if repeat {
+                if grouped {
                     regex_pop(context, &result);
-                    var suffix = regex_match(context, regex_member(node, "suffix"));
-                    if suffix == null { return; }
-                    var nonempty = result.start >= 0;
-                    var suffixed = suffix.length != 0;
-                    if nonempty {
-                        if suffixed {
-                            var operation = context.source[suffix.start];
-                            var split = regex_state(context, 1, result.start, -1, false);
-                            if operation == 63 {
-                                regex_end(context, &result, split, true);
-                            }
-                            else {
-                                regex_patch(context, &result, split);
-                                result.first = regex_none();
-                                result.last = regex_none();
-                                regex_end(context, &result, split, true);
-                            }
-                            if !(operation == 43) {
-                                result.start = split;
-                            }
-                        }
+                }
+                else {
+                    var value = regex_member(node, "value");
+                    if value == null {
+                        value = node;
                     }
-                } else {
-                    if grouped {
-                        regex_pop(context, &result);
-                    }
-                    else {
-                        var value = regex_member(node, "value");
-                        if value == null {
-                            value = node;
-                        }
-                        regex_atom(context, value, &result);
-                    }
+                    regex_atom(context, value, &result);
                 }
             }
         }

@@ -252,27 +252,25 @@ export fn sem_type_execution_pump(c: SemanticContext*): SemanticPumpResult {
                 var negative = semantic_signed(extent) && (request.second & (semantic_mask(extent) / 2 + 1)) != 0;
                 if negative || request.second == 0 || request.second > FoundationArrayLengthLimit {
                     sem_type_execution_error(c, request, "Array length must be between 1 and 1,048,576");
+                } else if request.input.scalar == SVoid && request.input.pointers == 0 {
+                    sem_type_execution_error(c, request, "An array cannot have void elements");
                 } else {
-                    if request.input.scalar == SVoid && request.input.pointers == 0 {
-                        sem_type_execution_error(c, request, "An array cannot have void elements");
-                    } else {
-                        if semantic_aggregate(&request.input) {
-                            var fields = sem_declaration_layout_waiting(c, request.input.record);
-                            if !sem_ok(c) { return SemanticPumpResult.Failed; }
-                            if fields != 0 {
-                                sem_declaration_discover(c);
-                                if !sem_ok(c) { return SemanticPumpResult.Failed; }
-                                if !work_suspend(&c.queries, &ticket, fields) {
-                                    sem_type_execution_resource(c, state.subject, sem_query_error(c));
-                                    return SemanticPumpResult.Failed;
-                                }
-                                return SemanticPumpResult.Progress;
-                            }
-                        }
-                        var type = sem_array_intern(c, &request.input, convert(usize, request.second), request.subject);
+                    if semantic_aggregate(&request.input) {
+                        var fields = sem_declaration_layout_waiting(c, request.input.record);
                         if !sem_ok(c) { return SemanticPumpResult.Failed; }
-                        state.type = *type;
+                        if fields != 0 {
+                            sem_declaration_discover(c);
+                            if !sem_ok(c) { return SemanticPumpResult.Failed; }
+                            if !work_suspend(&c.queries, &ticket, fields) {
+                                sem_type_execution_resource(c, state.subject, sem_query_error(c));
+                                return SemanticPumpResult.Failed;
+                            }
+                            return SemanticPumpResult.Progress;
+                        }
                     }
+                    var type = sem_array_intern(c, &request.input, convert(usize, request.second), request.subject);
+                    if !sem_ok(c) { return SemanticPumpResult.Failed; }
+                    state.type = *type;
                 }
             }
         }
