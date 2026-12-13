@@ -1597,6 +1597,58 @@ fn opcode_test_loop_exit(req: DriverRequest*, width: u32): void {
     }
 }
 
+fn opcode_test_aggregate_return(req: DriverRequest*): void {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path,"",req.root,"tests/whole_program_struct_return_fixture.tower")
+        && driver_read_file(path.data,&source),"read aggregate return fixture");
+    execution_fixture_input(req,"packet.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session,source.data,8,req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program,session.program.root,1,&request)
+        && execution_session_opcode_enable(&session,request),"request aggregate return");
+    // Switch to equal bytes, edit the old producer, then the selected one.
+    var images: u8*[7] = {
+        "Labcdefghijklmnopqrstuvwxabcdefghijklmnopqrstuvwx",
+        "Rabcdefghijklmnopqrstuvwxabcdefghijklmnopqrstuvwx",
+        "Rabcdefghijklmnopqrstuvw!abcdefghijklmnopqrstuvwx",
+        "Rabcdefghijklmnopqrstuvw!abcdefghijklmnopqrstuvw?",
+        "Rabcdefghijklmnopqrstuvw!abcdefghijklmnopqrstuvw?",
+        "Labcdefghijklmnopqrstuvw!abcdefghijklmnopqrstuvw?",
+        "Labcdefghijklmnopqrstuvwxabcdefghijklmnopqrstuvwx"
+    };
+    var size = (strlen(images[0])-1)/2;
+    var graph = session.graph_temporal;
+    var writer: usize = 0;
+    for (var i: usize = 0; i < countof(images); i++) {
+        if i == 1 {
+            var old = graph.accepted;
+            execution_check(graph_test_begin(&session,1,2,images[i]),"preview equal packet return");
+            while !session.machine.done && !session.machine.failed { execution_session_graph_step(&session,7); }
+            execution_check(graph_prepare_result(graph) && execution_session_graph_cancel(&session)
+                && graph.accepted == old,"cancel packet return before changing producers");
+        }
+        execution_check(graph_test_begin(&session,1,convert(u32,i == 0 ? 1 : i+2),images[i]),"edit packet return");
+        graph_test_finish(&session);
+        opcode_store_oracle(req,&session,source.data,8,images[i]);
+        var run = graph.accepted;
+        var offset: usize = images[i][0] == *"L" ? 1 : 1+size;
+        execution_check(run.writes.length == 1 && run.output.length == size
+            && memcmp(run.output.data,images[i]+offset,size) == 0,"selected packet bytes");
+        if i == 0 { writer = run.writes.data[0].occurrence; continue; }
+        execution_check(run.writes.data[0].occurrence == writer,"packet caller write identity");
+        if i == 1 || i == 2 || i == 4 {
+            execution_check(run.changes.length == 0 && run.output_ranges.length == 0,"unchanged packet marked");
+            foreach (var id in &run.repair.dispatched) { execution_check(id != writer,"unchanged packet write dispatched"); }
+            if i == 4 { execution_check(run.repair.dispatched.length == 0,"repeated packet dispatched"); }
+        } else {
+            execution_check(run.output_ranges.length == 1 && run.output_ranges.data[0].start == size-1
+                && run.output_ranges.data[0].size == 1,"mark only changed packet byte");
+        }
+    }
+}
+
 fn opcode_test_nested_return(req: DriverRequest*): void {
     var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&source);
@@ -2441,6 +2493,7 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     opcode_test_conditional_fill(request,false);
     opcode_test_conditional_fill(request,true);
     opcode_test_nested_return(request);
+    opcode_test_aggregate_return(request);
     opcode_test_fast_prediction_growth(request);
     opcode_test_new_address_after_relink();
     for (var width: u32 = 4; width <= 8; width += 4) {

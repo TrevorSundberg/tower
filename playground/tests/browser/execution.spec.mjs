@@ -11,8 +11,12 @@ async function setSource(page, text) {
   await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(text);
   await revealDiagnostics(page);
 }
-test.beforeEach(async ({ page }) => {
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+test.beforeEach(async ({ page }, info) => {
+  const project = info.annotations.find(note => note.type === 'initialProject')?.description;
+  const preference = project && await page.addInitScript(id => localStorage.setItem('tower-project-selected-v1', id), project);
+  await page.goto('/');
+  await preference?.dispose();
+  await expect(page.locator('#status')).toContainText('Complete');
 });
 
 test('initializer inference shows explicit checked types and clear dependency errors', {tag:'@desktop-only'}, async ({page},info) => {
@@ -389,10 +393,13 @@ test('factorial runs off-thread, supports independent targets and reuses idle wo
   expect(requests.filter(url => /tower(?:-llvm)?\.wasm/.test(url))).toEqual([]);
 });
 
-test('superseded compilation cannot execute while waiting for its UI permit', {tag:'@desktop-only'}, async({page})=>{
-  await selectDocument(page,'functions.tower');
-  await expect(page.locator('#execution-status')).toContainText('backends match');
+test('superseded compilation cannot execute while waiting for its UI permit', {
+  tag:'@desktop-only', annotation:{type:'initialProject', description:'example:functions'},
+}, async({page})=>{
+  await expect(page.locator('#filename')).toHaveText('functions.tower');
+  await expect(page.locator('#execution-status')).toContainText('backends match', {timeout:30000});
   const workers=page.workers().filter(worker=>worker.url().includes('execution-worker'));
+  expect(workers).toHaveLength(3);
   for(const worker of workers) await worker.evaluate(()=>{
     const send=self.postMessage.bind(self);
     self.__readyIds=[]; self.__executedIds=[];

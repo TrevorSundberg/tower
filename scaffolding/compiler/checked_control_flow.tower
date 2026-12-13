@@ -14,19 +14,23 @@ export fn checked_flow_close(index: CheckedFlowIndex*): void {
     index.functions.dispose();
 }
 
-// The loop recorder binds a sole return to the specific iteration that
-// reaches it. Competing exits need the function's checked control joins.
-struct CheckedFlowExits { returns: usize; loop_return: bool; }
-fn checked_flow_exits(node: void*, in_loop: bool, exits: CheckedFlowExits*): void {
-    if node == null || (exits.loop_return && exits.returns > 1) { return; }
+// A return inside a loop or a separate statement block can bypass a
+// continuation outside that block. With competing exits, index the
+// function's checked joins so the selected return owns its own path.
+struct CheckedFlowExits { returns: usize; nested_return: bool; }
+fn checked_flow_exits(node: void*, parent: u32, nested: bool, exits: CheckedFlowExits*): void {
+    if node == null || (exits.nested_return && exits.returns > 1) { return; }
     var n = sem_get(node);
     if n.kind == KReturn {
         exits.returns++;
-        if in_loop { exits.loop_return = true; }
+        if nested { exits.nested_return = true; }
     }
-    if n.kind == KBlock { foreach (var child in &n.items) { checked_flow_exits(child,in_loop,exits); } }
-    if n.kind == KLoop || n.kind == KIf { checked_flow_exits(n.body,in_loop || n.kind == KLoop,exits); }
-    if n.kind == KIf { checked_flow_exits(n.otherwise,in_loop,exits); }
+    if n.kind == KBlock {
+        var inner = nested || parent == KBlock;
+        foreach (var child in &n.items) { checked_flow_exits(child,n.kind,inner,exits); }
+    }
+    if n.kind == KLoop || n.kind == KIf { checked_flow_exits(n.body,n.kind,nested || n.kind == KLoop,exits); }
+    if n.kind == KIf { checked_flow_exits(n.otherwise,n.kind,nested,exits); }
 }
 
 struct CheckedFlowBuilder { function: CheckedFunctionFlow*; budget: WorkBudget*; failed: bool; }
@@ -70,8 +74,8 @@ export fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize {
     var body = function.body;
     var exits: CheckedFlowExits = default;
     if function.type.scalar == SVoid && function.type.pointers == 0 { exits.returns = 1; }
-    checked_flow_exits(body,false,&exits);
-    if exits.loop_return && exits.returns > 1 {
+    checked_flow_exits(body,KFunction,false,&exits);
+    if exits.nested_return && exits.returns > 1 {
         var builder: CheckedFlowBuilder = {function:&plan,budget:h.budget,..default};
         plan.entry = checked_flow_block(&builder,body,0,0,0);
         var graph: ControlJoinGraph = default; defer control_join_close(&graph);

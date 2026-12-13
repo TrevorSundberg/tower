@@ -223624,3 +223624,110 @@ in each run. Fast and LLVM/Wasm matched ordinary output throughout.
 Keep these failures separate from the passing byte audit. The inputs are
 in oracles/struct_return.json and the receipts in browser/local-struct_return*
 under the evidence directory above. Investigate aggregate return paths next.
+
+### Graph returns inside a nested statement block
+
+The EOF retry qualified 0154ff8f3bd734c6c3876175043d0f368d4ba5d4
+against ba2ba40f1. The local recipe and push took 884 s. Playwright
+passed 217 checks and skipped its desktop-only rebuild on mobile. See
+qual-ranges-warm-checkpoints.log in the preceding directory. Jenkins 607
+picked up e594a0e71.
+
+The packet refusal was a Graph control-flow issue. In the isolated
+execution test the rejected row was a Forward at KReturn. An experiment
+admitting KCopy and KFill before a return left the refusal unchanged and
+was dropped. The ordinary Foundation output from `--emit foundation`
+shows field loads and stores for the two parameters, then a nested block
+containing the original branch and competing returns. A search of the
+outer block cannot find that branch. Graph had built its checked join
+index only for competing returns involving a loop.
+
+The checked function walk now carries the parent kind and detects a
+statement block inside another block. Competing returns there use the
+same checked control joins and dynamic invocation as loop returns. The
+session owns the index, the interpreter reads the selected site and arm
+repair follows its successors up to the join. Simple immediate branches
+continue to use their direct continuation. The selection uses no type,
+file or function names. No new pass, worker or cache was added.
+
+The Tower regression uses the existing struct return source, compares
+the guest result, stdout and every memory byte with fresh execution, and
+checks write identity and the changed final byte. It cancels and retries
+the equal-valued switch, then edits the displaced producer and selected
+producer separately. The previous interpreter rejected the candidate
+before cancellation. The modified one passed all seven accepted images
+and the discarded candidate. A separate ten-image probe also passed.
+
+Measured with the Linux x64 bootstrap, the native execution suite link
+inputs, LLVM 19, eight-byte guest pointers and serial replay pinned to
+CPU 31 on the Gold 6130. The private driver compared output on all 4,096
+images per sample and ran a full fresh oracle on the first four. Five
+alternating `/usr/bin/time` samples include compilation of the guest and
+the oracle checks. On active, inactive and identical edits with the same
+branch, median wall/CPU seconds were 0.65/0.64 before and 0.64/0.63 after.
+Each dispatched 75,751 repair operations and inspected 110,565 rows.
+Peak RSS was 93,064–93,472 KiB before and 93,312–93,736 KiB after. The
+checked index cost 8,320 additional bytes, taking opcode_index_bytes from
+307,324 to 315,644. With branch flips the modified version took 1.18/1.18 s,
+dispatched 494,567 operations, inspected 5,861,349 rows, retained 397,840
+index bytes and peaked at 93,308–93,812 KiB RSS. The original refuses
+that switch. This is a correctness repair with a measured memory cost.
+See `build/typed-repair/graph-packet-0154` for packet.foundation,
+the old failure, measured drivers, times.txt and per-sample logs.
+
+### Browser acceptance and publication checks for nested returns
+
+Jenkins 607 on e594a0e71 failed after 958.361 s with a 1 ms queue wait.
+The desktop execution permit test timed out in its initial 10 s wait for
+the three results, before it intercepted any requests. The diagnostic
+then showed Finished with 720 and 721 in all three panes. The other 216
+tests passed, with the mobile exception described above. This failure
+blocked publication. The console, queue data and checkpoints are in
+`build/typed-repair/stack-lifetimes-ba2b/jenkins-607*`.
+
+Local qualification of the nested returns on tree
+5478617e9b7f40d969ca440ea7375f12b8115376 against e594a0e71 stopped
+at the 889 s cutoff with 163 browser checks passed. It is a failed run.
+See `build/typed-repair/graph-packet-0154/qual-graph-checkpoints.log`.
+All core lanes passed, including the temporal suite. The cold package
+handoffs took 642 s and the overlapping Node checks took 679 s.
+Inspect the slowest checkpoints and share setup before combining related
+assertions. Keep the platform, cancellation and worker checks distinct.
+
+The permit test now opens the functions example directly through the
+browser startup preference, saving the default grammar analysis and
+project switch. Initial execution uses the same wait as the adjacent
+factorial test within the original 30 s test deadline. The test checks
+the filename and all three workers before holding replies. The obsolete
+execution, same-worker and output assertions are unchanged. No test was
+removed. With Node 22.23.5, locked Chromium, CPUs 16–30 and the same
+local package, `playwright test tests/browser/execution.spec.mjs -g
+'superseded compilation cannot execute' --project=desktop --repeat-each=6
+--workers=6 --reporter=list` passed six of six before and after. GNU time
+reported wall/user/system seconds and maximum RSS in KiB of
+10.34/14.32/4.06/170676 and 9.38/14.26/3.75/167248. One batch per version
+checks startup and coverage. It cannot establish a stable speedup.
+
+The packaged site from tree 5478617e9 (before changing the browser test)
+passed all 305 revisions from 31 blank-project runs. Graph, Fast and
+LLVM/Wasm matched the expected output and request for every image.
+All 54 repeated images dispatched zero instructions and left no new
+source marks, output marks or removals. Both optimization settings now
+accept all ten packet images, including the twelve previously refused
+revisions across the pair. Switching the selected packet with equal
+bytes dispatched 210/10/5 operations with no output marks in the optimized
+run. Editing the displaced packet also marked nothing. The original
+digest with LF printed 153. Removing LF printed 143 and restoring it
+printed 153. The source counters for the left parser edit were 4/2/2
+on the left and 0/0/0 on the right. The opposite edit reversed those
+counts. Parity 3 to 5 ran 4/3/3 parity operations and zero formatter
+operations with optimization off.
+
+The three Tower write verifiers checked 1,924 marked, 348 removed and
+2,696 retained bytes across the panes, including separate streams and
+UTF-8. They checked prior coordinates and occurrence identity. The DOM
+audit matched visible source marks to dispatched spans. The packaged
+runs used four local Chromium processes, one project at a time per
+process. See frozen-ui.sha256, local-audit.log, browser/local-*.jsonl,
+streams/local.jsonl and unicode/local.jsonl in the Graph evidence directory.
+These targeted observations cannot qualify a failed release recipe.
