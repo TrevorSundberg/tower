@@ -3,6 +3,8 @@ import {readFile} from 'node:fs/promises';
 import {expect, test} from './failure-diagnostics.mjs';
 import {downloadedProject, expectGraphWork, expectBackendReceipts} from './project-helpers.mjs';
 
+test.describe.configure({mode:'parallel'});
+
 const source = path => readFile(new URL(path, import.meta.url), 'utf8');
 const parser = await source('../../../scaffolding/tests/whole_program_bulk_expression_fixture.tower');
 const parity = await source('../../../scaffolding/tests/whole_program_parity_fixture.tower');

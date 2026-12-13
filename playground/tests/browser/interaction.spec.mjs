@@ -1,6 +1,9 @@
 import { outputText } from './output-text.mjs';
 import {selectDocument, savedSource, revealDiagnostics, downloadedProject} from './project-helpers.mjs';
 import {test,expect} from './failure-diagnostics.mjs';
+
+test.describe.configure({mode:'parallel'});
+
 async function edit(page,text){
  await page.locator('#editor').click({position:{x:80,y:20}});
  await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');

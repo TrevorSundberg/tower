@@ -13,7 +13,7 @@ import .backend.native_opcode_types;
 
 struct NewDefinition {
     site:usize; value:u64; next_visit:usize; first:usize; count:usize; control:usize;
-    allocation:usize; first_writer:usize; alternate:usize; address:usize; input_start:usize;
+    allocation:usize; write_slot:usize; alternate:usize; address:usize; input_start:usize;
     join_guard:usize; arm_end:usize; dormant:bool;
 }
 struct WrittenByte {allocation:usize; address:usize; writer:usize; source:TemporalOperand; value:u8;}
@@ -51,7 +51,6 @@ struct Continuation {
     live_stack:work_vector(usize);
     scopes:work_vector(NativeControlScope);
     output:ByteBuffer[2];
-    output_start: NativeStreamLengths;
     input_checks:usize;
     cursor:usize;
     previous_effect:usize;
@@ -517,7 +516,7 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
             return true;
         }
         var id=run.base+run.rows.length+1; var next=pc+1; var value:u64=0;
-        var first=run.data.length; var memory=run.deliveries.length; var allocation:usize=0;
+        var first=run.data.length; var allocation:usize=0;
         var alternate:usize=0; var join_guard:usize=0; var args:u64[3]=default;
         var address:usize=0; var input_start=run.cursor;
         var phi=kind==NativeOpcode.Phi || kind==NativeOpcode.JoinPhi || kind==NativeOpcode.IncomingPhi;
@@ -593,8 +592,7 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
                 }
                 if kind==NativeOpcode.Read {run.cursor+=size;}
                 value=convert(u64,size);
-                if !(work_vector_push(&run.effects,s.history.budget,run.previous_effect)) { c.problem="Cannot retain effect order"; return false; } run.previous_effect=id;
-            } else {
+            } else { if kind!=NativeOpcode.Print {
                 if kind==NativeOpcode.Load {
                     var ptr=convert(usize,args[0]); var size=convert(usize,d.width/8);
                     address=ptr;
@@ -613,9 +611,13 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
                         if !(work_vector_push(&run.memory,s.history.budget,init(WrittenByte){allocation,ptr+j,id,source,convert(u8,(value>>convert(u64,j*8)) & 255)})) { c.problem="Cannot retain store version"; return false; }
                     }
                 }
-            } } } }
+            } } } } }
         }
-        if !(work_vector_push(&run.rows,s.history.budget,init(NewDefinition){pc,value,0,first,run.data.length-first,parent,allocation,memory,alternate,address,input_start,join_guard,0,false})) { c.problem="Cannot retain reached operation"; return false; }
+        if kind==NativeOpcode.Read || kind==NativeOpcode.Write || kind==NativeOpcode.Print {
+            if !work_vector_push(&run.effects,h.budget,run.previous_effect) { c.problem="Cannot retain effect order"; return false; }
+            run.previous_effect=id;
+        }
+        if !(work_vector_push(&run.rows,s.history.budget,init(NewDefinition){pc,value,0,first,run.data.length-first,parent,allocation,0,alternate,address,input_start,join_guard,0,false})) { c.problem="Cannot retain reached operation"; return false; }
         if kind==NativeOpcode.Conditional || (kind==NativeOpcode.Branch && d.inputs[0]!=0) {
             if kind==NativeOpcode.Conditional && d.inputs[2]!=0 {
                 var targets=bits(NativeConditionalTargets*,d.callback);
@@ -787,10 +789,10 @@ fn native_insert_write_ranges(s: NativeOpcodeSession*, c: NativeCandidate*, firs
         if part.writes.length != 0 && boundary < c.fixed_output_prefix { c.fixed_output_prefix = boundary; }
         part.write_slot += inserted_slots;
         inserted_slots += part.writes.length;
+        var position = part.old_output_start;
         for (var stream: usize = 0; stream < 2; stream++) {
-            part.output_start.bytes[stream] = part.old_output_start.bytes[stream]-removed.bytes[stream]+replaced.bytes[stream]+inserted.bytes[stream];
+            position.bytes[stream] = position.bytes[stream]-removed.bytes[stream]+replaced.bytes[stream]+inserted.bytes[stream];
         }
-        var position = part.output_start;
         foreach (var &write in &part.writes) {
             var size = write.bytes.length;
             if size == 0 { continue; }
@@ -894,18 +896,29 @@ fn native_prepare_extension(s: NativeOpcodeSession*, c: NativeCandidate*, run: C
 
             if !native_queue_covered_users(s,c,guard,span.allocation,span.address,span.extent) { return false; }
         }
-        if kind!=NativeOpcode.Write { continue; }
-        var stream=convert(u32,entry_value(s,c,run,run.data.data[op.first]));
-        var size=convert(usize,op.value);
-        var buf=&run.output[stream-1]; var pos=offsets[stream-1]; offsets[stream-1]+=size;
-        if !(pos<=buf.length && size<=buf.length-pos) { c.problem = "Missing staged output"; return false; }
-        var ef:NativeEffect={occurrence:occurrence,stream:stream,operand_capacity:convert(u32,op.count),..default};
-        if !bytes_append(&ef.bytes,buf.data+pos,size) || !work_vector_push(effects,h.budget,ef) {
+        if kind!=NativeOpcode.Write && kind!=NativeOpcode.Print { continue; }
+        var first=convert(u32,entry_value(s,c,run,run.data.data[op.first]));
+        var ef:NativeEffect={occurrence:occurrence,stream:1,operand_capacity:convert(u32,op.count),..default};
+        var saved:bool;
+        if kind==NativeOpcode.Print {
+            saved=native_format_print(&ef.bytes,first,entry_value(s,c,run,run.data.data[op.first+1]),
+                convert(u32,entry_value(s,c,run,run.data.data[op.first+2])));
+        } else {
+            ef.stream=first;
+            var size=convert(usize,op.value);
+            var buf=&run.output[first-1]; var pos=offsets[first-1]; offsets[first-1]+=size;
+            if !(pos<=buf.length && size<=buf.length-pos) { c.problem = "Missing staged output"; return false; }
+            saved=bytes_append(&ef.bytes,buf.data+pos,size);
+        }
+        if !saved || !work_vector_push(effects,h.budget,ef) {
             bytes_dispose(&ef.bytes);
             c.problem = "Cannot stage output ownership";
             return false;
         }
+        op.write_slot = effects.length;
     }
+    bytes_dispose(&run.output[0]);
+    bytes_dispose(&run.output[1]);
     if run.interior_landing != 0 {
         // Retained consumers of the overwritten bytes now have a memory
         // dependency to check along with any independent input changes.
@@ -1169,7 +1182,7 @@ fn native_publish_segment(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
             } else { row.invocation=op.next_visit; }
             visits.data[op.site]=id;
         }
-        if kind==NativeOpcode.Read || kind==NativeOpcode.Write {
+        if kind==NativeOpcode.Read || kind==NativeOpcode.Write || kind==NativeOpcode.Print {
             row.previous_effect=run.effects.data[event++]; row.extent=convert(usize,op.value);
             if kind==NativeOpcode.Read {
                 row.invocation=ordinal++; row.operation=op.input_start;
@@ -1199,6 +1212,16 @@ fn native_publish_segment(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
         native_extension_invariant(opcode_index_lifetime(h,slot.birth) && opcode_index_lifetime(h,slot.death),"Cannot publish reserved stack lifetimes");
     }
     h.control=saved_control; h.last_control=saved_last;
+    var fork=&h.rows.data[run.guard-1];
+    var destination=&h.rows.data[landing-1];
+    if run.interior_landing==0 && run.terminal_test==0 && run.stack_landing==0
+        && destination.kind==TemporalOpcode.Result && destination.count==0 && fork.address!=0
+        && fork.extent==destination.detail && run.return_control==fork.control && run.rows.length!=0 {
+        // The previously taken edge went directly to this void return. The
+        // new arm rejoins there under the same parent and exports no value.
+        fork.known_arms=1;
+        fork.operation=base+run.rows.length;
+    }
     if run.interior_landing!=0 {
         var decision=&h.rows.data[run.guard-1];
         decision.known_arms=1;

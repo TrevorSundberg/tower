@@ -100,7 +100,8 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
             var phi = kind == NativeOpcode.Phi || kind == NativeOpcode.JoinPhi || kind == NativeOpcode.IncomingPhi;
             if !phi && kind != NativeOpcode.Scalar && kind != NativeOpcode.Load && kind != NativeOpcode.Select
                 && kind != NativeOpcode.Conditional && kind != NativeOpcode.Branch && kind != NativeOpcode.Store
-                && kind != NativeOpcode.Read && kind != NativeOpcode.Write && kind != NativeOpcode.Return { continue; }
+                && kind != NativeOpcode.Read && kind != NativeOpcode.Write && kind != NativeOpcode.Print
+                && kind != NativeOpcode.Return { continue; }
             var args: void*[6] = {LLVMConstInt(i32type,convert(u64,kind)+1,0),zero,zero,zero,zero,none};
             args[1] = LLVMConstInt(i32type,LLVMConstIntGetZExtValue(LLVMGetOperand(i,3)),0);
             args[5] = LLVMGetOperand(i,4);

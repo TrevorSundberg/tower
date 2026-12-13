@@ -222236,3 +222236,147 @@ services.tower, has identical normalized Foundation for the language files.
 For the whole batch it differs only by the two byte loads becoming
 constants (`*'_'` becomes 95, `*'('` becomes 40). parser_core is identical.
 The remaining `*"x"` uses (395) are in tools, tests, backend and host files.
+
+## Creating and retiring a scalar print after initial EOF
+
+The optimized bulk hash change reached main in f52648fb5. Local qualification
+used base f5c94bf4f and tree bad4a88f26b7d8d3a32e5e8de571a17bbc374c14.
+The normal commit and push hooks took 892.01 and 7.17 seconds. Both target
+matrices passed. The full Playwright suite reported 216 passes and its
+configured mobile skip. The checkout, stage and test times are in
+`build/typed-repair/poison-hash-1958/qualification-f5c9-warm-checkpoints.log`.
+The verified local archive SHA-256 was
+`c829a932edab1f93b7e1fb25f041c7a5c5acbac2b7b16586ea3693be814b187a`.
+
+Recording the same program at EOF and then supplying A revealed a separate
+compiled repair failure. The new path reached the scalar print. Cold recording
+had a handler for it, but the generated code directory omitted its operands.
+Emit its format, value and width in the directory and use the ordinary scalar
+formatter when building the candidate write. The owning continuation retains
+its bytes, source site and position in effect order until accept or discard.
+
+On undo the hash guard switches back to a direct void return. The first repair
+had recorded every new arm member and reached the same return under the same
+parent. It had left the guard without the range of members to retire.
+Register the completed arm when the fork rejoins at that return. The existing
+control walk then verifies the individual members on a later toggle.
+
+The native guest API test in `check_bulk_hash` compares each revision with a
+separate ordinary guest. It starts empty, discards a speculative A, accepts A,
+removes it, restores A, replaces it with B, then submits B again. A prints
+`65\n`. The inserted and retired ranges cover three bytes each. Redo restores
+the same write occurrence, B changes one digit at offset 1, and identical B
+executes zero opcodes and produces zero changes. The test checks the source
+site and dispatch of each added or changed print. On x86-64 a separate sweep
+also passed empty to lengths 1, 2, 3, 4 and 26, undo, redo and no-op.
+
+The frozen timing driver exercised 1,000 fresh sessions per process, four
+edits per session, checking ordinary output at each revision. Three samples
+used one Xeon Gold 6130 core, optimized x86-64 Linux and wasm32 guests,
+Node 22.23.5 and no concurrent local build. The reader, recorder, repair
+and oracle are serial here. The timings include session creation and close.
+
+| Target and edits | Mean wall seconds | Mean CPU seconds | Max process KiB | Max retained bytes | Guest edit dispatches per session |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| x86-64 newline, before | 0.313 | 0.303 | 1,844 | 38,536 | 39 |
+| x86-64 newline, after | 0.310 | 0.300 | 1,860 | 38,536 | 39 |
+| Wasm newline, before | 0.223 | 0.220 | 72,552 | 27,088 | 43 |
+| Wasm newline, after | 0.227 | 0.223 | 72,064 | 27,088 | 43 |
+| x86-64 empty, A, empty, A, A | 0.230 | 0.227 | 1,780 | 8,056 | 25 |
+| Wasm empty, A, empty, A, A | 0.190 | 0.183 | 72,568 | 5,520 | 29 |
+
+The older compiled engines refused the first empty-to-A edit. The long-input
+driver removed the LF, restored it and repeated the identical input twice.
+Raw times, memory and guest receipts for both builds are under
+`build/typed-repair/poison-hash-1958/print-extension/profile`.
+A cold AB to ABC still encounters the separate saved incoming phi issue.
+
+A packaged-browser run caught a failure that inspecting accepted writes had
+missed. The Playground asks for candidate bytes before it acknowledges a
+revision. That lookup addressed a buffer containing raw platform writes,
+while the new print bytes belonged to the staged effect. The guest now
+reads the complete added range by its occurrence's effect slot. This also
+lets the continuation release its temporary raw stream buffers after taking
+ownership of the individual writes. The native and Wasm regression reads
+the actual preview payload and compares it with fresh stdout before accept.
+
+A separate Graph run on the original program reproduced AB, ABC, AB and then
+the refusal at EOF. Dynamic guard 58 flipped from false to true. Node kind 18
+was the top-level return, at offsets 33651 to 33658 in the composed checked
+source. The Graph receipt is in `build/typed-repair/poison-hash-1958/graph-eof`.
+
+Jenkins build 574 passed for f52648fb5 in 1,127,458 ms including executor
+scheduling. The live site and the archived Pages receipt both identified
+f52648fb5 and SHA-256 eb923fa5c2321fbfb7fdf4af4ab3c3217474815c1fe1aea69a2d09bc383897f5.
+The initial pipeline queue wait was 3 ms. The Linux executor also had a
+separate allocation wait.
+
+In the packaged Playground, Fast and compiled Wasm passed empty, A, empty,
+A, B, B with the exact digest source. The compiled guest dispatched 4, 13,
+3, 13, 4 and 0 operations. Removing A showed the previous stdout range
+[0, 3). Replacing A with B marked only byte 1. The longer input with and
+without LF still passed on Graph, Fast and compiled Wasm.
+
+The first complete qualification of the preview fix reached the local time
+limit after 179 Playwright passes. Both 16-program target matrices and the
+Windows and Apple handoffs passed. The Node and package handoff stages took
+612 and 602 seconds in parallel. The checkout, stage and browser timings
+are under `build/typed-repair/poison-hash-1958/qualification-print-preview-f526-checkpoints.log`.
+Its process group drained. Repeat the complete recipe in the clean executor
+checkout using the populated compiler and packaging caches.
+
+Subsequent packaged Playground runs on bases 1ec119ebf, 4ddd864a3,
+2abb5f8f9 and b5266a990 passed both digest sequences with the same results.
+On 2abb5f8f9 the full recipe passed all stages, including 216 browser cases,
+one configured skip, target handoffs and site verification. The archive
+digest was 7dfb23e83b02a2ead8f08b03f0c3a282c6709192834fb4ba2efc292574886773.
+The 902.94-second wall time exceeded the local limit. The target also
+advanced before the final two browser cases completed.
+
+Seven independent desktop tests in checked_graph_editor.spec.mjs completed
+at positions 191, 196, 200, 205, 210, 213 and 216. Each test opens its own
+Playwright page and project. The only shared fixture data are read-only
+Tower sources. Allow Playwright to schedule these tests independently under
+the existing release worker limit. The mobile ZIP and all seven desktop
+tests retain their assertions and profiles. The complete 217 test IDs,
+project names and titles sorted identically before and after the change.
+
+On the same packaged b5266a990 site with no concurrent build, one run per
+schedule at seed 24296 on CPUs 0 through 15 passed all eight cases. Elapsed
+command time fell from 53.09 to 21.38 seconds. The focused run used two
+workers before and six after. User plus system CPU time was 37.89 and
+39.44 seconds. Maximum resident set as reported by time was 379,528 and
+338,196 KiB. Both runs used a warm filesystem and fresh browser contexts.
+The full suite retains its six-worker limit. Inventory, stage timing,
+manifest digest and the focused logs are in
+`build/typed-repair/poison-hash-1958/print-extension`.
+The 8a1d70f3e run reached 214 browser passes and the configured mobile skip
+before timeout. Its remaining desktop interaction cases ran sequentially.
+The last completed case tested reloading the selected document. Each case in
+interaction.spec.mjs owns its page, browser storage, clock and worker hooks.
+Its screenshots have distinct test and device names. Scheduling these cases
+independently keeps all eight desktop and mobile checks and their assertions.
+On the frozen 8a1d70f3e packaged site with the same seed, toolchain and CPU
+mask, they passed in 39.17 seconds with the original schedule and 25.47
+seconds with the new one. CPU time was 27.13 and 30.00 seconds and peak RSS
+was 196,812 and 191,348 KiB. Each measurement used one invocation. The logs
+and full test inventory are in the print-extension evidence directory above.
+
+A blank project on e23097c1b constructed a local struct with an i32 difference
+and a u16 product. All three backends accepted empty, A, empty, A, B, B.
+The prior stdout ranges were [0,4) and [4,8), each with its own print site.
+Replacing A with B highlighted the digits 4 and 2. Identical B dispatched
+zero guest opcodes and produced no source or output marks. A second struct
+with an f32 field exposed a separate compiled-Wasm gap. Graph and Fast printed
+both fields. Compiled Wasm refused the emitted strict integer-to-float call.
+Separate inputs isolated strict float conversion and strict float print.
+The three refusals and the successful integer control have separate
+dom-typed traces in the same evidence directory.
+
+All local native and Wasm differential, package and linker stages on e23097c1b
+completed. The full run timed out after 207 browser passes. The staged tree
+was e1c8d8bf00e1c775ba4972bf304e40429f103684. The command, stage and browser
+timings are under qualification-print-interaction-e230. A four-second sample
+after the build drained still showed 61 percent utilization on CPU 1. The
+next attempt allows the scheduler to use all 32 physical cores under the
+machine's same 15.36-CPU quota, 14 build jobs and six browser workers.

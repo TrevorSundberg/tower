@@ -266,13 +266,16 @@ fn native_operand_value(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, edg
     return opcode_projection(opcode_stored_value(h,op.producer),op.lane);
 }
 
-fn native_print_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, out: ByteBuffer*): bool {
-    var row = &h.rows.data[id-1];
-    var first = convert(usize,row.first);
+fn native_format_print(out: ByteBuffer*, format: u32, value: u64, width: u32): bool {
     var text: u8[80];
-    var length = runtime_format_value(&text[0],sizeof(decltype(text)),convert(u32,native_operand_value(h,r,first)),
-        native_operand_value(h,r,first+1),convert(u32,native_operand_value(h,r,first+2)));
+    var length = runtime_format_value(&text[0],sizeof(decltype(text)),format,value,width);
     return length != 0 && bytes_append(out,&text[0],length);
+}
+
+fn native_print_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, out: ByteBuffer*): bool {
+    var first = convert(usize,h.rows.data[id-1].first);
+    return native_format_print(out,convert(u32,native_operand_value(h,r,first)),
+        native_operand_value(h,r,first+1),convert(u32,native_operand_value(h,r,first+2)));
 }
 
 fn native_fixed_output_bytes(s: NativeOpcodeSession*, count: usize, stream: u32): usize {

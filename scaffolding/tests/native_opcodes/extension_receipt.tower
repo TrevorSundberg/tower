@@ -32,6 +32,8 @@ fn compare(owner: NativeGuestSession*, input: u8*): void {
     compare_bytes(owner,input,strlen(input));
 }
 
+struct PrintEdit { input: u8*; offset: usize; removed: usize; added: usize; }
+
 // Exercise both the unrolled loop and its short-input bypass on each target.
 fn check_bulk_hash(owner: NativeGuestSession*): void {
     var input = "8geernjnjnjn2jnjjjjjjjjnjknknmooo\n";
@@ -65,6 +67,49 @@ fn check_bulk_hash(owner: NativeGuestSession*): void {
     compare(short_run,"AB");
     check(tw_native_image(short_run,1,2,"AC",2) && tw_native_accept(short_run,2),"Cannot edit the unroll bypass");
     compare(short_run,"AC");
+    var empty = tw_native_open();
+    check(empty != null,"Cannot open initially empty bulk hash");
+    defer tw_native_close(empty);
+    check(tw_native_record(empty,1,"",0),"Cannot record empty digest");
+    compare(empty,"");
+    check(tw_native_image(empty,1,2,"A",1) && tw_native_discard(empty,2),"Cannot discard speculative print");
+    compare(empty,"");
+    var base: u32 = 1;
+    var print_revision: u32 = 2;
+    var first_write: usize = 0;
+    var edits: PrintEdit[5] = {{"A",0,0,3},{"",0,3,0},{"A",0,0,3},{"B",1,1,1},{"B",0,0,0}};
+    foreach (var &edit in &edits) {
+        print_revision++;
+        check(tw_native_image(empty,base,print_revision,edit.input,strlen(edit.input)),tw_native_problem(empty) ?? "Cannot prepare newly reached print");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(empty,&metrics),"Missing new print metrics");
+        if edit.removed == 0 && edit.added == 0 {
+            check(metrics.executed == 0 && metrics.changes == 0,"Identical print produced activity");
+        } else {
+            var range = tw_native_change(empty,0);
+            check(metrics.changes == 1 && range != null && range.stream == 1,"Missing new print range");
+            if first_write == 0 { first_write = range.occurrence; }
+            check(range.occurrence == first_write && tw_native_location(empty,first_write) != null,"Lost print occurrence or source span");
+            check(range.old_start == edit.offset && range.new_start == edit.offset && range.old_length == edit.removed && range.new_length == edit.added,
+                "Incorrect new or retired print coordinates");
+            fresh(edit.input,strlen(edit.input));
+            var payload: u8[3];
+            check(tw_native_preview_bytes(empty,print_revision,0,&payload[0],sizeof(payload)),"Missing candidate print bytes");
+            if edit.added != 0 {
+                check(memcmp(&payload[0],oracle_stdout.data+edit.offset,edit.added) == 0,"Candidate print bytes differ from fresh output");
+            }
+            if edit.added != 0 {
+                var dispatched = false;
+                for (var j: usize = 0; j < metrics.executed; j++) {
+                    if tw_native_dispatch(empty,j) == first_write { dispatched = true; }
+                }
+                check(dispatched,"Missing actual print dispatch");
+            }
+        }
+        check(tw_native_accept(empty,print_revision),"Cannot publish new print");
+        compare(empty,edit.input);
+        base = print_revision;
+    }
 }
 
 fn check_rolling(owner: NativeGuestSession*): void {

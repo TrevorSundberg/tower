@@ -298,12 +298,12 @@ export fn tw_native_preview_bytes(owner: NativeGuestSession*, revision: u32, ind
     if change.occurrence > owner.run.history.rows.length {
         var part = native_provisional_segment(owner,change.occurrence);
         if part == null { return false; }
-        var previous = part.output_start.bytes[change.stream-1];
-        var out = &part.output[change.stream-1];
-        if change.new_start < previous { return false; }
-        var offset = change.new_start-previous;
-        if offset > out.length || change.new_length > out.length-offset { return false; }
-        copy(dest,out.data+offset,change.new_length);
+        var slot = part.rows.data[change.occurrence-part.base-1].write_slot;
+        if slot == 0 || slot > part.writes.length { return false; }
+        var effect = &part.writes.data[slot-1];
+        if effect.occurrence != change.occurrence || effect.stream != change.stream
+            || effect.bytes.length != change.new_length || change.old_length != 0 { return false; }
+        copy(dest,effect.bytes.data,change.new_length);
         return true;
     }
     var candidate = &owner.preview;
