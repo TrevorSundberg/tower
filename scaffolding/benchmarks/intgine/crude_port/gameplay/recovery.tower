@@ -7,6 +7,7 @@ import world_network_types;
 import .inputs;
 import .match_start;
 import .runtime_input_api;
+import .runtime_input_format;
 import .runtime_input_types;
 import .runtime_inputs;
 import .metadata;
@@ -35,12 +36,15 @@ struct Recovery {
 fn recovery_enter(r: Recovery*): void { if r.gate != null { work_gate_enter(r.gate); } }
 fn recovery_leave(r: Recovery*): void { if r.gate != null { work_gate_leave(r.gate); } }
 
-fn allocate_recovery(start: MatchStart*, human_mask: u8, guest: bool): Recovery* {
+fn allocate_recovery(start: MatchStart*, human_mask: u8, guest: bool, scene: RecoverySceneInput*): Recovery* {
     var r = alloc(Recovery, 1);
     if r == null { return null; }
     *r = {retain_from: 2147483647, human_mask: convert(i32, human_mask),
         progress: {authoritative_frame: -1, ..default}, ..default};
-    var ready = guest ? intgine_input_open_recovery(&r.inputs, start) : intgine_input_open(&r.inputs, start);
+    var ready: bool;
+    if scene != null { ready = intgine_input_open_scene(&r.inputs, start, scene); }
+    else if guest { ready = intgine_input_open_recovery(&r.inputs, start); }
+    else { ready = intgine_input_open(&r.inputs, start); }
     if !ready { free(r); return null; }
     if work_thread_available() {
         r.gate = work_gate_open();
@@ -51,7 +55,7 @@ fn allocate_recovery(start: MatchStart*, human_mask: u8, guest: bool): Recovery*
 
 export fn intgine_recovery_open_world(world: GameplayNetworkMatch*, human_mask: u8): void* {
     if world == null || !intgine_network_complete_tick(world) || !world.simulation.started || world.simulation.frame != 0 { return null; }
-    var r = allocate_recovery(&world.simulation.start, human_mask, false);
+    var r = allocate_recovery(&world.simulation.start, human_mask, false, null);
     if r != null {
         r.world = world;
         r.previous_world_profile = world.simulation.world.profile;
@@ -62,7 +66,16 @@ export fn intgine_recovery_open_world(world: GameplayNetworkMatch*, human_mask: 
 }
 
 export fn intgine_recovery_open_guest(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*): void* {
-    var r = allocate_recovery(start, human_mask, true);
+    return open_recovery_guest(start, human_mask, module, null);
+}
+
+export fn intgine_recovery_open_scene(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void* {
+    if scene == null { return null; }
+    return open_recovery_guest(start, human_mask, module, scene);
+}
+
+fn open_recovery_guest(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void* {
+    var r = allocate_recovery(start, human_mask, true, scene);
     if r == null { return null; }
     if !opcode_match_open(&r.guest,&r.inputs,module) { intgine_recovery_close(bits(void*,r)); return null; }
     return bits(void*, r);

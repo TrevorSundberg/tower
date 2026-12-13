@@ -223089,3 +223089,23 @@ all native members together. The linked prefab_scene.tower example covers
 the intended lifecycle of a disabled prefab, child and external reference.
 These are build observations. Tick, event and hierarchy comparison, tracked
 worker repair across synchronization and performance remain separate work.
+
+### Authored levels for Intgine recovery
+
+At 0d7a7db92 the forward replay program could load the selected level,
+but the opcode guest always created the stock world. The live and recovery
+constructors now accept the level and version 8 manifest as initial input.
+The IGR2 guest shares level selection, prefab loading, animation and
+navigation setup with forward playback. The caller supplies the match
+settings. The old IGR1 and untagged starts keep their existing layout.
+Lane edits and authority mask writes use the recorded frame start offset.
+The asset bytes remain alive until the ECS world closes.
+
+Built project.tower with bootstrap/linux-x64/towerc and Clang 19, then ran
+the driver with INTGINE_EMIT_BITCODE=1. Both executables linked and both
+LLVM modules verified. ld.lld-19 -r --whole-archive linked the 24 members,
+and llvm-nm-19 found intgine_replay_start_scene in the recovery bitcode
+alongside tower_main and work_thread_entry. Both new guest API declarations
+compiled as Tower libraries. These checks cover compilation and linkage.
+An authored match, a late input edit and its corrected observations remain
+to be compared against the pinned standalone project.

@@ -4,9 +4,20 @@ import match_start;
 
 struct RecoveryWireFrame { lanes: PlayerSlots(SimulationInputs); authority: u8; }
 var RecoveryStreamMagic: u32 = 827475785; // Little-endian "IGR1".
+var RecoverySceneMagic: u32 = 844253001; // Little-endian "IGR2".
 
-fn recovery_stream_header(data: u8*): bool {
+// The guest receives the same immutable authored input as forward playback.
+// Only the level number and byte count are on the wire. No host pointers.
+struct RecoverySceneInput { level: i32; manifest: u8*; length: usize; }
+struct RecoverySceneHeader { level: i32; length: u32; }
+
+fn recovery_stream_marker(data: u8*): u32 {
     var marker: u32;
     copy(&marker, data, sizeof(u32));
-    return marker == RecoveryStreamMagic;
+    return marker;
+}
+
+fn recovery_stream_header(data: u8*): bool {
+    var marker = recovery_stream_marker(data);
+    return marker == RecoveryStreamMagic || marker == RecoverySceneMagic;
 }

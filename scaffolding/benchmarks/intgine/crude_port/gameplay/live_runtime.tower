@@ -7,6 +7,7 @@ import opcode_match;
 import .inputs;
 import .local_input;
 import .runtime_input_api;
+import .runtime_input_format;
 import .runtime_input_types;
 import ....library.work_pool;
 
@@ -20,11 +21,21 @@ struct LiveMatchRuntime {
 }
 
 export fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*): void* {
+    return open_live_match(start, module, null);
+}
+
+export fn intgine_runtime_open_scene(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void* {
+    if scene == null { return null; }
+    return open_live_match(start, module, scene);
+}
+
+fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void* {
     if start == null || module == null { return null; }
     var live = alloc(LiveMatchRuntime,1);
     if live == null { return null; }
     *live = default;
-    if !intgine_input_open_recovery(&live.inputs,start) || !opcode_match_open(&live.guest,&live.inputs,module) {
+    var ready = scene == null ? intgine_input_open_recovery(&live.inputs, start) : intgine_input_open_scene(&live.inputs, start, scene);
+    if !ready || !opcode_match_open(&live.guest,&live.inputs,module) {
         intgine_input_close(&live.inputs); free(live); return null;
     }
     return bits(void*,live);

@@ -1,12 +1,14 @@
 import tower;
 import recovery_types;
 import .match_start;
+import .runtime_input_format;
 import .runtime_inputs;
 import ....library.intgine.diagnostics;
 
 // One coordinator owns each runtime. Keep the opcode module resident until close.
 // Input and result buffers are borrowed for the duration of their calls.
 extern fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*): void*;
+extern fn intgine_runtime_open_scene(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void*;
 extern fn intgine_runtime_close(owner: void*): void;
 extern fn intgine_runtime_set_profile(owner: void*, sink: IntgineProfileSink*): bool;
 extern fn intgine_runtime_set_delay(owner: void*, frames: i32): bool;

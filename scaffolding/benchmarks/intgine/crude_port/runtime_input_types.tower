@@ -12,6 +12,7 @@ struct MatchInputStream {
     wire: ByteBuffer;
     profile: IntgineProfileSink;
     recovery_wire: bool;
+    frames_offset: usize;
     // Earliest changed byte already emitted into wire since the consumer's acknowledgement.
     edited_offset: usize;
     retained: vector(RuntimeInputFrame);

@@ -12,6 +12,7 @@ import gameplay.world_playback_types;
 import gameplay.world_playback_api;
 import runtime_inputs;
 import runtime_input_format;
+import replay_manifest;
 import metadata;
 import gameplay.world_event_types;
 import gameplay.world_api;
@@ -27,6 +28,8 @@ import ...library.entity_types;
 import ...library.platform;
 
 extern fn strlen(text: u8*): usize;
+extern fn intgine_replay_start_scene(scene: ReplayScene*, sim: Simulation(GameplayWorld)*,
+    start: MatchStart*, input: RecoverySceneInput*): bool;
 
 export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
     trap("unknown standalone component finalizer", 1);
@@ -58,6 +61,7 @@ fn run_stock_stream(require_recovery_header: bool): void {
     var header: u8[sizeof(MatchStart)];
     if !read_input_record(&header[0], countof(header)) { return; }
     var recovering = recovery_stream_header(&header[0]);
+    var authored = recovery_stream_marker(&header[0]) == RecoverySceneMagic;
     if require_recovery_header && !recovering { trap("expected recovery match header", 1); }
     if recovering {
         var rest = countof(header) - sizeof(u32);
@@ -66,12 +70,28 @@ fn run_stock_stream(require_recovery_header: bool): void {
     }
     var start: MatchStart;
     if !match_start_read(&header[0], countof(header), &start) { trap("invalid match header", 1); }
+    var input: RecoverySceneInput = default;
+    defer { if input.manifest != null { free(input.manifest); } }
+    var scene: ReplayScene = default;
+    defer clear_replay_scene(&scene);
     var sim: Simulation(GameplayWorld) = default;
-    if !intgine_world_open(&sim, DefaultSimulationEntityCapacity, 2) { trap("cannot open stock world", 1); }
+    if !intgine_world_open(&sim, DefaultSimulationEntityCapacity, 2) { trap("cannot open stream world", 1); }
     defer intgine_world_close(&sim);
-    if !register_stock_level(&sim) { trap("cannot load stock level", 1); }
-    var controller = gameplay_scene_handle(&sim, 0);
-    if !intgine_world_start(&sim, &start, &controller) { trap("cannot start stock level", 1); }
+    if authored {
+        var info: RecoverySceneHeader;
+        if !read_input_record(bits(u8*, &info), sizeof(RecoverySceneHeader)) || info.level < 0 || info.length == 0 {
+            trap("invalid recovery scene header", 1);
+        }
+        input.level = info.level;
+        input.length = convert(usize, info.length);
+        input.manifest = alloc(u8, input.length);
+        if input.manifest == null || !read_input_record(input.manifest, input.length) ||
+            !intgine_replay_start_scene(&scene, &sim, &start, &input) { trap("cannot load recovery scene", 1); }
+    } else {
+        if !register_stock_level(&sim) { trap("cannot load stock level", 1); }
+        var controller = gameplay_scene_handle(&sim, 0);
+        if !intgine_world_start(&sim, &start, &controller) { trap("cannot start stock level", 1); }
+    }
     var session = enabled_singleton(sim.world.contacts.pickups.matches);
     var reader: GameplayEventReader;
     intgine_events_open(&reader);

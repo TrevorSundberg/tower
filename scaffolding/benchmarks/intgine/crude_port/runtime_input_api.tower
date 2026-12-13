@@ -4,9 +4,11 @@ import match_start;
 import inputs;
 import runtime_inputs;
 import runtime_input_types;
+import runtime_input_format;
 
 extern fn intgine_input_open(stream: MatchInputStream*, start: MatchStart*): bool;
 extern fn intgine_input_open_recovery(stream: MatchInputStream*, start: MatchStart*): bool;
+extern fn intgine_input_open_scene(stream: MatchInputStream*, start: MatchStart*, scene: RecoverySceneInput*): bool;
 extern fn intgine_input_delay(stream: MatchInputStream*, frames: i32): bool;
 extern fn intgine_input_copy_local(stream: MatchInputStream*, destination: u8*, capacity: usize): bool;
 extern fn intgine_input_set_local(stream: MatchInputStream*, source: u8*, length: usize): bool;

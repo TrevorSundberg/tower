@@ -6,6 +6,7 @@ import replay_animation;
 import replay_json;
 import authored_json;
 import match_start;
+import runtime_input_format;
 import metadata;
 import abstractions;
 import selection;
@@ -39,10 +40,13 @@ fn replay_result(result: MatchReplayResult*, reason: u8*, source: u8*, frames: i
     *result = next;
     return true;
 }
+fn replay_level_modes(level: ReplayLevelSettings*): CrudeLevelModes {
+    return {filter:{game_modes:bits(CrudeGameMode,level.games),match_formats:bits(CrudeMatchFormat,level.formats)},
+        default_game_mode:bits(CrudeGameMode,level.default_game),practice_game_mode:bits(CrudeGameMode,level.practice_game)};
+}
 fn replay_match_start(record: MatchReplay*, level: ReplayLevelSettings*, start: MatchStart*, format: CrudeMatchFormat*): bool {
     if !crude_match_mode_try_format(record.match_mode,format) || record.game_mode < 0 || record.game_mode > 6 || record.null_players { return false; }
-    var modes: CrudeLevelModes = {filter:{game_modes:bits(CrudeGameMode,level.games),match_formats:bits(CrudeMatchFormat,level.formats)},
-        default_game_mode:bits(CrudeGameMode,level.default_game),practice_game_mode:bits(CrudeGameMode,level.practice_game)};
+    var modes = replay_level_modes(level);
     var game = record.game_mode == 0 ? crude_select_game_mode(record.match_mode,modes) : crude_game_mode_from_id(record.game_mode);
     if !crude_mode_can_play_level(record.match_mode,game,modes) { return false; }
     var seconds = level.round_seconds;
@@ -139,23 +143,44 @@ fn replay_game_end(events: CrudeEventStore*, previous: i32*, ended: bool*, winne
     *previous = newest;
     return true;
 }
+
+enum SceneSelection: u8 { InvalidManifest, MissingLevel, Selected }
+fn select_replay_level(scene: ReplayScene*, manifest: u8*, length: usize, level: i32): SceneSelection {
+    var j = &scene.manifest;
+    j.relaxed = true;
+    var version: i32;
+    if !replay_document(j,manifest,length) || !json_i32_default(j,0,"formatVersion",0,&version) || version != 8 ||
+        json_kind(j,json_field_folded(j,0,"core")) != 123 { return SceneSelection.InvalidManifest; }
+    scene.core = json_field_folded(j,0,"core");
+    var digits: DecimalText;
+    var size = decimal_signed(&digits[0],level);
+    digits[size] = 0;
+    scene.level = json_field_folded(j,json_field_folded(j,0,"levels"),&digits[0]);
+    return json_kind(j,scene.level) == 123 ? SceneSelection.Selected : SceneSelection.MissingLevel;
+}
+
+// The guest owns the manifest and scene through world close. The live start
+// already carries the selected game mode, squads, timers and random seed.
+export fn intgine_replay_start_scene(scene: ReplayScene*, sim: Simulation(GameplayWorld)*,
+    start: MatchStart*, input: RecoverySceneInput*): bool {
+    if scene == null || sim == null || start == null || input == null || input.level < 0 ||
+        sim.world.store == null || sim.started || scene.manifest.tokens.data != null { return false; }
+    var format: CrudeMatchFormat;
+    return crude_match_mode_try_format(start.match_mode, &format) &&
+        select_replay_level(scene, input.manifest, input.length, input.level) == SceneSelection.Selected &&
+        load_level_settings(scene) && crude_mode_can_play_level(start.match_mode, start.game_mode, replay_level_modes(&scene.settings)) &&
+        replay_start_scene(scene, sim, start, format);
+}
+
 // Offline, forward-only playback of a finished match. The manifest and record
 // remain caller-owned, with decoded asset storage kept alive until world close.
 export fn intgine_replay_run(record: MatchReplay*, manifest: u8*, length: usize, workers: usize, log: IntgineLogSink*, result: MatchReplayResult*): bool {
     if record == null || result == null || workers == 0 { return false; }
     var scene: ReplayScene = default;
     defer clear_replay_scene(&scene);
-    var j = &scene.manifest;
-    j.relaxed = true;
-    var version: i32;
-    if !replay_document(j,manifest,length) || !json_i32_default(j,0,"formatVersion",0,&version) || version != 8 ||
-        json_kind(j,json_field_folded(j,0,"core")) != 123 { return replay_result(result,"scene-manifest-missing","none",0,false,-1); }
-    scene.core = json_field_folded(j,0,"core");
-    var digits: DecimalText;
-    var size = decimal_signed(&digits[0],record.level);
-    digits[size] = 0;
-    scene.level = json_field_folded(j,json_field_folded(j,0,"levels"),&digits[0]);
-    if json_kind(j,scene.level) != 123 {
+    var selected = select_replay_level(&scene, manifest, length, record.level);
+    if selected == SceneSelection.InvalidManifest { return replay_result(result,"scene-manifest-missing","none",0,false,-1); }
+    if selected == SceneSelection.MissingLevel {
         return record.level >= 0 && replay_result(result,"level-manifest-missing","none",0,false,-1);
     }
     if record.version != 0 && record.version != 5 { return replay_result(result,"intgine-version-mismatch","none",0,false,-1); }

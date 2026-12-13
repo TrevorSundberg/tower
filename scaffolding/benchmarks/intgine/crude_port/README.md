@@ -39,7 +39,21 @@ Tower callers can import them directly. Only the units that own public
 symbols go into the native archive and the linked LLVM modules. This keeps
 transitive imports from exporting duplicate copies of the same functions.
 
-Set `INTGINE_EMIT_BITCODE=1` to produce `<executable>.bc` for the stream CLI and `<executable>-recovery.bc` for the native opcode session. The recovery entry requires the tagged match header and runs the stock level with its eight input lanes and authority mask per tick. The build compiles the library units once for both bitcode entries, links each entry’s dependencies and verifies both modules with LLVM 19. The recovery module retains `tower_main` and `work_thread_entry`, and passes that worker function directly to the Linux thread launcher. A named pool can still request its own entry. Pass this ordinary module directly to the temporal backend for scalar optimization and instrumentation. Its gate, counting-signal and worker-capacity imports bind to the Linux host. Recording retains each gate’s lifetime and ordered acquisitions and releases, the post consumed by each successful wait, and the CPU capacity observed at each query. A correction that needs different synchronization bindings still requires recorder support. The compiler assigns sites to linked worker bodies and their arguments. For a callback loaded from a job slot, it compares the live function pointer with compatible stored targets, including player motion, bot controls and sweep ordering. The Linux recording host starts the compiled worker on a platform thread, retains its argument and SSA definitions, and records the join against its return.
+Set `INTGINE_EMIT_BITCODE=1` to produce `<executable>.bc` for the stream CLI and `<executable>-recovery.bc` for the native opcode session. The recovery entry requires the tagged match header and reads eight input lanes and an authority mask per tick. The build compiles the library units once for both bitcode entries, links each entry’s dependencies and verifies both modules with LLVM 19. The recovery module retains `tower_main` and `work_thread_entry`, and passes that worker function directly to the Linux thread launcher. A named pool can still request its own entry. Pass this ordinary module directly to the temporal backend for scalar optimization and instrumentation. Its gate, counting-signal and worker-capacity imports bind to the Linux host. Recording retains each gate’s lifetime and ordered acquisitions and releases, the post consumed by each successful wait, and the CPU capacity observed at each query. A correction that needs different synchronization bindings still requires recorder support. The compiler assigns sites to linked worker bodies and their arguments. For a callback loaded from a job slot, it compares the live function pointer with compatible stored targets, including player motion, bot controls and sweep ordering. The Linux recording host starts the compiled worker on a platform thread, retains its argument and SSA definitions, and records the join against its return.
+
+For an authored level, pass a `RecoverySceneInput` from `runtime_input_format`
+to `intgine_runtime_open_scene` or `intgine_recovery_open_scene`. Set `level` to
+the level index and supply the version 8 manifest as a byte span. Opening the
+session copies those bytes. Use the same selected game mode and match format
+as the level. The supplied `MatchStart` determines the seed, squads and timer.
+The guest uses the replay loader for filtered prefabs, scene entities,
+animation and navigation. An invalid level fails during loading.
+
+The existing stock session uses `IGR1`. The authored session uses `IGR2`,
+the same 192-byte match start, a little-endian signed 32-bit level index,
+an unsigned 32-bit byte count and that many manifest bytes. Both formats
+end in the same frame records. Input edits use offsets from the first frame
+so the scene remains part of the original Temporal recording.
 
 The stream entry accepts a match header followed by blocks of eight player inputs. It advances a recorded frame after all human lanes are authoritative. The `runtime_input_stream` module produces this format from local, confirmed and authoritative inputs, including delayed delivery and edits within the 195-frame input window. It retains input records and exposes the edited bytes. Repairing the running world from those bytes still requires temporal execution.
 

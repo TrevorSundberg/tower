@@ -3,12 +3,14 @@ import ....library.intgine.diagnostics;
 import recovery_types;
 import world_network_types;
 import .match_start;
+import .runtime_input_format;
 import .inputs;
 
 // The direct world must already be started at frame zero. It is exclusively
 // borrowed until close. This form advances fully authoritative new frames.
 extern fn intgine_recovery_open_world(world: GameplayNetworkMatch*, human_mask: u8): void*;
 extern fn intgine_recovery_open_guest(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*): void*;
+extern fn intgine_recovery_open_scene(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void*;
 extern fn intgine_recovery_input(owner: void*, frame: i32, lane: i32, input: SimulationInputs*, authoritative: bool): bool;
 extern fn intgine_recovery_set_profile(owner: void*, sink: IntgineProfileSink*): bool;
 extern fn intgine_recovery_target(owner: void*, frame: i32): bool;
