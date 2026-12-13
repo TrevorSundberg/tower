@@ -691,23 +691,23 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
     if name == null {
         return;
     }
-    var keyword = sem_equal(kind, "keyword");
+    var keyword = kind == "keyword";
     var accepted = syntax_completion_accepts(q.active, name, keyword);
     if completion_session_failed(q, q.active) || !accepted {
         return;
     }
-    if sem_equal(kind, "function") {
+    if kind == "function" {
         var callable = syntax_completion_callable(q.active);
         if completion_session_failed(q, q.active) || !callable {
             return;
         }
     }
     if keyword {
-        var value_literal = sem_equal(name, "true");
-        if sem_equal(name, "false") {
+        var value_literal = name == "true";
+        if name == "false" {
             value_literal = true;
         }
-        if sem_equal(name, "null") {
+        if name == "null" {
             value_literal = true;
         }
         if value_literal {
@@ -718,13 +718,13 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
                 return;
             }
             if q.editor.require_pointer {
-                if !sem_equal(name, "null") {
+                if name != "null" {
                     return;
                 }
             }
         }
         if q.editor.found {
-            if sem_equal(name, "return") {
+            if name == "return" {
                 var scope_node = q.editor.node;
                 while scope_node != null {
                     if sem_is(scope_node, "TowerDefer") {
@@ -733,8 +733,8 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
                     scope_node = sem_parent(scope_node);
                 }
             }
-            var loop_control = sem_equal(name, "break");
-            if sem_equal(name, "continue") {
+            var loop_control = name == "break";
+            if name == "continue" {
                 loop_control = true;
             }
             if loop_control {
@@ -743,19 +743,19 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
                 }
             }
             if q.editor.current != q.program.root {
-                if sem_equal(name, "fn") {
+                if name == "fn" {
                     return;
                 }
-                if sem_equal(name, "struct") {
+                if name == "struct" {
                     return;
                 }
-                if sem_equal(name, "enum") {
+                if name == "enum" {
                     return;
                 }
-                if sem_equal(name, "export") {
+                if name == "export" {
                     return;
                 }
-                if sem_equal(name, "extern") {
+                if name == "extern" {
                     return;
                 }
             }
@@ -763,8 +763,8 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
         // LR legality is necessary; literal values also obey the expected type.
         if q.editor.found {
             if q.editor.has_expected {
-                var boolean = sem_equal(name, "true");
-                if sem_equal(name, "false") {
+                var boolean = name == "true";
+                if name == "false" {
                     boolean = true;
                 }
                 if boolean {
@@ -775,7 +775,7 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
                         return;
                     }
                 }
-                if sem_equal(name, "null") {
+                if name == "null" {
                     if q.editor.type.pointers == 0 {
                         return;
                     }
@@ -880,7 +880,7 @@ fn completion_semantic_node(q: CompletionQuery*, node: void*, kind: u8*, categor
     if value == null {
         return;
     }
-    if sem_equal(kind, "variable") {
+    if kind == "variable" {
         var name = sem_name(value);
         foreach(var & binding in &q.bindings) {
             if sem_equal(name, *binding) {

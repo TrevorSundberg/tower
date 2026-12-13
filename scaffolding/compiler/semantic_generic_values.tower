@@ -587,7 +587,7 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
         var right = sem_member(node, "right");
         if left != null && right != null {
             var op = sem_surface_operator(a.context, node, left);
-            var assignment = sem_equal(op, "=") || sem_surface_compound(op);
+            var assignment = op == "=" || sem_surface_compound(op);
             var kind = GenericInfoKind.Binary;
             if assignment {
                 kind = GenericInfoKind.Assignment;
@@ -601,7 +601,7 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
         } else if sem_child_count(node) != 1 {
             info = generic_info_add(a, node, node, GenericInfoKind.Value);
             if info == null { return; }
-            if left == null && right != null && sem_equal(sem_surface_operator(a.context, node, null), "*") {
+            if left == null && right != null && sem_surface_operator(a.context, node, null) == "*" {
                 info.kind = GenericInfoKind.Load;
                 generic_element(a, node, info, generic_info(right, a.component), next);
             }

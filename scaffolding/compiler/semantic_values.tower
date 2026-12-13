@@ -35,7 +35,7 @@ fn sem_location_base(c: SemanticContext*, n: void*, depth: u32): void* {
         return sem_location(c, n, depth);
     }
     if sem_is(n, "TowerExpression") && sem_member(n, "left") == null
-    && sem_member(n, "right") != null && sem_equal(sem_tokens(c, sem_child(n, 0)), "*") {
+    && sem_member(n, "right") != null && sem_tokens(c, sem_child(n, 0)) == "*" {
         return sem_surface_place(c, n);
     }
     return sem_operand(c, n, null);
@@ -301,7 +301,7 @@ fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
     if sem_is(node, "CoreExpressionType") || sem_is(node, "CoreType") || sem_is(node, "CorePointerArgument") { return true; }
     if sem_is(node, "TowerExpression") {
         var left = sem_member(node, "left");
-        if left == null || !sem_equal(sem_surface_operator(c, node, left), "*") { return false; }
+        if left == null || sem_surface_operator(c, node, left) != "*" { return false; }
         var tail = sem_tokens(c, sem_member(node, "right"));
         for (var i: usize = 0; tail[i] != 0; i++) { if tail[i] != 42 { return false; } }
         return true;
@@ -319,7 +319,7 @@ fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
         // Before its signature publishes, an explicitly type-returning function
         // can already register the ordinary type-construction dependency.
         var function = sem_resolve(c, c.functions, callee, name) ?? sem_resolve(c, c.templates, callee, name);
-        return function != null && sem_equal(sem_tokens(c, sem_member(function, "type")), "type");
+        return function != null && sem_tokens(c, sem_member(function, "type")) == "type";
     }
     if !sem_is(node, "CoreLocation") { return false; }
     var binding = sem_value_binding(c, node);
@@ -328,7 +328,7 @@ fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
     var bound = generic_lookup(c.generics, node, node);
     if bound != null { return sem_get(bound).kind == KType; }
     var name = sem_identifier(c, node);
-    return sem_equal(name, "type") || sem_resolve(c, c.types, node, name) != null;
+    return name == "type" || sem_resolve(c, c.types, node, name) != null;
 }
 
 fn sem_layout_input(c: SemanticContext*, n: void*, type_input: bool*): void* {
@@ -365,8 +365,8 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
     var field = sem_member(n, "property");
     var name = sem_identifier(c, field);
     if !sem_ok(c) { return n; }
-    var size = sem_equal(name, "size");
-    if size || sem_equal(name, "alignment") {
+    var size = name == "size";
+    if size || name == "alignment" {
         // Canonical layout operands keep the type until layout publication.
         var value = sem_node_result(c, n, size ? KSizeOf : KAlignOf);
         if value == null { return null; }
@@ -377,8 +377,8 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
     var is_array = type.pointers == 0 && type.scalar == SArray;
     // The range of an integer type on the selected target, as a value of that
     // type. A signed minimum is the two's complement bit pattern of the width.
-    var max = sem_equal(name, "max");
-    if max || sem_equal(name, "min") {
+    var max = name == "max";
+    if max || name == "min" {
         if !semantic_integer(type) || type.record != null {
             var spelled = sem_type_name(c, type);
             var reason = type.record != null ? " is an enum; its members, not a range, are its values" : " is not an integer type";
@@ -394,8 +394,8 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
         value.constant = true;
         return sem_surface_expected(c, n, expected_type);
     }
-    var extent = sem_equal(name, "extent");
-    if !extent && !sem_equal(name, "is_array") {
+    var extent = name == "extent";
+    if !extent && name != "is_array" {
         sem_fail(c, field, sem_cat(c, "Unknown type_layout property '", sem_cat(c, name, "'")));
         return n;
     }
@@ -634,15 +634,15 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
             return n;
         }
         value.constant = true;
-        if sem_equal(text, "true") || sem_equal(text, "false") {
+        if text == "true" || text == "false" {
             var step55 = sem_type_new(c, SBool, 0, null);
             if !sem_ok(c) { return default; }
             sem_set_type(&value.type, step55);
-            var step56 = sem_equal(text, "true");
+            var step56 = text == "true";
             var step57 = convert(u64, step56);
             value.bits = step57;
         } else {
-            if sem_equal(text, "null") {
+            if text == "null" {
                 if expected_type != null {
                     sem_set_type(&value.type, expected_type);
                 } else {
@@ -1391,12 +1391,12 @@ fn sem_operator_function(op: u32): u8* {
 // The same names for an operator's spelling, as declaration checking reads
 // it from syntax.
 fn sem_operator_text_function(operation: u8*): u8* {
-    if sem_equal(operation, "+") { return "add"; }
-    if sem_equal(operation, "-") { return "subtract"; }
-    if sem_equal(operation, "*") { return "multiply"; }
-    if sem_equal(operation, "/") { return "divide"; }
-    if sem_equal(operation, "%") { return "remainder"; }
-    if sem_equal(operation, "==") || sem_equal(operation, "!=") { return "equal"; }
+    if operation == "+" { return "add"; }
+    if operation == "-" { return "subtract"; }
+    if operation == "*" { return "multiply"; }
+    if operation == "/" { return "divide"; }
+    if operation == "%" { return "remainder"; }
+    if operation == "==" || operation == "!=" { return "equal"; }
     return null;
 }
 
@@ -1420,8 +1420,8 @@ fn sem_lane_count(c: SemanticContext*, record: void*): usize {
     var first = &sem_get(fields.data[0]).type;
     if first.pointers != 0 || first.scalar == SStruct || first.scalar == SArray { return 0; }
     var position = sem_name(sem_get(fields.data[0]));
-    var colors = sem_equal(position, "r");
-    if !colors && !sem_equal(position, "x") { return 0; }
+    var colors = position == "r";
+    if !colors && position != "x" { return 0; }
     var names = colors ? "rgba" : "xyzw";
     for (var i = 0 .. fields.length) {
         var field = sem_get(fields.data[i]);
@@ -1435,7 +1435,7 @@ fn sem_lane_count(c: SemanticContext*, record: void*): usize {
 fn sem_lane_index(letter: u8): usize {
     var positions: u8* = "xyzw";
     var colors: u8* = "rgba";
-    for (var i: usize = 0; i < 4; i++) {
+    for (var i: usize = 0 .. 4) {
         if letter == positions[i] || letter == colors[i] { return i; }
     }
     return 4;
@@ -1652,19 +1652,19 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
         n = sem_child(n, 0);
     }
     var kind: u8* = sem_label(n);
-    if sem_equal(kind, "CoreOperand") || sem_equal(kind, "CoreAddress") || sem_equal(kind, "CoreLoad") {
+    if kind == "CoreOperand" || kind == "CoreAddress" || kind == "CoreLoad" {
         return sem_operand(c, n, expected_type);
     }
     if n == null {
         sem_fail(c, n, "Missing expression");
         return null;
     }
-    if sem_equal(kind, "CoreCall") {
+    if kind == "CoreCall" {
         if sem_call(c, n) == null {
             return null;
         }
     } else {
-        if sem_equal(kind, "CoreBinary") {
+        if kind == "CoreBinary" {
             if !sem_shape(c, n, "left") || !sem_shape(c, n, "op") || !sem_shape(c, n, "right") {
                 return null;
             }

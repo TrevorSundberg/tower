@@ -172,7 +172,7 @@ fn sem_syntax_test(c: SemanticContext*, node: void*, expected_type: FoundationTy
     var value = sem_operand(c, sem_member(node, "tested"), null);
     if !sem_ok(c) || value == null { return null; }
     var source = &sem_get(value).type;
-    if source.scalar != SSyntax || source.pointers != 0 || !sem_equal(sem_identifier(c, sem_member(node, "kind")), "syntax") {
+    if source.scalar != SSyntax || source.pointers != 0 || sem_identifier(c, sem_member(node, "kind")) != "syntax" {
         sem_fail(c, node, "'is' tests a syntax handle against a syntax type such as syntax(Rule)");
         return null;
     }
@@ -407,18 +407,18 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
 }
 
 fn sem_syntax_property_name(name: u8*): SyntaxProperty {
-    if sem_equal(name, "static_type") { return SyntaxProperty.StaticType; }
-    if sem_equal(name, "layout_type") { return SyntaxProperty.LayoutType; }
-    if sem_equal(name, "size") { return SyntaxProperty.Size; }
-    if sem_equal(name, "alignment") { return SyntaxProperty.Alignment; }
-    if sem_equal(name, "is_array") { return SyntaxProperty.IsArray; }
-    if sem_equal(name, "extent") { return SyntaxProperty.Extent; }
-    if sem_equal(name, "source_start") { return SyntaxProperty.SourceStart; }
-    if sem_equal(name, "source_end") { return SyntaxProperty.SourceEnd; }
-    if sem_equal(name, "child_count") { return SyntaxProperty.ChildCount; }
-    if sem_equal(name, "text") { return SyntaxProperty.Text; }
-    if sem_equal(name, "name") { return SyntaxProperty.Name; }
-    if sem_equal(name, "rule") { return SyntaxProperty.Rule; }
+    if name == "static_type" { return SyntaxProperty.StaticType; }
+    if name == "layout_type" { return SyntaxProperty.LayoutType; }
+    if name == "size" { return SyntaxProperty.Size; }
+    if name == "alignment" { return SyntaxProperty.Alignment; }
+    if name == "is_array" { return SyntaxProperty.IsArray; }
+    if name == "extent" { return SyntaxProperty.Extent; }
+    if name == "source_start" { return SyntaxProperty.SourceStart; }
+    if name == "source_end" { return SyntaxProperty.SourceEnd; }
+    if name == "child_count" { return SyntaxProperty.ChildCount; }
+    if name == "text" { return SyntaxProperty.Text; }
+    if name == "name" { return SyntaxProperty.Name; }
+    if name == "rule" { return SyntaxProperty.Rule; }
     return SyntaxProperty.Invalid;
 }
 

@@ -146,10 +146,10 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
         var right = sem_member(node, "right");
         if left != null || right != null {
             var operation = sem_surface_operator(c, node, left);
-            if sem_equal(operation, "++") || sem_equal(operation, "--")
-                || left == null && sem_equal(operation, "&") {
+            if operation == "++" || operation == "--"
+                || left == null && operation == "&" {
                 sem_source_write(c, job, left ?? right);
-            } else if left != null && (sem_equal(operation, "=") || sem_surface_compound(operation)) {
+            } else if left != null && (operation == "=" || sem_surface_compound(operation)) {
                 sem_source_write(c, job, left);
             }
         }

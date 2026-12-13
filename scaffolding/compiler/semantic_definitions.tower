@@ -187,38 +187,38 @@ fn semantic_builtin_type_argument(kind: u32, index: usize): bool {
 }
 
 export fn semantic_builtin_kind(name: u8*): u32 {
-    if sem_equal(name, "type_value") { return KTypeReference; }
-    if sem_equal(name, "label") {
+    if name == "type_value" { return KTypeReference; }
+    if name == "label" {
         return KLabel;
     }
-    if sem_equal(name, "jump") {
+    if name == "jump" {
         return KJump;
     }
-    if sem_equal(name, "trap") {
+    if name == "trap" {
         return KTrap;
     }
-    if sem_equal(name, "print") {
+    if name == "print" {
         return KPrint;
     }
-    if sem_equal(name, "alloc") {
+    if name == "alloc" {
         return KAllocate;
     }
-    if sem_equal(name, "realloc") {
+    if name == "realloc" {
         return KReallocate;
     }
-    if sem_equal(name, "free") {
+    if name == "free" {
         return KFree;
     }
-    if sem_equal(name, "copy") {
+    if name == "copy" {
         return KCopy;
     }
-    if sem_equal(name, "fill") {
+    if name == "fill" {
         return KFill;
     }
-    if sem_equal(name, "convert") {
+    if name == "convert" {
         return KConvert;
     }
-    if sem_equal(name, "bits") {
+    if name == "bits" {
         return KBits;
     }
     return 0;

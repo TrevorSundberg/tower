@@ -702,7 +702,7 @@ fn sem_assignment_target(c: SemanticContext*, n: void*): void* {
     if !sem_ok(c) { return null; }
     var expected_type = sem_type_copy(c, &sem_get(value.target).type);
     if !sem_ok(c) { return default; }
-    if sem_equal(sem_tokens(c, sem_child(target, 0)), "*") {
+    if sem_tokens(c, sem_child(target, 0)) == "*" {
         var destination = sem_node_result(c, target, KLoad);
         if destination == null { return default; }
         destination.value = value.target;
@@ -781,7 +781,7 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
         return FlowNext;
     }
     var kind: u8* = sem_label(n);
-    if sem_equal(kind, "CoreDeclare") {
+    if kind == "CoreDeclare" {
         if !sem_declaration_bind(c, n) { return FlowNext; }
         if c.current == c.program.root && !sem_get(n).global && c.declaration_subjects == null
             && c.entity_stage == null && c.query_reads == null {
@@ -790,20 +790,20 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
         }
         if !sem_declaration_type(c, n) { return FlowNext; }
         sem_declaration_finish(c, n);
-    } else if sem_equal(kind, "CoreAssign") {
+    } else if kind == "CoreAssign" {
         if sem_assignment_target(c, n) != null && sem_ok(c) { return sem_assignment_value(c, n, null); }
         return FlowNext;
-    } else if sem_equal(kind, "CoreCallStatement") {
+    } else if kind == "CoreCallStatement" {
         return sem_call_statement(c, n, null);
-    } else if sem_equal(kind, "CoreReturn") {
+    } else if kind == "CoreReturn" {
         return sem_return_statement(c, n, null);
     } else if sem_function_syntax(n) {
         sem_fail(c, n, "Functions must be declared at top level");
-    } else if sem_equal(kind, "CoreStruct") {
+    } else if kind == "CoreStruct" {
         sem_fail(c, n, "Struct types must be declared at top level");
-    } else if sem_equal(kind, "CoreBlock") {
+    } else if kind == "CoreBlock" {
         return sem_block(c, n, depth);
-    } else if sem_equal(kind, "CoreIf") {
+    } else if kind == "CoreIf" {
         if !sem_if_begin(c, n) {
             return FlowNext;
         }
@@ -814,7 +814,7 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
             no = sem_block(c, value.otherwise, depth);
         }
         return sem_if_finish(c, n, yes, no);
-    } else if sem_equal(kind, "CoreLoop") {
+    } else if kind == "CoreLoop" {
         var value: FoundationNode* = sem_node_result(c, n, KLoop);
         if value == null { return default; }
         var step99 = sem_member(n, "body");
@@ -823,10 +823,10 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
         var flow: u32 = sem_block(c, value.body, depth);
         c.loops--;
         return sem_loop_finish(flow);
-    } else if sem_equal(kind, "CoreBreak") || sem_equal(kind, "CoreContinue") {
+    } else if kind == "CoreBreak" || kind == "CoreContinue" {
         var op: u32 = 16;
         var result: u32 = 4;
-        if sem_equal(kind, "CoreBreak") {
+        if kind == "CoreBreak" {
             op = 15;
             result = 2;
         }
@@ -915,7 +915,7 @@ fn sem_select_tests(c: SemanticContext*): void {
             var head = sem_member(node, "head");
             var spelling = sem_token_text(c, head);
             if !sem_ok(c) { return; }
-            if !sem_equal(spelling, "test()") || !sem_is(sem_member(node, "body"), "CoreBlock") {
+            if spelling != "test()" || !sem_is(sem_member(node, "body"), "CoreBlock") {
                 sem_fail(c, node, "Expected test() followed by a block");
                 return;
             }

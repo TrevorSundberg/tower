@@ -155,15 +155,15 @@ fn language_generic_present(q: CompletionQuery*, node: void*, candidate: Languag
     candidate.description = language_generic_description(info);
     if info.kind == GenericInfoKind.PrimitiveType {
         var name = sem_identifier(&q.context, sem_member(info.declaration, "name"));
-        if sem_equal(name, "integer_type") {
+        if name == "integer_type" {
             candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Integer));
         }
-        if sem_equal(name, "float_type") { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Floating)); }
-        if sem_equal(name, "address_type") { candidate.description = "Constructs the target's unsigned address-sized integer type."; }
-        if sem_equal(name, "boolean_type") { candidate.description = "Constructs the boolean type, whose values are true and false."; }
-        if sem_equal(name, "empty_type") { candidate.description = "Constructs the type with no value, used for functions that return no result."; }
-        if sem_equal(name, "pointer_type") { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Pointer)); }
-        if sem_equal(name, "array_type") { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Array)); }
+        if name == "float_type" { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Floating)); }
+        if name == "address_type" { candidate.description = "Constructs the target's unsigned address-sized integer type."; }
+        if name == "boolean_type" { candidate.description = "Constructs the boolean type, whose values are true and false."; }
+        if name == "empty_type" { candidate.description = "Constructs the type with no value, used for functions that return no result."; }
+        if name == "pointer_type" { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Pointer)); }
+        if name == "array_type" { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Array)); }
     }
     candidate.structural = false;
 }

@@ -407,22 +407,22 @@ fn sem_surface_nullable_impl(c: SemanticContext*, n: void*, expected_type: Found
 // One operator classification is shared by binary and compound syntax.
 // Compound assignment strips '=' and uses this same operation/type contract.
 fn sem_surface_code(operation: u8*): u32 {
-    if sem_equal(operation, "&&") {
+    if operation == "&&" {
         return SurfaceAnd;
     }
-    if sem_equal(operation, "||") {
+    if operation == "||" {
         return SurfaceOr;
     }
-    if sem_equal(operation, "??") {
+    if operation == "??" {
         return SurfaceCoalesce;
     }
-    if sem_equal(operation, "<<") {
+    if operation == "<<" {
         return SurfaceShiftLeft;
     }
-    if sem_equal(operation, ">>") {
+    if operation == ">>" {
         return SurfaceShiftRight;
     }
-    if sem_equal(operation, ">>>") {
+    if operation == ">>>" {
         return SurfaceShiftUnsigned;
     }
     for(var code: u32 = 0; code <= OGe; code++) {
@@ -438,8 +438,8 @@ fn sem_surface_compound(op: u8*): bool {
     if length < 2 || op[length -1] != 61 {
         return false;
     }
-    return !sem_equal(op, "==") && !sem_equal(op, "!=")
-    && !sem_equal(op, "<=") && !sem_equal(op, ">=");
+    return op != "==" && op != "!="
+    && op != "<=" && op != ">=";
 }
 
 fn sem_text_literal(c: SemanticContext*, n: void*): bool {
@@ -459,18 +459,25 @@ fn sem_text_comparison(c: SemanticContext*, n: void*, left: void*, right: void*,
     var first = sem_operand(c, left_text ? right : left, null);
     if !sem_ok(c) || !semantic_type_equal(&sem_get(first).type, text) { return false; }
     var second = sem_operand(c, left_text ? left : right, text);
-    var call = sem_control_node(c, n, KCall);
-    var value = sem_node_result(c, n, KBinary);
-    if !sem_ok(c) || call == null || value == null { return false; }
+    // `a == "x"` is the call itself; `a != "x"` compares it with false, as
+    // `!` does.
+    var call: void* = n;
+    if op == ONe { call = sem_control_node(c, n, KCall); }
+    else if sem_node_result(c, n, KCall) == null { return false; }
+    if !sem_ok(c) || call == null { return false; }
     var invoked = sem_get(call);
     invoked.binding = callee;
     sem_query_input(c, callee, convert(u32, SemanticQuery.Declaration));
     sem_set_type(&invoked.type, sem_type_new(c, SBool, 0, null));
     if !sem_push_checked(c, &invoked.items, left_text ? second : first) || !sem_push_checked(c, &invoked.items, left_text ? first : second) { return false; }
-    value.op = op;
-    value.left = call;
-    value.right = sem_control_literal(c, n, 1);
-    sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
+    if op == ONe {
+        var value = sem_node_result(c, n, KBinary);
+        if value == null { return false; }
+        value.op = OEq;
+        value.left = sem_control_literal(c, n, 0);
+        value.right = call;
+        sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
+    }
     return sem_ok(c);
 }
 
@@ -764,7 +771,7 @@ fn sem_surface_place(c: SemanticContext*, n: void*): void* {
     n = sem_surface_unwrap(n);
     var value: void* = null;
     var dereference = sem_is(n, "TowerExpression") && sem_member(n, "left") == null
-    && sem_member(n, "right") != null && sem_equal(sem_tokens(c, sem_child(n, 0)), "*");
+    && sem_member(n, "right") != null && sem_tokens(c, sem_child(n, 0)) == "*";
     if sem_is(n, "CoreLocation") {
         value = sem_location(c, n, 0);
     } else { if dereference {
@@ -890,7 +897,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         return sem_surface_expected(c, n, expected_type);
     }
     var op = sem_surface_operator(c, n, left);
-    if sem_equal(op, ",") {
+    if op == "," {
         var value = sem_node_result(c, n, SurfaceComma);
         if value == null { return default; }
         value.left = sem_surface_discard(c, left);
@@ -904,8 +911,8 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         return n;
     }
     var postfix = left != null;
-    var increment = sem_equal(op, "++");
-    var decrement = sem_equal(op, "--");
+    var increment = op == "++";
+    var decrement = op == "--";
     var modify = increment;
     if decrement {
         modify = true;
@@ -942,8 +949,8 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
             sem_fail(c, n, "A pointer type spelling cannot be used as a value");
             return n;
         }
-        var address = sem_equal(op, "&");
-        var load = sem_equal(op, "*");
+        var address = op == "&";
+        var load = op == "*";
         var indirect = address;
         if load {
             indirect = true;
@@ -984,7 +991,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
             }
             return sem_surface_expected(c, n, expected_type);
         }
-        var negate = sem_equal(op, "!");
+        var negate = op == "!";
         var input = expected_type;
         if negate {
             input = sem_type_new(c, SBool, 0, null);
@@ -994,7 +1001,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         // The signed minimum's positive magnitude needs unsigned storage while
         // checking the literal. Negation itself remains an ordinary operation;
         // neither this path nor the literal reader evaluates the unary minus.
-        if sem_equal(op, "-") {
+        if op == "-" {
             var type = input ?? sem_type_new(c, SI32, 0, null);
             if !sem_ok(c) { return default; }
             if semantic_signed(type) && !semantic_enum(type) {
@@ -1032,12 +1039,12 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         if !sem_ok(c) {
             return n;
         }
-        if sem_equal(op, "-") && sem_get(operand).type.scalar == SStruct && sem_get(operand).type.pointers == 0 {
+        if op == "-" && sem_get(operand).type.scalar == SStruct && sem_get(operand).type.pointers == 0 {
             sem_operator_negate(c, n, operand);
             return sem_surface_expected(c, n, expected_type);
         }
-        if semantic_float(&sem_get(operand).type) && (sem_equal(op, "-") || sem_equal(op, "+")) {
-            if sem_equal(op, "+") { return sem_surface_expected(c, operand, expected_type); }
+        if semantic_float(&sem_get(operand).type) && (op == "-" || op == "+") {
+            if op == "+" { return sem_surface_expected(c, operand, expected_type); }
             var type = &sem_get(operand).type;
             var storage = sem_type_new(c, type.scalar == SF32 ? SU32 : SU64, 0, null);
             if !sem_ok(c) { return default; }
@@ -1063,7 +1070,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         if !negate {
             sem_surface_integer(c, operand);
         }
-        if sem_equal(op, "+") {
+        if op == "+" {
             return sem_surface_expected(c, operand, expected_type);
         }
         var value = sem_node_result(c, n, KBinary);
@@ -1076,7 +1083,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         if negate {
             value.op = OEq;
         }
-        if sem_equal(op, "~") {
+        if op == "~" {
             value.op = OXor;
             sem_get(value.left).bits = semantic_mask(&value.type);
         }
@@ -1087,8 +1094,8 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         sem_fail(c, n, "A pointer type spelling cannot be used as a value");
         return n;
     }
-    var logical_and = sem_equal(op, "&&");
-    var logical_or = sem_equal(op, "||");
+    var logical_and = op == "&&";
+    var logical_or = op == "||";
     var logical = logical_and;
     if logical_or {
         logical = true;
@@ -1108,7 +1115,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         return sem_surface_expected(c, n, expected_type);
     }
     var length = sem_length(op);
-    var assignment = sem_equal(op, "=");
+    var assignment = op == "=";
     var compound = sem_surface_compound(op);
     var assign = assignment;
     if compound {
@@ -1120,9 +1127,9 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         operation = sem_text(c, op, count);
         if !sem_ok(c) { return default; }
     }
-    var shift_left = sem_equal(operation, "<<");
-    var shift_right = sem_equal(operation, ">>");
-    var shift_unsigned = sem_equal(operation, ">>>");
+    var shift_left = operation == "<<";
+    var shift_right = operation == ">>";
+    var shift_unsigned = operation == ">>>";
     var shift = shift_left;
     if shift_right {
         shift = true;
@@ -1130,7 +1137,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
     if shift_unsigned {
         shift = true;
     }
-    var threeway = sem_equal(operation, "<=>");
+    var threeway = operation == "<=>";
     var code = sem_surface_code(operation);
     var returned = sem_member(n, "result");
     if !assign && code == SurfaceCoalesce && returned != null {
@@ -1157,7 +1164,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
     if !assign && code == SurfaceCoalesce {
         var value = sem_node_result(c, n, SurfaceCoalesce);
         if value == null { return default; }
-        var infer = sem_equal(sem_tokens(c, left), "null") && expected_type == null;
+        var infer = sem_tokens(c, left) == "null" && expected_type == null;
         if !sem_ok(c) { return default; }
         var input = expected_type;
         if infer {

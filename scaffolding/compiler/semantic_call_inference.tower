@@ -92,7 +92,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
     }
     if sem_is(annotation, "TowerExpression") {
         var left = sem_member(annotation, "left");
-        if left != null && sem_equal(sem_surface_operator(c, annotation, left), "*") {
+        if left != null && sem_surface_operator(c, annotation, left) == "*" {
             var tail = sem_tokens(c, sem_member(annotation, "right"));
             if !sem_ok(c) { return; }
             var count: u32 = 1;
@@ -140,11 +140,11 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
         // queries still execute/check the substituted parameter at the call.
         if definition == null {
             var callable = sem_resolve(c, c.templates, name, sem_identifier(c, name));
-            if callable != null && sem_equal(sem_tokens(c, sem_member(callable, "type")), "type") {
+            if callable != null && sem_tokens(c, sem_member(callable, "type")) == "type" {
                 definition = callable;
             }
         }
-        if definition == null && sem_equal(sem_identifier(c, name), "function") {
+        if definition == null && sem_identifier(c, name) == "function" {
             if actual.scalar != SFunction || actual.pointers != 0 { return; }
             var arguments = sem_collect(c, arguments_node, sem_is(annotation, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
             if !sem_ok(c) { return; }
@@ -242,7 +242,7 @@ fn sem_infer_contextual(c: SemanticContext*, argument: void*): bool {
     var text = sem_tokens(c, sem_surface_unwrap(argument));
     if !sem_ok(c) { return default; }
     // bool/string have intrinsic types; integer literals and null use peers.
-    return !sem_equal(text, "true") && !sem_equal(text, "false") && text[0] != b'"' && text[0] != b'\'';
+    return text != "true" && text != "false" && text[0] != b'"' && text[0] != b'\'';
 }
 
 // Bindings are ordinary FoundationType copies in query-local scratch. Serial
@@ -334,7 +334,7 @@ fn sem_infer_types(c: SemanticContext*, definition: void*, use: void*, values: v
             }
             var parameter = sem_infer_parameter(&inference, annotation);
             if parameter != maxof(usize) && bindings.data[parameter] == null &&
-            !sem_equal(sem_tokens(c, sem_surface_unwrap(argument)), "null") &&
+            sem_tokens(c, sem_surface_unwrap(argument)) != "null" &&
             !sem_is(sem_surface_unwrap(argument), "TowerStorageFill") {
                 var value = sem_operand(c, argument, null);
                 if sem_ok(c) {

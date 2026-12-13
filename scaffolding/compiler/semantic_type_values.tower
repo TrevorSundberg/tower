@@ -95,11 +95,11 @@ fn sem_type_value_arguments(c: SemanticContext*, result: SemanticDeclaration*): 
     if definition == null {
         var name = sem_identifier(c, sem_member(node, "name"));
         if !sem_ok(c) { return default; }
-        var arity: usize = sem_equal(name, "integer_type") ? IntegerTypeConstructorArity
-            : sem_equal(name, "float_type") ? FloatTypeConstructorArity : 0;
+        var arity: usize = name == "integer_type" ? IntegerTypeConstructorArity
+            : name == "float_type" ? FloatTypeConstructorArity : 0;
         if arguments.length != arity
-            && !(sem_equal(name, "integer_type") && arguments.length == IntegerPolicyConstructorArity)
-            && !(sem_equal(name, "float_type") && arguments.length == FloatPolicyConstructorArity) { return 0; }
+            && !(name == "integer_type" && arguments.length == IntegerPolicyConstructorArity)
+            && !(name == "float_type" && arguments.length == FloatPolicyConstructorArity) { return 0; }
         foreach(var argument in arguments) {
             var waiting = sem_type_value_request(c, argument, result, null);
             if !sem_ok(c) || waiting != 0 { return waiting; }

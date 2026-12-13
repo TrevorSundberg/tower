@@ -222500,3 +222500,31 @@ Evidence:
 Not done: mask vectors, `select`/`any`/`all`, GPU lowering of the
 library functions (rendering owns shader adoption), and scalar-left forms
 of operators other than `*`.
+
+### Adopting string == and lowering it to the call
+
+Implemented on 2026-12-13, as the fifth batch of plan step 6.
+
+- **Rewrite:** the tool turns `sem_equal(A, "lit")` and
+  `text_equal(A, "lit")` into `A == "lit"`, and a leading `!` into `!=`.
+  The argument is scanned with balanced brackets and strings, and must have
+  exactly one top-level comma. A form right after an operator that binds
+  tighter than `==` is left alone. `sem_equal` (via `sem_key_equal`) and
+  `text_equal` both return false for null and compare bytes up to the
+  terminator, so the meaning is unchanged.
+- **Applied to:** 202 comparisons in the semantic, language service and
+  completion files.
+- **Lowering:** the first comparison showed that string `==` lowered to
+  `text_equal(a, "x") == true`, one extra operation per comparison (183 in
+  these files). `sem_text_comparison` now makes `a == "x"` the call itself,
+  and `a != "x"` compares the call with false, the shape `!` already
+  produces.
+
+Evidence:
+
+- **Foundation:** compiled with that lowering, the semantics unit's sorted
+  Foundation (generated names normalized) differs from the unadopted
+  sources only in 202 lines where `sem_equal(v, 'x')` became
+  `text_equal(v, 'x')`.
+- **Fixture:** tests/text_equality.tower keeps its output in both
+  interpreters.
