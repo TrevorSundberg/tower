@@ -76,7 +76,7 @@ fn opcode_exit_arm(h: TemporalOpcodeHistory*, header: usize, branch: FoundationN
 fn opcode_block_index(block: void*, node: void*): usize {
     if block == null { return 0; }
     var statements = &sem_get(block).items;
-    for (var i: usize = 0; i < statements.length; i++) {
+    for (var i: usize = 0 .. statements.length) {
         if statements.data[i] == node { return i+1; }
     }
     return 0;
@@ -124,39 +124,39 @@ fn opcode_enclosing_block(h: TemporalOpcodeHistory*, row: TemporalOccurrence*): 
 }
 
 fn opcode_history_close(h: TemporalOpcodeHistory*): void {
-    work_vector_dispose(&h.register_arguments);
-    work_vector_dispose(&h.definitions.words);
-    work_vector_dispose(&h.packed_exits); work_vector_dispose(&h.exit_edges);
-    work_vector_dispose(&h.exit_registers);
-    work_vector_dispose(&h.children.groups);
-    work_vector_dispose(&h.children.spans);
-    work_vector_dispose(&h.rows);
-    work_vector_dispose(&h.initial_births);
-    work_vector_dispose(&h.initial_words);
-    work_vector_dispose(&h.initial_users);
-    work_vector_dispose(&h.order);
-    work_vector_dispose(&h.positions);
-    work_vector_dispose(&h.appended_versions);
-    work_vector_dispose(&h.instructions);
-    work_vector_dispose(&h.edges);
-    work_vector_dispose(&h.edge_blocks);
-    work_vector_dispose(&h.memory);
-    work_vector_dispose(&h.live);
-    foreach (var &range in &h.lifetimes) { work_vector_dispose(&range.events); }
-    work_vector_dispose(&h.lifetimes);
-    work_vector_dispose(&h.versions);
-    work_vector_dispose(&h.writer_samples.addresses);
-    work_vector_dispose(&h.writer_samples.ends);
-    work_vector_dispose(&h.writer_samples.bindings);
-    work_vector_dispose(&h.frozen_versions);
-    work_vector_dispose(&h.frozen_spans);
-    work_vector_dispose(&h.reads);
-    work_vector_dispose(&h.input);
-    work_vector_dispose(&h.input_users);
+    h.register_arguments.dispose();
+    h.definitions.words.dispose();
+    h.packed_exits.dispose(); h.exit_edges.dispose();
+    h.exit_registers.dispose();
+    h.children.groups.dispose();
+    h.children.spans.dispose();
+    h.rows.dispose();
+    h.initial_births.dispose();
+    h.initial_words.dispose();
+    h.initial_users.dispose();
+    h.order.dispose();
+    h.positions.dispose();
+    h.appended_versions.dispose();
+    h.instructions.dispose();
+    h.edges.dispose();
+    h.edge_blocks.dispose();
+    h.memory.dispose();
+    h.live.dispose();
+    foreach (var &range in &h.lifetimes) { range.events.dispose(); }
+    h.lifetimes.dispose();
+    h.versions.dispose();
+    h.writer_samples.addresses.dispose();
+    h.writer_samples.ends.dispose();
+    h.writer_samples.bindings.dispose();
+    h.frozen_versions.dispose();
+    h.frozen_spans.dispose();
+    h.reads.dispose();
+    h.input.dispose();
+    h.input_users.dispose();
     h.extra_words = 0;
     opcode_trim_input_pages(h);
-    work_vector_dispose(&h.calls);
-    work_vector_dispose(&h.call_order);
+    h.calls.dispose();
+    h.call_order.dispose();
     *h = default;
 }
 
@@ -363,7 +363,7 @@ fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, valu
     var call: usize = 0;
     if h.calls.length != 0 { call = h.calls.data[h.calls.length - 1]; }
     if h.rows.length+h.initial_words.length >= h.limit { h.occurrence_limit_reached = true; h.failed = true; return 0; }
-    if !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence) {
+    if !h.rows.push(h.budget, init(TemporalOccurrence) {
         kind: kind, node: node, invocation: call, control: h.control, value: value, detail: detail, first: convert(u32,h.edges.length), ..default }) {
         h.failed = true;
         return 0;
@@ -516,7 +516,7 @@ fn opcode_bind_byte(h: TemporalOpcodeHistory*, at: usize, address: usize, value:
         previous = map.data[at].version;
         if h.fixed_writers { saved = map.data[at].packed_source; }
     }
-    if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: saved, previous: previous}) {
+    if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: saved, previous: previous}) {
         h.failed = true; return;
     }
     map.data[at] = { address: address, packed_source: source, version: h.versions.length };
@@ -572,7 +572,7 @@ fn opcode_begin_lifetime(h: TemporalOpcodeHistory*, site: void*, start: usize, s
     if size == 0 || h.failed { return 0; }
     var birth = opcode_row(h, TemporalOpcode.Lifetime, site, convert(u64, size), start);
     if birth == 0 || !opcode_index_lifetime(h,birth) { h.failed = true; return 0; }
-    if !work_vector_push(&h.live, h.budget, init(TemporalAllocation){start: start, size: size, birth: birth}) {
+    if !h.live.push(h.budget, init(TemporalAllocation){start: start, size: size, birth: birth}) {
         h.failed = true; return 0;
     }
     return birth;
@@ -688,8 +688,8 @@ fn opcode_same_writer_sequence(h: TemporalOpcodeHistory*, link: usize, packed: w
 fn opcode_compact_writers(h: TemporalOpcodeHistory*, overwritten: usize): bool {
     var limit = (h.memory.length*sizeof(TemporalByteVersion)+overwritten*sizeof(usize))/2;
     if h.memory.length < 16 { return false; }
-    var spans: work_vector(TemporalFrozenSpan) = default; defer work_vector_dispose(&spans);
-    var packed: work_vector(usize) = default; defer work_vector_dispose(&packed);
+    var spans: work_vector(TemporalFrozenSpan) = default; defer spans.dispose();
+    var packed: work_vector(usize) = default; defer packed.dispose();
     var current: TemporalFrozenSpan* = null;
     foreach (var &cell in &h.memory) {
         var link = h.fixed_writers ? cell.version : h.versions.data[cell.version-1].previous;
@@ -718,7 +718,7 @@ fn opcode_compact_writers(h: TemporalOpcodeHistory*, overwritten: usize): bool {
     }
     work_vector_move(&h.frozen_versions,&packed);
     work_vector_move(&h.frozen_spans,&spans);
-    work_vector_dispose(&h.memory);
+    h.memory.dispose();
     return true;
 }
 
@@ -734,7 +734,7 @@ fn opcode_freeze_versions(h: TemporalOpcodeHistory*): bool {
         end -= h.memory.length;
     }
     if opcode_compact_writers(h,end) {
-        work_vector_dispose(&h.versions);
+        h.versions.dispose();
         h.versions_frozen = true;
         return true;
     }
@@ -751,7 +751,7 @@ fn opcode_freeze_versions(h: TemporalOpcodeHistory*): bool {
             link = version.previous;
         }
     }
-    work_vector_dispose(&h.versions);
+    h.versions.dispose();
     h.versions_frozen = true;
     return true;
 }
@@ -826,9 +826,9 @@ fn opcode_sample_writers(h: TemporalOpcodeHistory*): bool {
     if h.fixed_writers { return true; }
     if h.versions.length-h.memory.length < 2*OpcodeWriterSampleStride-1 { return true; }
     var samples: TemporalWriterSamples = default;
-    defer work_vector_dispose(&samples.addresses);
-    defer work_vector_dispose(&samples.ends);
-    defer work_vector_dispose(&samples.bindings);
+    defer samples.addresses.dispose();
+    defer samples.ends.dispose();
+    defer samples.bindings.dispose();
     foreach (var &cell in &h.memory) {
         var begin = samples.bindings.length;
         var first: usize = 0;
@@ -952,12 +952,12 @@ fn opcode_edit_touch(edits: TemporalEditRows*, id: usize): TemporalEditRow* {
     if row != null || edits.failed { return row; }
     if edits.entries.length >= edits.buckets.length/2 {
         var count = edits.buckets.length == 0 ? 16 : edits.buckets.length*2;
-        if count <= edits.buckets.length || !work_vector_reserve(&edits.buckets, edits.budget, count) {
+        if count <= edits.buckets.length || !edits.buckets.reserve(edits.budget, count) {
             edits.failed = true; return null;
         }
         edits.buckets.length = count;
         fill(edits.buckets.data,0,count*sizeof(usize));
-        for (var i: usize = 0; i < edits.entries.length; i++) {
+        for (var i: usize = 0 .. edits.entries.length) {
             edits.buckets.data[opcode_edit_bucket(edits,edits.entries.data[i].id)] = i+1;
         }
     }
@@ -1102,7 +1102,7 @@ fn opcode_insert_order_entries(T: type, order: T*, positions: T*, old: usize, at
     for (var i = end; i < old; i++) { order[i-prefix] = convert(T,i+1); }
     var slot = at-prefix;
     copy(order+slot+add,order+slot,(old-at)*sizeof(T));
-    for (var i: usize = 0; i < add; i++) { order[slot+i] = convert(T,old+i+1); }
+    for (var i: usize = 0 .. add) { order[slot+i] = convert(T,old+i+1); }
     // An earlier insertion remaps the entire new interval. A later insertion
     // may also include identity rows appended since the last displacement.
     var first = at < end ? at : end;

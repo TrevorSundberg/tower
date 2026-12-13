@@ -104,29 +104,29 @@ struct ExecutionGraphTemporal {
 
 fn graph_checkpoint_close(checkpoint: GraphCheckpoint*): void {
     interpreter_storage_dispose(&checkpoint.state);
-    work_vector_dispose(&checkpoint.pages);
-    work_vector_dispose(&checkpoint.bytes);
+    checkpoint.pages.dispose();
+    checkpoint.bytes.dispose();
 }
 
 fn graph_run_close(run: GraphTemporalRun*): void {
     if run == null { return; }
-    work_vector_dispose(&run.trace_writes.buckets);
-    work_vector_dispose(&run.trace_writes.entries);
+    run.trace_writes.buckets.dispose();
+    run.trace_writes.entries.dispose();
     opcode_history_close(&run.history);
     opcode_repair_close(&run.repair);
-    work_vector_dispose(&run.literal_heap.allocations);
-    work_vector_dispose(&run.literal_heap.free_blocks);
-    work_vector_dispose(&run.literal_heap.strings);
+    run.literal_heap.allocations.dispose();
+    run.literal_heap.free_blocks.dispose();
+    run.literal_heap.strings.dispose();
     if run.input.opcode_image || run.input.file.history != null { temporal_stdin_close(&run.input); }
-    for (var i: usize = 0; i < run.checkpoints.length; i++) {
+    for (var i: usize = 0 .. run.checkpoints.length) {
         graph_checkpoint_close(&run.checkpoints.data[i]);
     }
-    work_vector_dispose(&run.checkpoints);
-    work_vector_dispose(&run.locations);
-    if !run.borrowed_output { work_vector_dispose(&run.output); }
-    if !run.borrowed_writes { work_vector_dispose(&run.writes); }
-    work_vector_dispose(&run.changes);
-    work_vector_dispose(&run.output_ranges);
+    run.checkpoints.dispose();
+    run.locations.dispose();
+    if !run.borrowed_output { run.output.dispose(); }
+    if !run.borrowed_writes { run.writes.dispose(); }
+    run.changes.dispose();
+    run.output_ranges.dispose();
     free(run);
 }
 
@@ -138,14 +138,14 @@ fn execution_graph_temporal_close(graph: ExecutionGraphTemporal*): void {
     graph_run_close(graph.candidate);
     graph_run_close(graph.accepted);
     checked_flow_close(&graph.checked_flow);
-    work_vector_dispose(&graph.spare_output);
+    graph.spare_output.dispose();
     free(graph);
 }
 
 fn graph_checkpoint_save(run: GraphTemporalRun*, machine: IMState*, task: IMTask*): bool {
     var count = run.checkpoints.length;
     var budget = machine.budget;
-    if count >= GraphReadLimit || !work_vector_reserve(&run.checkpoints, budget, count + 1) { return false; }
+    if count >= GraphReadLimit || !run.checkpoints.reserve(budget, count + 1) { return false; }
     var checkpoint = &run.checkpoints.data[count];
     *checkpoint = default;
     run.checkpoints.length++;
@@ -167,7 +167,7 @@ fn graph_checkpoint_save(run: GraphTemporalRun*, machine: IMState*, task: IMTask
             var end = bytes.length + length;
             if length > GraphCheckpointBytes - run.checkpoint_bytes
                 || !work_vector_reserve(bytes, budget, end)
-                || !work_vector_push(&checkpoint.pages, budget, init(GraphPage) {
+                || !checkpoint.pages.push(budget, init(GraphPage) {
                     address: address, offset: bytes.length, length: length }) { return false; }
             copy(bytes.data + bytes.length, data, length);
             bytes.length = end;
@@ -181,7 +181,7 @@ fn graph_checkpoint_save(run: GraphTemporalRun*, machine: IMState*, task: IMTask
 fn graph_checkpoint_restore(machine: IMState*, checkpoint: GraphCheckpoint*): bool {
     if !im_copy_continuation(machine, &checkpoint.state)
         || !im_memory_resize(machine, checkpoint.memory_length) { return false; }
-    for (var i: usize = 0; i < checkpoint.pages.length; i++) {
+    for (var i: usize = 0 .. checkpoint.pages.length) {
         var page = &checkpoint.pages.data[i];
         copy(machine.memory.data + page.address, checkpoint.bytes.data + page.offset, page.length);
     }
@@ -209,7 +209,7 @@ fn graph_write(graph: ExecutionGraphTemporal*, stream: u32, data: u8*, length: u
         graph_stop(graph, "Temporal Graph output limit exceeded", 0);
         return;
     }
-    if !work_vector_push(&run.writes, machine.budget, init(GraphWrite) {
+    if !run.writes.push(machine.budget, init(GraphWrite) {
         stream: stream, offset: run.output.length, length: length, node: node,
         occurrence: machine.opcodes == null ? 0 : machine.opcodes.last_result }) {
         graph_stop(graph, "Cannot retain temporal Graph output effect", 0);
@@ -232,7 +232,7 @@ fn graph_print(machine: IMState*, data: u8*, length: usize): void {
 
 fn graph_call_edges(machine: IMState*, id: usize, site: void*, count: usize): void {
     var arguments = machine.graph.arguments;
-    for (var i: usize = 0; i < count; i++) {
+    for (var i: usize = 0 .. count) {
         opcode_arg(machine.opcodes, id, arguments == null ? interpreter_value_producer(machine, sem_get(site).items.data[i]) : arguments[i]);
     }
 }
@@ -310,7 +310,7 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
                 h.rows.data[shape-1].detail = possible;
                 h.rows.data[shape-1].operation = h.last_result;
             }
-            if !work_vector_push(&h.reads, h.budget, h.last_result) { h.failed = true; }
+            if !h.reads.push(h.budget, h.last_result) { h.failed = true; }
             // A reserved unread lane passes through its preceding producer.
             for (var i: usize = 0; !h.failed && i < possible; i++) {
                 var destination = convert(usize, args[1])+i;
@@ -329,7 +329,7 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
                 lane.operation = h.last_result;
                 h.rows.data[observed-1].address = destination;
                 opcode_edge(h, id, previous);
-                if !work_vector_push(&h.input, h.budget, id) { h.failed = true; break; }
+                if !h.input.push(h.budget, id) { h.failed = true; break; }
                 opcode_binding(h, destination, opcode_word(id));
             }
             return bits(u64, n);
@@ -412,10 +412,10 @@ fn graph_prepare(graph: ExecutionGraphTemporal*, identity: u64, image: SourceSna
     if !im_copy_vector(&run.locations, &prior.locations, run.reused, budget)
         || !im_copy_vector(&run.output, &prior.output, output_bytes, budget)
         || !im_copy_vector(&run.writes, &prior.writes, writes, budget)
-        || !work_vector_reserve(&run.checkpoints, budget, index) { return false; }
+        || !run.checkpoints.reserve(budget, index) { return false; }
     if index != 0 { fill(run.checkpoints.data, 0, index * sizeof(GraphCheckpoint)); }
     run.checkpoints.length = index;
-    for (var i: usize = 0; i < index; i++) {
+    for (var i: usize = 0 .. index) {
         run.checkpoint_bytes += prior.checkpoints.data[i].bytes.length;
     }
     return true;
@@ -485,7 +485,7 @@ fn graph_prepare_result(graph: ExecutionGraphTemporal*): bool {
             if a.stream == b.stream && a.length == b.length
                 && (a.length == 0 || memcmp(prior.output.data + a.offset, run.output.data + b.offset, a.length) == 0) { continue; }
         }
-        if !work_vector_push(&run.changes, machine.budget, change) {
+        if !run.changes.push(machine.budget, change) {
             graph_stop(graph, "Cannot retain temporal Graph write changes", 0);
             return false;
         }
@@ -792,13 +792,13 @@ fn graph_extend_copy(graph: ExecutionGraphTemporal*, id: usize): u8* {
         h = &run.history;
     }
     if !opcode_moved_open(h, &r.moved) { return "Cannot stage expanded copy schedule"; }
-    for (var i: usize = 0; i < add; i++) {
+    for (var i: usize = 0 .. add) {
         var lane = end+i+1;
         var version = h.versions.length+1;
-        if !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence){ node: op.node, invocation: op.invocation, control: op.control, taken_arm:op.taken_arm,
+        if !h.rows.push(h.budget, init(TemporalOccurrence){ node: op.node, invocation: op.invocation, control: op.control, taken_arm:op.taken_arm,
             kind: TemporalOpcode.TransferByte, operation: id, extent: id, first: convert(u32,h.edges.length), dormant: true, ..default })
-            || !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), previous: 0})
-            || !work_vector_push(&h.appended_versions, h.budget, version) { return "Cannot allocate temporal copy occurrence"; }
+            || !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), previous: 0})
+            || !h.appended_versions.push(h.budget, version) { return "Cannot allocate temporal copy occurrence"; }
         if !opcode_control_add(h,op.control,lane) { return "Cannot retain copy control dependency"; }
         opcode_edge(h, lane, op.count == 3 ? opcode_word(1) : init(TemporalOperand){producer:op.address,lane:0});
         if h.failed { return "Cannot allocate temporal copy operand"; }
@@ -820,13 +820,13 @@ fn graph_extend_frame(graph: ExecutionGraphTemporal*, id: usize): u8* {
     var builder = init(GraphArmBuilder){h: h, r: r, guard: birth.control, taken: birth.taken_arm, parent: birth.invocation, original: h.rows.length, ..default};
     var pos = opcode_position(h, id);
     var imported: work_vector(u8) = default;
-    defer work_vector_dispose(&imported);
+    defer imported.dispose();
     for (var next = pos+1; next <= builder.original; next++) {
         var row = &h.rows.data[opcode_at(h, next)-1];
         if row.kind != TemporalOpcode.LifetimeByte || row.allocation != id { break; }
         if imported.length == 0 {
             var bytes = (convert(usize, birth.value)+7)/8;
-            if !work_vector_reserve(&imported, h.budget, bytes) { return "Cannot index stack birth bytes"; }
+            if !imported.reserve(h.budget, bytes) { return "Cannot index stack birth bytes"; }
             imported.length = bytes;
             fill(imported.data, 0, bytes);
         }
@@ -854,7 +854,7 @@ fn graph_extend_frame(graph: ExecutionGraphTemporal*, id: usize): u8* {
         if h.failed { return "Cannot select a stack birth producer"; }
         h.rows.data[lane-1].allocation = id;
         h.rows.data[lane-1].detail = address;
-        if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
+        if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
             return "Cannot retain stack birth byte";
         }
         opcode_queue(r, lane); opcode_set_flags(r, lane, opcode_flags(r, lane) | OpcodeControlToggle);
@@ -906,7 +906,7 @@ fn graph_rebind_read_cursors(graph: ExecutionGraphTemporal*, at: usize, cursor: 
         }
         var length = previous.count > next.count ? previous.count : next.count;
         var first = graph_read_slot(h, read, read.address);
-        for (var j: usize = 0; j < length; j++) {
+        for (var j: usize = 0 .. length) {
             var lane = h.input.data[first+j]; r.inspected++;
             var byte = j < next.count ? convert(u64, temporal_stdin_byte(input,next.cursor+j)) : 0;
             opcode_change(h, r, lane-1, byte);
@@ -934,7 +934,7 @@ fn graph_extend_read_range(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, 
     var add = needed-(hi-lo);
     if add == 0 { return null; }
     if h.rows.length > h.limit || add > (h.limit-h.rows.length)/2 { return "Temporal stdin range exceeds occurrence history limit"; }
-    if !work_vector_reserve(&h.input, h.budget, h.input.length+add) || !opcode_moved_open(h, &r.moved) {
+    if !h.input.reserve(h.budget, h.input.length+add) || !opcode_moved_open(h, &r.moved) {
         return "Cannot extend temporal stdin destinations";
     }
     for (var j = h.input.length; j > hi; j--) {
@@ -960,7 +960,7 @@ fn graph_extend_read_range(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, 
             h.rows.data[lane-1].operation = id;
             h.rows.data[lane-1].address = destination;
             h.input.data[lo+j-1] = lane;
-            if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
+            if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
                 return "Cannot stage new stdin byte version";
             }
         }
@@ -1012,7 +1012,7 @@ fn graph_select_read_range(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, 
     var row = &h.rows.data[id-1]; var capacity = h.rows.data[row.operation-1].extent;
     h.rows.data[row.operation-1].detail = needed;
     row.address = address;
-    for (var i: usize = 0; i < capacity; i++) {
+    for (var i: usize = 0 .. capacity) {
         var lane = h.input.data[row.extent+i];
         var byte = &h.rows.data[lane-1];
         var inside = byte.address >= address && byte.address-address < needed;
@@ -1113,7 +1113,7 @@ fn graph_toggle_read(graph: ExecutionGraphTemporal*, id: usize, creating: bool):
     var cursor = at == ids.length ? input.cursor : input.reads.data[at].cursor;
     var observed: TemporalStdinRead = default;
     if !temporal_stdin_observe_at(input, cursor, convert(usize, requested), &observed) { return "Cannot record new stdin observation"; }
-    if !vector_push(&input.reads, observed) || !work_vector_push(ids, h.budget, id) { return "Cannot insert temporal stdin observation"; }
+    if !input.reads.push(observed) || !work_vector_push(ids, h.budget, id) { return "Cannot insert temporal stdin observation"; }
     for (var j = ids.length-1; j > at; j--) {
         ids.data[j] = ids.data[j-1];
         h.rows.data[ids.data[j]-1].detail = j;
@@ -1169,9 +1169,7 @@ fn graph_fixed_writes(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistory*)
         if printing {
             var type = &sem_get(sem_get(row.node).value).type;
             if interpreter_format_scalar(opcode_candidate_value(h,r,id),type,convert(usize,type.pointer_bytes),&formatted[0]) != write.length { fixed = false; break; }
-        } else {
-            if opcode_read_operand(h,r,convert(usize,row.first)) != convert(u64,write.stream) || opcode_candidate_value(h,r,id) != convert(u64,write.length) { fixed = false; break; }
-        }
+        } else if opcode_read_operand(h,r,convert(usize,row.first)) != convert(u64,write.stream) || opcode_candidate_value(h,r,id) != convert(u64,write.length) { fixed = false; break; }
         lo = 0; hi = r.selections.length;
         while lo < hi {
             var mid = lo+(hi-lo)/2;
@@ -1259,7 +1257,7 @@ fn graph_bind_effects(run: GraphTemporalRun*, h: TemporalOpcodeHistory*): bool {
         var position = opcode_position(h,id);
         var previous: usize = 0;
         var next: usize = 0;
-        for (var stream: usize = 0; stream < 2; stream++) {
+        for (var stream: usize = 0 .. 2) {
             var write = stream == 1;
             var length = write ? run.writes.length : h.reads.length;
             var lo: usize = 0;
@@ -1303,7 +1301,7 @@ fn graph_copy_writes(run: GraphTemporalRun*, prior: GraphTemporalRun*, first: us
     var dest = run.writes.data+run.writes.length;
     copy(dest,prior.writes.data+first,count*sizeof(GraphWrite));
     if start != run.output.length {
-        for (var i: usize = 0; i < count; i++) { dest[i].offset = run.output.length+(dest[i].offset-start); }
+        for (var i: usize = 0 .. count) { dest[i].offset = run.output.length+(dest[i].offset-start); }
     }
     run.writes.length += count;
     run.output_bytes_copied += size;
@@ -1342,8 +1340,8 @@ fn graph_render_edited_write(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHi
             old = &formatted[0];
         }
     }
-    if size > InterpreterOutputLimit-run.output.length || !work_vector_reserve(&run.output, h.budget, run.output.length+size+1)
-        || !work_vector_push(&run.writes, h.budget, init(GraphWrite) {
+    if size > InterpreterOutputLimit-run.output.length || !run.output.reserve(h.budget, run.output.length+size+1)
+        || !run.writes.push(h.budget, init(GraphWrite) {
             stream: stream, offset: run.output.length, length: size, node: row.node, occurrence: id }) {
         return false;
     }
@@ -1400,7 +1398,7 @@ fn graph_structural_writes(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHist
     var prior = graph.accepted;
     var r = &run.repair;
     var positions: work_vector(u32) = default;
-    defer work_vector_dispose(&positions);
+    defer positions.dispose();
     foreach (var &edit in &r.edits.entries) {
         var kind = h.rows.data[edit.id-1].kind;
         if (kind == TemporalOpcode.Write || kind == TemporalOpcode.Print)
@@ -1472,7 +1470,7 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
         foreach (var &allocation in &run.literal_heap.allocations) {
             var address = convert(usize, allocation.key);
             var birth = opcode_allocation_at(h, address, h.rows.length+1, &r.edits);
-            if birth == 0 || !work_vector_push(&h.live, h.budget, init(TemporalAllocation){
+            if birth == 0 || !h.live.push(h.budget, init(TemporalAllocation){
                 start: address, size: convert(usize, allocation.value), birth: birth}) {
                 graph_stop(graph, "Cannot retain live temporal allocation", 0); return;
             }
@@ -1483,7 +1481,7 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
                 graph_stop(graph, "Live temporal byte outside changed heap", 0); return;
             }
         }
-        if !work_vector_reserve(&machine.memory, machine.budget, run.literal_heap.heap) {
+        if !machine.memory.reserve(machine.budget, run.literal_heap.heap) {
             graph_stop(graph, "Cannot reserve changed literal memory", 0); return;
         }
     }
@@ -1513,7 +1511,7 @@ fn graph_open_literal_layout(graph: ExecutionGraphTemporal*, position: usize): u
     var heap = &run.literal_heap;
     heap.budget = run.history.budget;
     heap.heap = InterpreterStackBytes;
-    for (var i: usize = 1; i < position; i++) {
+    for (var i: usize = 1 .. position) {
         var id = opcode_at(&run.history, i);
         var row = &run.history.rows.data[id-1];
         run.repair.inspected++;
@@ -1543,7 +1541,7 @@ fn graph_insert_literal(run: GraphTemporalRun*, use: usize): u8* {
         if id == 0 { return b.error; }
         h.rows.data[id-1].detail = i;
         h.rows.data[id-1].allocation = birth;
-        if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(id)), ..default}) {
+        if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(id)), ..default}) {
             return "Cannot reserve literal byte producers";
         }
     }
@@ -1726,10 +1724,8 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
                 if toggle && (row.kind == TemporalOpcode.Store || row.kind == TemporalOpcode.ArgumentStore) { error = opcode_toggle_store(h, r, i+1, false); }
                 if toggle && row.kind == TemporalOpcode.TransferByte { error = opcode_retire_copy_lane(h, r, i+1); }
                 if toggle && (opcode_flags(r,i+1) & OpcodePackedControl) == 0 && (row.kind == TemporalOpcode.Guard || loop_header) { error = opcode_change_arm(h, r, i+1, false, false); }
-            } else {
-                if toggle || (opcode_flags(r,i+1) & OpcodeMemoryDirty) == 0 || !opcode_reuse_memory_inputs(h, r, i+1, &run.input, &error) {
-                    error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
-                }
+            } else if toggle || (opcode_flags(r,i+1) & OpcodeMemoryDirty) == 0 || !opcode_reuse_memory_inputs(h, r, i+1, &run.input, &error) {
+                error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
             }
             if error != null { graph_stop(graph, error, h.rows.data[i].node == null ? 0 : sem_get(h.rows.data[i].node).start); }
             if graph.machine.failed { return; }
@@ -1815,7 +1811,7 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
             prior.writes = default; run.borrowed_writes = false;
             run.trace_writes = prior.trace_writes; prior.trace_writes = default;
             run.trace_writes_indexed = prior.trace_writes_indexed;
-        } else { work_vector_dispose(&graph.spare_output); }
+        } else { graph.spare_output.dispose(); }
         if run.borrowed_output { prior.output = default; run.borrowed_output = false; }
         var stable_rows = run.history.rows.length == 0;
         if run.history.rows.length == 0 { run.history = prior.history; prior.history = default; }
@@ -1825,9 +1821,9 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
         if !stable_rows { opcode_trim_recording(&run.history); }
         if run.literal_heap.heap != 0 {
             var machine = graph.machine;
-            work_vector_dispose(&machine.allocations);
-            work_vector_dispose(&machine.free_blocks);
-            work_vector_dispose(&machine.strings);
+            machine.allocations.dispose();
+            machine.free_blocks.dispose();
+            machine.strings.dispose();
             machine.allocations = run.literal_heap.allocations;
             machine.free_blocks = run.literal_heap.free_blocks;
             machine.strings = run.literal_heap.strings;
@@ -1855,10 +1851,10 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
                 var binding = &run.history.writer_samples.bindings.data[change.id-1];
                 *binding = (*binding & ~convert(usize,1)) | convert(usize,change.value);
             }
-            work_vector_dispose(&moved.sample_activity.entries);
-            work_vector_dispose(&moved.sample_activity.buckets);
-            work_vector_dispose(&moved.predecessors.entries);
-            work_vector_dispose(&moved.predecessors.buckets);
+            moved.sample_activity.entries.dispose();
+            moved.sample_activity.buckets.dispose();
+            moved.predecessors.entries.dispose();
+            moved.predecessors.buckets.dispose();
             moved.opened = false;
             moved.dense = false;
         }
@@ -1875,14 +1871,14 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
         foreach (var &edit in &run.repair.previous_effects.entries) {
             run.history.rows.data[edit.id-1].previous_effect = convert(usize,edit.value);
         }
-        work_vector_dispose(&run.repair.previous_effects.entries);
-        work_vector_dispose(&run.repair.previous_effects.buckets);
+        run.repair.previous_effects.entries.dispose();
+        run.repair.previous_effects.buckets.dispose();
         foreach (var &edit in &run.repair.call_ordinals.entries) {
             run.history.rows.data[edit.id-1].detail = convert(usize,edit.value);
         }
-        work_vector_dispose(&run.repair.call_ordinals.entries);
-        work_vector_dispose(&run.repair.call_ordinals.buckets);
-        work_vector_dispose(&run.repair.ready);
+        run.repair.call_ordinals.entries.dispose();
+        run.repair.call_ordinals.buckets.dispose();
+        run.repair.ready.dispose();
         if edits.entries.length != 0 {
             if !same_reads { foreach (var id in &run.history.input) {
                 var lane = &run.history.rows.data[id-1];
@@ -1908,10 +1904,10 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
                 if relocated { run.history.memory.length = retained; }
             }
         }
-        work_vector_dispose(&moved.heads.entries);
-        work_vector_dispose(&moved.heads.buckets);
-        work_vector_dispose(&edits.entries);
-        work_vector_dispose(&edits.buckets);
+        moved.heads.entries.dispose();
+        moved.heads.buckets.dispose();
+        edits.entries.dispose();
+        edits.buckets.dispose();
     }
     graph.machine.entry_result = run.result;
     graph.machine.output_bytes = run.output.length;

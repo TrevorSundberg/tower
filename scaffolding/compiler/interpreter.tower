@@ -55,7 +55,7 @@ fn ix_value_input(m: IMExecution*, n: FoundationNode*, consumed: bool): void* {
         foreach (var query in &m.context.capture_reads) {
             if query == input.capture_query { return producer; }
         }
-        var error = work_vector_push_result(&m.context.capture_reads, m.state.budget, input.capture_query);
+        var error = m.context.capture_reads.push_result(m.state.budget, input.capture_query);
         if error != WorkBudgetError.None {
             if m.state.storage_error == WorkBudgetError.None { m.state.storage_error = error; }
             ix_fail(m, "Cannot retain compile-time input observation", n.start);
@@ -587,9 +587,7 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 
             im_map_set(m.state, &m.context.heap_extents, at, convert(u64, count));
             return at;
         }
-    } else {
-        if convert(u64, count) <= previous { return at; }
-    }
+    } else if convert(u64, count) <= previous { return at; }
     var result = ix_allocate(m, count);
     if result == 0 {
         return 0;
@@ -660,7 +658,7 @@ fn ix_staged_append(m: IMExecution*, declaration: void*, storage: IMStagedStorag
     var copied: IMStagedCopy = { declaration: declaration, address: address, bytes: convert(u64, storage.bytes) };
     if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, needed))
         || !im_storage_result(m.state, work_vector_reserve_result(states, m.state.budget, needed))
-        || !im_storage_result(m.state, work_vector_push_result(&m.context.staged, m.state.budget, copied))
+        || !im_storage_result(m.state, m.context.staged.push_result(m.state.budget, copied))
         || !im_map_set(m.state, &m.context.staged_index, im_key(declaration), address)
         || !im_allocations_set(m.state, address, convert(u64, storage.bytes)) {
         ix_fail(m, "Cannot copy storage relocated by another stage", offset);
@@ -696,7 +694,7 @@ fn ix_staged_pointer(m: IMExecution*, declaration: void*, offset: usize): u64 {
     var value = copied + staged.offset;
     var size = ix_pointer_bytes(m);
     var bytes: u8[8];
-    for (var b: usize = 0; b < size; b++) { bytes[b] = im_byte(value >> convert(u64, b * 8)); }
+    for (var b: usize = 0 .. size) { bytes[b] = im_byte(value >> convert(u64, b * 8)); }
     var slot: IMStagedStorage = { data: &bytes[0], bytes: size, ..default };
     if !ix_staged_append(m, declaration, &slot, offset) { return 0; }
     address = im_map_get(&m.context.staged_index, im_key(declaration), &found);
@@ -716,7 +714,7 @@ fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
     for (var i = first; i < m.context.staged.length; i++) {
         var object = ix_staged_object(m, m.context.staged.data[i].declaration, offset);
         if object == null { return 0; }
-        for (var k: usize = 0; k < object.slot_count; k++) {
+        for (var k: usize = 0 .. object.slot_count) {
             var target = object.slots[k].target;
             if target == null { continue; }
             im_map_get(&m.context.staged_index, im_key(target), &found);
@@ -729,7 +727,7 @@ fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
         var copied = m.context.staged.data[i];
         var object = ix_staged(m, copied.declaration);
         var base = convert(usize, copied.address) - InterpreterHeapBytes;
-        for (var k: usize = 0; k < object.slot_count; k++) {
+        for (var k: usize = 0 .. object.slot_count) {
             var slot = &object.slots[k];
             var value: u64 = 0;
             if slot.target != null {
@@ -741,7 +739,7 @@ fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
                 value = ix_type_reference(m, &slot.type, offset);
             }
             if !ix_ok(m) { return 0; }
-            for (var b: usize = 0; b < slot.size; b++) {
+            for (var b: usize = 0 .. slot.size) {
                 m.context.literal_bytes.data[base + slot.offset + b] = im_byte(value >> convert(u64, b * 8));
             }
             fill(m.context.literal_states.data + base + slot.offset, IMByteReference, slot.size);
@@ -756,7 +754,7 @@ fn ix_syntax_remember(m: IMExecution*, identity: u64, located: SyntaxCaptureEnti
     if found { return true; }
     var slot = convert(u64, m.context.syntax_entities.length);
     var pair: IMEntry = { key: convert(u64, bits(usize, located.entity)), value: convert(u64, bits(usize, located.root)) };
-    var result = work_vector_push_result(&m.context.syntax_entities, m.state.budget, pair);
+    var result = m.context.syntax_entities.push_result(m.state.budget, pair);
     if result != WorkBudgetError.None || !im_map_set(m.state, &m.context.syntax_index, identity, slot) {
         if m.state.storage_error == WorkBudgetError.None && result != WorkBudgetError.None { m.state.storage_error = result; }
         ix_fail(m, "Cannot record captured syntax for this evaluation", 0);
@@ -788,7 +786,7 @@ fn ix_fail_named(m: IMExecution*, prefix: u8*, name: u8*, suffix: u8*, offset: u
         text[length] = prefix[i];
         length++;
     }
-    for (var i: usize = 0; name[i] != 0 && name[i] != *" " && length < countof(text) - 4; i++) {
+    for (var i: usize = 0; name[i] != 0 && name[i] != b' ' && length < countof(text) - 4; i++) {
         text[length] = name[i];
         length++;
     }
@@ -970,7 +968,7 @@ fn ix_input_storage(m: IMExecution*, n: FoundationNode*, producer: void*, offset
     // Padding has no public value. Initialize this private copy so ordinary
     // aggregate copy operations can read its full target-layout extent.
     fill(target, 0, bytes);
-    for(var index: usize = 0; index < input.projection_count; index++) {
+    for (var index: usize = 0 .. input.projection_count) {
         var leaf = &input.projections[index];
         if leaf.subject == null { continue; }
         var count = im_type_size(&leaf.type);
@@ -996,7 +994,7 @@ fn ix_input_storage(m: IMExecution*, n: FoundationNode*, producer: void*, offset
         if !ix_ok(m) { return 0; }
     }
     var storage: IMValueStorage = { producer: producer, address: base, bytes: bytes, frame: m.state.frame_count };
-    var result = work_vector_push_result(&m.context.input_storage, m.state.budget, storage);
+    var result = m.context.input_storage.push_result(m.state.budget, storage);
     if result != WorkBudgetError.None {
         if m.state.storage_error == WorkBudgetError.None { m.state.storage_error = result; }
         ix_fail(m, "Cannot retain private compile-time input storage", offset);
@@ -1232,10 +1230,8 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
     if n.kind == KConvert {
         var input = im_cached_node(m.state, n.value);
         result = ix_convert_value(m, a, &input.type, &n.type, offset);
-    } else {
-        if n.kind == KBinary {
-            result = ix_binary(m, n, a, offset);
-        }
+    } else if n.kind == KBinary {
+        result = ix_binary(m, n, a, offset);
     }
     return result &im_type_mask(&n.type);
 }
@@ -1259,7 +1255,7 @@ fn ix_construct_type(m: IMExecution*, node: void*, n: FoundationNode*, offset: u
         }
         var owner = request.owner;
         var sequence = request.sequence + 1;
-        work_vector_dispose(&request.error);
+        request.error.dispose();
         *request = { owner: owner, subject: node, sequence: sequence, kind: n.op, budget: m.state.budget, ..default };
         if n.left != null { request.first = ix_read(m, n.left, offset); }
         if n.right != null { request.second = ix_read(m, n.right, offset); }
@@ -1285,7 +1281,7 @@ fn ix_construct_type(m: IMExecution*, node: void*, n: FoundationNode*, offset: u
                 m.state.failed = true;
                 m.state.done = true;
                 m.state.error_offset = offset;
-                work_vector_move(&m.context.error, &request.error);
+                m.context.error.move(&request.error);
             }
         }
         return 0;
@@ -1612,24 +1608,24 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
         history.rows.data[id-1].called = binding;
         if !work_vector_push(&history.call_order,history.budget,convert(u32,id)) { history.failed = true; }
         if n.value != null { opcode_arg(history, id, im_producer(m.state, n.value, false)); }
-        if !work_vector_push(&history.calls, history.budget, id) { history.failed = true; }
+        if !history.calls.push(history.budget, id) { history.failed = true; }
     }
     var base: usize = 0;
     {
         var small_args: InterpreterInlineArgumentStorage;
         var args = &small_args[0];
-        var heap_args = n.items.length > sizeof(decltype(small_args)) / sizeof(u64);
+        var heap_args = n.items.length > countof(small_args);
         var arguments: work_vector(u64);
         if heap_args {
             arguments = default;
-            if !im_storage_result(m.state, work_vector_reserve_result(&arguments, m.state.budget, n.items.length)) {
+            if !im_storage_result(m.state, arguments.reserve_result(m.state.budget, n.items.length)) {
                 ix_fail(m, "Cannot allocate interpreter call arguments", offset);
                 return;
             }
             args = arguments.data;
         }
         defer {
-            if heap_args { work_vector_dispose(&arguments); }
+            if heap_args { arguments.dispose(); }
         }
         var i: usize = 0;
         loop {
@@ -1799,20 +1795,18 @@ export fn interpreter_format_scalar(value: u64, type: FoundationType*, pointer_b
         text[0] = 48;
         text[1] = 120;
         length = 2 + hex_unsigned(text + 2, value, pointer_bytes * 2);
-    } else {
-        if semantic_float(type) {
-            length = float_text(value, semantic_width(type), &text[0]);
-        } else { if type.scalar == SBool {
-            if value != 0 {
-                copy(&text[0], "true", 4);
-                length = 4;
-            } else {
-                copy(&text[0], "false", 5);
-                length = 5;
-            }
+    } else if semantic_float(type) {
+        length = float_text(value, semantic_width(type), &text[0]);
+    } else { if type.scalar == SBool {
+        if value != 0 {
+            copy(&text[0], "true", 4);
+            length = 4;
         } else {
-            length = decimal_integer_bits(text, value, semantic_width(type), im_type_signed(type));
+            copy(&text[0], "false", 5);
+            length = 5;
         }
+    } else {
+        length = decimal_integer_bits(text, value, semantic_width(type), im_type_signed(type));
     }
     }
     text[length] = 10;
@@ -1926,133 +1920,129 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                         target = task.node;
                     }
                     ix_queue(m, target, 3, offset);
-                } else {
-                    if unary {
-                        ix_queue(m, n.value, 2, offset);
+                } else if unary {
+                    ix_queue(m, n.value, 2, offset);
+                }
+                else {
+                    if n.kind == KFree {
+                        ix_queue(m, n.left, 2, offset);
                     }
                     else {
-                        if n.kind == KFree {
+                        if memory {
+                            ix_queue(m, n.value, 2, offset);
+                            ix_queue(m, n.right, 2, offset);
                             ix_queue(m, n.left, 2, offset);
                         }
                         else {
-                            if memory {
-                                ix_queue(m, n.value, 2, offset);
-                                ix_queue(m, n.right, 2, offset);
-                                ix_queue(m, n.left, 2, offset);
-                            }
-                            else {
-                                ix_queue(m, task.node, 2, offset);
-                            }
+                            ix_queue(m, task.node, 2, offset);
                         }
                     }
                 }
                 continue;
             }
+        } else if task.phase == 2 {
+            var found = false;
+            im_values_get(m.state, im_key(task.node), &found);
+            if found {
+                continue;
+            }
+            ix_queue(m, task.node, InterpreterFinishValuePhase, offset);
+            if n.kind == KCall {
+                var i = n.items.length;
+                loop {
+                    if i == 0 {
+                        break;
+                    }
+                    i--;
+                    ix_queue(m, n.items.data[i], 2, offset);
+                }
+                ix_queue(m, n.value, 2, offset);
+            } else {
+                if n.kind == KAddress {
+                    ix_queue(m, n.value, 3, offset);
+                }
+                else {
+                    var place = n.kind == KField;
+                    var test = n.kind == KIndex;
+                    place = im_or(place, test);
+                    if n.kind == KOperand {
+                        if !n.constant {
+                            place = true;
+                        }
+                    }
+                    if place {
+                        ix_queue(m, task.node, 3, offset);
+                    }
+                    else {
+                        ix_queue(m, n.value, 2, offset);
+                        ix_queue(m, n.right, 2, offset);
+                        ix_queue(m, n.left, 2, offset);
+                    }
+                }
+            }
+            continue;
         } else {
-            if task.phase == 2 {
+            if task.phase == 3 {
                 var found = false;
-                im_values_get(m.state, im_key(task.node), &found);
+                im_addresses_get(m.state, im_key(task.node), &found);
                 if found {
                     continue;
                 }
-                ix_queue(m, task.node, InterpreterFinishValuePhase, offset);
-                if n.kind == KCall {
-                    var i = n.items.length;
-                    loop {
-                        if i == 0 {
-                            break;
-                        }
-                        i--;
-                        ix_queue(m, n.items.data[i], 2, offset);
-                    }
+                ix_queue(m, task.node, InterpreterFinishAddressPhase, offset);
+                if n.kind == KLoad {
                     ix_queue(m, n.value, 2, offset);
-                } else {
-                    if n.kind == KAddress {
-                        ix_queue(m, n.value, 3, offset);
-                    }
-                    else {
-                        var place = n.kind == KField;
-                        var test = n.kind == KIndex;
-                        place = im_or(place, test);
-                        if n.kind == KOperand {
-                            if !n.constant {
-                                place = true;
-                            }
-                        }
-                        if place {
-                            ix_queue(m, task.node, 3, offset);
-                        }
-                        else {
-                            ix_queue(m, n.value, 2, offset);
+                }
+                else {
+                    var place = n.kind == KField;
+                    var test = n.kind == KIndex;
+                    place = im_or(place, test);
+                    if place {
+                        if n.kind == KIndex {
                             ix_queue(m, n.right, 2, offset);
-                            ix_queue(m, n.left, 2, offset);
                         }
+                        var phase: usize = 3;
+                        if n.indirect {
+                            phase = 2;
+                        }
+                        ix_queue(m, n.left, phase, offset);
                     }
                 }
                 continue;
             } else {
-                if task.phase == 3 {
-                    var found = false;
-                    im_addresses_get(m.state, im_key(task.node), &found);
-                    if found {
-                        continue;
-                    }
-                    ix_queue(m, task.node, InterpreterFinishAddressPhase, offset);
-                    if n.kind == KLoad {
-                        ix_queue(m, n.value, 2, offset);
-                    }
-                    else {
-                        var place = n.kind == KField;
-                        var test = n.kind == KIndex;
-                        place = im_or(place, test);
-                        if place {
-                            if n.kind == KIndex {
-                                ix_queue(m, n.right, 2, offset);
-                            }
-                            var phase: usize = 3;
-                            if n.indirect {
-                                phase = 2;
-                            }
-                            ix_queue(m, n.left, phase, offset);
-                        }
+                if task.phase == InterpreterFinishAddressPhase {
+                    var address = ix_address(m, task.node, task.offset);
+                    if m.state.opcodes != null && ix_ok(m) { im_record_address(m.state, task.node, n, address); }
+                    if ix_ok(m) && !im_addresses_set(m.state, im_key(task.node), address) {
+                        ix_fail(m, "Cannot allocate interpreter address storage", task.offset);
                     }
                     continue;
                 } else {
-                    if task.phase == InterpreterFinishAddressPhase {
-                        var address = ix_address(m, task.node, task.offset);
-                        if m.state.opcodes != null && ix_ok(m) { im_record_address(m.state, task.node, n, address); }
-                        if ix_ok(m) && !im_addresses_set(m.state, im_key(task.node), address) {
-                            ix_fail(m, "Cannot allocate interpreter address storage", task.offset);
+                    if task.phase == InterpreterFinishValuePhase {
+                        if n.kind == KCall {
+                            ix_call(m, task.node, task.offset, &task);
+                            if m.context != null && m.context.waiting_function {
+                                // Callee and arguments are already cached. Resume
+                                // this finish task, never their effects or statements.
+                                if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
+                                m.state.steps--;
+                                break;
+                            }
+                        }
+                        else {
+                            // Value tasks already checked this node's cache before scheduling
+                            // FinishValue; completing its children cannot evaluate the parent.
+                            var result = ix_evaluate_uncached(m, task.node, n, task.offset);
+                            if m.state.opcodes != null && ix_ok(m) { im_record_value(m.state, task.node, n, result); }
+                            if m.context != null && m.context.waiting_type {
+                                if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
+                                m.state.steps--;
+                                break;
+                            }
+                            if ix_ok(m) && !im_values_set(m.state, im_key(task.node), result) {
+                                ix_fail(m, "Cannot allocate interpreter value storage", task.offset);
+                            }
                         }
                         continue;
-                    } else {
-                        if task.phase == InterpreterFinishValuePhase {
-                            if n.kind == KCall {
-                                ix_call(m, task.node, task.offset, &task);
-                                if m.context != null && m.context.waiting_function {
-                                    // Callee and arguments are already cached. Resume
-                                    // this finish task, never their effects or statements.
-                                    if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
-                                    m.state.steps--;
-                                    break;
-                                }
-                            }
-                            else {
-                                // Value tasks already checked this node's cache before scheduling
-                                // FinishValue; completing its children cannot evaluate the parent.
-                                var result = ix_evaluate_uncached(m, task.node, n, task.offset);
-                                if m.state.opcodes != null && ix_ok(m) { im_record_value(m.state, task.node, n, result); }
-                                if m.context != null && m.context.waiting_type {
-                                    if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
-                                    m.state.steps--;
-                                    break;
-                                }
-                                if ix_ok(m) && !im_values_set(m.state, im_key(task.node), result) {
-                                    ix_fail(m, "Cannot allocate interpreter value storage", task.offset);
-                                }
-                            }
-                            continue;
-                        }
                     }
                 }
             }
@@ -2140,10 +2130,8 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
         if m.state.opcodes != null { m.state.opcodes.control = m.state.opcodes.last_control; }
         if condition != 0 {
             ix_enter(m, n.body);
-        } else {
-            if n.otherwise != null {
-                ix_enter(m, n.otherwise);
-            }
+        } else if n.otherwise != null {
+            ix_enter(m, n.otherwise);
         }
         return;
     }
@@ -2347,22 +2335,22 @@ export fn interpreter_invocation_append(invocation: IMInvocation*, text: u8*, co
 
 export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     interpreter_storage_dispose(&invocation.state);
-    work_vector_dispose(&invocation.context.error);
-    work_vector_dispose(&invocation.context.output);
-    work_vector_dispose(&invocation.context.initialized);
-    work_vector_dispose(&invocation.context.heap_bytes);
-    work_vector_dispose(&invocation.context.heap_initialized);
-    work_vector_dispose(&invocation.context.heap_extents);
-    work_vector_dispose(&invocation.context.heap_types);
-    work_vector_dispose(&invocation.context.literal_bytes);
-    work_vector_dispose(&invocation.context.type_construction.error);
-    work_vector_dispose(&invocation.context.input_storage);
-    work_vector_dispose(&invocation.context.capture_reads);
-    work_vector_dispose(&invocation.context.syntax_index);
-    work_vector_dispose(&invocation.context.syntax_entities);
-    work_vector_dispose(&invocation.context.staged);
-    work_vector_dispose(&invocation.context.staged_index);
-    work_vector_dispose(&invocation.context.literal_states);
+    invocation.context.error.dispose();
+    invocation.context.output.dispose();
+    invocation.context.initialized.dispose();
+    invocation.context.heap_bytes.dispose();
+    invocation.context.heap_initialized.dispose();
+    invocation.context.heap_extents.dispose();
+    invocation.context.heap_types.dispose();
+    invocation.context.literal_bytes.dispose();
+    invocation.context.type_construction.error.dispose();
+    invocation.context.input_storage.dispose();
+    invocation.context.capture_reads.dispose();
+    invocation.context.syntax_index.dispose();
+    invocation.context.syntax_entities.dispose();
+    invocation.context.staged.dispose();
+    invocation.context.staged_index.dispose();
+    invocation.context.literal_states.dispose();
     *invocation = default;
 }
 

@@ -718,7 +718,7 @@ fn fm_statement(f: FMState*, node: void*, breaks: work_vector(usize)*, continue_
         foreach(var & local_break in &local_breaks) {
             fm_patch(f, *local_break, 2, f.words.length);
         }
-        work_vector_dispose(&local_breaks);
+        local_breaks.dispose();
         return;
     }
     if n.kind == KBreak {
@@ -799,7 +799,7 @@ fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: F
     }
     for(var i: usize = 0; i < f.jumps.length && fm_build_ok(f); i++) {
         var found = false;
-        for(var j: usize = 0; j < f.labels.length; j++) {
+        for (var j: usize = 0 .. f.labels.length) {
             if f.labels.data[j].key == f.jumps.data[i].key {
                 fm_patch(f, convert(usize, f.jumps.data[i].value), 2, convert(usize, f.labels.data[j].value));
                 found = true;
@@ -814,10 +814,10 @@ fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: F
         *failure = { kind: f.error, message: f.error_message, offset: f.error_offset };
         return null;
     }
-    work_vector_dispose(&f.labels);
-    work_vector_dispose(&f.jumps);
-    work_vector_dispose(&f.locals);
-    work_vector_dispose(&f.escaped);
+    f.labels.dispose();
+    f.jumps.dispose();
+    f.locals.dispose();
+    f.escaped.dispose();
     published = true;
     return f;
 }
@@ -825,7 +825,7 @@ fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: F
 fn fm_start(m: IMState*, f: FMState*, run: FMActivation*): bool {
     run.base = im_base(m);
     run.register_count = f.functions.data[0].registers;
-    var result = work_vector_reserve_result(&run.registers, m.budget, run.register_count);
+    var result = run.registers.reserve_result(m.budget, run.register_count);
     if result != WorkBudgetError.None {
         fm_fail(m, { kind: result, message: "Cannot allocate Fast interpreter execution storage", offset: f.current_offset });
         return false;
@@ -834,7 +834,7 @@ fn fm_start(m: IMState*, f: FMState*, run: FMActivation*): bool {
     // A function entry already has its arguments in the graph frame. Move
     // register-resident parameters before retiring that frame.
     var entry = &f.functions.data[0];
-    for(var i: usize = 0; i < entry.parameter_count; i++) {
+    for (var i: usize = 0 .. entry.parameter_count) {
         var parameter = &f.parameters.data[entry.parameters + i];
         if parameter.register_slot != 0 {
             run.registers.data[parameter.register_slot - 1] = im_load_size(m,
@@ -847,11 +847,11 @@ fn fm_start(m: IMState*, f: FMState*, run: FMActivation*): bool {
     // Release graph scheduling storage only after the complete cache is ready.
     im_frame_pop(m);
     var graph_frame = &m.frames.data[0];
-    work_vector_dispose(&graph_frame.tasks);
-    work_vector_dispose(&graph_frame.values);
-    work_vector_dispose(&graph_frame.addresses);
-    work_vector_dispose(&m.frames);
-    work_vector_dispose(&m.node_cache);
+    graph_frame.tasks.dispose();
+    graph_frame.values.dispose();
+    graph_frame.addresses.dispose();
+    m.frames.dispose();
+    m.node_cache.dispose();
     return true;
 }
 
@@ -878,9 +878,7 @@ export fn fast_interpreter_create_recording(m: IMState*, prepared: FMState*): FM
         f.activation = prepared.activation;
         prepared.activation = default;
         fast_interpreter_dispose(prepared);
-    } else {
-        if !fm_start(m, f, &f.activation) { fast_interpreter_dispose(f); return null; }
-    }
+    } else if !fm_start(m, f, &f.activation) { fast_interpreter_dispose(f); return null; }
     m.graph.backend = bits(void*, f);
     m.graph.scalar = fm_repair_scalar;
     return f;
@@ -890,29 +888,29 @@ export fn fast_interpreter_create_recording(m: IMState*, prepared: FMState*): FM
 // with a fresh activation and imports parameters from its own Graph frame.
 export fn fast_interpreter_invoke(m: IMState*, prepared: FMState*, fuel: usize): void {
     var run: FMActivation = default;
-    defer { work_vector_dispose(&run.registers); work_vector_dispose(&run.frames); }
+    defer { run.registers.dispose(); run.frames.dispose(); }
     if !m.failed && fm_start(m, prepared, &run) { fm_step(m, prepared, &run, fuel); }
 }
 export fn fast_interpreter_dispose(f: FMState*): void {
-    if f.recording != null { work_vector_dispose(&f.recording.sites); work_vector_dispose(&f.recording.producers);
-        work_vector_dispose(&f.recording.joins); work_vector_dispose(&f.recording.guards);
-        work_vector_dispose(&f.recording.merge_slots); work_vector_dispose(&f.recording.call_counts); }
-    work_vector_dispose(&f.escaped);
-    work_vector_dispose(&f.labels);
-    work_vector_dispose(&f.jumps);
-    work_vector_dispose(&f.locals);
-    work_vector_dispose(&f.words);
-    work_vector_dispose(&f.constants);
+    if f.recording != null { f.recording.sites.dispose(); f.recording.producers.dispose();
+        f.recording.joins.dispose(); f.recording.guards.dispose();
+        f.recording.merge_slots.dispose(); f.recording.call_counts.dispose(); }
+    f.escaped.dispose();
+    f.labels.dispose();
+    f.jumps.dispose();
+    f.locals.dispose();
+    f.words.dispose();
+    f.constants.dispose();
     type_object_index_dispose(&f.type_values);
-    work_vector_dispose(&f.functions);
-    work_vector_dispose(&f.function_indices);
-    work_vector_dispose(&f.parameters);
-    work_vector_dispose(&f.types);
-    work_vector_dispose(&f.conversions);
-    work_vector_dispose(&f.strings);
-    work_vector_dispose(&f.sources);
-    work_vector_dispose(&f.activation.registers);
-    work_vector_dispose(&f.activation.frames);
+    f.functions.dispose();
+    f.function_indices.dispose();
+    f.parameters.dispose();
+    f.types.dispose();
+    f.conversions.dispose();
+    f.strings.dispose();
+    f.sources.dispose();
+    f.activation.registers.dispose();
+    f.activation.frames.dispose();
     var storage = f.storage;
     work_buffer_dispose(&storage);
 }
@@ -1243,7 +1241,7 @@ fn fm_call(m: IMState*, f: FMState*, run: FMActivation*, dest: usize, index: usi
     if depth == 0 || register_base < run.register_base || needed < register_base {
         admission = WorkBudgetError.Invalid;
     } else { if depth > run.frames.capacity {
-        admission = work_vector_reserve_result(&run.frames, f.budget, depth);
+        admission = run.frames.reserve_result(f.budget, depth);
     } }
     if admission != WorkBudgetError.None {
         im_storage_result(m, admission);
@@ -1251,7 +1249,7 @@ fn fm_call(m: IMState*, f: FMState*, run: FMActivation*, dest: usize, index: usi
         return;
     }
     if needed > run.registers.capacity {
-        admission = work_vector_reserve_result(&run.registers, f.budget, needed);
+        admission = run.registers.reserve_result(f.budget, needed);
         if admission != WorkBudgetError.None {
             im_storage_result(m, admission);
             im_fail(m, "Cannot allocate Fast interpreter registers", offset);
@@ -1452,7 +1450,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
                 row = opcode_row(h, TemporalOpcode.Control, site, 0, ordinal);
                 if !h.failed { h.rows.data[row-1].called = function.node; }
                 if !h.failed && !work_vector_push(&h.call_order,h.budget,convert(u32,row)) { h.failed = true; }
-                if !work_vector_push(&h.calls, h.budget, row) { h.failed = true; }
+                if !h.calls.push(h.budget, row) { h.failed = true; }
             }
         }
         if op == FMReturn {
@@ -1499,7 +1497,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
             if function.external { row = h.last_result; recording.producers.data[caller+i.a] = row; }
             else {
                 var prefix: usize = 0;
-                for (var p: usize = 0; p < function.parameter_count; p++) {
+                for (var p: usize = 0 .. function.parameter_count) {
                     var param = &f.parameters.data[function.parameters+p];
                     if param.register_slot != 0 || param.offset != prefix { break; }
                     prefix += param.size;
@@ -1558,7 +1556,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
                     returned = opcode_row(h,TemporalOpcode.ReturnJoin,site,h.rows.data[row-1].value,0);
                     opcode_arg(h,returned,row);
                 }
-                work_vector_dispose(&recording.call_counts);
+                recording.call_counts.dispose();
             }
         }
         if function == null && op != FMReturn && row == 0 {

@@ -25,7 +25,7 @@ fn opcode_call_slot(h: TemporalOpcodeHistory*, id: usize): usize {
 fn opcode_freeze_calls(h: TemporalOpcodeHistory*): bool {
     var order = &h.call_order;
     if order.length < 2 { return true; }
-    var scratch: work_vector(u32) = default; defer work_vector_dispose(&scratch);
+    var scratch: work_vector(u32) = default; defer scratch.dispose();
     if !work_vector_reserve(&scratch,h.budget,order.length) { return false; }
     scratch.length = order.length;
     for (var width: usize = 1; width < order.length; width *= 2) {

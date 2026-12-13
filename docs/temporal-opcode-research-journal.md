@@ -222688,3 +222688,36 @@ interpreter_opcodes, temporal_control_ranges and temporal_opcode_memory, in
 134 compiles. As before, each kept removal leaves the smallest unit
 containing the file with identical normalized Foundation. Most interpreter
 conversions narrow or feed an untyped context, so they stay.
+
+### Adopting published forms in the last compiler files
+
+Implemented on 2026-12-13, as the eleventh batch of plan step 6. It covers
+the ten files the ninth batch held back:
+
+- the Temporal worker's execution_graph_temporal, fast_interpreter,
+  interpreter, temporal_call_order, temporal_opcode_types,
+  temporal_opcodes, temporal_opcode_repair and checked_control_flow;
+- fast_packed_arm;
+- semantic_expression_lowering.
+
+None had changed in the 4 to 23 hours before the batch. It rewrites:
+
+- 197 method calls;
+- 40 range `for` loops;
+- 10 `else if`;
+- 1 `countof`;
+- 1 `b'x'`;
+- 1 `match`, in temporal_opcode_repair.
+
+Every file in scaffolding/compiler has now been through the adoption tools.
+
+Evidence: every compiler unit compiles to Foundation before and after.
+Ignoring indentation (flattened `else if` and range `for` shift nesting),
+the differences are the `match` lowering of that one chain in the driver
+units, plus `countof` folding and a byte constant in the interpreter units.
+
+The audit's counts for range `for` (3,060), countof (608) and `b'x'` (550)
+include tests, tools, host and the draw project. Plan step 6 covers compiler
+code, and the owner's rule against repository-wide mechanical sweeps keeps
+it there. The cleanup-clause pairs (1,926) have no target since the clause
+was removed.

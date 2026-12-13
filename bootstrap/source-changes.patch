@@ -1,128 +1,1651 @@
-diff --git a/scaffolding/compiler/fast_register_definitions.tower b/scaffolding/compiler/fast_register_definitions.tower
-index c68601967b2a4c4288b5315545ca50a3f59c40e1..9acba4eda623a31183f145438423150f73c48668 100644
---- a/scaffolding/compiler/fast_register_definitions.tower
-+++ b/scaffolding/compiler/fast_register_definitions.tower
-@@ -70,7 +70,7 @@ fn fm_split_definitions(h: TemporalOpcodeHistory*, parent_id: u32, at: usize, le
-         copy(&fm_links(tree,right.links).pages[0],&fm_links(tree,left.links).pages[mid+1],
-             (convert(usize,right.count)+1)*sizeof(u32));
+diff --git a/scaffolding/compiler/checked_control_flow.tower b/scaffolding/compiler/checked_control_flow.tower
+index 8fcc8705ca352af4f0793465ead04a8fd8b1fe9b..0316c026ae027469853e763a7ba257a5d38ca44c 100644
+--- a/scaffolding/compiler/checked_control_flow.tower
++++ b/scaffolding/compiler/checked_control_flow.tower
+@@ -10,8 +10,8 @@ import .library.work_budget_types;
+ extern fn sem_get(node: void*): FoundationNode*;
+ 
+ export fn checked_flow_close(index: CheckedFlowIndex*): void {
+-    foreach (var &function in &index.functions) { work_vector_dispose(&function.sites); }
+-    work_vector_dispose(&index.functions);
++    foreach (var &function in &index.functions) { function.sites.dispose(); }
++    index.functions.dispose();
+ }
+ 
+ // The loop recorder binds a sole return to the specific iteration that
+@@ -62,7 +62,7 @@ fn checked_flow_block(b: CheckedFlowBuilder*, node: void*, next: usize, back: us
+ export fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize {
+     if h.checked == null || node == null { return 0; }
+     var functions = &h.checked.functions;
+-    for (var i: usize = 0; i < functions.length; i++) {
++    for (var i: usize = 0 .. functions.length) {
+         if functions.data[i].function == node { return functions.data[i].entry == 0 ? 0 : i+1; }
      }
--    left.count = convert(u32,mid);
-+    left.count = mid;
-     var links = fm_links(tree,parent.links);
-     for (var i = convert(usize,parent.count); i > at; i--) {
-         parent.ids[i] = parent.ids[i-1];
-@@ -105,7 +105,7 @@ fn fm_index_definition(f: FMState*, h: TemporalOpcodeHistory*, inspected: usize*
-         var at = fm_definition_offset(f,h,inspected,page,key);
-         if page.links == 0 {
-             for (var i = convert(usize,page.count); i > at; i--) { page.ids[i] = page.ids[i-1]; }
--            page.ids[at] = convert(u32,id); page.count++;
-+            page.ids[at] = id; page.count++;
+     var plan: CheckedFunctionFlow = {function:node,..default};
+@@ -75,7 +75,7 @@ export fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize {
+         var builder: CheckedFlowBuilder = {function:&plan,budget:h.budget,..default};
+         plan.entry = checked_flow_block(&builder,body,0,0,0);
+         var graph: ControlJoinGraph = default; defer control_join_close(&graph);
+-        var joins: work_vector(usize) = default; defer work_vector_dispose(&joins);
++        var joins: work_vector(usize) = default; defer joins.dispose();
+         var exit = plan.sites.length;
+         var ok = !builder.failed && control_join_open(&graph,h.budget,exit);
+         for (var i: usize = 0; ok && i < exit; i++) {
+@@ -99,18 +99,18 @@ export fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize {
+                 site.otherwise == 0 ? exit : site.otherwise-1);
+         }
+         if !ok || !control_join_solve(&graph,h.budget,&joins) {
+-            work_vector_dispose(&plan.sites); h.failed = true; return 0;
++            plan.sites.dispose(); h.failed = true; return 0;
+         }
+-        for (var i: usize = 0; i < exit; i++) {
++        for (var i: usize = 0 .. exit) {
+             plan.sites.data[i].join = joins.data[i] == exit ? 0 : joins.data[i]+1;
+         }
+     }
+-    if !work_vector_push(functions,h.budget,plan) { work_vector_dispose(&plan.sites); h.failed = true; return 0; }
++    if !work_vector_push(functions,h.budget,plan) { plan.sites.dispose(); h.failed = true; return 0; }
+     return plan.entry == 0 ? 0 : functions.length;
+ }
+ 
+ export fn checked_flow_site(flow: CheckedFunctionFlow*, node: void*): usize {
+-    for (var i: usize = 0; i < flow.sites.length; i++) {
++    for (var i: usize = 0 .. flow.sites.length) {
+         if flow.sites.data[i].node == node { return i+1; }
+     }
+     return 0;
+diff --git a/scaffolding/compiler/execution_graph_temporal.tower b/scaffolding/compiler/execution_graph_temporal.tower
+index 72ac5af7cc3baea7b5de5bea39de032e79cd4f9f..5b38e44e3972dda2215839dbddf7835cb6bdd46d 100644
+--- a/scaffolding/compiler/execution_graph_temporal.tower
++++ b/scaffolding/compiler/execution_graph_temporal.tower
+@@ -104,29 +104,29 @@ struct ExecutionGraphTemporal {
+ 
+ fn graph_checkpoint_close(checkpoint: GraphCheckpoint*): void {
+     interpreter_storage_dispose(&checkpoint.state);
+-    work_vector_dispose(&checkpoint.pages);
+-    work_vector_dispose(&checkpoint.bytes);
++    checkpoint.pages.dispose();
++    checkpoint.bytes.dispose();
+ }
+ 
+ fn graph_run_close(run: GraphTemporalRun*): void {
+     if run == null { return; }
+-    work_vector_dispose(&run.trace_writes.buckets);
+-    work_vector_dispose(&run.trace_writes.entries);
++    run.trace_writes.buckets.dispose();
++    run.trace_writes.entries.dispose();
+     opcode_history_close(&run.history);
+     opcode_repair_close(&run.repair);
+-    work_vector_dispose(&run.literal_heap.allocations);
+-    work_vector_dispose(&run.literal_heap.free_blocks);
+-    work_vector_dispose(&run.literal_heap.strings);
++    run.literal_heap.allocations.dispose();
++    run.literal_heap.free_blocks.dispose();
++    run.literal_heap.strings.dispose();
+     if run.input.opcode_image || run.input.file.history != null { temporal_stdin_close(&run.input); }
+-    for (var i: usize = 0; i < run.checkpoints.length; i++) {
++    for (var i: usize = 0 .. run.checkpoints.length) {
+         graph_checkpoint_close(&run.checkpoints.data[i]);
+     }
+-    work_vector_dispose(&run.checkpoints);
+-    work_vector_dispose(&run.locations);
+-    if !run.borrowed_output { work_vector_dispose(&run.output); }
+-    if !run.borrowed_writes { work_vector_dispose(&run.writes); }
+-    work_vector_dispose(&run.changes);
+-    work_vector_dispose(&run.output_ranges);
++    run.checkpoints.dispose();
++    run.locations.dispose();
++    if !run.borrowed_output { run.output.dispose(); }
++    if !run.borrowed_writes { run.writes.dispose(); }
++    run.changes.dispose();
++    run.output_ranges.dispose();
+     free(run);
+ }
+ 
+@@ -138,14 +138,14 @@ fn execution_graph_temporal_close(graph: ExecutionGraphTemporal*): void {
+     graph_run_close(graph.candidate);
+     graph_run_close(graph.accepted);
+     checked_flow_close(&graph.checked_flow);
+-    work_vector_dispose(&graph.spare_output);
++    graph.spare_output.dispose();
+     free(graph);
+ }
+ 
+ fn graph_checkpoint_save(run: GraphTemporalRun*, machine: IMState*, task: IMTask*): bool {
+     var count = run.checkpoints.length;
+     var budget = machine.budget;
+-    if count >= GraphReadLimit || !work_vector_reserve(&run.checkpoints, budget, count + 1) { return false; }
++    if count >= GraphReadLimit || !run.checkpoints.reserve(budget, count + 1) { return false; }
+     var checkpoint = &run.checkpoints.data[count];
+     *checkpoint = default;
+     run.checkpoints.length++;
+@@ -167,7 +167,7 @@ fn graph_checkpoint_save(run: GraphTemporalRun*, machine: IMState*, task: IMTask
+             var end = bytes.length + length;
+             if length > GraphCheckpointBytes - run.checkpoint_bytes
+                 || !work_vector_reserve(bytes, budget, end)
+-                || !work_vector_push(&checkpoint.pages, budget, init(GraphPage) {
++                || !checkpoint.pages.push(budget, init(GraphPage) {
+                     address: address, offset: bytes.length, length: length }) { return false; }
+             copy(bytes.data + bytes.length, data, length);
+             bytes.length = end;
+@@ -181,7 +181,7 @@ fn graph_checkpoint_save(run: GraphTemporalRun*, machine: IMState*, task: IMTask
+ fn graph_checkpoint_restore(machine: IMState*, checkpoint: GraphCheckpoint*): bool {
+     if !im_copy_continuation(machine, &checkpoint.state)
+         || !im_memory_resize(machine, checkpoint.memory_length) { return false; }
+-    for (var i: usize = 0; i < checkpoint.pages.length; i++) {
++    for (var i: usize = 0 .. checkpoint.pages.length) {
+         var page = &checkpoint.pages.data[i];
+         copy(machine.memory.data + page.address, checkpoint.bytes.data + page.offset, page.length);
+     }
+@@ -209,7 +209,7 @@ fn graph_write(graph: ExecutionGraphTemporal*, stream: u32, data: u8*, length: u
+         graph_stop(graph, "Temporal Graph output limit exceeded", 0);
+         return;
+     }
+-    if !work_vector_push(&run.writes, machine.budget, init(GraphWrite) {
++    if !run.writes.push(machine.budget, init(GraphWrite) {
+         stream: stream, offset: run.output.length, length: length, node: node,
+         occurrence: machine.opcodes == null ? 0 : machine.opcodes.last_result }) {
+         graph_stop(graph, "Cannot retain temporal Graph output effect", 0);
+@@ -232,7 +232,7 @@ fn graph_print(machine: IMState*, data: u8*, length: usize): void {
+ 
+ fn graph_call_edges(machine: IMState*, id: usize, site: void*, count: usize): void {
+     var arguments = machine.graph.arguments;
+-    for (var i: usize = 0; i < count; i++) {
++    for (var i: usize = 0 .. count) {
+         opcode_arg(machine.opcodes, id, arguments == null ? interpreter_value_producer(machine, sem_get(site).items.data[i]) : arguments[i]);
+     }
+ }
+@@ -310,7 +310,7 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
+                 h.rows.data[shape-1].detail = possible;
+                 h.rows.data[shape-1].operation = h.last_result;
+             }
+-            if !work_vector_push(&h.reads, h.budget, h.last_result) { h.failed = true; }
++            if !h.reads.push(h.budget, h.last_result) { h.failed = true; }
+             // A reserved unread lane passes through its preceding producer.
+             for (var i: usize = 0; !h.failed && i < possible; i++) {
+                 var destination = convert(usize, args[1])+i;
+@@ -329,7 +329,7 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
+                 lane.operation = h.last_result;
+                 h.rows.data[observed-1].address = destination;
+                 opcode_edge(h, id, previous);
+-                if !work_vector_push(&h.input, h.budget, id) { h.failed = true; break; }
++                if !h.input.push(h.budget, id) { h.failed = true; break; }
+                 opcode_binding(h, destination, opcode_word(id));
+             }
+             return bits(u64, n);
+@@ -412,10 +412,10 @@ fn graph_prepare(graph: ExecutionGraphTemporal*, identity: u64, image: SourceSna
+     if !im_copy_vector(&run.locations, &prior.locations, run.reused, budget)
+         || !im_copy_vector(&run.output, &prior.output, output_bytes, budget)
+         || !im_copy_vector(&run.writes, &prior.writes, writes, budget)
+-        || !work_vector_reserve(&run.checkpoints, budget, index) { return false; }
++        || !run.checkpoints.reserve(budget, index) { return false; }
+     if index != 0 { fill(run.checkpoints.data, 0, index * sizeof(GraphCheckpoint)); }
+     run.checkpoints.length = index;
+-    for (var i: usize = 0; i < index; i++) {
++    for (var i: usize = 0 .. index) {
+         run.checkpoint_bytes += prior.checkpoints.data[i].bytes.length;
+     }
+     return true;
+@@ -485,7 +485,7 @@ fn graph_prepare_result(graph: ExecutionGraphTemporal*): bool {
+             if a.stream == b.stream && a.length == b.length
+                 && (a.length == 0 || memcmp(prior.output.data + a.offset, run.output.data + b.offset, a.length) == 0) { continue; }
+         }
+-        if !work_vector_push(&run.changes, machine.budget, change) {
++        if !run.changes.push(machine.budget, change) {
+             graph_stop(graph, "Cannot retain temporal Graph write changes", 0);
+             return false;
+         }
+@@ -792,13 +792,13 @@ fn graph_extend_copy(graph: ExecutionGraphTemporal*, id: usize): u8* {
+         h = &run.history;
+     }
+     if !opcode_moved_open(h, &r.moved) { return "Cannot stage expanded copy schedule"; }
+-    for (var i: usize = 0; i < add; i++) {
++    for (var i: usize = 0 .. add) {
+         var lane = end+i+1;
+         var version = h.versions.length+1;
+-        if !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence){ node: op.node, invocation: op.invocation, control: op.control, taken_arm:op.taken_arm,
++        if !h.rows.push(h.budget, init(TemporalOccurrence){ node: op.node, invocation: op.invocation, control: op.control, taken_arm:op.taken_arm,
+             kind: TemporalOpcode.TransferByte, operation: id, extent: id, first: convert(u32,h.edges.length), dormant: true, ..default })
+-            || !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), previous: 0})
+-            || !work_vector_push(&h.appended_versions, h.budget, version) { return "Cannot allocate temporal copy occurrence"; }
++            || !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), previous: 0})
++            || !h.appended_versions.push(h.budget, version) { return "Cannot allocate temporal copy occurrence"; }
+         if !opcode_control_add(h,op.control,lane) { return "Cannot retain copy control dependency"; }
+         opcode_edge(h, lane, op.count == 3 ? opcode_word(1) : init(TemporalOperand){producer:op.address,lane:0});
+         if h.failed { return "Cannot allocate temporal copy operand"; }
+@@ -820,13 +820,13 @@ fn graph_extend_frame(graph: ExecutionGraphTemporal*, id: usize): u8* {
+     var builder = init(GraphArmBuilder){h: h, r: r, guard: birth.control, taken: birth.taken_arm, parent: birth.invocation, original: h.rows.length, ..default};
+     var pos = opcode_position(h, id);
+     var imported: work_vector(u8) = default;
+-    defer work_vector_dispose(&imported);
++    defer imported.dispose();
+     for (var next = pos+1; next <= builder.original; next++) {
+         var row = &h.rows.data[opcode_at(h, next)-1];
+         if row.kind != TemporalOpcode.LifetimeByte || row.allocation != id { break; }
+         if imported.length == 0 {
+             var bytes = (convert(usize, birth.value)+7)/8;
+-            if !work_vector_reserve(&imported, h.budget, bytes) { return "Cannot index stack birth bytes"; }
++            if !imported.reserve(h.budget, bytes) { return "Cannot index stack birth bytes"; }
+             imported.length = bytes;
+             fill(imported.data, 0, bytes);
+         }
+@@ -854,7 +854,7 @@ fn graph_extend_frame(graph: ExecutionGraphTemporal*, id: usize): u8* {
+         if h.failed { return "Cannot select a stack birth producer"; }
+         h.rows.data[lane-1].allocation = id;
+         h.rows.data[lane-1].detail = address;
+-        if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
++        if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
+             return "Cannot retain stack birth byte";
+         }
+         opcode_queue(r, lane); opcode_set_flags(r, lane, opcode_flags(r, lane) | OpcodeControlToggle);
+@@ -906,7 +906,7 @@ fn graph_rebind_read_cursors(graph: ExecutionGraphTemporal*, at: usize, cursor:
+         }
+         var length = previous.count > next.count ? previous.count : next.count;
+         var first = graph_read_slot(h, read, read.address);
+-        for (var j: usize = 0; j < length; j++) {
++        for (var j: usize = 0 .. length) {
+             var lane = h.input.data[first+j]; r.inspected++;
+             var byte = j < next.count ? convert(u64, temporal_stdin_byte(input,next.cursor+j)) : 0;
+             opcode_change(h, r, lane-1, byte);
+@@ -934,7 +934,7 @@ fn graph_extend_read_range(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*,
+     var add = needed-(hi-lo);
+     if add == 0 { return null; }
+     if h.rows.length > h.limit || add > (h.limit-h.rows.length)/2 { return "Temporal stdin range exceeds occurrence history limit"; }
+-    if !work_vector_reserve(&h.input, h.budget, h.input.length+add) || !opcode_moved_open(h, &r.moved) {
++    if !h.input.reserve(h.budget, h.input.length+add) || !opcode_moved_open(h, &r.moved) {
+         return "Cannot extend temporal stdin destinations";
+     }
+     for (var j = h.input.length; j > hi; j--) {
+@@ -960,7 +960,7 @@ fn graph_extend_read_range(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*,
+             h.rows.data[lane-1].operation = id;
+             h.rows.data[lane-1].address = destination;
+             h.input.data[lo+j-1] = lane;
+-            if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
++            if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
+                 return "Cannot stage new stdin byte version";
+             }
+         }
+@@ -1012,7 +1012,7 @@ fn graph_select_read_range(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*,
+     var row = &h.rows.data[id-1]; var capacity = h.rows.data[row.operation-1].extent;
+     h.rows.data[row.operation-1].detail = needed;
+     row.address = address;
+-    for (var i: usize = 0; i < capacity; i++) {
++    for (var i: usize = 0 .. capacity) {
+         var lane = h.input.data[row.extent+i];
+         var byte = &h.rows.data[lane-1];
+         var inside = byte.address >= address && byte.address-address < needed;
+@@ -1113,7 +1113,7 @@ fn graph_toggle_read(graph: ExecutionGraphTemporal*, id: usize, creating: bool):
+     var cursor = at == ids.length ? input.cursor : input.reads.data[at].cursor;
+     var observed: TemporalStdinRead = default;
+     if !temporal_stdin_observe_at(input, cursor, convert(usize, requested), &observed) { return "Cannot record new stdin observation"; }
+-    if !vector_push(&input.reads, observed) || !work_vector_push(ids, h.budget, id) { return "Cannot insert temporal stdin observation"; }
++    if !input.reads.push(observed) || !work_vector_push(ids, h.budget, id) { return "Cannot insert temporal stdin observation"; }
+     for (var j = ids.length-1; j > at; j--) {
+         ids.data[j] = ids.data[j-1];
+         h.rows.data[ids.data[j]-1].detail = j;
+@@ -1169,9 +1169,7 @@ fn graph_fixed_writes(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistory*)
+         if printing {
+             var type = &sem_get(sem_get(row.node).value).type;
+             if interpreter_format_scalar(opcode_candidate_value(h,r,id),type,convert(usize,type.pointer_bytes),&formatted[0]) != write.length { fixed = false; break; }
+-        } else {
+-            if opcode_read_operand(h,r,convert(usize,row.first)) != convert(u64,write.stream) || opcode_candidate_value(h,r,id) != convert(u64,write.length) { fixed = false; break; }
+-        }
++        } else if opcode_read_operand(h,r,convert(usize,row.first)) != convert(u64,write.stream) || opcode_candidate_value(h,r,id) != convert(u64,write.length) { fixed = false; break; }
+         lo = 0; hi = r.selections.length;
+         while lo < hi {
+             var mid = lo+(hi-lo)/2;
+@@ -1259,7 +1257,7 @@ fn graph_bind_effects(run: GraphTemporalRun*, h: TemporalOpcodeHistory*): bool {
+         var position = opcode_position(h,id);
+         var previous: usize = 0;
+         var next: usize = 0;
+-        for (var stream: usize = 0; stream < 2; stream++) {
++        for (var stream: usize = 0 .. 2) {
+             var write = stream == 1;
+             var length = write ? run.writes.length : h.reads.length;
+             var lo: usize = 0;
+@@ -1303,7 +1301,7 @@ fn graph_copy_writes(run: GraphTemporalRun*, prior: GraphTemporalRun*, first: us
+     var dest = run.writes.data+run.writes.length;
+     copy(dest,prior.writes.data+first,count*sizeof(GraphWrite));
+     if start != run.output.length {
+-        for (var i: usize = 0; i < count; i++) { dest[i].offset = run.output.length+(dest[i].offset-start); }
++        for (var i: usize = 0 .. count) { dest[i].offset = run.output.length+(dest[i].offset-start); }
+     }
+     run.writes.length += count;
+     run.output_bytes_copied += size;
+@@ -1342,8 +1340,8 @@ fn graph_render_edited_write(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHi
+             old = &formatted[0];
+         }
+     }
+-    if size > InterpreterOutputLimit-run.output.length || !work_vector_reserve(&run.output, h.budget, run.output.length+size+1)
+-        || !work_vector_push(&run.writes, h.budget, init(GraphWrite) {
++    if size > InterpreterOutputLimit-run.output.length || !run.output.reserve(h.budget, run.output.length+size+1)
++        || !run.writes.push(h.budget, init(GraphWrite) {
+             stream: stream, offset: run.output.length, length: size, node: row.node, occurrence: id }) {
+         return false;
+     }
+@@ -1400,7 +1398,7 @@ fn graph_structural_writes(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHist
+     var prior = graph.accepted;
+     var r = &run.repair;
+     var positions: work_vector(u32) = default;
+-    defer work_vector_dispose(&positions);
++    defer positions.dispose();
+     foreach (var &edit in &r.edits.entries) {
+         var kind = h.rows.data[edit.id-1].kind;
+         if (kind == TemporalOpcode.Write || kind == TemporalOpcode.Print)
+@@ -1472,7 +1470,7 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
+         foreach (var &allocation in &run.literal_heap.allocations) {
+             var address = convert(usize, allocation.key);
+             var birth = opcode_allocation_at(h, address, h.rows.length+1, &r.edits);
+-            if birth == 0 || !work_vector_push(&h.live, h.budget, init(TemporalAllocation){
++            if birth == 0 || !h.live.push(h.budget, init(TemporalAllocation){
+                 start: address, size: convert(usize, allocation.value), birth: birth}) {
+                 graph_stop(graph, "Cannot retain live temporal allocation", 0); return;
+             }
+@@ -1483,7 +1481,7 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
+                 graph_stop(graph, "Live temporal byte outside changed heap", 0); return;
+             }
+         }
+-        if !work_vector_reserve(&machine.memory, machine.budget, run.literal_heap.heap) {
++        if !machine.memory.reserve(machine.budget, run.literal_heap.heap) {
+             graph_stop(graph, "Cannot reserve changed literal memory", 0); return;
+         }
+     }
+@@ -1513,7 +1511,7 @@ fn graph_open_literal_layout(graph: ExecutionGraphTemporal*, position: usize): u
+     var heap = &run.literal_heap;
+     heap.budget = run.history.budget;
+     heap.heap = InterpreterStackBytes;
+-    for (var i: usize = 1; i < position; i++) {
++    for (var i: usize = 1 .. position) {
+         var id = opcode_at(&run.history, i);
+         var row = &run.history.rows.data[id-1];
+         run.repair.inspected++;
+@@ -1543,7 +1541,7 @@ fn graph_insert_literal(run: GraphTemporalRun*, use: usize): u8* {
+         if id == 0 { return b.error; }
+         h.rows.data[id-1].detail = i;
+         h.rows.data[id-1].allocation = birth;
+-        if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(id)), ..default}) {
++        if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(id)), ..default}) {
+             return "Cannot reserve literal byte producers";
+         }
+     }
+@@ -1726,10 +1724,8 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
+                 if toggle && (row.kind == TemporalOpcode.Store || row.kind == TemporalOpcode.ArgumentStore) { error = opcode_toggle_store(h, r, i+1, false); }
+                 if toggle && row.kind == TemporalOpcode.TransferByte { error = opcode_retire_copy_lane(h, r, i+1); }
+                 if toggle && (opcode_flags(r,i+1) & OpcodePackedControl) == 0 && (row.kind == TemporalOpcode.Guard || loop_header) { error = opcode_change_arm(h, r, i+1, false, false); }
+-            } else {
+-                if toggle || (opcode_flags(r,i+1) & OpcodeMemoryDirty) == 0 || !opcode_reuse_memory_inputs(h, r, i+1, &run.input, &error) {
+-                    error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
+-                }
++            } else if toggle || (opcode_flags(r,i+1) & OpcodeMemoryDirty) == 0 || !opcode_reuse_memory_inputs(h, r, i+1, &run.input, &error) {
++                error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
+             }
+             if error != null { graph_stop(graph, error, h.rows.data[i].node == null ? 0 : sem_get(h.rows.data[i].node).start); }
+             if graph.machine.failed { return; }
+@@ -1815,7 +1811,7 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*,
+             prior.writes = default; run.borrowed_writes = false;
+             run.trace_writes = prior.trace_writes; prior.trace_writes = default;
+             run.trace_writes_indexed = prior.trace_writes_indexed;
+-        } else { work_vector_dispose(&graph.spare_output); }
++        } else { graph.spare_output.dispose(); }
+         if run.borrowed_output { prior.output = default; run.borrowed_output = false; }
+         var stable_rows = run.history.rows.length == 0;
+         if run.history.rows.length == 0 { run.history = prior.history; prior.history = default; }
+@@ -1825,9 +1821,9 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*,
+         if !stable_rows { opcode_trim_recording(&run.history); }
+         if run.literal_heap.heap != 0 {
+             var machine = graph.machine;
+-            work_vector_dispose(&machine.allocations);
+-            work_vector_dispose(&machine.free_blocks);
+-            work_vector_dispose(&machine.strings);
++            machine.allocations.dispose();
++            machine.free_blocks.dispose();
++            machine.strings.dispose();
+             machine.allocations = run.literal_heap.allocations;
+             machine.free_blocks = run.literal_heap.free_blocks;
+             machine.strings = run.literal_heap.strings;
+@@ -1855,10 +1851,10 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*,
+                 var binding = &run.history.writer_samples.bindings.data[change.id-1];
+                 *binding = (*binding & ~convert(usize,1)) | convert(usize,change.value);
+             }
+-            work_vector_dispose(&moved.sample_activity.entries);
+-            work_vector_dispose(&moved.sample_activity.buckets);
+-            work_vector_dispose(&moved.predecessors.entries);
+-            work_vector_dispose(&moved.predecessors.buckets);
++            moved.sample_activity.entries.dispose();
++            moved.sample_activity.buckets.dispose();
++            moved.predecessors.entries.dispose();
++            moved.predecessors.buckets.dispose();
+             moved.opened = false;
+             moved.dense = false;
+         }
+@@ -1875,14 +1871,14 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*,
+         foreach (var &edit in &run.repair.previous_effects.entries) {
+             run.history.rows.data[edit.id-1].previous_effect = convert(usize,edit.value);
+         }
+-        work_vector_dispose(&run.repair.previous_effects.entries);
+-        work_vector_dispose(&run.repair.previous_effects.buckets);
++        run.repair.previous_effects.entries.dispose();
++        run.repair.previous_effects.buckets.dispose();
+         foreach (var &edit in &run.repair.call_ordinals.entries) {
+             run.history.rows.data[edit.id-1].detail = convert(usize,edit.value);
+         }
+-        work_vector_dispose(&run.repair.call_ordinals.entries);
+-        work_vector_dispose(&run.repair.call_ordinals.buckets);
+-        work_vector_dispose(&run.repair.ready);
++        run.repair.call_ordinals.entries.dispose();
++        run.repair.call_ordinals.buckets.dispose();
++        run.repair.ready.dispose();
+         if edits.entries.length != 0 {
+             if !same_reads { foreach (var id in &run.history.input) {
+                 var lane = &run.history.rows.data[id-1];
+@@ -1908,10 +1904,10 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*,
+                 if relocated { run.history.memory.length = retained; }
+             }
+         }
+-        work_vector_dispose(&moved.heads.entries);
+-        work_vector_dispose(&moved.heads.buckets);
+-        work_vector_dispose(&edits.entries);
+-        work_vector_dispose(&edits.buckets);
++        moved.heads.entries.dispose();
++        moved.heads.buckets.dispose();
++        edits.entries.dispose();
++        edits.buckets.dispose();
+     }
+     graph.machine.entry_result = run.result;
+     graph.machine.output_bytes = run.output.length;
+diff --git a/scaffolding/compiler/fast_interpreter.tower b/scaffolding/compiler/fast_interpreter.tower
+index fad83dfbeb69fc2667ae5fceeb8eccb1bcf96a4e..ca0d5aed1887245b42f74302aa79a6647fd9cf02 100644
+--- a/scaffolding/compiler/fast_interpreter.tower
++++ b/scaffolding/compiler/fast_interpreter.tower
+@@ -718,7 +718,7 @@ fn fm_statement(f: FMState*, node: void*, breaks: work_vector(usize)*, continue_
+         foreach(var & local_break in &local_breaks) {
+             fm_patch(f, *local_break, 2, f.words.length);
+         }
+-        work_vector_dispose(&local_breaks);
++        local_breaks.dispose();
+         return;
+     }
+     if n.kind == KBreak {
+@@ -799,7 +799,7 @@ fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: F
+     }
+     for(var i: usize = 0; i < f.jumps.length && fm_build_ok(f); i++) {
+         var found = false;
+-        for(var j: usize = 0; j < f.labels.length; j++) {
++        for (var j: usize = 0 .. f.labels.length) {
+             if f.labels.data[j].key == f.jumps.data[i].key {
+                 fm_patch(f, convert(usize, f.jumps.data[i].value), 2, convert(usize, f.labels.data[j].value));
+                 found = true;
+@@ -814,10 +814,10 @@ fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: F
+         *failure = { kind: f.error, message: f.error_message, offset: f.error_offset };
+         return null;
+     }
+-    work_vector_dispose(&f.labels);
+-    work_vector_dispose(&f.jumps);
+-    work_vector_dispose(&f.locals);
+-    work_vector_dispose(&f.escaped);
++    f.labels.dispose();
++    f.jumps.dispose();
++    f.locals.dispose();
++    f.escaped.dispose();
+     published = true;
+     return f;
+ }
+@@ -825,7 +825,7 @@ fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: F
+ fn fm_start(m: IMState*, f: FMState*, run: FMActivation*): bool {
+     run.base = im_base(m);
+     run.register_count = f.functions.data[0].registers;
+-    var result = work_vector_reserve_result(&run.registers, m.budget, run.register_count);
++    var result = run.registers.reserve_result(m.budget, run.register_count);
+     if result != WorkBudgetError.None {
+         fm_fail(m, { kind: result, message: "Cannot allocate Fast interpreter execution storage", offset: f.current_offset });
+         return false;
+@@ -834,7 +834,7 @@ fn fm_start(m: IMState*, f: FMState*, run: FMActivation*): bool {
+     // A function entry already has its arguments in the graph frame. Move
+     // register-resident parameters before retiring that frame.
+     var entry = &f.functions.data[0];
+-    for(var i: usize = 0; i < entry.parameter_count; i++) {
++    for (var i: usize = 0 .. entry.parameter_count) {
+         var parameter = &f.parameters.data[entry.parameters + i];
+         if parameter.register_slot != 0 {
+             run.registers.data[parameter.register_slot - 1] = im_load_size(m,
+@@ -847,11 +847,11 @@ fn fm_start(m: IMState*, f: FMState*, run: FMActivation*): bool {
+     // Release graph scheduling storage only after the complete cache is ready.
+     im_frame_pop(m);
+     var graph_frame = &m.frames.data[0];
+-    work_vector_dispose(&graph_frame.tasks);
+-    work_vector_dispose(&graph_frame.values);
+-    work_vector_dispose(&graph_frame.addresses);
+-    work_vector_dispose(&m.frames);
+-    work_vector_dispose(&m.node_cache);
++    graph_frame.tasks.dispose();
++    graph_frame.values.dispose();
++    graph_frame.addresses.dispose();
++    m.frames.dispose();
++    m.node_cache.dispose();
+     return true;
+ }
+ 
+@@ -878,9 +878,7 @@ export fn fast_interpreter_create_recording(m: IMState*, prepared: FMState*): FM
+         f.activation = prepared.activation;
+         prepared.activation = default;
+         fast_interpreter_dispose(prepared);
+-    } else {
+-        if !fm_start(m, f, &f.activation) { fast_interpreter_dispose(f); return null; }
+-    }
++    } else if !fm_start(m, f, &f.activation) { fast_interpreter_dispose(f); return null; }
+     m.graph.backend = bits(void*, f);
+     m.graph.scalar = fm_repair_scalar;
+     return f;
+@@ -890,29 +888,29 @@ export fn fast_interpreter_create_recording(m: IMState*, prepared: FMState*): FM
+ // with a fresh activation and imports parameters from its own Graph frame.
+ export fn fast_interpreter_invoke(m: IMState*, prepared: FMState*, fuel: usize): void {
+     var run: FMActivation = default;
+-    defer { work_vector_dispose(&run.registers); work_vector_dispose(&run.frames); }
++    defer { run.registers.dispose(); run.frames.dispose(); }
+     if !m.failed && fm_start(m, prepared, &run) { fm_step(m, prepared, &run, fuel); }
+ }
+ export fn fast_interpreter_dispose(f: FMState*): void {
+-    if f.recording != null { work_vector_dispose(&f.recording.sites); work_vector_dispose(&f.recording.producers);
+-        work_vector_dispose(&f.recording.joins); work_vector_dispose(&f.recording.guards);
+-        work_vector_dispose(&f.recording.merge_slots); work_vector_dispose(&f.recording.call_counts); }
+-    work_vector_dispose(&f.escaped);
+-    work_vector_dispose(&f.labels);
+-    work_vector_dispose(&f.jumps);
+-    work_vector_dispose(&f.locals);
+-    work_vector_dispose(&f.words);
+-    work_vector_dispose(&f.constants);
++    if f.recording != null { f.recording.sites.dispose(); f.recording.producers.dispose();
++        f.recording.joins.dispose(); f.recording.guards.dispose();
++        f.recording.merge_slots.dispose(); f.recording.call_counts.dispose(); }
++    f.escaped.dispose();
++    f.labels.dispose();
++    f.jumps.dispose();
++    f.locals.dispose();
++    f.words.dispose();
++    f.constants.dispose();
+     type_object_index_dispose(&f.type_values);
+-    work_vector_dispose(&f.functions);
+-    work_vector_dispose(&f.function_indices);
+-    work_vector_dispose(&f.parameters);
+-    work_vector_dispose(&f.types);
+-    work_vector_dispose(&f.conversions);
+-    work_vector_dispose(&f.strings);
+-    work_vector_dispose(&f.sources);
+-    work_vector_dispose(&f.activation.registers);
+-    work_vector_dispose(&f.activation.frames);
++    f.functions.dispose();
++    f.function_indices.dispose();
++    f.parameters.dispose();
++    f.types.dispose();
++    f.conversions.dispose();
++    f.strings.dispose();
++    f.sources.dispose();
++    f.activation.registers.dispose();
++    f.activation.frames.dispose();
+     var storage = f.storage;
+     work_buffer_dispose(&storage);
+ }
+@@ -1243,7 +1241,7 @@ fn fm_call(m: IMState*, f: FMState*, run: FMActivation*, dest: usize, index: usi
+     if depth == 0 || register_base < run.register_base || needed < register_base {
+         admission = WorkBudgetError.Invalid;
+     } else { if depth > run.frames.capacity {
+-        admission = work_vector_reserve_result(&run.frames, f.budget, depth);
++        admission = run.frames.reserve_result(f.budget, depth);
+     } }
+     if admission != WorkBudgetError.None {
+         im_storage_result(m, admission);
+@@ -1251,7 +1249,7 @@ fn fm_call(m: IMState*, f: FMState*, run: FMActivation*, dest: usize, index: usi
+         return;
+     }
+     if needed > run.registers.capacity {
+-        admission = work_vector_reserve_result(&run.registers, f.budget, needed);
++        admission = run.registers.reserve_result(f.budget, needed);
+         if admission != WorkBudgetError.None {
+             im_storage_result(m, admission);
+             im_fail(m, "Cannot allocate Fast interpreter registers", offset);
+@@ -1452,7 +1450,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
+                 row = opcode_row(h, TemporalOpcode.Control, site, 0, ordinal);
+                 if !h.failed { h.rows.data[row-1].called = function.node; }
+                 if !h.failed && !work_vector_push(&h.call_order,h.budget,convert(u32,row)) { h.failed = true; }
+-                if !work_vector_push(&h.calls, h.budget, row) { h.failed = true; }
++                if !h.calls.push(h.budget, row) { h.failed = true; }
+             }
+         }
+         if op == FMReturn {
+@@ -1499,7 +1497,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
+             if function.external { row = h.last_result; recording.producers.data[caller+i.a] = row; }
+             else {
+                 var prefix: usize = 0;
+-                for (var p: usize = 0; p < function.parameter_count; p++) {
++                for (var p: usize = 0 .. function.parameter_count) {
+                     var param = &f.parameters.data[function.parameters+p];
+                     if param.register_slot != 0 || param.offset != prefix { break; }
+                     prefix += param.size;
+@@ -1558,7 +1556,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
+                     returned = opcode_row(h,TemporalOpcode.ReturnJoin,site,h.rows.data[row-1].value,0);
+                     opcode_arg(h,returned,row);
+                 }
+-                work_vector_dispose(&recording.call_counts);
++                recording.call_counts.dispose();
+             }
+         }
+         if function == null && op != FMReturn && row == 0 {
+diff --git a/scaffolding/compiler/fast_packed_arm.tower b/scaffolding/compiler/fast_packed_arm.tower
+index 6fd102926d9972dd5e59b7a15c5f90d8baa1c6a2..1bd4704961ef63309d3d0dcf61584ef1e027c79f 100644
+--- a/scaffolding/compiler/fast_packed_arm.tower
++++ b/scaffolding/compiler/fast_packed_arm.tower
+@@ -82,7 +82,7 @@ struct FMPackedArm { engine: FMState*; owner: FMFunction*; start: usize; join: u
+ // the next iteration or the recorded exit. Nested branches have their own
+ // guards and joins. A register live across the exit needs a producer merge.
+ fn fm_reenters_guard(f: FMState*, guard: usize, pc: usize, join: usize, owner: FMFunction*, r: TemporalOpcodeRepair*): bool {
+-    for (var visited: usize = 0; visited < f.words.length; visited++) {
++    for (var visited: usize = 0 .. f.words.length) {
+         if pc == guard { return true; }
+         if pc == join || pc < owner.entry || pc >= f.words.length { return false; }
+         var i = fm_decode(f,pc);
+@@ -191,7 +191,7 @@ fn fm_arm_source(path: FMPackedArm*, b: GraphArmBuilder*, regs: work_vector(usiz
+     if source == 0 {
+         source = 1;
+         var argument = b.parent == 0 ? 0 : b.h.rows.data[b.parent-1].address;
+-        for (var i: usize = 0; i < path.owner.parameter_count; i++) {
++        for (var i: usize = 0 .. path.owner.parameter_count) {
+             var parameter = path.engine.parameters.data[path.owner.parameters+i].register_slot;
+             if parameter == 0 { continue; }
+             if parameter == slot+1 {
+@@ -228,7 +228,7 @@ fn fm_arm_call(path: FMPackedArm*, b: GraphArmBuilder*, regs: work_vector(usize)
+     }
+     var prefix: usize = 0;
+     var contiguous = true;
+-    for (var p: usize = 0; p < function.parameter_count; p++) {
++    for (var p: usize = 0 .. function.parameter_count) {
+         var parameter = &f.parameters.data[function.parameters+p];
+         var arg = fm_arm_source(path,b,regs,instruction.c+p);
+         if arg == 0 { return "Temporal Fast call requires a live argument"; }
+@@ -267,7 +267,7 @@ fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
+     var f = path.engine;
+     var pc = path.start;
+     var regs: work_vector(usize) = default;
+-    defer work_vector_dispose(&regs);
++    defer regs.dispose();
+     if !path.build { return null; }
+     if !fm_arm_registers(path, b, &regs) { return "Cannot stage Fast register dependencies"; }
+     while pc != path.join {
+@@ -350,10 +350,10 @@ fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
+             if error != null { return error; }
+         }
+         if kind == TemporalOpcode.Load {
+-            for (var lane: usize = 0; lane < i.c; lane++) { opcode_arg(b.h, id, 1); }
++            for (var lane: usize = 0 .. i.c) { opcode_arg(b.h, id, 1); }
+         }
+         if op == FMDirectCall && f.functions.data[i.b].external {
+-            for (var k: usize = 0; k < f.functions.data[i.b].parameter_count; k++) {
++            for (var k: usize = 0 .. f.functions.data[i.b].parameter_count) {
+                 if fm_arm_source(path,b,&regs,i.c+k) == 0 { return "Temporal Fast arm requires a live-in call argument"; }
+                 opcode_arg(b.h, id, regs.data[i.c+k]);
+             }
+@@ -419,7 +419,7 @@ fn fm_bind_joins(path: FMPackedArm*, b: GraphArmBuilder*, pc: usize): u8* {
+     var slots = &path.engine.recording.merge_slots;
+     var first = fm_first_join_slot(path.engine, pc);
+     if first == slots.length || slots.data[first].pc != pc { return null; }
+-    var regs: work_vector(usize) = default; defer work_vector_dispose(&regs);
++    var regs: work_vector(usize) = default; defer regs.dispose();
+     if !fm_arm_registers(path, b, &regs) { return "Cannot bind Fast register joins"; }
+     var remaining: usize = 0;
+     while first+remaining < slots.length && slots.data[first+remaining].pc == pc { remaining++; }
+@@ -541,9 +541,7 @@ fn fm_exit_toggle(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize
+     if !opcode_is_recorder(row) {
+         if already_toggled {
+             if active { r.retired--; } else { r.created--; }
+-        } else {
+-            if active { r.created++; } else { r.retired++; }
+-        }
++        } else if active { r.created++; } else { r.retired++; }
+     }
+ }
+ 
+@@ -610,7 +608,7 @@ fn fm_exit_edge(h: TemporalOpcodeHistory*, guard: usize, slot: usize, previous:
              return true;
          }
-         var child = fm_links(tree,page.links).pages[at];
-diff --git a/scaffolding/compiler/graph_checked_arm.tower b/scaffolding/compiler/graph_checked_arm.tower
-index 3e43ace42955a32879904bb228c0c0da60825b16..105dbdec43264e59039e7ba8b5926e08ec1be06f 100644
---- a/scaffolding/compiler/graph_checked_arm.tower
-+++ b/scaffolding/compiler/graph_checked_arm.tower
-@@ -68,7 +68,7 @@ fn graph_arm_row(b: GraphArmBuilder*, node: void*, kind: TemporalOpcode, value:
-     var h = b.h;
-     if h.rows.length >= h.limit { b.error = "Temporal branch exceeds occurrence history limit"; return 0; }
-     if !h.rows.push(h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
--        control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: convert(u32,h.edges.length), ..default})
-+        control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: h.edges.length, ..default})
-         || !h.appended_versions.push(h.budget, convert(usize, 0)) {
-         b.error = "Cannot allocate checked branch occurrence"; return 0;
      }
-@@ -173,7 +173,7 @@ fn graph_arm_store_versions(b: GraphArmBuilder*, id: usize, width: usize): u8* {
-     if !opcode_moved_open(b.h, &b.r.moved) { return "Cannot stage conditional store versions"; }
-     b.h.appended_versions.data[b.h.appended_versions.length-1] = b.h.versions.length+1;
-     for (var i: usize = 0 .. width) {
--        var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:convert(u32,i)});
-+        var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:i});
-         if !b.h.versions.push(b.h.budget, init(TemporalVersionLink){
-             packed_source:source,previous:0}) { return "Cannot stage conditional store versions"; }
-     }
-diff --git a/scaffolding/compiler/interpreter_opcodes.tower b/scaffolding/compiler/interpreter_opcodes.tower
-index e842017239da95dd03d662183812e8d931a66fe8..0d52594eef6c393b0a91bf0853e38371a108a035 100644
---- a/scaffolding/compiler/interpreter_opcodes.tower
-+++ b/scaffolding/compiler/interpreter_opcodes.tower
-@@ -14,7 +14,7 @@ fn im_producer(m: IMState*, node: void*, address: bool): usize {
-     var found: bool;
-     var id = im_map_get(address ? &frame.address_producers : &frame.value_producers, convert(u64, bits(usize, node)), &found);
-     if !found { m.opcodes.failed = true; }
--    return convert(usize, id);
-+    return id;
+-    return work_vector_push(&h.exit_edges, h.budget, init(TemporalExitEdge){
++    return h.exit_edges.push(h.budget, init(TemporalExitEdge){
+         guard: guard, first: slot, last: slot, previous: previous, taken: taken});
  }
  
- fn im_publish_producer(m: IMState*, node: void*, address: bool, id: usize): void {
-@@ -144,7 +144,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
-         var place = im_producer(m, target, true);
-         var value = im_producer(m, n.value, false);
-         if !h.failed {
--            var id = opcode_store(h, node, convert(usize, h.rows.data[place-1].value),
-+            var id = opcode_store(h, node, h.rows.data[place-1].value,
-                 im_type_size(&im_cached_node(m, target).type), place, value);
-             if !h.failed { h.rows.data[id-1].extent = m.memory.length; }
+@@ -622,8 +620,8 @@ fn fm_change_exit(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
+         var builder = init(GraphArmBuilder){h: h, r: r, guard: id, taken: taken, parent: guard.invocation, ..default};
+         var jump = graph_arm_row(&builder, f.recording.sites.data[start], TemporalOpcode.Control, 0, 0, 0);
+         if jump == 0 { return builder.error; }
+-        if !work_vector_reserve(&h.instructions, h.budget, jump) || !graph_place_rows(h, jump-1, before, 1)
+-            || !work_vector_push(&h.packed_exits, h.budget, init(TemporalPackedExit){guard: id, jump: jump, landing: landing, ..default}) {
++        if !h.instructions.reserve(h.budget, jump) || !graph_place_rows(h, jump-1, before, 1)
++            || !h.packed_exits.push(h.budget, init(TemporalPackedExit){guard: id, jump: jump, landing: landing, ..default}) {
+             return "Cannot stage packed exit occurrence";
          }
-diff --git a/scaffolding/compiler/temporal_control_ranges.tower b/scaffolding/compiler/temporal_control_ranges.tower
-index da0963b500cdfc44b8c644533dd80941437d3bb6..97d06765fca3b022d118c7c0327e2b4e91726519 100644
---- a/scaffolding/compiler/temporal_control_ranges.tower
-+++ b/scaffolding/compiler/temporal_control_ranges.tower
-@@ -37,7 +37,7 @@ fn opcode_control_span(h: TemporalOpcodeHistory*, first: u32, last: u32, next: u
-         return free;
+         while h.instructions.length < jump { h.instructions.data[h.instructions.length] = 0; h.instructions.length++; }
+diff --git a/scaffolding/compiler/interpreter.tower b/scaffolding/compiler/interpreter.tower
+index a40edef965e0a77f0e0c90a1462586b2507c2b28..3fd41535821aaccbae16ec0ea5e3010d4a359810 100644
+--- a/scaffolding/compiler/interpreter.tower
++++ b/scaffolding/compiler/interpreter.tower
+@@ -55,7 +55,7 @@ fn ix_value_input(m: IMExecution*, n: FoundationNode*, consumed: bool): void* {
+         foreach (var query in &m.context.capture_reads) {
+             if query == input.capture_query { return producer; }
+         }
+-        var error = work_vector_push_result(&m.context.capture_reads, m.state.budget, input.capture_query);
++        var error = m.context.capture_reads.push_result(m.state.budget, input.capture_query);
+         if error != WorkBudgetError.None {
+             if m.state.storage_error == WorkBudgetError.None { m.state.storage_error = error; }
+             ix_fail(m, "Cannot retain compile-time input observation", n.start);
+@@ -587,9 +587,7 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64
+             im_map_set(m.state, &m.context.heap_extents, at, convert(u64, count));
+             return at;
+         }
+-    } else {
+-        if convert(u64, count) <= previous { return at; }
+-    }
++    } else if convert(u64, count) <= previous { return at; }
+     var result = ix_allocate(m, count);
+     if result == 0 {
+         return 0;
+@@ -660,7 +658,7 @@ fn ix_staged_append(m: IMExecution*, declaration: void*, storage: IMStagedStorag
+     var copied: IMStagedCopy = { declaration: declaration, address: address, bytes: convert(u64, storage.bytes) };
+     if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, needed))
+         || !im_storage_result(m.state, work_vector_reserve_result(states, m.state.budget, needed))
+-        || !im_storage_result(m.state, work_vector_push_result(&m.context.staged, m.state.budget, copied))
++        || !im_storage_result(m.state, m.context.staged.push_result(m.state.budget, copied))
+         || !im_map_set(m.state, &m.context.staged_index, im_key(declaration), address)
+         || !im_allocations_set(m.state, address, convert(u64, storage.bytes)) {
+         ix_fail(m, "Cannot copy storage relocated by another stage", offset);
+@@ -696,7 +694,7 @@ fn ix_staged_pointer(m: IMExecution*, declaration: void*, offset: usize): u64 {
+     var value = copied + staged.offset;
+     var size = ix_pointer_bytes(m);
+     var bytes: u8[8];
+-    for (var b: usize = 0; b < size; b++) { bytes[b] = im_byte(value >> convert(u64, b * 8)); }
++    for (var b: usize = 0 .. size) { bytes[b] = im_byte(value >> convert(u64, b * 8)); }
+     var slot: IMStagedStorage = { data: &bytes[0], bytes: size, ..default };
+     if !ix_staged_append(m, declaration, &slot, offset) { return 0; }
+     address = im_map_get(&m.context.staged_index, im_key(declaration), &found);
+@@ -716,7 +714,7 @@ fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
+     for (var i = first; i < m.context.staged.length; i++) {
+         var object = ix_staged_object(m, m.context.staged.data[i].declaration, offset);
+         if object == null { return 0; }
+-        for (var k: usize = 0; k < object.slot_count; k++) {
++        for (var k: usize = 0 .. object.slot_count) {
+             var target = object.slots[k].target;
+             if target == null { continue; }
+             im_map_get(&m.context.staged_index, im_key(target), &found);
+@@ -729,7 +727,7 @@ fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
+         var copied = m.context.staged.data[i];
+         var object = ix_staged(m, copied.declaration);
+         var base = convert(usize, copied.address) - InterpreterHeapBytes;
+-        for (var k: usize = 0; k < object.slot_count; k++) {
++        for (var k: usize = 0 .. object.slot_count) {
+             var slot = &object.slots[k];
+             var value: u64 = 0;
+             if slot.target != null {
+@@ -741,7 +739,7 @@ fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
+                 value = ix_type_reference(m, &slot.type, offset);
+             }
+             if !ix_ok(m) { return 0; }
+-            for (var b: usize = 0; b < slot.size; b++) {
++            for (var b: usize = 0 .. slot.size) {
+                 m.context.literal_bytes.data[base + slot.offset + b] = im_byte(value >> convert(u64, b * 8));
+             }
+             fill(m.context.literal_states.data + base + slot.offset, IMByteReference, slot.size);
+@@ -756,7 +754,7 @@ fn ix_syntax_remember(m: IMExecution*, identity: u64, located: SyntaxCaptureEnti
+     if found { return true; }
+     var slot = convert(u64, m.context.syntax_entities.length);
+     var pair: IMEntry = { key: convert(u64, bits(usize, located.entity)), value: convert(u64, bits(usize, located.root)) };
+-    var result = work_vector_push_result(&m.context.syntax_entities, m.state.budget, pair);
++    var result = m.context.syntax_entities.push_result(m.state.budget, pair);
+     if result != WorkBudgetError.None || !im_map_set(m.state, &m.context.syntax_index, identity, slot) {
+         if m.state.storage_error == WorkBudgetError.None && result != WorkBudgetError.None { m.state.storage_error = result; }
+         ix_fail(m, "Cannot record captured syntax for this evaluation", 0);
+@@ -788,7 +786,7 @@ fn ix_fail_named(m: IMExecution*, prefix: u8*, name: u8*, suffix: u8*, offset: u
+         text[length] = prefix[i];
+         length++;
      }
-     if spans.length == OpcodeEdgeLimit || !work_vector_push(spans,h.budget,value) { return 0; }
--    return convert(u32,spans.length);
-+    return spans.length;
+-    for (var i: usize = 0; name[i] != 0 && name[i] != *" " && length < countof(text) - 4; i++) {
++    for (var i: usize = 0; name[i] != 0 && name[i] != b' ' && length < countof(text) - 4; i++) {
+         text[length] = name[i];
+         length++;
+     }
+@@ -970,7 +968,7 @@ fn ix_input_storage(m: IMExecution*, n: FoundationNode*, producer: void*, offset
+     // Padding has no public value. Initialize this private copy so ordinary
+     // aggregate copy operations can read its full target-layout extent.
+     fill(target, 0, bytes);
+-    for(var index: usize = 0; index < input.projection_count; index++) {
++    for (var index: usize = 0 .. input.projection_count) {
+         var leaf = &input.projections[index];
+         if leaf.subject == null { continue; }
+         var count = im_type_size(&leaf.type);
+@@ -996,7 +994,7 @@ fn ix_input_storage(m: IMExecution*, n: FoundationNode*, producer: void*, offset
+         if !ix_ok(m) { return 0; }
+     }
+     var storage: IMValueStorage = { producer: producer, address: base, bytes: bytes, frame: m.state.frame_count };
+-    var result = work_vector_push_result(&m.context.input_storage, m.state.budget, storage);
++    var result = m.context.input_storage.push_result(m.state.budget, storage);
+     if result != WorkBudgetError.None {
+         if m.state.storage_error == WorkBudgetError.None { m.state.storage_error = result; }
+         ix_fail(m, "Cannot retain private compile-time input storage", offset);
+@@ -1232,10 +1230,8 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
+     if n.kind == KConvert {
+         var input = im_cached_node(m.state, n.value);
+         result = ix_convert_value(m, a, &input.type, &n.type, offset);
+-    } else {
+-        if n.kind == KBinary {
+-            result = ix_binary(m, n, a, offset);
+-        }
++    } else if n.kind == KBinary {
++        result = ix_binary(m, n, a, offset);
+     }
+     return result &im_type_mask(&n.type);
+ }
+@@ -1259,7 +1255,7 @@ fn ix_construct_type(m: IMExecution*, node: void*, n: FoundationNode*, offset: u
+         }
+         var owner = request.owner;
+         var sequence = request.sequence + 1;
+-        work_vector_dispose(&request.error);
++        request.error.dispose();
+         *request = { owner: owner, subject: node, sequence: sequence, kind: n.op, budget: m.state.budget, ..default };
+         if n.left != null { request.first = ix_read(m, n.left, offset); }
+         if n.right != null { request.second = ix_read(m, n.right, offset); }
+@@ -1285,7 +1281,7 @@ fn ix_construct_type(m: IMExecution*, node: void*, n: FoundationNode*, offset: u
+                 m.state.failed = true;
+                 m.state.done = true;
+                 m.state.error_offset = offset;
+-                work_vector_move(&m.context.error, &request.error);
++                m.context.error.move(&request.error);
+             }
+         }
+         return 0;
+@@ -1612,24 +1608,24 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
+         history.rows.data[id-1].called = binding;
+         if !work_vector_push(&history.call_order,history.budget,convert(u32,id)) { history.failed = true; }
+         if n.value != null { opcode_arg(history, id, im_producer(m.state, n.value, false)); }
+-        if !work_vector_push(&history.calls, history.budget, id) { history.failed = true; }
++        if !history.calls.push(history.budget, id) { history.failed = true; }
+     }
+     var base: usize = 0;
+     {
+         var small_args: InterpreterInlineArgumentStorage;
+         var args = &small_args[0];
+-        var heap_args = n.items.length > sizeof(decltype(small_args)) / sizeof(u64);
++        var heap_args = n.items.length > countof(small_args);
+         var arguments: work_vector(u64);
+         if heap_args {
+             arguments = default;
+-            if !im_storage_result(m.state, work_vector_reserve_result(&arguments, m.state.budget, n.items.length)) {
++            if !im_storage_result(m.state, arguments.reserve_result(m.state.budget, n.items.length)) {
+                 ix_fail(m, "Cannot allocate interpreter call arguments", offset);
+                 return;
+             }
+             args = arguments.data;
+         }
+         defer {
+-            if heap_args { work_vector_dispose(&arguments); }
++            if heap_args { arguments.dispose(); }
+         }
+         var i: usize = 0;
+         loop {
+@@ -1799,20 +1795,18 @@ export fn interpreter_format_scalar(value: u64, type: FoundationType*, pointer_b
+         text[0] = 48;
+         text[1] = 120;
+         length = 2 + hex_unsigned(text + 2, value, pointer_bytes * 2);
+-    } else {
+-        if semantic_float(type) {
+-            length = float_text(value, semantic_width(type), &text[0]);
+-        } else { if type.scalar == SBool {
+-            if value != 0 {
+-                copy(&text[0], "true", 4);
+-                length = 4;
+-            } else {
+-                copy(&text[0], "false", 5);
+-                length = 5;
+-            }
++    } else if semantic_float(type) {
++        length = float_text(value, semantic_width(type), &text[0]);
++    } else { if type.scalar == SBool {
++        if value != 0 {
++            copy(&text[0], "true", 4);
++            length = 4;
+         } else {
+-            length = decimal_integer_bits(text, value, semantic_width(type), im_type_signed(type));
++            copy(&text[0], "false", 5);
++            length = 5;
+         }
++    } else {
++        length = decimal_integer_bits(text, value, semantic_width(type), im_type_signed(type));
+     }
+     }
+     text[length] = 10;
+@@ -1926,133 +1920,129 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
+                         target = task.node;
+                     }
+                     ix_queue(m, target, 3, offset);
+-                } else {
+-                    if unary {
+-                        ix_queue(m, n.value, 2, offset);
++                } else if unary {
++                    ix_queue(m, n.value, 2, offset);
++                }
++                else {
++                    if n.kind == KFree {
++                        ix_queue(m, n.left, 2, offset);
+                     }
+                     else {
+-                        if n.kind == KFree {
++                        if memory {
++                            ix_queue(m, n.value, 2, offset);
++                            ix_queue(m, n.right, 2, offset);
+                             ix_queue(m, n.left, 2, offset);
+                         }
+                         else {
+-                            if memory {
+-                                ix_queue(m, n.value, 2, offset);
+-                                ix_queue(m, n.right, 2, offset);
+-                                ix_queue(m, n.left, 2, offset);
+-                            }
+-                            else {
+-                                ix_queue(m, task.node, 2, offset);
+-                            }
++                            ix_queue(m, task.node, 2, offset);
+                         }
+                     }
+                 }
+                 continue;
+             }
++        } else if task.phase == 2 {
++            var found = false;
++            im_values_get(m.state, im_key(task.node), &found);
++            if found {
++                continue;
++            }
++            ix_queue(m, task.node, InterpreterFinishValuePhase, offset);
++            if n.kind == KCall {
++                var i = n.items.length;
++                loop {
++                    if i == 0 {
++                        break;
++                    }
++                    i--;
++                    ix_queue(m, n.items.data[i], 2, offset);
++                }
++                ix_queue(m, n.value, 2, offset);
++            } else {
++                if n.kind == KAddress {
++                    ix_queue(m, n.value, 3, offset);
++                }
++                else {
++                    var place = n.kind == KField;
++                    var test = n.kind == KIndex;
++                    place = im_or(place, test);
++                    if n.kind == KOperand {
++                        if !n.constant {
++                            place = true;
++                        }
++                    }
++                    if place {
++                        ix_queue(m, task.node, 3, offset);
++                    }
++                    else {
++                        ix_queue(m, n.value, 2, offset);
++                        ix_queue(m, n.right, 2, offset);
++                        ix_queue(m, n.left, 2, offset);
++                    }
++                }
++            }
++            continue;
+         } else {
+-            if task.phase == 2 {
++            if task.phase == 3 {
+                 var found = false;
+-                im_values_get(m.state, im_key(task.node), &found);
++                im_addresses_get(m.state, im_key(task.node), &found);
+                 if found {
+                     continue;
+                 }
+-                ix_queue(m, task.node, InterpreterFinishValuePhase, offset);
+-                if n.kind == KCall {
+-                    var i = n.items.length;
+-                    loop {
+-                        if i == 0 {
+-                            break;
+-                        }
+-                        i--;
+-                        ix_queue(m, n.items.data[i], 2, offset);
+-                    }
++                ix_queue(m, task.node, InterpreterFinishAddressPhase, offset);
++                if n.kind == KLoad {
+                     ix_queue(m, n.value, 2, offset);
+-                } else {
+-                    if n.kind == KAddress {
+-                        ix_queue(m, n.value, 3, offset);
+-                    }
+-                    else {
+-                        var place = n.kind == KField;
+-                        var test = n.kind == KIndex;
+-                        place = im_or(place, test);
+-                        if n.kind == KOperand {
+-                            if !n.constant {
+-                                place = true;
+-                            }
+-                        }
+-                        if place {
+-                            ix_queue(m, task.node, 3, offset);
+-                        }
+-                        else {
+-                            ix_queue(m, n.value, 2, offset);
++                }
++                else {
++                    var place = n.kind == KField;
++                    var test = n.kind == KIndex;
++                    place = im_or(place, test);
++                    if place {
++                        if n.kind == KIndex {
+                             ix_queue(m, n.right, 2, offset);
+-                            ix_queue(m, n.left, 2, offset);
+                         }
++                        var phase: usize = 3;
++                        if n.indirect {
++                            phase = 2;
++                        }
++                        ix_queue(m, n.left, phase, offset);
+                     }
+                 }
+                 continue;
+             } else {
+-                if task.phase == 3 {
+-                    var found = false;
+-                    im_addresses_get(m.state, im_key(task.node), &found);
+-                    if found {
+-                        continue;
+-                    }
+-                    ix_queue(m, task.node, InterpreterFinishAddressPhase, offset);
+-                    if n.kind == KLoad {
+-                        ix_queue(m, n.value, 2, offset);
+-                    }
+-                    else {
+-                        var place = n.kind == KField;
+-                        var test = n.kind == KIndex;
+-                        place = im_or(place, test);
+-                        if place {
+-                            if n.kind == KIndex {
+-                                ix_queue(m, n.right, 2, offset);
+-                            }
+-                            var phase: usize = 3;
+-                            if n.indirect {
+-                                phase = 2;
+-                            }
+-                            ix_queue(m, n.left, phase, offset);
+-                        }
++                if task.phase == InterpreterFinishAddressPhase {
++                    var address = ix_address(m, task.node, task.offset);
++                    if m.state.opcodes != null && ix_ok(m) { im_record_address(m.state, task.node, n, address); }
++                    if ix_ok(m) && !im_addresses_set(m.state, im_key(task.node), address) {
++                        ix_fail(m, "Cannot allocate interpreter address storage", task.offset);
+                     }
+                     continue;
+                 } else {
+-                    if task.phase == InterpreterFinishAddressPhase {
+-                        var address = ix_address(m, task.node, task.offset);
+-                        if m.state.opcodes != null && ix_ok(m) { im_record_address(m.state, task.node, n, address); }
+-                        if ix_ok(m) && !im_addresses_set(m.state, im_key(task.node), address) {
+-                            ix_fail(m, "Cannot allocate interpreter address storage", task.offset);
++                    if task.phase == InterpreterFinishValuePhase {
++                        if n.kind == KCall {
++                            ix_call(m, task.node, task.offset, &task);
++                            if m.context != null && m.context.waiting_function {
++                                // Callee and arguments are already cached. Resume
++                                // this finish task, never their effects or statements.
++                                if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
++                                m.state.steps--;
++                                break;
++                            }
+                         }
+-                        continue;
+-                    } else {
+-                        if task.phase == InterpreterFinishValuePhase {
+-                            if n.kind == KCall {
+-                                ix_call(m, task.node, task.offset, &task);
+-                                if m.context != null && m.context.waiting_function {
+-                                    // Callee and arguments are already cached. Resume
+-                                    // this finish task, never their effects or statements.
+-                                    if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
+-                                    m.state.steps--;
+-                                    break;
+-                                }
++                        else {
++                            // Value tasks already checked this node's cache before scheduling
++                            // FinishValue; completing its children cannot evaluate the parent.
++                            var result = ix_evaluate_uncached(m, task.node, n, task.offset);
++                            if m.state.opcodes != null && ix_ok(m) { im_record_value(m.state, task.node, n, result); }
++                            if m.context != null && m.context.waiting_type {
++                                if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
++                                m.state.steps--;
++                                break;
+                             }
+-                            else {
+-                                // Value tasks already checked this node's cache before scheduling
+-                                // FinishValue; completing its children cannot evaluate the parent.
+-                                var result = ix_evaluate_uncached(m, task.node, n, task.offset);
+-                                if m.state.opcodes != null && ix_ok(m) { im_record_value(m.state, task.node, n, result); }
+-                                if m.context != null && m.context.waiting_type {
+-                                    if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
+-                                    m.state.steps--;
+-                                    break;
+-                                }
+-                                if ix_ok(m) && !im_values_set(m.state, im_key(task.node), result) {
+-                                    ix_fail(m, "Cannot allocate interpreter value storage", task.offset);
+-                                }
++                            if ix_ok(m) && !im_values_set(m.state, im_key(task.node), result) {
++                                ix_fail(m, "Cannot allocate interpreter value storage", task.offset);
+                             }
+-                            continue;
+                         }
++                        continue;
+                     }
+                 }
+             }
+@@ -2140,10 +2130,8 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
+         if m.state.opcodes != null { m.state.opcodes.control = m.state.opcodes.last_control; }
+         if condition != 0 {
+             ix_enter(m, n.body);
+-        } else {
+-            if n.otherwise != null {
+-                ix_enter(m, n.otherwise);
+-            }
++        } else if n.otherwise != null {
++            ix_enter(m, n.otherwise);
+         }
+         return;
+     }
+@@ -2347,22 +2335,22 @@ export fn interpreter_invocation_append(invocation: IMInvocation*, text: u8*, co
+ 
+ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
+     interpreter_storage_dispose(&invocation.state);
+-    work_vector_dispose(&invocation.context.error);
+-    work_vector_dispose(&invocation.context.output);
+-    work_vector_dispose(&invocation.context.initialized);
+-    work_vector_dispose(&invocation.context.heap_bytes);
+-    work_vector_dispose(&invocation.context.heap_initialized);
+-    work_vector_dispose(&invocation.context.heap_extents);
+-    work_vector_dispose(&invocation.context.heap_types);
+-    work_vector_dispose(&invocation.context.literal_bytes);
+-    work_vector_dispose(&invocation.context.type_construction.error);
+-    work_vector_dispose(&invocation.context.input_storage);
+-    work_vector_dispose(&invocation.context.capture_reads);
+-    work_vector_dispose(&invocation.context.syntax_index);
+-    work_vector_dispose(&invocation.context.syntax_entities);
+-    work_vector_dispose(&invocation.context.staged);
+-    work_vector_dispose(&invocation.context.staged_index);
+-    work_vector_dispose(&invocation.context.literal_states);
++    invocation.context.error.dispose();
++    invocation.context.output.dispose();
++    invocation.context.initialized.dispose();
++    invocation.context.heap_bytes.dispose();
++    invocation.context.heap_initialized.dispose();
++    invocation.context.heap_extents.dispose();
++    invocation.context.heap_types.dispose();
++    invocation.context.literal_bytes.dispose();
++    invocation.context.type_construction.error.dispose();
++    invocation.context.input_storage.dispose();
++    invocation.context.capture_reads.dispose();
++    invocation.context.syntax_index.dispose();
++    invocation.context.syntax_entities.dispose();
++    invocation.context.staged.dispose();
++    invocation.context.staged_index.dispose();
++    invocation.context.literal_states.dispose();
+     *invocation = default;
  }
  
- fn opcode_control_unlink(h: TemporalOpcodeHistory*, group: TemporalControlGroup*, previous: u32, index: u32): void {
-@@ -59,7 +59,7 @@ fn opcode_control_add(h: TemporalOpcodeHistory*, guard: usize, id: usize): bool
-         if !work_vector_reserve(groups,h.budget,groups.length+1) { return false; }
-         copy(groups.data+at+1,groups.data+at,(groups.length-at)*sizeof(TemporalControlGroup));
-         groups.length++;
--        groups.data[at] = {guard:convert(u32,guard),..default};
-+        groups.data[at] = {guard:guard,..default};
-     }
-     h.children.recent_group = at;
-     var group = &groups.data[at];
-diff --git a/scaffolding/compiler/temporal_opcode_memory.tower b/scaffolding/compiler/temporal_opcode_memory.tower
-index e0a5100368876eb9723f7c284adcaa9e2f47e7d8..0e97640ddafe20e4d8a2490e5b5b8700c86310c4 100644
---- a/scaffolding/compiler/temporal_opcode_memory.tower
-+++ b/scaffolding/compiler/temporal_opcode_memory.tower
-@@ -48,7 +48,7 @@ fn opcode_moved_open(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*): b
+diff --git a/scaffolding/compiler/temporal_call_order.tower b/scaffolding/compiler/temporal_call_order.tower
+index cc94f6ec05cab76463016d0ec9657c1ce2b4b9c5..b21059dc64696a24e193b65b2e9e550d1b968dc5 100644
+--- a/scaffolding/compiler/temporal_call_order.tower
++++ b/scaffolding/compiler/temporal_call_order.tower
+@@ -25,7 +25,7 @@ fn opcode_call_slot(h: TemporalOpcodeHistory*, id: usize): usize {
+ fn opcode_freeze_calls(h: TemporalOpcodeHistory*): bool {
+     var order = &h.call_order;
+     if order.length < 2 { return true; }
+-    var scratch: work_vector(u32) = default; defer work_vector_dispose(&scratch);
++    var scratch: work_vector(u32) = default; defer scratch.dispose();
+     if !work_vector_reserve(&scratch,h.budget,order.length) { return false; }
+     scratch.length = order.length;
+     for (var width: usize = 1; width < order.length; width *= 2) {
+diff --git a/scaffolding/compiler/temporal_opcode_repair.tower b/scaffolding/compiler/temporal_opcode_repair.tower
+index c26d83004bb2515ace660b091c767ac91d7491e5..dec818eef3609ccf9154f900c3f0a82a3786f12d 100644
+--- a/scaffolding/compiler/temporal_opcode_repair.tower
++++ b/scaffolding/compiler/temporal_opcode_repair.tower
+@@ -70,18 +70,18 @@ struct TemporalOpcodeRepair {
  
- fn opcode_moved_previous(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, version: usize): usize {
-     var change = opcode_edit_find(&memory.predecessors,version);
--    return change == null ? h.versions.data[version-1].previous : convert(usize,change.value);
-+    return change == null ? h.versions.data[version-1].previous : change.value;
+ fn opcode_repair_close(r: TemporalOpcodeRepair*): void {
+     opcode_moved_close(&r.moved);
+-    work_vector_dispose(&r.selections);
+-    work_vector_dispose(&r.sources);
+-    work_vector_dispose(&r.ready);
+-    work_vector_dispose(&r.edits.entries);
+-    work_vector_dispose(&r.edits.buckets);
+-    work_vector_dispose(&r.dispatched);
+-    work_vector_dispose(&r.previous_effects.entries);
+-    work_vector_dispose(&r.previous_effects.buckets);
+-    work_vector_dispose(&r.changed_calls);
+-    work_vector_dispose(&r.write_edges);
+-    work_vector_dispose(&r.call_ordinals.entries);
+-    work_vector_dispose(&r.call_ordinals.buckets);
++    r.selections.dispose();
++    r.sources.dispose();
++    r.ready.dispose();
++    r.edits.entries.dispose();
++    r.edits.buckets.dispose();
++    r.dispatched.dispose();
++    r.previous_effects.entries.dispose();
++    r.previous_effects.buckets.dispose();
++    r.changed_calls.dispose();
++    r.write_edges.dispose();
++    r.call_ordinals.entries.dispose();
++    r.call_ordinals.buckets.dispose();
  }
  
- fn opcode_moved_bytes(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*): work_vector(TemporalByteVersion)* {
-@@ -71,7 +71,7 @@ fn opcode_next_byte_slot(bytes: work_vector(TemporalByteVersion)*, address: usiz
- fn opcode_moved_head(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, slot: usize): usize {
-     if memory.dense { return memory.bytes.data[slot].version; }
-     var change = opcode_edit_find(&memory.heads,slot+1);
--    return change == null ? h.memory.data[slot].version : convert(usize,change.value);
-+    return change == null ? h.memory.data[slot].version : change.value;
+ fn opcode_repair_open(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): void {
+@@ -109,7 +109,7 @@ fn opcode_queue_flags(r: TemporalOpcodeRepair*, id: usize, flags: u8): void {
+     var edit = opcode_edit_touch(&r.edits,id);
+     if edit == null { return; }
+     if edit.flags == 0 {
+-        if !work_vector_push(&r.ready, r.edits.budget, id) { r.queue_failed = true; return; }
++        if !r.ready.push(r.edits.budget, id) { r.queue_failed = true; return; }
+         r.pending++;
+     }
+     edit.flags |= flags;
+@@ -244,10 +244,13 @@ fn opcode_dormant(row: TemporalOccurrence*, r: TemporalOpcodeRepair*, id: usize)
+ struct TemporalReadRange { address: usize; length: usize; before: usize; }
+ 
+ fn opcode_recorded_range(row: TemporalOccurrence*, id: usize): TemporalReadRange {
+-    if row.kind == TemporalOpcode.Load { return { address: row.detail, length: convert(usize,row.count)-1, before: id }; }
+-    if row.kind == TemporalOpcode.Write { return { address: row.address, length: convert(usize, row.value), before: id }; }
+-    if row.kind == TemporalOpcode.LifetimeByte { return { address: row.detail, length: 1, before: id }; }
+-    if row.kind == TemporalOpcode.RetainedByte { return { address: row.address, length: 1, before: id }; }
++    match row.kind {
++        TemporalOpcode.Load => { return { address: row.detail, length: convert(usize,row.count)-1, before: id }; }
++        TemporalOpcode.Write => { return { address: row.address, length: convert(usize, row.value), before: id }; }
++        TemporalOpcode.LifetimeByte => { return { address: row.detail, length: 1, before: id }; }
++        TemporalOpcode.RetainedByte => { return { address: row.address, length: 1, before: id }; }
++        _ => {}
++    }
+     if row.kind == TemporalOpcode.TransferByte && (row.operation == 0 || sem_get(row.node).kind == KCopy) {
+         return { address: row.address, length: 1, before: row.extent };
+     }
+@@ -314,7 +317,7 @@ fn opcode_prepare_later_birth(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
  }
  
- fn opcode_assign_head(h: TemporalOpcodeHistory*, cell: TemporalByteVersion*, version: usize): void {
-@@ -86,7 +86,7 @@ fn opcode_expand_byte_map(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory
-     if !im_copy_vector(&memory.bytes,&h.memory,h.memory.length,h.budget) { return false; }
-     memory.initial_copy_bytes = h.memory.length*sizeof(TemporalByteVersion);
-     foreach (var &change in &memory.heads.entries) {
--        opcode_assign_head(h,&memory.bytes.data[change.id-1],convert(usize,change.value));
-+        opcode_assign_head(h,&memory.bytes.data[change.id-1],change.value);
+ fn opcode_record_selection(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, address: usize, allocation: usize): bool {
+-    return work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){
++    return r.selections.push(h.budget, init(TemporalOperandSelection){
+         row: id, address: address, allocation: allocation, first: r.sources.length, destination: h.rows.data[id-1].detail, ..default });
+ }
+ 
+@@ -323,7 +326,7 @@ fn opcode_record_selection(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*,
+ fn opcode_changed_binding(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, edge: usize,
+     address: usize, size: usize, before: usize): bool {
+     if !r.moved.opened { return false; }
+-    for (var i: usize = 0; i < size; i++) {
++    for (var i: usize = 0 .. size) {
+         var prior = opcode_edge_operand(h,edge+i);
+         var next = opcode_selected_byte(h, &r.moved, address+i, before);
+         if next.producer != prior.producer || next.lane != prior.lane { return true; }
+@@ -354,7 +357,7 @@ fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
+         }
      }
-     memory.heads.entries.dispose();
-     memory.heads.buckets.dispose();
-@@ -167,7 +167,7 @@ fn opcode_unlink_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
-     var bytes = opcode_moved_bytes(h,memory);
-     var at = opcode_next_byte_slot(bytes,old,&memory.next_unlink_slot,&memory.probes.addresses);
-     if at == bytes.length || bytes.data[at].address != old { return 0; }
--    var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:convert(u32,lane)});
-+    var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:lane});
-     var newer: usize = 0;
-     var version = opcode_writer_start(h,&memory.sample_activity,old,id,opcode_moved_head(h,memory,at),&memory.probes.samples);
-     while version != 0 {
+     var rebound = false;
+-    for (var i: usize = 0; i < range.length; i++) {
++    for (var i: usize = 0 .. range.length) {
+         var old = opcode_edge_operand(h,first+i);
+         var next = opcode_selected_byte(h, &r.moved, range.address+i, range.before);
+         r.edges_checked++;
+@@ -366,8 +369,8 @@ fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
+         if !opcode_record_selection(h, r, id, range.address, row.allocation) {
+             *problem = "Cannot retain reusable memory subscription"; return true;
+         }
+-        for (var i: usize = 0; i < range.length; i++) {
+-            if !work_vector_push(&r.sources, h.budget, opcode_selected_byte(h, &r.moved, range.address+i, range.before)) {
++        for (var i: usize = 0 .. range.length) {
++            if !r.sources.push(h.budget, opcode_selected_byte(h, &r.moved, range.address+i, range.before)) {
+                 *problem = "Cannot retain reusable memory operand"; return true;
+             }
+         }
+@@ -391,7 +394,7 @@ fn opcode_changed_call(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id:
+ }
+ 
+ fn opcode_order_calls(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
+-    defer work_vector_dispose(&r.changed_calls);
++    defer r.changed_calls.dispose();
+     foreach (var &seen in &r.changed_calls) {
+         var site = &h.rows.data[seen.first-1];
+         var ordinal: usize = 0;
+@@ -574,7 +577,7 @@ fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id:
+             return "Cannot restore conditional store subscription";
+         }
+     }
+-    for (var lane: usize = 0; lane < width; lane++) {
++    for (var lane: usize = 0 .. width) {
+         var byte = address+lane;
+         if creating {
+             var displaced = opcode_memory_before_counted(h,byte,id,&r.moved.probes);
+@@ -627,7 +630,7 @@ fn opcode_copy_shape(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: us
+     if live && (source > bound || destination > bound || size > bound-source || size > bound-destination) { return "Address outside interpreter memory"; }
+     var position = opcode_position(h, id);
+     var limit = convert(usize, size > old_size ? size : old_size);
+-    for (var i: usize = 0; i < limit; i++) {
++    for (var i: usize = 0 .. limit) {
+         var lane = opcode_at(h, position+1+i);
+         var toggled = (convert(u64, i) < size) != (convert(u64, i) < old_size);
+         if !toggled && old_dest == destination && old_source == source { continue; }
+@@ -688,7 +691,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
+             chosen = candidate;
+         }
+         if chosen != opcode_edge_operand(h,first).producer && (!opcode_record_selection(h, r, id, 0, 0)
+-            || !work_vector_push(&r.sources, h.budget, opcode_word(chosen))) { return "Cannot retain temporal return producer"; }
++            || !r.sources.push(h.budget, opcode_word(chosen))) { return "Cannot retain temporal return producer"; }
+         value = opcode_candidate_value(h,r,chosen);
+     }
+     if row.kind == TemporalOpcode.Constant && n != null && n.kind == KString { value = convert(u64, row.address); }
+@@ -713,7 +716,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
+         if creating || delivered != (row.kind == TemporalOpcode.InputByte)
+             || (!delivered && opcode_changed_binding(h, r, first, row.address, 1, id)) {
+             var source = delivered ? opcode_word(id-1) : opcode_selected_byte(h, &r.moved, row.address, id);
+-            if !opcode_record_selection(h, r, id, 0, 0) || !work_vector_push(&r.sources, h.budget, source) {
++            if !opcode_record_selection(h, r, id, 0, 0) || !r.sources.push(h.budget, source) {
+                 return "Cannot retain changed stdin byte producer";
+             }
+             value = opcode_projection(opcode_candidate_value(h,r,source.producer), source.lane);
+@@ -733,13 +736,13 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
+             if !creating && address == convert(u64,row.address) && !r.moved.opened {
+                 kept = convert(usize,length < row.value ? length : row.value);
+             }
+-            if !work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){ row: id, address: convert(usize, address),
++            if !r.selections.push(h.budget, init(TemporalOperandSelection){ row: id, address: convert(usize, address),
+                 first: r.sources.length, kept:convert(u32,kept), allocation: opcode_allocation_at(h, convert(usize, address), id, &r.edits), ..default }) {
+                 return "Cannot retain changed temporal write";
+             }
+             for (var i = kept; i < convert(usize, length); i++) {
+                 var source = opcode_selected_byte(h, &r.moved, convert(usize, address)+i, id);
+-                if !work_vector_push(&r.sources, h.budget, source) {
++                if !r.sources.push(h.budget, source) {
+                     return "Cannot retain temporal write byte producer";
+                 }
+             }
+@@ -781,7 +784,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
+             || (!filling && opcode_changed_binding(h, r, first, source, 1, before)) {
+             var operand = filling ? opcode_edge_operand(h,first) : opcode_selected_byte(h, &r.moved, source, before);
+             var allocation = creating || destination != row.detail ? opcode_allocation_at(h, destination, id, &r.edits) : row.allocation;
+-            if !opcode_record_selection(h, r, id, source, allocation) || !work_vector_push(&r.sources, h.budget, operand) {
++            if !opcode_record_selection(h, r, id, source, allocation) || !r.sources.push(h.budget, operand) {
+                 return "Cannot retain selected memory byte";
+             }
+             r.selections.data[r.selections.length-1].destination = destination;
+@@ -793,16 +796,16 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
+         if a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a { return "Address outside interpreter memory"; }
+         var address = convert(usize, a);
+         var selected = creating || address != row.detail || opcode_changed_binding(h, r, first+1, address, width, id);
+-        if selected && !work_vector_push(&r.selections, h.budget, init(TemporalOperandSelection){
++        if selected && !r.selections.push(h.budget, init(TemporalOperandSelection){
+             row: id, address: address, allocation: opcode_allocation_at(h, address, id, &r.edits), first: r.sources.length, ..default }) {
+             return "Cannot retain temporal load selection";
+         }
+         value = 0;
+-        for (var i: usize = 0; i < width; i++) {
++        for (var i: usize = 0 .. width) {
+             var operand = opcode_edge_operand(h,first+i+1);
+             if selected {
+                 operand = opcode_selected_byte(h, &r.moved, address+i, id);
+-                if !work_vector_push(&r.sources, h.budget, operand) { return "Cannot retain selected byte producer"; }
++                if !r.sources.push(h.budget, operand) { return "Cannot retain selected byte producer"; }
+             }
+             value |= opcode_projection(opcode_candidate_value(h,r,operand.producer), operand.lane) << (i*8);
+         }
+@@ -822,7 +825,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
+                 || !opcode_record_selection(h, r, id, address, opcode_allocation_at(h, address, id, &r.edits)) {
+                 return "Cannot retain relocated store versions";
+             }
+-            for (var lane: usize = 0; lane < width; lane++) {
++            for (var lane: usize = 0 .. width) {
+                 var byte = address+lane;
+                 var displaced = opcode_memory_before_counted(h,byte,id,&r.moved.probes);
+                 if displaced.producer == 1 && !opcode_prepare_later_birth(h, r, byte, id) {
+@@ -872,7 +875,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
+             dispatched = 0;
+         }
+     }
+-    if dispatched != 0 && !work_vector_push(&r.dispatched, h.budget, dispatched) {
++    if dispatched != 0 && !r.dispatched.push(h.budget, dispatched) {
+         return "Temporal dispatch receipt allocation failed";
+     }
+     opcode_change(h, r, id, value);
+@@ -910,7 +913,7 @@ fn opcode_sift_selection(rows: TemporalOperandSelection*, root: usize, end: usiz
+ // from that order. Sort only the selected operands, in their own storage.
+ fn opcode_sort_selections(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
+     if h.order.length == 0 { return true; }
+-    for (var i: usize = 1; i < r.selections.length; i++) {
++    for (var i: usize = 1 .. r.selections.length) {
+         if r.selections.data[i-1].row <= r.selections.data[i].row { continue; }
+         var rows = r.selections.data;
+         var length = r.selections.length;
+@@ -919,7 +922,7 @@ fn opcode_sort_selections(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*):
+             var next = rows[end]; rows[end] = rows[0]; rows[0] = next;
+             opcode_sift_selection(rows,0,end);
+         }
+-        for (var j: usize = 1; j < length; j++) { if rows[j].row == rows[j-1].row { return false; } }
++        for (var j: usize = 1 .. length) { if rows[j].row == rows[j-1].row { return false; } }
+         return true;
+     }
+     return true;
+@@ -987,7 +990,7 @@ fn opcode_publish_write_length(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
+         var dest = previous_end;
+         fill(h.edges.data+dest,0,cap*sizeof(TemporalUse));
+         h.edges.length += cap;
+-        for (var i: usize = 0; i < count; i++) {
++        for (var i: usize = 0 .. count) {
+             var packed = h.edges.data[first+i].packed_operand;
+             opcode_unlink_use(h,first+i+1);
+             h.edges.data[first+i] = default;
+@@ -1035,12 +1038,12 @@ fn opcode_publish_selections(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*
+             if needed != convert(usize,row.count) { opcode_publish_write_length(h,r,selection,needed); continue; }
+         }
+         begin += convert(usize,selection.kept);
+-        for (var i: usize = begin; i < convert(usize,row.count); i++) {
++        for (var i: usize = begin .. convert(usize,row.count)) {
+             var index = convert(usize,row.first)+i;
+             var next = r.sources.data[selection.first+i-begin];
+             opcode_rebind_use(h,index+1,next);
+         }
+     }
+-    work_vector_dispose(&r.selections);
+-    work_vector_dispose(&r.sources);
++    r.selections.dispose();
++    r.sources.dispose();
+ }
+diff --git a/scaffolding/compiler/temporal_opcodes.tower b/scaffolding/compiler/temporal_opcodes.tower
+index 419fa7afad66997fa3f9698c770691306e93e3e1..8098d7f3b25de9558b5851a4eae6c51d4e4e70f5 100644
+--- a/scaffolding/compiler/temporal_opcodes.tower
++++ b/scaffolding/compiler/temporal_opcodes.tower
+@@ -76,7 +76,7 @@ fn opcode_exit_arm(h: TemporalOpcodeHistory*, header: usize, branch: FoundationN
+ fn opcode_block_index(block: void*, node: void*): usize {
+     if block == null { return 0; }
+     var statements = &sem_get(block).items;
+-    for (var i: usize = 0; i < statements.length; i++) {
++    for (var i: usize = 0 .. statements.length) {
+         if statements.data[i] == node { return i+1; }
+     }
+     return 0;
+@@ -124,39 +124,39 @@ fn opcode_enclosing_block(h: TemporalOpcodeHistory*, row: TemporalOccurrence*):
+ }
+ 
+ fn opcode_history_close(h: TemporalOpcodeHistory*): void {
+-    work_vector_dispose(&h.register_arguments);
+-    work_vector_dispose(&h.definitions.words);
+-    work_vector_dispose(&h.packed_exits); work_vector_dispose(&h.exit_edges);
+-    work_vector_dispose(&h.exit_registers);
+-    work_vector_dispose(&h.children.groups);
+-    work_vector_dispose(&h.children.spans);
+-    work_vector_dispose(&h.rows);
+-    work_vector_dispose(&h.initial_births);
+-    work_vector_dispose(&h.initial_words);
+-    work_vector_dispose(&h.initial_users);
+-    work_vector_dispose(&h.order);
+-    work_vector_dispose(&h.positions);
+-    work_vector_dispose(&h.appended_versions);
+-    work_vector_dispose(&h.instructions);
+-    work_vector_dispose(&h.edges);
+-    work_vector_dispose(&h.edge_blocks);
+-    work_vector_dispose(&h.memory);
+-    work_vector_dispose(&h.live);
+-    foreach (var &range in &h.lifetimes) { work_vector_dispose(&range.events); }
+-    work_vector_dispose(&h.lifetimes);
+-    work_vector_dispose(&h.versions);
+-    work_vector_dispose(&h.writer_samples.addresses);
+-    work_vector_dispose(&h.writer_samples.ends);
+-    work_vector_dispose(&h.writer_samples.bindings);
+-    work_vector_dispose(&h.frozen_versions);
+-    work_vector_dispose(&h.frozen_spans);
+-    work_vector_dispose(&h.reads);
+-    work_vector_dispose(&h.input);
+-    work_vector_dispose(&h.input_users);
++    h.register_arguments.dispose();
++    h.definitions.words.dispose();
++    h.packed_exits.dispose(); h.exit_edges.dispose();
++    h.exit_registers.dispose();
++    h.children.groups.dispose();
++    h.children.spans.dispose();
++    h.rows.dispose();
++    h.initial_births.dispose();
++    h.initial_words.dispose();
++    h.initial_users.dispose();
++    h.order.dispose();
++    h.positions.dispose();
++    h.appended_versions.dispose();
++    h.instructions.dispose();
++    h.edges.dispose();
++    h.edge_blocks.dispose();
++    h.memory.dispose();
++    h.live.dispose();
++    foreach (var &range in &h.lifetimes) { range.events.dispose(); }
++    h.lifetimes.dispose();
++    h.versions.dispose();
++    h.writer_samples.addresses.dispose();
++    h.writer_samples.ends.dispose();
++    h.writer_samples.bindings.dispose();
++    h.frozen_versions.dispose();
++    h.frozen_spans.dispose();
++    h.reads.dispose();
++    h.input.dispose();
++    h.input_users.dispose();
+     h.extra_words = 0;
+     opcode_trim_input_pages(h);
+-    work_vector_dispose(&h.calls);
+-    work_vector_dispose(&h.call_order);
++    h.calls.dispose();
++    h.call_order.dispose();
+     *h = default;
+ }
+ 
+@@ -363,7 +363,7 @@ fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, valu
+     var call: usize = 0;
+     if h.calls.length != 0 { call = h.calls.data[h.calls.length - 1]; }
+     if h.rows.length+h.initial_words.length >= h.limit { h.occurrence_limit_reached = true; h.failed = true; return 0; }
+-    if !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence) {
++    if !h.rows.push(h.budget, init(TemporalOccurrence) {
+         kind: kind, node: node, invocation: call, control: h.control, value: value, detail: detail, first: convert(u32,h.edges.length), ..default }) {
+         h.failed = true;
+         return 0;
+@@ -516,7 +516,7 @@ fn opcode_bind_byte(h: TemporalOpcodeHistory*, at: usize, address: usize, value:
+         previous = map.data[at].version;
+         if h.fixed_writers { saved = map.data[at].packed_source; }
+     }
+-    if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){packed_source: saved, previous: previous}) {
++    if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: saved, previous: previous}) {
+         h.failed = true; return;
+     }
+     map.data[at] = { address: address, packed_source: source, version: h.versions.length };
+@@ -572,7 +572,7 @@ fn opcode_begin_lifetime(h: TemporalOpcodeHistory*, site: void*, start: usize, s
+     if size == 0 || h.failed { return 0; }
+     var birth = opcode_row(h, TemporalOpcode.Lifetime, site, convert(u64, size), start);
+     if birth == 0 || !opcode_index_lifetime(h,birth) { h.failed = true; return 0; }
+-    if !work_vector_push(&h.live, h.budget, init(TemporalAllocation){start: start, size: size, birth: birth}) {
++    if !h.live.push(h.budget, init(TemporalAllocation){start: start, size: size, birth: birth}) {
+         h.failed = true; return 0;
+     }
+     return birth;
+@@ -688,8 +688,8 @@ fn opcode_same_writer_sequence(h: TemporalOpcodeHistory*, link: usize, packed: w
+ fn opcode_compact_writers(h: TemporalOpcodeHistory*, overwritten: usize): bool {
+     var limit = (h.memory.length*sizeof(TemporalByteVersion)+overwritten*sizeof(usize))/2;
+     if h.memory.length < 16 { return false; }
+-    var spans: work_vector(TemporalFrozenSpan) = default; defer work_vector_dispose(&spans);
+-    var packed: work_vector(usize) = default; defer work_vector_dispose(&packed);
++    var spans: work_vector(TemporalFrozenSpan) = default; defer spans.dispose();
++    var packed: work_vector(usize) = default; defer packed.dispose();
+     var current: TemporalFrozenSpan* = null;
+     foreach (var &cell in &h.memory) {
+         var link = h.fixed_writers ? cell.version : h.versions.data[cell.version-1].previous;
+@@ -718,7 +718,7 @@ fn opcode_compact_writers(h: TemporalOpcodeHistory*, overwritten: usize): bool {
+     }
+     work_vector_move(&h.frozen_versions,&packed);
+     work_vector_move(&h.frozen_spans,&spans);
+-    work_vector_dispose(&h.memory);
++    h.memory.dispose();
+     return true;
+ }
+ 
+@@ -734,7 +734,7 @@ fn opcode_freeze_versions(h: TemporalOpcodeHistory*): bool {
+         end -= h.memory.length;
+     }
+     if opcode_compact_writers(h,end) {
+-        work_vector_dispose(&h.versions);
++        h.versions.dispose();
+         h.versions_frozen = true;
+         return true;
+     }
+@@ -751,7 +751,7 @@ fn opcode_freeze_versions(h: TemporalOpcodeHistory*): bool {
+             link = version.previous;
+         }
+     }
+-    work_vector_dispose(&h.versions);
++    h.versions.dispose();
+     h.versions_frozen = true;
+     return true;
+ }
+@@ -826,9 +826,9 @@ fn opcode_sample_writers(h: TemporalOpcodeHistory*): bool {
+     if h.fixed_writers { return true; }
+     if h.versions.length-h.memory.length < 2*OpcodeWriterSampleStride-1 { return true; }
+     var samples: TemporalWriterSamples = default;
+-    defer work_vector_dispose(&samples.addresses);
+-    defer work_vector_dispose(&samples.ends);
+-    defer work_vector_dispose(&samples.bindings);
++    defer samples.addresses.dispose();
++    defer samples.ends.dispose();
++    defer samples.bindings.dispose();
+     foreach (var &cell in &h.memory) {
+         var begin = samples.bindings.length;
+         var first: usize = 0;
+@@ -952,12 +952,12 @@ fn opcode_edit_touch(edits: TemporalEditRows*, id: usize): TemporalEditRow* {
+     if row != null || edits.failed { return row; }
+     if edits.entries.length >= edits.buckets.length/2 {
+         var count = edits.buckets.length == 0 ? 16 : edits.buckets.length*2;
+-        if count <= edits.buckets.length || !work_vector_reserve(&edits.buckets, edits.budget, count) {
++        if count <= edits.buckets.length || !edits.buckets.reserve(edits.budget, count) {
+             edits.failed = true; return null;
+         }
+         edits.buckets.length = count;
+         fill(edits.buckets.data,0,count*sizeof(usize));
+-        for (var i: usize = 0; i < edits.entries.length; i++) {
++        for (var i: usize = 0 .. edits.entries.length) {
+             edits.buckets.data[opcode_edit_bucket(edits,edits.entries.data[i].id)] = i+1;
+         }
+     }
+@@ -1102,7 +1102,7 @@ fn opcode_insert_order_entries(T: type, order: T*, positions: T*, old: usize, at
+     for (var i = end; i < old; i++) { order[i-prefix] = convert(T,i+1); }
+     var slot = at-prefix;
+     copy(order+slot+add,order+slot,(old-at)*sizeof(T));
+-    for (var i: usize = 0; i < add; i++) { order[slot+i] = convert(T,old+i+1); }
++    for (var i: usize = 0 .. add) { order[slot+i] = convert(T,old+i+1); }
+     // An earlier insertion remaps the entire new interval. A later insertion
+     // may also include identity rows appended since the last displacement.
+     var first = at < end ? at : end;

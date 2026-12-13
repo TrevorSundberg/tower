@@ -10,8 +10,8 @@ import .library.work_budget_types;
 extern fn sem_get(node: void*): FoundationNode*;
 
 export fn checked_flow_close(index: CheckedFlowIndex*): void {
-    foreach (var &function in &index.functions) { work_vector_dispose(&function.sites); }
-    work_vector_dispose(&index.functions);
+    foreach (var &function in &index.functions) { function.sites.dispose(); }
+    index.functions.dispose();
 }
 
 // The loop recorder binds a sole return to the specific iteration that
@@ -62,7 +62,7 @@ fn checked_flow_block(b: CheckedFlowBuilder*, node: void*, next: usize, back: us
 export fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize {
     if h.checked == null || node == null { return 0; }
     var functions = &h.checked.functions;
-    for (var i: usize = 0; i < functions.length; i++) {
+    for (var i: usize = 0 .. functions.length) {
         if functions.data[i].function == node { return functions.data[i].entry == 0 ? 0 : i+1; }
     }
     var plan: CheckedFunctionFlow = {function:node,..default};
@@ -75,7 +75,7 @@ export fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize {
         var builder: CheckedFlowBuilder = {function:&plan,budget:h.budget,..default};
         plan.entry = checked_flow_block(&builder,body,0,0,0);
         var graph: ControlJoinGraph = default; defer control_join_close(&graph);
-        var joins: work_vector(usize) = default; defer work_vector_dispose(&joins);
+        var joins: work_vector(usize) = default; defer joins.dispose();
         var exit = plan.sites.length;
         var ok = !builder.failed && control_join_open(&graph,h.budget,exit);
         for (var i: usize = 0; ok && i < exit; i++) {
@@ -99,18 +99,18 @@ export fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize {
                 site.otherwise == 0 ? exit : site.otherwise-1);
         }
         if !ok || !control_join_solve(&graph,h.budget,&joins) {
-            work_vector_dispose(&plan.sites); h.failed = true; return 0;
+            plan.sites.dispose(); h.failed = true; return 0;
         }
-        for (var i: usize = 0; i < exit; i++) {
+        for (var i: usize = 0 .. exit) {
             plan.sites.data[i].join = joins.data[i] == exit ? 0 : joins.data[i]+1;
         }
     }
-    if !work_vector_push(functions,h.budget,plan) { work_vector_dispose(&plan.sites); h.failed = true; return 0; }
+    if !work_vector_push(functions,h.budget,plan) { plan.sites.dispose(); h.failed = true; return 0; }
     return plan.entry == 0 ? 0 : functions.length;
 }
 
 export fn checked_flow_site(flow: CheckedFunctionFlow*, node: void*): usize {
-    for (var i: usize = 0; i < flow.sites.length; i++) {
+    for (var i: usize = 0 .. flow.sites.length) {
         if flow.sites.data[i].node == node { return i+1; }
     }
     return 0;
