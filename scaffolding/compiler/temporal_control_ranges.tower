@@ -37,7 +37,7 @@ fn opcode_control_span(h: TemporalOpcodeHistory*, first: u32, last: u32, next: u
         return free;
     }
     if spans.length == OpcodeEdgeLimit || !work_vector_push(spans,h.budget,value) { return 0; }
-    return convert(u32,spans.length);
+    return spans.length;
 }
 
 fn opcode_control_unlink(h: TemporalOpcodeHistory*, group: TemporalControlGroup*, previous: u32, index: u32): void {
@@ -59,7 +59,7 @@ fn opcode_control_add(h: TemporalOpcodeHistory*, guard: usize, id: usize): bool 
         if !work_vector_reserve(groups,h.budget,groups.length+1) { return false; }
         copy(groups.data+at+1,groups.data+at,(groups.length-at)*sizeof(TemporalControlGroup));
         groups.length++;
-        groups.data[at] = {guard:convert(u32,guard),..default};
+        groups.data[at] = {guard:guard,..default};
     }
     h.children.recent_group = at;
     var group = &groups.data[at];

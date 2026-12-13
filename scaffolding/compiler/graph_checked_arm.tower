@@ -68,7 +68,7 @@ fn graph_arm_row(b: GraphArmBuilder*, node: void*, kind: TemporalOpcode, value: 
     var h = b.h;
     if h.rows.length >= h.limit { b.error = "Temporal branch exceeds occurrence history limit"; return 0; }
     if !h.rows.push(h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
-        control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: convert(u32,h.edges.length), ..default})
+        control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: h.edges.length, ..default})
         || !h.appended_versions.push(h.budget, convert(usize, 0)) {
         b.error = "Cannot allocate checked branch occurrence"; return 0;
     }
@@ -173,7 +173,7 @@ fn graph_arm_store_versions(b: GraphArmBuilder*, id: usize, width: usize): u8* {
     if !opcode_moved_open(b.h, &b.r.moved) { return "Cannot stage conditional store versions"; }
     b.h.appended_versions.data[b.h.appended_versions.length-1] = b.h.versions.length+1;
     for (var i: usize = 0 .. width) {
-        var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:convert(u32,i)});
+        var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:i});
         if !b.h.versions.push(b.h.budget, init(TemporalVersionLink){
             packed_source:source,previous:0}) { return "Cannot stage conditional store versions"; }
     }

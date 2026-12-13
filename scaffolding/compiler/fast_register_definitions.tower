@@ -70,7 +70,7 @@ fn fm_split_definitions(h: TemporalOpcodeHistory*, parent_id: u32, at: usize, le
         copy(&fm_links(tree,right.links).pages[0],&fm_links(tree,left.links).pages[mid+1],
             (convert(usize,right.count)+1)*sizeof(u32));
     }
-    left.count = convert(u32,mid);
+    left.count = mid;
     var links = fm_links(tree,parent.links);
     for (var i = convert(usize,parent.count); i > at; i--) {
         parent.ids[i] = parent.ids[i-1];
@@ -105,7 +105,7 @@ fn fm_index_definition(f: FMState*, h: TemporalOpcodeHistory*, inspected: usize*
         var at = fm_definition_offset(f,h,inspected,page,key);
         if page.links == 0 {
             for (var i = convert(usize,page.count); i > at; i--) { page.ids[i] = page.ids[i-1]; }
-            page.ids[at] = convert(u32,id); page.count++;
+            page.ids[at] = id; page.count++;
             return true;
         }
         var child = fm_links(tree,page.links).pages[at];

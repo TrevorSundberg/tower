@@ -1,318 +1,128 @@
-diff --git a/scaffolding/compiler/fast_opcode_control.tower b/scaffolding/compiler/fast_opcode_control.tower
-index 4202bd724eb1f451866d8ae57f72428243df0984..0517b2d512579e710eca044ef1c74366a5c97e1d 100644
---- a/scaffolding/compiler/fast_opcode_control.tower
-+++ b/scaffolding/compiler/fast_opcode_control.tower
-@@ -54,12 +54,12 @@ fn fm_reads_slot(f: FMState*, i: FMInstruction, slot: usize): bool {
- }
- 
- fn fm_prepare_register_joins(f: FMState*): bool {
--    var visited: work_vector(usize) = default; defer work_vector_dispose(&visited);
--    var work: work_vector(usize) = default; defer work_vector_dispose(&work);
--    var pending: work_vector(usize) = default; defer work_vector_dispose(&pending);
--    var arm_visits: work_vector(usize) = default; defer work_vector_dispose(&arm_visits);
-+    var visited: work_vector(usize) = default; defer visited.dispose();
-+    var work: work_vector(usize) = default; defer work.dispose();
-+    var pending: work_vector(usize) = default; defer pending.dispose();
-+    var arm_visits: work_vector(usize) = default; defer arm_visits.dispose();
-     var generation: usize = 0;
--    for (var index: usize = 0; index < f.functions.length; index++) {
-+    for (var index: usize = 0 .. f.functions.length) {
-         var owner = &f.functions.data[index];
-         if owner.pinned == 0 { continue; }
-         var end = index+1 < f.functions.length ? f.functions.data[index+1].entry : f.words.length;
-@@ -68,8 +68,8 @@ fn fm_prepare_register_joins(f: FMState*): bool {
-             var join = f.recording.joins.data[pc];
-             if branch.op == FMBranch && join > pc && join < end {
-                 if visited.length == 0 {
--                    if !work_vector_reserve(&visited, f.budget, f.words.length)
--                        || !work_vector_reserve(&arm_visits, f.budget, f.words.length) { return false; }
-+                    if !visited.reserve(f.budget, f.words.length)
-+                        || !arm_visits.reserve(f.budget, f.words.length) { return false; }
-                     visited.length = f.words.length; fill(visited.data, 0, visited.length*sizeof(usize));
-                     arm_visits.length = f.words.length; fill(arm_visits.data, 0, arm_visits.length*sizeof(usize));
-                 }
-@@ -94,7 +94,7 @@ fn fm_prepare_register_joins(f: FMState*): bool {
-                     }
-                     if duplicate { continue; }
-                     generation++;
--                    if !work_vector_push(&work, f.budget, join) { return false; }
-+                    if !work.push(f.budget, join) { return false; }
-                     while work.length != 0 {
-                         work.length--; var cursor = work.data[work.length];
-                         // Follow the current path directly. Only the other successor
-@@ -107,7 +107,7 @@ fn fm_prepare_register_joins(f: FMState*): bool {
-                                 work.length = 0; break;
-                             }
-                             if i.op == FMReturn || i.op == FMTrap || (i.op == FMMove && i.a == word.a) { break; }
--                            if i.op == FMBranch && !work_vector_push(&work, f.budget, i.b) { return false; }
-+                            if i.op == FMBranch && !work.push(f.budget, i.b) { return false; }
-                             cursor = i.op == FMJump ? i.a : i.next;
-                         }
-                     }
+diff --git a/scaffolding/compiler/fast_register_definitions.tower b/scaffolding/compiler/fast_register_definitions.tower
+index c68601967b2a4c4288b5315545ca50a3f59c40e1..9acba4eda623a31183f145438423150f73c48668 100644
+--- a/scaffolding/compiler/fast_register_definitions.tower
++++ b/scaffolding/compiler/fast_register_definitions.tower
+@@ -70,7 +70,7 @@ fn fm_split_definitions(h: TemporalOpcodeHistory*, parent_id: u32, at: usize, le
+         copy(&fm_links(tree,right.links).pages[0],&fm_links(tree,left.links).pages[mid+1],
+             (convert(usize,right.count)+1)*sizeof(u32));
+     }
+-    left.count = convert(u32,mid);
++    left.count = mid;
+     var links = fm_links(tree,parent.links);
+     for (var i = convert(usize,parent.count); i > at; i--) {
+         parent.ids[i] = parent.ids[i-1];
+@@ -105,7 +105,7 @@ fn fm_index_definition(f: FMState*, h: TemporalOpcodeHistory*, inspected: usize*
+         var at = fm_definition_offset(f,h,inspected,page,key);
+         if page.links == 0 {
+             for (var i = convert(usize,page.count); i > at; i--) { page.ids[i] = page.ids[i-1]; }
+-            page.ids[at] = convert(u32,id); page.count++;
++            page.ids[at] = id; page.count++;
+             return true;
+         }
+         var child = fm_links(tree,page.links).pages[at];
 diff --git a/scaffolding/compiler/graph_checked_arm.tower b/scaffolding/compiler/graph_checked_arm.tower
-index 5ee2e7b7a273522eae897f8cba475a6ca1692e57..3e43ace42955a32879904bb228c0c0da60825b16 100644
+index 3e43ace42955a32879904bb228c0c0da60825b16..105dbdec43264e59039e7ba8b5926e08ec1be06f 100644
 --- a/scaffolding/compiler/graph_checked_arm.tower
 +++ b/scaffolding/compiler/graph_checked_arm.tower
-@@ -53,7 +53,7 @@ struct GraphArmBuilder {
- }
- 
- fn graph_arm_task(b: GraphArmBuilder*, node: void*, phase: GraphArmPhase): void {
--    if node != null && !work_vector_push(&b.tasks, b.h.budget, init(GraphArmTask){node: node, phase: phase}) {
-+    if node != null && !b.tasks.push(b.h.budget, init(GraphArmTask){node: node, phase: phase}) {
-         b.error = "Cannot allocate checked branch work";
-     }
- }
-@@ -67,9 +67,9 @@ fn graph_arm_lookup(b: GraphArmBuilder*, node: void*, address: bool): usize {
- fn graph_arm_row(b: GraphArmBuilder*, node: void*, kind: TemporalOpcode, value: u64, a: usize, c: usize): usize {
+@@ -68,7 +68,7 @@ fn graph_arm_row(b: GraphArmBuilder*, node: void*, kind: TemporalOpcode, value:
      var h = b.h;
      if h.rows.length >= h.limit { b.error = "Temporal branch exceeds occurrence history limit"; return 0; }
--    if !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
-+    if !h.rows.push(h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
-         control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: convert(u32,h.edges.length), ..default})
--        || !work_vector_push(&h.appended_versions, h.budget, convert(usize, 0)) {
-+        || !h.appended_versions.push(h.budget, convert(usize, 0)) {
+     if !h.rows.push(h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
+-        control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: convert(u32,h.edges.length), ..default})
++        control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: h.edges.length, ..default})
+         || !h.appended_versions.push(h.budget, convert(usize, 0)) {
          b.error = "Cannot allocate checked branch occurrence"; return 0;
      }
-     var id = h.rows.length;
-@@ -112,13 +112,11 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
-         if n.kind == KField || n.kind == KIndex {
-             a = graph_arm_lookup(b, n.left, !n.indirect);
-             if n.kind == KIndex { index = graph_arm_lookup(b, n.right, false); }
--        } else {
--            if n.kind == KLoad { a = graph_arm_lookup(b, n.value, false); }
--            else {
--                if n.kind != KOperand && n.kind != KDeclare { b.error = "Temporal repair requires a new control path"; return 0; }
--                var binding = n.binding == null ? n : sem_get(n.binding);
--                base = convert(u64, (binding.global ? InterpreterRootBase : b.base)+binding.byte_offset);
--            }
-+        } else if n.kind == KLoad { a = graph_arm_lookup(b, n.value, false); }
-+        else {
-+            if n.kind != KOperand && n.kind != KDeclare { b.error = "Temporal repair requires a new control path"; return 0; }
-+            var binding = n.binding == null ? n : sem_get(n.binding);
-+            base = convert(u64, (binding.global ? InterpreterRootBase : b.base)+binding.byte_offset);
-         }
-         return graph_arm_row(b, node, TemporalOpcode.Address, base, a, index);
-     }
-@@ -166,7 +164,7 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
-     if kind == TemporalOpcode.Load && id != 0 {
-         var width = semantic_size(&n.type);
-         if width != 1 && width != 2 && width != 4 && width != 8 { b.error = "Unsupported temporal scalar load width"; return 0; }
--        for (var i: usize = 0; i < width; i++) { opcode_arg(b.h, id, 1); }
-+        for (var i: usize = 0 .. width) { opcode_arg(b.h, id, 1); }
-     }
-     return id;
- }
-@@ -174,9 +172,9 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
- fn graph_arm_store_versions(b: GraphArmBuilder*, id: usize, width: usize): u8* {
+@@ -173,7 +173,7 @@ fn graph_arm_store_versions(b: GraphArmBuilder*, id: usize, width: usize): u8* {
      if !opcode_moved_open(b.h, &b.r.moved) { return "Cannot stage conditional store versions"; }
      b.h.appended_versions.data[b.h.appended_versions.length-1] = b.h.versions.length+1;
--    for (var i: usize = 0; i < width; i++) {
-+    for (var i: usize = 0 .. width) {
-         var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:convert(u32,i)});
--        if !work_vector_push(&b.h.versions, b.h.budget, init(TemporalVersionLink){
-+        if !b.h.versions.push(b.h.budget, init(TemporalVersionLink){
+     for (var i: usize = 0 .. width) {
+-        var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:convert(u32,i)});
++        var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:i});
+         if !b.h.versions.push(b.h.budget, init(TemporalVersionLink){
              packed_source:source,previous:0}) { return "Cannot stage conditional store versions"; }
      }
-     return null;
-@@ -203,7 +201,7 @@ fn graph_arm_call(b: GraphArmBuilder*, site: void*, n: FoundationNode*, call: us
-         b.h.rows.data[birth-1].detail = base;
-         b.h.rows.data[birth-1].extent = opcode_parameter_prefix(function);
-     }
--    for (var i: usize = 0; i < n.items.length; i++) {
-+    for (var i: usize = 0 .. n.items.length) {
-         var parameter = function.parameters.data[i];
-         var width = semantic_size(&sem_get(parameter).type);
-         if width != 1 && width != 2 && width != 4 && width != 8 { b.error = "Unsupported temporal parameter width"; return 0; }
-@@ -258,7 +256,7 @@ fn graph_flow_tasks(b: GraphArmBuilder*): bool {
-         if b.error != null { return false; }
-         cursor = sem_get(site.node).kind == KIf ? site.join : site.next;
-     }
--    for (var i: usize = 0; i < b.tasks.length/2; i++) {
-+    for (var i: usize = 0 .. b.tasks.length/2) {
-         var other = b.tasks.length-i-1;
-         var task = b.tasks.data[i]; b.tasks.data[i] = b.tasks.data[other]; b.tasks.data[other] = task;
-     }
-@@ -266,7 +264,7 @@ fn graph_flow_tasks(b: GraphArmBuilder*): bool {
- }
- 
- fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
--    defer work_vector_dispose(&b.tasks); defer work_vector_dispose(&b.values);
-+    defer b.tasks.dispose(); defer b.values.dispose();
-     var decision = &b.h.rows.data[b.guard-1];
-     if b.checked_flow == 0 && b.return_path {
-         var function = sem_get(b.h.rows.data[b.parent-1].called);
-@@ -300,11 +298,11 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
-             if b.taken != (opcode_exit_arm(b.h, b.iteration, sem_get(decision.node)) == 2) {
-                 graph_arm_task(b, header.node, GraphArmPhase.ArmBackedge);
-                 var parents: work_vector(usize) = default;
--                defer work_vector_dispose(&parents);
-+                defer parents.dispose();
-                 var cursor = b.guard;
-                 while cursor != b.iteration {
-                     if cursor == 0 || b.h.rows.data[cursor-1].operation != b.iteration
--                        || !work_vector_push(&parents, b.h.budget, cursor) { return "Missing checked loop continuation"; }
-+                        || !parents.push(b.h.budget, cursor) { return "Missing checked loop continuation"; }
-                     cursor = b.h.rows.data[cursor-1].control;
-                 }
-                 while parents.length != 0 {
-@@ -436,7 +434,7 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
-         }
-         var id = graph_arm_value(b, task.node, n, address);
-         if b.error != null && b.r.refused_node == null { b.r.refused_node = task.node; }
--        if id != 0 && !work_vector_push(&b.values, b.h.budget, init(GraphArmValue){node: task.node, address: address, id: id}) {
-+        if id != 0 && !b.values.push(b.h.budget, init(GraphArmValue){node: task.node, address: address, id: id}) {
-             return "Cannot retain checked branch operand";
-         }
-     }
 diff --git a/scaffolding/compiler/interpreter_opcodes.tower b/scaffolding/compiler/interpreter_opcodes.tower
-index f3765da368de6e39f991fc782c5b7ea20fdd9573..e842017239da95dd03d662183812e8d931a66fe8 100644
+index e842017239da95dd03d662183812e8d931a66fe8..0d52594eef6c393b0a91bf0853e38371a108a035 100644
 --- a/scaffolding/compiler/interpreter_opcodes.tower
 +++ b/scaffolding/compiler/interpreter_opcodes.tower
-@@ -182,7 +182,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
-                     if matches {
-                         guard.operation = guard.invocation;
-                         frame.has_return_guard = true;
--                        for (var i: usize = 0; i < pending.length; i++) { pending.data[i].control = h.last_result; }
-+                        for (var i: usize = 0 .. pending.length) { pending.data[i].control = h.last_result; }
-                     }
-                 }
-             }
-diff --git a/scaffolding/compiler/interpreter_storage.tower b/scaffolding/compiler/interpreter_storage.tower
-index 2450f3258a5dafa7d3504d83b7a54c3c971b7910..4066d8b5ac778f861ba039ed1c58815014fec4b6 100644
---- a/scaffolding/compiler/interpreter_storage.tower
-+++ b/scaffolding/compiler/interpreter_storage.tower
-@@ -17,7 +17,7 @@ export fn im_memory(m: IMState*): u8* {
+@@ -14,7 +14,7 @@ fn im_producer(m: IMState*, node: void*, address: bool): usize {
+     var found: bool;
+     var id = im_map_get(address ? &frame.address_producers : &frame.value_producers, convert(u64, bits(usize, node)), &found);
+     if !found { m.opcodes.failed = true; }
+-    return convert(usize, id);
++    return id;
  }
  
- export fn im_memory_resize(m: IMState*, count: usize): bool {
--    var result = work_vector_reserve_result(&m.memory, m.budget, count);
-+    var result = m.memory.reserve_result(m.budget, count);
-     var ok = im_storage_result(m, result);
-     if ok {
-         if count > m.memory.length {
-@@ -34,7 +34,7 @@ export fn im_memory_resize(m: IMState*, count: usize): bool {
- var InterpreterNodeCacheEntries: usize = 256;
- 
- fn im_node_cache_init(m: IMState*): bool {
--    if !im_storage_result(m, work_vector_reserve_result(&m.node_cache, m.budget, InterpreterNodeCacheEntries)) {
-+    if !im_storage_result(m, m.node_cache.reserve_result(m.budget, InterpreterNodeCacheEntries)) {
-         return false;
+ fn im_publish_producer(m: IMState*, node: void*, address: bool, id: usize): void {
+@@ -144,7 +144,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
+         var place = im_producer(m, target, true);
+         var value = im_producer(m, n.value, false);
+         if !h.failed {
+-            var id = opcode_store(h, node, convert(usize, h.rows.data[place-1].value),
++            var id = opcode_store(h, node, h.rows.data[place-1].value,
+                 im_type_size(&im_cached_node(m, target).type), place, value);
+             if !h.failed { h.rows.data[id-1].extent = m.memory.length; }
+         }
+diff --git a/scaffolding/compiler/temporal_control_ranges.tower b/scaffolding/compiler/temporal_control_ranges.tower
+index da0963b500cdfc44b8c644533dd80941437d3bb6..97d06765fca3b022d118c7c0327e2b4e91726519 100644
+--- a/scaffolding/compiler/temporal_control_ranges.tower
++++ b/scaffolding/compiler/temporal_control_ranges.tower
+@@ -37,7 +37,7 @@ fn opcode_control_span(h: TemporalOpcodeHistory*, first: u32, last: u32, next: u
+         return free;
      }
-     m.node_cache.length = InterpreterNodeCacheEntries;
-@@ -46,22 +46,22 @@ export fn interpreter_storage_dispose(m: IMState*): void {
-     var i: usize = 0;
-     for(; i != m.frames.capacity; i++) {
-         var frame = &m.frames.data[i];
--        work_vector_dispose(&frame.tasks);
--        work_vector_dispose(&frame.values);
--        work_vector_dispose(&frame.addresses);
--        work_vector_dispose(&frame.call_counts);
--        work_vector_dispose(&frame.value_producers);
--        work_vector_dispose(&frame.address_producers);
-+        frame.tasks.dispose();
-+        frame.values.dispose();
-+        frame.addresses.dispose();
-+        frame.call_counts.dispose();
-+        frame.value_producers.dispose();
-+        frame.address_producers.dispose();
-     }
--    work_vector_dispose(&m.frames);
--    work_vector_dispose(&m.node_cache);
--    work_vector_dispose(&m.function_values);
-+    m.frames.dispose();
-+    m.node_cache.dispose();
-+    m.function_values.dispose();
-     type_object_index_dispose(&m.type_values);
--    work_vector_dispose(&m.allocations);
--    work_vector_dispose(&m.free_blocks);
--    work_vector_dispose(&m.strings);
--    work_vector_dispose(&m.sequenced);
--    work_vector_dispose(&m.memory);
-+    m.allocations.dispose();
-+    m.free_blocks.dispose();
-+    m.strings.dispose();
-+    m.sequenced.dispose();
-+    m.memory.dispose();
-     m.budget = null;
+     if spans.length == OpcodeEdgeLimit || !work_vector_push(spans,h.budget,value) { return 0; }
+-    return convert(u32,spans.length);
++    return spans.length;
  }
  
-@@ -80,10 +80,10 @@ export fn im_copy_continuation(out: IMState*, input: IMState*): bool {
-     out.function_values = default;
-     out.type_values.values = default;
-     var budget = input.budget;
--    if !work_vector_reserve(&out.frames, budget, input.frames.length) { return false; }
-+    if !out.frames.reserve(budget, input.frames.length) { return false; }
-     if out.frames.capacity != 0 { fill(out.frames.data, 0, out.frames.capacity * sizeof(IMFrame)); }
-     out.frames.length = input.frames.length;
--    for (var i: usize = 0; i < input.frames.length; i++) {
-+    for (var i: usize = 0 .. input.frames.length) {
-         var frame = &out.frames.data[i];
-         var original = &input.frames.data[i];
-         *frame = *original;
-@@ -178,10 +178,10 @@ fn im_heap_admit(m: IMState*): bool {
-     if allocations == 0 || intervals < allocations {
-         return im_storage_result(m, WorkBudgetError.Invalid);
+ fn opcode_control_unlink(h: TemporalOpcodeHistory*, group: TemporalControlGroup*, previous: u32, index: u32): void {
+@@ -59,7 +59,7 @@ fn opcode_control_add(h: TemporalOpcodeHistory*, guard: usize, id: usize): bool
+         if !work_vector_reserve(groups,h.budget,groups.length+1) { return false; }
+         copy(groups.data+at+1,groups.data+at,(groups.length-at)*sizeof(TemporalControlGroup));
+         groups.length++;
+-        groups.data[at] = {guard:convert(u32,guard),..default};
++        groups.data[at] = {guard:guard,..default};
      }
--    if !im_storage_result(m, work_vector_reserve_result(&m.allocations, m.budget, allocations)) {
-+    if !im_storage_result(m, m.allocations.reserve_result(m.budget, allocations)) {
-         return false;
-     }
--    return im_storage_result(m, work_vector_reserve_result(&m.free_blocks, m.budget, intervals));
-+    return im_storage_result(m, m.free_blocks.reserve_result(m.budget, intervals));
- }
- 
- fn im_map_take(map: work_vector(IMEntry)*, key: u64, found: bool*): u64 {
-@@ -224,7 +224,7 @@ export fn im_frame_push(m: IMState*, function: void*, base: usize, offset: usize
-     // Growth requires every existing depth to be active, so the vector's live
-     // prefix includes all retained per-depth owners before it copies storage.
-     var result = needed == 0 ? WorkBudgetError.Invalid
--        : work_vector_reserve_result(&m.frames, m.budget, needed);
-+        : m.frames.reserve_result(m.budget, needed);
-     if !im_storage_result(m, result) { return false; }
-     if m.frames.capacity > previous {
-         var extra = m.frames.capacity -previous;
-@@ -268,7 +268,7 @@ export fn im_task_push(m: IMState*, node: void*, loop_resume: bool, phase: usize
-     var frame = im_frame(m);
-     var needed = frame.tasks.length + 1;
-     var result = needed == 0 ? WorkBudgetError.Invalid
--        : work_vector_reserve_result(&frame.tasks, m.budget, needed);
-+        : frame.tasks.reserve_result(m.budget, needed);
-     if !im_storage_result(m, result) { return false; }
-     var task = &frame.tasks.data[frame.tasks.length];
-     task.node = node;
+     h.children.recent_group = at;
+     var group = &groups.data[at];
 diff --git a/scaffolding/compiler/temporal_opcode_memory.tower b/scaffolding/compiler/temporal_opcode_memory.tower
-index 248a2bbd5095b3fbebd1b05d05b6540bc22e4844..e0a5100368876eb9723f7c284adcaa9e2f47e7d8 100644
+index e0a5100368876eb9723f7c284adcaa9e2f47e7d8..0e97640ddafe20e4d8a2490e5b5b8700c86310c4 100644
 --- a/scaffolding/compiler/temporal_opcode_memory.tower
 +++ b/scaffolding/compiler/temporal_opcode_memory.tower
-@@ -25,13 +25,13 @@ struct TemporalMovedMemory {
+@@ -48,7 +48,7 @@ fn opcode_moved_open(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*): b
+ 
+ fn opcode_moved_previous(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, version: usize): usize {
+     var change = opcode_edit_find(&memory.predecessors,version);
+-    return change == null ? h.versions.data[version-1].previous : convert(usize,change.value);
++    return change == null ? h.versions.data[version-1].previous : change.value;
  }
  
- fn opcode_moved_close(memory: TemporalMovedMemory*): void {
--    work_vector_dispose(&memory.bytes);
--    work_vector_dispose(&memory.predecessors.entries);
--    work_vector_dispose(&memory.predecessors.buckets);
--    work_vector_dispose(&memory.heads.entries);
--    work_vector_dispose(&memory.heads.buckets);
--    work_vector_dispose(&memory.sample_activity.entries);
--    work_vector_dispose(&memory.sample_activity.buckets);
-+    memory.bytes.dispose();
-+    memory.predecessors.entries.dispose();
-+    memory.predecessors.buckets.dispose();
-+    memory.heads.entries.dispose();
-+    memory.heads.buckets.dispose();
-+    memory.sample_activity.entries.dispose();
-+    memory.sample_activity.buckets.dispose();
-     *memory = default;
+ fn opcode_moved_bytes(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*): work_vector(TemporalByteVersion)* {
+@@ -71,7 +71,7 @@ fn opcode_next_byte_slot(bytes: work_vector(TemporalByteVersion)*, address: usiz
+ fn opcode_moved_head(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, slot: usize): usize {
+     if memory.dense { return memory.bytes.data[slot].version; }
+     var change = opcode_edit_find(&memory.heads,slot+1);
+-    return change == null ? h.memory.data[slot].version : convert(usize,change.value);
++    return change == null ? h.memory.data[slot].version : change.value;
  }
  
-@@ -88,8 +88,8 @@ fn opcode_expand_byte_map(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory
+ fn opcode_assign_head(h: TemporalOpcodeHistory*, cell: TemporalByteVersion*, version: usize): void {
+@@ -86,7 +86,7 @@ fn opcode_expand_byte_map(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory
+     if !im_copy_vector(&memory.bytes,&h.memory,h.memory.length,h.budget) { return false; }
+     memory.initial_copy_bytes = h.memory.length*sizeof(TemporalByteVersion);
      foreach (var &change in &memory.heads.entries) {
-         opcode_assign_head(h,&memory.bytes.data[change.id-1],convert(usize,change.value));
+-        opcode_assign_head(h,&memory.bytes.data[change.id-1],convert(usize,change.value));
++        opcode_assign_head(h,&memory.bytes.data[change.id-1],change.value);
      }
--    work_vector_dispose(&memory.heads.entries);
--    work_vector_dispose(&memory.heads.buckets);
-+    memory.heads.entries.dispose();
-+    memory.heads.buckets.dispose();
-     memory.dense = true;
-     return true;
- }
+     memory.heads.entries.dispose();
+     memory.heads.buckets.dispose();
+@@ -167,7 +167,7 @@ fn opcode_unlink_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
+     var bytes = opcode_moved_bytes(h,memory);
+     var at = opcode_next_byte_slot(bytes,old,&memory.next_unlink_slot,&memory.probes.addresses);
+     if at == bytes.length || bytes.data[at].address != old { return 0; }
+-    var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:convert(u32,lane)});
++    var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:lane});
+     var newer: usize = 0;
+     var version = opcode_writer_start(h,&memory.sample_activity,old,id,opcode_moved_head(h,memory,at),&memory.probes.samples);
+     while version != 0 {

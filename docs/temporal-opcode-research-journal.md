@@ -222678,3 +222678,13 @@ The other ten are left to their owners while they change them:
 
 Rewriting them now would conflict with their work in progress. The same
 tool applies when they settle; the dry run counts 249 rewrites there.
+
+### Implicit conversions in older interpreter files
+
+Implemented on 2026-12-13, as the tenth batch of plan step 6. The
+conversion search ran over the nine files of the ninth batch. It kept 12 of
+71 candidate removals in fast_register_definitions, graph_checked_arm,
+interpreter_opcodes, temporal_control_ranges and temporal_opcode_memory, in
+134 compiles. As before, each kept removal leaves the smallest unit
+containing the file with identical normalized Foundation. Most interpreter
+conversions narrow or feed an untyped context, so they stay.

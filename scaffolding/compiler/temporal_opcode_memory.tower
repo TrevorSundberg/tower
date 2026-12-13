@@ -48,7 +48,7 @@ fn opcode_moved_open(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*): b
 
 fn opcode_moved_previous(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, version: usize): usize {
     var change = opcode_edit_find(&memory.predecessors,version);
-    return change == null ? h.versions.data[version-1].previous : convert(usize,change.value);
+    return change == null ? h.versions.data[version-1].previous : change.value;
 }
 
 fn opcode_moved_bytes(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*): work_vector(TemporalByteVersion)* {
@@ -71,7 +71,7 @@ fn opcode_next_byte_slot(bytes: work_vector(TemporalByteVersion)*, address: usiz
 fn opcode_moved_head(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, slot: usize): usize {
     if memory.dense { return memory.bytes.data[slot].version; }
     var change = opcode_edit_find(&memory.heads,slot+1);
-    return change == null ? h.memory.data[slot].version : convert(usize,change.value);
+    return change == null ? h.memory.data[slot].version : change.value;
 }
 
 fn opcode_assign_head(h: TemporalOpcodeHistory*, cell: TemporalByteVersion*, version: usize): void {
@@ -86,7 +86,7 @@ fn opcode_expand_byte_map(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory
     if !im_copy_vector(&memory.bytes,&h.memory,h.memory.length,h.budget) { return false; }
     memory.initial_copy_bytes = h.memory.length*sizeof(TemporalByteVersion);
     foreach (var &change in &memory.heads.entries) {
-        opcode_assign_head(h,&memory.bytes.data[change.id-1],convert(usize,change.value));
+        opcode_assign_head(h,&memory.bytes.data[change.id-1],change.value);
     }
     memory.heads.entries.dispose();
     memory.heads.buckets.dispose();
@@ -167,7 +167,7 @@ fn opcode_unlink_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
     var bytes = opcode_moved_bytes(h,memory);
     var at = opcode_next_byte_slot(bytes,old,&memory.next_unlink_slot,&memory.probes.addresses);
     if at == bytes.length || bytes.data[at].address != old { return 0; }
-    var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:convert(u32,lane)});
+    var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:lane});
     var newer: usize = 0;
     var version = opcode_writer_start(h,&memory.sample_activity,old,id,opcode_moved_head(h,memory,at),&memory.probes.samples);
     while version != 0 {

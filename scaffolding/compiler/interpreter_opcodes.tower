@@ -14,7 +14,7 @@ fn im_producer(m: IMState*, node: void*, address: bool): usize {
     var found: bool;
     var id = im_map_get(address ? &frame.address_producers : &frame.value_producers, convert(u64, bits(usize, node)), &found);
     if !found { m.opcodes.failed = true; }
-    return convert(usize, id);
+    return id;
 }
 
 fn im_publish_producer(m: IMState*, node: void*, address: bool, id: usize): void {
@@ -144,7 +144,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         var place = im_producer(m, target, true);
         var value = im_producer(m, n.value, false);
         if !h.failed {
-            var id = opcode_store(h, node, convert(usize, h.rows.data[place-1].value),
+            var id = opcode_store(h, node, h.rows.data[place-1].value,
                 im_type_size(&im_cached_node(m, target).type), place, value);
             if !h.failed { h.rows.data[id-1].extent = m.memory.length; }
         }
