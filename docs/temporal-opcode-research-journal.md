@@ -223260,3 +223260,47 @@ llvm-nm-19 found the worker dispatcher and thread step in both executables.
 Other indirect calls still have failure paths. These are compiler
 observations only. Exercising a complete authored match and comparing
 corrected event order and entity state are separate work.
+
+### Repairing a shortened loop inside a reopened arm
+
+On December 13 the compiled bulk-read digest still refused an empty
+initial input followed by six bytes and then two. The published host
+at 989ff5eb1 reported "Changed native branch requires a new path" on
+both x86-64 and wasm32. The extension builder attached a phi only to
+its immediate parent. A loop latch can share an exit with an enclosing
+branch. Follow the recorded control links of that visit to the deciding
+branch. Use its alternate definition and recognize the same optional
+edges as the initial recorder. This alone raised the fixed grid from
+4,155 to 4,415 completed sequences.
+
+A second case grew empty input to nine bytes, shortened to six, undid
+both edits and refilled six. On refill the candidate had reactivated the
+continuation while the accepted row was still dormant. The exit needed
+to rebind the phi to an earlier iteration. Use candidate activity when
+staging operands and saving inactive visits. A changed enclosing guard
+must select the reactivated row's recorded arm and enclose both exits.
+The candidate owns these changes until publication. The tests discard
+the first shrink, check the old result, retry, undo and repeat. They
+also check the previous print occurrence and coordinates on removal.
+
+Using the 90b068fd8 Linux bootstrap, one compilation job and the frozen
+ordinary and instrumented digest objects, both targets completed 5,092
+of 6,859 seven-edit sequences. All previously successful cases stayed
+successful. The other 1,767 sequences still refused a repair. Separate
+seeded splice runs completed 89,604 of 100,000 attempts with 36-byte
+buffers, 17,955 of 24,000 with 256-byte buffers and 1,808 of 2,304 near
+the read limit. Refusals retain the last accepted input, so subsequent
+random edits can differ across versions. Both targets produced identical
+traces. The checks compare previews and accepted output with fresh
+execution, including the source and identity of each changed print,
+old and new byte ranges, cancellation and no-op dispatches.
+
+On CPU 31, six alternating serial batches each ran 48 processes with
+2,048 LF edits and repeats per process. Wall times were 0.24–0.27 s
+before and 0.24–0.25 s after. User/system CPU was 0.22–0.24/0.01–0.03 s
+before and 0.21–0.22/0.02–0.03 s after. Peak RSS was 3,108–3,276 KiB
+and 3,148–3,252 KiB respectively. Each process reported 26,637 guest
+dispatches, 1,366 output changes and 38,536 retained bytes. There was
+no worker overlap. No speedup is established. Local Tower drivers,
+hashes, logs and exact-tree qualification records are under
+`build/typed-repair/guard-ancestry-989ff` in the digest checkout.

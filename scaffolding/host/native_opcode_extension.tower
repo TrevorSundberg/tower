@@ -586,12 +586,17 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
             value=entry_operand(s,c,run,frontier,site,&run.data);
             if c.problem!=null { return false; }
             if kind==NativeOpcode.JoinPhi && d.width==2 && parent>run.base {
-                var decision=&run.rows.data[parent-run.base-1];
-                if decision.site==convert(usize,d.inputs[1]) { phi_origin=parent; }
-                if decision.site==convert(usize,d.inputs[1]) && decision.arm_end!=0 {
+                // A loop latch can share the outer decision's join. Follow
+                // this visit's control chain just as the initial recorder does.
+                var decision = parent;
+                while decision > run.base && run.rows.data[decision-run.base-1].site != convert(usize,d.inputs[1]) {
+                    decision = run.rows.data[decision-run.base-1].control;
+                }
+                if decision > run.base { phi_origin = decision; }
+                if phi_origin != 0 && run.rows.data[phi_origin-run.base-1].arm_end != 0 {
                     var incoming=bits(u32*,d.callback);
                     var other_site=convert(usize,incoming[0])==pred ? incoming[3] : incoming[1];
-                    alternate=entry_definition(s,c,run,frontier,other_site,parent);
+                    alternate=entry_definition(s,c,run,frontier,other_site,phi_origin);
                     if alternate==0 { return false; }
                 }
             }
@@ -703,8 +708,7 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
             }
             if kind==NativeOpcode.Conditional && d.width!=0 {
                 var targets=bits(NativeConditionalTargets*,d.callback);
-                if (targets.optional_arm==NativeIncomingOnTrue && value==0)
-                    || (targets.optional_arm==NativeIncomingOnFalse && value!=0) {
+                if native_records_optional_arm(targets.optional_arm, value != 0) {
                     run.rows.data[id-run.base-1].arm_end=id;
                 }
             }

@@ -1161,6 +1161,13 @@ fn native_row_kind(kind: NativeOpcode): TemporalOpcode {
     }
 }
 
+// The optional arm encodes the edge straight to the join. Taking the
+// other edge records the interval that a later edit can bypass.
+fn native_records_optional_arm(optional_arm: u32, taken: bool): bool {
+    return optional_arm == convert(u32,taken)+1
+        || optional_arm == (taken ? NativeIncomingOnFalse : NativeIncomingOnTrue);
+}
+
 fn native_join_locked(s: NativeOpcodeSession*, site: u64): void {
     var h = &s.history;
     if h.failed || s.problem != null { return; }
@@ -1435,9 +1442,7 @@ fn native_step_locked(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, wi
         }
         row.address = bits(usize,targets);
         row.called = null;
-        if convert(u64,targets.optional_arm) == observed+1 { row.known_arms = 1; }
-        if (targets.optional_arm == NativeIncomingOnTrue && observed == 0)
-            || (targets.optional_arm == NativeIncomingOnFalse && observed != 0) { row.known_arms = 1; }
+        if native_records_optional_arm(targets.optional_arm, observed != 0) { row.known_arms = 1; }
     }
     row.extent = kind == NativeOpcode.Scalar || row.kind == TemporalOpcode.Guard ? convert(usize,width) : extent;
     row.allocation = allocation;
@@ -2493,7 +2498,8 @@ fn native_exit_original(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize,
 fn native_stage_exit_operand(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, slot: usize,
     op: TemporalOperand, guard: usize, active: bool): bool {
     var h = &s.history;
-    if h.rows.data[id-1].dormant || op.lane != TemporalWholeWord || opcode_is_recorder(&h.rows.data[op.producer-1]) { return false; }
+    if opcode_dormant(&h.rows.data[id-1],&c.repair,id) || op.lane != TemporalWholeWord
+        || opcode_is_recorder(&h.rows.data[op.producer-1]) { return false; }
     var selected = native_reaching_site(s,c,op.producer,guard);
     if selected == 0 || !work_vector_push(&c.exit_operands,h.budget,init(NativeExitOperand){id,slot,op.producer,selected}) { return false; }
     if !active { return true; }
@@ -2598,11 +2604,16 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
             var latent = swaps_join ? opcode_edge_operand(h,convert(usize,row.first)).producer : row.allocation;
             if native_exit_displaces(h,latent,first,stop) { return false; }
         }
-        var outer = control != 0 && control_position < first
-            && !opcode_dormant(&h.rows.data[control-1],&c.repair,control)
-            && h.rows.data[control-1].value == opcode_candidate_value(h,&c.repair,control)
-            && native_exit_has_ancestor(h,c,guard,control) && native_exit_has_ancestor(h,c,last,control);
-        if (row.dormant && control_position <= stop) || (control != 0 && control_position < stop && !outer)
+        // An enclosing arm can reopen and take an earlier loop exit in the
+        // same edit. Only rebind its revived continuation on the recorded arm.
+        var revived = row.dormant && !opcode_dormant(row,&c.repair,id);
+        var outer = false;
+        if control != 0 && control_position < first && !opcode_dormant(&h.rows.data[control-1],&c.repair,control) {
+            var outcome = opcode_candidate_value(h,&c.repair,control);
+            outer = (h.rows.data[control-1].value == outcome || (revived && row.taken_arm == (outcome != 0)))
+                && native_exit_has_ancestor(h,c,guard,control) && native_exit_has_ancestor(h,c,last,control);
+        }
+        if (row.dormant && !revived && control_position <= stop) || (control != 0 && control_position < stop && !outer)
             || (row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Guard
                 && row.kind != TemporalOpcode.Forward && row.kind != TemporalOpcode.Result && !memory_or_effect && !select && !input_cell
                 && !native_surviving_stack_end(h,row,first)) { return false; }
@@ -2614,7 +2625,7 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
             if !native_exit_displaces(h,op.producer,first,stop) { continue; }
             // A dormant arm can be reached on the next edit. Its recorded
             // operands must survive even though it has no current subscriptions.
-            if row.dormant { return false; }
+            if row.dormant && !revived { return false; }
             // Withdrawing the writer queues this byte use. Resolve its
             // allocation and reaching producer after all earlier visits settle.
             if reads_memory && convert(usize,a) >= native_memory_prefix(row) { continue; }
@@ -2638,7 +2649,8 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
         }
         var in_previous = pos >= previous_first && pos < previous_stop;
         while inactive < s.exit_inactive.length && opcode_position(h,s.exit_inactive.data[inactive]) < pos+1 { inactive++; }
-        var already_inactive = in_previous ? inactive < s.exit_inactive.length && s.exit_inactive.data[inactive] == id : row.dormant;
+        var already_inactive = in_previous ? inactive < s.exit_inactive.length && s.exit_inactive.data[inactive] == id
+            : row.dormant && opcode_dormant(row,&c.repair,id);
         if already_inactive {
             // Only a dormant child of a withdrawn guard is independent of the
             // loop exit. Its own guard can still activate it after restoration.

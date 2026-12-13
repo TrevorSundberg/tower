@@ -13,8 +13,7 @@ extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
 
 fn check(ok: bool, message: u8*): void { if !ok { trap(message,0); } }
 
-fn compare_bytes(owner: NativeGuestSession*, input: u8*, size: usize): void {
-    fresh(input,size);
+fn compare_output(owner: NativeGuestSession*): void {
     var offset: usize[2] = default;
     for (var slot = tw_native_next_write(owner,0); slot != 0; slot = tw_native_next_write(owner,slot)) {
         var write: NativeGuestWrite;
@@ -26,6 +25,11 @@ fn compare_bytes(owner: NativeGuestSession*, input: u8*, size: usize): void {
         offset[write.stream-1] += write.size;
     }
     check(offset[0] == oracle_stdout.length && offset[1] == oracle_stderr.length,"Missing stream bytes");
+}
+
+fn compare_bytes(owner: NativeGuestSession*, input: u8*, size: usize): void {
+    fresh(input,size);
+    compare_output(owner);
 }
 
 fn compare(owner: NativeGuestSession*, input: u8*): void {
@@ -45,20 +49,34 @@ fn check_digest_joins(first: u8*, middle: u8*, end: u8*): void {
     for (var i: usize = 0; i < countof(edits); i++) {
         var input = edits[i];
         var revision = convert(u32, i + 2);
+        var previous: NativeGuestWrite = default;
+        var slot = tw_native_next_write(owner, 0);
+        if slot != 0 {
+            check(tw_native_write(owner, slot - 1, &previous), "Missing accepted digest print");
+        }
         check(tw_native_image(owner, base, revision, input, strlen(input)),
             tw_native_problem(owner) ?? "Cannot enter the edited digest loop");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner, &metrics), "Missing digest join metrics");
+        fresh(input, strlen(input));
+        if oracle_stdout.length < previous.size {
+            check(metrics.changes != 0, "Missing digest removal");
+            var removal = tw_native_change(owner, metrics.changes - 1);
+            check(removal != null && removal.stream == 1 && removal.occurrence == previous.occurrence
+                && removal.old_start == oracle_stdout.length && removal.old_length == previous.size - oracle_stdout.length
+                && removal.new_length == 0, "Wrong retired digest bytes");
+        }
         if i == 1 {
             check(tw_native_discard(owner, revision), "Cannot discard tentative digest join");
             compare(owner, middle);
             continue;
         }
         if i + 1 == countof(edits) {
-            var metrics: NativeGuestMetrics;
-            check(tw_native_metrics(owner, &metrics) && metrics.executed == 0 && metrics.changes == 0,
+            check(metrics.executed == 0 && metrics.changes == 0,
                 "Repeated digest dispatched or highlighted output");
         }
         check(tw_native_accept(owner, revision), "Cannot publish the selected digest predecessor");
-        compare(owner, input);
+        compare_output(owner);
         base = revision;
     }
 }
@@ -67,6 +85,8 @@ fn check_digest_joins(first: u8*, middle: u8*, end: u8*): void {
 fn check_bulk_hash(owner: NativeGuestSession*): void {
     check_digest_joins("", "AB", "C");
     check_digest_joins("", "AB", "ABCDEF");
+    check_digest_joins("", "BBBBBB", "CC");
+    check_digest_joins("", "BBBBBBBBB", "CCCCCC");
     check_digest_joins("A", "ABCD", "CD");
     var input = "8geernjnjnjn2jnjjjjjjjjnjknknmooo\n";
     var size = strlen(input);
