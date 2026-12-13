@@ -34,8 +34,40 @@ fn compare(owner: NativeGuestSession*, input: u8*): void {
 
 struct PrintEdit { input: u8*; offset: usize; removed: usize; added: usize; }
 
+fn check_digest_joins(first: u8*, middle: u8*, end: u8*): void {
+    var owner = tw_native_open();
+    check(owner != null, "Cannot open digest join check");
+    defer tw_native_close(owner);
+    var base: u32 = 1;
+    check(tw_native_record(owner, base, first, strlen(first)), "Cannot record digest join");
+    compare(owner, first);
+    var edits: u8*[7] = {middle, end, end, middle, first, end, end};
+    for (var i: usize = 0; i < countof(edits); i++) {
+        var input = edits[i];
+        var revision = convert(u32, i + 2);
+        check(tw_native_image(owner, base, revision, input, strlen(input)),
+            tw_native_problem(owner) ?? "Cannot enter the edited digest loop");
+        if i == 1 {
+            check(tw_native_discard(owner, revision), "Cannot discard tentative digest join");
+            compare(owner, middle);
+            continue;
+        }
+        if i + 1 == countof(edits) {
+            var metrics: NativeGuestMetrics;
+            check(tw_native_metrics(owner, &metrics) && metrics.executed == 0 && metrics.changes == 0,
+                "Repeated digest dispatched or highlighted output");
+        }
+        check(tw_native_accept(owner, revision), "Cannot publish the selected digest predecessor");
+        compare(owner, input);
+        base = revision;
+    }
+}
+
 // Exercise both the unrolled loop and its short-input bypass on each target.
 fn check_bulk_hash(owner: NativeGuestSession*): void {
+    check_digest_joins("", "AB", "C");
+    check_digest_joins("", "AB", "ABCDEF");
+    check_digest_joins("A", "ABCD", "CD");
     var input = "8geernjnjnjn2jnjjjjjjjjnjknknmooo\n";
     var size = strlen(input);
     check(tw_native_record(owner,1,input,size),"Cannot record bulk hash");

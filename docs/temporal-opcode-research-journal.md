@@ -223109,3 +223109,99 @@ alongside tower_main and work_thread_entry. Both new guest API declarations
 compiled as Tower libraries. These checks cover compilation and linkage.
 An authored match, a late input edit and its corrected observations remain
 to be compared against the pinned standalone project.
+
+### Selected predecessors of compiled loop exits after repeated edits
+
+The owner's bulk-read digest exercises a compiled loop with multiple exits.
+Commit e7c568e05 repaired stale output after clearing and refilling stdin.
+The complete local recipe took 843.02 seconds plus 7.55 seconds for push
+verification. Jenkins build 593 passed in 973.268 seconds with a 1 ms
+pipeline queue wait. All 217 enabled browser cases passed. The Pages
+artifact and live receipt matched on the revision and archive SHA-256
+06c1fa41c633f2a81a7ea17358f90d0a2e111f10f660c41f707e18e1dad6acb8.
+
+A subsequent edit can enter a loop that had no visits on the initial run.
+The extension builder records the enclosing guard, the first site of the
+selected predecessor block, and the destination of each dynamic join. At
+a shared postdominator it closes every nested interval ending there.
+The last member can be a previously retained phi whose ID is smaller
+than the newly inserted guard's ID. The compiler's site order still
+identifies each incoming phi when first-use literals separate the history
+rows. An undo retains the previous producer subscription while the
+alternative arm exists. This lets redo select the incoming value again.
+
+Two negative controls isolated different failures. Starting empty and
+entering a two-byte loop left the new short-input guard without a
+recorded end. Simply closing that guard at the last inserted occurrence
+accepted a wrong stdout byte on a four-byte to two-byte shrink. The
+trace showed the final hash phi immediately beyond the recorded end. A
+second case inserted two bytes, grew to six and undid the growth. Three
+consecutive static phis had an interposed constant in the dynamic
+history. The target tests exercise cancellation, redo, fresh stdout,
+stderr and zero guest work on identical input. The digest source and its
+two unused helper functions are unchanged.
+
+On x86-64 and wasm32, 4,155 of 6,859 fixed seven-edit sequences completed,
+up from 432 on e7c568e05. The accepted sets matched between targets and
+included every formerly passing sequence. Each preview and publication
+was compared with separately compiled ordinary execution, including
+write attribution and ranges. The other 2,704 sequences refused an edit
+and retained their accepted output. The smaller, unqualified intermediate
+at 4,095 also passed all 1,617 cold length pairs and all 2,016 ASCII
+clear-and-refill cases on each target. That intermediate's blank-project
+browser run followed empty, AB, C, AB, empty, C, C across all three
+panes. Each showed the original print's removed range [2,3) on the first
+shrink in output and [0,2) at EOF. The final unchanged input showed zero
+guest work and zero marks.
+
+For longer runs, each target accepted 17,495 of 24,000 seeded binary
+splices across 160 sessions with up to 256 input bytes. The prior runtime
+accepted 5,116. A second audit extended stdin past the program's 1,024-byte
+read limit and accepted 1,686 of 2,304 edits, up from 740. A refusal
+changes the base for the next edit, so these aggregate counts describe
+different subsequent input histories. Every accepted result was compared
+with fresh execution. Some loops still refuse a new path.
+
+On the same Linux x64 host, six alternating batches of 48 single-worker
+processes used CPU 31. Each process checked 2,048 trailing-newline edits
+and repeats against ordinary execution. The prior runtime took 0.24–0.26
+seconds wall per batch, with 0.21–0.22 seconds user and 0.01–0.03 seconds
+system CPU. The change took 0.24–0.25 seconds wall, with 0.21–0.22 seconds
+user and 0.02–0.03 seconds system CPU. Peak RSS including the batch shell
+ranged from 3,144–3,236 KiB before and 3,088–3,264 KiB after. Each process
+dispatched 26,637 guest occurrences, reported 1,366 write changes and
+retained 38,536 bytes on both versions. These serial measurements cover
+an already supported edit and showed no material latency difference.
+
+The packaged site on tree 4acca55b53a25614628bc58f80a4c1d521c97edb
+also passed two blank-project browser checks without replacing its guest
+host. Across 14 revisions, Graph, Fast and LLVM/Wasm reported the same
+revision and the expected bytes. Editing the original first byte from 8 to
+9 with the final LF still present changed 153 to 152, marked only the 2
+and dispatched 10, 11 and 4 guest occurrences respectively. Repeating the
+same stdin dispatched zero on each backend. Removing the original final
+LF marked only the 4 in 143. Undo marked only the 5 in 153. Clearing the
+two-byte stdout in the shorter sequence attributed [0,2) to the old write.
+The packaged guest host and served manifest matched the local artifacts.
+
+The complete Jenkins recipe passed locally on that tree and base b5a3ee9d7
+in 847.88 seconds. All 217 enabled browser cases passed. The target changed
+during the last browser cases, so the hook withheld the commit. The new
+target 0d7a7db92 also changes the compiled temporal opcode emitter and adds
+worker call instrumentation. The repairs and regression applied cleanly.
+A fresh full qualification is required on the combined tree.
+
+The first combined portable build found one obsolete call to the reaching
+definition lookup. Worker recording gives each lane its own site directory.
+The continuation now resolves a phi's input in the guard occurrence's lane
+and passes the owning session to the lookup. The bootstrap compiled the
+corrected wasm32 guest host. The complete interrupted recipe retained its
+3m 07s of checkpoints and its build and browser sessions drained.
+
+The 0d7a7db92 compiler emitted a new retained object and a separate ordinary
+object for each target. On the integrated host, both target traces matched
+their preceding 6,859 fixed sequences and both splice sweeps byte for byte.
+The stand-alone audit briefly used the qualification compiler executable
+while the recipe was relinking it. The linker reported that it could not
+write towerc. The audit processes and the failed recipe exited before
+restarting the full qualification with exclusive use of the build cache.

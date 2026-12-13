@@ -33,6 +33,7 @@ struct NativeJoinedValue {
     guard: usize;
     producer: usize;
     inserted: bool;
+    has_retained_arm: bool;
     incoming_arm: bool;
     incoming_value: u64;
 }
@@ -2093,8 +2094,10 @@ fn native_stage_join(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, gu
     if row.invocation == 0 || opcode_dormant(row,&c.repair,id) { return false; }
     var phi = opcode_position(h,id);
     // A join before a shortened loop retains its own incoming producers.
-    if c.exit.guard != 0 && phi >= opcode_position(h,c.exit.guard) { return false; }
-    if s.exit.guard != 0 && phi >= opcode_position(h,s.exit.guard) {
+    var follows_exit = (c.exit.guard != 0 || s.exit.guard != 0)
+        && native_arm_after_exit(s,c,guard,id);
+    if !follows_exit && c.exit.guard != 0 && phi >= opcode_position(h,c.exit.guard) { return false; }
+    if !follows_exit && s.exit.guard != 0 && phi >= opcode_position(h,s.exit.guard) {
         // Only the restored interval keeps its original incoming edges. The
         // continuation after previous_visit may have rebound operands.
         if !c.restore_exit || opcode_position(h,guard) <= opcode_position(h,s.exit.guard)
@@ -2113,10 +2116,14 @@ fn native_stage_join(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, gu
         if change.entry != entry { return false; }
         change.first_guard = opcode_position(h,guard) < opcode_position(h,change.guard) ? guard : change.guard;
     } else {
-        if !direct || opcode_position(h,row.control) <= opcode_position(h,guard) { return false; }
+        var known_exit = row.operation==NativeIncomingValue ? row.extent==entry :
+            (row.allocation==0 && row.extent==h.rows.data[guard-1].detail &&
+            row.detail<convert(usize,tower_native_entry_count_v1()) && tower_native_entries_v1()[row.detail].tag==convert(u32,NativeOpcode.JoinPhi)+1);
+        var restored_predecessor = !direct && known_exit && row.control==guard && row.invocation==guard;
+        if !restored_predecessor && (!direct || opcode_position(h,row.control) <= opcode_position(h,guard)) { return false; }
         var incoming = &h.rows.data[row.control-1];
         var old = opcode_edge_operand(h,convert(usize,row.first)).producer;
-        if row.operation != NativeIncomingValue {
+        if row.operation != NativeIncomingValue && !restored_predecessor {
             var deciding = &h.rows.data[row.invocation-1];
             if incoming.kind != TemporalOpcode.Guard || incoming.address == 0 || deciding.kind != TemporalOpcode.Guard || deciding.address == 0 { return false; }
             var targets = bits(NativeConditionalTargets*,incoming.address);
@@ -2168,14 +2175,16 @@ fn native_resolve_join(s: NativeOpcodeSession*, c: NativeCandidate*, binding: Na
         var targets = bits(NativeConditionalTargets*,pred.address);
         var taken = opcode_candidate_value(h,r,id);
         if convert(usize,taken == 0 ? targets.on_false : targets.on_true) != binding.entry { continue; }
-        if row.operation == NativeIncomingValue {
+        var compiled_predecessors = binding.direct_source==0 && binding.other_source==0 && row.detail<convert(usize,tower_native_entry_count_v1())
+            && tower_native_entries_v1()[row.detail].tag==convert(u32,NativeOpcode.JoinPhi)+1;
+        if row.operation == NativeIncomingValue || compiled_predecessors {
             var selects_input = (targets.optional_arm == NativeIncomingOnFalse && taken == 0)
                 || (targets.optional_arm == NativeIncomingOnTrue && taken != 0);
-            var selected = selects_input ? native_incoming_producer(s,c,id,row.detail-binding.entry)
+            var selected = !compiled_predecessors && selects_input ? native_incoming_producer(s,c,id,row.detail-binding.entry)
                 : (id == binding.previous_control ? binding.previous : 0);
             if selected==0 && row.detail<convert(usize,tower_native_entry_count_v1()) {
                 var step=&tower_native_entries_v1()[row.detail];
-                if step.tag!=convert(u32,NativeOpcode.IncomingPhi)+1 { return false; }
+                if step.tag!=convert(u32,NativeOpcode.IncomingPhi)+1 && !compiled_predecessors { return false; }
                 var input=convert(usize,compiled_phi_input(step,pred.detail));
                 var site=input & ~CompiledLiteralSite;
                 var directory = native_sites_at(s,id);
@@ -2232,6 +2241,21 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
         var row = &h.rows.data[id-1];
         c.repair.inspected++;
         if row.kind == TemporalOpcode.Constant || row.kind == TemporalOpcode.InputWord || row.kind == TemporalOpcode.InputByte { continue; }
+        if row.kind == TemporalOpcode.Forward && decision.address != 0 && row.detail < convert(usize,tower_native_entry_count_v1()) {
+            var step = &tower_native_entries_v1()[row.detail];
+            if step.tag == convert(u32,NativeOpcode.JoinPhi)+1 && compiled_phi_input(step,decision.detail) != 0 {
+                var slot = native_join_slot(c,&s.joined_values,s.joins_unordered,id);
+                if slot != s.joined_values.length {
+                    var join_entry = s.joined_values.data[slot].entry;
+                    var targets = bits(NativeConditionalTargets*,decision.address);
+                    if targets.on_true == join_entry || targets.on_false == join_entry {
+                        var entering = (target != 0 ? targets.on_true : targets.on_false) == join_entry;
+                        if !native_stage_join(s,c,id,guard,entering,join_entry) { return false; }
+                        continue;
+                    }
+                }
+            }
+        }
         if entry != 0 && row.kind == TemporalOpcode.Forward && row.operation == NativeIncomingValue && row.extent == entry {
             if !native_stage_join(s,c,id,guard,direct,entry) { return false; }
             continue;
@@ -2242,6 +2266,22 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
             continue;
         }
         if row.kind == TemporalOpcode.Forward && row.extent == decision.detail && row.invocation == guard {
+            var saved = native_join_slot(c,&s.joined_values,s.joins_unordered,id);
+            if saved<s.joined_values.length && s.joined_values.data[saved].direct_source==0 && s.joined_values.data[saved].other_source==0 {
+                var target_entry=s.joined_values.data[saved].entry;
+                if !native_stage_join(s,c,id,guard,true,target_entry) { return false; }
+                continue;
+            }
+            if row.allocation==0 && row.control==guard && decision.address!=0 {
+                var targets=bits(NativeConditionalTargets*,decision.address);
+                var old_entry=convert(usize,decision.value==0 ? targets.on_false : targets.on_true);
+                var typed_entries=old_entry!=0 && old_entry<=row.detail && row.detail<convert(usize,tower_native_entry_count_v1());
+                for (var pc=old_entry;typed_entries && pc<=row.detail;pc++) {
+                    var d=&tower_native_entries_v1()[pc];
+                    typed_entries=d.tag==convert(u32,NativeOpcode.JoinPhi)+1 && convert(usize,d.inputs[1])==decision.detail;
+                }
+                if typed_entries && native_stage_join(s,c,id,guard,false,old_entry) { continue; }
+            }
             if row.allocation == 0 { return false; }
             // The selected predecessor reaches this phi even after the enclosing arm was retired.
             native_arm_activity(c,row,id,true);
@@ -2471,6 +2511,16 @@ fn native_stage_exit_operand(s: NativeOpcodeSession*, c: NativeCandidate*, id: u
     return true;
 }
 
+fn native_exit_has_ancestor(h: TemporalOpcodeHistory*, c: NativeCandidate*, visit: usize, parent: usize): bool {
+    while visit != 0 && visit != parent {
+        c.repair.edges_checked++;
+        var enclosing = h.rows.data[visit-1].control;
+        if enclosing == 0 || !opcode_precedes(h,enclosing,visit) { return false; }
+        visit = enclosing;
+    }
+    return visit != 0;
+}
+
 fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, target: u64): bool {
     var h = &s.history;
     var first = opcode_position(h,guard);
@@ -2492,6 +2542,12 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
     foreach (var &join in &s.joined_values) {
         var phi = opcode_position(h,join.occurrence);
         if phi <= first { continue; }
+        if phi > stop && opcode_position(h,join.first_guard) > stop
+            && opcode_position(h,join.guard) > stop && opcode_position(h,join.previous_control) > stop
+            && !native_exit_displaces(h,join.previous,first,stop) && !native_exit_displaces(h,join.producer,first,stop)
+            && !native_exit_displaces(h,join.direct_source,first,stop) && !native_exit_displaces(h,join.other_source,first,stop) {
+            continue;
+        }
         // A nested join retains its incoming edge while the whole interval
         // is dormant. A join crossing the cut would need a second rebinding.
         if phi > stop || opcode_position(h,join.guard) <= first
@@ -2542,7 +2598,11 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
             var latent = swaps_join ? opcode_edge_operand(h,convert(usize,row.first)).producer : row.allocation;
             if native_exit_displaces(h,latent,first,stop) { return false; }
         }
-        if (row.dormant && control_position <= stop) || (control != 0 && control_position < stop)
+        var outer = control != 0 && control_position < first
+            && !opcode_dormant(&h.rows.data[control-1],&c.repair,control)
+            && h.rows.data[control-1].value == opcode_candidate_value(h,&c.repair,control)
+            && native_exit_has_ancestor(h,c,guard,control) && native_exit_has_ancestor(h,c,last,control);
+        if (row.dormant && control_position <= stop) || (control != 0 && control_position < stop && !outer)
             || (row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Guard
                 && row.kind != TemporalOpcode.Forward && row.kind != TemporalOpcode.Result && !memory_or_effect && !select && !input_cell
                 && !native_surviving_stack_end(h,row,first)) { return false; }
@@ -3998,7 +4058,17 @@ fn native_accept(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
         } else { opcode_rebind_use(h,edge,opcode_word(binding.producer)); }
         var slot = native_join_slot(c,&s.joined_values,s.joins_unordered,binding.occurrence);
         if binding.guard == 0 {
-            if slot < s.joined_values.length { s.joined_values.data[slot].guard = 0; removed_joins = true; }
+            if slot < s.joined_values.length {
+                if binding.has_retained_arm {
+                    var saved = &s.joined_values.data[slot];
+                    *saved = *binding;
+                    saved.guard = binding.previous_control;
+                    saved.inserted = false;
+                } else {
+                    s.joined_values.data[slot].guard = 0;
+                    removed_joins = true;
+                }
+            }
             row.control = binding.previous_control;
             row.taken_arm = binding.previous_arm;
             if row.operation != NativeIncomingValue && binding.producer != binding.previous {
