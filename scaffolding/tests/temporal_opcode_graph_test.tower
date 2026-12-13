@@ -275,6 +275,33 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
         if at == 4 { execution_check(run.changes.length == 0 && run.repair.dispatched.length == 0, "identical filter input"); }
         if at > 0 && at < 4 { execution_check(run.changes.length == 1, "beginning, middle and end change one write"); }
     }
+    if fast && !renamed {
+        // Grow past the recorded EOF, shrink twice, then reopen the earlier
+        // exit. Each length must reach exactly one return in this invocation.
+        var edits: u8*[11] = {"abcdefghij", "abcdefghi", "abcdefgh", "abcdefghi",
+            "abcdefghij", "abcdefghijk", "abcdefghij", "abcdefghi", "", "abcdefghi", "abcdefghi"};
+        for (var at: usize = 0; at < countof(edits); at++) {
+            var before = session.graph_temporal.accepted.writes.length;
+            var after = strlen(edits[at]);
+            execution_check(graph_test_begin(&session, 9, convert(u32, countof(images)+at+1), edits[at]), "begin Fast EOF edit");
+            graph_test_finish(&session);
+            var run = session.graph_temporal.accepted;
+            opcode_store_oracle(req, &session, source.data, width, edits[at]);
+            var removing = before > after;
+            var start = removing ? after : before;
+            execution_check(run.writes.length == after && run.changes.length == (removing ? before-after : after-before),
+                "Fast ROT13 changes only the inserted or removed writes");
+            for (var i: usize = 0; i < run.changes.length; i++) {
+                var change = &run.changes.data[i];
+                execution_check(change.before == removing && change.after != removing && (removing || change.ordinal == start+i),
+                    "Fast ROT13 write direction and order");
+                var write = removing ? change.previous : run.writes.data[change.ordinal];
+                execution_check(write.stream == 1 && write.offset == start+i && write.length == 1 && write.occurrence != 0,
+                    "Fast ROT13 write identity and byte coordinates");
+            }
+            if before == after { execution_check(run.repair.dispatched.length == 0, "repeated Fast EOF input"); }
+        }
+    }
     if !fast && !renamed {
         var edits: u8*[13] = {"aZ!defghi", "AZ!defghi", "Aq!defghi", "!q?defghi", "aZ!defghi", "aZ!defghi", "aZ!defghi!", "aZ", "", "cat", "car!", "ca", "car!"};
         var rotated: u8*[13] = {"nM!qrstuv", "NM!qrstuv", "Nd!qrstuv", "!d?qrstuv", "nM!qrstuv", "nM!qrstuv", "nM!qrstuv!", "nM", "", "png", "pne!", "pn", "pne!"};

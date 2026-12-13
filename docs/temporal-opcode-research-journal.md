@@ -223304,3 +223304,48 @@ dispatches, 1,366 output changes and 38,536 retained bytes. There was
 no worker overlap. No speedup is established. Local Tower drivers,
 hashes, logs and exact-tree qualification records are under
 `build/typed-repair/guard-ancestry-989ff` in the digest checkout.
+
+### One Fast return when a stream crosses the recorded EOF twice
+
+Local qualification of 72f4793cd took 857.13 seconds plus 7.50 seconds
+to check and push. Its compiled digest, with the original unused helpers,
+matched fresh output across 23 Playground revisions in all three panes.
+Removing the final LF changed 153 to 143 and marked only the middle digit.
+A six-byte to two-byte shrink removed previous stdout bytes [2,4).
+Repeating the input executed no guest operations and produced no marks.
+The compiled reference grid still has the explicit refusals above.
+
+A further blank-project run compared renamed Base64, ROT13, the bulk
+expression parser and parity to ordinary Tower at each edit. Five of 20
+ROT13 edits left Fast on an older revision. Graph and compiled Wasm
+agreed with the fresh output. The first refusal came after growing from
+seven to eight bytes, withdrawing two bytes one at a time and restoring
+one. The Fast trace showed returns 1286 and 1541 both live under guard
+1283. Although that guard already knew both arms through the function's
+virtual exit, repair had created an extra jump to the later iteration's
+return. Restoring the earlier guard also activated its original return.
+Subsequent shrinks could target an inactive continuation.
+
+For a packed guard whose arms meet only at the virtual exit, use the
+recorded arm when it exists. An existing packed exit still owns its
+register and control transfers. Unseen arms still require extension.
+The prior code failed the new ROT13 sequence with two live returns.
+The focused tests at four and eight byte guest widths compare fresh
+execution, memory and entry results after each change. They check write
+order, stream, identity, removal coordinates and identical input.
+
+The local benchmark used the same Linux x64 release objects and bootstrap,
+four-byte guest pointers and five alternating runs pinned to CPU 31.
+Neither run employed multiple repair workers. On the first shrink from
+ten to nine bytes median repair wall/CPU went from 141.4/143.5 to
+146.5/148.2 microseconds. Guest dispatches rose from 16 to 18 and
+recorder dispatches from one to two. Retained index storage dropped
+from 309,608 to 279,072 bytes. Restoring nine from eight took 203.3/205.8
+microseconds and dispatched 155 guest operations against 1,292 fresh
+steps. The prior code refused that restoration. The final repeat
+dispatched zero guest and recorder operations. Whole-process peak RSS
+including the ordinary oracle and compilation was 91,680–91,852 KiB
+for the original three edits and 91,700–91,860 KiB for all eleven new
+edits. These different lengths preclude a whole-run speed comparison.
+Local evidence is in `build/typed-repair/fast-rot13-72f4` and
+`build/typed-repair/guard-ancestry-989ff/browser/suite`.
