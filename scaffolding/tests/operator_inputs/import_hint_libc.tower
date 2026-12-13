@@ -1,0 +1,4 @@
+import tower;
+
+print(123);
+print(strlen("abc"));

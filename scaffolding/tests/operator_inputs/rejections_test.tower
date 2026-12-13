@@ -59,6 +59,8 @@ test() {
     "Unknown type constructor 'vector'; 'vector' is declared in library/vector.tower; import that module");
     expect_rejection("operator_inputs/import_hint_loaded",
     "Unknown type constructor 'vector'; 'vector' is declared in a module this one does not import; add `import ..library.vector;`");
+    expect_rejection("operator_inputs/import_hint_libc",
+    "Unknown function 'strlen'; 'strlen' is declared in library/libc.tower; import that module");
     // try and ?? return keep the rules of the code they spell.
     expect_rejection("operator_inputs/guard_scalar",
     "Null coalescing requires a pointer or null-conditional access");

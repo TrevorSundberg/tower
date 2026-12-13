@@ -221732,3 +221732,34 @@ library/vector.tower. The Node operators harness compiles each rejection
 with a fixed file list, which now includes the helper and
 library/vector.tower, so the loaded case gives the same spelling there. The
 hint costs nothing unless a name is unknown.
+
+### Shared C library declarations
+
+Implemented on 2026-12-13, as step 4 of the Language plan. The audit
+counted about 1,170 per-module declarations of a few C functions in tower
+and draw. Of the 464 scaffolding files involved, the declarations most
+often spell `puts(text: u8*): i32` (176) and `strcmp(left: u8*, right: u8*):
+i32` (120). Differing spellings of one symbol cause "Incompatible
+declarations of foreign symbol" errors: 31 in the transcripts, 2 in the
+draw port.
+
+`library/libc.tower` declares `puts`, `strlen`, `strcmp`, `strncmp`,
+`strstr`, `memcmp`, `atoi`, `getenv`, `exit` and `abort` with the most
+common spelling of each.
+
+- **Duplicates:** a probe compiled natively a program that imports it next
+  to a module keeping its own identical `strcmp` declaration, and one that
+  both imports it and declares `strlen` itself.
+- **Variadic functions:** `printf` and `snprintf` stay per module, because
+  Tower declares fixed parameter lists.
+- **Interpreters:** they bind none of these functions; `puts` reports "No
+  native interpreter binding". Importing the module without calling one is
+  harmless there.
+- **Test:** `library/libc_test.tower` runs natively through
+  `register_language_tests(libc library/libc 1)` with the native test
+  runtime, as hex_text's test does.
+- **Hints:** the import-hint catalog names library/libc.tower for these
+  ten functions.
+
+Replacing the existing per-module declarations is per-file adoption work,
+not part of this change.

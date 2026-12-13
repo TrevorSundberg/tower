@@ -1,0 +1,19 @@
+import tower;
+
+// The C library functions Tower modules call most, declared once. Import
+// this module rather than repeating the declarations: two modules that
+// spell one symbol with different types fail with "Incompatible
+// declarations of foreign symbol".
+//
+// printf and snprintf are variadic in C, and a Tower declaration has a fixed
+// parameter list, so each module still declares the shape it calls.
+extern fn puts(text: u8*): i32;
+extern fn strlen(text: u8*): usize;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn strncmp(left: u8*, right: u8*, count: usize): i32;
+extern fn strstr(text: u8*, part: u8*): u8*;
+extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
+extern fn atoi(text: u8*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn exit(status: i32): void;
+extern fn abort(): void;

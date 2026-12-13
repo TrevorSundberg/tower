@@ -549,6 +549,10 @@ fn sem_library_home(name: u8*): u8* {
     if name == "work_vector" { return "library/work_vector.tower"; }
     if name == "ByteBuffer" { return "library/bytes_types.tower"; }
     if name == "assert" { return "library/testing.tower"; }
+    var libc: u8*[10] = { "puts", "strlen", "strcmp", "strncmp", "strstr", "memcmp", "atoi", "getenv", "exit", "abort" };
+    for (var i = 0 .. countof(libc)) {
+        if sem_equal(name, libc[i]) { return "library/libc.tower"; }
+    }
     return null;
 }
 

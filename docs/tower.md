@@ -746,6 +746,18 @@ The checker rejects a body that is not exactly one byte:
 this one is empty` for `b''`. A context that is not an integer reports
 `A byte literal needs an integer type, not f32`.
 
+## C library functions
+
+`import library.libc;` declares the C library functions Tower modules call
+most: `puts`, `strlen`, `strcmp`, `strncmp`, `strstr`, `memcmp`, `atoi`,
+`getenv`, `exit` and `abort`. Importing it keeps every module's view of
+those symbols identical, where separate declarations that differ fail with
+`Incompatible declarations of foreign symbol`. A module may keep an
+identical declaration of its own. `printf` and `snprintf` are variadic in
+C and a Tower declaration has a fixed parameter list, so each module still
+declares the shape it calls. These functions run in native programs; the
+interpreters bind none of them.
+
 ## Hexadecimal, binary and grouped literals
 
 `0xff` and `0b1010` are integer literals in base 16 and base 2, and `_` may

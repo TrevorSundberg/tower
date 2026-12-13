@@ -6,7 +6,12 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin names the import that declares an unknown
+The Linux x64 development pin points unknown C library names at
+library/libc.tower. Two successive LLVM 19 builds produced identical
+distributions, and a clean successor built by the packaged pin matched them.
+The compiler SHA-256 is `5f81ab6b3719677514c8e53e8058de709714d43f82efe731e98fe7dc6bc7bad3`.
+
+The preceding Linux x64 development pin names the import that declares an unknown
 name. Two successive LLVM 19 builds produced identical distributions, and a
 clean successor built by the packaged pin matched them. The compiler SHA-256
 is `a3bf10713ccb266874c85b4a3326049a6159b1ff351817c3ea4a4128a55193da`.

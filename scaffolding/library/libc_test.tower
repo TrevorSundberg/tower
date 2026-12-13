@@ -1,0 +1,16 @@
+import library.testing;
+import libc;
+
+// The shared declarations call the platform C library; a module that keeps
+// its own identical declaration links beside them.
+extern fn strlen(text: u8*): usize;
+
+test() {
+    assert(strlen("abcd") == 4, "strlen counts bytes before the terminator");
+    assert(strcmp("same", "same") == 0 && strcmp("a", "b") < 0, "strcmp orders text");
+    assert(strncmp("prefix-a", "prefix-b", 6) == 0, "strncmp compares a prefix");
+    assert(memcmp("ab", "ab", 2) == 0, "memcmp compares bytes");
+    assert(strstr("haystack", "st") != null && strstr("haystack", "zz") == null, "strstr finds text");
+    assert(atoi("42") == 42, "atoi reads a decimal");
+    assert(getenv("TOWER_LIBC_TEST_UNSET_VARIABLE") == null, "getenv reports an unset variable");
+}
