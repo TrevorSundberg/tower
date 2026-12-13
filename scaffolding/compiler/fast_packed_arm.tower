@@ -152,7 +152,7 @@ fn fm_select_arm(path: FMPackedArm*, backend: void*, pc: usize, guard: TemporalO
 
 // Scratch registers live inside the new block. Resolve a pinned live-in
 // on its first actual use, then keep its producer for the rest of the block.
-var FMUnresolvedRegister: usize = ~convert(usize,0);
+var FMUnresolvedRegister: usize = ~0;
 fn fm_arm_registers(path: FMPackedArm*, b: GraphArmBuilder*, regs: work_vector(usize)*): bool {
     if !work_vector_reserve(regs,b.h.budget,path.owner.registers) { return false; }
     regs.length = path.owner.registers;

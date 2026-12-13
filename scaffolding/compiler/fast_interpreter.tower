@@ -180,7 +180,7 @@ fn fm_patch(f: FMState*, at: usize, operand: usize, target: usize): void {
     if header != 255 {
         index = at + 1;
     }
-    f.words.data[index] = convert(u32, target);
+    f.words.data[index] = target;
 }
 
 fn fm_constant(f: FMState*, value: u64): usize {
@@ -268,7 +268,7 @@ fn fm_local(f: FMState*, node: void*): usize {
             return 0;
         }
         if f.locals.data[i].key == key {
-            return convert(usize, f.locals.data[i].value);
+            return f.locals.data[i].value;
         }
         i++;
     }
@@ -801,7 +801,7 @@ fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: F
         var found = false;
         for (var j: usize = 0 .. f.labels.length) {
             if f.labels.data[j].key == f.jumps.data[i].key {
-                fm_patch(f, convert(usize, f.jumps.data[i].value), 2, convert(usize, f.labels.data[j].value));
+                fm_patch(f, f.jumps.data[i].value, 2, f.labels.data[j].value);
                 found = true;
                 break;
             }
@@ -960,7 +960,7 @@ fn fm_binary(m: IMState*, opcode: usize, x: u64, y: u64): u64 {
     var tag = instruction % FMIntegerTypeCount;
     var mask = fm_mask(tag);
     var signed = tag == FMInt8 || tag == FMInt16 || tag == FMInt32 || tag == FMInt64;
-    var result = im_binary_scalar(m, convert(u32, op), x, y, mask, signed, 0);
+    var result = im_binary_scalar(m, op, x, y, mask, signed, 0);
     result = result & mask;
     return result;
 }
@@ -1078,10 +1078,10 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
                                                 size = size * r[b];
                                                 var result: u64 = 0;
                                                 if op == 8 {
-                                                    result = interpreter_allocate(m, convert(usize, size));
+                                                    result = interpreter_allocate(m, size);
                                                 }
                                                 else {
-                                                    result = interpreter_reallocate(m, r[a], convert(usize, size));
+                                                    result = interpreter_reallocate(m, r[a], size);
                                                 }
                                                 r[a] = result;
                                             }
@@ -1422,14 +1422,14 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
         }
         if op == FMLoad || op == FMLocalLoad || op == FMGlobalLoad {
             kind = TemporalOpcode.Load;
-            if op == FMLoad { address = convert(usize, reg[i.b]); left = ids[i.b]; }
+            if op == FMLoad { address = reg[i.b]; left = ids[i.b]; }
             else {
                 address = (op == FMLocalLoad ? frame_base : InterpreterRootBase)+i.b;
                 left = opcode_row(h, TemporalOpcode.Constant, null, convert(u64, address), 0);
             }
         }
         if op == FMStore {
-            row = opcode_store(h, site, convert(usize, reg[i.a]), i.c, ids[i.a], ids[i.b]);
+            row = opcode_store(h, site, reg[i.a], i.c, ids[i.a], ids[i.b]);
             if !h.failed { h.rows.data[row-1].extent = m.memory.length; }
         }
         if op == FMPrint || op == FMBranch {
@@ -1476,7 +1476,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
             var size = reg[i.c];
             var limit = convert(u64, m.memory.length);
             if size <= limit && to <= limit-size && (op == FMFill || from <= limit-size) {
-                opcode_move(h, site, convert(usize, to), convert(usize, from), convert(usize, size),
+                opcode_move(h, site, to, from, size,
                     op == FMFill ? ids[i.b] : 0, row);
             }
         }

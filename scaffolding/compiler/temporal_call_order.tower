@@ -49,6 +49,6 @@ fn opcode_index_new_call(h: TemporalOpcodeHistory*, id: usize): bool {
     var order = &h.call_order;
     if !work_vector_reserve(order,h.budget,order.length+1) { return false; }
     copy(order.data+at+1,order.data+at,(order.length-at)*sizeof(u32));
-    order.data[at] = convert(u32,id); order.length++;
+    order.data[at] = id; order.length++;
     return true;
 }

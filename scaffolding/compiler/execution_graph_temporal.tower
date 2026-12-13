@@ -280,9 +280,9 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
         if write {
             var effect = opcode_row(h, TemporalOpcode.Write, task.node, args[2], graph.candidate.writes.length);
             if !h.failed {
-                h.rows.data[effect-1].address = convert(usize, args[1]);
+                h.rows.data[effect-1].address = args[1];
                 h.rows.data[effect-1].extent = machine.memory.length;
-                h.rows.data[effect-1].allocation = opcode_allocation(h, convert(usize, args[1]));
+                h.rows.data[effect-1].allocation = opcode_allocation(h, args[1]);
                 graph_call_edges(machine, effect, task.node, count);
             }
             for (var i: usize = 0; !h.failed && i < length; i++) {
@@ -298,13 +298,13 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
             var start = run.input.cursor;
             var n = temporal_stdin_read(&run.input, stream, address, length);
             if n < 0 { graph_stop(graph, "Cannot record temporal stdin observation", task.offset); return 0; }
-            var possible = graph_read_capacity(length,convert(usize,n),0);
+            var possible = graph_read_capacity(length,n,0);
             h.last_result = opcode_row(h, TemporalOpcode.ReadCount, task.node, bits(u64, n), run.input.reads.length-1);
             if !h.failed {
                 var read_row = &h.rows.data[h.last_result-1];
                 read_row.extent = h.input.length;
                 read_row.operation = shape;
-                read_row.address = convert(usize, args[1]);
+                read_row.address = args[1];
                 h.rows.data[shape-1].address = read_row.address;
                 h.rows.data[shape-1].extent = possible;
                 h.rows.data[shape-1].detail = possible;
@@ -405,7 +405,7 @@ fn graph_prepare(graph: ExecutionGraphTemporal*, identity: u64, image: SourceSna
         var checkpoint = &prior.checkpoints.data[index];
         run.rewind_cursor = prior.input.reads.data[index].cursor;
         writes = checkpoint.writes;
-        run.reused = convert(usize, checkpoint.state.steps);
+        run.reused = checkpoint.state.steps;
         output_bytes = checkpoint.state.output_bytes;
     }
     var budget = graph.machine.budget;
@@ -796,7 +796,7 @@ fn graph_extend_copy(graph: ExecutionGraphTemporal*, id: usize): u8* {
         var lane = end+i+1;
         var version = h.versions.length+1;
         if !h.rows.push(h.budget, init(TemporalOccurrence){ node: op.node, invocation: op.invocation, control: op.control, taken_arm:op.taken_arm,
-            kind: TemporalOpcode.TransferByte, operation: id, extent: id, first: convert(u32,h.edges.length), dormant: true, ..default })
+            kind: TemporalOpcode.TransferByte, operation: id, extent: id, first: h.edges.length, dormant: true, ..default })
             || !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), previous: 0})
             || !h.appended_versions.push(h.budget, version) { return "Cannot allocate temporal copy occurrence"; }
         if !opcode_control_add(h,op.control,lane) { return "Cannot retain copy control dependency"; }
@@ -1047,7 +1047,7 @@ fn graph_change_read_range(graph: ExecutionGraphTemporal*, shape_id: usize): u8*
     var input = &run.input; var previous = *temporal_stdin_read_at(input,row.detail);
     if previous.requested == convert(usize, requested) && row.address == convert(usize, address) { return null; }
     var next: TemporalStdinRead = default;
-    if !temporal_stdin_observe_at(input, previous.cursor, convert(usize, requested), &next) { return "Cannot observe changed stdin range"; }
+    if !temporal_stdin_observe_at(input, previous.cursor, requested, &next) { return "Cannot observe changed stdin range"; }
     // Reserved lanes already cover the delivered bytes. Changing only the
     // request within these bounds leaves every memory producer and cursor in place.
     if row.address == convert(usize,address) && next.count == previous.count && next.requested >= h.rows.data[row.operation-1].detail {
@@ -1062,7 +1062,7 @@ fn graph_change_read_range(graph: ExecutionGraphTemporal*, shape_id: usize): u8*
         if !graph_copy_index(h, &run.history) { return "Cannot stage changed stdin range"; }
         h = &run.history;
     }
-    var problem = graph_select_read_range(h, r, id, convert(usize, address), input, next);
+    var problem = graph_select_read_range(h, r, id, address, input, next);
     if problem != null { return problem; }
     if graph_same_read(graph.accepted, input, id, previous) { run.reused_reads--; }
     if graph_same_read(graph.accepted, input, id, next) { run.reused_reads++; }
@@ -1112,7 +1112,7 @@ fn graph_toggle_read(graph: ExecutionGraphTemporal*, id: usize, creating: bool):
     while at != 0 && opcode_position(h, ids.data[at-1]) > position { at--; r.inspected++; }
     var cursor = at == ids.length ? input.cursor : input.reads.data[at].cursor;
     var observed: TemporalStdinRead = default;
-    if !temporal_stdin_observe_at(input, cursor, convert(usize, requested), &observed) { return "Cannot record new stdin observation"; }
+    if !temporal_stdin_observe_at(input, cursor, requested, &observed) { return "Cannot record new stdin observation"; }
     if !input.reads.push(observed) || !work_vector_push(ids, h.budget, id) { return "Cannot insert temporal stdin observation"; }
     for (var j = ids.length-1; j > at; j--) {
         ids.data[j] = ids.data[j-1];
@@ -1127,10 +1127,10 @@ fn graph_toggle_read(graph: ExecutionGraphTemporal*, id: usize, creating: bool):
     h.rows.data[id-1].detail = at;
     if shape.operation != id {
         shape.operation = id;
-        shape.address = convert(usize, address);
+        shape.address = address;
         shape.extent = 0;
     }
-    return graph_select_read_range(h, r, id, convert(usize, address), input, observed);
+    return graph_select_read_range(h, r, id, address, input, observed);
 }
 
 fn graph_output_range(run: GraphTemporalRun*, budget: WorkBudget*, first: usize, at: usize): bool {
@@ -1197,7 +1197,7 @@ fn graph_fixed_writes(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistory*)
             if printing { byte = formatted[i]; }
             else {
                 var source = opcode_selected_operand(h,r,row,selected ? &r.selections.data[lo] : null,3+i);
-                byte = convert(u8,opcode_projection(opcode_candidate_value(h,r,source.producer),source.lane));
+                byte = opcode_projection(opcode_candidate_value(h,r,source.producer),source.lane);
             }
             run.output_bytes_checked++;
             if byte != prior.output.data[write.offset+i] {
@@ -1326,8 +1326,8 @@ fn graph_render_edited_write(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHi
     }
     var chosen = selected < r.selections.length && r.selections.data[selected].row == id;
     if row.kind == TemporalOpcode.Write {
-        stream = convert(u32, opcode_read_operand(h, r, convert(usize,row.first)));
-        size = convert(usize, opcode_candidate_value(h,r,id));
+        stream = opcode_read_operand(h, r, convert(usize,row.first));
+        size = opcode_candidate_value(h,r,id);
     }
     var formatted: u8[80];
     if row.kind == TemporalOpcode.Print {
@@ -1471,7 +1471,7 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
             var address = convert(usize, allocation.key);
             var birth = opcode_allocation_at(h, address, h.rows.length+1, &r.edits);
             if birth == 0 || !h.live.push(h.budget, init(TemporalAllocation){
-                start: address, size: convert(usize, allocation.value), birth: birth}) {
+                start: address, size: allocation.value, birth: birth}) {
                 graph_stop(graph, "Cannot retain live temporal allocation", 0); return;
             }
         }
@@ -1497,7 +1497,7 @@ fn graph_heap_event(heap: IMState*, row: TemporalOccurrence*): u8* {
     if row.value == 0 {
         if !interpreter_layout_free(heap, convert(u64, row.detail)) { return "Cannot reconstruct temporal free interval"; }
     } else {
-        var address = interpreter_layout_allocate(heap, convert(usize, row.value));
+        var address = interpreter_layout_allocate(heap, row.value);
         if address == 0 || address != convert(u64, row.detail) { return "Temporal edit changes a surviving heap allocation address"; }
         if row.node != null && sem_get(row.node).kind == KString
             && !im_strings_set(heap, convert(u64, bits(usize, row.node)), address) { return "Cannot retain temporal literal site"; }
@@ -1574,7 +1574,7 @@ fn graph_literal_position(graph: ExecutionGraphTemporal*, position: usize): u8* 
         var found: bool;
         var pointer = im_strings_get(heap, convert(u64, bits(usize, row.node)), &found);
         if found {
-            row.address = convert(usize, pointer);
+            row.address = pointer;
             if pointer != opcode_candidate_value(h,r,id) { opcode_queue(r, id); }
             return null;
         }
@@ -1594,12 +1594,12 @@ fn graph_literal_position(graph: ExecutionGraphTemporal*, position: usize): u8* 
         graph_literal_toggle(run, id, required);
         if required {
             var previous_end = heap.heap;
-            var address = interpreter_layout_allocate(heap, convert(usize, row.value));
+            var address = interpreter_layout_allocate(heap, row.value);
             if address == 0 || !im_strings_set(heap, key, address) { return "Cannot reserve checked literal allocation"; }
             if address < convert(u64, previous_end) && (row.dormant || address != convert(u64, row.detail)) {
                 return "Temporal literal birth requires rebinding recycled heap bytes";
             }
-            if !opcode_move_lifetime(h,id,convert(usize,address)) { return "Cannot move temporal literal lifetime"; }
+            if !opcode_move_lifetime(h,id,address) { return "Cannot move temporal literal lifetime"; }
         }
         return null;
     }
@@ -1844,7 +1844,7 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
             }
             var versions = &run.history.versions;
             foreach (var &change in &moved.predecessors.entries) {
-                versions.data[change.id-1].previous = convert(usize,change.value);
+                versions.data[change.id-1].previous = change.value;
             }
             moved.published_predecessors = moved.predecessors.entries.length;
             foreach (var &change in &moved.sample_activity.entries) {
@@ -1869,12 +1869,12 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
             row.dormant = opcode_dormant(row, &run.repair, i+1);
         }
         foreach (var &edit in &run.repair.previous_effects.entries) {
-            run.history.rows.data[edit.id-1].previous_effect = convert(usize,edit.value);
+            run.history.rows.data[edit.id-1].previous_effect = edit.value;
         }
         run.repair.previous_effects.entries.dispose();
         run.repair.previous_effects.buckets.dispose();
         foreach (var &edit in &run.repair.call_ordinals.entries) {
-            run.history.rows.data[edit.id-1].detail = convert(usize,edit.value);
+            run.history.rows.data[edit.id-1].detail = edit.value;
         }
         run.repair.call_ordinals.entries.dispose();
         run.repair.call_ordinals.buckets.dispose();

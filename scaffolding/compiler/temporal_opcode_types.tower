@@ -28,7 +28,7 @@ struct TemporalOperand { producer: usize; lane: u32; }
 var OpcodeLaneBits: usize = 4;
 // Packed operands reserve their high bit for input observations added after
 // recording. No addressable array of TemporalOccurrence can reach this ID.
-var OpcodeExtraInput: usize = (~convert(usize,0) >> (OpcodeLaneBits+1))+1;
+var OpcodeExtraInput: usize = (~0 >> (OpcodeLaneBits+1))+1;
 // A full occurrence occupies more than 64 bytes on either supported ABI.
 // The next lower tag therefore also lies outside any addressable row table.
 var OpcodeInitialWord: usize = OpcodeExtraInput >> 1;

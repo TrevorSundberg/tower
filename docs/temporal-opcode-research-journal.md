@@ -223016,3 +223016,21 @@ in qualification-graph-entry-regrow-62ecc-checkpoints.log. The verified-input
 rerun used 15 physical cores and stopped after 177.28 seconds when 182c10e0b
 changed the bootstrap and interpreter. Its native and browser processes
 exited before the new candidate was prepared.
+### Implicit conversions in the last compiler files
+
+Implemented on 2026-12-13, as the twelfth batch of plan step 6. The
+conversion search ran over the ten files of the eleventh batch, in 741
+compiles. It kept 69 of 386 candidate removals in execution_graph_temporal
+(22), interpreter (15), fast_interpreter (12), temporal_opcode_repair (11),
+temporal_opcodes (6), temporal_call_order, temporal_opcode_types and
+fast_packed_arm (1 each). semantic_expression_lowering keeps all five of
+its candidates. Each kept removal leaves the smallest unit containing the
+file with identical normalized Foundation.
+
+With this batch every compiler file has been through every adoption tool:
+
+- methods, `= default`, range `for`, countof, `else if` and `b'x'`
+  (adopt2.py);
+- string `==` (adopt2.py, Language files);
+- match (adopt_match.py);
+- implicit conversions (adopt_widen.py and adopt_widen2.py).

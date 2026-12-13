@@ -206,7 +206,7 @@ fn im_host_max(): usize {
 
 fn im_byte(value: u64): u8 {
     value = value & 255;
-    return convert(u8, value);
+    return value;
 }
 
 // Execution over the original shared foundation entities. Caches below are
@@ -477,7 +477,7 @@ fn ix_allocate_block(m: IMExecution*, count: usize, site: void*, materialize: bo
                     return 0;
                 }
             }
-            if m.state.opcodes != null { opcode_birth(m.state.opcodes, site, convert(usize, at), count); }
+            if m.state.opcodes != null { opcode_birth(m.state.opcodes, site, at, count); }
             return at;
         }
         var next = at + 1;
@@ -497,7 +497,7 @@ fn ix_allocate_block(m: IMExecution*, count: usize, site: void*, materialize: bo
     at = convert(u64, heap);
     if !im_allocations_set(m.state, at, convert(u64, count)) { return 0; }
     m.state.heap = end;
-    if m.state.opcodes != null { opcode_birth(m.state.opcodes, site, convert(usize, at), count); }
+    if m.state.opcodes != null { opcode_birth(m.state.opcodes, site, at, count); }
     return at;
 }
 
@@ -525,7 +525,7 @@ fn ix_deallocate_at(m: IMExecution*, at: u64, offset: usize): void {
         ix_fail(m, "Invalid allocation passed to free", offset);
         return;
     }
-    if m.state.opcodes != null { opcode_death(m.state.opcodes, null, convert(usize, at), convert(usize, count)); }
+    if m.state.opcodes != null { opcode_death(m.state.opcodes, null, at, count); }
     var neighbors: IMNeighbors;
     im_free_neighbors(m.state, at, &neighbors);
     var available = neighbors.next_count;
@@ -600,10 +600,10 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 
         to -= InterpreterStackBytes;
         from -= InterpreterStackBytes;
         var initialized = m.context.heap_initialized.data;
-        copy(initialized + to, initialized + from, convert(usize, previous));
+        copy(initialized + to, initialized + from, previous);
     }
-    if m.state.opcodes != null { opcode_move(m.state.opcodes, null, to, from, convert(usize, previous), 0, 0); }
-    copy(&memory[to], &memory[from], convert(usize, previous));
+    if m.state.opcodes != null { opcode_move(m.state.opcodes, null, to, from, previous, 0, 0); }
+    copy(&memory[to], &memory[from], previous);
     ix_deallocate_at(m, at, offset);
     return result;
 }
@@ -1128,7 +1128,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
             if property == SyntaxProperty.Text { return ix_stage_syntax_text(m, &located, offset); }
             if property == SyntaxProperty.Name || property == SyntaxProperty.Rule { return ix_stage_syntax_label(m, &located, property, offset); }
             var index: usize = 0;
-            if property == SyntaxProperty.Child { index = convert(usize, ix_read(m, n.right, offset)); }
+            if property == SyntaxProperty.Child { index = ix_read(m, n.right, offset); }
             var value: u64 = 0;
             if ix_ok(m) && syntax_entity_fact(&located, property, n.name.data, index, &value) {
                 // Remember a member or item, so reading it next needs no search.
@@ -1207,8 +1207,8 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
             return 0;
         }
         count = count * size;
-        var at = n.kind == KAllocate ? ix_allocate(m, convert(usize, count))
-            : ix_reallocate_at(m, p, convert(usize, count), offset);
+        var at = n.kind == KAllocate ? ix_allocate(m, count)
+            : ix_reallocate_at(m, p, count, offset);
         if at != 0 && ix_strict(m) && ix_ok(m) && !im_map_set(m.state, &m.context.heap_types, at, im_key(node)) {
             ix_fail(m, "Cannot record compile-time heap storage", offset);
             return 0;
@@ -1261,7 +1261,7 @@ fn ix_construct_type(m: IMExecution*, node: void*, n: FoundationNode*, offset: u
         if n.right != null { request.second = ix_read(m, n.right, offset); }
         if n.third != null { request.third = ix_read(m, n.third, offset); }
         if !ix_ok(m) { return 0; }
-        if n.op == convert(u32, TypeConstructionKind.Pointer) || n.op == convert(u32, TypeConstructionKind.Array) {
+        if n.op == TypeConstructionKind.Pointer || n.op == TypeConstructionKind.Array {
             var reference = request.first;
             request.first = 0;
             if reference == 0 || reference > convert(u64, m.state.type_values.values.length) {
@@ -1601,7 +1601,7 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
         var calls = &im_frame(m.state).call_counts;
         var found: bool;
         var ordinal = im_map_get(calls, key, &found) + 1;
-        var id = opcode_row(history, TemporalOpcode.Fixed, node, 0, convert(usize, ordinal));
+        var id = opcode_row(history, TemporalOpcode.Fixed, node, 0, ordinal);
         if id == 0 || !im_map_set(m.state, calls, key, ordinal) {
             ix_fail(m, opcode_recording_error(history,"Cannot retain temporal call occurrence"), offset); return;
         }
@@ -2206,7 +2206,7 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
 }
 
 fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
-    if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", convert(usize, offset)); return; }
+    if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", offset); return; }
     var at = convert(usize, offset);
     var bytes = ix_bytes(m, message, 1, at);
     var failed = bytes == null;

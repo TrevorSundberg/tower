@@ -246,7 +246,7 @@ struct TemporalReadRange { address: usize; length: usize; before: usize; }
 fn opcode_recorded_range(row: TemporalOccurrence*, id: usize): TemporalReadRange {
     match row.kind {
         TemporalOpcode.Load => { return { address: row.detail, length: convert(usize,row.count)-1, before: id }; }
-        TemporalOpcode.Write => { return { address: row.address, length: convert(usize, row.value), before: id }; }
+        TemporalOpcode.Write => { return { address: row.address, length: row.value, before: id }; }
         TemporalOpcode.LifetimeByte => { return { address: row.detail, length: 1, before: id }; }
         TemporalOpcode.RetainedByte => { return { address: row.address, length: 1, before: id }; }
         _ => {}
@@ -427,7 +427,7 @@ fn opcode_order_calls(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool
 
 fn opcode_call_detail(r: TemporalOpcodeRepair*, id: usize, previous: usize): usize {
     var entry = r == null ? null : opcode_edit_find(&r.call_ordinals,id);
-    return entry == null ? previous : convert(usize,entry.value);
+    return entry == null ? previous : entry.value;
 }
 
 // A consumer outside either straight-line arm must have selected a memory
@@ -572,7 +572,7 @@ fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: 
     if creating {
         var a = row.count == 1 ? convert(u64, row.detail) : opcode_read_operand(h, r, convert(usize,row.first));
         if row.count == 2 && (a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a) { return "Address outside interpreter memory"; }
-        address = convert(usize, a);
+        address = a;
         if !opcode_record_selection(h, r, id, address, opcode_allocation_at(h, address, id, &r.edits)) {
             return "Cannot restore conditional store subscription";
         }
@@ -731,13 +731,13 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         }
         if length > convert(u64, InterpreterOutputLimit) { return "Temporal Graph output limit exceeded"; }
         if creating || address != convert(u64, row.address) || length != row.value
-            || opcode_changed_binding(h, r, first+3, row.address, convert(usize, length), id) {
+            || opcode_changed_binding(h, r, first+3, row.address, length, id) {
             var kept: usize = 0;
             if !creating && address == convert(u64,row.address) && !r.moved.opened {
                 kept = convert(usize,length < row.value ? length : row.value);
             }
-            if !r.selections.push(h.budget, init(TemporalOperandSelection){ row: id, address: convert(usize, address),
-                first: r.sources.length, kept:convert(u32,kept), allocation: opcode_allocation_at(h, convert(usize, address), id, &r.edits), ..default }) {
+            if !r.selections.push(h.budget, init(TemporalOperandSelection){ row: id, address: address,
+                first: r.sources.length, kept:kept, allocation: opcode_allocation_at(h, address, id, &r.edits), ..default }) {
                 return "Cannot retain changed temporal write";
             }
             for (var i = kept; i < convert(usize, length); i++) {
@@ -1001,7 +1001,7 @@ fn opcode_publish_write_length(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
         }
         r.relocated_operands += count;
         first = dest;
-        row.first = convert(u32,first);
+        row.first = first;
         kept = unchanged;
     } else {
         if cap > old {
@@ -1021,10 +1021,10 @@ fn opcode_publish_write_length(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
             opcode_link_use(h,first+i+1);
         }
     }
-    if cap > needed { h.edges.data[first+needed] = {packed_operand:s.row,next:convert(u32,cap),..default}; }
+    if cap > needed { h.edges.data[first+needed] = {packed_operand:s.row,next:cap,..default}; }
     h.unused_edges += h.edges.length-previous_end+count-needed;
-    opcode_update_edge_block(h,s.row,row.count,convert(u32,needed));
-    row.count = convert(u32,needed);
+    opcode_update_edge_block(h,s.row,row.count,needed);
+    row.count = needed;
     r.resized_writes++;
 }
 

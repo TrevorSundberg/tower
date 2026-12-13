@@ -347,7 +347,7 @@ fn opcode_index_edge_blocks(h: TemporalOpcodeHistory*): bool {
         for (var j = (i-1)*OpcodeEdgeBlockRows; j < i*OpcodeEdgeBlockRows; j++) {
             subtotal += convert(usize,h.rows.data[j].count);
         }
-        h.edge_blocks.data[h.edge_blocks.length++] = convert(u32,subtotal);
+        h.edge_blocks.data[h.edge_blocks.length++] = subtotal;
     }
     return true;
 }
@@ -368,7 +368,7 @@ fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, valu
     if h.calls.length != 0 { call = h.calls.data[h.calls.length - 1]; }
     if h.rows.length+h.initial_words.length >= h.limit { h.occurrence_limit_reached = true; h.failed = true; return 0; }
     if !h.rows.push(h.budget, init(TemporalOccurrence) {
-        kind: kind, node: node, invocation: call, control: h.control, value: value, detail: detail, first: convert(u32,h.edges.length), ..default }) {
+        kind: kind, node: node, invocation: call, control: h.control, value: value, detail: detail, first: h.edges.length, ..default }) {
         h.failed = true;
         return 0;
     }
@@ -387,7 +387,7 @@ fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, valu
 
 fn opcode_literal_use(h: TemporalOpcodeHistory*, id: usize): void {
     var use = &h.rows.data[id-1];
-    use.address = convert(usize,use.value);
+    use.address = use.value;
     if id > 1 && h.rows.data[id-2].kind == TemporalOpcode.LiteralByte && h.rows.data[id-2].node == use.node {
         var birth = h.rows.data[id-2].allocation;
         use.allocation = birth;
@@ -447,8 +447,8 @@ fn opcode_link_use(h: TemporalOpcodeHistory*, id: usize): void {
     var head = opcode_user_head(h,operand);
     edge.previous = 0;
     edge.next = *head;
-    if edge.next != 0 { h.edges.data[edge.next-1].previous = convert(u32,id); }
-    *head = convert(u32,id);
+    if edge.next != 0 { h.edges.data[edge.next-1].previous = id; }
+    *head = id;
 }
 
 fn opcode_unlink_use(h: TemporalOpcodeHistory*, id: usize): void {
@@ -557,7 +557,7 @@ fn opcode_store(h: TemporalOpcodeHistory*, node: void*, address: usize, size: us
     opcode_arg(h, id, value);
     var slot = opcode_byte_slot(h, address);
     for (var i: usize = 0; !h.failed && i < size; i++) {
-        opcode_bind_byte(h, slot+i, address+i, init(TemporalOperand) { producer: id, lane: convert(u32,i) });
+        opcode_bind_byte(h, slot+i, address+i, init(TemporalOperand) { producer: id, lane: i });
     }
     return id;
 }
