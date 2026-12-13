@@ -63,6 +63,8 @@ test() {
     "Unknown function 'strlen'; 'strlen' is declared in library/libc.tower; import that module");
     expect_rejection("operator_inputs/import_hint_range",
     "Unknown type constructor 'range'; 'range' is declared in library/range.tower; import that module");
+    // Every name of a multiple selection must exist in the imported module.
+    expect_rejection("operator_inputs/selection_missing", "No declaration in imported module named range_lenght");
     // A whole array is copied, never compared or printed as one value.
     expect_rejection("operator_inputs/array_compare", "An array value is copied only into a variable, field or element of the same array type; index it or take its address");
     // A void pointer becomes a typed pointer only explicitly, through bits.

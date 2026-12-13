@@ -213,10 +213,11 @@ Imports are not implicit re-exports. Import a declaration's defining file direct
 importing an aggregator does not expose its dependencies' ordinary functions or
 types. A module cannot see a sibling merely because the entry imported both.
 Use `import {vs} from my_vertex_shader;` to bring one declaration from the
-producer into unqualified lookup. The same path rules accept dotted paths,
+producer into unqualified lookup, or `import {vs, fs} from shaders;` for
+several. The same path rules accept dotted paths,
 leading dots and exact quoted filenames. A function value and a direct call
 both reference the producer's declaration. Its body resolves names in the
-producer's scope. Selecting an absent name fails at the selected identifier,
+producer's scope. Selecting an absent name fails at that identifier,
 even when unused. Repeating a selection of the same declaration is valid.
 Conflicts between visible imports are diagnosed at use. The selection filters
 ordinary names on that edge. Grammar declarations still compose at the import

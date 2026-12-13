@@ -38,6 +38,8 @@ parse ImportName = '.' $parent:ImportName | $segments:ImportPath;
 // Quote "../file.tower" for one parent. Two leading dots are unambiguous.
 parse ScriptParentTail = '.' $parent:ImportName;
 parse ScriptParentName = '.' $parent:ScriptParentTail;
+// The names after the first in `import {a, b} from m;`, possibly none.
+parse ImportMore = | ',' $selected:Identifier $more:ImportMore;
 [contextual][keyword] token ImportFrom = /from/;
 parse ImportDeclaration = 'import' $name:ImportName ';' | 'import' $name:String ';'
                          | 'import' $name:ImportName 'as' $alias:Identifier ';'
@@ -48,8 +50,8 @@ parse ImportDeclaration = 'import' $name:ImportName ';' | 'import' $name:String 
                          | 'import' $mode:ImportPath $name:ScriptParentName 'as' $alias:Identifier ';'
                          | 'import' $mode:ImportPath $name:String ';'
                          | 'import' $mode:ImportPath $name:String 'as' $alias:Identifier ';'
-                         | 'import' '{' $selected:Identifier '}' ImportFrom $name:ImportName ';'
-                         | 'import' '{' $selected:Identifier '}' ImportFrom $name:String ';';
+                         | 'import' '{' $selected:Identifier $more:ImportMore '}' ImportFrom $name:ImportName ';'
+                         | 'import' '{' $selected:Identifier $more:ImportMore '}' ImportFrom $name:String ';';
 
 // Optional production binding power. Larger numbers bind more tightly.
 // Ordinary recursive/chained grammars need no annotation.

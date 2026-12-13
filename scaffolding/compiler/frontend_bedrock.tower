@@ -335,6 +335,12 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
     frontend_bedrock_alternative(&b);
     frontend_bedrock_term(&b, b.alternative, ".", "", true);
     frontend_bedrock_term(&b, b.alternative, "ScriptParentTail", "parent", false);
+    frontend_bedrock_rule(&b, "ImportMore");
+    frontend_bedrock_alternative(&b);
+    frontend_bedrock_alternative(&b);
+    frontend_bedrock_term(&b, b.alternative, ",", "", true);
+    frontend_bedrock_term(&b, b.alternative, "Identifier", "selected", false);
+    frontend_bedrock_term(&b, b.alternative, "ImportMore", "more", false);
 
     frontend_bedrock_token(&b, 2, "ImportFrom", "from", "keyword", true);
     frontend_bedrock_rule(&b, "ImportDeclaration");
@@ -379,6 +385,7 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
         frontend_bedrock_term(&b, b.alternative, "import", "", true);
         frontend_bedrock_term(&b, b.alternative, "{", "", true);
         frontend_bedrock_term(&b, b.alternative, "Identifier", "selected", false);
+        frontend_bedrock_term(&b, b.alternative, "ImportMore", "more", false);
         frontend_bedrock_term(&b, b.alternative, "}", "", true);
         frontend_bedrock_term(&b, b.alternative, "ImportFrom", "", false);
         frontend_bedrock_term(&b, b.alternative, target, "name", false);

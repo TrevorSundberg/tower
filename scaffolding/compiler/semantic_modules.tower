@@ -18,6 +18,7 @@ import semantic_program_types;
 import frontend_revision_types;
 import test_file_rule;
 import syntax_reflection;
+import component_kinds;
 
 struct SemanticModuleLink {
     module: void*;
@@ -30,6 +31,7 @@ struct SemanticModuleLink {
 struct SemanticImportLink {
     module: void*;
     selection: u8*; // Decoded identifier owned by the attached import tree.
+    more: void*; // The ImportMore chain of further selected names, or null.
     script: bool;
 }
 
@@ -224,7 +226,8 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
         // All metadata must exist before moving the ordered/named source tree.
         // A denial keeps the previous containment and the fatal program receipt.
         var edge: SemanticImportLink = {
-            module: target, selection: frontend_module_selection(module, i), script: sem_member(declaration, "mode") != null
+            module: target, selection: frontend_module_selection(module, i), more: sem_member(declaration, "more"),
+            script: sem_member(declaration, "mode") != null
         };
         if !sem_attach_import(program, tree, edge, base)
             || (tree != declaration && !sem_attach_import(program, declaration, edge, base))
@@ -365,12 +368,26 @@ fn sem_import_alias(owner: void*, index: usize): u8* {
     return name;
 }
 
+// The decoded text of one selected name, attached by the module reader.
+fn sem_selected_name(selected: void*): u8* {
+    return bits(SyntaxNode*, compiler_node_get(selected, CompilerSyntax)).text.data;
+}
+
+fn sem_import_selects(link: SemanticImportLink*, name: u8*): bool {
+    if sem_equal(link.selection, name) { return true; }
+    for (var list = link.more; list != null; list = sem_member(list, "more")) {
+        var selected = sem_member(list, "selected");
+        if selected != null && sem_equal(sem_selected_name(selected), name) { return true; }
+    }
+    return false;
+}
+
 // A null name asks whether this edge also opens the transitive type prelude.
 fn sem_open_target(c: SemanticContext*, owner: void*, index: usize, name: u8*): void* {
     if sem_import_alias(owner, index)[0] != 0 { return null; }
     var edge = sem_child(owner, index);
     var link = sem_import_link(c, edge);
-    if link == null || (link.selection != null && (name == null || !sem_equal(link.selection, name))) { return null; }
+    if link == null || (link.selection != null && (name == null || !sem_import_selects(link, name))) { return null; }
     return link.module;
 }
 
@@ -1016,12 +1033,17 @@ fn sem_validate_imports(c: SemanticContext*): void {
             var tree = sem_child(scope, j);
             var link = sem_import_link(c, tree);
             if link == null || link.selection == null { continue; }
-            if sem_callable_owned(c, link.module, link.selection) == null
-                && sem_owned(c.globals, link.module, link.selection) == null
-                && sem_owned(c.types, link.module, link.selection) == null {
-                var selected = sem_member(tree, "selected") ?? sem_member(sem_child(tree, 0), "selected");
-                sem_fail(c, selected, sem_cat(c, "No declaration in imported module named ", link.selection));
-                return;
+            var list = sem_member(tree, "selected") != null ? tree : sem_child(tree, 0);
+            for (; list != null; list = sem_member(list, "more")) {
+                var selected = sem_member(list, "selected");
+                if selected == null { continue; }
+                var name = sem_selected_name(selected);
+                if sem_callable_owned(c, link.module, name) == null
+                    && sem_owned(c.globals, link.module, name) == null
+                    && sem_owned(c.types, link.module, name) == null {
+                    sem_fail(c, selected, sem_cat(c, "No declaration in imported module named ", name));
+                    return;
+                }
             }
         }
     }

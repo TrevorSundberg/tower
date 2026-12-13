@@ -1,0 +1,7 @@
+import tower;
+// One selection may name several declarations, as in JavaScript's
+// `import {a, b} from m` and Python's `from m import a, b`.
+import {range_of, range_length, range} from .library.range;
+
+var span: range(i32) = range_of(i32, 2, 7);
+print(range_length(i32, &span));

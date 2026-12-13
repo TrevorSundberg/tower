@@ -333,8 +333,8 @@ for all remaining stages, including parallel execution at large project sizes.
    is implemented using existing Foundation blocks at structured exits; this does
    not implement implicit destruction or the future ownership system.
 2. **Bindings and dependency queries.** Make a file's canonical module identity
-   its namespace. Module aliases and `import {Name} from "path";` are implemented.
-   Multiple selections and per-name renaming remain proposals. Bare filenames alone are not
+   its namespace. Module aliases and `import {A, B} from "path";` are implemented.
+   Per-name renaming remains a proposal. Bare filenames alone are not
    identities: two directories may contain the same basename. The API supplies
    identities and display names. Separate source visibility from foreign-symbol
    `export`; preserve explicit runtime initialization order. Track declaration,

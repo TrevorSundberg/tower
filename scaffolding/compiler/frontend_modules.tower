@@ -1481,10 +1481,15 @@ fn module_read_import(reader: SyntaxReader*, node: void*): bool {
     var name = syntax_reader_required(reader, node, "name");
     var ok = reader.error == null;
     ok &&= module_import_name(reader, name, value);
-    var selected = syntax_reader_member(node, "selected");
-    if ok && selected != null {
-        var term = syntax_reader_attach(reader, selected, SyntaxTerm);
-        ok = term != null && syntax_reader_name(reader, selected, &term.text) && term.text.length != 0;
+    // `import {a, b} from m;` keeps a in `selected` and chains the rest in `more`.
+    var list = node;
+    while ok && list != null {
+        var selected = syntax_reader_member(list, "selected");
+        if selected != null {
+            var term = syntax_reader_attach(reader, selected, SyntaxTerm);
+            ok = term != null && syntax_reader_name(reader, selected, &term.text) && term.text.length != 0;
+        }
+        list = syntax_reader_member(list, "more");
     }
     var property = syntax_reader_member(node, "property");
     if ok && property != null {

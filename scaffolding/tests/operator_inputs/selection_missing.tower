@@ -1,0 +1,4 @@
+import tower;
+import {range_of, range_lenght} from ..library.range;
+
+print(123);

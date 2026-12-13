@@ -1,1008 +1,215 @@
-diff --git a/scaffolding/compiler/automaton.tower b/scaffolding/compiler/automaton.tower
-index 45274e73fe38d3edf1ab36cbdabd79c6ee7e2645..46e29ded620326ae37bef9ae289e9124fcbad9fc 100644
---- a/scaffolding/compiler/automaton.tower
-+++ b/scaffolding/compiler/automaton.tower
-@@ -93,7 +93,7 @@ export fn automaton_range(value: Automaton*, index: i32, first: u32, last: u32):
-     }
-     var state = &value.states[index];
-     var size = state.ranges.length + 1;
--    var ok = vector_reserve(&state.ranges, size);
-+    var ok = state.ranges.reserve(size);
-     if ok {
-         state.ranges.data[state.ranges.length].first = first;
-         state.ranges.data[state.ranges.length].last = last;
-@@ -253,12 +253,12 @@ fn automaton_intern(value: Automaton*, work: AutomatonWork*, subset: AutomatonSu
-         value.error = 3;
-         return -1;
-     }
--    var ok = vector_reserve(&work.subsets, count);
-+    var ok = work.subsets.reserve(count);
-     if !ok {
-         value.error = 2;
-         return -1;
-     }
--    ok = vector_push(&work.links, work.buckets[bucket]);
-+    ok = work.links.push(work.buckets[bucket]);
-     if !ok {
-         value.error = 2;
-         return -1;
-@@ -289,7 +289,7 @@ fn automaton_build(value: Automaton*, start: i32, accepting: usize, table: Lexer
-         var ranges = value.states[i].ranges.length *2;
-         count = count + ranges;
-     }
--    var ok = vector_reserve(&work.alphabet, count);
-+    var ok = work.alphabet.reserve(count);
-     if !ok {
-         return 2;
-     }
-@@ -346,7 +346,7 @@ fn automaton_build(value: Automaton*, start: i32, accepting: usize, table: Lexer
-         return value.error;
-     }
-     var columns = work.alphabet.length -1;
--    ok = vector_reserve(&work.row, columns);
-+    ok = work.row.reserve(columns);
-     if !ok {
-         return 2;
-     }
-@@ -430,10 +430,10 @@ export fn automaton_compile(value: Automaton*, start: i32, accepting: usize, tab
-     }
-     *work = default;
-     var result = automaton_build(value, start, accepting, table, work, reject_empty);
--    vector_dispose(&work.subsets);
--    vector_dispose(&work.links);
--    vector_dispose(&work.row);
--    vector_dispose(&work.alphabet);
-+    work.subsets.dispose();
-+    work.links.dispose();
-+    work.row.dispose();
-+    work.alphabet.dispose();
-     free(work);
-     return result;
- }
-diff --git a/scaffolding/compiler/format_foundation.tower b/scaffolding/compiler/format_foundation.tower
-index a05da5d3bfca781833ab93cab9b6219657fe983e..107ae0bb866525fc954c8578f2e8602d95950c7f 100644
---- a/scaffolding/compiler/format_foundation.tower
-+++ b/scaffolding/compiler/format_foundation.tower
-@@ -322,24 +322,22 @@ fn format_type(f: FormatEngine*, t: FoundationType*): void {
-         format_text(f, f.source_names ? "[" : ", ");
-         format_unsigned(f, convert(u64, a.length));
-         format_text(f, f.source_names ? "]" : ")");
-+    } else if format_record(t) {
-+        var record = format_foundation(f, t.record);
-+        format_semantic_name(f, t.record, &record.name);
-     } else {
--        if format_record(t) {
--            var record = format_foundation(f, t.record);
--            format_semantic_name(f, t.record, &record.name);
-+        if t.denied_arithmetic != 0 && (t.scalar == SF32 || t.scalar == SF64) {
-+            format_text(f, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ");
-+            format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
-+            format_text(f, ")");
-         } else {
--            if t.denied_arithmetic != 0 && (t.scalar == SF32 || t.scalar == SF64) {
--                format_text(f, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ");
-+            if t.denied_arithmetic != 0 && semantic_integer(t) {
-+                format_text(f, "integer_type(");
-+                format_unsigned(f, convert(u64, semantic_width(t)));
-+                format_text(f, semantic_signed(t) ? ", 1, " : ", 0, ");
-                 format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
-                 format_text(f, ")");
--            } else {
--                if t.denied_arithmetic != 0 && semantic_integer(t) {
--                    format_text(f, "integer_type(");
--                    format_unsigned(f, convert(u64, semantic_width(t)));
--                    format_text(f, semantic_signed(t) ? ", 1, " : ", 0, ");
--                    format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
--                    format_text(f, ")");
--                } else { format_text(f, f.source_names ? semantic_scalar_name(t.scalar) : type_primitive_spelling(t.scalar)); }
--            }
-+            } else { format_text(f, f.source_names ? semantic_scalar_name(t.scalar) : type_primitive_spelling(t.scalar)); }
+diff --git a/scaffolding/bedrock.tower b/scaffolding/bedrock.tower
+index eff966324b66aa986519eecc3f231e33c26f9c1a..8bbef863124752308378f9d8bfca8e84fbd1a4bb 100644
+--- a/scaffolding/bedrock.tower
++++ b/scaffolding/bedrock.tower
+@@ -38,6 +38,8 @@ parse ImportName = '.' $parent:ImportName | $segments:ImportPath;
+ // Quote "../file.tower" for one parent. Two leading dots are unambiguous.
+ parse ScriptParentTail = '.' $parent:ImportName;
+ parse ScriptParentName = '.' $parent:ScriptParentTail;
++// The names after the first in `import {a, b} from m;`, possibly none.
++parse ImportMore = | ',' $selected:Identifier $more:ImportMore;
+ [contextual][keyword] token ImportFrom = /from/;
+ parse ImportDeclaration = 'import' $name:ImportName ';' | 'import' $name:String ';'
+                          | 'import' $name:ImportName 'as' $alias:Identifier ';'
+@@ -48,8 +50,8 @@ parse ImportDeclaration = 'import' $name:ImportName ';' | 'import' $name:String
+                          | 'import' $mode:ImportPath $name:ScriptParentName 'as' $alias:Identifier ';'
+                          | 'import' $mode:ImportPath $name:String ';'
+                          | 'import' $mode:ImportPath $name:String 'as' $alias:Identifier ';'
+-                         | 'import' '{' $selected:Identifier '}' ImportFrom $name:ImportName ';'
+-                         | 'import' '{' $selected:Identifier '}' ImportFrom $name:String ';';
++                         | 'import' '{' $selected:Identifier $more:ImportMore '}' ImportFrom $name:ImportName ';'
++                         | 'import' '{' $selected:Identifier $more:ImportMore '}' ImportFrom $name:String ';';
+ 
+ // Optional production binding power. Larger numbers bind more tightly.
+ // Ordinary recursive/chained grammars need no annotation.
+diff --git a/scaffolding/compiler/format_grammar.tower b/scaffolding/compiler/format_grammar.tower
+index b234400dc8bb5539128a269ca643e5602092d954..87bb8cfcf4ebdf90aa8185a10992e2319f652b44 100644
+--- a/scaffolding/compiler/format_grammar.tower
++++ b/scaffolding/compiler/format_grammar.tower
+@@ -183,6 +183,12 @@ fn format_grammar(f: FormatEngine*, entity: void*): void {
+         if selected != null {
+             format_text(f, "{");
+             format_identifier(f, &format_syntax(f, selected).text);
++            for (var list = syntax_reader_member(entity, "more"); list != null; list = syntax_reader_member(list, "more")) {
++                var name = syntax_reader_member(list, "selected");
++                if name == null { continue; }
++                format_text(f, ", ");
++                format_identifier(f, &format_syntax(f, name).text);
++            }
+             format_text(f, "} from ");
          }
+         if n.literal {
+diff --git a/scaffolding/compiler/frontend_bedrock.tower b/scaffolding/compiler/frontend_bedrock.tower
+index 84b9d9cbd1dc14adaf72a7882a6497f170afe0db..4a3c757d27eeb74c506f9e195669bb4e89e66b46 100644
+--- a/scaffolding/compiler/frontend_bedrock.tower
++++ b/scaffolding/compiler/frontend_bedrock.tower
+@@ -335,6 +335,12 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
+     frontend_bedrock_alternative(&b);
+     frontend_bedrock_term(&b, b.alternative, ".", "", true);
+     frontend_bedrock_term(&b, b.alternative, "ScriptParentTail", "parent", false);
++    frontend_bedrock_rule(&b, "ImportMore");
++    frontend_bedrock_alternative(&b);
++    frontend_bedrock_alternative(&b);
++    frontend_bedrock_term(&b, b.alternative, ",", "", true);
++    frontend_bedrock_term(&b, b.alternative, "Identifier", "selected", false);
++    frontend_bedrock_term(&b, b.alternative, "ImportMore", "more", false);
+ 
+     frontend_bedrock_token(&b, 2, "ImportFrom", "from", "keyword", true);
+     frontend_bedrock_rule(&b, "ImportDeclaration");
+@@ -379,6 +385,7 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
+         frontend_bedrock_term(&b, b.alternative, "import", "", true);
+         frontend_bedrock_term(&b, b.alternative, "{", "", true);
+         frontend_bedrock_term(&b, b.alternative, "Identifier", "selected", false);
++        frontend_bedrock_term(&b, b.alternative, "ImportMore", "more", false);
+         frontend_bedrock_term(&b, b.alternative, "}", "", true);
+         frontend_bedrock_term(&b, b.alternative, "ImportFrom", "", false);
+         frontend_bedrock_term(&b, b.alternative, target, "name", false);
+diff --git a/scaffolding/compiler/frontend_modules.tower b/scaffolding/compiler/frontend_modules.tower
+index e9807a6f404954546e715f47b2a393509385f5ff..bd38f90f8bf523e85b54fd696bf5dd16801fb4a2 100644
+--- a/scaffolding/compiler/frontend_modules.tower
++++ b/scaffolding/compiler/frontend_modules.tower
+@@ -1481,10 +1481,15 @@ fn module_read_import(reader: SyntaxReader*, node: void*): bool {
+     var name = syntax_reader_required(reader, node, "name");
+     var ok = reader.error == null;
+     ok &&= module_import_name(reader, name, value);
+-    var selected = syntax_reader_member(node, "selected");
+-    if ok && selected != null {
+-        var term = syntax_reader_attach(reader, selected, SyntaxTerm);
+-        ok = term != null && syntax_reader_name(reader, selected, &term.text) && term.text.length != 0;
++    // `import {a, b} from m;` keeps a in `selected` and chains the rest in `more`.
++    var list = node;
++    while ok && list != null {
++        var selected = syntax_reader_member(list, "selected");
++        if selected != null {
++            var term = syntax_reader_attach(reader, selected, SyntaxTerm);
++            ok = term != null && syntax_reader_name(reader, selected, &term.text) && term.text.length != 0;
++        }
++        list = syntax_reader_member(list, "more");
      }
-     format_repeat(f, 42, convert(usize, t.pointers));
-@@ -668,10 +666,8 @@ fn format_block_body(f: FormatEngine*, entity: void*): void {
- fn format_function_header(f: FormatEngine*, entity: void*, n: FoundationNode*): void {
-     if n.external {
-         format_text(f, "extern ");
--    } else {
--        if n.exported {
--            format_text(f, "export ");
--        }
-+    } else if n.exported {
-+        format_text(f, "export ");
-     }
-     format_text(f, "fn ");
-     format_semantic_name(f, entity, &n.name);
-diff --git a/scaffolding/compiler/format_source.tower b/scaffolding/compiler/format_source.tower
-index f68ecc95c72acd296fbc1776692cdf8ae7fe0513..735046e47629e70d2f5f24e669a9ade8d785aa1d 100644
---- a/scaffolding/compiler/format_source.tower
-+++ b/scaffolding/compiler/format_source.tower
-@@ -551,7 +551,7 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
-         i++;
-     }
-     format_newline(f, false);
--    work_vector_dispose(&tokens);
-+    tokens.dispose();
+     var property = syntax_reader_member(node, "property");
+     if ok && property != null {
+diff --git a/scaffolding/compiler/semantic_modules.tower b/scaffolding/compiler/semantic_modules.tower
+index 041683bb2afd9c22c4c4e3098b23ee8895aebf05..3e57938e7f13ed22157700d0094c2336ea1e8e53 100644
+--- a/scaffolding/compiler/semantic_modules.tower
++++ b/scaffolding/compiler/semantic_modules.tower
+@@ -18,6 +18,7 @@ import semantic_program_types;
+ import frontend_revision_types;
+ import test_file_rule;
+ import syntax_reflection;
++import component_kinds;
+ 
+ struct SemanticModuleLink {
+     module: void*;
+@@ -30,6 +31,7 @@ struct SemanticModuleLink {
+ struct SemanticImportLink {
+     module: void*;
+     selection: u8*; // Decoded identifier owned by the attached import tree.
++    more: void*; // The ImportMore chain of further selected names, or null.
+     script: bool;
  }
  
- export fn format_source(result: FormatResult*, roots: void**, count: usize, source: u8*, length: usize,
-diff --git a/scaffolding/compiler/foundation_nodes.tower b/scaffolding/compiler/foundation_nodes.tower
-index 6c30faf39edac05dfde2c70757ffe1895924dd79..4f850fd346ae81b89feca495bc196b1f7e29916d 100644
---- a/scaffolding/compiler/foundation_nodes.tower
-+++ b/scaffolding/compiler/foundation_nodes.tower
-@@ -16,12 +16,12 @@ export fn foundation_node_init(value: FoundationNode*): void {
+@@ -224,7 +226,8 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
+         // All metadata must exist before moving the ordered/named source tree.
+         // A denial keeps the previous containment and the fatal program receipt.
+         var edge: SemanticImportLink = {
+-            module: target, selection: frontend_module_selection(module, i), script: sem_member(declaration, "mode") != null
++            module: target, selection: frontend_module_selection(module, i), more: sem_member(declaration, "more"),
++            script: sem_member(declaration, "mode") != null
+         };
+         if !sem_attach_import(program, tree, edge, base)
+             || (tree != declaration && !sem_attach_import(program, declaration, edge, base))
+@@ -365,12 +368,26 @@ fn sem_import_alias(owner: void*, index: usize): u8* {
+     return name;
  }
  
- export fn foundation_node_dispose(value: FoundationNode*): void {
--    vector_dispose(&value.name);
--    vector_dispose(&value.items);
--    vector_dispose(&value.locals);
--    vector_dispose(&value.parameters);
--    vector_dispose(&value.comments);
--    vector_dispose(&value.attributes);
-+    value.name.dispose();
-+    value.items.dispose();
-+    value.locals.dispose();
-+    value.parameters.dispose();
-+    value.comments.dispose();
-+    value.attributes.dispose();
++// The decoded text of one selected name, attached by the module reader.
++fn sem_selected_name(selected: void*): u8* {
++    return bits(SyntaxNode*, compiler_node_get(selected, CompilerSyntax)).text.data;
++}
++
++fn sem_import_selects(link: SemanticImportLink*, name: u8*): bool {
++    if sem_equal(link.selection, name) { return true; }
++    for (var list = link.more; list != null; list = sem_member(list, "more")) {
++        var selected = sem_member(list, "selected");
++        if selected != null && sem_equal(sem_selected_name(selected), name) { return true; }
++    }
++    return false;
++}
++
+ // A null name asks whether this edge also opens the transitive type prelude.
+ fn sem_open_target(c: SemanticContext*, owner: void*, index: usize, name: u8*): void* {
+     if sem_import_alias(owner, index)[0] != 0 { return null; }
+     var edge = sem_child(owner, index);
+     var link = sem_import_link(c, edge);
+-    if link == null || (link.selection != null && (name == null || !sem_equal(link.selection, name))) { return null; }
++    if link == null || (link.selection != null && (name == null || !sem_import_selects(link, name))) { return null; }
+     return link.module;
  }
  
- // Metadata is addressed by its bound type entity within this graph. Spelling
-diff --git a/scaffolding/compiler/lexer_table.tower b/scaffolding/compiler/lexer_table.tower
-index 0d97ff0717811abd7cc0e604de251490ff0d90fd..6c0a4fb121e722b16bdf4a33481d43e65c589e4c 100644
---- a/scaffolding/compiler/lexer_table.tower
-+++ b/scaffolding/compiler/lexer_table.tower
-@@ -74,9 +74,9 @@ export fn lex_table_destroy(table: LexerTable*): void {
-     if table == null {
-         return;
-     }
--    vector_dispose(&table.alphabet);
--    vector_dispose(&table.transitions);
--    vector_dispose(&table.accepting);
-+    table.alphabet.dispose();
-+    table.transitions.dispose();
-+    table.accepting.dispose();
-     free(table);
- }
- 
-@@ -87,7 +87,7 @@ export fn lex_table_set_alphabet(table: LexerTable*, values: u32*, count: usize)
-     if table.accepting.length != 0 {
-         return false;
-     }
--    var ok = vector_reserve(&table.alphabet, count);
-+    var ok = table.alphabet.reserve(count);
-     if ok {
-         var bytes = count *sizeof(u32);
-         copy(table.alphabet.data, values, bytes);
-@@ -114,11 +114,11 @@ export fn lex_table_append(table: LexerTable*, transitions: i32*, count: usize,
-     if wrapped {
-         return false;
-     }
--    var ok = vector_reserve(&table.transitions, end);
-+    var ok = table.transitions.reserve(end);
-     if !ok {
-         return false;
-     }
--    ok = vector_reserve(&table.accepting, rows);
-+    ok = table.accepting.reserve(rows);
-     if ok {
-         var destination = table.transitions.data + table.transitions.length;
-         var bytes = count *sizeof(i32);
-diff --git a/scaffolding/compiler/lr_analysis.tower b/scaffolding/compiler/lr_analysis.tower
-index cb11c97af0b71c18a408999a4038ce9759caf22d..15876adb9dc78e82cdc118c9cbd6152a0adb696f 100644
---- a/scaffolding/compiler/lr_analysis.tower
-+++ b/scaffolding/compiler/lr_analysis.tower
-@@ -305,8 +305,8 @@ export fn lr_analysis_destroy(value: LRAnalysis*): void {
-     var index: usize = 0;
-     for(; index != value.nonterminal_count; index++) {
-         var item = &value.nonterminals[index];
--        if item.first.data != &item.initial_first[0] { work_vector_dispose(&item.first); }
--        if item.productions.data != &item.initial_productions[0] { work_vector_dispose(&item.productions); }
-+        if item.first.data != &item.initial_first[0] { item.first.dispose(); }
-+        if item.productions.data != &item.initial_productions[0] { item.productions.dispose(); }
-     }
-     work_buffer_dispose(&value.nonterminal_storage);
-     var storage = value.storage;
-@@ -768,9 +768,9 @@ fn lr_analysis_scratch_dispose(value: LRAnalysis*): void {
-     if scratch == null { return; }
-     value.closure_scratch = null;
-     lr_items_vectors_dispose(&scratch.expanded);
--    if scratch.membership.slots.data != scratch.membership.initial { work_vector_dispose(&scratch.membership.slots); }
--    if scratch.expansion.slots.data != scratch.expansion.initial { work_vector_dispose(&scratch.expansion.slots); }
--    if scratch.ranges.data != &scratch.initial_ranges[0] { work_vector_dispose(&scratch.ranges); }
-+    if scratch.membership.slots.data != scratch.membership.initial { scratch.membership.slots.dispose(); }
-+    if scratch.expansion.slots.data != scratch.expansion.initial { scratch.expansion.slots.dispose(); }
-+    if scratch.ranges.data != &scratch.initial_ranges[0] { scratch.ranges.dispose(); }
-     var storage = scratch.storage;
-     work_buffer_dispose(&storage);
- }
-@@ -899,7 +899,7 @@ fn lr_items_sort_range(values: LRItem*, count: usize, depth: usize): void {
-             count = left;
-         }
-     }
--    for(var i: usize = 1; i < count; i++) {
-+    for (var i: usize = 1 .. count) {
-         var saved = values[i];
-         var at = i;
-         while at != 0 && lr_item_less(&saved, &values[at - 1]) { values[at] = values[at - 1]; at--; }
-@@ -1113,11 +1113,11 @@ export fn lr_propagation_destroy(value: LRPropagation*): void {
-     var index: usize = 0;
-     for(; index != value.count; index++) {
-         var node = &value.nodes[index];
--        if node.range_owned { work_vector_dispose(&node.ranges); }
-+        if node.range_owned { node.ranges.dispose(); }
-     }
-     work_buffer_dispose(&value.node_storage);
-     work_arena_dispose(&value.scratch);
--    work_vector_dispose(&value.pending);
-+    value.pending.dispose();
-     var storage = value.storage;
-     work_buffer_dispose(&storage);
- }
-diff --git a/scaffolding/compiler/lr_grammar.tower b/scaffolding/compiler/lr_grammar.tower
-index c41a8b26f62f7a7f0382213ed986033ea5c9f212..279297952e0a9c5bc9e8d2c69f47a021bf19e0e4 100644
---- a/scaffolding/compiler/lr_grammar.tower
-+++ b/scaffolding/compiler/lr_grammar.tower
-@@ -140,7 +140,7 @@ fn lr_grammar_name_add(value: LRGrammar*, name: u8*, index: usize*): bool {
-     if entry == null { return false; }
-     *entry = {text: lr_grammar_text(value, name), hash: hash, ..default};
-     var ok = entry.text != null;
--    ok &&= lr_grammar_ok(value, work_vector_push_result(&value.names, value.budget, entry));
-+    ok &&= lr_grammar_ok(value, value.names.push_result(value.budget, entry));
-     if !ok {
-         return false;
-     }
-@@ -248,13 +248,13 @@ export fn lr_grammar_destroy(value: LRGrammar*): void {
-     }
-     value.references--;
-     if value.references != 0 { return; }
--    work_vector_dispose(&value.names);
--    work_vector_dispose(&value.buckets);
-+    value.names.dispose();
-+    value.buckets.dispose();
-     work_buffer_dispose(&value.rule_storage);
-     work_buffer_dispose(&value.rule_metadata_storage);
--    work_vector_dispose(&value.symbols);
--    work_vector_dispose(&value.symbol_metadata);
--    work_vector_dispose(&value.unresolved);
-+    value.symbols.dispose();
-+    value.symbol_metadata.dispose();
-+    value.unresolved.dispose();
-     work_arena_dispose(&value.snapshots);
-     var storage = value.storage;
-     work_buffer_dispose(&storage);
-@@ -280,11 +280,11 @@ fn lr_grammar_add_symbol(value: LRGrammar*, symbol: LRSymbol*, node: void*, capt
-         metadata.capture = lr_grammar_text(value, capture);
-         ok = metadata.capture != null;
-     }
--    ok &&= lr_grammar_ok(value, work_vector_push_result(&value.symbol_metadata, value.budget, metadata));
-+    ok &&= lr_grammar_ok(value, value.symbol_metadata.push_result(value.budget, metadata));
-     if !ok {
-         return false;
-     }
--    return lr_grammar_ok(value, work_vector_push_result(&value.symbols, value.budget, *symbol));
-+    return lr_grammar_ok(value, value.symbols.push_result(value.budget, *symbol));
- }
- 
- fn lr_grammar_rules(value: LRGrammar*, root: void*, kind: void*): bool {
-@@ -302,7 +302,7 @@ fn lr_grammar_rules(value: LRGrammar*, root: void*, kind: void*): bool {
-     value.rule_metadata = bits(LRGrammarRule*, value.rule_metadata_storage.data);
-     var size = count *2;
-     size++;
--    var ok = lr_grammar_ok(value, work_vector_reserve_result(&value.buckets, value.budget, size));
-+    var ok = lr_grammar_ok(value, value.buckets.reserve_result(value.budget, size));
-     if !ok {
-         return false;
-     }
-@@ -383,7 +383,7 @@ fn lr_grammar_symbols(value: LRGrammar*, reference_kind: void*, string_kind: voi
-                     var pending: LRUnresolved;
-                     pending.name = name;
-                     pending.symbol = value.symbols.length;
--                    var ok = lr_grammar_ok(value, work_vector_push_result(&value.unresolved, value.budget, pending));
-+                    var ok = lr_grammar_ok(value, value.unresolved.push_result(value.budget, pending));
-                     if !ok {
-                         return false;
-                     }
-@@ -460,7 +460,7 @@ export fn lr_grammar_create_result(root: void*, rule_kind: void*, reference_kind
-     ok &&= lr_grammar_symbols(value, reference_kind, string_kind, range_kind);
-     if ok {
-         // Name lookup is finished. Runtime tables only need the ordered names.
--        work_vector_dispose(&value.buckets);
-+        value.buckets.dispose();
-         return value;
-     }
-     *error = value.resource_error == WorkBudgetError.None ? WorkBudgetError.Invalid : value.resource_error;
-@@ -550,7 +550,7 @@ export fn lr_grammar_pending(value: LRGrammar*): usize {
- // Source-node addresses are construction-only. Keep numeric records when the
- // table's diagnostics/trace views still consume them; never rebuild native copies.
- export fn lr_grammar_detach(value: LRGrammar*): void {
--    work_vector_dispose(&value.unresolved);
-+    value.unresolved.dispose();
-     var index: usize = 0;
-     for(; index != value.rule_metadata_storage.capacity / sizeof(LRGrammarRule); index++) {
-         value.rule_metadata[index].node = null;
-@@ -566,5 +566,5 @@ export fn lr_grammar_finish(value: LRGrammar*): void {
-     lr_grammar_detach(value);
-     work_buffer_dispose(&value.rule_storage);
-     value.rules = null;
--    work_vector_dispose(&value.symbols);
-+    value.symbols.dispose();
- }
-diff --git a/scaffolding/compiler/lr_lalr.tower b/scaffolding/compiler/lr_lalr.tower
-index 954c4787f1fb1ee6692d0dbacb8f5f745e14fa7f..6c123275a93df7723827abc39cb2c8e213b51dee 100644
---- a/scaffolding/compiler/lr_lalr.tower
-+++ b/scaffolding/compiler/lr_lalr.tower
-@@ -120,7 +120,7 @@ fn lr_kernel_closure_destroy(value: LRKernelClosure*): void {
-     foreach(var & next_item in &value.next) {
-         lr_items_destroy(*next_item);
-     }
--    work_vector_dispose(&value.next);
-+    value.next.dispose();
-     lr_state_vectors_dispose(&value.state);
-     lr_items_destroy(value.state.items);
-     work_arena_dispose(&value.records);
-@@ -156,9 +156,7 @@ fn lr_kernel_shift_result(analysis: LRAnalysis*, cached: LRKernelClosure*): Work
-             if terminal {
-                 if candidate.nonterminal != lr_none() || candidate.first > symbol.last { break; }
-                 if candidate.last > symbol.last { continue; }
--            } else {
--                if candidate.nonterminal != symbol.nonterminal { break; }
--            }
-+            } else if candidate.nonterminal != symbol.nonterminal { break; }
-             // These immutable kernels are consumed by propagation, never closed
-             // again. They need neither sorted insertion nor a pending work copy.
-             var next = cached.next.data[i];
-@@ -370,7 +368,7 @@ fn lr_lalr_prepare_action_growth(value: LRStates*, graph: LRPropagation*): WorkB
-     if !work_arena_init(&extra, value.analysis.budget, value.action_storage.chunk_bytes) { return WorkBudgetError.Invalid; }
-     defer work_arena_dispose(&extra);
-     var changes: work_vector(LRActionGrowth) = default;
--    defer work_vector_dispose(&changes);
-+    defer changes.dispose();
-     foreach(var state in &value.states) {
-         var needed: usize = 0;
-         foreach(var &edge in &state.edges) {
-@@ -391,7 +389,7 @@ fn lr_lalr_prepare_action_growth(value: LRStates*, graph: LRPropagation*): WorkB
-     }
-     if !work_arena_append(&value.action_storage, &extra) { return WorkBudgetError.Invalid; }
-     foreach(var &change in &changes) {
--        if change.state.actions_owned { work_vector_dispose(&change.state.actions); }
-+        if change.state.actions_owned { change.state.actions.dispose(); }
-         change.state.actions = change.row;
-         change.state.actions_owned = false;
-     }
-diff --git a/scaffolding/compiler/lr_parser.tower b/scaffolding/compiler/lr_parser.tower
-index 2b4a930962256700b2c6f7aac323d3f87e7de5cf..1ed5e6dca06209ddbbfeff8bec5d0a42462d9ef9 100644
---- a/scaffolding/compiler/lr_parser.tower
-+++ b/scaffolding/compiler/lr_parser.tower
-@@ -41,8 +41,8 @@ export fn lr_parser_destroy(value: LRParser*): void {
-     if value == null {
-         return;
-     }
--    work_vector_dispose(&value.stack);
--    work_vector_dispose(&value.evidence);
-+    value.stack.dispose();
-+    value.evidence.dispose();
-     var storage = value.storage;
-     work_buffer_dispose(&storage);
- }
-@@ -66,7 +66,7 @@ export fn lr_parser_create_result(runtime: LRRuntime*, prefix: bool, specialize:
-     var frame: LRFrame = default;
-     frame.first = lr_none();
-     frame.last = lr_none();
--    *error = work_vector_push_result(&value.stack, runtime.budget, frame);
-+    *error = value.stack.push_result(runtime.budget, frame);
-     if *error == WorkBudgetError.None {
-         return value;
-     }
-@@ -235,7 +235,7 @@ export fn lr_parser_commit(value: LRParser*, step: LRStep*, first: usize, last:
-     if step.kind == 6 {
-         var evidence = step.end != step.start;
-         var byte = convert(u8, evidence);
--        value.storage_error = work_vector_push_result(&value.evidence, value.runtime.budget, byte);
-+        value.storage_error = value.evidence.push_result(value.runtime.budget, byte);
-         if value.storage_error != WorkBudgetError.None {
-             return false;
-         }
-@@ -255,7 +255,7 @@ export fn lr_parser_commit(value: LRParser*, step: LRStep*, first: usize, last:
-     var length = value.stack.length -step.pop;
-     var count = length + 1;
-     value.storage_error = count == 0 ? WorkBudgetError.Invalid
--        : work_vector_reserve_result(&value.stack, value.runtime.budget, count);
-+        : value.stack.reserve_result(value.runtime.budget, count);
-     if value.storage_error != WorkBudgetError.None {
-         return false;
-     }
-diff --git a/scaffolding/compiler/lr_runtime.tower b/scaffolding/compiler/lr_runtime.tower
-index bd1cd2b15e935f5d9d6ff365add4bd4403bb23e0..d80c1b2d5441c7c9d10ca741b7e874e7e237e3b3 100644
---- a/scaffolding/compiler/lr_runtime.tower
-+++ b/scaffolding/compiler/lr_runtime.tower
-@@ -98,7 +98,7 @@ fn lr_action_insert(values: work_vector(LRAction)*, budget: WorkBudget*, value:
- fn lr_row_collect(row: LRRow*, input: work_vector(LRAction)*, error: WorkBudgetError*): bool {
-     if input.length == 0 { return true; }
-     if input.length > maxof(usize) / sizeof(LRAction) { *error = WorkBudgetError.Invalid; return false; }
--    for(var i: usize = 1; i < input.length; i++) {
-+    for (var i: usize = 1 .. input.length) {
-         if !lr_action_less(&input.data[i - 1], &input.data[i]) {
-             foreach(var &action in input) {
-                 if !lr_action_insert(&row.actions, row.budget, action, error) { return false; }
-@@ -106,7 +106,7 @@ fn lr_row_collect(row: LRRow*, input: work_vector(LRAction)*, error: WorkBudgetE
-             return true;
-         }
-     }
--    *error = work_vector_reserve_result(&row.actions, row.budget, input.length);
-+    *error = row.actions.reserve_result(row.budget, input.length);
-     if *error != WorkBudgetError.None { return false; }
-     copy(row.actions.data, input.data, input.length * sizeof(LRAction));
-     row.actions.length = input.length;
-@@ -123,8 +123,8 @@ fn lr_row_create(budget: WorkBudget*, error: WorkBudgetError*): LRRow* {
- }
- 
- fn lr_row_destroy(value: LRRow*): void {
--    work_vector_dispose(&value.actions);
--    work_vector_dispose(&value.direct);
-+    value.actions.dispose();
-+    value.direct.dispose();
-     var storage = value.storage;
-     work_buffer_dispose(&storage);
- }
-@@ -141,10 +141,10 @@ export fn lr_runtime_destroy(value: LRRuntime*): void {
-     for(; index != value.rows.length; index++) {
-         lr_row_destroy(value.rows.data[index]);
-     }
--    work_vector_dispose(&value.states);
--    work_vector_dispose(&value.rows);
--    work_vector_dispose(&value.rules);
--    work_vector_dispose(&value.sequence_states);
-+    value.states.dispose();
-+    value.rows.dispose();
-+    value.rules.dispose();
-+    value.sequence_states.dispose();
-     symbol_sequence_destroy(value.sequence);
-     var storage = value.storage;
-     work_buffer_dispose(&storage);
-@@ -380,7 +380,7 @@ fn lr_row_index(row: LRRow*, error: WorkBudgetError*): bool {
-         if size > maximum / 2 { *error = WorkBudgetError.Invalid; return false; }
-         size = size * 2;
-     }
--    *error = work_vector_reserve_result(&row.direct, row.budget, size);
-+    *error = row.direct.reserve_result(row.budget, size);
-     if *error != WorkBudgetError.None { return false; }
-     row.direct.length = size;
-     var bytes = size *sizeof(usize);
-@@ -427,7 +427,7 @@ fn lr_runtime_gotos(state: LRRuntimeState*, input: LRState*, analysis: LRAnalysi
-             entry.state = edge.state;
-             var position = state.gotos.length;
-             var needed = position + 1;
--            *error = needed == 0 ? WorkBudgetError.Invalid : work_vector_reserve_result(&state.gotos, budget, needed);
-+            *error = needed == 0 ? WorkBudgetError.Invalid : state.gotos.reserve_result(budget, needed);
-             if *error != WorkBudgetError.None { return false; }
-             state.gotos.data[position] = entry;
-             state.gotos.length = needed;
-@@ -450,13 +450,13 @@ fn lr_runtime_gotos(state: LRRuntimeState*, input: LRState*, analysis: LRAnalysi
- 
- fn lr_runtime_build(value: LRRuntime*, source: LRStates*, buckets: work_vector(usize)*, error: WorkBudgetError*): bool {
-     var rule_count = source.analysis.rule_count;
--    *error = work_vector_reserve_result(&value.rules, value.budget, rule_count);
-+    *error = value.rules.reserve_result(value.budget, rule_count);
-     if *error != WorkBudgetError.None { return false; }
-     var rule_bytes = rule_count *sizeof(LRProduction);
-     copy(value.rules.data, source.analysis.rules, rule_bytes);
-     value.rules.length = rule_count;
-     var count = source.states.length;
--    *error = work_vector_reserve_result(&value.states, value.budget, count);
-+    *error = value.states.reserve_result(value.budget, count);
-     if *error != WorkBudgetError.None { return false; }
-     var bytes = count *sizeof(LRRuntimeState);
-     fill(value.states.data, 0, bytes);
-@@ -516,7 +516,7 @@ fn lr_runtime_build(value: LRRuntime*, source: LRStates*, buckets: work_vector(u
-         if !shared {
-             var ok = lr_row_index(row, error);
-             if ok {
--                *error = work_vector_push_result(&value.rows, value.budget, row);
-+                *error = value.rows.push_result(value.budget, row);
-                 ok = *error == WorkBudgetError.None;
-             }
-             if !ok {
-@@ -565,7 +565,7 @@ export fn lr_runtime_create_owned_result(source: LRStates*, budget: WorkBudget*,
-     if value == null { return null; }
-     var buckets: work_vector(usize) = default;
-     var ok = lr_runtime_build(value, source, &buckets, error);
--    work_vector_dispose(&buckets);
-+    buckets.dispose();
-     if ok {
-         return value;
-     }
-@@ -717,7 +717,7 @@ export fn lr_runtime_specialize(value: LRRuntime*, source: LRStates*): void {
-     }
-     var count = rule.count + 1;
-     if count == 0 { return; }
--    var ok = work_vector_reserve(&value.sequence_states, value.budget, count);
-+    var ok = value.sequence_states.reserve(value.budget, count);
-     if !ok {
-         return;
-     }
-diff --git a/scaffolding/compiler/lr_states.tower b/scaffolding/compiler/lr_states.tower
-index 54950c302ffa978b207ef42b28e4b2667ae8eea9..a092cc8938f0ddcaf07aa457ca5a44cd86015dc9 100644
---- a/scaffolding/compiler/lr_states.tower
-+++ b/scaffolding/compiler/lr_states.tower
-@@ -38,7 +38,7 @@ fn lr_state_initial(state: LRState*, memory: WorkArena*): void {
- }
- 
- fn lr_state_vectors_dispose(state: LRState*): void {
--    if state.actions_owned { work_vector_dispose(&state.actions); }
-+    if state.actions_owned { state.actions.dispose(); }
- }
- 
- struct LRStates {
-@@ -59,8 +59,8 @@ struct LRShiftIndex {
- }
- 
- fn lr_shift_index_dispose(index: LRShiftIndex*): void {
--    work_vector_dispose(&index.heads);
--    work_vector_dispose(&index.next);
-+    index.heads.dispose();
-+    index.next.dispose();
- }
- 
- fn lr_shift_index_result(index: LRShiftIndex*, analysis: LRAnalysis*, state: LRState*): WorkBudgetError {
-@@ -69,7 +69,7 @@ fn lr_shift_index_result(index: LRShiftIndex*, analysis: LRAnalysis*, state: LRS
-     var steps: usize = 1;
-     for(var count = state.symbols.length; count != 0; count /= 2) { steps++; }
-     if state.symbols.length <= steps { return WorkBudgetError.None; }
--    for(var i: usize = 1; i < state.symbols.length; i++) {
-+    for (var i: usize = 1 .. state.symbols.length) {
-         var left = &analysis.symbols[state.symbols.data[i - 1]];
-         var right = &analysis.symbols[state.symbols.data[i]];
-         // A contained terminal can belong to several transitions. Keep the
-diff --git a/scaffolding/compiler/parser_nodes.tower b/scaffolding/compiler/parser_nodes.tower
-index 6c3c1ca4344c639c0318c71dd6d8c7944f52027b..aeef64d0b01ffa75b0b3b74f9e17293847ae5f0c 100644
---- a/scaffolding/compiler/parser_nodes.tower
-+++ b/scaffolding/compiler/parser_nodes.tower
-@@ -40,20 +40,20 @@ export fn node_payload_dispose(kind: u32, data: void*): void {
-     var selected = kind == 0;
-     if selected {
-         var rule = bits(ParserRuleData*, data);
--        vector_dispose(&rule.name);
-+        rule.name.dispose();
-         return;
-     }
-     selected = kind == 1;
-     if selected {
-         var reference = bits(ParserReferenceData*, data);
--        vector_dispose(&reference.name);
--        vector_dispose(&reference.capture);
-+        reference.name.dispose();
-+        reference.capture.dispose();
-         return;
-     }
-     selected = kind == 2;
-     if selected {
-         var string = bits(ParserStringData*, data);
--        vector_dispose(&string.ids);
-+        string.ids.dispose();
-         return;
-     }
-     selected = kind == 4;
-@@ -130,7 +130,7 @@ export fn node_string_data(value: ParserStringData*): u32* {
- }
- 
- export fn node_string_resize(value: ParserStringData*, length: usize): bool {
--    var ok = vector_reserve(&value.ids, length);
-+    var ok = value.ids.reserve(length);
-     if ok {
-         for(var i = value.ids.length; i < length; i++) {
-             value.ids.data[i] = 4294967294;
-@@ -164,7 +164,7 @@ export fn node_string_append_result(value: ParserStringData*, source: u8*, count
-     if end < value.ids.length || end > maxof(usize) / sizeof(u32) {
-         return WorkBudgetError.Invalid;
-     }
--    if !vector_reserve(&value.ids, end) {
-+    if !value.ids.reserve(end) {
-         return WorkBudgetError.Memory;
-     }
-     var original = value.ids.length;
-diff --git a/scaffolding/compiler/regex_grammar.tower b/scaffolding/compiler/regex_grammar.tower
-index dc956ee96b9633efac192e753bdc6f8dffe2a2b6..c9b9dee3bf71511d00e45e299693c1a84f998a0d 100644
---- a/scaffolding/compiler/regex_grammar.tower
-+++ b/scaffolding/compiler/regex_grammar.tower
-@@ -29,7 +29,7 @@ fn regex_symbols(builder: GrammarBuilder*, name: u8*, symbols: u8*): void {
- 
- fn regex_characters(builder: GrammarBuilder*, name: u8*, excluded: u8*): void {
-     var blocked: u8[RegexAsciiExtent];
--    var extent = sizeof(decltype(blocked)) / sizeof(u8);
-+    var extent = countof(blocked);
-     fill(&blocked, 0, sizeof(decltype(blocked)));
-     var i: usize = 0;
-     loop {
-diff --git a/scaffolding/compiler/regex_lowering.tower b/scaffolding/compiler/regex_lowering.tower
-index fa17a8bc6a72770af65e34d05bc19831a2cd22f9..554f7800e3ba571058534d4fa6a1e761ff0752ac 100644
---- a/scaffolding/compiler/regex_lowering.tower
-+++ b/scaffolding/compiler/regex_lowering.tower
-@@ -130,7 +130,7 @@ fn regex_empty(fragment: RegexFragment*): void {
- 
- fn regex_visit(context: RegexLowering*, node: void*, depth: usize, finish: bool): void {
-     var count = context.visits.length + 1;
--    var ok = vector_reserve(&context.visits, count);
-+    var ok = context.visits.reserve(count);
-     regex_allocation(context, ok);
-     if ok {
-         var visit = &context.visits.data[context.visits.length];
-@@ -143,7 +143,7 @@ fn regex_visit(context: RegexLowering*, node: void*, depth: usize, finish: bool)
- 
- fn regex_push(context: RegexLowering*, fragment: RegexFragment*): void {
-     var count = context.values.length + 1;
--    var ok = vector_reserve(&context.values, count);
-+    var ok = context.values.reserve(count);
-     regex_allocation(context, ok);
-     if ok {
-         copy(&context.values.data[context.values.length], fragment, sizeof(RegexFragment));
-@@ -159,7 +159,7 @@ fn regex_pop(context: RegexLowering*, fragment: RegexFragment*): void {
- fn regex_end(context: RegexLowering*, fragment: RegexFragment*, state: i32, other: bool): void {
-     var index = context.patches.length;
-     var count = index + 1;
--    var ok = vector_reserve(&context.patches, count);
-+    var ok = context.patches.reserve(count);
-     regex_allocation(context, ok);
-     if ok {
-         var end = &context.patches.data[index];
-@@ -317,7 +317,7 @@ fn regex_class(context: RegexLowering*, node: void*, index: i32, negated: void*)
-     if body == null {
-         body = regex_member(node, "body");
-     }
--    var ok = vector_push(&context.pending, body);
-+    var ok = context.pending.push(body);
-     regex_allocation(context, ok);
-     loop {
-         if context.error != null {
-@@ -332,7 +332,7 @@ fn regex_class(context: RegexLowering*, node: void*, index: i32, negated: void*)
-         var character = regex_named(context, at, "RegexClassFirst");
-         character ||= regex_named(context, at, "RegexClassCharacter");
-         if character {
--            ok = vector_push(&context.characters, at);
-+            ok = context.characters.push(at);
-             regex_allocation(context, ok);
-         } else {
-             var children = entity_child_count(at);
-@@ -343,7 +343,7 @@ fn regex_class(context: RegexLowering*, node: void*, index: i32, negated: void*)
-                 }
-                 children--;
-                 var child = entity_child_at(at, children);
--                ok = vector_push(&context.pending, child);
-+                ok = context.pending.push(child);
-                 regex_allocation(context, ok);
-             }
-         }
-@@ -452,21 +452,19 @@ fn regex_lower(context: RegexLowering*, root: void*, output: RegexFragment*): vo
-                     } else {
-                         regex_visit(context, regex_member(node, "value"), depth, false);
-                     }
-+                } else if sequence {
-+                    if paired {
-+                        regex_visit(context, regex_member(node, "right"), depth, false);
-+                        regex_visit(context, left, depth, false);
-+                    }
-                 } else {
--                    if sequence {
--                        if paired {
--                            regex_visit(context, regex_member(node, "right"), depth, false);
--                            regex_visit(context, left, depth, false);
--                        }
--                    } else {
--                        if repeat {
--                            regex_visit(context, regex_member(node, "atom"), depth, false);
--                        }
--                        else {
--                            if grouped {
--                                var deeper = depth + 1;
--                                regex_visit(context, group, deeper, false);
--                            }
-+                    if repeat {
-+                        regex_visit(context, regex_member(node, "atom"), depth, false);
-+                    }
-+                    else {
-+                        if grouped {
-+                            var deeper = depth + 1;
-+                            regex_visit(context, group, deeper, false);
-                         }
-                     }
-                 }
-@@ -497,61 +495,59 @@ fn regex_lower(context: RegexLowering*, root: void*, output: RegexFragment*): vo
-                 } else {
-                     regex_pop(context, &result);
-                 }
--            } else {
--                if sequence {
--                    if paired {
--                        var right: RegexFragment;
--                        regex_pop(context, &right);
--                        regex_pop(context, &result);
--                        var empty_left = result.start < 0;
--                        var empty_right = right.start < 0;
--                        if empty_left {
--                            copy(&result, &right, sizeof(RegexFragment));
-+            } else if sequence {
-+                if paired {
-+                    var right: RegexFragment;
-+                    regex_pop(context, &right);
-+                    regex_pop(context, &result);
-+                    var empty_left = result.start < 0;
-+                    var empty_right = right.start < 0;
-+                    if empty_left {
-+                        copy(&result, &right, sizeof(RegexFragment));
-+                    }
-+                    else {
-+                        if !empty_right {
-+                            regex_patch(context, &result, right.start);
-+                            result.first = right.first;
-+                            result.last = right.last;
-                         }
--                        else {
--                            if !empty_right {
--                                regex_patch(context, &result, right.start);
--                                result.first = right.first;
--                                result.last = right.last;
-+                    }
+@@ -1016,12 +1033,17 @@ fn sem_validate_imports(c: SemanticContext*): void {
+             var tree = sem_child(scope, j);
+             var link = sem_import_link(c, tree);
+             if link == null || link.selection == null { continue; }
+-            if sem_callable_owned(c, link.module, link.selection) == null
+-                && sem_owned(c.globals, link.module, link.selection) == null
+-                && sem_owned(c.types, link.module, link.selection) == null {
+-                var selected = sem_member(tree, "selected") ?? sem_member(sem_child(tree, 0), "selected");
+-                sem_fail(c, selected, sem_cat(c, "No declaration in imported module named ", link.selection));
+-                return;
++            var list = sem_member(tree, "selected") != null ? tree : sem_child(tree, 0);
++            for (; list != null; list = sem_member(list, "more")) {
++                var selected = sem_member(list, "selected");
++                if selected == null { continue; }
++                var name = sem_selected_name(selected);
++                if sem_callable_owned(c, link.module, name) == null
++                    && sem_owned(c.globals, link.module, name) == null
++                    && sem_owned(c.types, link.module, name) == null {
++                    sem_fail(c, selected, sem_cat(c, "No declaration in imported module named ", name));
++                    return;
 +                }
-+            } else {
-+                if repeat {
-+                    regex_pop(context, &result);
-+                    var suffix = regex_match(context, regex_member(node, "suffix"));
-+                    if suffix == null { return; }
-+                    var nonempty = result.start >= 0;
-+                    var suffixed = suffix.length != 0;
-+                    if nonempty {
-+                        if suffixed {
-+                            var operation = context.source[suffix.start];
-+                            var split = regex_state(context, 1, result.start, -1, false);
-+                            if operation == 63 {
-+                                regex_end(context, &result, split, true);
-+                            }
-+                            else {
-+                                regex_patch(context, &result, split);
-+                                result.first = regex_none();
-+                                result.last = regex_none();
-+                                regex_end(context, &result, split, true);
-+                            }
-+                            if !(operation == 43) {
-+                                result.start = split;
-                             }
-                         }
-                     }
-                 } else {
--                    if repeat {
-+                    if grouped {
-                         regex_pop(context, &result);
--                        var suffix = regex_match(context, regex_member(node, "suffix"));
--                        if suffix == null { return; }
--                        var nonempty = result.start >= 0;
--                        var suffixed = suffix.length != 0;
--                        if nonempty {
--                            if suffixed {
--                                var operation = context.source[suffix.start];
--                                var split = regex_state(context, 1, result.start, -1, false);
--                                if operation == 63 {
--                                    regex_end(context, &result, split, true);
--                                }
--                                else {
--                                    regex_patch(context, &result, split);
--                                    result.first = regex_none();
--                                    result.last = regex_none();
--                                    regex_end(context, &result, split, true);
--                                }
--                                if !(operation == 43) {
--                                    result.start = split;
--                                }
--                            }
--                        }
--                    } else {
--                        if grouped {
--                            regex_pop(context, &result);
--                        }
--                        else {
--                            var value = regex_member(node, "value");
--                            if value == null {
--                                value = node;
--                            }
--                            regex_atom(context, value, &result);
-+                    }
-+                    else {
-+                        var value = regex_member(node, "value");
-+                        if value == null {
-+                            value = node;
-                         }
-+                        regex_atom(context, value, &result);
-                     }
-                 }
-             }
-@@ -637,12 +633,10 @@ table: LexerTable*, error_offset: usize*, resource_error: WorkBudgetError*): u8*
-                             if failure {
-                                 if status == RegexAutomatonAllocation {
-                                     regex_resource_fail(context, WorkBudgetError.Memory, "Unable to allocate token automaton");
-+                                } else if status == RegexAutomatonStateLimit {
-+                                    regex_fail(context, "Token pattern exceeds 512 NFA states");
-                                 } else {
--                                    if status == RegexAutomatonStateLimit {
--                                        regex_fail(context, "Token pattern exceeds 512 NFA states");
--                                    } else {
--                                        regex_resource_fail(context, WorkBudgetError.Invalid, "Invalid token automaton result");
--                                    }
-+                                    regex_resource_fail(context, WorkBudgetError.Invalid, "Invalid token automaton result");
-                                 }
-                             }
-                         }
-@@ -654,11 +648,11 @@ table: LexerTable*, error_offset: usize*, resource_error: WorkBudgetError*): u8*
-     *error_offset = context.cursor;
-     *resource_error = context.resource_error;
-     var error = context.error;
--    vector_dispose(&context.visits);
--    vector_dispose(&context.values);
--    vector_dispose(&context.patches);
--    vector_dispose(&context.pending);
--    vector_dispose(&context.characters);
-+    context.visits.dispose();
-+    context.values.dispose();
-+    context.patches.dispose();
-+    context.pending.dispose();
-+    context.characters.dispose();
-     automaton_destroy(context.automaton);
-     return error;
- }
-diff --git a/scaffolding/compiler/syntax_lexer.tower b/scaffolding/compiler/syntax_lexer.tower
-index a53a1da5ce1c0081a5118a7fbba16bac2c6b83df..db492589adc31479398358c2d303cb9febaa0da1 100644
---- a/scaffolding/compiler/syntax_lexer.tower
-+++ b/scaffolding/compiler/syntax_lexer.tower
-@@ -97,9 +97,9 @@ export fn lexicon_destroy(value: SyntaxLexicon*): void {
-     if value == null {
-         return;
-     }
--    vector_dispose(&value.tokens);
--    vector_dispose(&value.literals);
--    vector_dispose(&value.starts);
-+    value.tokens.dispose();
-+    value.literals.dispose();
-+    value.starts.dispose();
-     free(value);
- }
- 
-diff --git a/scaffolding/compiler/syntax_replacements.tower b/scaffolding/compiler/syntax_replacements.tower
-index 63cd59bc3e3ef3749f37dc63deaec68cd59a49b7..1b097d501a7c0f041bfe0a6a3e6656d9e785f508 100644
---- a/scaffolding/compiler/syntax_replacements.tower
-+++ b/scaffolding/compiler/syntax_replacements.tower
-@@ -76,7 +76,7 @@ fn replacement_text(state: ReplacementPlanState*, text: u8*): void {
- }
- 
- fn replacement_queue(state: ReplacementPlanState*, index: usize): bool {
--    state.allocated = vector_push(&state.pending, index);
-+    state.allocated = state.pending.push(index);
-     return state.allocated;
- }
- 
-@@ -291,15 +291,13 @@ fn replacement_invalid(state: ReplacementPlanState*, name: u8*, body: SyntaxNode
-     replacement_excerpt(state, &body.text);
-     if grammar_failed {
-         replacement_text(state, ".");
-+    } else if single {
-+        replacement_text(state, " is not a valid ");
-+        var first = state.tried.data[0];
-+        replacement_text(state, state.plan.rules[first].name);
-+        replacement_text(state, ".");
-     } else {
--        if single {
--            replacement_text(state, " is not a valid ");
--            var first = state.tried.data[0];
--            replacement_text(state, state.plan.rules[first].name);
--            replacement_text(state, ".");
--        } else {
--            replacement_text(state, " is not valid in any of these categories.");
--        }
-+        replacement_text(state, " is not valid in any of these categories.");
-     }
-     replacement_text(state, "\n");
-     replacement_append(state, state.original.data, state.original.length);
-@@ -348,7 +346,7 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
-                 continue;
-             }
-             state.rules.data[category].visited = state.epoch;
--            state.allocated = vector_push(&state.tried, category);
-+            state.allocated = state.tried.push(category);
-             if !state.allocated {
-                 return false;
-             }
-@@ -365,14 +363,12 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
-                 }
-                 syntax_replacement_select(state.plan.host);
-                 selected = true;
--            } else {
--                if state.original.length == 0 {
--                    state.allocated = node_text_set(&state.original, syntax_replacement_diagnostic(state.plan.host));
--                    if !state.allocated {
--                        return false;
--                    }
--                    state.plan.offset = syntax_replacement_offset(state.plan.host);
-+            } else if state.original.length == 0 {
-+                state.allocated = node_text_set(&state.original, syntax_replacement_diagnostic(state.plan.host));
-+                if !state.allocated {
-+                    return false;
-                 }
-+                state.plan.offset = syntax_replacement_offset(state.plan.host);
-             }
-             if status == 2 {
-                 grammar_failed = true;
-@@ -428,7 +424,7 @@ fn replacement_prepare_all(state: ReplacementPlanState*): bool {
-     if !any {
-         return true;
-     }
--    state.allocated = vector_reserve(&state.rules, state.plan.count);
-+    state.allocated = state.rules.reserve(state.plan.count);
-     if !state.allocated {
-         return false;
-     }
-@@ -481,17 +477,17 @@ export fn syntax_replacements_prepare(plan: SyntaxReplacementPlan*, shared: Pars
-     foreach(var & rule in &state.rules) {
-         vector_dispose(&(*rule).parents);
-     }
--    vector_dispose(&state.rules);
--    vector_dispose(&state.pending);
--    vector_dispose(&state.tried);
--    vector_dispose(&state.original);
-+    state.rules.dispose();
-+    state.pending.dispose();
-+    state.tried.dispose();
-+    state.original.dispose();
-     if !state.allocated {
-         plan.resource_error = WorkBudgetError.Memory;
--        vector_dispose(&plan.error);
-+        plan.error.dispose();
-     }
-     return ok;
- }
- 
- export fn syntax_replacements_dispose(plan: SyntaxReplacementPlan*): void {
--    vector_dispose(&plan.error);
-+    plan.error.dispose();
- }
-diff --git a/scaffolding/compiler/syntax_scan.tower b/scaffolding/compiler/syntax_scan.tower
-index 1d1ad519459acbeb640fb81af24547de3b0c0ed3..18fa94183843a86097afd6ede29daa6354737287 100644
---- a/scaffolding/compiler/syntax_scan.tower
-+++ b/scaffolding/compiler/syntax_scan.tower
-@@ -263,7 +263,7 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*):
              }
          }
      }
--    vector_dispose(&name);
-+    name.dispose();
-     if !ok {
-         if node != null {
-             entity_release(node);
-@@ -276,5 +276,5 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*):
- }
- 
- export fn syntax_scan_dispose(result: SyntaxScanResult*): void {
--    vector_dispose(&result.message);
-+    result.message.dispose();
- }
-diff --git a/scaffolding/compiler/syntax_source.tower b/scaffolding/compiler/syntax_source.tower
-index 0757c5e883510005606655cac69d27fec4b8d6d2..5677959e7c9ca3195b6369072a7d7e2b88b45956 100644
---- a/scaffolding/compiler/syntax_source.tower
-+++ b/scaffolding/compiler/syntax_source.tower
-@@ -21,8 +21,8 @@ export fn syntax_source_release(source: SyntaxSource*): void {
-     }
-     source.references--;
-     if source.references == 0 {
--        vector_dispose(&source.name);
--        vector_dispose(&source.text);
-+        source.name.dispose();
-+        source.text.dispose();
-         free(source);
-     }
- }
-@@ -39,7 +39,7 @@ export fn syntax_source_create(name: u8*, text: u8*, length: usize): SyntaxSourc
-     *source = default;
-     source.references = 1;
-     var ok = node_text_set(&source.name, name);
--    ok &&= vector_reserve(&source.text, needed);
-+    ok &&= source.text.reserve(needed);
-     if ok {
-         if length != 0 {
-             copy(source.text.data, text, length);
+diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
+index d54b8c8c888a4c46f064555e6c43f1db76173c20..e33798ab214fc6dfaab4d312bdebabc19ea8bcd8 100644
+--- a/scaffolding/tests/operator_inputs/rejections_test.tower
++++ b/scaffolding/tests/operator_inputs/rejections_test.tower
+@@ -63,6 +63,8 @@ test() {
+     "Unknown function 'strlen'; 'strlen' is declared in library/libc.tower; import that module");
+     expect_rejection("operator_inputs/import_hint_range",
+     "Unknown type constructor 'range'; 'range' is declared in library/range.tower; import that module");
++    // Every name of a multiple selection must exist in the imported module.
++    expect_rejection("operator_inputs/selection_missing", "No declaration in imported module named range_lenght");
+     // A whole array is copied, never compared or printed as one value.
+     expect_rejection("operator_inputs/array_compare", "An array value is copied only into a variable, field or element of the same array type; index it or take its address");
+     // A void pointer becomes a typed pointer only explicitly, through bits.
+diff --git a/scaffolding/tests/operator_inputs/selection_missing.tower b/scaffolding/tests/operator_inputs/selection_missing.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..60af65b8ae8ea2224a72d3efa2b9fab9f999aee7
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/selection_missing.tower
+@@ -0,0 +1,4 @@
++import tower;
++import {range_of, range_lenght} from ..library.range;
++
++print(123);
+diff --git a/scaffolding/tests/selective_imports.expected b/scaffolding/tests/selective_imports.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ed6ff82de6bcc2a78243fc9c54d3ef5ac14da69
+--- /dev/null
++++ b/scaffolding/tests/selective_imports.expected
+@@ -0,0 +1 @@
++5
+diff --git a/scaffolding/tests/selective_imports.tower b/scaffolding/tests/selective_imports.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f6aa27cd59fb8380259ee359da350afd12c3ffc
+--- /dev/null
++++ b/scaffolding/tests/selective_imports.tower
+@@ -0,0 +1,7 @@
++import tower;
++// One selection may name several declarations, as in JavaScript's
++// `import {a, b} from m` and Python's `from m import a, b`.
++import {range_of, range_length, range} from .library.range;
++
++var span: range(i32) = range_of(i32, 2, 7);
++print(range_length(i32, &span));

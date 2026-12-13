@@ -183,6 +183,12 @@ fn format_grammar(f: FormatEngine*, entity: void*): void {
         if selected != null {
             format_text(f, "{");
             format_identifier(f, &format_syntax(f, selected).text);
+            for (var list = syntax_reader_member(entity, "more"); list != null; list = syntax_reader_member(list, "more")) {
+                var name = syntax_reader_member(list, "selected");
+                if name == null { continue; }
+                format_text(f, ", ");
+                format_identifier(f, &format_syntax(f, name).text);
+            }
             format_text(f, "} from ");
         }
         if n.literal {

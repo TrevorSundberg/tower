@@ -222153,3 +222153,39 @@ foundation_nodes and format_foundation/source):
 Evidence: the parser_core unit's Foundation, 127,393 lines with generated
 names normalized and sorted, is identical before and after. Comments are
 unchanged.
+
+### Selecting several names in one import
+
+Implemented on 2026-12-13 for plan step 8. `import {a} from m;` already
+existed; `import {range_of, range_length, range} from .library.range;` now
+selects several names, as JavaScript's `import {a, b} from m` and Python's
+`from m import a, b` do.
+
+The changes:
+
+- **Grammar:** bedrock.tower adds
+  `parse ImportMore = | ',' $selected:Identifier $more:ImportMore;`, and the
+  two selective ImportDeclaration alternatives keep the first name in
+  `selected` and chain the rest, possibly none, in `more`. frontend_bedrock
+  builds the same rule by hand. A first version added two alternatives for
+  the multi-name form and cost 1.7% on a two-line program (3,322,402,001 to
+  3,379,257,304 instructions). The nullable tail reuses the existing
+  alternatives and costs 0.6% (3,342,966,329).
+- **Frontend:** `module_read_import` attaches a term to every name.
+- **Checker:** `SemanticImportLink` keeps the `more` chain;
+  `sem_import_selects` matches a lookup against every name, and the
+  missing-name check reports each absent one at its own identifier.
+- **Formatter:** prints the whole list.
+
+Existing single selections are unchanged.
+
+Evidence: tests/selective_imports.tower gives the same output in both
+interpreters and natively, and round-trips through the formatter. The
+operator_inputs/selection_missing rejection is new. `import {a,} from m;`
+fails at the `}`.
+
+Known gap: using a name the selection omits reports "declared in a module
+this one does not import; add `import ..library.range;`", although the
+module is imported selectively. Naming the selection would be clearer.
+
+Proposed, not implemented: per-name renaming (`import {a as b} from m;`).
