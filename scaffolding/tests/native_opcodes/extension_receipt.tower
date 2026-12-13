@@ -56,6 +56,31 @@ fn check_digest_subscriptions(s: NativeOpcodeSession*): void {
     }
 }
 
+fn check_digest_lifetimes(h: TemporalOpcodeHistory*): void {
+    var bytes: usize = 0;
+    var start: usize = 0;
+    var end: usize = 0;
+    foreach (var &range in &h.lifetimes) {
+        check(start <= range.start && range.events.length != 0, "Unordered or empty digest lifetime range");
+        start = range.start;
+        if start + range.size > end { end = start + range.size; }
+        check(end == range.prefix_end, "Wrong digest lifetime lookup bound");
+        bytes += range.events.capacity * sizeof(usize);
+        var previous: usize = 0;
+        foreach (var id in &range.events) {
+            var row = &h.rows.data[id-1];
+            check(row.detail == start && opcode_lifetime_size(h,row) == range.size
+                && previous < opcode_position(h,id), "Misindexed digest lifetime event");
+            previous = opcode_position(h,id);
+            if !row.dormant && row.value == 0 {
+                var birth = opcode_edge_operand(h,convert(usize,row.first)).producer;
+                check(opcode_allocation_at(h,start,id,null) == birth, "Digest stack end lost its birth");
+            }
+        }
+    }
+    check(bytes == h.lifetime_bytes, "Wrong digest lifetime memory accounting");
+}
+
 // Each history discards its second proposal and ends with a no-op.
 fn check_digest_edits(first: u8*, edits: u8**, count: usize): void {
     var owner = tw_native_open();
@@ -64,8 +89,11 @@ fn check_digest_edits(first: u8*, edits: u8**, count: usize): void {
     var base: u32 = 1;
     check(tw_native_record(owner, base, first, strlen(first)), "Cannot record digest join");
     compare(owner, first);
+    var history = &owner.run.history;
+    check_digest_lifetimes(history);
     for (var i: usize = 0; i < count; i++) {
         var input = edits[i];
+        var ranges = history.lifetimes.length;
         var revision = convert(u32, i + 2);
         var previous: NativeGuestWrite = default;
         var slot = tw_native_next_write(owner, 0);
@@ -74,6 +102,7 @@ fn check_digest_edits(first: u8*, edits: u8**, count: usize): void {
         }
         check(tw_native_image(owner, base, revision, input, strlen(input)),
             tw_native_problem(owner) ?? "Cannot enter the edited digest loop");
+        check(history.lifetimes.length == ranges, "Digest preview published new stack ranges");
         var metrics: NativeGuestMetrics;
         check(tw_native_metrics(owner, &metrics), "Missing digest join metrics");
         fresh(input, strlen(input));
@@ -120,6 +149,8 @@ fn check_digest_edits(first: u8*, edits: u8**, count: usize): void {
         }
         if i == 1 {
             check(tw_native_discard(owner, revision), "Cannot discard tentative digest join");
+            check(history.lifetimes.length == ranges, "Discarded digest retained new stack ranges");
+            check_digest_lifetimes(history);
             compare(owner, edits[0]);
             continue;
         }
@@ -128,6 +159,7 @@ fn check_digest_edits(first: u8*, edits: u8**, count: usize): void {
                 "Repeated digest dispatched or highlighted output");
         }
         check(tw_native_accept(owner, revision), "Cannot publish the selected digest predecessor");
+        check_digest_lifetimes(history);
         check_digest_subscriptions(&owner.run);
         compare_output(owner);
         base = revision;
@@ -146,6 +178,10 @@ fn check_digest_cycle(first: u8*, second: u8*, third: u8*, fourth: u8*): void {
 
 // Exercise both the unrolled loop and its short-input bypass on each target.
 fn check_bulk_hash(owner: NativeGuestSession*): void {
+    // Discard and retry the first visit to a callee with stack storage,
+    // then exercise the reverse transition to the bare return.
+    check_digest_joins("", "", "AB");
+    check_digest_joins("AB", "AB", "");
     // Reopen a loop added after recording, retire a restored join and
     // shorten a loop while its enclosing arm reopens.
     check_digest_cycle("A", "AB", "A", "ABC");

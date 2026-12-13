@@ -49,6 +49,7 @@ struct Continuation {
     deliveries:work_vector(usize);
     memory:work_vector(WrittenByte);
     stack:work_vector(NativeStackVisit);
+    new_ranges:work_vector(TemporalLifetimeRange);
     live_stack:work_vector(usize);
     scopes:work_vector(NativeControlScope);
     output:ByteBuffer[2];
@@ -70,6 +71,8 @@ fn native_segment_close(run: Continuation*): void {
     work_vector_dispose(&run.deliveries);
     work_vector_dispose(&run.memory);
     work_vector_dispose(&run.stack);
+    foreach (var &range in &run.new_ranges) { work_vector_dispose(&range.events); }
+    work_vector_dispose(&run.new_ranges);
     work_vector_dispose(&run.live_stack);
     work_vector_dispose(&run.scopes);
     work_vector_dispose(&run.effects);
@@ -240,7 +243,8 @@ fn stage_stack_visit(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuatio
         if opcode_allocation_at(h,point,run.guard,&c.repair.edits)!=0 { c.problem="New stack lifetime overlaps a live allocation"; return false; }
         if range.start==start && range.size==size { matched=index; }
     }
-    if matched==h.lifetimes.length { c.problem="No recorded range for new stack slot"; return false; }
+    // An address can be known before its first lifetime. A missing range
+    // stays private to this candidate until all segments can be published.
     if !work_vector_push(&run.live_stack,h.budget,run.stack.length)
         || !work_vector_push(&run.stack,h.budget,init(NativeStackVisit){start,size,id,0,matched}) { c.problem="Cannot retain new stack birth"; return false; }
     return true;
@@ -1177,12 +1181,26 @@ fn native_reserve_segments(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
         segments++;
         if !work_vector_reserve(native_sites_at(s,part.guard),h.budget,part.site_count) { c.problem="Cannot reserve worker definition sites"; return false; }
         if part.stack.length!=0 {
-            if stack_events.length==0 {
+            if stack_events.length==0 && h.lifetimes.length!=0 {
                 if !work_vector_reserve(&stack_events,h.budget,h.lifetimes.length) { c.problem="Cannot reserve stack range counts"; return false; }
                 stack_events.length=h.lifetimes.length;
                 fill(stack_events.data,0,stack_events.length*sizeof(usize));
             }
-            foreach (var &slot in &part.stack) { stack_events.data[slot.range]+=2; }
+            foreach (var &slot in &part.stack) {
+                var index = slot.range;
+                if index == h.lifetimes.length {
+                    var pending = &first.new_ranges;
+                    var i: usize = 0;
+                    while i < pending.length && (pending.data[i].start != slot.address || pending.data[i].size != slot.size) { i++; }
+                    if i == pending.length && (!work_vector_push(pending,h.budget,
+                        init(TemporalLifetimeRange){start:slot.address,size:slot.size,..default})
+                        || !work_vector_push(&stack_events,h.budget,0)) {
+                        c.problem="Cannot reserve new stack range"; return false;
+                    }
+                    index += i;
+                }
+                stack_events.data[index] += 2;
+            }
         }
         foreach (var &operand in &part.data) {
             if (operand.producer<=base || operand.producer>=OpcodeInitialWord) && !opcode_prepare_input_lane(h,*operand) {
@@ -1196,13 +1214,15 @@ fn native_reserve_segments(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
     if !reserved { return false; }
     for (var i:usize=0; i<stack_events.length; i++) {
         if stack_events.data[i]==0 { continue; }
-        var events=&h.lifetimes.data[i].events;
+        var existing = i < h.lifetimes.length;
+        var events = existing ? &h.lifetimes.data[i].events : &first.new_ranges.data[i-h.lifetimes.length].events;
         var capacity=events.capacity;
         if !work_vector_reserve(events,h.budget,events.length+stack_events.data[i]) { c.problem="Cannot reserve stack lifetime events"; return false; }
-        h.lifetime_bytes+=(events.capacity-capacity)*sizeof(usize);
+        if existing { h.lifetime_bytes+=(events.capacity-capacity)*sizeof(usize); }
     }
     if !((s.workers == null || work_vector_reserve(&s.lane_ranges,h.budget,s.lane_ranges.length+segments))
         && opcode_reserve_order(h,base,opcode_position(h,first.guard),row_count)
+        && work_vector_reserve(&h.lifetimes,h.budget,h.lifetimes.length+first.new_ranges.length)
         && work_vector_reserve(&h.rows,h.budget,base+row_count)
         && native_reserve_bindings(s,c,edges)
         && work_vector_reserve(&s.other_reads,h.budget,s.other_reads.length+reads)
@@ -1427,6 +1447,13 @@ fn native_accept_extension(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
     }
     c.complete = true;
     if !native_accept(s,c) { c.complete = false; return false; }
+    // Insert all new intervals before indexing any segment's birth and
+    // death events. At this point publication needs no further allocations.
+    var h = &s.history;
+    foreach (var &range in &first.new_ranges) {
+        opcode_insert_lifetime_range(h,opcode_range_after(h,range.start),*range);
+        range.events = default;
+    }
     for (var part = first; part != null; part = part.next) { native_publish_segment(s,c,part); }
     foreach (var edge in &c.inserted_uses) { opcode_link_use(&s.history,edge); }
     return true;

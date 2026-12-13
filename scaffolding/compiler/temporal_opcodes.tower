@@ -1015,6 +1015,16 @@ fn opcode_lifetime_size(h: TemporalOpcodeHistory*, row: TemporalOccurrence*): us
     return convert(usize,row.value == 0 ? h.rows.data[opcode_edge_operand(h,convert(usize,row.first)).producer-1].value : row.value);
 }
 
+// The caller reserves space before transferring ownership of the event buffer.
+fn opcode_insert_lifetime_range(h: TemporalOpcodeHistory*, slot: usize, range: TemporalLifetimeRange): void {
+    var ranges = &h.lifetimes;
+    if slot < ranges.length { copy(ranges.data+slot+1,ranges.data+slot,(ranges.length-slot)*sizeof(TemporalLifetimeRange)); }
+    ranges.length++;
+    ranges.data[slot] = range;
+    h.lifetime_bytes += range.events.capacity*sizeof(usize);
+    opcode_range_prefix(h,slot);
+}
+
 fn opcode_index_lifetime(h: TemporalOpcodeHistory*, id: usize): bool {
     var row = &h.rows.data[id-1];
     var size = opcode_lifetime_size(h,row);
@@ -1025,10 +1035,7 @@ fn opcode_index_lifetime(h: TemporalOpcodeHistory*, id: usize): bool {
     if slot != 0 && ranges.data[slot-1].start == row.detail { slot--; }
     else {
         if !work_vector_reserve(ranges,h.budget,ranges.length+1) { return false; }
-        if slot < ranges.length { copy(ranges.data+slot+1,ranges.data+slot,(ranges.length-slot)*sizeof(TemporalLifetimeRange)); }
-        ranges.length++;
-        ranges.data[slot] = {start:row.detail,size:size,..default};
-        opcode_range_prefix(h,slot);
+        opcode_insert_lifetime_range(h, slot, init(TemporalLifetimeRange){start:row.detail,size:size,..default});
     }
     var events = &ranges.data[slot].events;
     var at = events.length;

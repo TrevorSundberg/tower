@@ -1,4 +1,4 @@
-# Retained optimized LLVM execution
+# Retained LLVM execution
 
 The compiler profile `tower.temporal.opcodes.v1` requests the checked top-level
 entry. It works with top-level statements and ordinary stdin. The driver
@@ -11,7 +11,7 @@ when the stored bits equal an earlier value. Branches and platform calls have
 explicit control and effect operations.
 
 From the repository root, build the documented native compiler and run the
-two ordinary fixtures. Put LLVM 19 tools on PATH. An unpacked SDK can set
+differential checks. Put LLVM 19 tools on PATH. An unpacked SDK can set
 `TOWER_LLVM_ROOT` and `TOWER_SYSROOT`.
 
 ```sh
@@ -20,7 +20,7 @@ bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/towerc build/
 ```
 
 Each fixture produces plain and instrumented LLVM, both guest objects, a
-Linux executable and an occurrence trace. To inspect a single module use
+Linux executable and a trace.
 
 The native check itself builds `configured/project.tower`. Its `plain.tower`
 and `retained.tower` imports configure the same `guest.tower` dependency with
@@ -56,14 +56,18 @@ write bytes and stream-relative change ranges. Accept verifies the latest
 ticket before publication. Close superseded candidates to release their
 scratch. The accepted graph retains its rows for the session lifetime.
 
-The current profile admits optimized integer SSA, registered global byte
-ranges with observed producers, stdin, stdout/stderr, scalar print and fixed
-paths through trap guards. It refuses opaque calls, heap allocation, alloca,
-phi, select and arbitrary branches. Read extents, addresses and guard
-decisions that require a different trace reject the candidate. Fresh execution
-provides an independent output check for every accepted edit. The two
-fixtures cover stdout. More general effects, source reconstruction across
-optimization and branch retirement need separate qualification.
+`bulk_hash` and `bulk_hash_unoptimized` use the same stdin program and
+ordinary execution oracle. An empty read takes an early return. When a
+later edit first reaches the loop, the unoptimized guest can open stack
+lifetimes absent from the cold recording. The check discards and retries
+that edit, repeats the transition back to EOF and verifies the indexed
+lifetimes and both old and new output coordinates. A repeated input
+must leave the execution and output receipts empty.
+
+The suite also exercises select, branch retirement, heap moves and both
+output streams. Unsupported instructions and paths still reject the
+candidate. Inspect the guest IR and occurrence trace for the particular
+target and optimization setting.
 
 ## Wasm32 cross-target check
 
@@ -79,5 +83,5 @@ WASI_LIBC=/path/to/wasi-sysroot/lib/wasm32-wasip1/libc.a \
 The Node host supplies argv, clocks and diagnostics. The compiled Wasm code
 records and repairs its own occurrences. The production Playground worker
 calls `tw_llvm_compile_options` through `llvm-host.mjs` and runs the linked
-guest using its ordinary host imports. Connecting that worker's checked
-request, linker and displayed-revision owner to the retained ABI is open.
+guest using its ordinary host imports. The retained session and candidate
+receipts are exposed through `playground/src/native-opcode-guest.mjs`.

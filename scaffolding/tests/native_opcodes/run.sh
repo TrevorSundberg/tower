@@ -36,7 +36,7 @@ if [[ $suffix = wasm32 ]]; then
     members=(atoi.c.obj memcmp.c.obj strcmp.c.obj strlen.c.obj memcpy.c.obj memmove.c.obj memset.c.obj)
     (cd "$work/libc" && llvm-ar x "$archive" "${members[@]}")
 fi
-for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_move base64 base64_unoptimized rot13 rolling_hash bulk_hash conditional_copy conditional_read jump_arm struct_return float_return; do
+for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_move base64 base64_unoptimized rot13 rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
     option=
@@ -49,6 +49,7 @@ for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_mo
         heap_move) args=(heap);;
         rot13) args=(extension);;
         bulk_hash) args=(extension bulk-hash);;
+        bulk_hash_unoptimized) args=(extension bulk-hash); source=scaffolding/tests/whole_program_bulk_hash_fixture.tower; option=--no-optimize;;
         rolling_hash) args=(extension rolling);;
         conditional_copy) args=(extension interior);;
         conditional_read) args=(extension reads);;

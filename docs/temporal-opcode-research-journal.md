@@ -223551,3 +223551,76 @@ and 1,724–1,856 KiB. Sample variation precludes a speedup claim.
 See `build/typed-repair/nested-exit-e4d6` for verified-bench.time,
 the private reduction, frozen inputs and logs. Unoptimized crossings
 between empty and nonempty input remain open.
+
+### Empty input and the first compiled stack lifetime
+
+On Linux x64 at ba2ba40f1, the unoptimized bulk hash had two independent
+failures. With the new runtime and old guest, clearing stdin still reported
+"New path returned at a different site". With the new guest and old runtime,
+growing from empty still reported "No recorded range for new stack slot".
+Using only the new range handling with a separate exit block left 666
+refusals in 6,859 triples. The extra jump prevented the early return from
+being a direct bypass to the join.
+
+For an entry with multiple returns and no tail call, the temporal LLVM
+pass now reuses a non-entry block containing only a void return without a
+source annotation. Other returns branch to that block and keep their spans.
+The unoptimized digest's guard at site 40 now has a direct edge to site 41.
+In the reverse direction, the recorded allocation address can precede any
+visit to its lifetime. The first continuation owns new ranges, coalesced
+by address and extent across its segments. Reserve event space before
+acceptance. Transfer it to the history's ordered interval index at publication
+and release unaccepted buffers on discard. Existing range capacity can grow
+during reservation. No new range or event becomes visible during preview.
+This handles the bare exit and matching stack visits. Arbitrary independent
+return values, unpaired lifetimes and unsupported paths still need separate
+proof.
+
+The release compiler, LLVM 19 and WASI SDK 34 ran
+`bash scaffolding/tests/native_opcodes/run.sh` with the native compiler,
+separate work directories, x86_64-pc-linux-gnu and wasm32-unknown-unknown.
+Both suites passed (36.48 and 37.41 s concurrently). The same Tower check
+now covers both optimization settings, cancellation in both directions,
+lookup at active stack ends, allocation accounting and exact printed ranges
+against fresh execution. The input ending in LF printed 153, deleting LF
+printed 143 and an identical edit dispatched zero. Private unoptimized
+differentials passed all 6,859 triples on each target, 65,536 four-length
+sequences and 100,000 short splices on x64. Excluding the LLVM entry block
+as a landing kept both digest guest objects byte identical.
+
+Five alternating serial samples per version on Xeon Gold 6130 CPU 31 used
+`/usr/bin/time`, the same ordinary oracle and 8,192 unoptimized LF edits,
+restores and repeats with fresh comparisons. Median elapsed and CPU time
+were both 0.23 s before and after. Peak RSS was 2,120–2,408 KiB before
+and 2,232–2,336 KiB after. Both counted 1,045,973 dispatched operations,
+5,462 changed ranges and 413,112 retained bytes. This checks cost on an
+already supported path. There is no successful baseline for the refused
+crossings. Evidence is under `build/typed-repair/stack-lifetimes-ba2b`
+including lf-checked.time, the private drivers and target logs. Browser
+qualification and clean executor results are recorded against the staged
+tree separately.
+
+The first local recipe on 366b40a78e stopped at 889 s with 163 browser
+passes at cutoff. It did not qualify. See qual-ranges-checkpoints.log.
+The three compiler first-edit checks took 8.0, 6.1 and 4.0 minutes and
+exercise distinct inputs. Keep those checks and reuse the build cache on
+the full retry. No fixture was removed. The two digest settings share the
+same source and Tower assertions.
+
+Separate Playwright checks of the packaged site on that tree passed the
+233 prior revisions including the two earlier unoptimized failures, 32
+more digest revisions without the illustrative functions and 20 float
+return revisions. All three panes agreed on output and revision. On empty
+to A to empty, dispatches were 97/260/64 then 12/26/13 in Graph, Fast,
+LLVM/Wasm order. All removed the three old bytes, then dispatched zero
+on repeat. The output audit checked previous and current coordinates,
+stream, write identity, source spans and rendered marks.
+
+A new, independent probe of whole_program_struct_return_fixture.tower
+exposed a Graph refusal in both settings. Switch from L to R with both
+24-byte packets supplied. Graph reports "Temporal repair requires a new
+control path" and retains the prior revision for six out of ten proposals
+in each run. Fast and LLVM/Wasm matched ordinary output throughout.
+Keep these failures separate from the passing byte audit. The inputs are
+in oracles/struct_return.json and the receipts in browser/local-struct_return*
+under the evidence directory above. Investigate aggregate return paths next.

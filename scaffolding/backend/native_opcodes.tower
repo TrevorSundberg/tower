@@ -1353,23 +1353,27 @@ fn native_product_words(b: Backend*, entry: void*): bool {
     return true;
 }
 
-// Inlining inserts the callee's allocation ends at each normal return.
-// Route these returns through one block so their shared end occurrences
-// keep the same births when a caller's input selects a different return.
-fn native_share_stack_exit(b: Backend*, function: void*): void {
+// For a callee, funnel returns through one block before inlining so its
+// allocation ends keep the same births. For the entry, reuse a bare void
+// return so the bypass still goes directly to the common landing.
+fn native_share_exit(b: Backend*, function: void*, bare_return: void*): void {
     var builder = LLVMCreateBuilderInContext(b.context);
     defer LLVMDisposeBuilder(builder);
-    var exit = LLVMAppendBasicBlockInContext(b.context,function,"temporal.return");
-    LLVMPositionBuilderAtEnd(builder,exit);
-    var result_type = LLVMGetReturnType(LLVMGlobalGetValueType(function));
+    var exit = bare_return;
     var result: void* = null;
-    if result_type == LLVMVoidTypeInContext(b.context) { LLVMBuildRetVoid(builder); }
-    else {
-        result = LLVMBuildPhi(builder,result_type,"returned");
-        LLVMBuildRet(builder,result);
+    if exit == null {
+        exit = LLVMAppendBasicBlockInContext(b.context,function,"temporal.return");
+        LLVMPositionBuilderAtEnd(builder,exit);
+        var result_type = LLVMGetReturnType(LLVMGlobalGetValueType(function));
+        if result_type == LLVMVoidTypeInContext(b.context) { LLVMBuildRetVoid(builder); }
+        else {
+            result = LLVMBuildPhi(builder,result_type,"returned");
+            LLVMBuildRet(builder,result);
+        }
     }
     var source = temporal_source_key(b);
-    for (var block = LLVMGetFirstBasicBlock(function); block != exit; block = LLVMGetNextBasicBlock(block)) {
+    for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+        if block == exit { continue; }
         var ret = LLVMGetBasicBlockTerminator(block);
         if LLVMGetInstructionOpcode(ret) != TemporalReturn { continue; }
         if result != null {
@@ -1495,12 +1499,23 @@ fn native_inline_entry(b: Backend*, entry: void*): bool {
     var indirect = false;
     for (var i: usize = 0; i < functions.length; i++) {
         var returns: usize = 0;
+        var bare_return: void* = null;
         var stack = false;
         var tail = false;
-        for (var block = LLVMGetFirstBasicBlock(functions.data[i]); block != null; block = LLVMGetNextBasicBlock(block)) {
+        var first = LLVMGetFirstBasicBlock(functions.data[i]);
+        for (var block = first; block != null; block = LLVMGetNextBasicBlock(block)) {
             for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
                 var op = LLVMGetInstructionOpcode(inst);
-                if op == TemporalReturn { returns++; }
+                if op == TemporalReturn {
+                    returns++;
+                    // A direct edge to a bare void return is the bypass of
+                    // a larger arm. Share that landing with the other exits
+                    // so either direction can reuse the same result occurrence.
+                    if i == 0 && block != first && bare_return == null && LLVMGetNumOperands(inst) == 0
+                        && inst == LLVMGetFirstInstruction(block) && LLVMGetMetadata(inst,temporal_source_key(b)) == null {
+                        bare_return = block;
+                    }
+                }
                 if op == TemporalAlloca { stack = true; }
                 if op != TemporalCall { continue; }
                 if LLVMIsTailCall(inst) != 0 { tail = true; }
@@ -1518,7 +1533,9 @@ fn native_inline_entry(b: Backend*, entry: void*): bool {
                 if !seen && !vector_push(&functions,callee) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
             }
         }
-        if i != 0 && returns > 1 && stack && !tail { native_share_stack_exit(b,functions.data[i]); }
+        if returns > 1 && !tail && (bare_return != null || (i != 0 && stack)) {
+            native_share_exit(b,functions.data[i],bare_return);
+        }
     }
     var options = LLVMCreatePassBuilderOptions();
     // Inlining can leave an unused private function with an ordinary platform
