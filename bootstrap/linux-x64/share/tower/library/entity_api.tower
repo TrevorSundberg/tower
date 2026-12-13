@@ -33,3 +33,13 @@ extern fn entity_view_open(anchor: Entity*): EntityView*;
 extern fn entity_view_open_result(anchor: Entity*, error: WorkBudgetError*): EntityView*;
 extern fn entity_view_close(view: EntityView*): void;
 extern fn entity_view_tables_result(view: EntityView*, terms: Entity**, count: usize, error: WorkBudgetError*): EntityTableQuery*;
+
+extern fn entity_component_at(entity: Entity*, index: usize): EntityComponent*;
+extern fn entity_component_count(entity: Entity*): usize;
+extern fn entity_component_from_data(data: u8*): EntityComponent*;
+extern fn entity_component_owner(component: EntityComponent*): Entity*;
+extern fn entity_component_type(component: EntityComponent*): Entity*;
+extern fn entity_id(entity: Entity*): usize;
+extern fn entity_query_at(type: Entity*, index: usize): EntityComponent*;
+extern fn entity_query_count(type: Entity*): usize;
+extern fn entity_view_query(view: EntityView*, type: Entity*, first: usize, count: usize, result: EntityQuery*): bool;

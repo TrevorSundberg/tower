@@ -1398,7 +1398,7 @@ fn sem_operator_text_function(operation: u8*): u8* {
     if operation == "/" { return "divide"; }
     if operation == "%" { return "remainder"; }
     if operation == "==" || operation == "!=" { return "equal"; }
-    if operation == "<" || operation == "<=" || operation == ">" || operation == ">=" { return "compare"; }
+    if operation == "<" || operation == "<=" || operation == ">" || operation == ">=" || operation == "<=>" { return "compare"; }
     return null;
 }
 

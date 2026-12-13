@@ -198,6 +198,7 @@ scaling by an f32, and exact `==` for its 2-, 3- and 4-lane f32 vectors.
 `<`, `<=`, `>` and `>=` call `T_compare(a, b)`, which returns a signed
 integer, negative, zero or positive, as C's `strcmp` and Rust's `cmp` do:
 `a < b` is `T_compare(a, b) < 0`, and both operands keep source order.
+`a <=> b` is the call `T_compare(a, b)` itself.
 With `T_add_scalar` for `+ 1`, such a type joins `range(T)` from
 library/range.tower: with `var week = range_of(Day, monday, friday);`,
 `foreach (var &day in &week)` visits each day.

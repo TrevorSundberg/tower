@@ -621,6 +621,39 @@ fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*): 
     return true;
 }
 
+// `a <=> b` on a struct is T_compare(a, b) itself: negative, zero or
+// positive, as the ordering operators read it.
+fn sem_operator_three_way(c: SemanticContext*, n: void*, value: FoundationNode*, right: void*): void {
+    var first = value.left;
+    var type = &sem_get(first).type;
+    var function = sem_operator_lookup(c, n, type, "compare");
+    if !sem_ok(c) { return; }
+    if function == null {
+        sem_fail(c, n, sem_cat(c, "Three-way comparison requires integer operands; to define it for ", sem_cat(c, sem_name(sem_get(type.record)),
+            sem_cat(c, ", declare a function '", sem_cat(c, sem_operator_name(c, type, "compare"), "'")))));
+        return;
+    }
+    var signature = sem_get(function);
+    sem_query_input(c, function, convert(u32, SemanticQuery.Declaration));
+    if signature.parameters.length != 2 || !semantic_type_equal(type, &sem_get(signature.parameters.data[0]).type) {
+        sem_fail(c, n, sem_cat(c, "An operator function takes the left operand's type and one more parameter; '", sem_cat(c, sem_name(signature), "' does not")));
+        return;
+    }
+    if signature.type.pointers != 0 || !semantic_signed(&signature.type) || semantic_enum(&signature.type) {
+        sem_fail(c, n, sem_cat(c, "A compare function returns a signed integer, negative, zero or positive; '", sem_cat(c, sem_name(signature), "' does not")));
+        return;
+    }
+    var second = sem_operand(c, right, &sem_get(signature.parameters.data[1]).type);
+    if !sem_ok(c) { return; }
+    value.kind = KCall;
+    value.left = null;
+    value.right = null;
+    value.op = 0;
+    value.binding = function;
+    sem_set_type(&value.type, &signature.type);
+    if sem_push_checked(c, &value.items, first) { sem_push_checked(c, &value.items, second); }
+}
+
 // `-v` on a struct calls T_negate(v), named as binary operator functions are.
 fn sem_operator_negate(c: SemanticContext*, n: void*, operand: void*): void {
     var type = &sem_get(operand).type;
@@ -1275,6 +1308,10 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         value.left = sem_operand(c, left, input);
         if !sem_ok(c) {
             return n;
+        }
+        if threeway && sem_get(value.left).type.scalar == SStruct && sem_get(value.left).type.pointers == 0 {
+            sem_operator_three_way(c, n, value, right);
+            return sem_surface_expected(c, n, expected_type);
         }
         sem_surface_integer(c, value.left);
         input = null;

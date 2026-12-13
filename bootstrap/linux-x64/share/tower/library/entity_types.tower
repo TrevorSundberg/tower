@@ -94,7 +94,10 @@ struct Entity {
     // their capacity and may be reused by the coordinator without relocation.
     stage_page_rows: u8;
     enabled_prefix: bool;
+    reclaiming_components: bool;
     layout: EntityLayout*;
+    // While queued, links the view's deferred owners. After dequeue and the
+    // last release, links the suspended owner during depth-first reclamation.
     deferred: Entity*;
     // A private new entity, or an existing entity exclusively leased to one
     // stage. Component indexes publish after pinned readers join. A lease owns
@@ -109,6 +112,7 @@ struct Entity {
     inline_components: EntityComponent*[1];
     // Stable first ordered/named child edge; larger indexes remain replaceable.
     inline_children: EntityChild[1];
+    reclaim_index: usize;
 }
 
 // The coordinator opens/closes views and owns refcounts. Workers borrow the

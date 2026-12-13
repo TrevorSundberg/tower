@@ -112,48 +112,70 @@ export fn entity_create_related_result(entity: Entity*, error: WorkBudgetError*)
 
 // Ownership must be acyclic. Query cursors are invalidated by structural edits.
 export fn entity_release(entity: Entity*): usize {
-    if entity.stage != null { return 0; }
-    entity.references--;
-    var remaining = entity.references;
-    if remaining != 0 {
-        return remaining;
-    }
-    var pinned = entity.store.views != 0;
-    pinned ||= entity.queued;
-    if pinned {
-        if !entity.queued {
-            entity.deferred = entity.store.deferred;
-            entity.store.deferred = entity;
-            entity.queued = true;
-        }
-    } else {
+    if entity_release_ready(entity) {
         entity_reclaim(entity);
+        return 0;
     }
-    return 0;
+    return entity.stage == null ? entity.references : 0;
 }
 
-fn entity_reclaim(entity: Entity*): void {
-    var store = entity.store;
-    store.reclaiming++;
+fn entity_release_ready(entity: Entity*): bool {
+    if entity.stage != null { return false; }
+    entity.references--;
+    if entity.references != 0 || entity.queued { return false; }
+    if entity.store.views == 0 { return true; }
+    entity.deferred = entity.store.deferred;
+    entity.store.deferred = entity;
+    entity.queued = true;
+    return false;
+}
+
+fn entity_begin_reclaim(entity: Entity*, previous: Entity*): void {
+    entity.store.reclaiming++;
     entity_table_remove_row(entity);
-    var i: usize = 0;
-    for(; i != entity.child_count; i++) {
-        var child = entity.children[i].entity;
-        child.parent = null;
-        entity_owned_free(entity.children[i].name);
-        entity_release(child);
+    entity.deferred = previous;
+    entity.reclaim_index = 0;
+    entity.reclaiming_components = false;
+}
+
+// Each retired owner holds its own traversal cursor. Finish an unreferenced
+// child or component kind before moving to its next sibling, including when a
+// finalizer starts another release. Destruction requires no new allocation.
+fn entity_reclaim(root: Entity*): void {
+    var entity = root;
+    entity_begin_reclaim(entity,null);
+    while entity != null {
+        var owned: Entity*;
+        if !entity.reclaiming_components && entity.reclaim_index < entity.child_count {
+            var edge = entity.children[entity.reclaim_index++];
+            owned = edge.entity;
+            owned.parent = null;
+            entity_owned_free(edge.name);
+        } else {
+            if !entity.reclaiming_components {
+                entity.reclaiming_components = true;
+                entity.reclaim_index = 0;
+            }
+            if entity.reclaim_index == entity.component_count {
+                var previous = entity.deferred;
+                var store = entity.store;
+                entity_children_free(entity);
+                entity_components_free(entity);
+                entity_buffer_free(entity.instances);
+                entity_owned_free(entity.layout);
+                store.entity_count--;
+                entity_owned_free(entity);
+                store.reclaiming--;
+                entity = previous;
+                continue;
+            }
+            owned = entity_component_dispose(entity.components[entity.reclaim_index++]);
+        }
+        if entity_release_ready(owned) {
+            entity_begin_reclaim(owned,entity);
+            entity = owned;
+        }
     }
-    i = 0;
-    for(; i != entity.component_count; i++) {
-        entity_component_dispose(entity.components[i]);
-    }
-    entity_children_free(entity);
-    entity_components_free(entity);
-    entity_buffer_free(entity.instances);
-    entity_owned_free(entity.layout);
-    store.entity_count--;
-    entity_owned_free(entity);
-    store.reclaiming--;
 }
 
 // Opening a view is an owning operation on the store's lifetime. The anchor
@@ -752,7 +774,8 @@ export fn entity_set_component_enabled(component: EntityComponent*, enabled: boo
     return true;
 }
 
-fn entity_component_dispose(component: EntityComponent*): void {
+// Transfer the component's reference to its kind to the caller for release.
+fn entity_component_dispose(component: EntityComponent*): Entity* {
     var type = component.type;
     if type.enabled_prefix { entity_update_enabled_prefix(component, false); }
     type.instance_count--;
@@ -765,7 +788,7 @@ fn entity_component_dispose(component: EntityComponent*): void {
     var store = type.store;
     store.component_count--;
     entity_component_free(component);
-    entity_release(type);
+    return type;
 }
 
 export fn entity_component_remove(owner: Entity*, type: Entity*): bool {
@@ -794,7 +817,7 @@ export fn entity_component_remove_result(owner: Entity*, type: Entity*): WorkBud
             var bytes = count *sizeof(EntityComponent*);
             copy(&owner.components[i], &owner.components[following], bytes);
             entity_table_publish(owner);
-            entity_component_dispose(component);
+            entity_release(entity_component_dispose(component));
             return WorkBudgetError.None;
         }
         i++;

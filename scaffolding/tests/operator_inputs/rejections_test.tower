@@ -72,6 +72,8 @@ test() {
     expect_rejection("operator_inputs/lanes_duplicate", "A swizzle destination writes each lane once; 'yy' repeats one");
     expect_rejection("operator_inputs/lanes_range", "Lane 'z' is outside Cell, which has two lanes");
     expect_rejection("operator_inputs/negate_missing", "Unary minus requires a numeric operand; to define it for Cell, declare a function 'Cell_negate'");
+    // `<=>` on a struct needs its compare function.
+    expect_rejection("operator_inputs/three_way_missing", "Three-way comparison requires integer operands; to define it for Pair, declare a function 'Pair_compare'");
     // Ordering a struct needs a compare function with a signed result.
     expect_rejection("operator_inputs/compare_bool", "A compare function returns a signed integer, negative, zero or positive; 'Day_compare' does not");
     // Every name of a multiple selection must exist in the imported module.

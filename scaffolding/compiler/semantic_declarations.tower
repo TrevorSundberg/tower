@@ -390,7 +390,7 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
             result = result ?? &sem_get(function).type;
         }
         if result == null { return null; }
-        if equality { return sem_type_new(c, SBool, 0, null); }
+        if equality && operation != "<=>" { return sem_type_new(c, SBool, 0, null); }
         return result;
     }
     if sem_is(node, "TowerExpression") && sem_member(node, "condition") != null {

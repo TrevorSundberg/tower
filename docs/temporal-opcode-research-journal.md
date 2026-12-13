@@ -223205,3 +223205,22 @@ The stand-alone audit briefly used the qualification compiler executable
 while the recipe was relinking it. The linker reported that it could not
 write towerc. The audit processes and the failed recipe exited before
 restarting the full qualification with exclusive use of the build cache.
+### Step 6 scope, and `<=>` on structs
+
+Recorded on 2026-12-13. Every file in scaffolding/compiler has been through
+every adoption tool (batches 1-13). The stop condition keeps counting step 6
+against the audit totals (2,788 method calls, 3,060 counted loops and so
+on). Those totals cover all Tower code: library, tools, tests, host,
+backend and draw. Reaching them would be the repository-wide mechanical
+sweep the owner's standing rule forbids, across files other roles are
+changing. Step 6 is blocked until the owner either lifts that rule for it or
+confirms that it means compiler code, as its text says. Meanwhile the
+remaining language gaps continue.
+
+Implemented the same day: `a <=> b` on a struct calls `T_compare(a, b)` and
+is that call, the ordering rule's last operator. The checker turns the
+three-way node into the call; the declaration projection gives it compare's
+return type. tests/user_ranges.tower adds `monday <=> friday` at module
+scope and inside a function, with the same output in both interpreters at
+1 and 4 jobs and natively. Integer `<=>` in tests/operators.tower is
+unchanged. A rejection, three_way_missing, is new.

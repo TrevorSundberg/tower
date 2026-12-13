@@ -19,3 +19,9 @@ var week = range_of(Day, monday, friday);
 foreach (var &day in &week) { print(day.number); }
 var numbers = range_of(i32, 3, 6);
 foreach (var n in &numbers) { print(n); }
+
+// `a <=> b` is the compare call itself.
+var order = monday <=> friday;
+print(order < 0);
+fn same_day(left: Day, right: Day): bool { return (left <=> right) == 0; }
+print(same_day(friday, friday));
