@@ -195,6 +195,13 @@ takes that function's name, so `vec(f32, 3)` from library/float_vectors.tower
 uses `lanes3_add`. That library declares lane-wise `+`, `-`, `*` and `/`,
 scaling by an f32, and exact `==` for its 2-, 3- and 4-lane f32 vectors.
 
+`<`, `<=`, `>` and `>=` call `T_compare(a, b)`, which returns a signed
+integer, negative, zero or positive, as C's `strcmp` and Rust's `cmp` do:
+`a < b` is `T_compare(a, b) < 0`, and both operands keep source order.
+With `T_add_scalar` for `+ 1`, such a type joins `range(T)` from
+library/range.tower: with `var week = range_of(Day, monday, friday);`,
+`foreach (var &day in &week)` visits each day.
+
 Unary minus calls `T_negate(v)`. A scalar on the left of `*` calls
 `T_scalar_multiply(s, v)`, so `2.0 * v` keeps its operands in source order;
 only simple operands (literals, names, fields, elements, calls and loads)

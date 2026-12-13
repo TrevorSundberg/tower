@@ -222528,3 +222528,32 @@ Evidence:
   `text_equal(v, 'x')`.
 - **Fixture:** tests/text_equality.tower keeps its output in both
   interpreters.
+
+### Ordering structs and user types in ranges
+
+Implemented on 2026-12-13, completing plan step 5's second half with step 9's
+operator rule. The plan proposed Type_next and Type_less. The implementation
+uses one ordering function, `T_compare(a, b)`, returning a signed integer
+(as strcmp, Rust's cmp and C++'s <=> do), plus the existing
+`T_add_scalar` for `+ 1`.
+
+- **Why compare and not less:** a single less function would make `a > b`
+  call `T_less(b, a)` and evaluate the right operand first. Through compare,
+  every comparison keeps source order: `a op b` is `T_compare(a, b) op 0`.
+- **Checker:** the compare result must be a signed, non-enum integer. The
+  declaration projection treats ordering like equality (no `_scalar` form,
+  bool result).
+- **Library:** library/range.tower now advances with
+  `state.next = state.next + 1`, which is unchanged for numbers and calls
+  T_add_scalar for a struct.
+
+Evidence:
+
+- **Fixture:** tests/user_ranges.tower (Day comparisons and
+  `foreach (var &day in &week)` over range_of(Day, ...), with an i32 range
+  as a control) gives the same output in both interpreters at 1 and 4 jobs
+  and natively.
+- **Library test:** library/range_test.tower passes.
+- **Rejection:** compare_bool is new.
+
+Not implemented: `<=>` on structs, which keeps its scalar-only rule.

@@ -1,0 +1,21 @@
+import tower;
+import .library.range;
+
+// A struct orders its values with T_compare, which returns a negative, zero
+// or positive integer as C's strcmp and Rust's cmp do: `a < b` is
+// `T_compare(a, b) < 0`. With T_add_scalar for `+ 1`, the type joins the
+// generic range in library/range.tower.
+struct Day { number: i32; }
+fn Day_compare(left: Day, right: Day): i32 { return left.number - right.number; }
+fn Day_add_scalar(day: Day, count: i32): Day { return {number: day.number + count}; }
+
+var monday: Day = {number: 1};
+var friday: Day = {number: 5};
+print(monday < friday);
+print(monday >= friday);
+print(friday > monday);
+print(friday <= friday);
+var week = range_of(Day, monday, friday);
+foreach (var &day in &week) { print(day.number); }
+var numbers = range_of(i32, 3, 6);
+foreach (var n in &numbers) { print(n); }

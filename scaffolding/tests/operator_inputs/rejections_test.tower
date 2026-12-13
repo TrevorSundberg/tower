@@ -72,6 +72,8 @@ test() {
     expect_rejection("operator_inputs/lanes_duplicate", "A swizzle destination writes each lane once; 'yy' repeats one");
     expect_rejection("operator_inputs/lanes_range", "Lane 'z' is outside Cell, which has two lanes");
     expect_rejection("operator_inputs/negate_missing", "Unary minus requires a numeric operand; to define it for Cell, declare a function 'Cell_negate'");
+    // Ordering a struct needs a compare function with a signed result.
+    expect_rejection("operator_inputs/compare_bool", "A compare function returns a signed integer, negative, zero or positive; 'Day_compare' does not");
     // Every name of a multiple selection must exist in the imported module.
     expect_rejection("operator_inputs/selection_missing", "No declaration in imported module named range_lenght");
     // A whole array is copied, never compared or printed as one value.

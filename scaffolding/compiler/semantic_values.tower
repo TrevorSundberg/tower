@@ -1385,6 +1385,7 @@ fn sem_operator_function(op: u32): u8* {
     if op == ODiv { return "divide"; }
     if op == ORem { return "remainder"; }
     if op == OEq || op == ONe { return "equal"; }
+    if op >= OLt && op <= OGe { return "compare"; }
     return null;
 }
 
@@ -1397,6 +1398,7 @@ fn sem_operator_text_function(operation: u8*): u8* {
     if operation == "/" { return "divide"; }
     if operation == "%" { return "remainder"; }
     if operation == "==" || operation == "!=" { return "equal"; }
+    if operation == "<" || operation == "<=" || operation == ">" || operation == ">=" { return "compare"; }
     return null;
 }
 

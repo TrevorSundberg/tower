@@ -492,7 +492,8 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
     var suffix = sem_operator_function(op);
     if suffix == null || type.scalar != SStruct || type.pointers != 0 { return false; }
     var equality = op == OEq || op == ONe;
-    if !equality && sem_operator_scalar_right(c, right) { suffix = sem_cat(c, suffix, "_scalar"); }
+    var ordering = op >= OLt && op <= OGe;
+    if !equality && !ordering && sem_operator_scalar_right(c, right) { suffix = sem_cat(c, suffix, "_scalar"); }
     if !sem_ok(c) { return false; }
     *wanted = sem_operator_name(c, type, suffix);
     var function = sem_operator_lookup(c, n, type, suffix);
@@ -508,11 +509,15 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
     if !sem_ok(c) { return true; }
     var value = sem_get(n);
     var call: void* = n;
-    if equality {
+    if equality || ordering {
         call = sem_control_node(c, n, KCall);
         if call == null { return true; }
-        if signature.type.pointers != 0 || signature.type.scalar != SBool {
+        if equality && (signature.type.pointers != 0 || signature.type.scalar != SBool) {
             sem_fail(c, n, sem_cat(c, "An equality operator function returns bool; '", sem_cat(c, name, "' does not")));
+            return true;
+        }
+        if ordering && (signature.type.pointers != 0 || !semantic_signed(&signature.type) || semantic_enum(&signature.type)) {
+            sem_fail(c, n, sem_cat(c, "A compare function returns a signed integer, negative, zero or positive; '", sem_cat(c, name, "' does not")));
             return true;
         }
     } else {
@@ -529,6 +534,13 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
         value.op = op;
         value.left = call;
         value.right = sem_control_literal(c, n, 1);
+        sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
+    }
+    // `a < b` is `T_compare(a, b) < 0`, and likewise for <=, > and >=.
+    if ordering {
+        value.op = op;
+        value.left = call;
+        value.right = sem_surface_constant(c, n, &signature.type, 0);
         sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
     }
     return true;

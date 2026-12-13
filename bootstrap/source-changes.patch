@@ -1,1182 +1,177 @@
-diff --git a/scaffolding/compiler/completion.tower b/scaffolding/compiler/completion.tower
-index 83399ea95fbef4efd69b9724e20fc2e2ee70bc7a..127cd55e657a351727d2fca7a5a16a20a3384c15 100644
---- a/scaffolding/compiler/completion.tower
-+++ b/scaffolding/compiler/completion.tower
-@@ -691,23 +691,23 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
-     if name == null {
-         return;
-     }
--    var keyword = sem_equal(kind, "keyword");
-+    var keyword = kind == "keyword";
-     var accepted = syntax_completion_accepts(q.active, name, keyword);
-     if completion_session_failed(q, q.active) || !accepted {
-         return;
-     }
--    if sem_equal(kind, "function") {
-+    if kind == "function" {
-         var callable = syntax_completion_callable(q.active);
-         if completion_session_failed(q, q.active) || !callable {
-             return;
-         }
-     }
-     if keyword {
--        var value_literal = sem_equal(name, "true");
--        if sem_equal(name, "false") {
-+        var value_literal = name == "true";
-+        if name == "false" {
-             value_literal = true;
-         }
--        if sem_equal(name, "null") {
-+        if name == "null" {
-             value_literal = true;
-         }
-         if value_literal {
-@@ -718,13 +718,13 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
-                 return;
-             }
-             if q.editor.require_pointer {
--                if !sem_equal(name, "null") {
-+                if name != "null" {
-                     return;
-                 }
-             }
-         }
-         if q.editor.found {
--            if sem_equal(name, "return") {
-+            if name == "return" {
-                 var scope_node = q.editor.node;
-                 while scope_node != null {
-                     if sem_is(scope_node, "TowerDefer") {
-@@ -733,8 +733,8 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
-                     scope_node = sem_parent(scope_node);
-                 }
-             }
--            var loop_control = sem_equal(name, "break");
--            if sem_equal(name, "continue") {
-+            var loop_control = name == "break";
-+            if name == "continue" {
-                 loop_control = true;
-             }
-             if loop_control {
-@@ -743,19 +743,19 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
-                 }
-             }
-             if q.editor.current != q.program.root {
--                if sem_equal(name, "fn") {
-+                if name == "fn" {
-                     return;
-                 }
--                if sem_equal(name, "struct") {
-+                if name == "struct" {
-                     return;
-                 }
--                if sem_equal(name, "enum") {
-+                if name == "enum" {
-                     return;
-                 }
--                if sem_equal(name, "export") {
-+                if name == "export" {
-                     return;
-                 }
--                if sem_equal(name, "extern") {
-+                if name == "extern" {
-                     return;
-                 }
-             }
-@@ -763,8 +763,8 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
-         // LR legality is necessary; literal values also obey the expected type.
-         if q.editor.found {
-             if q.editor.has_expected {
--                var boolean = sem_equal(name, "true");
--                if sem_equal(name, "false") {
-+                var boolean = name == "true";
-+                if name == "false" {
-                     boolean = true;
-                 }
-                 if boolean {
-@@ -775,7 +775,7 @@ export fn completion_offer(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8
-                         return;
-                     }
-                 }
--                if sem_equal(name, "null") {
-+                if name == "null" {
-                     if q.editor.type.pointers == 0 {
-                         return;
-                     }
-@@ -880,7 +880,7 @@ fn completion_semantic_node(q: CompletionQuery*, node: void*, kind: u8*, categor
-     if value == null {
-         return;
-     }
--    if sem_equal(kind, "variable") {
-+    if kind == "variable" {
-         var name = sem_name(value);
-         foreach(var & binding in &q.bindings) {
-             if sem_equal(name, *binding) {
-diff --git a/scaffolding/compiler/language_generics.tower b/scaffolding/compiler/language_generics.tower
-index b65a17d9c08dfc062d2a7a6a51240687ed241a70..f0f2fe79774fda1b7b747e47cf539b633790bdda 100644
---- a/scaffolding/compiler/language_generics.tower
-+++ b/scaffolding/compiler/language_generics.tower
-@@ -155,15 +155,15 @@ fn language_generic_present(q: CompletionQuery*, node: void*, candidate: Languag
-     candidate.description = language_generic_description(info);
-     if info.kind == GenericInfoKind.PrimitiveType {
-         var name = sem_identifier(&q.context, sem_member(info.declaration, "name"));
--        if sem_equal(name, "integer_type") {
-+        if name == "integer_type" {
-             candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Integer));
-         }
--        if sem_equal(name, "float_type") { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Floating)); }
--        if sem_equal(name, "address_type") { candidate.description = "Constructs the target's unsigned address-sized integer type."; }
--        if sem_equal(name, "boolean_type") { candidate.description = "Constructs the boolean type, whose values are true and false."; }
--        if sem_equal(name, "empty_type") { candidate.description = "Constructs the type with no value, used for functions that return no result."; }
--        if sem_equal(name, "pointer_type") { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Pointer)); }
--        if sem_equal(name, "array_type") { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Array)); }
-+        if name == "float_type" { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Floating)); }
-+        if name == "address_type" { candidate.description = "Constructs the target's unsigned address-sized integer type."; }
-+        if name == "boolean_type" { candidate.description = "Constructs the boolean type, whose values are true and false."; }
-+        if name == "empty_type" { candidate.description = "Constructs the type with no value, used for functions that return no result."; }
-+        if name == "pointer_type" { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Pointer)); }
-+        if name == "array_type" { candidate.description = language_type_construction_description(convert(u32, TypeConstructionKind.Array)); }
-     }
-     candidate.structural = false;
- }
-diff --git a/scaffolding/compiler/language_query.tower b/scaffolding/compiler/language_query.tower
-index 17a680f2d71146da60046a5cc20837d0327dca5e..08edefa375805b517c6a7dc99a4d27f58332ae35 100644
---- a/scaffolding/compiler/language_query.tower
-+++ b/scaffolding/compiler/language_query.tower
-@@ -232,12 +232,10 @@ fn language_leaf(q: CompletionQuery*, leaf: void*, candidate: LanguageCandidate*
-             value = null;
-         } else if candidate.grammar {
-             format_grammar_preview(&formatted, subject, null);
-+        } else if sem_is(subject, "TowerExpression") || sem_is(subject, "TowerComma") || sem_is(subject, "TowerNullAccess") {
-+            format_dependent_summary(&formatted, subject, null);
-         } else {
--            if sem_is(subject, "TowerExpression") || sem_is(subject, "TowerComma") || sem_is(subject, "TowerNullAccess") {
--                format_dependent_summary(&formatted, subject, null);
--            } else {
--                format_summary(&formatted, subject, null, null, null);
--            }
-+            format_summary(&formatted, subject, null, null, null);
-         }
-     }
-     if q.count != 0 {
-diff --git a/scaffolding/compiler/semantic_attributes.tower b/scaffolding/compiler/semantic_attributes.tower
-index 07f2a91e4ec8279b663e647c121b37f8e3079bcd..08b01e7aba425f12977d3e1d2d748515192fef17 100644
---- a/scaffolding/compiler/semantic_attributes.tower
-+++ b/scaffolding/compiler/semantic_attributes.tower
-@@ -264,7 +264,7 @@ fn sem_implicit_boundary(c: SemanticContext*, node: void*): bool {
-     var left = sem_member(parent, "left");
-     var right = sem_member(parent, "right");
-     if left == null && right == null { return true; }
--    return right == child && sem_equal(sem_surface_operator(c, parent, left), "=");
-+    return right == child && sem_surface_operator(c, parent, left) == "=";
- }
- 
- fn sem_implicit_integer(type: FoundationType*): bool {
-diff --git a/scaffolding/compiler/semantic_call_inference.tower b/scaffolding/compiler/semantic_call_inference.tower
-index 59c383c6aedc50148be6f00bfb95dd8be291e591..a3728e23efb556832b2d80c170c6f9c9fd006705 100644
---- a/scaffolding/compiler/semantic_call_inference.tower
-+++ b/scaffolding/compiler/semantic_call_inference.tower
-@@ -92,7 +92,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
-     }
-     if sem_is(annotation, "TowerExpression") {
-         var left = sem_member(annotation, "left");
--        if left != null && sem_equal(sem_surface_operator(c, annotation, left), "*") {
-+        if left != null && sem_surface_operator(c, annotation, left) == "*" {
-             var tail = sem_tokens(c, sem_member(annotation, "right"));
-             if !sem_ok(c) { return; }
-             var count: u32 = 1;
-@@ -140,11 +140,11 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
-         // queries still execute/check the substituted parameter at the call.
-         if definition == null {
-             var callable = sem_resolve(c, c.templates, name, sem_identifier(c, name));
--            if callable != null && sem_equal(sem_tokens(c, sem_member(callable, "type")), "type") {
-+            if callable != null && sem_tokens(c, sem_member(callable, "type")) == "type" {
-                 definition = callable;
-             }
-         }
--        if definition == null && sem_equal(sem_identifier(c, name), "function") {
-+        if definition == null && sem_identifier(c, name) == "function" {
-             if actual.scalar != SFunction || actual.pointers != 0 { return; }
-             var arguments = sem_collect(c, arguments_node, sem_is(annotation, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
-             if !sem_ok(c) { return; }
-@@ -242,7 +242,7 @@ fn sem_infer_contextual(c: SemanticContext*, argument: void*): bool {
-     var text = sem_tokens(c, sem_surface_unwrap(argument));
-     if !sem_ok(c) { return default; }
-     // bool/string have intrinsic types; integer literals and null use peers.
--    return !sem_equal(text, "true") && !sem_equal(text, "false") && text[0] != b'"' && text[0] != b'\'';
-+    return text != "true" && text != "false" && text[0] != b'"' && text[0] != b'\'';
- }
- 
- // Bindings are ordinary FoundationType copies in query-local scratch. Serial
-@@ -334,7 +334,7 @@ fn sem_infer_types(c: SemanticContext*, definition: void*, use: void*, values: v
-             }
-             var parameter = sem_infer_parameter(&inference, annotation);
-             if parameter != maxof(usize) && bindings.data[parameter] == null &&
--            !sem_equal(sem_tokens(c, sem_surface_unwrap(argument)), "null") &&
-+            sem_tokens(c, sem_surface_unwrap(argument)) != "null" &&
-             !sem_is(sem_surface_unwrap(argument), "TowerStorageFill") {
-                 var value = sem_operand(c, argument, null);
-                 if sem_ok(c) {
-diff --git a/scaffolding/compiler/semantic_constructor_work.tower b/scaffolding/compiler/semantic_constructor_work.tower
-index 3fbd190bce301713d62247c4ab3d361c7a7acba6..2576da2ba9f6cf55086ced2ff56bac77db1777f6 100644
---- a/scaffolding/compiler/semantic_constructor_work.tower
-+++ b/scaffolding/compiler/semantic_constructor_work.tower
-@@ -34,7 +34,7 @@ fn sem_type_identity_call(c: SemanticContext*, node: void*): bool {
-     if !sem_ok(c) { return default; }
-     if sem_resolve(c, c.functions, name_node, name) != null
-         || sem_resolve(c, c.templates, name_node, name) != null { return false; }
--    return sem_resolve(c, c.type_functions, name_node, name) != null || sem_equal(name, "function");
-+    return sem_resolve(c, c.type_functions, name_node, name) != null || name == "function";
- }
- 
- // Value-position representation calls execute their ordinary operands. Type
-@@ -42,7 +42,7 @@ fn sem_type_identity_call(c: SemanticContext*, node: void*): bool {
- // or interning occurs while a body worker checks this operation.
- fn sem_type_construct_value(c: SemanticContext*, node: void*, name: u8*,
-     arguments: vector(void*)*): bool {
--    if sem_equal(name, "function") && sem_type_identity_call(c, node) {
-+    if name == "function" && sem_type_identity_call(c, node) {
-         var type = sem_constructor_prepared(c, node);
-         if type == null { sem_fail(c, node, "Function type value requires its type construction query"); }
-         else {
-@@ -54,10 +54,10 @@ fn sem_type_construct_value(c: SemanticContext*, node: void*, name: u8*,
-         return true;
-     }
-     if !sem_type_representation_name(name) { return false; }
--    var integer = sem_equal(name, "integer_type");
--    var floating = sem_equal(name, "float_type");
--    var pointer = sem_equal(name, "pointer_type");
--    var array = sem_equal(name, "array_type");
-+    var integer = name == "integer_type";
-+    var floating = name == "float_type";
-+    var pointer = name == "pointer_type";
-+    var array = name == "array_type";
-     if !integer && !floating && !pointer && !array {
-         var type = sem_type_primitive(c, node, name);
-         if sem_ok(c) {
-@@ -164,11 +164,11 @@ fn sem_type_query_binding(c: SemanticContext*, node: void*, value: void*): bool
-     if !sem_ok(c) { return default; }
-     // Array construction has its own element/count query and coordinated
-     // interning. Other Foundation representations need no user body to clone.
--    if sem_equal(name, "array_type") || sem_equal(name, "integer_type") || sem_equal(name, "float_type") { return true; }
-+    if name == "array_type" || name == "integer_type" || name == "float_type" { return true; }
-     if sem_type_representation_name(name) { return false; }
-     // Existing static signature spellings can still walk their type arguments
-     // directly. A same-named ordinary callee instead needs executed preparation.
--    return !sem_equal(name, "function") || !sem_type_identity_call(c, node)
-+    return name != "function" || !sem_type_identity_call(c, node)
-         || sem_resolve(c, c.type_functions, name_node, name) != null;
- }
- 
-@@ -194,7 +194,7 @@ fn sem_constructor_wrapper_definition(c: SemanticContext*, definition: void*): v
-     loop {
-         var result_type = sem_tokens(c, sem_member(definition, "type"));
-         if !sem_ok(c) { return null; }
--        if !sem_equal(result_type, "type")
-+        if result_type != "type"
-             || sem_has(seen, definition) { return null; }
-         if !sem_push_checked(c, seen, definition) { return null; }
-         var error: u8* = null;
-diff --git a/scaffolding/compiler/semantic_control.tower b/scaffolding/compiler/semantic_control.tower
-index a94fcb6234b0d144390a89545ef887b4f7f5952c..3c595234c62e4a9c21d7d95633914bf5624828c4 100644
---- a/scaffolding/compiler/semantic_control.tower
-+++ b/scaffolding/compiler/semantic_control.tower
-@@ -73,7 +73,7 @@ fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): voi
-                 sem_decode_identifier(name);
-                 sem_put(c, c.control_names, name, node);
-             } else {
--                if !c.program.test_mode && terminal != null && sem_equal(terminal.label.data, "TowerTest") { continue; }
-+                if !c.program.test_mode && terminal != null && terminal.label.data == "TowerTest" { continue; }
-                 var i: usize = 0;
-                 var count = sem_child_count(node);
-                 loop {
 diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
-index 7dbe3cfcc90182fcb25b04f354719ce8499f3924..d155dcda86bdd18285286e2480c138fe6aed31ba 100644
+index d155dcda86bdd18285286e2480c138fe6aed31ba..8ccca4435af8d1d4b43ee0ec68ffad6512e4ba42 100644
 --- a/scaffolding/compiler/semantic_declarations.tower
 +++ b/scaffolding/compiler/semantic_declarations.tower
-@@ -281,7 +281,7 @@ fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usiz
-     } else {
-         if !sem_is(node, "TowerExpression") { return null; }
-         base = sem_member(node, "left");
--        if base == null || !sem_equal(sem_surface_operator(c, node, base), "*") { return null; }
-+        if base == null || sem_surface_operator(c, node, base) != "*" { return null; }
-         var tail = sem_tokens(c, sem_member(node, "right"));
-         if !sem_ok(c) { return default; }
-         for(var i: usize = 0; tail[i] != 0; i++) {
-@@ -316,7 +316,7 @@ fn sem_declaration_builtin_projection(c: SemanticContext*, node: void*, builtin:
- fn sem_declaration_operator(c: SemanticContext*, node: void*): bool {
-     if !sem_is(node, "TowerExpression") || sem_member(node, "condition") != null || sem_member(node, "right") == null { return false; }
-     var left = sem_member(node, "left");
--    if left == null { return sem_equal(sem_surface_operator(c, node, null), "-"); }
-+    if left == null { return sem_surface_operator(c, node, null) == "-"; }
-     return sem_operator_text_function(sem_surface_operator(c, node, left)) != null;
- }
- 
-@@ -346,7 +346,7 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
-         var left = sem_declaration_location(c, sem_member(node, "left"), waiting, layout, depth + 1);
-         if *waiting != 0 || *layout != null { return null; }
-         var operation = sem_surface_operator(c, node, sem_member(node, "left"));
--        if (left == null || left.scalar != SStruct || left.pointers != 0) && sem_equal(operation, "*") {
-+        if (left == null || left.scalar != SStruct || left.pointers != 0) && operation == "*" {
-             // `2.0 * v` calls T_scalar_multiply(2.0, v).
-             var vector = sem_declaration_location(c, sem_member(node, "right"), waiting, layout, depth + 1);
-             if vector == null { return null; }
-@@ -361,7 +361,7 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
+@@ -361,7 +361,8 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
          }
          if left == null { return null; }
          var suffix = sem_operator_text_function(operation);
--        var equality = sem_equal(operation, "==") || sem_equal(operation, "!=");
-+        var equality = operation == "==" || operation == "!=";
+-        var equality = operation == "==" || operation == "!=";
++        // Equality and ordering take no _scalar form and produce bool.
++        var equality = operation == "==" || operation == "!=" || suffix == "compare";
          // The right operand selects T_op or T_op_scalar. When its type is not
          // projected yet, wait for both, so either is ready for checking.
          var right = sem_member(node, "right");
-@@ -376,7 +376,7 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
-             }
-         }
-         var result: FoundationType* = null;
--        for (var pass: usize = 0; pass < 2; pass++) {
-+        for (var pass: usize = 0 .. 2) {
-             if pass == 0 && scalar || pass == 1 && same { continue; }
-             var function = sem_operator_lookup(c, node, left, pass == 0 ? suffix : sem_cat(c, suffix, "_scalar"));
-             if !sem_ok(c) { return null; }
-@@ -406,9 +406,9 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
-     }
-     if sem_is(node, "TowerExpression") && sem_member(node, "left") == null {
-         var operation = sem_surface_operator(c, node, null);
--        if sem_equal(operation, "*") || sem_equal(operation, "&") {
-+        if operation == "*" || operation == "&" {
-             operand = sem_member(node, "right");
--            address = sem_equal(operation, "&");
-+            address = operation == "&";
-         }
-     }
-     if operand != null {
-@@ -656,7 +656,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
-         }
-         if !type && sem_is(node, "TowerExpression")
-             && sem_is(sem_surface_unwrap(sem_member(node, "right")), "TowerInitializer")
--            && sem_equal(sem_surface_operator(c, node, sem_member(node, "left")), "=") {
-+            && sem_surface_operator(c, node, sem_member(node, "left")) == "=" {
-             // Inferred declarations may contain a reset expression. Its target
-             // supplies the initializer type, so discover the field/layout read
-             // before admitting that declaration to a pinned worker.
-@@ -926,7 +926,7 @@ fn sem_declaration_place(c: SemanticContext*, node: void*, depth: usize): bool {
-     }
-     if sem_is(node, "TowerExpression") && sem_member(node, "left") == null {
-         var operation = sem_surface_operator(c, node, null);
--        if sem_equal(operation, "*") || sem_equal(operation, "&") {
-+        if operation == "*" || operation == "&" {
-             return sem_declaration_place(c, sem_member(node, "right"), depth + 1);
-         }
-     }
-@@ -994,7 +994,7 @@ fn sem_declaration_projectable(c: SemanticContext*, node: void*, depth: usize):
-     }
-     if sem_is(node, "TowerExpression") && sem_member(node, "left") == null {
-         var operation = sem_surface_operator(c, node, null);
--        if sem_equal(operation, "*") || sem_equal(operation, "&") {
-+        if operation == "*" || operation == "&" {
-             return sem_declaration_projectable(c, sem_member(node, "right"), depth + 1);
-         }
-     }
-@@ -1136,7 +1136,7 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
-             var name_node = sem_member(node, "name");
-             var name = sem_identifier(c, name_node);
-             if !sem_ok(c) { return default; }
--            if sem_type_representation_name(name) && !sem_equal(name, "array_type") {
-+            if sem_type_representation_name(name) && name != "array_type" {
-                 // Scalar representations and pointer wrappers create only
-                 // private type descriptions. Both array spellings require a
-                 // prepared receipt; only publication uses the shared interner.
-@@ -1145,13 +1145,13 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
-                     sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
-                 if !sem_ok(c) { return false; }
-                 foreach(var argument in arguments) {
--                    if !sem_equal(name, "pointer_type") && !sem_type_value_simple(c, argument)
-+                    if name != "pointer_type" && !sem_type_value_simple(c, argument)
-                         && sem_type_value_prepared(c, argument) == null { return false; }
--                    sem_declaration_scan_push(c, &pending, argument, sem_equal(name, "pointer_type"));
-+                    sem_declaration_scan_push(c, &pending, argument, name == "pointer_type");
-                 }
-                 continue;
-             }
--            if sem_equal(name, "function") && sem_resolve(c, c.type_functions, name_node, name) == null {
-+            if name == "function" && sem_resolve(c, c.type_functions, name_node, name) == null {
-                 // Function signatures already use private staged entities and
-                 // publish type observations after join. Recurse by type role;
-                 // a user constructor with this name still needs preparation.
-@@ -1731,7 +1731,7 @@ fn sem_type_query_add(c: SemanticContext*, node: void*, parent: SemanticDeclarat
-     var prior = sem_declaration_state_result(c, node);
-     if prior == null { return null; }
-     if prior.query == 0 { prior.construction_identity = identity; }
--    if sem_array_syntax(node) || sem_equal(sem_identifier(c, sem_member(node, "name")), "array_type") {
-+    if sem_array_syntax(node) || sem_identifier(c, sem_member(node, "name")) == "array_type" {
-         return sem_array_type_add(c, node, parent);
-     }
-     return sem_constructor_add(c, node, parent);
-diff --git a/scaffolding/compiler/semantic_definitions.tower b/scaffolding/compiler/semantic_definitions.tower
-index c204a3532411336754b20d289fdedde01e69c612..2f65385a596ab78403615095ca90f1e85bc83f45 100644
---- a/scaffolding/compiler/semantic_definitions.tower
-+++ b/scaffolding/compiler/semantic_definitions.tower
-@@ -187,38 +187,38 @@ fn semantic_builtin_type_argument(kind: u32, index: usize): bool {
- }
- 
- export fn semantic_builtin_kind(name: u8*): u32 {
--    if sem_equal(name, "type_value") { return KTypeReference; }
--    if sem_equal(name, "label") {
-+    if name == "type_value" { return KTypeReference; }
-+    if name == "label" {
-         return KLabel;
-     }
--    if sem_equal(name, "jump") {
-+    if name == "jump" {
-         return KJump;
-     }
--    if sem_equal(name, "trap") {
-+    if name == "trap" {
-         return KTrap;
-     }
--    if sem_equal(name, "print") {
-+    if name == "print" {
-         return KPrint;
-     }
--    if sem_equal(name, "alloc") {
-+    if name == "alloc" {
-         return KAllocate;
-     }
--    if sem_equal(name, "realloc") {
-+    if name == "realloc" {
-         return KReallocate;
-     }
--    if sem_equal(name, "free") {
-+    if name == "free" {
-         return KFree;
-     }
--    if sem_equal(name, "copy") {
-+    if name == "copy" {
-         return KCopy;
-     }
--    if sem_equal(name, "fill") {
-+    if name == "fill" {
-         return KFill;
-     }
--    if sem_equal(name, "convert") {
-+    if name == "convert" {
-         return KConvert;
-     }
--    if sem_equal(name, "bits") {
-+    if name == "bits" {
-         return KBits;
-     }
-     return 0;
 diff --git a/scaffolding/compiler/semantic_expressions.tower b/scaffolding/compiler/semantic_expressions.tower
-index 76f91dae36f2af0ca229f2e95a6f74142ab69d26..2f5773dacd0dc6277b72b5cd1d0ce4417036c719 100644
+index 2f5773dacd0dc6277b72b5cd1d0ce4417036c719..3de405be296b03fa69fb674dcbba62f9a749b194 100644
 --- a/scaffolding/compiler/semantic_expressions.tower
 +++ b/scaffolding/compiler/semantic_expressions.tower
-@@ -407,22 +407,22 @@ fn sem_surface_nullable_impl(c: SemanticContext*, n: void*, expected_type: Found
- // One operator classification is shared by binary and compound syntax.
- // Compound assignment strips '=' and uses this same operation/type contract.
- fn sem_surface_code(operation: u8*): u32 {
--    if sem_equal(operation, "&&") {
-+    if operation == "&&" {
-         return SurfaceAnd;
+@@ -492,7 +492,8 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*,
+     var suffix = sem_operator_function(op);
+     if suffix == null || type.scalar != SStruct || type.pointers != 0 { return false; }
+     var equality = op == OEq || op == ONe;
+-    if !equality && sem_operator_scalar_right(c, right) { suffix = sem_cat(c, suffix, "_scalar"); }
++    var ordering = op >= OLt && op <= OGe;
++    if !equality && !ordering && sem_operator_scalar_right(c, right) { suffix = sem_cat(c, suffix, "_scalar"); }
+     if !sem_ok(c) { return false; }
+     *wanted = sem_operator_name(c, type, suffix);
+     var function = sem_operator_lookup(c, n, type, suffix);
+@@ -508,13 +509,17 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*,
+     if !sem_ok(c) { return true; }
+     var value = sem_get(n);
+     var call: void* = n;
+-    if equality {
++    if equality || ordering {
+         call = sem_control_node(c, n, KCall);
+         if call == null { return true; }
+-        if signature.type.pointers != 0 || signature.type.scalar != SBool {
++        if equality && (signature.type.pointers != 0 || signature.type.scalar != SBool) {
+             sem_fail(c, n, sem_cat(c, "An equality operator function returns bool; '", sem_cat(c, name, "' does not")));
+             return true;
+         }
++        if ordering && (signature.type.pointers != 0 || !semantic_signed(&signature.type) || semantic_enum(&signature.type)) {
++            sem_fail(c, n, sem_cat(c, "A compare function returns a signed integer, negative, zero or positive; '", sem_cat(c, name, "' does not")));
++            return true;
++        }
+     } else {
+         value.kind = KCall;
+         value.left = null;
+@@ -531,6 +536,13 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*,
+         value.right = sem_control_literal(c, n, 1);
+         sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
      }
--    if sem_equal(operation, "||") {
-+    if operation == "||" {
-         return SurfaceOr;
-     }
--    if sem_equal(operation, "??") {
-+    if operation == "??" {
-         return SurfaceCoalesce;
-     }
--    if sem_equal(operation, "<<") {
-+    if operation == "<<" {
-         return SurfaceShiftLeft;
-     }
--    if sem_equal(operation, ">>") {
-+    if operation == ">>" {
-         return SurfaceShiftRight;
-     }
--    if sem_equal(operation, ">>>") {
-+    if operation == ">>>" {
-         return SurfaceShiftUnsigned;
-     }
-     for(var code: u32 = 0; code <= OGe; code++) {
-@@ -438,8 +438,8 @@ fn sem_surface_compound(op: u8*): bool {
-     if length < 2 || op[length -1] != 61 {
-         return false;
-     }
--    return !sem_equal(op, "==") && !sem_equal(op, "!=")
--    && !sem_equal(op, "<=") && !sem_equal(op, ">=");
-+    return op != "==" && op != "!="
-+    && op != "<=" && op != ">=";
- }
- 
- fn sem_text_literal(c: SemanticContext*, n: void*): bool {
-@@ -459,18 +459,25 @@ fn sem_text_comparison(c: SemanticContext*, n: void*, left: void*, right: void*,
-     var first = sem_operand(c, left_text ? right : left, null);
-     if !sem_ok(c) || !semantic_type_equal(&sem_get(first).type, text) { return false; }
-     var second = sem_operand(c, left_text ? left : right, text);
--    var call = sem_control_node(c, n, KCall);
--    var value = sem_node_result(c, n, KBinary);
--    if !sem_ok(c) || call == null || value == null { return false; }
-+    // `a == "x"` is the call itself; `a != "x"` compares it with false, as
-+    // `!` does.
-+    var call: void* = n;
-+    if op == ONe { call = sem_control_node(c, n, KCall); }
-+    else if sem_node_result(c, n, KCall) == null { return false; }
-+    if !sem_ok(c) || call == null { return false; }
-     var invoked = sem_get(call);
-     invoked.binding = callee;
-     sem_query_input(c, callee, convert(u32, SemanticQuery.Declaration));
-     sem_set_type(&invoked.type, sem_type_new(c, SBool, 0, null));
-     if !sem_push_checked(c, &invoked.items, left_text ? second : first) || !sem_push_checked(c, &invoked.items, left_text ? first : second) { return false; }
--    value.op = op;
--    value.left = call;
--    value.right = sem_control_literal(c, n, 1);
--    sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
-+    if op == ONe {
-+        var value = sem_node_result(c, n, KBinary);
-+        if value == null { return false; }
-+        value.op = OEq;
-+        value.left = sem_control_literal(c, n, 0);
-+        value.right = call;
++    // `a < b` is `T_compare(a, b) < 0`, and likewise for <=, > and >=.
++    if ordering {
++        value.op = op;
++        value.left = call;
++        value.right = sem_surface_constant(c, n, &signature.type, 0);
 +        sem_set_type(&value.type, sem_type_new(c, SBool, 0, null));
 +    }
-     return sem_ok(c);
+     return true;
  }
  
-@@ -764,7 +771,7 @@ fn sem_surface_place(c: SemanticContext*, n: void*): void* {
-     n = sem_surface_unwrap(n);
-     var value: void* = null;
-     var dereference = sem_is(n, "TowerExpression") && sem_member(n, "left") == null
--    && sem_member(n, "right") != null && sem_equal(sem_tokens(c, sem_child(n, 0)), "*");
-+    && sem_member(n, "right") != null && sem_tokens(c, sem_child(n, 0)) == "*";
-     if sem_is(n, "CoreLocation") {
-         value = sem_location(c, n, 0);
-     } else { if dereference {
-@@ -890,7 +897,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-         return sem_surface_expected(c, n, expected_type);
-     }
-     var op = sem_surface_operator(c, n, left);
--    if sem_equal(op, ",") {
-+    if op == "," {
-         var value = sem_node_result(c, n, SurfaceComma);
-         if value == null { return default; }
-         value.left = sem_surface_discard(c, left);
-@@ -904,8 +911,8 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-         return n;
-     }
-     var postfix = left != null;
--    var increment = sem_equal(op, "++");
--    var decrement = sem_equal(op, "--");
-+    var increment = op == "++";
-+    var decrement = op == "--";
-     var modify = increment;
-     if decrement {
-         modify = true;
-@@ -942,8 +949,8 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-             sem_fail(c, n, "A pointer type spelling cannot be used as a value");
-             return n;
-         }
--        var address = sem_equal(op, "&");
--        var load = sem_equal(op, "*");
-+        var address = op == "&";
-+        var load = op == "*";
-         var indirect = address;
-         if load {
-             indirect = true;
-@@ -984,7 +991,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-             }
-             return sem_surface_expected(c, n, expected_type);
-         }
--        var negate = sem_equal(op, "!");
-+        var negate = op == "!";
-         var input = expected_type;
-         if negate {
-             input = sem_type_new(c, SBool, 0, null);
-@@ -994,7 +1001,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-         // The signed minimum's positive magnitude needs unsigned storage while
-         // checking the literal. Negation itself remains an ordinary operation;
-         // neither this path nor the literal reader evaluates the unary minus.
--        if sem_equal(op, "-") {
-+        if op == "-" {
-             var type = input ?? sem_type_new(c, SI32, 0, null);
-             if !sem_ok(c) { return default; }
-             if semantic_signed(type) && !semantic_enum(type) {
-@@ -1032,12 +1039,12 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-         if !sem_ok(c) {
-             return n;
-         }
--        if sem_equal(op, "-") && sem_get(operand).type.scalar == SStruct && sem_get(operand).type.pointers == 0 {
-+        if op == "-" && sem_get(operand).type.scalar == SStruct && sem_get(operand).type.pointers == 0 {
-             sem_operator_negate(c, n, operand);
-             return sem_surface_expected(c, n, expected_type);
-         }
--        if semantic_float(&sem_get(operand).type) && (sem_equal(op, "-") || sem_equal(op, "+")) {
--            if sem_equal(op, "+") { return sem_surface_expected(c, operand, expected_type); }
-+        if semantic_float(&sem_get(operand).type) && (op == "-" || op == "+") {
-+            if op == "+" { return sem_surface_expected(c, operand, expected_type); }
-             var type = &sem_get(operand).type;
-             var storage = sem_type_new(c, type.scalar == SF32 ? SU32 : SU64, 0, null);
-             if !sem_ok(c) { return default; }
-@@ -1063,7 +1070,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-         if !negate {
-             sem_surface_integer(c, operand);
-         }
--        if sem_equal(op, "+") {
-+        if op == "+" {
-             return sem_surface_expected(c, operand, expected_type);
-         }
-         var value = sem_node_result(c, n, KBinary);
-@@ -1076,7 +1083,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-         if negate {
-             value.op = OEq;
-         }
--        if sem_equal(op, "~") {
-+        if op == "~" {
-             value.op = OXor;
-             sem_get(value.left).bits = semantic_mask(&value.type);
-         }
-@@ -1087,8 +1094,8 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-         sem_fail(c, n, "A pointer type spelling cannot be used as a value");
-         return n;
-     }
--    var logical_and = sem_equal(op, "&&");
--    var logical_or = sem_equal(op, "||");
-+    var logical_and = op == "&&";
-+    var logical_or = op == "||";
-     var logical = logical_and;
-     if logical_or {
-         logical = true;
-@@ -1108,7 +1115,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-         return sem_surface_expected(c, n, expected_type);
-     }
-     var length = sem_length(op);
--    var assignment = sem_equal(op, "=");
-+    var assignment = op == "=";
-     var compound = sem_surface_compound(op);
-     var assign = assignment;
-     if compound {
-@@ -1120,9 +1127,9 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-         operation = sem_text(c, op, count);
-         if !sem_ok(c) { return default; }
-     }
--    var shift_left = sem_equal(operation, "<<");
--    var shift_right = sem_equal(operation, ">>");
--    var shift_unsigned = sem_equal(operation, ">>>");
-+    var shift_left = operation == "<<";
-+    var shift_right = operation == ">>";
-+    var shift_unsigned = operation == ">>>";
-     var shift = shift_left;
-     if shift_right {
-         shift = true;
-@@ -1130,7 +1137,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-     if shift_unsigned {
-         shift = true;
-     }
--    var threeway = sem_equal(operation, "<=>");
-+    var threeway = operation == "<=>";
-     var code = sem_surface_code(operation);
-     var returned = sem_member(n, "result");
-     if !assign && code == SurfaceCoalesce && returned != null {
-@@ -1157,7 +1164,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
-     if !assign && code == SurfaceCoalesce {
-         var value = sem_node_result(c, n, SurfaceCoalesce);
-         if value == null { return default; }
--        var infer = sem_equal(sem_tokens(c, left), "null") && expected_type == null;
-+        var infer = sem_tokens(c, left) == "null" && expected_type == null;
-         if !sem_ok(c) { return default; }
-         var input = expected_type;
-         if infer {
-diff --git a/scaffolding/compiler/semantic_generic_info.tower b/scaffolding/compiler/semantic_generic_info.tower
-index 544b847c1f0899b30d5a308da9dbf6cb137c8330..a0d42019bcd1a5489884143cf2cc05894b3c92f4 100644
---- a/scaffolding/compiler/semantic_generic_info.tower
-+++ b/scaffolding/compiler/semantic_generic_info.tower
-@@ -162,7 +162,7 @@ fn generic_info_type(a: GenericAnalysis*, meaning: GenericInfo*): void {
-     if !a.resolve_types || a.binding {
-         return;
-     }
--    if sem_equal(sem_tokens(a.context, annotation), "type") {
-+    if sem_tokens(a.context, annotation) == "type" {
-         return;
-     }
-     meaning.resolved = generic_resolved_type(a, annotation);
-@@ -374,7 +374,7 @@ export fn sem_generic_inspect(c: SemanticContext*, resolve_types: bool, truncate
-     for(; i < c.template_nodes.length && c.program.resource.error == WorkBudgetError.None; i++) {
-         var definition = c.template_nodes.data[i];
-         a.definition = definition;
--        a.constructor = sem_equal(sem_tokens(c, sem_member(definition, "type")), "type");
-+        a.constructor = sem_tokens(c, sem_member(definition, "type")) == "type";
-         if !sem_ok(c) { return default; }
-         var kind = GenericInfoKind.Function;
-         if a.constructor {
-diff --git a/scaffolding/compiler/semantic_generic_values.tower b/scaffolding/compiler/semantic_generic_values.tower
-index 00884c418d30d42edb60088c8078f9efea14a6b6..532bcdde7c053c2fea91779f504f7ab5af46de72 100644
---- a/scaffolding/compiler/semantic_generic_values.tower
-+++ b/scaffolding/compiler/semantic_generic_values.tower
-@@ -587,7 +587,7 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
-         var right = sem_member(node, "right");
-         if left != null && right != null {
-             var op = sem_surface_operator(a.context, node, left);
--            var assignment = sem_equal(op, "=") || sem_surface_compound(op);
-+            var assignment = op == "=" || sem_surface_compound(op);
-             var kind = GenericInfoKind.Binary;
-             if assignment {
-                 kind = GenericInfoKind.Assignment;
-@@ -601,7 +601,7 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
-         } else if sem_child_count(node) != 1 {
-             info = generic_info_add(a, node, node, GenericInfoKind.Value);
-             if info == null { return; }
--            if left == null && right != null && sem_equal(sem_surface_operator(a.context, node, null), "*") {
-+            if left == null && right != null && sem_surface_operator(a.context, node, null) == "*" {
-                 info.kind = GenericInfoKind.Load;
-                 generic_element(a, node, info, generic_info(right, a.component), next);
-             }
-diff --git a/scaffolding/compiler/semantic_source_bindings.tower b/scaffolding/compiler/semantic_source_bindings.tower
-index 23caa430b7a598bd14e160556365f95e5d808483..6209549f95adbf6dc1d0bfac812c4ce4cf15c661 100644
---- a/scaffolding/compiler/semantic_source_bindings.tower
-+++ b/scaffolding/compiler/semantic_source_bindings.tower
-@@ -146,10 +146,10 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
-         var right = sem_member(node, "right");
-         if left != null || right != null {
-             var operation = sem_surface_operator(c, node, left);
--            if sem_equal(operation, "++") || sem_equal(operation, "--")
--                || left == null && sem_equal(operation, "&") {
-+            if operation == "++" || operation == "--"
-+                || left == null && operation == "&" {
-                 sem_source_write(c, job, left ?? right);
--            } else if left != null && (sem_equal(operation, "=") || sem_surface_compound(operation)) {
-+            } else if left != null && (operation == "=" || sem_surface_compound(operation)) {
-                 sem_source_write(c, job, left);
-             }
-         }
-diff --git a/scaffolding/compiler/semantic_statements.tower b/scaffolding/compiler/semantic_statements.tower
-index 6ab94c945a90c79777b501f5fbcb545055fcb04b..a197cde933a909e0a635a07bb693fefb6769e01d 100644
---- a/scaffolding/compiler/semantic_statements.tower
-+++ b/scaffolding/compiler/semantic_statements.tower
-@@ -702,7 +702,7 @@ fn sem_assignment_target(c: SemanticContext*, n: void*): void* {
-     if !sem_ok(c) { return null; }
-     var expected_type = sem_type_copy(c, &sem_get(value.target).type);
-     if !sem_ok(c) { return default; }
--    if sem_equal(sem_tokens(c, sem_child(target, 0)), "*") {
-+    if sem_tokens(c, sem_child(target, 0)) == "*" {
-         var destination = sem_node_result(c, target, KLoad);
-         if destination == null { return default; }
-         destination.value = value.target;
-@@ -781,7 +781,7 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
-         return FlowNext;
-     }
-     var kind: u8* = sem_label(n);
--    if sem_equal(kind, "CoreDeclare") {
-+    if kind == "CoreDeclare" {
-         if !sem_declaration_bind(c, n) { return FlowNext; }
-         if c.current == c.program.root && !sem_get(n).global && c.declaration_subjects == null
-             && c.entity_stage == null && c.query_reads == null {
-@@ -790,20 +790,20 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
-         }
-         if !sem_declaration_type(c, n) { return FlowNext; }
-         sem_declaration_finish(c, n);
--    } else if sem_equal(kind, "CoreAssign") {
-+    } else if kind == "CoreAssign" {
-         if sem_assignment_target(c, n) != null && sem_ok(c) { return sem_assignment_value(c, n, null); }
-         return FlowNext;
--    } else if sem_equal(kind, "CoreCallStatement") {
-+    } else if kind == "CoreCallStatement" {
-         return sem_call_statement(c, n, null);
--    } else if sem_equal(kind, "CoreReturn") {
-+    } else if kind == "CoreReturn" {
-         return sem_return_statement(c, n, null);
-     } else if sem_function_syntax(n) {
-         sem_fail(c, n, "Functions must be declared at top level");
--    } else if sem_equal(kind, "CoreStruct") {
-+    } else if kind == "CoreStruct" {
-         sem_fail(c, n, "Struct types must be declared at top level");
--    } else if sem_equal(kind, "CoreBlock") {
-+    } else if kind == "CoreBlock" {
-         return sem_block(c, n, depth);
--    } else if sem_equal(kind, "CoreIf") {
-+    } else if kind == "CoreIf" {
-         if !sem_if_begin(c, n) {
-             return FlowNext;
-         }
-@@ -814,7 +814,7 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
-             no = sem_block(c, value.otherwise, depth);
-         }
-         return sem_if_finish(c, n, yes, no);
--    } else if sem_equal(kind, "CoreLoop") {
-+    } else if kind == "CoreLoop" {
-         var value: FoundationNode* = sem_node_result(c, n, KLoop);
-         if value == null { return default; }
-         var step99 = sem_member(n, "body");
-@@ -823,10 +823,10 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
-         var flow: u32 = sem_block(c, value.body, depth);
-         c.loops--;
-         return sem_loop_finish(flow);
--    } else if sem_equal(kind, "CoreBreak") || sem_equal(kind, "CoreContinue") {
-+    } else if kind == "CoreBreak" || kind == "CoreContinue" {
-         var op: u32 = 16;
-         var result: u32 = 4;
--        if sem_equal(kind, "CoreBreak") {
-+        if kind == "CoreBreak" {
-             op = 15;
-             result = 2;
-         }
-@@ -915,7 +915,7 @@ fn sem_select_tests(c: SemanticContext*): void {
-             var head = sem_member(node, "head");
-             var spelling = sem_token_text(c, head);
-             if !sem_ok(c) { return; }
--            if !sem_equal(spelling, "test()") || !sem_is(sem_member(node, "body"), "CoreBlock") {
-+            if spelling != "test()" || !sem_is(sem_member(node, "body"), "CoreBlock") {
-                 sem_fail(c, node, "Expected test() followed by a block");
-                 return;
-             }
-diff --git a/scaffolding/compiler/semantic_support.tower b/scaffolding/compiler/semantic_support.tower
-index 6f6cdb4d7cf794b8676c1b87baf8adecff67154e..52ad44c84ad6c2b9b15632cbd4b5236955e5c7fc 100644
---- a/scaffolding/compiler/semantic_support.tower
-+++ b/scaffolding/compiler/semantic_support.tower
-@@ -434,7 +434,7 @@ export fn sem_name(n: FoundationNode*): u8* {
- 
- // Both expression normalization and backend declarations recognize this foreign ABI.
- export fn semantic_indexed_compute_key_declaration(node: FoundationNode*): bool {
--    return node != null && node.external && sem_equal(sem_name(node), "webgpu_indexed_compute_key");
-+    return node != null && node.external && sem_name(node) == "webgpu_indexed_compute_key";
- }
- 
- fn sem_set_name(c: SemanticContext*, n: FoundationNode*, name: u8*): bool {
-@@ -640,14 +640,14 @@ fn sem_literal(c: SemanticContext*, n: void*): bool {
-         if right == null || sem_member(n, "left") != null {
-             return false;
-         }
--        if !sem_equal(sem_token_text(c, sem_child(n, 0)), "-") {
-+        if sem_token_text(c, sem_child(n, 0)) != "-" {
-             return false;
-         }
-         return sem_literal(c, right);
-     }
-     var text = sem_token_text(c, n);
-     if text == null { return false; }
--    var step3 = sem_equal(text, "true") || sem_equal(text, "false") || sem_equal(text, "null") || text[0] == b'\'' || text[0] == b'"' || text[0] == b'-' || text[0] >= b'0' && text[0] <= b'9';
-+    var step3 = text == "true" || text == "false" || text == "null" || text[0] == b'\'' || text[0] == b'"' || text[0] == b'-' || text[0] >= b'0' && text[0] <= b'9';
-     return step3 || sem_byte_literal_text(text);
- }
- 
-diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
-index ec4219298f0053c649ff0596d112193d42a2d761..cf6a70b18d5635c91ea1112d04d94a1d2d34e1ef 100644
---- a/scaffolding/compiler/semantic_syntax_values.tower
-+++ b/scaffolding/compiler/semantic_syntax_values.tower
-@@ -172,7 +172,7 @@ fn sem_syntax_test(c: SemanticContext*, node: void*, expected_type: FoundationTy
-     var value = sem_operand(c, sem_member(node, "tested"), null);
-     if !sem_ok(c) || value == null { return null; }
-     var source = &sem_get(value).type;
--    if source.scalar != SSyntax || source.pointers != 0 || !sem_equal(sem_identifier(c, sem_member(node, "kind")), "syntax") {
-+    if source.scalar != SSyntax || source.pointers != 0 || sem_identifier(c, sem_member(node, "kind")) != "syntax" {
-         sem_fail(c, node, "'is' tests a syntax handle against a syntax type such as syntax(Rule)");
-         return null;
-     }
-@@ -407,18 +407,18 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
- }
- 
- fn sem_syntax_property_name(name: u8*): SyntaxProperty {
--    if sem_equal(name, "static_type") { return SyntaxProperty.StaticType; }
--    if sem_equal(name, "layout_type") { return SyntaxProperty.LayoutType; }
--    if sem_equal(name, "size") { return SyntaxProperty.Size; }
--    if sem_equal(name, "alignment") { return SyntaxProperty.Alignment; }
--    if sem_equal(name, "is_array") { return SyntaxProperty.IsArray; }
--    if sem_equal(name, "extent") { return SyntaxProperty.Extent; }
--    if sem_equal(name, "source_start") { return SyntaxProperty.SourceStart; }
--    if sem_equal(name, "source_end") { return SyntaxProperty.SourceEnd; }
--    if sem_equal(name, "child_count") { return SyntaxProperty.ChildCount; }
--    if sem_equal(name, "text") { return SyntaxProperty.Text; }
--    if sem_equal(name, "name") { return SyntaxProperty.Name; }
--    if sem_equal(name, "rule") { return SyntaxProperty.Rule; }
-+    if name == "static_type" { return SyntaxProperty.StaticType; }
-+    if name == "layout_type" { return SyntaxProperty.LayoutType; }
-+    if name == "size" { return SyntaxProperty.Size; }
-+    if name == "alignment" { return SyntaxProperty.Alignment; }
-+    if name == "is_array" { return SyntaxProperty.IsArray; }
-+    if name == "extent" { return SyntaxProperty.Extent; }
-+    if name == "source_start" { return SyntaxProperty.SourceStart; }
-+    if name == "source_end" { return SyntaxProperty.SourceEnd; }
-+    if name == "child_count" { return SyntaxProperty.ChildCount; }
-+    if name == "text" { return SyntaxProperty.Text; }
-+    if name == "name" { return SyntaxProperty.Name; }
-+    if name == "rule" { return SyntaxProperty.Rule; }
-     return SyntaxProperty.Invalid;
- }
- 
-diff --git a/scaffolding/compiler/semantic_type_values.tower b/scaffolding/compiler/semantic_type_values.tower
-index bc18c44a922e409e9ddd2af36213eeee130d3e69..e2e28eb0681421c81a3aea7661789ab6b8cdf01b 100644
---- a/scaffolding/compiler/semantic_type_values.tower
-+++ b/scaffolding/compiler/semantic_type_values.tower
-@@ -95,11 +95,11 @@ fn sem_type_value_arguments(c: SemanticContext*, result: SemanticDeclaration*):
-     if definition == null {
-         var name = sem_identifier(c, sem_member(node, "name"));
-         if !sem_ok(c) { return default; }
--        var arity: usize = sem_equal(name, "integer_type") ? IntegerTypeConstructorArity
--            : sem_equal(name, "float_type") ? FloatTypeConstructorArity : 0;
-+        var arity: usize = name == "integer_type" ? IntegerTypeConstructorArity
-+            : name == "float_type" ? FloatTypeConstructorArity : 0;
-         if arguments.length != arity
--            && !(sem_equal(name, "integer_type") && arguments.length == IntegerPolicyConstructorArity)
--            && !(sem_equal(name, "float_type") && arguments.length == FloatPolicyConstructorArity) { return 0; }
-+            && !(name == "integer_type" && arguments.length == IntegerPolicyConstructorArity)
-+            && !(name == "float_type" && arguments.length == FloatPolicyConstructorArity) { return 0; }
-         foreach(var argument in arguments) {
-             var waiting = sem_type_value_request(c, argument, result, null);
-             if !sem_ok(c) || waiting != 0 { return waiting; }
-diff --git a/scaffolding/compiler/semantic_types.tower b/scaffolding/compiler/semantic_types.tower
-index bf595e16cb905849df81ba1a734d3f4d36a04e42..a233f21afa81ac18c876edaed953a22eceb7e530 100644
---- a/scaffolding/compiler/semantic_types.tower
-+++ b/scaffolding/compiler/semantic_types.tower
-@@ -37,7 +37,7 @@ fn sem_type_binding(c: SemanticContext*, n: void*): bool {
-     if value != null { return value.kind == KType && value.global; }
-     if c.current != c.program.root { return false; }
-     return sem_is(n, "CoreDeclare") && sem_member(n, "type") != null
--        && sem_equal(sem_identifier(c, sem_member(n, "type")), "type");
-+        && sem_identifier(c, sem_member(n, "type")) == "type";
- }
- 
- fn sem_type_binding_header(c: SemanticContext*, n: void*): void {
-@@ -50,16 +50,16 @@ fn sem_type_binding_header(c: SemanticContext*, n: void*): void {
-     value.type.scalar = InvalidTypeScalar;
-     value.type.pointer_bytes = c.program.pointer_bytes;
-     if !sem_set_name(c, value, sem_output_name(c, n, name)) { return; }
--    if sem_equal(name, "type") || !sem_define(c, c.types, n, name) {
-+    if name == "type" || !sem_define(c, c.types, n, name) {
-         sem_fail(c, n, sem_cat(c, "Duplicate type binding '", sem_cat(c, name, "'")));
-     }
-     if !sem_push_checked(c, &c.program.types, n) { return; }
- }
- 
- fn sem_type_representation_name(name: u8*): bool {
--    return sem_equal(name, "integer_type") || sem_equal(name, "float_type")
--        || sem_equal(name, "boolean_type") || sem_equal(name, "empty_type") || sem_equal(name, "address_type")
--        || sem_equal(name, "syntax") || sem_equal(name, "pointer_type") || sem_equal(name, "array_type") || sem_equal(name, "type_type");
-+    return name == "integer_type" || name == "float_type"
-+        || name == "boolean_type" || name == "empty_type" || name == "address_type"
-+        || name == "syntax" || name == "pointer_type" || name == "array_type" || name == "type_type";
- }
- 
- fn sem_apply_binary_policy(c: SemanticContext*, type: FoundationType*, policy: void*, floating: bool): void {
-@@ -73,13 +73,13 @@ fn sem_apply_binary_policy(c: SemanticContext*, type: FoundationType*, policy: v
- }
- 
- fn sem_type_primitive(c: SemanticContext*, n: void*, name: u8*): FoundationType* {
--    if sem_equal(name, "syntax") { return sem_syntax_type(c, n); }
--    var integer = sem_equal(name, "integer_type");
--    var floating = sem_equal(name, "float_type");
--    var boolean = sem_equal(name, "boolean_type");
--    var empty = sem_equal(name, "empty_type");
--    var address = sem_equal(name, "address_type");
--    var metatype = sem_equal(name, "type_type");
-+    if name == "syntax" { return sem_syntax_type(c, n); }
-+    var integer = name == "integer_type";
-+    var floating = name == "float_type";
-+    var boolean = name == "boolean_type";
-+    var empty = name == "empty_type";
-+    var address = name == "address_type";
-+    var metatype = name == "type_type";
-     if !integer && !floating && !boolean && !empty && !address && !metatype { return null; }
-     var arguments = sem_collect(c, sem_member(n, "args"), sem_is(n, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
-     if !sem_ok(c) { return default; }
-@@ -528,8 +528,8 @@ fn sem_type_call(c: SemanticContext*, n: void*): FoundationType* {
-     if !sem_ok(c) { return default; }
-     var primitive = sem_type_primitive(c, n, name);
-     if primitive != null { return primitive; }
--    if sem_equal(name, "pointer_type") || sem_equal(name, "array_type") {
--        var pointer = sem_equal(name, "pointer_type");
-+    if name == "pointer_type" || name == "array_type" {
-+        var pointer = name == "pointer_type";
-         var args = sem_collect(c, sem_member(n, "args"), sem_is(n, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
-         if !sem_ok(c) { return default; }
-         var arity: usize = pointer ? 1 : ArrayTypeConstructorArity;
-@@ -548,7 +548,7 @@ fn sem_type_call(c: SemanticContext*, n: void*): FoundationType* {
-         return sem_ok(c) ? (sem_array_intern(c, type, length, n) ?? type) : type;
-     }
-     var definition: void* = sem_resolve(c, c.type_functions, step1, name);
--    if definition == null && sem_equal(name, "function") && sem_type_identity_call(c, n) {
-+    if definition == null && name == "function" && sem_type_identity_call(c, n) {
-         var arguments = sem_collect(c, sem_member(n, "args"), sem_is(n, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
-         if !sem_ok(c) { return default; }
-         if arguments.length == 0 {
-@@ -776,7 +776,7 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
-         var present = left != null;
-         if present {
-             var op = sem_surface_operator(c, n, left);
--            if sem_equal(op, "*") {
-+            if op == "*" {
-                 var tail = sem_tokens(c, sem_member(n, "right"));
-                 if !sem_ok(c) { return default; }
-                 var count: u32 = 1;
-@@ -873,7 +873,7 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
-         var step85 = sem_get(bound);
-         return &step85.type;
-     }
--    if sem_equal(text, "type") {
-+    if text == "type" {
-         return sem_type_new(c, SType, 0, null);
-     }
-     var found: void* = sem_resolve(c, c.types, n, text);
-@@ -892,7 +892,7 @@ fn sem_type_header(c: SemanticContext*, n: void*, name: u8*): void {
-         if !sem_ok(c) { return; }
-     }
-     if !sem_set_name(c, t, sem_output_name(c, n, name)) { return; }
--    var step12 = name[0] == 0 || sem_equal(name, "type");
-+    var step12 = name[0] == 0 || name == "type";
-     if !step12 {
-         var step16 = sem_owned(c.types, sem_owner(c, n), name);
-         if step16 == null {
 diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index d2d4d467ce1ddc34aeb5e9ba033597b7613c33fe..6fc25ceed5288e27a65f9701014be230776e47b8 100644
+index 6fc25ceed5288e27a65f9701014be230776e47b8..015b0dc22ec05b723e00ed56df7396ee3233f916 100644
 --- a/scaffolding/compiler/semantic_values.tower
 +++ b/scaffolding/compiler/semantic_values.tower
-@@ -35,7 +35,7 @@ fn sem_location_base(c: SemanticContext*, n: void*, depth: u32): void* {
-         return sem_location(c, n, depth);
-     }
-     if sem_is(n, "TowerExpression") && sem_member(n, "left") == null
--    && sem_member(n, "right") != null && sem_equal(sem_tokens(c, sem_child(n, 0)), "*") {
-+    && sem_member(n, "right") != null && sem_tokens(c, sem_child(n, 0)) == "*" {
-         return sem_surface_place(c, n);
-     }
-     return sem_operand(c, n, null);
-@@ -301,7 +301,7 @@ fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
-     if sem_is(node, "CoreExpressionType") || sem_is(node, "CoreType") || sem_is(node, "CorePointerArgument") { return true; }
-     if sem_is(node, "TowerExpression") {
-         var left = sem_member(node, "left");
--        if left == null || !sem_equal(sem_surface_operator(c, node, left), "*") { return false; }
-+        if left == null || sem_surface_operator(c, node, left) != "*" { return false; }
-         var tail = sem_tokens(c, sem_member(node, "right"));
-         for (var i: usize = 0; tail[i] != 0; i++) { if tail[i] != 42 { return false; } }
-         return true;
-@@ -319,7 +319,7 @@ fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
-         // Before its signature publishes, an explicitly type-returning function
-         // can already register the ordinary type-construction dependency.
-         var function = sem_resolve(c, c.functions, callee, name) ?? sem_resolve(c, c.templates, callee, name);
--        return function != null && sem_equal(sem_tokens(c, sem_member(function, "type")), "type");
-+        return function != null && sem_tokens(c, sem_member(function, "type")) == "type";
-     }
-     if !sem_is(node, "CoreLocation") { return false; }
-     var binding = sem_value_binding(c, node);
-@@ -328,7 +328,7 @@ fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
-     var bound = generic_lookup(c.generics, node, node);
-     if bound != null { return sem_get(bound).kind == KType; }
-     var name = sem_identifier(c, node);
--    return sem_equal(name, "type") || sem_resolve(c, c.types, node, name) != null;
-+    return name == "type" || sem_resolve(c, c.types, node, name) != null;
- }
- 
- fn sem_layout_input(c: SemanticContext*, n: void*, type_input: bool*): void* {
-@@ -365,8 +365,8 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
-     var field = sem_member(n, "property");
-     var name = sem_identifier(c, field);
-     if !sem_ok(c) { return n; }
--    var size = sem_equal(name, "size");
--    if size || sem_equal(name, "alignment") {
-+    var size = name == "size";
-+    if size || name == "alignment" {
-         // Canonical layout operands keep the type until layout publication.
-         var value = sem_node_result(c, n, size ? KSizeOf : KAlignOf);
-         if value == null { return null; }
-@@ -377,8 +377,8 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
-     var is_array = type.pointers == 0 && type.scalar == SArray;
-     // The range of an integer type on the selected target, as a value of that
-     // type. A signed minimum is the two's complement bit pattern of the width.
--    var max = sem_equal(name, "max");
--    if max || sem_equal(name, "min") {
-+    var max = name == "max";
-+    if max || name == "min" {
-         if !semantic_integer(type) || type.record != null {
-             var spelled = sem_type_name(c, type);
-             var reason = type.record != null ? " is an enum; its members, not a range, are its values" : " is not an integer type";
-@@ -394,8 +394,8 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
-         value.constant = true;
-         return sem_surface_expected(c, n, expected_type);
-     }
--    var extent = sem_equal(name, "extent");
--    if !extent && !sem_equal(name, "is_array") {
-+    var extent = name == "extent";
-+    if !extent && name != "is_array" {
-         sem_fail(c, field, sem_cat(c, "Unknown type_layout property '", sem_cat(c, name, "'")));
-         return n;
-     }
-@@ -634,15 +634,15 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
-             return n;
-         }
-         value.constant = true;
--        if sem_equal(text, "true") || sem_equal(text, "false") {
-+        if text == "true" || text == "false" {
-             var step55 = sem_type_new(c, SBool, 0, null);
-             if !sem_ok(c) { return default; }
-             sem_set_type(&value.type, step55);
--            var step56 = sem_equal(text, "true");
-+            var step56 = text == "true";
-             var step57 = convert(u64, step56);
-             value.bits = step57;
-         } else {
--            if sem_equal(text, "null") {
-+            if text == "null" {
-                 if expected_type != null {
-                     sem_set_type(&value.type, expected_type);
-                 } else {
-@@ -1391,12 +1391,12 @@ fn sem_operator_function(op: u32): u8* {
- // The same names for an operator's spelling, as declaration checking reads
- // it from syntax.
- fn sem_operator_text_function(operation: u8*): u8* {
--    if sem_equal(operation, "+") { return "add"; }
--    if sem_equal(operation, "-") { return "subtract"; }
--    if sem_equal(operation, "*") { return "multiply"; }
--    if sem_equal(operation, "/") { return "divide"; }
--    if sem_equal(operation, "%") { return "remainder"; }
--    if sem_equal(operation, "==") || sem_equal(operation, "!=") { return "equal"; }
-+    if operation == "+" { return "add"; }
-+    if operation == "-" { return "subtract"; }
-+    if operation == "*" { return "multiply"; }
-+    if operation == "/" { return "divide"; }
-+    if operation == "%" { return "remainder"; }
-+    if operation == "==" || operation == "!=" { return "equal"; }
+@@ -1385,6 +1385,7 @@ fn sem_operator_function(op: u32): u8* {
+     if op == ODiv { return "divide"; }
+     if op == ORem { return "remainder"; }
+     if op == OEq || op == ONe { return "equal"; }
++    if op >= OLt && op <= OGe { return "compare"; }
      return null;
  }
  
-@@ -1420,8 +1420,8 @@ fn sem_lane_count(c: SemanticContext*, record: void*): usize {
-     var first = &sem_get(fields.data[0]).type;
-     if first.pointers != 0 || first.scalar == SStruct || first.scalar == SArray { return 0; }
-     var position = sem_name(sem_get(fields.data[0]));
--    var colors = sem_equal(position, "r");
--    if !colors && !sem_equal(position, "x") { return 0; }
-+    var colors = position == "r";
-+    if !colors && position != "x" { return 0; }
-     var names = colors ? "rgba" : "xyzw";
-     for (var i = 0 .. fields.length) {
-         var field = sem_get(fields.data[i]);
-@@ -1435,7 +1435,7 @@ fn sem_lane_count(c: SemanticContext*, record: void*): usize {
- fn sem_lane_index(letter: u8): usize {
-     var positions: u8* = "xyzw";
-     var colors: u8* = "rgba";
--    for (var i: usize = 0; i < 4; i++) {
-+    for (var i: usize = 0 .. 4) {
-         if letter == positions[i] || letter == colors[i] { return i; }
-     }
-     return 4;
-@@ -1652,19 +1652,19 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
-         n = sem_child(n, 0);
-     }
-     var kind: u8* = sem_label(n);
--    if sem_equal(kind, "CoreOperand") || sem_equal(kind, "CoreAddress") || sem_equal(kind, "CoreLoad") {
-+    if kind == "CoreOperand" || kind == "CoreAddress" || kind == "CoreLoad" {
-         return sem_operand(c, n, expected_type);
-     }
-     if n == null {
-         sem_fail(c, n, "Missing expression");
-         return null;
-     }
--    if sem_equal(kind, "CoreCall") {
-+    if kind == "CoreCall" {
-         if sem_call(c, n) == null {
-             return null;
-         }
-     } else {
--        if sem_equal(kind, "CoreBinary") {
-+        if kind == "CoreBinary" {
-             if !sem_shape(c, n, "left") || !sem_shape(c, n, "op") || !sem_shape(c, n, "right") {
-                 return null;
-             }
+@@ -1397,6 +1398,7 @@ fn sem_operator_text_function(operation: u8*): u8* {
+     if operation == "/" { return "divide"; }
+     if operation == "%" { return "remainder"; }
+     if operation == "==" || operation == "!=" { return "equal"; }
++    if operation == "<" || operation == "<=" || operation == ">" || operation == ">=" { return "compare"; }
+     return null;
+ }
+ 
+diff --git a/scaffolding/library/range.tower b/scaffolding/library/range.tower
+index f5087cd66c731466f415648b97749eaeac2202f4..b1b7954a12934beb01aae3daf277c871fdf4a874 100644
+--- a/scaffolding/library/range.tower
++++ b/scaffolding/library/range.tower
+@@ -3,8 +3,9 @@ import tower;
+ // A half-open range of values: first, first + 1, ... up to but not including
+ // end. It is an ordinary value, so it can be stored, passed and returned, and
+ // `foreach (var i in &r)` visits its values once each. Any type with `<` and
+-// `+= 1` works, including every integer and floating type. Iteration copies
+-// each value into its own state, so the range itself never changes.
++// `+ 1` works, including every integer and floating type, and a struct T
++// that declares T_compare and T_add_scalar. Iteration copies each value into
++// its own state, so the range itself never changes.
+ fn range(T: type): type {
+     struct Result { first: T; end: T; }
+     return Result;
+@@ -31,7 +32,7 @@ fn range_iterate_begin(T: type, source: range(T)*, state: range_iteration(T)*):
+ fn range_iterate_next(T: type, source: range(T)*, state: range_iteration(T)*): bool {
+     if !(state.next < source.end) { return false; }
+     state.current = state.next;
+-    state.next += 1;
++    state.next = state.next + 1;
+     return true;
+ }
+ 
+diff --git a/scaffolding/tests/operator_inputs/compare_bool.tower b/scaffolding/tests/operator_inputs/compare_bool.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf273fac7e0ca6346a375a2a36eb9afcac5584b4
+--- /dev/null
++++ b/scaffolding/tests/operator_inputs/compare_bool.tower
+@@ -0,0 +1,7 @@
++import tower;
++
++print(123);
++struct Day { number: i32; }
++fn Day_compare(left: Day, right: Day): bool { return left.number < right.number; }
++var a: Day = {number: 1};
++var early = a < a;
+diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
+index f387bc363f6b6b9b13007533771a8f967c6e2a5f..0097dc5ff01cb5014924162ab13bdfe4fcc0c234 100644
+--- a/scaffolding/tests/operator_inputs/rejections_test.tower
++++ b/scaffolding/tests/operator_inputs/rejections_test.tower
+@@ -72,6 +72,8 @@ test() {
+     expect_rejection("operator_inputs/lanes_duplicate", "A swizzle destination writes each lane once; 'yy' repeats one");
+     expect_rejection("operator_inputs/lanes_range", "Lane 'z' is outside Cell, which has two lanes");
+     expect_rejection("operator_inputs/negate_missing", "Unary minus requires a numeric operand; to define it for Cell, declare a function 'Cell_negate'");
++    // Ordering a struct needs a compare function with a signed result.
++    expect_rejection("operator_inputs/compare_bool", "A compare function returns a signed integer, negative, zero or positive; 'Day_compare' does not");
+     // Every name of a multiple selection must exist in the imported module.
+     expect_rejection("operator_inputs/selection_missing", "No declaration in imported module named range_lenght");
+     // A whole array is copied, never compared or printed as one value.
+diff --git a/scaffolding/tests/user_ranges.expected b/scaffolding/tests/user_ranges.expected
+new file mode 100644
+index 0000000000000000000000000000000000000000..28ab9416eeea1582b99305b7877a2a233cc1d7e9
+--- /dev/null
++++ b/scaffolding/tests/user_ranges.expected
+@@ -0,0 +1,11 @@
++true
++false
++true
++true
++1
++2
++3
++4
++3
++4
++5
+diff --git a/scaffolding/tests/user_ranges.tower b/scaffolding/tests/user_ranges.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..7761455e5379939c8bc9ac1179300bfb372cd928
+--- /dev/null
++++ b/scaffolding/tests/user_ranges.tower
+@@ -0,0 +1,21 @@
++import tower;
++import .library.range;
++
++// A struct orders its values with T_compare, which returns a negative, zero
++// or positive integer as C's strcmp and Rust's cmp do: `a < b` is
++// `T_compare(a, b) < 0`. With T_add_scalar for `+ 1`, the type joins the
++// generic range in library/range.tower.
++struct Day { number: i32; }
++fn Day_compare(left: Day, right: Day): i32 { return left.number - right.number; }
++fn Day_add_scalar(day: Day, count: i32): Day { return {number: day.number + count}; }
++
++var monday: Day = {number: 1};
++var friday: Day = {number: 5};
++print(monday < friday);
++print(monday >= friday);
++print(friday > monday);
++print(friday <= friday);
++var week = range_of(Day, monday, friday);
++foreach (var &day in &week) { print(day.number); }
++var numbers = range_of(i32, 3, 6);
++foreach (var n in &numbers) { print(n); }

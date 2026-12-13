@@ -1,0 +1,7 @@
+import tower;
+
+print(123);
+struct Day { number: i32; }
+fn Day_compare(left: Day, right: Day): bool { return left.number < right.number; }
+var a: Day = {number: 1};
+var early = a < a;

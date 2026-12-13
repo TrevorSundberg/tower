@@ -361,7 +361,8 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
         }
         if left == null { return null; }
         var suffix = sem_operator_text_function(operation);
-        var equality = operation == "==" || operation == "!=";
+        // Equality and ordering take no _scalar form and produce bool.
+        var equality = operation == "==" || operation == "!=" || suffix == "compare";
         // The right operand selects T_op or T_op_scalar. When its type is not
         // projected yet, wait for both, so either is ready for checking.
         var right = sem_member(node, "right");

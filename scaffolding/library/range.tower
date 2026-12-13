@@ -3,8 +3,9 @@ import tower;
 // A half-open range of values: first, first + 1, ... up to but not including
 // end. It is an ordinary value, so it can be stored, passed and returned, and
 // `foreach (var i in &r)` visits its values once each. Any type with `<` and
-// `+= 1` works, including every integer and floating type. Iteration copies
-// each value into its own state, so the range itself never changes.
+// `+ 1` works, including every integer and floating type, and a struct T
+// that declares T_compare and T_add_scalar. Iteration copies each value into
+// its own state, so the range itself never changes.
 fn range(T: type): type {
     struct Result { first: T; end: T; }
     return Result;
@@ -31,7 +32,7 @@ fn range_iterate_begin(T: type, source: range(T)*, state: range_iteration(T)*): 
 fn range_iterate_next(T: type, source: range(T)*, state: range_iteration(T)*): bool {
     if !(state.next < source.end) { return false; }
     state.current = state.next;
-    state.next += 1;
+    state.next = state.next + 1;
     return true;
 }
 
