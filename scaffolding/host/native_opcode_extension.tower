@@ -278,10 +278,13 @@ fn native_returning_phi(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize,
     var slot = native_join_slot(c,&c.joined_values,c.joins_unordered,id);
     if slot == c.joined_values.length { return false; }
     var binding = c.joined_values.data[slot];
-    if binding.previous_control != guard || binding.entry != c.refused_from || binding.inserted
+    if binding.entry != c.refused_from || binding.inserted
         || binding.producer != 0 || binding.direct_source != 0 || binding.other_source != 0
         || binding.guard != s.history.rows.data[id-1].control { return false; }
-    return native_resolve_join(s,c,&binding) && binding.guard == 0 && binding.producer == binding.previous;
+    if !native_resolve_join(s,c,&binding) { return false; }
+    if binding.guard == 0 { return binding.previous_control == guard && binding.producer == binding.previous; }
+    return binding.has_retained_arm && binding.guard == guard && binding.producer != 0
+        && opcode_precedes(&s.history,binding.producer,guard);
 }
 
 fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*): bool {
@@ -852,9 +855,10 @@ fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
                         && literal.count == 0 && literal.control == 0 && !literal.dormant;
                 }
                 redirected=slot<c.joined_values.length && c.joined_values.data[slot].inserted
+                    && c.joined_values.data[slot].guard > run.base
+                    && c.joined_values.data[slot].guard <= run.base+run.rows.length
                     && join.previous!=0 && (immutable_previous || opcode_position(h,join.previous)<fork)
                     && join.previous_control!=0 && opcode_position(h,join.previous_control)<=fork
-                    && (h.rows.data[join.occurrence-1].control==c.repair.cursor || c.joined_values.data[slot].previous_control==c.repair.cursor)
                     && (h.rows.data[join.occurrence-1].operation==NativeIncomingValue ||
                         tower_native_entries_v1()[h.rows.data[join.occurrence-1].detail].tag==convert(u32,NativeOpcode.JoinPhi)+1)
                     && join.direct_source==0 && join.other_source==0;

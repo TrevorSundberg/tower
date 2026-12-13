@@ -223498,3 +223498,56 @@ The original refused every sequence. These serial measurements include
 oracle execution. Evidence and private Tower drivers are under
 `build/typed-repair/nested-exit-e4d6`. Longer mixed edits and unoptimized
 growth from an empty stack lifetime remain open.
+
+### Restoring a loop when its enclosing arm closes again
+
+On bf8ccc184 the optimized digest passed the three-input grid but
+refused 5,690 of 65,536 four-input sequences on both x86-64 and Wasm.
+In packaged Chromium, A, AB, A, ABC left LLVM on the previous revision
+with 65 where ordinary execution, Graph and Fast gave 132. The original
+branch was no longer the only possible predecessor. The guard inserted
+on the first growth could also reach that phi.
+
+Use the candidate's live incoming edge to validate reentry, with the
+selected definition preceding the guard. When shortening, distinguish
+the live operand from a saved pair of control and producer that can
+retire together. Resolve the restored input before an enclosing branch
+retires the join. Ordinary live joins still resolve after guards settle.
+An intermediate version hung at short seed 6 step 495. A debugger found
+the same use linked twice after wakeup. Retirement had already detached
+the edge. Publishing the restored dormant operand now leaves it detached
+until the next activation. The new subscription check fails immediately
+on that intermediate version. The first cycle fails on bf8ccc184.
+
+Another intermediate version refused 187 of 100,000 short proposals.
+The Tower reduction of seed 63 step 15 kept the refusal after replacing
+every byte with A and reducing the lengths to 9, 13, 9, 5, 0. A zero
+override on the incoming edge means the original predecessor is live.
+Compare that predecessor with the restored exit. The regression failed
+before this check with "Missing restored loop join". Both targets passed
+after it. The local qualification of the intermediate tree hit its 889 s
+cutoff with 168 browser successes. It was never committed. Retained the
+checkpoints in qual-bf8c-checkpoints.log and kept the distinct compiler
+first-edit checks. The new edits share the existing digest fixture.
+
+The Linux bootstrap linked the same frozen optimized guest and ordinary
+oracle objects on both targets. Each passed all 6,859 triples, 65,536
+quartets and the fixed 66 proposals, including preview, discard, undo
+and repeat checks. Unoptimized triple logs were byte-identical to the
+baseline, including 1,026 refusals. Optimized splice logs matched across
+targets for 100,000 short, 24,000 long and 2,304 buffer-limit proposals.
+The longer x86-64 runs covered 1,200,000 and 120,000 proposals. No
+optimized proposal was refused. All previews and accepted outputs matched
+the ordinary oracle. Generators advance from the last accepted input, so
+the same seed can take different paths after a fix.
+
+Five alternating serial samples on CPU 31 included the fresh checks.
+For 204,800 LF edits, restores and repeats, median wall/CPU seconds
+were 0.41/0.41 both before and after. Peak RSS was 1,768–1,832
+and 1,712–1,928 KiB. Both counted 2,662,413 guest dispatches, 136,534
+change ranges and 38,536 bytes retained. For 2,048 full 1, 9, 6 trials
+median wall/CPU was 1.18/1.18 and 1.19/1.19 s, peak RSS 1,696–1,852
+and 1,724–1,856 KiB. Sample variation precludes a speedup claim.
+See `build/typed-repair/nested-exit-e4d6` for verified-bench.time,
+the private reduction, frozen inputs and logs. Unoptimized crossings
+between empty and nonempty input remain open.

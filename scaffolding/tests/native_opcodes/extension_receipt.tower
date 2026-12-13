@@ -38,6 +38,24 @@ fn compare(owner: NativeGuestSession*, input: u8*): void {
 
 struct PrintEdit { input: u8*; offset: usize; removed: usize; added: usize; }
 
+// Dormant joins keep their operand for restoration. Only a live join
+// subscribes to it, exactly once, even after repeated retirement.
+fn check_digest_subscriptions(s: NativeOpcodeSession*): void {
+    var h = &s.history;
+    foreach (var &join in &s.joined_values) {
+        var row = &h.rows.data[join.occurrence-1];
+        var edge = convert(usize,row.first);
+        var link = convert(usize,*opcode_user_head(h,opcode_edge_operand(h,edge)));
+        var found = false;
+        for (var n: usize = 0; link != 0; n++) {
+            check(n < h.edges.length && link <= h.edges.length, "Invalid digest subscription chain");
+            if link == edge+1 { found = true; }
+            link = convert(usize,h.edges.data[link-1].next);
+        }
+        check(found != row.dormant, "Wrong digest join subscription after retirement");
+    }
+}
+
 // Each history discards its second proposal and ends with a no-op.
 fn check_digest_edits(first: u8*, edits: u8**, count: usize): void {
     var owner = tw_native_open();
@@ -110,6 +128,7 @@ fn check_digest_edits(first: u8*, edits: u8**, count: usize): void {
                 "Repeated digest dispatched or highlighted output");
         }
         check(tw_native_accept(owner, revision), "Cannot publish the selected digest predecessor");
+        check_digest_subscriptions(&owner.run);
         compare_output(owner);
         base = revision;
     }
@@ -120,8 +139,22 @@ fn check_digest_joins(first: u8*, middle: u8*, end: u8*): void {
     check_digest_edits(first, &edits[0], countof(edits));
 }
 
+fn check_digest_cycle(first: u8*, second: u8*, third: u8*, fourth: u8*): void {
+    var edits: u8*[8] = {second, third, third, fourth, third, second, first, first};
+    check_digest_edits(first, &edits[0], countof(edits));
+}
+
 // Exercise both the unrolled loop and its short-input bypass on each target.
 fn check_bulk_hash(owner: NativeGuestSession*): void {
+    // Reopen a loop added after recording, retire a restored join and
+    // shorten a loop while its enclosing arm reopens.
+    check_digest_cycle("A", "AB", "A", "ABC");
+    check_digest_cycle("AB", "BBBBBBBBB", "C", "ABCDEFGH");
+    check_digest_cycle("123456789", "123456789abcd", "AB", "ABCDE");
+    // Return to the original exit, then take an earlier one before EOF.
+    var restore_exit: u8*[10] = {"AAAAAAAAAAAAA", "AAAAAAAAA", "AAAAAAAAA", "AAAAA", "",
+        "AAAAA", "AAAAAAAAA", "AAAAAAAAAAAAA", "AAAAAAAAA", "AAAAAAAAA"};
+    check_digest_edits("AAAAAAAAA", &restore_exit[0], countof(restore_exit));
     check_digest_joins("", "AB", "C");
     check_digest_joins("", "AB", "ABCDEF");
     check_digest_joins("", "BBBBBB", "CC");
