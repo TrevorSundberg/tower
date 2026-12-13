@@ -551,7 +551,7 @@ comments: FormatComment*, comment_count: usize, ordered: bool): void {
         i++;
     }
     format_newline(f, false);
-    work_vector_dispose(&tokens);
+    tokens.dispose();
 }
 
 export fn format_source(result: FormatResult*, roots: void**, count: usize, source: u8*, length: usize,

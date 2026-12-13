@@ -38,7 +38,7 @@ fn lr_state_initial(state: LRState*, memory: WorkArena*): void {
 }
 
 fn lr_state_vectors_dispose(state: LRState*): void {
-    if state.actions_owned { work_vector_dispose(&state.actions); }
+    if state.actions_owned { state.actions.dispose(); }
 }
 
 struct LRStates {
@@ -59,8 +59,8 @@ struct LRShiftIndex {
 }
 
 fn lr_shift_index_dispose(index: LRShiftIndex*): void {
-    work_vector_dispose(&index.heads);
-    work_vector_dispose(&index.next);
+    index.heads.dispose();
+    index.next.dispose();
 }
 
 fn lr_shift_index_result(index: LRShiftIndex*, analysis: LRAnalysis*, state: LRState*): WorkBudgetError {
@@ -69,7 +69,7 @@ fn lr_shift_index_result(index: LRShiftIndex*, analysis: LRAnalysis*, state: LRS
     var steps: usize = 1;
     for(var count = state.symbols.length; count != 0; count /= 2) { steps++; }
     if state.symbols.length <= steps { return WorkBudgetError.None; }
-    for(var i: usize = 1; i < state.symbols.length; i++) {
+    for (var i: usize = 1 .. state.symbols.length) {
         var left = &analysis.symbols[state.symbols.data[i - 1]];
         var right = &analysis.symbols[state.symbols.data[i]];
         // A contained terminal can belong to several transitions. Keep the

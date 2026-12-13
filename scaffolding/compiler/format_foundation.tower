@@ -322,24 +322,22 @@ fn format_type(f: FormatEngine*, t: FoundationType*): void {
         format_text(f, f.source_names ? "[" : ", ");
         format_unsigned(f, convert(u64, a.length));
         format_text(f, f.source_names ? "]" : ")");
+    } else if format_record(t) {
+        var record = format_foundation(f, t.record);
+        format_semantic_name(f, t.record, &record.name);
     } else {
-        if format_record(t) {
-            var record = format_foundation(f, t.record);
-            format_semantic_name(f, t.record, &record.name);
+        if t.denied_arithmetic != 0 && (t.scalar == SF32 || t.scalar == SF64) {
+            format_text(f, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ");
+            format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
+            format_text(f, ")");
         } else {
-            if t.denied_arithmetic != 0 && (t.scalar == SF32 || t.scalar == SF64) {
-                format_text(f, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ");
+            if t.denied_arithmetic != 0 && semantic_integer(t) {
+                format_text(f, "integer_type(");
+                format_unsigned(f, convert(u64, semantic_width(t)));
+                format_text(f, semantic_signed(t) ? ", 1, " : ", 0, ");
                 format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
                 format_text(f, ")");
-            } else {
-                if t.denied_arithmetic != 0 && semantic_integer(t) {
-                    format_text(f, "integer_type(");
-                    format_unsigned(f, convert(u64, semantic_width(t)));
-                    format_text(f, semantic_signed(t) ? ", 1, " : ", 0, ");
-                    format_unsigned(f, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
-                    format_text(f, ")");
-                } else { format_text(f, f.source_names ? semantic_scalar_name(t.scalar) : type_primitive_spelling(t.scalar)); }
-            }
+            } else { format_text(f, f.source_names ? semantic_scalar_name(t.scalar) : type_primitive_spelling(t.scalar)); }
         }
     }
     format_repeat(f, 42, convert(usize, t.pointers));
@@ -668,10 +666,8 @@ fn format_block_body(f: FormatEngine*, entity: void*): void {
 fn format_function_header(f: FormatEngine*, entity: void*, n: FoundationNode*): void {
     if n.external {
         format_text(f, "extern ");
-    } else {
-        if n.exported {
-            format_text(f, "export ");
-        }
+    } else if n.exported {
+        format_text(f, "export ");
     }
     format_text(f, "fn ");
     format_semantic_name(f, entity, &n.name);

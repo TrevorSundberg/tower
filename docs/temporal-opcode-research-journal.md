@@ -222136,3 +222136,20 @@ the unadopted sources only by one `vector_init(usize)` call becoming a zero
 fill. Comments are unchanged in every file. All interpreter fixtures, 42
 rejections, the syntax messages and fixture_diagnostics pass with the
 adopted compiler.
+
+### Adopting published forms in parser files
+
+Implemented on 2026-12-13, as the third batch of plan step 6. The tool ran
+over the 18 files of the parser_core unit that no other worker changed in
+the last week (automaton, lexer_table, regex_*, lr_*, syntax_lexer,
+syntax_source, syntax_scan, syntax_replacements, parser_nodes,
+foundation_nodes and format_foundation/source):
+
+- 101 method calls;
+- 8 `else if`;
+- 3 range `for` loops;
+- one `countof`.
+
+Evidence: the parser_core unit's Foundation, 127,393 lines with generated
+names normalized and sorted, is identical before and after. Comments are
+unchanged.

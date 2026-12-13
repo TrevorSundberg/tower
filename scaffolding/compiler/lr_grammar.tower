@@ -140,7 +140,7 @@ fn lr_grammar_name_add(value: LRGrammar*, name: u8*, index: usize*): bool {
     if entry == null { return false; }
     *entry = {text: lr_grammar_text(value, name), hash: hash, ..default};
     var ok = entry.text != null;
-    ok &&= lr_grammar_ok(value, work_vector_push_result(&value.names, value.budget, entry));
+    ok &&= lr_grammar_ok(value, value.names.push_result(value.budget, entry));
     if !ok {
         return false;
     }
@@ -248,13 +248,13 @@ export fn lr_grammar_destroy(value: LRGrammar*): void {
     }
     value.references--;
     if value.references != 0 { return; }
-    work_vector_dispose(&value.names);
-    work_vector_dispose(&value.buckets);
+    value.names.dispose();
+    value.buckets.dispose();
     work_buffer_dispose(&value.rule_storage);
     work_buffer_dispose(&value.rule_metadata_storage);
-    work_vector_dispose(&value.symbols);
-    work_vector_dispose(&value.symbol_metadata);
-    work_vector_dispose(&value.unresolved);
+    value.symbols.dispose();
+    value.symbol_metadata.dispose();
+    value.unresolved.dispose();
     work_arena_dispose(&value.snapshots);
     var storage = value.storage;
     work_buffer_dispose(&storage);
@@ -280,11 +280,11 @@ fn lr_grammar_add_symbol(value: LRGrammar*, symbol: LRSymbol*, node: void*, capt
         metadata.capture = lr_grammar_text(value, capture);
         ok = metadata.capture != null;
     }
-    ok &&= lr_grammar_ok(value, work_vector_push_result(&value.symbol_metadata, value.budget, metadata));
+    ok &&= lr_grammar_ok(value, value.symbol_metadata.push_result(value.budget, metadata));
     if !ok {
         return false;
     }
-    return lr_grammar_ok(value, work_vector_push_result(&value.symbols, value.budget, *symbol));
+    return lr_grammar_ok(value, value.symbols.push_result(value.budget, *symbol));
 }
 
 fn lr_grammar_rules(value: LRGrammar*, root: void*, kind: void*): bool {
@@ -302,7 +302,7 @@ fn lr_grammar_rules(value: LRGrammar*, root: void*, kind: void*): bool {
     value.rule_metadata = bits(LRGrammarRule*, value.rule_metadata_storage.data);
     var size = count *2;
     size++;
-    var ok = lr_grammar_ok(value, work_vector_reserve_result(&value.buckets, value.budget, size));
+    var ok = lr_grammar_ok(value, value.buckets.reserve_result(value.budget, size));
     if !ok {
         return false;
     }
@@ -383,7 +383,7 @@ fn lr_grammar_symbols(value: LRGrammar*, reference_kind: void*, string_kind: voi
                     var pending: LRUnresolved;
                     pending.name = name;
                     pending.symbol = value.symbols.length;
-                    var ok = lr_grammar_ok(value, work_vector_push_result(&value.unresolved, value.budget, pending));
+                    var ok = lr_grammar_ok(value, value.unresolved.push_result(value.budget, pending));
                     if !ok {
                         return false;
                     }
@@ -460,7 +460,7 @@ export fn lr_grammar_create_result(root: void*, rule_kind: void*, reference_kind
     ok &&= lr_grammar_symbols(value, reference_kind, string_kind, range_kind);
     if ok {
         // Name lookup is finished. Runtime tables only need the ordered names.
-        work_vector_dispose(&value.buckets);
+        value.buckets.dispose();
         return value;
     }
     *error = value.resource_error == WorkBudgetError.None ? WorkBudgetError.Invalid : value.resource_error;
@@ -550,7 +550,7 @@ export fn lr_grammar_pending(value: LRGrammar*): usize {
 // Source-node addresses are construction-only. Keep numeric records when the
 // table's diagnostics/trace views still consume them; never rebuild native copies.
 export fn lr_grammar_detach(value: LRGrammar*): void {
-    work_vector_dispose(&value.unresolved);
+    value.unresolved.dispose();
     var index: usize = 0;
     for(; index != value.rule_metadata_storage.capacity / sizeof(LRGrammarRule); index++) {
         value.rule_metadata[index].node = null;
@@ -566,5 +566,5 @@ export fn lr_grammar_finish(value: LRGrammar*): void {
     lr_grammar_detach(value);
     work_buffer_dispose(&value.rule_storage);
     value.rules = null;
-    work_vector_dispose(&value.symbols);
+    value.symbols.dispose();
 }

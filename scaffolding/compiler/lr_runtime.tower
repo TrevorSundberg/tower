@@ -98,7 +98,7 @@ fn lr_action_insert(values: work_vector(LRAction)*, budget: WorkBudget*, value: 
 fn lr_row_collect(row: LRRow*, input: work_vector(LRAction)*, error: WorkBudgetError*): bool {
     if input.length == 0 { return true; }
     if input.length > maxof(usize) / sizeof(LRAction) { *error = WorkBudgetError.Invalid; return false; }
-    for(var i: usize = 1; i < input.length; i++) {
+    for (var i: usize = 1 .. input.length) {
         if !lr_action_less(&input.data[i - 1], &input.data[i]) {
             foreach(var &action in input) {
                 if !lr_action_insert(&row.actions, row.budget, action, error) { return false; }
@@ -106,7 +106,7 @@ fn lr_row_collect(row: LRRow*, input: work_vector(LRAction)*, error: WorkBudgetE
             return true;
         }
     }
-    *error = work_vector_reserve_result(&row.actions, row.budget, input.length);
+    *error = row.actions.reserve_result(row.budget, input.length);
     if *error != WorkBudgetError.None { return false; }
     copy(row.actions.data, input.data, input.length * sizeof(LRAction));
     row.actions.length = input.length;
@@ -123,8 +123,8 @@ fn lr_row_create(budget: WorkBudget*, error: WorkBudgetError*): LRRow* {
 }
 
 fn lr_row_destroy(value: LRRow*): void {
-    work_vector_dispose(&value.actions);
-    work_vector_dispose(&value.direct);
+    value.actions.dispose();
+    value.direct.dispose();
     var storage = value.storage;
     work_buffer_dispose(&storage);
 }
@@ -141,10 +141,10 @@ export fn lr_runtime_destroy(value: LRRuntime*): void {
     for(; index != value.rows.length; index++) {
         lr_row_destroy(value.rows.data[index]);
     }
-    work_vector_dispose(&value.states);
-    work_vector_dispose(&value.rows);
-    work_vector_dispose(&value.rules);
-    work_vector_dispose(&value.sequence_states);
+    value.states.dispose();
+    value.rows.dispose();
+    value.rules.dispose();
+    value.sequence_states.dispose();
     symbol_sequence_destroy(value.sequence);
     var storage = value.storage;
     work_buffer_dispose(&storage);
@@ -380,7 +380,7 @@ fn lr_row_index(row: LRRow*, error: WorkBudgetError*): bool {
         if size > maximum / 2 { *error = WorkBudgetError.Invalid; return false; }
         size = size * 2;
     }
-    *error = work_vector_reserve_result(&row.direct, row.budget, size);
+    *error = row.direct.reserve_result(row.budget, size);
     if *error != WorkBudgetError.None { return false; }
     row.direct.length = size;
     var bytes = size *sizeof(usize);
@@ -427,7 +427,7 @@ fn lr_runtime_gotos(state: LRRuntimeState*, input: LRState*, analysis: LRAnalysi
             entry.state = edge.state;
             var position = state.gotos.length;
             var needed = position + 1;
-            *error = needed == 0 ? WorkBudgetError.Invalid : work_vector_reserve_result(&state.gotos, budget, needed);
+            *error = needed == 0 ? WorkBudgetError.Invalid : state.gotos.reserve_result(budget, needed);
             if *error != WorkBudgetError.None { return false; }
             state.gotos.data[position] = entry;
             state.gotos.length = needed;
@@ -450,13 +450,13 @@ fn lr_runtime_gotos(state: LRRuntimeState*, input: LRState*, analysis: LRAnalysi
 
 fn lr_runtime_build(value: LRRuntime*, source: LRStates*, buckets: work_vector(usize)*, error: WorkBudgetError*): bool {
     var rule_count = source.analysis.rule_count;
-    *error = work_vector_reserve_result(&value.rules, value.budget, rule_count);
+    *error = value.rules.reserve_result(value.budget, rule_count);
     if *error != WorkBudgetError.None { return false; }
     var rule_bytes = rule_count *sizeof(LRProduction);
     copy(value.rules.data, source.analysis.rules, rule_bytes);
     value.rules.length = rule_count;
     var count = source.states.length;
-    *error = work_vector_reserve_result(&value.states, value.budget, count);
+    *error = value.states.reserve_result(value.budget, count);
     if *error != WorkBudgetError.None { return false; }
     var bytes = count *sizeof(LRRuntimeState);
     fill(value.states.data, 0, bytes);
@@ -516,7 +516,7 @@ fn lr_runtime_build(value: LRRuntime*, source: LRStates*, buckets: work_vector(u
         if !shared {
             var ok = lr_row_index(row, error);
             if ok {
-                *error = work_vector_push_result(&value.rows, value.budget, row);
+                *error = value.rows.push_result(value.budget, row);
                 ok = *error == WorkBudgetError.None;
             }
             if !ok {
@@ -565,7 +565,7 @@ export fn lr_runtime_create_owned_result(source: LRStates*, budget: WorkBudget*,
     if value == null { return null; }
     var buckets: work_vector(usize) = default;
     var ok = lr_runtime_build(value, source, &buckets, error);
-    work_vector_dispose(&buckets);
+    buckets.dispose();
     if ok {
         return value;
     }
@@ -717,7 +717,7 @@ export fn lr_runtime_specialize(value: LRRuntime*, source: LRStates*): void {
     }
     var count = rule.count + 1;
     if count == 0 { return; }
-    var ok = work_vector_reserve(&value.sequence_states, value.budget, count);
+    var ok = value.sequence_states.reserve(value.budget, count);
     if !ok {
         return;
     }

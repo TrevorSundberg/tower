@@ -40,20 +40,20 @@ export fn node_payload_dispose(kind: u32, data: void*): void {
     var selected = kind == 0;
     if selected {
         var rule = bits(ParserRuleData*, data);
-        vector_dispose(&rule.name);
+        rule.name.dispose();
         return;
     }
     selected = kind == 1;
     if selected {
         var reference = bits(ParserReferenceData*, data);
-        vector_dispose(&reference.name);
-        vector_dispose(&reference.capture);
+        reference.name.dispose();
+        reference.capture.dispose();
         return;
     }
     selected = kind == 2;
     if selected {
         var string = bits(ParserStringData*, data);
-        vector_dispose(&string.ids);
+        string.ids.dispose();
         return;
     }
     selected = kind == 4;
@@ -130,7 +130,7 @@ export fn node_string_data(value: ParserStringData*): u32* {
 }
 
 export fn node_string_resize(value: ParserStringData*, length: usize): bool {
-    var ok = vector_reserve(&value.ids, length);
+    var ok = value.ids.reserve(length);
     if ok {
         for(var i = value.ids.length; i < length; i++) {
             value.ids.data[i] = 4294967294;
@@ -164,7 +164,7 @@ export fn node_string_append_result(value: ParserStringData*, source: u8*, count
     if end < value.ids.length || end > maxof(usize) / sizeof(u32) {
         return WorkBudgetError.Invalid;
     }
-    if !vector_reserve(&value.ids, end) {
+    if !value.ids.reserve(end) {
         return WorkBudgetError.Memory;
     }
     var original = value.ids.length;

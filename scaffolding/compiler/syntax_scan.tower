@@ -263,7 +263,7 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*): 
             }
         }
     }
-    vector_dispose(&name);
+    name.dispose();
     if !ok {
         if node != null {
             entity_release(node);
@@ -276,5 +276,5 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*): 
 }
 
 export fn syntax_scan_dispose(result: SyntaxScanResult*): void {
-    vector_dispose(&result.message);
+    result.message.dispose();
 }

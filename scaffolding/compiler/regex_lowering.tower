@@ -130,7 +130,7 @@ fn regex_empty(fragment: RegexFragment*): void {
 
 fn regex_visit(context: RegexLowering*, node: void*, depth: usize, finish: bool): void {
     var count = context.visits.length + 1;
-    var ok = vector_reserve(&context.visits, count);
+    var ok = context.visits.reserve(count);
     regex_allocation(context, ok);
     if ok {
         var visit = &context.visits.data[context.visits.length];
@@ -143,7 +143,7 @@ fn regex_visit(context: RegexLowering*, node: void*, depth: usize, finish: bool)
 
 fn regex_push(context: RegexLowering*, fragment: RegexFragment*): void {
     var count = context.values.length + 1;
-    var ok = vector_reserve(&context.values, count);
+    var ok = context.values.reserve(count);
     regex_allocation(context, ok);
     if ok {
         copy(&context.values.data[context.values.length], fragment, sizeof(RegexFragment));
@@ -159,7 +159,7 @@ fn regex_pop(context: RegexLowering*, fragment: RegexFragment*): void {
 fn regex_end(context: RegexLowering*, fragment: RegexFragment*, state: i32, other: bool): void {
     var index = context.patches.length;
     var count = index + 1;
-    var ok = vector_reserve(&context.patches, count);
+    var ok = context.patches.reserve(count);
     regex_allocation(context, ok);
     if ok {
         var end = &context.patches.data[index];
@@ -317,7 +317,7 @@ fn regex_class(context: RegexLowering*, node: void*, index: i32, negated: void*)
     if body == null {
         body = regex_member(node, "body");
     }
-    var ok = vector_push(&context.pending, body);
+    var ok = context.pending.push(body);
     regex_allocation(context, ok);
     loop {
         if context.error != null {
@@ -332,7 +332,7 @@ fn regex_class(context: RegexLowering*, node: void*, index: i32, negated: void*)
         var character = regex_named(context, at, "RegexClassFirst");
         character ||= regex_named(context, at, "RegexClassCharacter");
         if character {
-            ok = vector_push(&context.characters, at);
+            ok = context.characters.push(at);
             regex_allocation(context, ok);
         } else {
             var children = entity_child_count(at);
@@ -343,7 +343,7 @@ fn regex_class(context: RegexLowering*, node: void*, index: i32, negated: void*)
                 }
                 children--;
                 var child = entity_child_at(at, children);
-                ok = vector_push(&context.pending, child);
+                ok = context.pending.push(child);
                 regex_allocation(context, ok);
             }
         }
@@ -452,21 +452,19 @@ fn regex_lower(context: RegexLowering*, root: void*, output: RegexFragment*): vo
                     } else {
                         regex_visit(context, regex_member(node, "value"), depth, false);
                     }
+                } else if sequence {
+                    if paired {
+                        regex_visit(context, regex_member(node, "right"), depth, false);
+                        regex_visit(context, left, depth, false);
+                    }
                 } else {
-                    if sequence {
-                        if paired {
-                            regex_visit(context, regex_member(node, "right"), depth, false);
-                            regex_visit(context, left, depth, false);
-                        }
-                    } else {
-                        if repeat {
-                            regex_visit(context, regex_member(node, "atom"), depth, false);
-                        }
-                        else {
-                            if grouped {
-                                var deeper = depth + 1;
-                                regex_visit(context, group, deeper, false);
-                            }
+                    if repeat {
+                        regex_visit(context, regex_member(node, "atom"), depth, false);
+                    }
+                    else {
+                        if grouped {
+                            var deeper = depth + 1;
+                            regex_visit(context, group, deeper, false);
                         }
                     }
                 }
@@ -497,61 +495,59 @@ fn regex_lower(context: RegexLowering*, root: void*, output: RegexFragment*): vo
                 } else {
                     regex_pop(context, &result);
                 }
-            } else {
-                if sequence {
-                    if paired {
-                        var right: RegexFragment;
-                        regex_pop(context, &right);
-                        regex_pop(context, &result);
-                        var empty_left = result.start < 0;
-                        var empty_right = right.start < 0;
-                        if empty_left {
-                            copy(&result, &right, sizeof(RegexFragment));
+            } else if sequence {
+                if paired {
+                    var right: RegexFragment;
+                    regex_pop(context, &right);
+                    regex_pop(context, &result);
+                    var empty_left = result.start < 0;
+                    var empty_right = right.start < 0;
+                    if empty_left {
+                        copy(&result, &right, sizeof(RegexFragment));
+                    }
+                    else {
+                        if !empty_right {
+                            regex_patch(context, &result, right.start);
+                            result.first = right.first;
+                            result.last = right.last;
                         }
-                        else {
-                            if !empty_right {
-                                regex_patch(context, &result, right.start);
-                                result.first = right.first;
-                                result.last = right.last;
+                    }
+                }
+            } else {
+                if repeat {
+                    regex_pop(context, &result);
+                    var suffix = regex_match(context, regex_member(node, "suffix"));
+                    if suffix == null { return; }
+                    var nonempty = result.start >= 0;
+                    var suffixed = suffix.length != 0;
+                    if nonempty {
+                        if suffixed {
+                            var operation = context.source[suffix.start];
+                            var split = regex_state(context, 1, result.start, -1, false);
+                            if operation == 63 {
+                                regex_end(context, &result, split, true);
+                            }
+                            else {
+                                regex_patch(context, &result, split);
+                                result.first = regex_none();
+                                result.last = regex_none();
+                                regex_end(context, &result, split, true);
+                            }
+                            if !(operation == 43) {
+                                result.start = split;
                             }
                         }
                     }
                 } else {
-                    if repeat {
+                    if grouped {
                         regex_pop(context, &result);
-                        var suffix = regex_match(context, regex_member(node, "suffix"));
-                        if suffix == null { return; }
-                        var nonempty = result.start >= 0;
-                        var suffixed = suffix.length != 0;
-                        if nonempty {
-                            if suffixed {
-                                var operation = context.source[suffix.start];
-                                var split = regex_state(context, 1, result.start, -1, false);
-                                if operation == 63 {
-                                    regex_end(context, &result, split, true);
-                                }
-                                else {
-                                    regex_patch(context, &result, split);
-                                    result.first = regex_none();
-                                    result.last = regex_none();
-                                    regex_end(context, &result, split, true);
-                                }
-                                if !(operation == 43) {
-                                    result.start = split;
-                                }
-                            }
+                    }
+                    else {
+                        var value = regex_member(node, "value");
+                        if value == null {
+                            value = node;
                         }
-                    } else {
-                        if grouped {
-                            regex_pop(context, &result);
-                        }
-                        else {
-                            var value = regex_member(node, "value");
-                            if value == null {
-                                value = node;
-                            }
-                            regex_atom(context, value, &result);
-                        }
+                        regex_atom(context, value, &result);
                     }
                 }
             }
@@ -637,12 +633,10 @@ table: LexerTable*, error_offset: usize*, resource_error: WorkBudgetError*): u8*
                             if failure {
                                 if status == RegexAutomatonAllocation {
                                     regex_resource_fail(context, WorkBudgetError.Memory, "Unable to allocate token automaton");
+                                } else if status == RegexAutomatonStateLimit {
+                                    regex_fail(context, "Token pattern exceeds 512 NFA states");
                                 } else {
-                                    if status == RegexAutomatonStateLimit {
-                                        regex_fail(context, "Token pattern exceeds 512 NFA states");
-                                    } else {
-                                        regex_resource_fail(context, WorkBudgetError.Invalid, "Invalid token automaton result");
-                                    }
+                                    regex_resource_fail(context, WorkBudgetError.Invalid, "Invalid token automaton result");
                                 }
                             }
                         }
@@ -654,11 +648,11 @@ table: LexerTable*, error_offset: usize*, resource_error: WorkBudgetError*): u8*
     *error_offset = context.cursor;
     *resource_error = context.resource_error;
     var error = context.error;
-    vector_dispose(&context.visits);
-    vector_dispose(&context.values);
-    vector_dispose(&context.patches);
-    vector_dispose(&context.pending);
-    vector_dispose(&context.characters);
+    context.visits.dispose();
+    context.values.dispose();
+    context.patches.dispose();
+    context.pending.dispose();
+    context.characters.dispose();
     automaton_destroy(context.automaton);
     return error;
 }

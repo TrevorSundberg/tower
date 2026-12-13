@@ -76,7 +76,7 @@ fn replacement_text(state: ReplacementPlanState*, text: u8*): void {
 }
 
 fn replacement_queue(state: ReplacementPlanState*, index: usize): bool {
-    state.allocated = vector_push(&state.pending, index);
+    state.allocated = state.pending.push(index);
     return state.allocated;
 }
 
@@ -291,15 +291,13 @@ fn replacement_invalid(state: ReplacementPlanState*, name: u8*, body: SyntaxNode
     replacement_excerpt(state, &body.text);
     if grammar_failed {
         replacement_text(state, ".");
+    } else if single {
+        replacement_text(state, " is not a valid ");
+        var first = state.tried.data[0];
+        replacement_text(state, state.plan.rules[first].name);
+        replacement_text(state, ".");
     } else {
-        if single {
-            replacement_text(state, " is not a valid ");
-            var first = state.tried.data[0];
-            replacement_text(state, state.plan.rules[first].name);
-            replacement_text(state, ".");
-        } else {
-            replacement_text(state, " is not valid in any of these categories.");
-        }
+        replacement_text(state, " is not valid in any of these categories.");
     }
     replacement_text(state, "\n");
     replacement_append(state, state.original.data, state.original.length);
@@ -348,7 +346,7 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
                 continue;
             }
             state.rules.data[category].visited = state.epoch;
-            state.allocated = vector_push(&state.tried, category);
+            state.allocated = state.tried.push(category);
             if !state.allocated {
                 return false;
             }
@@ -365,14 +363,12 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
                 }
                 syntax_replacement_select(state.plan.host);
                 selected = true;
-            } else {
-                if state.original.length == 0 {
-                    state.allocated = node_text_set(&state.original, syntax_replacement_diagnostic(state.plan.host));
-                    if !state.allocated {
-                        return false;
-                    }
-                    state.plan.offset = syntax_replacement_offset(state.plan.host);
+            } else if state.original.length == 0 {
+                state.allocated = node_text_set(&state.original, syntax_replacement_diagnostic(state.plan.host));
+                if !state.allocated {
+                    return false;
                 }
+                state.plan.offset = syntax_replacement_offset(state.plan.host);
             }
             if status == 2 {
                 grammar_failed = true;
@@ -428,7 +424,7 @@ fn replacement_prepare_all(state: ReplacementPlanState*): bool {
     if !any {
         return true;
     }
-    state.allocated = vector_reserve(&state.rules, state.plan.count);
+    state.allocated = state.rules.reserve(state.plan.count);
     if !state.allocated {
         return false;
     }
@@ -481,17 +477,17 @@ export fn syntax_replacements_prepare(plan: SyntaxReplacementPlan*, shared: Pars
     foreach(var & rule in &state.rules) {
         vector_dispose(&(*rule).parents);
     }
-    vector_dispose(&state.rules);
-    vector_dispose(&state.pending);
-    vector_dispose(&state.tried);
-    vector_dispose(&state.original);
+    state.rules.dispose();
+    state.pending.dispose();
+    state.tried.dispose();
+    state.original.dispose();
     if !state.allocated {
         plan.resource_error = WorkBudgetError.Memory;
-        vector_dispose(&plan.error);
+        plan.error.dispose();
     }
     return ok;
 }
 
 export fn syntax_replacements_dispose(plan: SyntaxReplacementPlan*): void {
-    vector_dispose(&plan.error);
+    plan.error.dispose();
 }

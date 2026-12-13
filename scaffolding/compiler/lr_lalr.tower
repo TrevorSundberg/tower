@@ -120,7 +120,7 @@ fn lr_kernel_closure_destroy(value: LRKernelClosure*): void {
     foreach(var & next_item in &value.next) {
         lr_items_destroy(*next_item);
     }
-    work_vector_dispose(&value.next);
+    value.next.dispose();
     lr_state_vectors_dispose(&value.state);
     lr_items_destroy(value.state.items);
     work_arena_dispose(&value.records);
@@ -156,9 +156,7 @@ fn lr_kernel_shift_result(analysis: LRAnalysis*, cached: LRKernelClosure*): Work
             if terminal {
                 if candidate.nonterminal != lr_none() || candidate.first > symbol.last { break; }
                 if candidate.last > symbol.last { continue; }
-            } else {
-                if candidate.nonterminal != symbol.nonterminal { break; }
-            }
+            } else if candidate.nonterminal != symbol.nonterminal { break; }
             // These immutable kernels are consumed by propagation, never closed
             // again. They need neither sorted insertion nor a pending work copy.
             var next = cached.next.data[i];
@@ -370,7 +368,7 @@ fn lr_lalr_prepare_action_growth(value: LRStates*, graph: LRPropagation*): WorkB
     if !work_arena_init(&extra, value.analysis.budget, value.action_storage.chunk_bytes) { return WorkBudgetError.Invalid; }
     defer work_arena_dispose(&extra);
     var changes: work_vector(LRActionGrowth) = default;
-    defer work_vector_dispose(&changes);
+    defer changes.dispose();
     foreach(var state in &value.states) {
         var needed: usize = 0;
         foreach(var &edge in &state.edges) {
@@ -391,7 +389,7 @@ fn lr_lalr_prepare_action_growth(value: LRStates*, graph: LRPropagation*): WorkB
     }
     if !work_arena_append(&value.action_storage, &extra) { return WorkBudgetError.Invalid; }
     foreach(var &change in &changes) {
-        if change.state.actions_owned { work_vector_dispose(&change.state.actions); }
+        if change.state.actions_owned { change.state.actions.dispose(); }
         change.state.actions = change.row;
         change.state.actions_owned = false;
     }

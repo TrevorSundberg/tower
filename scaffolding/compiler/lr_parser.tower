@@ -41,8 +41,8 @@ export fn lr_parser_destroy(value: LRParser*): void {
     if value == null {
         return;
     }
-    work_vector_dispose(&value.stack);
-    work_vector_dispose(&value.evidence);
+    value.stack.dispose();
+    value.evidence.dispose();
     var storage = value.storage;
     work_buffer_dispose(&storage);
 }
@@ -66,7 +66,7 @@ export fn lr_parser_create_result(runtime: LRRuntime*, prefix: bool, specialize:
     var frame: LRFrame = default;
     frame.first = lr_none();
     frame.last = lr_none();
-    *error = work_vector_push_result(&value.stack, runtime.budget, frame);
+    *error = value.stack.push_result(runtime.budget, frame);
     if *error == WorkBudgetError.None {
         return value;
     }
@@ -235,7 +235,7 @@ export fn lr_parser_commit(value: LRParser*, step: LRStep*, first: usize, last: 
     if step.kind == 6 {
         var evidence = step.end != step.start;
         var byte = convert(u8, evidence);
-        value.storage_error = work_vector_push_result(&value.evidence, value.runtime.budget, byte);
+        value.storage_error = value.evidence.push_result(value.runtime.budget, byte);
         if value.storage_error != WorkBudgetError.None {
             return false;
         }
@@ -255,7 +255,7 @@ export fn lr_parser_commit(value: LRParser*, step: LRStep*, first: usize, last: 
     var length = value.stack.length -step.pop;
     var count = length + 1;
     value.storage_error = count == 0 ? WorkBudgetError.Invalid
-        : work_vector_reserve_result(&value.stack, value.runtime.budget, count);
+        : value.stack.reserve_result(value.runtime.budget, count);
     if value.storage_error != WorkBudgetError.None {
         return false;
     }

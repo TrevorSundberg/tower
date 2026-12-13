@@ -97,9 +97,9 @@ export fn lexicon_destroy(value: SyntaxLexicon*): void {
     if value == null {
         return;
     }
-    vector_dispose(&value.tokens);
-    vector_dispose(&value.literals);
-    vector_dispose(&value.starts);
+    value.tokens.dispose();
+    value.literals.dispose();
+    value.starts.dispose();
     free(value);
 }
 

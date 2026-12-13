@@ -29,7 +29,7 @@ fn regex_symbols(builder: GrammarBuilder*, name: u8*, symbols: u8*): void {
 
 fn regex_characters(builder: GrammarBuilder*, name: u8*, excluded: u8*): void {
     var blocked: u8[RegexAsciiExtent];
-    var extent = sizeof(decltype(blocked)) / sizeof(u8);
+    var extent = countof(blocked);
     fill(&blocked, 0, sizeof(decltype(blocked)));
     var i: usize = 0;
     loop {

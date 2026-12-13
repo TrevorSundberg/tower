@@ -93,7 +93,7 @@ export fn automaton_range(value: Automaton*, index: i32, first: u32, last: u32):
     }
     var state = &value.states[index];
     var size = state.ranges.length + 1;
-    var ok = vector_reserve(&state.ranges, size);
+    var ok = state.ranges.reserve(size);
     if ok {
         state.ranges.data[state.ranges.length].first = first;
         state.ranges.data[state.ranges.length].last = last;
@@ -253,12 +253,12 @@ fn automaton_intern(value: Automaton*, work: AutomatonWork*, subset: AutomatonSu
         value.error = 3;
         return -1;
     }
-    var ok = vector_reserve(&work.subsets, count);
+    var ok = work.subsets.reserve(count);
     if !ok {
         value.error = 2;
         return -1;
     }
-    ok = vector_push(&work.links, work.buckets[bucket]);
+    ok = work.links.push(work.buckets[bucket]);
     if !ok {
         value.error = 2;
         return -1;
@@ -289,7 +289,7 @@ fn automaton_build(value: Automaton*, start: i32, accepting: usize, table: Lexer
         var ranges = value.states[i].ranges.length *2;
         count = count + ranges;
     }
-    var ok = vector_reserve(&work.alphabet, count);
+    var ok = work.alphabet.reserve(count);
     if !ok {
         return 2;
     }
@@ -346,7 +346,7 @@ fn automaton_build(value: Automaton*, start: i32, accepting: usize, table: Lexer
         return value.error;
     }
     var columns = work.alphabet.length -1;
-    ok = vector_reserve(&work.row, columns);
+    ok = work.row.reserve(columns);
     if !ok {
         return 2;
     }
@@ -430,10 +430,10 @@ export fn automaton_compile(value: Automaton*, start: i32, accepting: usize, tab
     }
     *work = default;
     var result = automaton_build(value, start, accepting, table, work, reject_empty);
-    vector_dispose(&work.subsets);
-    vector_dispose(&work.links);
-    vector_dispose(&work.row);
-    vector_dispose(&work.alphabet);
+    work.subsets.dispose();
+    work.links.dispose();
+    work.row.dispose();
+    work.alphabet.dispose();
     free(work);
     return result;
 }
