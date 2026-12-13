@@ -1,0 +1,52 @@
+import tower;
+export fn clamped(x: f64): i16 {
+    if x != x { return -27; }
+    var mag = x < 0.0 ? -x : x;
+    if mag > 11.0 { mag = 11.0; }
+    return convert(i16, mag * 9.0 + 0.25);
+}
+export fn limits(x: f64): u8 {
+    var capped = x > 10.0 ? 10.0 : x;
+    capped = capped < 2.0 ? 2.0 : capped;
+    return convert(u8, capped * 16.0 - 1.0);
+}
+export fn arbitrary(x: f64): u8 { return convert(u8, x); }
+export fn unbounded(x: f64): i16 { return convert(i16, x < 0.0 ? -x : x); }
+export fn mixed(x: f64, y: f64): u8 { return convert(u8, x < 15.0 ? y : 15.0); }
+export fn bounded32(x: f32): i16 {
+    if x != x { return 19; }
+    var v = x > 23.0 ? 23.0 : x;
+    if v < -7.0 { v = -7.0; }
+    return convert(i16, v * -7.0 - 0.5);
+}
+export fn incomplete(x: f64): i8 {
+    if x != x { return 0; }
+    var low = x < -1.0 ? -1.0 : x;
+    return convert(i8, low * 3.0);
+}
+export fn notfinite(x: f64): i16 {
+    if x != x { return 4; }
+    return convert(i16, x * 0.0);
+}
+export fn second_value(x: f64, y: f64): u8 {
+    if x != x { return 4; }
+    var v = x < 3.0 ? y : 2.0;
+    return convert(u8, v * 7.0);
+}
+export fn edge(x: f64): u8 {
+    if x != x { return 0; }
+    var v = x > 16.0 ? 16.0 : x;
+    if v < 0.0 { v = 0.0; }
+    return convert(u8, v * 16.0);
+}
+
+export fn negated_clamp(x: f64): i8 {
+    if x != x { return 23; }
+    var limited = x > 31.0 ? 31.0 : x;
+    if limited < -5.0 { limited = -5.0; }
+    return convert(i8, -limited * 2.0 + 4.0);
+}
+export fn negated_upper_only(x: f64): i8 {
+    if x != x { return 23; }
+    return convert(i8, -(x > 31.0 ? 31.0 : x));
+}

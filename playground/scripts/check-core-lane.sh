@@ -60,7 +60,7 @@ if [[ $mode == native || $mode == native-inputs || $mode == native-artifacts ]];
     finish_lane 0
   fi
   cmake --build "$native" --target tower-driver-tests tower-format-tests tower-execution-tests tower-compiler-source-scans --parallel "${TOWER_BUILD_JOBS:-2}"
-  ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-graph-temporal|tower-strict-float-selector-.*)$' --no-tests=error --output-on-failure
+  ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-driver-dynamic-shift-.*|tower-graph-temporal|tower-strict-float-selector-.*)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R '^tower-temporal-(opcodes|heap-opcodes|heap-fast(-retirement)?|heap-checkpoint(-retirement)?)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R "^tower-compiler-source-opcodes$" --no-tests=error --output-on-failure
   if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then
@@ -83,6 +83,10 @@ esac
 export TOWER_NATIVE_BUILD="$native-$mode"
 bash playground/scripts/build-native.sh --configure-only "-DTOWER_SANITIZER=$mode" -DTOWER_WORK_TESTS=ON -DTOWER_BACKEND_TESTS=ON
 cmake --build "$TOWER_NATIVE_BUILD" --target tower-work-tests tower-entity-page-reuse-tests tower-lr-work-tests --parallel "$TOWER_BUILD_JOBS"
+if [[ $mode == address ]]; then
+  cmake --build "$TOWER_NATIVE_BUILD" --target tower-backend-tests --parallel "$TOWER_BUILD_JOBS"
+  "$TOWER_NATIVE_BUILD/tower-backend-tests"
+fi
 if [[ $mode == thread ]]; then
   # Record the launch environment even if compiler-rt exits before main.
   exe="$TOWER_NATIVE_BUILD/tower-work-tests"

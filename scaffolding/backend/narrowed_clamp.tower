@@ -1,0 +1,107 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMGetInstructionParent(instruction: void*): void*;
+extern fn LLVMMDNodeInContext2(context: void*, operands: void**, count: usize): void*;
+extern fn LLVMGetMetadata(instruction: void*, kind: u32): void*;
+extern fn LLVMSetMetadata(instruction: void*, kind: u32, metadata: void*): void;
+extern fn LLVMGetMDKindIDInContext(context: void*, name: u8*, length: u32): u32;
+extern fn LLVMBuildFreeze(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+
+enum ClampLoopOp: u32 {
+    Branch = 2, Add = 8, Sub = 10, Multiply = 12, ShiftLeft = 20, Xor = 25,
+    Load = 27, Store = 28, Gep = 29, Trunc = 30, SExt = 32, Compare = 42,
+    Phi = 44, Call = 45, Select = 46, Freeze = 68
+}
+
+fn clamp_loop_memory(block: void*, minimum: void*, maximum: void*): bool {
+    var phis: u32 = 0;
+    var reads = false;
+    var writes = false;
+    for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+        var op = LLVMGetInstructionOpcode(i);
+        if op == convert(u32, ClampLoopOp.Phi) {
+            ++phis;
+            if phis > 1 { return false; }
+        } else if op == convert(u32, ClampLoopOp.Load) || op == convert(u32, ClampLoopOp.Store) {
+            if LLVMGetVolatile(i) != 0 || LLVMGetOrdering(i) != 0 { return false; }
+            if op == convert(u32, ClampLoopOp.Load) { reads = true; } else { writes = true; }
+        } else if op == convert(u32, ClampLoopOp.Call) {
+            var callee = LLVMGetCalledValue(i);
+            if callee != minimum && callee != maximum { return false; }
+        } else if !(op == convert(u32, ClampLoopOp.Branch) || op == convert(u32, ClampLoopOp.Add)
+            || op == convert(u32, ClampLoopOp.Sub) || op == convert(u32, ClampLoopOp.Multiply)
+            || (op >= convert(u32, ClampLoopOp.ShiftLeft) && op <= convert(u32, ClampLoopOp.Xor))
+            || (op >= convert(u32, ClampLoopOp.Gep) && op <= convert(u32, ClampLoopOp.SExt))
+            || op == convert(u32, ClampLoopOp.Compare) || op == convert(u32, ClampLoopOp.Select)
+            || op == convert(u32, ClampLoopOp.Freeze)) { return false; }
+    }
+    return phis == 1 && reads && writes;
+}
+
+// x86 can convert a constant-bound conditional move back into a branch in a
+// loop. A truncated clamp of row data benefits from keeping its outer bound a
+// select. Keep the inner min/max available for the normal instruction selector.
+fn preserve_narrowed_bound(builder: void*, bound: void*, block: void*, minimum: void*, maximum: void*,
+    kind: u32, marker: void*): bool {
+    if LLVMGetInstructionOpcode(bound) != convert(u32, ClampLoopOp.Call) { return false; }
+    var inner = LLVMGetOperand(bound, 0);
+    var limit = LLVMGetOperand(bound, 1);
+    var outer_max = LLVMGetCalledValue(bound) == maximum;
+    if LLVMIsAConstantInt(limit) == null || LLVMIsAInstruction(inner) == null
+        || LLVMGetInstructionParent(inner) != block || LLVMGetInstructionOpcode(inner) != convert(u32, ClampLoopOp.Call)
+        || LLVMGetCalledValue(inner) != (outer_max ? minimum : maximum)
+        || LLVMIsAConstantInt(LLVMGetOperand(inner, 1)) == null { return false; }
+    for (var use = LLVMGetFirstUse(bound); use != null; use = LLVMGetNextUse(use)) {
+        var narrow = LLVMGetUser(use);
+        if LLVMIsAInstruction(narrow) != null && LLVMGetInstructionParent(narrow) == block
+            && LLVMGetInstructionOpcode(narrow) == convert(u32, ClampLoopOp.Trunc) {
+            LLVMPositionBuilderBefore(builder, bound);
+            // The select reads the operand twice. Give both uses the same value
+            // even when the original intrinsic was allowed an undefined input.
+            var stable = LLVMBuildFreeze(builder, inner, "");
+            var predicate: u32 = outer_max ? 38 : 40; // LLVMIntSGT / LLVMIntSLT
+            var compare = LLVMBuildICmp(builder, predicate, stable, limit, "");
+            var select_bound = LLVMBuildSelect(builder, compare, stable, limit, "");
+            LLVMSetMetadata(select_bound, kind, marker);
+            LLVMReplaceAllUsesWith(bound, select_bound);
+            LLVMInstructionEraseFromParent(bound);
+            return true;
+        }
+    }
+    return false;
+}
+
+fn preserve_clamp_selects(context: void*, module: void*): bool {
+    if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return false; }
+    var minimum = LLVMGetNamedFunction(module, "llvm.smin.i64");
+    var maximum = LLVMGetNamedFunction(module, "llvm.smax.i64");
+    if minimum == null || maximum == null { return false; }
+    var loop_kind = LLVMGetMDKindIDInContext(context, "llvm.loop", 9);
+    var kind = LLVMGetMDKindIDInContext(context, "unpredictable", 13);
+    var marker = LLVMMetadataAsValue(context, LLVMMDNodeInContext2(context, null, 0));
+    var builder = LLVMCreateBuilderInContext(context); defer LLVMDisposeBuilder(builder);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var branch = LLVMGetBasicBlockTerminator(block);
+            if LLVMGetInstructionOpcode(branch) != convert(u32, ClampLoopOp.Branch) || LLVMGetNumSuccessors(branch) != 2
+                || (LLVMGetSuccessor(branch, 0) != block && LLVMGetSuccessor(branch, 1) != block)
+                || LLVMGetMetadata(branch, loop_kind) != null || !clamp_loop_memory(block, minimum, maximum) { continue; }
+            var i = LLVMGetFirstInstruction(block);
+            while i != null {
+                var next = LLVMGetNextInstruction(i);
+                if preserve_narrowed_bound(builder, i, block, minimum, maximum, kind, marker) { changed = true; }
+                i = next;
+            }
+        }
+    }
+    return changed;
+}

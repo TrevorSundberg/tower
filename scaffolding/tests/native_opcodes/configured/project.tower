@@ -11,8 +11,13 @@ fn build(): bool {
     var target = getenv("TOWER_OPCODE_TARGET") ?? "x86_64-pc-linux-gnu";
     var option = getenv("TOWER_FIXTURE_OPTION");
     if option != null && option[0] == 0 { option = null; }
-    var plain_options: u8*[4] = {"--optimized-ir", "plain.ll", option, null};
-    var retained_options: u8*[6] = {"--raw-ir", "retained.raw.ll", "--optimized-ir", "retained.cells.ll", option, null};
+    // The differential opcode harness compares two products byte-for-byte,
+    // including NaN and signed-zero cases. Request deterministic numeric
+    // semantics explicitly so the fresh oracle has the same canonicalization
+    // as the retained temporal product. Ordinary release callers keep the
+    // native default through the normal driver entry point.
+    var plain_options: u8*[6] = {"--numeric-semantics", "deterministic", "--optimized-ir", "plain.ll", option, null};
+    var retained_options: u8*[8] = {"--numeric-semantics", "deterministic", "--raw-ir", "retained.raw.ll", "--optimized-ir", "retained.cells.ll", option, null};
     return plain_object(tool, source, target, "plain.o", &plain_options[0])
         && retained_object(tool, source, target, "retained.o", &retained_options[0], -1) == 0;
 }

@@ -1,0 +1,61 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.narrowed_clamp;
+import .backend.text;
+import .library.vector;
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, buffer: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+enum ClampFixture: u32 { Plain, ReversedBounds, VariableLimit, Prefix, Volatile, ExistingHint, OtherTarget, WideOutput }
+
+fn check_clamp_fixture(fixture: ClampFixture): bool {
+    var target: u8* = fixture == ClampFixture.OtherTarget ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc";
+    var first: u8* = fixture == ClampFixture.ReversedBounds ? "smin" : "smax";
+    var second: u8* = fixture == ClampFixture.ReversedBounds ? "smax" : "smin";
+    var low: u8* = fixture == ClampFixture.ReversedBounds ? "1000" : "-12";
+    var high: u8* = fixture == ClampFixture.ReversedBounds ? "-12" : (fixture == ClampFixture.VariableLimit ? "%bound" : "1000");
+    var carry: u8* = fixture == ClampFixture.Prefix ? "%prior = phi i64 [ 0, %entry ], [ %sum, %body ]\n" : "";
+    var load: u8* = fixture == ClampFixture.Volatile ? "load volatile i64" : "load i64";
+    var result: u8* = fixture == ClampFixture.Prefix ? "%narrow = trunc i64 %bounded to i16\n%term = sext i16 %narrow to i64\n%sum = add i64 %prior, %term\nstore i64 %sum, ptr %out\n"
+        : (fixture == ClampFixture.WideOutput ? "store i64 %bounded, ptr %out\n" : "%narrow = trunc i64 %bounded to i16\nstore i16 %narrow, ptr %out\n");
+    var hint: u8* = fixture == ClampFixture.ExistingHint ? ", !llvm.loop !0" : "";
+    var chunks: u8*[21] = {
+        "target triple = \"", target, "\"\ndeclare i64 @llvm.smin.i64(i64,i64)\ndeclare i64 @llvm.smax.i64(i64,i64)\ndefine void @rows(ptr %src,ptr %dst,i64 %n,i64 %bound) {\nentry:\nbr label %body\nbody:\n%i = phi i64 [ 0, %entry ], [ %j, %body ]\n",
+        carry, "%in = getelementptr i64, ptr %src, i64 %i\n%out = getelementptr i64, ptr %dst, i64 %i\n%x = ", load, ", ptr %in\n%a = call i64 @llvm.", first,
+        ".i64(i64 %x,i64 ", low, ")\n%bounded = call i64 @llvm.", second, ".i64(i64 %a, i64 ", high, ")\n", result,
+        "%j = add i64 %i, 1\n%last = icmp eq i64 %j, %n\nbr i1 %last,label %exit,label %body", hint, "\nexit:\nret void\n}\n",
+        "!0 = distinct !{!0,!1}\n", "!1 = !{!\"llvm.loop.vectorize.enable\", i1 false}\n"
+    };
+    var source: vector(u8) = default;
+    defer vector_dispose(&source);
+    for (var i: usize = 0; i < countof(chunks); ++i) { if !backend_text(&source, chunks[i]) { return false; } }
+    var context = LLVMContextCreate(); defer LLVMContextDispose(context);
+    var data = LLVMCreateMemoryBufferWithMemoryRangeCopy(source.data, source.length, "clamp-loop");
+    var module: void* = null; var error: u8* = null;
+    if LLVMParseIRInContext(context, data, &module, &error) != 0 { puts(error); LLVMDisposeMessage(error); return false; }
+    defer LLVMDisposeModule(module);
+    var changed = preserve_clamp_selects(context, module);
+    if changed != (fixture == ClampFixture.Plain || fixture == ClampFixture.ReversedBounds)
+        || preserve_clamp_selects(context, module) { return false; }
+    if changed {
+        var ir = LLVMPrintModuleToString(module);
+        var direction: u8* = fixture == ClampFixture.Plain ? "icmp slt i64" : "icmp sgt i64";
+        var kept = backend_contains(ir, "freeze i64") && backend_contains(ir, direction)
+            && backend_contains(ir, "select i1") && backend_contains(ir, ", !unpredictable !");
+        LLVMDisposeMessage(ir);
+        if !kept { return false; }
+    }
+    var failed = LLVMVerifyModule(module, 2, &error) != 0;
+    if failed { puts(error); }
+    LLVMDisposeMessage(error);
+    return !failed;
+}
+
+fn backend_clamp_loop_tests(): bool {
+    for (var n: u32 = 0; n <= convert(u32, ClampFixture.WideOutput); ++n) {
+        if !check_clamp_fixture(convert(ClampFixture, n)) { return false; }
+    }
+    return true;
+}

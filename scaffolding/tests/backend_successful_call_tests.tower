@@ -1,0 +1,107 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.successful_call;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(data: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(ctx: void*, input: void*, module: void**, diagnostic: u8**): i32;
+extern fn puts(text: u8*): i32;
+extern fn LLVMGetInstructionParent(instruction: void*): void*;
+
+enum ReuseFixture: u32 { Plain, MutableTable, VolatileRead, AtomicRead, ReturningEffect, ChangedArgument,
+    JoinedArgument, CriticalEdge, Interposable, NewIteration, CallBundle, ObservablePrefix, AddressConstant }
+
+fn reuse_fixture(which: ReuseFixture): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var storage: u8* = which == ReuseFixture.MutableTable ? "global" : "constant";
+    var linkage: u8* = which == ReuseFixture.Interposable ? "" : "internal";
+    var read: u8* = which == ReuseFixture.VolatileRead ? "load volatile i32, ptr %p"
+        : (which == ReuseFixture.AtomicRead ? "load atomic i32, ptr %p monotonic, align 4" : "load i32, ptr %p");
+    var effect: u8* = which == ReuseFixture.ReturningEffect ? "call void @observe()" : "";
+    var ret: u8* = which == ReuseFixture.AddressConstant ? "ptrtoint (ptr @table to i32)" : "%value";
+    var prefix: u8*[11] = {"@table = private ",storage," [2 x i32] [i32 19, i32 31]\ndeclare void @tower_trap(ptr, i64)\ndeclare void @observe()\ndefine ",linkage,
+        " i32 @lookup(i32 %x) {\nentry:\n%ok = icmp ult i32 %x, 2\nbr i1 %ok, label %good, label %bad\nbad:\ncall void @tower_trap(ptr null, i64 1)\nunreachable\ngood:\n%p = getelementptr [2 x i32], ptr @table, i32 0, i32 %x\n%value = ",
+        read,"\n",effect,"\nret i32 ",ret,"\n}\n"};
+    for (var i: usize = 0; i < countof(prefix); ++i) { if !backend_text(&ir,prefix[i]) { return false; } }
+    if which == ReuseFixture.NewIteration {
+        if !backend_text(&ir,"define i32 @probe(i32 %x, i1 %branch) {\nentry:\nbr label %loop\nloop:\n%n = phi i32 [ %x, %entry ], [ %next, %step ]\n%first = phi i1 [ true, %entry ], [ false, %step ]\nbr i1 %first, label %calc, label %choose\ncalc:\n%saved = call i32 @lookup(i32 %n)\nbr label %step\nstep:\n%next = add i32 %n, %saved\nbr label %loop\nchoose:\nbr i1 %branch, label %a, label %b\na:\nbr label %join\nb:\nbr label %join\njoin:\n%v = phi i32 [ 1, %a ], [ 2, %b ]\n%result = call i32 @lookup(i32 %n)\n%out = add i32 %result, %v\nret i32 %out\n}\n") { return false; }
+    } else {
+        var edge: u8* = which == ReuseFixture.CriticalEdge ? "br i1 %take, label %join, label %bad\nbad:\nret i32 0" : "br label %join";
+        var arg: u8* = which == ReuseFixture.ChangedArgument ? "%y" : (which == ReuseFixture.JoinedArgument ? "%v" : "%x");
+        var bundle: u8* = which == ReuseFixture.CallBundle ? " [ \"deopt\"(i32 %x) ]" : "";
+        var before: u8* = which == ReuseFixture.ObservablePrefix ? "call void @observe()" : "";
+        var chunks: u8*[9] = {
+            "define i32 @probe(i32 %x, i32 %y, i1 %take) {\nentry:\nbr i1 %take, label %used, label %miss\nused:\n%saved = call i32 @lookup(i32 %x)\nbr label %loop\nloop:\n%i = phi i32 [ %saved, %used ], [ %next, %loop ]\n%next = add i32 %i, 1\n%again = icmp ult i32 %next, 40\nbr i1 %again, label %loop, label %hit\nhit:\ncall void @observe()\nbr label %join\nmiss:\ncall void @observe()\n",
+            edge,"\njoin:\n%v = phi i32 [ %next, %hit ], [ 11, %miss ]\n",before,"\n%result = call i32 @lookup(i32 ",arg,")",bundle,
+            "\n%out = add i32 %result, %v\nret i32 %out\n}\n"};
+        for (var i: usize = 0; i < countof(chunks); ++i) { if !backend_text(&ir,chunks[i]) { return false; } }
+    }
+    var ctx = LLVMContextCreate(); defer LLVMContextDispose(ctx);
+    var data = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "reuse");
+    var module: void* = null; var msg: u8* = null;
+    if LLVMParseIRInContext(ctx, data, &module, &msg) != 0 { puts(msg); LLVMDisposeMessage(msg); return false; }
+    defer LLVMDisposeModule(module);
+    if LLVMVerifyModule(module,2,&msg) != 0 { puts(msg); LLVMDisposeMessage(msg); return false; }
+    LLVMDisposeMessage(msg);
+    var changed = reuse_successful_calls(ctx,module);
+    var status = LLVMVerifyModule(module,2,&msg);
+    if status != 0 { puts(msg); }
+    LLVMDisposeMessage(msg);
+    if status != 0 || changed != (which == ReuseFixture.Plain) { return false; }
+    if changed {
+        var entry = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(module,"probe"));
+        var branch = LLVMGetBasicBlockTerminator(entry);
+        var miss = LLVMGetSuccessor(branch,1);
+        var used = LLVMGetSuccessor(branch,0);
+        var loop_block = LLVMGetSuccessor(LLVMGetBasicBlockTerminator(used),0);
+        var hit = LLVMGetSuccessor(LLVMGetBasicBlockTerminator(loop_block),1);
+        var result = LLVMGetFirstInstruction(LLVMGetSuccessor(LLVMGetBasicBlockTerminator(miss),0));
+        if LLVMGetInstructionOpcode(result) != 44 || LLVMCountIncoming(result) != 2 { return false; }
+        for (var i: u32 = 0; i < 2; ++i) {
+            var origin = LLVMGetInstructionParent(LLVMGetIncomingValue(result,i));
+            var pred = LLVMGetIncomingBlock(result,i);
+            if (pred == hit && origin != used) || (pred == miss && origin != miss) { return false; }
+        }
+        var moved = LLVMGetNextInstruction(LLVMGetFirstInstruction(miss));
+        if LLVMIsACallInst(moved) == null || LLVMGetCalledValue(moved) != LLVMGetNamedFunction(module,"lookup") { return false; }
+    }
+    return true;
+}
+
+fn backend_successful_call_tests(): bool {
+    for (var i: u32 = 0; i <= convert(u32,RebuildFixture.ChangedKey); ++i) {
+        if !rebuild_fixture(bits(RebuildFixture,i)) { puts("Repeated stack argument control failed"); return false; }
+    }
+    var names: u8*[13] = {"plain", "mutable table", "volatile read", "atomic read", "returning effect",
+        "changed argument", "join PHI argument", "critical edge", "interposable body", "new iteration",
+        "operand bundle", "observable prefix", "address constant"};
+    for (var i: u32 = 0; i <= convert(u32,ReuseFixture.AddressConstant); ++i) {
+        if !reuse_fixture(bits(ReuseFixture,i)) { puts(names[i]); return false; }
+    }
+    return true;
+}
+
+enum RebuildFixture: u32 { Matched, ChangedValue, OneField, DifferentOffset, Writable, ChangedKey }
+fn rebuild_fixture(which: RebuildFixture): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var attr: u8* = which == RebuildFixture.Writable ? "" : "readonly";
+    var value: u8* = which == RebuildFixture.ChangedValue ? "%key" : "%y";
+    var key: u8* = which == RebuildFixture.ChangedKey ? "%x" : "%key";
+    var index: u8* = which == RebuildFixture.DifferentOffset ? "2" : "1";
+    var store: u8* = which == RebuildFixture.OneField ? "" : "store i32 %x, ptr %b";
+    var chunks: u8*[11] = {
+        "define internal i32 @combine(i32 %key, ptr ",attr," %v) {\n%r = load i32, ptr %v\nret i32 %r\n}\ndefine i32 @caller(i32 %x, i32 %y, i32 %key) {\n%a = alloca [3 x i32]\n%b = alloca [3 x i32]\n%a1 = getelementptr i32, ptr %a, i32 1\n%b1 = getelementptr i32, ptr %b, i32 ",index,"\nstore i32 %x, ptr %a\nstore i32 %y, ptr %a1\n%r = call i32 @combine(i32 %key, ptr %a)\n",store,"\nstore i32 ",value,", ptr %b1\n%s = call i32 @combine(i32 ",key,", ptr %b)\n%t = add i32 %r, %s\nret i32 %t\n}\n"};
+    for (var i: usize = 0; i < countof(chunks); ++i) { if !backend_text(&ir,chunks[i]) { return false; } }
+    var ctx = LLVMContextCreate(); defer LLVMContextDispose(ctx);
+    var data = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"rebuild");
+    var module: void* = null; var msg: u8* = null;
+    if LLVMParseIRInContext(ctx,data,&module,&msg) != 0 { puts(msg); LLVMDisposeMessage(msg); return false; }
+    defer LLVMDisposeModule(module);
+    if LLVMVerifyModule(module,2,&msg) != 0 { puts(msg); LLVMDisposeMessage(msg); return false; }
+    LLVMDisposeMessage(msg);
+    return has_rebuilt_call_arguments(module) == (which == RebuildFixture.Matched);
+}

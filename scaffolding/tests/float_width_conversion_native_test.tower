@@ -1,0 +1,41 @@
+import library.testing;
+import float_width_conversion_test;
+import scalar_products_test;
+import ordered_float_bounds;
+import bounded_products;
+import bounded_rows;
+import exact_channel_width;
+
+test() {
+    check_float_narrowing();
+    check_float_widening();
+    check_nan_conversions(false);
+    assert(check_product_samples(57899, false), "Native products and differences match the reference");
+    check_product_rounding();
+    assert(check_bounded_rows(), "Bounded signed channel sums, differences and vector tails");
+    assert(check_exact_channel_width(), "Exact channel gains and binary32 rounding boundaries");
+}
+
+test() {
+    assert(convert(u8, -0.75) == 0 && convert(i8, -128.75) == -128, "Check truncation, not the input range");
+    assert(convert(u8, 255.75) == 255 && convert(i8, 127.75) == 127, "Last positive bin");
+    assert(convert(u64, bits(f64, 4895412794951729151)) == 18446744073709549568, "Last binary64 below 2^64");
+    assert(clamped(bits(f64, 9221120237041090561)) == -27, "NaN uses the source fallback");
+    assert(clamped(-0.0) == 0 && clamped(-1.5) == 13, "Absolute value before scaling");
+    assert(clamped(bits(f64, 18442240474082181120)) == 99 && clamped(19.0) == 99, "Negative infinity and upper clamp");
+    assert(bounded32(-9.0) == 48 && bounded32(26.0) == -161, "Negative scale reverses bounds");
+    assert(edge(15.99) == 255 && limits(8.0) == 127, "Valid last bin and checked cast");
+    assert(negated_clamp(-40.0) == 14 && negated_clamp(57.0) == -58, "Negation reverses both clamp endpoints");
+    assert(negated_clamp(2.75) == -1 && negated_clamp(bits(f64, 9221120237041090561)) == 23, "Negation inside bounds and NaN fallback");
+    assert(negated_upper_only(100.0) == -31 && negated_upper_only(-127.0) == 127, "One bound still allows checked in-range values");
+}
+
+test() {
+    for (var input: u64 = 0; input < 64; ++input) {
+        var masked = convert(i64, input & 31);
+        assert(scaled_units(input) == masked * 30, "Two exactly representable scaling steps");
+        assert(fractional_units(input) == masked * 3 / 2, "A fractional final scale still truncates");
+    }
+    // 2097153 * 15 is halfway between two adjacent binary32 numbers.
+    assert(rounded_units(2097153) == 62914592, "Round the binary32 product before widening");
+}

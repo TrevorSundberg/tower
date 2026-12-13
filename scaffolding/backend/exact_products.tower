@@ -1,0 +1,160 @@
+import tower;
+import bindings;
+import import_bindings;
+import .library.float_bits;
+
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMIsAConstantFP(value: void*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+extern fn LLVMGetFCmpPredicate(instruction: void*): LLVMFloatPredicate;
+
+enum ProductOp: u32 { FloatMultiply = 13, And = 23, ToSigned = 34, FromUnsigned = 35, ExtendFloat = 38, FloatCompare = 43 }
+enum ProductType: u32 { Binary32 = 2, Binary64 = 3, Integer = 8 }
+struct BinaryScale { odd: u64; exponent: i32; }
+struct ExactProduct { source: void*; maximum: u64; scale: BinaryScale; }
+
+fn product_width(value: u64): i32 {
+    var width: i32 = 0;
+    while value != 0 { value >>= 1; ++width; }
+    return width;
+}
+
+fn product_opcode(value: void*): u32 {
+    return LLVMIsAInstruction(value) == null ? 0 : LLVMGetInstructionOpcode(value);
+}
+
+fn positive_normal_scale(context: void*, value: void*, result: BinaryScale*): bool {
+    if LLVMIsAConstantFP(value) == null { return false; }
+    var kind = LLVMGetTypeKind(LLVMTypeOf(value));
+    var single = kind == convert(u32, ProductType.Binary32);
+    if !single && kind != convert(u32, ProductType.Binary64) { return false; }
+    var bits: u32 = single ? 32 : 64;
+    var fraction: u32 = single ? 23 : 52;
+    var bias: i32 = single ? 127 : 1023;
+    var encoding = LLVMConstIntGetZExtValue(LLVMConstBitCast(value, LLVMIntTypeInContext(context, bits)));
+    var exponent = encoding >> fraction;
+    // Keeping the sign bit in this check also excludes all negative values.
+    if exponent == 0 || exponent >= convert(u64, 2 * bias + 1) { return false; }
+    var hidden = convert(u64, 1) << fraction;
+    result.odd = (encoding & (hidden - 1)) | hidden;
+    result.exponent = convert(i32, exponent) - bias - convert(i32, fraction);
+    while (result.odd & 1) == 0 { result.odd >>= 1; ++result.exponent; }
+    return true;
+}
+
+fn product_fits_float(product: ExactProduct*, kind: u32): bool {
+    var single = kind == convert(u32, ProductType.Binary32);
+    if !single && kind != convert(u32, ProductType.Binary64) { return false; }
+    if product.maximum == 0 || product.scale.odd > 9223372036854775807 / product.maximum { return false; }
+    var width = product_width(product.maximum * product.scale.odd);
+    var bias: i32 = single ? 127 : 1023;
+    // Every possible scaled significand must fit at this intermediate precision.
+    // The nonzero interval must stay normal under every hardware rounding mode.
+    return width <= (single ? 24 : 53) && product.scale.exponent + width - 1 <= bias
+        && product.scale.exponent + product_width(product.scale.odd) - 1 >= 1 - bias;
+}
+
+fn read_exact_product(context: void*, value: void*, product: ExactProduct*, depth: u32): bool {
+    if depth >= 12 { return false; }
+    var op = product_opcode(value);
+    if op == convert(u32, ProductOp.FromUnsigned) {
+        var source = LLVMGetOperand(value, 0);
+        if product_opcode(source) != convert(u32, ProductOp.And) || LLVMGetTypeKind(LLVMTypeOf(source)) != convert(u32, ProductType.Integer)
+            || LLVMGetIntTypeWidth(LLVMTypeOf(source)) > 64 { return false; }
+        var mask = LLVMGetOperand(source, 1);
+        if LLVMIsAConstantInt(mask) == null { return false; }
+        product.source = source;
+        product.maximum = LLVMConstIntGetZExtValue(mask);
+        product.scale = {odd: 1, exponent: 0};
+    } else if op == convert(u32, ProductOp.ExtendFloat) {
+        if !read_exact_product(context, LLVMGetOperand(value, 0), product, depth + 1) { return false; }
+    } else if op == convert(u32, ProductOp.FloatMultiply) {
+        var input = LLVMGetOperand(value, 0);
+        var constant = LLVMGetOperand(value, 1);
+        if LLVMIsAConstantFP(input) != null {
+            constant = input;
+            input = LLVMGetOperand(value, 1);
+        }
+        var factor: BinaryScale;
+        if !positive_normal_scale(context, constant, &factor) || !read_exact_product(context, input, product, depth + 1)
+            || factor.odd > 9223372036854775807 / product.scale.odd { return false; }
+        product.scale.odd *= factor.odd;
+        product.scale.exponent += factor.exponent;
+    } else { return false; }
+    return product_fits_float(product, LLVMGetTypeKind(LLVMTypeOf(value)));
+}
+
+fn product_comparison(predicate: u32, lhs: u64, rhs: u64, layout: FloatLayout): bool {
+    var order = float_order(lhs, rhs, layout);
+    if predicate == 2 { return order == FloatOrder.Greater; }
+    if predicate == 3 { return order == FloatOrder.Greater || order == FloatOrder.Equal; }
+    if predicate == 4 { return order == FloatOrder.Less; }
+    return order == FloatOrder.Less || order == FloatOrder.Equal;
+}
+
+fn fold_product_bounds(context: void*, value: void*, upper: u64): void {
+    var width: u32 = LLVMGetTypeKind(LLVMTypeOf(value)) == convert(u32, ProductType.Binary32) ? 32 : 64;
+    var layout = float_layout(width);
+    var word = LLVMIntTypeInContext(context, width);
+    // The proof already established that this endpoint is exact at the root precision.
+    var hi = tower_float_from_integer(upper, 64, false, width);
+    for (var use = LLVMGetFirstUse(value); use != null; use = LLVMGetNextUse(use)) {
+        var compare = LLVMGetUser(use);
+        if product_opcode(compare) != convert(u32, ProductOp.FloatCompare) { continue; }
+        var on_left = LLVMGetOperand(compare, 0) == value;
+        var constant = LLVMGetOperand(compare, on_left ? 1 : 0);
+        if LLVMIsAConstantFP(constant) == null { continue; }
+        var predicate = convert(u32, LLVMGetFCmpPredicate(compare));
+        // The reconstructed value is finite. Ordered and unordered inequalities
+        // coincide when the comparison constant also compares equal to itself.
+        if predicate >= 10 && predicate <= 13 { predicate -= 8; }
+        if predicate < 2 || predicate > 5 { continue; }
+        var bound = LLVMConstIntGetZExtValue(LLVMConstBitCast(constant, word));
+        if (bound & (layout.sign - 1)) > layout.infinity { continue; }
+        var first = on_left ? product_comparison(predicate, 0, bound, layout) : product_comparison(predicate, bound, 0, layout);
+        var last = on_left ? product_comparison(predicate, hi, bound, layout) : product_comparison(predicate, bound, hi, layout);
+        if first == last { LLVMReplaceAllUsesWith(compare, LLVMConstInt(LLVMTypeOf(compare), first ? 1 : 0, 0)); }
+    }
+}
+
+fn lower_exact_product(context: void*, builder: void*, conversion: void*): bool {
+    if LLVMGetInstructionOpcode(conversion) != convert(u32, ProductOp.ToSigned) { return false; }
+    var type = LLVMTypeOf(conversion);
+    if LLVMGetTypeKind(type) != convert(u32, ProductType.Integer) || LLVMGetIntTypeWidth(type) != 64 { return false; }
+    var root = LLVMGetOperand(conversion, 0);
+    var product: ExactProduct;
+    if product_opcode(root) != convert(u32, ProductOp.FloatMultiply) || !read_exact_product(context, root, &product, 0)
+        || product.scale.exponent < 0 || product.scale.exponent >= 63
+        || product_width(product.scale.odd * product.maximum) + product.scale.exponent > 63 { return false; }
+    var shift = convert(u32, product.scale.exponent);
+    var factor = product.scale.odd << shift;
+    LLVMPositionBuilderBefore(builder, root);
+    var integer = LLVMBuildIntCast2(builder, product.source, type, 0, "");
+    var scaled = LLVMBuildMul(builder, integer, LLVMConstInt(type, factor, 0), "");
+    var as_float = LLVMBuildSIToFP(builder, scaled, LLVMTypeOf(root), "");
+    fold_product_bounds(context, root, product.maximum * factor);
+    LLVMReplaceAllUsesWith(root, as_float);
+    LLVMReplaceAllUsesWith(conversion, scaled);
+    LLVMInstructionEraseFromParent(conversion);
+    LLVMInstructionEraseFromParent(root);
+    return true;
+}
+
+fn fold_exact_products(context: void*, module: void*): bool {
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var instruction = LLVMGetFirstInstruction(block);
+            while instruction != null {
+                var next = LLVMGetNextInstruction(instruction);
+                if lower_exact_product(context, builder, instruction) { changed = true; }
+                instruction = next;
+            }
+        }
+    }
+    return changed;
+}

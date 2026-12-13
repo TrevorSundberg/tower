@@ -1,0 +1,45 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.rounded_division;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+fn rounded_division_case(predicate: u8*, biases: u8*, divide: u8*, applies: bool): bool {
+    var pieces: u8*[7] = {"define i32 @round(i32 %x, i32 %y) {\n%p = icmp ", predicate,
+        "\n%b = select i1 %p, ", biases, "\n%a = add i32 %x, %b\n%q = ", divide, "\nret i32 %q\n}\n"};
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    for (var i: usize = 0; i < countof(pieces); ++i) {
+        if !backend_text(&ir, pieces[i]) { return false; }
+    }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "rounded division");
+    var module: void* = null;
+    var diagnostic: u8* = null;
+    if LLVMParseIRInContext(context, input, &module, &diagnostic) != 0 {
+        puts(diagnostic); LLVMDisposeMessage(diagnostic); return false;
+    }
+    defer LLVMDisposeModule(module);
+    var block = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(module, "round"));
+    var ret = LLVMGetBasicBlockTerminator(block);
+    var original = LLVMGetOperand(ret, 0);
+    fold_rounded_divisions(context, module);
+    return (LLVMGetOperand(ret, 0) != original) == applies;
+}
+
+fn backend_rounded_division_tests(): bool {
+    return rounded_division_case("sge i32 %x, 0", "i32 8, i32 -8", "sdiv i32 %a, 16", true)
+        && rounded_division_case("slt i32 %x, 0", "i32 -8, i32 8", "sdiv i32 %a, 16", true)
+        && rounded_division_case("sgt i32 %x, -1", "i32 8, i32 -8", "sdiv i32 %a, 16", true)
+        && rounded_division_case("sge i32 %y, 0", "i32 8, i32 -8", "sdiv i32 %a, 16", false)
+        && rounded_division_case("sge i32 %x, 0", "i32 7, i32 -8", "sdiv i32 %a, 16", false)
+        && rounded_division_case("sge i32 %x, 0", "i32 6, i32 -6", "sdiv i32 %a, 12", false)
+        && rounded_division_case("sge i32 %x, 0", "i32 8, i32 -8", "sdiv exact i32 %a, 16", false)
+        && rounded_division_case("sge i32 %x, 0", "i32 8, i32 -8", "udiv i32 %a, 16", false);
+}

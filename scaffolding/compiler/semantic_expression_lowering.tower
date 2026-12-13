@@ -171,34 +171,59 @@ fn sem_lift_address(c: SemanticContext*, block: void*, n: void*): void* {
     return sem_ok(c) ? sem_get(target).value : null;
 }
 
-// Total shifts: counts are masked by (width - 1), signed right shift extends
-// the sign, left shift wraps. This portable expansion uses Foundation integers;
-// LLVM's existing optimization may recognize it, but no machine-code claim is made.
+fn sem_shift_bits(c: SemanticContext*, block: void*, value: void*, type: FoundationType*): void* {
+    if !sem_ok(c) { return default; }
+    var bits_node = sem_control_node(c, block, KBits);
+    if bits_node == null { return default; }
+    sem_get(bits_node).value = value;
+    sem_set_type(&sem_get(bits_node).type, type);
+    return sem_lift_snapshot(c, block, bits_node);
+}
+
+// Bias the signed range into unsigned order before division. Removing the
+// scaled bias gives floor(x / 2^k) even at the minimum signed endpoint.
+fn sem_constant_signed_right(c: SemanticContext*, block: void*, left: void*, width: u64, count: u64): void* {
+    if count == 0 { return left; }
+    var signed_type = &sem_get(left).type;
+    var raw_type = sem_type_copy(c, signed_type);
+    if !sem_ok(c) { return default; }
+    raw_type.scalar = semantic_unsigned_scalar(signed_type.scalar);
+    var sign_bit = convert(u64, 1) << (width - 1);
+    var divisor = convert(u64, 1) << count;
+    var bias = sem_surface_constant(c, block, signed_type, sign_bit);
+    if bias == null { return default; }
+    var biased = sem_lift_binary(c, block, OXor, left, bias, signed_type);
+    var raw = sem_shift_bits(c, block, biased, raw_type);
+    if !sem_ok(c) { return default; }
+    var scale = sem_surface_constant(c, block, raw_type, divisor);
+    if scale == null { return default; }
+    var quotient = sem_lift_binary(c, block, ODiv, raw, scale, raw_type);
+    var positive = sem_shift_bits(c, block, quotient, signed_type);
+    if !sem_ok(c) { return default; }
+    var scaled_bias = sem_surface_constant(c, block, signed_type, sign_bit / divisor);
+    if scaled_bias == null { return default; }
+    return sem_lift_binary(c, block, OSub, positive, scaled_bias, signed_type);
+}
+
+// Counts are masked by width minus one. Signed right shift extends the sign.
 fn sem_lift_shift(c: SemanticContext*, block: void*, left: void*, right: void*, operation: u32): void* {
     if !sem_ok(c) { return default; }
     var input = sem_get(left);
     var backwards = operation != SurfaceShiftLeft;
     if operation == SurfaceShiftUnsigned && semantic_signed(&input.type) {
-        var original = &input.type;
-        var type = sem_type_copy(c, original);
+        var type = sem_type_copy(c, &input.type);
         if !sem_ok(c) { return default; }
-        type.scalar = semantic_unsigned_scalar(original.scalar);
-        if !sem_ok(c) { return default; }
-        var converted = sem_control_node(c, block, KBits);
-        if converted == null { return default; }
-        sem_get(converted).value = left;
-        sem_set_type(&sem_get(converted).type, type);
-        var shifted = sem_lift_shift(c, block, sem_lift_snapshot(c, block, converted), right, SurfaceShiftRight);
-        if !sem_ok(c) { return default; }
-        var result = sem_control_node(c, block, KBits);
-        if result == null { return default; }
-        sem_get(result).value = shifted;
-        sem_set_type(&sem_get(result).type, original);
-        return sem_lift_snapshot(c, block, result);
+        type.scalar = semantic_unsigned_scalar(input.type.scalar);
+        var converted = sem_shift_bits(c, block, left, type);
+        var shifted = sem_lift_shift(c, block, converted, right, SurfaceShiftRight);
+        return sem_shift_bits(c, block, shifted, &input.type);
     }
     var count_type = sem_get(right);
     var width = semantic_size(&input.type) *8;
     var mask = convert(u64, width) -1;
+    if backwards && semantic_signed(&input.type) && count_type.kind == KOperand && count_type.constant {
+        return sem_constant_signed_right(c, block, left, convert(u64, width), count_type.bits & mask);
+    }
     var count_mask = sem_surface_constant(c, block, &count_type.type, mask);
     if count_mask == null { return default; }
     var count = sem_lift_binary(c, block, OAnd, right, count_mask, &count_type.type);

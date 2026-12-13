@@ -99,6 +99,8 @@ struct Backend {
     map_import_source: bool;
     resource_error: WorkBudgetError;
     uses_constrained_float: bool;
+    has_checked_signed_narrowing: bool;
+    scoped_x64_float: bool;
     graphics_entries: vector(void*); // Selected declarations borrowed from the checked program.
     live_indexed_compute: bool;
     compute_key_intrinsic: void*;

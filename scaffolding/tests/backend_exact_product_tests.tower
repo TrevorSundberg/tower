@@ -1,0 +1,61 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.exact_products;
+import .backend.bounded_float;
+import .backend.exact_float_width;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+fn backend_exact_product_tests(): bool {
+    // The first guard is constant on [0, 90]. The second splits that range.
+    var chunks: u8*[10] = {"define i64 @scaled(i64 %x) {\n%mask = and i64 %x, 15\n%start = uitofp i64 %mask to float\n%scaled = fmul float 1.5, %start\n%wide = fpext float %scaled to double\n%root = fmul double %wide, 4.0\n%guard = fcmp ult double 100.0, %root\n%split = fcmp oge double %root, 50.0\n%value = fptosi double %root to i64\n%both = or i1 %guard, %split\n%out = select i1 %both, i64 %value, i64 7\nret i64 %out\n}\n",
+        "define i64 @rounded(i64 %x) {\n%mask = and i64 %x, 4194303\n%start = uitofp i64 %mask to float\n%scaled = fmul float %start, 15.0\n%wide = fpext float %scaled to double\n%root = fmul double %wide, 2.0\n%retained_rounding = fptosi double %root to i64\nret i64 %retained_rounding\n}\n",
+        "define i64 @fraction(i64 %x) {\n%mask = and i64 %x, 15\n%start = uitofp i64 %mask to double\n%root = fmul double %start, 0.5\n%retained_fraction = fptosi double %root to i64\nret i64 %retained_fraction\n}\n",
+        "define <2 x i64> @vector_product(<2 x double> %v) {\n%root = fmul <2 x double> %v, <double 6.0, double 6.0>\n%retained_vector = fptosi <2 x double> %root to <2 x i64>\nret <2 x i64> %retained_vector\n}\n",
+        "define i1 @bounded_mix(i8 %n, i1 %choose) {\n%x = uitofp i8 %n to double\n%neg = fneg double %x\n%value = select i1 %choose, double %x, double %neg\n%difference = fsub double %value, %x\n%product = fmul double %difference, 2.0\n%lo = fcmp uge double %product, -2048.0\n%hi = fcmp ogt double %product, 2048.0\n%result = xor i1 %lo, %hi\nret i1 %result\n}\n",
+        "define i1 @rounding_limits(i64 %n, double %input) {\n%mask = and i64 %n, 9223372036854775807\n%x = uitofp i64 %mask to double\n%endpoint = fcmp olt double %x, 0x43E0000000000000\n%overflow = fmul double %x, 0x7FE0000000000000\n%nonfinite = fcmp ugt double %overflow, 0x43E0000000000000\n%unknown = fcmp uge double %input, 0xC3E0000000000000\n%either = or i1 %endpoint, %nonfinite\n%result = or i1 %either, %unknown\nret i1 %result\n}\n",
+        "define i64 @packed_inputs(ptr %src, ptr %dst) {\n%observed = load volatile <2 x i64>, ptr %src, align 8\n%packed = load <2 x i64>, ptr %src, align 1\n%masked = and <2 x i64> %packed, <i64 7, i64 3>\n%fp = uitofp <2 x i64> %masked to <2 x double>\n%lane = extractelement <2 x double> %fp, i32 1\n%inrange = fcmp olt double %lane, 16.0\n%cast = fptosi double %lane to i64\nstore <2 x i64> %masked, ptr %dst, align 1\nstore volatile <2 x i64> %observed, ptr %dst, align 8\n%answer = select i1 %inrange, i64 %cast, i64 -1\nret i64 %answer\n}\n",
+        "define i64 @demote_exact(i8 %n) {\n%small = sitofp i8 %n to float\n%wide = fpext float %small to double\n%demote = fmul double %wide, 3.0\n%rounded = fptosi double %demote to i64\nret i64 %rounded\n}\n",
+        "define i64 @retain_sum(i16 %n) {\n%small = sitofp i16 %n to float\n%wide = fpext float %small to double\n%retain_sum_bits = fadd double %wide, 16777216.0\n%rounded = fptosi double %retain_sum_bits to i64\nret i64 %rounded\n}\n",
+        "define <2 x double> @exact_lanes(<2 x i16> %n) {\n%small = sitofp <2 x i16> %n to <2 x float>\n%wide = fpext <2 x float> %small to <2 x double>\n%demote_lanes = fmul <2 x double> %wide, <double 3.0, double 3.0>\nret <2 x double> %demote_lanes\n}\n"};
+    var source: vector(u8) = default;
+    defer vector_dispose(&source);
+    for (var i: usize = 0; i < countof(chunks); ++i) {
+        if !backend_text(&source, chunks[i]) { return false; }
+    }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(source.data, source.length, "exact-products");
+    var module: void* = null;
+    var error: u8* = null;
+    if LLVMParseIRInContext(context, buffer, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    if !fold_exact_products(context, module) || fold_exact_products(context, module) { return false; }
+    if !fold_bounded_float(context, module) || fold_bounded_float(context, module) { return false; }
+    if !fold_exact_float_width(context, module) || fold_exact_float_width(context, module) { return false; }
+    var printed = LLVMPrintModuleToString(module);
+    defer LLVMDisposeMessage(printed);
+    if !backend_contains(printed, "mul i64 %mask, 6") || !backend_contains(printed, "or i1 false, %split")
+        || !backend_contains(printed, "%split = fcmp oge") || backend_contains(printed, "%value = fptosi")
+        || !backend_contains(printed, "%retained_rounding = fptosi") || !backend_contains(printed, "%retained_fraction = fptosi")
+        || !backend_contains(printed, "%retained_vector = fptosi") { return false; }
+    if !backend_contains(printed, "xor i1 true, false") || !backend_contains(printed, "%endpoint = fcmp olt")
+        || !backend_contains(printed, "%nonfinite = fcmp ugt") || !backend_contains(printed, "%unknown = fcmp uge") { return false; }
+    if backend_contains(printed, "%packed = load") || !backend_contains(printed, "load volatile <2 x i64>")
+        || !backend_contains(printed, "store volatile <2 x i64>") || !backend_contains(printed, "select i1 true, i64 %cast")
+        || !backend_contains(printed, "getelementptr i64, ptr %dst, i32 1") { return false; }
+    if backend_contains(printed, "%demote = fmul double") || backend_contains(printed, "%demote_lanes = fmul")
+        || !backend_contains(printed, "fmul float %small") || !backend_contains(printed, "fmul <2 x float> %small")
+        || !backend_contains(printed, "%retain_sum_bits = fadd double") { return false; }
+    var failed = LLVMVerifyModule(module, 2, &error) != 0;
+    if failed { puts(error); }
+    LLVMDisposeMessage(error);
+    return !failed;
+}

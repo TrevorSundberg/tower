@@ -1,0 +1,88 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetMetadata(instruction: void*, kind: u32): void*;
+extern fn LLVMSetMetadata(instruction: void*, kind: u32, metadata: void*): void;
+extern fn LLVMGetMDKindIDInContext(context: void*, name: u8*, length: u32): u32;
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMMDNodeInContext2(context: void*, values: void**, count: usize): void*;
+
+// Generic native x86-64 loops carrying floating-point values benefit from a
+// wider fixed vector width. The marker is attached before LLVM's O2 loop
+// passes, and LLVM still rejects it when aliasing or control flow make
+// vectorization unsafe.
+enum VectorWidthOp: u32 { Branch = 2 }
+
+fn vector_width_kind(type: void*): u32 {
+    var kind = LLVMGetTypeKind(type);
+    if kind == 13 { kind = LLVMGetTypeKind(LLVMGetElementType(type)); }
+    return kind;
+}
+
+fn vector_width_float(value: void*): bool {
+    if value == null { return false; }
+    var kind = vector_width_kind(LLVMTypeOf(value));
+    if kind == 2 || kind == 3 { return true; }
+    var count = LLVMGetNumOperands(value);
+    for (var i: i32 = 0; i < count; ++i) {
+        var operand = LLVMGetOperand(value, convert(u32, i));
+        var operand_kind = vector_width_kind(LLVMTypeOf(operand));
+        if operand_kind == 2 || operand_kind == 3 { return true; }
+    }
+    return false;
+}
+
+fn vector_width_body_float(first: void*, last: void*): bool {
+    var block = first;
+    while block != null {
+        for (var instruction = LLVMGetFirstInstruction(block); instruction != null; instruction = LLVMGetNextInstruction(instruction)) {
+            if vector_width_float(instruction) { return true; }
+        }
+        if block == last { break; }
+        block = LLVMGetNextBasicBlock(block);
+    }
+    return false;
+}
+
+fn vector_width_option_metadata(context: void*, width: u32): void* {
+    var width_type = LLVMIntTypeInContext(context, 32);
+    var width_value = LLVMValueAsMetadata(LLVMConstInt(width_type, convert(u64, width), 0));
+    var name = LLVMMDStringInContext2(context, "llvm.loop.vectorize.width", 25);
+    var option_values: void*[2] = { name, width_value };
+    var option = LLVMMDNodeInContext2(context, &option_values[0], 2);
+    var metadata_values: void*[2] = { null, option };
+    var loop_metadata = LLVMMDNodeInContext2(context, &metadata_values[0], 2);
+    var metadata_value = LLVMMetadataAsValue(context, loop_metadata);
+    LLVMReplaceMDNodeOperandWith(metadata_value, 0, loop_metadata);
+    return metadata_value;
+}
+
+fn vector_width_replace_option(branch: void*, loop_kind: u32, option: void*): bool {
+    LLVMSetMetadata(branch, loop_kind, option);
+    return true;
+}
+
+export fn tune_float_loop_width(context: void*, module: void*): bool {
+    if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return false; }
+    var loop_kind = LLVMGetMDKindIDInContext(context, "llvm.loop", 9);
+    var option = vector_width_option_metadata(context, 8);
+    var changed = false;
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        for (var latch = LLVMGetFirstBasicBlock(function); latch != null; latch = LLVMGetNextBasicBlock(latch)) {
+            var branch = LLVMGetBasicBlockTerminator(latch);
+            if branch == null || LLVMGetInstructionOpcode(branch) != convert(u32, VectorWidthOp.Branch)
+                || LLVMGetNumSuccessors(branch) != 2 || LLVMGetMetadata(branch, loop_kind) != null { continue; }
+            for (var edge: u32 = 0; edge < 2; ++edge) {
+                var header = LLVMGetSuccessor(branch, edge);
+                if header == latch { continue; }
+                if vector_width_body_float(header, latch) {
+                    if vector_width_replace_option(branch, loop_kind, option) { changed = true; }
+                    break;
+                }
+            }
+        }
+    }
+    return changed;
+}

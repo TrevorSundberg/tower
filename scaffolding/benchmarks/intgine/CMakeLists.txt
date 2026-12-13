@@ -3,7 +3,10 @@ project(IntgineNativeFixtures NONE)
 
 get_filename_component(repo "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 get_filename_component(driver_dir "${TOWER_FIXTURE_COMPILER}" DIRECTORY)
-set(flags --target x86_64-pc-linux-gnu --cc "${TOWER_FIXTURE_CC}")
+# Intgine fixtures compare byte-for-byte reference traces. Keep those checks
+# on the explicit deterministic numeric profile while ordinary release builds
+# use the target's hardware floating-point instructions by default.
+set(flags --target x86_64-pc-linux-gnu --cc "${TOWER_FIXTURE_CC}" --numeric-semantics deterministic)
 if(TOWER_FIXTURE_SYSROOT)
   list(APPEND flags --sysroot "${TOWER_FIXTURE_SYSROOT}")
 endif()

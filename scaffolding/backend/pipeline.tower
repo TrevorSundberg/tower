@@ -2,7 +2,18 @@ import tower;
 import bindings;
 import import_bindings;
 import context;
+import constant_dispatch;
+import range_switch;
 import native_opcodes;
+import counted_shift;
+import narrowed_clamp;
+import ordered_bounds;
+import rounded_division;
+import exact_products;
+import bounded_float;
+import exact_float_width;
+import vector_width;
+import successful_call;
 import observation_types;
 
 // Pass-by-pass verification is a debugging policy. Production still verifies
@@ -43,7 +54,54 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
         if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 { backend_request_scalar_instructions(b); }
         var options = LLVMCreatePassBuilderOptions();
         LLVMPassBuilderOptionsSetVerifyEach(options, BackendVerifyEach);
-        var error = LLVMRunPasses(b.module, "function(sroa,mem2reg,instcombine<no-verify-fixpoint>,simplifycfg),default<O2>", b.machine, options);
+        // Early simplification exposes clamps and sign-selected biases while
+        // the two bounds of a checked signed conversion are still explicit.
+        var error: void* = null;
+        if b.execution_profile == BackendExecutionProfile.Ordinary && b.has_checked_signed_narrowing {
+            error = LLVMRunPasses(b.module, "function(sroa,mem2reg,instsimplify,simplifycfg)", b.machine, options);
+            if error == null {
+                fold_rounded_divisions(b.context, b.module);
+                error = LLVMRunPasses(b.module, "function(instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
+            }
+        } else {
+            error = LLVMRunPasses(b.module, "function(sroa,mem2reg,instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
+        }
+        if error == null {
+            if b.execution_profile == BackendExecutionProfile.Ordinary {
+                if b.float_lowering == FloatLowering.Native { fold_ordered_bounds(b); }
+                fold_counted_shifts(b.context, b.module);
+                if b.float_lowering == FloatLowering.Native {
+                    tune_float_loop_width(b.context, b.module);
+                }
+            }
+            error = LLVMRunPasses(b.module, "default<O2>", b.machine, options);
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && has_constant_dispatch_pair(b.module) {
+            // A single cleanup iteration may leave more folds for a later optimization pass.
+            error = LLVMRunPasses(b.module, "cgscc(inline),function(sroa,instcombine<no-verify-fixpoint>,simplifycfg),globaldce", b.machine, options);
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && form_range_switches(b.context, b.module) {
+            error = LLVMRunPasses(b.module, "function(dce,simplifycfg<switch-to-lookup>),globaldce", b.machine, options);
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && has_rebuilt_call_arguments(b.module) {
+            error = LLVMRunPasses(b.module, "cgscc(argpromotion),function(sroa)", b.machine, options);
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary { reuse_successful_calls(b.context, b.module); }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && hint_constant_dispatch(b.context, b.module) {
+            error = LLVMRunPasses(b.module, "cgscc(inline),function(sroa,instcombine<no-verify-fixpoint>,simplifycfg),globaldce", b.machine, options);
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && b.float_lowering == FloatLowering.Native && fold_exact_products(b.context, b.module) {
+            error = LLVMRunPasses(b.module, "function(early-cse,instcombine<no-verify-fixpoint>,simplifycfg,loop-vectorize,slp-vectorizer)", b.machine, options);
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && b.float_lowering == FloatLowering.Native
+            && fold_bounded_float(b.context, b.module) {
+            error = LLVMRunPasses(b.module, "function(early-cse,instcombine<no-verify-fixpoint>,simplifycfg,loop-simplify,loop-vectorize,slp-vectorizer)", b.machine, options);
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && b.float_lowering == FloatLowering.Native
+            && fold_exact_float_width(b.context, b.module) {
+            error = LLVMRunPasses(b.module, "function(early-cse,instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary { preserve_clamp_selects(b.context, b.module); }
         LLVMDisposePassBuilderOptions(options);
         failed = error != null;
         if failed {

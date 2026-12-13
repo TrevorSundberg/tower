@@ -1,0 +1,260 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantExpr(value: void*): void*;
+extern fn LLVMGetInstructionParent(instruction: void*): void*;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+extern fn LLVMGetLinkage(value: void*): u32;
+extern fn LLVMIsAGlobalVariable(value: void*): void*;
+extern fn LLVMIsGlobalConstant(global: void*): i32;
+extern fn LLVMIsExternallyInitialized(global: void*): i32;
+extern fn LLVMIsThreadLocal(global: void*): i32;
+extern fn LLVMGetNumOperandBundles(call: void*): u32;
+extern fn LLVMGetTailCallKind(call: void*): u32;
+extern fn LLVMGetCallSiteAttributeCount(call: void*, index: u32): u32;
+extern fn LLVMGetInstructionCallConv(call: void*): u32;
+extern fn LLVMBuildPhi(builder: void*, type: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+extern fn LLVMReplaceAllUsesWith(value: void*, replacement: void*): void;
+extern fn LLVMInstructionRemoveFromParent(instruction: void*): void;
+extern fn LLVMInsertIntoBuilder(builder: void*, instruction: void*): void;
+
+enum ReuseOp: u32 { Ret = 1, Br = 2, Switch = 3, Unreachable = 7, Add = 8, Sub = 10, Mul = 12,
+    And = 23, Or = 24, Xor = 25, Load = 27, GEP = 29, Trunc = 30, ZExt = 31, SExt = 32,
+    ICmp = 42, Phi = 44, Call = 45, Select = 46, Freeze = 68 }
+
+fn reuse_integer(v: void*): bool { return LLVMGetTypeKind(LLVMTypeOf(v)) == 8; }
+fn reuse_local(v: void*): bool { var link = LLVMGetLinkage(v); return link == 8 || link == 9; }
+
+fn fixed_table_address(p: void*): bool {
+    if LLVMIsAInstruction(p) == null || LLVMGetInstructionOpcode(p) != convert(u32, ReuseOp.GEP) { return false; }
+    var base = LLVMGetOperand(p, 0);
+    return LLVMIsAGlobalVariable(base) != null && reuse_local(base) && LLVMIsGlobalConstant(base) != 0
+        && LLVMIsThreadLocal(base) == 0 && LLVMIsExternallyInitialized(base) == 0
+        && LLVMGetInitializer(base) != null && LLVMIsAConstantDataArray(LLVMGetInitializer(base)) != null;
+}
+
+// A successful call must depend only on integer arguments and immutable private
+// data. The error path can still report a trap. Keep the first call on its path.
+fn repeatable_result(callee: void*, trap: void*): bool {
+    var visited: u32 = 0;
+    for (var b = LLVMGetFirstBasicBlock(callee); b != null; b = LLVMGetNextBasicBlock(b)) {
+        for (var inst = LLVMGetFirstInstruction(b); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            if ++visited > 384 { return false; }
+            for (var n: i32 = 0; n < LLVMGetNumOperands(inst); ++n) {
+                var value = LLVMGetOperand(inst, convert(u32,n));
+                if reuse_integer(value) && (LLVMIsAConstantExpr(value) != null || LLVMIsUndef(value) != 0 || LLVMIsPoison(value) != 0) { return false; }
+            }
+            match bits(ReuseOp, LLVMGetInstructionOpcode(inst)) {
+                ReuseOp.Ret | ReuseOp.Br | ReuseOp.Switch | ReuseOp.Unreachable => {}
+                ReuseOp.Load => {
+                    if !reuse_integer(inst) || LLVMGetVolatile(inst) != 0 || LLVMGetOrdering(inst) != 0
+                        || !fixed_table_address(LLVMGetOperand(inst, 0)) { return false; }
+                }
+                ReuseOp.GEP => { if !fixed_table_address(inst) { return false; } }
+                ReuseOp.Call => {
+                    var next = LLVMGetNextInstruction(inst);
+                    if trap == null || LLVMGetCalledValue(inst) != trap || next == null
+                        || LLVMGetInstructionOpcode(next) != convert(u32, ReuseOp.Unreachable) { return false; }
+                }
+                ReuseOp.Add | ReuseOp.Sub | ReuseOp.Mul | ReuseOp.And | ReuseOp.Or | ReuseOp.Xor |
+                ReuseOp.Trunc | ReuseOp.ZExt | ReuseOp.SExt | ReuseOp.ICmp | ReuseOp.Phi | ReuseOp.Select | ReuseOp.Freeze => {
+                    if !reuse_integer(inst) || !reuse_integer(LLVMGetOperand(inst, 0)) { return false; }
+                }
+                _ => { return false; }
+            }
+        }
+    }
+    return visited > 0;
+}
+
+fn plain_call(call: void*, arity: u32): bool {
+    if LLVMGetTailCallKind(call) != 0 || LLVMGetNumOperandBundles(call) != 0
+        || LLVMGetCallSiteAttributeCount(call, 4294967295) != 0 { return false; }
+    for (var i: u32 = 0; i <= arity; ++i) { if LLVMGetCallSiteAttributeCount(call, i) != 0 { return false; } }
+    return true;
+}
+
+// Bound this local proof. Walk backwards across loops, stopping at the earlier
+// call. Re-entering the join or redefining an argument invalidates availability.
+fn call_available(pred: void*, source: void*, join: void*, call: void*): bool {
+    var pending: void*[64] = default;
+    pending[0] = pred;
+    var count: usize = 1;
+    var reached = false;
+    for (var i: usize = 0; i < count; ++i) {
+        var block = pending[i];
+        if block == source { reached = true; continue; }
+        if block == join { return false; }
+        for (var arg: u32 = 0; arg < LLVMGetNumArgOperands(call); ++arg) {
+            var v = LLVMGetOperand(call, arg);
+            if LLVMIsAInstruction(v) != null && LLVMGetInstructionParent(v) == block { return false; }
+        }
+        var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(block));
+        if use == null { return false; }
+        for (; use != null; use = LLVMGetNextUse(use)) {
+            var branch = LLVMGetUser(use);
+            if LLVMIsAInstruction(branch) == null { return false; }
+            var op = LLVMGetInstructionOpcode(branch);
+            if op != convert(u32, ReuseOp.Br) && op != convert(u32, ReuseOp.Switch) { return false; }
+            var parent = LLVMGetInstructionParent(branch);
+            var j: usize = 0;
+            while j < count && pending[j] != parent { ++j; }
+            if j == count {
+                if count == countof(pending) { return false; }
+                pending[count++] = parent;
+            }
+        }
+    }
+    return reached;
+}
+
+fn reuse_at_join(context: void*, trap: void*, join: void*): bool {
+    var phi = LLVMGetFirstInstruction(join);
+    if LLVMGetInstructionOpcode(phi) != convert(u32, ReuseOp.Phi) { return false; }
+    var edges = LLVMCountIncoming(phi);
+    if edges < 2 || edges > 8 { return false; }
+    var call = LLVMGetNextInstruction(phi);
+    while LLVMGetInstructionOpcode(call) == convert(u32, ReuseOp.Phi) { call = LLVMGetNextInstruction(call); }
+    if LLVMIsACallInst(call) == null || !reuse_integer(call) || LLVMGetFirstUse(call) == null { return false; }
+    var callee = LLVMGetCalledValue(call);
+    var arity = LLVMGetNumArgOperands(call);
+    if LLVMIsAFunction(callee) == null || !reuse_local(callee) || arity == 0 || arity > 8
+        || LLVMGetCalledFunctionType(call) != LLVMGlobalGetValueType(callee) || arity != LLVMCountParams(callee) || LLVMIsFunctionVarArg(LLVMGlobalGetValueType(callee)) != 0
+        || LLVMGetAttributeCountAtIndex(callee, 4294967295) != 0 || !plain_call(call, arity) { return false; }
+    for (var i: u32 = 0; i < arity; ++i) {
+        var arg = LLVMGetOperand(call, i);
+        if !reuse_integer(arg) || LLVMTypeOf(arg) != LLVMTypeOf(LLVMGetParam(callee, i))
+            || (LLVMIsAInstruction(arg) != null && LLVMGetInstructionParent(arg) == join) { return false; }
+    }
+    var saved: void* = null;
+    var scanned: u32 = 0;
+    for (var use = LLVMGetFirstUse(callee); use != null; use = LLVMGetNextUse(use)) {
+        if ++scanned > 32 { return false; }
+        var prior = LLVMGetUser(use);
+        if prior == call || LLVMIsACallInst(prior) == null || LLVMGetCalledValue(prior) != callee
+            || LLVMGetCalledFunctionType(prior) != LLVMGetCalledFunctionType(call) || LLVMGetNumArgOperands(prior) != arity || LLVMTypeOf(prior) != LLVMTypeOf(call)
+            || LLVMGetInstructionCallConv(prior) != LLVMGetInstructionCallConv(call)
+            || LLVMGetBasicBlockParent(LLVMGetInstructionParent(prior)) != LLVMGetBasicBlockParent(join)
+            || !plain_call(prior, arity) { continue; }
+        var i: u32 = 0;
+        while i < arity && LLVMGetOperand(prior, i) == LLVMGetOperand(call, i) { ++i; }
+        if i == arity {
+            if saved != null { return false; }
+            saved = prior;
+        }
+    }
+    if saved == null || LLVMGetInstructionParent(saved) == join { return false; }
+    var blocks: void*[8] = default;
+    var incoming: void*[8] = default;
+    var missing = edges;
+    for (var i: u32 = 0; i < edges; ++i) {
+        var pred = LLVMGetIncomingBlock(phi, i);
+        var term = LLVMGetBasicBlockTerminator(pred);
+        if pred == join || LLVMGetInstructionOpcode(term) != convert(u32, ReuseOp.Br)
+            || LLVMGetNumSuccessors(term) != 1 || LLVMGetSuccessor(term, 0) != join { return false; }
+        blocks[i] = pred;
+        if call_available(pred, LLVMGetInstructionParent(saved), join, call) { incoming[i] = saved; }
+        else {
+            if missing != edges { return false; }
+            missing = i; incoming[i] = call;
+        }
+    }
+    if missing == edges || !repeatable_result(callee, trap) { return false; }
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    LLVMPositionBuilderBefore(builder, phi);
+    var result = LLVMBuildPhi(builder, LLVMTypeOf(call), "reuse.result");
+    LLVMReplaceAllUsesWith(call, result);
+    LLVMInstructionRemoveFromParent(call);
+    LLVMPositionBuilderBefore(builder, LLVMGetBasicBlockTerminator(blocks[missing]));
+    LLVMInsertIntoBuilder(builder, call);
+    LLVMAddIncoming(result, &incoming[0], &blocks[0], edges);
+    return true;
+}
+
+fn reuse_successful_calls(context: void*, module: void*): bool {
+    var changed = false;
+    var trap = LLVMGetNamedFunction(module, "tower_trap");
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            if reuse_at_join(context, trap, b) { changed = true; }
+        }
+    }
+    return changed;
+}
+
+// LLVM can expose identical scalar arguments when two calls rebuild separate
+// stack copies of the same fields. The check selects modules for its standard
+// promotion pass. LLVM still decides which arguments can be changed safely.
+extern fn LLVMIsAAllocaInst(value: void*): void*;
+extern fn LLVMIsAStoreInst(value: void*): void*;
+extern fn LLVMIsAGetElementPtrInst(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMGetPreviousInstruction(inst: void*): void*;
+extern fn LLVMGetEnumAttributeAtIndex(fn_value: void*, index: u32, kind: u32): void*;
+
+fn corresponding_field(a: void*, b: void*, first: void*, second: void*): bool {
+    if a == first || b == second { return a == first && b == second; }
+    if LLVMIsAGetElementPtrInst(a) == null || LLVMIsAGetElementPtrInst(b) == null
+        || LLVMGetOperand(a,0) != first || LLVMGetOperand(b,0) != second
+        || LLVMGetGEPSourceElementType(a) != LLVMGetGEPSourceElementType(b) { return false; }
+    var count = LLVMGetNumOperands(a);
+    if count != LLVMGetNumOperands(b) { return false; }
+    for (var i: i32 = 1; i < count; ++i) {
+        var key = LLVMGetOperand(a,convert(u32,i));
+        if LLVMIsAConstantInt(key) == null || key != LLVMGetOperand(b,convert(u32,i)) { return false; }
+    }
+    return true;
+}
+
+fn rebuilt_call_arguments(a: void*, b: void*, callee: void*, readonly_kind: u32): bool {
+    var argc = LLVMCountParams(callee);
+    if argc == 0 || argc > 8 || LLVMGetNumArgOperands(a) != argc || LLVMGetNumArgOperands(b) != argc
+        || LLVMGetBasicBlockParent(LLVMGetInstructionParent(a)) != LLVMGetBasicBlockParent(LLVMGetInstructionParent(b)) { return false; }
+    var first: void* = null;
+    var second: void* = null;
+    for (var i: u32 = 0; i < argc; ++i) {
+        var x = LLVMGetOperand(a,i);
+        var y = LLVMGetOperand(b,i);
+        if x == y { continue; }
+        if first != null || LLVMIsAAllocaInst(x) == null || LLVMIsAAllocaInst(y) == null
+            || LLVMGetAllocatedType(x) != LLVMGetAllocatedType(y)
+            || LLVMGetEnumAttributeAtIndex(callee,i+1,readonly_kind) == null { return false; }
+        first = x; second = y;
+    }
+    if first == null { return false; }
+    var previous_address: void* = null;
+    for (var n: u32 = 0; n < 8; ++n) {
+        a = LLVMGetPreviousInstruction(a); b = LLVMGetPreviousInstruction(b);
+        if a == null || b == null || LLVMIsAStoreInst(a) == null || LLVMIsAStoreInst(b) == null
+            || LLVMGetOperand(a,0) != LLVMGetOperand(b,0)
+            || LLVMGetVolatile(a) != 0 || LLVMGetVolatile(b) != 0 || LLVMGetOrdering(a) != 0 || LLVMGetOrdering(b) != 0 { break; }
+        var address = LLVMGetOperand(a,1);
+        if !corresponding_field(address, LLVMGetOperand(b,1), first, second) { break; }
+        if previous_address != null && previous_address != address { return true; }
+        previous_address = address;
+    }
+    return false;
+}
+
+fn has_rebuilt_call_arguments(module: void*): bool {
+    var readonly_kind = LLVMGetEnumAttributeKindForName("readonly",8);
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        if !reuse_local(f) || LLVMGetFirstBasicBlock(f) == null { continue; }
+        var uses: void*[16] = default;
+        var count: usize = 0;
+        for (var u = LLVMGetFirstUse(f); u != null && count < countof(uses); u = LLVMGetNextUse(u)) {
+            var call = LLVMGetUser(u);
+            if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != f { continue; }
+            for (var i: usize = 0; i < count; ++i) {
+                if rebuilt_call_arguments(call,uses[i],f,readonly_kind) { return true; }
+            }
+            uses[count++] = call;
+        }
+    }
+    return false;
+}

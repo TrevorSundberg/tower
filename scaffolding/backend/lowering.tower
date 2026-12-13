@@ -71,7 +71,38 @@ fn backend_float_helper(b: Backend*, name: u8*, count: u32, binary: bool): void*
     return backend_runtime(b, name, b.i64, &types[0], count, null);
 }
 
+fn backend_native_float_cast(b: Backend*, from: FoundationType*, to: FoundationType*, value: void*): void* {
+    var type = backend_type(b, to);
+    if semantic_float(to) {
+        if semantic_float(from) { return LLVMBuildFPCast(b.builder, value, type, ""); }
+        if semantic_signed(from) { return LLVMBuildSIToFP(b.builder, value, type, ""); }
+        return LLVMBuildUIToFP(b.builder, value, type, "");
+    }
+    if to.scalar == SBool {
+        var nonzero = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.UNE, value, LLVMConstNull(LLVMTypeOf(value)), "");
+        return LLVMBuildZExt(b.builder, nonzero, type, "");
+    }
+    // LLVM's fpto[su]i is poison out of range. Test the *truncated* integer domain:
+    // -0.75 is valid for u8, and -128.75 is valid for i8.
+    var layout = float_layout(semantic_width(from));
+    var signed = semantic_signed(to);
+    var exponent = semantic_width(to) - (signed ? 1 : 0);
+    var upper = convert(u64, convert(u32, layout.bias) + exponent) << layout.fraction;
+    var lower = layout.sign | (convert(u64, layout.bias) << layout.fraction);
+    var predicate = LLVMFloatPredicate.OGT;
+    if signed {
+        lower = layout.sign | upper;
+        if exponent <= layout.fraction { lower += convert(u64, 1) << (layout.fraction - exponent); }
+        else { predicate = LLVMFloatPredicate.OGE; }
+    }
+    var low = LLVMBuildFCmp(b.builder, predicate, value, backend_constant(b, from, lower), "");
+    var high = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.OLT, value, backend_constant(b, from, upper), "");
+    backend_guard(b, LLVMBuildAnd(b.builder, low, high, ""), "Numeric conversion out of range; use bits for bit reinterpretation");
+    if signed { return LLVMBuildFPToSI(b.builder, value, type, ""); }
+    return LLVMBuildFPToUI(b.builder, value, type, "");
+}
 fn backend_float_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, value: void*): void* {
+    if b.float_lowering == FloatLowering.Native { return backend_native_float_cast(b, from, &n.type, value); }
     if b.float_lowering != FloatLowering.Strict && semantic_float(from) && semantic_float(&n.type) {
         return scalar_float_convert(b, value, backend_type(b, &n.type), semantic_width(&n.type));
     }
@@ -447,6 +478,7 @@ fn backend_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, va
     var width = semantic_width(&n.type);
     var signed = semantic_signed(&n.type);
     var from_signed = semantic_signed(from);
+    if from_signed && signed && semantic_width(from) > width { b.has_checked_signed_narrowing = true; }
     if !signed && !from_signed && semantic_integer(from) && semantic_integer(&n.type) && semantic_width(from) < width {
         return LLVMBuildZExt(b.builder, value, backend_type(b, &n.type), "");
     }
@@ -596,15 +628,15 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
     }
     var right = backend_expression(b, n.right);
     if semantic_float(from) {
-        if b.float_lowering == FloatLowering.Automatic {
+        if b.float_lowering == FloatLowering.Automatic || b.float_lowering == FloatLowering.Native {
             var result = scalar_float_binary(b, n.op, a, right, semantic_width(from));
             if result != null { return result; }
         }
-        if b.float_lowering == FloatLowering.Automatic || (b.float_lowering == FloatLowering.Hardware && from.scalar == SF32) {
+        if b.float_lowering == FloatLowering.Native || b.float_lowering == FloatLowering.Automatic || (b.float_lowering == FloatLowering.Hardware && from.scalar == SF32) {
             var predicate = backend_float_predicate(n.op);
             if predicate.code != LLVMFloatPredicate.False {
                 var comparison: void*;
-                if b.float_lowering == FloatLowering.Automatic && b.x64_gnu {
+                if b.float_lowering == FloatLowering.Automatic && b.scoped_x64_float {
                     comparison = scalar_constrained(b, "llvm.experimental.constrained.fcmp", LLVMTypeOf(a), a, right, predicate.name);
                 } else {
                     comparison = LLVMBuildFCmp(b.builder, predicate.code, a, right, "");

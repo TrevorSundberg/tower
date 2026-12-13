@@ -1,0 +1,82 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMBuildFreeze(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMBuildAShr(builder: void*, value: void*, count: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(value: void*, replacement: void*): void;
+extern fn LLVMGetExact(value: void*): i32;
+
+enum RoundOp: u32 { Add = 8, SignedDivide = 15, Compare = 42, Select = 46 }
+
+fn rounded_op(value: void*, op: RoundOp): bool {
+    return LLVMIsAInstruction(value) != null && LLVMGetInstructionOpcode(value) == convert(u32, op);
+}
+
+fn rounded_bias(value: void*, bias: void*, half: u64): bool {
+    if !rounded_op(bias, RoundOp.Select) { return false; }
+    var cmp = LLVMGetOperand(bias, 0);
+    if !rounded_op(cmp, RoundOp.Compare) || LLVMGetOperand(cmp, 0) != value { return false; }
+    var type = LLVMTypeOf(value);
+    var pred = LLVMGetICmpPredicate(cmp);
+    var negative = pred == 40 && LLVMGetOperand(cmp, 1) == LLVMConstNull(type);
+    var nonnegative = (pred == 38 && LLVMGetOperand(cmp, 1) == LLVMConstInt(type, ~convert(u64,0), 0))
+        || (pred == 39 && LLVMGetOperand(cmp, 1) == LLVMConstNull(type));
+    if !negative && !nonnegative { return false; }
+    return LLVMGetOperand(bias, negative ? 2 : 1) == LLVMConstInt(type, half, 0)
+        && LLVMGetOperand(bias, negative ? 1 : 2) == LLVMConstInt(type, 0 - half, 0);
+}
+
+fn fold_rounded_division(builder: void*, div: void*): void {
+    if !rounded_op(div, RoundOp.SignedDivide) || LLVMGetExact(div) != 0 { return; }
+    var type = LLVMTypeOf(div);
+    if LLVMGetTypeKind(type) != 8 { return; }
+    var width = LLVMGetIntTypeWidth(type);
+    if width < 3 || width > 64 { return; }
+    var divisor = LLVMGetOperand(div, 1);
+    var add = LLVMGetOperand(div, 0);
+    if LLVMIsAConstantInt(divisor) == null || !rounded_op(add, RoundOp.Add) { return; }
+    var scale = LLVMConstIntGetZExtValue(divisor);
+    var sign = convert(u64,1) << (width - 1);
+    if scale < 2 || scale >= sign || (scale & (scale - 1)) != 0 { return; }
+    var half = scale / 2;
+    var x = LLVMGetOperand(add, 0);
+    if !rounded_bias(x, LLVMGetOperand(add, 1), half) {
+        x = LLVMGetOperand(add, 1);
+        if !rounded_bias(x, LLVMGetOperand(add, 0), half) { return; }
+    }
+    var shift: u64 = 0;
+    for (var n = scale; n > 1; n >>= 1) { ++shift; }
+    LLVMPositionBuilderBefore(builder, div);
+    x = LLVMBuildFreeze(builder, x, "");
+    var sign_bits = LLVMBuildAShr(builder, x, LLVMConstInt(type, width - 1, 0), "");
+    var biased = LLVMBuildAdd(builder, x, LLVMConstInt(type, half, 0), "");
+    var adjusted = LLVMBuildAdd(builder, biased, sign_bits, "");
+    var quotient = LLVMBuildAShr(builder, adjusted, LLVMConstInt(type, shift, 0), "");
+
+    // Below MIN + half the original subtraction wraps to the uppermost bucket.
+    var underflow = LLVMBuildICmp(builder, 40, x, LLVMConstInt(type, sign + half, 0), "");
+    quotient = LLVMBuildSelect(builder, underflow, LLVMConstInt(type, (sign - 1) / scale, 0), quotient, "");
+    // At MAX - half + 1 the wrapped sum is exactly MIN. Above it a negative
+    // non-integral quotient truncates one step closer to zero than the shift.
+    if half > 1 {
+        var overflow = LLVMBuildICmp(builder, 38, x, LLVMConstInt(type, sign - half, 0), "");
+        var wrapped = LLVMConstInt(type, 1 - sign / scale, 0);
+        quotient = LLVMBuildSelect(builder, overflow, wrapped, quotient, "");
+    }
+    LLVMReplaceAllUsesWith(div, quotient);
+}
+
+fn fold_rounded_divisions(context: void*, module: void*): void {
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            for (var i = LLVMGetFirstInstruction(b); i != null; i = LLVMGetNextInstruction(i)) {
+                if LLVMGetInstructionOpcode(i) == convert(u32, RoundOp.SignedDivide) { fold_rounded_division(builder, i); }
+            }
+        }
+    }
+}

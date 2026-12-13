@@ -1,6 +1,14 @@
 import tower;
 import foreign_names;
 import backend_type_construction;
+import backend_dispatch_tests;
+import backend_range_switch_tests;
+import backend_clamp_loop_tests;
+import backend_exact_product_tests;
+import backend_rounded_division_tests;
+import backend_ordered_bounds_tests;
+import backend_successful_call_tests;
+import backend_vector_width_tests;
 import .backend.bindings;
 import .backend.context;
 import .backend.disassembly;
@@ -113,6 +121,14 @@ fn backend_test_macho_plan(): bool {
 }
 
 export fn backend_tests(): i32 {
+    if !backend_dispatch_tests() { puts("Constant dispatch call checks failed"); return 94; }
+    if !backend_range_switch_tests() { puts("Range switch checks failed"); return 95; }
+    if !backend_clamp_loop_tests() { puts("Narrowed clamp loop checks failed"); return 103; }
+    if !backend_exact_product_tests() { puts("Exact product checks failed"); return 104; }
+    if !backend_ordered_bounds_tests() { puts("Ordered floating-point range checks failed"); return 1; }
+    if !backend_rounded_division_tests() { puts("Rounded division checks failed"); return 97; }
+    if !backend_successful_call_tests() { puts("Successful-call reuse checks failed"); return 96; }
+    if !backend_vector_width_tests() { puts("Native float loop width checks failed"); return 105; }
     var policy_failure: i32 = 93;
     if !backend_test_codegen("x86_64-unknown-linux-gnu", 8, false)
         || !backend_test_codegen("x86_64-unknown-linux-gnu", 8, true)

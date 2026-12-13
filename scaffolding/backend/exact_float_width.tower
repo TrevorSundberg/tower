@@ -1,0 +1,159 @@
+import tower;
+import bindings;
+import import_bindings;
+import .library.float_bits;
+
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantFP(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMIsConstant(value: void*): i32;
+extern fn LLVMGetVectorSize(type: void*): u32;
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMGetFCmpPredicate(instruction: void*): LLVMFloatPredicate;
+extern fn LLVMBuildFNeg(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMBuildBinOp(builder: void*, op: u32, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+
+// Each finite defined lane is an integer multiple of 2^unit with |x| <= 2^upper.
+struct FloatGrid { upper: i32; unit: i32; }
+struct WidthProof { builder: void*; single: void*; i32_type: void*; i64_type: void*; budget: u32; }
+enum WidthOp: u32 { FAdd = 9, FSub = 11, FMul = 13, IntAdd = 8, IntSub = 10, Mask = 23,
+    FromUnsigned = 35, FromSigned = 36, Extend = 38, Compare = 43, Select = 46, FNeg = 66 }
+
+
+fn width_opcode(value: void*): u32 { return LLVMIsAInstruction(value) == null ? 0 : LLVMGetInstructionOpcode(value); }
+fn width_element(value: void*): void* {
+    var type = LLVMTypeOf(value);
+    return LLVMGetTypeKind(type) == 13 ? LLVMGetElementType(type) : type;
+}
+fn width_splat(value: void*): void* {
+    if LLVMIsConstant(value) == 0 { return null; }
+    if LLVMGetTypeKind(LLVMTypeOf(value)) != 13 { return value; }
+    var n = LLVMGetVectorSize(LLVMTypeOf(value));
+    if n > 16 { return null; }
+    var constant = LLVMGetAggregateElement(value, 0);
+    for (var i: u32 = 1; i < n; ++i) { if LLVMGetAggregateElement(value, i) != constant { return null; } }
+    return constant;
+}
+fn ceiling_exponent(n: u64): i32 {
+    if n <= 1 { return 0; }
+    --n;
+    var power: i32 = 0;
+    while n != 0 { n >>= 1; ++power; }
+    return power;
+}
+fn integer_magnitude_exponent(value: void*, signed: bool, depth: u32): i32 {
+    var width = LLVMGetIntTypeWidth(width_element(value));
+    if width > 32 || depth > 6 { return convert(i32, width); }
+    var constant = width_splat(value);
+    if constant != null && LLVMIsAConstantInt(constant) != null {
+        var n = LLVMConstIntGetZExtValue(constant);
+        var modulus = convert(u64, 1) << width;
+        return ceiling_exponent(signed && n >= (modulus >> 1) ? modulus - n : n);
+    }
+    var fallback = convert(i32, width) - (signed ? 1 : 0);
+    var code = width_opcode(value);
+    if code == convert(u32, WidthOp.Mask) {
+        var mask = width_splat(LLVMGetOperand(value, 1));
+        if mask != null && LLVMIsAConstantInt(mask) != null {
+            var power = ceiling_exponent(LLVMConstIntGetZExtValue(mask));
+            return power < fallback ? power : fallback;
+        }
+    }
+    if signed && (code == convert(u32, WidthOp.IntAdd) || code == convert(u32, WidthOp.IntSub)) {
+        var a = integer_magnitude_exponent(LLVMGetOperand(value, 0), true, depth + 1);
+        var b = integer_magnitude_exponent(LLVMGetOperand(value, 1), true, depth + 1);
+        var power = (a > b ? a : b) + 1;
+            return power < fallback ? power : fallback;
+    }
+    return fallback;
+}
+fn grid_constant(proof: WidthProof*, value: void*, result: FloatGrid*): bool {
+    var constant = width_splat(value);
+    if constant == null || LLVMIsAConstantFP(constant) == null { return false; }
+    var wide = LLVMGetTypeKind(LLVMTypeOf(constant)) == 3;
+    var layout = float_layout(wide ? Float64Width : Float32Width);
+    var encoding = LLVMConstIntGetZExtValue(LLVMConstBitCast(constant, wide ? proof.i64_type : proof.i32_type));
+    var parts = float_unpack(encoding, layout);
+    if parts.category == FloatClass.Zero { *result = {upper: 0, unit: 0}; return true; }
+    if parts.category != FloatClass.Finite { return false; }
+    var hidden = convert(u64, 1) << layout.fraction;
+    result.upper = parts.exponent + (parts.significand == hidden ? 0 : 1);
+    result.unit = parts.exponent - convert(i32, layout.fraction);
+    while (parts.significand & 1) == 0 { parts.significand >>= 1; ++result.unit; }
+    return true;
+}
+// The significand holds each grid point, and every nonzero intermediate stays normal.
+// The endpoints are exactly representable under all hardware rounding modes.
+fn exact_single(grid_value: FloatGrid*): bool { return grid_value.upper <= 127 && grid_value.unit >= -126 && grid_value.upper - grid_value.unit <= 24; }
+fn float_grid(proof: WidthProof*, value: void*, grid_value: FloatGrid*): bool {
+    if proof.budget == 0 { return false; } --proof.budget;
+    var kind = LLVMGetTypeKind(width_element(value)); if kind != 2 && kind != 3 { return false; }
+    var code = width_opcode(value);
+    if code == 0 { return grid_constant(proof, value, grid_value) && exact_single(grid_value); }
+    if code == convert(u32, WidthOp.FromSigned) || code == convert(u32, WidthOp.FromUnsigned) {
+        grid_value.upper = integer_magnitude_exponent(LLVMGetOperand(value, 0), code == convert(u32, WidthOp.FromSigned), 0); grid_value.unit = 0;
+        // Integer conversion may round, but a binary32 output is still on this grid.
+        return LLVMGetTypeKind(width_element(value)) == 2 ? grid_value.upper <= 127 : exact_single(grid_value);
+    }
+    if code == convert(u32, WidthOp.Extend) || code == convert(u32, WidthOp.FNeg) { return float_grid(proof, LLVMGetOperand(value, 0), grid_value); }
+    var select = code == convert(u32, WidthOp.Select);
+    if !select && code != convert(u32, WidthOp.FAdd) && code != convert(u32, WidthOp.FSub) && code != convert(u32, WidthOp.FMul) { return false; }
+    var a: FloatGrid;
+    var b: FloatGrid;
+    if !float_grid(proof, LLVMGetOperand(value, select ? 1 : 0), &a) || !float_grid(proof, LLVMGetOperand(value, select ? 2 : 1), &b) { return false; }
+    if code == convert(u32, WidthOp.FMul) { grid_value.upper = a.upper + b.upper; grid_value.unit = a.unit + b.unit; }
+    else {
+        grid_value.upper = (a.upper > b.upper ? a.upper : b.upper) + (select ? 0 : 1);
+        grid_value.unit = a.unit < b.unit ? a.unit : b.unit;
+    }
+    return exact_single(grid_value);
+}
+fn narrow_float_operand(proof: WidthProof*, value: void*, type: void*): void* {
+    if width_opcode(value) == convert(u32, WidthOp.Extend) && LLVMTypeOf(LLVMGetOperand(value, 0)) == type { return LLVMGetOperand(value, 0); }
+    return LLVMBuildFPCast(proof.builder, value, type, "");
+}
+fn reduce_exact_width(proof: WidthProof*, value: void*): bool {
+    var code = width_opcode(value); var compare = code == convert(u32, WidthOp.Compare);
+    var select = code == convert(u32, WidthOp.Select); var negate = code == convert(u32, WidthOp.FNeg);
+    if !compare && !select && !negate && code != convert(u32, WidthOp.FAdd) && code != convert(u32, WidthOp.FSub) && code != convert(u32, WidthOp.FMul) { return false; }
+    var x = LLVMGetOperand(value, select ? 1 : 0); if LLVMGetTypeKind(width_element(x)) != 3 { return false; }
+    var y = negate ? x : LLVMGetOperand(value, select ? 2 : 1);
+    if (width_opcode(x) != convert(u32, WidthOp.Extend) && LLVMIsConstant(x) == 0) || (width_opcode(y) != convert(u32, WidthOp.Extend) && LLVMIsConstant(y) == 0) { return false; }
+    proof.budget = 256; var grid_value: FloatGrid;
+    if compare { if !float_grid(proof,x,&grid_value) || !float_grid(proof,y,&grid_value) { return false; } }
+    else if !float_grid(proof,value,&grid_value) { return false; }
+    var type = LLVMGetTypeKind(LLVMTypeOf(x)) == 13 ? LLVMVectorType(proof.single, LLVMGetVectorSize(LLVMTypeOf(x))) : proof.single;
+    LLVMPositionBuilderBefore(proof.builder, value);
+    var a = narrow_float_operand(proof, x, type); var b = narrow_float_operand(proof, y, type);
+    var result: void* = null;
+    if compare { result = LLVMBuildFCmp(proof.builder, LLVMGetFCmpPredicate(value), a, b, ""); }
+    else {
+        if negate { result = LLVMBuildFNeg(proof.builder, a, ""); }
+        else if select { result = LLVMBuildSelect(proof.builder, LLVMGetOperand(value, 0), a, b, ""); }
+        else { result = LLVMBuildBinOp(proof.builder, code, a, b, ""); }
+        result = LLVMBuildFPCast(proof.builder, result, LLVMTypeOf(value), "");
+    }
+    LLVMReplaceAllUsesWith(value, result); LLVMInstructionEraseFromParent(value);
+    return true;
+}
+
+fn fold_exact_float_width(context: void*, module: void*): bool {
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    var proof = init(WidthProof){builder: builder, single: LLVMFloatTypeInContext(context),
+        i32_type: LLVMIntTypeInContext(context, 32), i64_type: LLVMIntTypeInContext(context, 64), budget: 0};
+    var changed = false;
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var instruction = LLVMGetFirstInstruction(block);
+            while instruction != null {
+                var next = LLVMGetNextInstruction(instruction);
+                if reduce_exact_width(&proof, instruction) { changed = true; }
+                instruction = next;
+            }
+        }
+    }
+    return changed;
+}

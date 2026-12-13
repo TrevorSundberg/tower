@@ -82,5 +82,36 @@ var sum: i16 = 0;
 foreach (var item in &collection) { sum += convert(i16, item); }
 vector_dispose(&collection);
 check(sum == -30, "narrow generic storage and iteration");
+// A signed high word is floor division, including negative nonmultiples.
+var shift_words: i64[9] = {-9223372036854775807 - 1, -4294967297, -4294967296, -1, 0,
+    1, 4294967295, 4294967296, 9223372036854775807};
+foreach (var x in &shift_words) {
+    var high_word = x / 4294967296;
+    if x < 0 && x % 4294967296 != 0 { high_word--; }
+    check((x >> 32) == high_word && (x >> 96) == high_word, "constant signed high word");
+    check((x >> 63) == (x < 0 ? -1 : 0) && (x >> 64) == x, "last and wrapped signed shifts");
+}
+
+// Cover the two ends of wrapping half-away rounding, half steps and division
+// with a sign taken from an independent input.
+export fn round_half_away_byte(x: i8): i8 {
+    var bias: i8 = x >= 0 ? 8 : -8;
+    return (x + bias) / 16;
+}
+export fn round_with_sign(x: i8, negative: bool): i8 {
+    var bias: i8 = negative ? -8 : 8;
+    return (x + bias) / 16;
+}
+fn byte_quotient(x: i32, bias: i32): i8 {
+    var low = (x + bias) & 255;
+    var signed_sum = low >= 128 ? low - 256 : low;
+    return convert(i8, signed_sum / 16);
+}
+for (var i: i32 = -128; i < 128; ++i) {
+    var x = convert(i8, i);
+    check(round_half_away_byte(x) == byte_quotient(i, i < 0 ? -8 : 8)
+        && round_with_sign(x, false) == byte_quotient(i, 8)
+        && round_with_sign(x, true) == byte_quotient(i, -8), "signed rounded quotient");
+}
 print(failures);
 if failures != 0 { trap("Narrow integer tests failed", failures); }

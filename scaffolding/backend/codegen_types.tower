@@ -8,12 +8,12 @@ enum BackendCodegen: u32 { None = 0, Default = 2 }
 enum NumericSemantics: u8 { Deterministic, Native }
 
 // Retain the lowering ABI used by versioned Playground reactor recipes.
-enum FloatLowering: u8 { Strict, Hardware, Automatic, Invalid }
+enum FloatLowering: u8 { Strict, Hardware, Automatic, Invalid, Native }
 
 fn backend_numeric_lowering(semantics: NumericSemantics): FloatLowering {
     match semantics {
-        NumericSemantics.Native => { return FloatLowering.Automatic; }
-        NumericSemantics.Deterministic => { return FloatLowering.Strict; }
+        NumericSemantics.Native => { return FloatLowering.Native; }
+        NumericSemantics.Deterministic => { return FloatLowering.Automatic; }
         _ => { return FloatLowering.Invalid; }
     }
 }

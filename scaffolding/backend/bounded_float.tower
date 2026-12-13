@@ -1,0 +1,159 @@
+import tower;
+import bindings;
+import import_bindings;
+import scalar_lanes;
+import .library.vector;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantFP(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMGetFCmpPredicate(instruction: void*): LLVMFloatPredicate;
+extern fn LLVMIsConstant(value: void*): i32;
+extern fn LLVMGetMaskValue(value: void*, index: u32): i32;
+extern fn LLVMGetVectorSize(type: void*): u32;
+extern fn LLVMGetInstructionParent(instruction: void*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+enum MagnitudeOp: u32 { Add = 9, Sub = 11, Multiply = 13, And = 23, ToUnsigned = 33, ToSigned = 34, UnsignedToFloat = 35,
+    Compare = 43, Select = 46, Extract = 50, Insert = 51, Shuffle = 52, Negate = 66 }
+struct MagnitudeProof { word: void*; fuel: u32; blocks: vector(void*); }
+
+fn magnitude_opcode(value: void*): u32 {
+    return LLVMIsAInstruction(value) == null ? 0 : LLVMGetInstructionOpcode(value);
+}
+fn magnitude_constant_lane(value: void*, lane: u32): void* {
+    if LLVMGetTypeKind(LLVMTypeOf(value)) != 13 { return lane == 0 ? value : null; }
+    if lane >= LLVMGetVectorSize(LLVMTypeOf(value)) || LLVMIsConstant(value) == 0 { return null; }
+    return LLVMGetAggregateElement(value, lane);
+}
+fn magnitude_index(value: void*, index: u32*): bool {
+    if LLVMIsAConstantInt(value) == null || LLVMGetIntTypeWidth(LLVMTypeOf(value)) > 64 { return false; }
+    var n = LLVMConstIntGetZExtValue(value);
+    if n > 4294967295 { return false; }
+    *index = convert(u32, n);
+    return true;
+}
+fn unsigned_exponent(value: void*, lane: u32, exponent: i32*): bool {
+    var type = LLVMTypeOf(value);
+    if LLVMGetTypeKind(type) == 13 { type = LLVMGetElementType(type); }
+    if LLVMGetTypeKind(type) != 8 || LLVMGetIntTypeWidth(type) > 64 { return false; }
+    *exponent = convert(i32, LLVMGetIntTypeWidth(type));
+    if magnitude_opcode(value) == convert(u32, MagnitudeOp.And) {
+        var mask = magnitude_constant_lane(LLVMGetOperand(value, 1), lane);
+        if mask != null && LLVMIsAConstantInt(mask) != null {
+            var n = LLVMConstIntGetZExtValue(mask);
+            *exponent = 0;
+            while n != 0 { n >>= 1; ++*exponent; }
+        }
+    }
+    return true;
+}
+// On success every defined result in this lane is finite with |x| <= 2^exponent.
+// Representable endpoints keep the bounds valid under all hardware rounding modes.
+fn finite_magnitude(a: MagnitudeProof*, value: void*, lane: u32, exponent: i32*): bool {
+    if a.fuel == 0 { return false; }
+    --a.fuel;
+    var type = LLVMTypeOf(value);
+    if LLVMGetTypeKind(type) == 13 {
+        if lane >= LLVMGetVectorSize(type) { return false; }
+        type = LLVMGetElementType(type);
+    } else if lane != 0 { return false; }
+    if LLVMGetTypeKind(type) != 3 { return false; }
+    var op = magnitude_opcode(value);
+    if op == 0 {
+        var constant = magnitude_constant_lane(value, lane);
+        if constant == null || LLVMIsAConstantFP(constant) == null { return false; }
+        var bits = LLVMConstIntGetZExtValue(LLVMConstBitCast(constant, a.word));
+        var field = (bits >> 52) & 2047;
+        if field == 2047 { return false; }
+        *exponent = field == 0 ? -1022 : convert(i32, field) - 1023 + ((bits & 4503599627370495) != 0 ? 1 : 0);
+        return *exponent <= 1023;
+    }
+    if LLVMGetNumOperands(value) == 0 { return false; }
+    var x = LLVMGetOperand(value, 0);
+    if op == convert(u32, MagnitudeOp.UnsignedToFloat) { return unsigned_exponent(x, lane, exponent); }
+    if op == convert(u32, MagnitudeOp.Negate) { return finite_magnitude(a, x, lane, exponent); }
+    var index: u32 = 0;
+    if op == convert(u32, MagnitudeOp.Extract) {
+        return magnitude_index(LLVMGetOperand(value, 1), &index) && finite_magnitude(a, x, index, exponent);
+    }
+    if op == convert(u32, MagnitudeOp.Insert) {
+        if !magnitude_index(LLVMGetOperand(value, 2), &index) || index >= LLVMGetVectorSize(LLVMTypeOf(value)) { return false; }
+        return index == lane ? finite_magnitude(a, LLVMGetOperand(value, 1), 0, exponent) : finite_magnitude(a, x, lane, exponent);
+    }
+    if op == convert(u32, MagnitudeOp.Shuffle) {
+        var index = LLVMGetMaskValue(value, lane);
+        if index < 0 { return false; }
+        var lanes = LLVMGetVectorSize(LLVMTypeOf(x));
+        var n = convert(u32, index);
+        return n < lanes ? finite_magnitude(a, x, n, exponent) : finite_magnitude(a, LLVMGetOperand(value, 1), n - lanes, exponent);
+    }
+    var select = op == convert(u32, MagnitudeOp.Select);
+    if !select && op != convert(u32, MagnitudeOp.Add) && op != convert(u32, MagnitudeOp.Sub) && op != convert(u32, MagnitudeOp.Multiply) { return false; }
+    var left: i32 = 0; var right: i32 = 0;
+    if !finite_magnitude(a, select ? LLVMGetOperand(value, 1) : x, lane, &left)
+        || !finite_magnitude(a, LLVMGetOperand(value, select ? 2 : 1), lane, &right) { return false; }
+    if op == convert(u32, MagnitudeOp.Multiply) { *exponent = left + right; }
+    else { *exponent = (left > right ? left : right) + (select ? 0 : 1); }
+    if *exponent < -1022 { *exponent = -1022; }
+    return *exponent <= 1023;
+}
+fn fold_comparison(a: MagnitudeProof*, comparison: void*): bool {
+    if LLVMGetInstructionOpcode(comparison) != convert(u32, MagnitudeOp.Compare) { return false; }
+    var bound = LLVMGetOperand(comparison, 1);
+    if LLVMIsAConstantFP(bound) == null || LLVMGetTypeKind(LLVMTypeOf(bound)) != 3 { return false; }
+    var bits = LLVMConstIntGetZExtValue(LLVMConstBitCast(bound, a.word));
+    var field = (bits >> 52) & 2047;
+    if field == 0 || field == 2047 || (bits & 4503599627370495) != 0 { return false; }
+    var predicate = convert(u32, LLVMGetFCmpPredicate(comparison));
+    if predicate >= 10 && predicate <= 13 { predicate -= 8; }
+    if predicate < 2 || predicate > 5 { return false; }
+    a.fuel = 256;
+    var exponent: i32 = 0;
+    if !finite_magnitude(a, LLVMGetOperand(comparison, 0), 0, &exponent) || exponent >= convert(i32, field) - 1023 { return false; }
+    var above = predicate == 2 || predicate == 3;
+    var truth = above == ((bits >> 63) != 0);
+    var source = LLVMGetOperand(comparison, 0);
+    if LLVMIsAInstruction(source) != null {
+        for (var use = LLVMGetFirstUse(source); use != null; use = LLVMGetNextUse(use)) {
+            var user = LLVMGetUser(use);
+            var cast = magnitude_opcode(user);
+            if cast == convert(u32, MagnitudeOp.ToUnsigned) || cast == convert(u32, MagnitudeOp.ToSigned) { remember_block(a, LLVMGetInstructionParent(source)); break; }
+        }
+    }
+    LLVMReplaceAllUsesWith(comparison, LLVMConstInt(LLVMTypeOf(comparison), truth ? 1 : 0, 0));
+    LLVMInstructionEraseFromParent(comparison);
+    return true;
+}
+
+fn remember_block(proof: MagnitudeProof*, block: void*): void {
+    for (var i: usize = 0; i < proof.blocks.length; ++i) {
+        if proof.blocks.data[i] == block { return; }
+    }
+    vector_push(&proof.blocks, block);
+}
+
+fn fold_bounded_float(context: void*, module: void*): bool {
+    var proof: MagnitudeProof = default;
+    proof.word = LLVMIntTypeInContext(context, 64);
+    defer vector_dispose(&proof.blocks);
+    var changed = false;
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var instruction = LLVMGetFirstInstruction(block);
+            while instruction != null {
+                var next = LLVMGetNextInstruction(instruction);
+                if fold_comparison(&proof, instruction) { changed = true; }
+                instruction = next;
+            }
+        }
+    }
+    if proof.blocks.length != 0 {
+        var builder = LLVMCreateBuilderInContext(context);
+        defer LLVMDisposeBuilder(builder);
+        var index_type = LLVMIntTypeInContext(context, 32);
+        for (var i: usize = 0; i < proof.blocks.length; ++i) {
+            expose_scalar_lanes(builder, index_type, proof.blocks.data[i]);
+        }
+    }
+    return changed;
+}

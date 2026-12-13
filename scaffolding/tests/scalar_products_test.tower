@@ -4,15 +4,25 @@ import scalar_products;
 
 struct ProductWords { single: u32; wide: u64; }
 
-fn check_product_pair(a: ProductWords, b: ProductWords): bool {
+fn matches_product_bits(actual: u64, reference: u64, width: u32, canonical: bool): bool {
+    if actual == reference { return true; }
+    var layout = float_layout(width);
+    return !canonical && reference == float_nan(layout) && (actual & ~layout.sign) > layout.infinity;
+}
+
+fn check_product_pair(a: ProductWords, b: ProductWords, canonical: bool): bool {
     var x = bits(f32, a.single);
     var y = bits(f32, b.single);
     var sub = convert(u32, FloatOperation.Subtract);
     var mul = convert(u32, FloatOperation.Multiply);
-    return bits(u32, x * y) == convert(u32, tower_float_binary(convert(u64, a.single), convert(u64, b.single), mul, Float32Width))
-        && bits(u32, x - y) == convert(u32, tower_float_binary(convert(u64, a.single), convert(u64, b.single), sub, Float32Width))
-        && bits(u64, bits(f64, a.wide) * bits(f64, b.wide)) == tower_float_binary(a.wide, b.wide, mul, Float64Width)
-        && bits(u64, bits(f64, a.wide) - bits(f64, b.wide)) == tower_float_binary(a.wide, b.wide, sub, Float64Width);
+    var wide_x = bits(f64, a.wide);
+    var wide_y = bits(f64, b.wide);
+    var left = convert(u64, a.single);
+    var right = convert(u64, b.single);
+    return matches_product_bits(convert(u64, bits(u32, x * y)), tower_float_binary(left, right, mul, Float32Width), Float32Width, canonical)
+        && matches_product_bits(convert(u64, bits(u32, x - y)), tower_float_binary(left, right, sub, Float32Width), Float32Width, canonical)
+        && matches_product_bits(bits(u64, wide_x * wide_y), tower_float_binary(a.wide, b.wide, mul, Float64Width), Float64Width, canonical)
+        && matches_product_bits(bits(u64, wide_x - wide_y), tower_float_binary(a.wide, b.wide, sub, Float64Width), Float64Width, canonical);
 }
 
 fn signed_product_words(words: ProductWords, negative: bool): ProductWords {
@@ -20,7 +30,7 @@ fn signed_product_words(words: ProductWords, negative: bool): ProductWords {
     return words;
 }
 
-export fn check_scalar_products(seed: u64): bool {
+fn check_product_samples(seed: u64, canonical: bool): bool {
     // Corresponding encodings for zero, subnormals, least normal, 0.5, 1,
     // maximum finite, infinity, quiet and signaling NaNs. Exercise both signs.
     var samples: ProductWords[10] = {{0, 0}, {1, 1}, {3, 3}, {8388608, 4503599627370496},
@@ -31,7 +41,7 @@ export fn check_scalar_products(seed: u64): bool {
         foreach (var &right in &samples) {
             for (var signs: u32 = 0; signs < 4; signs++) {
                 if !check_product_pair(signed_product_words(*left, (signs & 1) != 0),
-                    signed_product_words(*right, (signs & 2) != 0)) { return false; }
+                    signed_product_words(*right, (signs & 2) != 0), canonical) { return false; }
             }
         }
     }
@@ -39,17 +49,20 @@ export fn check_scalar_products(seed: u64): bool {
         var a = seed;
         seed = seed * 6364136223846793005 + 1442695040888963407;
         if !check_product_pair(init(ProductWords) {single: convert(u32, a & FloatLimbMask), wide: a},
-            init(ProductWords) {single: convert(u32, seed & FloatLimbMask), wide: seed}) { return false; }
+            init(ProductWords) {single: convert(u32, seed & FloatLimbMask), wide: seed}, canonical) { return false; }
     }
     return true;
 }
 
-test() { assert(check_scalar_products(57899), "Multiply and subtract match strict bits"); }
+export fn check_scalar_products(seed: u64): bool { return check_product_samples(seed, true); }
 
-test() {
+fn check_product_rounding(): void {
     // (1 + epsilon) * (1 - epsilon) rounds to 1. Adding -1 gives +0.
     // Fusing the two operations would instead yield -epsilon squared.
     assert(bits(u32, product_sum32(bits(f32, 1065353217), bits(f32, 1065353214), -1.0)) == 0
         && bits(u64, product_sum64(bits(f64, 4607182418800017409), bits(f64, 4607182418800017406), -1.0)) == 0,
         "Multiply and add round separately at both widths");
 }
+
+test() { assert(check_scalar_products(57899), "Multiply and subtract match strict bits"); }
+test() { check_product_rounding(); }

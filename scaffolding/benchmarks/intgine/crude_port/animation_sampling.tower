@@ -82,20 +82,19 @@ fn animation_linear3(a: FixedVec3, b: FixedVec3, t: FixedQ32): FixedVec3 {
 
 fn animation_integer(a: i32, b: i32, t: FixedQ32, rounding: AnimationRounding): i32 {
     if bits(u8, rounding) > bits(u8, AnimationRounding.NearestEven) { trap("invalid integer animation rounding", 1); }
+    if t.raw <= 0 || t.raw >= FixedQ32Unit { return t.raw <= 0 ? a : b; }
+    var weight = t.raw;
+    // The exact signed numerator fits in i64. Unsigned arithmetic also handles
+    // an endpoint difference times the fraction that exceeds signed i64.
     var delta = convert(i64, b) - convert(i64, a);
-    var magnitude = convert(u64, delta < 0 ? -delta : delta);
-    var product = magnitude * convert(u64, curve_wrap(t, CurveWrap.Clamp).raw);
-    var whole = convert(i64, product >> 32);
-    var remainder = convert(i64, product & 4294967295);
-    var floor = convert(i64, a) + (delta < 0 ? -whole : whole);
-    if delta < 0 && remainder != 0 {
-        floor--;
-        remainder = FixedQ32Unit - remainder;
+    var scaled_a = convert(i64, a) * FixedQ32Unit;
+    var numerator = bits(i64, bits(u64, scaled_a) + bits(u64, delta) * convert(u64, weight));
+    var bias: i64 = 0;
+    if rounding == AnimationRounding.Ceiling { bias = FixedQ32Unit - 1; }
+    if rounding == AnimationRounding.NearestEven {
+        bias = FixedQ32Unit / 2 - 1 + ((numerator >> 32) & 1);
     }
-    if (rounding == AnimationRounding.Ceiling && remainder != 0) ||
-        (rounding == AnimationRounding.NearestEven && (remainder > FixedQ32Unit / 2 ||
-            (remainder == FixedQ32Unit / 2 && (floor & 1) != 0))) { floor++; }
-    return convert(i32, floor);
+    return convert(i32, (numerator + bias) >> 32);
 }
 
 fn animation_angle(from: FixedQ32, to: FixedQ32, t: FixedQ32): FixedQ32 {

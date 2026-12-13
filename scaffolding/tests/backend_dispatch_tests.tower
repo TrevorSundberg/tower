@@ -1,0 +1,81 @@
+import tower;
+import .library.vector;
+import .backend.bindings;
+import .backend.constant_dispatch;
+import .backend.text;
+
+extern fn puts(text: u8*): i32;
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, buffer: void*, module: void**, error: u8**): i32;
+
+fn dispatch_pair_control(condition: u8*, first: u8*, bridge: u8*, second: u8*, value: u8*, want: bool): bool {
+    var chunks: u8*[11] = {
+        "declare void @observe()\ndefine internal i32 @weight(i32 %k, i32 %v) { entry: switch i32 ", condition,
+        ", label %other [ i32 1, label %one i32 2, label %two ]\none: ret i32 10\ntwo: ret i32 20\nother: ret i32 %v\n}\ndefine i32 @sum(i32 %n, i32 %v) { entry: %a = call i32 @weight(i32 ",
+        first, ", i32 %v)\n", bridge, "\n%b = call i32 @weight(i32 ", second, ", i32 ", value,
+        ")\n%out = add i32 %a, %b\nret i32 %out\n}\n"};
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    for (var i: usize = 0; i < countof(chunks); ++i) {
+        if !backend_text(&ir, chunks[i]) { return false; }
+    }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "dispatch");
+    var module: void* = null;
+    var diagnostic: u8* = null;
+    if LLVMParseIRInContext(context, input, &module, &diagnostic) != 0 {
+        puts(diagnostic); LLVMDisposeMessage(diagnostic); return false;
+    }
+    defer LLVMDisposeModule(module);
+    var status = LLVMVerifyModule(module, 2, &diagnostic);
+    if status != 0 { puts(diagnostic); }
+    LLVMDisposeMessage(diagnostic);
+    return status == 0 && has_constant_dispatch_pair(module) == want;
+}
+
+fn backend_dispatch_tests(): bool {
+    if !backend_dispatch_hint_tests() { return false; }
+    return dispatch_pair_control("%k", "1", "", "2", "%v", true)
+        && dispatch_pair_control("%k", "1", "", "1", "%v", false)
+        && dispatch_pair_control("%k", "%n", "", "2", "%v", false)
+        && dispatch_pair_control("%k", "1", "", "2", "%n", false)
+        && dispatch_pair_control("%v", "1", "", "2", "%v", false)
+        && dispatch_pair_control("%k", "1", "br label %join\njoin:", "2", "%v", false)
+        && dispatch_pair_control("%k", "1", "call void @observe()", "2", "%v", false);
+}
+
+fn dispatch_hint_control(linkage: u8*, attrs: u8*, incoming: u8*, selector: u8*, want: bool): bool {
+    var parts: u8*[9] = {
+        "define ", linkage, "i32 @route(i32 %key) ", attrs,
+        " { switch i32 %key, label %unknown [ i32 3, label %high i32 7, label %high i32 5, label %low ]\nhigh: ret i32 100\nlow: ret i32 0\nunknown: ret i32 -1\n}\ndefine i32 @decoder(i1 %ok, i32 %n) { br i1 %ok, label %a, label %b\na: br label %join\nb: br label %join\njoin: %tag = phi i32 [ 3, %a ], [ ",
+        incoming,", %b ]\n %result = call i32 @route(i32 ",selector,")\n ret i32 %result\n}\n"
+    };
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    for (var i: usize = 0; i < countof(parts); ++i) { if !backend_text(&ir,parts[i]) { return false; } }
+    var ctx = LLVMContextCreate();
+    defer LLVMContextDispose(ctx);
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"dispatch");
+    var module: void* = null;
+    var err: u8* = null;
+    if LLVMParseIRInContext(ctx,input,&module,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(module);
+    var changed = hint_constant_dispatch(ctx,module);
+    var rc = LLVMVerifyModule(module,2,&err);
+    if rc != 0 { puts(err); }
+    LLVMDisposeMessage(err);
+    return rc == 0 && changed == want;
+}
+
+fn backend_dispatch_hint_tests(): bool {
+    return dispatch_hint_control("internal ","","7","%tag",true)
+        && dispatch_hint_control("internal ","","5","%tag",false)
+        && dispatch_hint_control("internal ","","2","%tag",false)
+        && dispatch_hint_control("internal ","","3","%tag",false)
+        && dispatch_hint_control("internal ","","%n","%tag",false)
+        && dispatch_hint_control("internal ","","7","%n",false)
+        && dispatch_hint_control("internal ","","7","3",false)
+        && dispatch_hint_control("","","7","%tag",false)
+        && dispatch_hint_control("internal ","noinline","7","%tag",false);
+}

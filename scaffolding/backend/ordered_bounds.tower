@@ -1,0 +1,141 @@
+import tower;
+import bindings;
+import context;
+import import_bindings;
+import .library.float_bits;
+extern fn LLVMIsAArgument(value: void*): void*;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantFP(value: void*): void*;
+extern fn LLVMGetFCmpPredicate(inst: void*): LLVMFloatPredicate;
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+extern fn LLVMBuildFreeze(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMSetOperand(value: void*, index: u32, operand: void*): void;
+enum BoundOp: u32 { Branch = 2, Add = 9, Subtract = 11, Multiply = 13, Compare = 43, Call = 45, Select = 46, Negate = 66 }
+struct FloatBounds { low: u64; high: u64; }
+struct BoundFact { previous: BoundFact*; value: void*; bounds: FloatBounds; }
+struct BoundAnalysis { root: void*; absolute: void*; word: void*; layout: FloatLayout; fuel: u32; }
+fn bound_op(v: void*, op: BoundOp): bool {
+    return LLVMIsAInstruction(v) != null && LLVMGetInstructionOpcode(v) == convert(u32, op);
+}
+fn bound_constant(a: BoundAnalysis*, v: void*, raw: u64*): bool {
+    if LLVMTypeOf(v) != LLVMTypeOf(a.root) || LLVMIsAConstantFP(v) == null { return false; }
+    *raw = LLVMConstIntGetZExtValue(LLVMConstBitCast(v, a.word));
+    var mag = *raw & (a.layout.sign - 1);
+    return mag == 0 || (mag >= (convert(u64, 1) << a.layout.fraction) && mag < a.layout.infinity);
+}
+fn bound_less(a: BoundAnalysis*, x: u64, y: u64): bool { return float_order(x, y, a.layout) == FloatOrder.Less; }
+fn bound_min(a: BoundAnalysis*, x: u64, y: u64): u64 { return bound_less(a, x, y) ? x : y; }
+fn bound_max(a: BoundAnalysis*, x: u64, y: u64): u64 { return bound_less(a, x, y) ? y : x; }
+fn bound_all(a: BoundAnalysis*): FloatBounds { return {low: a.layout.sign | a.layout.infinity, high: a.layout.infinity}; }
+// Enclose directed rounding as well as a possible flush of a subnormal endpoint.
+fn bound_outward(a: BoundAnalysis*, raw: u64, down: bool): u64 {
+    var sign = a.layout.sign;
+    var mag = raw & (sign - 1);
+    if mag == a.layout.infinity && ((raw & sign) != 0) == down { return raw; }
+    if mag <= (convert(u64, 1) << a.layout.fraction) { return (down ? sign : 0) | ((convert(u64, 1) << a.layout.fraction) + 1); }
+    return ((raw & sign) != 0) == down ? raw + 1 : raw - 1;
+}
+fn bound_affine(a: BoundAnalysis*, op: u32, k: u64, v: FloatBounds*): bool {
+    if op == convert(u32, BoundOp.Multiply) {
+        if (k & (a.layout.sign - 1)) == 0 { return false; }
+        var p = float_multiply_bits(v.low, k, a.layout);
+        var q = float_multiply_bits(v.high, k, a.layout);
+        v.low = bound_min(a, p, q); v.high = bound_max(a, p, q);
+    } else {
+        if op == convert(u32, BoundOp.Subtract) { k ^= a.layout.sign; }
+        v.low = float_add_bits(v.low, k, a.layout);
+        v.high = float_add_bits(v.high, k, a.layout);
+    }
+    v.low = bound_outward(a, v.low, true); v.high = bound_outward(a, v.high, false);
+    return true;
+}
+fn bound_value(a: BoundAnalysis*, value: void*, facts: BoundFact*, result: FloatBounds*): bool {
+    if a.fuel == 0 { return false; }
+    a.fuel--;
+    var k: u64 = 0;
+    if value == a.root { *result = bound_all(a); }
+    else { if bound_constant(a, value, &k) { *result = {low: k, high: k}; }
+    else { if LLVMTypeOf(value) != LLVMTypeOf(a.root) || LLVMIsAInstruction(value) == null { return false; }
+        var op = LLVMGetInstructionOpcode(value);
+        if LLVMGetNumOperands(value) == 0 { return false; }
+        var x = LLVMGetOperand(value, 0);
+        if op == convert(u32, BoundOp.Select) {
+            if !bound_op(x, BoundOp.Compare) || !bound_constant(a, LLVMGetOperand(x, 1), &k) { return false; }
+            var subject = LLVMGetOperand(x, 0);
+            var ordered: FloatBounds;
+            if !bound_value(a, subject, facts, &ordered) { return false; }
+            var pred = LLVMGetFCmpPredicate(x);
+            var less = pred == LLVMFloatPredicate.OLT || pred == LLVMFloatPredicate.OLE;
+            if !less && pred != LLVMFloatPredicate.OGT && pred != LLVMFloatPredicate.OGE { return false; }
+            var lower = bound_all(a); var upper = lower;
+            lower.high = bound_outward(a, k, false); upper.low = bound_outward(a, k, true);
+            var fact = init(BoundFact){previous: facts, value: subject, bounds: lower};
+            if !less { fact.bounds = upper; }
+            var yes: FloatBounds; var no: FloatBounds;
+            if !bound_value(a, LLVMGetOperand(value, 1), &fact, &yes) { return false; }
+            fact.bounds = less ? upper : lower;
+            if !bound_value(a, LLVMGetOperand(value, 2), &fact, &no) { return false; }
+            *result = {low: bound_min(a, yes.low, no.low), high: bound_max(a, yes.high, no.high)};
+        } else if op == convert(u32, BoundOp.Negate) {
+            if !bound_value(a, x, facts, result) { return false; }
+            // Negating an ordered interval reverses its endpoints exactly.
+            var low = result.high ^ a.layout.sign;
+            result.high = result.low ^ a.layout.sign;
+            result.low = low;
+        } else { if op == convert(u32, BoundOp.Call) && LLVMGetCalledValue(value) == a.absolute && a.absolute != null {
+            if !bound_value(a, x, facts, result) { return false; }
+            result.high = bound_max(a, result.low & (a.layout.sign - 1), result.high & (a.layout.sign - 1));
+            result.low = 0;
+        } else {
+            if op != convert(u32, BoundOp.Add) && op != convert(u32, BoundOp.Subtract) && op != convert(u32, BoundOp.Multiply) { return false; }
+            if !bound_constant(a, LLVMGetOperand(value, 1), &k) || !bound_value(a, x, facts, result) { return false; }
+            if !bound_affine(a, op, k, result) { return false; }
+        } }
+    } }
+    for (var f = facts; f != null; f = f.previous) {
+        if f.value == value { result.low = bound_max(a, result.low, f.bounds.low); result.high = bound_min(a, result.high, f.bounds.high); }
+    }
+    return !bound_less(a, result.high, result.low);
+}
+fn fold_ordered_block(b: Backend*, entry: void*, builder: void*): void {
+    var branch = LLVMGetBasicBlockTerminator(entry);
+    if !bound_op(branch, BoundOp.Branch) || LLVMGetNumSuccessors(branch) != 2 { return; }
+    var check = LLVMGetCondition(branch);
+    if !bound_op(check, BoundOp.Compare) || LLVMGetFCmpPredicate(check) != LLVMFloatPredicate.UNO { return; }
+    var arg = LLVMGetOperand(check, 0);
+    if LLVMIsAArgument(arg) == null || LLVMGetOperand(check, 1) != LLVMConstNull(LLVMTypeOf(arg)) { return; }
+    var kind = LLVMGetTypeKind(LLVMTypeOf(arg));
+    if kind != 2 && kind != 3 { return; } // LLVMFloatTypeKind and LLVMDoubleTypeKind
+    var block = LLVMGetSuccessor(branch, 1);
+    var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(block));
+    if use == null || LLVMGetNextUse(use) != null || LLVMGetUser(use) != branch { return; }
+    var width: u32 = kind == 2 ? 32 : 64;
+    var a = init(BoundAnalysis){root: arg, word: LLVMIntTypeInContext(b.context, width), layout: float_layout(width),
+        fuel: 0, absolute: LLVMGetNamedFunction(b.module, kind == 2 ? "llvm.fabs.f32" : "llvm.fabs.f64")};
+    var changed = false;
+    for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+        if !bound_op(i, BoundOp.Compare) { continue; }
+        var p = LLVMGetFCmpPredicate(i); var k: u64 = 0;
+        if (p != LLVMFloatPredicate.OGT && p != LLVMFloatPredicate.OLT) || !bound_constant(&a, LLVMGetOperand(i, 1), &k) { continue; }
+        a.fuel = 96;
+        var range: FloatBounds;
+        if !bound_value(&a, LLVMGetOperand(i, 0), null, &range) { continue; }
+        if p == LLVMFloatPredicate.OLT ? bound_less(&a, range.high, k) : bound_less(&a, k, range.low) {
+            LLVMReplaceAllUsesWith(i, LLVMConstInt(LLVMTypeOf(i), 1, 0)); changed = true;
+        }
+    }
+    // Branch and affine uses must agree even for an undef argument.
+    if changed {
+        LLVMPositionBuilderBefore(builder, LLVMGetFirstInstruction(entry));
+        var stable = LLVMBuildFreeze(builder, arg, "");
+        LLVMReplaceAllUsesWith(arg, stable); LLVMSetOperand(stable, 0, arg);
+    }
+}
+fn fold_ordered_bounds(b: Backend*): void {
+    var builder = LLVMCreateBuilderInContext(b.context); defer LLVMDisposeBuilder(builder);
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        var entry = LLVMGetFirstBasicBlock(f);
+        if entry != null { fold_ordered_block(b, entry, builder); }
+    }
+}

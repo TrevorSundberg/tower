@@ -1,0 +1,16 @@
+import tower;
+
+export fn scaled_units(input: u64): i64 {
+    var eighths = convert(f32, input & 31) * 0.125;
+    return convert(i64, convert(f64, eighths) * 240.0);
+}
+
+export fn fractional_units(input: u64): i64 {
+    var eighths = convert(f32, input & 31) * 0.125;
+    return convert(i64, convert(f64, eighths) * 12.0);
+}
+
+export fn rounded_units(input: u64): i64 {
+    var first = convert(f32, input & 4194303) * 15.0;
+    return convert(i64, convert(f64, first) * 2.0);
+}

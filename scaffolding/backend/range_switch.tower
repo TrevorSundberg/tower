@@ -1,0 +1,143 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+extern fn LLVMBuildFreeze(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMBuildSwitch(builder: void*, key: void*, fallback: void*, count: u32): void*;
+extern fn LLVMAddCase(branch: void*, value: void*, target: void*): void;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+
+enum RangeOpcode: u32 { Branch = 2, Add = 8, And = 23, Compare = 42, Phi = 44 }
+enum RangePredicate: u32 { Equal = 32, UnsignedLess = 36 }
+struct RangeArm { block: void*; branch: void*; key: void*; first: u64; count: u32; }
+
+fn range_opcode(value: void*, kind: RangeOpcode): bool {
+    return value != null && LLVMIsAInstruction(value) != null && LLVMGetInstructionOpcode(value) == convert(u32, kind);
+}
+
+fn single_range_use(value: void*, user: void*): bool {
+    var use = LLVMGetFirstUse(value);
+    return use != null && LLVMGetNextUse(use) == null && LLVMGetUser(use) == user;
+}
+
+fn range_word(type: void*, word: u64): u64 {
+    return LLVMConstIntGetZExtValue(LLVMConstInt(type, word, 0));
+}
+
+// Recognize equality, an unsigned offset comparison and aligned pairs.
+// Each case names at most four adjacent integer keys.
+fn read_range_arm(block: void*, previous: void*, target: void*, arm: RangeArm*): bool {
+    var branch = LLVMGetBasicBlockTerminator(block);
+    if !range_opcode(branch, RangeOpcode.Branch) || LLVMGetNumSuccessors(branch) != 2
+        || LLVMGetSuccessor(branch, 0) != target || LLVMGetSuccessor(branch, 1) == target { return false; }
+    var cmp = LLVMGetCondition(branch);
+    if !range_opcode(cmp, RangeOpcode.Compare) { return false; }
+    var lhs = LLVMGetOperand(cmp, 0);
+    var rhs = LLVMGetOperand(cmp, 1);
+    if LLVMIsAConstantInt(rhs) == null { return false; }
+    var type = LLVMTypeOf(rhs);
+    var width = LLVMGetIntTypeWidth(type);
+    if width < 8 || width > 64 { return false; }
+    var limit = LLVMConstIntGetZExtValue(rhs);
+    var pred = LLVMGetICmpPredicate(cmp);
+    var key = lhs;
+    var first: u64 = limit;
+    var count: u32 = 1;
+    if pred == convert(u32, RangePredicate.UnsignedLess) && limit > 0 && limit <= 4 && range_opcode(lhs, RangeOpcode.Add) {
+        var offset = LLVMGetOperand(lhs, 1);
+        if LLVMIsAConstantInt(offset) == null { return false; }
+        key = LLVMGetOperand(lhs, 0);
+        first = range_word(type, 0 - LLVMConstIntGetZExtValue(offset));
+        count = convert(u32, limit);
+    } else if pred == convert(u32, RangePredicate.Equal) {
+        if range_opcode(lhs, RangeOpcode.And) {
+            var mask = LLVMGetOperand(lhs, 1);
+            if LLVMIsAConstantInt(mask) != null && LLVMConstIntGetZExtValue(mask) == range_word(type, ~convert(u64, 1))
+                && (limit & 1) == 0 { key = LLVMGetOperand(lhs, 0); count = 2; }
+        }
+    } else { return false; }
+    if previous != null {
+        if !single_range_use(LLVMBasicBlockAsValue(block), previous) || !single_range_use(cmp, branch)
+            || LLVMGetNextInstruction(cmp) != branch { return false; }
+        var entry = LLVMGetFirstInstruction(block);
+        if key == lhs {
+            if entry != cmp { return false; }
+        } else if entry != lhs || LLVMGetNextInstruction(lhs) != cmp || !single_range_use(lhs, cmp) {
+            return false;
+        }
+    }
+    arm.block = block; arm.branch = branch; arm.key = key; arm.first = first; arm.count = count;
+    return true;
+}
+
+// The first edge goes straight to the PHI. Other arms keep their existing
+// blocks and PHI inputs. The default still reaches the original miss path.
+fn form_range_switch(context: void*, head: void*): bool {
+    var branch = LLVMGetBasicBlockTerminator(head);
+    if !range_opcode(branch, RangeOpcode.Branch) || LLVMGetNumSuccessors(branch) != 2 { return false; }
+    var join = LLVMGetSuccessor(branch, 0);
+    var phi = LLVMGetFirstInstruction(join);
+    if !range_opcode(phi, RangeOpcode.Phi) || range_opcode(LLVMGetNextInstruction(phi), RangeOpcode.Phi) { return false; }
+    var incoming = LLVMCountIncoming(phi);
+    if incoming < 4 || incoming > 64 { return false; }
+    var arms: RangeArm[16] = default;
+    var arm_count: u32 = 0;
+    var keys: u32 = 0;
+    var first_value: void* = null;
+    var previous: void* = null;
+    var block = head;
+    while arm_count < 16 {
+        var arm: RangeArm = default;
+        if !read_range_arm(block, previous, join, &arm) { break; }
+        if arm_count > 0 && (arm.key != arms[0].key
+            || arm.first != range_word(LLVMTypeOf(arm.key), arms[0].first + convert(u64, keys))) { break; }
+        if keys + arm.count > 32 { break; }
+        var value: void* = null;
+        for (var i: u32 = 0; i < incoming; ++i) {
+            if LLVMGetIncomingBlock(phi, i) == block { value = LLVMGetIncomingValue(phi, i); break; }
+        }
+        if value == null || LLVMIsAConstantInt(value) == null { break; }
+        if arm_count == 0 { first_value = value; }
+        arms[arm_count] = arm;
+        arm_count++; keys += arm.count;
+        previous = arm.branch; block = LLVMGetSuccessor(previous, 1);
+        if block == head { return false; }
+    }
+    if arm_count < 4 || range_opcode(LLVMGetFirstInstruction(block), RangeOpcode.Phi) { return false; }
+    for (var i: u32 = 0; i < arm_count; ++i) { if arms[i].block == block { return false; } }
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    LLVMPositionBuilderBefore(builder, branch);
+    // A masked comparison can ignore an undefined low bit. A switch must
+    // choose one concrete key even when every possible value takes the same arm.
+    var key = LLVMBuildFreeze(builder, arms[0].key, "range.key");
+    var selection = LLVMBuildSwitch(builder, key, block, keys);
+    for (var i: u32 = 0; i < arm_count; ++i) {
+        var arm = arms[i];
+        var hit = i == 0 ? join : arm.block;
+        for (var j: u32 = 0; j < arm.count; ++j) {
+            LLVMAddCase(selection, LLVMConstInt(LLVMTypeOf(arm.key), arm.first + convert(u64, j), 0), hit);
+            if i == 0 && j != 0 { LLVMAddIncoming(phi, &first_value, &head, 1); }
+        }
+        if i != 0 {
+            LLVMPositionBuilderBefore(builder, arm.branch);
+            LLVMBuildBr(builder, join);
+        }
+        LLVMInstructionEraseFromParent(arm.branch);
+    }
+    return true;
+}
+
+fn form_range_switches(context: void*, module: void*): bool {
+    var changed = false;
+    for (var func = LLVMGetFirstFunction(module); func != null; func = LLVMGetNextFunction(func)) {
+        for (var block = LLVMGetFirstBasicBlock(func); block != null; block = LLVMGetNextBasicBlock(block)) {
+            if form_range_switch(context, block) { changed = true; }
+        }
+    }
+    return changed;
+}

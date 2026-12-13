@@ -1,0 +1,49 @@
+import library.testing;
+import dynamic_shift_words;
+fn observed(x: u16, n: u32, sum: u32*): u16 {
+    while n != 0 { *sum += convert(u32, x); x /= 2; n--; }
+    return x;
+}
+fn truncated_halves(x: i16, n: u32): i16 {
+    while n != 0 { x /= 2; n--; }
+    return x;
+}
+fn observed_floor(x: i16, n: u32, sum: i32*): i16 {
+    while n != 0 {
+        *sum += convert(i32, x);
+        var half = x / 2;
+        x = x >= 0 ? half : half - (x & 1);
+        n--;
+    }
+    return x;
+}
+test() {
+    var powers: u32[8] = {1, 2, 4, 8, 16, 32, 64, 128};
+    for (var x: u32 = 0; x < 256; x++) {
+        for (var j: u32 = 0; j < 32; j++) {
+            var power = powers[j % 8];
+            var signed_byte = bits(i8, convert(u8, x));
+            var sx = convert(i32, signed_byte);
+            var divisor = convert(i32, power);
+            var floor = sx >= 0 ? sx / divisor : -1 - ((-1 - sx) / divisor);
+            assert(shift_signed_byte(signed_byte, convert(i64, j) - 16) == convert(i8, floor), "Masked arithmetic byte shift");
+            assert(shift_left_byte(convert(u8, x), convert(i64, j) - 16) == convert(u8, (x * power) % 256), "Masked left shift");
+            assert(bits(u8, shift_logical_signed(bits(i8, convert(u8, x)), j)) == convert(u8, x / power), "Logical right shift of signed byte");
+        }
+    }
+    assert(shift_right_word(9223372036854775813, -1) == 1 && shift_right_word(9223372036854775813, 64) == 9223372036854775813,
+        "Wide masked count");
+    assert(halve_repeatedly(65535, 0) == 65535 && halve_repeatedly(65535, 15) == 1
+        && halve_repeatedly(65535, 16) == 0 && halve_repeatedly(65535, 32) == 0, "Unmasked loop saturates at zero");
+    var sum: u32 = 0;
+    assert(observed(15, 5, &sum) == 0 && sum == 26, "Preserve intermediate loop effects");
+    assert(shift_signed_int(-2147483647 - 1, 31) == -1 && shift_signed_int(-5, 33) == -3, "Signed int boundaries");
+    assert(shift_signed_wide(-9223372036854775807 - 1, 63) == -1 && shift_signed_wide(-3, 64) == -3
+        && shift_signed_wide(9223372036854775807, 63) == 0, "Signed wide boundaries");
+    assert(floor_halves(-3, 0) == -3 && floor_halves(-3, 1) == -2 && floor_halves(-32768, 15) == -1
+        && floor_halves(-3, 16) == -1 && floor_halves(32767, 17) == 0
+        && floor_halves(-3, 65536) == -1 && floor_halves(32767, 65536) == 0, "Repeated floor division saturates by sign");
+    var signed_sum: i32 = 0;
+    assert(truncated_halves(-3, 1) == -1 && observed_floor(-5, 3, &signed_sum) == -1 && signed_sum == -10,
+        "Preserve truncation toward zero and intermediate sums");
+}

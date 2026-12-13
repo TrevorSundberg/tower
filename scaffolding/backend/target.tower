@@ -74,6 +74,8 @@ export fn backend_open_codegen(triple: u8*, codegen: BackendCodegen): Backend* {
     LLVMSetModuleDataLayout(b.module, b.layout);
     b.builder = LLVMCreateBuilderInContext(b.context);
     b.x64_gnu = backend_x64_gnu_target(triple);
+    b.scoped_x64_float = b.x64_gnu || backend_equal(triple, "x86_64-pc-windows-msvc")
+        || backend_equal(triple, "x86_64-w64-windows-gnu");
     return b;
 }
 
@@ -90,7 +92,7 @@ export fn backend_set_numeric_semantics(backend: Backend*, semantics: NumericSem
 export fn backend_set_float_lowering(backend: Backend*, mode: FloatLowering): bool {
     if backend == null || backend_failed(backend)
         || backend.source_root != null || backend.raw != null || backend.optimized != null || backend.object != null { return false; }
-    if mode != FloatLowering.Strict && mode != FloatLowering.Automatic && mode != FloatLowering.Hardware {
+    if mode != FloatLowering.Strict && mode != FloatLowering.Automatic && mode != FloatLowering.Hardware && mode != FloatLowering.Native {
         backend_fail(backend, "Unknown scalar float lowering mode");
         return false;
     }
@@ -99,7 +101,14 @@ export fn backend_set_float_lowering(backend: Backend*, mode: FloatLowering): bo
         backend.hardware_float_target_error = true;
         return false;
     }
-    if mode == FloatLowering.Automatic && ((!backend.x64_gnu && !(backend.wasm && backend.pointer_bytes == 4))
+    // Temporal scalar/frame profiles must use the strict runtime helpers so
+    // their replay stream is independent of the host floating environment.
+    // The opcode profile records constrained LLVM operations directly and
+    // therefore keeps native requests in its existing automatic lowering.
+    if mode == FloatLowering.Native && backend.execution_profile != BackendExecutionProfile.Ordinary {
+        mode = backend.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 ? FloatLowering.Automatic : FloatLowering.Strict;
+    }
+    if mode == FloatLowering.Automatic && ((!backend.scoped_x64_float && !(backend.wasm && backend.pointer_bytes == 4))
         || backend.execution_profile == BackendExecutionProfile.TemporalScalarV1 || backend.execution_profile == BackendExecutionProfile.TemporalFrameV1) { mode = FloatLowering.Strict; }
     backend.float_lowering = mode;
     return true;
@@ -115,6 +124,9 @@ export fn backend_enable_temporal_profile(b: Backend*, profile: BackendExecution
     if !b.x64_gnu && !(profile == BackendExecutionProfile.TemporalOpcodesV1 && b.wasm && b.pointer_bytes == 4) {
         backend_fail(b, "Temporal scalar lowering requires an x86-64 GNU/Linux target");
         return false;
+    }
+    if b.float_lowering == FloatLowering.Native || b.float_lowering == FloatLowering.Automatic {
+        b.float_lowering = profile == BackendExecutionProfile.TemporalOpcodesV1 ? FloatLowering.Automatic : FloatLowering.Strict;
     }
     b.execution_profile = profile;
     return true;

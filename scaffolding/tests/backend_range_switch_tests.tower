@@ -1,0 +1,60 @@
+import tower;
+import .backend.bindings;
+import .backend.range_switch;
+import .backend.import_bindings;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMIsAFreezeInst(value: void*): void*;
+extern fn puts(text: u8*): i32;
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, buffer: void*, module: void**, error: u8**): i32;
+
+enum RangeFixture: u32 { Plain, Wrapped, ObservableCall, DifferentKey, Gap, ObservableIntermediate, MissPhi, SecondPhi }
+
+fn check_range_switch(fixture: RangeFixture): bool {
+    var side: u8* = fixture == RangeFixture.ObservableCall ? "call void @observe()" : "";
+    var key: u8* = fixture == RangeFixture.DifferentKey ? "%y" : "%x";
+    var wrapped = fixture == RangeFixture.Wrapped;
+    var first: u8* = wrapped ? "4" : "0";
+    var next: u8* = wrapped ? "2" : (fixture == RangeFixture.Gap ? "-3" : "-2");
+    var third: u8* = wrapped ? "0" : "-4";
+    var aligned: u8* = wrapped ? "2" : "6";
+    var miss: u8* = fixture == RangeFixture.MissPhi ? "%m = phi i8 [ 0, %d ]" : "";
+    var ret: u8* = fixture == RangeFixture.ObservableIntermediate ? "%b.offset" : "-1";
+    var extra: u8* = fixture == RangeFixture.SecondPhi ? "%extra = phi i8 [ 1, %a ], [ 2, %b ], [ 3, %c ], [ 4, %d ]" : "";
+    var chunks: u8*[19] = {
+        "declare void @observe()\ndefine i8 @classify(i8 %x, i8 %y) {\na:\n%a.offset = add i8 %x, ", first, "\n%a.hit = icmp ult i8 %a.offset, 2\nbr i1 %a.hit, label %join, label %b\nb:\n",
+        side, "\n%b.offset = add i8 ", key, ", ", next,
+        "\n%b.hit = icmp ult i8 %b.offset, 2\nbr i1 %b.hit, label %join, label %c\nc:\n%c.offset = add i8 %x, ", third, "\n%c.hit = icmp ult i8 %c.offset, 2\nbr i1 %c.hit, label %join, label %d\nd:\n%d.pair = and i8 %x, -2\n%d.hit = icmp eq i8 %d.pair, ", aligned, "\nbr i1 %d.hit, label %join, label %miss\nmiss:\n",
+        miss, "\nret i8 ", ret, "\njoin:\n%result = phi i8 [ 1, %a ], [ 2, %b ], [ 4, %c ], [ 8, %d ]\n",
+        extra, "\nret i8 %result\n}\n"};
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    for (var i: usize = 0; i < countof(chunks); ++i) { if !backend_text(&ir, chunks[i]) { return false; } }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "range-switch");
+    var module: void* = null;
+    var diagnostic: u8* = null;
+    if LLVMParseIRInContext(context, input, &module, &diagnostic) != 0 {
+        puts(diagnostic); LLVMDisposeMessage(diagnostic); return false;
+    }
+    defer LLVMDisposeModule(module);
+    var changed = form_range_switches(context, module);
+    var status = LLVMVerifyModule(module, 2, &diagnostic);
+    if status != 0 { puts(diagnostic); }
+    LLVMDisposeMessage(diagnostic);
+    if status != 0 || changed != (fixture == RangeFixture.Plain || wrapped) { return false; }
+    if !changed { return true; }
+    var entry = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(module, "classify"));
+    return LLVMIsAFreezeInst(LLVMGetOperand(LLVMGetBasicBlockTerminator(entry), 0)) != null;
+}
+
+fn backend_range_switch_tests(): bool {
+    return check_range_switch(RangeFixture.Plain) && check_range_switch(RangeFixture.Wrapped)
+        && check_range_switch(RangeFixture.ObservableCall)
+        && check_range_switch(RangeFixture.DifferentKey) && check_range_switch(RangeFixture.Gap)
+        && check_range_switch(RangeFixture.ObservableIntermediate) && check_range_switch(RangeFixture.MissPhi)
+        && check_range_switch(RangeFixture.SecondPhi);
+}

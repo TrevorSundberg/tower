@@ -1,0 +1,19 @@
+import tower;
+export fn shift_left_byte(x: u8, n: i64): u8 { return x << n; }
+export fn shift_right_word(x: u64, n: i32): u64 { return x >> n; }
+export fn shift_logical_signed(x: i8, n: u32): i8 { return x >>> n; }
+export fn halve_repeatedly(x: u16, n: u32): u16 {
+    while n != 0 { x /= 2; n--; }
+    return x;
+}
+export fn shift_signed_byte(x: i8, n: i64): i8 { return x >> n; }
+export fn shift_signed_int(x: i32, n: u8): i32 { return x >> n; }
+export fn shift_signed_wide(x: i64, n: u32): i64 { return x >> n; }
+export fn floor_halves(x: i16, n: u32): i16 {
+    while n != 0 {
+        var half = x / 2;
+        x = x >= 0 ? half : half - (x & 1);
+        n--;
+    }
+    return x;
+}

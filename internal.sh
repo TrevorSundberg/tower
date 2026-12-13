@@ -365,9 +365,9 @@ ide-tests: reactors
 reactors: ide packages
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" reactors "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_reactors
 llvm-reactors:
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" llvm-reactors "$$LINENO" "$$BASH_COMMAND"' ERR; release_phase_boundary 'LLVM reactors'; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BROWSER_CROSS=ON TOWER_BUILD_JOBS=2 bash playground/scripts/build-llvm.sh --reactors-only; release_phase_boundary
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" llvm-reactors "$$LINENO" "$$BASH_COMMAND"' ERR; release_phase_boundary 'LLVM reactors'; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BROWSER_CROSS=ON TOWER_BUILD_JOBS=$$((budget >= 12 ? budget - 6 : 4)) bash playground/scripts/build-llvm.sh --reactors-only; release_phase_boundary
 compiler-project: llvm-reactors reactors
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" compiler-project "$$LINENO" "$$BASH_COMMAND"' ERR; release_phase_boundary 'compiler project packaging'; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BROWSER_CROSS=ON TOWER_BUILD_JOBS=2 bash playground/scripts/build-llvm.sh --project-only; release_phase_boundary
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" compiler-project "$$LINENO" "$$BASH_COMMAND"' ERR; release_phase_boundary 'compiler project packaging'; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BROWSER_CROSS=ON TOWER_BUILD_JOBS=$$((budget >= 12 ? budget - 6 : 4)) bash playground/scripts/build-llvm.sh --project-only; release_phase_boundary
 script-image: llvm-reactors reactors
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" script-image "$$LINENO" "$$BASH_COMMAND"' ERR; release_phase_boundary 'script image'; bash playground/scripts/build-llvm.sh --script-only; release_phase_boundary
 threaded:

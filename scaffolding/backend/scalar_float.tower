@@ -38,7 +38,7 @@ fn scalar_constrained(b: Backend*, name: u8*, result: void*, left: void*, right:
 fn scalar_float_convert(b: Backend*, value: void*, type: void*, width: u32): void* {
     var converted = value;
     var unordered: void*;
-    if b.x64_gnu && b.float_lowering == FloatLowering.Automatic {
+    if b.scoped_x64_float && b.float_lowering == FloatLowering.Automatic {
         if LLVMTypeOf(value) != type {
             var narrow = width == Float32Width;
             converted = scalar_constrained(b, narrow ? "llvm.experimental.constrained.fptrunc" : "llvm.experimental.constrained.fpext",
@@ -55,7 +55,7 @@ fn scalar_float_convert(b: Backend*, value: void*, type: void*, width: u32): voi
 }
 
 fn scalar_float_from_integer(b: Backend*, value: void*, result: void*, signed: bool): void* {
-    if b.x64_gnu {
+    if b.scoped_x64_float {
         var name = signed ? "llvm.experimental.constrained.sitofp" : "llvm.experimental.constrained.uitofp";
         return scalar_constrained(b, name, result, value, null, "round.dynamic");
     }
@@ -73,10 +73,11 @@ fn scalar_float_binary(b: Backend*, op: u32, left: void*, right: void*, width: u
         FloatOperation.Divide => { name = "llvm.experimental.constrained.fdiv"; build = LLVMBuildFDiv; }
         _ => { return null; }
     }
+    if b.float_lowering == FloatLowering.Native { return build(b.builder, left, right, ""); }
     var type = LLVMTypeOf(left);
     var result: void* = null;
     var unordered: void* = null;
-    if b.x64_gnu {
+    if b.scoped_x64_float {
         result = scalar_constrained(b, name, type, left, right, "round.dynamic");
         unordered = scalar_constrained(b, "llvm.experimental.constrained.fcmp", type, result, result, "uno");
     } else {

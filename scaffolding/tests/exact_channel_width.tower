@@ -1,0 +1,32 @@
+import tower;
+
+fn encoded_channel(x: i32, flags: u32): i64 {
+    var quantized = convert(f32, (x & 4095) - 2048) * 0.015625;
+    var wide = convert(f64, quantized);
+    var gain: f64 = (flags & 1) == 0 ? 3.0 : -5.0;
+    return convert(i64, (wide * gain + 0.125) * 16.0);
+}
+fn distinguish_midpoint(x: i32): i64 {
+    var small = convert(f32, (x & 511) - 256);
+    return convert(i64, convert(f64, small) * 16777217.0);
+}
+fn distinguish_sum(x: i32): i64 {
+    return convert(i64, convert(f64, convert(f32, x & 255)) + 16777216.0);
+}
+fn distinguish_subnormal(x: f32): i64 {
+    return convert(i64, ((convert(f64, x) * bits(f64, 4499096027743125504)) * bits(f64, 5057542381537067008)) * bits(f64, 4832362400168542208));
+}
+
+fn check_exact_channel_width(): bool {
+    var samples: i32[9] = {0, 1, 255, 256, 2047, 2048, 2049, 4094, 4095};
+    for (var i: usize = 0; i < countof(samples); ++i) {
+        var x = samples[i];
+        for (var flag: u32 = 0; flag < 2; ++flag) {
+            var gain: i64 = flag == 0 ? 3 : -5;
+            if encoded_channel(x, flag) != ((convert(i64, x) - 2048) * gain + 8) / 4 { return false; }
+        }
+        if distinguish_midpoint(x) != (convert(i64, x & 511) - 256) * 16777217
+            || distinguish_sum(x) != 16777216 + (x & 255) { return false; }
+    }
+    return distinguish_subnormal(bits(f32, 8388608)) == 1 && distinguish_subnormal(bits(f32, 2155872256)) == -1;
+}

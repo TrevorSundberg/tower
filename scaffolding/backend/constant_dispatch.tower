@@ -1,0 +1,115 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMIsAPHINode(v: void*): void*;
+extern fn LLVMGetLinkage(v: void*): u32;
+extern fn LLVMIsAInstruction(value: void*): void*;
+
+enum DispatchOpcode: u32 { Switch = 3, Call = 45 }
+
+fn controls_switch(function: void*, index: u32): bool {
+    var parameter = LLVMGetParam(function, index);
+    for (var use = LLVMGetFirstUse(parameter); use != null; use = LLVMGetNextUse(use)) {
+        var instruction = LLVMGetUser(use);
+        if LLVMIsAInstruction(instruction) != null && LLVMGetInstructionOpcode(instruction) == convert(u32, DispatchOpcode.Switch)
+            && LLVMGetOperand(instruction, 0) == parameter { return true; }
+    }
+    return false;
+}
+
+fn different_constant_cases(previous: void*, current: void*): bool {
+    var function = LLVMGetCalledValue(current);
+    if function != LLVMGetCalledValue(previous) || LLVMIsAFunction(function) == null
+        || LLVMGetFirstBasicBlock(function) == null { return false; }
+    var count = LLVMGetNumArgOperands(current);
+    if count != LLVMGetNumArgOperands(previous) || count != LLVMCountParams(function) { return false; }
+    var selector = count;
+    for (var i: u32 = 0; i < count; ++i) {
+        var left = LLVMGetOperand(previous, i);
+        var right = LLVMGetOperand(current, i);
+        if left == right { continue; }
+        if selector != count || LLVMIsAConstantInt(left) == null || LLVMIsAConstantInt(right) == null {
+            return false;
+        }
+        selector = i;
+    }
+    return selector != count && controls_switch(function, selector);
+}
+
+// An unrolled loop can expose different constant cases after the regular
+// inliner has visited a call. LLVM still decides which calls merit inlining.
+fn has_constant_dispatch_pair(module: void*): bool {
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var previous: void* = null;
+            for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+                if LLVMGetInstructionOpcode(inst) != convert(u32, DispatchOpcode.Call) { continue; }
+                if previous != null && different_constant_cases(previous, inst) { return true; }
+                previous = inst;
+            }
+        }
+    }
+    return false;
+}
+
+// The first switch in the callee will take the same explicit edge for
+// every possible argument supplied by this PHI. LLVM's inliner can then
+// remove a branch that the ordinary cost estimate includes.
+fn hint_same_edge(selector: void*, branch: void*, edges: u32): bool {
+    if LLVMIsAPHINode(selector) == null { return false; }
+    var count = LLVMCountIncoming(selector);
+    if count < 2 || count > 8 { return false; }
+    var destination: void* = null;
+    var first = LLVMGetIncomingValue(selector,0);
+    var distinct = false;
+    for (var i: u32 = 0; i < count; ++i) {
+        var value = LLVMGetIncomingValue(selector,i);
+        if LLVMIsAConstantInt(value) == null { return false; }
+        if value != first { distinct = true; }
+        var edge: u32 = 1;
+        while edge < edges && LLVMGetOperand(branch,edge*2) != value { ++edge; }
+        if edge == edges { return false; }
+        var target = LLVMGetSuccessor(branch,edge);
+        if destination != null && destination != target { return false; }
+        destination = target;
+    }
+    return distinct;
+}
+
+fn hint_dispatch_callee(callee: void*): bool {
+    var entry = LLVMGetFirstBasicBlock(callee);
+    var linkage = LLVMGetLinkage(callee);
+    if entry == null || (linkage != 8 && linkage != 9)
+        || LLVMGetAttributeCountAtIndex(callee,BackendFunctionAttributeIndex) != 0 { return false; }
+    var branch = LLVMGetBasicBlockTerminator(entry);
+    if LLVMGetInstructionOpcode(branch) != convert(u32, DispatchOpcode.Switch) { return false; }
+    var edges = LLVMGetNumSuccessors(branch);
+    var argc = LLVMCountParams(callee);
+    if edges < 3 || edges > 17 || argc > 8 { return false; }
+    var index: u32 = 0;
+    while index < argc && LLVMGetParam(callee,index) != LLVMGetOperand(branch,0) { ++index; }
+    if index == argc { return false; }
+    var scanned: u32 = 0;
+    for (var use = LLVMGetFirstUse(callee); use != null; use = LLVMGetNextUse(use)) {
+        if ++scanned > 32 { break; }
+        var call = LLVMGetUser(use);
+        if LLVMIsACallInst(call) != null && LLVMGetCalledValue(call) == callee
+            && LLVMGetNumArgOperands(call) == argc && LLVMGetCalledFunctionType(call) == LLVMGlobalGetValueType(callee)
+            && hint_same_edge(LLVMGetOperand(call,index),branch,edges) { return true; }
+    }
+    return false;
+}
+
+fn hint_constant_dispatch(context: void*, module: void*): bool {
+    var changed = false;
+    var kind = LLVMGetEnumAttributeKindForName("inlinehint",10);
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        if hint_dispatch_callee(f) {
+            LLVMAddAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMCreateEnumAttribute(context,kind,0));
+            changed = true;
+        }
+    }
+    return changed;
+}

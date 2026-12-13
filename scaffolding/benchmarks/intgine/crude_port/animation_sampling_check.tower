@@ -23,6 +23,17 @@ for (var pair: usize = 0; pair < sizeof(decltype(endpoints)) / sizeof(i32); pair
         }
     }
 }
+// Equal extremes exercise the bounds of the biased 64-bit numerator.
+for (var mode: u8 = 0; mode < 3; ++mode) {
+    var r = bits(AnimationRounding, mode);
+    require(animation_integer(2147483647, 2147483647, {raw: FixedQ32Unit - 1}, r) == 2147483647
+        && animation_integer(-2147483648, -2147483648, {raw: 1}, r) == -2147483648, "constant extreme samples");
+}
+var half = FixedQ32Unit / 2;
+require(animation_integer(-2, -1, {raw: half}, AnimationRounding.NearestEven) == -2
+    && animation_integer(-2, -1, {raw: half + 1}, AnimationRounding.NearestEven) == -1
+    && animation_integer(1, 2, {raw: half - 1}, AnimationRounding.NearestEven) == 1
+    && animation_integer(1, 2, {raw: half}, AnimationRounding.NearestEven) == 2, "adjacent nearest-even midpoints");
 var keys: TimedKey(i32)[2] = default;
 keys[0] = {time: {raw: FixedQ32Unit / 4}, value: 21};
 keys[1] = {time: {raw: FixedQ32Unit / 2}, value: -37};

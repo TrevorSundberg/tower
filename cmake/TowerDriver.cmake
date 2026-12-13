@@ -420,7 +420,7 @@ function(tower_driver_integrate)
         set_tests_properties(tower-driver-float-options PROPERTIES LABELS "native;focused")
         function(tower_driver_float_tests name suite count)
           set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${suite}_test.tower")
-          foreach(mode IN ITEMS native deterministic)
+          foreach(mode IN LISTS ARGN)
             add_test(NAME tower-driver-${name}-${mode} COMMAND tower-selected-test-count "${count} tests passed for ${entry}"
               "$<TARGET_FILE:towerc>" --test "${entry}" --jobs 1 --test-details
               --numeric-semantics "${mode}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
@@ -428,16 +428,21 @@ function(tower_driver_integrate)
             set_tests_properties(tower-driver-${name}-${mode} PROPERTIES TIMEOUT 60 LABELS "native;focused")
           endforeach()
         endfunction()
-        tower_driver_float_tests(f32 f32_lowering 3)
-        tower_driver_float_tests(scalar-products scalar_products 2)
-        tower_driver_float_tests(float-width float_width_conversion 3)
+        tower_driver_float_tests(f32 f32_lowering 3 native deterministic)
+        tower_driver_float_tests(scalar-products scalar_products 2 deterministic)
+        tower_driver_float_tests(float-width float_width_conversion 3 deterministic)
+        set(native_values "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_width_conversion_native_test.tower")
+        add_test(NAME tower-driver-native-values-native COMMAND tower-selected-test-count "2 tests passed for ${native_values}"
+          "$<TARGET_FILE:towerc>" --test "${native_values}" --test-suffix _native_test.tower --jobs 1 --test-details
+          --test-native-runtime "${test_runtime}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+        set_tests_properties(tower-driver-native-values-native PROPERTIES LABELS "native;focused")
         set(environment_test "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/f32_lowering_native_test.tower")
         add_test(NAME tower-driver-float-environment COMMAND tower-selected-test-count "1 test passed for ${environment_test}"
           "$<TARGET_FILE:towerc>" --test "${environment_test}" --test-suffix _native_test.tower
-          --jobs 1 --test-details --test-native-runtime "${test_runtime}" --link -lm)
+          --numeric-semantics deterministic --jobs 1 --test-details --test-native-runtime "${test_runtime}" --link -lm)
         set_tests_properties(tower-driver-float-environment PROPERTIES LABELS "native;focused")
         # A reference helper produces the same answers. Check the ordinary object too.
-        foreach(target IN ITEMS "${triple}" wasm32-unknown-unknown)
+        foreach(target IN ITEMS "${triple}" wasm32-unknown-unknown x86_64-pc-windows-msvc x86_64-w64-windows-gnu)
           set(comparison_object "${CMAKE_CURRENT_BINARY_DIR}/scalar-comparisons-${target}.o")
           set(check "tower-driver-scalar-comparisons-${target}")
           add_test(NAME "${check}-object" COMMAND towerc
@@ -459,12 +464,24 @@ function(tower_driver_integrate)
           add_test(NAME "${check}-instructions" COMMAND "${LLVM_TOOLS_BINARY_DIR}/llvm-objdump" -dr "${selected_object}")
           if(semantics STREQUAL "native")
             set(instruction "mulss")
+            set(forbidden "product_sum64|mxcsr|tower_strict_float")
           else()
-            set(instruction "tower_strict_float_binary")
+            set(instruction "stmxcsr")
+            set(forbidden "product_sum64|tower_strict_float_binary")
           endif()
           set_tests_properties("${check}-instructions" PROPERTIES FIXTURES_REQUIRED "${check}" LABELS "native;focused"
-            PASS_REGULAR_EXPRESSION "${instruction}" FAIL_REGULAR_EXPRESSION "product_sum64")
+            PASS_REGULAR_EXPRESSION "${instruction}" FAIL_REGULAR_EXPRESSION "${forbidden}")
         endforeach()
+        set(shift_test "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/dynamic_shift_words_test.tower")
+        add_test(NAME tower-driver-dynamic-shift-values COMMAND tower-selected-test-count "1 test passed for ${shift_test}"
+          "$<TARGET_FILE:towerc>" --test "${shift_test}" --jobs 1 --test-details --test-native-runtime "${test_runtime}")
+        set(shift_ir "${CMAKE_CURRENT_BINARY_DIR}/dynamic-shift-words.ll")
+        add_test(NAME tower-driver-dynamic-shift-ir COMMAND towerc
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/dynamic_shift_words.tower" --library --jobs 1 --emit llvm-optimized -o "${shift_ir}")
+        set_tests_properties(tower-driver-dynamic-shift-ir PROPERTIES FIXTURES_SETUP dynamic_shift LABELS "native;focused")
+        add_test(NAME tower-driver-dynamic-shift-shape COMMAND "${CMAKE_COMMAND}" -E cat "${shift_ir}")
+        set_tests_properties(tower-driver-dynamic-shift-shape PROPERTIES FIXTURES_REQUIRED dynamic_shift LABELS "native;focused"
+          PASS_REGULAR_EXPRESSION "lshr i64" FAIL_REGULAR_EXPRESSION " phi |br label|br i1|sdiv ")
         # External C callers can link the four hardware conversions without a Tower runtime.
         set(width_object "${CMAKE_CURRENT_BINARY_DIR}/tower-float-width.o")
         add_test(NAME tower-driver-float-width-object COMMAND towerc

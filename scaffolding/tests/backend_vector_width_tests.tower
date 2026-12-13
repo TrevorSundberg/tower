@@ -1,0 +1,41 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.vector_width;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+fn vector_width_module(float_loop: bool): u8* {
+    return float_loop ? "target triple = \"x86_64-pc-windows-msvc\"\ndefine float @rows(ptr %src, i64 %n) {\nentry:\n  br label %loop\nloop:\n  %i = phi i64 [ 0, %entry ], [ %j, %loop ]\n  %address = getelementptr float, ptr %src, i64 %i\n  %value = load float, ptr %address\n  %scaled = fmul float %value, 1.25\n  %j = add i64 %i, 1\n  %last = icmp eq i64 %j, %n\n  br i1 %last, label %exit, label %loop\nexit:\n  ret float %scaled\n}\n" : "target triple = \"x86_64-pc-windows-msvc\"\ndefine i64 @rows(ptr %src, i64 %n) {\nentry:\n  br label %loop\nloop:\n  %i = phi i64 [ 0, %entry ], [ %j, %loop ]\n  %address = getelementptr i64, ptr %src, i64 %i\n  %value = load i64, ptr %address\n  %j = add i64 %i, %value\n  %last = icmp eq i64 %j, %n\n  br i1 %last, label %exit, label %loop\nexit:\n  ret i64 %j\n}\n";
+}
+
+fn check_vector_width_module(float_loop: bool): bool {
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var source_text = vector_width_module(float_loop);
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(source_text, backend_length(source_text), "vector-width");
+    var module: void* = null;
+    var error: u8* = null;
+    if LLVMParseIRInContext(context, buffer, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    var changed = tune_float_loop_width(context, module);
+    var repeated = tune_float_loop_width(context, module);
+    var printed = LLVMPrintModuleToString(module);
+    var marked = backend_contains(printed, "llvm.loop.vectorize.width") && backend_contains(printed, "i32 8");
+    LLVMDisposeMessage(printed);
+    if LLVMVerifyModule(module, 2, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    LLVMDisposeMessage(error);
+    return changed == float_loop && !repeated && marked == float_loop;
+}
+
+fn backend_vector_width_tests(): bool {
+    return check_vector_width_module(true) && check_vector_width_module(false);
+}

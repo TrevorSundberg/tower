@@ -1,0 +1,90 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMGetVectorSize(type: void*): u32;
+extern fn LLVMGetPoison(type: void*): void*;
+extern fn LLVMBuildExtractElement(builder: void*, value: void*, index: void*, name: u8*): void*;
+extern fn LLVMBuildInsertElement(builder: void*, vector_value: void*, scalar: void*, index: void*, name: u8*): void*;
+extern fn LLVMBuildBinOp(builder: void*, op: u32, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildCast(builder: void*, op: u32, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+
+enum LaneOp: u32 { Add = 8, Xor = 25, Load = 27, Store = 28, Truncate = 30, FloatExtend = 38,
+    IntegerCompare = 42, Select = 46 }
+
+fn extract_lane(builder: void*, value: void*, index: void*): void* {
+    return LLVMGetTypeKind(LLVMTypeOf(value)) == 13 ? LLVMBuildExtractElement(builder, value, index, "") : value;
+}
+
+fn memory_lane_bytes(type: void*): u32 {
+    var kind = LLVMGetTypeKind(type);
+    if kind == 2 { return 4; }
+    if kind == 3 { return 8; }
+    if kind != 8 { return 0; }
+    var width = LLVMGetIntTypeWidth(type);
+    if width != 8 && width != 16 && width != 32 && width != 64 { return 0; }
+    return width / 8;
+}
+
+// Expand short fixed vectors in the block that computed a newly proved bound.
+// InstCombine removes the temporary inserts and extracts before loop vectorization.
+fn expand_lanes(builder: void*, index_type: void*, instruction: void*): void {
+    var op = LLVMGetInstructionOpcode(instruction);
+    var store = op == convert(u32, LaneOp.Store);
+    var memory = store || op == convert(u32, LaneOp.Load);
+    var binary = op >= convert(u32, LaneOp.Add) && op <= convert(u32, LaneOp.Xor);
+    var cast = op >= convert(u32, LaneOp.Truncate) && op <= convert(u32, LaneOp.FloatExtend);
+    var compare = op == convert(u32, LaneOp.IntegerCompare);
+    var select = op == convert(u32, LaneOp.Select);
+    if !memory && !binary && !cast && !compare && !select { return; }
+    var type = LLVMTypeOf(store ? LLVMGetOperand(instruction, 0) : instruction);
+    if LLVMGetTypeKind(type) != 13 { return; }
+    var count = LLVMGetVectorSize(type);
+    if count != 2 && count != 4 { return; }
+    var element = LLVMGetElementType(type);
+    var bytes: u32 = 0;
+    var alignment: u32 = 0;
+    if memory {
+        bytes = memory_lane_bytes(element);
+        if bytes == 0 || LLVMGetVolatile(instruction) != 0 || LLVMGetOrdering(instruction) != 0 { return; }
+        alignment = LLVMGetAlignment(instruction);
+    }
+    LLVMPositionBuilderBefore(builder, instruction);
+    var result = LLVMGetPoison(type);
+    var first = LLVMGetOperand(instruction, 0);
+    for (var lane: u32 = 0; lane < count; ++lane) {
+        var index = LLVMConstInt(index_type, lane, 0);
+        var scalar: void* = null;
+        if memory {
+            var base = store ? LLVMGetOperand(instruction, 1) : first;
+            var address = lane == 0 ? base : LLVMBuildGEP2(builder, element, base, &index, 1, "");
+            scalar = store ? LLVMBuildStore(builder, extract_lane(builder, first, index), address)
+                : LLVMBuildLoad2(builder, element, address, "");
+            LLVMSetAlignment(scalar, alignment == 0 ? 1 : lane == 0 || alignment < bytes ? alignment : bytes);
+        } else {
+            var left = extract_lane(builder, first, index);
+            if cast {
+                scalar = LLVMBuildCast(builder, op, left, element, "");
+            } else {
+                var right = extract_lane(builder, LLVMGetOperand(instruction, 1), index);
+                if binary { scalar = LLVMBuildBinOp(builder, op, left, right, ""); }
+                else if compare { scalar = LLVMBuildICmp(builder, LLVMGetICmpPredicate(instruction), left, right, ""); }
+                else { scalar = LLVMBuildSelect(builder, left, right, extract_lane(builder, LLVMGetOperand(instruction, 2), index), ""); }
+            }
+        }
+        if !store { result = LLVMBuildInsertElement(builder, result, scalar, index, ""); }
+    }
+    if !store { LLVMReplaceAllUsesWith(instruction, result); }
+    LLVMInstructionEraseFromParent(instruction);
+}
+
+fn expose_scalar_lanes(builder: void*, index_type: void*, block: void*): void {
+    var instruction = LLVMGetFirstInstruction(block);
+    while instruction != null {
+        var next = LLVMGetNextInstruction(instruction);
+        expand_lanes(builder, index_type, instruction);
+        instruction = next;
+    }
+}

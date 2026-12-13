@@ -1,0 +1,47 @@
+import tower;
+import .backend.bindings;
+import .backend.context;
+import .backend.import_bindings;
+import .backend.ordered_bounds;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+// Negating a value capped only above proves a lower bound. An upper bound on
+// its negation also needs a lower bound on the input.
+fn negated_range_guard(lower: bool, upper_check: bool): bool {
+    var text: vector(u8) = default;
+    defer vector_dispose(&text);
+    if !backend_text(&text, "define i1 @bounded(double %x) {\nentry:\n%nan = fcmp uno double %x, 0.0\nbr i1 %nan, label %fallback, label %ok\nfallback:\nret i1 false\nok:\n") { return false; }
+    if lower && !backend_text(&text, "%small = fcmp olt double %x, -5.0\n%lo = select i1 %small, double -5.0, double %x\n") { return false; }
+    var value = lower ? "%lo" : "%x";
+    if !backend_text(&text, "%large = fcmp ogt double ") || !backend_text(&text, value)
+        || !backend_text(&text, ", 31.0\n%hi = select i1 %large, double 31.0, double ")
+        || !backend_text(&text, value) || !backend_text(&text, "\n%flip = fneg double %hi\n%guard = fcmp ")
+        || !backend_text(&text, upper_check ? "olt double %flip, 6.0" : "ogt double %flip, -32.0")
+        || !backend_text(&text, "\nret i1 %guard\n}\n") { return false; }
+    var b: Backend = default;
+    b.context = LLVMContextCreate();
+    defer LLVMContextDispose(b.context);
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(text.data, text.length, "negated bounds");
+    var error: u8* = null;
+    if LLVMParseIRInContext(b.context, buffer, &b.module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(b.module);
+    var entry = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(b.module, "bounded"));
+    var ret = LLVMGetBasicBlockTerminator(LLVMGetSuccessor(LLVMGetBasicBlockTerminator(entry), 1));
+    var original = LLVMGetOperand(ret, 0);
+    fold_ordered_bounds(&b);
+    var result = LLVMGetOperand(ret, 0);
+    if !lower && upper_check { return result == original; }
+    return result == LLVMConstInt(LLVMTypeOf(result), 1, 0);
+}
+
+fn backend_ordered_bounds_tests(): bool {
+    return negated_range_guard(true, true) && negated_range_guard(false, true)
+        && negated_range_guard(true, false) && negated_range_guard(false, false);
+}

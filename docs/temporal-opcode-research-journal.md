@@ -222189,3 +222189,30 @@ this one does not import; add `import ..library.range;`", although the
 module is imported selectively. Naming the selection would be clearer.
 
 Proposed, not implemented: per-name renaming (`import {a as b} from m;`).
+## 2026-12-12 — Bounded floating-point scale products
+
+Burst recovered the completed prior local release check and tested the preceding signed-clamp change on tree `443c052f378728f2e659d9512b52e02b4c500b6b`. The enabled hook finished in 599.66 seconds, or 702.91 seconds including packaging preparation. Its 28 failing browser contexts matched the prior run, 21 explicitly reporting an unavailable WebGPU adapter. The WSL Vulkan probe returned zero opaque-FD semaphore flags for both physical devices.
+
+On main `037d22b1c` a separate ordinary backend pass now proves exact integer results through floating scales of bounded unsigned values. Independent native and ARM64-emulated oracles returned `67566601374723`, a dropped precision-bound mutation was caught, all four rounding modes passed, and all 65 outputs in eight Unity Editors matched. The 65,537-row calendar conversion improved from 287.85 to 116.10 µs, with Burst at 85.95 µs. Threshold and quaternion kernels regressed in the same suite. The quaternion case retains three checked conversion trap edges. The benchmark README records the compiler and Editor settings, DLL hashes, other regressions and the independent repository fixture. [Native release comparison](../scaffolding/benchmarks/intgine/crude_port/README.md#exact-integer-products-in-native-release-builds)
+
+### Wasm first-edit packaging for exact products
+
+The initial run on b9f3f2008 stopped at first-edit site packaging with an unresolved `tower_strict_float_binary` reference. The staged tree was dc2f18ff5407b8def05e7fdb2112c7ec903a50f7. Its native language and artifact, sanitizer, and Node suites passed. The two timed Windows DLLs had already reproduced against the new main. The optimizer now compares endpoints with the existing integer-based IEEE ordering implementation and reads LLVM constants by their storage bits. This also removes its external dependency on LLVMConstRealGetDouble.
+
+### Ordinary release vectorization for bounded row arithmetic
+
+The Windows x64 release compiler now removes six redundant quaternion conversion checks and vectorizes across two rows. The optimization uses LLVM operations and value bounds. Eight fresh Editors measured 345.80 to 181.75 µs at 65,537 rows with Burst at 148.55 µs. All 65 output hashes matched. An earlier experiment changed module-wide pass ordering and slowed population count. Limiting scalar lane expansion to blocks producing the newly proved values retained the population-count code. The remaining largest absolute and relative large-row gap in this 13-kernel screen is motor packet packing at 314.25 µs against 160.45 µs. [Paired results](../scaffolding/benchmarks/intgine/crude_port/bounded_float_windows.csv)
+
+### Exact width of finite channel arithmetic
+
+The ordinary compiler reduced packing from 313.00 µs to 253.90 µs against 160.35 µs for Burst at 65,537 rows. Four fresh Editor pairs checked all 65 output hashes. The native and ARM64-emulated oracles covered all 1,024 input codes per channel, signed gains and binary32 rounding boundaries. The precision-check mutation failed the independent integer oracle. [Paired results](../scaffolding/benchmarks/intgine/crude_port/exact_float_width_windows.csv)
+## 2026-12-12 — Resumed qualification after terminal restart
+
+The interrupted pre-commit run was resumed on tree 1958d69d77386f95d54cc2ddcf84d0236746ec15, with origin/main unchanged. Node 22.23.5 was pinned for the browser phase. Checkout, submodules, WASI, IDE, locked packages, LLVM reactors, threaded and portable reactors, core native/address/thread lanes, target packs, Node (551 tests, 549 passed, 2 skipped), temporal graph and opcode suites, bootstrap comparison, language checks, deployment verification, hosted ELF checks and package handoffs completed.
+
+Playwright completed 188 tests and reported 28 failures. Every failed graphics context reported WebGPU adapter unavailable, or the corresponding fallback-adapter assertion, on this WSL host. No compiler, temporal, bootstrap or package failure remained. The hook therefore exited 2 at the required browser stage and the tree remains uncommitted.
+
+The checked-in bootstrap was rebuilt from the qualified Tower source with the opt-in cmake/TowerBackend.cmake integration and repackaged. Its checksum receipt passes. The regenerated compiler passes 22 backend tests, three float-width tests, and the full native opcode differential on x86-64 and wasm32.
+
+Stale compiler worktrees and generated outputs from this investigation were removed. The cleanup released approximately 19.5 GB, retaining LLVM source/toolchain caches and Burst checkpoint evidence.
+
