@@ -1,0 +1,232 @@
+import tower;
+import animation_asset;
+import animation_asset_writer;
+import animation_sources;
+import world_reflection_api;
+import animation_playback;
+import animation_types as layouts;
+import animation_value_types;
+import .abstractions;
+import .asset_bytes;
+import .component_metadata;
+import animation_property;
+import animation_runner;
+import moving_platform;
+import platform_motion;
+import world_types;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_vec2;
+import ....library.entity_api;
+import .immutable_asset_api;
+import .immutable_asset_types;
+import ....library.entity_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.simulation_entities;
+import ....library.vector;
+
+export fn intgine_animation_open(world: GameplayWorld*): void {
+    world.animated = register_component(AnimatedPayload, world.store);
+    world.platforms = register_moving_platforms(world.store);
+    world.runners = register_animation_runners(world.store);
+}
+fn publish_gameplay_clip(world: GameplayWorld*, key: i64, clip: AnimationClipView, lease: ImmutableAssetId): bool {
+    for (var i: usize = 0; i < world.clips.length; ++i) {
+        if world.clips.data[i].key == key {
+            free(world.clips.data[i].clip.tracks);
+            intgine_immutable_release(world.immutable_assets, &world.clips.data[i].lease);
+            world.clips.data[i].clip = clip;
+            world.clips.data[i].lease = lease;
+            return true;
+        }
+    }
+    var entry: GameplayClip = {key: key, clip: clip, lease: lease};
+    return vector_push(&world.clips, entry);
+}
+
+// Bind descriptors by value. Sample bytes remain owned by the level.
+export fn intgine_animation_bind(world: GameplayWorld*, key: i64, clip: AnimationClipView*): bool {
+    if world.store == null || clip == null || key == 0 || clip.duration <= 0 || clip.duration >= 2147483647 ||
+        clip.track_count > ~convert(usize, 0) / sizeof(AnimationTrackView) || (clip.track_count != 0 && clip.tracks == null) { return false; }
+    var bound = *clip;
+    bound.tracks = null;
+    if bound.track_count != 0 {
+        bound.tracks = alloc(AnimationTrackView, bound.track_count);
+        if bound.tracks == null { return false; }
+        copy(bound.tracks, clip.tracks, bound.track_count * sizeof(AnimationTrackView));
+    }
+    if publish_gameplay_clip(world, key, bound, default) { return true; }
+    free(bound.tracks);
+    return false;
+}
+
+fn bind_asset_track(world: GameplayWorld*, duration: i32, source: AnimationAssetTrack*, fields: layouts.AnimationFieldBinding*,
+    field_count: usize, result: AnimationTrackView*): bool {
+    if source.binding < 0 || convert(usize, source.binding) >= AnimationTargetSlots ||
+        bits(u8, source.kind) > bits(u8, AnimationValueKind.ComponentEnabled) ||
+        !animation_allows_blend(source.kind, source.blend) { return false; }
+    var size = animation_sample_size(source.kind);
+    if source.sample_bytes != size && (source.sample_bytes % size != 0 || source.sample_bytes / size != convert(usize, duration + 1)) {
+        return false;
+    }
+    var track: AnimationTrackView = {binding: convert(usize, source.binding), kind: source.kind, blend: source.blend,
+        samples: source.samples, sample_bytes: source.sample_bytes, ..default};
+    if track.kind == AnimationValueKind.EntityEnabled { *result = track; return true; }
+    for (var i: usize = 0; i < field_count; ++i) {
+        var field = &fields[i];
+        if field.array_offset != source.array_offset || field.component_size != source.component_size ||
+            field.member_offset != source.member_offset || field.kind != source.kind { continue; }
+        if field.component == null || field.component.store != world.store || !field.component.registered { return false; }
+        if track.kind == AnimationValueKind.ComponentEnabled {
+            if find_sim_component(field.component, world.enable_schema) == null { return false; }
+        } else {
+            if track.kind == AnimationValueKind.Reference && field.component == world.transform_kind.row.entity { return false; }
+            var payload = find_sim_component(field.component, world.animated);
+            if payload == null { return false; }
+            var width = payload.size;
+            var needed = track.kind == AnimationValueKind.Reference ? sizeof(CrudeObjectReference) : size;
+            if field.destination_offset > width || needed > width - field.destination_offset { return false; }
+        }
+        track.component = field.component;
+        track.member_offset = field.destination_offset;
+        *result = track;
+        return true;
+    }
+    return false;
+}
+
+fn decode_gameplay_clip(world: GameplayWorld*, library: AnimationAssetLibrary, clip: AnimationAssetClip,
+    fields: layouts.AnimationFieldBinding*, field_count: usize, result: AnimationClipView*): bool {
+    var bytes: u8*;
+    if clip.duration <= 0 || clip.duration >= 2147483647 ||
+        !asset_span(library.asset, clip.tracks, sizeof(PackedTrack), &bytes) { return false; }
+    var view: AnimationClipView = {duration: clip.duration, track_count: convert(usize, clip.tracks.length), ..default};
+    if view.track_count != 0 {
+        if view.track_count > ~convert(usize, 0) / sizeof(AnimationTrackView) { return false; }
+        view.tracks = alloc(AnimationTrackView, view.track_count);
+        if view.tracks == null { return false; }
+    }
+    for (var i: usize = 0; i < view.track_count; ++i) {
+        var track: AnimationAssetTrack;
+        if !read_animation_asset_track(library, clip, i, &track) ||
+            !bind_asset_track(world, clip.duration, &track, fields, field_count, &view.tracks[i]) {
+            free(view.tracks);
+            return false;
+        }
+    }
+    *result = view;
+    return true;
+}
+
+// A failed binding leaves the previous clip for this key available.
+export fn intgine_animation_bind_asset(world: GameplayWorld*, asset: AssetBytesView*, key: i64,
+    fields: layouts.AnimationFieldBinding*, field_count: usize): bool {
+    if world == null || world.store == null || asset == null || key == 0 ||
+        asset.root_size != sizeof(AssetRange) || (field_count != 0 && fields == null) { return false; }
+    var owned = *asset;
+    var lease: ImmutableAssetId = default;
+    var schema = animation_asset_schema();
+    if !intgine_immutable_acquire(world.immutable_assets, &schema.bytes[0], asset.data, asset.length,
+        asset.root_size, &lease, &owned.data) { return false; }
+    defer intgine_immutable_release(world.immutable_assets, &lease);
+    var library: AnimationAssetLibrary;
+    var clip: AnimationAssetClip;
+    var view: AnimationClipView;
+    if !read_animation_library(owned, &library) || !find_animation_clip(library, key, &clip) ||
+        !decode_gameplay_clip(world, library, clip, fields, field_count, &view) { return false; }
+    if publish_gameplay_clip(world, key, view, lease) { lease = default; return true; }
+    free(view.tracks);
+    return false;
+}
+
+fn release_gameplay_clips(assets: ImmutableAssetStore*, clips: vector(GameplayClip)*): void {
+    for (var i: usize = 0; i < clips.length; ++i) {
+        free(clips.data[i].clip.tracks);
+        intgine_immutable_release(assets, &clips.data[i].lease);
+    }
+    vector_dispose(clips);
+}
+
+fn install_animation_library(world: GameplayWorld*, pending: vector(GameplayClip)*, lease: ImmutableAssetId*): void {
+    release_gameplay_clips(world.immutable_assets, &world.clips);
+    vector_move(&world.clips, pending);
+    intgine_immutable_release(world.immutable_assets, &world.animation_lease);
+    world.animation_lease = *lease;
+    *lease = default;
+    world.animation_library_installed = true;
+}
+
+// A source map is installed once, before the first frame. Validation builds an
+// independent library so a failed installation can be retried on the same world.
+export fn intgine_animation_set_sources(sim: Simulation(GameplayWorld)*, documents: layouts.AnimationSourceDocument*, count: usize): bool {
+    if sim == null || sim.frame != 0 || sim.world.store == null || sim.world.animation_library_installed ||
+        (count != 0 && documents == null) { return false; }
+    var world = &sim.world;
+    var pending: vector(GameplayClip) = default;
+    var lease: ImmutableAssetId = default;
+    defer { release_gameplay_clips(world.immutable_assets, &pending); intgine_immutable_release(world.immutable_assets, &lease); }
+    if (count != 0 && intgine_reflection_component_count(sim) <= 0) ||
+        !prepare_animation_sources(world, documents, count, &pending, &lease) { return false; }
+    install_animation_library(world, &pending, &lease);
+    return true;
+}
+
+// The library lease keeps every shared sample view alive until the clips are released.
+export fn intgine_animation_load_library(world: GameplayWorld*, encoded: u8*, length: usize,
+    fields: layouts.AnimationFieldBinding*, field_count: usize): bool {
+    if world == null || world.store == null || encoded == null || length > 2147483647 ||
+        length < asset_header_size() + sizeof(AssetRange) || (field_count != 0 && fields == null) { return false; }
+    var lease: ImmutableAssetId = default;
+    defer intgine_immutable_release(world.immutable_assets, &lease);
+    var pending: vector(GameplayClip) = default;
+    defer release_gameplay_clips(world.immutable_assets, &pending);
+    var asset: AssetBytesView;
+    var library: AnimationAssetLibrary;
+    var schema = animation_asset_schema();
+    if !asset_open(encoded, length, sizeof(AssetRange), &schema, &asset) ||
+        !intgine_immutable_acquire(world.immutable_assets, &schema.bytes[0], asset.data, asset.length, asset.root_size,
+            &lease, &asset.data) || !read_animation_library(asset, &library) ||
+        !vector_reserve(&pending, library.count) { return false; }
+    for (var i: usize = 0; i < library.count; ++i) {
+        var clip: AnimationAssetClip;
+        if !animation_asset_clip_at(library, i, &clip) || clip.key == 0 ||
+            (i > 0 && pending.data[i - 1].key >= clip.key) { return false; }
+        var entry = &pending.data[i];
+        if !decode_gameplay_clip(world, library, clip, fields, field_count, &entry.clip) { return false; }
+        entry.key = clip.key;
+        entry.lease = default;
+        ++pending.length;
+    }
+    install_animation_library(world, &pending, &lease);
+    return true;
+}
+fn gameplay_platforms(world: GameplayWorld*): PlatformMotionKinds {
+    return {identity: world.nodes.identity, platforms: world.platforms,
+        players: world.players, matches: world.contacts.pickups.matches};
+}
+export fn intgine_animation_point_velocity(sim: Simulation(GameplayWorld)*, support: CrudeEntityId*, point: FixedVec2*, velocity: FixedVec2*): void {
+    var world = &sim.world;
+    *velocity = platform_point_velocity(sim, &world.transforms, gameplay_platforms(world), *support, *point, &world.nodes, simulation_node);
+}
+export fn intgine_animation_step(sim: Simulation(GameplayWorld)*): void {
+    var world = &sim.world;
+    var kinds = gameplay_platforms(world);
+    capture_platforms(sim, &world.transforms, kinds);
+    var playback: AnimationPlaybackWorld = {entities: &sim.entities, nodes: world.nodes.slots.data, node_count: world.nodes.slots.length,
+        identities: world.nodes.identity, components: world.animated, enables: world.enable_schema,
+        transforms: &world.transforms, transform_kind: world.transform_kind.row.entity};
+    update_animations(&playback, world.runners, world.contacts.pickups.matches, sim.frame, world, gameplay_lookup_clip);
+    carry_platform_players(sim, &world.transforms, kinds, &world.nodes, simulation_node);
+}
+export fn intgine_animation_refresh_support(sim: Simulation(GameplayWorld)*): void {
+    refresh_player_platforms(&sim.entities, &sim.world.transforms, gameplay_platforms(&sim.world));
+}
+export fn intgine_animation_close(world: GameplayWorld*): void {
+    release_gameplay_clips(world.immutable_assets, &world.clips);
+    intgine_immutable_release(world.immutable_assets, &world.animation_lease);
+    release_switchable(&world.runners);
+    release_switchable(&world.platforms);
+    entity_release(world.animated.entity);
+}

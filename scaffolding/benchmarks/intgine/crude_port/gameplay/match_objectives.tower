@@ -39,9 +39,9 @@ fn match_try_update_map_objective(W: type, sim: Simulation(W)*, source: CrudeEnt
         var node = objective_bound_node(&sim.entities, view, convert(usize, slot));
         if node == null { return false; }
         if generators {
-            var health = entity_component_get(node, view.kinds.health.entity);
+            var health = attached_component(node, view.kinds.health);
             if health == null { return false; }
-            if bits(Health*, entity_component_data(health)).current > 0 { continue; }
+            if health.current > 0 { continue; }
         }
         var owner = entity_component_get(node, view.owners.row.entity);
         if owner == null { return false; }

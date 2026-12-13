@@ -1,0 +1,44 @@
+import tower;
+
+// Linux glibc x86_64/AArch64 sem_t occupies 32 bytes, aligned to eight.
+extern fn sem_init(signal: void*, shared: i32, value: u32): i32;
+extern fn sem_destroy(signal: void*): i32;
+extern fn sem_post(signal: void*): i32;
+extern fn sem_wait(signal: void*): i32;
+extern fn sem_trywait(signal: void*): i32;
+extern fn __errno_location(): i32*;
+
+export fn work_signal_open(): void* {
+    var signal = bits(void*, alloc(u64, 4));
+    if signal == null { return null; }
+    if sem_init(signal, 0, 0) != 0 {
+        free(signal);
+        return null;
+    }
+    return signal;
+}
+
+export fn work_signal_close(signal: void*): void {
+    if signal == null { return; }
+    if sem_destroy(signal) != 0 { trap("Cannot release compiler semaphore", 0); }
+    free(signal);
+}
+
+export fn work_signal_post(signal: void*): void {
+    if sem_post(signal) != 0 { trap("Cannot publish compiler work", 0); }
+}
+
+export fn work_signal_wait(signal: void*): void {
+    while sem_wait(signal) != 0 {
+        if *__errno_location() != 4 { trap("Cannot wait for compiler work", 0); }
+    }
+}
+
+export fn work_signal_try(signal: void*): bool {
+    loop {
+        if sem_trywait(signal) == 0 { return true; }
+        var error = *__errno_location();
+        if error == 11 { return false; }
+        if error != 4 { trap("Cannot inspect compiler work", 0); }
+    }
+}

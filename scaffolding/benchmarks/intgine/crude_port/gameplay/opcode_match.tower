@@ -1,0 +1,50 @@
+import tower;
+import recovery_types;
+import .runtime_input_types;
+import ....library.intgine.diagnostics;
+
+struct OpcodeMatch {
+    module: RecoveryOpcodeModule;
+    session: void*;
+    revision: u32;
+    accepted_bytes: usize;
+}
+fn opcode_match_open(guest: OpcodeMatch*, inputs: MatchInputStream*, module: RecoveryOpcodeModule*): bool {
+    if module == null || module.open == null || module.close == null || module.record == null ||
+        module.splice == null || module.accept == null || module.next_write == null || module.read_write == null { return false; }
+    var session = module.open();
+    if session == null { return false; }
+    if !module.record(session, 1, inputs.wire.data, inputs.wire.length) { module.close(session); return false; }
+    *guest = {module:*module,session:session,revision:1,accepted_bytes:inputs.wire.length};
+    return true;
+}
+fn opcode_match_publish(guest: OpcodeMatch*, inputs: MatchInputStream*): bool {
+    var length = inputs.wire.length;
+    var offset = inputs.edited_offset < guest.accepted_bytes ? inputs.edited_offset : guest.accepted_bytes;
+    if offset == length { return true; }
+    if guest.revision == ~convert(u32,0) { return false; }
+    var scope: IntgineProfileScope = default;
+    if offset < guest.accepted_bytes { scope = intgine_profile_begin(&inputs.profile,IntgineProfileMarker.ReplayFromFrame); }
+    defer intgine_profile_end(scope);
+    var next = guest.revision+1;
+    if !guest.module.splice(guest.session,guest.revision,next,offset,guest.accepted_bytes-offset,inputs.wire.data+offset,length-offset) ||
+        !guest.module.accept(guest.session,next) { return false; }
+    guest.revision = next;
+    guest.accepted_bytes = length;
+    inputs.edited_offset = ~convert(usize,0);
+    return true;
+}
+fn opcode_match_writes(guest: OpcodeMatch*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
+    if guest.session == null || sink == null { return false; }
+    var slot: usize = 0;
+    loop {
+        slot = guest.module.next_write(guest.session,slot);
+        if slot == 0 { return true; }
+        var effect: RecoveryWrite;
+        if !guest.module.read_write(guest.session,slot-1,&effect) || !sink(context,&effect) { return false; }
+    }
+}
+fn opcode_match_close(guest: OpcodeMatch*): void {
+    if guest.session != null { guest.module.close(guest.session); }
+    *guest = default;
+}

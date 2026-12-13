@@ -12,7 +12,7 @@ import .switchable_components;
 import .transform_store;
 import ..fixed_point.fixed_q32;
 import ..fixed_point.fixed_vec2;
-import ....library.entities;
+import ....library.entity_api;
 
 struct PlatformMotionKinds {
     identity: ComponentKind(CrudeEntityHandle);

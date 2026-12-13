@@ -43,7 +43,57 @@ struct NativeWriterSpan { writer: usize; start: usize; address: usize; allocatio
 // accepted or discarded. The span supplies the allocation and target width.
 struct NativeInsertedCursor { rank: usize; end: usize; }
 struct NativeInsertedWriter { guard: usize; span: NativeWriterSpan; bytes: u8*; }
+struct NativeGateLease {
+    handle: void*;
+    provider: NativeGateProvider*;
+    birth: usize;
+    previous: usize;
+    holder: NativeRecordingLane*;
+    waiters: usize;
+}
+struct NativeSignalLease {
+    handle: void*;
+    provider: NativeSignalProvider*;
+    birth: usize;
+    previous: usize;
+    first_post: usize;
+    last_post: usize;
+    waiters: usize;
+}
+// The parent's two SSA occurrences identify the child entry and its argument.
+struct NativeWorkerBinding { target: usize; argument: usize; }
+// A worker receives this stable prefix as its opaque module argument. The
+// coordinator's prefix is the session itself. Only the recording gate can
+// change which lane owns the site's SSA directory and control stack.
+struct NativeRecordingLane {
+    owner: NativeOpcodeSession*;
+    next: NativeRecordingLane*;
+    provider: NativeWorkerProvider*;
+    handle: void*;
+    launch: usize;
+    completion: usize;
+    joining: bool;
+    waiting_for: NativeRecordingLane*;
+    sites: work_vector(usize);
+    scopes: work_vector(NativeControlScope);
+    control: usize;
+    last_control: usize;
+    last_result: usize;
+    deferred: usize;
+    pending_switch: usize;
+    stack_depth: usize;
+    binding: NativeWorkerBinding;
+    waiting_signal: void*;
+}
+struct NativeLaneRange { first: usize; lane: NativeRecordingLane*; }
 struct NativeOpcodeSession {
+    coordinator: NativeRecordingLane;
+    active_lane: NativeRecordingLane*;
+    workers: NativeRecordingLane*;
+    lane_ranges: work_vector(NativeLaneRange);
+    gate_api: NativeGateProvider*;
+    record_gate: void*;
+    cancelled: bool;
     history: TemporalOpcodeHistory;
     sites: work_vector(usize);
     effects: work_vector(NativeEffect);
@@ -70,6 +120,8 @@ struct NativeOpcodeSession {
     input_block_shift: u32;
     input_blocks: work_vector(u32); // Ordinal of the nonempty read covering each block boundary.
     empty_heap: work_vector(usize); // Live allocator results with an address but no accessible bytes.
+    gates: work_vector(NativeGateLease);
+    signals: work_vector(NativeSignalLease);
     control_scopes: work_vector(NativeControlScope); // Cold stack, drained before publishing.
     deferred_control: usize; // Guard for the next descriptor inside a checked continuation.
     pending_switch: usize; // Cleared by the first block reached through the compiled switch.
@@ -85,9 +137,315 @@ struct NativeOpcodeSession {
     length_source: usize;
     problem: u8*;
     problem_offset: usize;
+    worker_binding: NativeWorkerBinding;
+}
+
+fn native_active_lane(s: NativeOpcodeSession*): NativeRecordingLane* {
+    return s.active_lane ?? &s.coordinator;
+}
+
+fn native_lane_at(s: NativeOpcodeSession*, occurrence: usize): NativeRecordingLane* {
+    var lo: usize = 0;
+    var hi = s.lane_ranges.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if s.lane_ranges.data[mid].first <= occurrence { lo = mid+1; } else { hi = mid; }
+    }
+    return lo == 0 ? &s.coordinator : s.lane_ranges.data[lo-1].lane;
+}
+
+fn native_sites_at(s: NativeOpcodeSession*, id: usize): work_vector(usize)* {
+    var lane = native_lane_at(s,id);
+    return lane == native_active_lane(s) ? &s.sites : &lane.sites;
+}
+
+// A structural edit currently retires a contiguous interval of the recorded
+// order. A row from another worker cannot be retired with that branch.
+fn native_lane_interval(s: NativeOpcodeSession*, begin: usize, end: usize): bool {
+    if s.workers == null { return true; }
+    var h = &s.history;
+    var owner = native_lane_at(s,opcode_at(h,begin));
+    for (var pos = begin+1; pos <= end; pos++) {
+        if native_lane_at(s,opcode_at(h,pos)) != owner { return false; }
+    }
+    return true;
+}
+
+fn native_mark_lane(s: NativeOpcodeSession*, first: usize, next: NativeRecordingLane*): bool {
+    var ranges = &s.lane_ranges;
+    if ranges.length != 0 && ranges.data[ranges.length-1].first == first { ranges.length--; }
+    var previous = ranges.length == 0 ? &s.coordinator : ranges.data[ranges.length-1].lane;
+    return previous == next || work_vector_push(ranges,s.history.budget,init(NativeLaneRange){first,next});
+}
+
+fn native_switch_lane(s: NativeOpcodeSession*, next: NativeRecordingLane*): void {
+    var previous = native_active_lane(s);
+    if previous == next { return; }
+    var h = &s.history;
+    if !native_mark_lane(s,h.rows.length+1,next) { h.failed = true; }
+    // Park the old lane's two owned vectors, then take the new lane's vectors.
+    // The empty parked slot never aliases the session's active owner.
+    work_vector_move(&previous.sites,&s.sites);
+    work_vector_move(&s.sites,&next.sites);
+    work_vector_move(&previous.scopes,&s.control_scopes);
+    work_vector_move(&s.control_scopes,&next.scopes);
+    previous.control = h.control; h.control = next.control;
+    previous.last_control = h.last_control; h.last_control = next.last_control;
+    previous.last_result = h.last_result; h.last_result = next.last_result;
+    previous.pending_switch = s.pending_switch; s.pending_switch = next.pending_switch;
+    previous.deferred = s.deferred_control; s.deferred_control = next.deferred;
+    previous.stack_depth = s.stack_depth; s.stack_depth = next.stack_depth;
+    previous.binding = s.worker_binding; s.worker_binding = next.binding;
+    s.active_lane = next;
+}
+
+fn native_acquire_lane(handle: NativeOpcodeSession*): NativeOpcodeSession* {
+    var lane = bits(NativeRecordingLane*,handle);
+    var s = lane.owner ?? handle;
+    if s.record_gate != null {
+        s.gate_api.enter(s.record_gate);
+        native_switch_lane(s,lane);
+    }
+    return s;
+}
+
+fn native_resume_lane(s: NativeOpcodeSession*, lane: NativeRecordingLane*): void {
+    s.gate_api.enter(s.record_gate);
+    native_switch_lane(s,lane);
+}
+
+fn native_wake_lane(s: NativeOpcodeSession*, lane: NativeRecordingLane*): void {
+    var handle = lane.waiting_signal;
+    if handle != null {
+        var i = native_signal_index(s,handle);
+        if i < s.signals.length { s.signals.data[i].provider.post(handle); }
+    }
+}
+
+fn native_release_lane(s: NativeOpcodeSession*): void {
+    if s.record_gate == null { return; }
+    if s.history.failed || s.problem != null {
+        if !s.cancelled {
+            s.cancelled = true;
+            native_wake_lane(s,&s.coordinator);
+            for (var lane = s.workers; lane != null; lane = lane.next) { native_wake_lane(s,lane); }
+        }
+        // Each OS mutex must be released by the thread that acquired it.
+        var owner = native_active_lane(s);
+        foreach (var &gate in &s.gates) {
+            if gate.holder == owner {
+                gate.holder = null;
+                gate.provider.leave(gate.handle);
+            }
+        }
+    }
+    s.gate_api.leave(s.record_gate);
+}
+
+fn native_worker_entry(argument: void*): void* {
+    var lane = bits(NativeRecordingLane*,argument);
+    lane.provider.record(argument);
+    var s = native_acquire_lane(bits(NativeOpcodeSession*,lane));
+    if lane.completion == 0 && s.problem == null && !s.history.failed { s.problem = "Recorded worker exited without its return"; }
+    if s.pending_switch != 0 && s.problem == null { s.problem = "Worker switch did not record its successor"; }
+    foreach (var &gate in &s.gates) {
+        if gate.holder == lane && s.problem == null { s.problem = "Recorded worker exited holding a gate"; }
+    }
+    native_release_lane(s);
+    return null;
+}
+
+fn native_thread_occurrence(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, value: u64): usize {
+    var slot = native_site_slot(s,site);
+    if slot == null { return 0; }
+    var h = &s.history;
+    var id = opcode_row(h,TemporalOpcode.Fixed,null,value,convert(usize,site));
+    if id != 0 {
+        *slot = id;
+        var row = &h.rows.data[id-1];
+        row.operation = convert(usize,kind);
+        row.previous_effect = h.last_effect;
+        h.last_effect = id;
+    }
+    return id;
+}
+
+fn native_start_worker(s: NativeOpcodeSession*, site: u64, provider: NativeWorkerProvider*, argument: usize, target: usize): u64 {
+    var h = &s.history;
+    if argument == 0 || argument > h.rows.length || target == 0 || target > h.rows.length || h.rows.data[target-1].value == 0 {
+        s.problem = "Missing recorded thread start operands"; return 0;
+    }
+    var launch = native_thread_occurrence(s,site,NativeOpcode.ThreadStart,0);
+    if launch == 0 { return 0; }
+    opcode_arg(h,launch,argument);
+    opcode_arg(h,launch,target);
+    if h.failed { return 0; }
+    var lane = alloc(NativeRecordingLane,1);
+    if lane == null { h.failed = true; return 0; }
+    *lane = {owner:s,provider:provider,launch:launch,binding:{target:target,argument:argument},..default};
+    // Start holds the recording gate until the returned handle is published.
+    // The worker runs the checked record function on the real native thread.
+    var handle = provider.start(lane,native_worker_entry);
+    if handle == null { free(lane); return 0; }
+    lane.handle = handle;
+    lane.next = s.workers; s.workers = lane;
+    var result = convert(u64,bits(usize,handle));
+    h.rows.data[launch-1].value = result;
+    return result;
+}
+
+fn native_join_worker(s: NativeOpcodeSession*, site: u64, provider: NativeWorkerProvider*, source: usize): void {
+    var h = &s.history;
+    if source == 0 || source > h.rows.length { s.problem = "Missing recorded join operand"; return; }
+    var handle = bits(void*,convert(usize,h.rows.data[source-1].value));
+    var child: NativeRecordingLane* = null;
+    if handle != null {
+        child = s.workers;
+        while child != null && child.handle != handle { child = child.next; }
+        if child == null || child.joining || child == native_active_lane(s) || child.provider != provider {
+            s.problem = "Recorded join has no matching live worker"; return;
+        }
+        var caller = native_active_lane(s);
+        for (var dependency = child; dependency != null; dependency = dependency.waiting_for) {
+            if dependency == caller { s.problem = "Cycle in recorded worker joins"; return; }
+        }
+        caller.waiting_for = child;
+        child.joining = true;
+        s.gate_api.leave(s.record_gate);
+        provider.join(handle);
+        native_resume_lane(s,caller);
+        caller.waiting_for = null;
+        child.handle = null;
+        if h.failed || s.problem != null { return; }
+        if child.completion == 0 { s.problem = "Recorded join lost its worker return"; return; }
+    } else { provider.join(null); }
+    var id = native_thread_occurrence(s,site,NativeOpcode.ThreadJoin,0);
+    if id == 0 { return; }
+    opcode_arg(h,id,source);
+    if child != null {
+        h.rows.data[id-1].allocation = child.launch;
+        opcode_arg(h,id,child.launch);
+        opcode_arg(h,id,child.completion);
+    }
+}
+
+export fn tower_native_thread_step_v1(handle: NativeOpcodeSession*, site: u64, kind: NativeOpcode, width: u64,
+    provider: NativeWorkerProvider*, gate: u64, first: u64, second: u64, third: u64): u64 {
+    var s = native_acquire_lane(handle);
+    if s.record_gate == null && kind == NativeOpcode.ThreadStart {
+        // Before the first start only the coordinator can enter this session.
+        // Older modules supply the platform table through their first guest gate.
+        if gate != 0 { s.gate_api = bits(NativeGateProvider*,convert(usize,gate)); }
+        if s.gate_api == null { s.problem = "Recorded worker requires a platform gate provider"; return 0; }
+        s.record_gate = s.gate_api.open();
+        if s.record_gate == null { s.problem = "Cannot allocate the shared native recording gate"; return 0; }
+        s.gate_api.enter(s.record_gate);
+    }
+    defer native_release_lane(s);
+    if s.history.failed || s.problem != null { return 0; }
+    if provider == null || provider.record == null || provider.start == null || provider.join == null {
+        s.problem = "Invalid native worker provider"; return 0;
+    }
+    if kind == NativeOpcode.ThreadStart { return native_start_worker(s,site,provider,convert(usize,first),convert(usize,second)); }
+    if kind == NativeOpcode.ThreadJoin { native_join_worker(s,site,provider,convert(usize,first)); return 0; }
+    s.problem = "Unknown native worker lifecycle operation"; return 0;
+}
+
+fn native_finish_recording_threads(s: NativeOpcodeSession*): void {
+    if s.record_gate == null { return; }
+    native_acquire_lane(s);
+    for (var lane = s.workers; lane != null; lane = lane.next) {
+        if lane.handle != null && s.problem == null { s.problem = "Recorded entry returned with a live worker"; }
+    }
+    native_release_lane(s);
+    // A joining worker owns the OS join it started. After joining its parent,
+    // rescan under the gate for any descendants left by an aborted guest.
+    loop {
+        native_acquire_lane(s);
+        var child = s.workers;
+        while child != null && (child.handle == null || child.joining) { child = child.next; }
+        if child == null { native_release_lane(s); break; }
+        child.joining = true;
+        var handle = child.handle;
+        native_release_lane(s);
+        child.provider.join(handle);
+        native_acquire_lane(s);
+        child.handle = null;
+        native_release_lane(s);
+    }
+    s.gate_api.close(s.record_gate);
+    s.record_gate = null;
+}
+
+export fn tower_native_failed_v1(handle: NativeOpcodeSession*): u32 {
+    var s = native_acquire_lane(handle);
+    defer native_release_lane(s);
+    return s.problem != null || s.history.failed ? 1 : 0;
+}
+
+export fn tower_native_global_v1(handle: NativeOpcodeSession*, address: u64, size: u64): void {
+    var s = native_acquire_lane(handle);
+    defer native_release_lane(s);
+    native_global_locked(s,address,size);
+}
+
+export fn tower_native_constant_v1(handle: NativeOpcodeSession*, address: u64, size: u64): void {
+    var s = native_acquire_lane(handle);
+    defer native_release_lane(s);
+    native_constant_locked(s,address,size);
+}
+
+export fn tower_native_initialized_v1(handle: NativeOpcodeSession*, raw: u64, bytes: u64): void {
+    var s = native_acquire_lane(handle);
+    defer native_release_lane(s);
+    native_initialized_locked(s,raw,bytes);
+}
+
+export fn tower_native_stack_v1(handle: NativeOpcodeSession*, site: u64, event: NativeStackEvent, address_site: u64, raw: u64, bytes: u64): void {
+    var s = native_acquire_lane(handle);
+    defer native_release_lane(s);
+    native_stack_locked(s,site,event,address_site,raw,bytes);
+}
+
+export fn tower_native_operand_v1(handle: NativeOpcodeSession*, site: u64, value: u64): u64 {
+    var s = native_acquire_lane(handle);
+    defer native_release_lane(s);
+    return native_operand_locked(s,site,value);
+}
+
+export fn tower_native_join_v1(handle: NativeOpcodeSession*, site: u64): void {
+    var s = native_acquire_lane(handle);
+    defer native_release_lane(s);
+    native_join_locked(s,site);
+}
+
+export fn tower_native_successor_v1(handle: NativeOpcodeSession*, site: u64): void {
+    var s = native_acquire_lane(handle);
+    defer native_release_lane(s);
+    native_successor_locked(s,site);
+}
+
+export fn tower_native_incoming_v1(handle: NativeOpcodeSession*, site: u64, operand: u64, value: u64): void {
+    var s = native_acquire_lane(handle);
+    defer native_release_lane(s);
+    native_incoming_locked(s,site,operand,value);
+}
+
+export fn tower_native_step_v2(handle: NativeOpcodeSession*, site: u64, kind: NativeOpcode, width: u64, callback: void*, observed: u64, first: u64, second: u64, third: u64): u64 {
+    var s = native_acquire_lane(handle);
+    defer native_release_lane(s);
+    return native_step_locked(s,site,kind,width,callback,observed,first,second,third);
 }
 
 fn native_close(s: NativeOpcodeSession*): void {
+    while s.workers != null {
+        var lane = s.workers;
+        s.workers = lane.next;
+        work_vector_dispose(&lane.sites);
+        work_vector_dispose(&lane.scopes);
+        free(lane);
+    }
+    work_vector_dispose(&s.lane_ranges);
     work_vector_dispose(&s.other_reads);
     work_vector_dispose(&s.writer_spans);
     bytes_dispose(&s.unread);
@@ -100,6 +458,8 @@ fn native_close(s: NativeOpcodeSession*): void {
     work_vector_dispose(&s.sites);
     work_vector_dispose(&s.input_blocks);
     work_vector_dispose(&s.empty_heap);
+    work_vector_dispose(&s.gates);
+    work_vector_dispose(&s.signals);
     work_vector_dispose(&s.control_scopes);
     work_vector_dispose(&s.exit_operands);
     work_vector_dispose(&s.exit_inactive);
@@ -109,7 +469,8 @@ fn native_close(s: NativeOpcodeSession*): void {
     *s = default;
 }
 
-export fn tower_native_global_v1(s: NativeOpcodeSession*, address: u64, size: u64): void {
+fn native_global_locked(s: NativeOpcodeSession*, address: u64, size: u64): void {
+    if s.worker_binding.target != 0 { return; }
     opcode_birth(&s.history, null, convert(usize,address), convert(usize,size));
 }
 
@@ -120,8 +481,9 @@ fn native_immutable(h: TemporalOpcodeHistory*, allocation: usize): bool {
     return allocation != 0 && h.rows.data[allocation-1].operation == NativeImmutableGlobal;
 }
 
-export fn tower_native_constant_v1(s: NativeOpcodeSession*, address: u64, size: u64): void {
-    tower_native_global_v1(s,address,size);
+fn native_constant_locked(s: NativeOpcodeSession*, address: u64, size: u64): void {
+    if s.worker_binding.target != 0 { return; }
+    native_global_locked(s,address,size);
     if size != 0 && !s.history.failed {
         var birth = s.history.live.data[s.history.live.length-1].birth;
         s.history.rows.data[birth-1].operation = NativeImmutableGlobal;
@@ -137,7 +499,8 @@ fn native_constant_word(address: usize, size: usize): u64 {
 // The final retained word may cover a repeated suffix of the initial image.
 // Its subscribers retain their actual addresses for partial writes.
 var NativeInitializedGlobal: usize = 3;
-export fn tower_native_initialized_v1(s: NativeOpcodeSession*, raw: u64, bytes: u64): void {
+fn native_initialized_locked(s: NativeOpcodeSession*, raw: u64, bytes: u64): void {
+    if s.worker_binding.target != 0 { return; }
     var h = &s.history;
     var address = convert(usize,raw); var size = convert(usize,bytes);
     var birth = opcode_begin_lifetime(h,null,address,size);
@@ -196,7 +559,7 @@ fn native_site_slot(s: NativeOpcodeSession*, site: u64): usize* {
 var NativeStackAllocation: usize = 2;
 var NativeHeapAllocation: usize = 4;
 
-export fn tower_native_stack_v1(s: NativeOpcodeSession*, site: u64, event: NativeStackEvent,
+fn native_stack_locked(s: NativeOpcodeSession*, site: u64, event: NativeStackEvent,
     address_site: u64, raw: u64, bytes: u64): void {
     var h = &s.history;
     if h.failed || s.problem != null { return; }
@@ -210,12 +573,13 @@ export fn tower_native_stack_v1(s: NativeOpcodeSession*, site: u64, event: Nativ
         *slot = pointer;
         if pointer == 0 || size == 0 { return; }
     } else {
-        pointer = convert(usize,tower_native_operand_v1(s,address_site,raw));
+        pointer = convert(usize,native_operand_locked(s,address_site,raw));
         if pointer == 0 { return; }
     }
     if event == NativeStackEvent.End {
         var birth = native_range(h,address,size);
         if birth == 0 || h.rows.data[birth-1].operation != NativeStackAllocation
+            || native_lane_at(s,birth) != native_active_lane(s)
             || h.rows.data[birth-1].detail != address || h.rows.data[birth-1].value != bytes {
             s.problem = "Native stack lifetime end does not match its allocation"; return;
         }
@@ -232,7 +596,7 @@ export fn tower_native_stack_v1(s: NativeOpcodeSession*, site: u64, event: Nativ
     s.stack_depth++;
 }
 
-export fn tower_native_operand_v1(s: NativeOpcodeSession*, site: u64, value: u64): u64 {
+fn native_operand_locked(s: NativeOpcodeSession*, site: u64, value: u64): u64 {
     var h = &s.history;
     if s.problem != null || h.failed { return 0; }
     if site == 0 { return convert(u64,opcode_row(h,TemporalOpcode.Constant,null,value,0)); }
@@ -595,7 +959,183 @@ fn native_heap_event(s: NativeOpcodeSession*, id: usize, kind: NativeOpcode, arg
     }
 }
 
+fn native_gate_index(s: NativeOpcodeSession*, handle: void*): usize {
+    var at: usize = 0;
+    while at < s.gates.length && s.gates.data[at].handle != handle { ++at; }
+    return at;
+}
+
+// A contended OS gate must be acquired before its history row is created.
+// Other workers can grow both the history and the lease table while we wait.
+fn native_acquire_recorded_gate(s: NativeOpcodeSession*, provider: NativeGateProvider*, source: u64): bool {
+    if source == 0 || source > convert(u64,s.history.rows.length) {
+        s.problem = "Missing native gate operand"; return false;
+    }
+    var handle = bits(void*,convert(usize,s.history.rows.data[convert(usize,source)-1].value));
+    var at = native_gate_index(s,handle);
+    if at == s.gates.length || s.gates.data[at].provider != provider {
+        s.problem = "Native gate has no matching live owner"; return false;
+    }
+    var caller = native_active_lane(s);
+    if s.gates.data[at].holder == caller { s.problem = "Native gate reentered by the recording lane"; return false; }
+    s.gates.data[at].waiters++;
+    if s.record_gate != null { s.gate_api.leave(s.record_gate); }
+    provider.enter(handle);
+    if s.record_gate != null { native_resume_lane(s,caller); }
+    at = native_gate_index(s,handle);
+    s.gates.data[at].waiters--;
+    if s.history.failed || s.problem != null { provider.leave(handle); return false; }
+    s.gates.data[at].holder = caller;
+    return true;
+}
+
+// A cold recording owns its opened handles. Retain an ordering edge on the
+// preceding operation of this particular gate, even when lock calls have no
+// SSA result. Reuse of the same native address starts a new lifetime.
+fn native_gate_event(s: NativeOpcodeSession*, kind: NativeOpcode, provider: NativeGateProvider*,
+    id: usize, handle: void*): u64 {
+    var h = &s.history;
+    if provider == null { s.problem = "Missing native gate provider"; return 0; }
+    if kind == NativeOpcode.GateOpen {
+        if s.gate_api == null { s.gate_api = provider; }
+        handle = provider.open();
+        if handle != null {
+            var lease: NativeGateLease = {handle:handle,provider:provider,birth:id,previous:id,..default};
+            if !work_vector_push(&s.gates,h.budget,lease) {
+                provider.close(handle);
+                h.failed = true;
+                return 0;
+            }
+        }
+        return convert(u64,bits(usize,handle));
+    }
+    if kind == NativeOpcode.GateClose && handle == null { provider.close(null); return 0; }
+    var at = native_gate_index(s,handle);
+    if at == s.gates.length || s.gates.data[at].provider != provider { s.problem = "Native gate has no matching live owner"; return 0; }
+    var gate = &s.gates.data[at];
+    h.rows.data[id-1].allocation = gate.birth;
+    opcode_arg(h,id,gate.previous);
+    if h.failed { return 0; }
+    if kind == NativeOpcode.GateLeave {
+        if gate.holder != native_active_lane(s) { s.problem = "Native gate left by a nonowner"; return 0; }
+        gate.holder = null;
+        provider.leave(handle);
+    }
+    if kind == NativeOpcode.GateClose {
+        if gate.holder != null || gate.waiters != 0 { s.problem = "Closing a native gate in use"; return 0; }
+        provider.close(handle);
+        --s.gates.length;
+        s.gates.data[at] = s.gates.data[s.gates.length];
+        return 0;
+    }
+    gate.previous = id;
+    return 0;
+}
+
+fn native_release_recorded_gates(s: NativeOpcodeSession*): void {
+    // The cold entry has returned to its recording lane, including early exits
+    // from a reached trap. Close outstanding native ownership on this thread.
+    while s.gates.length != 0 {
+        var gate = &s.gates.data[--s.gates.length];
+        if gate.holder == &s.coordinator { gate.provider.leave(gate.handle); }
+        gate.provider.close(gate.handle);
+    }
+}
+
+fn native_signal_index(s: NativeOpcodeSession*, handle: void*): usize {
+    var at: usize = 0;
+    while at < s.signals.length && s.signals.data[at].handle != handle { ++at; }
+    return at;
+}
+
+// A counting signal can have several outstanding posts. The post occurrences
+// themselves form a FIFO. A successful wait consumes an edge to one post;
+// an unsuccessful try only observes the signal's current state.
+fn native_signal_step(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode,
+    provider: NativeSignalProvider*, source: usize): u64 {
+    var h = &s.history;
+    if provider == null || source > h.rows.length || (source == 0) != (kind == NativeOpcode.SignalOpen) {
+        s.problem = "Invalid native signal binding"; return 0;
+    }
+    var handle: void* = null;
+    if source != 0 { handle = bits(void*,convert(usize,h.rows.data[source-1].value)); }
+    var closing_null = kind == NativeOpcode.SignalClose && handle == null;
+    if source != 0 && !closing_null {
+        var at = native_signal_index(s,handle);
+        if at == s.signals.length || s.signals.data[at].provider != provider { s.problem = "Native signal has no matching live owner"; return 0; }
+        if kind == NativeOpcode.SignalClose && s.signals.data[at].waiters != 0 { s.problem = "Closing a native signal with waiters"; return 0; }
+    }
+    // A wait becomes an occurrence after the OS completes it. No borrowed
+    // recorder row or lease pointer crosses the blocking call.
+    var consumed = false;
+    if kind == NativeOpcode.SignalWait {
+        var caller = native_active_lane(s);
+        caller.waiting_signal = handle;
+        s.signals.data[native_signal_index(s,handle)].waiters++;
+        if s.record_gate != null { s.gate_api.leave(s.record_gate); }
+        provider.wait(handle);
+        if s.record_gate != null { native_resume_lane(s,caller); }
+        s.signals.data[native_signal_index(s,handle)].waiters--;
+        caller.waiting_signal = null;
+        if h.failed || s.problem != null { return 0; }
+        consumed = true;
+    }
+    if kind == NativeOpcode.SignalTry { consumed = provider.try_wait(handle); }
+    var slot = native_site_slot(s,site);
+    if slot == null { return 0; }
+    var value: u64 = kind == NativeOpcode.SignalTry && consumed ? 1 : 0;
+    var id = opcode_row(h,TemporalOpcode.Fixed,null,value,convert(usize,site));
+    if id == 0 { return 0; }
+    *slot = id;
+    var row = &h.rows.data[id-1];
+    row.operation = convert(usize,kind);
+    row.previous_effect = h.last_effect; h.last_effect = id;
+    if kind == NativeOpcode.SignalOpen {
+        handle = provider.open();
+        if handle != null {
+            var lease: NativeSignalLease = {handle:handle,provider:provider,birth:id,previous:id,..default};
+            if !work_vector_push(&s.signals,h.budget,lease) { provider.close(handle); h.failed = true; return 0; }
+        }
+        row.value = convert(u64,bits(usize,handle));
+        return row.value;
+    }
+    opcode_arg(h,id,source);
+    if h.failed { return 0; }
+    if closing_null { provider.close(null); return 0; }
+    var at = native_signal_index(s,handle);
+    if at == s.signals.length { s.problem = "Native signal closed during a wait"; return 0; }
+    var signal = &s.signals.data[at];
+    h.rows.data[id-1].allocation = signal.birth;
+    opcode_arg(h,id,signal.previous);
+    if h.failed { return 0; }
+    signal.previous = id;
+    if kind == NativeOpcode.SignalPost {
+        if signal.last_post == 0 { signal.first_post = id; }
+        else { h.rows.data[signal.last_post-1].address = id; }
+        signal.last_post = id;
+        provider.post(handle);
+        return 0;
+    }
+    if kind == NativeOpcode.SignalClose {
+        provider.close(handle);
+        --s.signals.length;
+        s.signals.data[at] = s.signals.data[s.signals.length];
+        return 0;
+    }
+    if consumed {
+        var post = signal.first_post;
+        if post == 0 { s.problem = "Native signal consumed an unrecorded post"; return 0; }
+        opcode_arg(h,id,post);
+        // A post has no byte address. Its address field links the next credit;
+        // detail continues to identify the compiler site for every occurrence.
+        signal.first_post = h.rows.data[post-1].address;
+        if signal.first_post == 0 { signal.last_post = 0; }
+    } else { if signal.first_post != 0 && signal.waiters == 0 { s.problem = "Native signal missed a recorded post"; } }
+    return value;
+}
+
 fn native_row_kind(kind: NativeOpcode): TemporalOpcode {
+    if native_is_gate(kind) { return TemporalOpcode.Fixed; }
     match kind {
         NativeOpcode.Load => { return TemporalOpcode.Load; }
         NativeOpcode.Store => { return TemporalOpcode.Store; }
@@ -614,11 +1154,13 @@ fn native_row_kind(kind: NativeOpcode): TemporalOpcode {
         NativeOpcode.Allocate => { return TemporalOpcode.Fixed; }
         NativeOpcode.Reallocate => { return TemporalOpcode.Fixed; }
         NativeOpcode.Free => { return TemporalOpcode.Fixed; }
+        NativeOpcode.ThreadCapacity => { return TemporalOpcode.Fixed; }
+        NativeOpcode.ThreadJoin => { return TemporalOpcode.Fixed; }
         _ => { return TemporalOpcode.BackendScalar; }
     }
 }
 
-export fn tower_native_join_v1(s: NativeOpcodeSession*, site: u64): void {
+fn native_join_locked(s: NativeOpcodeSession*, site: u64): void {
     var h = &s.history;
     if h.failed || s.problem != null { return; }
     if (site & NativeOptionalGuardSite) != 0 {
@@ -643,7 +1185,7 @@ export fn tower_native_join_v1(s: NativeOpcodeSession*, site: u64): void {
     }
 }
 
-export fn tower_native_successor_v1(s: NativeOpcodeSession*, site: u64): void {
+fn native_successor_locked(s: NativeOpcodeSession*, site: u64): void {
     if s.pending_switch != 0 {
         s.history.rows.data[s.pending_switch-1].value = site;
         s.pending_switch = 0;
@@ -661,7 +1203,7 @@ fn native_fixed_value(row: TemporalOccurrence*): bool {
 }
 
 fn native_deferred_operand(s: NativeOpcodeSession*, site: u64, literal: u64): usize {
-    if (site & NativeLiteralSite) != 0 { return convert(usize,tower_native_operand_v1(s,site,literal)); }
+    if (site & NativeLiteralSite) != 0 { return convert(usize,native_operand_locked(s,site,literal)); }
     if site != 0 && site <= convert(u64,s.sites.length) {
         var definition = s.sites.data[convert(usize,site)-1];
         if definition != 0 { return definition; }
@@ -764,19 +1306,19 @@ fn native_record_deferred(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode
     }
 }
 
-export fn tower_native_incoming_v1(s: NativeOpcodeSession*, site: u64, operand: u64, value: u64): void {
+fn native_incoming_locked(s: NativeOpcodeSession*, site: u64, operand: u64, value: u64): void {
     var h = &s.history;
     if h.failed || s.problem != null { return; }
     if h.control == 0 || h.rows.data[h.control-1].detail != convert(usize,site) {
         s.problem = "Missing predecessor for compiled phi operand"; return;
     }
-    var producer = tower_native_operand_v1(s,operand,value);
+    var producer = native_operand_locked(s,operand,value);
     if producer != 0 && !work_vector_push(&s.extra_incoming,h.budget,init(NativeIncomingOperand){h.control,convert(usize,producer)}) {
         h.failed = true;
     }
 }
 
-export fn tower_native_step_v2(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, width: u64,
+fn native_step_locked(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, width: u64,
     callback: void*, observed: u64, first: u64, second: u64, third: u64): u64 {
     var h = &s.history;
     if kind == NativeOpcode.DeferredStore || kind == NativeOpcode.DeferredLoad || kind == NativeOpcode.DeferredBranch
@@ -790,6 +1332,23 @@ export fn tower_native_step_v2(s: NativeOpcodeSession*, site: u64, kind: NativeO
     if kind == NativeOpcode.Trap { s.problem = bits(u8*,callback); s.problem_offset = convert(usize,observed); return 0; }
     if kind == NativeOpcode.Abort { s.problem = "Compiled guest called abort"; return 0; }
     if kind == NativeOpcode.IndirectCall { s.problem = "Reached an uninstrumented indirect call"; return 0; }
+    if kind == NativeOpcode.WorkerTarget || kind == NativeOpcode.WorkerArgument {
+        var source = kind == NativeOpcode.WorkerTarget ? s.worker_binding.target : s.worker_binding.argument;
+        if source > h.rows.length || (source == 0 && (kind == NativeOpcode.WorkerArgument || s.worker_binding.argument != 0)) {
+            s.problem = "Missing parent operand for native worker"; return 0;
+        }
+        var slot = native_site_slot(s,site);
+        if slot == null { return 0; }
+        var value: u64 = source == 0 ? 0 : h.rows.data[source-1].value;
+        var id = opcode_row(h,source == 0 ? TemporalOpcode.Constant : TemporalOpcode.Forward,null,value,convert(usize,site));
+        if id != 0 {
+            *slot = id;
+            if source != 0 { opcode_arg(h,id,source); }
+        }
+        return value;
+    }
+    if kind == NativeOpcode.GateEnter && !native_acquire_recorded_gate(s,bits(NativeGateProvider*,callback),first) { return 0; }
+    if native_is_signal(kind) { return native_signal_step(s,site,kind,bits(NativeSignalProvider*,callback),convert(usize,first)); }
     var alternate_producer: usize = 0;
     var branch_input: usize = 0;
     if kind == NativeOpcode.Conditional && second != 0 {
@@ -807,7 +1366,7 @@ export fn tower_native_step_v2(s: NativeOpcodeSession*, site: u64, kind: NativeO
         // A dominating definition is already in scope before the decision.
         // A producer in the bypassed block belongs to this exact decision.
         if join_guard != 0 && h.rows.data[join_guard-1].known_arms != 0 {
-            if (third & NativeLiteralSite) != 0 { alternate_producer = convert(usize,tower_native_operand_v1(s,third,second)); }
+            if (third & NativeLiteralSite) != 0 { alternate_producer = convert(usize,native_operand_locked(s,third,second)); }
             else { if third != 0 && third <= convert(u64,s.sites.length) {
                 alternate_producer = s.sites.data[convert(usize,third)-1];
                 if alternate_producer > join_guard {
@@ -911,6 +1470,16 @@ export fn tower_native_step_v2(s: NativeOpcodeSession*, site: u64, kind: NativeO
     if row.kind == TemporalOpcode.Fixed {
         row.operation = convert(usize,kind);
         row.previous_effect = h.last_effect; h.last_effect = id;
+        // Affinity can change between queries. The original host call ran on
+        // this lane. Its result belongs to this occurrence and its SSA users.
+        if kind == NativeOpcode.ThreadCapacity { return result; }
+        if kind == NativeOpcode.ThreadJoin { return 0; }
+        if native_is_gate(kind) {
+            row.called = null;
+            result = native_gate_event(s,kind,bits(NativeGateProvider*,callback),id,bits(void*,convert(usize,values[0])));
+            h.rows.data[id-1].value = result;
+            return result;
+        }
         if kind == NativeOpcode.Move {
             var size = convert(usize,values[2]);
             if size == 0 { return result; }
@@ -1025,9 +1594,10 @@ export fn tower_native_step_v2(s: NativeOpcodeSession*, site: u64, kind: NativeO
         if kind == NativeOpcode.Branch && callback != null { s.pending_switch = id; }
     }
     if kind == NativeOpcode.Return {
+        native_active_lane(s).completion = id;
         for (var at = h.live.length; at != 0 && s.stack_depth != 0 && !h.failed;) {
             var region = h.live.data[--at];
-            if h.rows.data[region.birth-1].operation != NativeStackAllocation { continue; }
+            if h.rows.data[region.birth-1].operation != NativeStackAllocation || native_lane_at(s,region.birth) != native_active_lane(s) { continue; }
             opcode_death(h,null,region.start,region.size);
             s.stack_depth--;
         }
@@ -1042,6 +1612,12 @@ fn native_record(s: NativeOpcodeSession*, entry: function(void,NativeOpcodeSessi
     s.length_source = opcode_row(&s.history,TemporalOpcode.StdinObservation,null,convert(u64,length),0);
     s.input = input; s.length = length;
     entry(s);
+    native_finish_recording_threads(s);
+    while s.signals.length != 0 {
+        var signal = &s.signals.data[--s.signals.length];
+        signal.provider.close(signal.handle);
+    }
+    native_release_recorded_gates(s);
     s.input = null;
     s.recorded_end = s.cursor;
     // Both vectors can grow during recording. Install borrowed views only
@@ -1588,7 +2164,7 @@ fn native_resolve_join(s: NativeOpcodeSession*, c: NativeCandidate*, binding: Na
         var id = opcode_at(h,pos-1);
         var pred = &h.rows.data[id-1];
         r.inspected++;
-        if pred.kind != TemporalOpcode.Guard || pred.address == 0 || opcode_dormant(pred,r,id) { continue; }
+        if pred.kind != TemporalOpcode.Guard || pred.address == 0 || native_lane_at(s,id) != native_lane_at(s,binding.occurrence) || opcode_dormant(pred,r,id) { continue; }
         var targets = bits(NativeConditionalTargets*,pred.address);
         var taken = opcode_candidate_value(h,r,id);
         if convert(usize,taken == 0 ? targets.on_false : targets.on_true) != binding.entry { continue; }
@@ -1602,10 +2178,11 @@ fn native_resolve_join(s: NativeOpcodeSession*, c: NativeCandidate*, binding: Na
                 if step.tag!=convert(u32,NativeOpcode.IncomingPhi)+1 { return false; }
                 var input=convert(usize,compiled_phi_input(step,pred.detail));
                 var site=input & ~CompiledLiteralSite;
-                if site==0 || site>s.sites.length { return false; }
-                var definition=s.sites.data[site-1];
+                var directory = native_sites_at(s,id);
+                if site==0 || site>directory.length { return false; }
+                var definition=directory.data[site-1];
                 if definition==0 { return false; }
-                selected=(input & CompiledLiteralSite)!=0 ? definition : native_reaching_site(h,c,definition,id);
+                selected=(input & CompiledLiteralSite)!=0 ? definition : native_reaching_site(s,c,definition,id);
             }
             if selected == 0 || opcode_dormant(&h.rows.data[selected-1],r,selected) { return false; }
             binding.producer = selected;
@@ -1618,7 +2195,7 @@ fn native_resolve_join(s: NativeOpcodeSession*, c: NativeCandidate*, binding: Na
         if definition == 0 { return false; }
         var selected = definition;
         if h.rows.data[definition-1].kind != TemporalOpcode.Constant {
-            selected = native_reaching_site(h,c,definition,id);
+            selected = native_reaching_site(s,c,definition,id);
         }
         if selected == 0 { return false; }
         binding.producer = selected;
@@ -1633,7 +2210,7 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
     var decision = &h.rows.data[guard-1];
     var first = opcode_position(h,guard);
     var last = opcode_position(h,decision.operation);
-    if decision.known_arms == 0 || last <= first { return false; }
+    if decision.known_arms == 0 || last <= first || !native_lane_interval(s,first,last) { return false; }
     // LLVM places the landing phis before the join notification. A direct
     // exit from an earlier iteration still executes these phis, even though
     // it retires the later predicate that originally selected their inputs.
@@ -1804,13 +2381,15 @@ fn native_queue_following(s: NativeOpcodeSession*, c: NativeCandidate*, ordinal:
 // Both visits are to the same conditional in the inlined module. The SSA
 // definition feeding its successor must dominate that incoming CFG edge.
 // Look up only operands entering the continuation from the bypassed visits.
-fn native_reaching_site(h: TemporalOpcodeHistory*, c: NativeCandidate*, source: usize, before: usize): usize {
+fn native_reaching_site(s: NativeOpcodeSession*, c: NativeCandidate*, source: usize, before: usize): usize {
+    var h = &s.history;
+    var lane = native_lane_at(s,source);
     var definition = &h.rows.data[source-1];
     for (var pos = opcode_position(h,before); pos != 0; pos--) {
         var id = opcode_at(h,pos);
         var row = &h.rows.data[id-1];
         c.repair.inspected++;
-        if row.kind == definition.kind && row.detail == definition.detail && !opcode_dormant(row,&c.repair,id) { return id; }
+        if row.kind == definition.kind && row.detail == definition.detail && lane == native_lane_at(s,id) && !opcode_dormant(row,&c.repair,id) { return id; }
     }
     return 0;
 }
@@ -1875,7 +2454,7 @@ fn native_stage_exit_operand(s: NativeOpcodeSession*, c: NativeCandidate*, id: u
     op: TemporalOperand, guard: usize, active: bool): bool {
     var h = &s.history;
     if h.rows.data[id-1].dormant || op.lane != TemporalWholeWord || opcode_is_recorder(&h.rows.data[op.producer-1]) { return false; }
-    var selected = native_reaching_site(h,c,op.producer,guard);
+    var selected = native_reaching_site(s,c,op.producer,guard);
     if selected == 0 || !work_vector_push(&c.exit_operands,h.budget,init(NativeExitOperand){id,slot,op.producer,selected}) { return false; }
     if !active { return true; }
     var row = &h.rows.data[id-1];
@@ -1909,7 +2488,7 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
     }
     if last == 0 { return false; }
     var stop = opcode_position(h,last);
-    if stop <= first { return false; }
+    if stop <= first || !native_lane_interval(s,first,h.rows.length) { return false; }
     foreach (var &join in &s.joined_values) {
         var phi = opcode_position(h,join.occurrence);
         if phi <= first { continue; }
@@ -2202,6 +2781,21 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
         return null;
     }
     if row.kind == TemporalOpcode.Fixed {
+        if native_is_gate(bits(NativeOpcode,convert(u64,row.operation))) {
+            return "Changed native gate effect requires a new synchronization binding";
+        }
+        if row.operation == convert(usize,NativeOpcode.ThreadStart) {
+            return "Changed native thread start requires a new worker binding";
+        }
+        if row.operation == convert(usize,NativeOpcode.ThreadJoin) {
+            return "Changed native thread join requires its worker completion";
+        }
+        if row.operation == convert(usize,NativeOpcode.ThreadCapacity) {
+            return "Changed worker capacity query requires a new host observation";
+        }
+        if native_is_signal(bits(NativeOpcode,convert(u64,row.operation))) {
+            return "Changed native signal effect requires a new synchronization binding";
+        }
         if row.operation != convert(usize,NativeOpcode.Move) { return "Changed native allocation requires new lifetime bindings"; }
         var args = convert(usize,row.first);
         var count = opcode_read_operand(h,r,args+2);
@@ -3501,6 +4095,10 @@ fn native_accept(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
 
 fn native_retained_bytes(s: NativeOpcodeSession*): usize {
     var size = opcode_index_bytes(&s.history) + s.sites.capacity*sizeof(usize) + s.effects.capacity*sizeof(NativeEffect) + s.unread.capacity;
+    size += s.lane_ranges.capacity*sizeof(NativeLaneRange);
+    for (var lane = s.workers; lane != null; lane = lane.next) {
+        size += sizeof(NativeRecordingLane)+lane.sites.capacity*sizeof(usize)+lane.scopes.capacity*sizeof(NativeControlScope);
+    }
     size += s.lengths.capacity*sizeof(NativeStreamLengths)+s.input_blocks.capacity*sizeof(u32);
     size += s.writer_spans.capacity*sizeof(NativeWriterSpan)+s.other_reads.capacity*sizeof(u32);
     return size+s.effect_bytes+s.fixed_bytes.capacity+s.exit_operands.capacity*sizeof(NativeExitOperand)+s.exit_inactive.capacity*sizeof(usize)

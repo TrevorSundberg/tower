@@ -1,0 +1,254 @@
+import tower;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec2;
+import ...benchmarks.intgine.fixed_point.fixed_vec3;
+import ...benchmarks.intgine.fixed_point.clamp;
+import ...benchmarks.intgine.fixed_point.interpolation;
+import ...benchmarks.intgine.fixed_point.rounding;
+import ...benchmarks.intgine.fixed_point.square_root;
+import ...benchmarks.intgine.fixed_point.vector_geometry;
+import ...benchmarks.intgine.fixed_point.vector_interpolation;
+import ...benchmarks.intgine.fixed_point.vector_projection;
+import ...benchmarks.intgine.fixed_point.vector_products;
+import ...library.intgine.math.scalar_interpolation;
+import ...library.intgine.math.scalar;
+import ...library.intgine.math.quaternion_interpolation;
+import ...benchmarks.intgine.fixed_point.extrema;
+import ...library.intgine.math.angle_units;
+import ...benchmarks.intgine.crude_port.fixed_trig;
+import ...library.intgine.math.orientation;
+
+// The standalone C# project calls this Q32.32 value Fixed64. Tower keeps the
+// same signed raw representation and delegates every operation to the shared
+// deterministic implementation. The alias is deliberate so ECS component
+// members, serializer widths and ABI arguments remain exactly eight bytes.
+var Fixed64: type = FixedQ32;
+var Vector2d: type = FixedVec2;
+var Vector3d: type = FixedVec3;
+var FixedQuaternion64: type = FixedQuaternion;
+
+var Fixed64MinRaw: i64 = FixedQ32Min;
+var Fixed64MaxRaw: i64 = FixedQ32Max;
+var Fixed64OneRaw: i64 = FixedQ32Unit;
+// Aggregate globals are initialized by callers so that this library remains
+// a pure definition module. These constructors preserve the C# names without
+// requiring mutable process-global state.
+fn fixed64_zero(): Fixed64 { return {raw: 0}; }
+fn fixed64_one(): Fixed64 { return {raw: FixedQ32Unit}; }
+fn fixed64_half(): Fixed64 { return {raw: FixedQ32Unit / 2}; }
+fn fixed64_quarter(): Fixed64 { return {raw: FixedQ32Unit / 4}; }
+fn fixed64_epsilon(): Fixed64 { return {raw: 1}; }
+
+fn fixed64_from_raw(raw: i64): Fixed64 { return {raw: raw}; }
+fn fixed64_from_int(value: i32): Fixed64 { return fixed_q32_from_int(value); }
+fn fixed64_to_int(value: Fixed64): i64 { return value.raw >> 32; }
+fn fixed64_to_real(value: Fixed64): f64 { return convert(f64,value.raw) / 4294967296.0; }
+fn fixed64_fraction(numerator: i64, denominator: i64): Fixed64 {
+    if denominator == 0 { trap("Fixed64 fraction has a zero denominator", 1); }
+    return fixed_q32_divide({raw: numerator}, {raw: denominator});
+}
+fn fixed64_sign(value: Fixed64): i32 { return value.raw < 0 ? -1 : (value.raw > 0 ? 1 : 0); }
+fn fixed64_is_integer(value: Fixed64): bool { return (bits(u64,value.raw) & 4294967295) == 0; }
+
+fn fixed64_add(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_add(a,b); }
+fn fixed64_subtract(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_subtract(a,b); }
+fn fixed64_negate(value: Fixed64): Fixed64 { return fixed_q32_negate(value); }
+fn fixed64_multiply(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_multiply(a,b); }
+fn fixed64_divide(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_divide(a,b); }
+fn fixed64_mod(a: Fixed64, b: Fixed64): Fixed64 {
+    if b.raw == 0 { trap("Fixed64 modulo by zero", 1); }
+    return {raw: a.raw % b.raw};
+}
+fn fixed64_shift_left(value: Fixed64, amount: i32): Fixed64 { return {raw: value.raw << convert(u32,amount)}; }
+fn fixed64_shift_right(value: Fixed64, amount: i32): Fixed64 { return {raw: value.raw >> convert(u32,amount)}; }
+fn fixed64_abs(value: Fixed64): Fixed64 { return fixed_q32_abs(value); }
+fn fixed64_floor(value: Fixed64): Fixed64 { return fixed_q32_floor(value); }
+fn fixed64_ceiling(value: Fixed64): Fixed64 { return fixed_q32_ceiling(value); }
+fn fixed64_round(value: Fixed64, mode: i32): Fixed64 { return fixed_q32_round(value,mode); }
+fn fixed64_squared(value: Fixed64): Fixed64 { return fixed_q32_multiply(value,value); }
+fn fixed64_clamp(value: Fixed64, low: Fixed64, high: Fixed64): Fixed64 { return fixed_q32_clamp(value,low,high); }
+fn fixed64_clamp01(value: Fixed64): Fixed64 { return fixed_q32_clamp(value,default,fixed64_one()); }
+fn fixed64_clamp_one(value: Fixed64): Fixed64 { return fixed_q32_clamp(value,{raw:-FixedQ32Unit},{raw:FixedQ32Unit}); }
+fn fixed64_copy_sign(value: Fixed64, sign: Fixed64): Fixed64 { return fixed_q32_copy_sign(value,sign); }
+fn fixed64_min(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_min(a,b); }
+fn fixed64_max(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_max(a,b); }
+fn fixed64_abs_less_than(value: Fixed64, limit: Fixed64): bool {
+    return fixed_q32_abs(value).raw < fixed_q32_abs(limit).raw;
+}
+fn fixed64_round_to_precision(value: Fixed64, places: i32, mode: i32): Fixed64 {
+    if places <= 0 { return fixed64_round(value,mode); }
+    var scale: Fixed64 = fixed64_one();
+    for (var i: i32 = 0; i < places; ++i) { scale = fixed_q32_multiply(scale,fixed_q32_from_int(10)); }
+    return fixed_q32_divide(fixed_q32_round(fixed_q32_multiply(value,scale),mode),scale);
+}
+fn fixed64_round_to_int(value: Fixed64): i64 { return fixed64_round(value,0).raw >> 32; }
+fn fixed64_floor_to_int(value: Fixed64): i64 { return fixed64_floor(value).raw >> 32; }
+fn fixed64_ceil_to_int(value: Fixed64): i64 { return fixed64_ceiling(value).raw >> 32; }
+fn fixed64_to_radians(value: Fixed64): Fixed64 { return intgine_radians(value); }
+fn fixed64_to_degrees(value: Fixed64): Fixed64 { return intgine_degrees(value); }
+fn fixed64_more_than_epsilon(value: Fixed64): bool { return fixed_q32_abs(value).raw > fixed64_epsilon().raw; }
+fn fixed64_less_than_epsilon(value: Fixed64): bool { return fixed_q32_abs(value).raw < fixed64_epsilon().raw; }
+fn fixed64_fuzzy_equal(a: Fixed64, b: Fixed64, fraction: Fixed64): bool {
+    return fixed_q32_fuzzy_component_equal(a,b,fraction);
+}
+fn fixed64_fast_add(a: Fixed64, b: Fixed64): Fixed64 { return {raw: a.raw + b.raw}; }
+fn fixed64_fast_subtract(a: Fixed64, b: Fixed64): Fixed64 { return {raw: a.raw - b.raw}; }
+fn fixed64_fast_multiply(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_fast_multiply(a,b); }
+fn fixed64_fast_mod(a: Fixed64, b: Fixed64): Fixed64 { return fixed64_mod(a,b); }
+fn fixed64_linear_interpolate(a: Fixed64, b: Fixed64, t: Fixed64): Fixed64 { return fixed_q32_interpolate(a,b,t); }
+fn fixed64_smooth_step(a: Fixed64, b: Fixed64, t: Fixed64): Fixed64 { return fixed_q32_smooth_step(a,b,t); }
+fn fixed64_cubic_interpolate(a: Fixed64, b: Fixed64, ma: Fixed64, mb: Fixed64, t: Fixed64): Fixed64 {
+    return fixed_q32_cubic_interpolate(a,b,ma,mb,t);
+}
+fn fixed64_move_towards(a: Fixed64, b: Fixed64, amount: Fixed64): Fixed64 {
+    return fixed_q32_move_towards(a,b,amount);
+}
+
+fn fixed64_pow(base: Fixed64, exponent: Fixed64): Fixed64 { return fixed_q32_pow(base,exponent); }
+fn fixed64_pow2(value: Fixed64): Fixed64 { return fixed_q32_pow2(value); }
+fn fixed64_log2(value: Fixed64): Fixed64 { return fixed_q32_log2(value); }
+fn fixed64_ln(value: Fixed64): Fixed64 { return fixed_q32_ln(value); }
+fn fixed64_sqrt(value: Fixed64): Fixed64 { return fixed_q32_sqrt(value); }
+fn fixed64_sin(value: Fixed64): Fixed64 { return intgine_sin(value); }
+fn fixed64_cos(value: Fixed64): Fixed64 { return intgine_cos(value); }
+fn fixed64_sin_to_cos(value: Fixed64): Fixed64 { return intgine_sin_to_cos(value); }
+fn fixed64_tan(value: Fixed64): Fixed64 { return intgine_tan(value); }
+fn fixed64_asin(value: Fixed64): Fixed64 { return intgine_asin(value); }
+fn fixed64_acos(value: Fixed64): Fixed64 { return intgine_acos(value); }
+fn fixed64_atan(value: Fixed64): Fixed64 { return intgine_atan(value); }
+fn fixed64_atan2(y: Fixed64, x: Fixed64): Fixed64 { return intgine_atan2(y,x); }
+
+fn vector2d_add(a: Vector2d, b: Vector2d): Vector2d { return fixed_vec2_add(a,b); }
+fn vector2d_subtract(a: Vector2d, b: Vector2d): Vector2d { return fixed_vec2_subtract(a,b); }
+fn vector2d_scale(a: Vector2d, factor: Fixed64): Vector2d { return fixed_vec2_scale(a,factor); }
+fn vector2d_divide(a: Vector2d, divisor: Fixed64): Vector2d { return fixed_vec2_divide(a,divisor); }
+fn vector2d_dot(a: Vector2d, b: Vector2d): Fixed64 { return fixed_vec2_dot(a,b); }
+fn vector2d_cross(a: Vector2d, b: Vector2d): Fixed64 { return fixed_vec2_cross(a,b); }
+fn vector2d_normalized(value: Vector2d): Vector2d {
+    var length = fixed_q32_sqrt(fixed_vec2_dot(value,value));
+    if length.raw == 0 { return default; }
+    return fixed_vec2_divide(value,length);
+}
+fn vector2d_lerp(a: Vector2d, b: Vector2d, t: Fixed64): Vector2d {
+    return {x: fixed_q32_interpolate(a.x,b.x,t), y: fixed_q32_interpolate(a.y,b.y,t)};
+}
+fn vector2d_rotate(value: Vector2d, cosine: Fixed64, sine: Fixed64): Vector2d {
+    return {x: fixed_q32_subtract(fixed_q32_multiply(value.x,cosine),fixed_q32_multiply(value.y,sine)),
+        y: fixed_q32_add(fixed_q32_multiply(value.x,sine),fixed_q32_multiply(value.y,cosine))};
+}
+fn vector2d_reflect(value: Vector2d, axis: Vector2d): Vector2d {
+    var projection = fixed_vec2_dot(value,axis);
+    return fixed_vec2_subtract(fixed_vec2_scale(axis,fixed_q32_multiply(projection,{raw:2*FixedQ32Unit})),value);
+}
+fn vector2d_rotate_right(value: Vector2d): Vector2d { return {x: value.y, y: fixed_q32_negate(value.x)}; }
+fn vector2d_rotate_left(value: Vector2d): Vector2d { return {x: fixed_q32_negate(value.y), y: value.x}; }
+fn vector2d_abs(value: Vector2d): Vector2d { return {x: fixed_q32_abs(value.x), y: fixed_q32_abs(value.y)}; }
+fn vector2d_sign(value: Vector2d): Vector2d {
+    return {x: {raw: value.x.raw < 0 ? -FixedQ32Unit : (value.x.raw > 0 ? FixedQ32Unit : 0)},
+        y: {raw: value.y.raw < 0 ? -FixedQ32Unit : (value.y.raw > 0 ? FixedQ32Unit : 0)}};
+}
+fn vector2d_create_rotation(angle: Fixed64): Vector2d { return {x: fixed64_cos(angle), y: fixed64_sin(angle)}; }
+fn vector2d_forward_direction(angle: Fixed64): Vector2d { return vector2d_create_rotation(angle); }
+fn vector2d_distance(a: Vector2d, b: Vector2d): Fixed64 {
+    var d = fixed_vec2_subtract(a,b);
+    return fixed_q32_sqrt(fixed_vec2_dot(d,d));
+}
+
+fn vector3d_add(a: Vector3d, b: Vector3d): Vector3d {
+    return {x:fixed_q32_add(a.x,b.x),y:fixed_q32_add(a.y,b.y),z:fixed_q32_add(a.z,b.z)};
+}
+fn vector3d_subtract(a: Vector3d, b: Vector3d): Vector3d {
+    return {x:fixed_q32_subtract(a.x,b.x),y:fixed_q32_subtract(a.y,b.y),z:fixed_q32_subtract(a.z,b.z)};
+}
+fn vector3d_scale(a: Vector3d, factor: Fixed64): Vector3d { return fixed_vec3_scale(a,factor); }
+fn vector3d_divide(a: Vector3d, divisor: Fixed64): Vector3d { return fixed_vec3_divide(a,divisor); }
+fn vector3d_dot(a: Vector3d, b: Vector3d): Fixed64 { return fixed_vec3_dot(a,b); }
+fn vector3d_cross(a: Vector3d, b: Vector3d): Vector3d { return fixed_vec3_cross(a,b); }
+fn vector3d_distance(a: Vector3d, b: Vector3d): Fixed64 { return vec3_distance(a,b); }
+fn vector3d_squared_distance(a: Vector3d, b: Vector3d): Fixed64 { return vec3_distance_squared(a,b); }
+fn vector3d_normalized(value: Vector3d): Vector3d { return vec3_normalized(value); }
+fn vector3d_lerp(a: Vector3d, b: Vector3d, t: Fixed64): Vector3d { return vec3_lerp(a,b,t); }
+fn vector3d_unclamped_lerp(a: Vector3d, b: Vector3d, t: Fixed64): Vector3d { return vec3_unclamped_lerp(a,b,t); }
+fn vector3d_speed_lerp(a: Vector3d, b: Vector3d, speed: Fixed64, dt: Fixed64): Vector3d { return vec3_speed_lerp(a,b,speed,dt); }
+fn vector3d_midpoint(a: Vector3d, b: Vector3d): Vector3d { return vec3_midpoint(a,b); }
+fn vector3d_clamp_magnitude(value: Vector3d, limit: Fixed64): Vector3d { return vec3_clamp_length(value,limit); }
+fn vector3d_project(value: Vector3d, normal: Vector3d): Vector3d { return vec3_project(value,normal); }
+fn vector3d_project_on_plane(value: Vector3d, normal: Vector3d): Vector3d { return vec3_project_on_plane(value,normal); }
+fn vector3d_abs(value: Vector3d): Vector3d {
+    return {x:fixed_q32_abs(value.x),y:fixed_q32_abs(value.y),z:fixed_q32_abs(value.z)};
+}
+fn vector3d_sign(value: Vector3d): Vector3d {
+    return {x:{raw:value.x.raw < 0 ? -FixedQ32Unit : (value.x.raw > 0 ? FixedQ32Unit : 0)},
+        y:{raw:value.y.raw < 0 ? -FixedQ32Unit : (value.y.raw > 0 ? FixedQ32Unit : 0)},
+        z:{raw:value.z.raw < 0 ? -FixedQ32Unit : (value.z.raw > 0 ? FixedQ32Unit : 0)}};
+}
+fn vector3d_clamp(value: Vector3d, low: Vector3d, high: Vector3d): Vector3d {
+    return {x:fixed_q32_clamp(value.x,low.x,high.x),y:fixed_q32_clamp(value.y,low.y,high.y),z:fixed_q32_clamp(value.z,low.z,high.z)};
+}
+fn vector3d_angle(a: Vector3d, b: Vector3d): Fixed64 {
+    var denominator = fixed_q32_multiply(vec3_length(a),vec3_length(b));
+    if denominator.raw == 0 { return default; }
+    return fixed64_acos(fixed_q32_clamp(fixed_q32_divide(fixed_vec3_dot(a,b),denominator),{raw:-FixedQ32Unit},fixed64_one()));
+}
+fn vector3d_are_parallel(a: Vector3d, b: Vector3d): bool { return fixed64_abs_less_than(fixed_q32_subtract(fixed_vec3_dot(a,b),fixed_q32_multiply(vec3_length(a),vec3_length(b))),fixed64_epsilon()); }
+fn vector3d_max(a: Vector3d, b: Vector3d): Vector3d { return {x:fixed_q32_max(a.x,b.x),y:fixed_q32_max(a.y,b.y),z:fixed_q32_max(a.z,b.z)}; }
+fn vector3d_min(a: Vector3d, b: Vector3d): Vector3d { return {x:fixed_q32_min(a.x,b.x),y:fixed_q32_min(a.y,b.y),z:fixed_q32_min(a.z,b.z)}; }
+
+fn fixed64_quaternion_identity(): FixedQuaternion64 { return quaternion_identity(); }
+fn fixed64_quaternion_normalized(value: FixedQuaternion64): FixedQuaternion64 {
+    return quaternion_normalized_or(value,quaternion_identity());
+}
+fn fixed64_quaternion_inverse(value: FixedQuaternion64): FixedQuaternion64 {
+    var norm = quaternion_squared_norm(value);
+    if norm.raw == 0 { return value; }
+    var scale = fixed_q32_divide({raw:FixedQ32Unit},norm);
+    return {x:fixed_q32_multiply(fixed_q32_negate(value.x),scale),
+        y:fixed_q32_multiply(fixed_q32_negate(value.y),scale),
+        z:fixed_q32_multiply(fixed_q32_negate(value.z),scale),w:fixed_q32_multiply(value.w,scale)};
+}
+fn fixed64_quaternion_lerp(a: FixedQuaternion64, b: FixedQuaternion64, t: Fixed64): FixedQuaternion64 {
+    return quaternion_slerp(a,b,t);
+}
+fn fixed64_quaternion_from_direction(direction: Vector3d): FixedQuaternion64 {
+    var forward: Vector3d = {z: {raw: FixedQ32Unit}, ..default};
+    var axis = fixed_vec3_cross(forward,direction);
+    var length = vec3_length(axis);
+    if length.raw == 0 { return quaternion_identity(); }
+    axis = vec3_normalized(fixed_vec3_divide(axis,length));
+    return fixed64_quaternion_from_axis_angle(axis,fixed64_acos(fixed_vec3_dot(forward,direction)));
+}
+fn fixed64_quaternion_from_axis_angle(axis: Vector3d, radians: Fixed64): FixedQuaternion64 {
+    var unit_axis = axis;
+    if !vec3_is_normalized(unit_axis) { unit_axis = vec3_normalized(unit_axis); }
+    var half = fixed_q32_divide(radians,fixed_q32_from_int(2));
+    var v = fixed_vec3_scale(unit_axis,fixed64_sin(half));
+    return {x:v.x,y:v.y,z:v.z,w:fixed64_cos(half)};
+}
+fn fixed64_quaternion_from_euler_degrees(pitch: Fixed64, yaw: Fixed64, roll: Fixed64): FixedQuaternion64 {
+    return quaternion_from_euler_degrees(pitch,yaw,roll);
+}
+fn fixed64_quaternion_from_euler_radians(pitch: Fixed64, yaw: Fixed64, roll: Fixed64): FixedQuaternion64 {
+    return quaternion_from_euler_radians(pitch,yaw,roll);
+}
+fn fixed64_quaternion_rotate(value: FixedQuaternion64, direction: Vector3d): Vector3d {
+    return vec3_normalized(quaternion_transform_point(value,direction));
+}
+fn fixed64_quaternion_angle(a: FixedQuaternion64, b: FixedQuaternion64): Fixed64 { return quaternion_angle_degrees(a,b); }
+fn fixed64_quaternion_angle_axis(angle: Fixed64, axis: Vector3d): FixedQuaternion64 {
+    return quaternion_angle_axis_degrees(angle,axis);
+}
+fn fixed64_quaternion_to_direction(value: FixedQuaternion64): Vector3d { return quaternion_to_direction(value); }
+fn fixed64_quaternion_dot(a: FixedQuaternion64, b: FixedQuaternion64): Fixed64 {
+    return quaternion_dot_wxyz(a,b);
+}
+
+// Stable raw entry points let the native bridge and future C# import harness
+// use the same signatures without importing a Unity or managed type.
+export fn intgine_fixed64_add_v1(a: i64, b: i64): i64 { return fixed64_add({raw:a},{raw:b}).raw; }
+export fn intgine_fixed64_subtract_v1(a: i64, b: i64): i64 { return fixed64_subtract({raw:a},{raw:b}).raw; }
+export fn intgine_fixed64_multiply_v1(a: i64, b: i64): i64 { return fixed64_multiply({raw:a},{raw:b}).raw; }
+export fn intgine_fixed64_divide_v1(a: i64, b: i64): i64 { return fixed64_divide({raw:a},{raw:b}).raw; }
+export fn intgine_fixed64_sqrt_v1(a: i64): i64 { return fixed64_sqrt({raw:a}).raw; }
+export fn intgine_fixed64_sin_v1(a: i64): i64 { return fixed64_sin({raw:a}).raw; }
+export fn intgine_fixed64_cos_v1(a: i64): i64 { return fixed64_cos({raw:a}).raw; }
+export fn intgine_fixed64_atan2_v1(y: i64, x: i64): i64 { return fixed64_atan2({raw:y},{raw:x}).raw; }

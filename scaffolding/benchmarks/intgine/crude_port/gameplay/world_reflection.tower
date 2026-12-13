@@ -1,0 +1,288 @@
+import tower;
+import authored_catalog_types;
+import authored_components;
+import authored_visit;
+import presentation_history;
+import world_types;
+import .simulation;
+import .switchable_components;
+import ....library.bytes;
+import ....library.bytes_types;
+import ....library.decimal_text;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.simulation_entities;
+import ....library.vector;
+import ....library.work_budget_types;
+
+// Construct the per-world reflection table from the same typed traversal that
+// loads/saves JSON. Each leaf records its actual offset in the Tower payload.
+fn build_asset_catalog(world: GameplayWorld*): bool {
+    if world.asset_catalog.components.length != 0 { return true; }
+    var entity: AuthoredEntity = default;
+    authored_schema(world, &entity);
+    var catalog: AssetCatalog = default;
+    defer asset_catalog_dispose(&catalog);
+    var cursor: AssetInspector = {catalog: &catalog, ..default};
+    defer bytes_dispose(&cursor.path);
+    var valid = true;
+    if !vector_reserve(&catalog.components, countof(entity.rows)) { return false; }
+    for (var i: usize = 0; i < countof(entity.rows); ++i) {
+        var row = &entity.rows[i];
+        cursor.component = convert(i32, i);
+        cursor.base = row.payload;
+        cursor.path.length = 0;
+        var field: AuthoredField = {valid: &valid, inspector: &cursor, ..default};
+        var first = catalog.members.length;
+        row.visit(field, row.payload);
+        if !valid { return false; }
+        catalog.components.data[catalog.components.length++] = {name: row.name, kind: row.kind,
+            first: first, count: catalog.members.length - first};
+    }
+    world.asset_catalog = catalog;
+    catalog = default;
+    return true;
+}
+
+fn reflection_world(sim: Simulation(GameplayWorld)*): bool {
+    return sim != null && sim.world.store != null;
+}
+fn reflection_slot(sim: Simulation(GameplayWorld)*, slot: i32): bool {
+    return reflection_world(sim) && slot >= 0 && convert(usize, slot) < sim.entities.capacity;
+}
+fn reflection_node(sim: Simulation(GameplayWorld)*, slot: i32): Entity* {
+    if !reflection_slot(sim, slot) || !sim.entities.alive[slot] { return null; }
+    return simulation_node(&sim.world.nodes, {index: convert(usize, slot), generation: sim.entities.generations[slot]});
+}
+fn reflection_edit(sim: Simulation(GameplayWorld)*, slot: i32): bool {
+    return reflection_slot(sim, slot) && sim.world.authoring_depth != 0 && sim.world.store.views == 0;
+}
+fn reflect_component(sim: Simulation(GameplayWorld)*, id: i32): AssetComponent* {
+    if !reflection_world(sim) || id < 0 || !build_asset_catalog(&sim.world) ||
+        convert(usize, id) >= sim.world.asset_catalog.components.length { return null; }
+    return &sim.world.asset_catalog.components.data[id];
+}
+fn reflect_member(sim: Simulation(GameplayWorld)*, id: i32): AssetMember* {
+    if !reflection_world(sim) || id < 0 || !build_asset_catalog(&sim.world) ||
+        convert(usize, id) >= sim.world.asset_catalog.members.length { return null; }
+    return &sim.world.asset_catalog.members.data[id];
+}
+
+// Returned UTF-8 names belong to this world and remain valid until close.
+export fn intgine_reflection_component_count(sim: Simulation(GameplayWorld)*): i32 {
+    if !reflection_world(sim) || !build_asset_catalog(&sim.world) { return -1; }
+    return convert(i32, sim.world.asset_catalog.components.length);
+}
+export fn intgine_reflection_component(sim: Simulation(GameplayWorld)*, id: i32, dest: AssetComponentDescriptor*): bool {
+    var info = reflect_component(sim, id);
+    if info == null || dest == null { return false; }
+    *dest = {id: id, name: info.name, first_member: convert(i32, info.first), member_count: convert(i32, info.count)};
+    return true;
+}
+export fn intgine_reflection_member(sim: Simulation(GameplayWorld)*, id: i32, dest: AssetMemberDescriptor*): bool {
+    var info = reflect_member(sim, id);
+    if info == null || dest == null { return false; }
+    var names = sim.world.asset_catalog.names.data;
+    *dest = {id: id, component_id: info.component, name: names + info.name, kind: info.kind, semantic: info.semantic,
+        declared_type_name: info.declared, composite: info.composite,
+        composite_name: info.lanes == 0 ? null : names + info.composite_name,
+        composite_index: info.lane, composite_size: info.lanes, flags: info.flags, read_only: info.read_only};
+    return true;
+}
+export fn intgine_reflection_has_component(sim: Simulation(GameplayWorld)*, slot: i32, id: i32): bool {
+    var info = reflect_component(sim, id);
+    var node = reflection_node(sim, slot);
+    return info != null && node != null && entity_component_get(node, info.kind) != null;
+}
+export fn intgine_reflection_is_enabled(sim: Simulation(GameplayWorld)*, slot: i32): bool {
+    return reflection_slot(sim, slot) && sim.entities.alive[slot] && sim.entities.enabled[slot];
+}
+
+fn editable_node(sim: Simulation(GameplayWorld)*, slot: i32): Entity* {
+    var existing = sim.entities.alive[slot];
+    var handle = ensure_sim_entity(&sim.entities, slot, slot, slot, true);
+    forget_authored_pose(&sim.world, handle);
+    if !existing { return bind_simulation_node(&sim.world.nodes, &sim.entities, handle); }
+    return simulation_node(&sim.world.nodes, handle);
+}
+export fn intgine_reflection_set_enabled(sim: Simulation(GameplayWorld)*, slot: i32, enabled: bool): bool {
+    if !reflection_edit(sim, slot) { return false; }
+    editable_node(sim, slot);
+    var handle: CrudeEntityHandle = {index: convert(usize, slot), generation: sim.entities.generations[slot]};
+    crude_entity_store_set_enabled_with(&sim.entities, handle, enabled, &sim.world, change_gameplay_membership);
+    return true;
+}
+export fn intgine_reflection_add_component(sim: Simulation(GameplayWorld)*, slot: i32, id: i32): bool {
+    if !reflection_edit(sim, slot) { return false; }
+    var entity: AuthoredEntity = default;
+    if id < 0 || convert(usize, id) >= countof(entity.rows) { return false; }
+    authored_schema(&sim.world, &entity);
+    var row = &entity.rows[id];
+    var node = reflection_node(sim, slot);
+    if node != null && entity_component_get(node, row.kind) != null { return false; }
+    var enabled = node == null || sim.entities.enabled[slot];
+    var count = entity_query_count(row.kind);
+    if (row.maximum != 0 && count >= row.maximum) ||
+        (enabled && row.enable.maximum_enabled != 0 && !can_enable_layout(row.kind, row.enable, count)) { return false; }
+    if node == null { node = editable_node(sim, slot); }
+    var cell = entity_component_add(node, row.kind);
+    if cell == null { return false; }
+    // AddComponentForLoad creates a zeroed row; the JSON/default constructors
+    // explicitly invoke the separate SetDefaults operation when appropriate.
+    fill(cell.data, 0, row.size);
+    if row.enable.offset != 0 {
+        if row.kind.enabled_prefix { return entity_set_component_enabled(cell, enabled); }
+        *bits(bool*, cell.data + row.enable.offset) = enabled;
+    }
+    return true;
+}
+export fn intgine_reflection_remove_component(sim: Simulation(GameplayWorld)*, slot: i32, id: i32): bool {
+    if !reflection_edit(sim, slot) { return false; }
+    var info = reflect_component(sim, id);
+    var node = reflection_node(sim, slot);
+    return info != null && node != null && entity_component_remove_result(node, info.kind) == WorkBudgetError.None;
+}
+
+fn reflection_field(sim: Simulation(GameplayWorld)*, slot: i32, info: AssetMember*, requested_kind: AssetValueKind): u8* {
+    if info == null || info.kind != requested_kind { return null; }
+    var node = reflection_node(sim, slot);
+    if node == null { return null; }
+    var component = &sim.world.asset_catalog.components.data[info.component];
+    var cell = entity_component_get(node, component.kind);
+    return cell == null ? null : cell.data + info.offset;
+}
+
+export fn intgine_reflection_get_byte(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, result: u8*): bool {
+    if result == null { return false; }
+    var info = reflect_member(sim, member);
+    var data = reflection_field(sim, slot, info, AssetValueKind.Byte);
+    if data == null { *result = 0; return false; }
+    *result = *bits(u8*, data);
+    return true;
+}
+export fn intgine_reflection_set_byte(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, value: u8): bool {
+    if !reflection_edit(sim, slot) { return false; }
+    var info = reflect_member(sim, member);
+    var data = reflection_field(sim, slot, info, AssetValueKind.Byte);
+    if data == null || info.read_only { return false; }
+    *bits(u8*, data) = value;
+    return true;
+}
+
+export fn intgine_reflection_get_int32(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, result: i32*): bool {
+    if result == null { return false; }
+    var info = reflect_member(sim, member);
+    var data = reflection_field(sim, slot, info, AssetValueKind.Int32);
+    if data == null { *result = 0; return false; }
+    if info.width == sizeof(i16) { *result = convert(i32, *bits(i16*, data)); return true; }
+    *result = *bits(i32*, data);
+    return true;
+}
+export fn intgine_reflection_set_int32(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, value: i32): bool {
+    if !reflection_edit(sim, slot) { return false; }
+    var info = reflect_member(sim, member);
+    var data = reflection_field(sim, slot, info, AssetValueKind.Int32);
+    if data == null || info.read_only { return false; }
+    if info.width == sizeof(i16) {
+        if value < -32768 || value > 32767 { return false; }
+        *bits(i16*, data) = convert(i16, value);
+        return true;
+    }
+    *bits(i32*, data) = value;
+    return true;
+}
+
+export fn intgine_reflection_get_int64(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, result: i64*): bool {
+    if result == null { return false; }
+    var info = reflect_member(sim, member);
+    var data = reflection_field(sim, slot, info, AssetValueKind.Int64);
+    if data == null { *result = 0; return false; }
+    *result = *bits(i64*, data);
+    return true;
+}
+export fn intgine_reflection_set_int64(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, value: i64): bool {
+    if !reflection_edit(sim, slot) { return false; }
+    var info = reflect_member(sim, member);
+    var data = reflection_field(sim, slot, info, AssetValueKind.Int64);
+    if data == null || info.read_only { return false; }
+    *bits(i64*, data) = value;
+    return true;
+}
+
+export fn intgine_reflection_get_bool(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, result: bool*): bool {
+    if result == null { return false; }
+    var info = reflect_member(sim, member);
+    var data = reflection_field(sim, slot, info, AssetValueKind.Bool);
+    if data == null { *result = false; return false; }
+    *result = *bits(bool*, data);
+    return true;
+}
+export fn intgine_reflection_set_bool(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, value: bool): bool {
+    if !reflection_edit(sim, slot) { return false; }
+    var info = reflect_member(sim, member);
+    var data = reflection_field(sim, slot, info, AssetValueKind.Bool);
+    if data == null || info.read_only { return false; }
+    *bits(bool*, data) = value;
+    return true;
+}
+
+fn write_component_json(row: AuthoredRow*, payload: u8*, out: ByteBuffer*): bool {
+    if !asset_text(out, "{\"type\":\"") || !asset_text(out, row.name) || !asset_text(out, "\",\"value\":") { return false; }
+    var valid = true;
+    var field: AuthoredField = {valid: &valid, output: out, ..default};
+    row.visit(field, payload);
+    return valid && asset_text(out, "}");
+}
+fn finish_asset_json(buffer: ByteBuffer*, output: ByteBuffer*): bool {
+    if !bytes_append(buffer, "", 1) { return false; }
+    // length counts UTF-8 bytes. A trailing zero is available to C consumers.
+    --buffer.length;
+    bytes_dispose(output);
+    *output = *buffer;
+    *buffer = default;
+    return true;
+}
+export fn intgine_reflection_default_json(sim: Simulation(GameplayWorld)*, component: i32, output: ByteBuffer*): bool {
+    var entity: AuthoredEntity = default;
+    if !reflection_world(sim) || output == null || component < 0 || convert(usize, component) >= countof(entity.rows) { return false; }
+    authored_schema(&sim.world, &entity);
+    var row = &entity.rows[component];
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    return write_component_json(row, row.payload, &out) && finish_asset_json(&out, output);
+}
+export fn intgine_reflection_save_entity(sim: Simulation(GameplayWorld)*, slot: i32, output: ByteBuffer*): bool {
+    if !reflection_slot(sim, slot) || output == null { return false; }
+    var node = reflection_node(sim, slot);
+    var entity: AuthoredEntity = default;
+    authored_schema(&sim.world, &entity);
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    if !asset_text(&out, "{\"components\":[") { return false; }
+    var count: usize = 0;
+    if node != null {
+        for (var i: usize = 0; i < countof(entity.rows); ++i) {
+            var row = &entity.rows[i];
+            var cell = entity_component_get(node, row.kind);
+            if cell == null { continue; }
+            if (count != 0 && !asset_text(&out, ",")) || !write_component_json(row, cell.data, &out) { return false; }
+            ++count;
+        }
+    }
+    if !asset_text(&out, "]") { return false; }
+    var flags = sim.entities.flags[slot];
+    if flags != 0 {
+        var text: DecimalText;
+        var n = decimal_unsigned(&text[0], convert(u64, flags));
+        if !asset_text(&out, ",\"flags\":") || !bytes_append(&out, &text[0], n) { return false; }
+    }
+    if sim.entities.alive[slot] && !sim.entities.enabled[slot] && !asset_text(&out, ",\"enabled\":false") { return false; }
+    if !asset_text(&out, "}") || !finish_asset_json(&out, output) { return false; }
+    if count != 0 { editable_node(sim, slot); }
+    return true;
+}
+export fn intgine_reflection_dispose_json(output: ByteBuffer*): void {
+    if output != null { bytes_dispose(output); }
+}

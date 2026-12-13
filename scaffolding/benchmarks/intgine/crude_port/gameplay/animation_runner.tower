@@ -7,7 +7,7 @@ import .component_metadata;
 import ....library.intgine.simulation_entities;
 import .switchable_components;
 import ..fixed_point.fixed_q32;
-import ....library.entities;
+import ....library.entity_api;
 
 enum AnimationClock: i32 { Round, Playback, Simulation, Manual }
 var AnimationTargetSlots: usize = 8;
@@ -82,15 +82,23 @@ fn prepare_animation_runner(runner: AnimationRunner*, entities: CrudeEntityStore
     if !runner.playing { runner.paused_frames += frame - runner.last_frame; }
     runner.last_frame = frame;
 }
+fn animation_runner_duration(runner: AnimationRunner*, clip_frames: i32, matches: SwitchableKind(MatchSession)): i32 {
+    if runner.duration_frames > 0 { return runner.duration_frames; }
+    var duration = clip_frames;
+    if runner.clock == AnimationClock.Round {
+        var session = enabled_singleton(matches);
+        if session != null && !gameplay_frames(session.round_seconds, &duration) { trap("round duration overflow", 1); }
+    }
+    return duration;
+}
 fn animation_runner_time(runner: AnimationRunner*, current_frame: i32, clip_frames: i32, matches: SwitchableKind(MatchSession)): AnimationTime {
     var frame = convert(i64, current_frame);
-    var duration = runner.duration_frames > 0 ? runner.duration_frames : clip_frames;
+    var duration = animation_runner_duration(runner, clip_frames, matches);
     if runner.clock == AnimationClock.Round {
         var session = enabled_singleton(matches);
         frame = 0;
         if session != null {
             if session.phase == MatchPhase.InRound { frame = convert(i64, current_frame - session.start_frame); }
-            if runner.duration_frames <= 0 && !gameplay_frames(session.round_seconds, &duration) { trap("round duration overflow", 1); }
         }
     }
     if runner.clock == AnimationClock.Playback {

@@ -1,7 +1,6 @@
 import tower;
 import ...library.entity_api;
 import ...library.entity_types;
-import ...library.entities;
 import ...library.intgine.simulation_entities;
 import ...library.intgine.components;
 
@@ -22,16 +21,19 @@ fn SwitchableKind(T: type): type {
 fn register_switchable(T: type, store: EntityStore*, initialize: function(void, T*)): SwitchableKind(T) {
     return {row: register_component(SwitchableValue(T), store), initialize: initialize, ..default};
 }
-fn register_ordered_switchable(T: type, store: EntityStore*, initialize: function(void, T*)): SwitchableKind(T) {
+fn register_ordered_kind(store: EntityStore*, size: usize, alignment: usize, flag: usize): Entity* {
     var row = entity_create(store);
-    if row == null || !entity_register_enabled(row, sizeof(SwitchableValue(T)), alignof(SwitchableValue(T)),
-        0, offsetof(SwitchableValue(T), enabled)) { trap("cannot register ordered component", 1); }
+    if row == null || !entity_register_enabled(row, size, alignment, 0, flag) { trap("cannot register ordered component", 1); }
+    return row;
+}
+fn register_ordered_switchable(T: type, store: EntityStore*, initialize: function(void, T*)): SwitchableKind(T) {
+    var row = register_ordered_kind(store, sizeof(SwitchableValue(T)), alignof(SwitchableValue(T)), offsetof(SwitchableValue(T), enabled));
     return {row: {entity: row}, initialize: initialize, ..default};
 }
 fn register_limited_switchable(T: type, store: EntityStore*, initialize: function(void, T*),
     maximum: usize, maximum_enabled: usize): SwitchableKind(T) {
     if maximum_enabled == 0 || maximum_enabled > maximum { trap("invalid component limits", 1); }
-    var kind = register_switchable(T, store, initialize);
+    var kind = register_ordered_switchable(T, store, initialize);
     kind.maximum = maximum;
     kind.maximum_enabled = maximum_enabled;
     return kind;
@@ -47,6 +49,7 @@ fn include_entity_enable(T: type, schema: ComponentKind(EntityEnableLayout), kin
 }
 fn can_enable_layout(kind: Entity*, layout: EntityEnableLayout, count: usize): bool {
     if layout.maximum_enabled == 0 || count < layout.maximum_enabled { return true; }
+    if kind.enabled_prefix { return entity_query_enabled_count(kind) < layout.maximum_enabled; }
     var enabled: usize = 0;
     for (var i: usize = 0; i < count; ++i) {
         var cell = entity_query_at(kind, i);
@@ -105,31 +108,46 @@ fn release_switchable(T: type, kind: SwitchableKind(T)*): void {
     *kind = default;
 }
 fn enabled_singleton(T: type, kind: SwitchableKind(T)): T* {
-    var result: T* = null;
-    var count = entity_query_count(kind.row.entity);
+    return bits(T*, enabled_singleton_data(kind.row.entity, offsetof(SwitchableValue(T), enabled)));
+}
+fn enabled_singleton_data(kind: Entity*, offset: usize): u8* {
+    var result: u8* = null;
+    var count = entity_query_count(kind);
     for (var i: usize = 0; i < count; ++i) {
-        var row = bits(SwitchableValue(T)*, entity_component_data(entity_query_at(kind.row.entity, i)));
-        if row.enabled {
+        var row = entity_component_data(entity_query_at(kind, i));
+        if *bits(bool*, row + offset) {
             if result != null { return null; }
-            result = &row.value;
+            result = row;
         }
     }
     return result;
 }
-fn try_add_switchable(T: type, node: Entity*, kind: SwitchableKind(T), value: T, enabled: bool): T* {
-    if kind.maximum != 0 {
-        var count = entity_query_count(kind.row.entity);
-        if count >= kind.maximum || (enabled && !can_enable_another(kind, count)) { return null; }
+fn attach_switchable_row(node: Entity*, kind: Entity*, maximum: usize, layout: EntityEnableLayout, enabled: bool): u8* {
+    if maximum != 0 {
+        var count = entity_query_count(kind);
+        if count >= maximum || (enabled && !can_enable_layout(kind, layout, count)) { return null; }
     }
-    var ordered = kind.row.entity.enabled_prefix;
-    var initial: SwitchableValue(T) = {value: value, enabled: enabled && !ordered};
-    var row = try_add_sim_component(node, kind.row, initial);
-    if row == null { return null; }
-    if ordered && enabled && !entity_set_component_enabled(entity_component_from_data(bits(u8*, row)), true) {
+    return try_attach_component_data(node, kind);
+}
+fn publish_ordered_row(data: u8*, enabled: bool): void {
+    if enabled && !entity_set_component_enabled(entity_component_from_data(data), true) {
         trap("cannot publish ordered component", 1);
     }
-    if kind.initialize != null { kind.initialize(&row.value); }
-    return &row.value;
+}
+fn attach_switchable_value(node: Entity*, kind: Entity*, maximum: usize, layout: EntityEnableLayout,
+    value: u8*, size: usize, enabled: bool): u8* {
+    var raw = attach_switchable_row(node, kind, maximum, layout, enabled);
+    if raw == null { return null; }
+    copy(raw, value, size);
+    *bits(bool*, raw + layout.offset) = enabled && !kind.enabled_prefix;
+    if kind.enabled_prefix { publish_ordered_row(raw, enabled); }
+    return raw;
+}
+fn try_add_switchable(T: type, node: Entity*, kind: SwitchableKind(T), value: T, enabled: bool): T* {
+    var payload = bits(T*, attach_switchable_value(node, kind.row.entity, kind.maximum, entity_enable_layout(kind),
+        bits(u8*, &value), sizeof(T), enabled));
+    if payload != null && kind.initialize != null { kind.initialize(payload); }
+    return payload;
 }
 fn add_switchable(T: type, node: Entity*, kind: SwitchableKind(T), value: T, enabled: bool): T* {
     var payload = try_add_switchable(node, kind, value, enabled);
@@ -146,7 +164,7 @@ fn clone_switchable_value(T: type, source: Entity*, destination: Entity*, kind: 
     var value = bits(SwitchableValue(T)*, entity_component_data(component)).value;
     kind.initialize = null;
     var cloned = add_switchable(destination, kind, value, enabled);
-    finish(cloned, map);
+    if finish != null { finish(cloned, map); }
     return true;
 }
 

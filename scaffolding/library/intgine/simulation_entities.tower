@@ -374,10 +374,26 @@ fn clone_prefab(Context: type, value: CrudeEntityStore*, source: CrudeEntityHand
     var slots = clone_components != null ? value.capacity : convert(usize, value.allocated_slots);
     var max_entries = ~convert(usize, 0) / sizeof(i32);
     if slots > max_entries || live > max_entries - slots { trap("subtree identity map too large", 1); }
-    var sources = alloc(i32, live + slots);
-    if sources == null { trap("cannot allocate subtree traversal", 1); }
-    defer free(sources);
-    var remap = sources + live;
+    // Keep short-lived maps for small worlds on this invocation's stack.
+    // A nested clone owns its own map until its component callbacks return.
+    var local_map: i32[32];
+    var sources = &local_map[0];
+    var on_heap = live + slots > countof(local_map);
+    if on_heap {
+        sources = alloc(i32, live + slots);
+        if sources == null { trap("cannot allocate subtree traversal", 1); }
+    }
+    defer { if on_heap { free(sources); } }
+    var map: SubtreeCloneMap = {sources: sources, destination_by_source: sources + live, slots: slots, ..default};
+    var root = allocate_prefab_subtree(value, source, creator, frame, live, &map, clone_components != null);
+    if clone_components != null { clone_components(context, value, map); }
+    return root;
+}
+
+fn allocate_prefab_subtree(value: CrudeEntityStore*, source: CrudeEntityHandle, creator: CrudeEntityHandle,
+    frame: i32, live: usize, map: SubtreeCloneMap*, expose_map: bool): CrudeEntityHandle {
+    var sources = map.sources;
+    var remap = map.destination_by_source;
     // Completed rows grow from the front, pending rows from the back.
     // Each live source belongs to at most one set throughout the walk.
     var pending = live - 1;
@@ -393,7 +409,7 @@ fn clone_prefab(Context: type, value: CrudeEntityStore*, source: CrudeEntityHand
         }
     }
     if value.free_count < count { trap("entity store full during clone", 1); }
-    if clone_components != null { fill(remap, 255, slots * sizeof(i32)); }
+    if expose_map { fill(remap, 255, map.slots * sizeof(i32)); }
 
     var sequence = &value.world_spawn_sequence;
     var creator_id: identity.EntitySpawnId = {high: 0, low: 1};
@@ -430,10 +446,7 @@ fn clone_prefab(Context: type, value: CrudeEntityStore*, source: CrudeEntityHand
             value.enabled[destination_slot] = value.enabled[parent] && value.default_enabled[destination_slot];
         }
     }
-    if clone_components != null {
-        clone_components(context, value, {sources: sources, count: count,
-            destination_by_source: remap, slots: slots});
-    }
+    map.count = count;
     return root;
 }
 

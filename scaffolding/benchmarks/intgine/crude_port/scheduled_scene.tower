@@ -1,0 +1,64 @@
+// A scheduled session publishes its completed frame on the first data read.
+import tower;
+import stock_stream;
+import abstractions;
+import event_payload;
+import inputs;
+import match_start;
+import simulation;
+import gameplay.picked_up_data;
+import gameplay.presentation_types;
+import gameplay.world_network_api;
+import gameplay.world_network_types;
+import gameplay.world_presentation_api;
+import gameplay.world_scene;
+import gameplay.world_types;
+import ...library.intgine.clock_sync;
+import ...host.work_linux;
+
+fn attach_stock(context: void*, sim: Simulation(GameplayWorld)*): bool {
+    return register_stock_level(sim);
+}
+
+fn scheduled_scene(): void {
+    var session: GameplayNetworkMatch = default;
+    var start: MatchStart = {match_mode: 1, game_mode: CrudeGameMode.DeathMatch, round_seconds: 30, ..default};
+    var controller: GameplaySceneEntity = {slot: 0, parent: -1, default_enabled: true, enabled: true, ..default};
+    if !intgine_network_prepare(&session, &start, 64, 2, &controller, 1, 0, null, attach_stock) {
+        trap("cannot prepare scheduled scene", 1);
+    }
+    defer intgine_network_close(&session);
+    var status: ClockStatus;
+    if intgine_network_schedule(&session, 1000) != ClockStatus.Scheduled ||
+        !intgine_network_poll(&session, 1001 + ClockStartGraceMs, &status) || status != ClockStatus.StartedWithoutSync {
+        trap("cannot start scheduled scene", 1);
+    }
+
+    var inputs: PlayerSlots(SimulationInputs) = default;
+    var player = crude_entity_id(1, session.simulation.entities.generations[1]);
+    var health: HealthData;
+    var ammo: AmmoData;
+    var weapon: WeaponData;
+    var pickups: PickedUpData;
+    var entity: PresentedEntity;
+    var pose: PresentationState;
+    // Disabled prefabs still have readable component data.
+    if !intgine_network_schedule_tick(&session, &inputs) || !network_entity_data(&session, player, &health) ||
+        session.simulation.frame != 1 || health.current != 5 || !network_entity_data(&session, player, &ammo) ||
+        !network_entity_data(&session, player, &weapon) || !network_entity_data(&session, player, &pickups) ||
+        !network_entity_data(&session, player, &entity) || entity.enabled || !network_entity_data(&session, player, &pose) {
+        trap("cannot read scheduled entity", 1);
+    }
+    var state: PresentedMatch;
+    var hill: TeamHillOccupantsData;
+    if !intgine_network_schedule_tick(&session, &inputs) || !network_global_data(&session, &state) ||
+        session.simulation.frame != 2 || !network_global_data(&session, &hill) {
+        trap("cannot read scheduled session", 1);
+    }
+    ++player.generation;
+    if network_entity_data(&session, player, &health) || health.current != 0 {
+        trap("stale identity returned data", 1);
+    }
+}
+
+scheduled_scene();

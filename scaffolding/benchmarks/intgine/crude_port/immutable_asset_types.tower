@@ -1,0 +1,22 @@
+import tower;
+
+// Each id belongs to one store. It is never reused within that store.
+struct ImmutableAssetId { value: i32; }
+
+struct ImmutableAssetRecord {
+    next: ImmutableAssetRecord*;
+    id: ImmutableAssetId;
+    schema: u8[32];
+    digest: u8[32];
+    root_size: usize;
+    length: usize;
+    bytes: u8*;
+    leases: usize;
+}
+
+struct ImmutableAssetStore {
+    gate: void*;
+    owners: usize;
+    next_id: i64;
+    records: ImmutableAssetRecord*;
+}

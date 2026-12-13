@@ -10,18 +10,18 @@ import .switchable_components;
 import .transform_store;
 import ..fixed_point.fixed_q32;
 import ..fixed_point.fixed_vec2;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.intgine.navigation_path;
 
 struct BotTargetKinds {
-    health: ComponentKind(Health);
+    health: SwitchableKind(Health);
     owners: SwitchableKind(MapOwner);
     ghosts: GhostColliders;
 }
 
 fn bot_target_survives(node: Entity*, kinds: BotTargetKinds): bool {
-    var cell = entity_component_get(node, kinds.health.entity);
-    if cell != null && bits(Health*, entity_component_data(cell)).current <= 0 { return false; }
+    var health = attached_component(node, kinds.health);
+    if health != null && health.current <= 0 { return false; }
     return !entity_is_ghost(node, kinds.ghosts);
 }
 

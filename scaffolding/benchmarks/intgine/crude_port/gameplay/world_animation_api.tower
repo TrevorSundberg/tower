@@ -1,0 +1,23 @@
+import tower;
+import world_types;
+import animation_types;
+import animation_asset;
+import ....library.bytes_types;
+import .simulation;
+import .asset_bytes;
+import .abstractions;
+import ..fixed_point.fixed_vec2;
+
+extern fn intgine_animation_open(world: GameplayWorld*): void;
+extern fn intgine_animation_source_decode(data: u8*, length: usize, clip: AuthoredAnimationClip*): bool;
+extern fn intgine_animation_source_encode(clip: AuthoredAnimationClip*, output: ByteBuffer*): bool;
+extern fn intgine_animation_source_clear(clip: AuthoredAnimationClip*): void;
+extern fn intgine_animation_set_sources(sim: Simulation(GameplayWorld)*, documents: AnimationSourceDocument*, count: usize): bool;
+extern fn intgine_animation_step(sim: Simulation(GameplayWorld)*): void;
+extern fn intgine_animation_point_velocity(sim: Simulation(GameplayWorld)*, support: CrudeEntityId*, point: FixedVec2*, velocity: FixedVec2*): void;
+extern fn intgine_animation_refresh_support(sim: Simulation(GameplayWorld)*): void;
+extern fn intgine_animation_close(world: GameplayWorld*): void;
+extern fn intgine_animation_bind(world: GameplayWorld*, key: i64, clip: AnimationClipView*): bool;
+extern fn intgine_animation_bind_asset(world: GameplayWorld*, asset: AssetBytesView*, key: i64, fields: AnimationFieldBinding*, field_count: usize): bool;
+extern fn intgine_animation_encode_library(clips: AnimationClipSource*, count: usize, output: ByteBuffer*): bool;
+extern fn intgine_animation_load_library(world: GameplayWorld*, encoded: u8*, length: usize, fields: AnimationFieldBinding*, field_count: usize): bool;

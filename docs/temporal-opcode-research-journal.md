@@ -223048,3 +223048,44 @@ rewrote 110 calls and exposed 2 more `else if`.
 Evidence: every unit in compiler/units compiles to identical normalized
 Foundation before and after, apart from `trap` source offsets in the
 parser_modules units, which shift as the source shrinks.
+
+### Intgine match startup and threaded player motion
+
+The native capture fixture now drives two eight-tick paths from controller bytes. Both paths enter pregame through the match and player ECS kinds. Both emit GameStart and two ordered health events, then play from an authored first-round state. Returning home scores and ends the match on tick six. Continuing away keeps the flag and leaves the match active. The enabled-player prefix excludes the disabled prefab and preserves health event order. With interleaved player membership, an unordered traversal differed from the archived standalone C# stream in 36 bytes. The ordered traversal reproduced all 13,663 bytes of the pregame comparison at reference revision 5dee413fc366e7fd30d2958c08d57198a05d19e8.
+
+The gameplay motion stage opens an ECS view, resolves the live generations and owner input lanes, then moves disjoint ranges on the worker pool and the coordinator. Contacts run after all movement joins. The serial and native threaded scenarios emitted identical 2,940-byte and 2,479-byte streams on Linux x64. A separate check changes the enabled set over seven players and compares each transform with the individual player operation on every tick, including empty, singleton and uneven partitions. The capture fixture checks that a short output buffer and a missing input in the final row leave the movement pending.
+
+Run the native Intgine fixture target or compile capture_round_check.tower and player_motion_stage_check.tower with the checked Linux bootstrap. INTGINE_CAPTURE_ROUND_TRACE and INTGINE_CAPTURE_AWAY_TRACE emit the two generated observations. Complete recorded-match comparison and the automatic transition from pregame to a spawned round remain open.
+
+A world can register prefab component operations in a fixed-size Tower schema. All destination generations are bound before any remap or awake callback. The transform operation copies the local pose and observes the destination hierarchy's enabled state. The generated player prefab check spawns and retires three subtrees, covers internal and external default-weapon references, and checks a child without a transform. Two placements use a parented map spawn. One exercises the missing-point origin fallback. Missing ownership preserves the prior pose. Map placement is also used for both players in the capture scenario and preserves all serial and threaded observation bytes on Linux x64 and AArch64. Archived original digests for player lifecycle, hierarchical pose, spawn selection, portal prefabs and generic simulation still match. The generated combined scenarios have no direct original whole-match oracle on this terminal.
+
+### Standalone Intgine ECS registration and archive linking
+
+The read-only reference at 5dee413fc366e7fd30d2958c08d57198a05d19e8
+declares 17 world component kinds. The previous prefab list copied 15.
+The gameplay world now derives prefab, animation and enablement metadata
+from the same typed schema as scene loading. This includes Bot, GameSystem
+and switchable Health. The field visitor records serialized reference offsets
+as the world opens. Cloning remaps these fields before awake, including
+references inside the controller settings. Enabled projectile updates run
+in reverse dense order because expiry can swap a row into the current slot.
+The contact pass still visits the enabled prefix in forward order.
+
+The increased number of switchable registrations initially pushed
+capture_round_check.tower over the bootstrap's cumulative 65,536-node
+generic limit. Factoring shared registration and row publication out of
+the generic bodies allowed that program and seven other affected fixtures
+to link with the original compiler settings. No fixture cases were removed.
+
+A normal archive link pulled in one navigation definition, but the complete
+LLVM link found three. Two ordinary Tower import units were publishing
+their imported navigation functions again. The standalone project now
+compiles all 19 source-only modules independently and gives the 24 native
+units ownership of the archive symbols. With the Linux x64 bootstrap and
+Clang/LLVM 19, compile project.tower and run its driver with
+INTGINE_EMIT_BITCODE=1. The stream and replay executables linked, LLVM
+verified both program modules, and ld.lld-19 -r --whole-archive accepted
+all native members together. The linked prefab_scene.tower example covers
+the intended lifecycle of a disabled prefab, child and external reference.
+These are build observations. Tick, event and hierarchy comparison, tracked
+worker repair across synchronization and performance remain separate work.

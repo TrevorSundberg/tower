@@ -3,7 +3,7 @@ import collision_layers;
 import map_components;
 import .physics.colliders;
 import .switchable_components;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.entity_types;
 
 struct PlayerOwnerKinds {

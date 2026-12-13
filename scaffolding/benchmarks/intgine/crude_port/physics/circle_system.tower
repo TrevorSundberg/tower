@@ -2,7 +2,7 @@ import tower;
 import ....library.intgine.inline_list;
 import ....library.vector;
 import ....library.work_pool;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.entity_types;
 import ..fixed_point.fixed_vec2;
 import ..fixed_point.fixed_q32;

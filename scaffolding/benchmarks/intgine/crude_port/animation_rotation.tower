@@ -1,6 +1,6 @@
 import tower;
 import .fixed_point.fixed_q32;
-import ...library.intgine.math.quaternion;
+import ...library.intgine.math.quaternion_interpolation;
 
 var FixedRotation: type = FixedQuaternion;
 
@@ -9,7 +9,7 @@ fn rotation_product(a: FixedRotation, b: FixedRotation): FixedQ32 {
 }
 
 fn rotation_normalized(q: FixedRotation): FixedRotation {
-    return quaternion_normalized(q);
+    return quaternion_normalized_or(q, quaternion_identity());
 }
 
 fn rotation_blend_lane(a: FixedQ32, b: FixedQ32, wa: FixedQ32, wb: FixedQ32): FixedQ32 {
@@ -19,5 +19,5 @@ fn rotation_blend_lane(a: FixedQ32, b: FixedQ32, wa: FixedQ32, wb: FixedQ32): Fi
 fn animation_rotation(a: FixedRotation, b: FixedRotation, t: FixedQ32): FixedRotation {
     if t.raw <= 0 { return a; }
     if t.raw >= FixedQ32Unit { return b; }
-    return quaternion_normalized(quaternion_slerp(a, b, t));
+    return quaternion_normalized_or(quaternion_slerp(a, b, t), quaternion_identity());
 }

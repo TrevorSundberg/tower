@@ -1,0 +1,62 @@
+import tower;
+
+// Protocol and deployment constants from Intgine.Abstractions. They are
+// functions so callers borrow immutable string literals without introducing
+// mutable process-wide state.
+fn authenticator_command_line_heatmap(): u8* { return "--heatmap"; }
+fn authenticator_command_line_level_catalog(): u8* { return "--level-catalog"; }
+fn authenticator_command_line_self_check(): u8* { return "--selfcheck"; }
+fn authenticator_scene_manifest_directory(): u8* { return "SceneManifests"; }
+fn authenticator_scene_manifest_file(): u8* { return "intgine-scene-manifest.json"; }
+fn authenticator_environment_scene_directory(): u8* { return "TT_REPLAY_SCENE_DIR"; }
+
+fn matchmaker_address_host(): u8* { return "tachyon.qag.io"; }
+fn matchmaker_address_port(): i32 { return 45000; }
+fn matchmaker_command_line_slot(): u8* { return "--slot"; }
+fn matchmaker_command_line_port(): u8* { return "--port"; }
+fn matchmaker_environment_offline_local(): u8* { return "TT_OFFLINE_LOCAL"; }
+fn matchmaker_environment_storage_directory(): u8* { return "TT_SERVER_STORAGE_DIR"; }
+fn matchmaker_environment_replay_directory(): u8* { return "TT_REPLAY_DIR"; }
+fn matchmaker_environment_relay_executable(): u8* { return "TT_GAME_SERVER_EXE"; }
+fn matchmaker_environment_authenticator_executable(): u8* { return "TT_MATCH_RESULT_AUTHENTICATOR_EXE"; }
+fn replay_limits_max_input_bytes(): i64 { return 512 * 1024 * 1024; }
+
+fn relay_command_line_version(): u8* { return "--version"; }
+fn relay_command_line_port(): u8* { return "--port"; }
+fn relay_command_line_expected_players(): u8* { return "--expected-players"; }
+fn relay_command_line_match_mode(): u8* { return "--match-mode"; }
+fn relay_command_line_level_index(): u8* { return "--level-index"; }
+fn relay_command_line_game_mode(): u8* { return "--game-mode"; }
+fn relay_command_line_seed(): u8* { return "--seed"; }
+fn relay_command_line_customizations(): u8* { return "--customizations"; }
+fn relay_command_line_squads(): u8* { return "--squads"; }
+fn relay_command_line_player_infos(): u8* { return "--player-infos"; }
+fn relay_command_line_seq_url(): u8* { return "--seq-url"; }
+fn relay_command_line_match_id(): u8* { return "--match-id"; }
+fn relay_command_line_matchmaker_host(): u8* { return "--matchmaker-host"; }
+fn relay_command_line_matchmaker_port(): u8* { return "--matchmaker-port"; }
+fn relay_command_line_mode(): u8* { return "--mode"; }
+fn relay_command_line_ready_line(): u8* { return "READY"; }
+
+var RelayPacketRegister: u8 = 0;
+var RelayPacketInputs: u8 = 1;
+var RelayPacketAck: u8 = 2;
+var RelayClientInputsHeaderBytes: i32 = 7;
+var RelayServerInputsHeaderBytes: i32 = 8;
+var RelayClientAckBytes: i32 = 6;
+var RelayServerAckBytes: i32 = 5;
+var RelayPacketMaxBytes: i32 = 1400;
+
+fn server_layout_machine_name(): u8* { return "server"; }
+fn server_layout_matchmaking_service_name(): u8* { return "TachyonTacticsMatchmakingService"; }
+fn server_layout_relay_server_name(): u8* { return "TachyonTacticsRelayServer"; }
+fn server_layout_authenticator_name(): u8* { return "TachyonTacticsMatchResultAuthenticator"; }
+fn server_layout_slot_manifest_file(): u8* { return "manifest.json"; }
+fn server_layout_slot_count(): i32 { return 20; }
+
+var SeqSendIntervalMilliseconds: i32 = 2000;
+var SeqMaxRetryIntervalMilliseconds: i32 = 60000;
+var SeqMaxEventsPerRequest: i32 = 500;
+var SeqMaxRequestCharacters: i32 = 256 * 1024;
+var SeqMaxFieldCharacters: i32 = 32 * 1024;
+var SeqRequestTimeoutMilliseconds: i32 = 10000;

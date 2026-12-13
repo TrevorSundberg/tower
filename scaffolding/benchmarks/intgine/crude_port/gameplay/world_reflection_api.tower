@@ -1,0 +1,25 @@
+import tower;
+import authored_catalog_types;
+import world_types;
+import .simulation;
+import ....library.bytes_types;
+
+extern fn intgine_reflection_component_count(sim: Simulation(GameplayWorld)*): i32;
+extern fn intgine_reflection_component(sim: Simulation(GameplayWorld)*, id: i32, dest: AssetComponentDescriptor*): bool;
+extern fn intgine_reflection_member(sim: Simulation(GameplayWorld)*, id: i32, dest: AssetMemberDescriptor*): bool;
+extern fn intgine_reflection_has_component(sim: Simulation(GameplayWorld)*, slot: i32, id: i32): bool;
+extern fn intgine_reflection_is_enabled(sim: Simulation(GameplayWorld)*, slot: i32): bool;
+extern fn intgine_reflection_set_enabled(sim: Simulation(GameplayWorld)*, slot: i32, enabled: bool): bool;
+extern fn intgine_reflection_add_component(sim: Simulation(GameplayWorld)*, slot: i32, id: i32): bool;
+extern fn intgine_reflection_remove_component(sim: Simulation(GameplayWorld)*, slot: i32, id: i32): bool;
+extern fn intgine_reflection_get_byte(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, result: u8*): bool;
+extern fn intgine_reflection_set_byte(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, value: u8): bool;
+extern fn intgine_reflection_get_int32(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, result: i32*): bool;
+extern fn intgine_reflection_set_int32(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, value: i32): bool;
+extern fn intgine_reflection_get_int64(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, result: i64*): bool;
+extern fn intgine_reflection_set_int64(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, value: i64): bool;
+extern fn intgine_reflection_get_bool(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, result: bool*): bool;
+extern fn intgine_reflection_set_bool(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, value: bool): bool;
+extern fn intgine_reflection_default_json(sim: Simulation(GameplayWorld)*, component: i32, output: ByteBuffer*): bool;
+extern fn intgine_reflection_save_entity(sim: Simulation(GameplayWorld)*, slot: i32, output: ByteBuffer*): bool;
+extern fn intgine_reflection_dispose_json(output: ByteBuffer*): void;

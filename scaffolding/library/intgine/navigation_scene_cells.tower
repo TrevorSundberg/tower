@@ -1,0 +1,122 @@
+import tower;
+import navigation_bake_surface;
+import navigation_bake_polygon;
+import navigation_scene_shapes;
+import navigation_source;
+import navigation_projection;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import .vector;
+
+struct NavigationSceneCells {
+    surface: NavBakeSurface;
+    centers: vector(NavBakePoint);
+    boxes: vector(NavigationBounds);
+    // Cell k owns the polygons in [first[k], first[k + 1]).
+    first: vector(usize);
+}
+fn close_navigation_cells(cells: NavigationSceneCells*): void {
+    dispose_nav_bake_surface(&cells.surface);
+    vector_dispose(&cells.centers); vector_dispose(&cells.boxes); vector_dispose(&cells.first);
+}
+fn bake_boxes_overlap(a: NavigationBounds, b: NavigationBounds, slack: f64): bool {
+    return a.high.x + slack >= b.low.x && b.high.x + slack >= a.low.x &&
+        a.high.y + slack >= b.low.y && b.high.y + slack >= a.low.y;
+}
+fn bake_ring_bounds(ring: NavBakeContour): NavigationBounds {
+    var box: NavigationBounds = {low: ring.points[0], high: ring.points[0]};
+    for (var i: usize = 1; i < ring.count; ++i) { extend_navigation_bounds(&box, ring.points[i]); }
+    return box;
+}
+
+fn bake_hull_append(hull: vector(NavBakePoint)*, floor_count: usize, point: NavBakePoint): void {
+    while hull.length >= floor_count + 2 &&
+        nav_bake_cross(hull.data[hull.length - 2], hull.data[hull.length - 1], point) <= NavBakeEpsilon { --hull.length; }
+    hull.data[hull.length++] = point;
+}
+fn bake_convex_union(a: NavBakeContour, b: NavBakeContour, ordered: vector(NavBakePoint)*, hull: vector(NavBakePoint)*): bool {
+    var total = a.count + b.count;
+    if total < a.count || total > ~convert(usize, 0) / 2 || !vector_reserve(ordered, total) || !vector_reserve(hull, total * 2) { return false; }
+    ordered.length = total; hull.length = 0;
+    for (var i: usize = 0; i < total; ++i) {
+        var p = i < a.count ? a.points[i] : b.points[i - a.count];
+        var j = i;
+        while j > 0 {
+            var previous = ordered.data[j - 1];
+            if previous.x < p.x || (previous.x == p.x && previous.y <= p.y) { break; }
+            ordered.data[j] = previous;
+            --j;
+        }
+        ordered.data[j] = p;
+    }
+    for (var i: usize = 0; i < total; ++i) { bake_hull_append(hull, 0, ordered.data[i]); }
+    var lower = hull.length - 1;
+    for (var i = total - 1; i > 0; --i) { bake_hull_append(hull, lower, ordered.data[i - 1]); }
+    --hull.length;
+    return true;
+}
+fn merge_navigation_cell(surface: NavBakeSurface*): bool {
+    var ordered: vector(NavBakePoint) = default;
+    var hull: vector(NavBakePoint) = default;
+    defer vector_dispose(&ordered); defer vector_dispose(&hull);
+    for (var a: usize = 0; a < surface.rings.length; ++a) {
+        var b = a + 1;
+        while b < surface.rings.length {
+            var p = nav_bake_surface_ring(surface, a);
+            var q = nav_bake_surface_ring(surface, b);
+            if !bake_boxes_overlap(bake_ring_bounds(p), bake_ring_bounds(q), NavBakeEpsilon) { ++b; continue; }
+            if !bake_convex_union(p, q, &ordered, &hull) { return false; }
+            var delta = nav_bake_area(hull.data, hull.length) - nav_bake_area(p.points, p.count) - nav_bake_area(q.points, q.count);
+            if hull.length < 3 || delta < -NavBakeEpsilon || delta > NavBakeEpsilon { ++b; continue; }
+            var start = surface.points.length;
+            if !vector_reserve(&surface.points, start + hull.length) { return false; }
+            for (var i: usize = 0; i < hull.length; ++i) { surface.points.data[surface.points.length++] = hull.data[i]; }
+            surface.rings.data[a] = {start: start, count: hull.length};
+            for (var i = b + 1; i < surface.rings.length; ++i) { surface.rings.data[i - 1] = surface.rings.data[i]; }
+            --surface.rings.length;
+            b = a + 1;
+        }
+    }
+    return true;
+}
+fn bake_scene_cell(scene: NavigationBakeScene*, cell: NavigationBounds, cells: NavigationSceneCells*): bool {
+    var corners: NavBakePoint[4] = {cell.low, {x: cell.high.x, y: cell.low.y}, cell.high, {x: cell.low.x, y: cell.high.y}};
+    var pieces: NavBakeSurface = default;
+    defer dispose_nav_bake_surface(&pieces);
+    if !append_nav_bake_ring(&pieces, {points: &corners[0], count: 4}) { return false; }
+    for (var i: usize = 0; i < scene.bounds.length && pieces.rings.length != 0; ++i) {
+        if !bake_boxes_overlap(scene.bounds.data[i], cell, 0.0) { continue; }
+        var clipped: NavBakeSurface = default;
+        defer dispose_nav_bake_surface(&clipped);
+        var blocker = nav_bake_surface_ring(&scene.outlines, i);
+        for (var j: usize = 0; j < pieces.rings.length; ++j) {
+            if !subtract_nav_blocker_area(nav_bake_surface_ring(&pieces, j), blocker, NavigationMinimumArea, &clipped) { return false; }
+        }
+        vector_move(&pieces.points, &clipped.points); vector_move(&pieces.rings, &clipped.rings);
+    }
+    if !merge_navigation_cell(&pieces) || pieces.rings.length > convert(usize, MeshMaximumPolygons) - cells.surface.rings.length { return false; }
+    for (var i: usize = 0; i < pieces.rings.length; ++i) {
+        var ring = nav_bake_surface_ring(&pieces, i);
+        var center: NavBakePoint = default;
+        for (var j: usize = 0; j < ring.count; ++j) { center.x += ring.points[j].x; center.y += ring.points[j].y; }
+        center.x /= convert(f64, ring.count); center.y /= convert(f64, ring.count);
+        if !append_nav_bake_ring(&cells.surface, ring) || !vector_push(&cells.centers, center) ||
+            !vector_push(&cells.boxes, bake_ring_bounds(ring)) { return false; }
+    }
+    return true;
+}
+fn build_navigation_cells(scene: NavigationBakeScene*, header: MeshRoot*, cells: NavigationSceneCells*): bool {
+    var width = mesh_int(&header.width);
+    var height = mesh_int(&header.height);
+    var size = bake_real({raw: mesh_fixed(&header.cell_size)});
+    var origin = bake_real_point(nav_point(&header.minimum));
+    if !vector_reserve(&cells.first, convert(usize, width * height) + 1) { return false; }
+    for (var y: i32 = 0; y < height; ++y) {
+        for (var x: i32 = 0; x < width; ++x) {
+            cells.first.data[cells.first.length++] = cells.surface.rings.length;
+            var lo: NavBakePoint = {x: origin.x + convert(f64, x) * size, y: origin.y + convert(f64, y) * size};
+            if !bake_scene_cell(scene, {low: lo, high: {x: lo.x + size, y: lo.y + size}}, cells) { return false; }
+        }
+    }
+    cells.first.data[cells.first.length++] = cells.surface.rings.length;
+    return true;
+}

@@ -1,0 +1,102 @@
+import tower;
+import ..benchmarks.intgine.crude_port.animation_curve;
+import ..benchmarks.intgine.crude_port.animation_sampling;
+import ..benchmarks.intgine.crude_port.animation_rotation;
+import ..benchmarks.intgine.crude_port.gameplay.animation_asset;
+import ..benchmarks.intgine.crude_port.gameplay.animation_value_types;
+import ..library.bytes_types;
+import ..library.vector;
+
+// Managed animation names over the already ported fixed-point curve and ECS
+// playback implementation. These are layout records for importers; the
+// gameplay world continues to own decoded samples and component rows.
+var AnimationInterpolation: type = CurveInterpolation;
+var AnimationWrapMode: type = CurveWrap;
+var AnimationIntegerRounding: type = AnimationRounding;
+var AnimationCurveKey: type = CurveKey;
+var AnimationCurveSegment: type = CurveSegment;
+var AnimationSampleInterval: type = SampleInterval;
+
+fn AnimationKey(T: type): type { return TimedKey(T); }
+
+struct AnimationTrackSource {
+    target: i32; component: ByteBuffer; member: ByteBuffer;
+    kind: AnimationValueKind; blend: AnimationBlend; samples: ByteBuffer;
+}
+struct AnimationProperty {
+    array_offset: i32; component_size: i32; member_offset: i32; enabled_capacity: i32;
+    kind: AnimationValueKind;
+}
+struct AnimationTrack {
+    target: i32; property: AnimationProperty; blend: AnimationBlend;
+    samples: u8*; sample_bytes: usize;
+}
+struct AnimationClip {
+    key: i64; duration_frames: i32; tracks: AnimationTrack*; track_count: usize;
+}
+struct AnimationLibrary {
+    clips: AnimationClip*; clip_count: usize;
+}
+
+var AnimationClipSourceVersion: i32 = 1;
+var AnimationLibraryBuilderMaximumTracks: i32 = 128;
+var AnimationLibraryBuilderMaximumFrames: i32 = 45 * 60 * 30;
+
+fn animation_library_builder_size(kind: AnimationValueKind): usize {
+    if kind == AnimationValueKind.Byte || kind == AnimationValueKind.Bool ||
+        kind == AnimationValueKind.EntityEnabled || kind == AnimationValueKind.ComponentEnabled { return 1; }
+    if kind == AnimationValueKind.Short { return 2; }
+    if kind == AnimationValueKind.Int || kind == AnimationValueKind.Reference { return 4; }
+    if kind == AnimationValueKind.Long || kind == AnimationValueKind.Fixed { return 8; }
+    if kind == AnimationValueKind.Vector2 { return 16; }
+    if kind == AnimationValueKind.Vector3 { return 24; }
+    if kind == AnimationValueKind.Quaternion { return 32; }
+    trap("unknown animation value kind", 1);
+    return 0;
+}
+
+fn animation_sampling_wrap01(time: FixedQ32, mode: AnimationWrapMode): FixedQ32 { return curve_wrap(time, mode); }
+fn animation_sampling_locate(count: i32, time: FixedQ32, mode: AnimationWrapMode): AnimationSampleInterval {
+    return animation_locate(count, time, mode);
+}
+fn animation_sampling_frame(T: type, samples: T*, count: i32, frame: i64, mode: AnimationWrapMode): T {
+    return animation_frame(T, samples, count, frame, mode);
+}
+fn animation_sampling_sample_step(T: type, keys: AnimationKey(T)*, count: usize,
+    time: FixedQ32, mode: AnimationWrapMode): T {
+    return animation_sample_step(T, keys, count, time, mode);
+}
+fn animation_sampling_linear(from: FixedQ32, to: FixedQ32, fraction: FixedQ32): FixedQ32 {
+    return animation_linear(from, to, fraction);
+}
+fn animation_sampling_integer(from: i32, to: i32, fraction: FixedQ32, rounding: AnimationIntegerRounding): i32 {
+    return animation_integer(from, to, fraction, rounding);
+}
+fn animation_sampling_angle(from: FixedQ32, to: FixedQ32, fraction: FixedQ32): FixedQ32 {
+    return animation_angle(from, to, fraction);
+}
+
+// Static managed sampler names over the allocation-free Tower curve and key
+// routines. The caller owns the output vector, matching the asset-side API.
+fn animation_curve_sampler_bake(keys: CurveKey*, count: usize, segments: vector(CurveSegment)*): bool {
+    return curve_bake(keys, count, segments);
+}
+fn animation_curve_sampler_sample(segments: vector(CurveSegment)*, time: FixedQ32, wrap: AnimationWrapMode): FixedQ32 {
+    return curve_sample(segments, time, wrap);
+}
+fn animation_curve_sampler_bake_frames(segments: vector(CurveSegment)*, intervals: i32,
+    frames: vector(FixedQ32)*): bool {
+    return curve_bake_frames(segments, intervals, frames);
+}
+fn animation_sampling_validate_keys(T: type, keys: AnimationKey(T)*, count: usize): bool {
+    return animation_keys_valid(T, keys, count);
+}
+fn animation_sampling_linear_vector2(from: FixedVec2, to: FixedVec2, fraction: FixedQ32): FixedVec2 {
+    return animation_linear2(from, to, fraction);
+}
+fn animation_sampling_linear_vector3(from: FixedVec3, to: FixedVec3, fraction: FixedQ32): FixedVec3 {
+    return animation_linear3(from, to, fraction);
+}
+fn animation_sampling_rotation(from: FixedRotation, to: FixedRotation, fraction: FixedQ32): FixedRotation {
+    return animation_rotation(from, to, fraction);
+}

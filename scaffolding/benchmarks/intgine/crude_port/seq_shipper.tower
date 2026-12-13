@@ -1,0 +1,247 @@
+import tower;
+import seq_types;
+import seq_state;
+import seq_format;
+import seq_transport_linux;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.queue;
+import ...library.vector;
+import ...library.work_gate;
+
+extern fn pthread_create(thread: usize*, attributes: void*, entry: void*, argument: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+
+fn seq_batch(s: SeqState*, body: ByteBuffer*, events: usize*, dropped: usize*): bool {
+    var flushing = s.waiting != 0;
+    if s.collapse && !seq_report_repeats(s, flushing) { return false; }
+    if flushing && !seq_release_held(s) { return false; }
+    *dropped = s.dropped;
+    if s.ready.length == 0 && (*dropped == 0 || (s.paused && !flushing)) { return true; }
+    if *dropped != 0 {
+        var notice: SeqEvent = {level: SeqLevel.Warning, ..default};
+        defer { bytes_dispose(&notice.properties); bytes_dispose(&notice.message); }
+        if clock_gettime(0, &notice.stamp[0]) != 0 || !seq_digits(&notice.message, *dropped, 1) ||
+            !seq_literal(&notice.message, " log events were dropped because the queue was full.") ||
+            !seq_properties(s, &notice.properties) || !seq_write_event(body, &notice) { return false; }
+    }
+    var chars = seq_utf16_length(body.data, body.length);
+    var rows: queue_iteration(SeqEvent*);
+    queue_iterate_begin(&s.ready, &rows);
+    while *events < 500 && (*events == 0 || chars < 262144) && queue_iterate_next(&s.ready, &rows) {
+        var start = body.length;
+        if !seq_write_event(body, *queue_iterate_element(&s.ready, &rows)) { return false; }
+        chars += seq_utf16_length(body.data + start, body.length - start);
+        ++*events;
+    }
+    return true;
+}
+fn seq_report(s: SeqState*, result: SeqOutcome, reason: ByteBuffer*): void {
+    if s.reporter == null { return; }
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    var prefix = result == SeqOutcome.Sent ? "Seq logging recovered." : (result == SeqOutcome.Retry ?
+        "Seq logging is failing and will keep retrying: " : "Seq refused log events, so they are being discarded: ");
+    if seq_literal(&text, prefix) && bytes_append(&text, reason.data, reason.length) {
+        s.reporter(s.context, text.data, text.length);
+    }
+}
+fn seq_sender(context: void*): void* {
+    var s = bits(SeqState*, context);
+    var previous = SeqOutcome.Sent;
+    var streak: i32 = 0;
+    var body: ByteBuffer = default;
+    var problem: ByteBuffer = default;
+    defer { bytes_dispose(&body); bytes_dispose(&problem); }
+    work_gate_enter(s.gate);
+    defer work_gate_leave(s.gate);
+    while !s.stopped {
+        var delay = 2000 << streak;
+        var deadline = seq_now_ms() + (delay > 60000 ? 60000 : delay);
+        while !s.stopped && !s.pending_wake && seq_wait_until(s, bits(void*, &s.wake_condition[0]), deadline) {}
+        s.pending_wake = false;
+        while !s.stopped {
+            body.length = 0;
+            problem.length = 0;
+            var count: usize = 0;
+            var dropped: usize = 0;
+            var ready = seq_batch(s, &body, &count, &dropped);
+            if ready && body.length == 0 { break; }
+            work_gate_leave(s.gate);
+            var outcome = SeqOutcome.Retry;
+            if ready { outcome = seq_post(s, &body, &problem); }
+            else { seq_literal(&problem, "cannot build log batch"); }
+            work_gate_enter(s.gate);
+            if s.stopped { break; }
+            s.failing = outcome == SeqOutcome.Retry;
+            if s.failing { s.pending_wake = false; }
+            if outcome != previous {
+                previous = outcome;
+                work_gate_leave(s.gate);
+                seq_report(s, outcome, &problem);
+                work_gate_enter(s.gate);
+            }
+            if outcome == SeqOutcome.Retry {
+                if streak < 5 { ++streak; }
+                ++s.failed_sends;
+            } else {
+                streak = 0;
+                for (var i: usize = 0; i < count; ++i) {
+                    var event: SeqEvent*;
+                    if !queue_pop(&s.ready, &event) { trap("Seq batch lost its queue entry", 1); }
+                    seq_free_event(event);
+                }
+                s.dropped -= dropped;
+            }
+            pthread_cond_broadcast(bits(void*, &s.flush_condition[0]));
+            if outcome == SeqOutcome.Retry { break; }
+        }
+    }
+    return null;
+}
+
+export fn intgine_seq_open(config: SeqConfig*): void* {
+    if config == null || !seq_valid(&config.server_url, true) || config.server_url.length == 0 ||
+        !seq_valid(&config.api_key, true) || config.max_queued_events == 0 { return null; }
+    for (var i: usize = 0; i < config.api_key.length; ++i) {
+        if config.api_key.data[i] == 10 || config.api_key.data[i] == 13 { return null; }
+    }
+    var s = alloc(SeqState, 1);
+    if s == null { return null; }
+    *s = {maximum: config.max_queued_events, collapse: config.collapse_repeats,
+        reporter: config.report_problem, context: config.context, ..default};
+    var opened = false;
+    var wake = false;
+    var flush = false;
+    defer {
+        if !opened {
+            if flush { pthread_cond_destroy(bits(void*, &s.flush_condition[0])); }
+            if wake { pthread_cond_destroy(bits(void*, &s.wake_condition[0])); }
+            if s.gate != null { work_gate_close(s.gate); }
+            bytes_dispose(&s.key); bytes_dispose(&s.url); free(s);
+        }
+    }
+    var length = config.server_url.length;
+    while length > 0 && config.server_url.data[length - 1] == 47 { --length; }
+    if !bytes_append(&s.url, config.server_url.data, length) || !seq_literal(&s.url, "/ingest/clef") ||
+        !bytes_append(&s.key, config.api_key.data, config.api_key.length) { return null; }
+    s.gate = work_gate_open();
+    if s.gate == null { return null; }
+    wake = pthread_cond_init(bits(void*, &s.wake_condition[0]), null) == 0;
+    if !wake { return null; }
+    flush = pthread_cond_init(bits(void*, &s.flush_condition[0]), null) == 0;
+    var entry: function(void*, void*) = seq_sender;
+    if !flush || pthread_create(&s.worker, null, bits(void*, entry), bits(void*, s)) != 0 { return null; }
+    opened = true;
+    return bits(void*, s);
+}
+
+export fn intgine_seq_set_property(owner: void*, name: SeqText*, value: SeqText*): bool {
+    var s = bits(SeqState*, owner);
+    if s == null || !seq_valid(name, false) || (value != null && !seq_valid(value, false)) { return false; }
+    work_gate_enter(s.gate); defer work_gate_leave(s.gate);
+    for (var i: usize = 0; i < s.properties.length; ++i) {
+        var p = &s.properties.data[i];
+        if !p.used || bytes_compare(p.name.data, p.name.length, name.data, name.length) != 0 { continue; }
+        if value != null { return bytes_assign_text(&p.value, value.data, value.length); }
+        bytes_dispose(&p.name); bytes_dispose(&p.value);
+        p.used = false; p.next_free = s.first_free_property; s.first_free_property = i + 1;
+        return true;
+    }
+    if value == null { return true; }
+    var item: SeqProperty = {used: true, ..default};
+    if bytes_append(&item.name, name.data, name.length) && bytes_append(&item.value, value.data, value.length) {
+        if s.first_free_property != 0 {
+            var p = &s.properties.data[s.first_free_property - 1];
+            s.first_free_property = p.next_free;
+            *p = item;
+            return true;
+        }
+        if vector_push(&s.properties, item) { return true; }
+    }
+    bytes_dispose(&item.name); bytes_dispose(&item.value);
+    return false;
+}
+
+export fn intgine_seq_enqueue(owner: void*, level: SeqLevel, message: SeqText*, exception: SeqText*): bool {
+    var s = bits(SeqState*, owner);
+    if s == null || convert(u8, level) > convert(u8, SeqLevel.Fatal) || !seq_valid(message, false) ||
+        (exception != null && !seq_valid(exception, false)) { return false; }
+    var event = alloc(SeqEvent, 1);
+    if event == null { return false; }
+    *event = {level: level, ..default};
+    var transferred = false;
+    defer { if !transferred { seq_free_event(event); } }
+    if clock_gettime(0, &event.stamp[0]) != 0 || !bytes_append(&event.message, message.data, message.length) ||
+        (exception != null && !bytes_append(&event.exception, exception.data, exception.length)) { return false; }
+    var key: u64 = s.collapse ? seq_repeat_key(level, message) : 0;
+    work_gate_enter(s.gate); defer work_gate_leave(s.gate);
+    if s.stopped { return true; }
+    if !seq_properties(s, &event.properties) { return false; }
+    if s.collapse {
+        var action = seq_collapse(s, key, event);
+        if action == SeqAdmission.Failed { return false; }
+        if action == SeqAdmission.Suppressed { transferred = true; return true; }
+    }
+    transferred = seq_add(s, event);
+    if transferred && convert(u8, level) >= convert(u8, SeqLevel.Warning) && !s.failing { seq_wake(s); }
+    return transferred;
+}
+
+export fn intgine_seq_paused(owner: void*): bool {
+    var s = bits(SeqState*, owner);
+    if s == null { return false; }
+    work_gate_enter(s.gate); defer work_gate_leave(s.gate);
+    return s.paused;
+}
+export fn intgine_seq_set_paused(owner: void*, paused: bool): void {
+    var s = bits(SeqState*, owner);
+    if s == null { return; }
+    work_gate_enter(s.gate); defer work_gate_leave(s.gate);
+    if !paused && !seq_release_held(s) { return; }
+    s.paused = paused;
+    if !paused { seq_wake(s); }
+}
+export fn intgine_seq_flush(owner: void*, timeout_ms: i32): bool {
+    var s = bits(SeqState*, owner);
+    if s == null { return false; }
+    var deadline = seq_now_ms() + timeout_ms;
+    work_gate_enter(s.gate);
+    ++s.waiting;
+    defer { --s.waiting; work_gate_leave(s.gate); }
+    var failures = s.failed_sends;
+    seq_wake(s);
+    while s.ready.length != 0 || s.held.length != 0 || s.dropped != 0 || s.unreported != 0 {
+        if s.stopped || failures != s.failed_sends || seq_now_ms() >= deadline { return false; }
+        seq_wait_until(s, bits(void*, &s.flush_condition[0]), deadline);
+    }
+    return true;
+}
+export fn intgine_seq_stop(owner: void*): void {
+    var s = bits(SeqState*, owner);
+    if s == null { return; }
+    work_gate_enter(s.gate); defer work_gate_leave(s.gate);
+    s.stopped = true;
+    if s.transfer_pid > 0 { kill(s.transfer_pid, 15); }
+    seq_wake(s);
+    pthread_cond_broadcast(bits(void*, &s.flush_condition[0]));
+}
+// Exclusive close follows the last external caller. Stop can interrupt an active flush or transfer.
+export fn intgine_seq_close(owner: void*): void {
+    var s = bits(SeqState*, owner);
+    if s == null { return; }
+    intgine_seq_stop(owner);
+    if pthread_join(s.worker, null) != 0 { trap("Seq worker join failed", 1); }
+    var event: SeqEvent*;
+    while queue_pop(&s.ready, &event) { seq_free_event(event); }
+    while queue_pop(&s.held, &event) { seq_free_event(event); }
+    for (var i: usize = 0; i < s.bursts.length; ++i) { seq_free_event(s.bursts.data[i].latest); }
+    for (var i: usize = 0; i < s.properties.length; ++i) {
+        bytes_dispose(&s.properties.data[i].name); bytes_dispose(&s.properties.data[i].value);
+    }
+    vector_dispose(&s.properties); vector_dispose(&s.bursts);
+    queue_dispose(&s.ready); queue_dispose(&s.held);
+    bytes_dispose(&s.key); bytes_dispose(&s.url);
+    pthread_cond_destroy(bits(void*, &s.flush_condition[0])); pthread_cond_destroy(bits(void*, &s.wake_condition[0]));
+    work_gate_close(s.gate); free(s);
+}

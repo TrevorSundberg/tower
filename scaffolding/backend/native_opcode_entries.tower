@@ -15,10 +15,11 @@ fn entry_export(ctx:void*,m:void*,name:u8*,value:void*):void {
     LLVMBuildRet(b,value);
 }
 
-fn static_id(step:void*,stack:void*,call:void*):u64 {
+fn static_id(step:void*,stack:void*,thread:void*,call:void*):u64 {
     if LLVMIsACallInst(call) == null { return 0; }
     if stack != null && LLVMGetCalledValue(call) == stack { return LLVMConstIntGetZExtValue(LLVMGetOperand(call,1)); }
-    if LLVMGetCalledValue(call) != step { return 0; }
+    var callee = LLVMGetCalledValue(call);
+    if callee != step && (thread == null || callee != thread) { return 0; }
     var id = LLVMConstIntGetZExtValue(LLVMGetOperand(call,1));
     var op = bits(NativeOpcode,LLVMConstIntGetZExtValue(LLVMGetOperand(call,2)));
     if op == NativeOpcode.DeferredScalar || op == NativeOpcode.DeferredLoad || op == NativeOpcode.DeferredStore
@@ -27,10 +28,10 @@ fn static_id(step:void*,stack:void*,call:void*):u64 {
     return id;
 }
 
-fn boundary_site(step:void*,stack:void*,block:void*,first:bool):u64 {
+fn boundary_site(step:void*,stack:void*,thread:void*,block:void*,first:bool):u64 {
     var result:u64 = 0;
     for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
-        var site = static_id(step,stack,i);
+        var site = static_id(step,stack,thread,i);
         if site == 0 { continue; }
         result = site;
         if first { break; }
@@ -68,6 +69,7 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
     var step = LLVMGetNamedFunction(m,"tower_native_step_v2");
     var stack = LLVMGetNamedFunction(m,"tower_native_stack_v1");
     var operand = LLVMGetNamedFunction(m,"tower_native_operand_v1");
+    var thread = LLVMGetNamedFunction(m,"tower_native_thread_step_v1");
     if record == null || step == null || operand == null { return false; }
     var i32type = LLVMIntTypeInContext(ctx,32);
     var zero = LLVMConstNull(i32type);
@@ -119,7 +121,7 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
                     var edges:vector(void*) = default; defer vector_dispose(&edges);
                     var n = LLVMCountIncoming(selector);
                     for (var j:u32 = 0; j < n; j++) {
-                        var pred = boundary_site(step,stack,LLVMGetIncomingBlock(selector,j),false);
+                        var pred = boundary_site(step,stack,thread,LLVMGetIncomingBlock(selector,j),false);
                         var source = pack_source(LLVMGetIncomingValue(selector,j));
                         if pred == 0 || source == 0 { supported = false; break; }
                         if !vector_push(&edges,LLVMConstInt(i32type,pred,0)) || !vector_push(&edges,LLVMConstInt(i32type,source,0)) { return false; }
@@ -133,7 +135,7 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
             } else { if kind == NativeOpcode.Branch && LLVMGetNumSuccessors(LLVMGetBasicBlockTerminator(block)) == 1 {
                 var term = LLVMGetBasicBlockTerminator(block);
 
-                var target = boundary_site(step,stack,LLVMGetSuccessor(term,0),true);
+                var target = boundary_site(step,stack,thread,LLVMGetSuccessor(term,0),true);
                 if target == 0 { continue; }
                 args[1] = LLVMConstInt(i32type,target,0);
             } else { for (var a:u32 = 0; a < NativeOpcodeOperands; a++) {

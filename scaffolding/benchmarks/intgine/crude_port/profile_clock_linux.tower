@@ -1,0 +1,9 @@
+import tower;
+import ...library.intgine.diagnostics;
+
+extern fn clock_gettime(clock: i32, pair: i64*): i32;
+export fn intgine_profile_timestamp_v1(context: void*): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("cannot read monotonic clock", 1); }
+    return stamp[0] * IntgineNativeProfileTicksPerSecond + stamp[1];
+}

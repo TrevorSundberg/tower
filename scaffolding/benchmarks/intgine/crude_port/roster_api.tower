@@ -1,0 +1,11 @@
+import tower;
+import roster_types;
+import ...library.bytes_types;
+
+extern fn intgine_roster_player_copy(source: PlayerInfo*, destination: PlayerInfo*): bool;
+extern fn intgine_roster_player_read(data: u8*, length: usize, player: PlayerInfo*): bool;
+extern fn intgine_roster_player_write(player: PlayerInfo*, output: ByteBuffer*): bool;
+extern fn intgine_roster_player_clear(player: PlayerInfo*): void;
+extern fn intgine_roster_parse(field: RelayRosterField, data: u8*, length: usize, roster: RelayRoster*): bool;
+extern fn intgine_roster_format(field: RelayRosterField, roster: RelayRoster*, output: ByteBuffer*): bool;
+extern fn intgine_roster_clear(roster: RelayRoster*): void;

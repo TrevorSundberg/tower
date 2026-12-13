@@ -1,0 +1,32 @@
+import tower;
+import ....library.intgine.diagnostics;
+import world_types;
+import world_event_types;
+import .inputs;
+import ....library.work_pool;
+import .match_start;
+import .simulation;
+import ....library.intgine.clock_sync;
+import ....library.intgine.simulation_entities;
+
+struct GameplayFrameJob {
+    simulation: Simulation(GameplayWorld)*;
+    inputs: PlayerSlots(SimulationInputs);
+    number: i32;
+    updated: bool;
+}
+
+struct GameplayFrameWorker { pool: WorkPool; job: GameplayFrameJob; failed: bool; }
+
+// The session owns this world from level preparation until close. Keep it at a stable address.
+struct GameplayNetworkMatch {
+    simulation: Simulation(GameplayWorld);
+    events: GameplayEventReader;
+    clock: SyncClock;
+    log: IntgineLogSink;
+    profile: IntgineProfileSink;
+    start: MatchStart;
+    controller: CrudeEntityHandle;
+    server_start_ms: i64;
+    worker: GameplayFrameWorker;
+}

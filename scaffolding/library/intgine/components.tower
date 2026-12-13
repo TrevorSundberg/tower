@@ -9,18 +9,26 @@ fn ComponentKind(T: type): type {
     return Kind;
 }
 
-fn register_component(T: type, store: EntityStore*): ComponentKind(T) {
+fn register_component_kind(store: EntityStore*, size: usize, alignment: usize): Entity* {
     var kind = entity_create(store);
-    if kind == null || !entity_register(kind, sizeof(T), alignof(T), 0) { trap("cannot register simulation component", 1); }
-    return {entity: kind};
+    if kind == null || !entity_register(kind, size, alignment, 0) { trap("cannot register simulation component", 1); }
+    return kind;
+}
+
+fn register_component(T: type, store: EntityStore*): ComponentKind(T) {
+    return {entity: register_component_kind(store, sizeof(T), alignof(T))};
+}
+
+fn try_attach_component_data(owner: Entity*, kind: Entity*): u8* {
+    if entity_component_get(owner, kind) != null { return null; }
+    var cell = entity_component_add(owner, kind);
+    if cell == null { trap("cannot attach simulation component", 1); }
+    return entity_component_data(cell);
 }
 
 fn try_add_sim_component(T: type, owner: Entity*, kind: ComponentKind(T), value: T): T* {
-    if entity_component_get(owner, kind.entity) != null { return null; }
-    var cell = entity_component_add(owner, kind.entity);
-    if cell == null { trap("cannot attach simulation component", 1); }
-    var payload = bits(T*, entity_component_data(cell));
-    *payload = value;
+    var payload = bits(T*, try_attach_component_data(owner, kind.entity));
+    if payload != null { *payload = value; }
     return payload;
 }
 

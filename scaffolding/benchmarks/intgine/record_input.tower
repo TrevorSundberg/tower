@@ -1,0 +1,17 @@
+import tower;
+import library.platform;
+
+// Read exactly one header or command. EOF is valid only between records.
+fn read_input_record(data: u8*, size: usize): bool {
+    var offset: usize = 0;
+    while offset < size {
+        var n = platform_read(0, data + offset, size - offset);
+        if n < 0 { trap("Input read failed", 0); }
+        if n == 0 {
+            if offset != 0 { trap("Incomplete input record", 0); }
+            return false;
+        }
+        offset += convert(usize, n);
+    }
+    return true;
+}

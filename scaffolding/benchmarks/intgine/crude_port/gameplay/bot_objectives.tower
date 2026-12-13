@@ -11,7 +11,7 @@ import .transform_store;
 import ..fixed_point.fixed_q32;
 import ..fixed_point.fixed_vec2;
 import .navigation_mesh;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.intgine.navigation_path;
 import ....library.intgine.navigation_visibility;
 

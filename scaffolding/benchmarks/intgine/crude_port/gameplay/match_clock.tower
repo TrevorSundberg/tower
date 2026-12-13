@@ -2,6 +2,7 @@ import tower;
 import .metadata;
 
 enum MatchPhase: i32 { Connecting = 0, PreGame = 1, InRound = 2, BetweenRounds = 3, EndGame = 4 }
+var GameState: type = MatchPhase;
 
 struct MatchClock {
     phase: MatchPhase;

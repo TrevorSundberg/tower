@@ -54,16 +54,17 @@ var output = reference_trace("INTGINE_QUATERNION_TRACE");
 var invalid: FixedQuaternion = default;
 if getenv("INTGINE_QUATERNION_LOW_INDEX") != null { print(quaternion_lane(&invalid, -1).raw); }
 if getenv("INTGINE_QUATERNION_HIGH_INDEX") != null { *quaternion_lane(&invalid, 4) = {raw: 1}; }
-if getenv("INTGINE_QUATERNION_ZERO_DIVISOR") != null { print(quaternion_divide(IdentityQuaternion, default).w.raw); }
+if getenv("INTGINE_QUATERNION_ZERO_DIVISOR") != null { print(quaternion_divide(quaternion_identity_value(), default).w.raw); }
 if !inputs.write {
     var layout: i32[5] = {convert(i32, sizeof(FixedQuaternion)), convert(i32, offsetof(FixedQuaternion, x)),
         convert(i32, offsetof(FixedQuaternion, y)), convert(i32, offsetof(FixedQuaternion, z)),
         convert(i32, offsetof(FixedQuaternion, w))};
-    observe(&output, &layout); observe(&output, &ZeroQuaternion); observe(&output, &IdentityQuaternion);
+    var zero = quaternion_zero_value(); var identity = quaternion_identity_value();
+    observe(&output, &layout); observe(&output, &zero); observe(&output, &identity);
 }
 var unit: FixedQ32 = {raw: FixedQ32Unit};
 var negative: FixedQ32 = {raw: -FixedQ32Unit};
-var boundary: FixedQuaternion[10] = {default, IdentityQuaternion,
+var boundary: FixedQuaternion[10] = {default, quaternion_identity_value(),
     {x: unit, ..default}, {y: negative, ..default}, {z: unit, w: negative, ..default},
     {x: {raw: 1}, y: {raw: -1}, ..default},
     {x: {raw: FixedQ32Unit + 1}, ..default}, {w: {raw: FixedQ32Unit - 1}, ..default},

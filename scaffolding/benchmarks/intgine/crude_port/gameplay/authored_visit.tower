@@ -1,0 +1,158 @@
+import tower;
+import authored_catalog_types;
+import .authored_json;
+import ....library.bytes;
+import ....library.bytes_types;
+import ....library.decimal_text;
+import ....library.vector;
+
+struct AssetInspector {
+    catalog: AssetCatalog*; path: ByteBuffer; component: i32; base: u8*;
+    references: vector(usize)*;
+}
+struct AuthoredField {
+    json: AuthoredJson*; index: usize; valid: bool*;
+    output: ByteBuffer*; inspector: AssetInspector*; depth_bytes: usize;
+    composite_bytes: usize; lane: u8; read_only: bool;
+}
+fn asset_text_length(text: u8*): usize {
+    var n: usize = 0;
+    while text[n] != 0 { ++n; }
+    return n;
+}
+fn asset_text(out: ByteBuffer*, text: u8*): bool {
+    return bytes_append(out, text, asset_text_length(text));
+}
+fn asset_append(f: AuthoredField, text: u8*): void {
+    if *f.valid && !asset_text(f.output, text) { *f.valid = false; }
+}
+
+fn authored_member(parent: AuthoredField, name: u8*): AuthoredField {
+    if parent.json != null { parent.index = json_field(parent.json, parent.index, name); }
+    if parent.output != null && *parent.valid {
+        var out = parent.output;
+        if out.length != 0 && out.data[out.length - 1] != 123 { asset_append(parent, ","); }
+        asset_append(parent, "\"");
+        asset_append(parent, name);
+        asset_append(parent, "\":");
+    }
+    if parent.inspector != null && parent.inspector.references == null && *parent.valid {
+        var path = &parent.inspector.path;
+        path.length = parent.depth_bytes;
+        if (path.length != 0 && !bytes_append(path, ".", 1)) || !asset_text(path, name) { *parent.valid = false; }
+        parent.depth_bytes = path.length;
+    }
+    return parent;
+}
+fn authored_object(f: AuthoredField): bool {
+    if !*f.valid { return false; }
+    if f.output != null { asset_append(f, "{"); }
+    return f.json == null || json_kind(f.json, f.index) == 123;
+}
+fn authored_end(f: AuthoredField): void { if f.output != null { asset_append(f, "}"); } }
+fn authored_present(f: AuthoredField): bool {
+    var kind = json_kind(f.json, f.index);
+    return kind != 0 && kind != 110;
+}
+fn asset_catalog_dispose(catalog: AssetCatalog*): void {
+    vector_dispose(&catalog.components);
+    vector_dispose(&catalog.members);
+    bytes_dispose(&catalog.names);
+}
+fn capture_asset_member(f: AuthoredField, ptr: u8*, width: usize, kind: AssetValueKind,
+    declared: u8*, semantic: AssetSemantic, flags: bool): void {
+    if !*f.valid { return; }
+    var cursor = f.inspector;
+    // Prefab registration needs only serialized object references. Reuse the
+    // field traversal without constructing the editor's member names.
+    if cursor.references != null {
+        if semantic == AssetSemantic.ObjectReference {
+            *f.valid = vector_push(cursor.references, bits(usize, ptr) - bits(usize, cursor.base));
+        }
+        return;
+    }
+    var catalog = cursor.catalog;
+    var desc: AssetMember = {component: cursor.component, offset: bits(usize, ptr) - bits(usize, cursor.base),
+        width: width, kind: kind, declared: declared, name: catalog.names.length,
+        semantic: semantic, read_only: f.read_only, flags: flags, ..default};
+    if !bytes_append(&catalog.names, cursor.path.data, f.depth_bytes) || !bytes_append(&catalog.names, "", 1) {
+        *f.valid = false;
+        return;
+    }
+    if f.composite_bytes != 0 {
+        desc.composite = AssetComposite.Vector2d;
+        desc.lanes = 2;
+        desc.lane = f.lane;
+        desc.composite_name = catalog.names.length;
+        if !bytes_append(&catalog.names, cursor.path.data, f.composite_bytes) || !bytes_append(&catalog.names, "", 1) {
+            *f.valid = false;
+            return;
+        }
+    }
+    if !vector_reserve(&catalog.members, catalog.members.length + 1) { *f.valid = false; return; }
+    catalog.members.data[catalog.members.length++] = desc;
+}
+fn authored_bool(f: AuthoredField, dest: bool*): void {
+    if f.inspector != null {
+        capture_asset_member(f, bits(u8*, dest), sizeof(bool), AssetValueKind.Bool, "System.Boolean", AssetSemantic.None, false);
+    } else if f.output != null { asset_append(f, *dest ? "true" : "false"); }
+    else if authored_present(f) {
+        var kind = json_kind(f.json, f.index);
+        if kind == 116 || kind == 102 { *dest = kind == 116; } else { *f.valid = false; }
+    }
+}
+fn authored_number(T: type, f: AuthoredField, dest: T*, low: i64, high: i64, kind: AssetValueKind, declared: u8*): void {
+    if f.inspector != null { capture_asset_member(f, bits(u8*, dest), sizeof(T), kind, declared, AssetSemantic.None, false); }
+    else if f.output != null {
+        var text: DecimalText;
+        var n = decimal_signed(&text[0], convert(i64, *dest));
+        if !bytes_append(f.output, &text[0], n) { *f.valid = false; }
+    } else if authored_present(f) {
+        var value: i64;
+        if json_integer(f.json, f.index, low, high, &value) { *dest = convert(T, value); }
+        else { *f.valid = false; }
+    }
+}
+fn authored_byte(f: AuthoredField, dest: u8*): void {
+    authored_number(f, dest, 0, 255, AssetValueKind.Byte, "System.Byte");
+}
+fn authored_short(f: AuthoredField, dest: i16*): void {
+    authored_number(f, dest, -32768, 32767, AssetValueKind.Int32, "System.Int16");
+}
+fn authored_int(f: AuthoredField, dest: i32*): void {
+    authored_number(f, dest, -2147483648, 2147483647, AssetValueKind.Int32, "System.Int32");
+}
+fn authored_long(f: AuthoredField, dest: i64*): void {
+    authored_number(f, dest, -9223372036854775808, 9223372036854775807, AssetValueKind.Int64, "System.Int64");
+}
+fn authored_reference(f: AuthoredField, dest: i16*): void {
+    if f.inspector == null { authored_short(f, dest); return; }
+    capture_asset_member(f, bits(u8*, dest), sizeof(i16), AssetValueKind.Int32, "Intgine.Core.ObjectReference", AssetSemantic.ObjectReference, false);
+}
+fn authored_bits8(T: type, f: AuthoredField, dest: T*, declared: u8*, flags: bool, semantic: AssetSemantic): void {
+    if f.inspector != null {
+        capture_asset_member(f, bits(u8*, dest), sizeof(u8), AssetValueKind.Byte, declared, semantic, flags);
+        return;
+    }
+    var number = bits(u8, *dest);
+    authored_byte(f, &number);
+    if f.json != null { *dest = bits(T, number); }
+}
+fn authored_bits16(T: type, f: AuthoredField, dest: T*, declared: u8*, flags: bool, semantic: AssetSemantic): void {
+    if f.inspector != null {
+        capture_asset_member(f, bits(u8*, dest), sizeof(i16), AssetValueKind.Int32, declared, semantic, flags);
+        return;
+    }
+    var number = bits(i16, *dest);
+    authored_short(f, &number);
+    if f.json != null { *dest = bits(T, number); }
+}
+fn authored_bits32(T: type, f: AuthoredField, dest: T*, declared: u8*, flags: bool, semantic: AssetSemantic): void {
+    if f.inspector != null {
+        capture_asset_member(f, bits(u8*, dest), sizeof(i32), AssetValueKind.Int32, declared, semantic, flags);
+        return;
+    }
+    var number = bits(i32, *dest);
+    authored_int(f, &number);
+    if f.json != null { *dest = bits(T, number); }
+}

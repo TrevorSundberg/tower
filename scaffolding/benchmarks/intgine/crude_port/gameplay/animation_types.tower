@@ -1,0 +1,41 @@
+import tower;
+import animation_value_types;
+import ....library.entity_types;
+import ....library.bytes_types;
+import ....library.vector;
+
+// Component identity belongs to the schema's world. The asset owner keeps samples live for the entire read.
+struct AnimationTrackView {
+    binding: usize;
+    component: Entity*;
+    member_offset: usize;
+    kind: AnimationValueKind;
+    blend: AnimationBlend;
+    samples: u8*;
+    sample_bytes: usize;
+}
+struct AnimationClipView { duration: i32; tracks: AnimationTrackView*; track_count: usize; }
+
+struct AnimatedPayload { offset: usize; size: usize; }
+
+// Packed asset fields use offsets in the original component arrays. The level
+// schema names the matching ECS component and field for this particular world.
+struct AnimationFieldBinding {
+    array_offset: i32;
+    component_size: i32;
+    member_offset: i32;
+    kind: AnimationValueKind;
+    component: Entity*;
+    destination_offset: usize;
+}
+
+// One entry of the standalone key-to-source map. Only the call borrows the document.
+struct AnimationSourceDocument { key: i64; data: u8*; length: usize; }
+struct AuthoredAnimationTrack {
+    target: i32; kind: AnimationValueKind; blend: AnimationBlend;
+    component: ByteBuffer; member: ByteBuffer; samples: ByteBuffer;
+    has_component: bool; has_member: bool; has_samples: bool; null_track: bool;
+}
+struct AuthoredAnimationClip {
+    version: i32; duration: i32; tracks: vector(AuthoredAnimationTrack); null_tracks: bool;
+}

@@ -1,0 +1,100 @@
+import tower;
+
+// Numeric values are part of the standalone bridge ABI.
+enum IntgineProfileMarker: u8 {
+    RuntimeTick, RuntimeApplyBufferedInputs, RuntimeApplyLiveRemoteInputPredictions, RuntimeStoreRewindSimulation,
+    SimulationUpdate, SimulationLazyInitialize, SimulationWorldUpdate, SimulationFlushPendingDestroy,
+    WorldGameSystemsUpdate, WorldPlayersUpdate, WorldProjectilesUpdate, WorldTimedDestroysUpdate,
+    WorldCollisionUpdate, WorldProjectilesResolveContacts, CollisionUpdate, CollisionClearDynamicContacts,
+    CollisionBroadphaseSetup, CollisionBroadphaseQuery, CollisionCircleDynamicPairs, CollisionCircleStaticPairs,
+    CollisionRectangleDynamicPairs, CollisionRectangleStaticPairs, ReplayFromFrame, ReplayRestoreSimulation,
+    ReplayStoreRewindSimulation, ReplaySimulationUpdate
+}
+enum IntgineLogType: u8 { Log, Warning, Error, Exception }
+struct IntgineLogSink {
+    context: void*;
+    message: function(void, void*, IntgineLogType, u8*, usize);
+}
+var IntgineNativeProfileTicksPerSecond: i64 = 1000000000;
+struct IntgineProfileSink {
+    context: void*;
+    begin: function(void, void*, IntgineProfileMarker);
+    end: function(void, void*, IntgineProfileMarker, i64);
+    now: function(i64, void*);
+    ticks_per_second: i64;
+}
+struct IntgineProfileScope { sink: IntgineProfileSink*; marker: IntgineProfileMarker; start: i64; }
+
+// Per-world collision counters mirror the standalone diagnostic value. Worker
+// jobs accumulate their own row and the coordinator combines rows after the
+// ordered contact pass, so no counter is shared during broadphase work.
+struct CollisionDiagnostics {
+    update_count: i32;
+    circle_count: i64;
+    circle_static_count: i64;
+    rectangle_count: i64;
+    rectangle_static_count: i64;
+    circle_static_queries: i64;
+    rectangle_static_queries: i64;
+    circle_dynamic_iterations: i64;
+    circle_dynamic_narrowphase: i64;
+    circle_dynamic_hits: i64;
+    circle_static_iterations: i64;
+    circle_static_narrowphase: i64;
+    circle_static_hits: i64;
+    rectangle_dynamic_iterations: i64;
+    rectangle_dynamic_narrowphase: i64;
+    rectangle_dynamic_hits: i64;
+    rectangle_static_iterations: i64;
+    rectangle_static_narrowphase: i64;
+    rectangle_static_hits: i64;
+    rectangle_static_separations: i64;
+    swept_point_count: i64;
+    swept_point_iterations: i64;
+    swept_point_narrowphase: i64;
+    swept_point_hits: i64;
+}
+
+fn collision_diagnostics_add(total: CollisionDiagnostics*, row: CollisionDiagnostics): void {
+    if total == null { return; }
+    total.update_count += row.update_count;
+    total.circle_count += row.circle_count;
+    total.circle_static_count += row.circle_static_count;
+    total.rectangle_count += row.rectangle_count;
+    total.rectangle_static_count += row.rectangle_static_count;
+    total.circle_static_queries += row.circle_static_queries;
+    total.rectangle_static_queries += row.rectangle_static_queries;
+    total.circle_dynamic_iterations += row.circle_dynamic_iterations;
+    total.circle_dynamic_narrowphase += row.circle_dynamic_narrowphase;
+    total.circle_dynamic_hits += row.circle_dynamic_hits;
+    total.circle_static_iterations += row.circle_static_iterations;
+    total.circle_static_narrowphase += row.circle_static_narrowphase;
+    total.circle_static_hits += row.circle_static_hits;
+    total.rectangle_dynamic_iterations += row.rectangle_dynamic_iterations;
+    total.rectangle_dynamic_narrowphase += row.rectangle_dynamic_narrowphase;
+    total.rectangle_dynamic_hits += row.rectangle_dynamic_hits;
+    total.rectangle_static_iterations += row.rectangle_static_iterations;
+    total.rectangle_static_narrowphase += row.rectangle_static_narrowphase;
+    total.rectangle_static_hits += row.rectangle_static_hits;
+    total.rectangle_static_separations += row.rectangle_static_separations;
+    total.swept_point_count += row.swept_point_count;
+    total.swept_point_iterations += row.swept_point_iterations;
+    total.swept_point_narrowphase += row.swept_point_narrowphase;
+    total.swept_point_hits += row.swept_point_hits;
+}
+
+fn valid_profile_sink(sink: IntgineProfileSink*): bool {
+    return sink == null || (sink.begin != null && sink.end != null && sink.now != null && sink.ticks_per_second > 0);
+}
+fn intgine_profile_begin(sink: IntgineProfileSink*, marker: IntgineProfileMarker): IntgineProfileScope {
+    if sink == null || sink.begin == null { return default; }
+    var start = sink.now(sink.context);
+    sink.begin(sink.context, marker);
+    return {sink: sink, marker: marker, start: start};
+}
+fn intgine_profile_end(scope: IntgineProfileScope): void {
+    if scope.sink != null && scope.start != 0 {
+        var sink = scope.sink;
+        sink.end(sink.context, scope.marker, sink.now(sink.context) - scope.start);
+    }
+}

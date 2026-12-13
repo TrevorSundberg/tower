@@ -1,0 +1,101 @@
+import tower;
+import angle_units;
+import quaternion_interpolation;
+import ...benchmarks.intgine.crude_port.fixed_trig;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec3;
+import ...benchmarks.intgine.fixed_point.vector_geometry;
+import ...benchmarks.intgine.fixed_point.vector_products;
+
+fn orientation_half_angle(angle: FixedQ32): FixedQ32 {
+    return fixed_q32_divide(angle, fixed_q32_from_int(2));
+}
+
+// Input order is pitch, yaw, roll. Retain the YZX composition and the order of
+// the products, since each fixed multiplication rounds separately.
+fn quaternion_from_euler_radians(pitch: FixedQ32, yaw: FixedQ32, roll: FixedQ32): FixedQuaternion {
+    if pitch.raw < -FixedPiRaw || pitch.raw > FixedPiRaw { trap("pitch outside signed pi", 1); }
+    if yaw.raw < -FixedPiRaw || yaw.raw > FixedPiRaw { trap("yaw outside signed pi", 1); }
+    if roll.raw < -FixedPiRaw || roll.raw > FixedPiRaw { trap("roll outside signed pi", 1); }
+    var hy = orientation_half_angle(yaw);
+    var hr = orientation_half_angle(roll);
+    var hp = orientation_half_angle(pitch);
+    var cy = intgine_cos(hy);
+    var sy = intgine_sin(hy);
+    var cr = intgine_cos(hr);
+    var sr = intgine_sin(hr);
+    var cp = intgine_cos(hp);
+    var sp = intgine_sin(hp);
+    var cycr = fixed_q32_multiply(cy, cr);
+    var sysr = fixed_q32_multiply(sy, sr);
+    var sycr = fixed_q32_multiply(sy, cr);
+    var cysr = fixed_q32_multiply(cy, sr);
+    return quaternion_normalized_or({
+        x: fixed_q32_add(fixed_q32_multiply(cycr, sp), fixed_q32_multiply(sysr, cp)),
+        y: fixed_q32_add(fixed_q32_multiply(sycr, cp), fixed_q32_multiply(cysr, sp)),
+        z: fixed_q32_subtract(fixed_q32_multiply(cysr, cp), fixed_q32_multiply(sycr, sp)),
+        w: fixed_q32_subtract(fixed_q32_multiply(cycr, cp), fixed_q32_multiply(sysr, sp))
+    }, quaternion_identity());
+}
+
+fn quaternion_from_euler_degrees(pitch: FixedQ32, yaw: FixedQ32, roll: FixedQ32): FixedQuaternion {
+    var rotation = quaternion_from_euler_radians(intgine_radians(pitch), intgine_radians(yaw), intgine_radians(roll));
+    return quaternion_normalized_or(rotation, quaternion_identity());
+}
+
+fn quaternion_angle_degrees(a: FixedQuaternion, b: FixedQuaternion): FixedQ32 {
+    var dot = quaternion_dot_wxyz(a, b);
+    if dot.raw < -FixedQ32Unit { dot.raw = -FixedQ32Unit; }
+    if dot.raw > FixedQ32Unit { dot.raw = FixedQ32Unit; }
+    return intgine_degrees(intgine_acos(dot));
+}
+
+fn quaternion_angle_axis_degrees(degrees: FixedQ32, axis: FixedVec3): FixedQuaternion {
+    var half = orientation_half_angle(intgine_radians(degrees));
+    var v = fixed_vec3_scale(vec3_normalized(axis), intgine_sin(half));
+    return {x: v.x, y: v.y, z: v.z, w: intgine_cos(half)};
+}
+
+// The inverse API returns roll, pitch and yaw in degrees, including its singular branch.
+fn quaternion_to_euler_degrees(q: FixedQuaternion): FixedVec3 {
+    var one = fixed_q32_from_int(1);
+    var roll_y = intgine_twice(fixed_q32_add(fixed_q32_multiply(q.w, q.x), fixed_q32_multiply(q.y, q.z)));
+    var roll_x = fixed_q32_subtract(one, intgine_twice(fixed_q32_add(fixed_q32_multiply(q.x, q.x), fixed_q32_multiply(q.y, q.y))));
+    var sine = intgine_twice(fixed_q32_subtract(fixed_q32_multiply(q.w, q.y), fixed_q32_multiply(q.z, q.x)));
+    var pitch: FixedQ32 = default;
+    if sine.raw >= FixedQ32Unit { pitch.raw = FixedHalfPiRaw; }
+    else if sine.raw <= -FixedQ32Unit { pitch.raw = -FixedHalfPiRaw; }
+    else { pitch = intgine_asin(sine); }
+    var yaw_y = intgine_twice(fixed_q32_add(fixed_q32_multiply(q.w, q.z), fixed_q32_multiply(q.x, q.y)));
+    var yaw_x = fixed_q32_subtract(one, intgine_twice(fixed_q32_add(fixed_q32_multiply(q.y, q.y), fixed_q32_multiply(q.z, q.z))));
+    return {x: intgine_degrees(intgine_atan2(roll_y, roll_x)), y: intgine_degrees(pitch),
+        z: intgine_degrees(intgine_atan2(yaw_y, yaw_x))};
+}
+
+fn quaternion_to_direction(q: FixedQuaternion): FixedVec3 {
+    return {x: intgine_twice(fixed_q32_subtract(fixed_q32_multiply(q.x, q.z), fixed_q32_multiply(q.w, q.y))),
+        y: intgine_twice(fixed_q32_add(fixed_q32_multiply(q.y, q.z), fixed_q32_multiply(q.w, q.x))),
+        z: fixed_q32_subtract(fixed_q32_from_int(1), intgine_twice(fixed_q32_add(fixed_q32_multiply(q.x, q.x), fixed_q32_multiply(q.y, q.y))))};
+}
+
+// The point operator doubles each quaternion component before forming products.
+// It accepts an arbitrary point and does not normalize either operand.
+fn quaternion_transform_point(q: FixedQuaternion, point: FixedVec3): FixedVec3 {
+    var one = fixed_q32_from_int(1);
+    var x2 = intgine_twice(q.x);
+    var y2 = intgine_twice(q.y);
+    var z2 = intgine_twice(q.z);
+    var xx = fixed_q32_multiply(q.x, x2);
+    var yy = fixed_q32_multiply(q.y, y2);
+    var zz = fixed_q32_multiply(q.z, z2);
+    var xy = fixed_q32_multiply(q.x, y2);
+    var xz = fixed_q32_multiply(q.x, z2);
+    var yz = fixed_q32_multiply(q.y, z2);
+    var wx = fixed_q32_multiply(q.w, x2);
+    var wy = fixed_q32_multiply(q.w, y2);
+    var wz = fixed_q32_multiply(q.w, z2);
+    var row_x: FixedVec3 = {x: fixed_q32_subtract(one, fixed_q32_add(yy, zz)), y: fixed_q32_subtract(xy, wz), z: fixed_q32_add(xz, wy)};
+    var row_y: FixedVec3 = {x: fixed_q32_add(xy, wz), y: fixed_q32_subtract(one, fixed_q32_add(xx, zz)), z: fixed_q32_subtract(yz, wx)};
+    var row_z: FixedVec3 = {x: fixed_q32_subtract(xz, wy), y: fixed_q32_add(yz, wx), z: fixed_q32_subtract(one, fixed_q32_add(xx, yy))};
+    return {x: fixed_vec3_dot(row_x, point), y: fixed_vec3_dot(row_y, point), z: fixed_vec3_dot(row_z, point)};
+}

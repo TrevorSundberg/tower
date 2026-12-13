@@ -1,0 +1,12 @@
+import tower;
+
+enum SeqLevel: u8 { Debug, Information, Warning, Error, Fatal }
+struct SeqText { data: u8*; length: usize; }
+struct SeqConfig {
+    server_url: SeqText;
+    api_key: SeqText;
+    max_queued_events: usize;
+    collapse_repeats: bool;
+    context: void*;
+    report_problem: function(void, void*, u8*, usize);
+}

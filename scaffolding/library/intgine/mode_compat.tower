@@ -1,0 +1,54 @@
+import tower;
+import core_compat;
+import selection_compat;
+import ..benchmarks.intgine.crude_port.abstractions;
+import ..benchmarks.intgine.crude_port.selection;
+
+// Managed GameModeInfo, MatchFormatInfo, MatchMode, and GameModeSelector names
+// over the deterministic integer protocol implementation.
+var GameModeInfoSelectableCount: i32 = 5;
+var MatchFormatInfoCount: i32 = 6;
+
+fn game_mode_info_at(index: i32): GameMode { return crude_game_mode_at(index); }
+fn game_mode_info_is_selectable(mode: GameMode): bool { return crude_game_mode_is_selectable(mode); }
+fn game_mode_info_require_single(mode: GameMode): bool { return crude_game_mode_is_single(mode); }
+fn game_mode_info_from_id(id: i32): GameMode { return crude_game_mode_from_id(id); }
+fn game_mode_info_to_id(mode: GameMode): i32 { return crude_game_mode_to_id(mode); }
+fn game_mode_info_name(mode: GameMode): u8* { return crude_game_mode_name(mode); }
+
+fn match_format_info_at(index: i32): MatchFormat { return crude_match_format_at(index); }
+fn match_format_info_index(format: MatchFormat): i32 { return crude_match_format_index(format); }
+fn match_format_info_require_single(format: MatchFormat): bool {
+    crude_match_format_index(format); return true;
+}
+fn match_format_info_team_count(format: MatchFormat): i32 { return crude_match_format_teams(format); }
+fn match_format_info_team_size(format: MatchFormat): i32 { return crude_match_format_team_size(format); }
+fn match_format_info_player_count(format: MatchFormat): i32 { return crude_match_format_players(format); }
+fn match_format_info_name(format: MatchFormat): u8* { return crude_match_format_name(format); }
+
+fn match_mode_create(format: MatchFormat, ranked: bool): i32 { return crude_match_mode_create(format, ranked); }
+fn match_mode_get_format(mode: i32): MatchFormat { return crude_match_mode_format(mode); }
+fn match_mode_get_player_count(mode: i32): i32 { return crude_match_mode_player_count(mode); }
+fn match_mode_get_team_count(mode: i32): i32 { return crude_match_mode_team_count(mode); }
+fn match_mode_is_ranked(mode: i32): bool { return crude_match_mode_is_ranked(mode); }
+fn match_mode_resolve_team_index(mode: i32, player: i32, squad: i32): i32 {
+    return crude_match_mode_is_ranked(mode) ? squad : player % crude_match_mode_team_count(mode);
+}
+fn match_mode_to_protocol_name(mode: i32): u8* { return crude_match_mode_protocol_name(mode); }
+fn match_mode_try_parse(name: u8*, mode: i32*): bool { return crude_match_mode_try_parse(name, mode); }
+
+fn game_mode_selector_select(match_mode: i32, level: LevelModes): GameMode {
+    return crude_select_game_mode(match_mode, level);
+}
+fn game_mode_selector_level_supports(mode: GameMode, level: LevelModes): bool {
+    return crude_level_supports_game_mode(mode, level);
+}
+fn game_mode_selector_match_supports(match_mode: i32, mode: GameMode): bool {
+    return crude_match_mode_supports_game_mode(match_mode, mode);
+}
+fn game_mode_selector_level_can_seat(match_mode: i32, level: LevelModes): bool {
+    return crude_level_can_seat_match_mode(match_mode, level);
+}
+fn game_mode_selector_can_play(match_mode: i32, mode: GameMode, level: LevelModes): bool {
+    return crude_mode_can_play_level(match_mode, mode, level);
+}

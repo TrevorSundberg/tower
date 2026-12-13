@@ -1,0 +1,24 @@
+import tower;
+import ..benchmarks.intgine.crude_port.bot_axis;
+import ..benchmarks.intgine.crude_port.bot_controller;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+
+// Managed bot-input names over the existing deterministic ECS bot controller.
+var BotInputAxis: type = CrudeBotInputAxis;
+var BotInputController: type = BotController;
+
+fn bot_input_axis_create(initial: FixedQ32): BotInputAxis { return crude_bot_axis_init(initial); }
+fn bot_input_axis_value(axis: BotInputAxis): FixedQ32 { return crude_bot_axis_value(axis); }
+fn bot_input_axis_velocity(axis: BotInputAxis, fixed_delta: FixedQ32): FixedQ32 {
+    return crude_bot_axis_velocity(axis, fixed_delta);
+}
+fn bot_input_controller_create(seed: i32, responsiveness: FixedQ32, randomness: FixedQ32,
+    minimum: FixedQ32, maximum: FixedQ32): BotInputController {
+    return bot_controller_init(seed, responsiveness, randomness, minimum, maximum);
+}
+fn bot_input_controller_step(controller: BotInputController*, axis: BotInputAxis*, target: FixedQ32): FixedQ32 {
+    return bot_controller_step(controller, axis, target);
+}
+fn bot_input_controller_step_button(controller: BotInputController*, axis: BotInputAxis*, target: FixedQ32): bool {
+    return bot_controller_button(controller, axis, target);
+}

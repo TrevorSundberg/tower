@@ -1,0 +1,151 @@
+import tower;
+import recovery_types;
+import .match_start;
+import .runtime_inputs;
+import ....library.intgine.diagnostics;
+import opcode_match;
+import .inputs;
+import .local_input;
+import .runtime_input_api;
+import .runtime_input_types;
+import ....library.work_pool;
+
+struct LiveMatchRuntime {
+    inputs: MatchInputStream;
+    guest: OpcodeMatch;
+    worker: WorkPool;
+    pending: bool;
+    published: bool;
+    failed: bool;
+}
+
+export fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*): void* {
+    if start == null || module == null { return null; }
+    var live = alloc(LiveMatchRuntime,1);
+    if live == null { return null; }
+    *live = default;
+    if !intgine_input_open_recovery(&live.inputs,start) || !opcode_match_open(&live.guest,&live.inputs,module) {
+        intgine_input_close(&live.inputs); free(live); return null;
+    }
+    return bits(void*,live);
+}
+
+fn live_publish_frame(owner: void*): void {
+    var live = bits(LiveMatchRuntime*,owner);
+    var scope = intgine_profile_begin(&live.inputs.profile,IntgineProfileMarker.RuntimeTick);
+    defer intgine_profile_end(scope);
+    live.published = opcode_match_publish(&live.guest,&live.inputs);
+}
+export fn intgine_runtime_complete_tick(owner: void*): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    if live == null { return false; }
+    if live.pending {
+        if work_pool_receive(&live.worker,true) != owner { trap("scheduled Intgine frame lost its worker",1); }
+        live.pending = false;
+        live.failed = !live.published;
+    }
+    return !live.failed;
+}
+export fn intgine_runtime_close(owner: void*): void {
+    var live = bits(LiveMatchRuntime*,owner);
+    if live == null { return; }
+    intgine_runtime_complete_tick(owner);
+    work_pool_close(&live.worker);
+    opcode_match_close(&live.guest);
+    intgine_input_close(&live.inputs);
+    free(live);
+}
+export fn intgine_runtime_set_profile(owner: void*, sink: IntgineProfileSink*): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    return intgine_runtime_complete_tick(owner) && intgine_input_set_profile(&live.inputs,sink);
+}
+export fn intgine_runtime_set_delay(owner: void*, frames: i32): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    return intgine_runtime_complete_tick(owner) && intgine_input_delay(&live.inputs,frames);
+}
+
+// These setters change only the coordinator's next local input. A scheduled
+// frame uses the completed input bytes already in the wire buffer.
+export fn intgine_runtime_set_shooting(owner: void*, value: bool): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    if live == null || live.failed { return false; }
+    input_set_shooting(&live.inputs.local.value,value);
+    return true;
+}
+export fn intgine_runtime_set_horizontal(owner: void*, value: f32): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    if live == null || live.failed { return false; }
+    local_input_set_horizontal(&live.inputs.local,value);
+    return true;
+}
+export fn intgine_runtime_set_vertical(owner: void*, value: f32): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    if live == null || live.failed { return false; }
+    local_input_set_vertical(&live.inputs.local,value);
+    return true;
+}
+export fn intgine_runtime_set_aim(owner: void*, x: f32, y: f32): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    if live == null || live.failed { return false; }
+    local_input_set_aim(&live.inputs.local,x,y);
+    return true;
+}
+export fn intgine_runtime_set_input_bytes(owner: void*, source: u8*, length: usize): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    return live != null && !live.failed && intgine_input_set_local(&live.inputs,source,length);
+}
+export fn intgine_runtime_copy_input_bytes(owner: void*, destination: u8*, capacity: usize): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    return intgine_runtime_complete_tick(owner) && intgine_input_copy_local(&live.inputs,destination,capacity);
+}
+export fn intgine_runtime_complete_replay(owner: void*): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    if !intgine_runtime_complete_tick(owner) { return false; }
+    intgine_input_flush_authority(&live.inputs);
+    live.failed = !opcode_match_publish(&live.guest,&live.inputs);
+    return !live.failed;
+}
+export fn intgine_runtime_player_input_frame(owner: void*, frame: i32, source: u8*, length: usize, mask: u8): FrameInputWrite {
+    var live = bits(LiveMatchRuntime*,owner);
+    var lanes: PlayerSlots(SimulationInputs);
+    if !intgine_runtime_complete_tick(owner) || source == null || length < sizeof(decltype(lanes)) { return FrameInputWrite.Invalid; }
+    copy(bits(u8*,&lanes),source,sizeof(decltype(lanes)));
+    var written = intgine_input_submit(&live.inputs,frame,&lanes,convert(i32,mask));
+    if written == FrameInputWrite.Changed && frame < live.inputs.next_frame && !intgine_runtime_complete_replay(owner) {
+        return FrameInputWrite.Invalid;
+    }
+    return written;
+}
+export fn intgine_runtime_authoritative_input(owner: void*, frame: i32, lane: i32, source: u8*, length: usize): FrameInputWrite {
+    var live = bits(LiveMatchRuntime*,owner);
+    var value: SimulationInputs;
+    if !intgine_runtime_complete_tick(owner) || source == null || length != sizeof(SimulationInputs) { return FrameInputWrite.Invalid; }
+    copy(bits(u8*,&value),source,length);
+    return intgine_input_authoritative(&live.inputs,frame,lane,&value);
+}
+fn start_live_tick(owner: void*, schedule: bool): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    if !intgine_runtime_complete_tick(owner) { return false; }
+    if schedule && live.worker.count == 0 && !work_pool_open_background(&live.worker,live_publish_frame) { return false; }
+    if !intgine_input_advance(&live.inputs) { live.failed = true; return false; }
+    if schedule {
+        live.pending = work_pool_submit(&live.worker,owner);
+        live.failed = !live.pending;
+    } else {
+        live_publish_frame(owner);
+        live.failed = !live.published;
+    }
+    return !live.failed;
+}
+export fn intgine_runtime_tick(owner: void*): bool { return start_live_tick(owner,false); }
+export fn intgine_runtime_schedule_tick(owner: void*): bool { return start_live_tick(owner,true); }
+export fn intgine_runtime_progress(owner: void*, frame: i32*, authority: i32*, revision: u32*): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    if frame == null || authority == null || revision == null || !intgine_runtime_complete_tick(owner) { return false; }
+    *frame = live.inputs.next_frame; *authority = live.inputs.authority; *revision = live.guest.revision;
+    return true;
+}
+export fn intgine_runtime_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
+    var live = bits(LiveMatchRuntime*,owner);
+    return intgine_runtime_complete_tick(owner) && opcode_match_writes(&live.guest,context,sink);
+}

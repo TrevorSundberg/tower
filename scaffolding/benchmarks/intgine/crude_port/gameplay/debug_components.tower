@@ -1,0 +1,50 @@
+import tower;
+import moving_platform;
+import world_types;
+import .debug_draw;
+import .physics.colliders;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ....library.entity_types;
+import ....library.intgine.simulation_entities;
+
+// Each visitor runs for attached components, including disabled rows. The world
+// may have multiple drawable components on one entity.
+fn draw_gameplay_component(T: type, sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle,
+    owner: Entity*, kind: SwitchableKind(T), sink: DebugDraw(void)*): bool {
+    var component = attached_component(owner, kind);
+    if component == null { return false; }
+    if T == MovingPlatform {
+        draw_moving_platform(bits(MovingPlatform*, component), &sim.entities, &sim.world.transforms, id, sink);
+        return true;
+    }
+    var pose = crude_transform_store_world(&sim.world.transforms, &sim.entities, id);
+    if T == SweptPointShape {
+        debug_draw_line(sink, bits(SweptPointShape*, component).previous, pose.position, DebugColor.DynamicCollider);
+    } else if T == CircleShape {
+        debug_draw_circle(sink, pose.position, bits(CircleShape*, component).radius, DebugColor.DynamicCollider);
+    } else if T == StaticCircleShape {
+        debug_draw_circle(sink, pose.position, bits(StaticCircleShape*, component).radius, DebugColor.StaticCollider);
+    } else if T == RectangleShape {
+        var rectangle = bits(RectangleShape*, component);
+        debug_draw_rectangle(sink, pose.position, {x: rectangle.half_width, y: rectangle.half_height},
+            fixed_q32_add(rectangle.rotation, pose.rotation), DebugColor.DynamicCollider);
+    } else if T == StaticRectangleShape {
+        var rectangle = bits(StaticRectangleShape*, component);
+        debug_draw_rectangle(sink, pose.position, {x: rectangle.half_width, y: rectangle.half_height},
+            fixed_q32_add(rectangle.rotation, pose.rotation), DebugColor.StaticCollider);
+    } else { trap("unsupported debug component", 1); }
+    return true;
+}
+
+fn gameplay_draw_entity(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle, owner: Entity*, sink: DebugDraw(void)*): bool {
+    var world = &sim.world;
+    var drew = draw_gameplay_component(sim, id, owner, world.contacts.pickups.ghosts.points, sink);
+    drew = draw_gameplay_component(sim, id, owner, world.circles.mobile, sink) || drew;
+    drew = draw_gameplay_component(sim, id, owner, world.circles.obstacle, sink) || drew;
+    drew = draw_gameplay_component(sim, id, owner, world.shapes.rectangles, sink) || drew;
+    drew = draw_gameplay_component(sim, id, owner, world.shapes.static_rectangles, sink) || drew;
+    return draw_gameplay_component(sim, id, owner, world.platforms, sink) || drew;
+}

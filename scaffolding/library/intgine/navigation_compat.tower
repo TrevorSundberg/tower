@@ -1,0 +1,38 @@
+import tower;
+import navigation_abi;
+import navigation_bundle;
+import navigation_path;
+import navigation_visibility;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+
+// Managed navigation names over the packed, immutable ECS asset representation.
+// MeshRoot and the Mesh* records are the canonical serialized layout. Aliases
+// keep standalone callers on that layout while bundle/view validation remains
+// centralized in mesh_open and navigation_mesh_at.
+var NavigationMesh: type = MeshRoot;
+var NavigationPolygon: type = MeshPolygon;
+var NavigationLink: type = MeshLink;
+var NavigationOccluder: type = MeshOccluder;
+var NavigationCorner: type = NavCorner;
+var NavigationPath: type = NavPath;
+var NavigationPathStatus: type = NavPathStatus;
+var NavigationView: type = NavigationMeshView;
+
+var NavigationMeshVersion: i32 = MeshVersion;
+var NavigationMaximumRoutingPolygons: i32 = MeshMaximumPolygons;
+var NavigationMaximumOccluders: i32 = MeshMaximumOccluders;
+var NavigationBundleVersion: u32 = NavigationVersion;
+var NavigationBundleVariantCount: usize = NavigationVariantCount;
+
+fn navigation_bundle_build(meshes: NavigationBytes*, count: usize, output: ByteBuffer*): bool {
+    return navigation_build(meshes, count, output);
+}
+fn navigation_bundle_mesh_at(bundle: NavigationBytes, variant: usize, result: NavigationBytes*): bool {
+    return navigation_mesh_at(bundle, variant, result);
+}
+fn navigation_view_open(asset: AssetBytesView, output: NavigationMeshView*): bool {
+    return mesh_open(asset, output);
+}
+fn navigation_query_visible(view: NavigationMeshView*, start: FixedVec2, end: FixedVec2, layers: i32): bool {
+    return nav_visible(view, start, end, layers);
+}

@@ -1,0 +1,8 @@
+import tower;
+import .event_abi;
+import .event_dispatch;
+
+// Observers own their pending effects. Multiple receivers can choose different
+// authority frames while reading the same simulation.
+struct GameplayEventReader { dispatch: EventDispatch; }
+struct GameplayEventSink { context: void*; receive: function(void, void*, EventWire*); }

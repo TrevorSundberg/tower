@@ -1,0 +1,121 @@
+import tower;
+import ....library.intgine.diagnostics;
+import team_scores;
+import collision_layers;
+import hill_occupancy;
+import match_session;
+import projectile;
+import swept_filter;
+import world_types;
+import .abstractions;
+import .physics.circle_system;
+import .physics.colliders;
+import .physics.point_queries;
+import .physics.sweep_world;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.gameplay.ghost_circle_filter;
+import ....library.intgine.simulation_entities;
+import ....library.intgine.physics.sweep_workers;
+import ....library.intgine.physics.collision_world;
+import ....library.vector;
+
+fn initialize_gameplay_rectangle(value: RectangleShape*): void { *value = default_rectangle_shape(); }
+fn initialize_gameplay_static_rectangle(value: StaticRectangleShape*): void { *value = default_static_rectangle(); }
+
+export fn intgine_physics_open(world: GameplayWorld*, lanes: usize): bool {
+    world.shapes = {circles: world.circles,
+        rectangles: register_limited_switchable(RectangleShape, world.store, initialize_gameplay_rectangle, 64, 32),
+        static_rectangles: register_limited_switchable(StaticRectangleShape, world.store, initialize_gameplay_static_rectangle, 500, 500)};
+    world.projectiles = register_projectiles(world.store);
+    return open_sweep_workers(&world.sweep_workers, lanes);
+}
+
+fn disable_gameplay_projectile(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle): void {
+    crude_entity_store_set_enabled_with(&sim.entities, id, false, &sim.world, change_gameplay_membership);
+}
+fn find_gameplay_projectile(world: GameplayWorld*, id: CrudeEntityHandle): Projectile* {
+    return attached_component(simulation_node(&world.nodes, id), world.projectiles);
+}
+fn physical_node(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle): Entity* { return simulation_node(&sim.world.nodes, id); }
+fn circle_gameplay_mask(sim: Simulation(GameplayWorld)*, node: Entity*, shape: CircleShape*): ShapeFilter {
+    var world = &sim.world;
+    var kinds: GhostCircleKinds = {players: world.players, owners: world.contacts.pickups.owners, projectiles: world.projectiles};
+    return gameplay_circle_filter(&sim.entities, *sim_component(node, world.nodes.identity), shape, kinds, sim, physical_node);
+}
+
+struct GameplaySweep { sim: Simulation(GameplayWorld)*; policy: SweepGameplayPolicy; }
+fn prepare_gameplay_sweep(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle, shape: SweptPointShape*, filter: ShapeFilter*): GameplaySweep {
+    var source = sweep_projectile_source(&sim.entities, id, &sim.world, find_gameplay_projectile);
+    var policy = swept_gameplay_policy(shape, source, crude_customizations_friends_block_bullets(sim.start.customizations));
+    *filter = policy.filter;
+    return {sim: sim, policy: policy};
+}
+fn reject_friendly_sweep(sweep: GameplaySweep*, candidate: i32): bool {
+    if !sweep.policy.passes_friends || candidate < 0 { return false; }
+    var sim = sweep.sim;
+    var slot = convert(usize, candidate);
+    if slot >= sim.entities.allocated_slots || !sim.entities.alive[slot] { return false; }
+    var node = physical_node(sim, {index: slot, generation: sim.entities.generations[slot]});
+    return projectile_friendly(&sim.start, sweep.policy.shooter, enabled_component(node, sim.world.contacts.pickups.owners));
+}
+
+export fn intgine_physics_step(sim: Simulation(GameplayWorld)*): bool {
+    return intgine_physics_projectiles(sim) && intgine_physics_collide(sim);
+}
+
+export fn intgine_physics_projectiles(sim: Simulation(GameplayWorld)*): bool {
+    var scope = intgine_profile_begin(&sim.world.profile, IntgineProfileMarker.WorldProjectilesUpdate);
+    defer intgine_profile_end(scope);
+    var world = &sim.world;
+    var points = world.contacts.pickups.ghosts.points;
+    // Expiration swaps the last enabled row into this slot. Visit it first.
+    var remaining = entity_query_enabled_count(world.projectiles.row.entity);
+    while remaining != 0 {
+        --remaining;
+        var cell = entity_query_at(world.projectiles.row.entity, remaining);
+        var row = bits(SwitchableValue(Projectile)*, entity_component_data(cell));
+        var node = entity_component_owner(cell);
+        var id = *sim_component(node, world.nodes.identity);
+        projectile_update(sim, &world.transforms, id, &row.value, enabled_component(node, points), disable_gameplay_projectile);
+    }
+    return true;
+}
+
+export fn intgine_physics_collide(sim: Simulation(GameplayWorld)*): bool {
+    var world = &sim.world;
+    var points = world.contacts.pickups.ghosts.points;
+    world.sweeps.profile = &world.profile;
+    var totals: CollisionStepTotals;
+    return update_collision_world_with_order(&world.sweeps, world.shapes, points, &sim.entities, &world.transforms, sim,
+        circle_gameplay_mask, prepare_gameplay_sweep, reject_friendly_sweep, &totals, sweep_worker_order(&world.sweep_workers));
+}
+
+export fn intgine_physics_score_hill(sim: Simulation(GameplayWorld)*, source: CrudeEntityId*, session: MatchSession*): bool {
+    var world = &sim.world;
+    return match_try_update_hill_scoring(sim, *source, session, world.players.row, world.contacts.pickups.owners,
+        world.contacts.pickups.ghosts.points, world.shapes, &world.transforms, &world.hill_points, sim, circle_gameplay_mask);
+}
+export fn intgine_physics_hill_occupants(sim: Simulation(GameplayWorld)*, out: TeamScores*): bool {
+    if out == null { return false; }
+    *out = default;
+    if sim == null || sim.world.store == null { return false; }
+    var world = &sim.world;
+    if enabled_singleton(world.contacts.pickups.matches) == null { return false; }
+    *out = count_team_hill_occupants(world.players, world.contacts.pickups.owners, world.contacts.pickups.ghosts.points,
+        world.shapes, &sim.entities, &world.transforms, &world.hill_points, sim, circle_gameplay_mask);
+    return true;
+}
+export fn intgine_physics_close(world: GameplayWorld*): void {
+    close_sweep_workers(&world.sweep_workers);
+    dispose_sweep_world(&world.sweeps);
+    vector_dispose(&world.hill_points);
+    release_switchable(&world.projectiles);
+    release_switchable(&world.shapes.rectangles);
+    release_switchable(&world.shapes.static_rectangles);
+}

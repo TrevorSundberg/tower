@@ -46,7 +46,7 @@ fn apply_item_pickup(W: type, C: type, sim: Simulation(W)*, kinds: PickupKinds, 
     var consumed = CrudeEntityInvalidIndex;
     var picked_up = false;
     if !known && (flags & CrudeEntityHealthPickup) != 0 {
-        var health = sim_component(player_node, kinds.health.health);
+        var health = required_health(player_node, kinds.health.health);
         if health.current < health.maximum {
             health_set_current(sim, kinds.health, player_node, convert(i32, health.maximum));
             picked_up = true;

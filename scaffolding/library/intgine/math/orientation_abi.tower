@@ -1,0 +1,72 @@
+import tower;
+import orientation;
+import quaternion_interpolation;
+import rotation_matrix;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec3;
+
+export fn intgine_rotation_from_euler_radians_v1(angles: FixedVec3*, result: FixedQuaternion*): bool {
+    if angles == null || result == null { return false; }
+    *result = quaternion_from_euler_radians(angles.x, angles.y, angles.z);
+    return true;
+}
+
+export fn intgine_rotation_from_euler_degrees_v1(angles: FixedVec3*, result: FixedQuaternion*): bool {
+    if angles == null || result == null { return false; }
+    *result = quaternion_from_euler_degrees(angles.x, angles.y, angles.z);
+    return true;
+}
+
+export fn intgine_rotation_to_euler_degrees_v1(rotation: FixedQuaternion*, result: FixedVec3*): bool {
+    if rotation == null || result == null { return false; }
+    *result = quaternion_to_euler_degrees(*rotation);
+    return true;
+}
+
+export fn intgine_rotation_angle_degrees_v1(a: FixedQuaternion*, b: FixedQuaternion*, result: FixedQ32*): bool {
+    if a == null || b == null || result == null { return false; }
+    *result = quaternion_angle_degrees(*a, *b);
+    return true;
+}
+
+export fn intgine_rotation_from_angle_axis_degrees_v1(degrees_raw: i64, axis: FixedVec3*, result: FixedQuaternion*): bool {
+    if axis == null || result == null { return false; }
+    *result = quaternion_angle_axis_degrees({raw: degrees_raw}, *axis);
+    return true;
+}
+
+export fn intgine_rotation_to_direction_v1(rotation: FixedQuaternion*, result: FixedVec3*): bool {
+    if rotation == null || result == null { return false; }
+    *result = quaternion_to_direction(*rotation);
+    return true;
+}
+
+export fn intgine_rotation_transform_point_v1(rotation: FixedQuaternion*, point: FixedVec3*, result: FixedVec3*): bool {
+    if rotation == null || point == null || result == null { return false; }
+    *result = quaternion_transform_point(*rotation, *point);
+    return true;
+}
+
+export fn intgine_rotation_from_matrix3_v1(matrix: FixedMatrix3*, result: FixedQuaternion*): bool {
+    if matrix == null || result == null { return false; }
+    *result = quaternion_from_matrix(*matrix);
+    return true;
+}
+
+export fn intgine_rotation_from_matrix4_v1(matrix: FixedMatrix4*, result: FixedQuaternion*): bool {
+    if matrix == null || result == null { return false; }
+    *result = quaternion_from_matrix4(matrix);
+    return true;
+}
+
+export fn intgine_rotation_to_matrix3_v1(rotation: FixedQuaternion*, result: FixedMatrix3*): bool {
+    if rotation == null || result == null { return false; }
+    *result = quaternion_to_matrix(*rotation);
+    return true;
+}
+
+export fn intgine_rotation_look_v1(forward: FixedVec3*, upwards: FixedVec3*, result: FixedQuaternion*): bool {
+    if forward == null || result == null { return false; }
+    *result = quaternion_look_rotation(*forward, upwards);
+    return true;
+}

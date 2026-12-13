@@ -1,0 +1,20 @@
+import tower;
+import ...library.intgine.selection_compat;
+import abstractions;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var entry: LevelCatalogEntry = {
+    index: 4,
+    include_in_rotation: true,
+    game_modes: GameMode.CaptureTheFlag,
+    match_formats: MatchFormat.Format2v2,
+    default_game_mode: GameMode.CaptureTheFlag,
+    practice_game_mode: GameMode.DeathMatch,
+};
+var modes = level_catalog_modes(entry);
+require(entry.index == 4 && level_catalog_entry_in_rotation(entry), "level catalog metadata");
+require(modes.filter.game_modes == GameMode.CaptureTheFlag &&
+    modes.filter.match_formats == MatchFormat.Format2v2, "level catalog filter");
+require(level_modes_select_game_mode(crude_match_mode_create(CrudeMatchFormat.Practice, false), modes) ==
+    GameMode.DeathMatch, "level catalog practice mode");

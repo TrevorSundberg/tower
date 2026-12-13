@@ -1,0 +1,17 @@
+import tower;
+import ...library.intgine.customizations_compat;
+import abstractions;
+
+fn require(ok: bool, reason: u8*): void { if !ok { trap(reason, 1); } }
+
+var value: Customizations = default;
+require(!customizations_friendly_fire(value), "customization default");
+value = customizations_set_friendly_fire(value, true);
+require(customizations_friendly_fire(value) && customizations_friends_block_bullets(value), "friendly fire flags");
+value = customizations_set_speed_bonus_percent(value, 20);
+require(customizations_speed_bonus_percent(value) == 20, "speed bonus");
+value = customizations_set_target(value, CrudeGameMode.DeathMatch, 12);
+require(customizations_target(value, CrudeGameMode.DeathMatch) == 12, "mode target");
+require(customizations_target_step(CrudeGameMode.DestroyTheGenerator) == 10 &&
+    customizations_max_target(CrudeGameMode.CaptureTheFlag) == 20, "target metadata");
+require(customizations_is_valid(value), "customization validity");

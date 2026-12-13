@@ -66,9 +66,9 @@ fn try_portal_teleport(W: type, C: type, sim: Simulation(W)*, transforms: CrudeT
     // The move has already happened if the subsequent health write fails.
     var player = resolve(context, actor);
     if !entity_is_ghost(player, kinds.ghosts) {
-        var health_cell = entity_component_get(player, kinds.health.health.entity);
-        if health_cell == null { return TeleportResult.MissingComponent; }
-        var remaining = convert(i32, bits(Health*, entity_component_data(health_cell)).current) - 1;
+        var health = attached_component(player, kinds.health.health);
+        if health == null { return TeleportResult.MissingComponent; }
+        var remaining = convert(i32, health.current) - 1;
         if !health_try_set(sim, kinds.health, player, EventKind.HealthUpdated, remaining) { return TeleportResult.HealthOutOfRange; }
         if remaining <= 0 && !set_hierarchy_ghost(&sim.entities, actor, context, resolve, kinds.ghosts, true) {
             return TeleportResult.InvalidReference;

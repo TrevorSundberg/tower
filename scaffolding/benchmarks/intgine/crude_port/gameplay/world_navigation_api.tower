@@ -1,0 +1,10 @@
+import tower;
+import world_types;
+import .simulation;
+import ....library.bytes_types;
+import ....library.intgine.navigation_source_types;
+import ....library.intgine.navigation_settings;
+
+extern fn intgine_world_navigation_hash(sim: Simulation(GameplayWorld)*, settings: NavigationSettings*, output: NavigationSourceHash*): bool;
+extern fn intgine_world_set_navigation(sim: Simulation(GameplayWorld)*, data: u8*, size: usize): bool;
+extern fn intgine_world_bake_navigation(sim: Simulation(GameplayWorld)*, settings: NavigationSettings*, output: ByteBuffer*): bool;

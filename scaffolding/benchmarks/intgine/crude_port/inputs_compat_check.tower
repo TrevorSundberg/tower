@@ -1,0 +1,22 @@
+import tower;
+import ...library.intgine.inputs_compat;
+import .fixed_point.fixed_q32;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var value: Inputs = default;
+require(sizeof(Inputs) == 7 && alignof(Inputs) == 1, "managed input ABI");
+require(InputFlagsNone == 0 && InputFlagsShooting == 2, "input flags");
+inputs_set_shooting(&value, true);
+require(inputs_is_shooting(value), "shooting property");
+inputs_set_move_horizontal(&value, fixed_q32_from_int(1));
+inputs_set_move_vertical(&value, fixed_q32_from_int(-1));
+var movement_x = inputs_get_move_horizontal(value);
+var movement_y = inputs_get_move_vertical(value);
+require(movement_x.raw == FixedQ32Unit && movement_y.raw == -FixedQ32Unit,
+    "movement quantization");
+var offset: Vector2d = {x: fixed_q32_from_int(2), y: fixed_q32_from_int(-3)};
+inputs_set_aim_offset(&value, offset);
+var world = inputs_get_aim_world_pos(value, {x: fixed_q32_from_int(4), y: fixed_q32_from_int(5)});
+require(world.x.raw == fixed_q32_from_int(6).raw && world.y.raw == fixed_q32_from_int(2).raw,
+    "aim world position");

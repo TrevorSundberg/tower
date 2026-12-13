@@ -1,0 +1,81 @@
+import tower;
+import ....library.intgine.diagnostics;
+import authored_catalog_types;
+import presentation_types;
+import match_session;
+import match_spawn_points;
+import player;
+import player_contacts;
+import projectile;
+import animation_types;
+import bot;
+import .navigation_mesh;
+import animation_runner;
+import moving_platform;
+import .physics.colliders;
+import .physics.point_queries;
+import .physics.sweep_world;
+import ....library.intgine.components;
+import ....library.intgine.physics.sweep_workers;
+import player_motion_stage;
+import .physics.circle_system;
+import .switchable_components;
+import .prefab_rows;
+import .transform_store;
+import ....library.entity_types;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.simulation_entities;
+import ....library.vector;
+import .immutable_asset_types;
+
+// A direct clip borrows its samples. Decoded clips have a clip or library lease.
+struct GameplayClip { key: i64; clip: AnimationClipView; lease: ImmutableAssetId; }
+
+struct GameplayWorld {
+    log: IntgineLogSink;
+    profile: IntgineProfileSink;
+    presentation: PresentationHistory;
+    asset_catalog: AssetCatalog;
+    authoring_depth: usize;
+    store: EntityStore*;
+    nodes: SimulationNodes;
+    transforms: CrudeTransformStore;
+    circles: CircleKinds;
+    contacts: PlayerContactKinds;
+    spawns: SpawnPointKinds;
+    players: SwitchableKind(Player);
+    history: MatchHistory;
+    controller: CrudeEntityHandle;
+    motion: PlayerMotionWorkers;
+    movement: vector(PlayerMotionRow);
+    bots: SwitchableKind(Bot);
+    navigation: NavigationMeshView;
+    immutable_assets: ImmutableAssetStore*;
+    navigation_lease: ImmutableAssetId;
+    enable_schema: ComponentKind(EntityEnableLayout);
+    prefab_schema: ComponentKind(PrefabRowLayout);
+    prefab_references: vector(usize);
+    animated: ComponentKind(AnimatedPayload);
+    transform_kind: SwitchableKind(CrudeTransform);
+    runners: SwitchableKind(AnimationRunner);
+    platforms: SwitchableKind(MovingPlatform);
+    clips: vector(GameplayClip);
+    animation_lease: ImmutableAssetId;
+    animation_library_installed: bool;
+    shapes: PointColliderKinds;
+    projectiles: SwitchableKind(Projectile);
+    sweeps: SweepWorld;
+    sweep_workers: SweepOrderWorkers;
+    hill_points: vector(PointQuery);
+}
+
+fn gameplay_lookup_clip(world: GameplayWorld*, key: i64, out: AnimationClipView*): bool {
+    for (var i: usize = 0; i < world.clips.length; ++i) {
+        if world.clips.data[i].key == key { *out = world.clips.data[i].clip; return true; }
+    }
+    return false;
+}
+
+fn change_gameplay_membership(world: GameplayWorld*, id: CrudeEntityHandle, enabled: bool): void {
+    set_entity_enabled_components(simulation_node(&world.nodes, id), world.enable_schema, enabled);
+}

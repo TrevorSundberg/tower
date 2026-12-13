@@ -1,0 +1,14 @@
+import tower;
+import world_types;
+import world_event_types;
+import world_playback_types;
+import .inputs;
+import .match_start;
+import .runtime_inputs;
+import .simulation;
+
+extern fn intgine_playback_open(owner: GameplayPlayback*, sim: Simulation(GameplayWorld)*, events: GameplayEventReader*): bool;
+extern fn intgine_playback_submit(owner: GameplayPlayback*, frame: i32, inputs: PlayerSlots(SimulationInputs)*,
+    mask: i32, source: FrameInputSource): FrameInputWrite;
+extern fn intgine_playback_tick(owner: GameplayPlayback*): bool;
+extern fn intgine_playback_close(owner: GameplayPlayback*): void;

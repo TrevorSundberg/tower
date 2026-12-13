@@ -1,0 +1,81 @@
+import tower;
+import ..benchmarks.intgine.crude_port.abstractions;
+
+// Managed Customizations is a packed match-start value. Keep one storage and
+// one implementation in the crude ECS layer while exposing the standalone
+// names and constants used by importers.
+var Customizations: type = CrudeCustomizations;
+var Enhancement: type = CrudeEnhancement;
+
+var CustomizationsSpeedBonusStepPercent: i32 = 10;
+var CustomizationsMaxSpeedBonusPercent: i32 = 50;
+var CustomizationsMaxPlayerHealth: i32 = 10;
+var CustomizationsEnhancementOff: i32 = 31;
+var CustomizationsMaxDrawRound: i32 = 50;
+
+fn customizations_is_valid(value: Customizations): bool {
+    return crude_customizations_valid(value);
+}
+fn customizations_friendly_fire(value: Customizations): bool {
+    return crude_customizations_friendly_fire(value);
+}
+fn customizations_set_friendly_fire(value: Customizations, enabled: bool): Customizations {
+    return crude_customizations_set_friendly_fire(value, enabled);
+}
+fn customizations_friends_block_bullets(value: Customizations): bool {
+    return crude_customizations_friends_block_bullets(value);
+}
+fn customizations_set_friends_block_bullets(value: Customizations, block: bool): Customizations {
+    return crude_customizations_set_friends_block_bullets(value, block);
+}
+fn customizations_speed_bonus_percent(value: Customizations): i32 {
+    return crude_customizations_speed_bonus(value);
+}
+fn customizations_set_speed_bonus_percent(value: Customizations, percent: i32): Customizations {
+    return crude_customizations_set_speed_bonus(value, percent);
+}
+fn customizations_player_health(value: Customizations): i32 {
+    return crude_customizations_player_health(value);
+}
+fn customizations_set_player_health(value: Customizations, health: i32): Customizations {
+    return crude_customizations_set_player_health(value, health);
+}
+fn customizations_draw_round(value: Customizations): i32 {
+    return crude_customizations_draw_round(value);
+}
+fn customizations_set_draw_round(value: Customizations, round: i32): Customizations {
+    return crude_customizations_set_draw_round(value, round);
+}
+fn customizations_first_round(value: Customizations, enhancement: Enhancement): i32 {
+    return crude_customizations_first_round(value, enhancement);
+}
+fn customizations_set_first_round(value: Customizations, enhancement: Enhancement, round: i32): Customizations {
+    return crude_customizations_set_first_round(value, enhancement, round);
+}
+fn customizations_target(value: Customizations, mode: CrudeGameMode): i32 {
+    return crude_customizations_target(value, mode);
+}
+fn customizations_set_target(value: Customizations, mode: CrudeGameMode, target: i32): Customizations {
+    return crude_customizations_set_target(value, mode, target);
+}
+fn customizations_clear_targets(value: Customizations): Customizations {
+    return crude_customizations_clear_targets(value);
+}
+fn customizations_has_target(mode: CrudeGameMode): bool {
+    return mode == CrudeGameMode.DeathMatch || mode == CrudeGameMode.CaptureTheFlag ||
+        mode == CrudeGameMode.KingOfTheHill || mode == CrudeGameMode.DestroyTheGenerator;
+}
+fn customizations_target_step(mode: CrudeGameMode): i32 {
+    if mode == CrudeGameMode.KingOfTheHill || mode == CrudeGameMode.DestroyTheGenerator { return 10; }
+    if customizations_has_target(mode) { return 1; }
+    trap("customization mode has no target", 1);
+    return 0;
+}
+fn customizations_max_target(mode: CrudeGameMode): i32 {
+    if mode == CrudeGameMode.DeathMatch { return 30; }
+    if mode == CrudeGameMode.CaptureTheFlag { return 20; }
+    if mode == CrudeGameMode.KingOfTheHill { return 300; }
+    if mode == CrudeGameMode.DestroyTheGenerator { return 500; }
+    trap("customization mode has no target", 1);
+    return 0;
+}

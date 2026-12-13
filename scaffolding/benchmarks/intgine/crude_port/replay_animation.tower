@@ -1,0 +1,62 @@
+import tower;
+import authored_json;
+import replay_manifest;
+import replay_json;
+import gameplay.animation_types;
+import gameplay.world_types;
+import gameplay.world_animation_api;
+import simulation;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+import ...library.libc;
+
+struct ReplayClip { key: i64; encoded: ByteBuffer; needed: bool; }
+fn replay_clip_index(keys: vector(ReplayClip)*, value: i64): usize {
+    for (var i: usize = 0; i < keys.length; ++i) { if keys.data[i].key == value { return i; } }
+    return keys.length;
+}
+fn read_animation_sources(s: ReplayScene*, section: usize, keys: vector(ReplayClip)*): bool {
+    var j = &s.manifest;
+    var table = json_field_folded(j,section,"animations");
+    if table == j.tokens.length { return true; }
+    if json_kind(j,table) != 123 { return false; }
+    for (var i = table+1; i < j.tokens.data[table].next; i = j.tokens.data[i+1].next) {
+        var number: ByteBuffer = default; var data: ByteBuffer = default; var integer: AuthoredJson = default;
+        defer { bytes_dispose(&number); bytes_dispose(&data); vector_dispose(&integer.tokens); }
+        var key: i64;
+        if !replay_string(j,i,&number) || !json_document(&integer,number.data,number.length) ||
+            !json_integer(&integer,0,-9223372036854775807-1,9223372036854775807,&key) || !replay_blob(j,i+1,&data) { return false; }
+        var at = replay_clip_index(keys,key);
+        if at < keys.length {
+            var existing = &keys.data[at].encoded;
+            if bytes_compare(existing.data,existing.length,data.data,data.length) != 0 { return false; }
+        } else {
+            var clip: ReplayClip = {key:key,encoded:data, ..default};
+            if !vector_push(keys,clip) { return false; }
+            data = default;
+        }
+    }
+    return true;
+}
+fn install_replay_clips(s: ReplayScene*, sim: Simulation(GameplayWorld)*): bool {
+    var clips: vector(ReplayClip) = default;
+    defer { for (var i: usize = 0; i < clips.length; ++i) { bytes_dispose(&clips.data[i].encoded); } vector_dispose(&clips); }
+    if !read_animation_sources(s,s.core,&clips) || !read_animation_sources(s,s.level,&clips) { return false; }
+    for (var i: usize = 0; i < s.prefabs.length; ++i) {
+        var n = &s.prefabs.data[i];
+        if !n.included { continue; }
+        for (var k: usize = 0; k < n.clips.length; ++k) {
+            var index = replay_clip_index(&clips,n.clips.data[k]);
+            if index == clips.length { return false; }
+            clips.data[index].needed = true;
+        }
+    }
+    var documents: vector(AnimationSourceDocument) = default;
+    defer vector_dispose(&documents);
+    for (var i: usize = 0; i < clips.length; ++i) {
+        var source = &clips.data[i];
+        if source.needed && !vector_push(&documents,{key:source.key, data:source.encoded.data, length:source.encoded.length}) { return false; }
+    }
+    return documents.length == 0 || intgine_animation_set_sources(sim,documents.data,documents.length);
+}

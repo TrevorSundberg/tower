@@ -1,0 +1,50 @@
+import tower;
+import .entity_types;
+import components;
+import entity_nodes;
+import simulation_entities;
+
+// Each world declares its component copy operations in awake order. The
+// schema can be shared by all instances. The world owns the actual ECS kinds.
+fn PrefabSchema(World: type, count: usize): type {
+    struct Schema { steps: function(void, World*, CrudeEntityStore*, SubtreeCloneMap)[count]; }
+    return Schema;
+}
+
+// The entity store has mapped the entire subtree. Bind every destination
+// before a component can resolve a forward or sibling reference.
+fn clone_prefab_components(World: type, Schema: type, world: World*, entities: CrudeEntityStore*, map: SubtreeCloneMap,
+    schema: Schema*, bind: function(void, World*, CrudeEntityStore*, CrudeEntityHandle)): void {
+    for (var i: usize = 0; i < map.count; ++i) {
+        var slot = convert(usize, map.destination_by_source[map.sources[i]]);
+        if slot >= entities.capacity { trap("invalid prefab destination", 1); }
+        bind(world, entities, {index: slot, generation: entities.generations[slot]});
+    }
+    for (var i: usize = 0; i < countof(schema.steps); ++i) {
+        var clone = schema.steps[i];
+        if clone == null { trap("missing prefab clone operation", 1); }
+        clone(world, entities, map);
+    }
+}
+
+// Copy ordinary value components only when they are attached to the source.
+// The destination owns the new row before remapping or awake can observe it.
+// Kinds with owned resources supply their own copy operation in the schema.
+fn clone_prefab_values(World: type, T: type, world: World*, nodes: SimulationNodes*,
+    entities: CrudeEntityStore*, map: SubtreeCloneMap, kind: ComponentKind(T),
+    finish: function(void, World*, Entity*, T*, SubtreeCloneMap)): void {
+    if kind.entity == null || nodes.identity.entity == null || kind.entity.store != nodes.identity.entity.store ||
+        !kind.entity.registered { trap("prefab component belongs to a different schema", 1); }
+    for (var i: usize = 0; i < map.count; ++i) {
+        var source = convert(usize, map.sources[i]);
+        var from = simulation_node(nodes, {index: source, generation: entities.generations[source]});
+        var original = find_sim_component(from, kind);
+        if original != null {
+            var target = convert(usize, map.destination_by_source[source]);
+            var to = simulation_node(nodes, {index: target, generation: entities.generations[target]});
+            if to == null { trap("missing prefab destination node", 1); }
+            var copy = add_sim_component(to, kind, *original);
+            if finish != null { finish(world, to, copy, map); }
+        }
+    }
+}

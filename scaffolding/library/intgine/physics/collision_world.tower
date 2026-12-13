@@ -1,4 +1,5 @@
 import tower;
+import .diagnostics;
 import ...benchmarks.intgine.crude_port.physics.sweep_world;
 import ...benchmarks.intgine.crude_port.physics.point_queries;
 import ...benchmarks.intgine.crude_port.physics.colliders;
@@ -8,7 +9,7 @@ import ...benchmarks.intgine.crude_port.transform_store;
 import ...benchmarks.intgine.fixed_point.fixed_q32;
 import ...benchmarks.intgine.fixed_point.fixed_vec2;
 import ...benchmarks.intgine.fixed_point.circle_contact;
-import ..entities;
+import ..entity_api;
 import ..entity_types;
 import ..vector;
 import .inline_list;
@@ -103,7 +104,13 @@ fn update_collision_world_with_order(P: type, C: type, world: SweepWorld*, kinds
     reject: function(bool, P*, i32), totals: CollisionStepTotals*, ordering: SweepGroupOrder): bool {
     if points.row.entity == null || kinds.circles.identity.entity == null || points.row.entity.store != kinds.circles.identity.entity.store ||
         !points.row.entity.enabled_prefix || points.row.entity.store.views != 0 || policy == null { return false; }
-    if !prepare_sweep_world_with_order(world, kinds, entities, transforms, context, resolve, true, ordering) { return false; }
+    var update = intgine_profile_begin(world.profile, IntgineProfileMarker.CollisionUpdate);
+    defer intgine_profile_end(update);
+    {
+        var scope = intgine_profile_begin(world.profile, IntgineProfileMarker.CollisionBroadphaseSetup);
+        defer intgine_profile_end(scope);
+        if !prepare_sweep_world_with_order(world, kinds, entities, transforms, context, resolve, true, ordering) { return false; }
+    }
     defer close_sweep_world(world);
     var enabled_points = entity_query_enabled_count(points.row.entity);
     if !vector_reserve(&world.points, enabled_points) { return false; }
@@ -111,16 +118,24 @@ fn update_collision_world_with_order(P: type, C: type, world: SweepWorld*, kinds
         if entity_component_owner(entity_query_at(points.row.entity, i)).stage != null { return false; }
     }
     *totals = default;
-    for (var g: usize = 0; g < countof(world.groups); ++g) {
-        totals.shape_counts[g] = world.views[g].count;
-        if world.views[g].contacts == null { continue; }
-        var receivers = &world.groups[g].receivers;
-        for (var i: usize = 0; i < receivers.length; ++i) { receivers.data[i].contacts.count = 0; }
+    {
+        var scope = intgine_profile_begin(world.profile, IntgineProfileMarker.CollisionClearDynamicContacts);
+        defer intgine_profile_end(scope);
+        for (var g: usize = 0; g < countof(world.groups); ++g) {
+            totals.shape_counts[g] = world.views[g].count;
+            if world.views[g].contacts == null { continue; }
+            var receivers = &world.groups[g].receivers;
+            for (var i: usize = 0; i < receivers.length; ++i) { receivers.data[i].contacts.count = 0; }
+        }
     }
-    if !update_world_swept_points(world, points, kinds.circles.identity, entities, transforms, context, policy, reject, &totals.swept) {
-        trap("swept update lost its prepared collision world", 1);
+    {
+        var scope = intgine_profile_begin(world.profile, IntgineProfileMarker.CollisionBroadphaseQuery);
+        defer intgine_profile_end(scope);
+        if !update_world_swept_points(world, points, kinds.circles.identity, entities, transforms, context, policy, reject, &totals.swept) {
+            trap("swept update lost its prepared collision world", 1);
+        }
+        discrete_circle_groups(world, entities, transforms, totals);
     }
-    discrete_circle_groups(world, entities, transforms, totals);
     return true;
 }
 

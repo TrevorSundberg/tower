@@ -15,7 +15,7 @@ import ..fixed_point.extrema;
 import ..fixed_point.fixed_q32;
 import ..fixed_point.fixed_vec2;
 import ..fixed_point.square_root;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.intgine.navigation_path;
 
 struct BotAimKinds {

@@ -1,0 +1,117 @@
+import tower;
+import abstractions;
+import circle_scene_fixture;
+import entity_store;
+import gameplay.map_components;
+import gameplay.match_spawn_points;
+import gameplay.match_spawn_pose;
+import gameplay.player;
+import gameplay.player_equipment;
+import match_start;
+import simulation;
+import switchable_components;
+import transform_store;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+import ...library.entity_types;
+import ...library.intgine.entity_nodes;
+import ...library.intgine.prefab_components;
+
+struct PlayerPrefabScene { scene: CircleScene; players: SwitchableKind(Player); weapons: SwitchableKind(Weapon); }
+fn prefab_node(world: PlayerPrefabScene*, id: CrudeEntityHandle): Entity* { return simulation_node(&world.scene.sim.world.nodes, id); }
+fn bind_prefab_node(world: PlayerPrefabScene*, entities: CrudeEntityStore*, id: CrudeEntityHandle): void {
+    bind_simulation_node(&world.scene.sim.world.nodes, entities, id);
+}
+fn copy_poses(world: PlayerPrefabScene*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    clone_prefab_transforms(&world.scene.sim.world.transforms, entities, map);
+}
+fn copy_players(world: PlayerPrefabScene*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    clone_prefab_players(&world.scene.sim.world.nodes, entities, map, world.players);
+}
+fn weapon_has_no_projectile(weapon: Weapon*, map: SubtreeCloneMap): void {
+    if weapon.projectile.entity_index != -1 { trap("unexpected projectile in spawn fixture", 1); }
+}
+fn copy_weapons(world: PlayerPrefabScene*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    clone_switchable_subtree(entities, map, world.weapons, world, prefab_node, weapon_has_no_projectile);
+}
+var schema: PrefabSchema(PlayerPrefabScene, 3) = {steps: {copy_poses, copy_players, copy_weapons}};
+fn copy_prefab(world: PlayerPrefabScene*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    clone_prefab_components(world, entities, map, &schema, bind_prefab_node);
+}
+
+var world: PlayerPrefabScene = default;
+open_scene(&world.scene, 32);
+var scene = &world.scene;
+var sim = &scene.sim;
+var entities = &sim.entities;
+var poses = &sim.world.transforms;
+world.players = register_players(scene.store);
+world.weapons = register_weapons(scene.store);
+var map_kinds: SpawnPointKinds = {identity: sim.world.nodes.identity, points: register_map_spawns(scene.store), owners: register_map_owners(scene.store)};
+var origin = add_member(scene, {position: {x: fixed_q32_from_int(10), y: fixed_q32_from_int(20)}, ..default});
+var spawn = add_member(scene, {position: {x: fixed_q32_from_int(2), y: fixed_q32_from_int(-3)}, ..default});
+crude_entity_store_set_parent(entities, spawn.id, origin.id);
+var point = add_switchable(spawn.node, map_kinds.points, default, true);
+point.round_index = PlayerSpawnRound;
+point.player_team_relative_index = 0;
+add_switchable(spawn.node, map_kinds.owners, default, true).team_index = 0;
+var start: MatchStart = default;
+start.match_mode = crude_match_format_first_match_id(CrudeMatchFormat.Format1v1);
+var prefab = add_member(scene, {position: {x: fixed_q32_from_int(-5), ..default}, ..default});
+var hand = add_member(scene, {position: {x: fixed_q32_from_int(3), ..default}, ..default});
+crude_entity_store_set_parent(entities, hand.id, prefab.id);
+var marker = crude_entity_store_create(entities);
+bind_prefab_node(&world, entities, marker);
+crude_entity_store_set_parent(entities, marker, hand.id);
+crude_entity_store_set_default_enabled(entities, hand.id, false);
+var template_player = add_player(prefab.node, world.players, default, false);
+template_player.default_weapon.entity_index = convert(i16, hand.id.index);
+template_player.weapon_before_flag.entity_index = convert(i16, hand.id.index);
+template_player.pickup_indices[0] = 9;
+add_switchable(hand.node, world.weapons, default, false).maximum_ammo = 17;
+var stale: CrudeEntityHandle = default;
+for (var i: i32 = 0; i < 3; ++i) {
+    // The last clone references an entity outside the subtree.
+    if i == 2 { template_player.default_weapon.entity_index = convert(i16, origin.id.index); }
+    var copy = clone_prefab(entities, prefab.id, origin.id, 42 + i, &world, copy_prefab);
+    var child_slot = convert(usize, entities.first_children[copy.index]);
+    var child: CrudeEntityHandle = {index: child_slot, generation: entities.generations[child_slot]};
+    var marker_slot = convert(usize, entities.first_children[child_slot]);
+    var clone_marker: CrudeEntityHandle = {index: marker_slot, generation: entities.generations[marker_slot]};
+    var player = enabled_component(prefab_node(&world, copy), world.players);
+    var weapon = attached_component(prefab_node(&world, child), world.weapons);
+    var wanted = i == 2 ? convert(i16, origin.id.index) : convert(i16, child_slot);
+    if player == null || player.default_weapon.entity_index != wanted || player.current_weapon.entity_index != wanted ||
+        player.weapon_before_flag.entity_index != convert(i16, hand.id.index) || player.pickup_indices[0] != 0 ||
+        weapon == null || weapon.maximum_ammo != 17 || component_is_enabled(prefab_node(&world, child), world.weapons) ||
+        crude_transform_store_enabled(poses, child) || crude_transform_store_has(poses, clone_marker) ||
+        prefab_node(&world, clone_marker) == null { trap("cloned player hierarchy differs", 1); }
+    var team = i == 1 ? 1 : 0;
+    var result = match_place_player_at_spawn(entities, &start, map_kinds, poses, team, 0, copy);
+    if result != (i == 1 ? SpawnLookup.Missing : SpawnLookup.Found) { trap("incorrect spawn lookup", 1); }
+    if i == 2 {
+        entity_component_remove(spawn.node, map_kinds.owners.row.entity);
+        if match_place_player_at_spawn(entities, &start, map_kinds, poses, 0, 0, copy) != SpawnLookup.Invalid {
+            trap("spawn missing its owner was accepted", 1);
+        }
+    }
+    var child_pose = crude_transform_store_world(poses, entities, child);
+    var x = i == 1 ? 3 : 15;
+    var y = i == 1 ? 0 : 17;
+    if child_pose.position.x.raw != fixed_q32_from_int(x).raw || child_pose.position.y.raw != fixed_q32_from_int(y).raw ||
+        crude_transform_store_get_local(poses, prefab.id).position.x.raw != fixed_q32_from_int(-5).raw ||
+        template_player.pickup_indices[0] != 9 { trap("spawn changed the source or lost the child's local pose", 1); }
+    if i != 0 && prefab_node(&world, stale) != null { trap("reused a retired player identity", 1); }
+    simulation_destroy(sim, copy);
+    if prefab_node(&world, copy) != null || prefab_node(&world, child) != null || prefab_node(&world, clone_marker) != null {
+        trap("cloned hierarchy retained an owner", 1);
+    }
+    stale = copy;
+}
+retire_simulation_entities(sim);
+release_switchable(&world.players); release_switchable(&world.weapons);
+release_switchable(&map_kinds.points); release_switchable(&map_kinds.owners);
+close_scene(scene);
+print(1);

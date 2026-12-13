@@ -1,0 +1,172 @@
+import tower;
+import authored_components;
+import presentation_history;
+import authored_visit;
+import animation_runner;
+import bot;
+import health;
+import map_components;
+import match_session;
+import moving_platform;
+import player;
+import player_equipment;
+import portal;
+import projectile;
+import world_types;
+import .authored_json;
+import .physics.colliders;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.simulation_entities;
+import ....library.vector;
+
+fn decode_authored_entity(sim: Simulation(GameplayWorld)*, j: AuthoredJson*, entity: AuthoredEntity*, awake: bool): bool {
+    if json_kind(j, 0) != 123 { return false; }
+    var list = json_field(j, 0, "components");
+    if json_kind(j, list) != 91 { return false; }
+    var valid = true;
+    var item = list + 1;
+    while item < j.tokens.data[list].next {
+        var type_name = json_field(j, item, "type");
+        var index: usize = 0;
+        while index < countof(entity.rows) && !json_named(j, type_name, entity.rows[index].name) { ++index; }
+        if index == countof(entity.rows) || entity.rows[index].present { return false; }
+        var row = &entity.rows[index];
+        row.present = true;
+        entity.order[entity.count++] = index;
+        var field: AuthoredField = {json: j, index: json_field(j, item, "value"), valid: &valid, ..default};
+        row.visit(field, row.payload);
+        if !valid { return false; }
+        if awake {
+            if row.kind == sim.world.players.row.entity { awaken_player(&entity.player); }
+            if row.kind == sim.world.projectiles.row.entity { projectile_refresh_step(&entity.projectile, sim.delta_time); }
+            if row.kind == sim.world.runners.row.entity { awake_animation_runner(&entity.runner, sim.frame); }
+        }
+        item = j.tokens.data[item].next;
+    }
+    return true;
+}
+
+fn room_for_authored_row(row: AuthoredRow*, previous: Entity*, enabled: bool): bool {
+    if row.maximum == 0 && row.enable.maximum_enabled == 0 { return true; }
+    var old: EntityComponent* = null;
+    if previous != null { old = entity_component_get(previous, row.kind); }
+    var count = entity_query_count(row.kind);
+    if row.maximum != 0 && old == null && count >= row.maximum { return false; }
+    if !enabled || row.enable.maximum_enabled == 0 ||
+        (old != null && *bits(bool*, old.data + row.enable.offset)) { return true; }
+    return can_enable_layout(row.kind, row.enable, count);
+}
+
+// Build the replacement on a fresh ECS node. A failed decode, capacity check or
+// allocation leaves the previous entity's rows, provenance and hierarchy intact.
+fn publish_authored_entity(sim: Simulation(GameplayWorld)*, entity: AuthoredEntity*, slot: i32, root: i32,
+    source: i32, parent: i32, default_enabled: bool, enabled: bool, flags: u8): bool {
+    var world = &sim.world;
+    var nodes = &world.nodes;
+    var entities = &sim.entities;
+    var index = convert(usize, slot);
+    var id: CrudeEntityHandle = {index: index, generation: entities.generations[index]};
+    var previous = simulation_node(nodes, id);
+    for (var i: usize = 0; i < entity.count; ++i) {
+        if !room_for_authored_row(&entity.rows[entity.order[i]], previous, enabled) { return false; }
+    }
+    if !reserve_simulation_node_slots(nodes, index + 1, entities.capacity) { return false; }
+    var node = entity_create(world.store);
+    if node == null { return false; }
+    var published = false;
+    defer { if !published { entity_release(node); } }
+    var identity = entity_component_add(node, nodes.identity.entity);
+    if identity == null { return false; }
+    *bits(CrudeEntityHandle*, identity.data) = id;
+    for (var i: usize = 0; i < entity.count; ++i) {
+        var row = &entity.rows[entity.order[i]];
+        var cell = entity_component_add(node, row.kind);
+        if cell == null { return false; }
+        copy(cell.data, row.payload, row.size);
+        if row.enable.offset != 0 {
+            if row.kind.enabled_prefix {
+                if !entity_set_component_enabled(cell, enabled) { return false; }
+            } else { *bits(bool*, cell.data + row.enable.offset) = enabled; }
+        }
+    }
+    ensure_sim_entity(entities, slot, root, source, default_enabled);
+    forget_authored_pose(world, id);
+    crude_entity_store_set_enabled(entities, id, enabled);
+    crude_entity_store_set_flags(entities, id, flags);
+    // Authored children may arrive before the parent slot is populated.
+    if entities.parents[index] != parent {
+        crude_entity_store_unlink(entities, slot);
+        if parent >= 0 { attach_entity_child(entities, slot, parent); }
+    }
+    while nodes.slots.length <= index { nodes.slots.data[nodes.slots.length++] = null; }
+    nodes.slots.data[index] = node;
+    published = true;
+    if previous != null { entity_release(previous); }
+    return true;
+}
+
+enum AuthoredLoadMode: u8 { Entity, Prefab, Scene, Replacement }
+
+fn load_authored_json(sim: Simulation(GameplayWorld)*, slot: i32, root: i32, source: i32, parent: i32,
+    default_enabled: bool, mode: AuthoredLoadMode, bytes: u8*, length: usize): bool {
+    if sim == null || sim.world.store == null || sim.started || sim.world.store.views != 0 ||
+        slot < 0 || convert(usize, slot) >= sim.entities.capacity ||
+        parent < -1 || (parent >= 0 && convert(usize, parent) >= sim.entities.capacity) { return false; }
+    var ancestor = parent;
+    while ancestor >= 0 {
+        if ancestor == slot { return false; }
+        ancestor = sim.entities.parents[ancestor];
+    }
+    if length == 0 && mode != AuthoredLoadMode.Entity {
+        bytes = "{\"components\":[]}";
+        length = 17;
+    }
+    var j: AuthoredJson = default;
+    defer vector_dispose(&j.tokens);
+    if !json_document(&j, bytes, length) { return false; }
+    var valid = true;
+    var root_field: AuthoredField = {json: &j, index: 0, valid: &valid, ..default};
+    var flags: u8 = 0;
+    authored_byte(authored_member(root_field, "flags"), &flags);
+    if !valid || flags >= 64 { return false; }
+    var enabled = true;
+    if mode == AuthoredLoadMode.Entity { authored_bool(authored_member(root_field, "enabled"), &enabled); }
+    else { enabled = mode != AuthoredLoadMode.Prefab && default_enabled && (parent < 0 || sim.entities.enabled[parent]); }
+    var entity: AuthoredEntity = default;
+    authored_schema(&sim.world, &entity);
+    return valid && decode_authored_entity(sim, &j, &entity, mode == AuthoredLoadMode.Scene) &&
+        publish_authored_entity(sim, &entity, slot, root, source, parent, default_enabled, enabled, flags);
+}
+
+export fn intgine_assets_load_entity(sim: Simulation(GameplayWorld)*, slot: i32, bytes: u8*, length: usize): bool {
+    if sim == null || sim.world.authoring_depth == 0 { return false; }
+    return load_authored_json(sim, slot, slot, slot, -1, true, AuthoredLoadMode.Entity, bytes, length);
+}
+export fn intgine_assets_replace_entity(sim: Simulation(GameplayWorld)*, slot: i32, bytes: u8*, length: usize, enabled: bool): bool {
+    if sim == null || sim.started { return false; }
+    ++sim.world.authoring_depth;
+    defer --sim.world.authoring_depth;
+    return load_authored_json(sim, slot, slot, slot, -1, enabled, AuthoredLoadMode.Replacement, bytes, length);
+}
+export fn intgine_assets_register_prefab(sim: Simulation(GameplayWorld)*, name: u8*, slot: i32, bytes: u8*,
+    length: usize, default_enabled: bool, parent: i32, root: i32): bool {
+    if sim == null || name == null || name[0] == 0 { return false; }
+    ++sim.world.authoring_depth;
+    defer --sim.world.authoring_depth;
+    return load_authored_json(sim, slot, root, slot, parent, default_enabled, AuthoredLoadMode.Prefab, bytes, length);
+}
+export fn intgine_assets_register_scene_entity(sim: Simulation(GameplayWorld)*, slot: i32, bytes: u8*,
+    length: usize, enabled: bool, root: i32, source: i32, parent: i32): bool {
+    if sim == null { return false; }
+    ++sim.world.authoring_depth;
+    defer --sim.world.authoring_depth;
+    if !load_authored_json(sim, slot, root, source, parent, enabled, AuthoredLoadMode.Scene, bytes, length) { return false; }
+    capture_spawned_poses(&sim.world);
+    return true;
+}

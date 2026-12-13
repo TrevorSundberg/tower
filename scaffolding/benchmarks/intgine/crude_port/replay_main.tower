@@ -1,0 +1,59 @@
+import tower;
+import match_replay_api;
+import match_replay_types;
+import ...host.memory;
+import ...host.work_linux;
+import ...host.work_dispatch;
+import ...library.entity_types;
+import ...library.platform;
+import ...library.intgine.diagnostics;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...tools.tool_streams_posix;
+
+extern fn getenv(key: u8*): u8*;
+extern fn exit(status: i32): void;
+
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
+    trap("unknown standalone component finalizer", 1);
+}
+fn replay_output(fd: u32, data: u8*, length: usize): bool {
+    while length > 0 {
+        var count = platform_write(fd,data,length);
+        if count <= 0 { return false; }
+        data += convert(usize,count);
+        length -= convert(usize,count);
+    }
+    return true;
+}
+fn replay_log(context: void*, level: IntgineLogType, message: u8*, size: usize): void {
+    replay_output(2,message,size);
+    replay_output(2,"\n",1);
+}
+fn replay_main(): bool {
+    var manifest: ByteBuffer = default;
+    var input: ByteBuffer = default;
+    var json: ByteBuffer = default;
+    var record: MatchReplay = default;
+    var result: MatchReplayResult = default;
+    defer {
+        intgine_replay_result_clear(&result);
+        intgine_replay_clear(&record);
+        bytes_dispose(&json); bytes_dispose(&input); bytes_dispose(&manifest);
+    }
+    var buf: u8[16384];
+    loop {
+        var n = platform_read(0,&buf[0],countof(buf));
+        if n < 0 { return false; }
+        if n == 0 { break; }
+        if !bytes_append(&input,&buf[0],convert(usize,n)) { return false; }
+    }
+    if !intgine_replay_read(input.data,input.length,&record) { return false; }
+    bytes_dispose(&input);
+    var path = getenv("INTGINE_REPLAY_MANIFEST");
+    if path != null && path[0] != 0 { tool_read_file(path,~convert(usize,0),&manifest); }
+    var log: IntgineLogSink = {message:replay_log, ..default};
+    return intgine_replay_run(&record,manifest.data,manifest.length,4,&log,&result) &&
+        intgine_replay_result_write(&result,&json) && bytes_push(&json,10) && replay_output(1,json.data,json.length);
+}
+if !replay_main() { exit(1); }

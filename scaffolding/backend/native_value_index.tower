@@ -1,0 +1,64 @@
+import tower;
+import context;
+import .library.vector;
+
+// Preserve the insertion order used for site IDs and generated literal cases.
+// Buckets store one-based offsets, so reallocating entries does not move a key.
+struct NativeValueIndex {
+    entries: vector(BackendAssociation);
+    buckets: vector(usize);
+}
+
+fn native_index_slot(entries: vector(BackendAssociation)*, buckets: vector(usize)*, key: void*): usize {
+    var word = bits(usize,key);
+    word ^= word >> 16;
+    word *= 2654435761;
+    word ^= word >> 16;
+    var mask = buckets.length-1;
+    var slot = word & mask;
+    loop {
+        var index = buckets.data[slot];
+        if index == 0 || entries.data[index-1].entity == key { return slot; }
+        slot = (slot+1) & mask;
+    }
+}
+
+fn native_index_grow(index: NativeValueIndex*): bool {
+    var count = index.buckets.length;
+    var capacity: usize = count == 0 ? 16 : count*2;
+    if capacity <= count { return false; }
+    var next: vector(usize) = default;
+    if !vector_reserve(&next,capacity) { return false; }
+    next.length = capacity;
+    fill(next.data,0,capacity*sizeof(usize));
+    for (var i: usize = 0; i < index.entries.length; i++) {
+        var slot = native_index_slot(&index.entries,&next,index.entries.data[i].entity);
+        if next.data[slot] == 0 { next.data[slot] = i+1; }
+    }
+    vector_dispose(&index.buckets);
+    index.buckets = next;
+    return true;
+}
+
+fn native_index_add(index: NativeValueIndex*, key: void*, value: void*): bool {
+    var capacity = index.buckets.length;
+    if index.entries.length >= capacity-capacity/4 && !native_index_grow(index) { return false; }
+    var slot = native_index_slot(&index.entries,&index.buckets,key);
+    if !backend_associate(&index.entries,key,value) { return false; }
+    // Some LLVM builders return an existing value. As in backend_find, the
+    // earliest association supplies its site, even after a later alias.
+    if index.buckets.data[slot] == 0 { index.buckets.data[slot] = index.entries.length; }
+    return true;
+}
+
+fn native_index_get(index: NativeValueIndex*, key: void*): void* {
+    if index.buckets.length == 0 { return null; }
+    var found = index.buckets.data[native_index_slot(&index.entries,&index.buckets,key)];
+    if found == 0 { return null; }
+    return index.entries.data[found-1].value;
+}
+
+fn native_index_dispose(index: NativeValueIndex*): void {
+    vector_dispose(&index.entries);
+    vector_dispose(&index.buckets);
+}

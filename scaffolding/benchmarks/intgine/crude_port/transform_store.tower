@@ -9,7 +9,17 @@ import .fixed_point.fixed_vec2;
 struct CrudeTransform { position: FixedVec2; rotation: FixedQ32; }
 
 struct TransformSlot { dense_plus_one: i32; generation: i32; }
+// A simulation binds these operations to its ECS. Isolated transform stores own
+// the sparse slots and dense rows below, including their allocation counters.
+struct TransformRows {
+    context: void*;
+    lookup: function(CrudeTransform*, void*, CrudeEntityHandle, bool);
+    attach: function(void, void*, CrudeEntityHandle, CrudeTransform*);
+    remove: function(void, void*, CrudeEntityHandle);
+    enable: function(void, void*, CrudeEntityHandle, bool);
+}
 struct CrudeTransformStore {
+    rows: TransformRows;
     values: CrudeTransform*;
     entities: i32*;
     slots: TransformSlot*;
@@ -39,13 +49,21 @@ fn transform_next_capacity(current: usize, needed: usize, limit: usize): usize {
 }
 
 fn crude_transform_store_has(value: CrudeTransformStore*, entity: CrudeEntityHandle): bool {
-    if entity.index >= value.slot_capacity { return false; }
-    var slot = &value.slots[entity.index];
-    return slot.dense_plus_one != 0 && slot.generation == entity.generation;
+    return local_transform_row(value, entity, false) != null;
 }
 
 fn crude_transform_store_enabled(value: CrudeTransformStore*, entity: CrudeEntityHandle): bool {
-    return crude_transform_store_has(value, entity) && convert(usize, value.slots[entity.index].dense_plus_one) <= value.count;
+    return local_transform_row(value, entity, true) != null;
+}
+
+fn local_transform_row(value: CrudeTransformStore*, entity: CrudeEntityHandle, enabled_only: bool): CrudeTransform* {
+    if value.rows.lookup != null { return value.rows.lookup(value.rows.context, entity, enabled_only); }
+    if entity.index >= value.slot_capacity { return null; }
+    var slot = &value.slots[entity.index];
+    if slot.dense_plus_one == 0 || slot.generation != entity.generation { return null; }
+    var dense = convert(usize, slot.dense_plus_one - 1);
+    if enabled_only && dense >= value.count { return null; }
+    return &value.values[dense];
 }
 
 fn crude_transform_store_swap(value: CrudeTransformStore*, left: usize, right: usize): void {
@@ -93,6 +111,7 @@ fn grow_transform_store(value: CrudeTransformStore*, index: usize, dense: usize)
 }
 
 fn crude_transform_store_add(value: CrudeTransformStore*, entity: CrudeEntityHandle, transform: CrudeTransform): void {
+    if value.rows.attach != null { value.rows.attach(value.rows.context, entity, &transform); return; }
     var index = entity.index;
     var dense = value.count_including_disabled;
     if index >= value.slot_capacity || dense == value.dense_capacity {
@@ -109,6 +128,7 @@ fn crude_transform_store_add(value: CrudeTransformStore*, entity: CrudeEntityHan
 }
 
 fn crude_transform_store_remove(value: CrudeTransformStore*, entity: CrudeEntityHandle): void {
+    if value.rows.remove != null { value.rows.remove(value.rows.context, entity); return; }
     if !crude_transform_store_has(value, entity) { return; }
     var dense = convert(usize, value.slots[entity.index].dense_plus_one - 1);
     if dense < value.count {
@@ -122,6 +142,7 @@ fn crude_transform_store_remove(value: CrudeTransformStore*, entity: CrudeEntity
 }
 
 fn crude_transform_store_set_enabled(value: CrudeTransformStore*, entity: CrudeEntityHandle, enabled: bool): void {
+    if value.rows.enable != null { value.rows.enable(value.rows.context, entity, enabled); return; }
     if !crude_transform_store_has(value, entity) { return; }
     var dense = convert(usize, value.slots[entity.index].dense_plus_one - 1);
     if (dense < value.count) == enabled { return; }
@@ -135,13 +156,30 @@ fn crude_transform_store_set_enabled(value: CrudeTransformStore*, entity: CrudeE
 }
 
 fn crude_transform_store_get_local(value: CrudeTransformStore*, entity: CrudeEntityHandle): CrudeTransform {
-    if !crude_transform_store_has(value, entity) { trap("entity has no transform", 1); }
-    return value.values[convert(usize, value.slots[entity.index].dense_plus_one - 1)];
+    var row = local_transform_row(value, entity, false);
+    if row == null { trap("entity has no transform", 1); }
+    return *row;
+}
+
+// The entity clone has already rebuilt the parent links. Copy the authored
+// local pose so descendants inherit their new parent exactly once.
+fn clone_prefab_transforms(value: CrudeTransformStore*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    for (var i: usize = 0; i < map.count; ++i) {
+        var source = convert(usize, map.sources[i]);
+        var from: CrudeEntityHandle = {index: source, generation: entities.generations[source]};
+        if !crude_transform_store_has(value, from) { continue; }
+        var target = convert(usize, map.destination_by_source[source]);
+        var to: CrudeEntityHandle = {index: target, generation: entities.generations[target]};
+        var pose = crude_transform_store_get_local(value, from);
+        crude_transform_store_add(value, to, pose);
+        crude_transform_store_set_enabled(value, to, entities.enabled[target]);
+    }
 }
 
 fn crude_transform_store_set_local(value: CrudeTransformStore*, entity: CrudeEntityHandle, transform: CrudeTransform): void {
-    if !crude_transform_store_has(value, entity) { trap("entity has no transform", 1); }
-    value.values[convert(usize, value.slots[entity.index].dense_plus_one - 1)] = transform;
+    var row = local_transform_row(value, entity, false);
+    if row == null { trap("entity has no transform", 1); }
+    *row = transform;
 }
 
 fn crude_transform_rotate(position: FixedVec2, rotation: FixedQ32): FixedVec2 {

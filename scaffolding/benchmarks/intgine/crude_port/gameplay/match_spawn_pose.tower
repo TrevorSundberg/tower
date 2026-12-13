@@ -17,3 +17,12 @@ fn match_player_spawn_pose(entities: CrudeEntityStore*, start: MatchStart*, kind
     *pose = crude_transform_store_world(transforms, entities, point);
     return SpawnLookup.Found;
 }
+
+fn match_place_player_at_spawn(entities: CrudeEntityStore*, start: MatchStart*, kinds: SpawnPointKinds,
+    transforms: CrudeTransformStore*, team: i32, relative: i32, player: CrudeEntityHandle): SpawnLookup {
+    if !crude_entity_store_is_valid(entities, player) || !crude_transform_store_has(transforms, player) { return SpawnLookup.Invalid; }
+    var pose: CrudeTransform;
+    var result = match_player_spawn_pose(entities, start, kinds, transforms, team, relative, &pose);
+    if result != SpawnLookup.Invalid { crude_transform_store_set_world(transforms, entities, player, pose); }
+    return result;
+}

@@ -1,0 +1,95 @@
+// Link this entry against the standalone archive. A disabled prefab contains
+// one of each gameplay component and references a child declared later.
+import tower;
+import gameplay.world_api;
+import gameplay.world_assets_api;
+import gameplay.world_reflection_api;
+import gameplay.world_roster_api;
+import gameplay.world_scene;
+import gameplay.world_types;
+import simulation;
+import switchable_components;
+import transform_store;
+import ...host.memory;
+import ...host.work_linux;
+import ...host.work_dispatch;
+import ...library.entity_api;
+import ...library.entity_types;
+import ...library.intgine.entity_nodes;
+import ...library.intgine.simulation_entities;
+
+extern fn strlen(text: u8*): usize;
+
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
+    trap("unexpected prefab finalizer", 1);
+}
+
+fn standalone_scene(): void {
+    var sim: Simulation(GameplayWorld) = default;
+    if !intgine_world_open(&sim, 16, 2) { trap("cannot open standalone scene", 1); }
+    defer intgine_world_close(&sim);
+    // Advance a scene with no match controller. The standalone caller owns
+    // the frame even when a component expires and leaves the enabled prefix.
+    var moving = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"SweptPointCollider\"},{\"type\":\"Projectile\",\"value\":{\"Direction\":{\"x\":{\"m_rawValue\":4294967296}}}}]}";
+    var expired = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Projectile\",\"value\":{\"IsPendingDestroy\":1}}]}";
+    if !intgine_assets_register_scene_entity(&sim, 10, expired, strlen(expired), true, 10, 10, -1) ||
+        !intgine_assets_register_scene_entity(&sim, 11, moving, strlen(moving), true, 11, 11, -1) {
+        trap("cannot register standalone scene", 1);
+    }
+    sim.frame = 1;
+    if !intgine_world_update(&sim) { trap("cannot update standalone scene", 1); }
+    var pose = crude_transform_store_get_local(&sim.world.transforms, gameplay_scene_handle(&sim, 11));
+    if sim.frame != 1 || sim.entities.alive[10] || pose.position.x.raw != sim.delta_time.raw {
+        trap("standalone update lost movement, retirement or frame ownership", 1);
+    }
+}
+
+fn prefab_scene(): void {
+    var sim: Simulation(GameplayWorld) = default;
+    if !intgine_world_open(&sim, 16, 2) { trap("cannot open prefab scene", 1); }
+    defer intgine_world_close(&sim);
+    var root = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Owner\"},{\"type\":\"SpawnPoint\"},{\"type\":\"Player\",\"value\":{\"DefaultWeaponPrefab\":1}},{\"type\":\"Bot\"},{\"type\":\"Weapon\"},{\"type\":\"Projectile\",\"value\":{\"Direction\":{\"x\":{\"m_rawValue\":4294967296}}}},{\"type\":\"SweptPointCollider\"},{\"type\":\"CircleCollider\"},{\"type\":\"CircleColliderStatic\"},{\"type\":\"RectangleCollider\"},{\"type\":\"RectangleColliderStatic\"},{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":0,\"SpawnPointPrefab\":1,\"Parameters\":{\"SuddenDeath\":{\"MachineGun\":{\"Prefab\":1},\"Shotgun\":{\"Prefab\":7}}}}},{\"type\":\"Health\",\"value\":{\"Current\":5,\"Max\":8}},{\"type\":\"Portal\"},{\"type\":\"AnimationRunner\"},{\"type\":\"MovingPlatform\"}]}";
+    var child = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Weapon\",\"value\":{\"ProjectilePrefab\":0}}]}";
+    if !intgine_assets_register_prefab(&sim, "Root", 0, root, strlen(root), true, -1, 0) ||
+        !intgine_assets_register_prefab(&sim, "Child", 1, child, strlen(child), true, 0, 0) {
+        trap("cannot register prefab hierarchy", 1);
+    }
+    var source = gameplay_scene_handle(&sim, 0);
+    var creator: CrudeEntityHandle = default;
+    var clone: CrudeEntityHandle;
+    if !intgine_gameplay_clone(&sim, &source, &creator, &clone) { trap("cannot clone prefab", 1); }
+    var world = &sim.world;
+    var node = simulation_node(&world.nodes, clone);
+    var slot = convert(i32, clone.index);
+    var count = intgine_reflection_component_count(&sim);
+    if count != 17 || entity_query_count(world.enable_schema.entity) != convert(usize, count) {
+        trap("incomplete gameplay schema", 1);
+    }
+    for (var i: i32 = 0; i < count; ++i) {
+        if !intgine_reflection_has_component(&sim, slot, i) { trap("missing cloned component", 1); }
+    }
+    var nested = sim.entities.first_children[slot];
+    var session = enabled_component(node, world.contacts.pickups.matches);
+    var player = enabled_component(node, world.players);
+    var shot = enabled_component(node, world.projectiles);
+    if nested < 0 || session == null || player == null || shot == null ||
+        session.player_prefab.entity_index != slot || session.spawn_prefab.entity_index != nested ||
+        session.settings.sudden.machine_gun.prefab.entity_index != nested ||
+        session.settings.sudden.shotgun.prefab.entity_index != 7 ||
+        player.current_weapon.entity_index != nested || shot.step.x.raw != sim.delta_time.raw {
+        trap("prefab remap or awake failed", 1);
+    }
+    var other = simulation_node(&world.nodes, gameplay_scene_handle(&sim, nested));
+    var weapon = enabled_component(other, world.contacts.pickups.weapons);
+    if weapon == null || weapon.projectile.entity_index != slot { trap("child reference was not remapped", 1); }
+    crude_entity_store_set_enabled_with(&sim.entities, clone, false, world, change_gameplay_membership);
+    if enabled_component(node, world.bots) != null || enabled_component(node, world.contacts.pickups.matches) != null ||
+        enabled_component(node, world.contacts.pickups.health.health) != null { trap("clone remained enabled", 1); }
+    crude_entity_store_set_enabled_with(&sim.entities, clone, true, world, change_gameplay_membership);
+    var health = enabled_component(node, world.contacts.pickups.health.health);
+    if health == null || health.current != 5 || enabled_component(node, world.bots) == null ||
+        enabled_component(node, world.contacts.pickups.matches) == null { trap("clone lost its rows", 1); }
+}
+
+standalone_scene();
+prefab_scene();

@@ -1,0 +1,240 @@
+import tower;
+import ...library.vector;
+
+// A flat index over a borrowed UTF-8 document. The next index after each value
+// skips its complete subtree; lookup and typed readers never own source bytes.
+struct AuthoredToken { start: usize; end: usize; next: usize; }
+struct AuthoredJson { bytes: u8*; length: usize; cursor: usize; tokens: vector(AuthoredToken); relaxed: bool; }
+
+fn json_peek(j: AuthoredJson*): u8 {
+    return j.cursor < j.length ? j.bytes[j.cursor] : convert(u8, 0);
+}
+fn json_space(j: AuthoredJson*): void {
+    while j.cursor < j.length {
+        var c = json_peek(j);
+        if c == 32 || c == 9 || c == 10 || c == 13 { ++j.cursor; continue; }
+        if !j.relaxed || c != 47 || j.length - j.cursor < 2 { break; }
+        var next = j.bytes[j.cursor+1];
+        if next == 47 {
+            j.cursor += 2;
+            while j.cursor < j.length && json_peek(j) != 10 && json_peek(j) != 13 { ++j.cursor; }
+        } else if next == 42 {
+            var pos = j.cursor + 2;
+            while pos+1 < j.length && (j.bytes[pos] != 42 || j.bytes[pos+1] != 47) { ++pos; }
+            if pos+1 >= j.length { break; }
+            j.cursor = pos+2;
+        } else { break; }
+    }
+}
+fn json_take(j: AuthoredJson*, c: u8): bool {
+    if j.cursor >= j.length || json_peek(j) != c { return false; }
+    ++j.cursor;
+    return true;
+}
+fn json_hex(c: u8): i32 {
+    if c >= 48 && c <= 57 { return convert(i32, c) - 48; }
+    if c >= 65 && c <= 70 { return convert(i32, c) - 55; }
+    if c >= 97 && c <= 102 { return convert(i32, c) - 87; }
+    return -1;
+}
+fn json_char(j: AuthoredJson*, pos: usize*): i32 {
+    if *pos >= j.length { return -1; }
+    var c = j.bytes[*pos];
+    *pos = *pos + 1;
+    if c < 32 || c == 34 { return -1; }
+    if c != 92 { return convert(i32, c); }
+    if *pos == j.length { return -1; }
+    var e = j.bytes[*pos];
+    *pos = *pos + 1;
+    if e == 34 || e == 92 || e == 47 { return convert(i32, e); }
+    if e == 98 { return 8; }
+    if e == 102 { return 12; }
+    if e == 110 { return 10; }
+    if e == 114 { return 13; }
+    if e == 116 { return 9; }
+    if e != 117 || j.length - *pos < 4 { return -1; }
+    var code: i32 = 0;
+    for (var n: usize = 0; n < 4; ++n) {
+        var digit = json_hex(j.bytes[*pos + n]);
+        if digit < 0 { return -1; }
+        code = code * 16 + digit;
+    }
+    *pos = *pos + 4;
+    return code;
+}
+fn json_string(j: AuthoredJson*): bool {
+    if !json_take(j, 34) { return false; }
+    while j.cursor < j.length && json_peek(j) != 34 {
+        if json_char(j, &j.cursor) < 0 { return false; }
+    }
+    return json_take(j, 34);
+}
+fn json_digits(j: AuthoredJson*): bool {
+    var start = j.cursor;
+    while json_peek(j) >= 48 && json_peek(j) <= 57 { ++j.cursor; }
+    return j.cursor != start;
+}
+fn json_number(j: AuthoredJson*): bool {
+    json_take(j, 45);
+    if !json_take(j, 48) && !json_digits(j) { return false; }
+    if json_take(j, 46) && !json_digits(j) { return false; }
+    if json_take(j, 101) || json_take(j, 69) {
+        if !json_take(j, 45) { json_take(j, 43); }
+        return json_digits(j);
+    }
+    return true;
+}
+fn json_literal(j: AuthoredJson*, word: u8*): bool {
+    for (var i: usize = 0; word[i] != 0; ++i) { if !json_take(j, word[i]) { return false; } }
+    return true;
+}
+fn json_begin_token(j: AuthoredJson*): bool {
+    if !vector_reserve(&j.tokens, j.tokens.length + 1) { return false; }
+    j.tokens.data[j.tokens.length].start = j.cursor;
+    ++j.tokens.length;
+    return true;
+}
+
+fn json_finish_token(j: AuthoredJson*, index: usize): void {
+    j.tokens.data[index].end = j.cursor;
+    j.tokens.data[index].next = j.tokens.length;
+}
+
+fn json_value(j: AuthoredJson*, depth: usize): bool {
+    var parents: usize[64];
+    var open: usize = 0;
+    json_space(j);
+    if depth > countof(parents) { return false; }
+    loop {
+        if j.cursor == j.length { return false; }
+        if open != 0 && j.bytes[j.tokens.data[parents[open-1]].start] == 123 {
+            var key = j.tokens.length;
+            if json_peek(j) != 34 || !json_begin_token(j) || !json_string(j) { return false; }
+            json_finish_token(j,key);
+            json_space(j);
+            if !json_take(j,58) { return false; }
+            json_space(j);
+            if j.cursor == j.length { return false; }
+        }
+        var index = j.tokens.length;
+        if !json_begin_token(j) { return false; }
+        var c = json_peek(j);
+        if c == 123 || c == 91 {
+            ++j.cursor;
+            json_space(j);
+            if !json_take(j,c == 123 ? 125 : 93) {
+                // A container at maximum depth may still be empty.
+                if open == countof(parents)-depth { return false; }
+                parents[open++] = index;
+                continue;
+            }
+        } else if c == 34 { if !json_string(j) { return false; } }
+        else if c == 110 { if !json_literal(j,"null") { return false; } }
+        else if c == 116 { if !json_literal(j,"true") { return false; } }
+        else if c == 102 { if !json_literal(j,"false") { return false; } }
+        else if !json_number(j) { return false; }
+        loop {
+            json_finish_token(j,index);
+            if open == 0 { return true; }
+            index = parents[open-1];
+            var closing: u8 = j.bytes[j.tokens.data[index].start] == 123 ? 125 : 93;
+            json_space(j);
+            if !json_take(j,closing) {
+                if !json_take(j,44) { return false; }
+                json_space(j);
+                if !j.relaxed || !json_take(j,closing) { break; }
+            }
+            --open;
+        }
+    }
+}
+fn json_document(j: AuthoredJson*, data: u8*, length: usize): bool {
+    j.bytes = data;
+    j.length = length;
+    j.cursor = 0;
+    j.tokens.length = 0;
+    if data == null || !json_value(j, 0) { return false; }
+    json_space(j);
+    return j.cursor == length;
+}
+fn json_kind(j: AuthoredJson*, index: usize): u8 {
+    return index >= j.tokens.length ? convert(u8, 0) : j.bytes[j.tokens.data[index].start];
+}
+// Component and field names in the authored schema are ASCII.
+fn json_named(j: AuthoredJson*, index: usize, name: u8*): bool {
+    if json_kind(j, index) != 34 { return false; }
+    var pos = j.tokens.data[index].start + 1;
+    var stop = j.tokens.data[index].end - 1;
+    var n: usize = 0;
+    while pos < stop {
+        if name[n] == 0 || json_char(j, &pos) != convert(i32, name[n]) { return false; }
+        ++n;
+    }
+    return name[n] == 0;
+}
+fn json_field(j: AuthoredJson*, object: usize, name: u8*): usize {
+    var found = j.tokens.length;
+    if json_kind(j, object) == 123 {
+        var i = object + 1;
+        while i < j.tokens.data[object].next {
+            if json_named(j, i, name) { found = i + 1; }
+            i = j.tokens.data[i + 1].next;
+        }
+    }
+    return found;
+}
+fn json_integer(j: AuthoredJson*, index: usize, low: i64, high: i64, out: i64*): bool {
+    if index >= j.tokens.length { return false; }
+    var span = j.tokens.data[index];
+    var pos = span.start;
+    var negative = j.bytes[pos] == 45;
+    if negative { ++pos; }
+    // Accumulate below zero so the signed minimum is representable.
+    var limit: i64 = negative ? low : -high;
+    var value: i64 = 0;
+    while pos < span.end {
+        var digit = convert(i64, j.bytes[pos]) - 48;
+        if digit < 0 || digit > 9 || value < limit / 10 { return false; }
+        value = value * 10;
+        if value < limit + digit { return false; }
+        value = value - digit;
+        ++pos;
+    }
+    *out = negative ? value : -value;
+    return *out >= low && *out <= high;
+}
+
+fn json_field_folded(j: AuthoredJson*, object: usize, name: u8*): usize {
+    var found = j.tokens.length;
+    if json_kind(j,object) != 123 { return found; }
+    for (var i = object+1; i < j.tokens.data[object].next; i = j.tokens.data[i+1].next) {
+        var pos = j.tokens.data[i].start+1;
+        var stop = j.tokens.data[i].end-1;
+        var k: usize = 0;
+        while pos < stop && name[k] != 0 {
+            var cp = json_char(j,&pos);
+            var letter = convert(i32,name[k]);
+            if cp >= 65 && cp <= 90 { cp += 32; }
+            if letter >= 65 && letter <= 90 { letter += 32; }
+            if cp != letter { break; }
+            ++k;
+        }
+        if pos == stop && name[k] == 0 { found = i+1; }
+    }
+    return found;
+}
+fn json_i32_default(j: AuthoredJson*, object: usize, key: u8*, fallback: i32, out: i32*): bool {
+    var field = json_field_folded(j,object,key);
+    if field == j.tokens.length { *out = fallback; return true; }
+    var n: i64;
+    if !json_integer(j,field,-2147483648,2147483647,&n) { return false; }
+    *out = convert(i32,n);
+    return true;
+}
+fn json_bool_default(j: AuthoredJson*, object: usize, key: u8*, fallback: bool, out: bool*): bool {
+    var field = json_field_folded(j,object,key);
+    if field == j.tokens.length { *out = fallback; return true; }
+    var tag = json_kind(j,field);
+    if tag != 116 && tag != 102 { return false; }
+    *out = tag == 116; return true;
+}

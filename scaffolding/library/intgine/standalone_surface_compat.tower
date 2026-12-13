@@ -1,0 +1,47 @@
+import tower;
+import core_compat;
+import ..benchmarks.intgine.crude_port.allocator;
+import ..benchmarks.intgine.crude_port.component_metadata;
+import ..benchmarks.intgine.crude_port.physics.colliders;
+import ..benchmarks.intgine.crude_port.gameplay.collision_layers;
+import ..benchmarks.intgine.crude_port.gameplay.ghost_state;
+import ..benchmarks.intgine.crude_port.gameplay.match_parameters;
+
+// Pure standalone records and constants whose ECS implementations already live
+// in the crude gameplay modules.
+var FixedAllocator: type = CrudeFixedAllocator;
+var ComponentMetadata: type = CrudeComponentMetadata;
+var ComponentOperation: type = CrudeComponentOperation;
+var ColliderContactType: type = ShapeKind;
+var ContactBuffer: type = SweptContact;
+var SuddenDeathBonus: type = TierBonus;
+var SuddenDeathWeapon: type = TierWeapon;
+var SuddenDeathAmmoTiers: type = TierAmmo;
+var SuddenDeathModifiers: type = SuddenModifiers;
+
+var WeaponTypeStartingGun: i32 = 1;
+var ReplayLimitsMaxInputBytes: i64 = 512 * 1024 * 1024;
+var SimulationLimitsFixedFramesPerSecond: i32 = 45;
+var SimulationLimitsTeamMatchTeams: i32 = 2;
+var SimulationLimitsMaxPlayersPerTeam: i32 = 4;
+var SimulationLimitsMaxTeamsPerMap: i32 = 3;
+var SimulationLimitsMaxPlayers: i32 = 8;
+var SimulationLimitsMaxRounds: i32 = 30;
+var SimulationLimitsInputByteCount: i32 = 7;
+var SimulationVersionCurrent: i32 = 5;
+
+fn collision_layers_player_layer(player: i32, ghost: bool): i32 {
+    return player_layer(player, ghost);
+}
+fn collision_layers_projectile_layer(player: i32, ghost: bool): i32 {
+    return projectile_layer(player, ghost);
+}
+fn collision_layers_projectile_collides_with(ghost: bool): i32 {
+    return projectile_collides_with(ghost);
+}
+fn collision_layers_generator_collides_with(): i32 {
+    return GenericLayer | AllPlayers | AllProjectiles;
+}
+fn component_capacity_default(): usize { return 64; }
+fn component_enabled_capacity_default(): usize { return 64; }
+fn ghost_state_flag(flags: i32, ghost: bool): i32 { return update_ghost_flag(flags, ghost); }

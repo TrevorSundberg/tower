@@ -1,0 +1,12 @@
+import tower;
+
+// Values from Intgine.Core.Constants.cs. The names are prefixed for the
+// library namespace while preserving the managed widths and sentinel.
+var IntgineMaxEntities: i16 = 1984;
+var IntgineMaxEvents: i32 = 2048;
+var IntgineMaxEntityBitWords: i32 = (1984 + 63) / 64;
+var IntgineEntityFlagBitsPerEntity: i32 = 8;
+var IntgineMaxEntityFlagWords: i32 = (1984 * 8 + 63) / 64;
+var IntgineDefaultComponentCapacity: i32 = 64;
+var IntgineMaxComponentsOfOneType: i16 = 1984;
+var IntgineInvalidIndex: i32 = -1;

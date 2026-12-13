@@ -19,7 +19,42 @@ fn compiled_phi_input(step: CompiledEntryStep*, predecessor: usize): u32 {
 }
 
 // ABI between the post-optimization LLVM pass and a retained native session.
-enum NativeOpcode: u64 { Scalar, Load, Store, Branch, Return, Read, Write, Print, Select, Phi, Allocate, Reallocate, Free, Move, Conditional, JoinPhi, Fill, Abort, DeferredStore, DeferredBranch, IndirectCall, DeferredLoad, DeferredScalar, DeferredWrite, Trap, DeferredPrint, DeferredFill, DeferredCheck, DeferredSelect, IncomingPhi, StackBegin, StackEnd }
+enum NativeOpcode: u64 { Scalar, Load, Store, Branch, Return, Read, Write, Print, Select, Phi, Allocate, Reallocate, Free, Move, Conditional, JoinPhi, Fill, Abort, DeferredStore, DeferredBranch, IndirectCall, DeferredLoad, DeferredScalar, DeferredWrite, Trap, DeferredPrint, DeferredFill, DeferredCheck, DeferredSelect, IncomingPhi, StackBegin, StackEnd, GateOpen, GateEnter, GateLeave, GateClose, ThreadCapacity, SignalOpen, SignalPost, SignalWait, SignalTry, SignalClose, ThreadJoin, WorkerTarget, WorkerArgument, ThreadStart }
+
+// Native gate handles are opaque to the guest. The recording host calls the
+// same four functions that an ordinary application links from its platform.
+struct NativeGateProvider {
+    open: function(void*);
+    enter: function(void, void*);
+    leave: function(void, void*);
+    close: function(void, void*);
+}
+
+fn native_is_gate(kind: NativeOpcode): bool {
+    return kind == NativeOpcode.GateOpen || kind == NativeOpcode.GateEnter ||
+        kind == NativeOpcode.GateLeave || kind == NativeOpcode.GateClose;
+}
+
+// A worker starts in the same recorded module as its coordinator. The
+// recording host supplies a lane context to record and owns the join handle.
+struct NativeWorkerProvider {
+    start: function(void*, void*, function(void*, void*));
+    join: function(void, void*);
+    record: function(void, void*);
+}
+
+struct NativeSignalProvider {
+    open: function(void*);
+    post: function(void, void*);
+    wait: function(void, void*);
+    try_wait: function(bool, void*);
+    close: function(void, void*);
+}
+
+fn native_is_signal(kind: NativeOpcode): bool {
+    return kind == NativeOpcode.SignalOpen || kind == NativeOpcode.SignalPost || kind == NativeOpcode.SignalWait ||
+        kind == NativeOpcode.SignalTry || kind == NativeOpcode.SignalClose;
+}
 enum NativeStackEvent: u32 { Address, Begin, End }
 var NativeOpcodeOperands: u32 = 3;
 // Module constants have no dynamic instruction occurrence.

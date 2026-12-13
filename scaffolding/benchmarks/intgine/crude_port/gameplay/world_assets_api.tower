@@ -1,0 +1,10 @@
+import tower;
+import world_types;
+import .simulation;
+
+extern fn intgine_assets_load_entity(sim: Simulation(GameplayWorld)*, slot: i32, bytes: u8*, length: usize): bool;
+extern fn intgine_assets_replace_entity(sim: Simulation(GameplayWorld)*, slot: i32, bytes: u8*, length: usize, enabled: bool): bool;
+extern fn intgine_assets_register_prefab(sim: Simulation(GameplayWorld)*, name: u8*, slot: i32, bytes: u8*,
+    length: usize, default_enabled: bool, parent: i32, root: i32): bool;
+extern fn intgine_assets_register_scene_entity(sim: Simulation(GameplayWorld)*, slot: i32, bytes: u8*,
+    length: usize, enabled: bool, root: i32, source: i32, parent: i32): bool;

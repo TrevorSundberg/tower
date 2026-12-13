@@ -1,0 +1,59 @@
+import tower;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+
+// The managed degree conversions scale through binary64 and round the raw result
+// to even. The inputs and these three factors are finite normal binary values.
+// Keep both significand roundings independent of the host's floating-point mode.
+fn angle_round_shift(magnitude: u64, shift: u64): u64 {
+    if shift == 0 { return magnitude; }
+    var half: u64 = 1 << (shift - 1);
+    var remainder = magnitude & ((half - 1) | half);
+    var whole = magnitude >> shift;
+    if remainder > half || (remainder == half && (whole & 1) != 0) { ++whole; }
+    return whole;
+}
+
+fn angle_scale_binary64(value: FixedQ32, factor: u64, factor_exponent: i32): FixedQ32 {
+    var magnitude = fixed_q32_magnitude(value.raw);
+    if magnitude == 0 { return default; }
+    var unit: u64 = 4503599627370496;
+    var exponent: i32 = 0;
+    if magnitude >= unit * 2 {
+        var high = magnitude >> 53;
+        while high != 0 { ++exponent; high >>= 1; }
+        magnitude = angle_round_shift(magnitude, convert(u64, exponent));
+        if magnitude == unit * 2 { magnitude >>= 1; ++exponent; }
+    } else {
+        while magnitude < unit { magnitude <<= 1; --exponent; }
+    }
+    // Two 53-bit significands have an exact 105- or 106-bit product.
+    var mask: u64 = 4294967295;
+    var lo = (magnitude & mask) * (factor & mask);
+    var cross = (magnitude >> 32) * (factor & mask) + (magnitude & mask) * (factor >> 32);
+    var middle = (lo >> 32) + (cross & mask);
+    var upper = (magnitude >> 32) * (factor >> 32) + (cross >> 32) + (middle >> 32);
+    var lower = (middle << 32) | (lo & mask);
+    var shift: u64 = upper >= 2199023255552 ? 53 : 52;
+    var mantissa = (upper << (64 - shift)) + angle_round_shift(lower, shift);
+    exponent += factor_exponent + convert(i32, shift);
+    if mantissa == unit * 2 { mantissa >>= 1; ++exponent; }
+
+    if exponent <= -54 { return default; }
+    if exponent >= 11 { return {raw: FixedQ32Min}; }
+    var raw = exponent >= 0 ? mantissa << convert(u64, exponent) : angle_round_shift(mantissa, convert(u64, -exponent));
+    var result = convert(i64, raw);
+    return {raw: value.raw < 0 ? -result : result};
+}
+
+fn intgine_radians(degrees: FixedQ32): FixedQ32 {
+    return angle_scale_binary64(degrees, 5030569068109113, -58);
+}
+
+fn intgine_degrees(radians: FixedQ32): FixedQ32 {
+    return angle_scale_binary64(radians, 8063664102031864, -47);
+}
+
+// Fixed64 multiplied by the integer literal 2 selects the managed integer overload.
+fn intgine_twice(value: FixedQ32): FixedQ32 {
+    return angle_scale_binary64(value, 4503599627370496, -51);
+}

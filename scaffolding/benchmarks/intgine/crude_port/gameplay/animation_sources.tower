@@ -1,0 +1,136 @@
+import tower;
+import animation_property;
+import animation_types as layout;
+import animation_value_types;
+import authored_catalog_types;
+import world_types;
+import .component_metadata;
+import animation_source_json;
+import .asset_bytes;
+import .immutable_asset_api;
+import .immutable_asset_types;
+import ....library.intgine.components;
+import ....library.bytes;
+import ....library.bytes_types;
+import ....library.vector;
+import ....library.libc;
+
+fn source_name(s: ByteBuffer*, name: u8*): bool { return bytes_compare(s.data,s.length,name,strlen(name)) == 0; }
+fn source_member_kind(m: AssetMember*): AnimationValueKind {
+    if m.semantic == AssetSemantic.ObjectReference { return AnimationValueKind.Reference; }
+    if m.semantic == AssetSemantic.FixedRaw { return AnimationValueKind.Fixed; }
+    if m.kind == AssetValueKind.Bool { return AnimationValueKind.Bool; }
+    if m.width == 1 { return AnimationValueKind.Byte; }
+    if m.width == 2 { return AnimationValueKind.Short; }
+    return m.width == 4 ? AnimationValueKind.Int : AnimationValueKind.Long;
+}
+fn resolve_source_member(world: GameplayWorld*, component: ByteBuffer*, member: ByteBuffer*, track: AnimationTrackView*): bool {
+    if source_name(component,"Entity") {
+        return source_name(member,"Enabled") && track.kind == AnimationValueKind.EntityEnabled;
+    }
+    if source_name(component,"AnimationRunner") { return false; }
+    var catalog = &world.asset_catalog;
+    for (var i: usize = 0; i < catalog.components.length; ++i) {
+        var c = &catalog.components.data[i];
+        if !source_name(component,c.name) { continue; }
+        track.component = c.kind;
+        if source_name(member,"@Enabled") { return track.kind == AnimationValueKind.ComponentEnabled && find_sim_component(c.kind,world.enable_schema) != null; }
+        for (var k = c.first; k < c.first+c.count; ++k) {
+            var m = &catalog.members.data[k];
+            if m.read_only { continue; }
+            var kind = source_member_kind(m);
+            var names = catalog.names.data;
+            if m.composite != AssetComposite.None && m.lane == 0 && source_name(member,names+m.composite_name) {
+                kind = m.composite == AssetComposite.Vector2d ? AnimationValueKind.Vector2 :
+                    (m.composite == AssetComposite.Vector3d ? AnimationValueKind.Vector3 : AnimationValueKind.Quaternion);
+            } else if !source_name(member,names+m.name) { continue; }
+            if track.kind != kind { return false; }
+            var payload = find_sim_component(c.kind,world.animated);
+            var width = kind == AnimationValueKind.Reference ? sizeof(CrudeObjectReference) : animation_sample_size(kind);
+            if payload == null || m.offset > payload.size || width > payload.size-m.offset { return false; }
+            track.member_offset = m.offset;
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+fn bind_source_track(world: GameplayWorld*, source: layout.AuthoredAnimationTrack*, duration: i32,
+    tracks: vector(AnimationTrackView)*, arena: ByteBuffer*): bool {
+    if source.null_track || !source.has_component || !source.has_member || !source.has_samples ||
+        source.target < 0 || source.target >= 8 || bits(u8,source.kind) > 11 || bits(u8,source.blend) > 3 { return false; }
+    var samples = &source.samples;
+    var track: AnimationTrackView = {binding:convert(usize,source.target),kind:source.kind,blend:source.blend, ..default};
+    var size = animation_sample_size(track.kind);
+    if !animation_allows_blend(track.kind,track.blend) || (samples.length != size && samples.length != convert(usize,duration+1)*size) ||
+        !resolve_source_member(world,&source.component,&source.member,&track) { return false; }
+    if track.kind == AnimationValueKind.Reference {
+        for (var p: usize = 0; p < samples.length; p += sizeof(i32)) {
+            var slot = read_animation_sample(i32,samples.data+p);
+            if slot < -1 || slot >= 8 { return false; }
+        }
+    }
+    for (var i: usize = 0; i < tracks.length; ++i) {
+        var a = &tracks.data[i];
+        if track.binding != a.binding || track.component != a.component || bits(u8,track.kind) >= 10 || bits(u8,a.kind) >= 10 { continue; }
+        var aw = a.kind == AnimationValueKind.Reference ? sizeof(CrudeObjectReference) : animation_sample_size(a.kind);
+        var bw = track.kind == AnimationValueKind.Reference ? sizeof(CrudeObjectReference) : size;
+        if track.member_offset < a.member_offset+aw && a.member_offset < track.member_offset+bw { return false; }
+    }
+    track.sample_bytes = size;
+    for (var offset = size; offset < samples.length; offset += size) {
+        if bytes_compare(samples.data,size,samples.data+offset,size) != 0 { track.sample_bytes = samples.length; break; }
+    }
+    return track.sample_bytes <= 2147483647-arena.length && bytes_append(arena,samples.data,track.sample_bytes) && vector_push(tracks,track);
+}
+
+fn read_source_clip(world: GameplayWorld*, document: layout.AnimationSourceDocument*, arena: ByteBuffer*, clip: GameplayClip*): bool {
+    var source: layout.AuthoredAnimationClip = default;
+    var tracks: vector(AnimationTrackView) = default;
+    defer { intgine_animation_source_clear(&source); vector_dispose(&tracks); }
+    if !intgine_animation_source_decode(document.data,document.length,&source) || source.version != 1 ||
+        source.duration < 1 || source.duration > 81000 || source.null_tracks || source.tracks.length > 128 ||
+        !vector_reserve(&tracks,source.tracks.length) { return false; }
+    for (var i: usize = 0; i < source.tracks.length; ++i) {
+        if !bind_source_track(world,&source.tracks.data[i],source.duration,&tracks,arena) { return false; }
+    }
+    *clip = {key:document.key,clip:{duration:source.duration,tracks:tracks.data,track_count:tracks.length}, ..default};
+    tracks = default;
+    return true;
+}
+
+// Resolve names against this world's schema. The shared store owns only immutable
+// sample bytes, so ECS component handles never escape their originating world.
+fn prepare_animation_sources(world: GameplayWorld*, documents: layout.AnimationSourceDocument*, count: usize,
+    pending: vector(GameplayClip)*, lease: ImmutableAssetId*): bool {
+    var order: vector(usize) = default;
+    var arena: ByteBuffer = default;
+    defer { vector_dispose(&order); bytes_dispose(&arena); }
+    if !vector_reserve(&order,count) || !vector_reserve(pending,count) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        if documents[i].key == 0 || documents[i].data == null { return false; }
+        var at = i;
+        while at > 0 && documents[order.data[at-1]].key > documents[i].key { order.data[at] = order.data[at-1]; --at; }
+        if at > 0 && documents[order.data[at-1]].key == documents[i].key { return false; }
+        order.data[at] = i;
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        if !read_source_clip(world,&documents[order.data[i]],&arena,&pending.data[i]) { return false; }
+        ++pending.length;
+    }
+    if arena.length == 0 { return true; }
+    var domain = "Tower.Intgine.AnimationSamples.v1";
+    var schema = asset_sha256(domain,strlen(domain));
+    var data: u8*;
+    if !intgine_immutable_acquire(world.immutable_assets,&schema.bytes[0],arena.data,arena.length,1,lease,&data) { return false; }
+    var offset: usize = 0;
+    for (var i: usize = 0; i < count; ++i) {
+        var clip = &pending.data[i].clip;
+        for (var k: usize = 0; k < clip.track_count; ++k) {
+            clip.tracks[k].samples = data+offset;
+            offset += clip.tracks[k].sample_bytes;
+        }
+    }
+    return true;
+}

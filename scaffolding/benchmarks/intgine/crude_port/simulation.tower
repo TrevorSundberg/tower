@@ -51,23 +51,36 @@ fn simulation_spawn(entities: CrudeEntityStore*, id: CrudeEntityId): CrudeEntity
     return entities.spawn_ids[convert(usize, id.index)];
 }
 
-fn simulation_emit(W: type, T: type, sim: Simulation(W)*, kind: EventKind, source: CrudeEntityId,
-    target: CrudeEntityId, data: T, delivery: CrudeEventDeliveryMode): void {
+fn simulation_event_header(events: CrudeEventStore*, entities: CrudeEntityStore*, frame: i32,
+    kind: EventKind, source: CrudeEntityId, target: CrudeEntityId, delivery: CrudeEventDeliveryMode): CrudeEvent {
     var ordinal: i32 = 0;
-    var index = sim.events.count;
+    var index = events.count;
     while index > 0 {
         var previous: CrudeEvent;
         index--;
-        if !crude_event_store_try_get(&sim.events, index, &previous) { trap("invalid event ring", 1); }
-        if previous.frame < sim.frame { break; }
-        if previous.frame == sim.frame && previous.kind == kind &&
+        if !crude_event_store_try_get(events, index, &previous) { trap("invalid event ring", 1); }
+        if previous.frame < frame { break; }
+        if previous.frame == frame && previous.kind == kind &&
             crude_entity_id_equals(previous.source_entity, source) && previous.source_ordinal >= ordinal {
             ordinal = previous.source_ordinal + 1;
         }
     }
-    var event = event_create(T, sim.frame, kind, source, ordinal, data, target,
-        simulation_spawn(&sim.entities, source), simulation_spawn(&sim.entities, target), delivery);
-    crude_event_store_add(&sim.events, event);
+    return event_header(frame, kind, source, ordinal, target,
+        simulation_spawn(entities, source), simulation_spawn(entities, target), delivery);
+}
+
+fn simulation_emit(W: type, T: type, sim: Simulation(W)*, kind: EventKind, source: CrudeEntityId,
+    target: CrudeEntityId, data: T, delivery: CrudeEventDeliveryMode): void {
+    simulation_emit_payload(&sim.events, &sim.entities, sim.frame, kind, source, target, delivery,
+        bits(u8*, &data), sizeof(T), supports_payload(T, kind));
+}
+
+fn simulation_emit_payload(events: CrudeEventStore*, entities: CrudeEntityStore*, frame: i32,
+    kind: EventKind, source: CrudeEntityId, target: CrudeEntityId, delivery: CrudeEventDeliveryMode,
+    data: u8*, size: usize, supported: bool): void {
+    var event = simulation_event_header(events, entities, frame, kind, source, target, delivery);
+    event_store_payload(&event, data, size, supported);
+    crude_event_store_add(events, event);
 }
 
 // The caller owns the simulation frame. Generic worlds finish their own

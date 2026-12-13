@@ -1,0 +1,139 @@
+import tower;
+import match_replay_types;
+import authored_json;
+import replay_json;
+import roster_api;
+import ...compiler.utf8;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+
+fn clear_replay_player(p: ReplayPlayer*): void {
+    intgine_roster_player_clear(&p.profile);
+    bytes_dispose(&p.inputs);
+}
+export fn intgine_replay_clear(replay: MatchReplay*): void {
+    if replay == null { return; }
+    for (var i: usize = 0; i < replay.players.length; ++i) { clear_replay_player(&replay.players.data[i]); }
+    vector_dispose(&replay.players);
+    bytes_dispose(&replay.match_id);
+    *replay = default;
+}
+export fn intgine_replay_result_clear(result: MatchReplayResult*): void {
+    if result == null { return; }
+    bytes_dispose(&result.reason); bytes_dispose(&result.scene);
+    *result = default;
+}
+fn replay_optional_text(j: AuthoredJson*, field: usize, out: ByteBuffer*, is_null: bool*): bool {
+    *is_null = json_kind(j, field) == 110;
+    return *is_null || field == j.tokens.length || replay_string(j, field, out);
+}
+fn read_replay_player(j: AuthoredJson*, i: usize, replay: MatchReplay*): bool {
+    var p: ReplayPlayer = default;
+    defer clear_replay_player(&p);
+    p.null_player = json_kind(j, i) == 110;
+    if !p.null_player {
+        if json_kind(j, i) != 123 || !replay_integer(j, i, "slot", 0, &p.slot) || !replay_integer(j, i, "team", 0, &p.team) { return false; }
+        var info = json_field(j, i, "playerInfo");
+        if json_kind(j, info) == 123 {
+            var raw = j.tokens.data[info];
+            if !intgine_roster_player_read(j.bytes + raw.start, raw.end-raw.start, &p.profile) { return false; }
+        }
+        var input = json_field(j, i, "inputs");
+        p.null_inputs = json_kind(j, input) == 110;
+        if input != j.tokens.length && !p.null_inputs && !replay_blob(j, input, &p.inputs) { return false; }
+    }
+    if !vector_push(&replay.players, p) { return false; }
+    p = default;
+    return true;
+}
+fn replay_document(j: AuthoredJson*, data: u8*, length: usize): bool {
+    return data != null && tower_utf8_validate(data, length, 0) != 0 &&
+        json_document(j, data, length) && json_kind(j, 0) == 123;
+}
+export fn intgine_replay_read(data: u8*, length: usize, replay: MatchReplay*): bool {
+    if replay == null { return false; }
+    var j: AuthoredJson = default;
+    var next: MatchReplay = default;
+    defer { vector_dispose(&j.tokens); intgine_replay_clear(&next); }
+    if !replay_document(&j, data, length) || !replay_optional_text(&j,json_field(&j,0,"matchId"),&next.match_id,&next.null_id) ||
+        !replay_integer(&j,0,"intgineVersion",0,&next.version) || !replay_integer(&j,0,"matchMode",0,&next.match_mode) ||
+        !replay_integer(&j,0,"gameMode",0,&next.game_mode) || !replay_integer(&j,0,"seed",0,&next.seed) ||
+        !replay_integer(&j,0,"levelIndex",0,&next.level) || !replay_integer(&j,0,"tickRateHz",0,&next.tick_rate) ||
+        !replay_integer(&j,0,"inputSize",0,&next.input_size) || !replay_integer(&j,0,"frameCount",0,&next.frames) { return false; }
+    var custom = json_field(&j,0,"customizations");
+    if custom != j.tokens.length && !json_integer(&j,custom,-9223372036854775807-1,9223372036854775807,&next.customizations) { return false; }
+    var players = json_field(&j,0,"players");
+    next.null_players = json_kind(&j,players) == 110;
+    if players != j.tokens.length && !next.null_players {
+        if json_kind(&j,players) != 91 { return false; }
+        for (var i = players+1; i < j.tokens.data[players].next; i = j.tokens.data[i].next) {
+            if !read_replay_player(&j,i,&next) { return false; }
+        }
+    }
+    intgine_replay_clear(replay); *replay = next; next = default;
+    return true;
+}
+fn replay_field_number(out: ByteBuffer*, name: u8*, value: i64): bool {
+    return replay_literal(out,",\"") && replay_literal(out,name) && replay_literal(out,"\":") && replay_number(out,value);
+}
+fn replay_write_text(out: ByteBuffer*, value: ByteBuffer*, is_null: bool): bool {
+    return is_null ? replay_literal(out,"null") : replay_quote(out,value.data,value.length);
+}
+fn write_replay_player(p: ReplayPlayer*, out: ByteBuffer*): bool {
+    if p.null_player { return replay_literal(out,"null"); }
+    var info: ByteBuffer = default;
+    defer bytes_dispose(&info);
+    return replay_literal(out,"{\"slot\":") && replay_number(out,p.slot) && replay_field_number(out,"team",p.team) &&
+        replay_literal(out,",\"playerInfo\":") && intgine_roster_player_write(&p.profile,&info) && bytes_append(out,info.data,info.length) &&
+        replay_literal(out,",\"inputs\":") && (p.null_inputs ? replay_literal(out,"null") : replay_write_blob(out,&p.inputs)) && bytes_push(out,125);
+}
+export fn intgine_replay_write(replay: MatchReplay*, output: ByteBuffer*): bool {
+    if replay == null || output == null { return false; }
+    var b: ByteBuffer = default;
+    defer bytes_dispose(&b);
+    if !replay_literal(&b,"{\"matchId\":") || !replay_write_text(&b,&replay.match_id,replay.null_id) ||
+        !replay_field_number(&b,"intgineVersion",replay.version) || !replay_field_number(&b,"matchMode",replay.match_mode) ||
+        !replay_field_number(&b,"gameMode",replay.game_mode) || !replay_field_number(&b,"seed",replay.seed) ||
+        !replay_field_number(&b,"customizations",replay.customizations) || !replay_field_number(&b,"levelIndex",replay.level) ||
+        !replay_field_number(&b,"tickRateHz",replay.tick_rate) || !replay_field_number(&b,"inputSize",replay.input_size) ||
+        !replay_field_number(&b,"frameCount",replay.frames) || !replay_literal(&b,",\"players\":") { return false; }
+    if replay.null_players { if !replay_literal(&b,"null") { return false; } }
+    else {
+        if !bytes_push(&b,91) { return false; }
+        for (var i: usize = 0; i < replay.players.length; ++i) {
+            if (i != 0 && !bytes_push(&b,44)) || !write_replay_player(&replay.players.data[i],&b) { return false; }
+        }
+        if !bytes_push(&b,93) { return false; }
+    }
+    if !bytes_push(&b,125) { return false; }
+    replay_commit(output,&b);
+    return true;
+}
+export fn intgine_replay_result_read(data: u8*, length: usize, result: MatchReplayResult*): bool {
+    if result == null { return false; }
+    var j: AuthoredJson = default;
+    var next: MatchReplayResult = default;
+    defer { vector_dispose(&j.tokens); intgine_replay_result_clear(&next); }
+    if !replay_document(&j,data,length) || !replay_integer(&j,0,"framesSimulated",0,&next.frames) ||
+        !replay_bool(&j,0,"gameEnded",false,&next.ended) ||
+        !replay_optional_text(&j,json_field(&j,0,"reason"),&next.reason,&next.null_reason) ||
+        !replay_optional_text(&j,json_field(&j,0,"sceneSource"),&next.scene,&next.null_scene) { return false; }
+    var winner = json_field(&j,0,"winnerTeam");
+    next.has_winner = winner != j.tokens.length && json_kind(&j,winner) != 110;
+    if next.has_winner && !replay_integer(&j,0,"winnerTeam",0,&next.winner) { return false; }
+    intgine_replay_result_clear(result); *result = next; next = default;
+    return true;
+}
+export fn intgine_replay_result_write(result: MatchReplayResult*, output: ByteBuffer*): bool {
+    if result == null || output == null { return false; }
+    var b: ByteBuffer = default;
+    defer bytes_dispose(&b);
+    if !replay_literal(&b,"{\"winnerTeam\":") || !(result.has_winner ? replay_number(&b,result.winner) : replay_literal(&b,"null")) ||
+        !replay_literal(&b,",\"reason\":") || !replay_write_text(&b,&result.reason,result.null_reason) ||
+        !replay_literal(&b,",\"sceneSource\":") || !replay_write_text(&b,&result.scene,result.null_scene) ||
+        !replay_field_number(&b,"framesSimulated",result.frames) ||
+        !replay_literal(&b,result.ended ? ",\"gameEnded\":true}" : ",\"gameEnded\":false}") { return false; }
+    replay_commit(output,&b);
+    return true;
+}

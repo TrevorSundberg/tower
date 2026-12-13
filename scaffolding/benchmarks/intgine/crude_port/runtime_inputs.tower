@@ -1,0 +1,45 @@
+import tower;
+import inputs;
+import match_start;
+import metadata;
+import ...library.bytes;
+
+enum FrameInputSource: u8 { Predicted, Confirmed, Authoritative }
+enum FrameInputWrite: u8 { Unchanged, Changed, Conflict, Invalid }
+
+struct RuntimeInputFrame {
+    lanes: PlayerSlots(SimulationInputs);
+    confirmed: i32;
+    predicted: i32;
+    authoritative: i32;
+}
+
+fn write_frame_input(frame: RuntimeInputFrame*, lane: i32, input: SimulationInputs*, source: FrameInputSource): FrameInputWrite {
+    if frame == null || input == null || lane < 0 || lane >= CrudeMaxPlayers { return FrameInputWrite.Invalid; }
+    var bit = 1 << lane;
+    var slot = player_slot(&frame.lanes, lane);
+    var same = bytes_compare(bits(u8*, slot), sizeof(SimulationInputs), bits(u8*, input), sizeof(SimulationInputs)) == 0;
+    if source == FrameInputSource.Predicted {
+        if (frame.confirmed & bit) != 0 || ((frame.predicted & bit) != 0 && same) { return FrameInputWrite.Unchanged; }
+        frame.predicted |= bit;
+    } else if source == FrameInputSource.Confirmed {
+        if (frame.confirmed & bit) != 0 { return same ? FrameInputWrite.Unchanged : FrameInputWrite.Conflict; }
+        frame.confirmed |= bit;
+        frame.predicted &= ~bit;
+    } else if source == FrameInputSource.Authoritative {
+        if (frame.authoritative & bit) != 0 { return same ? FrameInputWrite.Unchanged : FrameInputWrite.Conflict; }
+        frame.authoritative |= bit;
+        frame.confirmed |= bit;
+        frame.predicted &= ~bit;
+        if same { return FrameInputWrite.Unchanged; }
+    } else { return FrameInputWrite.Invalid; }
+    *slot = *input;
+    return FrameInputWrite.Changed;
+}
+
+// After a forward tick the last accepted lane values seed the next predictions.
+fn advance_frame_inputs(frame: RuntimeInputFrame*): void {
+    frame.predicted |= frame.confirmed;
+    frame.confirmed = 0;
+    frame.authoritative = 0;
+}

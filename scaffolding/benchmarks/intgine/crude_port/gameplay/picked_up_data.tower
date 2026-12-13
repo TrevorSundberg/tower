@@ -2,7 +2,7 @@ import tower;
 import player;
 import ....library.intgine.simulation_entities;
 import .switchable_components;
-import ....library.entities;
+import ....library.entity_api;
 
 // The standalone bridge packs eight signed words at byte alignment. Each
 // returned value owns its bytes, including the unused entries.

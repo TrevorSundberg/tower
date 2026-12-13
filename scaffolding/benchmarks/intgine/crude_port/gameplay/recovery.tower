@@ -1,0 +1,288 @@
+import tower;
+import ....library.intgine.diagnostics;
+import recovery_types;
+import opcode_match;
+import world_network_api;
+import world_network_types;
+import .inputs;
+import .match_start;
+import .runtime_input_api;
+import .runtime_input_types;
+import .runtime_inputs;
+import .metadata;
+import ....library.vector;
+import ....library.work_gate;
+import ....library.work_pool;
+
+struct RecoveryChange { frame: i32; lane: i32; value: SimulationInputs; authoritative: bool; }
+struct RecoveryFrame { frame: i32; values: PlayerSlots(SimulationInputs); authority: i32; supplied: i32; }
+struct Recovery {
+    pool: WorkPool;
+    gate: void*;
+    incoming: vector(RecoveryChange);
+    progress: RecoveryProgress;
+    cancelled: bool;
+    human_mask: i32;
+    retain_from: i32;
+    inputs: MatchInputStream;
+    frames: vector(RecoveryFrame);
+    world: GameplayNetworkMatch*;
+    previous_world_profile: IntgineProfileSink;
+    guest: OpcodeMatch;
+    forward_bytes: usize;
+}
+
+fn recovery_enter(r: Recovery*): void { if r.gate != null { work_gate_enter(r.gate); } }
+fn recovery_leave(r: Recovery*): void { if r.gate != null { work_gate_leave(r.gate); } }
+
+fn allocate_recovery(start: MatchStart*, human_mask: u8, guest: bool): Recovery* {
+    var r = alloc(Recovery, 1);
+    if r == null { return null; }
+    *r = {retain_from: 2147483647, human_mask: convert(i32, human_mask),
+        progress: {authoritative_frame: -1, ..default}, ..default};
+    var ready = guest ? intgine_input_open_recovery(&r.inputs, start) : intgine_input_open(&r.inputs, start);
+    if !ready { free(r); return null; }
+    if work_thread_available() {
+        r.gate = work_gate_open();
+        if r.gate == null { intgine_input_close(&r.inputs); free(r); return null; }
+    }
+    return r;
+}
+
+export fn intgine_recovery_open_world(world: GameplayNetworkMatch*, human_mask: u8): void* {
+    if world == null || !intgine_network_complete_tick(world) || !world.simulation.started || world.simulation.frame != 0 { return null; }
+    var r = allocate_recovery(&world.simulation.start, human_mask, false);
+    if r != null {
+        r.world = world;
+        r.previous_world_profile = world.simulation.world.profile;
+        r.inputs.profile = r.previous_world_profile;
+        r.forward_bytes = r.inputs.wire.length;
+    }
+    return bits(void*, r);
+}
+
+export fn intgine_recovery_open_guest(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*): void* {
+    var r = allocate_recovery(start, human_mask, true);
+    if r == null { return null; }
+    if !opcode_match_open(&r.guest,&r.inputs,module) { intgine_recovery_close(bits(void*,r)); return null; }
+    return bits(void*, r);
+}
+
+fn recovery_terminal(phase: RecoveryPhase): bool {
+    return phase == RecoveryPhase.Failed || phase == RecoveryPhase.NeedsRestart ||
+        phase == RecoveryPhase.NeedsTemporal || phase == RecoveryPhase.Cancelled;
+}
+export fn intgine_recovery_input(owner: void*, frame: i32, lane: i32, input: SimulationInputs*, authoritative: bool): bool {
+    var r = bits(Recovery*, owner);
+    if r == null || frame < 0 || lane < 0 || lane >= CrudeMaxPlayers || input == null { return false; }
+    var change: RecoveryChange = {frame: frame, lane: lane, value: *input, authoritative: authoritative};
+    recovery_enter(r);
+    defer recovery_leave(r);
+    return !r.cancelled && !recovery_terminal(r.progress.phase) && vector_push(&r.incoming, change);
+}
+export fn intgine_recovery_set_profile(owner: void*, sink: IntgineProfileSink*): bool {
+    var r = bits(Recovery*, owner);
+    if r == null || !intgine_recovery_complete(owner, true) { return false; }
+    if !intgine_input_set_profile(&r.inputs, sink) { return false; }
+    if r.world != null { r.world.simulation.world.profile = r.inputs.profile; }
+    return true;
+}
+export fn intgine_recovery_target(owner: void*, frame: i32): bool {
+    var r = bits(Recovery*, owner);
+    if r == null || frame < 0 { return false; }
+    recovery_enter(r);
+    defer recovery_leave(r);
+    if r.cancelled || recovery_terminal(r.progress.phase) { return false; }
+    r.progress.target_frame = frame;
+    if r.progress.phase == RecoveryPhase.CaughtUp && frame > r.progress.current_frame { r.progress.phase = RecoveryPhase.Idle; }
+    return true;
+}
+
+fn add_recovery_change(r: Recovery*, change: RecoveryChange*): RecoveryPhase {
+    if change.frame < r.inputs.next_frame {
+        if change.frame < r.retain_from || change.frame < r.inputs.next_frame - RuntimeRetainedInputFrames {
+            return RecoveryPhase.NeedsRestart;
+        }
+        var result: FrameInputWrite;
+        if change.authoritative { result = intgine_input_authoritative(&r.inputs, change.frame, change.lane, &change.value); }
+        else {
+            var lanes: PlayerSlots(SimulationInputs) = default;
+            lanes.values[change.lane] = change.value;
+            result = intgine_input_submit(&r.inputs, change.frame, &lanes, 1 << change.lane);
+        }
+        if result == FrameInputWrite.Invalid || result == FrameInputWrite.Conflict { return RecoveryPhase.Failed; }
+        return RecoveryPhase.Running;
+    }
+    // Descending frame order keeps the next frame at the end for removal.
+    var lo: usize = 0;
+    var hi = r.frames.length;
+    while lo < hi {
+        var mid = lo + (hi - lo) / 2;
+        if r.frames.data[mid].frame > change.frame { lo = mid + 1; } else { hi = mid; }
+    }
+    if lo == r.frames.length || r.frames.data[lo].frame != change.frame {
+        if !vector_reserve(&r.frames, r.frames.length + 1) { return RecoveryPhase.Failed; }
+        for (var i = r.frames.length; i > lo; --i) { r.frames.data[i] = r.frames.data[i - 1]; }
+        r.frames.data[lo] = {frame: change.frame, ..default};
+        ++r.frames.length;
+    }
+    var row = &r.frames.data[lo];
+    var bit = 1 << change.lane;
+    if change.authoritative || (row.authority & bit) == 0 {
+        row.values.values[change.lane] = change.value;
+        row.supplied |= bit;
+        if change.authoritative { row.authority |= bit; }
+    }
+    return RecoveryPhase.Running;
+}
+
+fn feed_recovery_frame(r: Recovery*, row: RecoveryFrame*): bool {
+    for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+        if (row.authority & (1 << lane)) == 0 { continue; }
+        var result = intgine_input_authoritative(&r.inputs, row.frame, lane, &row.values.values[lane]);
+        if result == FrameInputWrite.Invalid || result == FrameInputWrite.Conflict { return false; }
+    }
+    var mask = row.supplied & ~row.authority;
+    if mask == 0 { return true; }
+    var result = intgine_input_submit(&r.inputs, row.frame, &row.values, mask);
+    return result != FrameInputWrite.Invalid && result != FrameInputWrite.Conflict;
+}
+
+// Publish one retained stdin edit. The splice covers corrected lanes, their predicted
+// descendants and any appended frame. The module owns the tracked memory and effects.
+fn publish_recovery_inputs(r: Recovery*): RecoveryPhase {
+    if r.guest.session != null {
+        return opcode_match_publish(&r.guest,&r.inputs) ? RecoveryPhase.Running : RecoveryPhase.Failed;
+    }
+    if r.inputs.edited_offset < r.forward_bytes { return RecoveryPhase.NeedsTemporal; }
+    var length = r.inputs.wire.length;
+    if length == r.forward_bytes { return RecoveryPhase.Running; }
+    if length-r.forward_bytes != sizeof(PlayerSlots(SimulationInputs)) ||
+        !intgine_network_tick(r.world,bits(PlayerSlots(SimulationInputs)*,r.inputs.wire.data+r.forward_bytes)) { return RecoveryPhase.Failed; }
+    r.forward_bytes = length;
+    r.inputs.edited_offset = ~convert(usize,0);
+    return RecoveryPhase.Running;
+}
+
+fn run_recovery(r: Recovery*): RecoveryPhase {
+    var received: vector(RecoveryChange) = default;
+    defer vector_dispose(&received);
+    loop {
+        recovery_enter(r);
+        var cancelled = r.cancelled;
+        var drained = received;
+        received = r.incoming;
+        r.incoming = drained;
+        recovery_leave(r);
+        if cancelled { return RecoveryPhase.Cancelled; }
+        foreach (var &change in &received) {
+            recovery_enter(r);
+            cancelled = r.cancelled;
+            recovery_leave(r);
+            if cancelled { return RecoveryPhase.Cancelled; }
+            var phase = add_recovery_change(r, change);
+            if phase != RecoveryPhase.Running { return phase; }
+        }
+        received.length = 0;
+        recovery_enter(r);
+        var target = r.progress.target_frame;
+        cancelled = r.cancelled;
+        recovery_leave(r);
+        if cancelled { return RecoveryPhase.Cancelled; }
+        var frame = r.inputs.next_frame;
+        if frame >= target {
+            for (var i = r.frames.length; i > 0; --i) {
+                if !feed_recovery_frame(r, &r.frames.data[i - 1]) { return RecoveryPhase.Failed; }
+            }
+        }
+        intgine_input_flush_authority(&r.inputs);
+        var phase = publish_recovery_inputs(r);
+        if phase != RecoveryPhase.Running { return phase; }
+        if frame >= target { return RecoveryPhase.CaughtUp; }
+        var row: RecoveryFrame = {frame: frame, ..default};
+        var present = r.frames.length != 0 && r.frames.data[r.frames.length - 1].frame == frame;
+        if present { row = r.frames.data[r.frames.length - 1]; }
+        var required = r.world == null ? r.human_mask : r.human_mask | r.inputs.humans;
+        var authoritative = (row.authority & required) == required;
+        if !authoritative && (r.world != null || frame < target - RuntimeRetainedInputFrames) {
+            return RecoveryPhase.WaitingForAuthority;
+        }
+        if !authoritative && frame < r.retain_from { r.retain_from = frame; }
+        if !feed_recovery_frame(r, &row) || !intgine_input_advance(&r.inputs) { return RecoveryPhase.Failed; }
+        phase = publish_recovery_inputs(r);
+        if phase != RecoveryPhase.Running { return phase; }
+        if present { --r.frames.length; }
+        recovery_enter(r);
+        r.progress.current_frame = r.inputs.next_frame;
+        r.progress.authoritative_frame = r.inputs.authority;
+        recovery_leave(r);
+    }
+}
+
+fn recovery_worker(payload: void*): void {
+    var r = bits(Recovery*, payload);
+    var phase = run_recovery(r);
+    recovery_enter(r);
+    if phase == RecoveryPhase.CaughtUp && r.progress.current_frame < r.progress.target_frame { phase = RecoveryPhase.Idle; }
+    r.progress.phase = phase;
+    recovery_leave(r);
+}
+export fn intgine_recovery_complete(owner: void*, wait: bool): bool {
+    var r = bits(Recovery*, owner);
+    if r == null { return false; }
+    if r.pool.running != 0 && work_pool_receive(&r.pool, wait) != owner { return false; }
+    recovery_enter(r);
+    defer recovery_leave(r);
+    return r.progress.phase != RecoveryPhase.Failed;
+}
+
+export fn intgine_recovery_start(owner: void*): bool {
+    var r = bits(Recovery*, owner);
+    if r == null || !intgine_recovery_complete(owner, false) { return false; }
+    if r.pool.count == 0 && !work_pool_open_background(&r.pool, recovery_worker) { return false; }
+    recovery_enter(r);
+    if r.cancelled || recovery_terminal(r.progress.phase) { recovery_leave(r); return false; }
+    var first = r.progress.target_frame > RuntimeRetainedInputFrames ? r.progress.target_frame - RuntimeRetainedInputFrames : 0;
+    if first < r.retain_from { r.retain_from = first; }
+    r.progress.phase = RecoveryPhase.Running;
+    r.progress.started = true;
+    recovery_leave(r);
+    if work_pool_submit(&r.pool, owner) { return true; }
+    recovery_enter(r);
+    r.progress.phase = RecoveryPhase.Failed;
+    recovery_leave(r);
+    return false;
+}
+export fn intgine_recovery_progress(owner: void*, progress: RecoveryProgress*): bool {
+    var r = bits(Recovery*, owner);
+    if r == null || progress == null { return false; }
+    recovery_enter(r);
+    defer recovery_leave(r);
+    *progress = r.progress;
+    progress.pending_inputs = r.incoming.length;
+    progress.completed = progress.phase != RecoveryPhase.Running;
+    progress.caught_up = progress.started && progress.completed && progress.current_frame >= progress.target_frame;
+    return true;
+}
+
+export fn intgine_recovery_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
+    var r = bits(Recovery*, owner);
+    return r != null && intgine_recovery_complete(owner,false) && opcode_match_writes(&r.guest,context,sink);
+}
+
+export fn intgine_recovery_close(owner: void*): void {
+    var r = bits(Recovery*, owner);
+    if r == null { return; }
+    recovery_enter(r);
+    r.cancelled = true;
+    recovery_leave(r);
+    intgine_recovery_complete(owner, true);
+    work_pool_close(&r.pool);
+    if r.world != null { r.world.simulation.world.profile = r.previous_world_profile; }
+    opcode_match_close(&r.guest);
+    intgine_input_close(&r.inputs);
+    vector_dispose(&r.frames);
+    vector_dispose(&r.incoming);
+    if r.gate != null { work_gate_close(r.gate); }
+    free(r);
+}

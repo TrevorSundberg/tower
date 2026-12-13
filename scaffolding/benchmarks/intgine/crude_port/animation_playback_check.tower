@@ -34,7 +34,7 @@ fn check_playback(scene: i32, trace: ReferenceTrace*): void {
     var nodes: Entity*[12] = default;
     var entities: CrudeEntityStore = default;
     crude_entity_store_init(&entities, countof(nodes));
-    var world: AnimationPlaybackWorld = {entities: &entities, nodes: &nodes[0], node_count: countof(nodes), identities: identities, components: payloads, enables: enables};
+    var world: AnimationPlaybackWorld = {entities: &entities, nodes: &nodes[0], node_count: countof(nodes), identities: identities, components: payloads, enables: enables, ..default};
     var runner: AnimationRunner = default;
     initialize_animation_runner(&runner);
     runner.clip_key = 7;
@@ -119,7 +119,7 @@ fn check_ordered_update(scene: i32, trace: ReferenceTrace*): void {
     var nodes: Entity*[11] = default;
     var entities: CrudeEntityStore = default;
     crude_entity_store_init(&entities, countof(nodes));
-    var world: AnimationPlaybackWorld = {entities: &entities, nodes: &nodes[0], node_count: countof(nodes), identities: identities, components: payloads, enables: enables};
+    var world: AnimationPlaybackWorld = {entities: &entities, nodes: &nodes[0], node_count: countof(nodes), identities: identities, components: payloads, enables: enables, ..default};
     var flags: u8[3] = {1, 0, 1};
     var active: u8 = 1;
     var inactive: u8 = 0;

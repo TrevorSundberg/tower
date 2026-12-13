@@ -1,0 +1,68 @@
+import tower;
+import animation_asset;
+import animation_value_types;
+import .asset_bytes;
+import ....library.bytes;
+import ....library.bytes_types;
+
+fn append_baked_tracks(payload: AssetPayload*, clip: AnimationClipSource*, range: AssetRange*): bool {
+    if clip.track_count == 0 { return asset_append(payload, null, sizeof(PackedTrack), 0, range); }
+    if clip.tracks == null || clip.track_count > (2147483647 - payload.bytes.length) / sizeof(PackedTrack) { return false; }
+    var table = alloc(PackedTrack, clip.track_count);
+    if table == null { return false; }
+    defer free(table);
+    for (var i: usize = 0; i < clip.track_count; ++i) {
+        var track = &clip.tracks[i];
+        var samples: AssetRange;
+        if !asset_append(payload, track.samples, 1, track.sample_bytes, &samples) { return false; }
+        var packed = &table[i];
+        write_animation_sample(&packed.binding[0], track.binding);
+        write_animation_sample(&packed.array_offset[0], track.array_offset);
+        write_animation_sample(&packed.component_size[0], track.component_size);
+        write_animation_sample(&packed.member_offset[0], track.member_offset);
+        write_animation_sample(&packed.enabled_capacity[0], track.enabled_capacity);
+        packed.kind = bits(u8, track.kind);
+        packed.blend = bits(u8, track.blend);
+        write_animation_sample(&packed.samples[0], samples);
+    }
+    return asset_append(payload, bits(u8*, table), sizeof(PackedTrack), clip.track_count, range);
+}
+
+// Samples precede each clip's packed track table. The signed-key clip table is last.
+export fn intgine_animation_encode_library(clips: AnimationClipSource*, count: usize, output: ByteBuffer*): bool {
+    if output == null || (count != 0 && clips == null) ||
+        count > (2147483647 - sizeof(AssetRange)) / sizeof(PackedClip) { return false; }
+    var payload: AssetPayload = default;
+    defer bytes_dispose(&payload.bytes);
+    if !asset_begin(&payload, sizeof(AssetRange)) { return false; }
+    var root: AssetRange;
+    var schema = animation_asset_schema();
+    if count == 0 {
+        return asset_append(&payload, null, sizeof(PackedClip), 0, &root) && asset_encode(&payload, bits(u8*, &root), &schema, output);
+    }
+    var order = alloc(usize, count);
+    defer free(order);
+    var table = alloc(PackedClip, count);
+    defer free(table);
+    if order == null || table == null { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        var at = i;
+        while at > 0 && clips[order[at - 1]].key > clips[i].key {
+            order[at] = order[at - 1];
+            --at;
+        }
+        if at > 0 && clips[order[at - 1]].key == clips[i].key { return false; }
+        order[at] = i;
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        var clip = &clips[order[i]];
+        var range: AssetRange;
+        if !append_baked_tracks(&payload, clip, &range) { return false; }
+        var packed = &table[i];
+        write_animation_sample(&packed.key[0], clip.key);
+        write_animation_sample(&packed.duration[0], clip.duration);
+        write_animation_sample(&packed.tracks[0], range);
+    }
+    return asset_append(&payload, bits(u8*, table), sizeof(PackedClip), count, &root) &&
+        asset_encode(&payload, bits(u8*, &root), &schema, output);
+}

@@ -1,0 +1,151 @@
+import tower;
+import presentation_history;
+import world_types;
+import world_api;
+import match_session;
+import .match_start;
+import .simulation;
+import .switchable_components;
+import ....library.entity_types;
+import ....library.intgine.components;
+import .transform_store;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.simulation_entities;
+
+// Decoded level records can refer to parents and components appearing later in the level.
+struct GameplaySceneEntity {
+    slot: i32;
+    parent: i32;
+    clone_root: i32;
+    source: i32;
+    flags: u8;
+    enabled: bool;
+    default_enabled: bool;
+    pose: CrudeTransform*;
+}
+struct SceneParent { record: GameplaySceneEntity*; color: u8; }
+
+// The original loader can revisit a live slot after installing components.
+// Ensuring that slot updates only its provenance and prefab enable default.
+fn gameplay_scene_ensure_slot(sim: Simulation(GameplayWorld)*, slot: i32, clone_root: i32,
+    source: i32, default_enabled: bool, result: CrudeEntityHandle*): bool {
+    if sim == null || sim.started || sim.world.store == null || result == null ||
+        slot < 0 || convert(usize, slot) >= sim.entities.capacity { return false; }
+    var was_alive = sim.entities.alive[slot];
+    var id = ensure_sim_entity(&sim.entities, slot, clone_root, source, default_enabled);
+    forget_authored_pose(&sim.world, id);
+    if !was_alive { bind_simulation_node(&sim.world.nodes, &sim.entities, id); }
+    *result = id;
+    return true;
+}
+
+// Reserve every authored slot and establish the hierarchy before a component is attached.
+// Each slot carries the current and prefab-default enable bits independently.
+fn gameplay_scene_entities(sim: Simulation(GameplayWorld)*, records: GameplaySceneEntity*, count: usize): bool {
+    if sim.started || sim.world.store == null || crude_entity_store_live_count(&sim.entities) != 0 ||
+        count > sim.entities.capacity || (count != 0 && records == null) { return false; }
+    if count == 0 { return true; }
+    var length: usize = 0;
+    for (var i: usize = 0; i < count; ++i) {
+        var record = &records[i];
+        if record.slot < 0 || convert(usize, record.slot) >= sim.entities.capacity ||
+            record.parent < -1 || record.flags >= 64 { return false; }
+        var end = convert(usize, record.slot) + 1;
+        if end > length { length = end; }
+    }
+    var by_slot = alloc(SceneParent, length);
+    if by_slot == null { return false; }
+    defer free(by_slot);
+    for (var i: usize = 0; i < length; ++i) { by_slot[i] = default; }
+    for (var i: usize = 0; i < count; ++i) {
+        var record = &records[i];
+        if by_slot[record.slot].record != null { return false; }
+        by_slot[record.slot].record = record;
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        var cursor = records[i].slot;
+        while cursor >= 0 {
+            if convert(usize, cursor) >= length || by_slot[cursor].record == null || by_slot[cursor].color == 1 { return false; }
+            if by_slot[cursor].color == 2 { break; }
+            by_slot[cursor].color = 1;
+            cursor = by_slot[cursor].record.parent;
+        }
+        cursor = records[i].slot;
+        while cursor >= 0 && by_slot[cursor].color == 1 {
+            by_slot[cursor].color = 2;
+            cursor = by_slot[cursor].record.parent;
+        }
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        var record = &records[i];
+        var id: CrudeEntityHandle;
+        if !gameplay_scene_ensure_slot(sim, record.slot, record.clone_root, record.source, record.default_enabled, &id) { return false; }
+        crude_entity_store_set_flags(&sim.entities, id, record.flags);
+        crude_entity_store_set_enabled(&sim.entities, id, record.enabled);
+        if record.pose != null {
+            crude_transform_store_add(&sim.world.transforms, id, *record.pose);
+            crude_transform_store_set_enabled(&sim.world.transforms, id, record.enabled);
+        }
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        if records[i].parent >= 0 { crude_entity_store_set_parent_link(&sim.entities, records[i].slot, records[i].parent); }
+    }
+    return true;
+}
+
+fn gameplay_scene_handle(sim: Simulation(GameplayWorld)*, slot: i32): CrudeEntityHandle {
+    if slot < 0 || convert(usize, slot) >= sim.entities.allocated_slots || !sim.entities.alive[slot] { return default; }
+    return {index: convert(usize, slot), generation: sim.entities.generations[slot]};
+}
+
+fn gameplay_scene_node(sim: Simulation(GameplayWorld)*, slot: i32, kind: Entity*): Entity* {
+    if sim.started || kind == null || !kind.registered || kind.store != sim.world.store { return null; }
+    return simulation_node(&sim.world.nodes, gameplay_scene_handle(sim, slot));
+}
+
+// Decoded values already carry their authored fields. All identities exist when
+// a loader attaches the payload. The usual component initializer runs on newly
+// created gameplay objects, while this operation preserves decoded values.
+fn gameplay_scene_value(T: type, sim: Simulation(GameplayWorld)*, slot: i32, kind: ComponentKind(T), value: T): T* {
+    var node = gameplay_scene_node(sim, slot, kind.entity);
+    return node == null ? bits(T*, null) : try_add_sim_component(node, kind, value);
+}
+
+fn gameplay_scene_switchable(T: type, sim: Simulation(GameplayWorld)*, slot: i32, kind: SwitchableKind(T), value: T, enabled: bool): T* {
+    var node = gameplay_scene_node(sim, slot, kind.row.entity);
+    if node == null { return null; }
+    kind.initialize = null;
+    return try_add_switchable(node, kind, value, enabled && sim.entities.enabled[slot]);
+}
+
+// Bind the authored ECS scene before starting the match. A network session can
+// retain this world and its controller generation while waiting for the server clock.
+fn gameplay_prepare_level(C: type, sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize,
+    records: GameplaySceneEntity*, count: usize, controller_slot: i32, context: C*,
+    attach: function(bool, C*, Simulation(GameplayWorld)*), result: CrudeEntityHandle*): bool {
+    if sim == null || result == null || attach == null || controller_slot < 0 || !intgine_world_open(sim, capacity, lanes) { return false; }
+    if gameplay_scene_entities(sim, records, count) {
+        var controller = gameplay_scene_handle(sim, controller_slot);
+        if crude_entity_store_is_valid(&sim.entities, controller) && attach(context, sim) &&
+            enabled_component(simulation_node(&sim.world.nodes, controller), sim.world.contacts.pickups.matches) != null {
+            *result = controller;
+            return true;
+        }
+    }
+    intgine_world_close(sim);
+    return false;
+}
+
+fn gameplay_open_level(C: type, sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize,
+    records: GameplaySceneEntity*, count: usize, controller_slot: i32, start: MatchStart*, context: C*,
+    attach: function(bool, C*, Simulation(GameplayWorld)*)): MatchSession* {
+    var controller: CrudeEntityHandle;
+    if start == null || !gameplay_prepare_level(sim, capacity, lanes, records, count, controller_slot, context, attach, &controller) {
+        return null;
+    }
+    if intgine_world_start(sim, start, &controller) {
+        return enabled_component(simulation_node(&sim.world.nodes, controller), sim.world.contacts.pickups.matches);
+    }
+    intgine_world_close(sim);
+    return null;
+}

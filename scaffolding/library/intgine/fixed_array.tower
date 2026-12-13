@@ -1,0 +1,38 @@
+import tower;
+
+// FixedArray6<T> and FixedArray8<T> are packed value containers in the
+// standalone managed API. Keeping the elements inline gives ECS components
+// the same contiguous layout without an allocator or Unity dependency.
+fn FixedArray6(T: type): type {
+    struct Value { values: T[6]; }
+    return Value;
+}
+
+fn fixed_array6_capacity(): usize { return 6; }
+
+fn fixed_array6_get(T: type, value: FixedArray6(T)*, index: usize): T {
+    if value == null || index >= 6 { trap("FixedArray6 index outside capacity", 1); }
+    return value.values[index];
+}
+
+fn fixed_array6_set(T: type, value: FixedArray6(T)*, index: usize, element: T): void {
+    if value == null || index >= 6 { trap("FixedArray6 index outside capacity", 1); }
+    value.values[index] = element;
+}
+
+fn FixedArray8(T: type): type {
+    struct Value { values: T[8]; }
+    return Value;
+}
+
+fn fixed_array8_capacity(): usize { return 8; }
+
+fn fixed_array8_get(T: type, value: FixedArray8(T)*, index: usize): T {
+    if value == null || index >= 8 { trap("FixedArray8 index outside capacity", 1); }
+    return value.values[index];
+}
+
+fn fixed_array8_set(T: type, value: FixedArray8(T)*, index: usize, element: T): void {
+    if value == null || index >= 8 { trap("FixedArray8 index outside capacity", 1); }
+    value.values[index] = element;
+}

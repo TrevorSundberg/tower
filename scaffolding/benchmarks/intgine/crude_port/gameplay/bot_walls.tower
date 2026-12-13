@@ -11,7 +11,7 @@ import ..fixed_point.fixed_q32;
 import ..fixed_point.fixed_vec2;
 import ..fixed_point.rounding;
 import ..fixed_point.square_root;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.intgine.inline_list;
 
 fn bot_wall_normal(C: type, world: CrudeEntityStore*, actor: Entity*, kinds: PointColliderKinds,

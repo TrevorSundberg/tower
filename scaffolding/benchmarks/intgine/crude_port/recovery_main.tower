@@ -1,0 +1,6 @@
+import tower;
+import stock_stream;
+import ...host.work_linux_thread_policy;
+import ...host.work_linked_thread;
+
+run_stock_stream(true);

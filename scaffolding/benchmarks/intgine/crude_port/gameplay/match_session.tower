@@ -10,7 +10,7 @@ import .metadata;
 import .simulation;
 import .switchable_components;
 import ..fixed_point.fixed_vec2;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.entity_types;
 import ....library.intgine.timeline;
 import ....library.intgine.timeline_owner;
@@ -36,7 +36,7 @@ fn match_defaults(): MatchSession {
 }
 fn initialize_match_component(value: MatchSession*): void { *value = match_defaults(); }
 fn register_matches(store: EntityStore*): SwitchableKind(MatchSession) {
-    return register_limited_switchable(MatchSession, store, initialize_match_component, 1, 1);
+    return register_limited_switchable(MatchSession, store, initialize_match_component, 2, 1);
 }
 fn record_match_inputs(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*): bool {
     var session = enabled_singleton(matches);
@@ -61,23 +61,32 @@ fn try_match_player_input(W: type, sim: Simulation(W)*, matches: SwitchableKind(
     return true;
 }
 
+struct MatchRoundFrames { pregame: i32; duration: i32; intermission: i32; }
+fn match_round_frames(session: MatchSession*, frames: MatchRoundFrames*): bool {
+    return gameplay_pregame_frames(&session.settings, &frames.pregame) &&
+        gameplay_frames(session.round_seconds, &frames.duration) &&
+        gameplay_intermission_frames(&session.settings, &frames.intermission);
+}
+fn match_round_start_frame(schedule: MatchRoundFrames, round: i32): i32 {
+    return schedule.pregame + round * (schedule.duration + schedule.intermission);
+}
+fn echo_source_frame(schedule: MatchRoundFrames, current_round: i32, source_round: i32, tick: i32, result: i32*): bool {
+    var elapsed = tick - match_round_start_frame(schedule, current_round);
+    if elapsed < 0 || elapsed >= schedule.duration { return false; }
+    *result = match_round_start_frame(schedule, source_round) + elapsed;
+    return true;
+}
+
 // Fetch an echo's input from the same player lane in its source round. Before
 // or after that round's playing interval the original returns a neutral input.
 fn try_echo_player_input(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*,
     source_round: i32, echo_player: i32, result: SimulationInputs*): bool {
     var session = enabled_singleton(matches);
     if session == null { return false; }
-    var pregame: i32;
-    var duration: i32;
-    var intermission: i32;
-    if !gameplay_pregame_frames(&session.settings, &pregame) || !gameplay_frames(session.round_seconds, &duration) ||
-        !gameplay_intermission_frames(&session.settings, &intermission) { return false; }
-    var stride = duration + intermission;
-    var current_start = pregame + session.round * stride;
-    if sim.frame < current_start { *result = default; return true; }
-    var source_start = pregame + source_round * stride;
-    var frame = source_start + (sim.frame - current_start);
-    if frame < source_start || frame >= source_start + duration { *result = default; return true; }
+    var schedule: MatchRoundFrames;
+    if !match_round_frames(session, &schedule) { return false; }
+    var frame: i32;
+    if !echo_source_frame(schedule, session.round, source_round, sim.frame, &frame) { *result = default; return true; }
     var format: CrudeMatchFormat;
     if !crude_match_mode_try_format(sim.start.match_mode, &format) { return false; }
     var players = crude_match_format_players(format);
@@ -108,6 +117,10 @@ fn attach_match(T: type, node: Entity*, matches: SwitchableKind(MatchSession), i
 // The player count includes disabled components. Startup publishes overrides
 // and opens both timelines before it examines the prefab or match duration.
 fn awaken_match(T: type, session: MatchSession*, history: MatchHistory*, start: MatchStart*, players: SwitchableKind(T)): MatchAwakeResult {
+    return awaken_match_roster(session, history, start, players.row.entity);
+}
+
+fn awaken_match_roster(session: MatchSession*, history: MatchHistory*, start: MatchStart*, players: Entity*): MatchAwakeResult {
     var format: CrudeMatchFormat;
     if start.match_mode == 0 || !crude_match_mode_try_format(start.match_mode, &format) { return MatchAwakeResult.InvalidRoster; }
     var max_rounds: i32;
@@ -125,7 +138,7 @@ fn awaken_match(T: type, session: MatchSession*, history: MatchHistory*, start: 
     if !ensure_timeline(&history.inputs, &session.input_key, CrudeMaxPlayers) ||
         !ensure_timeline(&history.positions, &session.position_key, CrudeMaxPlayers) { return MatchAwakeResult.HistoryUnavailable; }
     if session.player_prefab.entity_index < 0 {
-        return entity_query_count(players.row.entity) == 0 ? MatchAwakeResult.MissingPlayer : MatchAwakeResult.Ready;
+        return entity_query_count(players) == 0 ? MatchAwakeResult.MissingPlayer : MatchAwakeResult.Ready;
     }
     session.round_seconds = start.round_seconds;
     var seconds = convert(i64, settings.pregame_seconds) + convert(i64, settings.rounds) * convert(i64, start.round_seconds) +

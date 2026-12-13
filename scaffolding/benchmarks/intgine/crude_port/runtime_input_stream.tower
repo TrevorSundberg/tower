@@ -1,0 +1,289 @@
+import tower;
+import profile_install;
+import ...library.intgine.diagnostics;
+import abstractions;
+import inputs;
+import local_input;
+import match_start;
+import metadata;
+import runtime_inputs;
+import runtime_input_format;
+import runtime_input_types as layout;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+
+var MatchInputStream: type = layout.MatchInputStream;
+var BufferedMatchFrame: type = layout.BufferedMatchFrame;
+var RuntimeRetainedInputFrames: i32 = layout.RuntimeRetainedInputFrames;
+
+// Only input observations are retained here. The execution engine owns the
+// simulation and the opcode history that observes this byte stream.
+export fn intgine_input_open(stream: MatchInputStream*, start: MatchStart*): bool {
+    return open_input_stream(stream, start, false);
+}
+export fn intgine_input_open_recovery(stream: MatchInputStream*, start: MatchStart*): bool {
+    return open_input_stream(stream, start, true);
+}
+fn open_input_stream(stream: MatchInputStream*, start: MatchStart*, recovery: bool): bool {
+    if stream == null || start == null || stream.wire.data != null { return false; }
+    var count = crude_match_mode_player_count(start.match_mode);
+    if count < 1 || count > CrudeMaxPlayers { return false; }
+    var state: MatchInputStream = {player_count: count, humans: ((1 << count) - 1) & ~bot_assignment_mask(&start.bots),
+        edited_offset: ~convert(usize, 0), authority: -1, local_lane: -1, delay: 1, earliest_authority_edit: 2147483647, local: local_input_init(), ..default};
+    state.recovery_wire = recovery;
+    var prefix = recovery ? sizeof(u32) : 0;
+    if !bytes_reserve(&state.wire, prefix + sizeof(MatchStart)) { return false; }
+    state.wire.length = prefix + sizeof(MatchStart);
+    if recovery {
+        var magic = RecoveryStreamMagic;
+        copy(state.wire.data, &magic, prefix);
+    }
+    if !match_start_write(start, state.wire.data + prefix, sizeof(MatchStart)) { bytes_dispose(&state.wire); return false; }
+    *stream = state;
+    return true;
+}
+export fn intgine_input_set_profile(stream: MatchInputStream*, sink: IntgineProfileSink*): bool {
+    return stream != null && stream.wire.data != null && install_intgine_profile(&stream.profile, sink);
+}
+export fn intgine_input_close(stream: MatchInputStream*): void {
+    if stream == null { return; }
+    vector_dispose(&stream.retained);
+    vector_dispose(&stream.future);
+    bytes_dispose(&stream.wire);
+    *stream = default;
+}
+export fn intgine_input_delay(stream: MatchInputStream*, frames: i32): bool {
+    if stream == null || stream.wire.data == null || frames < 0 || frames >= RuntimeRetainedInputFrames { return false; }
+    stream.delay = frames;
+    return true;
+}
+export fn intgine_input_copy_local(stream: MatchInputStream*, destination: u8*, capacity: usize): bool {
+    return stream != null && stream.wire.data != null && local_input_copy(&stream.local, stream.next_frame, destination, capacity);
+}
+export fn intgine_input_set_local(stream: MatchInputStream*, source: u8*, length: usize): bool {
+    return stream != null && stream.wire.data != null && local_input_set_bytes(&stream.local, source, length);
+}
+fn oldest_input(stream: MatchInputStream*): i32 {
+    return stream.next_frame > RuntimeRetainedInputFrames ? stream.next_frame - RuntimeRetainedInputFrames : 0;
+}
+fn input_record(stream: MatchInputStream*, frame: i32): RuntimeInputFrame* {
+    if frame == stream.next_frame { return &stream.current; }
+    if frame < oldest_input(stream) || frame > stream.next_frame { return null; }
+    return &stream.retained.data[frame % RuntimeRetainedInputFrames];
+}
+fn input_wire_frame(stream: MatchInputStream*, frame: i32): usize {
+    if stream.recovery_wire { return sizeof(u32) + sizeof(MatchStart) + convert(usize, frame) * sizeof(RecoveryWireFrame); }
+    return sizeof(MatchStart) + convert(usize, frame) * sizeof(PlayerSlots(SimulationInputs));
+}
+fn sync_input_lane(stream: MatchInputStream*, frame: i32, lane: i32, value: SimulationInputs*): void {
+    if frame == stream.next_frame { return; }
+    var offset = input_wire_frame(stream, frame) + convert(usize, lane) * sizeof(SimulationInputs);
+    if bytes_compare(stream.wire.data + offset, sizeof(SimulationInputs), bits(u8*, value), sizeof(SimulationInputs)) != 0 {
+        copy(stream.wire.data + offset, bits(u8*, value), sizeof(SimulationInputs));
+        if offset < stream.edited_offset { stream.edited_offset = offset; }
+    }
+}
+fn propagate_input(stream: MatchInputStream*, frame: i32, lane: i32): void {
+    var last = input_record(stream, frame).lanes.values[lane];
+    var bit = 1 << lane;
+    while frame < stream.next_frame {
+        ++frame;
+        var row = input_record(stream, frame);
+        if (row.confirmed & bit) != 0 { last = row.lanes.values[lane]; continue; }
+        row.lanes.values[lane] = last;
+        row.predicted |= bit;
+        sync_input_lane(stream, frame, lane, &last);
+    }
+}
+fn apply_input(stream: MatchInputStream*, frame: i32, lane: i32, value: SimulationInputs*, source: FrameInputSource): FrameInputWrite {
+    var row = input_record(stream, frame);
+    var result = write_frame_input(row, lane, value, source);
+    if frame != stream.next_frame && stream.recovery_wire && source == FrameInputSource.Authoritative {
+        var offset = input_wire_frame(stream, frame) + sizeof(PlayerSlots(SimulationInputs));
+        var mask = convert(u8, row.authoritative);
+        if stream.wire.data[offset] != mask {
+            stream.wire.data[offset] = mask;
+            if offset < stream.edited_offset { stream.edited_offset = offset; }
+        }
+    }
+    if result != FrameInputWrite.Changed || frame == stream.next_frame { return result; }
+    sync_input_lane(stream, frame, lane, value);
+    if source == FrameInputSource.Confirmed { propagate_input(stream, frame, lane); }
+    if source == FrameInputSource.Authoritative {
+        if frame < stream.earliest_authority_edit { stream.earliest_authority_edit = frame; }
+        stream.edited_lanes |= 1 << lane;
+    }
+    return result;
+}
+fn buffered_position(stream: MatchInputStream*, frame: i32): usize {
+    var lo: usize = 0;
+    var hi = stream.future.length;
+    while lo < hi {
+        var mid = lo + (hi - lo) / 2;
+        if stream.future.data[mid].frame < frame { lo = mid + 1; } else { hi = mid; }
+    }
+    return lo;
+}
+fn buffered_input(stream: MatchInputStream*, frame: i32, create: bool): RuntimeInputFrame* {
+    var i = buffered_position(stream, frame);
+    if i < stream.future.length && stream.future.data[i].frame == frame { return &stream.future.data[i].inputs; }
+    if !create || !vector_reserve(&stream.future, stream.future.length + 1) { return null; }
+    for (var j = stream.future.length; j > i; --j) { stream.future.data[j] = stream.future.data[j - 1]; }
+    stream.future.data[i] = {frame: frame, ..default};
+    ++stream.future.length;
+    return &stream.future.data[i].inputs;
+}
+fn same_input(left: SimulationInputs*, right: SimulationInputs*): bool {
+    return bytes_compare(bits(u8*, left), sizeof(SimulationInputs), bits(u8*, right), sizeof(SimulationInputs)) == 0;
+}
+export fn intgine_input_authoritative(stream: MatchInputStream*, frame: i32, lane: i32, value: SimulationInputs*): FrameInputWrite {
+    if stream == null || stream.wire.data == null || value == null || frame < oldest_input(stream) ||
+        lane < 0 || lane >= CrudeMaxPlayers { return FrameInputWrite.Invalid; }
+    if frame <= stream.next_frame { return apply_input(stream, frame, lane, value, FrameInputSource.Authoritative); }
+    var future = buffered_input(stream, frame, true);
+    if future == null { return FrameInputWrite.Invalid; }
+    var absent = (future.confirmed & (1 << lane)) == 0;
+    var result = write_frame_input(future, lane, value, FrameInputSource.Authoritative);
+    return absent && result == FrameInputWrite.Unchanged ? FrameInputWrite.Changed : result;
+}
+export fn intgine_input_submit(stream: MatchInputStream*, frame: i32, inputs: PlayerSlots(SimulationInputs)*, mask: i32): FrameInputWrite {
+    if stream == null || stream.wire.data == null || inputs == null || frame < oldest_input(stream) { return FrameInputWrite.Invalid; }
+    var local_lane = stream.local_lane;
+    var delayed: i32 = 0;
+    var future = buffered_input(stream, frame, false);
+    var current = input_record(stream, frame);
+    // Classify and validate every lane before mutating either destination.
+    for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+        var bit = 1 << lane;
+        if (mask & bit) == 0 { continue; }
+        var value = player_slot(inputs, lane);
+        if frame == stream.next_frame && stream.local.last_copy_frame == frame && local_lane < 0 && same_input(value, &stream.local.value) {
+            local_lane = lane;
+        }
+        var buffered = frame > stream.next_frame || (local_lane >= 0 && local_lane != lane && frame > stream.next_frame - stream.delay);
+        if buffered { delayed |= bit; }
+        var row = buffered ? future : current;
+        if row != null && (row.confirmed & bit) != 0 && !same_input(value, player_slot(&row.lanes, lane)) { return FrameInputWrite.Conflict; }
+    }
+    if delayed != 0 && future == null {
+        future = buffered_input(stream, frame, true);
+        if future == null { return FrameInputWrite.Invalid; }
+    }
+    stream.local_lane = local_lane;
+    var result = FrameInputWrite.Unchanged;
+    for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+        var bit = 1 << lane;
+        if (mask & bit) == 0 { continue; }
+        var value = player_slot(inputs, lane);
+        var written = (delayed & bit) != 0 ? write_frame_input(future, lane, value, FrameInputSource.Confirmed)
+            : apply_input(stream, frame, lane, value, FrameInputSource.Confirmed);
+        if written == FrameInputWrite.Changed { result = written; }
+    }
+    return result;
+}
+export fn intgine_input_flush_authority(stream: MatchInputStream*): void {
+    if stream == null || stream.wire.data == null { return; }
+    if stream.earliest_authority_edit < stream.next_frame {
+        for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+            if (stream.edited_lanes & (1 << lane)) != 0 { propagate_input(stream, stream.earliest_authority_edit, lane); }
+        }
+    }
+    stream.earliest_authority_edit = 2147483647;
+    stream.edited_lanes = 0;
+}
+fn release_due_inputs(stream: MatchInputStream*): bool {
+    var due: usize = 0;
+    var through = stream.next_frame - stream.delay;
+    while due < stream.future.length && stream.future.data[due].frame <= through {
+        var pending = &stream.future.data[due];
+        var row = input_record(stream, pending.frame);
+        if row == null { return false; }
+        for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+            var bit = 1 << lane;
+            if (pending.inputs.confirmed & bit) == 0 { continue; }
+            var frozen = (pending.inputs.authoritative & bit) != 0 ? row.authoritative : row.confirmed;
+            if (frozen & bit) != 0 && !same_input(player_slot(&pending.inputs.lanes, lane), player_slot(&row.lanes, lane)) { return false; }
+        }
+        ++due;
+    }
+    for (var i: usize = 0; i < due; ++i) {
+        var pending = &stream.future.data[i];
+        for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+            var bit = 1 << lane;
+            if (pending.inputs.confirmed & bit) == 0 { continue; }
+            var source = (pending.inputs.authoritative & bit) != 0 ? FrameInputSource.Authoritative : FrameInputSource.Confirmed;
+            apply_input(stream, pending.frame, lane, player_slot(&pending.inputs.lanes, lane), source);
+        }
+    }
+    if due != 0 {
+        for (var i = due; i < stream.future.length; ++i) { stream.future.data[i - due] = stream.future.data[i]; }
+        stream.future.length -= due;
+    }
+    return true;
+}
+fn predict_delayed_lanes(stream: MatchInputStream*): void {
+    if stream.local_lane < 0 || stream.delay == 0 { return; }
+    var first = stream.next_frame - stream.delay + 1;
+    if first < 0 { first = 0; }
+    for (var frame = first; frame <= stream.next_frame; ++frame) {
+        var row = input_record(stream, frame);
+        for (var lane: i32 = 0; lane < stream.player_count; ++lane) {
+            if lane == stream.local_lane || (row.confirmed & (1 << lane)) != 0 { continue; }
+            var value: SimulationInputs = default;
+            var previous = input_record(stream, frame - 1);
+            if previous != null {
+                value = previous.lanes.values[lane];
+                value.flags = 0;
+                value.horizontal = 0;
+                value.vertical = 0;
+            }
+            apply_input(stream, frame, lane, &value, FrameInputSource.Predicted);
+        }
+    }
+}
+
+export fn intgine_input_advance(stream: MatchInputStream*): bool {
+    if stream == null || stream.wire.data == null || stream.next_frame == 2147483647 { return false; }
+    var block = stream.recovery_wire ? sizeof(RecoveryWireFrame) : sizeof(PlayerSlots(SimulationInputs));
+    if ~convert(usize, 0) - stream.wire.length < block || !bytes_reserve(&stream.wire, stream.wire.length + block) { return false; }
+    if stream.retained.length < convert(usize, RuntimeRetainedInputFrames) && !vector_reserve(&stream.retained, stream.retained.length + 1) { return false; }
+    {
+        var scope = intgine_profile_begin(&stream.profile, IntgineProfileMarker.RuntimeApplyBufferedInputs);
+        defer intgine_profile_end(scope);
+        intgine_input_flush_authority(stream);
+        if !release_due_inputs(stream) { return false; }
+        intgine_input_flush_authority(stream);
+    }
+    {
+        var scope = intgine_profile_begin(&stream.profile, IntgineProfileMarker.RuntimeApplyLiveRemoteInputPredictions);
+        defer intgine_profile_end(scope);
+        predict_delayed_lanes(stream);
+    }
+    // Drain authority before evicting the oldest input slot and again after admitting this frame.
+    while stream.authority + 1 < stream.next_frame && stream.authority + 1 >= oldest_input(stream) &&
+        (input_record(stream, stream.authority + 1).authoritative & stream.humans) == stream.humans { ++stream.authority; }
+    var payload = stream.wire.data + stream.wire.length;
+    copy(payload, bits(u8*, &stream.current.lanes), sizeof(PlayerSlots(SimulationInputs)));
+    if stream.recovery_wire { payload[sizeof(PlayerSlots(SimulationInputs))] = convert(u8, stream.current.authoritative); }
+    stream.wire.length += block;
+    var slot = convert(usize, stream.next_frame % RuntimeRetainedInputFrames);
+    if slot == stream.retained.length { ++stream.retained.length; }
+    stream.retained.data[slot] = stream.current;
+    if stream.authority == stream.next_frame - 1 && (stream.current.authoritative & stream.humans) == stream.humans { ++stream.authority; }
+    advance_frame_inputs(&stream.current);
+    stream.local_lane = -1;
+    stream.local.last_copy_frame = -1;
+    ++stream.next_frame;
+    return true;
+}
+
+// This borrow expires on the next mutation. It is the exact stdin byte format
+// of the standalone entry module, including corrected retained frame inputs.
+export fn intgine_input_bytes(stream: MatchInputStream*, count: usize*): u8* {
+    if count == null { return null; }
+    *count = 0;
+    if stream == null { return null; }
+    *count = stream.wire.length;
+    return stream.wire.data;
+}

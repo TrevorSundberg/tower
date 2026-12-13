@@ -1,0 +1,72 @@
+import tower;
+import ghost_state;
+import health;
+import match_parameters;
+import match_session;
+import player;
+import team_scores;
+import world_types;
+import .abstractions;
+import .event_payload;
+import .event_store;
+import .metadata;
+import .simulation;
+import .switchable_components;
+import ....library.entity_api;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.gameplay.entity_flags;
+import ....library.intgine.simulation_entities;
+
+fn head_start_this_frame(reduction: RoundReduction*, head_start: i32, elapsed: i32): i32 {
+    return landed_head_start(reduction, head_start, elapsed) - landed_head_start(reduction, head_start, elapsed - 1);
+}
+
+fn apply_round_head_start(sim: Simulation(GameplayWorld)*, session: MatchSession*, head_start: i32, elapsed: i32): void {
+    if session.game == CrudeGameMode.CaptureTheFlag {
+        var points = head_start_this_frame(&session.settings.capture.reduction, head_start, elapsed);
+        award_all_teams(&session.scores, sim.start.match_mode, points);
+    } else if session.game == CrudeGameMode.KingOfTheHill {
+        var seconds = head_start_this_frame(&session.settings.hill.reduction, head_start, elapsed);
+        award_all_teams(&session.scores, sim.start.match_mode, seconds * CrudeFixedFramesPerSecond);
+    } else if session.game == CrudeGameMode.DestroyTheGenerator {
+        var damage = head_start_this_frame(&session.settings.generator.reduction, head_start, elapsed);
+        if damage == 0 { return; }
+        var kinds = sim.world.contacts.pickups.health;
+        for (var slot = crude_entity_store_find_next_with_flags(&sim.entities, CrudeEntityGenerator, 0); slot >= 0;
+            slot = crude_entity_store_find_next_with_flags(&sim.entities, CrudeEntityGenerator, slot + 1)) {
+            var id: CrudeEntityHandle = {index: convert(usize, slot), generation: sim.entities.generations[slot]};
+            var node = simulation_node(&sim.world.nodes, id);
+            var hp = convert(i32, required_health(node, kinds.health).current) - damage;
+            health_set_current(sim, kinds, node, hp > 0 ? hp : 0);
+        }
+    }
+}
+
+fn apply_round_echo_damage(sim: Simulation(GameplayWorld)*, session: MatchSession*, total: i32, elapsed: i32): bool {
+    var settings = &session.settings.sudden;
+    var damage = landed_echo(settings, total, elapsed) - landed_echo(settings, total, elapsed - 1);
+    if damage == 0 { return true; }
+    var world = &sim.world;
+    var health = world.contacts.pickups.health;
+    var ghosts = world.contacts.pickups.ghosts;
+    var kind = world.players.row.entity;
+    var count = entity_query_enabled_count(kind);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(kind, i);
+        var node = entity_component_owner(cell);
+        var current = convert(i32, required_health(node, health.health).current);
+        if !player_is_echo(&bits(SwitchableValue(Player)*, entity_component_data(cell)).value) ||
+            current <= 0 || entity_is_ghost(node, ghosts) { continue; }
+        var remaining = current > damage ? current - damage : 0;
+        health_set_current(sim, health, node, remaining);
+        if remaining == 0 {
+            var id = *sim_component(node, world.nodes.identity);
+            var killer: KilledByPlayerData = {killer: -1};
+            simulation_emit(sim, EventKind.KilledByPlayer, crude_entity_id(convert(i32, id.index), id.generation),
+                crude_entity_id(-1, -1), killer, CrudeEventDeliveryMode.AuthoritativeOnly);
+            if !set_hierarchy_ghost(&sim.entities, id, &world.nodes, simulation_node, ghosts, true) { return false; }
+        }
+    }
+    return true;
+}

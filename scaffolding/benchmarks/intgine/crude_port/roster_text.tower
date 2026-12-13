@@ -1,0 +1,125 @@
+import tower;
+import roster_types;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.decimal_text;
+import ...library.libc;
+import ...compiler.utf8;
+
+struct WireText { data: u8*; length: usize; }
+fn wire_cstr(out: ByteBuffer*, value: u8*): bool { return bytes_append(out, value, strlen(value)); }
+fn wire_number(out: ByteBuffer*, value: i32): bool {
+    var text: DecimalText;
+    var length = decimal_signed(&text[0], value);
+    return bytes_append(out, &text[0], length);
+}
+fn wire_replace(out: ByteBuffer*, prepared: ByteBuffer*): void {
+    bytes_dispose(out); *out = *prepared; *prepared = default;
+}
+fn wire_space(scalar: u32): bool {
+    return (scalar >= 9 && scalar <= 13) || scalar == 32 || scalar == 133 || scalar == 160 ||
+        scalar == 5760 || (scalar >= 8192 && scalar <= 8202) || scalar == 8232 || scalar == 8233 ||
+        scalar == 8239 || scalar == 8287 || scalar == 12288;
+}
+fn wire_skip_spaces(text: WireText, pos: usize): usize {
+    while pos < text.length {
+        var cp: u32;
+        var n = tower_utf8_decode(text.data + pos, text.length - pos, &cp);
+        if n == 0 || !wire_space(cp) { break; }
+        pos += n;
+    }
+    return pos;
+}
+fn wire_digit(c: u8): bool { return c >= 48 && c <= 57; }
+fn wire_integer(text: WireText, value: i32*): bool {
+    var i: usize = 0;
+    while i < text.length && (text.data[i] == 32 || (text.data[i] >= 9 && text.data[i] <= 13)) { ++i; }
+    var negative = false;
+    if i < text.length && (text.data[i] == 45 || text.data[i] == 43) {
+        negative = text.data[i] == 45; ++i;
+    }
+    if i >= text.length || !wire_digit(text.data[i]) { return false; }
+    var number: i64 = 0;
+    var limit: i64 = negative ? 2147483648 : 2147483647;
+    while i < text.length && wire_digit(text.data[i]) {
+        number = number * 10 + text.data[i++] - 48;
+        if number > limit { return false; }
+    }
+    while i < text.length && (text.data[i] == 32 || (text.data[i] >= 9 && text.data[i] <= 13)) { ++i; }
+    while i < text.length && text.data[i] == 0 { ++i; }
+    if i != text.length { return false; }
+    *value = convert(i32, negative ? -number : number);
+    return true;
+}
+fn wire_uri_escape(out: ByteBuffer*, text: WireText): bool {
+    var hex = "0123456789ABCDEF";
+    for (var i: usize = 0; i < text.length; ++i) {
+        var c = text.data[i];
+        if wire_digit(c) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 46 || c == 95 || c == 126 {
+            if !bytes_push(out, c) { return false; }
+        } else if !bytes_push(out, 37) || !bytes_push(out, hex[c >> 4]) || !bytes_push(out, hex[c & 15]) { return false; }
+    }
+    return true;
+}
+fn wire_hex(c: u8): i32 {
+    if wire_digit(c) { return c - 48; }
+    var lower = c | 32;
+    return lower >= 97 && lower <= 102 ? lower - 87 : -1;
+}
+fn wire_escape_byte(text: WireText, i: usize, value: u8*): bool {
+    if text.length - i < 3 || text.data[i] != 37 { return false; }
+    var high = wire_hex(text.data[i+1]); var low = wire_hex(text.data[i+2]);
+    if high < 0 || low < 0 { return false; }
+    *value = convert(u8, (high << 4) | low);
+    return true;
+}
+fn wire_uri_unescape(out: ByteBuffer*, text: WireText): bool {
+    for (var i: usize = 0; i < text.length; ) {
+        var bytes: u8[4];
+        var n: usize = 0;
+        while n < 4 && wire_escape_byte(text, i + 3*n, &bytes[n]) { ++n; }
+        var scalar: u32;
+        var used = tower_utf8_decode(&bytes[0], n, &scalar);
+        if used != 0 {
+            if !bytes_append(out, &bytes[0], used) { return false; }
+            i += 3*used;
+        } else {
+            if !bytes_push(out, text.data[i++]) { return false; }
+        }
+    }
+    return true;
+}
+
+// The managed profile reader searches individual fields, including in older
+// or incomplete roster records. It accepts unrelated text around a match.
+fn wire_profile_field(text: WireText, key: u8*, string_value: bool, result: WireText*): bool {
+    var size = strlen(key);
+    for (var i: usize = 0; i < text.length; ++i) {
+        if text.data[i] != 34 || text.length - i < size + 2 || text.data[i + size + 1] != 34 ||
+            memcmp(text.data + i + 1, key, size) != 0 { continue; }
+        var pos = wire_skip_spaces(text, i + size + 2);
+        if pos >= text.length || text.data[pos] != 58 { continue; }
+        pos = wire_skip_spaces(text, pos + 1);
+        if pos == text.length { continue; }
+        var begin = pos;
+        if string_value {
+            if text.data[pos] != 34 { continue; }
+            ++pos; begin = pos;
+            while pos < text.length && text.data[pos] != 34 { ++pos; }
+            if pos == text.length { continue; }
+        } else {
+            if text.data[pos] == 45 { ++pos; }
+            if pos >= text.length || !wire_digit(text.data[pos]) { continue; }
+            while pos < text.length && wire_digit(text.data[pos]) { ++pos; }
+        }
+        *result = {data: text.data + begin, length: pos - begin};
+        return true;
+    }
+    return false;
+}
+fn wire_profile_number(text: WireText, key: u8*): i32 {
+    var field: WireText;
+    var result: i32 = 0;
+    if wire_profile_field(text, key, false, &field) { wire_integer(field, &result); }
+    return result;
+}

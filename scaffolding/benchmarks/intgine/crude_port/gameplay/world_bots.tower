@@ -1,0 +1,261 @@
+import tower;
+import bot;
+import bot_aim;
+import bot_decisions;
+import bot_transit;
+import ..fixed_point.extrema;
+import ..fixed_point.rounding;
+import ....library.intgine.gameplay.entity_flags;
+import bot_enemies;
+import bot_navigation;
+import bot_objectives;
+import bot_targets;
+import bot_walls;
+import navigation_variants;
+import ....library.intgine.navigation_bundle;
+import ....library.intgine.navigation_abi;
+import .immutable_asset_types;
+import .immutable_asset_api;
+import player;
+import world_types;
+import .abstractions;
+import .asset_bytes;
+import .bot_axis;
+import .bot_controller;
+import .inputs;
+import .match_start;
+import .navigation_mesh;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ..fixed_point.square_root;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.work_pool;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.simulation_entities;
+
+export fn intgine_bots_open(world: GameplayWorld*): void {
+    world.bots = register_bots(world.store);
+}
+export fn intgine_bots_close(world: GameplayWorld*): void {
+    world.navigation = default;
+    intgine_immutable_release(world.immutable_assets, &world.navigation_lease);
+    release_switchable(&world.bots);
+}
+
+export fn intgine_bots_bind_navigation(world: GameplayWorld*, asset: AssetBytesView*): bool {
+    if world == null || world.store == null { return false; }
+    if asset == null {
+        world.navigation = default;
+        intgine_immutable_release(world.immutable_assets, &world.navigation_lease);
+        return true;
+    }
+    if asset.data == null || asset.root_size != sizeof(MeshRoot) || asset.length < asset.root_size { return false; }
+    var next: ImmutableAssetId = default;
+    var owned = *asset;
+    var schema = navigation_asset_schema();
+    if !intgine_immutable_acquire(world.immutable_assets, &schema.bytes[0], asset.data, asset.length,
+        asset.root_size, &next, &owned.data) { return false; }
+    var mesh: NavigationMeshView;
+    if !mesh_open(owned, &mesh) { intgine_immutable_release(world.immutable_assets, &next); return false; }
+    intgine_immutable_release(world.immutable_assets, &world.navigation_lease);
+    world.navigation_lease = next;
+    world.navigation = mesh;
+    return true;
+}
+
+// A level may discard its original bundle after binding the selected mesh.
+export fn intgine_bots_bind_bundle(world: GameplayWorld*, data: u8*, size: usize, game: CrudeGameMode, match_mode: i32): bool {
+    var selected: NavigationBytes;
+    if !navigation_find_mesh({data: data, length: size}, game, match_mode, &selected) { return false; }
+    var schema = navigation_asset_schema();
+    var asset: AssetBytesView;
+    return asset_open(selected.data, selected.length, sizeof(MeshRoot), &schema, &asset) && intgine_bots_bind_navigation(world, &asset);
+}
+
+export fn intgine_bots_begin_round(sim: Simulation(GameplayWorld)*, round: i32): bool {
+    var world = &sim.world;
+    var count = entity_query_enabled_count(world.players.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(world.players.row.entity, i);
+        var player = &bits(SwitchableValue(Player)*, entity_component_data(cell)).value;
+        if player_is_echo(player) { continue; }
+        var node = entity_component_owner(cell);
+        var owner = enabled_component(node, world.contacts.pickups.owners);
+        if owner == null || owner.player_index < 0 || convert(usize, owner.player_index) >= countof(sim.start.bots.values) { return false; }
+        var lane = convert(i32, owner.player_index);
+        var settings = *player_slot(&sim.start.bots, lane);
+        if !is_bot(settings) { continue; }
+        var actor = attached_component(node, world.bots);
+        if actor == null {
+            if attach_round_bot(&sim.start, round, lane, player, node, world.bots) == null { return false; }
+        } else { *actor = make_bot(settings, round, sim.start.seed); }
+    }
+    return true;
+}
+
+fn bot_signed_input(controller: BotController*, axis: CrudeBotInputAxis*, direction: FixedQ32): FixedQ32 {
+    var desired: FixedQ32 = {raw: (direction.raw + FixedQ32Unit) / 2};
+    var value = bot_controller_step(controller, axis, desired);
+    return {raw: value.raw * 2 - FixedQ32Unit};
+}
+
+struct BotControlJob {
+    actor: Bot*;
+    lane: i32;
+    movement: FixedVec2;
+    hold_on_platform: bool;
+    aim: FixedVec2;
+    suppressing: bool;
+    carries_flag: bool;
+    input: SimulationInputs;
+}
+
+// Shared ECS lookups and navigation are complete before the control workers run.
+fn observe_gameplay_bot(sim: Simulation(GameplayWorld)*, actor: Bot*, viewer: Entity*, team: i32,
+    position: FixedVec2, lane: i32): BotControlJob {
+    var world = &sim.world;
+    var kinds: BotTargetKinds = {health: world.contacts.pickups.health.health, owners: world.contacts.pickups.owners,
+        ghosts: world.contacts.pickups.ghosts};
+    var mesh = world.navigation.root == null ? bits(NavigationMeshView*, null) : &world.navigation;
+    bot_refresh_destination(sim, actor, kinds, team, position);
+    var range = actor.acquisition_range;
+    var nearby = bot_nearby_enemy(actor, &sim.entities, &world.transforms, &world.nodes, simulation_node,
+        kinds, world.players, world.nodes.identity, mesh, viewer, team, position, range);
+    if !crude_entity_id_equals(nearby, actor.nearby_target) {
+        actor.nearby_target = nearby;
+        if nearby.index >= 0 && bot_next_unit(&actor.controller).raw >=
+            fixed_q32_multiply(actor.controller.randomness, {raw: FixedQ32Unit / 2}).raw &&
+            !(actor.target.index >= 0 && sim.entities.enabled[actor.target.index] &&
+                (sim.entities.flags[actor.target.index] & CrudeEntityGenerator) != 0) { actor.target = nearby; }
+    }
+    actor.shooting_target = nearby;
+    if nearby.index < 0 {
+        actor.shooting_target = bot_nearby_objective(&sim.entities, &world.transforms, &world.nodes, simulation_node,
+            kinds, mesh, viewer, team, position, range);
+    }
+    var direction: FixedVec2 = default;
+    var hold_on_platform = false;
+    var character = enabled_component(viewer, world.players);
+    var target_offset: FixedVec2 = default;
+    if bot_target_alive(&sim.entities, actor.target, &world.nodes, simulation_node, kinds) {
+        var id: CrudeEntityHandle = {index: convert(usize, actor.target.index), generation: actor.target.generation};
+        var destination = bot_goal_pose(sim, actor.target);
+        target_offset = fixed_vec2_subtract(destination, position);
+        if !bot_update_transit(sim, actor, viewer, character, position, destination, &direction, &hold_on_platform) {
+            var interaction = (sim.entities.flags[id.index] & CrudeEntityPickup) != 0 ||
+                enabled_component(simulation_node(&world.nodes, id), world.contacts.portals) != null;
+            var offset = actor.movement_offset;
+            if interaction { offset = default; }
+            if mesh != null { direction = bot_follow_path(actor, mesh, position, destination, offset, sim.delta_time); }
+            else {
+                direction = fixed_vec2_add(target_offset, offset);
+                var square = fixed_vec2_dot(direction, direction);
+                var arrive = interaction ? fixed_q32_divide_integer(fixed_q32_from_int(1), 100).raw : FixedQ32Unit / 4;
+                if square.raw > arrive { direction = fixed_vec2_divide(direction, fixed_q32_sqrt(square)); }
+                else { direction = default; }
+            }
+        }
+    }
+    var normal = bot_wall_normal(&sim.entities, viewer, world.shapes, &world.nodes, simulation_node);
+    direction = bot_react_to_walls(actor, direction, normal, sim.delta_time);
+    var aim = target_offset;
+    if actor.shooting_target.index >= 0 && !crude_entity_id_equals(actor.target, actor.shooting_target) {
+        aim = default;
+        if bot_target_alive(&sim.entities, actor.shooting_target, &world.nodes, simulation_node, kinds) {
+            aim = fixed_vec2_subtract(bot_goal_pose(sim, actor.shooting_target), position);
+        }
+    }
+    var aim_kinds: BotAimKinds = {targets: kinds, players: world.players, weapons: world.contacts.pickups.weapons, projectiles: world.projectiles};
+    aim = bot_lead_target(actor, &sim.entities, &world.transforms, &world.nodes, simulation_node, aim_kinds, mesh,
+        viewer, position, aim, sim.frame, sim.delta_time);
+    var suppressing = bot_suppresses(actor, mesh, viewer, kinds, position, sim.delta_time);
+    if suppressing { aim = fixed_vec2_subtract(actor.suppression_point, position); }
+    var held = character.current_weapon.entity_index;
+    var flag = held >= 0 && (sim.entities.flags[held] & CrudeEntityFlagPickup) != 0;
+    return {actor: actor, lane: lane, movement: direction, hold_on_platform: hold_on_platform,
+        aim: aim, suppressing: suppressing, carries_flag: flag, ..default};
+}
+
+// Every axis of an actor uses its own controller RNG, in movement, aim, fire order.
+fn run_bot_controls(payload: void*): void {
+    var job = bits(BotControlJob*, payload);
+    var actor = job.actor;
+    var movement: FixedVec2 = {x: bot_signed_input(&actor.controller, &actor.move_x, job.movement.x),
+        y: bot_signed_input(&actor.controller, &actor.move_y, job.movement.y)};
+    if job.hold_on_platform { movement = default; }
+    input_set_movement(&job.input, movement);
+    movement = input_movement(job.input);
+    var square = fixed_vec2_dot(movement, movement);
+    if square.raw > FixedQ32Unit { input_set_movement(&job.input, fixed_vec2_divide(movement, fixed_q32_sqrt(square))); }
+    var extent = fixed_q32_from_int(16);
+    var scale = fixed_q32_max(extent, fixed_q32_max(fixed_q32_abs(job.aim.x), fixed_q32_abs(job.aim.y)));
+    var bearing = fixed_vec2_divide(job.aim, scale);
+    var filtered: FixedVec2 = {x: bot_signed_input(&actor.controller, &actor.aim_x, bearing.x),
+        y: bot_signed_input(&actor.controller, &actor.aim_y, bearing.y)};
+    input_set_aim(&job.input, fixed_vec2_scale(filtered, extent));
+    var cursor = input_aim_offset(job.input);
+    var alignment = fixed_vec2_dot(cursor, job.aim);
+    var shooting = actor.shooting_target.index >= 0;
+    if !shooting && job.suppressing && alignment.raw > 0 {
+        var lengths = fixed_q32_multiply(fixed_vec2_dot(cursor, cursor), fixed_vec2_dot(job.aim, job.aim));
+        var threshold = fixed_q32_divide_integer(fixed_q32_from_int(9), 10);
+        shooting = fixed_q32_multiply(alignment, alignment).raw >= fixed_q32_multiply(lengths, threshold).raw;
+    }
+    shooting = shooting && !job.carries_flag;
+    var trigger: FixedQ32 = {raw: shooting ? FixedQ32Unit : 0};
+    input_set_shooting(&job.input, bot_controller_button(&actor.controller, &actor.shoot, trigger) && shooting);
+}
+
+// Each descriptor owns one distinct ECS bot row and an output. Several authored
+// rows can target the same input lane. Publish in query order after the join.
+fn finish_bot_controls(pool: WorkPool*, jobs: BotControlJob*, count: usize, inputs: PlayerSlots(SimulationInputs)*): void {
+    for (var i: usize = 0; i < count; ++i) {
+        if pool.threaded && pool.running + 1 < pool.count && i + 1 < count &&
+            work_pool_admit_execute(pool, bits(void*, &jobs[i]), run_bot_controls) { continue; }
+        run_bot_controls(bits(void*, &jobs[i]));
+    }
+    while pool.running != 0 { work_pool_receive(pool, true); }
+    for (var i: usize = 0; i < count; ++i) { *player_slot(inputs, jobs[i].lane) = jobs[i].input; }
+}
+
+export fn intgine_bots_inputs(sim: Simulation(GameplayWorld)*): bool {
+    var world = &sim.world;
+    var count = entity_query_count(world.bots.row.entity);
+    if count == 0 { return true; }
+    var pool = &world.motion.pool;
+    if pool.running != 0 { return false; }
+    var view = entity_view_open(world.bots.row.entity);
+    if view == null { return false; }
+    defer entity_view_close(view);
+    var query: EntityQuery;
+    if !entity_view_query(view, world.bots.row.entity, 0, count, &query) { return false; }
+    var jobs: PlayerSlots(BotControlJob);
+    var queued: usize = 0;
+    var valid = true;
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = query.data[i];
+        var actor = bits(SwitchableValue(Bot)*, entity_component_data(cell));
+        if !actor.enabled { continue; }
+        var node = entity_component_owner(cell);
+        var owner = enabled_component(node, world.contacts.pickups.owners);
+        if owner == null || owner.player_index < 0 || convert(usize, owner.player_index) >= countof(sim.inputs.values) {
+            valid = false;
+            break;
+        }
+        var id = *sim_component(node, world.nodes.identity);
+        var position = crude_transform_store_get_local(&world.transforms, id).position;
+        jobs.values[queued++] = observe_gameplay_bot(sim, &actor.value, node, convert(i32, owner.team_index),
+            position, convert(i32, owner.player_index));
+        if queued == countof(jobs.values) {
+            finish_bot_controls(pool, &jobs.values[0], queued, &sim.inputs);
+            queued = 0;
+        }
+    }
+    finish_bot_controls(pool, &jobs.values[0], queued, &sim.inputs);
+    return valid;
+}

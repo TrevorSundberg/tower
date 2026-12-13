@@ -1,0 +1,153 @@
+import tower;
+import navigation_bake_polygon;
+import .vector;
+
+// Ground and blocking contours are convex. Their vertices are borrowed for a bake.
+struct NavBakeContour { points: NavBakePoint*; count: usize; }
+struct NavBakeRing { start: usize; count: usize; }
+struct NavBakeSurface { points: vector(NavBakePoint); rings: vector(NavBakeRing); }
+
+fn dispose_nav_bake_surface(surface: NavBakeSurface*): void {
+    vector_dispose(&surface.points);
+    vector_dispose(&surface.rings);
+}
+fn nav_bake_surface_ring(surface: NavBakeSurface*, i: usize): NavBakeContour {
+    var ring = surface.rings.data[i];
+    return {points: surface.points.data + ring.start, count: ring.count};
+}
+
+fn append_nav_bake_ring(surface: NavBakeSurface*, contour: NavBakeContour): bool {
+    if contour.count < 3 { return true; }
+    var area = nav_bake_area(contour.points, contour.count);
+    if area >= -NavBakeEpsilon && area <= NavBakeEpsilon { return true; }
+    var start = surface.points.length;
+    if contour.count > ~convert(usize, 0) - start || !vector_reserve(&surface.points, start + contour.count) { return false; }
+    var ring: NavBakeRing = {start: start, count: contour.count};
+    if !vector_push(&surface.rings, ring) { return false; }
+    for (var i: usize = 0; i < contour.count; ++i) {
+        surface.points.data[start + i] = contour.points[area < 0.0 ? contour.count - 1 - i : i];
+    }
+    surface.points.length += contour.count;
+    return true;
+}
+
+fn nav_bake_convex(contour: NavBakeContour): bool {
+    if contour.points == null || contour.count < 3 { return false; }
+    var area = nav_bake_area(contour.points, contour.count);
+    if !(area > NavBakeEpsilon || area < -NavBakeEpsilon) { return false; }
+    var sign: f64 = area > 0.0 ? 1.0 : -1.0;
+    for (var i: usize = 0; i < contour.count; ++i) {
+        var a = contour.points[i];
+        var b = contour.points[(i + 1) % contour.count];
+        if nav_bake_close(a, b) { return false; }
+        for (var j: usize = 0; j < contour.count; ++j) {
+            if !(sign * nav_bake_cross(a, b, contour.points[j]) >= -NavBakeEpsilon) { return false; }
+        }
+    }
+    return true;
+}
+
+fn subtract_nav_blocker(source: NavBakeContour, blocker: NavBakeContour, output: NavBakeSurface*): bool {
+    return subtract_nav_blocker_area(source, blocker, NavBakeEpsilon, output);
+}
+fn subtract_nav_blocker_area(source: NavBakeContour, blocker: NavBakeContour, minimum_area: f64, output: NavBakeSurface*): bool {
+    var first_point = output.points.length;
+    var first_ring = output.rings.length;
+    var clipped: vector(NavBakePoint) = default;
+    defer vector_dispose(&clipped);
+    var outside: vector(NavBakePoint) = default;
+    defer vector_dispose(&outside);
+    var remainder = source;
+    var ccw = nav_bake_area(blocker.points, blocker.count) > 0.0;
+    for (var i: usize = 0; i < blocker.count; ++i) {
+        var a = blocker.points[i];
+        var b = blocker.points[(i + 1) % blocker.count];
+        if !nav_bake_clip(remainder.points, remainder.count, a, b, !ccw, &outside) ||
+            (nav_bake_area(outside.data, outside.length) > minimum_area &&
+                !append_nav_bake_ring(output, {points: outside.data, count: outside.length})) ||
+            !nav_bake_clip(remainder.points, remainder.count, a, b, ccw, &clipped) { return false; }
+        remainder = {points: clipped.data, count: clipped.length};
+        if remainder.count < 3 { break; }
+    }
+    // Half-plane splits can cut a walkable polygon even if the blocker touches
+    // only its boundary or misses it. In that case keep the entire input ring.
+    if remainder.count < 3 || nav_bake_area(remainder.points, remainder.count) <= minimum_area {
+        output.points.length = first_point;
+        output.rings.length = first_ring;
+        return append_nav_bake_ring(output, source);
+    }
+    return true;
+}
+
+enum NavMergeResult: u8 { Separate, Joined, AllocationFailed }
+
+// Removing a shared edge gives a single boundary only if its endpoints
+// coincide in reverse order. Retain the union when every edge is convex.
+fn try_merge_bake_rings(a: NavBakeContour, b: NavBakeContour, candidate: vector(NavBakePoint)*): NavMergeResult {
+    for (var i: usize = 0; i < a.count; ++i) {
+        for (var j: usize = 0; j < b.count; ++j) {
+            if !nav_bake_close(a.points[i], b.points[(j + 1) % b.count]) ||
+                !nav_bake_close(a.points[(i + 1) % a.count], b.points[j]) { continue; }
+            if a.count > ~convert(usize, 0) - b.count || !vector_reserve(candidate, a.count + b.count - 2) {
+                return NavMergeResult.AllocationFailed;
+            }
+            candidate.length = 0;
+            for (var k: usize = 0; k < a.count; ++k) { candidate.data[candidate.length++] = a.points[(i + 1 + k) % a.count]; }
+            for (var k: usize = 2; k < b.count; ++k) { candidate.data[candidate.length++] = b.points[(j + k) % b.count]; }
+            if nav_bake_convex({points: candidate.data, count: candidate.length}) { return NavMergeResult.Joined; }
+        }
+    }
+    return NavMergeResult.Separate;
+}
+
+fn merge_nav_bake_surface(surface: NavBakeSurface*): bool {
+    var candidate: vector(NavBakePoint) = default;
+    defer vector_dispose(&candidate);
+    var changed = true;
+    while changed {
+        changed = false;
+        for (var i: usize = 0; i < surface.rings.length && !changed; ++i) {
+            for (var j = i + 1; j < surface.rings.length; ++j) {
+                var result = try_merge_bake_rings(nav_bake_surface_ring(surface, i), nav_bake_surface_ring(surface, j), &candidate);
+                if result == NavMergeResult.AllocationFailed { return false; }
+                if result == NavMergeResult.Separate { continue; }
+                var next: NavBakeSurface = default;
+                defer dispose_nav_bake_surface(&next);
+                for (var k: usize = 0; k < surface.rings.length; ++k) {
+                    if k == j { continue; }
+                    var ring = nav_bake_surface_ring(surface, k);
+                    if k == i { ring = {points: candidate.data, count: candidate.length}; }
+                    if !append_nav_bake_ring(&next, ring) { return false; }
+                }
+                vector_move(&surface.points, &next.points);
+                vector_move(&surface.rings, &next.rings);
+                changed = true;
+                break;
+            }
+        }
+    }
+    return true;
+}
+
+export fn intgine_navigation_subtract_convex(ground: NavBakeContour*, ground_count: usize, obstacles: NavBakeContour*,
+    obstacle_count: usize, output: NavBakeSurface*): bool {
+    if output == null || (ground_count != 0 && ground == null) || (obstacle_count != 0 && obstacles == null) { return false; }
+    var pending: NavBakeSurface = default;
+    defer dispose_nav_bake_surface(&pending);
+    for (var i: usize = 0; i < ground_count; ++i) {
+        if !nav_bake_convex(ground[i]) || !append_nav_bake_ring(&pending, ground[i]) { return false; }
+    }
+    for (var i: usize = 0; i < obstacle_count; ++i) {
+        if !nav_bake_convex(obstacles[i]) { return false; }
+        var next: NavBakeSurface = default;
+        defer dispose_nav_bake_surface(&next);
+        for (var j: usize = 0; j < pending.rings.length; ++j) {
+            if !subtract_nav_blocker(nav_bake_surface_ring(&pending, j), obstacles[i], &next) { return false; }
+        }
+        vector_move(&pending.points, &next.points);
+        vector_move(&pending.rings, &next.rings);
+    }
+    vector_move(&output.points, &pending.points);
+    vector_move(&output.rings, &pending.rings);
+    return true;
+}

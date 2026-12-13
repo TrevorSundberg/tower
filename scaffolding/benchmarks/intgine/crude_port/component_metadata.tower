@@ -55,16 +55,20 @@ fn try_remap_object_index(source: i16, destinations: i32*, count: usize, mapped:
     return false;
 }
 
+fn remap_object_field(field: u8*, remap: i32*, remap_count: usize): void {
+    var source: i16;
+    copy(bits(u8*, &source), field, sizeof(i16));
+    var destination: i16;
+    if try_remap_object_index(source, remap, remap_count, &destination) {
+        copy(field, bits(u8*, &destination), sizeof(i16));
+    }
+}
+
 fn crude_component_metadata_remap(value: CrudeComponentMetadata*, component: u8*, remap: i32*, remap_count: usize): void {
     if value.reference_count == 0 { return; }
     if component == null || remap == null { trap("component remap requires storage", 1); }
     for (var i: usize = 0; i < value.reference_count; ++i) {
         var field = component + convert(usize, value.reference_offsets[i]);
-        var source: i16;
-        copy(bits(u8*, &source), field, sizeof(i16));
-        var destination: i16;
-        if try_remap_object_index(source, remap, remap_count, &destination) {
-            copy(field, bits(u8*, &destination), sizeof(i16));
-        }
+        remap_object_field(field, remap, remap_count);
     }
 }

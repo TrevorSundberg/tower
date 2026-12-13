@@ -1,0 +1,240 @@
+import tower;
+import ghost_state;
+import health;
+import match_scoring;
+import match_clock;
+import match_roster;
+import moving_platform;
+import match_session;
+import player;
+import player_equipment;
+import player_motion_stage;
+import projectile;
+import world_animation_api;
+import world_roster_api;
+import world_types;
+import .abstractions;
+import .event_payload;
+import .event_store;
+import .fixed_trig;
+import .inputs;
+import .physics.colliders;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ..fixed_point.planar_geometry;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.gameplay.entity_flags;
+import ....library.intgine.simulation_entities;
+
+fn combat_handle(entities: CrudeEntityStore*, slot: i16, id: CrudeEntityHandle*): bool {
+    if slot < 0 || convert(usize, slot) >= entities.allocated_slots || !entities.alive[slot] { return false; }
+    *id = {index: convert(usize, slot), generation: entities.generations[slot]};
+    return true;
+}
+fn combat_id(id: CrudeEntityHandle): CrudeEntityId { return crude_entity_id(convert(i32, id.index), id.generation); }
+
+fn launch_projectile(sim: Simulation(GameplayWorld)*, prefab: CrudeEntityHandle*, shooter: CrudeEntityHandle,
+    lane: i32, origin: FixedVec2, direction: FixedVec2, inherited: FixedVec2, ghost: bool): bool {
+    var world = &sim.world;
+    var id: CrudeEntityHandle;
+    if !intgine_gameplay_clone(sim, prefab, &shooter, &id) { return false; }
+    crude_entity_store_set_enabled_with(&sim.entities, id, true, world, change_gameplay_membership);
+    if ghost && !set_hierarchy_ghost(&sim.entities, id, &world.nodes, simulation_node, world.contacts.pickups.ghosts, true) { return false; }
+    var node = simulation_node(&world.nodes, id);
+    var shot = attached_component(node, world.projectiles);
+    var point = attached_component(node, world.contacts.pickups.ghosts.points);
+    var pose = attached_component(node, world.transform_kind);
+    if shot == null || point == null || pose == null { return false; }
+    shot.direction = direction;
+    if inherited.x.raw != 0 || inherited.y.raw != 0 {
+        var velocity = fixed_vec2_add(fixed_vec2_scale(direction, shot.speed), inherited);
+        shot.speed = fixed_vec2_length(velocity);
+        shot.direction = default;
+        if shot.speed.raw > 0 { shot.direction = fixed_vec2_divide(velocity, shot.speed); }
+    }
+    shot.spawn_frame = sim.frame;
+    if !projectile_assign_source(shot, lane, convert(i32, shooter.index), point,
+        component_is_enabled(node, world.contacts.pickups.ghosts.points),
+        enabled_component(node, world.circles.mobile), enabled_component(node, world.shapes.rectangles)) { return false; }
+    projectile_refresh_step(shot, sim.delta_time);
+    pose.position = origin;
+    pose.rotation = fixed_q32_add(intgine_atan2(fixed_q32_negate(shot.direction.y), shot.direction.x), {raw: FixedHalfPiRaw});
+    reset_sweep(point, origin);
+    var fired: WeaponFiredData = default;
+    simulation_emit(sim, EventKind.WeaponFired, combat_id(shooter), combat_id(id), fired, CrudeEventDeliveryMode.Predictive);
+    return true;
+}
+
+fn fire_projectiles(sim: Simulation(GameplayWorld)*, row: PlayerMotionRow*, weapon: Weapon*): bool {
+    if weapon.projectile.entity_index < 0 { return true; }
+    var world = &sim.world;
+    var node = simulation_node(&world.nodes, row.id);
+    var origin = crude_transform_store_get_local(&world.transforms, row.id).position;
+    var direction: FixedVec2;
+    if !fixed_vec2_scale_to_unit(fixed_vec2_subtract(row.control.aim, origin), &direction) { return true; }
+    var support = find_moving_platform(&sim.entities, &world.transforms, world.nodes.identity, world.platforms, origin);
+    var inherited: FixedVec2;
+    intgine_animation_point_velocity(sim, &support, &origin, &inherited);
+    var pellets = convert(i32, weapon.projectiles_per_shot);
+    var ghost = entity_is_ghost(node, world.contacts.pickups.ghosts);
+    for (var i: i32 = 0; i < pellets; ++i) {
+        if entity_query_count(world.projectiles.row.entity) == ProjectileCapacity { return true; }
+        var aim = direction;
+        var step = 2 * i - (pellets - 1);
+        if step != 0 {
+            var degrees = fixed_q32_divide_integer(fixed_q32_from_int(convert(i32, weapon.spread_degrees) * step), 2 * (pellets - 1));
+            var radians = fixed_q32_multiply(degrees, {raw: 74961321});
+            var sine = intgine_sin(radians);
+            var cosine = intgine_cos(radians);
+            aim = {x: fixed_q32_subtract(fixed_q32_multiply(direction.x, cosine), fixed_q32_multiply(direction.y, sine)),
+                y: fixed_q32_add(fixed_q32_multiply(direction.x, sine), fixed_q32_multiply(direction.y, cosine))};
+        }
+        var prefab: CrudeEntityHandle;
+        var owner = attached_component(node, world.contacts.pickups.owners);
+        if owner == null || !combat_handle(&sim.entities, weapon.projectile.entity_index, &prefab) ||
+            !launch_projectile(sim, &prefab, row.id, convert(i32, owner.player_index), origin, aim, inherited, ghost) { return false; }
+    }
+    return true;
+}
+
+export fn intgine_combat_fire_player(sim: Simulation(GameplayWorld)*, row: PlayerMotionRow*): bool {
+    var player = row.player;
+    var frame = &row.control.frame;
+    if !frame.in_round || frame.carrying_flag || !input_is_shooting(frame.input) || sim.frame < player.next_shoot_frame { return true; }
+    var world = &sim.world;
+    var weapon_id: CrudeEntityHandle;
+    if !combat_handle(&sim.entities, player.current_weapon.entity_index, &weapon_id) { return false; }
+    var weapons = world.contacts.pickups.weapons;
+    var weapon = attached_component(simulation_node(&world.nodes, weapon_id), weapons);
+    if weapon == null { return false; }
+    player.next_shoot_frame = sim.frame + convert(i32, weapon.cooldown_frames);
+    if weapon.maximum_ammo >= 0 && player.remaining_ammo <= 0 { return true; }
+    if !fire_projectiles(sim, row, weapon) { return false; }
+    if weapon.maximum_ammo > 0 {
+        --player.remaining_ammo;
+        if player.remaining_ammo <= 0 {
+            var fallback: CrudeEntityHandle;
+            if !combat_handle(&sim.entities, player.default_weapon.entity_index, &fallback) { return false; }
+            return equip_player_weapon(sim, convert(i32, row.id.index), player, simulation_node(&world.nodes, fallback),
+                world.nodes.identity, weapons) == EquipResult.Equipped;
+        }
+        var ammo: AmmoData = {remaining: player.remaining_ammo};
+        simulation_emit(sim, EventKind.AmmoUpdated, combat_id(row.id), crude_entity_id(-1, -1), ammo, CrudeEventDeliveryMode.PredictiveWithRejection);
+    }
+    return true;
+}
+
+fn emit_projectile_hit(sim: Simulation(GameplayWorld)*, kind: EventKind, shooter: CrudeEntityId,
+    projectile: CrudeEntityId, target: CrudeEntityId): void {
+    var data: HitData = {target: convert(i32, target.index)};
+    var none = crude_entity_id(-1, -1);
+    simulation_emit(sim, kind, shooter, none, data, CrudeEventDeliveryMode.Predictive);
+    simulation_emit(sim, kind, projectile, none, data, CrudeEventDeliveryMode.Predictive);
+}
+
+fn projectile_stat(sim: Simulation(GameplayWorld)*, session: MatchSession*, kind: EventKind,
+    shooter: CrudeEntityId, lane: i32, target: CrudeEntityId): void {
+    var round = session == null ? -1 : session.round;
+    var stat: PlayerStatData = {round: round, player: lane, source_player: roster_source_player(&sim.start, lane)};
+    simulation_emit(sim, kind, shooter, target, stat, CrudeEventDeliveryMode.AuthoritativeOnly);
+}
+
+fn apply_projectile_impact(sim: Simulation(GameplayWorld)*, session: MatchSession*, shot: Projectile*, projectile: CrudeEntityHandle,
+    contact: CrudeEntityHandle, ghost: bool): bool {
+    var world = &sim.world;
+    var kinds = world.contacts.pickups;
+    var node = simulation_node(&world.nodes, contact);
+    var lane = convert(i32, shot.source_player);
+    var team = roster_player_team(&sim.start, lane);
+    var shooter = crude_entity_id(-1, -1);
+    var shooter_slot = convert(i32, shot.source_entity);
+    if shooter_slot >= 0 && convert(usize, shooter_slot) < sim.entities.allocated_slots {
+        shooter = crude_entity_id(shooter_slot, sim.entities.generations[shooter_slot]);
+    }
+    var target = combat_id(contact);
+    var missile = combat_id(projectile);
+    var none = crude_entity_id(-1, -1);
+    var damaged = false;
+    if component_is_enabled(node, world.players) {
+        var friendly = projectile_friendly(&sim.start, lane, enabled_component(node, kinds.owners));
+        if !ghost && !entity_is_ghost(node, kinds.ghosts) && (!friendly || crude_customizations_friendly_fire(sim.start.customizations)) {
+            var remaining = convert(i32, required_health(node, kinds.health.health).current) - 1;
+            health_set_current(sim, kinds.health, node, remaining);
+            emit_projectile_hit(sim, EventKind.HitEnemyPlayer, shooter, missile, target);
+            damaged = true;
+            if remaining <= 0 {
+                if !friendly {
+                    projectile_stat(sim, session, EventKind.KilledEnemyPlayer, shooter, lane, target);
+                    match_add_kill_score(kinds.matches, team);
+                }
+                var killer: KilledByPlayerData = {killer: shooter_slot};
+                simulation_emit(sim, EventKind.KilledByPlayer, target, none, killer, CrudeEventDeliveryMode.AuthoritativeOnly);
+                if !set_hierarchy_ghost(&sim.entities, contact, &world.nodes, simulation_node, kinds.ghosts, true) { return false; }
+            }
+        }
+    } else {
+        var generator = crude_entity_store_find_ancestor_with_flags(&sim.entities, contact, CrudeEntityGenerator);
+        if generator >= 0 {
+            var id: CrudeEntityHandle = {index: convert(usize, generator), generation: sim.entities.generations[generator]};
+            var root = simulation_node(&world.nodes, id);
+            var owner = attached_component(root, kinds.owners);
+            if owner == null { return false; }
+            if !ghost && convert(i32, owner.team_index) != team {
+                var hp = required_health(root, kinds.health.health);
+                if hp.current > 0 {
+                    damaged = true;
+                    projectile_stat(sim, session, EventKind.DamagedEnemyGenerator, shooter, lane, combat_id(id));
+                    emit_projectile_hit(sim, EventKind.HitEnemyGenerator, shooter, missile, combat_id(id));
+                    health_set_current(sim, kinds.health, root, convert(i32, hp.current) - 1);
+                }
+            }
+        } else {
+            var pylon = crude_entity_store_find_ancestor_with_flags(&sim.entities, contact, CrudeEntityPylon);
+            if pylon >= 0 {
+                var id: CrudeEntityHandle = {index: convert(usize, pylon), generation: sim.entities.generations[pylon]};
+                var owner = attached_component(simulation_node(&world.nodes, id), kinds.owners);
+                if owner == null { return false; }
+                var opposing = !ghost && convert(i32, owner.team_index) != team;
+                if opposing && session == null { return false; }
+                if opposing && session.phase == MatchPhase.InRound {
+                    if owner.team_index >= 0 { owner.team_index = -1; }
+                    else {
+                        owner.team_index = convert(i16, team);
+                        projectile_stat(sim, session, EventKind.CapturedPylon, shooter, lane, combat_id(id));
+                    }
+                }
+            }
+        }
+    }
+    if !damaged {
+        var wall: WallImpactData = default;
+        simulation_emit(sim, EventKind.ProjectileImpactWall, missile, none, wall, CrudeEventDeliveryMode.Predictive);
+    }
+    return true;
+}
+
+export fn intgine_combat_impacts(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool {
+    var world = &sim.world;
+    var count = entity_query_enabled_count(world.projectiles.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(world.projectiles.row.entity, i);
+        var shot = bits(SwitchableValue(Projectile)*, entity_component_data(cell));
+        if shot.value.pending_destroy != 0 { continue; }
+        var node = entity_component_owner(cell);
+        var point = enabled_component(node, world.contacts.pickups.ghosts.points);
+        if point == null || point.hit.count == 0 { continue; }
+        var target: CrudeEntityHandle;
+        if point.hit.contact.other == shot.value.source_entity { continue; }
+        if !combat_handle(&sim.entities, point.hit.contact.other, &target) { return false; }
+        var id = *sim_component(node, world.nodes.identity);
+        if !apply_projectile_impact(sim, session, &shot.value, id, target, point.flags != 0) { return false; }
+        projectile_set_pending(&shot.value, true);
+    }
+    return true;
+}

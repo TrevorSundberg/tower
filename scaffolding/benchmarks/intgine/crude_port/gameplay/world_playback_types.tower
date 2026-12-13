@@ -1,0 +1,14 @@
+import tower;
+import world_types;
+import world_event_types;
+import .runtime_inputs;
+import .simulation;
+
+struct GameplayPlayback {
+    simulation: Simulation(GameplayWorld)*;
+    events: GameplayEventReader*;
+    inputs: RuntimeInputFrame;
+    next_frame: i32;
+    authority: i32;
+    human_mask: i32;
+}

@@ -1,0 +1,132 @@
+import tower;
+import seq_state;
+import seq_format;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.work_gate;
+import ...compiler.utf8;
+import ...tools.tool_process_linux;
+
+extern fn memfd_create(name: u8*, flags: u32): i32;
+extern fn lseek(fd: i32, offset: i64, whence: i32): i64;
+extern fn kill(pid: i32, signal: i32): i32;
+extern fn fcntl(fd: i32, operation: i32, argument: i32): i32;
+
+// If the embedding process started with a closed standard stream, dup2(fd, fd)
+// leaves CLOEXEC set. Keep both child input and output sources above stderr.
+fn seq_redirect_source(fd: i32): i32 {
+    if fd < 0 || fd > 2 { return fd; }
+    var copy_fd = fcntl(fd, 1030, 3);
+    close(fd);
+    return copy_fd;
+}
+
+enum SeqOutcome: u8 { Sent, Retry, Rejected }
+
+// curl reads its configuration from an anonymous descriptor. URL, API key and
+// events stay out of argv. The shell never interprets their contents.
+fn seq_config_value(out: ByteBuffer*, option: u8*, prefix: u8*, data: u8*, size: usize): bool {
+    if !seq_literal(out, option) || !seq_literal(out, " = \"") || !seq_literal(out, prefix) { return false; }
+    for (var i: usize = 0; i < size; ++i) {
+        var x = data[i];
+        if x == 34 || x == 92 { if !bytes_push(out, 92) { return false; } }
+        if x == 10 { if !seq_literal(out, "\\n") { return false; } }
+        else if x == 13 { if !seq_literal(out, "\\r") { return false; } }
+        else if x == 9 { if !seq_literal(out, "\\t") { return false; } }
+        else if !bytes_push(out, x) { return false; }
+    }
+    return seq_literal(out, "\"\n");
+}
+fn seq_response_reason(out: ByteBuffer*, data: u8*, size: usize): bool {
+    var used: usize = 0;
+    for (var i: usize = 0; i < size && used < 300; ) {
+        var scalar: u32;
+        var step = tower_utf8_decode(data + i, size - i, &scalar);
+        if step == 0 || (scalar > 65535 && used == 299) {
+            if !seq_literal(out, "�") { return false; }
+            step = step == 0 ? 1 : step;
+        } else if !bytes_append(out, data + i, step) { return false; }
+        used += scalar > 65535 ? 2 : 1;
+        i += step;
+    }
+    return true;
+}
+fn seq_post(s: SeqState*, body: ByteBuffer*, problem: ByteBuffer*): SeqOutcome {
+    var config: ByteBuffer = default;
+    defer bytes_dispose(&config);
+    if !seq_config_value(&config, "url", "", s.url.data, s.url.length) ||
+        !seq_literal(&config, "header = \"Content-Type: application/vnd.serilog.clef; charset=utf-8\"\n") ||
+        (s.key.length != 0 && !seq_config_value(&config, "header", "X-Seq-ApiKey: ", s.key.data, s.key.length)) ||
+        !seq_config_value(&config, "data-binary", "", body.data, body.length) { return SeqOutcome.Retry; }
+    var fd = seq_redirect_source(memfd_create("intgine-seq", 1));
+    if fd < 0 { seq_literal(problem, "cannot open request descriptor"); return SeqOutcome.Retry; }
+    defer close(fd);
+    var written: usize = 0;
+    while written < config.length {
+        var chunk = write(fd, config.data + written, config.length - written);
+        if chunk < 0 && *__errno_location() == 4 { continue; }
+        if chunk <= 0 { return SeqOutcome.Retry; }
+        written += convert(usize, chunk);
+    }
+    if lseek(fd, 0, 0) != 0 { return SeqOutcome.Retry; }
+    var pipe: ToolPipe;
+    if pipe2(&pipe.reader, 524288) != 0 { return SeqOutcome.Retry; }
+    defer close(pipe.reader);
+    pipe.writer = seq_redirect_source(pipe.writer);
+    if pipe.writer < 0 { return SeqOutcome.Retry; }
+    var ssl = s.url.length >= 6 && (s.url.data[0] | 32) == 104 && (s.url.data[1] | 32) == 116 &&
+        (s.url.data[2] | 32) == 116 && (s.url.data[3] | 32) == 112 && (s.url.data[4] | 32) == 115 && s.url.data[5] == 58;
+    var args: u8*[19] = {"/usr/bin/curl", "-q", "--globoff", "--silent", "--location", "--max-redirs", "50",
+        "--max-time", "10", "--proto", "=http,https", "--proto-redir", ssl ? "=https" : "=http,https",
+        "--write-out", "\n%{http_code}", "--config", "-", null, null};
+    work_gate_enter(s.gate);
+    if s.stopped { work_gate_leave(s.gate); close(pipe.writer); return SeqOutcome.Retry; }
+    var pid = fork();
+    if pid == 0 {
+        if dup2(fd, 0) < 0 || dup2(pipe.writer, 1) < 0 { _exit(126); }
+        execv(args[0], &args[0]); _exit(127);
+    }
+    if pid > 0 { s.transfer_pid = pid; }
+    work_gate_leave(s.gate);
+    close(pipe.writer);
+    if pid < 0 { seq_literal(problem, "cannot start HTTP transport"); return SeqOutcome.Retry; }
+    var buffer: u8[4096];
+    var first: u8[1204];
+    var tail: u8[4] = default;
+    var total: usize = 0;
+    var io: bool = true;
+    loop {
+        var count = read(pipe.reader, &buffer[0], countof(buffer));
+        if count < 0 && *__errno_location() == 4 { continue; }
+        if count <= 0 { io = count == 0; break; }
+        for (var j: usize = 0; j < convert(usize, count); ++j) {
+            var x = buffer[j];
+            if total < countof(first) { first[total] = x; }
+            tail[total % 4] = x;
+            ++total;
+        }
+    }
+    work_gate_enter(s.gate);
+    if !io { kill(pid, 15); }
+    var child = tool_process_wait(pid);
+    s.transfer_pid = 0;
+    work_gate_leave(s.gate);
+    var result = tool_process_status(child);
+    if !io || result != 0 || total < 4 || tail[total % 4] != 10 {
+        seq_literal(problem, "HTTP transport error ");
+        seq_digits(problem, convert(u64, result), 1);
+        seq_literal(problem, " posting to "); bytes_append(problem, s.url.data, s.url.length);
+        return SeqOutcome.Retry;
+    }
+    var status: u32 = 0;
+    for (var i: usize = 1; i < 4; ++i) {
+        var digit = tail[(total + i) % 4];
+        if digit < 48 || digit > 57 { return SeqOutcome.Retry; }
+        status = status * 10 + digit - 48;
+    }
+    if status >= 200 && status < 300 { return SeqOutcome.Sent; }
+    seq_literal(problem, "HTTP "); seq_digits(problem, status, 1);
+    seq_literal(problem, " from "); bytes_append(problem, s.url.data, s.url.length); bytes_push(problem, 32);
+    seq_response_reason(problem, &first[0], total - 4 < countof(first) ? total - 4 : countof(first));
+    return status >= 500 || status == 408 || status == 429 ? SeqOutcome.Retry : SeqOutcome.Rejected;
+}

@@ -28,7 +28,7 @@ fn check_portal(trial: PortalTrial, trace: ReferenceTrace*): void {
     var ids: CrudeEntityHandle[countof(nodes.source)];
     var kinds: PortalKinds = {portals: register_portals(store), obstacles: register_switchable(StaticCircleShape, store, null),
         ghosts: {circles: register_switchable(CircleShape, store, null), points: register_switchable(SweptPointShape, store, null)},
-        health: {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)}};
+        health: {identity: register_component(CrudeEntityHandle, store), health: register_health(store)}};
     var transforms: CrudeTransformStore;
     crude_transform_store_init(&transforms, countof(ids));
     for (var i: usize = 0; i < countof(ids); ++i) {
@@ -62,7 +62,7 @@ fn check_portal(trial: PortalTrial, trace: ReferenceTrace*): void {
     var healths: i16[6] = {1, -32768, 3, 0, 2, 0};
     var life: Health = {current: healths[trial.state], maximum: 9};
     var health = &life;
-    if trial.state != 5 { health = add_sim_component(nodes.source[1], kinds.health.health, life); }
+    if trial.state != 5 { health = add_switchable(nodes.source[1], kinds.health.health, life, true); }
     var body: CircleShape = {flags: trial.state == 2 ? 2 : 0, ..default};
     var circle = add_switchable(nodes.source[1], kinds.ghosts.circles, body, trial.state != 2);
     var sp: SweptPointShape = {flags: trial.state == 3 ? 1 : 0, ..default};
@@ -70,7 +70,7 @@ fn check_portal(trial: PortalTrial, trace: ReferenceTrace*): void {
     var child = add_switchable(nodes.source[4], kinds.ghosts.points, default, false);
     sim.frame = 11;
     var result = try_portal_teleport(&sim, &transforms, kinds, ids[1], ids[2], &nodes, portal_node);
-    if trial.state == 5 && entity_component_get(nodes.source[1], kinds.health.health.entity) != null {
+    if trial.state == 5 && attached_component(nodes.source[1], kinds.health.health) != null {
         trap("portal created a missing health component", 1);
     }
     var local = crude_transform_store_get_local(&transforms, ids[1]);
@@ -96,7 +96,7 @@ fn check_portal(trial: PortalTrial, trace: ReferenceTrace*): void {
     release_switchable(&kinds.ghosts.circles);
     release_switchable(&kinds.ghosts.points);
     entity_release(kinds.health.identity.entity);
-    entity_release(kinds.health.health.entity);
+    release_switchable(&kinds.health.health);
     crude_transform_store_dispose(&transforms);
     simulation_dispose(&sim);
     if !entity_store_dispose(store) { trap("portal world retained",1); }

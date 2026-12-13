@@ -1,0 +1,34 @@
+import tower;
+import work_linux_thread_policy;
+
+// Linux glibc x86_64/AArch64 pthread_t is one native word.
+extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn dlsym(handle: void*, name: u8*): void*;
+export fn work_thread_open(argument: void*): void* {
+    return work_thread_open_named(argument, "work_thread_entry", null);
+}
+
+export fn work_thread_open_named(argument: void*, posix_entry: u8*, windows_entry: u8*): void* {
+    if posix_entry == null { return null; }
+    return work_thread_start(argument, bits(function(void*, void*), dlsym(null, posix_entry)));
+}
+
+export fn work_thread_start(argument: void*, entry: function(void*, void*)): void* {
+    if entry == null { return null; }
+    var thread = alloc(usize, 1);
+    if thread == null { return null; }
+    if pthread_create(thread, null, entry, argument) != 0 {
+        free(thread);
+        return null;
+    }
+    return bits(void*, thread);
+}
+
+export fn work_thread_close(thread: void*): void {
+    if thread == null { return; }
+    if pthread_join(*bits(usize*, thread), null) != 0 {
+        trap("Cannot join compiler worker", 0);
+    }
+    free(thread);
+}

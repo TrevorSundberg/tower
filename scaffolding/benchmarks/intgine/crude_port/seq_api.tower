@@ -1,0 +1,11 @@
+import tower;
+import seq_types;
+
+extern fn intgine_seq_open(config: SeqConfig*): void*;
+extern fn intgine_seq_set_property(owner: void*, name: SeqText*, value: SeqText*): bool;
+extern fn intgine_seq_enqueue(owner: void*, level: SeqLevel, message: SeqText*, exception: SeqText*): bool;
+extern fn intgine_seq_paused(owner: void*): bool;
+extern fn intgine_seq_set_paused(owner: void*, paused: bool): void;
+extern fn intgine_seq_flush(owner: void*, timeout_ms: i32): bool;
+extern fn intgine_seq_stop(owner: void*): void;
+extern fn intgine_seq_close(owner: void*): void;

@@ -1,0 +1,9 @@
+import tower;
+import work_dispatch;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+
+// This guest owns its pool entry. Its host supplies thread creation and join.
+export fn work_thread_open(argument: void*): void* {
+    return work_thread_start(argument, work_thread_entry);
+}

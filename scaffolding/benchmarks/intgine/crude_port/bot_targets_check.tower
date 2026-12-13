@@ -72,7 +72,7 @@ var trace = reference_trace("INTGINE_BOT_TARGETS_TRACE");
 for (var sample: i32 = 0; sample < 32; ++sample) {
     var scene: TargetScene = default;
     var ecs = entity_store_create();
-    var kinds: BotTargetKinds = {health: register_component(Health, ecs), owners: register_map_owners(ecs),
+    var kinds: BotTargetKinds = {health: register_health(ecs), owners: register_map_owners(ecs),
         ghosts: {circles: register_switchable(CircleShape, ecs, null), points: register_switchable(SweptPointShape, ecs, null)}};
     var entities: CrudeEntityStore = default;
     var transforms: CrudeTransformStore = default;
@@ -94,7 +94,7 @@ for (var sample: i32 = 0; sample < 32; ++sample) {
         owner.team_index = convert(i16, lane % 3 - 1);
         owner.player_index = convert(i16, lane % 3 - 1);
         set_component_enabled(node, kinds.owners, (lane + sample) % 5 != 0);
-        if lane % 3 != 0 { add_sim_component(node, kinds.health, {current: convert(i16, (lane + sample) % 3 - 1), ..default}); }
+        if lane % 3 != 0 { add_switchable(node, kinds.health, {current: convert(i16, (lane + sample) % 3 - 1), ..default}, true); }
         if lane % 2 == 0 {
             var circle = add_switchable(node, kinds.ghosts.circles, default, (lane + sample) % 3 != 0);
             circle.flags = (lane + sample) % 4 == 0 ? 2 : 0;
@@ -163,7 +163,7 @@ for (var sample: i32 = 0; sample < 32; ++sample) {
         for (var n: usize = 1; n <= 2; ++n) {
             var node = scene.nodes[n];
             sim_component(node, kinds.owners.row).value.team_index = 1;
-            sim_component(node, kinds.health).current = 3;
+            required_health(node, kinds.health).current = 3;
             if n == 1 { sim_component(node, kinds.ghosts.points.row).value.flags = 0; }
             else { sim_component(node, kinds.ghosts.circles.row).value.flags = 0; }
             var handle: CrudeEntityHandle = {index: n, generation: entities.generations[n]};
@@ -193,7 +193,7 @@ for (var sample: i32 = 0; sample < 32; ++sample) {
     release_switchable(&players); entity_release(identities.entity);
     for (var i: usize = 0; i < countof(scene.nodes); ++i) { entity_release(scene.nodes[i]); }
     release_switchable(&kinds.ghosts.circles); release_switchable(&kinds.ghosts.points);
-    release_switchable(&kinds.owners); entity_release(kinds.health.entity);
+    release_switchable(&kinds.owners); release_switchable(&kinds.health);
     if !entity_store_dispose(ecs) { trap("target world retained", 1); }
     crude_transform_store_dispose(&transforms); crude_entity_store_dispose(&entities);
 }

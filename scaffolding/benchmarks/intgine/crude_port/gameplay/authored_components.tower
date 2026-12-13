@@ -1,0 +1,90 @@
+import tower;
+import authored_visit;
+import authored_fields;
+import animation_runner;
+import bot;
+import health;
+import map_components;
+import match_session;
+import moving_platform;
+import player;
+import player_equipment;
+import portal;
+import projectile;
+import world_types;
+import .physics.colliders;
+import .switchable_components;
+import .transform_store;
+import ....library.entity_types;
+
+struct AuthoredRow {
+    name: u8*; kind: Entity*; size: usize; payload_offset: usize; enable: EntityEnableLayout; maximum: usize;
+    payload: u8*; visit: function(void, AuthoredField, u8*); present: bool;
+}
+struct AuthoredEntity {
+    pose: CrudeTransform;
+    owner: MapOwner;
+    spawn: MapSpawnPoint;
+    player: Player;
+    bot: Bot;
+    weapon: Weapon;
+    projectile: Projectile;
+    sweep: SweptPointShape;
+    circle: CircleShape;
+    obstacle: StaticCircleShape;
+    rectangle: RectangleShape;
+    wall: StaticRectangleShape;
+    session: MatchSession;
+    health: Health;
+    portal: Portal;
+    runner: AnimationRunner;
+    platform: MovingPlatform;
+    rows: AuthoredRow[17];
+    order: usize[17];
+    count: usize;
+}
+
+fn stage_authored_row(T: type, name: u8*, kind: SwitchableKind(T), dest: T*,
+    visit: function(void, AuthoredField, u8*)): AuthoredRow {
+    if kind.initialize != null { kind.initialize(dest); }
+    return {name: name, kind: kind.row.entity, size: sizeof(T), payload_offset: offsetof(SwitchableValue(T), value), enable: entity_enable_layout(kind),
+        maximum: kind.maximum, payload: bits(u8*, dest), visit: visit, ..default};
+}
+
+fn visit_pose(f: AuthoredField, dest: u8*): void { authored_pose(f, bits(CrudeTransform*, dest)); }
+fn visit_owner(f: AuthoredField, dest: u8*): void { authored_owner(f, bits(MapOwner*, dest)); }
+fn visit_spawn(f: AuthoredField, dest: u8*): void { authored_spawn(f, bits(MapSpawnPoint*, dest)); }
+fn visit_player(f: AuthoredField, dest: u8*): void { authored_player(f, bits(Player*, dest)); }
+fn visit_bot(f: AuthoredField, dest: u8*): void { authored_bot(f, bits(Bot*, dest)); }
+fn visit_weapon(f: AuthoredField, dest: u8*): void { authored_weapon(f, bits(Weapon*, dest)); }
+fn visit_projectile(f: AuthoredField, dest: u8*): void { authored_projectile(f, bits(Projectile*, dest)); }
+fn visit_sweep(f: AuthoredField, dest: u8*): void { authored_sweep(f, bits(SweptPointShape*, dest)); }
+fn visit_circle(f: AuthoredField, dest: u8*): void { authored_circle(f, bits(CircleShape*, dest)); }
+fn visit_obstacle(f: AuthoredField, dest: u8*): void { authored_obstacle(f, bits(StaticCircleShape*, dest)); }
+fn visit_rectangle(f: AuthoredField, dest: u8*): void { authored_rectangle(f, bits(RectangleShape*, dest)); }
+fn visit_wall(f: AuthoredField, dest: u8*): void { authored_wall(f, bits(StaticRectangleShape*, dest)); }
+fn visit_match(f: AuthoredField, dest: u8*): void { authored_match(f, bits(MatchSession*, dest)); }
+fn visit_health(f: AuthoredField, dest: u8*): void { authored_health(f, bits(Health*, dest)); }
+fn visit_portal(f: AuthoredField, dest: u8*): void { authored_portal(f, bits(Portal*, dest)); }
+fn visit_runner(f: AuthoredField, dest: u8*): void { authored_runner(f, bits(AnimationRunner*, dest)); }
+fn visit_platform(f: AuthoredField, dest: u8*): void { authored_platform(f, bits(MovingPlatform*, dest)); }
+
+fn authored_schema(world: GameplayWorld*, entity: AuthoredEntity*): void {
+    entity.rows[0] = stage_authored_row("Transform", world.transform_kind, &entity.pose, visit_pose);
+    entity.rows[1] = stage_authored_row("Owner", world.contacts.pickups.owners, &entity.owner, visit_owner);
+    entity.rows[2] = stage_authored_row("SpawnPoint", world.spawns.points, &entity.spawn, visit_spawn);
+    entity.rows[3] = stage_authored_row("Player", world.players, &entity.player, visit_player);
+    entity.rows[4] = stage_authored_row("Bot", world.bots, &entity.bot, visit_bot);
+    entity.rows[5] = stage_authored_row("Weapon", world.contacts.pickups.weapons, &entity.weapon, visit_weapon);
+    entity.rows[6] = stage_authored_row("Projectile", world.projectiles, &entity.projectile, visit_projectile);
+    entity.rows[7] = stage_authored_row("SweptPointCollider", world.contacts.pickups.ghosts.points, &entity.sweep, visit_sweep);
+    entity.rows[8] = stage_authored_row("CircleCollider", world.circles.mobile, &entity.circle, visit_circle);
+    entity.rows[9] = stage_authored_row("CircleColliderStatic", world.circles.obstacle, &entity.obstacle, visit_obstacle);
+    entity.rows[10] = stage_authored_row("RectangleCollider", world.shapes.rectangles, &entity.rectangle, visit_rectangle);
+    entity.rows[11] = stage_authored_row("RectangleColliderStatic", world.shapes.static_rectangles, &entity.wall, visit_wall);
+    entity.rows[12] = stage_authored_row("GameSystem", world.contacts.pickups.matches, &entity.session, visit_match);
+    entity.rows[13] = stage_authored_row("Health", world.contacts.pickups.health.health, &entity.health, visit_health);
+    entity.rows[14] = stage_authored_row("Portal", world.contacts.portals, &entity.portal, visit_portal);
+    entity.rows[15] = stage_authored_row("AnimationRunner", world.runners, &entity.runner, visit_runner);
+    entity.rows[16] = stage_authored_row("MovingPlatform", world.platforms, &entity.platform, visit_platform);
+}

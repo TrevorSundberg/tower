@@ -1,0 +1,78 @@
+import tower;
+import .debug_log;
+import ....library.intgine.clock_sync;
+import ....library.intgine.diagnostics;
+import ....library.decimal_text;
+
+// Each midpoint is integral or half-integral. Format the offset without locale-dependent host conversion.
+fn clock_offset(message: IntgineLogMessage*, offset: f64): void {
+    if offset < 0.0 { log_append_text(message, "-"); offset = -offset; }
+    var integer = convert(u64, offset);
+    if countof(message.data) - message.length < DecimalDigitCapacity { trap("clock log offset exceeds capacity", 1); }
+    message.length += decimal_unsigned(&message.data[message.length], integer);
+    log_append_text(message, offset == convert(f64, integer) ? ".000" : ".500");
+}
+fn clock_log_start(log: IntgineLogSink*, clock: SyncClock*): void {
+    var message: IntgineLogMessage = default;
+    log_append_text(&message, "ClockSync game start received. ");
+    if clock.ready {
+        log_append_text(&message, "serverStartMonoMs=");
+        log_append_integer(&message, clock.server_start_ms);
+        log_append_text(&message, " localStartMonoMs=");
+        log_append_integer(&message, clock.local_start_ms);
+        log_append_text(&message, " offsetMs=");
+        clock_offset(&message, clock.offset_ms);
+        log_append_text(&message, " rttMs=");
+        log_append_integer(&message, clock.best_rtt_ms);
+        log_append_text(&message, ".");
+    } else {
+        log_append_text(&message, "Waiting for sync before start (serverStartMonoMs=");
+        log_append_integer(&message, clock.server_start_ms);
+        log_append_text(&message, ").");
+    }
+    send_log_message(log, IntgineLogType.Log, &message);
+}
+fn clock_log_timeout(log: IntgineLogSink*, id: i32): void {
+    var message: IntgineLogMessage = default;
+    log_append_text(&message, "ClockSync request timed out: requestId=");
+    log_append_integer(&message, id);
+    log_append_text(&message, ".");
+    send_log_message(log, IntgineLogType.Warning, &message);
+}
+fn clock_log_stale(log: IntgineLogSink*, id: i32, pending: i32): void {
+    var message: IntgineLogMessage = default;
+    log_append_text(&message, "Ignoring stale ClockSync response requestId=");
+    log_append_integer(&message, id);
+    if pending < 0 { log_append_text(&message, " with no pending request."); }
+    else {
+        log_append_text(&message, "; pending requestId=");
+        log_append_integer(&message, pending);
+        log_append_text(&message, ".");
+    }
+    send_log_message(log, IntgineLogType.Warning, &message);
+}
+fn clock_log_sample(log: IntgineLogSink*, id: i32, rtt: i64, offset: f64): void {
+    var message: IntgineLogMessage = default;
+    log_append_text(&message, "ClockSync sample accepted: requestId=");
+    log_append_integer(&message, id);
+    log_append_text(&message, " rttMs=");
+    log_append_integer(&message, rtt);
+    log_append_text(&message, " offsetMs=");
+    clock_offset(&message, offset);
+    log_append_text(&message, ".");
+    send_log_message(log, IntgineLogType.Log, &message);
+}
+fn clock_log_fallback(log: IntgineLogSink*, server_ms: i64): void {
+    var message: IntgineLogMessage = default;
+    log_append_text(&message, "ClockSync not ready by serverStartMonoMs=");
+    log_append_integer(&message, server_ms);
+    log_append_text(&message, ". Starting with local monotonic fallback.");
+    send_log_message(log, IntgineLogType.Warning, &message);
+}
+fn clock_log_activated(log: IntgineLogSink*, now_ms: i64): void {
+    var message: IntgineLogMessage = default;
+    log_append_text(&message, "ClockSync game start activated at localMonoMs=");
+    log_append_integer(&message, now_ms);
+    log_append_text(&message, ".");
+    send_log_message(log, IntgineLogType.Log, &message);
+}

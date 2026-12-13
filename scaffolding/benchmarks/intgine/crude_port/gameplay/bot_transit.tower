@@ -1,0 +1,266 @@
+import tower;
+import animation_property;
+import animation_runner;
+import bot;
+import bot_navigation;
+import match_clock;
+import match_session;
+import moving_platform;
+import player;
+import world_types;
+import .abstractions;
+import .fixed_trig;
+import .metadata;
+import .physics.colliders;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.extrema;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ..fixed_point.rounding;
+import ..fixed_point.square_root;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.navigation_path;
+import ....library.intgine.physics.collision_world;
+import ....library.intgine.simulation_entities;
+
+struct TransitGate { center: FixedVec2; outward: FixedVec2; opening: FixedQ32; }
+struct TransitRoute { platform: i32; door: i32; mate: i32; }
+struct TransitStop { position: FixedVec2; seconds: i32; }
+
+fn transit_handle(sim: Simulation(GameplayWorld)*, slot: i32): CrudeEntityHandle {
+    return {index: convert(usize, slot), generation: sim.entities.generations[slot]};
+}
+fn transit_id(sim: Simulation(GameplayWorld)*, slot: i32): CrudeEntityId {
+    return crude_entity_id(slot, sim.entities.generations[slot]);
+}
+fn transit_node(sim: Simulation(GameplayWorld)*, slot: i32): Entity* {
+    return simulation_node(&sim.world.nodes, transit_handle(sim, slot));
+}
+fn transit_pose(sim: Simulation(GameplayWorld)*, slot: i32): CrudeTransform {
+    return crude_transform_store_world(&sim.world.transforms, &sim.entities, transit_handle(sim, slot));
+}
+fn transit_door(sim: Simulation(GameplayWorld)*, slot: i32): StaticRectangleShape* {
+    if sim.entities.pending_destroy[slot] { return null; }
+    var shape = enabled_component(transit_node(sim, slot), sim.world.shapes.static_rectangles);
+    if shape == null || (shape.flags & RectangleDoor) == 0 { return null; }
+    return shape;
+}
+fn transit_normal(pose: CrudeTransform, shape: StaticRectangleShape*): FixedVec2 {
+    var angle = fixed_q32_add(pose.rotation, shape.rotation);
+    var sine = intgine_sin(angle);
+    var cosine = intgine_cos(angle);
+    if shape.half_width.raw < shape.half_height.raw { return {x: cosine, y: fixed_q32_negate(sine)}; }
+    return {x: sine, y: cosine};
+}
+fn transit_gate(platform: CrudeTransform, a: CrudeTransform, first: StaticRectangleShape*,
+    b: CrudeTransform, second: StaticRectangleShape*): TransitGate {
+    var normal = transit_normal(a, first);
+    var center = fixed_vec2_scale(fixed_vec2_add(a.position, b.position), {raw: FixedQ32Unit / 2});
+    var delta = fixed_vec2_subtract(b.position, a.position);
+    var span = fixed_q32_abs(fixed_q32_subtract(fixed_q32_multiply(delta.x, normal.y), fixed_q32_multiply(delta.y, normal.x)));
+    var gap = fixed_q32_subtract(fixed_q32_subtract(span, fixed_q32_max(first.half_width, first.half_height)),
+        fixed_q32_max(second.half_width, second.half_height));
+    if fixed_vec2_dot(fixed_vec2_subtract(center, platform.position), normal).raw < 0 {
+        normal = {x: fixed_q32_negate(normal.x), y: fixed_q32_negate(normal.y)};
+    }
+    return {center: center, outward: normal, opening: gap};
+}
+fn current_transit_gate(sim: Simulation(GameplayWorld)*, route: TransitRoute): TransitGate {
+    return transit_gate(transit_pose(sim, route.platform), transit_pose(sim, route.door), transit_door(sim, route.door),
+        transit_pose(sim, route.mate), transit_door(sim, route.mate));
+}
+fn transit_mate(sim: Simulation(GameplayWorld)*, slot: i32, first: StaticRectangleShape*): i32 {
+    var pose = transit_pose(sim, slot);
+    var normal = transit_normal(pose, first);
+    var nearest = fixed_q32_from_int(100);
+    var best: i32 = -1;
+    var parallel_threshold = fixed_q32_divide_integer(fixed_q32_from_int(999), 1000);
+    var rects = sim.world.shapes.static_rectangles.row.entity;
+    var count = entity_query_enabled_count(rects);
+    for (var i: usize = 0; i < count; ++i) {
+        var owner = entity_component_owner(entity_query_at(rects, i));
+        var candidate = convert(i32, sim_component(owner, sim.world.nodes.identity).index);
+        if candidate == slot || sim.entities.parents[candidate] != sim.entities.parents[slot] { continue; }
+        var other = transit_door(sim, candidate);
+        if other == null { continue; }
+        var other_pose = transit_pose(sim, candidate);
+        var parallel = fixed_q32_abs(fixed_vec2_dot(normal, transit_normal(other_pose, other)));
+        var separation = fixed_q32_abs(fixed_vec2_dot(fixed_vec2_subtract(other_pose.position, pose.position), normal));
+        if parallel.raw < parallel_threshold.raw || separation.raw > fixed_q32_divide_integer({raw: FixedQ32Unit}, 100).raw { continue; }
+        var distance = nav_distance_squared(other_pose.position, pose.position);
+        if distance.raw < nearest.raw || (distance.raw == nearest.raw && candidate < best) { nearest = distance; best = candidate; }
+    }
+    return best;
+}
+fn transit_local_sample(sim: Simulation(GameplayWorld)*, runner: AnimationRunner*, clip: AnimationClipView,
+    slot: i32, time: FixedQ32): CrudeTransform {
+    var pose = crude_transform_store_get_local(&sim.world.transforms, transit_handle(sim, slot));
+    var kind: ComponentKind(CrudeTransform) = {entity: sim.world.transform_kind.row.entity};
+    sample_animated_component(kind, runner, clip, transit_id(sim, slot), time, &pose);
+    return pose;
+}
+fn transit_world_sample(sim: Simulation(GameplayWorld)*, runner: AnimationRunner*, clip: AnimationClipView,
+    slot: i32, time: FixedQ32): CrudeTransform {
+    var pose = transit_local_sample(sim, runner, clip, slot, time);
+    for (var parent = sim.entities.parents[slot]; parent >= 0; parent = sim.entities.parents[parent]) {
+        var ancestor = transit_local_sample(sim, runner, clip, parent, time);
+        pose.position = fixed_vec2_add(ancestor.position, crude_transform_rotate(pose.position, ancestor.rotation));
+        pose.rotation = fixed_q32_add(pose.rotation, ancestor.rotation);
+    }
+    return pose;
+}
+fn transit_platform_stopped(sim: Simulation(GameplayWorld)*, slot: i32): bool {
+    var pose = transit_pose(sim, slot);
+    var previous = enabled_component(transit_node(sim, slot), sim.world.platforms).previous;
+    var one = fixed_q32_from_int(1);
+    return nav_distance_squared(pose.position, previous.position).raw < fixed_q32_divide_integer(one, 1000000).raw &&
+        fixed_q32_abs(fixed_q32_subtract(pose.rotation, previous.rotation)).raw < fixed_q32_divide_integer(one, 1000).raw;
+}
+fn transit_stop(sim: Simulation(GameplayWorld)*, route: TransitRoute, runner: AnimationRunner*, clearance: FixedQ32,
+    goal: FixedVec2, result: TransitStop*): bool {
+    if !runner.playing || runner.clip_key == 0 || runner.clock == AnimationClock.Manual || runner.speed.raw <= 0 { return false; }
+    var clip: AnimationClipView;
+    if !gameplay_lookup_clip(&sim.world, runner.clip_key, &clip) { trap("missing transit animation clip", 1); }
+    var matches = sim.world.contacts.pickups.matches;
+    var now = animation_runner_time(runner, sim.frame, clip.duration, matches).normalized;
+    var duration = animation_runner_duration(runner, clip.duration, matches);
+    var step = fixed_q32_multiply(fixed_q32_divide_integer(fixed_q32_from_int(CrudeFixedFramesPerSecond), duration), runner.speed);
+    var one = fixed_q32_from_int(1);
+    var best = fixed_q32_sqrt(nav_distance_squared(transit_pose(sim, route.platform).position, goal));
+    var rectangles: ComponentKind(StaticRectangleShape) = {entity: sim.world.shapes.static_rectangles.row.entity};
+    for (var sec: i32 = 1; sec <= 60; ++sec) {
+        var time = fixed_q32_add(now, fixed_q32_multiply(step, fixed_q32_from_int(sec)));
+        var pose = transit_world_sample(sim, runner, clip, route.platform, time);
+        var before = transit_world_sample(sim, runner, clip, route.platform, fixed_q32_subtract(time, fixed_q32_divide_integer(step, 2)));
+        if nav_distance_squared(before.position, pose.position).raw > fixed_q32_divide_integer(one, 10000).raw ||
+            fixed_q32_abs(fixed_q32_subtract(pose.rotation, before.rotation)).raw > fixed_q32_divide_integer(one, 1000).raw { continue; }
+        var first = *transit_door(sim, route.door);
+        var second = *transit_door(sim, route.mate);
+        sample_animated_component(rectangles, runner, clip, transit_id(sim, route.door), time, &first);
+        sample_animated_component(rectangles, runner, clip, transit_id(sim, route.mate), time, &second);
+        var gate = transit_gate(pose, transit_world_sample(sim, runner, clip, route.door, time), &first,
+            transit_world_sample(sim, runner, clip, route.mate, time), &second);
+        if gate.opening.raw < clearance.raw { continue; }
+        var distance = fixed_q32_sqrt(nav_distance_squared(pose.position, goal));
+        if fixed_q32_add(distance, fixed_q32_from_int(4)).raw >= best.raw { continue; }
+        best = distance;
+        *result = {position: pose.position, seconds: sec};
+    }
+    return result.seconds > 0;
+}
+fn choose_bot_transit(sim: Simulation(GameplayWorld)*, actor: Bot*, player: Player*, position: FixedVec2,
+    goal: FixedVec2, clearance: FixedQ32): void {
+    var speed = fixed_q32_max(fixed_q32_from_int(1), player.sprint_speed);
+    var direct = fixed_q32_sqrt(nav_distance_squared(position, goal));
+    var best = fixed_q32_divide(fixed_q32_divide_integer(fixed_q32_multiply(direct, fixed_q32_from_int(5)), 4), speed);
+    var rects = sim.world.shapes.static_rectangles.row.entity;
+    var count = entity_query_enabled_count(rects);
+    for (var i: usize = 0; i < count; ++i) {
+        var owner = entity_component_owner(entity_query_at(rects, i));
+        var slot = convert(i32, sim_component(owner, sim.world.nodes.identity).index);
+        var first = transit_door(sim, slot);
+        if first == null { continue; }
+        var platform = sim.entities.parents[slot];
+        while platform >= 0 && enabled_component(transit_node(sim, platform), sim.world.platforms) == null {
+            platform = sim.entities.parents[platform];
+        }
+        if platform < 0 { continue; }
+        var runner = enabled_component(transit_node(sim, platform), sim.world.runners);
+        if runner == null { continue; }
+        var mate = transit_mate(sim, slot, first);
+        if mate < slot { continue; }
+        var route: TransitRoute = {platform: platform, door: slot, mate: mate};
+        var aboard = crude_entity_id_equals(player.riding_platform, transit_id(sim, platform));
+        var gate = current_transit_gate(sim, route);
+        if !aboard && (gate.opening.raw < clearance.raw || nav_distance_squared(position, gate.center).raw > 36 * FixedQ32Unit ||
+            !transit_platform_stopped(sim, platform)) { continue; }
+        var stop: TransitStop = default;
+        if !transit_stop(sim, route, runner, clearance, goal, &stop) { continue; }
+        var cost = fixed_q32_add(fixed_q32_from_int(stop.seconds), fixed_q32_divide(fixed_q32_sqrt(nav_distance_squared(stop.position, goal)), speed));
+        if !aboard && cost.raw >= best.raw { continue; }
+        best = cost;
+        actor.transit_platform = transit_id(sim, platform);
+        actor.transit_door = transit_id(sim, slot);
+        actor.transit_door_mate = transit_id(sim, mate);
+        actor.transit_destination = stop.position;
+        actor.transit_stage = aboard ? 3 : 1;
+    }
+}
+fn bot_transit_direction(delta: FixedVec2): FixedVec2 {
+    var length = fixed_q32_sqrt(fixed_vec2_dot(delta, delta));
+    if length.raw <= fixed_q32_divide_integer({raw: FixedQ32Unit}, 100).raw { return default; }
+    return fixed_vec2_divide(delta, fixed_q32_max(length, {raw: FixedQ32Unit / 2}));
+}
+fn bot_update_transit(sim: Simulation(GameplayWorld)*, actor: Bot*, viewer: Entity*, player: Player*,
+    position: FixedVec2, goal: FixedVec2, direction: FixedVec2*, hold: bool*): bool {
+    *hold = false;
+    if entity_query_enabled_count(sim.world.platforms.row.entity) == 0 { return false; }
+    actor.transit_refresh = fixed_q32_subtract(actor.transit_refresh, sim.delta_time);
+    var radius = attached_component(viewer, sim.world.circles.mobile).radius;
+    var clearance = fixed_q32_add(fixed_q32_add(radius, radius), fixed_q32_divide_integer({raw: FixedQ32Unit}, 20));
+    if actor.transit_stage != 0 && (!animation_target_alive(&sim.entities, actor.transit_platform) ||
+        enabled_component(transit_node(sim, actor.transit_platform.index), sim.world.platforms) == null ||
+        !animation_target_alive(&sim.entities, actor.transit_door) || transit_door(sim, actor.transit_door.index) == null ||
+        !animation_target_alive(&sim.entities, actor.transit_door_mate) || transit_door(sim, actor.transit_door_mate.index) == null) {
+        actor.transit_stage = 0;
+    }
+    if actor.transit_stage == 0 && actor.transit_refresh.raw <= 0 {
+        actor.transit_refresh = {raw: FixedQ32Unit / 2};
+        choose_bot_transit(sim, actor, player, position, goal, clearance);
+    }
+    if actor.transit_stage == 0 { return false; }
+    var route: TransitRoute = {platform: actor.transit_platform.index, door: actor.transit_door.index, mate: actor.transit_door_mate.index};
+    var gate = current_transit_gate(sim, route);
+    var reach = fixed_vec2_scale(gate.outward, {raw: FixedQ32Unit * 3 / 2});
+    var outside = fixed_vec2_add(gate.center, reach);
+    var open = gate.opening.raw >= clearance.raw;
+    var riding = crude_entity_id_equals(player.riding_platform, actor.transit_platform);
+    if actor.transit_stage <= 2 && riding { actor.transit_stage = 3; }
+    if actor.transit_stage <= 2 && (!open || !transit_platform_stopped(sim, route.platform)) {
+        actor.transit_stage = 0;
+        actor.path_target = crude_entity_id(-1, -1);
+        actor.transit_refresh = fixed_q32_from_int(2);
+        return false;
+    }
+    if actor.transit_stage == 1 {
+        *direction = bot_follow_path(actor, &sim.world.navigation, position, outside, default, sim.delta_time);
+        if nav_distance_squared(position, outside).raw < FixedQ32Unit / 4 { actor.transit_stage = 2; }
+        return true;
+    }
+    if actor.transit_stage == 2 {
+        *direction = bot_transit_direction(fixed_vec2_subtract(fixed_vec2_subtract(gate.center, reach), position));
+        return true;
+    }
+    if actor.transit_stage == 3 {
+        if !riding {
+            actor.transit_stage = 0;
+            actor.path_target = crude_entity_id(-1, -1);
+            actor.transit_refresh = fixed_q32_from_int(2);
+            return false;
+        }
+        var center = transit_pose(sim, route.platform).position;
+        if open && transit_platform_stopped(sim, route.platform) && nav_distance_squared(center, actor.transit_destination).raw < FixedQ32Unit / 4 {
+            actor.transit_stage = 4;
+        } else {
+            var delta = fixed_vec2_subtract(center, position);
+            *hold = fixed_vec2_dot(delta, delta).raw < fixed_q32_divide_integer({raw: FixedQ32Unit}, 100).raw;
+            *direction = *hold ? default : bot_transit_direction(delta);
+            return true;
+        }
+    }
+    if actor.transit_stage == 4 {
+        if !open { actor.transit_stage = riding ? 3 : 0; actor.path_target = crude_entity_id(-1, -1); return true; }
+        *direction = bot_transit_direction(fixed_vec2_subtract(outside, position));
+        if !riding && nav_distance_squared(position, outside).raw < FixedQ32Unit / 4 {
+            actor.transit_stage = 0;
+            actor.path_target = crude_entity_id(-1, -1);
+            actor.transit_refresh = fixed_q32_from_int(5);
+        }
+    }
+    return true;
+}

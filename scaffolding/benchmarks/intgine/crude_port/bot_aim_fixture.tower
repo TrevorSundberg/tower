@@ -32,7 +32,7 @@ fn exercise_bot_aim(mesh: NavigationMeshView*, trace: ReferenceTrace*, inputs: R
     defer crude_transform_store_dispose(&transforms);
     var ecs = entity_store_create();
     var kinds: BotAimKinds = {players: register_players(ecs), weapons: register_weapons(ecs), projectiles: register_projectiles(ecs),
-        targets: {health: register_component(Health, ecs), owners: register_map_owners(ecs),
+        targets: {health: register_health(ecs), owners: register_map_owners(ecs),
             ghosts: {circles: register_switchable(CircleShape, ecs, null), points: register_switchable(SweptPointShape, ecs, null)}}};
     for (var i: usize = 0; i < countof(scene.nodes); ++i) {
         var handle = ensure_sim_entity(&entities, convert(i32, i), -1, -1, true);
@@ -83,7 +83,7 @@ fn exercise_bot_aim(mesh: NavigationMeshView*, trace: ReferenceTrace*, inputs: R
     }
     for (var i: usize = 0; i < countof(scene.nodes); ++i) { entity_release(scene.nodes[i]); }
     release_switchable(&kinds.targets.ghosts.circles); release_switchable(&kinds.targets.ghosts.points);
-    release_switchable(&kinds.targets.owners); entity_release(kinds.targets.health.entity); release_switchable(&kinds.projectiles);
+    release_switchable(&kinds.targets.owners); release_switchable(&kinds.targets.health); release_switchable(&kinds.projectiles);
     release_switchable(&kinds.weapons); release_switchable(&kinds.players);
     if !entity_store_dispose(ecs) { trap("bot aim world retained", 1); }
 }

@@ -3,6 +3,7 @@ import entity_store;
 import gameplay.portal;
 import reference_trace;
 import simulation_components;
+import ...library.intgine.prefab_components;
 import switchable_components;
 import ...host.memory;
 import ...host.work_portable;
@@ -21,12 +22,16 @@ fn set_level_components(level: LevelFixture*, id: CrudeEntityHandle, enabled: bo
     set_entity_enabled_components(level_node(level, id), level.enable_schema, enabled);
 }
 
-fn clone_level_components(level: LevelFixture*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
-    for (var i: usize = 0; i < map.count; ++i) {
-        var slot = map.destination_by_source[map.sources[i]];
-        level.nodes[slot] = entity_create(level.store);
-    }
+fn bind_level_node(level: LevelFixture*, entities: CrudeEntityStore*, id: CrudeEntityHandle): void {
+    level.nodes[id.index] = entity_create(level.store);
+    if level.nodes[id.index] == null { trap("cannot bind portal entity", 1); }
+}
+fn clone_portals(level: LevelFixture*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
     clone_switchable_subtree(entities, map, level.portals, level, level_node, remap_portal_destination);
+}
+var portal_schema: PrefabSchema(LevelFixture, 1) = {steps: {clone_portals}};
+fn clone_level_components(level: LevelFixture*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    clone_prefab_components(level, entities, map, &portal_schema, bind_level_node);
 }
 
 fn check_level(trace: ReferenceTrace*, target: i16, flags: i32): void {
@@ -39,7 +44,7 @@ fn check_level(trace: ReferenceTrace*, target: i16, flags: i32): void {
     var authored: CrudeEntityHandle[5];
     for (var i: usize = 0; i < countof(authored); ++i) {
         authored[i] = crude_entity_store_create(&world);
-        level.nodes[i] = entity_create(store);
+        bind_level_node(&level, &world, authored[i]);
     }
     var child_enabled = (flags & 1) == 0;
     crude_entity_store_set_default_enabled(&world, authored[2], child_enabled);

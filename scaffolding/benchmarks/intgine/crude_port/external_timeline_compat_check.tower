@@ -1,0 +1,21 @@
+import tower;
+import ...library.intgine.external_timeline_compat;
+import ...library.intgine.timeline;
+import ...library.intgine.timeline_owner;
+import inputs;
+
+fn require(ok: bool, reason: u8*): void { if !ok { trap(reason, 1); } }
+
+var owner: TimelineOwner(SimulationInputs) = default;
+var key: TimelineKey(SimulationInputs) = default;
+require(ensure_timeline(SimulationInputs, &owner, &key, 2), "timeline owner setup");
+var handle = external_timeline_handle_from_key(SimulationInputs, key);
+require(external_timeline_handle_valid(handle), "timeline handle invalid");
+require(external_timeline_handle_value(handle) == 1, "timeline handle slot");
+var stream = owned_timeline(SimulationInputs, &owner, key);
+var sample: SimulationInputs = default;
+var result = timeline_try_write(stream, 3, 1, sample, external_timeline_mode(ExternalTimelineWriteMode.SameOrThrow));
+var exposed = external_timeline_write_result(result);
+require(exposed.created && exposed.changed && exposed.frame == 3 && exposed.lane == 1, "timeline result");
+close_timelines(SimulationInputs, &owner);
+require(!external_timeline_handle_valid(external_timeline_handle_from_key(SimulationInputs, key)), "stale timeline handle");

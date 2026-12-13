@@ -39,7 +39,7 @@ fn run_pickup(scene: PickupScene, trace: ReferenceTrace*): void {
     simulation_initialize(&sim, countof(world.nodes));
     var store = entity_store_create();
     var players = register_players(store);
-    var kinds: PickupKinds = {health: {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)},
+    var kinds: PickupKinds = {health: {identity: register_component(CrudeEntityHandle, store), health: register_health(store)},
         weapons: register_weapons(store), owners: register_map_owners(store), matches: register_matches(store),
         ghosts: {circles: register_switchable(CircleShape, store, null), points: register_switchable(SweptPointShape, store, null)}};
     var ids: CrudeEntityHandle[countof(world.nodes)];
@@ -48,7 +48,7 @@ fn run_pickup(scene: PickupScene, trace: ReferenceTrace*): void {
         world.nodes[i] = entity_create(store);
         add_sim_component(world.nodes[i], kinds.health.identity, ids[i]);
     }
-    var health = add_sim_component(world.nodes[0], kinds.health.health, {current: convert(i16, scene.health), maximum: 3});
+    var health = add_switchable(world.nodes[0], kinds.health.health, {current: convert(i16, scene.health), maximum: 3}, true);
     add_switchable(world.nodes[0], kinds.owners, default, true).team_index = 0;
     sim_component(world.nodes[0], kinds.owners.row).value.player_index = 0;
     add_switchable(world.nodes[1], kinds.owners, default, false).team_index = convert(i16, 1 - scene.same_team);
@@ -94,7 +94,7 @@ fn run_pickup(scene: PickupScene, trace: ReferenceTrace*): void {
     release_switchable(&kinds.weapons); release_switchable(&kinds.owners); release_switchable(&kinds.matches);
     release_switchable(&kinds.ghosts.circles); release_switchable(&kinds.ghosts.points);
     release_switchable(&players);
-    entity_release(kinds.health.health.entity); entity_release(kinds.health.identity.entity);
+    release_switchable(&kinds.health.health); entity_release(kinds.health.identity.entity);
     if !entity_store_dispose(store) { trap("pickup retained ECS data", 1); }
     simulation_dispose(&sim);
 }

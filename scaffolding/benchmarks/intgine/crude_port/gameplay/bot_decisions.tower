@@ -1,0 +1,193 @@
+import tower;
+import bot;
+import bot_objectives;
+import bot_targets;
+import world_types;
+import .abstractions;
+import .bot_controller;
+import .navigation_mesh;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.gameplay.entity_flags;
+import ....library.intgine.navigation_path;
+import ....library.intgine.navigation_projection;
+import ....library.intgine.simulation_entities;
+
+fn bot_slot_id(sim: Simulation(GameplayWorld)*, slot: i32): CrudeEntityId {
+    return crude_entity_id(slot, sim.entities.generations[slot]);
+}
+fn bot_pick_index(actor: Bot*, count: i32): i32 {
+    return convert(i32, fixed_q32_multiply(bot_next_unit(&actor.controller), fixed_q32_from_int(count)).raw >> 32);
+}
+fn bot_random_destination(sim: Simulation(GameplayWorld)*, actor: Bot*, kinds: BotTargetKinds, team: i32): CrudeEntityId {
+    var world = &sim.world;
+    var players = entity_query_enabled_count(world.players.row.entity);
+    var enemies: i32 = 0;
+    for (var i: usize = 0; i < players; ++i) {
+        if bot_is_enemy(entity_component_owner(entity_query_at(world.players.row.entity, i)), team, kinds) { ++enemies; }
+    }
+    var pickups = convert(i32, crude_entity_store_count_with_flags(&sim.entities, CrudeEntityPickup));
+    var portals = world.contacts.portals;
+    var total = entity_query_count(portals.row.entity);
+    var count = enemies + pickups;
+    for (var i: usize = 0; i < total; ++i) {
+        if enabled_component(entity_component_owner(entity_query_at(portals.row.entity, i)), portals) != null { ++count; }
+    }
+    if count == 0 { return crude_entity_id(-1, -1); }
+    var choice = bot_pick_index(actor, count);
+    if choice < enemies {
+        for (var i: usize = 0; i < players; ++i) {
+            var node = entity_component_owner(entity_query_at(world.players.row.entity, i));
+            if bot_is_enemy(node, team, kinds) && choice-- == 0 {
+                var id = sim_component(node, world.nodes.identity);
+                return crude_entity_id(convert(i32, id.index), id.generation);
+            }
+        }
+    } else if choice < enemies + pickups {
+        choice -= enemies;
+        for (var slot = crude_entity_store_find_next_with_flags(&sim.entities, CrudeEntityPickup, 0); slot >= 0;
+            slot = crude_entity_store_find_next_with_flags(&sim.entities, CrudeEntityPickup, slot + 1)) {
+            if choice-- == 0 { return bot_slot_id(sim, slot); }
+        }
+    } else {
+        choice -= enemies + pickups;
+        for (var i: usize = 0; i < total; ++i) {
+            var node = entity_component_owner(entity_query_at(portals.row.entity, i));
+            if enabled_component(node, portals) != null && choice-- == 0 {
+                var id = sim_component(node, world.nodes.identity);
+                return crude_entity_id(convert(i32, id.index), id.generation);
+            }
+        }
+    }
+    return crude_entity_id(-1, -1);
+}
+fn bot_goal_pose(sim: Simulation(GameplayWorld)*, id: CrudeEntityId): FixedVec2 {
+    return crude_transform_store_world(&sim.world.transforms, &sim.entities,
+        {index: convert(usize, id.index), generation: id.generation}).position;
+}
+fn bot_refresh_destination(sim: Simulation(GameplayWorld)*, actor: Bot*, kinds: BotTargetKinds, team: i32, position: FixedVec2): void {
+    var world = &sim.world;
+    var target = actor.target;
+    var alive = bot_target_alive(&sim.entities, target, &world.nodes, simulation_node, kinds);
+    var invalid = target.index >= 0 && !alive;
+    if alive && (sim.entities.flags[target.index] & CrudeEntityPylon) != 0 {
+        var handle: CrudeEntityHandle = {index: convert(usize, target.index), generation: target.generation};
+        invalid = !bot_is_enemy(simulation_node(&world.nodes, handle), team, kinds);
+    }
+    actor.target_time_remaining = fixed_q32_subtract(actor.target_time_remaining, sim.delta_time);
+    if actor.target_time_remaining.raw > 0 && !invalid { return; }
+    var half: FixedQ32 = {raw: FixedQ32Unit / 2};
+    var one: FixedQ32 = {raw: FixedQ32Unit};
+    var random = actor.controller.randomness;
+    var duration = fixed_q32_add(half, fixed_q32_multiply(fixed_q32_subtract(bot_next_unit(&actor.controller), half), random));
+    actor.target_time_remaining = fixed_q32_add(one, fixed_q32_multiply(fixed_q32_from_int(3), duration));
+    var range = fixed_q32_add(fixed_q32_from_int(4), fixed_q32_multiply(fixed_q32_from_int(12), actor.controller.responsiveness));
+    var variation = fixed_q32_multiply(fixed_q32_subtract(bot_next_unit(&actor.controller), half), random);
+    range = fixed_q32_multiply(range, fixed_q32_add(one, fixed_q32_multiply(variation, half)));
+    actor.acquisition_range = range;
+    var approaching = alive && (sim.entities.flags[target.index] & CrudeEntityGenerator) != 0 &&
+        nav_distance_squared(position, bot_goal_pose(sim, target)).raw > fixed_q32_multiply(range, range).raw;
+    if !approaching {
+        actor.target = bot_default_target(&sim.entities, &world.transforms, &world.nodes, simulation_node, kinds, team, position);
+        if actor.target.index < 0 || bot_next_unit(&actor.controller).raw < random.raw {
+            var destination = bot_random_destination(sim, actor, kinds, team);
+            if destination.index >= 0 { actor.target = destination; }
+        }
+    }
+    var spread = fixed_q32_multiply(fixed_q32_add(one, random), fixed_q32_from_int(2));
+    actor.movement_offset.x = fixed_q32_multiply(fixed_q32_subtract(bot_next_unit(&actor.controller), half), spread);
+    actor.movement_offset.y = fixed_q32_multiply(fixed_q32_subtract(bot_next_unit(&actor.controller), half), spread);
+    actor.path_target = crude_entity_id(-1, -1);
+}
+
+fn bot_suppression_point(actor: Bot*, mesh: NavigationMeshView*, viewer: Entity*, kinds: BotTargetKinds, position: FixedVec2): bool {
+    var polygon = nav_find_polygon(mesh, position, convert(i32, actor.suppression_polygon));
+    actor.suppression_polygon = convert(i16, polygon);
+    if polygon < 0 { return false; }
+    var words = (convert(usize, mesh.polygons.count) + 63) / 64;
+    var visited = alloc(u64, words);
+    if visited == null { trap("cannot allocate navigation visit flags", 1); }
+    defer free(visited);
+    fill(visited, 0, words * sizeof(u64));
+    var pending: i32[64];
+    var candidates: FixedVec2[4];
+    var count: usize = 1;
+    var found: i32 = 0;
+    var inspected: i32 = 0;
+    pending[0] = polygon;
+    visited[polygon / 64] = convert(u64, 1) << convert(u64, polygon % 64);
+    for (var i: usize = 0; i < count && inspected < 256; ++i) {
+        var row = nav_polygon_at(mesh, pending[i]);
+        var first = mesh_int(&row.first_link);
+        var links = mesh_int(&row.links);
+        for (var j: i32 = 0; j < links && inspected < 256; ++j) {
+            ++inspected;
+            var link = &mesh.links.data[first + j];
+            if link.teleport != 0 { continue; }
+            var target = mesh_int(&link.to);
+            var next = nav_polygon_at(mesh, target);
+            var bit = convert(u64, 1) << convert(u64, target % 64);
+            if count < countof(pending) && (visited[target / 64] & bit) == 0 &&
+                nav_distance_squared(position, nav_point(&next.center)).raw <= 144 * FixedQ32Unit {
+                visited[target / 64] |= bit;
+                pending[count++] = target;
+            }
+            if target < pending[i] { continue; }
+            var left = nav_point(&link.left);
+            var right = nav_point(&link.right);
+            var width = nav_distance_squared(left, right).raw;
+            if width < FixedQ32Unit / 1024 || width > 4 * FixedQ32Unit { continue; }
+            var point = fixed_vec2_scale(fixed_vec2_add(left, right), {raw: FixedQ32Unit / 2});
+            var distance = nav_distance_squared(position, point).raw;
+            if distance < 9 * FixedQ32Unit || distance > 144 * FixedQ32Unit { continue; }
+            ++found;
+            var slot = found <= 4 ? found - 1 : bot_pick_index(actor, found);
+            if slot < 4 { candidates[slot] = point; }
+        }
+    }
+    for (var i: i32 = 0; i < found && i < 4; ++i) {
+        if bot_can_see(mesh, viewer, position, candidates[i], kinds) {
+            actor.suppression_point = candidates[i];
+            return true;
+        }
+    }
+    return false;
+}
+fn bot_suppresses(actor: Bot*, mesh: NavigationMeshView*, viewer: Entity*, kinds: BotTargetKinds,
+    position: FixedVec2, delta: FixedQ32): bool {
+    actor.suppression_time_remaining = fixed_q32_subtract(actor.suppression_time_remaining, delta);
+    actor.suppression_decision_remaining = fixed_q32_subtract(actor.suppression_decision_remaining, delta);
+    if actor.suppression_time_remaining.raw < 0 { actor.suppression_time_remaining = default; }
+    if actor.suppression_decision_remaining.raw < 0 { actor.suppression_decision_remaining = default; }
+    var response = actor.controller.responsiveness;
+    if actor.shooting_target.index >= 0 || mesh == null || response.raw == 0 {
+        actor.suppression_time_remaining = default;
+        return false;
+    }
+    if actor.suppression_decision_remaining.raw <= 0 {
+        var slow: FixedQ32 = {raw: FixedQ32Unit - response.raw};
+        var jitter = fixed_q32_multiply(bot_next_unit(&actor.controller), actor.controller.randomness);
+        actor.suppression_decision_remaining = fixed_q32_add({raw: FixedQ32Unit + 2 * slow.raw},
+            fixed_q32_multiply(jitter, {raw: FixedQ32Unit / 2}));
+        if bot_next_unit(&actor.controller).raw < response.raw && bot_suppression_point(actor, mesh, viewer, kinds, position) {
+            var minimum = fixed_q32_divide_integer(fixed_q32_from_int(3), 5);
+            var maximum = fixed_q32_divide_integer(fixed_q32_from_int(6), 5);
+            var duration = fixed_q32_add(minimum, fixed_q32_multiply(fixed_q32_subtract(maximum, minimum), bot_next_unit(&actor.controller)));
+            actor.suppression_time_remaining = fixed_q32_add(duration, {raw: 2 * slow.raw});
+            actor.suppression_decision_remaining = fixed_q32_add(actor.suppression_decision_remaining, actor.suppression_time_remaining);
+        }
+    }
+    if actor.suppression_time_remaining.raw == 0 { return false; }
+    var distance = nav_distance_squared(position, actor.suppression_point).raw;
+    if distance < 9 * FixedQ32Unit || distance > 144 * FixedQ32Unit || !bot_can_see(mesh, viewer, position, actor.suppression_point, kinds) {
+        actor.suppression_time_remaining = default;
+    }
+    return actor.suppression_time_remaining.raw > 0;
+}

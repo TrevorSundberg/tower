@@ -1,0 +1,131 @@
+import tower;
+import navigation_abi;
+import navigation_bake_level;
+import navigation_bake_polygon;
+import navigation_bake_surface;
+import navigation_settings;
+import navigation_source;
+import navigation_source_types;
+import ..benchmarks.intgine.crude_port.fixed_trig;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import ..benchmarks.intgine.fixed_point.rounding;
+import .vector;
+
+// Offline contour construction uses binary64 trigonometry. Occluders in the
+// resulting asset retain the simulation's fixed-point rotation.
+extern fn cos(angle: f64): f64;
+extern fn sin(angle: f64): f64;
+extern fn floor(value: f64): f64;
+extern fn ceil(value: f64): f64;
+
+struct NavigationBounds { low: NavBakePoint; high: NavBakePoint; }
+struct NavigationBakeScene {
+    outlines: NavBakeSurface;
+    bounds: vector(NavigationBounds);
+    seeds: vector(FixedVec2);
+    portals: vector(NavBakePortal);
+    occluders: vector(MeshOccluder);
+    extent: NavigationBounds;
+    bounded: bool;
+}
+fn close_navigation_scene(scene: NavigationBakeScene*): void {
+    dispose_nav_bake_surface(&scene.outlines);
+    vector_dispose(&scene.bounds); vector_dispose(&scene.seeds);
+    vector_dispose(&scene.portals); vector_dispose(&scene.occluders);
+}
+fn bake_real(value: FixedQ32): f64 { return convert(f64, value.raw) / 4294967296.0; }
+fn bake_real_point(point: FixedVec2): NavBakePoint { return {x: bake_real(point.x), y: bake_real(point.y)}; }
+fn extend_navigation_bounds(box: NavigationBounds*, p: NavBakePoint): void {
+    if p.x < box.low.x { box.low.x = p.x; }
+    if p.y < box.low.y { box.low.y = p.y; }
+    if p.x > box.high.x { box.high.x = p.x; }
+    if p.y > box.high.y { box.high.y = p.y; }
+}
+fn include_navigation_point(scene: NavigationBakeScene*, p: NavBakePoint): void {
+    if scene.bounded { extend_navigation_bounds(&scene.extent, p); }
+    else { scene.extent = {low: p, high: p}; scene.bounded = true; }
+}
+fn navigation_blocker_outline(scene: NavigationBakeScene*, row: NavigationSourceRow*, expansion: f64): bool {
+    var pi: f64 = 3.141592653589793;
+    var position = bake_real_point(row.position);
+    var circle = row.kind == NavigationSourceKind.Circle;
+    var radius = (expansion + (circle ? bake_real(row.radius) : 0.0)) / cos(pi / convert(f64, NavigationCircleSides));
+    var angle = bake_real(fixed_q32_add(row.world_angle, row.collider_angle));
+    var cosine = cos(angle);
+    var sine = sin(angle);
+    var points: NavBakePoint[28];
+    var count: usize = 0;
+    var quarter = NavigationCircleSides / 4;
+    for (var corner: i32 = 0; corner < (circle ? 1 : 4); ++corner) {
+        var cx = (corner == 0 || corner == 3 ? 1.0 : -1.0) * bake_real(row.half_width);
+        var cy = (corner < 2 ? 1.0 : -1.0) * bake_real(row.half_height);
+        for (var side: i32 = 0; side < (circle ? NavigationCircleSides : quarter + 1); ++side) {
+            var theta = convert(f64, corner * quarter + side) * pi * 2.0 / convert(f64, NavigationCircleSides);
+            var x = cx + cos(theta) * radius;
+            var y = cy + sin(theta) * radius;
+            if circle { points[count++] = {x: position.x + x, y: position.y + y}; }
+            else { points[count++] = {x: position.x + x * cosine + y * sine, y: position.y - x * sine + y * cosine}; }
+        }
+    }
+    var box: NavigationBounds = {low: points[0], high: points[0]};
+    for (var i: usize = 1; i < count; ++i) { extend_navigation_bounds(&box, points[i]); }
+    include_navigation_point(scene, box.low); include_navigation_point(scene, box.high);
+    var before = scene.outlines.rings.length;
+    if !append_nav_bake_ring(&scene.outlines, {points: &points[0], count: count}) { return false; }
+    return scene.outlines.rings.length == before || vector_push(&scene.bounds, box);
+}
+fn navigation_occluder(scene: NavigationBakeScene*, row: NavigationSourceRow*): bool {
+    var shape: MeshOccluder = default;
+    var extent: FixedVec2;
+    if row.kind == NavigationSourceKind.Circle {
+        extent = {x: row.radius, y: row.radius};
+        nav_put_fixed(&shape.radius, row.radius);
+    } else {
+        var angle = fixed_q32_add(row.world_angle, row.collider_angle);
+        var c = intgine_cos(angle);
+        var s = intgine_sin(angle);
+        extent.x = fixed_q32_add(fixed_q32_multiply(fixed_q32_abs(c), row.half_width), fixed_q32_multiply(fixed_q32_abs(s), row.half_height));
+        extent.y = fixed_q32_add(fixed_q32_multiply(fixed_q32_abs(s), row.half_width), fixed_q32_multiply(fixed_q32_abs(c), row.half_height));
+        nav_put_fixed(&shape.cosine, c); nav_put_fixed(&shape.sine, s);
+        nav_put_fixed(&shape.half_width, row.half_width); nav_put_fixed(&shape.half_height, row.half_height);
+    }
+    nav_put_point(&shape.position, row.position);
+    nav_put_point(&shape.minimum, fixed_vec2_subtract(row.position, extent));
+    nav_put_point(&shape.maximum, fixed_vec2_add(row.position, extent));
+    nav_put_int(&shape.mask, row.collides);
+    return scene.occluders.length < convert(usize, MeshMaximumOccluders) && vector_push(&scene.occluders, shape);
+}
+fn build_navigation_outlines(settings: NavigationSettings*, rows: vector(NavigationSourceRow)*, scene: NavigationBakeScene*): bool {
+    var expansion = bake_real(fixed_q32_add({raw: settings.agent_radius_raw}, {raw: settings.clearance_raw}));
+    for (var i: usize = 0; i < rows.length; ++i) {
+        var row = &rows.data[i];
+        if row.kind == NavigationSourceKind.Spawn {
+            include_navigation_point(scene, bake_real_point(row.position));
+            if !vector_push(&scene.seeds, row.position) { return false; }
+        } else if row.kind == NavigationSourceKind.Portal {
+            var portal: NavBakePortal = {entrance: row.position, exit: row.destination, ..default};
+            if !vector_push(&scene.portals, portal) { return false; }
+        } else {
+            if !navigation_blocker_outline(scene, row, expansion) { return false; }
+            if row.occludes && !navigation_occluder(scene, row) { return false; }
+        }
+    }
+    if !scene.bounded { scene.extent = {low: {x: -16.0, y: -16.0}, high: {x: 16.0, y: 16.0}}; }
+    return true;
+}
+fn navigation_scene_grid(settings: NavigationSettings*, bounds: NavigationBounds, header: MeshRoot*): bool {
+    var size = bake_real({raw: settings.cell_size_raw});
+    var origin: NavBakePoint = {x: floor((bounds.low.x - size) / size) * size, y: floor((bounds.low.y - size) / size) * size};
+    var w = ceil((bounds.high.x + size - origin.x) / size);
+    var h = ceil((bounds.high.y + size - origin.y) / size);
+    if !(w >= 1.0 && h >= 1.0 && w * h <= 65536.0) || !pack_bake_point(origin, &header.minimum) { return false; }
+    nav_put_int(&header.width, convert(i32, w)); nav_put_int(&header.height, convert(i32, h));
+    nav_put_int(&header.version, MeshVersion);
+    nav_put_fixed(&header.cell_size, {raw: settings.cell_size_raw});
+    nav_put_fixed(&header.portal_cost, {raw: settings.portal_cost_raw});
+    nav_put_fixed(&header.agent_radius, {raw: settings.agent_radius_raw});
+    nav_put_fixed(&header.clearance, {raw: settings.clearance_raw});
+    return true;
+}

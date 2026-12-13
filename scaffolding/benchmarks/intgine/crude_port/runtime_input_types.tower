@@ -1,0 +1,29 @@
+import tower;
+import ...library.intgine.diagnostics;
+import inputs;
+import local_input;
+import runtime_inputs;
+import ...library.bytes_types;
+import ...library.vector;
+
+var RuntimeRetainedInputFrames: i32 = 195;
+struct BufferedMatchFrame { frame: i32; inputs: RuntimeInputFrame; }
+struct MatchInputStream {
+    wire: ByteBuffer;
+    profile: IntgineProfileSink;
+    recovery_wire: bool;
+    // Earliest changed byte already emitted into wire since the consumer's acknowledgement.
+    edited_offset: usize;
+    retained: vector(RuntimeInputFrame);
+    future: vector(BufferedMatchFrame);
+    current: RuntimeInputFrame;
+    local: LocalInputBuilder;
+    local_lane: i32;
+    player_count: i32;
+    humans: i32;
+    next_frame: i32;
+    authority: i32;
+    delay: i32;
+    earliest_authority_edit: i32;
+    edited_lanes: i32;
+}

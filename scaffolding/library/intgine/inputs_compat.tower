@@ -1,0 +1,53 @@
+import tower;
+import ..benchmarks.intgine.crude_port.inputs;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+
+var Fixed64: type = FixedQ32;
+var Vector2d: type = FixedVec2;
+
+// Managed Intgine.Core names over the packed replay input owned by the
+// standalone simulation. Inputs remains exactly seven bytes so replay and
+// native bridge callers observe the original ABI.
+var Inputs: type = SimulationInputs;
+var InputFlags: type = u8;
+var InputFlagsNone: u8 = 0;
+var InputFlagsShooting: u8 = InputShooting;
+var InputsMoveAxisMax: i64 = InputAxisMax;
+var InputsAimOffsetUnitsPerWorldUnit: i64 = InputAimUnits;
+
+fn inputs_set_shooting(value: Inputs*, shooting: bool): void {
+    input_set_shooting(value, shooting);
+}
+
+fn inputs_is_shooting(value: Inputs): bool {
+    return input_is_shooting(value);
+}
+
+fn inputs_get_move_horizontal(value: Inputs): Fixed64 {
+    return input_unpack_axis(value.horizontal);
+}
+
+fn inputs_set_move_horizontal(value: Inputs*, amount: Fixed64): void {
+    value.horizontal = input_pack_axis(amount);
+}
+
+fn inputs_get_move_vertical(value: Inputs): Fixed64 {
+    return input_unpack_axis(value.vertical);
+}
+
+fn inputs_set_move_vertical(value: Inputs*, amount: Fixed64): void {
+    value.vertical = input_pack_axis(amount);
+}
+
+fn inputs_get_aim_offset(value: Inputs): Vector2d {
+    return input_aim_offset(value);
+}
+
+fn inputs_set_aim_offset(value: Inputs*, offset: Vector2d): void {
+    input_set_aim(value, offset);
+}
+
+fn inputs_get_aim_world_pos(value: Inputs, player_position: Vector2d): Vector2d {
+    return input_aim_world_position(value, player_position);
+}

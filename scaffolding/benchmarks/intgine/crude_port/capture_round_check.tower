@@ -1,0 +1,245 @@
+import tower;
+import abstractions;
+import circle_scene_fixture;
+import entity_store;
+import event_abi;
+import event_payload;
+import event_store;
+import gameplay.collision_layers;
+import gameplay.health;
+import gameplay.map_components;
+import gameplay.match_clock;
+import gameplay.match_parameters;
+import gameplay.match_objectives;
+import gameplay.match_preparation;
+import gameplay.match_scoring;
+import gameplay.match_session;
+import gameplay.match_spawn_points;
+import gameplay.match_spawn_pose;
+import gameplay.player;
+import gameplay.player_contacts;
+import gameplay.player_equipment;
+import gameplay.player_flag;
+import gameplay.player_motion_stage;
+import gameplay.player_wire;
+import gameplay.portal;
+import inputs;
+import metadata;
+import match_start;
+import physics.colliders;
+import reference_trace;
+import simulation;
+import simulation_components;
+import switchable_components;
+import transform_store;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...host.work_dispatch;
+import ...host.work_linux;
+import ...library.entities;
+import ...library.entity_types;
+import ...library.intgine.entity_nodes;
+import ...library.intgine.prefab_components;
+
+fn capture_resolve(nodes: SimulationNodes*, id: CrudeEntityHandle): Entity* { return simulation_node(nodes, id); }
+fn capture_history_full(nodes: SimulationNodes*): void { trap("unexpected full pickup history", 1); }
+
+struct CapturePrefab {
+    nodes: SimulationNodes*;
+    poses: CrudeTransformStore*;
+    players: SwitchableKind(Player);
+}
+fn bind_capture_clone(prefab: CapturePrefab*, entities: CrudeEntityStore*, id: CrudeEntityHandle): void {
+    bind_simulation_node(prefab.nodes, entities, id);
+}
+fn copy_capture_poses(prefab: CapturePrefab*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    clone_prefab_transforms(prefab.poses, entities, map);
+}
+fn copy_capture_players(prefab: CapturePrefab*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    clone_prefab_players(prefab.nodes, entities, map, prefab.players);
+}
+var capture_schema: PrefabSchema(CapturePrefab, 2) = {steps: {copy_capture_poses, copy_capture_players}};
+fn copy_capture_prefab(prefab: CapturePrefab*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    clone_prefab_components(prefab, entities, map, &capture_schema, bind_capture_clone);
+}
+
+fn place_flag(scene: CircleScene*, kinds: PlayerContactKinds*, team: i16, x: i32): Member {
+    var flag = add_member(scene, {position: {x: fixed_q32_from_int(x), ..default}, ..default});
+    crude_entity_store_set_flags(&scene.sim.entities, flag.id, CrudeEntityFlagPickup);
+    var shape = add_switchable(flag.node, kinds.obstacles, default, true);
+    shape.layer = ItemPickupLayer;
+    shape.collides = LivePlayers;
+    shape.radius.raw = FixedQ32Unit / 4;
+    add_switchable(flag.node, kinds.pickups.weapons, default, true);
+    add_switchable(flag.node, kinds.pickups.owners, default, true).team_index = team;
+    return flag;
+}
+
+// An authored in-round position. The only changes supplied after startup are
+// player input bytes. Collisions, pickups, scores and match events must arise
+// from the same persistent world.
+fn run_capture_round(lanes: usize, return_home: bool, trace: ReferenceTrace*): void {
+    var scene: CircleScene = default;
+    open_scene(&scene, 16);
+    var sim = &scene.sim;
+    var world = &sim.world;
+    var start: MatchStart = default;
+    start.match_mode = crude_match_format_first_match_id(CrudeMatchFormat.Format1v1);
+    start.game_mode = CrudeGameMode.CaptureTheFlag;
+    start.round_seconds = GameplayDefaultRoundSeconds;
+    simulation_start(sim, start);
+    var controller = add_member(&scene, default);
+    var source = crude_entity_id(convert(i32, controller.id.index), controller.id.generation);
+    var matches = register_matches(scene.store);
+    var session = add_switchable(controller.node, matches, default, true);
+    if !gameplay_set_target(&session.settings, start.game_mode, 1) { trap("invalid capture target", 1); }
+    var players = register_players(scene.store);
+    var kinds: PlayerContactKinds = {
+        portals: register_portals(scene.store), obstacles: world.kinds.obstacle,
+        pickups: {weapons: register_weapons(scene.store), owners: register_map_owners(scene.store), matches: matches,
+            health: {identity: world.nodes.identity, health: register_health(scene.store)},
+            ghosts: {circles: world.kinds.mobile, points: register_switchable(SweptPointShape, scene.store, null)}}};
+    var history: MatchHistory = default;
+    var members: Member[2];
+    var rows: PlayerMotionRow[2];
+    var updated: usize;
+    if !try_update_player_motion(sim, matches, &history, &world.transforms, &world.nodes, players, kinds.pickups.owners,
+        null, null, 0, &updated) || updated != 0 { trap("empty player motion failed", 1); }
+    var starter = add_member(&scene, default);
+    add_switchable(starter.node, kinds.pickups.weapons, default, true);
+    var prefab = add_member(&scene, default);
+    var authored = add_player(prefab.node, players, default, false);
+    authored.default_weapon.entity_index = convert(i16, starter.id.index);
+    authored.sprint_speed = fixed_q32_from_int(CrudeFixedFramesPerSecond);
+    authored.flag_speed = authored.sprint_speed;
+    session.player_prefab.entity_index = convert(i16, prefab.id.index);
+    var copy: CapturePrefab = {nodes: &world.nodes, poses: &world.transforms, players: players};
+    for (var i: usize = 0; i < countof(members); ++i) {
+        var id = clone_prefab(&sim.entities, prefab.id, controller.id, sim.frame, &copy, copy_capture_prefab);
+        var node = simulation_node(&world.nodes, id);
+        members[i] = {node: node, id: id};
+        var player = enabled_component(node, players);
+        var spawn_id = crude_spawn_id_spawn(sim.entities.spawn_ids[controller.id.index], sim.frame, convert(i32, i));
+        if player == null || player.current_weapon.entity_index != convert(i16, starter.id.index) ||
+            !crude_spawn_id_equals(spawn_id, sim.entities.spawn_ids[id.index]) { trap("capture prefab did not awaken", 1); }
+        add_switchable(node, kinds.pickups.health.health, {current: 1, maximum: 1}, true);
+        var owner = add_switchable(node, kinds.pickups.owners, default, true);
+        owner.player_index = convert(i16, i);
+        owner.team_index = convert(i16, i);
+        var shape = add_switchable(node, world.kinds.mobile, default, true);
+        shape.radius.raw = FixedQ32Unit / 4;
+        shape.filter = {layer: player_layer(convert(i32, i), false), contacts: ItemPickupLayer, ..default};
+    }
+    var away = place_flag(&scene, &kinds, 1, 2);
+    var home = place_flag(&scene, &kinds, 0, -2);
+    var spawns: SpawnPointKinds = {identity: world.nodes.identity, points: register_map_spawns(scene.store), owners: kinds.pickups.owners};
+    var map_origin = add_member(&scene, {position: {y: fixed_q32_from_int(3), ..default}, ..default});
+    for (var i: usize = 0; i < countof(members); ++i) {
+        var marker = add_member(&scene, {position: {y: fixed_q32_from_int(convert(i32, i) * 10 - 3), ..default}, ..default});
+        crude_entity_store_set_parent(&sim.entities, marker.id, map_origin.id);
+        var point = add_switchable(marker.node, spawns.points, default, true);
+        point.round_index = PlayerSpawnRound;
+        point.player_team_relative_index = 0;
+        add_switchable(marker.node, spawns.owners, default, true).team_index = convert(i16, i);
+    }
+    var objectives: ObjectiveEntities = {nodes: &world.nodes, kinds: kinds.pickups.health, owners: kinds.pickups.owners};
+    if awaken_match(session, &history, &sim.start, players) != MatchAwakeResult.Ready ||
+        !match_try_enter_pregame_roster(sim, source, session, players, objectives) { trap("capture pregame failed", 1); }
+    var pregame_events = sim.events.count;
+    if session.game != start.game_mode || session.phase != MatchPhase.PreGame || session.round != -1 ||
+        pregame_events != 3 { trap("capture startup state differs", 1); }
+    for (var i: usize = 0; i < pregame_events; ++i) {
+        var event: CrudeEvent;
+        var owner = i == 0 ? controller.id : members[i - 1].id;
+        if !crude_event_store_try_get(&sim.events, i, &event) || event.frame != 0 ||
+            event.source_entity.index != convert(i32, owner.index) || event.source_entity.generation != owner.generation ||
+            event.kind != (i == 0 ? EventKind.GameStart : EventKind.MaxHealthUpdated) { trap("capture startup event differs", 1); }
+        var wire = event_wire(&event); observe(trace, &wire);
+    }
+    // The replay begins with both authored players at the start of round zero.
+    session.phase = MatchPhase.InRound;
+    session.round = 0;
+    for (var i: usize = 0; i < countof(members); ++i) {
+        if match_place_player_at_spawn(&sim.entities, &sim.start, spawns, &world.transforms, convert(i32, i), 0, members[i].id)
+            != SpawnLookup.Found { trap("missing capture player spawn", 1); }
+    }
+    var workers: PlayerMotionWorkers = default;
+    var pool: PlayerMotionWorkers* = lanes > 1 ? &workers : null;
+    if pool != null && (!open_player_motion_workers(pool, lanes) || !pool.pool.threaded) {
+        trap("capture worker unavailable", 1);
+    }
+    var ordered_events: EventKind[9] = {EventKind.PickupWeapon, EventKind.AmmoUpdated, EventKind.PickupItem, EventKind.PickupItem,
+        EventKind.PickupWeapon, EventKind.AmmoUpdated, EventKind.CapturedFlag, EventKind.RoundEnd, EventKind.GameEnd};
+    for (var frame: i32 = 1; frame <= 8; ++frame) {
+        sim.frame = frame;
+        sim.inputs.values[0].horizontal = frame > 2 && return_home ? 129 : 127;
+        sim.inputs.values[1].vertical = frame % 2 == 0 ? 127 : 129;
+        if !record_match_inputs(sim, matches, &history) { trap("capture input recording failed", 1); }
+        if frame == 1 {
+            var owner = attached_component(members[1].node, kinds.pickups.owners);
+            owner.player_index = -1;
+            if try_update_player_motion(sim, matches, &history, &world.transforms, &world.nodes, players, kinds.pickups.owners,
+                pool, &rows[0], countof(rows), &updated) || updated != 0 { trap("invalid final player was dispatched", 1); }
+            owner.player_index = 1;
+            if try_update_player_motion(sim, matches, &history, &world.transforms, &world.nodes, players, kinds.pickups.owners,
+                pool, &rows[0], 1, &updated) || updated != 0 { trap("short motion buffer accepted", 1); }
+        }
+        if !try_update_player_motion(sim, matches, &history, &world.transforms, &world.nodes, players, kinds.pickups.owners,
+            pool, &rows[0], countof(rows), &updated) || updated != countof(rows) { trap("capture player update failed", 1); }
+        circle_update(world, sim);
+        var first = sim.events.count;
+        for (var i: usize = 0; i < countof(rows); ++i) {
+            var row = &rows[i];
+            if update_flag_trigger(sim, convert(i32, row.id.index), row.player, row.control.frame) != FlagTriggerResult.NoDrop {
+                trap("unexpected flag drop", 1);
+            }
+            apply_player_contacts(sim, &world.transforms, kinds, row.id, row.player, &world.nodes, capture_resolve, capture_history_full);
+            var pose = crude_transform_store_get_local(&world.transforms, row.id);
+            var wire = player_to_wire(row.player);
+            var hits = &attached_component(members[i].node, world.kinds.mobile).hits;
+            observe(trace, &pose); observe(trace, &wire); observe(trace, &hits.count);
+            for (var h: i32 = 0; h < hits.count; ++h) {
+                var hit = &hits.items[h];
+                observe(trace, &hit.other); observe(trace, &hit.shape); observe(trace, &hit.normal); observe(trace, &hit.overlap);
+            }
+            if i == 0 && (frame == 2 || (frame == 6 && return_home)) {
+                var flag = frame == 2 ? away.id : home.id;
+                if hits.count != 1 || hits.items[0].other != convert(i16, flag.index) { trap("capture missing real flag contact", 1); }
+            }
+        }
+        if !match_try_finish_scored_round(sim, source, session) { trap("score update failed", 1); }
+        var captured = frame >= 6 && return_home;
+        if session.scores.points[0] != (captured ? 1 : 0) || session.scores.points[1] != 0 ||
+            session.phase != (captured ? MatchPhase.EndGame : MatchPhase.InRound) ||
+            sim.events.count - pregame_events != (frame < 2 ? 0 : (captured ? 9 : 4)) { trap("capture round result differs", 1); }
+        observe(trace, &frame); observe(trace, &session.phase); observe(trace, &session.start_frame); observe(trace, &session.scores);
+        for (var i = first; i < sim.events.count; ++i) {
+            var event: CrudeEvent;
+            if !crude_event_store_try_get(&sim.events, i, &event) || event.frame != frame ||
+                event.kind != ordered_events[i - pregame_events] { trap("capture event order differs", 1); }
+            var wire = event_wire(&event);
+            observe(trace, &wire);
+        }
+    }
+    if pool != null { close_player_motion_workers(pool); }
+    retire_simulation_entities(sim);
+    close_match_history(&history);
+    release_switchable(&spawns.points);
+    release_switchable(&players); release_switchable(&matches); release_switchable(&kinds.portals);
+    release_switchable(&kinds.pickups.weapons); release_switchable(&kinds.pickups.owners);
+    release_switchable(&kinds.pickups.ghosts.points);
+    release_switchable(&kinds.pickups.health.health);
+    close_scene(&scene);
+}
+
+var serial = reference_trace("INTGINE_CAPTURE_ROUND_SERIAL_TRACE");
+var threaded = reference_trace("INTGINE_CAPTURE_ROUND_TRACE");
+run_capture_round(1, true, &serial);
+run_capture_round(2, true, &threaded);
+if serial.checksum != threaded.checksum { trap("worker count changed capture round", 1); }
+var away_serial = reference_trace("INTGINE_CAPTURE_AWAY_SERIAL_TRACE");
+var away_threaded = reference_trace("INTGINE_CAPTURE_AWAY_TRACE");
+run_capture_round(1, false, &away_serial);
+run_capture_round(2, false, &away_threaded);
+if away_serial.checksum != away_threaded.checksum { trap("worker count changed unreturned flag", 1); }
+if !threaded.write && !serial.write && !away_serial.write && !away_threaded.write { print(1); }

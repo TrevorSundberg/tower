@@ -36,30 +36,46 @@ fn intgine_cos(angle: FixedQ32): FixedQ32 {
     return intgine_sin({raw: angle.raw + shift});
 }
 
-fn intgine_atan(z: FixedQ32): FixedQ32 {
-    var one = fixed_q32_from_int(1);
-    var negative = z.raw < 0;
-    var x = negative ? fixed_q32_negate(z) : z;
+fn intgine_atan_series(x: FixedQ32): FixedQ32 {
     var result = x;
-    if x.raw == FixedQ32Unit { result.raw = FixedQuarterPiRaw; }
-    else {
-        if x.raw > FixedQ32Unit / 2 {
-            var reduced = fixed_q32_divide(fixed_q32_subtract(one, x), fixed_q32_add(one, x));
-            result = fixed_q32_subtract({raw: FixedQuarterPiRaw}, intgine_atan(reduced));
-        } else {
-            var square = fixed_q32_multiply(x, x);
-            var power = x;
-            var subtract = true;
-            for (var divisor: i32 = 3; divisor < 15; divisor += 2) {
-                power = fixed_q32_multiply(power, square);
-                var term = fixed_q32_divide(power, fixed_q32_from_int(divisor));
-                if term.raw == 0 { break; }
-                result = subtract ? fixed_q32_subtract(result, term) : fixed_q32_add(result, term);
-                subtract = !subtract;
-            }
-        }
+    var square = fixed_q32_multiply(x, x);
+    var power = x;
+    var subtract = true;
+    for (var divisor: i32 = 3; divisor < 15; divisor += 2) {
+        power = fixed_q32_multiply(power, square);
+        var term = fixed_q32_divide(power, fixed_q32_from_int(divisor));
+        if term.raw == 0 { break; }
+        result = subtract ? fixed_q32_subtract(result, term) : fixed_q32_add(result, term);
+        subtract = !subtract;
     }
-    return negative ? fixed_q32_negate(result) : result;
+    return result;
+}
+
+fn intgine_atan_reduce(x: FixedQ32): FixedQ32 {
+    var one = fixed_q32_from_int(1);
+    return fixed_q32_divide(fixed_q32_subtract(one, x), fixed_q32_add(one, x));
+}
+
+// On [1/2, 1] the reduction lies in [0, 1/3]. Keep the reference's
+// fixed-point division and subtraction on each side of the series.
+fn intgine_atan_unit(x: FixedQ32): FixedQ32 {
+    if x.raw == FixedQ32Unit { return {raw: FixedQuarterPiRaw}; }
+    if x.raw > FixedQ32Unit / 2 {
+        return fixed_q32_subtract({raw: FixedQuarterPiRaw}, intgine_atan_series(intgine_atan_reduce(x)));
+    }
+    return intgine_atan_series(x);
+}
+
+fn intgine_atan(z: FixedQ32): FixedQ32 {
+    var magnitude = z.raw < 0 ? fixed_q32_negate(z) : z;
+    var result: FixedQ32;
+    if magnitude.raw > FixedQ32Unit {
+        // The first reduction of a magnitude above one is in [-1, 0].
+        var reduced = intgine_atan_reduce(magnitude);
+        var inner = intgine_atan_unit(fixed_q32_negate(reduced));
+        result = fixed_q32_subtract({raw: FixedQuarterPiRaw}, fixed_q32_negate(inner));
+    } else { result = intgine_atan_unit(magnitude); }
+    return z.raw < 0 ? fixed_q32_negate(result) : result;
 }
 
 fn intgine_atan2(y: FixedQ32, x: FixedQ32): FixedQ32 {
@@ -80,4 +96,19 @@ fn intgine_acos(x: FixedQ32): FixedQ32 {
     var square = fixed_q32_multiply(x, x);
     var sine = fixed_q32_sqrt(fixed_q32_subtract({raw: FixedQ32Unit}, square));
     return intgine_atan2(sine, x);
+}
+
+fn intgine_asin(x: FixedQ32): FixedQ32 {
+    if x.raw < -FixedQ32Unit || x.raw > FixedQ32Unit { trap("fixed asin input outside unit interval", 1); }
+    if x.raw == FixedQ32Unit { return {raw: FixedHalfPiRaw}; }
+    if x.raw == -FixedQ32Unit { return {raw: -FixedHalfPiRaw}; }
+    if x.raw == FixedQ32Unit / 2 { return {raw: 2248839618}; }
+    if x.raw == -FixedQ32Unit / 2 { return {raw: -2248839618}; }
+    if x.raw > -FixedQ32Unit / 2 && x.raw < FixedQ32Unit / 2 {
+        var square = fixed_q32_multiply(x, x);
+        var coefficient = fixed_q32_add({raw: 787353843}, fixed_q32_multiply(square, {raw: 93975645}));
+        return fixed_q32_multiply(x, fixed_q32_add({raw: FixedQ32Unit}, fixed_q32_multiply(square, coefficient)));
+    }
+    if x.raw > 0 { return fixed_q32_subtract({raw: FixedHalfPiRaw}, intgine_acos(x)); }
+    return fixed_q32_add({raw: -FixedHalfPiRaw}, intgine_acos(fixed_q32_negate(x)));
 }

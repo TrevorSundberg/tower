@@ -1,0 +1,110 @@
+import tower;
+import seq_types;
+import ...compiler.utf8;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.decimal_text;
+import ...library.libc;
+
+extern fn clock_gettime(clock: i32, pair: i64*): i32;
+// Linux LP64 struct tm. libc owns the zone pointer.
+struct SeqUtc { second: i32; minute: i32; hour: i32; day: i32; month: i32; year: i32; weekday: i32; yearday: i32; dst: i32; offset: i64; zone: u8*; }
+extern fn gmtime_r(seconds: i64*, tm: SeqUtc*): SeqUtc*;
+
+struct SeqEvent {
+    stamp: i64[2];
+    level: SeqLevel;
+    message: ByteBuffer;
+    exception: ByteBuffer;
+    properties: ByteBuffer;
+}
+fn seq_literal(out: ByteBuffer*, text: u8*): bool { return bytes_append(out, text, strlen(text)); }
+fn seq_digits(out: ByteBuffer*, number: u64, width: usize): bool {
+    var digits: DecimalDigits;
+    return bytes_append(out, &digits[0], decimal_unsigned_padded(&digits[0], number, width));
+}
+fn seq_utf16_length(data: u8*, size: usize): usize {
+    var count: usize = 0;
+    for (var i: usize = 0; i < size; ) {
+        var scalar: u32;
+        var step = tower_utf8_decode(data + i, size - i, &scalar);
+        if step == 0 { return ~convert(usize, 0); }
+        count += scalar > 65535 ? 2 : 1;
+        i += step;
+    }
+    return count;
+}
+fn seq_valid(text: SeqText*, reject_nul: bool): bool {
+    return text != null && (text.length == 0 || text.data != null) &&
+        tower_utf8_validate(text.data, text.length, reject_nul ? 1 : 0) != 0;
+}
+// .NET caps fields in UTF-16 code units. A split surrogate becomes U+FFFD on UTF-8 encoding.
+fn seq_json_string(out: ByteBuffer*, data: u8*, length: usize): bool {
+    if !bytes_push(out, 34) { return false; }
+    var i: usize = 0;
+    var units: usize = 0;
+    while i < length && units < 32768 {
+        var scalar: u32;
+        var size = tower_utf8_decode(data + i, length - i, &scalar);
+        if size == 0 { return false; }
+        if scalar > 65535 && units == 32767 {
+            if !seq_literal(out, "�") { return false; }
+            break;
+        }
+        var ok: bool;
+        if scalar == 34 { ok = seq_literal(out, "\\\""); }
+        else if scalar == 92 { ok = seq_literal(out, "\\\\"); }
+        else if scalar == 10 { ok = seq_literal(out, "\\n"); }
+        else if scalar == 13 { ok = seq_literal(out, "\\r"); }
+        else if scalar == 9 { ok = seq_literal(out, "\\t"); }
+        else if scalar < 32 {
+            var hex = "0123456789abcdef";
+            ok = seq_literal(out, "\\u00") && bytes_push(out, hex[scalar >> 4]) && bytes_push(out, hex[scalar & 15]);
+        } else { ok = bytes_append(out, data + i, size); }
+        if !ok { return false; }
+        units += scalar > 65535 ? 2 : 1;
+        i += size;
+    }
+    return (i == length || seq_literal(out, "...(truncated)")) && bytes_push(out, 34);
+}
+fn seq_repeat_key(level: SeqLevel, message: SeqText*): u64 {
+    var prime: u64 = 1099511628211;
+    var hash: u64 = (14695981039346656037 ^ convert(u64, level)) * prime;
+    for (var i: usize = 0; i < message.length; ) {
+        var scalar: u32;
+        var step = tower_utf8_decode(message.data + i, message.length - i, &scalar);
+        if step == 0 { break; }
+        i += step;
+        if scalar >= 48 && scalar <= 57 { continue; }
+        if scalar > 65535 {
+            scalar -= 65536;
+            hash = (hash ^ (55296 + (scalar >> 10))) * prime;
+            scalar = 56320 + (scalar & 1023);
+        }
+        hash = (hash ^ scalar) * prime;
+    }
+    return hash;
+}
+fn seq_free_event(event: SeqEvent*): void {
+    if event == null { return; }
+    bytes_dispose(&event.message);
+    bytes_dispose(&event.exception);
+    bytes_dispose(&event.properties);
+    free(event);
+}
+fn seq_write_event(out: ByteBuffer*, event: SeqEvent*): bool {
+    var tm: SeqUtc;
+    var names: u8*[5] = {"Debug", "Information", "Warning", "Error", "Fatal"};
+    if gmtime_r(&event.stamp[0], &tm) == null { return false; }
+    if !seq_literal(out, "{\"@t\":\"") || !seq_digits(out, convert(u64, tm.year + 1900), 4) ||
+        !bytes_push(out, 45) || !seq_digits(out, convert(u64, tm.month + 1), 2) ||
+        !bytes_push(out, 45) || !seq_digits(out, convert(u64, tm.day), 2) ||
+        !bytes_push(out, 84) || !seq_digits(out, convert(u64, tm.hour), 2) ||
+        !bytes_push(out, 58) || !seq_digits(out, convert(u64, tm.minute), 2) ||
+        !bytes_push(out, 58) || !seq_digits(out, convert(u64, tm.second), 2) ||
+        !bytes_push(out, 46) || !seq_digits(out, convert(u64, event.stamp[1] / 100), 7) ||
+        !seq_literal(out, "Z\",\"@l\":\"") || !seq_literal(out, names[convert(usize, event.level)]) ||
+        !seq_literal(out, "\",\"@m\":") || !seq_json_string(out, event.message.data, event.message.length) { return false; }
+    if event.exception.length > 0 && (!seq_literal(out, ",\"@x\":") || !seq_json_string(out, event.exception.data, event.exception.length)) { return false; }
+    return bytes_append(out, event.properties.data, event.properties.length) && seq_literal(out, "}\n");
+}

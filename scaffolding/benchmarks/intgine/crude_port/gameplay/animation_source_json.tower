@@ -1,0 +1,156 @@
+import tower;
+import animation_types;
+import animation_value_types;
+import .authored_json;
+import .replay_json;
+import ....compiler.utf8;
+import ....library.bytes;
+import ....library.bytes_types;
+import ....library.vector;
+import ....library.libc;
+
+fn source_enum(j: AuthoredJson*, row: usize, name: u8*, names: u8**, count: usize, out: u8*): bool {
+    var field = json_field_folded(j,row,name);
+    if field == j.tokens.length { *out = 0; return true; }
+    var text: ByteBuffer = default;
+    var number: AuthoredJson = default;
+    defer { bytes_dispose(&text); vector_dispose(&number.tokens); }
+    if json_kind(j,field) == 34 {
+        if !replay_string(j,field,&text) { return false; }
+        for (var i: usize = 0; i < count; ++i) {
+            var p = names[i];
+            if strlen(p) != text.length { continue; }
+            var k: usize = 0;
+            while k < text.length {
+                var a = text.data[k]; var b = p[k];
+                if a >= 65 && a <= 90 { a += 32; }
+                if b >= 65 && b <= 90 { b += 32; }
+                if a != b { break; }
+                ++k;
+            }
+            if k == text.length { *out = convert(u8,i); return true; }
+        }
+        if !json_document(&number,text.data,text.length) { return false; }
+        j = &number; field = 0;
+    }
+    var value: i64;
+    if !json_integer(j,field,0,255,&value) { return false; }
+    *out = convert(u8,value);
+    return true;
+}
+
+fn source_samples(j: AuthoredJson*, field: usize, data: ByteBuffer*): bool {
+    if json_kind(j,field) != 91 { return replay_blob(j,field,data); }
+    for (var i = field+1; i < j.tokens.data[field].next; i = j.tokens.data[i].next) {
+        var byte_value: i64;
+        if !json_integer(j,i,0,255,&byte_value) || !bytes_push(data,convert(u8,byte_value)) { return false; }
+    }
+    return true;
+}
+
+
+fn clear_source_track(track: AuthoredAnimationTrack*): void {
+    bytes_dispose(&track.component); bytes_dispose(&track.member); bytes_dispose(&track.samples);
+}
+export fn intgine_animation_source_clear(clip: AuthoredAnimationClip*): void {
+    if clip == null { return; }
+    for (var i: usize = 0; i < clip.tracks.length; ++i) { clear_source_track(&clip.tracks.data[i]); }
+    vector_dispose(&clip.tracks);
+    *clip = default;
+}
+fn source_has_value(j: AuthoredJson*, index: usize): bool {
+    return index < j.tokens.length && json_kind(j,index) != 110;
+}
+fn parse_source_track(j: AuthoredJson*, row: usize, track: AuthoredAnimationTrack*): bool {
+    if json_kind(j,row) == 110 { track.null_track = true; return true; }
+    var kinds: u8*[12] = {"Byte","Short","Int","Long","Bool","Fixed","Vector2","Vector3","Quaternion","Reference","EntityEnabled","ComponentEnabled"};
+    var blends: u8*[4] = {"Step","Linear","Angle","Rotation"};
+    var kind: u8; var blend: u8;
+    var component = json_field_folded(j,row,"Component");
+    var member = json_field_folded(j,row,"Member");
+    var samples = json_field_folded(j,row,"Samples");
+    track.has_component = source_has_value(j,component);
+    track.has_member = source_has_value(j,member);
+    track.has_samples = source_has_value(j,samples);
+    if json_kind(j,row) != 123 || !json_i32_default(j,row,"Target",0,&track.target) ||
+        !source_enum(j,row,"Kind",&kinds[0],countof(kinds),&kind) || !source_enum(j,row,"Blend",&blends[0],countof(blends),&blend) ||
+        (track.has_component && !replay_string(j,component,&track.component)) ||
+        (track.has_member && !replay_string(j,member,&track.member)) ||
+        (track.has_samples && !source_samples(j,samples,&track.samples)) { return false; }
+    track.kind = bits(AnimationValueKind,kind); track.blend = bits(AnimationBlend,blend);
+    return true;
+}
+
+export fn intgine_animation_source_decode(data: u8*, length: usize, clip: AuthoredAnimationClip*): bool {
+    if clip == null || data == null { return false; }
+    var j: AuthoredJson = {relaxed:true, ..default};
+    var next: AuthoredAnimationClip = default;
+    defer { vector_dispose(&j.tokens); intgine_animation_source_clear(&next); }
+    if tower_utf8_validate(data,length,0) == 0 || !json_document(&j,data,length) || json_kind(&j,0) != 123 ||
+        !json_i32_default(&j,0,"FormatVersion",1,&next.version) || !json_i32_default(&j,0,"DurationFrames",45,&next.duration) { return false; }
+    var rows = json_field_folded(&j,0,"Tracks");
+    next.null_tracks = json_kind(&j,rows) == 110;
+    if rows != j.tokens.length && !next.null_tracks {
+        if json_kind(&j,rows) != 91 { return false; }
+        for (var i = rows+1; i < j.tokens.data[rows].next; i = j.tokens.data[i].next) {
+            var track: AuthoredAnimationTrack = default;
+            defer clear_source_track(&track);
+            if !parse_source_track(&j,i,&track) || !vector_push(&next.tracks,track) { return false; }
+            track = default;
+        }
+    }
+    intgine_animation_source_clear(clip);
+    *clip = next; next = default;
+    return true;
+}
+
+fn source_json_string(out: ByteBuffer*, data: ByteBuffer*, present: bool): bool {
+    if !present { return replay_literal(out,"null"); }
+    if (data.length != 0 && data.data == null) || !bytes_push(out,34) { return false; }
+    var hex = "0123456789abcdef";
+    for (var i: usize = 0; i < data.length; ) {
+        var cp: u32;
+        var size = tower_utf8_decode(data.data+i,data.length-i,&cp);
+        if size == 0 { return false; }
+        if cp == 34 || cp == 92 {
+            if !bytes_push(out,92) || !bytes_push(out,convert(u8,cp)) { return false; }
+        } else if cp == 8 || cp == 9 || cp == 10 || cp == 12 || cp == 13 {
+            var escapes = "btn fr";
+            if !bytes_push(out,92) || !bytes_push(out,escapes[cp-8]) { return false; }
+        } else if cp < 32 || cp == 133 || cp == 8232 || cp == 8233 {
+            var escaped: u8[6] = {92,117,hex[(cp>>12)&15],hex[(cp>>8)&15],hex[(cp>>4)&15],hex[cp&15]};
+            if !bytes_append(out,&escaped[0],6) { return false; }
+        } else if !bytes_append(out,data.data+i,size) { return false; }
+        i += size;
+    }
+    return bytes_push(out,34);
+}
+fn encode_source_track(track: AuthoredAnimationTrack*, out: ByteBuffer*): bool {
+    if track.null_track { return replay_literal(out,"null"); }
+    if track.has_samples && track.samples.length != 0 && track.samples.data == null { return false; }
+    return replay_literal(out,"{\"Target\":") && replay_number(out,track.target) &&
+        replay_literal(out,",\"Component\":") && source_json_string(out,&track.component,track.has_component) &&
+        replay_literal(out,",\"Member\":") && source_json_string(out,&track.member,track.has_member) &&
+        replay_literal(out,",\"Kind\":") && replay_number(out,bits(u8,track.kind)) &&
+        replay_literal(out,",\"Blend\":") && replay_number(out,bits(u8,track.blend)) && replay_literal(out,",\"Samples\":") &&
+        (track.has_samples ? replay_write_blob(out,&track.samples) : replay_literal(out,"null")) && bytes_push(out,125);
+}
+export fn intgine_animation_source_encode(clip: AuthoredAnimationClip*, output: ByteBuffer*): bool {
+    if clip == null || output == null { return false; }
+    var next: ByteBuffer = default;
+    defer bytes_dispose(&next);
+    if !replay_literal(&next,"{\"FormatVersion\":") || !replay_number(&next,clip.version) ||
+        !replay_literal(&next,",\"DurationFrames\":") || !replay_number(&next,clip.duration) || !replay_literal(&next,",\"Tracks\":") { return false; }
+    if clip.null_tracks {
+        if !replay_literal(&next,"null") { return false; }
+    } else {
+        if (clip.tracks.length != 0 && clip.tracks.data == null) || !bytes_push(&next,91) { return false; }
+        for (var i: usize = 0; i < clip.tracks.length; ++i) {
+            if (i != 0 && !bytes_push(&next,44)) || !encode_source_track(&clip.tracks.data[i],&next) { return false; }
+        }
+        if !bytes_push(&next,93) { return false; }
+    }
+    if !bytes_push(&next,125) { return false; }
+    replay_commit(output,&next);
+    return true;
+}

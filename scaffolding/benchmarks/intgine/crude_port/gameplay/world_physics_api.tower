@@ -1,0 +1,14 @@
+import tower;
+import team_scores;
+import world_types;
+import match_session;
+import .abstractions;
+import .simulation;
+
+extern fn intgine_physics_open(world: GameplayWorld*, lanes: usize): bool;
+extern fn intgine_physics_hill_occupants(sim: Simulation(GameplayWorld)*, out: TeamScores*): bool;
+extern fn intgine_physics_projectiles(sim: Simulation(GameplayWorld)*): bool;
+extern fn intgine_physics_collide(sim: Simulation(GameplayWorld)*): bool;
+extern fn intgine_physics_step(sim: Simulation(GameplayWorld)*): bool;
+extern fn intgine_physics_score_hill(sim: Simulation(GameplayWorld)*, source: CrudeEntityId*, session: MatchSession*): bool;
+extern fn intgine_physics_close(world: GameplayWorld*): void;

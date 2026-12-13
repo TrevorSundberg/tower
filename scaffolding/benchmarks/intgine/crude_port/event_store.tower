@@ -109,12 +109,16 @@ fn crude_event_store_try_get(value: CrudeEventStore*, index: usize, result: Crud
 }
 
 fn event_set_data(T: type, event: CrudeEvent*, data: T): void {
-    if !supports_payload(T, event.kind) || sizeof(T) > CrudeEventPayloadCapacity {
+    event_store_payload(event, bits(u8*, &data), sizeof(T), supports_payload(T, event.kind));
+}
+
+fn event_store_payload(event: CrudeEvent*, data: u8*, size: usize, supported: bool): void {
+    if !supported || size > CrudeEventPayloadCapacity {
         trap("payload type does not support this event", 1);
     }
     var payload: CrudeEventData = default;
-    copy(&payload.bytes[0], bits(u8*, &data), sizeof(T));
-    payload.size = convert(u8, sizeof(T));
+    copy(&payload.bytes[0], data, size);
+    payload.size = convert(u8, size);
     event.payload = payload;
 }
 
@@ -125,12 +129,18 @@ fn event_try_data(T: type, event: CrudeEvent*, data: T*): bool {
     return true;
 }
 
+fn event_header(frame: i32, kind: EventKind, source: CrudeEntityId, ordinal: i32,
+    target: CrudeEntityId, source_spawn: CrudeEntitySpawnId, target_spawn: CrudeEntitySpawnId,
+    delivery: CrudeEventDeliveryMode): CrudeEvent {
+    return {frame: frame, kind: kind, source_entity: source, source_ordinal: ordinal,
+        target_entity: target, source_spawn_id: source_spawn, target_spawn_id: target_spawn,
+        delivery_mode: delivery, status: CrudeEventStatus.Predicted, ..default};
+}
+
 fn event_create(T: type, frame: i32, kind: EventKind, source: CrudeEntityId, ordinal: i32, data: T,
     target: CrudeEntityId, source_spawn: CrudeEntitySpawnId, target_spawn: CrudeEntitySpawnId,
     delivery: CrudeEventDeliveryMode): CrudeEvent {
-    var event: CrudeEvent = {frame: frame, kind: kind, source_entity: source, source_ordinal: ordinal,
-        target_entity: target, source_spawn_id: source_spawn, target_spawn_id: target_spawn,
-        delivery_mode: delivery, status: CrudeEventStatus.Predicted, ..default};
+    var event = event_header(frame, kind, source, ordinal, target, source_spawn, target_spawn, delivery);
     event_set_data(T, &event, data);
     return event;
 }

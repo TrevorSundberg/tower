@@ -1,0 +1,130 @@
+import tower;
+import navigation_abi;
+import navigation_bake_level;
+import navigation_bake_polygon;
+import navigation_bake_surface;
+import navigation_scene_cells;
+import navigation_scene_shapes;
+import navigation_path;
+import navigation_projection;
+import navigation_source;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import ..benchmarks.intgine.fixed_point.square_root;
+import .vector;
+
+struct NavigationSceneGraph { edges: vector(vector(MeshLink)); centers: vector(MeshPoint); remap: vector(i32); }
+fn close_navigation_graph(graph: NavigationSceneGraph*): void {
+    for (var i: usize = 0; i < graph.edges.length; ++i) { vector_dispose(&graph.edges.data[i]); }
+    vector_dispose(&graph.edges); vector_dispose(&graph.centers); vector_dispose(&graph.remap);
+}
+fn closest_scene_polygon(cells: NavigationSceneCells*, position: FixedVec2): i32 {
+    var p = bake_real_point(position);
+    var best: i32 = -1;
+    var distance: f64 = 0.0;
+    for (var i: usize = 0; i < cells.surface.rings.length; ++i) {
+        var ring = nav_bake_surface_ring(&cells.surface, i);
+        var inside = true;
+        for (var j: usize = 0; j < ring.count; ++j) {
+            if nav_bake_cross(ring.points[j], ring.points[(j + 1) % ring.count], p) < -NavBakeEpsilon { inside = false; break; }
+        }
+        if inside { return convert(i32, i); }
+        var center = cells.centers.data[i];
+        var dx = center.x - p.x; var dy = center.y - p.y;
+        var squared = dx * dx + dy * dy;
+        if best < 0 || squared < distance { best = convert(i32, i); distance = squared; }
+    }
+    return best;
+}
+fn scene_link_distance(a: FixedVec2, b: FixedVec2): FixedQ32 { return fixed_q32_sqrt(nav_distance_squared(a, b)); }
+fn scene_link_cost(distance: FixedQ32): FixedQ32 { return fixed_q32_add(distance, {raw: FixedQ32Unit / 1024}); }
+
+fn connect_scene_pair(cells: NavigationSceneCells*, graph: NavigationSceneGraph*, a: usize, b: usize): bool {
+    if !bake_boxes_overlap(cells.boxes.data[a], cells.boxes.data[b], NavBakeEpsilon) { return true; }
+    var first = nav_bake_surface_ring(&cells.surface, a);
+    var second = nav_bake_surface_ring(&cells.surface, b);
+    for (var i: usize = 0; i < first.count; ++i) {
+        for (var j: usize = 0; j < second.count; ++j) {
+            var left: NavBakePoint; var right: NavBakePoint;
+            if !nav_shared_edge(first.points[i], first.points[(i + 1) % first.count],
+                second.points[j], second.points[(j + 1) % second.count], &left, &right) { continue; }
+            var dx = left.x - right.x; var dy = left.y - right.y;
+            if dx * dx + dy * dy < NavigationMinimumPassage * NavigationMinimumPassage { continue; }
+            var forward: MeshLink = default;
+            if !pack_bake_point(left, &forward.left) || !pack_bake_point(right, &forward.right) { return false; }
+            nav_put_int(&forward.to, convert(i32, b));
+            nav_put_fixed(&forward.cost, scene_link_cost(scene_link_distance(nav_point(&graph.centers.data[a]), nav_point(&graph.centers.data[b]))));
+            var reverse: MeshLink = {left: forward.right, right: forward.left, cost: forward.cost, ..default};
+            nav_put_int(&reverse.to, convert(i32, a));
+            return vector_push(&graph.edges.data[a], forward) && vector_push(&graph.edges.data[b], reverse);
+        }
+    }
+    return true;
+}
+fn connect_scene_grid(cells: NavigationSceneCells*, graph: NavigationSceneGraph*, width: i32, height: i32): bool {
+    for (var cell: i32 = 0; cell < width * height; ++cell) {
+        var x = cell % width; var y = cell / width;
+        for (var a = cells.first.data[cell]; a < cells.first.data[cell + 1]; ++a) {
+            for (var cy = y > 0 ? y - 1 : 0; cy <= y + 1 && cy < height; ++cy) {
+                for (var cx = x > 0 ? x - 1 : 0; cx <= x + 1 && cx < width; ++cx) {
+                    var adjacent = cy * width + cx;
+                    for (var b = cells.first.data[adjacent]; b < cells.first.data[adjacent + 1]; ++b) {
+                        if b > a && !connect_scene_pair(cells, graph, a, b) { return false; }
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+fn append_scene_portal(cells: NavigationSceneCells*, graph: NavigationSceneGraph*, portal: NavBakePortal): bool {
+    var a = closest_scene_polygon(cells, portal.entrance);
+    var b = closest_scene_polygon(cells, portal.exit);
+    if a < 0 || b < 0 { return true; }
+    var link: MeshLink = {teleport: 1, ..default};
+    nav_put_int(&link.to, b);
+    nav_put_point(&link.left, portal.entrance); link.right = link.left;
+    nav_put_point(&link.exit_point, portal.exit);
+    var approach = scene_link_distance(nav_point(&graph.centers.data[a]), portal.entrance);
+    var leave = scene_link_distance(portal.exit, nav_point(&graph.centers.data[b]));
+    nav_put_fixed(&link.cost, scene_link_cost(fixed_q32_add(approach, leave)));
+    var links = &graph.edges.data[a];
+    if !vector_push(links, link) { return false; }
+    // Walk links are already in destination order, and precede a teleport to the same polygon.
+    var index = links.length - 1;
+    while index > 0 && mesh_int(&links.data[index - 1].to) > b { links.data[index] = links.data[index - 1]; --index; }
+    links.data[index] = link;
+    return true;
+}
+fn build_navigation_graph(scene: NavigationBakeScene*, cells: NavigationSceneCells*, header: MeshRoot*, graph: NavigationSceneGraph*): bool {
+    var count = cells.surface.rings.length;
+    if !vector_reserve(&graph.edges, count) || !vector_reserve(&graph.centers, count) || !vector_reserve(&graph.remap, count) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        graph.edges.data[graph.edges.length++] = default;
+        if !pack_bake_point(cells.centers.data[i], &graph.centers.data[i]) { return false; }
+        ++graph.centers.length;
+        graph.remap.data[graph.remap.length++] = scene.seeds.length == 0 ? 0 : -1;
+    }
+    if !connect_scene_grid(cells, graph, mesh_int(&header.width), mesh_int(&header.height)) { return false; }
+    for (var i: usize = 0; i < scene.portals.length; ++i) {
+        if !append_scene_portal(cells, graph, scene.portals.data[i]) { return false; }
+    }
+    var queue: vector(i32) = default;
+    defer vector_dispose(&queue);
+    if !vector_reserve(&queue, count) { return false; }
+    for (var i: usize = 0; i < scene.seeds.length; ++i) {
+        var start = closest_scene_polygon(cells, scene.seeds.data[i]);
+        if start >= 0 && graph.remap.data[start] < 0 { graph.remap.data[start] = 0; queue.data[queue.length++] = start; }
+    }
+    for (var i: usize = 0; i < queue.length; ++i) {
+        var links = &graph.edges.data[queue.data[i]];
+        for (var j: usize = 0; j < links.length; ++j) {
+            var to = mesh_int(&links.data[j].to);
+            if graph.remap.data[to] < 0 { graph.remap.data[to] = 0; queue.data[queue.length++] = to; }
+        }
+    }
+    var retained: i32 = 0;
+    for (var i: usize = 0; i < count; ++i) { if graph.remap.data[i] >= 0 { graph.remap.data[i] = retained++; } }
+    return true;
+}

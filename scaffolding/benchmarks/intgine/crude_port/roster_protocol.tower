@@ -1,0 +1,144 @@
+import tower;
+import roster_types;
+import roster_text;
+import ...compiler.utf8;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+
+export fn intgine_roster_player_clear(player: PlayerInfo*): void {
+    if player == null { return; }
+    bytes_dispose(&player.user_name);
+    *player = default;
+}
+fn install_player(destination: PlayerInfo*, source: PlayerInfo*): void {
+    intgine_roster_player_clear(destination);
+    *destination = *source; *source = default;
+}
+export fn intgine_roster_player_copy(source: PlayerInfo*, destination: PlayerInfo*): bool {
+    if source == null || destination == null { return false; }
+    if source == destination { return true; }
+    var player: PlayerInfo = {bot: source.bot, has_user_name: source.has_user_name, ..default};
+    if !bytes_append(&player.user_name, source.user_name.data, source.user_name.length) { return false; }
+    install_player(destination, &player);
+    return true;
+}
+export fn intgine_roster_player_read(data: u8*, length: usize, player: PlayerInfo*): bool {
+    if player == null || (data == null && length != 0) || tower_utf8_validate(data, length, 0) == 0 { return false; }
+    var text: WireText = {data: data, length: length};
+    var ready: PlayerInfo = default;
+    defer intgine_roster_player_clear(&ready);
+    ready.bot.character = wire_profile_number(text, "character");
+    ready.bot.index = wire_profile_number(text, "botIndex");
+    ready.bot.responsiveness = wire_profile_number(text, "responsiveness");
+    ready.bot.randomness = wire_profile_number(text, "randomness");
+    var user: WireText;
+    ready.has_user_name = wire_profile_field(text, "userName", true, &user);
+    if ready.has_user_name && !wire_uri_unescape(&ready.user_name, user) { return false; }
+    install_player(player, &ready);
+    return true;
+}
+export fn intgine_roster_player_write(player: PlayerInfo*, output: ByteBuffer*): bool {
+    if player == null || output == null { return false; }
+    var body: ByteBuffer = default;
+    defer bytes_dispose(&body);
+    if !wire_cstr(&body, "{\"character\":") || !wire_number(&body, player.bot.character) ||
+        !wire_cstr(&body, ",\"botIndex\":") || !wire_number(&body, player.bot.index) ||
+        !wire_cstr(&body, ",\"responsiveness\":") || !wire_number(&body, player.bot.responsiveness) ||
+        !wire_cstr(&body, ",\"randomness\":") || !wire_number(&body, player.bot.randomness) { return false; }
+    if player.has_user_name && player.user_name.length != 0 && (!wire_cstr(&body, ",\"userName\":\"") ||
+        !wire_uri_escape(&body, {data: player.user_name.data, length: player.user_name.length}) ||
+        !bytes_push(&body, 34)) { return false; }
+    if !bytes_push(&body, 125) { return false; }
+    wire_replace(output, &body);
+    return true;
+}
+
+fn clear_entry(entry: RelayRosterEntry*): void {
+    bytes_dispose(&entry.key);
+    intgine_roster_player_clear(&entry.player);
+}
+export fn intgine_roster_clear(roster: RelayRoster*): void {
+    if roster == null { return; }
+    for (var i: usize = 0; i < roster.entries.length; ++i) { clear_entry(&roster.entries.data[i]); }
+    vector_dispose(&roster.entries);
+}
+fn store_entry(roster: RelayRoster*, key: WireText, entry: RelayRosterEntry*): bool {
+    for (var i: usize = 0; i < roster.entries.length; ++i) {
+        var old = &roster.entries.data[i];
+        if bytes_compare(old.key.data, old.key.length, key.data, key.length) == 0 {
+            install_player(&old.player, &entry.player);
+            old.squad = entry.squad;
+            return true;
+        }
+    }
+    if !bytes_append(&entry.key, key.data, key.length) || !vector_push(&roster.entries, *entry) { return false; }
+    *entry = default;
+    return true;
+}
+fn read_relay_entry(field: RelayRosterField, pair: WireText, roster: RelayRoster*): bool {
+    var end = pair.length;
+    while end > 0 && pair.data[end - 1] != 58 { --end; }
+    if end <= 1 { return true; }
+    var key: WireText = {data: pair.data, length: end - 1};
+    var payload: WireText = {data: pair.data + end, length: pair.length - end};
+    var entry: RelayRosterEntry = default;
+    defer clear_entry(&entry);
+    if field == RelayRosterField.Squads {
+        if !wire_integer(payload, &entry.squad) { return true; }
+    } else {
+        var values: WireText[5];
+        var count: usize = 0;
+        var start: usize = 0;
+        for (var i: usize = 0; i <= payload.length; ++i) {
+            if i != payload.length && payload.data[i] != 47 { continue; }
+            values[count++] = {data: payload.data + start, length: i - start};
+            if count == countof(values) { break; }
+            start = i + 1;
+        }
+        if !wire_integer(values[0], &entry.player.bot.character) { return true; }
+        if count >= 4 && (!wire_integer(values[1], &entry.player.bot.index) ||
+            !wire_integer(values[2], &entry.player.bot.responsiveness) || !wire_integer(values[3], &entry.player.bot.randomness)) { return false; }
+        if count == 5 {
+            entry.player.has_user_name = true;
+            if !wire_uri_unescape(&entry.player.user_name, values[4]) { return false; }
+        }
+    }
+    return store_entry(roster, key, &entry);
+}
+export fn intgine_roster_parse(field: RelayRosterField, data: u8*, length: usize, roster: RelayRoster*): bool {
+    if roster == null || (data == null && length != 0) || tower_utf8_validate(data, length, 0) == 0 ||
+        (field != RelayRosterField.Squads && field != RelayRosterField.PlayerProfiles) { return false; }
+    var ready: RelayRoster = default;
+    defer intgine_roster_clear(&ready);
+    var start: usize = 0;
+    for (var i: usize = 0; i <= length; ++i) {
+        if i != length && data[i] != 44 { continue; }
+        if i > start && !read_relay_entry(field, {data: data + start, length: i - start}, &ready) { return false; }
+        start = i + 1;
+    }
+    intgine_roster_clear(roster);
+    *roster = ready; ready = default;
+    return true;
+}
+export fn intgine_roster_format(field: RelayRosterField, roster: RelayRoster*, output: ByteBuffer*): bool {
+    if roster == null || output == null || (field != RelayRosterField.Squads && field != RelayRosterField.PlayerProfiles) { return false; }
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    for (var i: usize = 0; i < roster.entries.length; ++i) {
+        var e = &roster.entries.data[i];
+        if (i != 0 && !bytes_push(&text, 44)) || !bytes_append(&text, e.key.data, e.key.length) || !bytes_push(&text, 58) { return false; }
+        if field == RelayRosterField.Squads { if !wire_number(&text, e.squad) { return false; } }
+        else {
+            var bot = &e.player.bot;
+            if !wire_number(&text, bot.character) || !bytes_push(&text, 47) || !wire_number(&text, bot.index) ||
+                !bytes_push(&text, 47) || !wire_number(&text, bot.responsiveness) ||
+                !bytes_push(&text, 47) || !wire_number(&text, bot.randomness) { return false; }
+            var name = &e.player.user_name;
+            if e.player.has_user_name && name.length != 0 && (!bytes_push(&text, 47) ||
+                !wire_uri_escape(&text, {data: name.data, length: name.length})) { return false; }
+        }
+    }
+    wire_replace(output, &text);
+    return true;
+}

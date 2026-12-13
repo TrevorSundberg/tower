@@ -1,5 +1,6 @@
 import tower;
 import animation_property;
+import animation_types as storage;
 import animation_runner;
 import animation_value_types;
 import match_session;
@@ -10,15 +11,15 @@ import .component_metadata;
 import ....library.intgine.simulation_entities;
 import .simulation_components;
 import .switchable_components;
+import .transform_store;
 import ..fixed_point.fixed_q32;
 import ....library.entity_api;
 import ....library.entity_types;
-import ....library.entities;
 
 enum AnimationPass: u8 { Pose, EntityEnabled, ComponentEnabled }
 
 // Only kinds declared by the game schema participate in property writes.
-struct AnimatedPayload { offset: usize; size: usize; }
+var AnimatedPayload: type = storage.AnimatedPayload;
 fn animate_component(T: type, schema: ComponentKind(AnimatedPayload), kind: ComponentKind(T)): void {
     add_sim_component(kind.entity, schema, {offset: 0, size: sizeof(T)});
 }
@@ -32,6 +33,8 @@ struct AnimationPlaybackWorld {
     identities: ComponentKind(CrudeEntityHandle);
     components: ComponentKind(AnimatedPayload);
     enables: ComponentKind(EntityEnableLayout);
+    transforms: CrudeTransformStore*;
+    transform_kind: Entity*;
 }
 fn animation_node(world: AnimationPlaybackWorld*, id: CrudeEntityHandle): Entity* {
     if id.index >= world.node_count || world.nodes == null { trap("missing simulation node mapping", 1); }
@@ -43,6 +46,9 @@ fn animation_node(world: AnimationPlaybackWorld*, id: CrudeEntityHandle): Entity
     return node;
 }
 fn propagate_animation_enable(world: AnimationPlaybackWorld*, target: CrudeEntityHandle, enabled: bool): void {
+    if world.transforms != null && crude_transform_store_has(world.transforms, target) {
+        crude_transform_store_set_enabled(world.transforms, target, enabled);
+    }
     var node = animation_node(world, target);
     if node != null { set_entity_enabled_components(node, world.enables, enabled); }
 }
@@ -74,6 +80,21 @@ fn apply_animation_pass(world: AnimationPlaybackWorld*, runner: AnimationRunner*
         }
         var node = animation_node(world, id);
         if node == null { continue; }
+        if world.transforms != null && world.transform_kind != null && track.component == world.transform_kind {
+            if !crude_transform_store_has(world.transforms, id) { continue; }
+            if pass == AnimationPass.ComponentEnabled {
+                if crude_entity_store_is_enabled(world.entities, id) {
+                    crude_transform_store_set_enabled(world.transforms, id, animation_structural_key(u8, track, clip.duration, interval) != 0);
+                }
+            } else {
+                var pose = crude_transform_store_get_local(world.transforms, id);
+                if track.member_offset > sizeof(CrudeTransform) { trap("animation member outside transform", 1); }
+                sample_animation_value(track, clip.duration, interval, bits(u8*, &pose) + track.member_offset,
+                    sizeof(CrudeTransform) - track.member_offset);
+                crude_transform_store_set_local(world.transforms, id, pose);
+            }
+            continue;
+        }
         var cell = entity_component_get(node, track.component);
         if cell == null { continue; }
         if pass == AnimationPass.ComponentEnabled {

@@ -1,0 +1,209 @@
+import tower;
+import bindings;
+import import_bindings;
+import context;
+import text;
+import temporal_scalar;
+import .library.vector;
+import .library.work_budget_types;
+
+extern fn LLVMGetInstructionCallConv(call: void*): u32;
+extern fn LLVMInsertBasicBlockInContext(context: void*, before: void*, name: u8*): void*;
+extern fn LLVMGetTailCallKind(call: void*): u32;
+extern fn LLVMGetNumOperandBundles(call: void*): u32;
+extern fn LLVMGetCallSiteAttributeCount(call: void*, index: u32): u32;
+extern fn LLVMGetCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void*;
+extern fn LLVMGetEnumAttributeAtIndex(function: void*, index: u32, kind: u32): void*;
+
+struct NativeWorkerVisit { function: void*; active: bool; }
+struct NativeWorkerCalls {
+    b: Backend*;
+    job_type: void*;
+    dispatch_type: void*;
+    argument_attributes: u32[10];
+    visits: vector(NativeWorkerVisit);
+}
+
+// Calls through optimized work slots load an opaque pointer at a constant
+// byte displacement. A store at the same displacement is a candidate only:
+// the emitted code still compares the actual function pointer at every call.
+fn native_worker_field(b: Backend*, address: void*): void* {
+    if LLVMIsAInstruction(address) == null || LLVMGetInstructionOpcode(address) != TemporalGEP
+        || LLVMGetGEPSourceElementType(address) != b.i8 || LLVMGetNumOperands(address) != 2 { return null; }
+    var index = LLVMGetOperand(address,1);
+    if LLVMIsAConstantInt(index) == null || LLVMTypeOf(index) != b.size_type { return null; }
+    return index;
+}
+
+fn native_worker_stored(b: Backend*, function: void*, field: void*): bool {
+    for (var use = LLVMGetFirstUse(function); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if LLVMIsAInstruction(user) != null && LLVMGetInstructionOpcode(user) == TemporalStore
+            && LLVMGetOperand(user,0) == function && native_worker_field(b,LLVMGetOperand(user,1)) == field { return true; }
+    }
+    return false;
+}
+
+// Forward one ordinary pointer by value. Attributes that change the calling
+// ABI, operand bundles and constrained tail calls keep their original call.
+fn native_worker_argument(w: NativeWorkerCalls*, value: void*, call: bool): bool {
+    var count = call ? LLVMGetCallSiteAttributeCount(value,1) : LLVMGetAttributeCountAtIndex(value,1);
+    if count == 0 { return true; }
+    for (var i: usize = 0; i < countof(w.argument_attributes); ++i) {
+        var kind = w.argument_attributes[i];
+        if kind == 0 { continue; }
+        var attribute = call ? LLVMGetCallSiteEnumAttribute(value,1,kind) : LLVMGetEnumAttributeAtIndex(value,1,kind);
+        if attribute != null { --count; }
+    }
+    return count == 0;
+}
+
+fn native_worker_visit(w: NativeWorkerCalls*, function: void*): usize {
+    for (var i: usize = 0; i < w.visits.length; ++i) {
+        if w.visits.data[i].function == function { return i; }
+    }
+    return w.visits.length;
+}
+
+fn native_worker_dispatch(w: NativeWorkerCalls*, call: void*, targets: vector(void*)*): void {
+    var b = w.b;
+    var dispatch = LLVMAddFunction(b.module,"tower.native.job.dispatch",w.dispatch_type);
+    LLVMSetLinkage(dispatch,TemporalInternalLinkage);
+    var builder = b.builder;
+    var next = LLVMAppendBasicBlockInContext(b.context,dispatch,"entry");
+    var target = LLVMGetParam(dispatch,0);
+    var argument = LLVMGetParam(dispatch,1);
+    var key = temporal_source_key(b);
+    var span = LLVMGetMetadata(call,key);
+    foreach (var known in targets) {
+        var run = LLVMAppendBasicBlockInContext(b.context,dispatch,"job");
+        LLVMPositionBuilderAtEnd(builder,next);
+        next = LLVMAppendBasicBlockInContext(b.context,dispatch,"next");
+        LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,target,known,""),run,next);
+        LLVMPositionBuilderAtEnd(builder,run);
+        var invoke = LLVMBuildCall2(builder,w.job_type,known,&argument,1,"");
+        if span != null { LLVMSetMetadata(invoke,key,span); }
+        LLVMBuildRetVoid(builder);
+    }
+    LLVMPositionBuilderAtEnd(builder,next);
+    var fallback = LLVMBuildCall2(builder,w.job_type,target,&argument,1,"");
+    if span != null { LLVMSetMetadata(fallback,key,span); }
+    LLVMBuildRetVoid(builder);
+    LLVMPositionBuilderBefore(builder,call);
+    var args: void*[2] = {LLVMGetCalledValue(call),LLVMGetOperand(call,0)};
+    var replacement = LLVMBuildCall2(builder,w.dispatch_type,dispatch,&args[0],2,"");
+    if span != null { LLVMSetMetadata(replacement,key,span); }
+    LLVMInstructionEraseFromParent(call);
+}
+
+fn native_worker_function(w: NativeWorkerCalls*, function: void*): bool {
+    var b = w.b;
+    var ordinal = native_worker_visit(w,function);
+    if ordinal < w.visits.length { return true; }
+    if !vector_push(&w.visits,init(NativeWorkerVisit){function,true}) { return false; }
+    for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+        var call = LLVMGetFirstInstruction(block);
+        while call != null {
+            var next = LLVMGetNextInstruction(call);
+            if LLVMIsACallInst(call) != null && LLVMGetCalledFunctionType(call) == w.job_type
+                && LLVMGetInstructionCallConv(call) == 0 && LLVMGetTailCallKind(call) <= 1
+                && LLVMGetNumOperandBundles(call) == 0 && LLVMGetCallSiteAttributeCount(call,BackendFunctionAttributeIndex) == 0
+                && native_worker_argument(w,call,true) {
+                var called = LLVMGetCalledValue(call);
+                if LLVMIsAInstruction(called) != null && LLVMGetInstructionOpcode(called) == TemporalLoad {
+                    var field = native_worker_field(b,LLVMGetOperand(called,0));
+                    if field != null && !native_worker_field_call(w,call,field) { return false; }
+                }
+            }
+            call = next;
+        }
+    }
+    w.visits.data[ordinal].active = false;
+    return true;
+}
+
+fn native_worker_field_call(w: NativeWorkerCalls*, call: void*, field: void*): bool {
+    var targets: vector(void*) = default; defer vector_dispose(&targets);
+    for (var f = LLVMGetFirstFunction(w.b.module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetLinkage(f) != TemporalInternalLinkage || LLVMGlobalGetValueType(f) != w.job_type
+            || LLVMGetFunctionCallConv(f) != 0 || !native_worker_stored(w.b,f,field) || !native_worker_argument(w,f,false) { continue; }
+        var seen = native_worker_visit(w,f);
+        // Recursive callbacks remain callable through the original indirect edge.
+        if seen < w.visits.length && w.visits.data[seen].active { continue; }
+        if !native_worker_function(w,f) || !vector_push(&targets,f) { return false; }
+    }
+    if targets.length != 0 { native_worker_dispatch(w,call,&targets); }
+    return true;
+}
+
+fn native_prepare_worker_calls(b: Backend*, roots: vector(void*)*): bool {
+    var start = LLVMGetNamedFunction(b.module,"work_thread_start");
+    if start == null || LLVMIsDeclaration(start) == 0 || LLVMGetFunctionCallConv(start) != 0 { return true; }
+    var ptrs: void*[2] = {b.pointer_type,b.pointer_type};
+    var start_type = LLVMFunctionType(b.pointer_type,&ptrs[0],2,0);
+    if LLVMGlobalGetValueType(start) != start_type { return true; }
+    var entry_type = LLVMFunctionType(b.pointer_type,&ptrs[0],1,0);
+    var unit = LLVMVoidTypeInContext(b.context);
+    var w: NativeWorkerCalls = {b:b,job_type:LLVMFunctionType(unit,&ptrs[0],1,0),
+        dispatch_type:LLVMFunctionType(unit,&ptrs[0],2,0),..default};
+    defer vector_dispose(&w.visits);
+    var permitted: u8*[countof(w.argument_attributes)] = {"nonnull","noundef","align","dereferenceable","dereferenceable_or_null",
+        "nocapture","noalias","readonly","writeonly","readnone"};
+    for (var i: usize = 0; i < countof(permitted); ++i) {
+        w.argument_attributes[i] = LLVMGetEnumAttributeKindForName(permitted[i],backend_length(permitted[i]));
+    }
+    for (var use = LLVMGetFirstUse(start); use != null; use = LLVMGetNextUse(use)) {
+        var call = LLVMGetUser(use);
+        if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != start || LLVMGetCalledFunctionType(call) != start_type
+            || LLVMGetInstructionCallConv(call) != 0 { continue; }
+        var entry = LLVMGetOperand(call,1);
+        if LLVMIsAFunction(entry) == null || LLVMIsDeclaration(entry) != 0 || LLVMGlobalGetValueType(entry) != entry_type
+            || LLVMGetFunctionCallConv(entry) != 0 || !native_worker_argument(&w,entry,false) { continue; }
+        if native_worker_visit(&w,entry) == w.visits.length {
+            if !vector_push(roots,entry) || !native_worker_function(&w,entry) {
+                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+            }
+        }
+    }
+    return true;
+}
+
+// The coordinator and each linked worker share a single instruction-site and
+// repair table. Only the coordinator registers the module's initial globals.
+// Worker inputs become dynamic forwarding occurrences at opcode lowering.
+fn native_worker_roots(b: Backend*, entry: void*, roots: vector(void*)*): bool {
+    if roots.length == 0 { return true; }
+    var names: u8*[3] = {"tower.native.worker.target","tower.native.worker.argument","tower.native.worker.invalid"};
+    foreach (var name in &names) {
+        if LLVMGetNamedFunction(b.module,name) != null { backend_fail(b,"Reserved native worker symbol"); return false; }
+    }
+    var input = LLVMFunctionType(b.pointer_type,null,0,0);
+    var current = LLVMAddFunction(b.module,names[0],input);
+    var argument = LLVMAddFunction(b.module,names[1],input);
+    var unit = LLVMFunctionType(LLVMVoidTypeInContext(b.context),null,0,0);
+    var invalid = LLVMAddFunction(b.module,names[2],unit);
+    var main = LLVMGetFirstBasicBlock(entry);
+    if LLVMGetInstructionOpcode(LLVMGetFirstInstruction(main)) == TemporalPhi {
+        backend_fail(b,"Native program entry has incoming SSA values"); return false;
+    }
+    var dispatch = LLVMInsertBasicBlockInContext(b.context,main,"temporal.entry");
+    var next = LLVMAppendBasicBlockInContext(b.context,entry,"worker.entry");
+    LLVMPositionBuilderAtEnd(b.builder,dispatch);
+    var target = LLVMBuildCall2(b.builder,input,current,null,0,"worker");
+    LLVMBuildCondBr(b.builder,LLVMBuildICmp(b.builder,32,target,LLVMConstNull(b.pointer_type),""),main,next);
+    foreach (var worker in roots) {
+        LLVMPositionBuilderAtEnd(b.builder,next);
+        var run = LLVMAppendBasicBlockInContext(b.context,entry,"worker.run");
+        next = LLVMAppendBasicBlockInContext(b.context,entry,"worker.next");
+        LLVMBuildCondBr(b.builder,LLVMBuildICmp(b.builder,32,target,worker,""),run,next);
+        LLVMPositionBuilderAtEnd(b.builder,run);
+        var data = LLVMBuildCall2(b.builder,input,argument,null,0,"argument");
+        // The platform join does not consume POSIX thread return values.
+        LLVMBuildCall2(b.builder,LLVMGlobalGetValueType(worker),worker,&data,1,"");
+        LLVMBuildRetVoid(b.builder);
+    }
+    LLVMPositionBuilderAtEnd(b.builder,next);
+    LLVMBuildCall2(b.builder,unit,invalid,null,0,"");
+    LLVMBuildUnreachable(b.builder);
+    return true;
+}

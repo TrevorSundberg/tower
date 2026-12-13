@@ -1,0 +1,185 @@
+import tower;
+import match_replay_wire;
+import match_replay_types;
+import replay_manifest;
+import replay_animation;
+import replay_json;
+import authored_json;
+import match_start;
+import metadata;
+import abstractions;
+import selection;
+import simulation;
+import inputs;
+import runtime_inputs;
+import event_payload;
+import event_store;
+import switchable_components;
+import gameplay.world_api;
+import gameplay.world_types;
+import gameplay.world_assets_api;
+import gameplay.world_navigation_api;
+import gameplay.world_playback_api;
+import gameplay.world_playback_types;
+import gameplay.world_scene;
+import ...library.intgine.simulation_entities;
+import ...library.intgine.entity_nodes;
+import ...library.intgine.diagnostics;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.decimal_text;
+
+fn replay_result(result: MatchReplayResult*, reason: u8*, source: u8*, frames: i32, ended: bool, winner: i32): bool {
+    var next: MatchReplayResult = {frames:frames,ended:ended,has_winner:ended && winner != -1,winner:winner, ..default};
+    if !replay_literal(&next.reason,reason) || !replay_literal(&next.scene,source) {
+        intgine_replay_result_clear(&next);
+        return false;
+    }
+    intgine_replay_result_clear(result);
+    *result = next;
+    return true;
+}
+fn replay_match_start(record: MatchReplay*, level: ReplayLevelSettings*, start: MatchStart*, format: CrudeMatchFormat*): bool {
+    if !crude_match_mode_try_format(record.match_mode,format) || record.game_mode < 0 || record.game_mode > 6 || record.null_players { return false; }
+    var modes: CrudeLevelModes = {filter:{game_modes:bits(CrudeGameMode,level.games),match_formats:bits(CrudeMatchFormat,level.formats)},
+        default_game_mode:bits(CrudeGameMode,level.default_game),practice_game_mode:bits(CrudeGameMode,level.practice_game)};
+    var game = record.game_mode == 0 ? crude_select_game_mode(record.match_mode,modes) : crude_game_mode_from_id(record.game_mode);
+    if !crude_mode_can_play_level(record.match_mode,game,modes) { return false; }
+    var seconds = level.round_seconds;
+    if record.match_mode == crude_match_mode_create(CrudeMatchFormat.Practice,false) { seconds = level.practice_seconds; }
+    else if game == CrudeGameMode.CaptureTheFlag { seconds = level.capture_seconds; }
+    else if game == CrudeGameMode.DeathMatch { seconds = level.death_match_seconds; }
+    *start = {match_mode:record.match_mode,game_mode:game,seed:record.seed,customizations:{value:record.customizations},
+        round_seconds:seconds,solo_team_spawn:level.solo_spawn, ..default};
+    assign_all_squads(&start.squads,-1);
+    for (var i: usize = 0; i < record.players.length; ++i) {
+        var p = &record.players.data[i];
+        if p.null_player { return false; }
+        if p.slot < 0 || p.slot >= CrudeMaxPlayers { continue; }
+        start.squads.values[p.slot] = p.team;
+        start.bots.values[p.slot] = p.profile.bot;
+    }
+    return true;
+}
+fn replay_load_row(scene: ReplayScene*, sim: Simulation(GameplayWorld)*, n: ReplayNode*, prefab: bool): bool {
+    if !n.included { return true; }
+    var root = replay_map(scene,n.root);
+    var parent = replay_map(scene,n.parent);
+    if root < -1 || parent < -1 { return false; }
+    var json: ByteBuffer = default;
+    defer bytes_dispose(&json);
+    if !replay_entity_json(scene,n,&json) { return false; }
+    if prefab {
+        var name: ByteBuffer = default;
+        defer bytes_dispose(&name);
+        if !replay_string(&scene.manifest,json_field_folded(&scene.manifest,n.location,"prefabId"),&name) || !bytes_push(&name,0) { return false; }
+        return intgine_assets_register_prefab(sim,name.data,n.slot,json.data,json.length,n.enabled,parent,root);
+    }
+    var source = replay_map(scene,n.source);
+    return source >= -1 && intgine_assets_register_scene_entity(sim,n.slot,json.data,json.length,n.enabled,root,source,parent);
+}
+fn replay_start_scene(scene: ReplayScene*, sim: Simulation(GameplayWorld)*, start: MatchStart*, format: CrudeMatchFormat): bool {
+    if !prepare_replay_nodes(scene,sim,start.game_mode,format) || !install_replay_clips(scene,sim) { return false; }
+    for (var i: usize = 0; i < scene.prefabs.length; ++i) { if !replay_load_row(scene,sim,&scene.prefabs.data[i],true) { return false; } }
+    var controller: CrudeEntityHandle = default;
+    var found = false;
+    for (var i: usize = 0; i < scene.entities.length; ++i) {
+        var e = &scene.entities.data[i];
+        if !replay_load_row(scene,sim,e,false) { return false; }
+        if found || !e.included || !sim.entities.enabled[e.slot] { continue; }
+        var handle = gameplay_scene_handle(sim,e.slot);
+        var node = simulation_node(&sim.world.nodes,handle);
+        if node != null && enabled_component(node,sim.world.contacts.pickups.matches) != null {
+            controller = handle;
+            found = true;
+        }
+    }
+    if !found || !intgine_world_start(sim,start,&controller) { return false; }
+    var nav = json_field_folded(&scene.manifest,scene.level,"navigation");
+    if nav == scene.manifest.tokens.length || json_kind(&scene.manifest,nav) == 110 { return true; }
+    return replay_blob(&scene.manifest,nav,&scene.nav) && intgine_world_set_navigation(sim,scene.nav.data,scene.nav.length);
+}
+fn replay_winner_reason(mode: CrudeGameMode): u8* {
+    if mode == CrudeGameMode.DestroyTheGenerator { return "generator-destroyed"; }
+    if mode == CrudeGameMode.KingOfTheHill { return "hill-score-reached"; }
+    if mode == CrudeGameMode.DeathMatch { return "kill-score-reached"; }
+    if mode == CrudeGameMode.Pylons { return "pylons-captured"; }
+    return "win-condition-met";
+}
+fn replay_tick(record: MatchReplay*, playback: GameplayPlayback*, recorded: bool): bool {
+    var inputs: PlayerSlots(SimulationInputs) = default;
+    if recorded {
+        var offset = convert(usize,playback.next_frame) * sizeof(SimulationInputs);
+        for (var i: usize = 0; i < record.players.length; ++i) {
+            var p = &record.players.data[i];
+            if p.slot < 0 || p.slot >= CrudeMaxPlayers { continue; }
+            var lane = &inputs.values[p.slot];
+            if p.null_inputs || offset > p.inputs.length || p.inputs.length-offset < sizeof(SimulationInputs) { *lane = default; }
+            else { copy(bits(u8*,lane),p.inputs.data+offset,sizeof(SimulationInputs)); }
+        }
+    }
+    var write = intgine_playback_submit(playback,playback.next_frame,&inputs,(1 << CrudeMaxPlayers)-1,FrameInputSource.Authoritative);
+    return (write == FrameInputWrite.Changed || write == FrameInputWrite.Unchanged) && intgine_playback_tick(playback);
+}
+fn replay_game_end(events: CrudeEventStore*, previous: i32*, ended: bool*, winner: i32*): bool {
+    var newest = *previous;
+    for (var i = events.count; i > 0; --i) {
+        var ev: CrudeEvent;
+        if !crude_event_store_try_get(events,i-1,&ev) { return false; }
+        if ev.frame <= *previous { break; }
+        if ev.frame > newest { newest = ev.frame; }
+        if ev.kind == EventKind.GameEnd {
+            var data: GameEndData;
+            if !event_try_data(&ev,&data) { return false; }
+            *ended = true;
+            *winner = data.winner;
+            break;
+        }
+    }
+    *previous = newest;
+    return true;
+}
+// Offline, forward-only playback of a finished match. The manifest and record
+// remain caller-owned, with decoded asset storage kept alive until world close.
+export fn intgine_replay_run(record: MatchReplay*, manifest: u8*, length: usize, workers: usize, log: IntgineLogSink*, result: MatchReplayResult*): bool {
+    if record == null || result == null || workers == 0 { return false; }
+    var scene: ReplayScene = default;
+    defer clear_replay_scene(&scene);
+    var j = &scene.manifest;
+    j.relaxed = true;
+    var version: i32;
+    if !replay_document(j,manifest,length) || !json_i32_default(j,0,"formatVersion",0,&version) || version != 8 ||
+        json_kind(j,json_field_folded(j,0,"core")) != 123 { return replay_result(result,"scene-manifest-missing","none",0,false,-1); }
+    scene.core = json_field_folded(j,0,"core");
+    var digits: DecimalText;
+    var size = decimal_signed(&digits[0],record.level);
+    digits[size] = 0;
+    scene.level = json_field_folded(j,json_field_folded(j,0,"levels"),&digits[0]);
+    if json_kind(j,scene.level) != 123 {
+        return record.level >= 0 && replay_result(result,"level-manifest-missing","none",0,false,-1);
+    }
+    if record.version != 0 && record.version != 5 { return replay_result(result,"intgine-version-mismatch","none",0,false,-1); }
+    if record.input_size > 0 && record.input_size != CrudeInputByteCount { return replay_result(result,"input-size-mismatch","none",0,false,-1); }
+    var start: MatchStart;
+    var format: CrudeMatchFormat;
+    if !load_level_settings(&scene) || !replay_match_start(record,&scene.settings,&start,&format) { return false; }
+    var sim: Simulation(GameplayWorld) = default;
+    if !intgine_world_open(&sim,DefaultSimulationEntityCapacity,workers) { return false; }
+    defer intgine_world_close(&sim);
+    if log != null && !intgine_world_set_log(&sim.world,log) { return false; }
+    if !replay_start_scene(&scene,&sim,&start,format) { return false; }
+    var playback: GameplayPlayback = default;
+    if !intgine_playback_open(&playback,&sim,null) { return false; }
+    defer intgine_playback_close(&playback);
+    var frames = record.frames > 0 ? record.frames : 0;
+    var rate = record.tick_rate > 0 ? record.tick_rate : CrudeFixedFramesPerSecond;
+    var through = frames + rate * 10;
+    var last_event: i32 = -1;
+    var winner: i32 = -1;
+    var ended = false;
+    while !ended && (playback.next_frame < frames || playback.next_frame < through) {
+        if !replay_tick(record,&playback,playback.next_frame < frames) || !replay_game_end(&sim.events,&last_event,&ended,&winner) { return false; }
+    }
+    var reason = !ended ? "no-game-end-in-recorded-frames" : (winner == -1 ? "timed-out" : replay_winner_reason(start.game_mode));
+    return replay_result(result,reason,"manifest",playback.next_frame,ended,winner);
+}

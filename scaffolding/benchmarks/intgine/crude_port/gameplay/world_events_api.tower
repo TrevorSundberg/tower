@@ -1,0 +1,7 @@
+import tower;
+import world_event_types;
+import .event_store;
+extern fn intgine_events_open(reader: GameplayEventReader*): void;
+extern fn intgine_events_close(reader: GameplayEventReader*): void;
+extern fn intgine_events_capture(reader: GameplayEventReader*, store: CrudeEventStore*, frame: i32): bool;
+extern fn intgine_events_deliver(reader: GameplayEventReader*, through: i32, sink: GameplayEventSink*): bool;

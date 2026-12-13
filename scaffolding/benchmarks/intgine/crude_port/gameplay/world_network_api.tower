@@ -1,0 +1,51 @@
+import tower;
+import ....library.intgine.diagnostics;
+import world_network_types;
+import world_presentation_api;
+import .abstractions;
+import animation_types;
+import world_scene;
+import world_types;
+import world_event_types;
+import .inputs;
+import .match_start;
+import .simulation;
+import ....library.intgine.clock_sync;
+import ....library.bytes_types;
+import ....library.intgine.navigation_settings;
+import ....library.intgine.navigation_source_types;
+
+extern fn intgine_network_set_log(owner: GameplayNetworkMatch*, sink: IntgineLogSink*): bool;
+extern fn intgine_network_set_profile(owner: GameplayNetworkMatch*, sink: IntgineProfileSink*): bool;
+extern fn intgine_network_prepare(owner: GameplayNetworkMatch*, start: MatchStart*, capacity: usize, lanes: usize,
+    records: GameplaySceneEntity*, count: usize, controller_slot: i32, context: void*,
+    attach: function(bool, void*, Simulation(GameplayWorld)*)): bool;
+extern fn intgine_network_request(owner: GameplayNetworkMatch*, now_ms: i64, request: ClockRequest*): void;
+extern fn intgine_network_response(owner: GameplayNetworkMatch*, reply: ClockReply*, now_ms: i64): ClockStatus;
+extern fn intgine_network_schedule(owner: GameplayNetworkMatch*, server_ms: i64): ClockStatus;
+extern fn intgine_network_poll(owner: GameplayNetworkMatch*, now_ms: i64, status: ClockStatus*): bool;
+extern fn intgine_network_server_frame(owner: GameplayNetworkMatch*, now_ms: i64, frame: i32*): bool;
+extern fn intgine_network_close(owner: GameplayNetworkMatch*): void;
+extern fn intgine_network_tick(owner: GameplayNetworkMatch*, inputs: PlayerSlots(SimulationInputs)*): bool;
+extern fn intgine_network_schedule_tick(owner: GameplayNetworkMatch*, inputs: PlayerSlots(SimulationInputs)*): bool;
+extern fn intgine_network_complete_tick(owner: GameplayNetworkMatch*): bool;
+extern fn intgine_network_navigation_hash(owner: GameplayNetworkMatch*, settings: NavigationSettings*, output: NavigationSourceHash*): bool;
+extern fn intgine_network_bake_navigation(owner: GameplayNetworkMatch*, settings: NavigationSettings*, output: ByteBuffer*): bool;
+extern fn intgine_network_set_animation_sources(owner: GameplayNetworkMatch*, documents: AnimationSourceDocument*, count: usize): bool;
+extern fn intgine_network_set_navigation(owner: GameplayNetworkMatch*, data: u8*, size: usize): bool;
+extern fn intgine_network_deliver(owner: GameplayNetworkMatch*, authoritative_frame: i32, sink: GameplayEventSink*): bool;
+
+// A worker can change both component membership and entity generations.
+// Finish the tick before looking up the requested identity or singleton.
+fn completed_gameplay_world(owner: GameplayNetworkMatch*): Simulation(GameplayWorld)* {
+    if !intgine_network_complete_tick(owner) || owner.simulation.world.store == null { return null; }
+    return &owner.simulation;
+}
+
+fn network_entity_data(T: type, owner: GameplayNetworkMatch*, id: CrudeEntityId, out: T*): bool {
+    return gameplay_entity_data(completed_gameplay_world(owner), id, out);
+}
+
+fn network_global_data(T: type, owner: GameplayNetworkMatch*, out: T*): bool {
+    return gameplay_global_data(completed_gameplay_world(owner), out);
+}

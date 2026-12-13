@@ -1,0 +1,117 @@
+import tower;
+import .vector;
+
+// The coordinator owns this registry and keeps it at a stable address until
+// all jobs and handles are finished. Published allocations stay put when the
+// registry grows. Mutate or release the registry only with readers drained.
+struct NativeMetadataEntry {
+    pointer: u8*;
+    generation: usize;
+}
+struct NativeMetadataAllocationState {
+    entries: vector(NativeMetadataEntry);
+    generation: usize;
+    count: usize;
+}
+struct NativeMetadataHandle {
+    owner: NativeMetadataAllocationState*;
+    index: usize;
+    generation: usize;
+}
+struct NativeMetadataArrayCompat { memory: NativeMetadataHandle; length: usize; stride: usize; }
+struct NativeMetadataSlotCompat { memory: NativeMetadataHandle; size: usize; }
+
+fn native_metadata_pointer(handle: NativeMetadataHandle): u8* {
+    if handle.owner == null || handle.index >= handle.owner.entries.length { return null; }
+    var entry = &handle.owner.entries.data[handle.index];
+    return entry.generation == handle.generation ? entry.pointer : null;
+}
+
+fn native_metadata_allocate(owner: NativeMetadataAllocationState*, bytes: usize, handle: NativeMetadataHandle*): bool {
+    if owner.generation == ~convert(usize, 0) { return false; }
+    var storage = alloc(u8, bytes);
+    if storage == null { return false; }
+    var index: usize = 0;
+    while index < owner.entries.length && owner.entries.data[index].pointer != null { ++index; }
+    if index == owner.entries.length && !vector_push(&owner.entries, default) {
+        free(storage);
+        return false;
+    }
+    ++owner.generation;
+    ++owner.count;
+    owner.entries.data[index] = {pointer: storage, generation: owner.generation};
+    *handle = {owner: owner, index: index, generation: owner.generation};
+    return true;
+}
+
+fn native_metadata_free(handle: NativeMetadataHandle): void {
+    var pointer = native_metadata_pointer(handle);
+    if pointer == null { return; }
+    handle.owner.entries.data[handle.index] = default;
+    --handle.owner.count;
+    free(pointer);
+    if handle.owner.count == 0 { vector_dispose(&handle.owner.entries); }
+}
+
+fn native_metadata_release_all(owner: NativeMetadataAllocationState*): void {
+    if owner == null { return; }
+    for (var i: usize = 0; i < owner.entries.length; ++i) {
+        var pointer = owner.entries.data[i].pointer;
+        if pointer != null { free(pointer); }
+    }
+    vector_dispose(&owner.entries);
+    owner.count = 0;
+    // Keep generation monotonic across release and subsequent reuse.
+}
+
+fn native_metadata_array_copy(owner: NativeMetadataAllocationState*, values: u8*, length: usize, stride: usize,
+    result: NativeMetadataArrayCompat*): bool {
+    if owner == null || result == null || (values == null && length != 0) || stride == 0 { return false; }
+    if result.memory.owner != null && result.memory.owner != owner { return false; }
+    if length != 0 && stride > (~convert(usize, 0)) / length { return false; }
+    var next: NativeMetadataArrayCompat = default;
+    if length != 0 {
+        var bytes = length * stride;
+        if !native_metadata_allocate(owner, bytes, &next.memory) { return false; }
+        copy(native_metadata_pointer(next.memory), values, bytes);
+        next.length = length;
+        next.stride = stride;
+    }
+    native_metadata_free(result.memory);
+    *result = next;
+    return true;
+}
+
+fn native_metadata_array_at(array: NativeMetadataArrayCompat*, index: usize): u8* {
+    if array == null || index >= array.length { return null; }
+    var pointer = native_metadata_pointer(array.memory);
+    return pointer == null ? null : pointer + index * array.stride;
+}
+
+fn native_metadata_array_release(owner: NativeMetadataAllocationState*, array: NativeMetadataArrayCompat*): void {
+    if array == null || array.memory.owner != owner { return; }
+    native_metadata_free(array.memory);
+    *array = default;
+}
+
+fn native_metadata_slot_init(owner: NativeMetadataAllocationState*, slot: NativeMetadataSlotCompat*, size: usize): bool {
+    if owner == null || slot == null || size == 0 { return false; }
+    if slot.memory.owner != null && slot.memory.owner != owner { return false; }
+    var next: NativeMetadataSlotCompat = {size: size, ..default};
+    if !native_metadata_allocate(owner, size, &next.memory) { return false; }
+    fill(native_metadata_pointer(next.memory), 0, size);
+    native_metadata_free(slot.memory);
+    *slot = next;
+    return true;
+}
+
+fn native_metadata_slot_get(slot: NativeMetadataSlotCompat*, size: usize): u8* {
+    if slot == null || slot.size != size { return null; }
+    return native_metadata_pointer(slot.memory);
+}
+
+fn native_metadata_slot_release(owner: NativeMetadataAllocationState*, slot: NativeMetadataSlotCompat*): void {
+    if slot == null || slot.memory.owner != owner { return; }
+    native_metadata_free(slot.memory);
+    *slot = default;
+}

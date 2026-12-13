@@ -1,0 +1,133 @@
+import tower;
+import authored_json;
+import ...compiler.utf8;
+import ...library.base64;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.decimal_text;
+import ...library.libc;
+
+fn replay_literal(out: ByteBuffer*, s: u8*): bool { return bytes_append(out, s, strlen(s)); }
+fn replay_number(out: ByteBuffer*, n: i64): bool {
+    var digits: DecimalText;
+    var size = decimal_signed(&digits[0], n);
+    return bytes_append(out, &digits[0], size);
+}
+fn replay_commit(out: ByteBuffer*, data: ByteBuffer*): void { bytes_dispose(out); *out = *data; *data = default; }
+fn replay_integer(j: AuthoredJson*, node: usize, field: u8*, fallback: i32, result: i32*): bool {
+    var i = json_field(j, node, field);
+    if i == j.tokens.length { *result = fallback; return true; }
+    var n: i64;
+    if !json_integer(j, i, -2147483648, 2147483647, &n) { return false; }
+    *result = convert(i32, n);
+    return true;
+}
+fn replay_bool(j: AuthoredJson*, node: usize, field: u8*, fallback: bool, result: bool*): bool {
+    var i = json_field(j, node, field);
+    if i == j.tokens.length { *result = fallback; return true; }
+    var k = json_kind(j, i);
+    if k != 116 && k != 102 { return false; }
+    *result = k == 116;
+    return true;
+}
+// Literal UTF-8 and JSON's escaped UTF-16 surrogate pairs both produce UTF-8.
+fn replay_string(j: AuthoredJson*, index: usize, out: ByteBuffer*): bool {
+    if json_kind(j, index) != 34 { return false; }
+    var p = j.tokens.data[index].start + 1;
+    var end = j.tokens.data[index].end - 1;
+    while p < end {
+        var first = p;
+        while p < end && j.bytes[p] != 92 { ++p; }
+        if !bytes_append(out, j.bytes + first, p - first) { return false; }
+        if p == end { break; }
+        var code = json_char(j, &p);
+        if code < 0 { return false; }
+        if code >= 55296 && code <= 56319 {
+            if end - p < 6 || j.bytes[p] != 92 || j.bytes[p+1] != 117 { return false; }
+            var low = json_char(j, &p);
+            if low < 56320 || low > 57343 { return false; }
+            code = 65536 + ((code - 55296) << 10) + low - 56320;
+        }
+        var scalar: u8[4];
+        var n = tower_utf8_encode(convert(u32, code), &scalar[0], 4);
+        if n == 0 || !bytes_append(out, &scalar[0], n) { return false; }
+    }
+    return true;
+}
+fn replay_hex_unit(out: ByteBuffer*, code: u32): bool {
+    var hex = "0123456789ABCDEF";
+    var text: u8[6] = {92,117,hex[(code>>12)&15],hex[(code>>8)&15],hex[(code>>4)&15],hex[code&15]};
+    return bytes_append(out, &text[0], 6);
+}
+fn replay_quote(out: ByteBuffer*, data: u8*, size: usize): bool {
+    if !bytes_push(out, 34) { return false; }
+    for (var i: usize = 0; i < size; ) {
+        var cp: u32;
+        var n = tower_utf8_decode(data+i, size-i, &cp);
+        if n == 0 { return false; }
+        i += n;
+        if cp == 8 || cp == 9 || cp == 10 || cp == 12 || cp == 13 || cp == 92 {
+            var alphabet = "btn fr";
+            var escaped: u8 = cp == 92 ? 92 : alphabet[cp-8];
+            if !bytes_push(out, 92) || !bytes_push(out, escaped) { return false; }
+        } else if cp > 65535 {
+            cp -= 65536;
+            if !replay_hex_unit(out, 55296+(cp>>10)) || !replay_hex_unit(out, 56320+(cp&1023)) { return false; }
+        } else if cp < 32 || cp >= 127 || cp == 34 || cp == 38 || cp == 39 || cp == 43 || cp == 60 || cp == 62 || cp == 96 {
+            if !replay_hex_unit(out, cp) { return false; }
+        } else if !bytes_push(out, convert(u8, cp)) { return false; }
+    }
+    return bytes_push(out, 34);
+}
+fn replay_base64_value(c: u8): i32 {
+    if c >= 65 && c <= 90 { return c - 65; }
+    if c >= 97 && c <= 122 { return c - 71; }
+    if c >= 48 && c <= 57 { return c + 4; }
+    return c == 43 ? 62 : (c == 47 ? 63 : -1);
+}
+fn replay_decode_base64(data: u8*, size: usize, out: ByteBuffer*): bool {
+    var quad: i32[4];
+    var count: usize = 0;
+    var ended = false;
+    for (var i: usize = 0; i < size; ++i) {
+        var c = data[i];
+        if c == 32 || c == 9 || c == 13 || c == 10 { continue; }
+        if ended { return false; }
+        var v = c == 61 ? 64 : replay_base64_value(c);
+        if v < 0 { return false; }
+        quad[count++] = v;
+        if count == 4 {
+            count = 0;
+            if quad[0] == 64 || quad[1] == 64 || (quad[2] == 64 && quad[3] != 64) { return false; }
+            if !bytes_push(out, convert(u8, (quad[0]<<2) | (quad[1]>>4))) ||
+                (quad[2] != 64 && !bytes_push(out, convert(u8, (quad[1]<<4) | (quad[2]>>2)))) ||
+                (quad[3] != 64 && !bytes_push(out, convert(u8, (quad[2]<<6) | quad[3]))) { return false; }
+            ended = quad[3] == 64;
+        }
+    }
+    return count == 0;
+}
+fn replay_blob(j: AuthoredJson*, index: usize, out: ByteBuffer*): bool {
+    if json_kind(j, index) != 34 { return false; }
+    var raw = j.tokens.data[index];
+    var src = j.bytes + raw.start + 1;
+    var size = raw.end - raw.start - 2;
+    for (var i: usize = 0; i < size; ++i) {
+        if src[i] == 92 {
+            var text: ByteBuffer = default;
+            defer bytes_dispose(&text);
+            return replay_string(j, index, &text) && replay_decode_base64(text.data, text.length, out);
+        }
+    }
+    return replay_decode_base64(src, size, out);
+}
+fn replay_write_blob(out: ByteBuffer*, bytes: ByteBuffer*): bool {
+    if !bytes_push(out, 34) { return false; }
+    for (var i: usize = 0; i < bytes.length; i += 3) {
+        var chars: u8[4];
+        var n = bytes.length-i;
+        encode_group(bytes.data+i, n < 3 ? n : 3, &chars[0]);
+        if !bytes_append(out, &chars[0], 4) { return false; }
+    }
+    return bytes_push(out, 34);
+}

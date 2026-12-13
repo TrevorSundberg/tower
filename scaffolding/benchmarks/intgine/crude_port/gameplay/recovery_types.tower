@@ -1,0 +1,33 @@
+import tower;
+
+// One coordinator starts, joins, reads effects and closes the owner. Input producers
+// may enqueue, set the target or read progress while its worker runs.
+enum RecoveryPhase: u8 { Idle, Running, CaughtUp, WaitingForAuthority, NeedsRestart, NeedsTemporal, Failed, Cancelled }
+struct RecoveryProgress {
+    current_frame: i32;
+    target_frame: i32;
+    authoritative_frame: i32;
+    pending_inputs: usize;
+    started: bool;
+    completed: bool;
+    caught_up: bool;
+    phase: RecoveryPhase;
+}
+struct RecoveryWrite {
+    occurrence: usize;
+    stream: u32;
+    offset: usize;
+    bytes: u8*;
+    size: usize;
+    source: void*;
+}
+// The loader or embedder keeps the guest code resident until recovery closes.
+struct RecoveryOpcodeModule {
+    open: function(void*);
+    close: function(void, void*);
+    record: function(bool, void*, u32, u8*, usize);
+    splice: function(bool, void*, u32, u32, usize, usize, u8*, usize);
+    accept: function(bool, void*, u32);
+    next_write: function(usize, void*, usize);
+    read_write: function(bool, void*, usize, RecoveryWrite*);
+}

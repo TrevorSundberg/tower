@@ -6,6 +6,7 @@ import event_store;
 import event_payload;
 import event_abi;
 import gameplay.health;
+import switchable_components;
 import ...library.entities;
 import ...library.entity_types;
 import reference_trace;
@@ -18,13 +19,13 @@ export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes:
 
 
 var store = entity_store_create();
-var kinds: HealthKinds = {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)};
+var kinds: HealthKinds = {identity: register_component(CrudeEntityHandle, store), health: register_health(store)};
 var sim: Simulation(HealthKinds) = default;
 sim.world = kinds;
 simulation_initialize(&sim, 8);
 var node = entity_create(store);
 add_sim_component(node, kinds.identity, crude_entity_store_create(&sim.entities));
-var state = add_sim_component(node, kinds.health, default);
+var state = add_switchable(node, kinds.health, default, true);
 var values: i32[9] = {0, 1, 1, -1, 32767, -32768, 32768, -32769, 44};
 var trace = reference_trace("INTGINE_HEALTH_TRACE");
 for (var step: usize = 0; step < sizeof(decltype(values)) / sizeof(i32); ++step) {
@@ -53,7 +54,7 @@ for (var step: usize = 0; step < sizeof(decltype(values)) / sizeof(i32); ++step)
     }
 }
 entity_release(node);
-entity_release(kinds.health.entity);
+release_switchable(&kinds.health);
 entity_release(kinds.identity.entity);
 if !entity_store_dispose(store) { trap("gameplay ECS leak", 1); }
 simulation_dispose(&sim);

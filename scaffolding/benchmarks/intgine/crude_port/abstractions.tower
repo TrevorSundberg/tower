@@ -1,7 +1,52 @@
 import tower;
 import ...library.intgine.entity_identity as identity;
+import ...library.bytes;
+import ...library.bytes_types;
 
 extern fn strcmp(a: u8*, b: u8*): i32;
+
+// The managed SquadCode helper is intentionally kept as a span operation. A
+// caller owns the returned bytes and can install them into an ECS-owned asset
+// row without a managed string or Unity dependency.
+fn squad_code_space(value: u8): bool {
+    return value == 9 || value == 10 || value == 11 || value == 12 || value == 13 || value == 32;
+}
+
+fn crude_squad_code_normalize(out: ByteBuffer*, input: u8*, length: usize): bool {
+    bytes_dispose(out);
+    var first: usize = 0;
+    while first < length && squad_code_space(input[first]) { ++first; }
+    var last = length;
+    while last > first && squad_code_space(input[last - 1]) { --last; }
+    if !bytes_reserve(out, last - first + 1) { return false; }
+    for (var i = first; i < last; ++i) {
+        var value = input[i];
+        if value >= 97 && value <= 122 { value -= 32; }
+        if !bytes_push(out, value) { bytes_dispose(out); return false; }
+    }
+    return bytes_push(out, 0);
+}
+
+fn crude_squad_code_replace_lookalikes(out: ByteBuffer*, input: u8*, length: usize): bool {
+    bytes_dispose(out);
+    if !bytes_reserve(out, length + 1) { return false; }
+    for (var i: usize = 0; i < length; ++i) {
+        var value = input[i];
+        if value == *"D" { value = *"B"; }
+        else if value == *"M" { value = *"N"; }
+        else if value == *"V" { value = *"U"; }
+        if !bytes_push(out, value) { bytes_dispose(out); return false; }
+    }
+    return bytes_push(out, 0);
+}
+
+fn crude_squad_code_prepare(out: ByteBuffer*, input: u8*, length: usize): bool {
+    var normalized: ByteBuffer = default;
+    if !crude_squad_code_normalize(&normalized, input, length) { return false; }
+    var ok = crude_squad_code_replace_lookalikes(out, normalized.data, normalized.length - 1);
+    bytes_dispose(&normalized);
+    return ok;
+}
 
 // First semantic slice of the crude surface. Names are prefixed so this
 // compatibility module can be tested beside the existing focused fixtures.

@@ -1,0 +1,137 @@
+import tower;
+import clock_messages;
+import .profile_install;
+import ....library.intgine.diagnostics;
+import world_api;
+import world_event_types;
+import world_events_api;
+import world_frame;
+import world_scene;
+import world_types;
+import world_network_types;
+import world_navigation_api;
+import world_animation_api;
+import animation_types;
+import .match_start;
+import .inputs;
+import .simulation;
+import ....library.intgine.clock_sync;
+import ....library.work_pool;
+import ....library.bytes_types;
+import ....library.intgine.navigation_settings;
+import ....library.intgine.navigation_source_types;
+
+// Installation joins any previous worker before replacing its callbacks.
+export fn intgine_network_set_log(owner: GameplayNetworkMatch*, sink: IntgineLogSink*): bool {
+    if owner == null || sink == null || sink.message == null || !intgine_network_complete_tick(owner) { return false; }
+    owner.log = *sink;
+    owner.simulation.world.log = owner.log;
+    return true;
+}
+export fn intgine_network_set_profile(owner: GameplayNetworkMatch*, sink: IntgineProfileSink*): bool {
+    if owner == null || !intgine_network_complete_tick(owner) || !install_intgine_profile(&owner.profile, sink) { return false; }
+    owner.simulation.world.profile = owner.profile;
+    return true;
+}
+
+// The next request ID is positive in a live clock, including across resets.
+fn network_clock(owner: GameplayNetworkMatch*): SyncClock* {
+    if owner.clock.next_id == 0 { owner.clock = sync_clock_open(); }
+    return &owner.clock;
+}
+
+export fn intgine_network_prepare(owner: GameplayNetworkMatch*, start: MatchStart*, capacity: usize, lanes: usize,
+    records: GameplaySceneEntity*, count: usize, controller_slot: i32, context: void*,
+    attach: function(bool, void*, Simulation(GameplayWorld)*)): bool {
+    if owner == null || start == null || owner.simulation.world.store != null { return false; }
+    owner.simulation.world.profile = owner.profile;
+    owner.simulation.world.log = owner.log;
+    if !gameplay_prepare_level(&owner.simulation, capacity, lanes, records, count, controller_slot, context, attach, &owner.controller) {
+        return false;
+    }
+    intgine_events_open(&owner.events);
+    owner.start = *start;
+    return true;
+}
+
+export fn intgine_network_request(owner: GameplayNetworkMatch*, now_ms: i64, request: ClockRequest*): void {
+    *request = sync_clock_request(network_clock(owner), now_ms, owner.simulation.world.store != null, owner.simulation.started);
+    if request.expired_id >= 0 { clock_log_timeout(&owner.log, request.expired_id); }
+}
+export fn intgine_network_response(owner: GameplayNetworkMatch*, reply: ClockReply*, now_ms: i64): ClockStatus {
+    var clock = network_clock(owner);
+    var pending = clock.pending_id;
+    var status = sync_clock_response(clock, *reply, now_ms, owner.simulation.started);
+    if status == ClockStatus.StaleResponse { clock_log_stale(&owner.log, reply.id, pending); }
+    if status == ClockStatus.Accepted { clock_log_sample(&owner.log, reply.id, clock.best_rtt_ms, clock.offset_ms); }
+    return status;
+}
+export fn intgine_network_schedule(owner: GameplayNetworkMatch*, server_ms: i64): ClockStatus {
+    var status = sync_clock_schedule(network_clock(owner), server_ms, owner.simulation.started);
+    if status == ClockStatus.Scheduled {
+        owner.server_start_ms = server_ms;
+        clock_log_start(&owner.log, &owner.clock);
+    }
+    return status;
+}
+
+export fn intgine_network_close(owner: GameplayNetworkMatch*): void {
+    if owner == null { return; }
+    complete_gameplay_frame(&owner.worker, &owner.events);
+    work_pool_close(&owner.worker.pool);
+    owner.worker = default;
+    if owner.simulation.world.store != null { intgine_world_close(&owner.simulation); }
+    intgine_events_close(&owner.events);
+    sync_clock_reset(network_clock(owner));
+    owner.start = default;
+    owner.controller = default;
+    owner.server_start_ms = ClockUnsetMs;
+}
+
+// A start may arrive before its level. Polling then leaves the clock notice pending.
+// A false return on a due start means world startup failed and the level was released.
+export fn intgine_network_poll(owner: GameplayNetworkMatch*, now_ms: i64, status: ClockStatus*): bool {
+    if owner == null || status == null { return false; }
+    *status = ClockStatus.Idle;
+    if owner.simulation.world.store == null { return true; }
+    *status = sync_clock_start(network_clock(owner), now_ms, owner.simulation.started);
+    if *status != ClockStatus.Started && *status != ClockStatus.StartedWithoutSync { return true; }
+    if *status == ClockStatus.StartedWithoutSync { clock_log_fallback(&owner.log, owner.server_start_ms); }
+    clock_log_activated(&owner.log, now_ms);
+    if intgine_world_start(&owner.simulation, &owner.start, &owner.controller) { return true; }
+    intgine_network_close(owner);
+    return false;
+}
+
+export fn intgine_network_server_frame(owner: GameplayNetworkMatch*, now_ms: i64, frame: i32*): bool {
+    if owner == null || frame == null { return false; }
+    return sync_clock_server_frame(network_clock(owner), owner.server_start_ms, now_ms, frame);
+}
+
+// The host supplies one forward input block at a time. Authority can advance
+// independently of simulation time, including after the last simulated frame.
+export fn intgine_network_tick(owner: GameplayNetworkMatch*, inputs: PlayerSlots(SimulationInputs)*): bool {
+    return owner != null && inputs != null && start_gameplay_frame(&owner.worker, &owner.simulation, inputs, &owner.events, false);
+}
+export fn intgine_network_schedule_tick(owner: GameplayNetworkMatch*, inputs: PlayerSlots(SimulationInputs)*): bool {
+    return owner != null && inputs != null && start_gameplay_frame(&owner.worker, &owner.simulation, inputs, &owner.events, true);
+}
+export fn intgine_network_complete_tick(owner: GameplayNetworkMatch*): bool {
+    return owner != null && complete_gameplay_frame(&owner.worker, &owner.events);
+}
+export fn intgine_network_navigation_hash(owner: GameplayNetworkMatch*, settings: NavigationSettings*, output: NavigationSourceHash*): bool {
+    return intgine_network_complete_tick(owner) && intgine_world_navigation_hash(&owner.simulation, settings, output);
+}
+export fn intgine_network_bake_navigation(owner: GameplayNetworkMatch*, settings: NavigationSettings*, output: ByteBuffer*): bool {
+    return intgine_network_complete_tick(owner) && intgine_world_bake_navigation(&owner.simulation, settings, output);
+}
+export fn intgine_network_set_animation_sources(owner: GameplayNetworkMatch*, documents: AnimationSourceDocument*, count: usize): bool {
+    return intgine_network_complete_tick(owner) && intgine_animation_set_sources(&owner.simulation, documents, count);
+}
+export fn intgine_network_set_navigation(owner: GameplayNetworkMatch*, data: u8*, size: usize): bool {
+    return intgine_network_complete_tick(owner) && intgine_world_set_navigation(&owner.simulation, data, size);
+}
+export fn intgine_network_deliver(owner: GameplayNetworkMatch*, authoritative_frame: i32, sink: GameplayEventSink*): bool {
+    if !intgine_network_complete_tick(owner) || !owner.simulation.started { return false; }
+    return intgine_events_deliver(&owner.events, authoritative_frame, sink);
+}

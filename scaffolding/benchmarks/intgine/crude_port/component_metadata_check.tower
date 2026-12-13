@@ -1,12 +1,24 @@
 import tower;
 import entity_store;
 import component_metadata;
+import ...host.memory;
+import ...host.work_portable;
+import ...library.entities;
+import ...library.intgine.components;
+import ...library.intgine.entity_nodes;
+import ...library.intgine.prefab_components;
+
+export fn tower_entity_finalize(lifecycle: usize, cell: EntityComponent*, data: u8*): void {
+    trap("unexpected metadata fixture finalizer", 1);
+}
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 
 struct Sample { bytes: u8[6]; }
 struct CloneFixture {
-    values: Sample[8];
+    nodes: SimulationNodes;
+    samples: ComponentKind(Sample);
+    marker: ComponentKind(i32);
     metadata: CrudeComponentMetadata;
     calls: i32[3];
     cloned: usize;
@@ -18,39 +30,60 @@ fn observe(component: void*, context: void*, operation: CrudeComponentOperation)
     fixture.calls[convert(usize, operation)]++;
 }
 
+fn awaken_sample(fixture: CloneFixture*, node: Entity*, sample: Sample*, map: SubtreeCloneMap): void {
+    require(find_sim_component(node, fixture.samples) == sample, "awake saw an unattached sample");
+    crude_component_metadata_remap(&fixture.metadata, &sample.bytes[0], map.destination_by_source, map.slots);
+    crude_component_metadata_invoke(&fixture.metadata, bits(void*, sample), bits(void*, fixture), CrudeComponentOperation.Awake);
+    fixture.cloned++;
+}
 fn clone_samples(fixture: CloneFixture*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
-    for (var i: usize = 0; i < map.count; ++i) {
-        var source = map.sources[i];
-        var destination = map.destination_by_source[source];
-        fixture.values[destination] = fixture.values[source];
-        crude_component_metadata_remap(&fixture.metadata, &fixture.values[destination].bytes[0], map.destination_by_source, map.slots);
-        crude_component_metadata_invoke(&fixture.metadata, bits(void*, &fixture.values[destination]), bits(void*, fixture), CrudeComponentOperation.Awake);
-        fixture.cloned++;
-    }
+    clone_prefab_values(fixture, &fixture.nodes, entities, map, fixture.samples, awaken_sample);
+}
+fn check_marker(fixture: CloneFixture*, owner: Entity*, value: i32*, map: SubtreeCloneMap): void {
+    require(*value == 73 && find_sim_component(owner, fixture.samples) == null, "prefab clone registration order");
+}
+fn clone_markers(fixture: CloneFixture*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    clone_prefab_values(fixture, &fixture.nodes, entities, map, fixture.marker, check_marker);
+}
+fn bind_fixture_node(fixture: CloneFixture*, entities: CrudeEntityStore*, id: CrudeEntityHandle): void {
+    bind_simulation_node(&fixture.nodes, entities, id);
+}
+var sample_schema: PrefabSchema(CloneFixture, 2) = {steps: {clone_markers, clone_samples}};
+fn clone_components(fixture: CloneFixture*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    clone_prefab_components(fixture, entities, map, &sample_schema, bind_fixture_node);
 }
 
-var fixture: CloneFixture = default;
+var store = entity_store_create();
+var fixture: CloneFixture = {nodes: open_simulation_nodes(store), samples: register_component(Sample, store),
+    marker: register_component(i32, store), ..default};
 var offsets: i32[2] = {1, 3};
 crude_component_metadata_init(&fixture.metadata, sizeof(Sample), 8, 6, &offsets[0], 2, observe);
 offsets[0] = -1;
 var world: CrudeEntityStore = default;
-crude_entity_store_init(&world, sizeof(decltype(fixture.values)) / sizeof(Sample));
+crude_entity_store_init(&world, 8);
 var root = crude_entity_store_create(&world);
 var child = crude_entity_store_create(&world);
 var outside = crude_entity_store_create(&world);
 crude_entity_store_set_parent(&world, child, root);
-fixture.values[root.index] = {bytes: {77, convert(u8, child.index), 0, convert(u8, outside.index), 0, 99}};
-fixture.values[child.index] = {bytes: {31, convert(u8, root.index), 0, 255, 255, 88}};
-crude_component_metadata_invoke(&fixture.metadata, bits(void*, &fixture.values[root.index]), bits(void*, &fixture), CrudeComponentOperation.SetDefaults);
-var clone = crude_entity_store_clone_with(&world, root, &fixture, clone_samples);
+var root_node = bind_simulation_node(&fixture.nodes, &world, root);
+var child_node = bind_simulation_node(&fixture.nodes, &world, child);
+bind_simulation_node(&fixture.nodes, &world, outside);
+add_sim_component(child_node, fixture.marker, 73);
+var root_sample = add_sim_component(root_node, fixture.samples,
+    {bytes: {77, convert(u8, child.index), 0, convert(u8, outside.index), 0, 99}});
+add_sim_component(child_node, fixture.samples, {bytes: {31, convert(u8, root.index), 0, 255, 255, 88}});
+crude_component_metadata_invoke(&fixture.metadata, bits(void*, root_sample), bits(void*, &fixture), CrudeComponentOperation.SetDefaults);
+var clone = crude_entity_store_clone_with(&world, root, &fixture, clone_components);
 var cloned_child = convert(usize, world.first_children[clone.index]);
-var root_copy = fixture.values[clone.index];
-var child_copy = fixture.values[cloned_child];
+var root_copy = sim_component(simulation_node(&fixture.nodes, clone), fixture.samples);
+var child_copy = sim_component(simulation_node(&fixture.nodes, {index: cloned_child, generation: world.generations[cloned_child]}), fixture.samples);
+require(find_sim_component(simulation_node(&fixture.nodes, clone), fixture.marker) == null &&
+    entity_query_count(fixture.marker.entity) == 2, "sparse prefab marker membership");
 require(fixture.cloned == 2 && fixture.calls[1] == 2, "component clone count");
 require(root_copy.bytes[1] == convert(u8, cloned_child) && child_copy.bytes[1] == convert(u8, clone.index), "two-way references");
 require(root_copy.bytes[3] == convert(u8, outside.index) && child_copy.bytes[3] == 255 && child_copy.bytes[4] == 255, "external or invalid reference changed");
-require(root_copy.bytes[0] == 77 && root_copy.bytes[5] == 99 && fixture.values[root.index].bytes[1] == convert(u8, child.index), "remap modified unrelated bytes");
-crude_component_metadata_invoke(&fixture.metadata, bits(void*, &fixture.values[root.index]), bits(void*, &fixture), CrudeComponentOperation.Destroy);
+require(root_copy.bytes[0] == 77 && root_copy.bytes[5] == 99 && root_sample.bytes[1] == convert(u8, child.index), "remap modified unrelated bytes");
+crude_component_metadata_invoke(&fixture.metadata, bits(void*, root_sample), bits(void*, &fixture), CrudeComponentOperation.Destroy);
 require(fixture.calls[0] == 1 && fixture.calls[2] == 1, "defaults and destroy callbacks");
 crude_component_metadata_dispose(&fixture.metadata);
 var plain: CrudeComponentMetadata = default;
@@ -59,5 +92,9 @@ crude_component_metadata_remap(&plain, null, null, 0);
 crude_component_metadata_invoke(&plain, null, null, CrudeComponentOperation.Awake);
 require(plain.reference_offsets == null, "allocated absent remap table");
 crude_component_metadata_dispose(&plain);
+close_simulation_nodes(&fixture.nodes);
+entity_release(fixture.samples.entity);
+entity_release(fixture.marker.entity);
+require(entity_store_dispose(store), "metadata fixture retained ECS rows");
 crude_entity_store_dispose(&world);
 print(fixture.cloned);

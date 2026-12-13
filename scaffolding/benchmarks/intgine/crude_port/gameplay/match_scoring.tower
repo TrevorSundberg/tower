@@ -60,11 +60,14 @@ fn match_try_finish_scored_round(W: type, sim: Simulation(W)*, source: CrudeEnti
 }
 
 fn match_end_with_winner(W: type, sim: Simulation(W)*, source: CrudeEntityId, session: MatchSession*, winner: i32): void {
+    match_end(sim, source, session, {winner: winner, ..default});
+}
+
+fn match_end(W: type, sim: Simulation(W)*, source: CrudeEntityId, session: MatchSession*, result: GameEndData): void {
     var none = crude_entity_id(-1, -1);
     var ended: RoundData = {round: session.round};
     simulation_emit(sim, EventKind.RoundEnd, source, none, ended, CrudeEventDeliveryMode.AuthoritativeOnly);
     session.phase = MatchPhase.EndGame;
     session.start_frame = sim.frame;
-    var result: GameEndData = {winner: winner, ..default};
     simulation_emit(sim, EventKind.GameEnd, source, none, result, CrudeEventDeliveryMode.AuthoritativeOnly);
 }

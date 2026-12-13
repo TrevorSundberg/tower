@@ -1,0 +1,74 @@
+import tower;
+import navigation_settings;
+import navigation_source_types;
+import navigation_bake_polygon;
+import navigation_abi;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import .base64;
+import .sha256;
+import .vector;
+
+var NavigationCircleSides: i32 = 24;
+var NavigationMinimumArea: f64 = 0.00001;
+var NavigationMinimumPassage: f64 = 0.02;
+
+fn valid_navigation_settings(settings: NavigationSettings*): bool {
+    return settings != null && settings.agent_radius_raw > 0 && settings.clearance_raw > 0 &&
+        settings.cell_size_raw > 0 && settings.portal_cost_raw >= 0;
+}
+
+// BinaryWriter emits its scalar fields little endian, with no record padding.
+fn navigation_hash_word(state: Sha256*, word: u64, size: usize): void {
+    var data: u8[8];
+    for (var i: usize = 0; i < size; ++i) {
+        data[i] = convert(u8, word & 255);
+        word >>= 8;
+    }
+    sha256_update(state, &data[0], size);
+}
+fn navigation_hash_point(state: Sha256*, point: FixedVec2): void {
+    navigation_hash_word(state, bits(u64, point.x.raw), 8);
+    navigation_hash_word(state, bits(u64, point.y.raw), 8);
+}
+fn navigation_source_hash(settings: NavigationSettings*, rows: vector(NavigationSourceRow)*, result: NavigationSourceHash*): bool {
+    if !valid_navigation_settings(settings) || rows == null || result == null { return false; }
+    var state: Sha256;
+    sha256_init(&state);
+    navigation_hash_word(&state, convert(u64, MeshVersion), 4);
+    navigation_hash_word(&state, convert(u64, NavigationCircleSides), 4);
+    navigation_hash_word(&state, bits(u64, NavBakeEpsilon), 8);
+    navigation_hash_word(&state, bits(u64, NavigationMinimumArea), 8);
+    navigation_hash_word(&state, bits(u64, NavigationMinimumPassage), 8);
+    var schema = navigation_asset_schema();
+    sha256_update(&state, &schema.bytes[0], countof(schema.bytes));
+    navigation_hash_word(&state, bits(u64, settings.agent_radius_raw), 8);
+    navigation_hash_word(&state, bits(u64, settings.clearance_raw), 8);
+    navigation_hash_word(&state, bits(u64, settings.cell_size_raw), 8);
+    navigation_hash_word(&state, bits(u64, settings.portal_cost_raw), 8);
+    for (var i: usize = 0; i < rows.length; ++i) {
+        var row = &rows.data[i];
+        navigation_hash_word(&state, convert(u64, row.kind), 1);
+        navigation_hash_point(&state, row.position);
+        if row.kind == NavigationSourceKind.Spawn { continue; }
+        if row.kind == NavigationSourceKind.Portal { navigation_hash_point(&state, row.destination); continue; }
+        if row.kind == NavigationSourceKind.Circle {
+            navigation_hash_word(&state, bits(u64, row.radius.raw), 8);
+        } else {
+            navigation_hash_word(&state, bits(u64, row.world_angle.raw), 8);
+            navigation_hash_word(&state, bits(u64, row.collider_angle.raw), 8);
+            navigation_hash_word(&state, bits(u64, row.half_width.raw), 8);
+            navigation_hash_word(&state, bits(u64, row.half_height.raw), 8);
+        }
+        navigation_hash_word(&state, convert(u64, bits(u32, row.layer)), 4);
+        navigation_hash_word(&state, convert(u64, bits(u32, row.collides)), 4);
+    }
+    var digest = sha256_finish(&state);
+    for (var i: usize = 0; i < countof(digest.bytes); i += 3) {
+        var remaining = countof(digest.bytes) - i;
+        encode_group(&digest.bytes[i], remaining < 3 ? remaining : 3, &result.text[(i / 3) * 4]);
+    }
+    result.text[44] = 0;
+    return true;
+}

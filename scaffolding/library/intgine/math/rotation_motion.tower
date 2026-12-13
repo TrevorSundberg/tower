@@ -24,7 +24,7 @@ fn quaternion_from_direction(direction: FixedVec3): FixedQuaternion {
     var forward: FixedVec3 = {z: {raw: FixedQ32Unit}, ..default};
     var axis = fixed_vec3_cross(forward, direction);
     var length = vec3_length(axis);
-    if length.raw == 0 { return IdentityQuaternion; }
+    if length.raw == 0 { return quaternion_identity_value(); }
     axis = vec3_normalized(fixed_vec3_divide(axis, length));
     return quaternion_from_axis_angle(axis, intgine_acos(fixed_vec3_dot(forward, direction)));
 }

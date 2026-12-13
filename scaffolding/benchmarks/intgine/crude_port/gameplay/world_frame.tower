@@ -1,0 +1,43 @@
+import tower;
+import ....library.intgine.diagnostics;
+import world_api;
+import world_event_types;
+import world_events_api;
+import world_types;
+import world_network_types;
+import .inputs;
+import .match_start;
+import .simulation;
+import ....library.work_pool;
+
+fn update_gameplay_frame(payload: void*): void {
+    var job = bits(GameplayFrameJob*, payload);
+    job.updated = intgine_world_tick(job.simulation, &job.inputs);
+}
+
+fn complete_gameplay_frame(worker: GameplayFrameWorker*, events: GameplayEventReader*): bool {
+    var job = &worker.job;
+    if job.simulation == null { return !worker.failed; }
+    if worker.pool.running != 0 && work_pool_receive(&worker.pool, true) != bits(void*, job) {
+        trap("scheduled simulation tick lost its worker", 1);
+    }
+    worker.failed = !job.updated || !intgine_events_capture(events, &job.simulation.events, job.number);
+    job.simulation = null;
+    return !worker.failed;
+}
+
+fn start_gameplay_frame(worker: GameplayFrameWorker*, sim: Simulation(GameplayWorld)*,
+    inputs: PlayerSlots(SimulationInputs)*, events: GameplayEventReader*, schedule: bool): bool {
+    if !complete_gameplay_frame(worker, events) || !sim.started { return false; }
+    var scope = intgine_profile_begin(&sim.world.profile, IntgineProfileMarker.RuntimeTick);
+    defer intgine_profile_end(scope);
+    if schedule && worker.pool.count == 0 && !work_pool_open_background(&worker.pool, update_gameplay_frame) { return false; }
+    worker.job = {simulation: sim, inputs: *inputs, number: sim.frame, ..default};
+    if schedule {
+        if work_pool_submit(&worker.pool, bits(void*, &worker.job)) { return true; }
+        worker.job.simulation = null;
+        return false;
+    }
+    update_gameplay_frame(bits(void*, &worker.job));
+    return complete_gameplay_frame(worker, events);
+}

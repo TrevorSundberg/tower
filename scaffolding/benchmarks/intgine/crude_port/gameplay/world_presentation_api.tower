@@ -1,0 +1,54 @@
+import tower;
+import .debug_draw;
+import team_scores;
+import world_physics_api;
+import .abstractions;
+import ....library.intgine.simulation_entities;
+import .event_payload;
+import .event_abi;
+import picked_up_data;
+import presentation_types;
+import world_types;
+import .simulation;
+
+extern fn intgine_present_transform(sim: Simulation(GameplayWorld)*, slot: i32, out: PresentationTransform*): bool;
+extern fn intgine_present_local_transform(sim: Simulation(GameplayWorld)*, slot: i32, out: PresentationTransform*): bool;
+extern fn intgine_present_set_transform(sim: Simulation(GameplayWorld)*, slot: i32, src: PresentationTransform*): bool;
+extern fn intgine_present_set_local_transform(sim: Simulation(GameplayWorld)*, slot: i32, src: PresentationTransform*): bool;
+extern fn intgine_present_entity(sim: Simulation(GameplayWorld)*, slot: i32, out: PresentedEntity*): bool;
+extern fn intgine_present_destroyed(sim: Simulation(GameplayWorld)*, slot: i32, out: PresentedEntity*): bool;
+extern fn intgine_present_destroyed_at(sim: Simulation(GameplayWorld)*, position: i32, out: PresentedEntity*): bool;
+extern fn intgine_present_entity_pose(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32, out: PresentationState*): bool;
+extern fn intgine_present_match(sim: Simulation(GameplayWorld)*, out: PresentedMatch*): bool;
+extern fn intgine_present_health(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32, out: HealthData*): bool;
+extern fn intgine_present_ammo(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32, out: AmmoData*): bool;
+extern fn intgine_present_weapon(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32, out: WeaponData*): bool;
+extern fn intgine_present_pickups(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32, out: PickedUpData*): bool;
+extern fn intgine_present_event(sim: Simulation(GameplayWorld)*, index: i32, out: EventWire*): bool;
+extern fn intgine_present_prepare_event(sim: Simulation(GameplayWorld)*, event: EventWire*): bool;
+extern fn intgine_present_draw_entity(sim: Simulation(GameplayWorld)*, slot: i32, sink: DebugDraw(void)*): bool;
+
+// The generic readers accept only live entity generations, including for pose queries.
+// The pose-specific ABI also supports a separately retained death pose.
+fn gameplay_entity_data(T: type, sim: Simulation(GameplayWorld)*, id: CrudeEntityId, out: T*): bool {
+    if out == null { return false; }
+    *out = default;
+    if sim == null || id.index < 0 || !crude_entity_store_is_valid(&sim.entities,
+        {index: convert(usize, id.index), generation: id.generation}) { return false; }
+    if T == HealthData { return intgine_present_health(sim, id.index, id.generation, bits(HealthData*, out)); }
+    if T == AmmoData { return intgine_present_ammo(sim, id.index, id.generation, bits(AmmoData*, out)); }
+    if T == WeaponData { return intgine_present_weapon(sim, id.index, id.generation, bits(WeaponData*, out)); }
+    if T == PickedUpData { return intgine_present_pickups(sim, id.index, id.generation, bits(PickedUpData*, out)); }
+    if T == PresentedEntity { return intgine_present_entity(sim, id.index, bits(PresentedEntity*, out)); }
+    if T == PresentationState { return intgine_present_entity_pose(sim, id.index, id.generation, bits(PresentationState*, out)); }
+    trap("unregistered Intgine entity data type", 1);
+}
+struct TeamHillOccupantsData { occupants: TeamScores; }
+
+fn gameplay_global_data(T: type, sim: Simulation(GameplayWorld)*, out: T*): bool {
+    if out == null { return false; }
+    *out = default;
+    if T == PresentedMatch { return intgine_present_match(sim, bits(PresentedMatch*, out)); }
+    if T == TeamHillOccupantsData { return intgine_physics_hill_occupants(sim, &bits(TeamHillOccupantsData*, out).occupants); }
+    trap("unregistered Intgine global data type", 1);
+}

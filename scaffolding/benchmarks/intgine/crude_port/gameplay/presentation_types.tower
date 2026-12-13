@@ -1,0 +1,41 @@
+import tower;
+import match_parameters;
+import team_scores;
+import .abstractions;
+import .transform_store;
+import ....library.intgine.components;
+import ....library.intgine.simulation_entities;
+import ....library.vector;
+
+struct CreatedPose { frame: i32; pose: CrudeTransform; }
+struct DestroyedPose {
+    id: CrudeEntityHandle; frame: i32; pose: CrudeTransform;
+    clone_root: i32; source: i32; parent: i32; spawn: CrudeEntitySpawnId;
+}
+struct PresentationHistory {
+    created: ComponentKind(CreatedPose);
+    pending: vector(CrudeEntityHandle);
+    destroyed: vector(DestroyedPose);
+    // One-based positions in the dense destroyed list, indexed by source slot.
+    destroyed_positions: vector(usize);
+    entities: CrudeEntityStore*;
+    frame: i32*;
+}
+
+struct PresentationTransform { x: f32; z: f32; rotation_y_degrees: f32; }
+struct PresentationState {
+    motion_reference: CrudeEntityId; motion_local: PresentationTransform; has_motion_reference: bool;
+    pose: PresentationTransform; local: PresentationTransform;
+    created: PresentationTransform; destroyed: PresentationTransform; created_frame: i32; destroyed_frame: i32;
+    has_pose: bool; has_local: bool; has_created: bool; has_destroyed: bool;
+}
+struct PresentedEntity {
+    slot: i32; generation: i32; clone_root: i32; source: i32; parent: i32;
+    player: i32; source_player: i32; team: i32; source_round: i32;
+    alive: bool; enabled: bool; ghost: bool; spawn: CrudeEntitySpawnId;
+}
+
+struct PresentedMatch {
+    remaining_ms: i32; phase: i32; round: i32; mode: CrudeGameMode; points_to_win: i32;
+    scores: TeamScores; sudden: SuddenModifiers;
+}

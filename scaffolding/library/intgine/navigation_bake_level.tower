@@ -1,0 +1,199 @@
+import tower;
+import navigation_abi;
+import navigation_bake_mesh;
+import navigation_bake_polygon;
+import navigation_bake_surface;
+import navigation_bundle;
+import navigation_path;
+import navigation_projection;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import ..benchmarks.intgine.fixed_point.square_root;
+import .bytes_types;
+import .bytes;
+import .vector;
+
+struct NavBakePortal { entrance: FixedVec2; exit: FixedVec2; cost: FixedQ32; }
+struct NavigationLevelGeometry {
+    header: MeshRoot;
+    ground: NavBakeContour*; ground_count: usize;
+    blockers: NavBakeContour*; blocker_count: usize;
+    portals: NavBakePortal*; portal_count: usize;
+    occluders: MeshSlice(MeshOccluder);
+}
+
+fn nav_bake_coordinate(value: f64, output: FixedQ32*): bool {
+    var scaled = value * 4294967296.0;
+    if !(scaled >= -9223372036854775808.0 && scaled < 9223372036854775808.0) { return false; }
+    var raw = convert(i64, scaled);
+    var fraction = scaled - convert(f64, raw);
+    if fraction > 0.5 || (fraction == 0.5 && (raw & 1) != 0) { ++raw; }
+    if fraction < -0.5 || (fraction == -0.5 && (raw & 1) != 0) { --raw; }
+    output.raw = raw;
+    return true;
+}
+
+fn pack_bake_point(point: NavBakePoint, output: MeshPoint*): bool {
+    var value: FixedVec2;
+    if !nav_bake_coordinate(point.x, &value.x) || !nav_bake_coordinate(point.y, &value.y) { return false; }
+    nav_put_point(output, value);
+    return true;
+}
+fn pack_bake_polygon(ring: NavBakeContour, index: usize, vertices: MeshPoint*, polygon: MeshPolygon*): bool {
+    var minimum = ring.points[0];
+    var maximum = minimum;
+    var center: NavBakePoint = default;
+    var twice_area: f64 = 0.0;
+    for (var i: usize = 0; i < ring.count; ++i) {
+        var a = ring.points[i];
+        var b = ring.points[(i + 1) % ring.count];
+        if !pack_bake_point(a, &vertices[index + i]) { return false; }
+        if a.x < minimum.x { minimum.x = a.x; }
+        if a.x > maximum.x { maximum.x = a.x; }
+        if a.y < minimum.y { minimum.y = a.y; }
+        if a.y > maximum.y { maximum.y = a.y; }
+        var cross = a.x * b.y - b.x * a.y;
+        center.x += (a.x + b.x) * cross;
+        center.y += (a.y + b.y) * cross;
+        twice_area += cross;
+    }
+    if twice_area <= 0.0 { return false; }
+    center.x /= 3.0 * twice_area;
+    center.y /= 3.0 * twice_area;
+    nav_put_int(&polygon.first_vertex, convert(i32, index));
+    nav_put_int(&polygon.vertices, convert(i32, ring.count));
+    return pack_bake_point(center, &polygon.center) && pack_bake_point(minimum, &polygon.minimum) && pack_bake_point(maximum, &polygon.maximum);
+}
+
+// The two CCW boundaries face in opposite directions. Only an interval of
+// positive length is walkable. A corner touching another corner supplies no link.
+fn nav_shared_edge(a: NavBakePoint, b: NavBakePoint, c: NavBakePoint, d: NavBakePoint, left: NavBakePoint*, right: NavBakePoint*): bool {
+    var dx = b.x - a.x;
+    var dy = b.y - a.y;
+    var length_squared = dx * dx + dy * dy;
+    if length_squared <= 0.0 || dx * (d.x - c.x) + dy * (d.y - c.y) >= 0.0 { return false; }
+    var side_c = nav_bake_cross(a, b, c);
+    var side_d = nav_bake_cross(a, b, d);
+    if side_c * side_c > NavBakeEpsilon * NavBakeEpsilon * length_squared ||
+        side_d * side_d > NavBakeEpsilon * NavBakeEpsilon * length_squared { return false; }
+    var lo = ((d.x - a.x) * dx + (d.y - a.y) * dy) / length_squared;
+    var hi = ((c.x - a.x) * dx + (c.y - a.y) * dy) / length_squared;
+    if lo < 0.0 { lo = 0.0; }
+    if hi > 1.0 { hi = 1.0; }
+    if hi <= lo || (hi - lo) * (hi - lo) * length_squared <= NavBakeEpsilon * NavBakeEpsilon { return false; }
+    *right = {x: a.x + dx * lo, y: a.y + dy * lo};
+    *left = {x: a.x + dx * hi, y: a.y + dy * hi};
+    return true;
+}
+
+fn append_walk_links(surface: NavBakeSurface*, polygon: i32, mesh: NavigationMeshView*, links: vector(MeshLink)*): bool {
+    var from = nav_bake_surface_ring(surface, convert(usize, polygon));
+    var center = nav_point(&mesh.polygons.data[polygon].center);
+    for (var other: i32 = 0; other < mesh.polygons.count; ++other) {
+        if other == polygon { continue; }
+        var to = nav_bake_surface_ring(surface, convert(usize, other));
+        for (var i: usize = 0; i < from.count; ++i) {
+            for (var j: usize = 0; j < to.count; ++j) {
+                var left: NavBakePoint;
+                var right: NavBakePoint;
+                if !nav_shared_edge(from.points[i], from.points[(i + 1) % from.count], to.points[j], to.points[(j + 1) % to.count], &left, &right) {
+                    continue;
+                }
+                var link: MeshLink = default;
+                if !pack_bake_point(left, &link.left) || !pack_bake_point(right, &link.right) { return false; }
+                var cost = fixed_q32_sqrt(nav_distance_squared(center, nav_point(&mesh.polygons.data[other].center)));
+                if cost.raw <= 0 { return false; }
+                nav_put_fixed(&link.cost, cost);
+                nav_put_int(&link.to, other);
+                if links.length >= 2147483647 || !vector_push(links, link) { return false; }
+            }
+        }
+    }
+    return true;
+}
+
+struct NavBakeResolvedPortal { from: i32; to: i32; }
+fn bake_polygon_containing(mesh: NavigationMeshView*, point: FixedVec2): i32 {
+    for (var i: i32 = 0; i < mesh.polygons.count; ++i) { if nav_contains(mesh, i, point) { return i; } }
+    return -1;
+}
+
+// Input contours describe walkable ground and the already-expanded blocking
+// footprint. Directed portal entrances and exits use simulation coordinates.
+export fn intgine_navigation_bake_level(level: NavigationLevelGeometry*, output: ByteBuffer*): bool {
+    if level == null || output == null || level.portal_count > 2147483647 || (level.portal_count != 0 && level.portals == null) { return false; }
+    var surface: NavBakeSurface = default;
+    defer dispose_nav_bake_surface(&surface);
+    if !intgine_navigation_subtract_convex(level.ground, level.ground_count, level.blockers, level.blocker_count, &surface) ||
+        !merge_nav_bake_surface(&surface) || surface.rings.length > convert(usize, MeshMaximumPolygons) || surface.points.length > 2147483647 { return false; }
+    var vertices: vector(MeshPoint) = default;
+    var polygons: vector(MeshPolygon) = default;
+    var links: vector(MeshLink) = default;
+    var portals: vector(NavBakeResolvedPortal) = default;
+    defer vector_dispose(&vertices);
+    defer vector_dispose(&polygons);
+    defer vector_dispose(&links);
+    defer vector_dispose(&portals);
+    if !vector_reserve(&vertices, surface.points.length) || !vector_reserve(&polygons, surface.rings.length) ||
+        !vector_reserve(&portals, level.portal_count) { return false; }
+    vertices.length = surface.points.length;
+    polygons.length = surface.rings.length;
+    for (var i: usize = 0; i < polygons.length; ++i) {
+        polygons.data[i] = default;
+        if !pack_bake_polygon(nav_bake_surface_ring(&surface, i), surface.rings.data[i].start, vertices.data, &polygons.data[i]) { return false; }
+    }
+    var mesh: NavigationMeshView = {root: &level.header, vertices: {data: vertices.data, count: convert(i32, vertices.length)},
+        polygons: {data: polygons.data, count: convert(i32, polygons.length)}, ..default};
+    for (var i: usize = 0; i < level.portal_count; ++i) {
+        var portal = &level.portals[i];
+        var endpoints: NavBakeResolvedPortal = {from: bake_polygon_containing(&mesh, portal.entrance), to: bake_polygon_containing(&mesh, portal.exit)};
+        if portal.cost.raw <= 0 || endpoints.from < 0 || endpoints.to < 0 || !vector_push(&portals, endpoints) { return false; }
+    }
+    for (var i: i32 = 0; i < mesh.polygons.count; ++i) {
+        var first = convert(i32, links.length);
+        if !append_walk_links(&surface, i, &mesh, &links) { return false; }
+        for (var j: usize = 0; j < portals.length; ++j) {
+            if portals.data[j].from != i { continue; }
+            var portal = &level.portals[j];
+            var link: MeshLink = {teleport: 1, ..default};
+            nav_put_int(&link.to, portals.data[j].to);
+            nav_put_point(&link.left, portal.entrance);
+            nav_put_point(&link.right, portal.entrance);
+            nav_put_point(&link.exit_point, portal.exit);
+            nav_put_fixed(&link.cost, portal.cost);
+            if links.length >= 2147483647 || !vector_push(&links, link) { return false; }
+        }
+        nav_put_int(&polygons.data[i].first_link, first);
+        nav_put_int(&polygons.data[i].links, convert(i32, links.length) - first);
+    }
+    var geometry: NavigationMeshGeometry = {header: level.header, vertices: mesh.vertices, polygons: mesh.polygons,
+        links: {data: links.data, count: convert(i32, links.length)}, occluders: level.occluders};
+    nav_put_int(&geometry.header.portals, convert(i32, level.portal_count));
+    return intgine_navigation_bake_mesh(&geometry, output);
+}
+
+// Input order follows the bundle table: game mode first, then match format.
+// Repeated geometry pointers refer to one bake. The bundle encoder also coalesces
+// distinct geometries that produce the same bytes.
+export fn intgine_navigation_bake_bundle(variants: NavigationLevelGeometry**, count: usize, output: ByteBuffer*): bool {
+    if variants == null || count != NavigationVariantCount || output == null { return false; }
+    var images: ByteBuffer[NavigationVariantCount] = default;
+    var meshes: NavigationBytes[NavigationVariantCount];
+    defer {
+        for (var i: usize = 0; i < countof(images); ++i) { bytes_dispose(&images[i]); }
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        var geometry = variants[i];
+        if geometry == null { return false; }
+        var first: usize = 0;
+        while first < i && variants[first] != geometry { ++first; }
+        if first < i {
+            meshes[i] = meshes[first];
+        } else {
+            if !intgine_navigation_bake_level(geometry, &images[i]) { return false; }
+            meshes[i] = {data: images[i].data, length: images[i].length};
+        }
+    }
+    return navigation_build(&meshes[0], count, output);
+}

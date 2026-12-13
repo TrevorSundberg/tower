@@ -1,0 +1,17 @@
+import tower;
+import recovery_types;
+
+// Link the binding into the host of a guest compiled with TemporalOpcodesV1.
+// The native opcode entry implements these functions in the instrumented module.
+extern fn tw_native_open(): void*;
+extern fn tw_native_close(session: void*): void;
+extern fn tw_native_record(session: void*, revision: u32, input: u8*, size: usize): bool;
+extern fn tw_native_splice(session: void*, base: u32, revision: u32, offset: usize, removed: usize, input: u8*, size: usize): bool;
+extern fn tw_native_accept(session: void*, revision: u32): bool;
+extern fn tw_native_next_write(session: void*, previous: usize): usize;
+extern fn tw_native_write(session: void*, index: usize, out: RecoveryWrite*): bool;
+
+fn recovery_native_opcodes(): RecoveryOpcodeModule {
+    return {open: tw_native_open, close: tw_native_close, record: tw_native_record, splice: tw_native_splice,
+        accept: tw_native_accept, next_write: tw_native_next_write, read_write: tw_native_write};
+}

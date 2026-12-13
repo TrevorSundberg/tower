@@ -1,0 +1,78 @@
+import tower;
+import fixed_array;
+
+// Inline value port of Intgine.Core.DynamicArray6<T>. The count is a signed
+// 16-bit field like the managed packed struct. Storage is inline and therefore
+// can be owned by an ECS component without a hidden allocation.
+fn DynamicArray6(T: type): type {
+    struct Value { items: FixedArray6(T); count: i16; }
+    return Value;
+}
+
+fn dynamic_array6_capacity(): usize { return 6; }
+
+fn dynamic_array6_clear(T: type, value: DynamicArray6(T)*): void {
+    if value == null { trap("null DynamicArray6", 1); }
+    value.items = default;
+    value.count = 0;
+}
+
+fn dynamic_array6_count(T: type, value: DynamicArray6(T)*): usize {
+    if value == null { trap("null DynamicArray6", 1); }
+    return convert(usize, value.count);
+}
+
+fn dynamic_array6_get(T: type, value: DynamicArray6(T)*, index: usize): T {
+    if value == null || index >= convert(usize, value.count) { trap("invalid DynamicArray6 index", 1); }
+    return fixed_array6_get(T, &value.items, index);
+}
+
+fn dynamic_array6_set(T: type, value: DynamicArray6(T)*, index: usize, element: T): void {
+    if value == null || index >= convert(usize, value.count) { trap("invalid DynamicArray6 index", 1); }
+    fixed_array6_set(T, &value.items, index, element);
+}
+
+fn dynamic_array6_add(T: type, value: DynamicArray6(T)*, element: T): void {
+    if value == null || convert(usize, value.count) >= 6 { trap("DynamicArray6 full", 1); }
+    fixed_array6_set(T, &value.items, convert(usize, value.count), element);
+    ++value.count;
+}
+
+fn dynamic_array6_try_add(T: type, value: DynamicArray6(T)*, element: T): bool {
+    if value == null || convert(usize, value.count) >= 6 { return false; }
+    fixed_array6_set(T, &value.items, convert(usize, value.count), element);
+    ++value.count;
+    return true;
+}
+
+fn dynamic_array6_remove_at_swap_back(T: type, value: DynamicArray6(T)*, index: usize): void {
+    if value == null || index >= convert(usize, value.count) { trap("invalid DynamicArray6 index", 1); }
+    var last = convert(usize, value.count) - 1;
+    fixed_array6_set(T, &value.items, index, fixed_array6_get(T, &value.items, last));
+    fixed_array6_set(T, &value.items, last, default);
+    value.count = convert(i16, last);
+}
+
+fn dynamic_array6_remove(T: type, value: DynamicArray6(T)*, index: usize): void {
+    if value == null || index >= convert(usize, value.count) { trap("invalid DynamicArray6 index", 1); }
+    var last = convert(usize, value.count) - 1;
+    for (var i = index; i < last; ++i) {
+        fixed_array6_set(T, &value.items, i, fixed_array6_get(T, &value.items, i + 1));
+    }
+    fixed_array6_set(T, &value.items, last, default);
+    value.count = convert(i16, last);
+}
+
+fn dynamic_array6_remove_range(T: type, value: DynamicArray6(T)*, index: usize, remove_count: usize): void {
+    if remove_count == 0 { return; }
+    if value == null || index >= convert(usize, value.count) || remove_count > convert(usize, value.count) - index {
+        trap("invalid DynamicArray6 range", 1);
+    }
+    var old_count = convert(usize, value.count);
+    var new_count = old_count - remove_count;
+    for (var i = index; i < new_count; ++i) {
+        fixed_array6_set(T, &value.items, i, fixed_array6_get(T, &value.items, i + remove_count));
+    }
+    for (var i = new_count; i < old_count; ++i) { fixed_array6_set(T, &value.items, i, default); }
+    value.count = convert(i16, new_count);
+}

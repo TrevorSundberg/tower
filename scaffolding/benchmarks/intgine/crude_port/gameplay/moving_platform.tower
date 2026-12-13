@@ -8,7 +8,7 @@ import .transform_store;
 import ..fixed_point.circle_contact;
 import ..fixed_point.fixed_q32;
 import ..fixed_point.fixed_vec2;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.intgine.physics.circle_rectangle;
 
 enum PlatformShape: i32 { Rectangle, Circle }

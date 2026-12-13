@@ -1,0 +1,42 @@
+import tower;
+import ...library.intgine.native_metadata_compat;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var source: i32[3] = {7, 11, 13};
+var allocations: NativeMetadataAllocationState = default;
+var values: NativeMetadataArrayCompat = default;
+require(native_metadata_array_copy(&allocations, bits(u8*, &source[0]), 3, sizeof(i32), &values), "array copy");
+require(values.length == 3 && values.stride == sizeof(i32), "array shape");
+require(*bits(i32*, native_metadata_array_at(&values, 1)) == 11 &&
+    native_metadata_array_at(&values, 3) == null, "array index");
+source[1] = 99;
+require(*bits(i32*, native_metadata_array_at(&values, 1)) == 11, "array owns copy");
+native_metadata_array_release(&allocations, &values);
+require(native_metadata_array_at(&values, 0) == null && values.length == 0, "array release");
+
+var slot: NativeMetadataSlotCompat = default;
+require(native_metadata_slot_init(&allocations, &slot, 16), "slot init");
+var data = native_metadata_slot_get(&slot, 16);
+require(data != null && native_metadata_slot_get(&slot, 8) == null, "slot size");
+bits(i32*, data)[0] = 41;
+require(bits(i32*, native_metadata_slot_get(&slot, 16))[0] == 41, "slot value");
+native_metadata_slot_release(&allocations, &slot);
+require(native_metadata_slot_get(&slot, 16) == null && slot.size == 0, "slot release");
+
+var retained: NativeMetadataArrayCompat = default;
+require(native_metadata_array_copy(&allocations, bits(u8*, &source[0]), countof(source), sizeof(i32), &retained), "retained metadata copy");
+var retained_slot: NativeMetadataSlotCompat = default;
+require(native_metadata_slot_init(&allocations, &retained_slot, 8), "retained metadata slot");
+native_metadata_release_all(&allocations);
+require(allocations.count == 0, "release all clears registered storage");
+require(native_metadata_slot_init(&allocations, &slot, 8), "reuse registry");
+require(native_metadata_array_at(&retained, 0) == null && native_metadata_slot_get(&retained_slot, 8) == null,
+    "old metadata must stay invalid after reuse");
+native_metadata_array_release(&allocations, &retained);
+native_metadata_slot_release(&allocations, &retained_slot);
+var foreign: NativeMetadataAllocationState = default;
+native_metadata_slot_release(&foreign, &slot);
+require(allocations.count == 1 && native_metadata_slot_get(&slot, 8) != null, "only the owner can release live storage");
+native_metadata_slot_release(&allocations, &slot);
+print(41);

@@ -1,0 +1,83 @@
+import tower;
+import quaternion_interpolation;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.fixed_vec3;
+import ...benchmarks.intgine.fixed_point.square_root;
+import ...benchmarks.intgine.fixed_point.vector_geometry;
+import ...benchmarks.intgine.fixed_point.vector_products;
+
+struct FixedMatrix3 {
+    m00: FixedQ32; m01: FixedQ32; m02: FixedQ32;
+    m10: FixedQ32; m11: FixedQ32; m12: FixedQ32;
+    m20: FixedQ32; m21: FixedQ32; m22: FixedQ32;
+}
+
+struct FixedMatrix4 { cells: FixedQ32[16]; }
+
+fn quaternion_from_matrix(m: FixedMatrix3): FixedQuaternion {
+    var one = fixed_q32_from_int(1);
+    var half: FixedQ32 = {raw: FixedQ32Unit / 2};
+    var trace = fixed_q32_add(fixed_q32_add(m.m00, m.m11), m.m22);
+    if trace.raw > 0 {
+        var root = fixed_q32_sqrt(fixed_q32_add(trace, one));
+        var factor = fixed_q32_divide(half, root);
+        return {x: fixed_q32_multiply(fixed_q32_subtract(m.m21, m.m12), factor), y: fixed_q32_multiply(fixed_q32_subtract(m.m02, m.m20), factor),
+            z: fixed_q32_multiply(fixed_q32_subtract(m.m10, m.m01), factor), w: fixed_q32_multiply(root, half)};
+    }
+    if m.m00.raw > m.m11.raw && m.m00.raw > m.m22.raw {
+        var root = fixed_q32_sqrt(fixed_q32_subtract(fixed_q32_subtract(fixed_q32_add(one, m.m00), m.m11), m.m22));
+        var factor = fixed_q32_divide(half, root);
+        return {x: fixed_q32_multiply(root, half), y: fixed_q32_multiply(fixed_q32_add(m.m10, m.m01), factor),
+            z: fixed_q32_multiply(fixed_q32_add(m.m02, m.m20), factor), w: fixed_q32_multiply(fixed_q32_subtract(m.m21, m.m12), factor)};
+    }
+    if m.m11.raw > m.m22.raw {
+        var root = fixed_q32_sqrt(fixed_q32_subtract(fixed_q32_subtract(fixed_q32_add(one, m.m11), m.m00), m.m22));
+        var factor = fixed_q32_divide(half, root);
+        return {x: fixed_q32_multiply(fixed_q32_add(m.m10, m.m01), factor), y: fixed_q32_multiply(root, half),
+            z: fixed_q32_multiply(fixed_q32_add(m.m21, m.m12), factor), w: fixed_q32_multiply(fixed_q32_subtract(m.m02, m.m20), factor)};
+    }
+    var root = fixed_q32_sqrt(fixed_q32_subtract(fixed_q32_subtract(fixed_q32_add(one, m.m22), m.m00), m.m11));
+    var factor = fixed_q32_divide(half, root);
+    return {x: fixed_q32_multiply(fixed_q32_add(m.m02, m.m20), factor), y: fixed_q32_multiply(fixed_q32_add(m.m21, m.m12), factor),
+        z: fixed_q32_multiply(root, half), w: fixed_q32_multiply(fixed_q32_subtract(m.m10, m.m01), factor)};
+}
+
+fn quaternion_from_matrix4(m: FixedMatrix4*): FixedQuaternion {
+    return quaternion_from_matrix({m00: m.cells[0], m01: m.cells[1], m02: m.cells[2],
+        m10: m.cells[4], m11: m.cells[5], m12: m.cells[6], m20: m.cells[8], m21: m.cells[9], m22: m.cells[10]});
+}
+
+fn quaternion_look_rotation(forward: FixedVec3, upwards: FixedVec3*): FixedQuaternion {
+    var up: FixedVec3 = {y: {raw: FixedQ32Unit}, ..default};
+    if upwards != null { up = *upwards; }
+    var direction = vec3_normalized(forward);
+    var right = fixed_vec3_cross(vec3_normalized(up), direction);
+    up = fixed_vec3_cross(direction, right);
+    return quaternion_from_matrix({m00: right.x, m01: up.x, m02: direction.x,
+        m10: right.y, m11: up.y, m12: direction.y, m20: right.z, m21: up.z, m22: direction.z});
+}
+
+fn quaternion_to_matrix(q: FixedQuaternion): FixedMatrix3 {
+    var scale = fixed_q32_from_int(2);
+    var one = fixed_q32_from_int(1);
+    var xx = fixed_q32_multiply(q.x, q.x);
+    var yy = fixed_q32_multiply(q.y, q.y);
+    var zz = fixed_q32_multiply(q.z, q.z);
+    var xy = fixed_q32_multiply(q.x, q.y);
+    var xz = fixed_q32_multiply(q.x, q.z);
+    var yz = fixed_q32_multiply(q.y, q.z);
+    var xw = fixed_q32_multiply(q.x, q.w);
+    var yw = fixed_q32_multiply(q.y, q.w);
+    var zw = fixed_q32_multiply(q.z, q.w);
+    return {
+        m00: fixed_q32_subtract(one, fixed_q32_multiply(scale, fixed_q32_add(yy, zz))),
+        m01: fixed_q32_multiply(scale, fixed_q32_subtract(xy, zw)),
+        m02: fixed_q32_multiply(scale, fixed_q32_add(xz, yw)),
+        m10: fixed_q32_multiply(scale, fixed_q32_add(xy, zw)),
+        m11: fixed_q32_subtract(one, fixed_q32_multiply(scale, fixed_q32_add(xx, zz))),
+        m12: fixed_q32_multiply(scale, fixed_q32_subtract(yz, xw)),
+        m20: fixed_q32_multiply(scale, fixed_q32_subtract(xz, yw)),
+        m21: fixed_q32_multiply(scale, fixed_q32_add(yz, xw)),
+        m22: fixed_q32_subtract(one, fixed_q32_multiply(scale, fixed_q32_add(xx, yy)))
+    };
+}

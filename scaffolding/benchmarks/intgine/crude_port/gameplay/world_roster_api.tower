@@ -1,0 +1,15 @@
+import tower;
+import world_types;
+import match_session;
+import .simulation;
+import ....library.intgine.simulation_entities;
+
+extern fn intgine_gameplay_load_player(sim: Simulation(GameplayWorld)*, slot: i32, enabled: bool, bytes: u8*, length: usize): bool;
+extern fn intgine_gameplay_load_match(sim: Simulation(GameplayWorld)*, slot: i32, enabled: bool, player_prefab: i16, spawn_prefab: i16, bytes: u8*, length: usize): bool;
+
+extern fn intgine_gameplay_register_prefabs(world: GameplayWorld*): void;
+
+extern fn intgine_gameplay_start_round_players(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool;
+extern fn intgine_gameplay_record_positions(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool;
+
+extern fn intgine_gameplay_clone(sim: Simulation(GameplayWorld)*, prefab: CrudeEntityHandle*, creator: CrudeEntityHandle*, result: CrudeEntityHandle*): bool;

@@ -1,0 +1,12 @@
+import tower;
+import world_types;
+import .abstractions;
+import .asset_bytes;
+import .simulation;
+
+extern fn intgine_bots_open(world: GameplayWorld*): void;
+extern fn intgine_bots_close(world: GameplayWorld*): void;
+extern fn intgine_bots_bind_navigation(world: GameplayWorld*, asset: AssetBytesView*): bool;
+extern fn intgine_bots_bind_bundle(world: GameplayWorld*, data: u8*, size: usize, game: CrudeGameMode, match_mode: i32): bool;
+extern fn intgine_bots_begin_round(sim: Simulation(GameplayWorld)*, round: i32): bool;
+extern fn intgine_bots_inputs(sim: Simulation(GameplayWorld)*): bool;

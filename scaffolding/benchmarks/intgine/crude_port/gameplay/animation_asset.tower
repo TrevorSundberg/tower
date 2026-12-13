@@ -1,6 +1,15 @@
 import tower;
 import animation_value_types;
 import .asset_bytes;
+import ....library.sha256;
+
+// Schema fingerprint in the immutable clip library produced by the pinned standalone builder.
+fn animation_asset_schema(): Sha256Digest {
+    return {bytes: {
+        84, 89, 236, 214, 27, 80, 1, 228, 195, 193, 188, 75, 39, 185, 6, 232,
+        252, 84, 248, 7, 219, 216, 102, 28, 243, 181, 0, 228, 33, 149, 60, 175
+    }};
+}
 
 // The standalone asset is byte-packed. Fields wider than one byte may start at any address.
 struct PackedClip {
@@ -31,6 +40,7 @@ struct AnimationAssetTrack {
     samples: u8*;
     sample_bytes: usize;
 }
+struct AnimationClipSource { key: i64; duration: i32; tracks: AnimationAssetTrack*; track_count: usize; }
 
 // The asset owner retains the original bytes until all library, clip and sample views drain.
 fn read_animation_library(asset: AssetBytesView, result: AnimationAssetLibrary*): bool {
@@ -39,6 +49,14 @@ fn read_animation_library(asset: AssetBytesView, result: AnimationAssetLibrary*)
     var data: u8*;
     if !asset_span(asset, range, sizeof(PackedClip), &data) { return false; }
     *result = {asset: asset, clips: bits(PackedClip*, data), count: convert(usize, range.length)};
+    return true;
+}
+
+fn animation_asset_clip_at(library: AnimationAssetLibrary, index: usize, result: AnimationAssetClip*): bool {
+    if result == null || library.clips == null || index >= library.count { return false; }
+    var clip = &library.clips[index];
+    *result = {key: read_animation_sample(i64, &clip.key[0]), duration: read_animation_sample(i32, &clip.duration[0]),
+        tracks: read_animation_sample(AssetRange, &clip.tracks[0])};
     return true;
 }
 
@@ -51,11 +69,7 @@ fn find_animation_clip(library: AnimationAssetLibrary, key: i64, result: Animati
         var middle = lower + (upper - lower - 1) / 2;
         var clip = &library.clips[middle];
         var candidate = read_animation_sample(i64, &clip.key[0]);
-        if candidate == key {
-            *result = {key: key, duration: read_animation_sample(i32, &clip.duration[0]),
-                tracks: read_animation_sample(AssetRange, &clip.tracks[0])};
-            return true;
-        }
+        if candidate == key { return animation_asset_clip_at(library, middle, result); }
         if candidate < key { lower = middle + 1; } else { upper = middle; }
     }
     return false;

@@ -1,0 +1,55 @@
+import tower;
+import timeline;
+import timeline_owner;
+
+// The managed Intgine API exposes a small handle/result vocabulary around its
+// rewindable external timelines. Tower owns the actual generic timeline and
+// keeps the owner key as the authoritative capability. These value types let
+// standalone callers use the same names without introducing a second storage
+// implementation or a Unity dependency.
+struct ExternalTimelineHandle {
+    value: i32;
+}
+
+enum ExternalTimelineWriteMode: u8 {
+    SameOrThrow = 0,
+    SetLatest = 1,
+}
+
+struct ExternalTimelineWriteResult {
+    changed: bool;
+    created: bool;
+    frame: i32;
+    lane: i32;
+}
+
+fn external_timeline_invalid_handle(): ExternalTimelineHandle {
+    return {value: 0};
+}
+
+fn external_timeline_handle_valid(handle: ExternalTimelineHandle): bool {
+    return handle.value != 0;
+}
+
+fn external_timeline_handle_value(handle: ExternalTimelineHandle): i32 {
+    return handle.value;
+}
+
+// A key is represented by its stable owner slot in the managed-compatible
+// value. The generation remains checked by owned_timeline before every use.
+fn external_timeline_handle_from_key(T: type, key: TimelineKey(T)): ExternalTimelineHandle {
+    if key.owner == null || key.generation != key.owner.generation || key.slot == 0 {
+        return external_timeline_invalid_handle();
+    }
+    return {value: convert(i32, key.slot)};
+}
+
+fn external_timeline_mode(mode: ExternalTimelineWriteMode): TimelineWriteMode {
+    return mode == ExternalTimelineWriteMode.SetLatest ? TimelineWriteMode.SetLatest : TimelineWriteMode.SameOrThrow;
+}
+
+fn external_timeline_write_result(write: TimelineWrite): ExternalTimelineWriteResult {
+    var changed = write.status == TimelineWriteStatus.Created || write.status == TimelineWriteStatus.Updated;
+    return {changed: changed, created: write.status == TimelineWriteStatus.Created,
+        frame: write.frame, lane: write.lane};
+}

@@ -1,0 +1,28 @@
+import tower;
+import ....library.bytes_types;
+import ....library.entity_types;
+import ....library.vector;
+
+enum AssetValueKind: u8 { Byte, Int32, Int64, Bool }
+enum AssetSemantic: u8 { None, FixedRaw, Enumeration, ObjectReference }
+enum AssetComposite: u8 { None, Vector2d, Vector3d, Quaternion }
+
+// Offsets address the Tower ECS payload. The public member id is the member's
+// index across all components in reference declaration order.
+struct AssetMember {
+    component: i32; offset: usize; width: usize; name: usize; composite_name: usize;
+    declared: u8*; kind: AssetValueKind; semantic: AssetSemantic;
+    composite: AssetComposite; lane: u8; lanes: u8; flags: bool; read_only: bool;
+}
+struct AssetComponent {
+    name: u8*; kind: Entity*; first: usize; count: usize;
+}
+struct AssetCatalog {
+    components: vector(AssetComponent); members: vector(AssetMember); names: ByteBuffer;
+}
+struct AssetMemberDescriptor {
+    id: i32; component_id: i32; name: u8*; kind: AssetValueKind; semantic: AssetSemantic;
+    declared_type_name: u8*; composite: AssetComposite; composite_name: u8*;
+    composite_index: u8; composite_size: u8; flags: bool; read_only: bool;
+}
+struct AssetComponentDescriptor { id: i32; name: u8*; first_member: i32; member_count: i32; }

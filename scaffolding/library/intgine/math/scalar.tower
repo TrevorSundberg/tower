@@ -1,0 +1,113 @@
+import tower;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.rounding;
+import ...benchmarks.intgine.fixed_point.square_root;
+import ...benchmarks.intgine.crude_port.fixed_trig;
+
+// Q32.32 raw form of ln(2), rounded to nearest at conversion from double.
+var IntgineLn2Raw: i64 = 2977044472;
+
+// FastMul returns the middle 64 bits of the signed product. Keep the two
+// signed high words sign-extended in the cross terms. The high and low
+// discarded words do not cause saturation or rounding.
+fn fixed_q32_fast_multiply(a: FixedQ32, b: FixedQ32): FixedQ32 {
+    var a_low = bits(u64,a.raw) & 4294967295;
+    var b_low = bits(u64,b.raw) & 4294967295;
+    var a_high = bits(u64,fixed_q32_signed_high_word(a.raw));
+    var b_high = bits(u64,fixed_q32_signed_high_word(b.raw));
+    var result = ((a_low * b_low) >> 32) + a_high * b_low + a_low * b_high + ((a_high * b_high) << 32);
+    return {raw: bits(i64,result)};
+}
+
+fn fixed_q32_log2(value: FixedQ32): FixedQ32 {
+    if value.raw <= 0 { trap("fixed log2 requires a positive argument", 1); }
+    var normalized = value;
+    var logarithm: i64 = 0;
+    while normalized.raw < FixedQ32Unit {
+        normalized.raw <<= 1;
+        logarithm -= FixedQ32Unit;
+    }
+    while normalized.raw >= 2 * FixedQ32Unit {
+        normalized.raw >>= 1;
+        logarithm += FixedQ32Unit;
+    }
+    for (var bit = FixedQ32Unit >> 1; bit != 0; bit >>= 1) {
+        normalized = fixed_q32_fast_multiply(normalized,normalized);
+        if normalized.raw >= 2 * FixedQ32Unit {
+            normalized.raw >>= 1;
+            logarithm += bit;
+        }
+    }
+    return {raw: logarithm};
+}
+
+fn fixed_q32_ln(value: FixedQ32): FixedQ32 {
+    var scaled = fixed_q32_fast_multiply(fixed_q32_log2(value),{raw: IntgineLn2Raw});
+    return fixed_q32_round(scaled,0);
+}
+
+fn fixed_q32_pow2(exponent: FixedQ32): FixedQ32 {
+    var one = fixed_q32_from_int(1);
+    if exponent.raw == 0 { return one; }
+    var magnitude = fixed_q32_abs(exponent);
+    var negative = exponent.raw < 0;
+    if magnitude.raw == FixedQ32Unit {
+        return {raw: negative ? FixedQ32Unit / 2 : FixedQ32Unit * 2};
+    }
+    if magnitude.raw >= 63 * FixedQ32Unit {
+        var largest: FixedQ32 = {raw: FixedQ32Max};
+        return negative ? fixed_q32_divide(one,largest) : largest;
+    }
+    var fraction: FixedQ32 = {raw: magnitude.raw & Q32FractionMask};
+    var sum = one;
+    var term = one;
+    for (var order: i32 = 1; term.raw != 0; order++) {
+        var product = fixed_q32_fast_multiply(fixed_q32_fast_multiply(fraction,term),{raw: IntgineLn2Raw});
+        term = fixed_q32_divide(product,fixed_q32_from_int(order));
+        sum = fixed_q32_add(sum,term);
+    }
+    // The integer scale is a raw 64-bit shift, including wrapped results.
+    sum.raw = bits(i64,bits(u64,sum.raw) << convert(u32,magnitude.raw >> 32));
+    return negative ? fixed_q32_divide(one,sum) : sum;
+}
+
+fn fixed_q32_pow(base: FixedQ32, exponent: FixedQ32): FixedQ32 {
+    if base.raw == FixedQ32Unit || exponent.raw == 0 { return fixed_q32_from_int(1); }
+    if base.raw == 0 {
+        if exponent.raw < 0 { trap("zero to a negative fixed power", 1); }
+        return {raw: 0};
+    }
+    return fixed_q32_pow2(fixed_q32_multiply(exponent,fixed_q32_log2(base)));
+}
+
+fn intgine_sin_to_cos(sine: FixedQ32): FixedQ32 {
+    var square = fixed_q32_multiply(sine,sine);
+    return fixed_q32_sqrt(fixed_q32_subtract(fixed_q32_from_int(1),square));
+}
+
+fn intgine_tan(angle: FixedQ32): FixedQ32 {
+    if angle.raw == 0 { return {raw: 0}; }
+    if angle.raw == FixedQuarterPiRaw { return {raw: FixedQ32Unit}; }
+    if angle.raw == -FixedQuarterPiRaw { return {raw: -FixedQ32Unit}; }
+    var reduced: FixedQ32 = {raw: angle.raw % FixedPiRaw};
+    if reduced.raw < -FixedHalfPiRaw { reduced.raw += FixedPiRaw; }
+    if reduced.raw > FixedHalfPiRaw { reduced.raw -= FixedPiRaw; }
+    var square = fixed_q32_multiply(reduced,reduced);
+    var denominator = fixed_q32_from_int(1);
+    var pi_over_six = fixed_q32_divide_integer({raw: FixedPiRaw},6);
+    var first: i32 = fixed_q32_abs(reduced).raw > pi_over_six.raw ? 19 : 13;
+    for (var order = first; order >= 1; order -= 2) {
+        var previous = denominator;
+        denominator = fixed_q32_subtract(fixed_q32_from_int(order),fixed_q32_divide(square,previous));
+        if denominator.raw == previous.raw { break; }
+    }
+    return fixed_q32_divide(reduced,denominator);
+}
+
+export fn intgine_fixed_fast_multiply_v1(a: i64, b: i64): i64 { return fixed_q32_fast_multiply({raw:a},{raw:b}).raw; }
+export fn intgine_fixed_log2_v1(raw: i64): i64 { return fixed_q32_log2({raw:raw}).raw; }
+export fn intgine_fixed_ln_v1(raw: i64): i64 { return fixed_q32_ln({raw:raw}).raw; }
+export fn intgine_fixed_pow2_v1(raw: i64): i64 { return fixed_q32_pow2({raw:raw}).raw; }
+export fn intgine_fixed_pow_v1(base: i64, exponent: i64): i64 { return fixed_q32_pow({raw:base},{raw:exponent}).raw; }
+export fn intgine_fixed_sin_to_cos_v1(raw: i64): i64 { return intgine_sin_to_cos({raw:raw}).raw; }
+export fn intgine_fixed_tan_v1(raw: i64): i64 { return intgine_tan({raw:raw}).raw; }

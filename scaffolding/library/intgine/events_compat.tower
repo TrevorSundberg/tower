@@ -1,0 +1,32 @@
+import tower;
+import ..benchmarks.intgine.crude_port.event_payload;
+import ..benchmarks.intgine.crude_port.event_store;
+import ..benchmarks.intgine.crude_port.gameplay.team_scores;
+
+// Managed event payload names over the packed ECS event records.
+var EventStore: type = CrudeEventStore;
+var PlayerStatEventData: type = PlayerStatData;
+var ProjectileImpactWallData: type = WallImpactData;
+
+struct TeamHillOccupantsData { occupants: TeamScores; }
+
+var IntgineEventWeaponFired: i32 = 1;
+var IntgineEventRoundStart: i32 = 2;
+var IntgineEventRoundEnd: i32 = 3;
+var IntgineEventGameStart: i32 = 4;
+var IntgineEventGameEnd: i32 = 5;
+var IntgineEventHealthUpdated: i32 = 6;
+var IntgineEventMaxHealthUpdated: i32 = 7;
+var IntgineEventHitEnemyPlayer: i32 = 8;
+var IntgineEventHitEnemyGenerator: i32 = 9;
+var IntgineEventProjectileImpactWall: i32 = 10;
+var IntgineEventPickupItem: i32 = 11;
+var IntgineEventPickupWeapon: i32 = 12;
+var IntgineEventAmmoUpdated: i32 = 13;
+var IntgineEventKilledEnemyPlayer: i32 = 14;
+var IntgineEventKilledByPlayer: i32 = 15;
+var IntgineEventDamagedEnemyGenerator: i32 = 16;
+var IntgineEventScoredHillPoint: i32 = 17;
+var IntgineEventCapturedFlag: i32 = 18;
+var IntgineEventDropFlag: i32 = 19;
+var IntgineEventCapturedPylon: i32 = 20;

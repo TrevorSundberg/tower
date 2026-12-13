@@ -1,0 +1,25 @@
+import tower;
+import ...library.intgine.protocols_compat;
+import ...library.libc;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+require(strcmp(authenticator_command_line_heatmap(), "--heatmap") == 0 &&
+    strcmp(authenticator_command_line_level_catalog(), "--level-catalog") == 0 &&
+    strcmp(authenticator_command_line_self_check(), "--selfcheck") == 0, "authenticator options");
+require(strcmp(authenticator_scene_manifest_directory(), "SceneManifests") == 0 &&
+    strcmp(authenticator_scene_manifest_file(), "intgine-scene-manifest.json") == 0 &&
+    strcmp(authenticator_environment_scene_directory(), "TT_REPLAY_SCENE_DIR") == 0, "manifest paths");
+require(strcmp(matchmaker_address_host(), "tachyon.qag.io") == 0 && matchmaker_address_port() == 45000 &&
+    replay_limits_max_input_bytes() == 512 * 1024 * 1024, "matchmaker settings");
+require(strcmp(relay_command_line_player_infos(), "--player-infos") == 0 &&
+    strcmp(relay_command_line_ready_line(), "READY") == 0 && RelayPacketRegister == 0 &&
+    RelayPacketInputs == 1 && RelayPacketAck == 2, "relay options");
+require(RelayClientInputsHeaderBytes == 7 && RelayServerInputsHeaderBytes == 8 &&
+    RelayClientAckBytes == 6 && RelayServerAckBytes == 5 && RelayPacketMaxBytes == 1400, "packet sizes");
+require(strcmp(server_layout_machine_name(), "server") == 0 && server_layout_slot_count() == 20 &&
+    strcmp(server_layout_slot_manifest_file(), "manifest.json") == 0, "server layout");
+require(SeqSendIntervalMilliseconds == 2000 && SeqMaxRetryIntervalMilliseconds == 60000 &&
+    SeqMaxEventsPerRequest == 500 && SeqMaxRequestCharacters == 256 * 1024 &&
+    SeqMaxFieldCharacters == 32 * 1024 && SeqRequestTimeoutMilliseconds == 10000, "seq limits");
+print(RelayPacketMaxBytes);

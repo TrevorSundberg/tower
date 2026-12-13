@@ -45,7 +45,7 @@ var modes: CrudeGameMode[2] = {CrudeGameMode.DestroyTheGenerator, CrudeGameMode.
 var input = reference_trace("INTGINE_OBJECTIVE_INPUTS");
 var trace = reference_trace("INTGINE_OBJECTIVE_TRACE");
 var store = entity_store_create();
-var health = register_component(Health, store);
+var health = register_health(store);
 var owners = register_map_owners(store);
 for (var m: usize = 0; m < sizeof modes / sizeof modes[0]; ++m) {
     for (var i: usize = 0; i < sizeof cases / sizeof cases[0]; ++i) {
@@ -70,7 +70,7 @@ for (var m: usize = 0; m < sizeof modes / sizeof modes[0]; ++m) {
                 crude_entity_store_set_flags(&sim.entities, handle, mode == CrudeGameMode.Pylons ? CrudeEntityPylon : CrudeEntityGenerator);
             }
             crude_entity_store_set_enabled(&sim.entities, handle, (spec.enabled & mask) != 0);
-            if (spec.health_rows & mask) != 0 { add_sim_component(node, kinds.health, {current: spec.health[j], ..default}); }
+            if (spec.health_rows & mask) != 0 { add_switchable(node, kinds.health, {current: spec.health[j], ..default}, true); }
             if (spec.owner_rows & mask) != 0 {
                 var owner = add_switchable(node, owners, default, j != 1);
                 owner.team_index = spec.team[j];
@@ -141,7 +141,7 @@ for (var m: usize = 0; m < sizeof modes / sizeof modes[0]; ++m) {
     }
 }
 release_switchable(&owners);
-entity_release(health.entity);
+release_switchable(&health);
 if !entity_store_dispose(store) { trap("objective fixture retained an entity", 1); }
 if !input.write {
     if trace.checksum != 99375462 { trap("objective decisions or ordered events differ from standalone", 1); }

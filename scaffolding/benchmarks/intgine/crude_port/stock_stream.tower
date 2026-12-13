@@ -1,0 +1,104 @@
+import tower;
+import abstractions;
+import event_abi;
+import event_store;
+import gameplay.world_assets_api;
+import switchable_components;
+import gameplay.match_session;
+import gameplay.match_clock;
+import gameplay.world_scene;
+import gameplay.world_events_api;
+import gameplay.world_playback_types;
+import gameplay.world_playback_api;
+import runtime_inputs;
+import runtime_input_format;
+import metadata;
+import gameplay.world_event_types;
+import gameplay.world_api;
+import ...library.intgine.simulation_entities;
+import gameplay.world_types;
+import inputs;
+import match_start;
+import simulation;
+import .record_input;
+import ...host.memory;
+import ...host.work_dispatch;
+import ...library.entity_types;
+import ...library.platform;
+
+extern fn strlen(text: u8*): usize;
+
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
+    trap("unknown standalone component finalizer", 1);
+}
+
+fn write_event(context: void*, wire: EventWire*): void {
+    var offset: usize = 0;
+    while offset < sizeof(EventWire) {
+        var n = platform_write(1, bits(u8*, wire) + offset, sizeof(EventWire) - offset);
+        if n <= 0 { trap("cannot write simulation events", 1); }
+        offset += convert(usize, n);
+    }
+}
+
+fn register_stock_level(sim: Simulation(GameplayWorld)*): bool {
+    var controller = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":1}}]}";
+    var player = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Player\",\"value\":{\"DefaultWeaponPrefab\":2}},{\"type\":\"Health\",\"value\":{\"Current\":5,\"Max\":5}},{\"type\":\"Owner\"},{\"type\":\"CircleCollider\"}]}";
+    var weapon = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Weapon\",\"value\":{\"ProjectilePrefab\":3}}]}";
+    var projectile = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Projectile\"},{\"type\":\"SweptPointCollider\"}]}";
+    return intgine_assets_register_scene_entity(sim, 0, controller, strlen(controller), true, 0, 0, -1) &&
+        intgine_assets_register_prefab(sim, "Player", 1, player, strlen(player), true, -1, 1) &&
+        intgine_assets_register_prefab(sim, "Weapon", 2, weapon, strlen(weapon), true, -1, 2) &&
+        intgine_assets_register_prefab(sim, "Projectile", 3, projectile, strlen(projectile), true, -1, 3);
+}
+
+// An unadorned world can run directly from a match header and one eight-lane
+// input block per tick. Embedders can author the level before starting it.
+fn run_stock_stream(require_recovery_header: bool): void {
+    var header: u8[sizeof(MatchStart)];
+    if !read_input_record(&header[0], countof(header)) { return; }
+    var recovering = recovery_stream_header(&header[0]);
+    if require_recovery_header && !recovering { trap("expected recovery match header", 1); }
+    if recovering {
+        var rest = countof(header) - sizeof(u32);
+        for (var i: usize = 0; i < rest; ++i) { header[i] = header[i + sizeof(u32)]; }
+        if !read_input_record(&header[rest], sizeof(u32)) { trap("incomplete recovery match header", 1); }
+    }
+    var start: MatchStart;
+    if !match_start_read(&header[0], countof(header), &start) { trap("invalid match header", 1); }
+    var sim: Simulation(GameplayWorld) = default;
+    if !intgine_world_open(&sim, DefaultSimulationEntityCapacity, 2) { trap("cannot open stock world", 1); }
+    defer intgine_world_close(&sim);
+    if !register_stock_level(&sim) { trap("cannot load stock level", 1); }
+    var controller = gameplay_scene_handle(&sim, 0);
+    if !intgine_world_start(&sim, &start, &controller) { trap("cannot start stock level", 1); }
+    var session = enabled_singleton(sim.world.contacts.pickups.matches);
+    var reader: GameplayEventReader;
+    intgine_events_open(&reader);
+    defer intgine_events_close(&reader);
+    var sink: GameplayEventSink = {context: null, receive: write_event};
+    if require_recovery_header || recovering {
+        var humans = ((1 << crude_match_mode_player_count(start.match_mode)) - 1) & ~bot_assignment_mask(&start.bots);
+        var authority: i32 = -1;
+        var row: RecoveryWireFrame;
+        while read_input_record(bits(u8*, &row), sizeof(RecoveryWireFrame)) {
+            var frame = sim.frame;
+            if !intgine_world_tick(&sim, &row.lanes) || !intgine_events_capture(&reader, &sim.events, frame) {
+                trap("cannot advance recovery world", 1);
+            }
+            if authority == frame - 1 && (convert(i32, row.authority) & humans) == humans { authority = frame; }
+            if !intgine_events_deliver(&reader, authority, &sink) { trap("cannot deliver recovery events", 1); }
+        }
+        return;
+    }
+    var inputs: PlayerSlots(SimulationInputs);
+    var playback: GameplayPlayback = default;
+    if !intgine_playback_open(&playback, &sim, &reader) { trap("cannot open recorded match", 1); }
+    defer intgine_playback_close(&playback);
+    while session.phase != MatchPhase.EndGame && read_input_record(bits(u8*, &inputs), sizeof(decltype(inputs))) {
+        var submitted = intgine_playback_submit(&playback, sim.frame, &inputs, (1 << CrudeMaxPlayers) - 1, FrameInputSource.Authoritative);
+        if submitted == FrameInputWrite.Conflict || submitted == FrameInputWrite.Invalid ||
+            !intgine_playback_tick(&playback) { trap("cannot advance recorded match frame", 1); }
+        if !intgine_events_deliver(&reader, playback.authority, &sink) { trap("cannot deliver match events", 1); }
+    }
+}

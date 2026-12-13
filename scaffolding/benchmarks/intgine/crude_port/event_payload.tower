@@ -1,4 +1,5 @@
 import tower;
+import abstractions;
 
 enum EventKind: i32 {
     WeaponFired = 1, RoundStart = 2, RoundEnd = 3, GameStart = 4, GameEnd = 5,
@@ -11,6 +12,12 @@ enum EventKind: i32 {
 struct HealthData { current: i32; maximum: i32; }
 struct AmmoData { remaining: i32; }
 struct WeaponData { index: u8[2]; generation: u8[4]; }
+fn event_weapon_record(id: CrudeEntityId): WeaponData {
+    var result: WeaponData;
+    copy(&result.index[0], bits(u8*, &id.index), sizeof(id.index));
+    copy(&result.generation[0], bits(u8*, &id.generation), sizeof(id.generation));
+    return result;
+}
 struct PlayerStatData { round: i32; player: i32; source_player: i32; }
 struct RoundData { round: i32; }
 struct GameStartData { rounds: i32; }

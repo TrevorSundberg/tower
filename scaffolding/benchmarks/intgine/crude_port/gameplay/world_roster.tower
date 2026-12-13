@@ -1,0 +1,270 @@
+import tower;
+import authored_components;
+import authored_visit;
+import projectile;
+import presentation_history;
+import animation_runner;
+import health;
+import portal;
+import map_components;
+import match_roster;
+import match_clock;
+import match_spawn_points;
+import match_spawn_pose;
+import match_parameters;
+import match_session;
+import player;
+import player_equipment;
+import player_owner;
+import player_wire;
+import world_scene;
+import world_types;
+import .abstractions;
+import .match_start;
+import .metadata;
+import .prefab_rows;
+import .physics.colliders;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ....library.intgine.timeline;
+import ....library.intgine.timeline_owner;
+import .debug_log;
+import ....library.intgine.diagnostics;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.prefab_components;
+import ....library.intgine.simulation_entities;
+
+// The original packed player includes unaligned words and fixed-point values.
+// Preserve authored fields until the prefab clone performs reference remapping and awake.
+export fn intgine_gameplay_load_player(sim: Simulation(GameplayWorld)*, slot: i32, enabled: bool,
+    bytes: u8*, length: usize): bool {
+    if sim == null || bytes == null || length != sizeof(PlayerWire) { return false; }
+    var player = player_from_wire(bits(PlayerWire*, bytes));
+    return gameplay_scene_switchable(sim, slot, sim.world.players, player, enabled) != null;
+}
+
+// Prefab references belong to the controller. Only its settings subrecord uses GameplaySettingsWire.
+export fn intgine_gameplay_load_match(sim: Simulation(GameplayWorld)*, slot: i32, enabled: bool,
+    player_prefab: i16, spawn_prefab: i16, bytes: u8*, length: usize): bool {
+    if sim == null || length != sizeof(GameplaySettingsWire) { return false; }
+    var session = match_defaults();
+    if !settings_read(bytes, length, &session.settings) { return false; }
+    session.player_prefab.entity_index = player_prefab;
+    session.spawn_prefab.entity_index = spawn_prefab;
+    return gameplay_scene_switchable(sim, slot, sim.world.contacts.pickups.matches, session, enabled) != null;
+}
+
+fn bind_gameplay_clone(sim: Simulation(GameplayWorld)*, entities: CrudeEntityStore*, id: CrudeEntityHandle): void {
+    bind_simulation_node(&sim.world.nodes, entities, id);
+}
+fn awake_gameplay_clone(sim: Simulation(GameplayWorld)*, kind: Entity*, bytes: u8*): void {
+    var world = &sim.world;
+    if kind == world.players.row.entity { awaken_player(bits(Player*, bytes)); }
+    if kind == world.projectiles.row.entity { projectile_refresh_step(bits(Projectile*, bytes), sim.delta_time); }
+    if kind == world.runners.row.entity { awake_animation_runner(bits(AnimationRunner*, bytes), sim.frame); }
+    // Before the match starts the controller receives its settings in intgine_world_start.
+    if kind == world.contacts.pickups.matches.row.entity && sim.started {
+        if awaken_match(bits(MatchSession*, bytes), &world.history, &sim.start, world.players) != MatchAwakeResult.Ready {
+            trap("cannot initialize cloned match controller", 1);
+        }
+    }
+}
+
+export fn intgine_gameplay_register_prefabs(world: GameplayWorld*): void {
+    world.prefab_schema = register_component(PrefabRowLayout, world.store);
+    world.enable_schema = register_component(EntityEnableLayout, world.store);
+    var entity: AuthoredEntity = default;
+    authored_schema(world, &entity);
+    // Registration owns offsets only. No pointers into the staging entity survive.
+    var cursor: AssetInspector = {references: &world.prefab_references, ..default};
+    for (var i: usize = 0; i < countof(entity.rows); ++i) {
+        var row = &entity.rows[i];
+        var first = world.prefab_references.length;
+        cursor.base = row.payload;
+        var valid = true;
+        var field: AuthoredField = {valid: &valid, inspector: &cursor, ..default};
+        row.visit(field, row.payload);
+        if !valid { trap("cannot register prefab references", 1); }
+        add_sim_component(row.kind, world.prefab_schema, {size: row.size, switchable: row.enable.offset != 0,
+            maximum: row.maximum, enable: row.enable, first_reference: first,
+            reference_count: world.prefab_references.length - first, ..default});
+        if row.enable.offset != 0 { add_sim_component(row.kind, world.enable_schema, row.enable); }
+        add_sim_component(row.kind, world.animated, {offset: row.payload_offset, size: row.size});
+    }
+}
+
+fn copy_gameplay_rows(sim: Simulation(GameplayWorld)*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    var world = &sim.world;
+    for (var i: usize = 0; i < map.count; ++i) {
+        var source = convert(usize, map.sources[i]);
+        var dest = convert(usize, map.destination_by_source[source]);
+        var from = simulation_node(&world.nodes, {index: source, generation: entities.generations[source]});
+        var to = simulation_node(&world.nodes, {index: dest, generation: entities.generations[dest]});
+        clone_registered_prefab_rows(world.prefab_schema, from, to, entities.enabled[dest], map, sim.frame,
+            world.prefab_references.data, sim, awake_gameplay_clone);
+        mark_spawned_pose(world, {index: dest, generation: entities.generations[dest]});
+    }
+}
+fn copy_gameplay_prefab(sim: Simulation(GameplayWorld)*, entities: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    var gameplay_prefab_schema: PrefabSchema(Simulation(GameplayWorld), 1) = {steps: {copy_gameplay_rows}};
+    clone_prefab_components(sim, entities, map, &gameplay_prefab_schema, bind_gameplay_clone);
+}
+export fn intgine_gameplay_clone(sim: Simulation(GameplayWorld)*, prefab: CrudeEntityHandle*, creator: CrudeEntityHandle*,
+    result: CrudeEntityHandle*): bool {
+    if !crude_entity_store_is_valid(&sim.entities, *prefab) { return false; }
+    *result = clone_prefab(&sim.entities, *prefab, *creator, sim.frame, sim, copy_gameplay_prefab);
+    return true;
+}
+
+// The old round's disabled rows and generations remain available until the
+// world's end-of-tick destruction pass. Prefab rows are outside the enabled prefix.
+fn retire_round_players(sim: Simulation(GameplayWorld)*): bool {
+    var world = &sim.world;
+    var kind = world.players.row.entity;
+    while entity_query_enabled_count(kind) != 0 {
+        var count = entity_query_enabled_count(kind);
+        var node = entity_component_owner(entity_query_at(kind, count - 1));
+        var id = find_sim_component(node, world.nodes.identity);
+        if id == null || !crude_entity_store_is_valid(&sim.entities, *id) || !sim.entities.enabled[id.index] { return false; }
+        crude_entity_store_set_enabled_with(&sim.entities, *id, false, world, change_gameplay_membership);
+        crude_entity_store_mark_destroy_recursive(&sim.entities, *id);
+    }
+    return true;
+}
+
+fn spawn_round_character(sim: Simulation(GameplayWorld)*, session: MatchSession*, prefab: CrudeEntityHandle,
+    actor: i32, team: i32, relative: i16, source_round: i32, pose: CrudeTransform, modifiers: SuddenModifiers): bool {
+    var world = &sim.world;
+    var id = clone_prefab(&sim.entities, prefab, default, sim.frame, sim, copy_gameplay_prefab);
+    crude_entity_store_set_enabled_with(&sim.entities, id, true, world, change_gameplay_membership);
+    var node = simulation_node(&world.nodes, id);
+    var player = enabled_component(node, world.players);
+    var kinds: PlayerOwnerKinds = {owners: world.contacts.pickups.owners, circles: world.circles.mobile,
+        sweeps: world.contacts.pickups.ghosts.points, rectangles: world.shapes.rectangles};
+    if player == null || assign_player_owner(node, kinds, actor) != OwnerAssignment.Applied { return false; }
+    attached_component(node, kinds.owners).team_index = convert(i16, team);
+    player.team_relative_index = relative;
+    player.echo_source_round = convert(i16, source_round);
+    player.next_shoot_frame = sim.frame;
+    crude_transform_store_set_world(&world.transforms, &sim.entities, id, pose);
+    var percent = modifiers.speed_percent + crude_customizations_speed_bonus(sim.start.customizations);
+    var speed = fixed_q32_add(fixed_q32_from_int(1), fixed_q32_divide_integer(fixed_q32_from_int(percent), 100));
+    player.speed = fixed_q32_multiply(player.speed, speed);
+    player.sprint_speed = fixed_q32_multiply(player.sprint_speed, speed);
+    player.flag_speed = fixed_q32_multiply(player.flag_speed, speed);
+    var hp = session.settings.starting_health + modifiers.health;
+    var health = world.contacts.pickups.health;
+    health_set_max(sim, health, node, hp);
+    health_set_current(sim, health, node, hp);
+    return modifiers.weapon == -1 ||
+        equip_weapon_with_ammo(sim, convert(i32, id.index), player, modifiers.weapon, modifiers.ammo) == EquipResult.Equipped;
+}
+
+fn report_missing_spawn(log: IntgineLogSink*, round: i32, lane: i32, team: i32, relative: i16): void {
+    var message: IntgineLogMessage = default;
+    log_append_text(&message, "Failed to find valid round ");
+    log_append_integer(&message, PlayerSpawnRound);
+    log_append_text(&message, " spawnpoint for player ");
+    log_append_integer(&message, lane);
+    log_append_text(&message, ", team ");
+    log_append_integer(&message, team);
+    log_append_text(&message, ", team relative index ");
+    log_append_integer(&message, relative);
+    log_append_text(&message, " spawning for round ");
+    log_append_integer(&message, round);
+    log_append_text(&message, "!");
+    send_log_message(log, IntgineLogType.Error, &message);
+}
+
+export fn intgine_gameplay_start_round_players(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool {
+    var world = &sim.world;
+    var source = convert(usize, session.player_prefab.entity_index);
+    if source >= sim.entities.allocated_slots || !sim.entities.alive[source] ||
+        session.round < 0 || session.round >= session.settings.rounds { return false; }
+    var prefab: CrudeEntityHandle = {index: source, generation: sim.entities.generations[source]};
+    var positions = owned_timeline(&world.history.positions, session.position_key);
+    var schedule: MatchRoundFrames;
+    if positions == null || !match_round_frames(session, &schedule) || !retire_round_players(sim) { return false; }
+    var players = crude_match_mode_player_count(sim.start.match_mode);
+    // -1 selects the real roster. Each subsequent pass spawns one complete past round.
+    for (var past: i32 = -1; past < session.round; ++past) {
+        var team_counts: i16[CrudeMaxPlayers] = default;
+        var modifiers = gameplay_sudden(&session.settings, &sim.start, session.game, past < 0 ? session.round : past);
+        for (var lane: i32 = 0; lane < players; ++lane) {
+            var team = roster_team(&sim.start, lane);
+            if team < 0 || team >= CrudeMaxPlayers { return false; }
+            var relative = team_counts[team]++;
+            var pose: CrudeTransform = default;
+            var actor = lane;
+            if past < 0 {
+                var spawn = match_player_spawn_pose(&sim.entities, &sim.start, world.spawns, &world.transforms, team,
+                    convert(i32, relative), &pose);
+                if spawn == SpawnLookup.Invalid { return false; }
+                if spawn == SpawnLookup.Missing { report_missing_spawn(&world.log, session.round, lane, team, relative); }
+            } else {
+                actor = CrudeMaxPlayers + past * players + lane;
+                if !timeline_try_read(positions, match_round_start_frame(schedule, past), lane, &pose.position) { return false; }
+            }
+            if !spawn_round_character(sim, session, prefab, actor, team, relative, past, pose, modifiers) { return false; }
+            if past < 0 && timeline_try_write(positions, sim.frame, lane, pose.position, TimelineWriteMode.SetLatest).status ==
+                TimelineWriteStatus.OutOfStorage { return false; }
+        }
+    }
+    return true;
+}
+
+// Write divergence to the standalone diagnostic stream. The release simulation
+// keeps advancing even when the historical echo position differs.
+fn report_echo_position(log: IntgineLogSink*, id: usize, frame: i32, lane: i32, round: i32, source_frame: i32, reference_pose: FixedVec2, actual: FixedVec2): void {
+    var labels: u8*[9] = {"Echo player ", " diverged at frame ", "; expected source player ", " round ", " frame ",
+        " raw position (", ", ", "), got (", ", "};
+    var values: i64[9] = {convert(i64, id), convert(i64, frame), convert(i64, lane), convert(i64, round), convert(i64, source_frame),
+        reference_pose.x.raw, reference_pose.y.raw, actual.x.raw, actual.y.raw};
+    var message: IntgineLogMessage = default;
+    for (var i: usize = 0; i < countof(labels); ++i) {
+        log_append_text(&message, labels[i]);
+        log_append_integer(&message, values[i]);
+    }
+    log_append_text(&message, ").");
+    send_log_message(log, IntgineLogType.Error, &message);
+}
+
+export fn intgine_gameplay_record_positions(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool {
+    var world = &sim.world;
+    if !ensure_timeline(&world.history.positions, &session.position_key, CrudeMaxPlayers) { return false; }
+    var positions = owned_timeline(&world.history.positions, session.position_key);
+    if positions == null { return false; }
+    var schedule: MatchRoundFrames;
+    if !match_round_frames(session, &schedule) { return false; }
+    var count = entity_query_enabled_count(world.players.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var node = entity_component_owner(entity_query_at(world.players.row.entity, i));
+        var player = attached_component(node, world.players);
+        var pose = attached_component(node, world.transform_kind);
+        var owner = attached_component(node, world.contacts.pickups.owners);
+        if pose == null || owner == null { return false; }
+        var actor = convert(i32, owner.player_index);
+        if player_is_echo(player) {
+            var past = convert(i32, player.echo_source_round);
+            var source_frame: i32;
+            if session.phase != MatchPhase.InRound || !echo_source_frame(schedule, session.round, past, sim.frame, &source_frame) { continue; }
+            var lane = actor - CrudeMaxPlayers - past * crude_match_mode_player_count(sim.start.match_mode);
+            var reference_pose: FixedVec2;
+            if lane < 0 || lane >= CrudeMaxPlayers || !timeline_try_read(positions, source_frame, lane, &reference_pose) { return false; }
+            if reference_pose.x.raw != pose.position.x.raw || reference_pose.y.raw != pose.position.y.raw {
+                var id = sim_component(node, world.nodes.identity);
+                report_echo_position(&world.log, id.index, sim.frame, lane, past, source_frame, reference_pose, pose.position);
+            }
+        } else if actor >= 0 && actor < CrudeMaxPlayers {
+            if timeline_try_write(positions, sim.frame, actor, pose.position, TimelineWriteMode.SetLatest).status ==
+                TimelineWriteStatus.OutOfStorage { return false; }
+        }
+    }
+    return true;
+}

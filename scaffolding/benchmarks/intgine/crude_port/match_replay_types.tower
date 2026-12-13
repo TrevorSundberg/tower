@@ -1,0 +1,21 @@
+import tower;
+import roster_types;
+import ...library.bytes_types;
+import ...library.vector;
+
+struct ReplayPlayer { slot: i32; team: i32; profile: PlayerInfo; inputs: ByteBuffer; null_inputs: bool; null_player: bool; }
+var MatchReplayPlayer: type = ReplayPlayer;
+struct MatchReplay {
+    match_id: ByteBuffer; null_id: bool; null_players: bool;
+    version: i32; match_mode: i32; game_mode: i32; seed: i32; customizations: i64;
+    level: i32; tick_rate: i32; input_size: i32; frames: i32;
+    players: vector(ReplayPlayer);
+}
+struct MatchReplayResult {
+    has_winner: bool; winner: i32; reason: ByteBuffer; scene: ByteBuffer;
+    frames: i32; ended: bool; null_reason: bool; null_scene: bool;
+}
+struct ReplayLevelSettings {
+    games: i32; formats: i32; default_game: i32; practice_game: i32;
+    round_seconds: i32; death_match_seconds: i32; capture_seconds: i32; practice_seconds: i32; solo_spawn: i32;
+}

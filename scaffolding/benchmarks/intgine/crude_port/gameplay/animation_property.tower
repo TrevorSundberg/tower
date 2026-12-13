@@ -10,17 +10,9 @@ import ..fixed_point.fixed_vec2;
 import ..fixed_point.fixed_vec3;
 import ....library.entity_types;
 
-// Component identity belongs to the schema's world. The asset owner keeps samples live for the entire read.
-struct AnimationTrackView {
-    binding: usize;
-    component: Entity*;
-    member_offset: usize;
-    kind: AnimationValueKind;
-    blend: AnimationBlend;
-    samples: u8*;
-    sample_bytes: usize;
-}
-struct AnimationClipView { duration: i32; tracks: AnimationTrackView*; track_count: usize; }
+import animation_types as storage;
+var AnimationTrackView: type = storage.AnimationTrackView;
+var AnimationClipView: type = storage.AnimationClipView;
 
 fn animation_track_interval(duration: i32, time: AnimationTime, wrap: CurveWrap): SampleInterval {
     if duration <= 0 || duration >= 2147483647 { trap("invalid animation clip duration", 1); }

@@ -1,0 +1,57 @@
+import tower;
+import ....library.intgine.diagnostics;
+import world_types;
+import world_event_types;
+import world_events_api;
+import world_playback_types;
+import world_api;
+import .abstractions;
+import .inputs;
+import .match_start;
+import .metadata;
+import .runtime_inputs;
+import .simulation;
+
+export fn intgine_playback_open(owner: GameplayPlayback*, sim: Simulation(GameplayWorld)*, events: GameplayEventReader*): bool {
+    if owner == null || sim == null || owner.simulation != null || !sim.started || sim.frame != 0 { return false; }
+    var count = crude_match_mode_player_count(sim.start.match_mode);
+    if count < 1 || count > CrudeMaxPlayers { return false; }
+    *owner = {simulation: sim, events: events, next_frame: 0, authority: -1,
+        human_mask: ((1 << count) - 1) & ~bot_assignment_mask(&sim.start.bots), ..default};
+    return true;
+}
+
+// Owners may receive independent lanes for one recorded frame in any order.
+// Validate the entire masked write before replacing the frame's observations.
+export fn intgine_playback_submit(owner: GameplayPlayback*, frame: i32, inputs: PlayerSlots(SimulationInputs)*,
+    mask: i32, source: FrameInputSource): FrameInputWrite {
+    if owner == null || owner.simulation == null || inputs == null || frame != owner.next_frame ||
+        frame != owner.simulation.frame || mask < 0 || mask >= (1 << CrudeMaxPlayers) { return FrameInputWrite.Invalid; }
+    var next = owner.inputs;
+    var result = FrameInputWrite.Unchanged;
+    for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+        if (mask & (1 << lane)) == 0 { continue; }
+        var written = write_frame_input(&next, lane, player_slot(inputs, lane), source);
+        if written == FrameInputWrite.Conflict || written == FrameInputWrite.Invalid { return written; }
+        if written == FrameInputWrite.Changed { result = written; }
+    }
+    owner.inputs = next;
+    return result;
+}
+
+export fn intgine_playback_tick(owner: GameplayPlayback*): bool {
+    if owner == null || owner.simulation == null || !owner.simulation.started || owner.next_frame != owner.simulation.frame ||
+        owner.authority != owner.next_frame - 1 || (owner.inputs.authoritative & owner.human_mask) != owner.human_mask { return false; }
+    var scope = intgine_profile_begin(&owner.simulation.world.profile, IntgineProfileMarker.RuntimeTick);
+    defer intgine_profile_end(scope);
+    var frame = owner.next_frame;
+    if !intgine_world_tick(owner.simulation, &owner.inputs.lanes) { return false; }
+    owner.authority = frame;
+    owner.next_frame = owner.simulation.frame;
+    owner.inputs.lanes = owner.simulation.inputs;
+    advance_frame_inputs(&owner.inputs);
+    return owner.events == null || intgine_events_capture(owner.events, &owner.simulation.events, frame);
+}
+export fn intgine_playback_close(owner: GameplayPlayback*): void {
+    if owner != null { *owner = default; }
+}

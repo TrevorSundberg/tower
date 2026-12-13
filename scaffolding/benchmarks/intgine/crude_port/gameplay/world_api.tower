@@ -1,0 +1,19 @@
+import tower;
+import ....library.intgine.diagnostics;
+import world_types;
+import .immutable_asset_types;
+import .inputs;
+import .match_start;
+import .simulation;
+import .transform_store;
+import ....library.intgine.simulation_entities;
+
+extern fn intgine_world_set_log(world: GameplayWorld*, sink: IntgineLogSink*): bool;
+extern fn intgine_world_set_profile(world: GameplayWorld*, sink: IntgineProfileSink*): bool;
+extern fn intgine_world_open(sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize): bool;
+extern fn intgine_world_open_with_assets(sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize, assets: ImmutableAssetStore*): bool;
+extern fn intgine_world_create(sim: Simulation(GameplayWorld)*, pose: CrudeTransform*, out: CrudeEntityHandle*): void;
+extern fn intgine_world_start(sim: Simulation(GameplayWorld)*, start: MatchStart*, controller: CrudeEntityHandle*): bool;
+extern fn intgine_world_update(sim: Simulation(GameplayWorld)*): bool;
+extern fn intgine_world_tick(sim: Simulation(GameplayWorld)*, inputs: PlayerSlots(SimulationInputs)*): bool;
+extern fn intgine_world_close(sim: Simulation(GameplayWorld)*): void;

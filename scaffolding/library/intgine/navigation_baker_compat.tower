@@ -1,0 +1,26 @@
+import tower;
+import navigation_scene_bake;
+import navigation_settings;
+import navigation_source;
+import navigation_source_types;
+import .bytes_types;
+import .vector;
+
+// Compatibility facade for the standalone C# NavigationBaker surface. The
+// implementation stays in the ECS-facing scene baker and source hasher. This
+// module only preserves the three public call shapes used by importers.
+// GameMode values match the managed enum values carried by StartData.
+fn navigation_baker_get_game_mode(mode: i32): i32 {
+    if mode == 2 || mode == 4 || mode == 8 || mode == 32 || mode == 64 { return mode; }
+    return 4;
+}
+
+fn navigation_baker_get_source_hash(settings: NavigationSettings*, rows: vector(NavigationSourceRow)*,
+    result: NavigationSourceHash*): bool {
+    return navigation_source_hash(settings, rows, result);
+}
+
+fn navigation_baker_bake(settings: NavigationSettings*, rows: vector(NavigationSourceRow)*,
+    output: ByteBuffer*): bool {
+    return intgine_navigation_bake_scene(settings, rows, output);
+}

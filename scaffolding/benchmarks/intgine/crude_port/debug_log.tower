@@ -1,0 +1,38 @@
+import tower;
+import ...library.intgine.diagnostics;
+import ...library.platform;
+import ...library.decimal_text;
+
+fn log_write(stream: u32, data: u8*, length: usize): void {
+    while length > 0 {
+        var wrote = platform_write(stream, data, length);
+        if wrote <= 0 { return; }
+        data += convert(usize, wrote);
+        length -= convert(usize, wrote);
+    }
+}
+
+// The callback borrows the message only until it returns.
+fn intgine_log(log: IntgineLogSink*, level: IntgineLogType, message: u8*, length: usize): void {
+    if log != null && log.message != null { log.message(log.context, level, message, length); return; }
+    var stream: u32 = level == IntgineLogType.Log ? 1 : 2;
+    if level == IntgineLogType.Warning { log_write(stream, "Warning: ", 9); }
+    if level == IntgineLogType.Error { log_write(stream, "Error: ", 7); }
+    log_write(stream, message, length);
+    log_write(stream, "\n", 1);
+}
+
+struct IntgineLogMessage { data: u8[384]; length: usize; }
+fn log_append_text(message: IntgineLogMessage*, text: u8*): void {
+    for (var i: usize = 0; text[i] != 0; ++i) {
+        if message.length == countof(message.data) { trap("Intgine log message exceeds capacity", 1); }
+        message.data[message.length++] = text[i];
+    }
+}
+fn log_append_integer(message: IntgineLogMessage*, number: i64): void {
+    if countof(message.data) - message.length < DecimalTextCapacity { trap("Intgine log number exceeds capacity", 1); }
+    message.length += decimal_signed(&message.data[message.length], number);
+}
+fn send_log_message(log: IntgineLogSink*, level: IntgineLogType, message: IntgineLogMessage*): void {
+    intgine_log(log, level, &message.data[0], message.length);
+}

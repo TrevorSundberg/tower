@@ -1,0 +1,98 @@
+import tower;
+import map_components;
+import match_session;
+import player;
+import player_flag;
+import player_motion;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ..fixed_point.fixed_q32;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.simulation_entities;
+import ....library.work_pool;
+
+struct PlayerMotionRow { id: CrudeEntityHandle; player: Player*; control: PlayerControlFrame; }
+struct PlayerMotionRange {
+    rows: PlayerMotionRow*;
+    count: usize;
+    transforms: CrudeTransformStore*;
+    tick: i32;
+    delta: FixedQ32;
+}
+struct PlayerMotionWorkers { pool: WorkPool; }
+
+fn move_player_range(payload: void*): void {
+    var range = bits(PlayerMotionRange*, payload);
+    for (var i: usize = 0; i < range.count; ++i) {
+        var row = &range.rows[i];
+        row.control.aim = apply_player_motion_frame(range.transforms, row.id, row.player,
+            row.control.frame, range.tick, range.delta);
+    }
+}
+
+fn open_player_motion_workers(workers: PlayerMotionWorkers*, lanes: usize): bool {
+    if workers.pool.count != 0 { return false; }
+    return work_pool_open_kernel(&workers.pool, lanes, move_player_range);
+}
+fn close_player_motion_workers(workers: PlayerMotionWorkers*): void { work_pool_close(&workers.pool); }
+
+fn move_player_ranges(workers: PlayerMotionWorkers*, batch: PlayerMotionRange): void {
+    if batch.count == 0 { return; }
+    if workers == null || !workers.pool.threaded || batch.count == 1 {
+        move_player_range(bits(void*, &batch));
+        return;
+    }
+    var lanes = batch.count < workers.pool.count ? batch.count : workers.pool.count;
+    var ranges: PlayerMotionRange[WorkPoolMaximumCapacity];
+    var first: usize = 0;
+    for (var lane: usize = 0; lane < lanes; ++lane) {
+        var count = batch.count / lanes;
+        if lane < batch.count % lanes { ++count; }
+        ranges[lane] = {rows: &batch.rows[first], count: count, transforms: batch.transforms, tick: batch.tick, delta: batch.delta};
+        first += count;
+    }
+    for (var lane: usize = 0; lane + 1 < lanes; ++lane) {
+        if !work_pool_submit(&workers.pool, bits(void*, &ranges[lane])) {
+            while workers.pool.running != 0 { work_pool_receive(&workers.pool, true); }
+            trap("could not dispatch player motion", 1);
+        }
+    }
+    move_player_range(bits(void*, &ranges[lanes - 1]));
+    while workers.pool.running != 0 { work_pool_receive(&workers.pool, true); }
+}
+
+// The caller records inputs first and holds the transform store and simulation
+// membership stable through the call. Each enabled ECS owner contributes one
+// bound transform. All inputs are resolved before any worker can move a row.
+// The outputs retain ECS order for the subsequent flag and contact systems.
+fn try_update_player_motion(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*,
+    transforms: CrudeTransformStore*, nodes: SimulationNodes*, players: SwitchableKind(Player), owners: SwitchableKind(MapOwner),
+    workers: PlayerMotionWorkers*, rows: PlayerMotionRow*, capacity: usize, updated: usize*): bool {
+    *updated = 0;
+    if workers != null && (workers.pool.count == 0 || workers.pool.running != 0) { return false; }
+    var view = entity_view_open(players.row.entity);
+    if view == null { return false; }
+    defer entity_view_close(view);
+    var count = entity_query_enabled_count(players.row.entity);
+    var query: EntityQuery;
+    if count > capacity || (count != 0 && rows == null) ||
+        !entity_view_query(view, players.row.entity, 0, count, &query) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        var node = entity_component_owner(query.data[i]);
+        var id = find_sim_component(node, nodes.identity);
+        var owner = attached_component(node, owners);
+        if id == null || owner == null || simulation_node(nodes, *id) != node { return false; }
+        var player = &bits(SwitchableValue(Player)*, entity_component_data(query.data[i])).value;
+        rows[i].id = *id;
+        rows[i].player = player;
+        if !try_read_player_frame(sim, matches, history, transforms, *id, player, convert(i32, owner.player_index),
+            &rows[i].control.frame) { return false; }
+    }
+    move_player_ranges(workers, {rows: rows, count: count, transforms: transforms, tick: sim.frame, delta: sim.delta_time});
+    *updated = count;
+    return true;
+}

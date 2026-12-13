@@ -1,0 +1,94 @@
+import tower;
+import navigation_abi;
+import navigation_bake_mesh;
+import navigation_bake_level;
+import navigation_bake_polygon;
+import navigation_bake_surface;
+import navigation_bake_visibility;
+import navigation_projection;
+import navigation_scene_cells;
+import navigation_scene_links;
+import navigation_scene_shapes;
+import navigation_settings;
+import navigation_source;
+import navigation_source_types;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import .bytes_types;
+import .vector;
+
+fn scene_polygon_buckets(header: MeshRoot*, cells: NavigationSceneCells*, remap: vector(i32)*, grid: NavigationVisibilityGrid*): bool {
+    var width = mesh_int(&header.width); var height = mesh_int(&header.height);
+    var origin = bake_real_point(nav_point(&header.minimum));
+    var size = bake_real({raw: mesh_fixed(&header.cell_size)});
+    for (var y: i32 = 0; y < height; ++y) {
+        for (var x: i32 = 0; x < width; ++x) {
+            if !vector_push(&grid.offsets, convert(i32, grid.indices.length)) { return false; }
+            var bounds: NavigationBounds = {low: {x: origin.x + convert(f64, x) * size, y: origin.y + convert(f64, y) * size},
+                high: {x: origin.x + convert(f64, x + 1) * size, y: origin.y + convert(f64, y + 1) * size}};
+            for (var cy = y > 0 ? y - 1 : 0; cy <= y + 1 && cy < height; ++cy) {
+                for (var cx = x > 0 ? x - 1 : 0; cx <= x + 1 && cx < width; ++cx) {
+                    var neighbor = cy * width + cx;
+                    for (var i = cells.first.data[neighbor]; i < cells.first.data[neighbor + 1]; ++i) {
+                        if remap.data[i] >= 0 && bake_boxes_overlap(bounds, cells.boxes.data[i], NavBakeEpsilon) &&
+                            !vector_push(&grid.indices, remap.data[i]) { return false; }
+                    }
+                }
+            }
+        }
+    }
+    return vector_push(&grid.offsets, convert(i32, grid.indices.length));
+}
+fn encode_scene_polygons(scene: NavigationBakeScene*, cells: NavigationSceneCells*, graph: NavigationSceneGraph*,
+    header: MeshRoot*, output: ByteBuffer*): bool {
+    var vertices: vector(MeshPoint) = default;
+    var polygons: vector(MeshPolygon) = default;
+    var links: vector(MeshLink) = default;
+    var grid: NavigationVisibilityGrid = default;
+    defer vector_dispose(&vertices); defer vector_dispose(&polygons); defer vector_dispose(&links);
+    defer dispose_navigation_visibility_grid(&grid);
+    for (var i: usize = 0; i < graph.remap.length; ++i) {
+        if graph.remap.data[i] < 0 { continue; }
+        var ring = nav_bake_surface_ring(&cells.surface, i);
+        var box = cells.boxes.data[i];
+        var polygon: MeshPolygon = {center: graph.centers.data[i], ..default};
+        nav_put_int(&polygon.first_vertex, convert(i32, vertices.length));
+        nav_put_int(&polygon.vertices, convert(i32, ring.count));
+        if !pack_bake_point(box.low, &polygon.minimum) || !pack_bake_point(box.high, &polygon.maximum) ||
+            ring.count > 2147483647 - vertices.length || !vector_reserve(&vertices, vertices.length + ring.count) { return false; }
+        for (var j: usize = 0; j < ring.count; ++j) {
+            if !pack_bake_point(ring.points[j], &vertices.data[vertices.length]) { return false; }
+            ++vertices.length;
+        }
+        var first = links.length;
+        nav_put_int(&polygon.first_link, convert(i32, first));
+        var edges = &graph.edges.data[i];
+        for (var j: usize = 0; j < edges.length; ++j) {
+            var link = edges.data[j];
+            var to = graph.remap.data[mesh_int(&link.to)];
+            if to < 0 { continue; }
+            nav_put_int(&link.to, to);
+            if links.length >= 2147483647 || !vector_push(&links, link) { return false; }
+        }
+        nav_put_int(&polygon.links, convert(i32, links.length - first));
+        if !vector_push(&polygons, polygon) { return false; }
+    }
+    if !scene_polygon_buckets(header, cells, &graph.remap, &grid) { return false; }
+    var geometry: NavigationMeshGeometry = {header: *header,
+        polygons: {data: polygons.data, count: convert(i32, polygons.length)}, vertices: {data: vertices.data, count: convert(i32, vertices.length)},
+        links: {data: links.data, count: convert(i32, links.length)}, occluders: {data: scene.occluders.data, count: convert(i32, scene.occluders.length)}};
+    return encode_navigation_geometry(&geometry, &grid, output);
+}
+
+export fn intgine_navigation_bake_scene(settings: NavigationSettings*, rows: vector(NavigationSourceRow)*, output: ByteBuffer*): bool {
+    if !valid_navigation_settings(settings) || rows == null || output == null { return false; }
+    var scene: NavigationBakeScene = default;
+    var cells: NavigationSceneCells = default;
+    var graph: NavigationSceneGraph = default;
+    defer close_navigation_scene(&scene); defer close_navigation_cells(&cells); defer close_navigation_graph(&graph);
+    var header: MeshRoot = default;
+    if !build_navigation_outlines(settings, rows, &scene) || scene.portals.length > 2147483647 ||
+        !navigation_scene_grid(settings, scene.extent, &header) { return false; }
+    nav_put_int(&header.portals, convert(i32, scene.portals.length));
+    return build_navigation_cells(&scene, &header, &cells) && build_navigation_graph(&scene, &cells, &header, &graph) &&
+        encode_scene_polygons(&scene, &cells, &graph, &header, output);
+}

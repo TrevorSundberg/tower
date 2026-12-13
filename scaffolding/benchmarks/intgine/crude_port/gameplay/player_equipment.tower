@@ -9,7 +9,7 @@ import .event_store;
 import .simulation;
 import .simulation_components;
 import .switchable_components;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.entity_types;
 
 struct Weapon {
@@ -19,6 +19,7 @@ struct Weapon {
     projectiles_per_shot: i16;
     spread_degrees: i16;
 }
+var WeaponTypeStartingGun: i32 = 1;
 var MaxActiveWeapons: usize = 16;
 fn initialize_weapon(weapon: Weapon*): void {
     *weapon = {projectile: {entity_index: -1}, cooldown_frames: 19, maximum_ammo: -1, projectiles_per_shot: 1, ..default};
@@ -40,9 +41,7 @@ fn equip_weapon_with_ammo(W: type, sim: Simulation(W)*, player_index: i32, playe
     }
     var weapon = crude_entity_id(weapon_index, sim.entities.generations[weapon_index]);
     var source = crude_entity_id(player_index, sim.entities.generations[player_index]);
-    var pickup: WeaponData;
-    copy(&pickup.index[0], bits(u8*, &weapon.index), sizeof weapon.index);
-    copy(&pickup.generation[0], bits(u8*, &weapon.generation), sizeof weapon.generation);
+    var pickup = event_weapon_record(weapon);
     simulation_emit(sim, EventKind.PickupWeapon, source, weapon, pickup, CrudeEventDeliveryMode.PredictiveWithRejection);
     var updated: AmmoData = {remaining: ammo};
     simulation_emit(sim, EventKind.AmmoUpdated, source, crude_entity_id(-1, -1), updated, CrudeEventDeliveryMode.PredictiveWithRejection);

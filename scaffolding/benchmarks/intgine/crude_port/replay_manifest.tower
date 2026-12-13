@@ -1,0 +1,210 @@
+import tower;
+import match_replay_types;
+import roster_text;
+import authored_json;
+import replay_json;
+import abstractions;
+import selection;
+import gameplay.world_types;
+import gameplay.authored_catalog_types;
+import gameplay.world_reflection_api;
+import simulation;
+import ...library.intgine.gameplay.entity_flags;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+import ...library.libc;
+
+struct ReplayNode {
+    location: usize; original: i32; slot: i32; source: i32; parent: i32; root: i32;
+    enabled: bool; games: i32; formats: i32;
+    // 0 unknown, 1 examining, 2 excluded, 3 eligible
+    eligibility: u8; included: bool;
+    text: ByteBuffer; json: AuthoredJson; references: vector(usize); clips: vector(i64);
+}
+struct ReplayScene {
+    manifest: AuthoredJson; level: usize; core: usize; settings: ReplayLevelSettings;
+    prefabs: vector(ReplayNode); entities: vector(ReplayNode); nav: ByteBuffer;
+}
+fn clear_scene_node(n: ReplayNode*): void {
+    bytes_dispose(&n.text); vector_dispose(&n.json.tokens); vector_dispose(&n.references); vector_dispose(&n.clips);
+}
+fn clear_replay_scene(s: ReplayScene*): void {
+    for (var i: usize = 0; i < s.prefabs.length; ++i) { clear_scene_node(&s.prefabs.data[i]); }
+    for (var i: usize = 0; i < s.entities.length; ++i) { clear_scene_node(&s.entities.data[i]); }
+    vector_dispose(&s.prefabs); vector_dispose(&s.entities); vector_dispose(&s.manifest.tokens); bytes_dispose(&s.nav);
+}
+fn load_level_settings(s: ReplayScene*): bool {
+    var j = &s.manifest;
+    var t = json_field_folded(j,s.level,"settings");
+    var filter = json_field_folded(j,t,"filter");
+    var p = &s.settings;
+    return json_i32_default(j,filter,"gameModes",-1,&p.games) && json_i32_default(j,filter,"matchFormats",-1,&p.formats) &&
+        json_i32_default(j,t,"defaultGameMode",4,&p.default_game) && json_i32_default(j,t,"practiceGameMode",4,&p.practice_game) &&
+        json_i32_default(j,t,"roundTimeInSeconds",45,&p.round_seconds) && json_i32_default(j,t,"deathMatchRoundTimeInSeconds",30,&p.death_match_seconds) &&
+        json_i32_default(j,t,"captureTheFlagRoundTimeInSeconds",60,&p.capture_seconds) && json_i32_default(j,t,"practiceRoundTimeInSeconds",1000,&p.practice_seconds) &&
+        json_i32_default(j,t,"soloTeamSpawnPointIndex",2,&p.solo_spawn);
+}
+fn read_scene_list(s: ReplayScene*, section: usize, prefab: bool): bool {
+    var j = &s.manifest;
+    var list = json_field_folded(j,section,prefab ? "prefabs" : "entities");
+    if list == j.tokens.length { return true; }
+    if json_kind(j,list) != 91 { return false; }
+    for (var i = list+1; i < j.tokens.data[list].next; i = j.tokens.data[i].next) {
+        var n: ReplayNode = {location:i,slot:-1, ..default};
+        var filter = json_field_folded(j,i,"filter");
+        if json_kind(j,i) != 123 || !json_i32_default(j,i,"entityIndex",0,&n.original) || n.original < 0 ||
+            !json_i32_default(j,i,"parentEntityIndex",-1,&n.parent) || !json_i32_default(j,i,"cloneRootEntityIndex",0,&n.root) ||
+            !json_i32_default(j,i,"sourceEntityIndex",0,&n.source) || !json_bool_default(j,i,prefab ? "defaultEnabled" : "enabled",true,&n.enabled) ||
+            !json_i32_default(j,filter,"gameModes",-1,&n.games) || !json_i32_default(j,filter,"matchFormats",-1,&n.formats) ||
+            !vector_push(prefab ? &s.prefabs : &s.entities,n) { return false; }
+    }
+    return true;
+}
+fn replay_find(list: vector(ReplayNode)*, key: i32): ReplayNode* {
+    for (var i: usize = 0; i < list.length; ++i) { if list.data[i].original == key { return &list.data[i]; } }
+    return null;
+}
+// Reflection supplies the same object-reference member paths used for prefab cloning.
+fn replay_path(j: AuthoredJson*, node: usize, path: u8*): usize {
+    var p: usize = 0;
+    while path[p] != 0 {
+        var start = p;
+        while path[p] != 0 && path[p] != 46 { ++p; }
+        var matched = j.tokens.length;
+        if json_kind(j,node) != 123 { return matched; }
+        for (var i = node+1; i < j.tokens.data[node].next; i = j.tokens.data[i+1].next) {
+            var pos = j.tokens.data[i].start+1;
+            var end = j.tokens.data[i].end-1;
+            var k = start;
+            while k < p && pos < end && json_char(j,&pos) == convert(i32,path[k]) { ++k; }
+            if k == p && pos == end { matched = i+1; }
+        }
+        node = matched;
+        if path[p] != 0 { ++p; }
+    }
+    return node;
+}
+fn read_scene_node(s: ReplayScene*, n: ReplayNode*, catalog: AssetCatalog*): bool {
+    if n.json.tokens.length != 0 { return true; }
+    if !replay_string(&s.manifest,json_field_folded(&s.manifest,n.location,"json"),&n.text) ||
+        !json_document(&n.json,n.text.data,n.text.length) { return false; }
+    var j = &n.json;
+    var rows = json_field(j,0,"components");
+    if json_kind(j,rows) != 91 { return false; }
+    for (var at = rows+1; at < j.tokens.data[rows].next; at = j.tokens.data[at].next) {
+        var type_name = json_field(j,at,"type"); var value = json_field(j,at,"value");
+        if json_named(j,type_name,"AnimationRunner") {
+            var clip = json_field(j,value,"ClipKey");
+            if clip != j.tokens.length {
+                var key: i64;
+                if !json_integer(j,clip,-9223372036854775807-1,9223372036854775807,&key) || (key != 0 && !vector_push(&n.clips,key)) { return false; }
+            }
+        }
+        for (var i: usize = 0; i < catalog.components.length; ++i) {
+            var component = &catalog.components.data[i];
+            if !json_named(j,type_name,component.name) { continue; }
+            for (var k = component.first; k < component.first+component.count; ++k) {
+                var field = &catalog.members.data[k];
+                if field.semantic != AssetSemantic.ObjectReference { continue; }
+                var target = replay_path(j,value,catalog.names.data+field.name);
+                if target != j.tokens.length && !vector_push(&n.references,target) { return false; }
+            }
+            break;
+        }
+    }
+    return true;
+}
+fn replay_eligible(s: ReplayScene*, n: ReplayNode*, mode: CrudeGameMode, format: CrudeMatchFormat, catalog: AssetCatalog*): bool {
+    if n.eligibility >= 2 { return true; }
+    if n.eligibility == 1 { return false; }
+    n.eligibility = 1;
+    if n.parent >= 0 {
+        var parent = replay_find(&s.prefabs,n.parent);
+        if parent == null || !replay_eligible(s,parent,mode,format,catalog) { return false; }
+        if parent.eligibility == 2 { n.eligibility = 2; return true; }
+    }
+    n.eligibility = 2;
+    if !read_scene_node(s,n,catalog) { return false; }
+    if (n.games & convert(i32,mode)) == 0 || (n.formats & convert(i32,format)) == 0 { return true; }
+    var flags: i32;
+    if !replay_integer(&n.json,0,"flags",0,&flags) { return false; }
+    if ((flags & CrudeEntityGenerator) != 0 && mode != CrudeGameMode.DestroyTheGenerator) ||
+        ((flags & CrudeEntityHill) != 0 && mode != CrudeGameMode.KingOfTheHill) ||
+        ((flags & CrudeEntityFlagPickup) != 0 && mode != CrudeGameMode.CaptureTheFlag) ||
+        ((flags & CrudeEntityPylon) != 0 && mode != CrudeGameMode.Pylons) { return true; }
+    n.eligibility = 3; return true;
+}
+fn replay_visit(s: ReplayScene*, n: ReplayNode*, mode: CrudeGameMode, format: CrudeMatchFormat, catalog: AssetCatalog*): bool {
+    if n == null || !replay_eligible(s,n,mode,format,catalog) { return false; }
+    if n.eligibility == 2 || n.included { return true; }
+    n.included = true;
+    for (var i: usize = 0; i < n.references.length; ++i) {
+        var id: i64;
+        if !json_integer(&n.json,n.references.data[i],-1,2147483647,&id) { return false; }
+        if id == -1 { continue; }
+        var target = replay_find(&s.prefabs,convert(i32,id));
+        if target == null || !replay_eligible(s,target,mode,format,catalog) || target.eligibility != 3 ||
+            !replay_visit(s,replay_find(&s.prefabs,target.root),mode,format,catalog) { return false; }
+    }
+    for (var i: usize = 0; i < s.prefabs.length; ++i) {
+        var child = &s.prefabs.data[i];
+        if child.parent == n.original && !replay_visit(s,child,mode,format,catalog) { return false; }
+    }
+    return true;
+}
+fn replay_map(s: ReplayScene*, original: i32): i32 {
+    if original == -1 { return -1; }
+    var node = replay_find(&s.prefabs,original);
+    if node == null { node = replay_find(&s.entities,original); }
+    return node == null || node.slot < 0 ? -2 : node.slot;
+}
+fn prepare_replay_nodes(s: ReplayScene*, sim: Simulation(GameplayWorld)*, mode: CrudeGameMode, format: CrudeMatchFormat): bool {
+    if !read_scene_list(s,s.core,true) || !read_scene_list(s,s.level,true) ||
+        !read_scene_list(s,s.level,false) || !read_scene_list(s,s.core,false) ||
+        intgine_reflection_component_count(sim) <= 0 { return false; }
+    for (var i: usize = 0; i < s.entities.length; ++i) {
+        var e = &s.entities.data[i];
+        if e.parent < 0 && !replay_visit(s,replay_find(&s.prefabs,e.source),mode,format,&sim.world.asset_catalog) { return false; }
+    }
+    var count: usize = 0;
+    for (var i: usize = 0; i < s.prefabs.length; ++i) {
+        var p = &s.prefabs.data[i];
+        if replay_find(&s.prefabs,p.original) != p { return false; }
+        if p.included { ++count; }
+    }
+    for (var i: usize = 0; i < s.entities.length; ++i) {
+        var e = &s.entities.data[i]; var p = replay_find(&s.prefabs,e.source);
+        e.included = p != null && p.included;
+        if e.included { ++count; }
+    }
+    if count > sim.entities.capacity { return false; }
+    var next = convert(i32,sim.entities.capacity-count);
+    for (var i: usize = 0; i < s.prefabs.length; ++i) { if s.prefabs.data[i].included { s.prefabs.data[i].slot = next++; } }
+    for (var i: usize = 0; i < s.entities.length; ++i) {
+        var e = &s.entities.data[i];
+        if !e.included { continue; }
+        if replay_find(&s.prefabs,e.original) != null || replay_find(&s.entities,e.original) != e ||
+            !read_scene_node(s,e,&sim.world.asset_catalog) { return false; }
+        e.slot = next++;
+    }
+    return true;
+}
+fn replay_entity_json(s: ReplayScene*, n: ReplayNode*, out: ByteBuffer*): bool {
+    // Reference tokens occur in descriptor order. Walk the original document in
+    // source order so arbitrary authored property ordering survives the rewrite.
+    var j = &n.json;
+    var offset: usize = 0;
+    for (var i: usize = 0; i < j.tokens.length; ++i) {
+        var found = false;
+        for (var k: usize = 0; k < n.references.length; ++k) { if n.references.data[k] == i { found = true; break; } }
+        if !found { continue; }
+        var id: i64; var location = j.tokens.data[i];
+        if !json_integer(j,i,-1,2147483647,&id) { return false; }
+        var mapped = replay_map(s,convert(i32,id));
+        if mapped < 0 && id != -1 { return false; }
+        if !bytes_append(out,j.bytes+offset,location.start-offset) || !replay_number(out,mapped) { return false; }
+        offset = location.end;
+    }
+    return bytes_append(out,j.bytes+offset,j.length-offset);
+}

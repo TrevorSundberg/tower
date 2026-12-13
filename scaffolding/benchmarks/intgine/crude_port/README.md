@@ -6,13 +6,138 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | --- | --- |
 | `abstractions`, `metadata`, `selection` | Entity and spawn identity, match and level selection, protocol names and packed match customizations. |
 | `match_start` | Match settings, eight squad and bot slots, character settings, deterministic round seeds and the 192-byte little-endian startup record. |
+| `customizations_compat` | Managed `Customizations` and `Enhancement` names, packed bitfield accessors, target metadata and validity forwarding over the existing match-start representation. |
 | `inputs` | The seven-byte per-player replay input, including signed movement, little-endian aim, shooting flags and world-space aim. |
+| `inputs_compat` | Managed `Inputs` and `InputFlags` names and property-shaped accessors over the same seven-byte replay input layout and quantization routines. |
+| `events_compat`, `standalone_surface_compat` | Managed `EventStore`, `FixedAllocator`, `ComponentMetadata`, lifecycle, collision, ghost-state, sudden-death and simulation-limit names over the existing ECS records. |
+| `protocols_compat` | Pure Tower protocol, authenticator, relay, server-layout and Seq limits from the standalone abstractions, with immutable command and environment names. |
+| `native_metadata_compat` | Caller-owned arrays and slots with generation-checked handles. Keep the registry at a stable address until every job and handle finishes. Allocate and release on the coordinator with readers drained. |
 | `random`, `bot_axis`, `bot_controller` | Seeded input decisions, held targets, spring response, button hysteresis and changes in behavior during a match. |
 | `allocator`, `containers`, `entity_store` | Arena and bounded-array operations, generation-checked entity handles, parent and sibling links, subtree clone, enable restoration and deferred destruction. The entity store uses a fixed capacity and one writer. |
-| `animation_curve`, `animation_sampling`, `animation_rotation`, `fixed_trig` | Fixed-point curve baking, step and frame lookup, clamp/loop/ping-pong time, integer and vector interpolation, angle and quaternion interpolation. |
+| `animation_curve`, `animation_sampling`, `animation_rotation`, `fixed_trig` | Fixed-point curve baking, step and frame lookup, clamp/loop/ping-pong time, integer and vector interpolation, angle and quaternion interpolation. `animation_compat` now exposes the managed sampler entry names over these routines. |
 | `asset_bytes` | Standalone immutable-asset envelope, SHA-256 validation, root bytes and checked relative array ranges. The caller supplies the expected schema fingerprint. |
+| `immutable_asset_api` | `intgine_immutable_load` acquires a four-byte asset ID after checking the envelope. `intgine_immutable_copy` copies a checked payload range. Release each acquisition once. |
+| `external_timeline_compat` | Standalone names for external rewind timeline handles, write modes and write results, mapped to the owner-keyed generic timeline without a second storage implementation. |
 | `transform_store`, `component_metadata` | Local and world transforms, optional lifecycle callbacks and component reference remapping after subtree identity allocation. Transform rows grow with component count. The generation-checked index grows separately with the highest transformed slot. Enabled rows form the dense prefix. |
 | `event_payload`, `event_store`, `event_dispatch`, `event_abi` | Built-in typed payloads, bounded event retention, ordered prediction and authority delivery, and the packed 76-byte bridge output on little-endian Linux x64. |
+
+## Compile the standalone library and driver
+
+From the Tower repository root on Linux x64, compile and run the build driver.
+
+```sh
+mkdir -p build/intgine-standalone
+bootstrap/linux-x64/towerc scaffolding/benchmarks/intgine/crude_port/project.tower \
+  --cc clang-19 -o build/intgine-standalone/build-project
+build/intgine-standalone/build-project
+```
+
+The build produces `build/intgine-standalone/libintgine.a` and links the stream driver `build/intgine-standalone/intgine` against that archive. Set `INTGINE_OUTPUT` to select the executable path. The archive is written beside it. The build uses Clang 19 and LLVM 19 ar and objcopy. Each compilation unit contains Tower source. The archive also exposes the existing versioned local-input, polygon-clipping and circle/rectangle contact functions.
+
+`project.tower` compiles the source-only modules individually so ordinary
+Tower callers can import them directly. Only the units that own public
+symbols go into the native archive and the linked LLVM modules. This keeps
+transitive imports from exporting duplicate copies of the same functions.
+
+Set `INTGINE_EMIT_BITCODE=1` to produce `<executable>.bc` for the stream CLI and `<executable>-recovery.bc` for the native opcode session. The recovery entry requires the tagged match header and runs the stock level with its eight input lanes and authority mask per tick. The build compiles the library units once for both bitcode entries, links each entry’s dependencies and verifies both modules with LLVM 19. The recovery module retains `tower_main` and `work_thread_entry`, and passes that worker function directly to the Linux thread launcher. A named pool can still request its own entry. Pass this ordinary module directly to the temporal backend for scalar optimization and instrumentation. Its gate, counting-signal and worker-capacity imports bind to the Linux host. Recording retains each gate’s lifetime and ordered acquisitions and releases, the post consumed by each successful wait, and the CPU capacity observed at each query. A correction that needs different synchronization bindings still requires recorder support. The compiler assigns sites to linked worker bodies and their arguments. For a callback loaded from a job slot, it compares the live function pointer with compatible stored targets, including player motion, bot controls and sweep ordering. The Linux recording host starts the compiled worker on a platform thread, retains its argument and SSA definitions, and records the join against its return.
+
+The stream entry accepts a match header followed by blocks of eight player inputs. It advances a recorded frame after all human lanes are authoritative. The `runtime_input_stream` module produces this format from local, confirmed and authoritative inputs, including delayed delivery and edits within the 195-frame input window. It retains input records and exposes the edited bytes. Repairing the running world from those bytes still requires temporal execution.
+
+Import `library.intgine.math.scalar` for the Q32.32 power, binary exponent, binary and natural logarithms, tangent, and cosine magnitude from sine. The standalone archive exports these as `intgine_fixed_{pow,pow2,log2,ln,tan,sin_to_cos}_v1` and exports the unchecked, truncating multiply as `intgine_fixed_fast_multiply_v1`. Every argument and result in these seven ABI functions is a signed 64-bit raw Q32.32 value. The natural logarithm rounds to an integral fixed-point result after scaling the binary logarithm.
+
+The companion module `library.intgine.math.scalar_interpolation` provides clamped linear interpolation, smooth step, cubic Hermite interpolation, signed movement toward a target, sign copying and component tolerance comparisons. Its native functions use the same raw Q32.32 arguments.
+
+The `library.intgine.math.fixed64_compat` module is the standalone C# math surface in Tower. `Fixed64` is the eight-byte Q32.32 value used by the ECS rows, while `Vector2d`, `Vector3d` and `FixedQuaternion64` aliases preserve the managed names. It includes the scalar extension operations, angle conversion, vector projections and quaternion constructors used by the standalone source. The crude build includes this unit and exports the raw `intgine_fixed64_*_v1` entry points. Exact managed edge-case comparison remains a later correctness stage.
+
+The `library.intgine.fixed_array` module provides generic inline `FixedArray6(T)` and `FixedArray8(T)` values with the managed capacity and checked indexing contract. These are value components and stay outside worker scheduling until a world system explicitly borrows them.
+
+The `library.intgine.navigation_baker_compat` module preserves the managed
+`NavigationBaker.GetGameMode`, `GetSourceHash`, and `Bake` entry points. It
+delegates to the ECS scene baker and source hasher already used by the world
+API.
+
+The `library.intgine.constants` module carries the managed entity, event,
+component-capacity, and invalid-index limits with their original widths.
+
+The `library.intgine.dynamic_array` and `library.intgine.core_compat` modules
+expose the managed `DynamicArray6<T>`, deterministic random, game-mode,
+match-format, match-mode, entity-flag, simulation-limit, and version names.
+They are inline or forwarding value APIs and do not introduce a second ECS
+store or a second random stream.
+
+The `library.intgine.animation_compat` module keeps the managed curve,
+sampling, track, property, clip, and library names available to source
+importers. It forwards sampling to the existing fixed-point animation code and
+leaves decoded assets and animated ECS rows owned by the gameplay library.
+
+The `library.intgine.events_compat` module supplies the remaining standalone
+event payload aliases, team-hill occupancy payload, and stable serialized event
+IDs. Runtime delivery and sink interfaces remain in the separate native bridge
+layer.
+
+The `library.intgine.bot_input_compat` module exposes the managed bot-axis and
+bot-controller names over the deterministic spring and random stream already
+used by the ECS bot workers.
+
+The `library.intgine.selection_compat` module exposes the managed
+`FilterDefinition` and `LevelModes` records and forwards level-mode selection
+to the existing deterministic selection implementation.
+
+The `library.intgine.serializer_compat` module exposes the managed
+`SerializerDirection` and `ObjectReference` names over the schema-driven
+authored JSON and ECS clone paths. The reference type remains a two-byte
+entity index, with invalid and valid constructors represented by explicit
+Tower helpers.
+
+The `library.intgine.navigation_compat` module exposes the managed navigation
+mesh, polygon, link, occluder, corner, path, view, bundle, and query names over
+the packed immutable mesh representation. Bundle deduplication, wire validation,
+and visibility continue to use the existing deterministic implementations.
+
+The `library.intgine.mode_compat` module exposes the managed mode/format info,
+match-mode, and game-mode selector methods over the existing protocol IDs and
+level capability filters. It does not duplicate the selection tables.
+
+The `library.intgine.standalone_surface_compat` module exposes the remaining
+pure standalone collision, component-lifecycle, ghost-state, sudden-death,
+weapon, replay-limit, and simulation-version names over the ECS records and
+deterministic masks already used by gameplay.
+
+The `library.intgine.entity_json_surface` module provides read-only
+schema-aware byte-span inspection for component presence, flags, integer
+members, and boolean members. Entity creation remains owned by the ECS
+`world_assets` loader, and JSON mutation plus Unity object-reference resolution
+remain bridge work.
+
+`match_start.tower` exposes `BotAssignments` and `SquadAssignments` aliases over the ECS-compatible inline player slots, with the managed mask and fill operations retained.
+
+The gameplay collision layer module also retains the managed 32-bit layer values, and the diagnostics library accumulates collision counters by coordinator merge after worker contact passes. `MatchPhase` is exposed as the `GameState` layout and the starting weapon value remains stable.
+
+The standalone archive also exposes fixed-point orientation operations through the `intgine_rotation_*_v1` functions. The Tower implementations are in `library.intgine.math.orientation` and `library.intgine.math.rotation_matrix`. Euler constructors take pitch, yaw and roll. Euler extraction yields roll, pitch and yaw in degrees. The point transform rotates a point of any length without normalizing it. The matrix interfaces use row-major Q32.32 values, and the 4×4 constructor reads the upper-left 3×3 block. The algorithms follow the public FixedMathSharp revision attributed by the pinned engine. Comparison with the engine's own copies is pending. [FixedMathSharp df8d45c](https://github.com/mrdav30/FixedMathSharp/tree/df8d45c2b2e9eb0235c49471bfc0222e3d56b0d5)
+
+The stream driver reads one 192-byte match header, then a 56-byte block of eight player input lanes for each tick. It confirms completed frames and writes ordered event deliveries as consecutive 76-byte records. The included level has a controller and player, weapon and projectile prefabs. An embedding Tower program can call `gameplay_open_level` from `gameplay.world_scene` with decoded entity slots, poses, parent links and a typed component loader. The loader attaches ECS components after all identities exist. It can call `gameplay_scene_ensure_slot` to revisit a live slot and update its prefab provenance while retaining its existing components. The caller supplies the memory and worker providers used in `main.tower` and closes the world after the match. The navigation binder retains its own copy of the selected mesh.
+
+For networked play, zero-initialize a `GameplayNetworkMatch` at a stable address and import `gameplay.world_network_api`. A host can schedule a server start before or after preparing its level. The host exchanges clock requests and replies and polls with monotonic milliseconds. Polling starts the prepared ECS world at the mapped time, or after the grace period when no clock reply has arrived. Each call to `intgine_network_tick` takes one forward input block and captures that frame's events. Pass the last confirmed frame to `intgine_network_deliver`, using `-1` while all frames are predictions. Closing the session releases the world and preserves the next request ID.
+
+To overlap a forward tick with host work, call `intgine_network_schedule_tick`. The session copies the eight input lanes before returning. Call `intgine_network_complete_tick` before reading or editing the ECS world. The next tick, event delivery and session close also join pending work. The coordinator captures the completed frame's events once. On hosts with a single execution lane or a bounded worker set, the same update executes on the caller and completion publishes its events.
+
+A level importer can call `intgine_gameplay_load_player` with one 72-byte packed player and `intgine_gameplay_load_match` with the controller’s two prefab references and its 336-byte packed settings. Both attach a row to an existing scene slot before match startup. Player fields retain their authored values until the normal clone and awake operations.
+
+An authored world can install its map of signed clip keys and UTF-8 source documents with `intgine_animation_set_sources` before its first tick. A successful call installs the whole map once, including an empty map. The world owns the decoded sample data and resolves component handles against its own ECS schema. Network callers use `intgine_network_set_animation_sources`, which joins any pending tick. For tools, `intgine_animation_source_decode` and `intgine_animation_source_encode` convert between source JSON and an owned `AuthoredAnimationClip`. Release decoded data with `intgine_animation_source_clear`.
+
+`intgine_animation_encode_library` accepts unique signed clip keys and tracks in authored order. It writes the standalone clip schema, packed tables, raw samples and payload digest. `intgine_animation_load_library` opens that envelope, maps playable tracks to the supplied ECS fields, and replaces the world's clip table only when every clip binds. The world owns the new sample bytes. The single-clip APIs continue to borrow sample bytes from the caller. The packed writer preserves raw track data, while playback requires a single constant sample or one sample per frame including the endpoint.
+
+An importer can hash or bake navigation directly from a registered ECS world through `gameplay.world_navigation_api`. `intgine_world_navigation_hash` writes a Base64 SHA-256 fingerprint of the settings and eligible geometry. `intgine_world_bake_navigation` returns a caller-owned mesh in a `ByteBuffer`. It expands static collider outlines by the agent radius and clearance, connects walkable cell polygons and directed portals, and retains the regions reachable from spawn points. It writes the route table and projectile visibility grid into the mesh. A network session exposes the same operations after joining its pending tick.
+
+The geometry-level `intgine_navigation_bake_level` takes decoded ground, expanded blocking footprints, portals and occluders. `intgine_navigation_bake_bundle` takes geometry for the five game modes and six match formats. Variants with identical mesh bytes share an entry offset in the version 4 bundle. Supply that bundle to `intgine_world_set_navigation` after match startup and before the first tick.
+
+The standalone build links the live and echo roster, bot input, ECS-backed bot target selection and navigation, threaded movement and aim/fire control, ordered swept and discrete contacts, pickups, scoring, animation, moving platforms and weapon and projectile handling. The original entity JSON loader now has a schema-aware inspection surface, and external timeline names map to the owner-keyed rewind storage. Exact bot, JSON, temporal-correction and whole-match behavior still require the later correctness pass. Each pellet uses the fixed-point spread and inherits velocity from the moving platform under its launch position. A player or generator hit emits an event from the shooter and one from the projectile. Pylon hits change ownership during rounds. The fixed-point C# comparisons below describe earlier isolated fixtures.
+
+At round start the match queues the previous roster for destruction and clones a live player for each lane, followed by the echoes from each earlier round in order. A live player starts at its team spawn. An echo starts at the recorded position of its source player on that round's first frame. Clone identity, firing cooldown, speed, health and starting equipment are initialized for each new entity. Position history is sampled before the match controller advances and before animation or player movement. The controller applies sudden-death objective progress and echo damage ahead of hill scoring and the round timer. These paths are compiled into the standalone library. Tick-by-tick comparison of the integrated match is pending.
+
+The live input interface is in `gameplay.live_runtime_api`. It takes a retained TemporalOpcodesV1 module for the match, builds local controls, accepts confirmed eight-lane frames and authoritative seven-byte lane inputs, and supports scheduled ticks. `intgine_runtime_complete_replay` submits pending edits to the session. `intgine_runtime_writes` enumerates effects from the accepted revision.
+
+The project also builds a sibling `-replay` executable. Set `INTGINE_REPLAY_MANIFEST` to the exported scene manifest and pass one recorded match as JSON on standard input. The executable writes its match result as JSON on standard output. The library exposes the same forward playback through `match_replay_api.tower`, with a caller-selected ECS worker count and optional diagnostic sink. The port currently has compile and link evidence for this path. Comparison with original recordings is pending.
 
 ## Run the checks
 
@@ -44,7 +169,7 @@ The gameplay roster checks squad selection, echo identities and scoring modes wi
 
 Native point location, segment traversal, routing-table construction and fixed-capacity paths are checked on generated meshes. The path fixture exercises both the typed query and the packed native result. [Navigation API, wire layout and reproduction commands](../../../library/intgine/navigation.md)
 
-The gameplay projectile module registers an optional switchable component. It preserves authored direction and step through default initialization, computes the fixed-point step, assigns ownership and collision masks, tests team membership, advances the local transform, and requests retirement through the world coordinator. The path for resolving projectile contacts and the weapon firing system still need integration. The projectile checker emits its generated inputs with `INTGINE_PROJECTILE_INPUTS=1` and its observations with `INTGINE_PROJECTILE_TRACE=1`.
+The gameplay projectile module registers an optional switchable component. It preserves authored direction and step through default initialization, computes the fixed-point step, assigns ownership and collision masks, tests team membership, advances the local transform, and requests retirement through the world coordinator. The world now calls the firing and impact systems. Their combined behavior still requires comparison against the original. The projectile checker emits its generated inputs with `INTGINE_PROJECTILE_INPUTS=1` and its observations with `INTGINE_PROJECTILE_TRACE=1`.
 
 The match parameters checker exercises the 336-byte packed gameplay settings record, format-specific targets, clock overflow, seeded sudden-death modifiers and team-score winners. Its 2,705 cases include bytewise changes to every offset and ties between eligible teams. Run `match_parameters_check.tower` with `INTGINE_SETTINGS_INPUTS=1` for generated inputs or `INTGINE_SETTINGS_TRACE=1` for packed observations. The checked-in checksum covers the complete output from the pinned C# assemblies.
 
@@ -56,13 +181,93 @@ Echo playback maps the current frame into the source round and reads the recorde
 
 A persistent world can set `sim.retire_entity` to release the ECS node, transform and other components owned by each simulation entity. The callback receives the live generation, once per removed leaf, after child retirement and before slot reuse. Use `simulation_destroy` for immediate removal. The regular simulation tick flushes pending removals after the world update, and `simulation_dispose` retires remaining live roots. The coordinator must drain borrowed views and workers before structural removal and keep the hierarchy stable during the callback. The circle world and projectile world register this callback. They own their ECS nodes through `library/intgine/entity_nodes.tower`. A system borrows the value of `simulation_node` until that generation retires. After slot reuse, an old handle returns null and cannot remove its replacement. Worlds with additional row owners release them in the same callback.
 
+Declare a prefab world's copy operations in a `PrefabSchema(World, count)`
+in the order their awake handlers should run. Pass the schema and the map from
+the entity store's clone callback to `clone_prefab_components`. It binds every
+destination identity through the world’s binding callback before the first component runs. `clone_prefab_values`
+copies attached value components into independent ECS rows. Its optional
+callback receives the new row and the complete map for reference remapping
+and awake. Supply a custom copy operation for components that own resources.
+The portal fixture clones a clone and resolves sibling references. The
+metadata fixture checks sparse membership, callback ordering and unaligned references. Awake observes each new row in its owning ECS entity.
+
+When a gameplay world opens, `authored_schema` supplies the same 17 component
+kinds to prefab cloning, entity enablement and animation. The field visitor
+records the offsets of serialized object references, including those inside
+the controller's sudden-death settings. A clone remaps references inside the
+subtree, keeps external references intact, and runs the component's awake
+handler after publishing its enabled state. A controller cloned before startup
+receives its match settings in `intgine_world_start`.
+
+For a host that owns the clock, open a world, set `sim.frame` and
+`sim.inputs`, and call `intgine_world_update(&sim)`. It runs the gameplay
+systems, captures created poses and retires pending entities without
+incrementing the frame. A physics scene can run before match startup with
+no controller. A player still needs the match data used by its systems.
+For a started match, `intgine_world_tick(&sim, &inputs)` supplies the inputs
+and increments the frame after the same update succeeds.
+
+The standalone example first advances a controllerless scene. In a second
+world it creates a disabled prefab and a child, clones both, then toggles
+the clone. Build it after the archive from the repository root.
+
+```sh
+bootstrap/linux-x64/towerc scaffolding/benchmarks/intgine/crude_port/prefab_scene.tower \
+  --cc clang-19 --link build/intgine-standalone/libintgine.a \
+  --link "$(clang-19 -print-file-name=libm.so.6)" -o build/intgine-standalone/prefab-scene
+build/intgine-standalone/prefab-scene
+```
+
+For separately registered, independently copyable components, use
+`include_prefab_value` or `include_prefab_switchable` on `world.prefab_schema`.
+A finish callback receives the complete subtree map and the clone frame.
+Components that own external resources need their own copy and lifetime operations.
+
+A host with multiple simulations can open one store with `intgine_immutable_open` and pass it to each `intgine_world_open_with_assets`. Each world retains the store. A single-world caller can use `intgine_world_open` to create a private store. Matching navigation and animation payloads share bytes within a store. Clip descriptors retain their world-specific ECS bindings. Replacing or closing a world releases its leases. Release the host's own store reference with `intgine_immutable_close`.
+
+## Reading a scheduled frame
+
+Keep the `GameplayNetworkMatch` at a stable address while a tick is pending.
+Import `gameplay.world_network_api` and call
+`network_entity_data(&session, id, &health)` or
+`network_global_data(&session, &state)` from the coordinator. The first read
+joins the pending worker and captures events before reading ECS rows.
+Later reads reuse the completed frame. The destination type selects the
+reader. An expired generation returns false and clears the destination.
+
+Build `scheduled_scene.tower` with the same archive and math library as
+`prefab_scene.tower`. It reads a disabled player prefab after one scheduled
+tick, then reads the match state and hill occupants after another.
+
+## Standalone diagnostics
+
+A native host can install `IntgineLogSink` and `IntgineProfileSink` through `intgine_network_set_log` and `intgine_network_set_profile`. The network match joins any pending tick before replacing its callbacks. A log callback receives a level and borrows the UTF-8 message bytes for the duration of the call. The default console sink writes ordinary messages to stdout and warnings and errors to stderr.
+
+Profiling is optional. Supply begin and end callbacks and leave the clock fields zero to measure in monotonic nanoseconds on Linux. A host clock supplies both `now` and `ticks_per_second`. Profiling callbacks run on the thread that performs the work. Pass a null profile sink to detach it. A recovery worker inherits its borrowed world's profiler, can temporarily override it, and restores it when closed. Keep callback contexts alive until the owner joins the work using them.
+
+### Player profiles and relay rosters
+
+Import `roster_api` and `roster_types` for the standalone player-profile JSON and relay command-line formats. A profile owns its optional UTF-8 name and carries the same `BotSettings` used by a match-start slot. Use `intgine_roster_player_copy` for an independent copy. `intgine_roster_parse` takes either the squads format or the player-profiles format. Duplicate keys update their original slot. Names are URI-escaped in both the JSON and command-line forms. Start owners and output buffers at `default` and call the corresponding clear or dispose function when finished.
+
+### Seq log shipping on Linux x64
+
+Import `seq_api` and `seq_types`. Pass an explicit server URL, API key (empty for anonymous ingestion), positive per-queue capacity and optional problem callback to `intgine_seq_open`. Strings are UTF-8 byte spans. Enqueue copies the message, exception and current properties. A null property value removes the property. Warning and higher levels release held messages during a pause. Optional repeat suppression uses the level and message with ASCII digits omitted.
+
+A dedicated thread sends CLEF batches to the configured server’s `/ingest/clef` endpoint using `/usr/bin/curl`. Credentials and events travel through an anonymous descriptor. `intgine_seq_flush` takes a millisecond timeout and returns whether the queue drained. `intgine_seq_stop` requests cancellation from any thread. After all external callers have returned, `intgine_seq_close` joins the sender and releases its storage.
+
+## Background recovery
+
+`intgine_recovery_input` copies a frame, player lane and input into the worker's queue. Set the target frame, then call `intgine_recovery_start`. Input producers can continue to enqueue while the worker runs. The coordinator polls `intgine_recovery_progress`, joins with `intgine_recovery_complete` and may start it again after more inputs arrive. Closing cancels the worker and joins it before releasing storage.
+
+`intgine_recovery_open_world` takes an exclusive borrow of a started, frame-zero network world for forward catch-up on complete human authority. `intgine_recovery_open_guest` takes the native opcode module for the matching level. The stock entry accepts the tagged recovery header followed by eight player lanes and their authority mask per frame. Correcting either an input value or its authority edits the accepted stdin of the same guest. `intgine_recovery_writes` visits its accepted effects after the worker finishes. `recovery_native_opcodes` binds to Tower's native recorder, splice, accept and effect APIs. The full instrumented stock-world module compiles and links with the Linux recording host. Tick-by-tick execution and corrections across worker boundaries still need verification.
+
 ## Engine parity audit
 
 The reference revision is pinned above. The archived live-match comparison ran two 2,400-tick games with C# coordinating the match and consuming collision results from Tower. A fresh match in which Tower drives each tick still needs an oracle for states, ordered events, poses, and contacts. The standalone spring DLL and its Unity-style import tests exercise their own ABI.
 
 | Area | Running today | Remaining comparison |
 | --- | --- | --- |
-| Simulation | Generic Tower tick, match/gameplay systems and binary observations for individual modules | Compose the persistent gameplay schedule, native match ABI and recorded-input comparison. |
+| Simulation | Generic Tower tick, match/gameplay systems and binary observations for individual modules | Finish the remaining game rules, expose the native match ABI and compare full recorded games. |
 | Entities | Stable generations, prefab mappings, hierarchy, registered ECS rows, enabled ordering and leaf retirement | Migrate remaining hand-maintained component stores, then measure dynamic world growth under a real match. |
 | Physics | Fixed-point collision, ordered sweeps and contact publication run in Tower. Disjoint workers sort collider groups in the persistent collision test and the ECS circle path. | Compare the threaded full-match schedule with C# on recorded input. |
 | Prediction | Temporal input repair and event delivery run in dedicated fixtures | Repair a persistent match through instrumented operations and check the corrected effects. |
@@ -111,6 +316,8 @@ Compile `circle_worker_workload.tower` for a 1,024-mover and 1,024-obstacle ECS
 sort workload. Run it once with `INTGINE_CIRCLE_SERIAL=1` and once without
 that variable. Both runs must print the same digest. The elapsed value covers
 64 collision ticks after two warmups and includes the coordinator join.
+
+The standalone bot input stage uses the movement worker pool. The coordinator resolves targets, paths and aim against the current ECS world. Each worker advances one bot’s movement axes, aim axes and shooting button with that bot’s own random state. The coordinator joins the workers and writes the resulting seven-byte inputs in ECS query order before the match records the frame. Single-lane worlds run the same control function on the coordinator.
 
 ## Generic ECS worker batches
 
@@ -193,3 +400,12 @@ sequences remain lazy. Prefab cloning assigns every destination identity in
 parent-first order and completes the hierarchy before invoking the component
 callback. `entity_store_check.tower` checks this ordering by cloning again
 inside the callback and verifying both mappings.
+
+In a standalone match, each local pose lives on its entity as an ordered ECS
+component. Physics, threaded player movement, hierarchy operations and animation
+use that same row. The prefab schema copies the local pose to the newly bound
+entity and sets its enabled state from the destination hierarchy. A source without a transform produces no transform
+row. `match_place_player_at_spawn` applies the selected map point's world pose
+to an existing player. A missing point places the player at the origin and
+returns `SpawnLookup.Missing`. Invalid map ownership returns
+`SpawnLookup.Invalid` before writing the player pose.

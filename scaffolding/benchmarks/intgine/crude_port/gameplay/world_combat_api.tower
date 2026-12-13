@@ -1,0 +1,8 @@
+import tower;
+import world_types;
+import match_session;
+import player_motion_stage;
+import .simulation;
+
+extern fn intgine_combat_fire_player(sim: Simulation(GameplayWorld)*, row: PlayerMotionRow*): bool;
+extern fn intgine_combat_impacts(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool;

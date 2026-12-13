@@ -1,0 +1,42 @@
+import tower;
+import .event_abi;
+import .event_dispatch;
+import .event_store;
+
+import world_event_types;
+
+export fn intgine_events_open(reader: GameplayEventReader*): void { event_dispatch_init(&reader.dispatch); }
+export fn intgine_events_close(reader: GameplayEventReader*): void { event_dispatch_dispose(&reader.dispatch); }
+
+export fn intgine_events_capture(reader: GameplayEventReader*, store: CrudeEventStore*, frame: i32): bool {
+    if reader == null || store == null || !store.initialized || frame < 0 { return false; }
+    var through = store.count;
+    var event: CrudeEvent;
+    while through > 0 {
+        if !crude_event_store_try_get(store, through - 1, &event) { return false; }
+        if event.frame <= frame { break; }
+        --through;
+    }
+    var first = through;
+    while first > 0 {
+        if !crude_event_store_try_get(store, first - 1, &event) { return false; }
+        if event.frame != frame { break; }
+        --first;
+    }
+    event_dispatch_begin(&reader.dispatch, frame);
+    for (var i = first; i < through; ++i) {
+        if !crude_event_store_try_get(store, i, &event) { return false; }
+        event_dispatch_add(&reader.dispatch, event);
+    }
+    return true;
+}
+
+fn deliver_gameplay_wire(sink: GameplayEventSink*, event: CrudeEvent): void {
+    var wire = event_wire(&event);
+    sink.receive(sink.context, &wire);
+}
+export fn intgine_events_deliver(reader: GameplayEventReader*, through: i32, sink: GameplayEventSink*): bool {
+    if reader == null || sink == null || sink.receive == null || through > reader.dispatch.latest_frame { return false; }
+    event_dispatch(&reader.dispatch, through, sink, deliver_gameplay_wire);
+    return true;
+}

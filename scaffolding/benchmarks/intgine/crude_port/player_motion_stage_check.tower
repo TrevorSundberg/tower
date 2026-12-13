@@ -1,0 +1,81 @@
+import tower;
+import circle_scene_fixture;
+import gameplay.map_components;
+import gameplay.match_clock;
+import gameplay.match_session;
+import gameplay.player;
+import gameplay.player_flag;
+import gameplay.player_motion;
+import gameplay.player_motion_stage;
+import simulation;
+import switchable_components;
+import transform_store;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+import ...host.work_dispatch;
+import ...host.work_linux;
+
+// Exercise empty, single-row and uneven partitions, including recycled
+// positions in the ECS enabled prefix. Use the individual player operation
+// to compute the expected transform for each entity before running the stage.
+fn check_motion_partitions(): void {
+    var scene: CircleScene = default;
+    open_scene(&scene, 16);
+    var sim = &scene.sim;
+    var world = &sim.world;
+    var players = register_players(scene.store);
+    var owners = register_map_owners(scene.store);
+    var matches = register_matches(scene.store);
+    var controller = add_member(&scene, default);
+    add_switchable(controller.node, matches, default, true).phase = MatchPhase.InRound;
+    var history: MatchHistory = default;
+    var members: Member[7];
+    for (var i: usize = 0; i < countof(members); ++i) {
+        members[i] = add_member(&scene, default);
+        var player = add_player(members[i].node, players, default, false);
+        player.sprint_speed = fixed_q32_from_int(convert(i32, i + 1));
+        add_switchable(members[i].node, owners, default, true).player_index = convert(i16, i);
+        sim.inputs.values[i].horizontal = convert(u8, 90 + i);
+    }
+    var workers: PlayerMotionWorkers = default;
+    if !open_player_motion_workers(&workers, 4) || !workers.pool.threaded { trap("motion workers unavailable", 1); }
+    var masks: u32[6] = {0, 127, 1, 85, 126, 65};
+    for (var tick: usize = 0; tick < countof(masks); ++tick) {
+        sim.frame = convert(i32, tick);
+        if !record_match_inputs(sim, matches, &history) { trap("missing motion input", 1); }
+        var serial_poses: CrudeTransform[7];
+        var count: usize = 0;
+        for (var i: usize = 0; i < countof(members); ++i) {
+            var member = members[i];
+            var enabled = (masks[tick] & (convert(u32, 1) << convert(u32, i))) != 0;
+            if !set_component_enabled(member.node, players, enabled) { trap("player membership change failed", 1); }
+            var before = crude_transform_store_get_local(&world.transforms, member.id);
+            serial_poses[i] = before;
+            if enabled {
+                ++count;
+                var control: PlayerControlFrame;
+                if !try_move_match_player_frame(sim, matches, &history, &world.transforms, member.id,
+                    attached_component(member.node, players), convert(i32, i), &control.aim, &control.frame) { trap("serial motion failed", 1); }
+                serial_poses[i] = crude_transform_store_get_local(&world.transforms, member.id);
+                crude_transform_store_set_local(&world.transforms, member.id, before);
+            }
+        }
+        var rows: PlayerMotionRow[7];
+        var updated: usize;
+        if !try_update_player_motion(sim, matches, &history, &world.transforms, &world.nodes, players, owners,
+            &workers, &rows[0], countof(rows), &updated) || updated != count { trap("incorrect movement roster", 1); }
+        for (var i: usize = 0; i < countof(members); ++i) {
+            var actual = crude_transform_store_get_local(&world.transforms, members[i].id);
+            if actual.position.x.raw != serial_poses[i].position.x.raw || actual.position.y.raw != serial_poses[i].position.y.raw ||
+                actual.rotation.raw != serial_poses[i].rotation.raw { trap("motion partition changed an entity differently", 1); }
+        }
+    }
+    close_player_motion_workers(&workers);
+    retire_simulation_entities(sim);
+    close_match_history(&history);
+    release_switchable(&matches); release_switchable(&owners); release_switchable(&players);
+    close_scene(&scene);
+}
+
+check_motion_partitions();
+print(1);

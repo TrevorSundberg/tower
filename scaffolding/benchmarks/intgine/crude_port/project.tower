@@ -1,0 +1,275 @@
+import tower;
+import ...tools.tool_process_linux;
+import ...tools.tool_capture_linux;
+import ...tools.tool_files_posix;
+import ...tools.tool_files_linux;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...host.memory;
+
+extern fn getenv(key: u8*): u8*;
+extern fn exit(status: i32): void;
+extern fn rename(previous: u8*, next: u8*): i32;
+extern fn creat(path: u8*, mode: u32): i32;
+
+struct PortUnit { source: u8*; object_name: u8*; exports: u8*; }
+fn command(args: u8**): bool {
+    var result = tool_process(args[0], args);
+    if tool_process_status(result) == 0 { return true; }
+    for (var i: usize = 0; args[i] != null; ++i) { write(2, args[i], strlen(args[i])); write(2, " ", 1); }
+    write(2, "\n", 1);
+    return false;
+}
+
+struct LinkedProgram { entry: u8*; stage_name: u8*; suffix: u8*; retain: u8*; pending: ByteBuffer; destination: ByteBuffer; }
+
+fn compile_linked_modules(compiler: u8*, cc: u8*, target: u8*, stage: u8*,
+    units: PortUnit*, count: usize, objects: ByteBuffer*, programs: LinkedProgram*, program_count: usize): bool {
+    var nm = getenv("LLVM_NM") ?? "/usr/bin/llvm-nm-19";
+    var opt = getenv("LLVM_OPT") ?? "/usr/bin/opt-19";
+    var linker = getenv("LLVM_LINK") ?? "/usr/bin/llvm-link-19";
+    var ir: ByteBuffer = default;
+    var exports: ByteBuffer = default;
+    var option: ByteBuffer = default;
+    var library: ByteBuffer = default;
+    defer {
+        if ir.data != null { remove(ir.data); }
+        if exports.data != null { remove(exports.data); }
+        if library.data != null { remove(library.data); }
+        bytes_dispose(&ir); bytes_dispose(&exports); bytes_dispose(&option); bytes_dispose(&library);
+    }
+    if !tool_join(&ir, stage, "unit.ll") || !tool_join(&exports, stage, "unit.exports") || !tool_join(&library, stage, "members.bc") { return false; }
+    var prefix = "-internalize-public-api-file=";
+    if !bytes_append(&option, prefix, strlen(prefix)) || !bytes_append(&option, exports.data, strlen(exports.data) + 1) { return false; }
+    var modules = alloc(ByteBuffer, count);
+    if modules == null { return false; }
+    fill(bits(u8*, modules), 0, sizeof(ByteBuffer) * count);
+    var named: usize = 0;
+    defer {
+        for (var i: usize = 0; i < count; ++i) {
+            if i < named { remove(modules[i].data); }
+            bytes_dispose(&modules[i]);
+        }
+        free(modules);
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        if !bytes_append(&modules[i], objects[i].data, strlen(objects[i].data)) || !bytes_append(&modules[i], ".bc", 4) { return false; }
+        ++named;
+        var fd = creat(exports.data, 384);
+        if fd < 0 { return false; }
+        var names: u8*[6] = {nm, "--extern-only", "--defined-only", "--just-symbol-name", objects[i].data, null};
+        var symbols = tool_process_output(nm, &names[0], fd);
+        if close(fd) != 0 || tool_process_status(symbols) != 0 { return false; }
+        var compile: u8*[12] = {compiler, units[i].source, "--library", "--emit", "llvm", "--target", target, "--cc", cc, "-o", ir.data, null};
+        if !command(&compile[0]) { return false; }
+        var scope: u8*[7] = {opt, "-passes=internalize,globaldce", option.data, ir.data, "-o", modules[i].data, null};
+        if !command(&scope[0]) { return false; }
+    }
+    var combine = alloc(u8*, count + 4);
+    if combine == null { return false; }
+    defer free(combine);
+    combine[0] = linker;
+    for (var i: usize = 0; i < count; ++i) { combine[i + 1] = modules[i].data; }
+    combine[count + 1] = "-o";
+    combine[count + 2] = library.data;
+    combine[count + 3] = null;
+    if !command(combine) { return false; }
+    for (var i: usize = 0; i < program_count; ++i) {
+        var root: u8*[11] = {compiler, programs[i].entry, "--emit", "llvm", "--target", target, "--cc", cc, "-o", ir.data, null};
+        var result = programs[i].pending.data;
+        var link: u8*[7] = {linker, "--only-needed", ir.data, library.data, "-o", result, null};
+        var verify: u8*[5] = {opt, "-passes=verify", "-disable-output", result, null};
+        if !command(&root[0]) || !command(&link[0]) { return false; }
+        if programs[i].retain != null {
+            // Keep the program and its linked ECS worker as recording roots.
+            var scope: u8*[7] = {opt, programs[i].retain, "-passes=internalize,globaldce", result, "-o", ir.data, null};
+            if !command(&scope[0]) || rename(ir.data, result) != 0 { return false; }
+        }
+        if !command(&verify[0]) { return false; }
+    }
+    return true;
+}
+
+fn compile_port_source(compiler: u8*, cc: u8*, target: u8*, source: u8*, object: u8*): bool {
+    var args: u8*[12] = {compiler, source, "--library", "--emit", "object", "--target", target,
+        "--cc", cc, "-o", object, null};
+    return command(&args[0]);
+}
+
+// These modules provide ordinary Tower imports. Compiling them also emits
+// their dependencies' exports, which have separate owners in the native ABI.
+fn compile_source_modules(compiler: u8*, cc: u8*, target: u8*, stage: u8*): bool {
+    var sources: u8*[19] = {
+        "scaffolding/library/intgine/fixed_array.tower",
+        "scaffolding/library/intgine/navigation_baker_compat.tower",
+        "scaffolding/library/intgine/constants.tower",
+        "scaffolding/library/intgine/dynamic_array.tower",
+        "scaffolding/library/intgine/core_compat.tower",
+        "scaffolding/library/intgine/animation_compat.tower",
+        "scaffolding/library/intgine/events_compat.tower",
+        "scaffolding/library/intgine/bot_input_compat.tower",
+        "scaffolding/library/intgine/selection_compat.tower",
+        "scaffolding/library/intgine/serializer_compat.tower",
+        "scaffolding/library/intgine/navigation_compat.tower",
+        "scaffolding/library/intgine/mode_compat.tower",
+        "scaffolding/library/intgine/standalone_surface_compat.tower",
+        "scaffolding/library/intgine/entity_json_surface.tower",
+        "scaffolding/library/intgine/external_timeline_compat.tower",
+        "scaffolding/library/intgine/customizations_compat.tower",
+        "scaffolding/library/intgine/inputs_compat.tower",
+        "scaffolding/library/intgine/protocols_compat.tower",
+        "scaffolding/library/intgine/native_metadata_compat.tower"
+    };
+    var object: ByteBuffer = default;
+    defer bytes_dispose(&object);
+    if !tool_join(&object, stage, "import.o") { return false; }
+    defer remove(object.data);
+    for (var i: usize = 0; i < countof(sources); ++i) {
+        if !compile_port_source(compiler, cc, target, sources[i], object.data) { return false; }
+    }
+    return true;
+}
+
+fn build_standalone(): bool {
+    var compiler = getenv("TOWERC") ?? "bootstrap/linux-x64/towerc";
+    var objcopy = getenv("LLVM_OBJCOPY") ?? "/usr/bin/llvm-objcopy-19";
+    var output = getenv("INTGINE_OUTPUT") ?? "build/intgine-standalone/intgine";
+    var cc = getenv("CC") ?? "clang-19";
+    var ar = getenv("ARCHIVER") ?? "/usr/bin/llvm-ar-19";
+    var sibling: ByteBuffer = default;
+    defer bytes_dispose(&sibling);
+    var basename: usize = 0;
+    for (var i: usize = 0; output[i] != 0; ++i) { if output[i] == 47 { basename = i + 1; } }
+    if !bytes_append(&sibling, output, basename) || !bytes_append(&sibling, "libintgine.a", strlen("libintgine.a") + 1) { return false; }
+    var library = sibling.data;
+    if output[basename] == 0 || strcmp(output + basename, "libintgine.a") == 0 { return false; }
+    var target = "x86_64-pc-linux-gnu";
+    var math_library: ByteBuffer = default;
+    defer bytes_dispose(&math_library);
+    // Tower's ELF linker consumes the target shared object directly.
+    var locate_math: u8*[6] = {"/usr/bin/env", cc, "-target", target, "-print-file-name=libm.so.6", null};
+    if tool_capture(locate_math[0], &locate_math[0], 65536, &math_library) != 0 { return false; }
+    while math_library.length > 0 && (math_library.data[math_library.length - 1] == 10 || math_library.data[math_library.length - 1] == 13) {
+        --math_library.length;
+    }
+    if math_library.length == 0 || !bytes_push(&math_library, 0) || tool_file_kind(math_library.data, true) != ToolFileKind.Regular { return false; }
+    var stage: ByteBuffer = default;
+    defer bytes_dispose(&stage);
+    if !tool_output_parents(output) || (tool_file_kind(library, false) != ToolFileKind.Missing && !tool_output_distinct(library, output)) ||
+        !bytes_append(&stage, library, strlen(library)) || !bytes_append(&stage, ".build-XXXXXX", strlen(".build-XXXXXX") + 1) ||
+        mkdtemp(stage.data) == null { return false; }
+    defer rmdir(stage.data);
+    if !compile_source_modules(compiler, cc, target, stage.data) { return false; }
+    var units: PortUnit[24] = {
+        {source: "scaffolding/library/entities.tower", object_name: "entities.o", exports: null},
+        {source: "scaffolding/benchmarks/intgine/crude_port/match_replay.tower", object_name: "match_replay.o", exports: "--keep-global-symbol=intgine_replay_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/roster_protocol.tower", object_name: "roster_protocol.o", exports: "--keep-global-symbol=intgine_roster_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/seq_shipper.tower", object_name: "seq_shipper.o",
+            exports: "--keep-global-symbol=intgine_seq_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/immutable_asset.tower", object_name: "immutable.o",
+            exports: "--keep-global-symbol=intgine_immutable_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/support.tower", object_name: "support.o",
+            exports: "--keep-global-symbol=intgine_*_v1"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_events.tower", object_name: "events.o",
+            exports: "--keep-global-symbol=intgine_events_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_network.tower", object_name: "network.o",
+            exports: "--keep-global-symbol=intgine_network_*"},
+        {source: "scaffolding/library/intgine/navigation_scene_bake.tower", object_name: "navigation.o",
+            exports: "--keep-global-symbol=intgine_navigation_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_navigation.tower", object_name: "world_navigation.o",
+            exports: "--keep-global-symbol=intgine_world_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_physics.tower", object_name: "physics.o",
+            exports: "--keep-global-symbol=intgine_physics_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_animation.tower", object_name: "animation.o",
+            exports: "--keep-global-symbol=intgine_animation_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_combat.tower", object_name: "combat.o",
+            exports: "--keep-global-symbol=intgine_combat_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_bots.tower", object_name: "bots.o",
+            exports: "--keep-global-symbol=intgine_bots_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_roster.tower", object_name: "roster.o",
+            exports: "--keep-global-symbol=intgine_gameplay_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_assets.tower", object_name: "assets.o",
+            exports: "--keep-global-symbol=intgine_assets_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_reflection.tower", object_name: "reflection.o",
+            exports: "--keep-global-symbol=intgine_reflection_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_presentation.tower", object_name: "presentation.o",
+            exports: "--keep-global-symbol=intgine_present_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world_playback.tower", object_name: "playback.o",
+            exports: "--keep-global-symbol=intgine_playback_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/live_runtime.tower", object_name: "live_runtime.o", exports: "--keep-global-symbol=intgine_runtime_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/recovery.tower", object_name: "recovery.o",
+            exports: "--keep-global-symbol=intgine_recovery_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/runtime_input_stream.tower", object_name: "input_stream.o",
+            exports: "--keep-global-symbol=intgine_input_*"},
+        {source: "scaffolding/benchmarks/intgine/crude_port/gameplay/world.tower", object_name: "world.o",
+            exports: "--keep-global-symbol=intgine_world_*"},
+        {source: "scaffolding/library/intgine/math/fixed64_compat.tower", object_name: "fixed64_compat.o",
+            exports: "--keep-global-symbol=intgine_fixed64_*"}
+    };
+    var objects: ByteBuffer[countof(units)] = default;
+    defer {
+        for (var i: usize = 0; i < countof(objects); ++i) {
+            if objects[i].data != null { remove(objects[i].data); }
+            bytes_dispose(&objects[i]);
+        }
+    }
+    for (var i: usize = 0; i < countof(units); ++i) {
+        if !tool_join(&objects[i], stage.data, units[i].object_name) { return false; }
+        if !compile_port_source(compiler, cc, target, units[i].source, objects[i].data) { return false; }
+        if units[i].exports != null {
+            var scope: u8*[5] = {objcopy, "--wildcard", units[i].exports, objects[i].data, null};
+            if !command(&scope[0]) { return false; }
+        }
+    }
+    var archive: ByteBuffer = default;
+    defer bytes_dispose(&archive);
+    if !tool_join(&archive, stage.data, "libintgine.a") { return false; }
+    defer remove(archive.data);
+    var members: u8*[countof(units) + 4] = default;
+    members[0] = ar;
+    members[1] = "rcsD";
+    members[2] = archive.data;
+    for (var i: usize = 0; i < countof(objects); ++i) { members[3 + i] = objects[i].data; }
+    if !command(&members[0]) { return false; }
+    var entry = "scaffolding/benchmarks/intgine/crude_port/main.tower";
+    var link: u8*[13] = {compiler, entry, "--target", target,
+        "--cc", cc, "-o", output, "--link", archive.data, "--link", math_library.data, null};
+    var bitcode = getenv("INTGINE_EMIT_BITCODE");
+    var programs: LinkedProgram[2] = {
+        {entry: entry, stage_name: "program.bc", suffix: ".bc", ..default},
+        {entry: "scaffolding/benchmarks/intgine/crude_port/recovery_main.tower", stage_name: "recovery.bc", suffix: "-recovery.bc",
+            retain: "-internalize-public-api-list=tower_main,work_thread_entry", ..default}
+    };
+    defer {
+        foreach (var &program in &programs) {
+            if program.pending.data != null { remove(program.pending.data); }
+            bytes_dispose(&program.pending); bytes_dispose(&program.destination);
+        }
+    }
+    if bitcode != null && strcmp(bitcode, "1") == 0 {
+        foreach (var &program in &programs) {
+            if !tool_join(&program.pending, stage.data, program.stage_name) ||
+                !bytes_append(&program.destination, output, strlen(output)) ||
+                !bytes_append(&program.destination, program.suffix, strlen(program.suffix) + 1) { return false; }
+        }
+        if !compile_linked_modules(compiler, cc, target, stage.data, &units[0], countof(units), &objects[0], &programs[0], countof(programs)) { return false; }
+    }
+    var replay_output: ByteBuffer = default;
+    var replay_stage: ByteBuffer = default;
+    defer {
+        if replay_stage.data != null { remove(replay_stage.data); }
+        bytes_dispose(&replay_stage); bytes_dispose(&replay_output);
+    }
+    if !bytes_append(&replay_output, output, strlen(output)) || !bytes_append(&replay_output, "-replay", 8) ||
+        !tool_join(&replay_stage, stage.data, "replay") { return false; }
+    var replay: u8*[13] = {compiler, "scaffolding/benchmarks/intgine/crude_port/replay_main.tower", "--target", target,
+        "--cc", cc, "-o", replay_stage.data, "--link", archive.data, "--link", math_library.data, null};
+    if !command(&replay[0]) || !command(&link[0]) || rename(archive.data, library) != 0 ||
+        rename(replay_stage.data, replay_output.data) != 0 { return false; }
+    foreach (var &program in &programs) {
+        if program.pending.data != null && rename(program.pending.data, program.destination.data) != 0 { return false; }
+    }
+    return true;
+}
+
+if !build_standalone() { exit(1); }

@@ -1,0 +1,314 @@
+import tower;
+import debug_components;
+import .debug_draw;
+import .event_payload;
+import .event_store;
+import .event_abi;
+import picked_up_data;
+import presentation_types;
+import presentation_history;
+import match_clock;
+import match_parameters;
+import match_session;
+import match_roster;
+import team_scores;
+import ghost_state;
+import map_components;
+import projectile;
+import player;
+import moving_platform;
+import world_types;
+import .abstractions;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import .fixed_trig;
+import ..fixed_point.fixed_vec2;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.float_input;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.simulation_entities;
+import ....library.entity_types;
+
+fn presentation_slot(sim: Simulation(GameplayWorld)*, slot: i32): bool {
+    return sim != null && sim.world.store != null && slot >= 0 && convert(usize, slot) < sim.entities.capacity;
+}
+fn live_presentation_id(sim: Simulation(GameplayWorld)*, slot: i32, out: CrudeEntityHandle*): bool {
+    if !presentation_slot(sim, slot) || !sim.entities.alive[slot] { return false; }
+    *out = {index: convert(usize, slot), generation: sim.entities.generations[slot]};
+    return true;
+}
+fn entity_data_node(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32): Entity* {
+    var id: CrudeEntityHandle;
+    if !live_presentation_id(sim, slot, &id) || id.generation != generation { return null; }
+    return simulation_node(&sim.world.nodes, id);
+}
+export fn intgine_present_draw_entity(sim: Simulation(GameplayWorld)*, slot: i32, sink: DebugDraw(void)*): bool {
+    var id: CrudeEntityHandle;
+    if sink == null || sink.line == null || sink.circle == null || sink.rectangle == null ||
+        !live_presentation_id(sim, slot, &id) { return false; }
+    return gameplay_draw_entity(sim, id, simulation_node(&sim.world.nodes, id), sink);
+}
+export fn intgine_present_health(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32, out: HealthData*): bool {
+    if out == null { return false; }
+    *out = default;
+    var node = entity_data_node(sim, slot, generation);
+    if node == null { return false; }
+    var state = attached_component(node, sim.world.contacts.pickups.health.health);
+    if state == null { return false; }
+    *out = {current: convert(i32, state.current), maximum: convert(i32, state.maximum)};
+    return true;
+}
+export fn intgine_present_ammo(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32, out: AmmoData*): bool {
+    if out == null { return false; }
+    *out = default;
+    var node = entity_data_node(sim, slot, generation);
+    if node == null { return false; }
+    var character = attached_component(node, sim.world.players);
+    if character == null { return false; }
+    out.remaining = character.remaining_ammo;
+    return true;
+}
+export fn intgine_present_weapon(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32, out: WeaponData*): bool {
+    if out == null { return false; }
+    *out = default;
+    var node = entity_data_node(sim, slot, generation);
+    if node == null { return false; }
+    var character = attached_component(node, sim.world.players);
+    if character == null { return false; }
+    var weapon = character.current_weapon.entity_index;
+    var identity = crude_entity_id(-1, -1);
+    if weapon != -1 {
+        if weapon < 0 || convert(usize, weapon) >= sim.entities.capacity { return false; }
+        identity = crude_entity_id(weapon, sim.entities.generations[weapon]);
+    }
+    *out = event_weapon_record(identity);
+    return true;
+}
+export fn intgine_present_pickups(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32, out: PickedUpData*): bool {
+    if out == null { return false; }
+    *out = default;
+    if !presentation_slot(sim, slot) { return false; }
+    var id: CrudeEntityHandle = {index: convert(usize, slot), generation: generation};
+    return try_read_player_pickups(&sim.entities, id, sim.world.players, &sim.world.nodes, simulation_node, out);
+}
+export fn intgine_present_event(sim: Simulation(GameplayWorld)*, index: i32, out: EventWire*): bool {
+    if out == null { return false; }
+    *out = default;
+    if sim == null || index < 0 || !sim.events.initialized { return false; }
+    var event: CrudeEvent;
+    if !crude_event_store_try_get(&sim.events, convert(usize, index), &event) { return false; }
+    *out = event_wire(&event);
+    return true;
+}
+// Read the current state when an observer prepares a delivery. The event retained
+// for prediction resolution keeps its original payload and source identity.
+export fn intgine_present_prepare_event(sim: Simulation(GameplayWorld)*, wire: EventWire*): bool {
+    if wire == null { return false; }
+    var event: CrudeEvent = default;
+    copy(bits(u8*, &event.kind), &wire.kind[0], sizeof(event.kind));
+    if event.kind != EventKind.HealthUpdated && event.kind != EventKind.MaxHealthUpdated &&
+        event.kind != EventKind.AmmoUpdated && event.kind != EventKind.PickupWeapon { return true; }
+    var slot: i16;
+    var generation: i32;
+    var spawn: CrudeEntitySpawnId;
+    copy(bits(u8*, &slot), &wire.source.index[0], sizeof(slot));
+    copy(bits(u8*, &generation), &wire.source.generation[0], sizeof(generation));
+    copy(bits(u8*, &spawn), bits(u8*, &wire.source_spawn), sizeof(spawn));
+    if !presentation_slot(sim, slot) || (crude_spawn_id_valid(spawn) && !crude_spawn_id_equals(spawn, sim.entities.spawn_ids[slot])) {
+        return false;
+    }
+    if event.kind == EventKind.PickupWeapon {
+        var weapon: WeaponData;
+        if !intgine_present_weapon(sim, slot, generation, &weapon) { return false; }
+        event_set_data(&event, weapon);
+    } else if event.kind == EventKind.AmmoUpdated {
+        var ammo: AmmoData;
+        if !intgine_present_ammo(sim, slot, generation, &ammo) { return false; }
+        event_set_data(&event, ammo);
+    } else {
+        var health: HealthData;
+        if !intgine_present_health(sim, slot, generation, &health) { return false; }
+        event_set_data(&event, health);
+    }
+    wire.payload = event.payload;
+    return true;
+}
+
+fn present_scalar(value: FixedQ32): f32 {
+    var unit: f32 = 4294967296.0;
+    return convert(f32, value.raw) / unit;
+}
+fn present_transform(pose: CrudeTransform): PresentationTransform {
+    var degrees = fixed_q32_multiply(pose.rotation, {raw: 246083499208});
+    return {x: present_scalar(pose.position.x), z: present_scalar(pose.position.y), rotation_y_degrees: present_scalar(degrees)};
+}
+fn simulation_transform(pose: PresentationTransform*): CrudeTransform {
+    // The native bridge receives degrees and performs its scale in binary32.
+    var pi: f32 = 3.141592653589793;
+    var degrees: f32 = 180.0;
+    var radians = pose.rotation_y_degrees * (pi / degrees);
+    return {position: {x: fixed_q32_from_input_float(pose.x), y: fixed_q32_from_input_float(pose.z)},
+        rotation: fixed_q32_from_input_float(radians)};
+}
+fn read_public_pose(sim: Simulation(GameplayWorld)*, slot: i32, local: bool, out: PresentationTransform*): bool {
+    var id: CrudeEntityHandle;
+    if out == null { return false; }
+    *out = default;
+    if !live_presentation_id(sim, slot, &id) || !crude_transform_store_has(&sim.world.transforms, id) { return false; }
+    var pose = local ? crude_transform_store_get_local(&sim.world.transforms, id) :
+        crude_transform_store_world(&sim.world.transforms, &sim.entities, id);
+    *out = present_transform(pose);
+    return true;
+}
+export fn intgine_present_transform(sim: Simulation(GameplayWorld)*, slot: i32, out: PresentationTransform*): bool {
+    return read_public_pose(sim, slot, false, out);
+}
+export fn intgine_present_local_transform(sim: Simulation(GameplayWorld)*, slot: i32, out: PresentationTransform*): bool {
+    return read_public_pose(sim, slot, true, out);
+}
+fn write_public_pose(sim: Simulation(GameplayWorld)*, slot: i32, local: bool, src: PresentationTransform*): bool {
+    var id: CrudeEntityHandle;
+    if src == null || !live_presentation_id(sim, slot, &id) || sim.world.store.views != 0 ||
+        !crude_transform_store_has(&sim.world.transforms, id) { return false; }
+    var value = simulation_transform(src);
+    if local { crude_transform_store_set_local(&sim.world.transforms, id, value); }
+    else { crude_transform_store_set_world(&sim.world.transforms, &sim.entities, id, value); }
+    return true;
+}
+export fn intgine_present_set_transform(sim: Simulation(GameplayWorld)*, slot: i32, src: PresentationTransform*): bool {
+    return write_public_pose(sim, slot, false, src);
+}
+export fn intgine_present_set_local_transform(sim: Simulation(GameplayWorld)*, slot: i32, src: PresentationTransform*): bool {
+    return write_public_pose(sim, slot, true, src);
+}
+
+fn read_direct_owner(sim: Simulation(GameplayWorld)*, node: Entity*, state: PresentedEntity*): void {
+    var owner = attached_component(node, sim.world.contacts.pickups.owners);
+    if owner != null {
+        if state.player == -1 { state.player = convert(i32, owner.player_index); }
+        if state.team == -1 { state.team = convert(i32, owner.team_index); }
+    }
+    var projectile = attached_component(node, sim.world.projectiles);
+    if projectile != null {
+        if state.player == -1 { state.player = convert(i32, projectile.source_player); }
+        if state.team == -1 && projectile.source_player >= 0 { state.team = roster_player_team(&sim.start, convert(i32, projectile.source_player)); }
+    }
+}
+export fn intgine_present_entity(sim: Simulation(GameplayWorld)*, slot: i32, out: PresentedEntity*): bool {
+    if out == null { return false; }
+    *out = default;
+    var id: CrudeEntityHandle;
+    if !live_presentation_id(sim, slot, &id) { return false; }
+    var world = &sim.world;
+    var node = simulation_node(&world.nodes, id);
+    *out = {slot: slot, generation: id.generation, clone_root: sim.entities.clone_roots[slot],
+        source: sim.entities.sources[slot], parent: sim.entities.parents[slot], player: -1, team: -1,
+        source_round: -1, alive: true, enabled: sim.entities.enabled[slot],
+        ghost: entity_is_ghost(node, world.contacts.pickups.ghosts), spawn: sim.entities.spawn_ids[slot], ..default};
+    read_direct_owner(sim, node, out);
+    if out.ghost && (out.player < 0 || out.team < 0) {
+        var parent = out.parent;
+        while parent >= 0 && (out.player < 0 || out.team < 0) {
+            var ancestor: CrudeEntityHandle;
+            if !live_presentation_id(sim, parent, &ancestor) { break; }
+            read_direct_owner(sim, simulation_node(&world.nodes, ancestor), out);
+            parent = sim.entities.parents[parent];
+        }
+        if out.team == -1 && out.player >= 0 { out.team = roster_player_team(&sim.start, out.player); }
+    }
+    out.source_player = sim.started ? roster_source_player(&sim.start, out.player) : out.player;
+    var character = enabled_component(node, world.players);
+    if character != null { out.source_round = convert(i32, character.echo_source_round); }
+    return true;
+}
+fn destroyed_entity(record: DestroyedPose*, out: PresentedEntity*): bool {
+    if out == null { return false; }
+    *out = default;
+    if record == null || record.clone_root == -1 || record.source == -1 { return false; }
+    *out = {slot: convert(i32, record.id.index), generation: record.id.generation, clone_root: record.clone_root,
+        source: record.source, parent: record.parent, player: -1, source_player: -1, team: -1, source_round: -1,
+        spawn: record.spawn, ..default};
+    return true;
+}
+export fn intgine_present_destroyed(sim: Simulation(GameplayWorld)*, slot: i32, out: PresentedEntity*): bool {
+    var record: DestroyedPose* = null;
+    if presentation_slot(sim, slot) { record = find_destroyed_pose(&sim.world.presentation, convert(usize, slot)); }
+    return destroyed_entity(record, out);
+}
+export fn intgine_present_destroyed_at(sim: Simulation(GameplayWorld)*, position: i32, out: PresentedEntity*): bool {
+    var record: DestroyedPose* = null;
+    if sim != null && position >= 0 && convert(usize, position) < sim.world.presentation.destroyed.length {
+        record = &sim.world.presentation.destroyed.data[position];
+    }
+    return destroyed_entity(record, out);
+}
+
+export fn intgine_present_entity_pose(sim: Simulation(GameplayWorld)*, slot: i32, generation: i32, out: PresentationState*): bool {
+    if out == null { return false; }
+    *out = default;
+    if !presentation_slot(sim, slot) { return false; }
+    var world = &sim.world;
+    var id: CrudeEntityHandle;
+    if !live_presentation_id(sim, slot, &id) {
+        var old = find_destroyed_pose(&world.presentation, convert(usize, slot));
+        if old == null || old.id.generation != generation { return false; }
+        out.destroyed = present_transform(old.pose);
+        out.destroyed_frame = old.frame;
+        out.has_destroyed = true;
+        return true;
+    }
+    if id.generation != generation || !crude_transform_store_has(&world.transforms, id) { return false; }
+    var pose = crude_transform_store_world(&world.transforms, &sim.entities, id);
+    out.pose = present_transform(pose);
+    out.local = present_transform(crude_transform_store_get_local(&world.transforms, id));
+    out.has_pose = true;
+    out.has_local = true;
+    var node = simulation_node(&world.nodes, id);
+    var character = enabled_component(node, world.players);
+    if character != null {
+        var support: CrudeEntityHandle;
+        if live_presentation_id(sim, convert(i32, character.riding_platform.index), &support) &&
+            support.generation == character.riding_platform.generation &&
+            enabled_component(simulation_node(&world.nodes, support), world.platforms) != null {
+            var parent = crude_transform_store_world(&world.transforms, &sim.entities, support);
+            var delta = fixed_vec2_subtract(pose.position, parent.position);
+            var cosine = intgine_cos(parent.rotation);
+            var sine = intgine_sin(parent.rotation);
+            var relative: CrudeTransform = {position: {
+                x: fixed_q32_subtract(fixed_q32_multiply(delta.x, cosine), fixed_q32_multiply(delta.y, sine)),
+                y: fixed_q32_add(fixed_q32_multiply(delta.x, sine), fixed_q32_multiply(delta.y, cosine))},
+                rotation: fixed_q32_subtract(pose.rotation, parent.rotation)};
+            out.motion_reference = character.riding_platform;
+            out.motion_local = present_transform(relative);
+            out.has_motion_reference = true;
+        }
+    }
+    var created = find_sim_component(node, world.presentation.created);
+    if created != null && created.frame >= 0 {
+        out.created = present_transform(created.pose);
+        out.created_frame = created.frame;
+        out.has_created = true;
+    }
+    return true;
+}
+
+export fn intgine_present_match(sim: Simulation(GameplayWorld)*, out: PresentedMatch*): bool {
+    if out == null { return false; }
+    *out = default;
+    if sim == null || sim.world.store == null { return false; }
+    var session = enabled_singleton(sim.world.contacts.pickups.matches);
+    if session == null { return false; }
+    var clock: MatchClock = {phase: session.phase, round: session.round, start_frame: session.start_frame,
+        pre_game_seconds: session.settings.pregame_seconds, round_seconds: session.round_seconds,
+        between_rounds_seconds: session.settings.intermission_seconds};
+    var state: PresentedMatch = {phase: convert(i32, session.phase), round: session.round,
+        mode: session.game, scores: session.scores, ..default};
+    if !clock_try_remaining_ms(&clock, sim.frame, &state.remaining_ms) ||
+        !gameplay_points_to_win(&session.settings, session.game, sim.start.match_mode, &state.points_to_win) { return false; }
+    var round = session.phase == MatchPhase.BetweenRounds ? session.round + 1 : clock_parameter_round(&clock);
+    state.sudden = gameplay_sudden(&session.settings, &sim.start, session.game, round);
+    *out = state;
+    return true;
+}

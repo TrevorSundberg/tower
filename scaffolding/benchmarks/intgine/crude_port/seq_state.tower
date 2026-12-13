@@ -1,0 +1,163 @@
+import tower;
+import seq_types;
+import seq_format;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.queue;
+import ...library.vector;
+import ...library.work_gate;
+
+struct SeqProperty { name: ByteBuffer; value: ByteBuffer; used: bool; next_free: usize; }
+struct SeqBurst { used: bool; key: u64; seen: i64; reported: i64; count: usize; latest: SeqEvent*; next_free: usize; }
+struct SeqState {
+    gate: void*;
+    wake_condition: u64[6];
+    flush_condition: u64[6];
+    worker: usize;
+    transfer_pid: i32;
+    pending_wake: bool;
+    paused: bool;
+    stopped: bool;
+    failing: bool;
+    collapse: bool;
+    maximum: usize;
+    dropped: usize;
+    failed_sends: usize;
+    waiting: usize;
+    unreported: usize;
+    url: ByteBuffer;
+    key: ByteBuffer;
+    context: void*;
+    reporter: function(void, void*, u8*, usize);
+    ready: queue(SeqEvent*);
+    held: queue(SeqEvent*);
+    properties: vector(SeqProperty);
+    first_free_property: usize;
+    bursts: vector(SeqBurst);
+    first_free_burst: usize;
+}
+// Linux/glibc pthread_cond_t is 48 bytes, aligned to 8 on the standalone target.
+// The same native mutex used by work_gate is released and reacquired by the wait.
+extern fn pthread_cond_init(condition: void*, attributes: void*): i32;
+extern fn pthread_cond_destroy(condition: void*): i32;
+extern fn pthread_cond_signal(condition: void*): i32;
+extern fn pthread_cond_broadcast(condition: void*): i32;
+extern fn pthread_cond_clockwait(condition: void*, mutex: void*, clock: i32, deadline: i64*): i32;
+fn seq_now_ms(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("monotonic clock failed", 1); }
+    return stamp[0] * 1000 + stamp[1] / 1000000;
+}
+fn seq_wait_until(s: SeqState*, condition: void*, deadline: i64): bool {
+    var stamp: i64[2] = {deadline / 1000, (deadline % 1000) * 1000000};
+    var status = pthread_cond_clockwait(condition, s.gate, 1, &stamp[0]);
+    if status != 0 && status != 110 { trap("Seq condition wait failed", 1); }
+    return status == 0;
+}
+fn seq_wake(s: SeqState*): void {
+    s.pending_wake = true;
+    pthread_cond_signal(bits(void*, &s.wake_condition[0]));
+}
+fn seq_properties(s: SeqState*, out: ByteBuffer*): bool {
+    for (var i: usize = 0; i < s.properties.length; ++i) {
+        var p = &s.properties.data[i];
+        if p.used && (!bytes_push(out, 44) || !seq_json_string(out, p.name.data, p.name.length) ||
+            !bytes_push(out, 58) || !seq_json_string(out, p.value.data, p.value.length)) { return false; }
+    }
+    return true;
+}
+fn seq_release_held(s: SeqState*): bool {
+    if s.held.length > ~convert(usize, 0) - s.ready.length ||
+        !queue_reserve(&s.ready, s.held.length + s.ready.length) { return false; }
+    var event: SeqEvent*;
+    while queue_pop(&s.held, &event) { queue_push(&s.ready, event); }
+    return true;
+}
+// Success transfers event ownership, including a deliberate drop at capacity.
+fn seq_add(s: SeqState*, event: SeqEvent*): bool {
+    var urgent = convert(u8, event.level) >= convert(u8, SeqLevel.Warning);
+    var target = s.paused && !urgent ? &s.held : &s.ready;
+    if target.length >= s.maximum {
+        if target == &s.ready {
+            ++s.dropped;
+            seq_free_event(event);
+            return true;
+        }
+        var older: SeqEvent*;
+        queue_pop(target, &older);
+        seq_free_event(older);
+        ++s.dropped;
+    }
+    if urgent && !seq_release_held(s) { return false; }
+    return queue_push(target, event);
+}
+fn seq_report_burst(s: SeqState*, b: SeqBurst*, now: i64): bool {
+    var event = b.latest;
+    var text: ByteBuffer = default;
+    var props: ByteBuffer = default;
+    defer { bytes_dispose(&text); bytes_dispose(&props); }
+    var delta = b.seen - b.reported;
+    var deciseconds = (delta < 0 ? -delta : delta) / 100;
+    if (delta < 0 ? -delta : delta) % 100 >= 50 { ++deciseconds; }
+    if !seq_literal(&text, "(Repeated ") || !seq_digits(&text, b.count, 1) ||
+        !seq_literal(&text, " more times in ") || (delta < 0 && deciseconds != 0 && !bytes_push(&text, 45)) ||
+        !seq_digits(&text, convert(u64, deciseconds / 10), 1) ||
+        (deciseconds % 10 != 0 && (!bytes_push(&text, 46) || !seq_digits(&text, convert(u64, deciseconds % 10), 1))) ||
+        !seq_literal(&text, "s) ") || !bytes_append(&text, event.message.data, event.message.length) ||
+        !bytes_append(&props, event.properties.data, event.properties.length) || !seq_literal(&props, ",\"RepeatCount\":") ||
+        !seq_digits(&props, b.count, 1) { return false; }
+    var original = event.message;
+    var previous = event.properties;
+    event.message = text; text = original;
+    event.properties = props; props = previous;
+    if !seq_add(s, event) {
+        original = event.message; event.message = text; text = original;
+        previous = event.properties; event.properties = props; props = previous;
+        return false;
+    }
+    b.latest = null;
+    s.unreported -= b.count;
+    b.count = 0;
+    b.reported = now;
+    return true;
+}
+fn seq_report_repeats(s: SeqState*, all: bool): bool {
+    var now = seq_now_ms();
+    for (var i: usize = 0; i < s.bursts.length; ++i) {
+        var b = &s.bursts.data[i];
+        if !b.used { continue; }
+        var quiet = now - b.seen >= 5000;
+        if b.count > 0 && (quiet || all || now - b.reported >= 10000) && !seq_report_burst(s, b, now) { return false; }
+        if quiet && b.count == 0 {
+            b.used = false;
+            b.next_free = s.first_free_burst;
+            s.first_free_burst = i + 1;
+        }
+    }
+    return true;
+}
+enum SeqAdmission: u8 { Separate, Suppressed, Failed }
+fn seq_collapse(s: SeqState*, key: u64, event: SeqEvent*): SeqAdmission {
+    var now = seq_now_ms();
+    for (var i: usize = 0; i < s.bursts.length; ++i) {
+        var b = &s.bursts.data[i];
+        if !b.used || b.key != key { continue; }
+        if now - b.seen < 5000 {
+            seq_free_event(b.latest);
+            b.latest = event;
+            b.seen = now;
+            ++b.count; ++s.unreported;
+            return SeqAdmission.Suppressed;
+        }
+        if b.count != 0 && !seq_report_burst(s, b, now) { return SeqAdmission.Failed; }
+        b.seen = now; b.reported = now;
+        return SeqAdmission.Separate;
+    }
+    var record: SeqBurst = {used: true, key: key, seen: now, reported: now, ..default};
+    if s.first_free_burst != 0 {
+        var b = &s.bursts.data[s.first_free_burst - 1];
+        s.first_free_burst = b.next_free;
+        *b = record;
+    } else if s.bursts.length < s.maximum && !vector_push(&s.bursts, record) { return SeqAdmission.Failed; }
+    return SeqAdmission.Separate;
+}

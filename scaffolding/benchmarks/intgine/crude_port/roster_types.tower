@@ -1,0 +1,21 @@
+import tower;
+import match_start;
+import ...library.bytes_types;
+import ...library.vector;
+
+// Owners start zero-initialized. PlayerInfo keeps one copy of the settings
+// consumed by MatchStart. The optional display name has independent ownership.
+struct PlayerInfo {
+    bot: BotSettings;
+    user_name: ByteBuffer;
+    has_user_name: bool;
+}
+struct RelayRosterEntry { key: ByteBuffer; squad: i32; player: PlayerInfo; }
+enum RelayRosterField: u8 { Squads, PlayerProfiles }
+struct RelayRoster { entries: vector(RelayRosterEntry); }
+enum RelayPacketType: u8 { Register, Inputs, Ack }
+var RelayClientInputsHeaderBytes: i32 = 7;
+var RelayServerInputsHeaderBytes: i32 = 8;
+var RelayClientAckBytes: i32 = 6;
+var RelayServerAckBytes: i32 = 5;
+var RelayMaxPacketBytes: i32 = 1400;

@@ -1,0 +1,132 @@
+import tower;
+import immutable_asset_types;
+import asset_bytes;
+import ...library.sha256;
+import ...library.bytes;
+import ...library.work_gate;
+import ...library.work_pool;
+
+export fn intgine_immutable_open(): ImmutableAssetStore* {
+    var store = alloc(ImmutableAssetStore, 1);
+    if store == null { return null; }
+    *store = {owners: 1, next_id: 1, ..default};
+    if work_thread_available() {
+        store.gate = work_gate_open();
+        if store.gate == null { free(store); return null; }
+    }
+    return store;
+}
+fn asset_store_enter(store: ImmutableAssetStore*): void {
+    if store.gate != null { work_gate_enter(store.gate); }
+}
+fn asset_store_leave(store: ImmutableAssetStore*): void {
+    if store.gate != null { work_gate_leave(store.gate); }
+}
+
+export fn intgine_immutable_retain(store: ImmutableAssetStore*): bool {
+    if store == null { return false; }
+    asset_store_enter(store);
+    defer asset_store_leave(store);
+    if store.owners == ~convert(usize, 0) { return false; }
+    ++store.owners;
+    return true;
+}
+
+// Leases also keep the store alive. Release the gate before destroying it.
+fn finish_asset_store_release(store: ImmutableAssetStore*): void {
+    var done = store.owners == 0 && store.records == null;
+    asset_store_leave(store);
+    if done {
+        if store.gate != null { work_gate_close(store.gate); }
+        free(store);
+    }
+}
+export fn intgine_immutable_close(store: ImmutableAssetStore*): void {
+    if store == null { return; }
+    asset_store_enter(store);
+    --store.owners;
+    finish_asset_store_release(store);
+}
+
+export fn intgine_immutable_acquire(store: ImmutableAssetStore*, schema: u8*, data: u8*, length: usize,
+    root_size: usize, lease: ImmutableAssetId*, borrowed: u8**): bool {
+    if store == null || schema == null || data == null || lease == null || borrowed == null ||
+        root_size == 0 || length < root_size || length > 2147483647 { return false; }
+    var digest = asset_sha256(data, length);
+    asset_store_enter(store);
+    defer asset_store_leave(store);
+    if lease.value != 0 { return false; }
+    var record = store.records;
+    while record != null {
+        if bytes_compare(schema, 32, &record.schema[0], 32) == 0 &&
+            bytes_compare(&digest.bytes[0], 32, &record.digest[0], 32) == 0 {
+            if record.root_size != root_size || bytes_compare(data, length, record.bytes, record.length) != 0 ||
+                record.leases == ~convert(usize, 0) { return false; }
+            ++record.leases;
+            *lease = record.id;
+            *borrowed = record.bytes;
+            return true;
+        }
+        record = record.next;
+    }
+    if store.next_id > 2147483647 { return false; }
+    record = alloc(ImmutableAssetRecord, 1);
+    if record == null { return false; }
+    var bytes = alloc(u8, length);
+    if bytes == null { free(record); return false; }
+    copy(bytes, data, length);
+    *record = {next: store.records, id: {value: convert(i32, store.next_id)}, root_size: root_size,
+        length: length, bytes: bytes, leases: 1, ..default};
+    copy(&record.schema[0], schema, 32);
+    copy(&record.digest[0], &digest.bytes[0], 32);
+    ++store.next_id;
+    store.records = record;
+    *lease = record.id;
+    *borrowed = bytes;
+    return true;
+}
+
+export fn intgine_immutable_load(store: ImmutableAssetStore*, schema: u8*, encoded: u8*, length: usize,
+    root_size: usize, lease: ImmutableAssetId*): bool {
+    var payload: AssetBytesView;
+    var borrowed: u8*;
+    return length <= 2147483647 && asset_open(encoded, length, root_size, bits(Sha256Digest*, schema), &payload) &&
+        intgine_immutable_acquire(store, schema, payload.data, payload.length, root_size, lease, &borrowed);
+}
+
+export fn intgine_immutable_release(store: ImmutableAssetStore*, lease: ImmutableAssetId*): void {
+    if store == null || lease == null { return; }
+    asset_store_enter(store);
+    if lease.value == 0 { asset_store_leave(store); return; }
+    var link = &store.records;
+    while *link != null && (*link).id.value != lease.value { link = &(*link).next; }
+    var record = *link;
+    lease.value = 0;
+    if record != null {
+        --record.leases;
+        if record.leases == 0 {
+            *link = record.next;
+            free(record.bytes);
+            free(record);
+        }
+    }
+    finish_asset_store_release(store);
+}
+
+export fn intgine_immutable_copy(store: ImmutableAssetStore*, schema: u8*, id: i32,
+    offset: usize, destination: u8*, length: usize): bool {
+    if store == null || schema == null || id <= 0 || (destination == null && length != 0) { return false; }
+    asset_store_enter(store);
+    defer asset_store_leave(store);
+    var record = store.records;
+    while record != null {
+        if record.id.value == id {
+            if bytes_compare(schema, 32, &record.schema[0], 32) != 0 || offset > record.length ||
+                length > record.length - offset { return false; }
+            if length != 0 { copy(destination, record.bytes + offset, length); }
+            return true;
+        }
+        record = record.next;
+    }
+    return false;
+}

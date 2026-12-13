@@ -41,6 +41,12 @@ fn PlayerSlots(T: type): type {
     return Slots;
 }
 
+// Named aliases preserve the standalone Abstractions value types while their
+// storage stays inline and can be borrowed by an ECS world without a heap
+// allocation.
+var BotAssignments: type = PlayerSlots(BotSettings);
+var SquadAssignments: type = PlayerSlots(i32);
+
 fn player_slot(T: type, slots: PlayerSlots(T)*, index: i32): T* {
     if index < 0 || convert(usize, index) >= countof(slots.values) { trap("player slot out of range", 1); }
     return &slots.values[convert(usize, index)];
@@ -62,12 +68,20 @@ fn assign_all_squads(squads: PlayerSlots(i32)*, squad: i32): void {
     for (var i: usize = 0; i < countof(squads.values); ++i) { squads.values[i] = squad; }
 }
 
+fn squad_assignments_fill(squads: SquadAssignments*, squad: i32): void {
+    assign_all_squads(squads, squad);
+}
+
 fn bot_assignment_mask(bots: PlayerSlots(BotSettings)*): i32 {
     var mask: i32 = 0;
     for (var i: usize = 0; i < countof(bots.values); ++i) {
         if is_bot(bots.values[i]) { mask |= 1 << i; }
     }
     return mask;
+}
+
+fn bot_assignments_mask(bots: BotAssignments*): i32 {
+    return bot_assignment_mask(bots);
 }
 
 // The standalone little-endian ABI has no padding between these fields.

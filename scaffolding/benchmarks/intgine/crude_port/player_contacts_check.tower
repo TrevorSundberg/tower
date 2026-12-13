@@ -40,7 +40,7 @@ fn check_scene(scene: i32, trace: ReferenceTrace*, emit_input: bool): void {
     var kinds: PlayerContactKinds = {
         portals: register_portals(store), obstacles: register_switchable(StaticCircleShape, store, null),
         pickups: {weapons: register_weapons(store), owners: register_map_owners(store), matches: register_matches(store),
-            health: {identity: register_component(CrudeEntityHandle, store), health: register_component(Health, store)},
+            health: {identity: register_component(CrudeEntityHandle, store), health: register_health(store)},
             ghosts: {circles: register_switchable(CircleShape, store, null), points: register_switchable(SweptPointShape, store, null)}}};
     include_entity_enable(fixture.schema, kinds.portals);
     var transforms: CrudeTransformStore;
@@ -60,7 +60,7 @@ fn check_scene(scene: i32, trace: ReferenceTrace*, emit_input: bool): void {
     player.default_weapon.entity_index = 6; player.current_weapon.entity_index = 6;
     player.next_shoot_frame = 2147483647; player.can_teleport = scene < 128 ? convert(u8, scene % 3) : convert(u8, 2);
     var circle = add_switchable(actor, kinds.pickups.ghosts.circles, default, (scene & 32) == 0);
-    var health = add_sim_component(actor, kinds.pickups.health.health, {current: convert(i16, 1 + (scene & 1)), maximum: 3});
+    var health = add_switchable(actor, kinds.pickups.health.health, {current: convert(i16, 1 + (scene & 1)), maximum: 3}, true);
     var first = add_switchable(fixture.nodes[2], kinds.portals, default, true);
     first.destination.entity_index = 4;
     var second = add_switchable(fixture.nodes[3], kinds.portals, default, true);
@@ -103,7 +103,7 @@ fn check_scene(scene: i32, trace: ReferenceTrace*, emit_input: bool): void {
     release_switchable(&kinds.pickups.weapons); release_switchable(&kinds.pickups.owners); release_switchable(&kinds.pickups.matches);
     release_switchable(&kinds.pickups.ghosts.circles); release_switchable(&kinds.pickups.ghosts.points);
     entity_release(fixture.schema.entity);
-    entity_release(kinds.pickups.health.health.entity); entity_release(kinds.pickups.health.identity.entity);
+    release_switchable(&kinds.pickups.health.health); entity_release(kinds.pickups.health.identity.entity);
     if !entity_store_dispose(store) { trap("contact fixture retained its world", 1); }
     crude_transform_store_dispose(&transforms); simulation_dispose(&sim);
 }

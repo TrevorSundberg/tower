@@ -1,0 +1,408 @@
+import tower;
+import authored_visit;
+import authored_catalog_types;
+import .abstractions;
+import .bot_axis;
+import .bot_controller;
+import .component_metadata;
+import .random;
+import .transform_store;
+import .physics.colliders;
+import ..fixed_point.fixed_q32;
+import ..fixed_point.fixed_vec2;
+import ....library.intgine.navigation_path;
+import animation_runner;
+import bot;
+import health;
+import map_components;
+import match_parameters;
+import match_session;
+import moving_platform;
+import player;
+import player_equipment;
+import portal;
+import projectile;
+
+fn authored_fixed(f: AuthoredField, dest: FixedQ32*): void {
+    if f.inspector != null {
+        capture_asset_member(f, bits(u8*, &dest.raw), sizeof(i64), AssetValueKind.Int64, "FixedMathSharp.Fixed64", AssetSemantic.FixedRaw, false);
+        return;
+    }
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_long(authored_member(f, "m_rawValue"), &dest.raw);
+}
+
+fn authored_vec(f: AuthoredField, dest: FixedVec2*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    f.composite_bytes = f.depth_bytes;
+    f.lane = 0;
+    authored_fixed(authored_member(f, "x"), &dest.x);
+    f.lane = 1;
+    authored_fixed(authored_member(f, "y"), &dest.y);
+}
+
+fn authored_identity(f: AuthoredField, dest: CrudeEntityId*): void {
+    f.read_only = true;
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_short(authored_member(f, "Index"), &dest.index);
+    authored_int(authored_member(f, "Generation"), &dest.generation);
+}
+
+fn authored_pose(f: AuthoredField, dest: CrudeTransform*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_vec(authored_member(f, "Position"), &dest.position);
+    authored_fixed(authored_member(f, "Rotation"), &dest.rotation);
+}
+
+fn authored_owner(f: AuthoredField, dest: MapOwner*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_short(authored_member(f, "PlayerIndex"), &dest.player_index);
+    authored_short(authored_member(f, "TeamIndex"), &dest.team_index);
+}
+
+fn authored_spawn(f: AuthoredField, dest: MapSpawnPoint*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_short(authored_member(f, "RoundIndex"), &dest.round_index);
+    authored_short(authored_member(f, "PlayerTeamRelativeIndex"), &dest.player_team_relative_index);
+}
+
+fn authored_health(f: AuthoredField, dest: Health*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_short(authored_member(f, "Current"), &dest.current);
+    authored_short(authored_member(f, "Max"), &dest.maximum);
+}
+
+fn authored_portal(f: AuthoredField, dest: Portal*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_reference(authored_member(f, "TargetPortal"), &dest.destination.entity_index);
+}
+
+fn authored_weapon(f: AuthoredField, dest: Weapon*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_reference(authored_member(f, "ProjectilePrefab"), &dest.projectile.entity_index);
+    authored_short(authored_member(f, "CooldownFrameCount"), &dest.cooldown_frames);
+    authored_int(authored_member(f, "MaxAmmo"), &dest.maximum_ammo);
+    authored_short(authored_member(f, "ProjectilesPerShot"), &dest.projectiles_per_shot);
+    authored_short(authored_member(f, "SpreadDegrees"), &dest.spread_degrees);
+}
+
+fn authored_projectile(f: AuthoredField, dest: Projectile*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_fixed(authored_member(f, "Speed"), &dest.speed);
+    authored_vec(authored_member(f, "Direction"), &dest.direction);
+    authored_int(authored_member(f, "SpawnFrame"), &dest.spawn_frame);
+    authored_vec(authored_member(f, "Step"), &dest.step);
+    authored_short(authored_member(f, "SourcePlayerIndex"), &dest.source_player);
+    authored_short(authored_member(f, "SourcePlayerEntityId"), &dest.source_entity);
+    authored_int(authored_member(f, "IsPendingDestroy"), &dest.pending_destroy);
+}
+
+fn authored_player(f: AuthoredField, dest: Player*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_fixed(authored_member(f, "Speed"), &dest.speed);
+    authored_fixed(authored_member(f, "SprintSpeed"), &dest.sprint_speed);
+    authored_fixed(authored_member(f, "FlagSpeed"), &dest.flag_speed);
+    authored_reference(authored_member(f, "DefaultWeaponPrefab"), &dest.default_weapon.entity_index);
+    authored_short(authored_member(f, "TeamRelativeIndex"), &dest.team_relative_index);
+}
+
+fn authored_platform(f: AuthoredField, dest: MovingPlatform*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_bits32(authored_member(f, "Shape"), &dest.shape, "Intgine.Components.PlatformShape", false, AssetSemantic.Enumeration);
+    authored_vec(authored_member(f, "HalfSize"), &dest.half_size);
+    authored_int(authored_member(f, "Priority"), &dest.priority);
+}
+
+fn authored_circle(f: AuthoredField, dest: CircleShape*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_fixed(authored_member(f, "Radius"), &dest.radius);
+    authored_bits32(authored_member(f, "LayerMask"), &dest.filter.layer, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "CollidesWithMask"), &dest.filter.collides, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "ContactsWithMask"), &dest.filter.contacts, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "SeparatesWithMask"), &dest.filter.separates, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "Flags"), &dest.flags, "Intgine.Components.CircleColliderFlags", true, AssetSemantic.Enumeration);
+}
+
+fn authored_obstacle(f: AuthoredField, dest: StaticCircleShape*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_fixed(authored_member(f, "Radius"), &dest.radius);
+    authored_bits32(authored_member(f, "LayerMask"), &dest.layer, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "CollidesWithMask"), &dest.collides, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+}
+
+fn authored_rectangle(f: AuthoredField, dest: RectangleShape*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_fixed(authored_member(f, "HalfWidth"), &dest.half_width);
+    authored_fixed(authored_member(f, "HalfHeight"), &dest.half_height);
+    authored_fixed(authored_member(f, "Rotation"), &dest.rotation);
+    authored_bits32(authored_member(f, "LayerMask"), &dest.filter.layer, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "CollidesWithMask"), &dest.filter.collides, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "ContactsWithMask"), &dest.filter.contacts, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "SeparatesWithMask"), &dest.filter.separates, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "Flags"), &dest.flags, "Intgine.Components.RectangleColliderFlags", true, AssetSemantic.Enumeration);
+}
+
+fn authored_wall(f: AuthoredField, dest: StaticRectangleShape*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_fixed(authored_member(f, "HalfWidth"), &dest.half_width);
+    authored_fixed(authored_member(f, "HalfHeight"), &dest.half_height);
+    authored_fixed(authored_member(f, "Rotation"), &dest.rotation);
+    authored_bits32(authored_member(f, "LayerMask"), &dest.layer, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "CollidesWithMask"), &dest.collides, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "Flags"), &dest.flags, "Intgine.Components.RectangleColliderFlags", true, AssetSemantic.Enumeration);
+}
+
+fn authored_sweep(f: AuthoredField, dest: SweptPointShape*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_bits32(authored_member(f, "LayerMask"), &dest.layer, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "CollidesWithMask"), &dest.collides, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "ContactsWithMask"), &dest.contacts, "Intgine.Components.CollisionLayerMask", true, AssetSemantic.Enumeration);
+    authored_bits32(authored_member(f, "Flags"), &dest.flags, "Intgine.Components.SweptPointColliderFlags", true, AssetSemantic.Enumeration);
+}
+
+fn authored_targets(f: AuthoredField, dest: CrudeObjectReference*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_reference(authored_member(f, "Value0"), &dest[0].entity_index);
+    authored_reference(authored_member(f, "Value1"), &dest[1].entity_index);
+    authored_reference(authored_member(f, "Value2"), &dest[2].entity_index);
+    authored_reference(authored_member(f, "Value3"), &dest[3].entity_index);
+    authored_reference(authored_member(f, "Value4"), &dest[4].entity_index);
+    authored_reference(authored_member(f, "Value5"), &dest[5].entity_index);
+    authored_reference(authored_member(f, "Value6"), &dest[6].entity_index);
+    authored_reference(authored_member(f, "Value7"), &dest[7].entity_index);
+}
+
+fn authored_runner(f: AuthoredField, dest: AnimationRunner*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_long(authored_member(f, "ClipKey"), &dest.clip_key);
+    authored_bits32(authored_member(f, "Clock"), &dest.clock, "Intgine.Components.AnimationClock", false, AssetSemantic.Enumeration);
+    authored_int(authored_member(f, "DurationFrames"), &dest.duration_frames);
+    authored_fixed(authored_member(f, "Time"), &dest.time);
+    authored_fixed(authored_member(f, "Speed"), &dest.speed);
+    authored_fixed(authored_member(f, "Phase"), &dest.phase);
+    authored_bits8(authored_member(f, "Wrap"), &dest.wrap, "Intgine.Core.AnimationWrapMode", false, AssetSemantic.Enumeration);
+    authored_bool(authored_member(f, "Playing"), &dest.playing);
+    authored_targets(authored_member(f, "Targets"), &dest.targets[0]);
+}
+
+fn authored_formats(f: AuthoredField, dest: FormatValues*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_int(authored_member(f, "OneVsOne"), &dest.values[0]);
+    authored_int(authored_member(f, "TwoVsTwo"), &dest.values[1]);
+    authored_int(authored_member(f, "ThreeVsThree"), &dest.values[2]);
+    authored_int(authored_member(f, "FourVsFour"), &dest.values[3]);
+    authored_int(authored_member(f, "OneVsOneVsOne"), &dest.values[4]);
+    authored_int(authored_member(f, "Practice"), &dest.values[5]);
+}
+
+fn authored_reduction(f: AuthoredField, dest: RoundReduction*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_int(authored_member(f, "Minimum"), &dest.minimum);
+    authored_int(authored_member(f, "TickAmount"), &dest.tick);
+    authored_int(authored_member(f, "TickMilliseconds"), &dest.tick_ms);
+    authored_int(authored_member(f, "LandOverMilliseconds"), &dest.land_ms);
+}
+
+fn authored_rounds(f: AuthoredField, dest: FormatRoundValues*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_formats(authored_member(f, "StartingValue"), &dest.start);
+    authored_formats(authored_member(f, "ReductionAmount"), &dest.decrement);
+    authored_reduction(authored_member(f, "Reduction"), &dest.reduction);
+}
+
+fn authored_bonus(f: AuthoredField, dest: TierBonus*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_int(authored_member(f, "PerTier"), &dest.per_tier);
+    authored_int(authored_member(f, "MaxTier"), &dest.maximum_tier);
+}
+
+fn authored_ammo(f: AuthoredField, dest: TierAmmo*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_int(authored_member(f, "Tier1"), &dest.values[0]);
+    authored_int(authored_member(f, "Tier2"), &dest.values[1]);
+    authored_int(authored_member(f, "Tier3"), &dest.values[2]);
+    authored_int(authored_member(f, "Tier4"), &dest.values[3]);
+    authored_int(authored_member(f, "Tier5"), &dest.values[4]);
+    authored_int(authored_member(f, "Tier6"), &dest.values[5]);
+    authored_int(authored_member(f, "Tier7"), &dest.values[6]);
+    authored_int(authored_member(f, "Tier8"), &dest.values[7]);
+}
+
+fn authored_tier_weapon(f: AuthoredField, dest: TierWeapon*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_reference(authored_member(f, "Prefab"), &dest.prefab.entity_index);
+    authored_ammo(authored_member(f, "Ammo"), &dest.ammo);
+}
+
+fn authored_sudden(f: AuthoredField, dest: SuddenDeathSettings*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_int(authored_member(f, "FirstRound"), &dest.first_round);
+    authored_int(authored_member(f, "FirstReductionRound"), &dest.first_reduction);
+    authored_bonus(authored_member(f, "Speed"), &dest.speed);
+    authored_bonus(authored_member(f, "Health"), &dest.health);
+    authored_bonus(authored_member(f, "EchoDamage"), &dest.echo_damage);
+    authored_int(authored_member(f, "EchoDamageTickMilliseconds"), &dest.echo_tick_ms);
+    authored_tier_weapon(authored_member(f, "MachineGun"), &dest.machine_gun);
+    authored_tier_weapon(authored_member(f, "Shotgun"), &dest.shotgun);
+}
+
+fn authored_settings(f: AuthoredField, dest: GameplaySettings*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_int(authored_member(f, "NumberOfRounds"), &dest.rounds);
+    authored_int(authored_member(f, "PreGameTimeInSeconds"), &dest.pregame_seconds);
+    authored_int(authored_member(f, "BetweenRoundsTimeInSeconds"), &dest.intermission_seconds);
+    authored_int(authored_member(f, "PlayerStartingHealth"), &dest.starting_health);
+    authored_formats(authored_member(f, "DeathMatchTargets"), &dest.death_match);
+    authored_rounds(authored_member(f, "GeneratorHealth"), &dest.generator);
+    authored_rounds(authored_member(f, "CaptureTheFlagTargets"), &dest.capture);
+    authored_rounds(authored_member(f, "HillTargetInSeconds"), &dest.hill);
+    authored_sudden(authored_member(f, "SuddenDeath"), &dest.sudden);
+}
+
+fn authored_match(f: AuthoredField, dest: MatchSession*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_reference(authored_member(f, "PlayerPrefab"), &dest.player_prefab.entity_index);
+    authored_reference(authored_member(f, "SpawnPointPrefab"), &dest.spawn_prefab.entity_index);
+    authored_bits32(authored_member(f, "State"), &dest.phase, "System.Int32", false, AssetSemantic.None);
+    authored_int(authored_member(f, "CurrentRound"), &dest.round);
+    authored_int(authored_member(f, "StateStartFrame"), &dest.start_frame);
+    authored_bits32(authored_member(f, "GameMode"), &dest.game, "Intgine.Core.GameMode", true, AssetSemantic.Enumeration);
+    authored_int(authored_member(f, "RoundTimeInSeconds"), &dest.round_seconds);
+    authored_int(authored_member(f, "CurrentState"), &dest.current_state);
+    authored_settings(authored_member(f, "Parameters"), &dest.settings);
+}
+
+fn authored_axis(f: AuthoredField, dest: CrudeBotInputAxis*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_fixed(authored_member(f, "CurrentValue"), &dest.current_value);
+    authored_fixed(authored_member(f, "CurrentVelocity"), &dest.current_velocity);
+    authored_fixed(authored_member(f, "HeldTarget"), &dest.held_target);
+    authored_fixed(authored_member(f, "Inertia"), &dest.inertia);
+    authored_int(authored_member(f, "DecisionFramesRemaining"), &dest.decision_frames_remaining);
+    authored_byte(authored_member(f, "Pressed"), &dest.pressed);
+}
+
+fn authored_random(f: AuthoredField, dest: CrudeDeterministicRandom*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_bits32(authored_member(f, "_state"), &dest.state, "System.Int32", false, AssetSemantic.None);
+}
+
+fn authored_controller(f: AuthoredField, dest: BotController*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    f.read_only = true;
+    authored_int(authored_member(f, "Seed"), &dest.seed);
+    authored_fixed(authored_member(f, "MinimumDecisionTime"), &dest.minimum_time);
+    authored_fixed(authored_member(f, "MaximumDecisionTime"), &dest.maximum_time);
+    f.read_only = false;
+    authored_fixed(authored_member(f, "<Responsiveness>k__BackingField"), &dest.responsiveness);
+    authored_fixed(authored_member(f, "<Randomness>k__BackingField"), &dest.randomness);
+    authored_random(authored_member(f, "_random"), &dest.random);
+    authored_fixed(authored_member(f, "_noise"), &dest.noise);
+    authored_fixed(authored_member(f, "_response"), &dest.response);
+    authored_fixed(authored_member(f, "_spring"), &dest.spring);
+    authored_fixed(authored_member(f, "_inertia"), &dest.inertia);
+    authored_fixed(authored_member(f, "_decisionCenter"), &dest.decision_center);
+    authored_fixed(authored_member(f, "_decisionSpread"), &dest.decision_spread);
+    authored_fixed(authored_member(f, "_snapChance"), &dest.snap_chance);
+}
+
+fn authored_corner(f: AuthoredField, dest: NavCorner*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_vec(authored_member(f, "Position"), &dest.position);
+    authored_int(authored_member(f, "PortalLink"), &dest.portal_link);
+}
+
+fn authored_corners(f: AuthoredField, dest: NavCorner*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_corner(authored_member(f, "Value0"), &dest[0]);
+    authored_corner(authored_member(f, "Value1"), &dest[1]);
+    authored_corner(authored_member(f, "Value2"), &dest[2]);
+    authored_corner(authored_member(f, "Value3"), &dest[3]);
+    authored_corner(authored_member(f, "Value4"), &dest[4]);
+    authored_corner(authored_member(f, "Value5"), &dest[5]);
+}
+
+fn authored_path(f: AuthoredField, dest: NavPath*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_corners(authored_member(f, "Corners"), &dest.corners[0]);
+    authored_vec(authored_member(f, "Destination"), &dest.destination);
+    authored_fixed(authored_member(f, "PortalCost"), &dest.portal_cost);
+    authored_int(authored_member(f, "Count"), &dest.count);
+    authored_int(authored_member(f, "Index"), &dest.index);
+    authored_int(authored_member(f, "TargetPolygon"), &dest.target);
+    authored_int(authored_member(f, "SourcePolygon"), &dest.source);
+    authored_bits16(authored_member(f, "Status"), &dest.status, "Intgine.Core.NavigationPathStatus", false, AssetSemantic.Enumeration);
+}
+
+fn authored_bot(f: AuthoredField, dest: Bot*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_controller(authored_member(f, "Controller"), &dest.controller);
+    authored_axis(authored_member(f, "MoveX"), &dest.move_x);
+    authored_axis(authored_member(f, "MoveY"), &dest.move_y);
+    authored_axis(authored_member(f, "AimX"), &dest.aim_x);
+    authored_axis(authored_member(f, "AimY"), &dest.aim_y);
+    authored_axis(authored_member(f, "Shoot"), &dest.shoot);
+    authored_identity(authored_member(f, "Target"), &dest.target);
+    authored_identity(authored_member(f, "ShootingTarget"), &dest.shooting_target);
+    authored_identity(authored_member(f, "_nearbyTarget"), &dest.nearby_target);
+    authored_vec(authored_member(f, "_movementOffset"), &dest.movement_offset);
+    authored_vec(authored_member(f, "_wallDirection"), &dest.wall_direction);
+    authored_fixed(authored_member(f, "WallReactionTimeRemaining"), &dest.wall_reaction_remaining);
+    authored_fixed(authored_member(f, "TargetTimeRemaining"), &dest.target_time_remaining);
+    authored_fixed(authored_member(f, "AcquisitionRange"), &dest.acquisition_range);
+    authored_path(authored_member(f, "Path"), &dest.path);
+    authored_fixed(authored_member(f, "PortalCost"), &dest.portal_cost);
+    authored_int(authored_member(f, "NavigationPlans"), &dest.navigation_plans);
+    authored_identity(authored_member(f, "_pathTarget"), &dest.path_target);
+    authored_vec(authored_member(f, "_navigationPosition"), &dest.navigation_position);
+    authored_fixed(authored_member(f, "_navigationRefreshRemaining"), &dest.navigation_refresh_remaining);
+    authored_fixed(authored_member(f, "_navigationStuckRemaining"), &dest.navigation_stuck_remaining);
+    authored_vec(authored_member(f, "SuppressionPoint"), &dest.suppression_point);
+    authored_fixed(authored_member(f, "SuppressionTimeRemaining"), &dest.suppression_time_remaining);
+    authored_fixed(authored_member(f, "_suppressionDecisionRemaining"), &dest.suppression_decision_remaining);
+    authored_short(authored_member(f, "_suppressionPolygon"), &dest.suppression_polygon);
+    authored_identity(authored_member(f, "_leadTarget"), &dest.lead_target);
+    authored_vec(authored_member(f, "_leadPosition"), &dest.lead_position);
+    authored_int(authored_member(f, "_leadFrame"), &dest.lead_frame);
+    authored_identity(authored_member(f, "_transitPlatform"), &dest.transit_platform);
+    authored_identity(authored_member(f, "_transitDoor"), &dest.transit_door);
+    authored_identity(authored_member(f, "_transitDoorMate"), &dest.transit_door_mate);
+    authored_vec(authored_member(f, "_transitDestination"), &dest.transit_destination);
+    authored_fixed(authored_member(f, "_transitRefresh"), &dest.transit_refresh);
+    authored_int(authored_member(f, "_transitStage"), &dest.transit_stage);
+}

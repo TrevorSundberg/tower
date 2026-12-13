@@ -1,0 +1,17 @@
+import tower;
+import immutable_asset_types;
+
+// The store is an explicit lifetime shared by host code and its worlds.
+// Each successful acquire owns one lease. Copying an id does not acquire it.
+extern fn intgine_immutable_open(): ImmutableAssetStore*;
+extern fn intgine_immutable_retain(store: ImmutableAssetStore*): bool;
+extern fn intgine_immutable_close(store: ImmutableAssetStore*): void;
+extern fn intgine_immutable_load(store: ImmutableAssetStore*, schema: u8*, encoded: u8*, length: usize,
+    root_size: usize, lease: ImmutableAssetId*): bool;
+// The raw payload path is for already validated loaders. Treat borrowed bytes as read-only.
+extern fn intgine_immutable_acquire(store: ImmutableAssetStore*, schema: u8*, data: u8*, length: usize,
+    root_size: usize, lease: ImmutableAssetId*, borrowed: u8**): bool;
+extern fn intgine_immutable_release(store: ImmutableAssetStore*, lease: ImmutableAssetId*): void;
+// Copies a range from a live typed asset. A lease keeps its id valid during reads.
+extern fn intgine_immutable_copy(store: ImmutableAssetStore*, schema: u8*, id: i32,
+    offset: usize, destination: u8*, length: usize): bool;

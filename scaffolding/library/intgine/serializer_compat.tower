@@ -1,0 +1,35 @@
+import tower;
+import ..benchmarks.intgine.crude_port.component_metadata;
+
+// Standalone names from Intgine.Core.Serializer.  The runtime serializer is
+// schema-driven in Tower, so these values are shared by authored JSON loading,
+// reflection and replay rather than by a managed reflection table.
+enum CrudeSerializerDirection: u8 { Save, Load }
+var SerializerDirection: type = CrudeSerializerDirection;
+
+// Keep the public object-reference layout identical to the C# unmanaged type.
+// Entity references are remapped by the ECS clone path in component metadata.
+var ObjectReference: type = CrudeObjectReference;
+
+var SerializerSave: u8 = 0;
+var SerializerLoad: u8 = 1;
+var ObjectReferenceInvalidIndex: i16 = -1;
+
+fn object_reference_invalid(): CrudeObjectReference {
+    return {entity_index: ObjectReferenceInvalidIndex};
+}
+fn object_reference_from_index(index: i32): CrudeObjectReference {
+    return {entity_index: convert(i16, index)};
+}
+fn object_reference_is_valid(value: CrudeObjectReference): bool {
+    return value.entity_index >= 0;
+}
+fn object_reference_index(value: CrudeObjectReference): i16 {
+    return value.entity_index;
+}
+fn serializer_is_save(direction: CrudeSerializerDirection): bool {
+    return direction == CrudeSerializerDirection.Save;
+}
+fn serializer_is_load(direction: CrudeSerializerDirection): bool {
+    return direction == CrudeSerializerDirection.Load;
+}

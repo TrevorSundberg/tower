@@ -44,8 +44,13 @@ fn nav_bake_range(origin: FixedQ32, size: FixedQ32, count: i32, minimum: i64, ma
 
 fn bake_navigation_visibility(shapes: MeshSlice(MeshOccluder), origin: FixedVec2, cell_size: FixedQ32,
     width: i32, height: i32, output: NavigationVisibilityGrid*): bool {
+    return bake_navigation_cell_grid(shapes, MeshMaximumOccluders, origin, cell_size, width, height, output);
+}
+
+fn bake_navigation_cell_grid(T: type, shapes: MeshSlice(T), maximum: i32, origin: FixedVec2, cell_size: FixedQ32,
+    width: i32, height: i32, output: NavigationVisibilityGrid*): bool {
     if output == null || width < 1 || height < 1 || width > NavigationMaximumBakeCells / height ||
-        cell_size.raw <= 0 || shapes.count < 0 || shapes.count > MeshMaximumOccluders ||
+        cell_size.raw <= 0 || shapes.count < 0 || shapes.count > maximum ||
         (shapes.count > 0 && shapes.data == null) { return false; }
     var boxes: vector(NavigationCellBox) = default;
     defer vector_dispose(&boxes);

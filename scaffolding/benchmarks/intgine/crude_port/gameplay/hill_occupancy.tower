@@ -17,7 +17,7 @@ import .switchable_components;
 import .transform_store;
 import .physics.colliders;
 import .physics.point_queries;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.entity_types;
 import ....library.vector;
 
@@ -77,7 +77,7 @@ fn match_try_update_hill_scoring(W: type, P: type, Context: type, sim: Simulatio
     kinds: PointColliderKinds, transforms: CrudeTransformStore*, scratch: vector(PointQuery)*, context: Context*,
     resolve: function(ShapeFilter, Context*, Entity*, CircleShape*)): bool {
     if session.phase != MatchPhase.InRound || session.game != CrudeGameMode.KingOfTheHill { return true; }
-    var count = entity_query_count(enabled_players.entity);
+    var count = enabled_players.entity.enabled_prefix ? entity_query_enabled_count(enabled_players.entity) : entity_query_count(enabled_players.entity);
     reserve_hill_points(scratch, count);
     for (var i: usize = 0; i < count; ++i) {
         var player = entity_component_owner(entity_query_at(enabled_players.entity, i));

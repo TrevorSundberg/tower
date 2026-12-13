@@ -1,0 +1,17 @@
+import tower;
+import ...library.intgine.diagnostics;
+
+extern fn intgine_profile_timestamp_v1(context: void*): i64;
+
+// Without an explicit clock the native standalone uses monotonic nanoseconds.
+fn install_intgine_profile(target: IntgineProfileSink*, sink: IntgineProfileSink*): bool {
+    if sink == null { *target = default; return true; }
+    var ready = *sink;
+    if ready.now == null && ready.ticks_per_second == 0 {
+        ready.now = intgine_profile_timestamp_v1;
+        ready.ticks_per_second = IntgineNativeProfileTicksPerSecond;
+    }
+    if !valid_profile_sink(&ready) { return false; }
+    *target = ready;
+    return true;
+}

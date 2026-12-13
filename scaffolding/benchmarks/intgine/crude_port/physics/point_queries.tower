@@ -8,7 +8,7 @@ import .simulation_components;
 import ..fixed_point.fixed_vec2;
 import ..fixed_point.fixed_q32;
 import ..fixed_point.circle_contact;
-import ....library.entities;
+import ....library.entity_api;
 import ....library.entity_types;
 import ....library.intgine.physics.circle_rectangle;
 

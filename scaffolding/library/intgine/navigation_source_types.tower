@@ -1,0 +1,19 @@
+import tower;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+
+enum NavigationSourceKind: u8 { Circle, Rectangle, Spawn, Portal }
+struct NavigationSourceRow {
+    kind: NavigationSourceKind;
+    position: FixedVec2;
+    destination: FixedVec2;
+    world_angle: FixedQ32;
+    collider_angle: FixedQ32;
+    half_width: FixedQ32;
+    half_height: FixedQ32;
+    radius: FixedQ32;
+    layer: i32;
+    collides: i32;
+    occludes: bool;
+}
+struct NavigationSourceHash { text: u8[45]; }

@@ -1,0 +1,45 @@
+import tower;
+import core_compat;
+import ..benchmarks.intgine.crude_port.metadata;
+import ..benchmarks.intgine.crude_port.selection;
+
+var FilterDefinition: type = CrudeFilterDefinition;
+var LevelModes: type = CrudeLevelModes;
+
+struct LevelCatalogEntry {
+    index: i32;
+    include_in_rotation: bool;
+    game_modes: GameMode;
+    match_formats: MatchFormat;
+    default_game_mode: GameMode;
+    practice_game_mode: GameMode;
+}
+
+fn level_catalog_modes(value: LevelCatalogEntry): LevelModes {
+    return {filter: {game_modes: value.game_modes, match_formats: value.match_formats},
+        default_game_mode: value.default_game_mode, practice_game_mode: value.practice_game_mode};
+}
+
+fn level_catalog_entry_in_rotation(value: LevelCatalogEntry): bool {
+    return value.include_in_rotation;
+}
+
+fn filter_definition_everything(): FilterDefinition { return crude_filter_everything(); }
+fn filter_definition_matches(value: FilterDefinition, mode: GameMode, match_mode: i32): bool {
+    return crude_filter_matches(value, mode, match_mode);
+}
+fn level_modes_select_game_mode(match_mode: i32, level: LevelModes): GameMode {
+    return crude_select_game_mode(match_mode, level);
+}
+fn level_modes_supports_game_mode(mode: GameMode, level: LevelModes): bool {
+    return crude_level_supports_game_mode(mode, level);
+}
+fn level_modes_can_seat(match_mode: i32, level: LevelModes): bool {
+    return crude_level_can_seat_match_mode(match_mode, level);
+}
+fn level_modes_is_playable(match_mode: i32, level: LevelModes): bool {
+    return crude_level_is_playable(match_mode, level);
+}
+fn level_modes_game_mode_at(match_mode: i32, level: LevelModes, index: i32): GameMode {
+    return crude_level_game_mode_at(match_mode, level, index);
+}

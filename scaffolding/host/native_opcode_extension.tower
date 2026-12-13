@@ -95,16 +95,19 @@ extern fn tower_native_lookup_literal_v1(site:u64,value:u64*):u32;
 // encountered site, including stack addresses from the start of the guest.
 fn native_entry_producer(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*, site: usize, old: usize): usize {
     var h = &s.history;
+    var lane = native_lane_at(s,run.guard);
+    var directory = native_sites_at(s,run.guard);
     if site >= run.visits.length || h.rows.data[old-1].detail != site {
-        return native_reaching_site(h,c,old,run.guard);
+        return native_reaching_site(s,c,old,run.guard);
     }
     while run.visits.data[site] == 0 && run.reaching_position != 0 {
         var id = opcode_at(h,run.reaching_position--);
         var row = &h.rows.data[id-1];
         c.repair.inspected++;
+        if native_lane_at(s,id) != lane { continue; }
         var key = row.detail;
-        if key == 0 || key >= run.visits.length || key > s.sites.length || run.visits.data[key] != 0 { continue; }
-        var definition = s.sites.data[key-1];
+        if key == 0 || key >= run.visits.length || key > directory.length || run.visits.data[key] != 0 { continue; }
+        var definition = directory.data[key-1];
         if definition != 0 && h.rows.data[definition-1].kind == row.kind
             && h.rows.data[definition-1].detail == key && !opcode_dormant(row,&c.repair,id) { run.visits.data[key] = id; }
     }
@@ -113,11 +116,13 @@ fn native_entry_producer(s: NativeOpcodeSession*, c: NativeCandidate*, run: Cont
 
 fn entry_definition(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation*,bound:usize,site:u32,arm:usize):usize {
     var rows = &run.rows;
+    var directory = native_sites_at(s,run.guard);
     var literal = (convert(usize,site) & CompiledLiteralSite) != 0;
     var sid = convert(usize,site) & ~CompiledLiteralSite;
     if sid == 0 { c.problem="Invalid compiled site"; return 0; }
-    if literal && (sid>s.sites.length || s.sites.data[sid-1]==0) {
+    if literal && (sid>directory.length || directory.data[sid-1]==0) {
         for (var part = run; part != null; part = part.previous) {
+            if native_lane_at(s,part.guard) != native_lane_at(s,run.guard) { continue; }
             for (var i:usize=0;i<part.rows.length;i++) {
                 if part.rows.data[i].site == convert(usize,site) { return part.base+i+1; }
             }
@@ -135,10 +140,11 @@ fn entry_definition(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation*,
             }
         }
     }
-    var old = sid <= s.sites.length ? s.sites.data[sid-1] : 0;
+    var old = sid <= directory.length ? directory.data[sid-1] : 0;
     if literal && old != 0 && s.history.rows.data[old-1].kind != TemporalOpcode.Constant { c.problem="Invalid module constant"; return 0; }
     var producer = old == 0 || literal ? old : native_entry_producer(s,c,run,sid,old);
     for (var part = run.previous; part != null && !literal; part = part.previous) {
+        if native_lane_at(s,part.guard) != native_lane_at(s,run.guard) { continue; }
         if producer != 0 && opcode_precedes(&s.history,part.guard,producer) { break; }
         for (var i = part.rows.length; i != 0; i--) {
             var row = &part.rows.data[i-1];
@@ -263,6 +269,7 @@ fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuatio
     run.base = run.previous == null ? h.rows.length : run.previous.base+run.previous.rows.length;
     var at = opcode_position(h,guard);
     if at >= h.rows.length { return false; }
+    if !native_lane_interval(s,at,h.rows.length) { c.problem = "New native path crosses a recorded worker boundary"; return false; }
     var first = opcode_at(h,at+1);
     var test = &h.rows.data[first-1];
     if test.kind == TemporalOpcode.Lifetime && test.extent == c.refused_from && h.rows.data[guard-1].extent == c.refused_from {
@@ -677,10 +684,11 @@ fn native_crossing_definition(h: TemporalOpcodeHistory*, sites: work_vector(usiz
 fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*): bool {
     var h = &s.history;
     var sites = &run.visits;
+    var directory = native_sites_at(s,run.guard);
     var overlap = false;
     foreach (var &row in &run.rows) {
         var site = row.site;
-        if site >= sites.length || site > s.sites.length || s.sites.data[site-1] == 0 { continue; }
+        if site == 0 || site >= sites.length || site > directory.length || directory.data[site-1] == 0 { continue; }
         sites.data[site] = 1;
         overlap = true;
     }
@@ -1022,7 +1030,7 @@ fn native_reserve_segments(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
     var spans: usize = 0;
     var reads: usize = 0;
     var writes: usize = 0;
-    var sites: usize = 0;
+    var segments: usize = 0;
     var stack_events: work_vector(usize) = default;
     defer work_vector_dispose(&stack_events);
     for (var part = first; part != null; part = part.next) {
@@ -1031,7 +1039,8 @@ fn native_reserve_segments(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
         spans += part.added_spans;
         reads += part.added_reads;
         writes += part.writes.length;
-        if part.site_count > sites { sites = part.site_count; }
+        segments++;
+        if !work_vector_reserve(native_sites_at(s,part.guard),h.budget,part.site_count) { c.problem="Cannot reserve worker definition sites"; return false; }
         if part.stack.length!=0 {
             if stack_events.length==0 {
                 if !work_vector_reserve(&stack_events,h.budget,h.lifetimes.length) { c.problem="Cannot reserve stack range counts"; return false; }
@@ -1057,7 +1066,7 @@ fn native_reserve_segments(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
         if !work_vector_reserve(events,h.budget,events.length+stack_events.data[i]) { c.problem="Cannot reserve stack lifetime events"; return false; }
         h.lifetime_bytes+=(events.capacity-capacity)*sizeof(usize);
     }
-    if !(work_vector_reserve(&s.sites,h.budget,sites)
+    if !((s.workers == null || work_vector_reserve(&s.lane_ranges,h.budget,s.lane_ranges.length+segments))
         && opcode_reserve_order(h,base,opcode_position(h,first.guard),row_count)
         && work_vector_reserve(&h.rows,h.budget,base+row_count)
         && native_reserve_bindings(s,c,edges)
@@ -1115,14 +1124,16 @@ fn native_publish_segment(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
     }
     var terminal_reads = ordinal == read_count;
     s.other_reads.length += run.added_reads;
+    var directory = native_sites_at(s,run.guard);
+    if run.rows.length != 0 { native_extension_invariant(native_mark_lane(s,base+1,native_lane_at(s,run.guard)),"Cannot mark continuation owner"); }
     var write:usize=0; var event:usize=0;
-    while s.sites.length < run.site_count { s.sites.data[s.sites.length++] = 0; }
+    while directory.length < run.site_count { directory.data[directory.length++] = 0; }
     for (var i:usize=0;i<run.rows.length;i++) {
         var op=&run.rows.data[i]; h.control=op.control;
         var site = op.site & ~CompiledLiteralSite;
         // Keep a representative for sites first reached after recording.
         // Each subsequent entry resolves the actual reaching visit in order.
-        if s.sites.data[site-1] == 0 { s.sites.data[site-1] = base+i+1; }
+        if directory.data[site-1] == 0 { directory.data[site-1] = base+i+1; }
         if (op.site & CompiledLiteralSite) != 0 {
             native_extension_invariant(opcode_row(h,TemporalOpcode.Constant,null,op.value,0)==base+i+1,"Cannot publish literal");
             continue;

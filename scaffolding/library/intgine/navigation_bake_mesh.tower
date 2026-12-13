@@ -1,0 +1,78 @@
+import tower;
+import navigation_abi;
+import navigation_bake_visibility;
+import navigation_bake_surface;
+import navigation_bundle;
+import navigation_projection;
+import navigation_routes;
+import ..benchmarks.intgine.crude_port.asset_bytes;
+import ..benchmarks.intgine.crude_port.navigation_mesh;
+import .bytes;
+import .bytes_types;
+
+// Polygon vertices are contiguous per polygon. Link records already carry their
+// adjacent polygon, cost, entrance and exit. The builder owns its new asset.
+struct NavigationMeshGeometry {
+    header: MeshRoot;
+    vertices: MeshSlice(MeshPoint);
+    polygons: MeshSlice(MeshPolygon);
+    links: MeshSlice(MeshLink);
+    occluders: MeshSlice(MeshOccluder);
+}
+
+fn append_mesh_span(payload: AssetPayload*, source: u8*, size: usize, count: i32, result: MeshRange*): bool {
+    var range: AssetRange;
+    if count < 0 || !asset_append(payload, source, size, convert(usize, count), &range) { return false; }
+    nav_put_int(&result.offset, range.offset);
+    nav_put_int(&result.count, range.length);
+    return true;
+}
+
+fn append_mesh_grid(payload: AssetPayload*, grid: NavigationVisibilityGrid*, offsets: MeshRange*, indices: MeshRange*): bool {
+    var available = (2147483647 - payload.bytes.length) / sizeof(MeshInt);
+    if grid.offsets.length > available || grid.indices.length > available - grid.offsets.length ||
+        !bytes_reserve(&payload.bytes, payload.bytes.length + (grid.offsets.length + grid.indices.length) * sizeof(MeshInt)) { return false; }
+    append_baked_words(payload, &grid.offsets, offsets);
+    append_baked_words(payload, &grid.indices, indices);
+    return true;
+}
+
+// Convert prepared geometry to the packed standalone envelope consumed by the
+// runtime. A failed build leaves the caller's previous encoded mesh intact.
+export fn intgine_navigation_bake_mesh(geometry: NavigationMeshGeometry*, output: ByteBuffer*): bool {
+    return encode_navigation_geometry(geometry, null, output);
+}
+fn encode_navigation_geometry(geometry: NavigationMeshGeometry*, buckets: NavigationVisibilityGrid*, output: ByteBuffer*): bool {
+    if geometry == null || output == null { return false; }
+    var root = geometry.header;
+    if mesh_int(&root.version) != MeshVersion { return false; }
+    var payload: AssetPayload = default;
+    defer bytes_dispose(&payload.bytes);
+    if !asset_begin(&payload, sizeof(MeshRoot)) ||
+        !append_mesh_span(&payload, bits(u8*, geometry.vertices.data), sizeof(MeshPoint), geometry.vertices.count, &root.vertices) ||
+        !append_mesh_span(&payload, bits(u8*, geometry.polygons.data), sizeof(MeshPolygon), geometry.polygons.count, &root.polygons) ||
+        !append_mesh_span(&payload, bits(u8*, geometry.links.data), sizeof(MeshLink), geometry.links.count, &root.links) { return false; }
+    var origin = nav_point(&root.minimum);
+    var grid: NavigationVisibilityGrid = default;
+    defer dispose_navigation_visibility_grid(&grid);
+    if buckets == null {
+        if !bake_navigation_cell_grid(geometry.polygons, MeshMaximumPolygons, origin, {raw: mesh_fixed(&root.cell_size)},
+            mesh_int(&root.width), mesh_int(&root.height), &grid) { return false; }
+        buckets = &grid;
+    }
+    if !append_mesh_grid(&payload, buckets, &root.offsets, &root.bucket_polygons) ||
+        !append_mesh_span(&payload, null, sizeof(u8), 0, &root.next_exits) ||
+        !append_mesh_span(&payload, bits(u8*, geometry.occluders.data), sizeof(MeshOccluder), geometry.occluders.count, &root.occluders) { return false; }
+    copy(payload.bytes.data, &root, sizeof(MeshRoot));
+    if !bake_navigation_mesh_visibility(&payload) { return false; }
+    var asset: AssetBytesView = {data: payload.bytes.data, length: payload.bytes.length, root_size: sizeof(MeshRoot)};
+    var mesh: NavigationMeshView;
+    if !mesh_open(asset, &mesh) { return false; }
+    var routes: ByteBuffer = default;
+    defer bytes_dispose(&routes);
+    if !navigation_build_routes(&mesh, &routes) { return false; }
+    root = *mesh.root;
+    if !append_mesh_span(&payload, routes.data, sizeof(u8), convert(i32, routes.length), &root.next_exits) { return false; }
+    var schema = navigation_asset_schema();
+    return asset_encode(&payload, bits(u8*, &root), &schema, output);
+}

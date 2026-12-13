@@ -1,0 +1,4 @@
+import tower;
+
+export fn work_thread_available(): bool { return true; }
+export fn work_thread_retention(): bool { return true; }

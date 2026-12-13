@@ -1,0 +1,345 @@
+import tower;
+import .debug_log;
+import .profile_install;
+import ....library.intgine.diagnostics;
+import .immutable_asset_api;
+import .immutable_asset_types;
+import authored_visit;
+import presentation_history;
+import presentation_types;
+import collision_layers;
+import health;
+import map_components;
+import match_clock;
+import match_objectives;
+import match_parameters;
+import match_preparation;
+import match_roster;
+import match_scoring;
+import match_session;
+import match_spawn_points;
+import match_spawn_pose;
+import player;
+import projectile;
+import player_contacts;
+import player_equipment;
+import player_flag;
+import player_motion_stage;
+import player_owner;
+import portal;
+import world_types;
+import world_roster_api;
+import world_sudden_death;
+import world_bots_api;
+import world_physics_api;
+import world_animation_api;
+import world_combat_api;
+import .abstractions;
+import .event_payload;
+import .event_store;
+import .inputs;
+import .match_start;
+import .metadata;
+import .physics.circle_system;
+import .physics.colliders;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.prefab_components;
+import ....library.intgine.simulation_entities;
+import ....library.vector;
+import ....library.work_budget_types;
+
+fn initialize_gameplay_swept_point(value: SweptPointShape*): void { *value = default_swept_point(); }
+
+fn gameplay_pose(context: void*, id: CrudeEntityHandle, enabled_only: bool): CrudeTransform* {
+    var world = bits(GameplayWorld*, context);
+    var node = simulation_node(&world.nodes, id);
+    return enabled_only ? enabled_component(node, world.transform_kind) : attached_component(node, world.transform_kind);
+}
+fn add_gameplay_pose(context: void*, id: CrudeEntityHandle, pose: CrudeTransform*): void {
+    var world = bits(GameplayWorld*, context);
+    var node = simulation_node(&world.nodes, id);
+    if node == null { trap("cannot attach a transform to a stale entity", 1); }
+    add_switchable(node, world.transform_kind, *pose, true);
+}
+fn remove_gameplay_pose(context: void*, id: CrudeEntityHandle): void {
+    var world = bits(GameplayWorld*, context);
+    var node = simulation_node(&world.nodes, id);
+    if attached_component(node, world.transform_kind) == null { return; }
+    if entity_component_remove_result(node, world.transform_kind.row.entity) != WorkBudgetError.None {
+        trap("cannot remove transform component", 1);
+    }
+}
+fn enable_gameplay_pose(context: void*, id: CrudeEntityHandle, enabled: bool): void {
+    var world = bits(GameplayWorld*, context);
+    var node = simulation_node(&world.nodes, id);
+    if node == null { return; }
+    var result = try_set_component_enabled(node, world.transform_kind, enabled);
+    if result != EnableResult.Missing && result != EnableResult.Applied { trap("cannot toggle transform component", 1); }
+}
+
+fn retire_gameplay_entity(world: GameplayWorld*, id: CrudeEntityHandle): void {
+    capture_destroyed_pose(world, id);
+    retire_simulation_node(&world.nodes, id);
+}
+
+// Direct simulation owners install callbacks while no frame is running.
+export fn intgine_world_set_log(world: GameplayWorld*, sink: IntgineLogSink*): bool {
+    if world == null || sink == null || sink.message == null { return false; }
+    world.log = *sink;
+    return true;
+}
+export fn intgine_world_set_profile(world: GameplayWorld*, sink: IntgineProfileSink*): bool {
+    return world != null && install_intgine_profile(&world.profile, sink);
+}
+
+export fn intgine_world_open(sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize): bool {
+    var assets = intgine_immutable_open();
+    if assets == null { return false; }
+    defer intgine_immutable_close(assets);
+    return intgine_world_open_with_assets(sim, capacity, lanes, assets);
+}
+
+export fn intgine_world_open_with_assets(sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize, assets: ImmutableAssetStore*): bool {
+    if sim == null { return false; }
+    var world = &sim.world;
+    if world.store != null || capacity == 0 || lanes == 0 || !intgine_immutable_retain(assets) { return false; }
+    defer { if world.immutable_assets == null { intgine_immutable_close(assets); } }
+    if !open_player_motion_workers(&world.motion, lanes) { return false; }
+    world.store = entity_store_create();
+    if world.store == null { close_player_motion_workers(&world.motion); return false; }
+    simulation_initialize(sim, capacity);
+    sim.retire_entity = retire_gameplay_entity;
+    world.nodes = open_simulation_nodes(world.store);
+    world.presentation.created = register_component(CreatedPose, world.store);
+    world.presentation.entities = &sim.entities;
+    world.presentation.frame = &sim.frame;
+    crude_transform_store_init(&world.transforms, capacity);
+    world.transform_kind = register_limited_switchable(CrudeTransform, world.store, null, capacity, capacity);
+    world.transforms.rows = {context: bits(void*, world), lookup: gameplay_pose, attach: add_gameplay_pose,
+        remove: remove_gameplay_pose, enable: enable_gameplay_pose};
+    var mobile_limit = convert(usize, MaxPlayerCharacters * 6 / 5);
+    world.circles = {identity: world.nodes.identity,
+        mobile: register_limited_switchable(CircleShape, world.store, initialize_circle_shape, 2 * mobile_limit, mobile_limit),
+        obstacle: register_limited_switchable(StaticCircleShape, world.store, initialize_static_circle, 750, 750)};
+    world.contacts = {portals: register_portals(world.store), obstacles: world.circles.obstacle,
+        pickups: {health: {identity: world.nodes.identity, health: register_health(world.store)},
+            owners: register_map_owners(world.store), weapons: register_weapons(world.store), matches: register_matches(world.store),
+            ghosts: {circles: world.circles.mobile, points: register_limited_switchable(SweptPointShape, world.store,
+                initialize_gameplay_swept_point, ProjectileCapacity, ProjectileCapacity)}}};
+    world.spawns = {identity: world.nodes.identity, points: register_map_spawns(world.store), owners: world.contacts.pickups.owners};
+    world.players = register_players(world.store);
+    if !intgine_physics_open(world, lanes) { return false; }
+    intgine_bots_open(world);
+    intgine_animation_open(world);
+    intgine_gameplay_register_prefabs(world);
+    world.immutable_assets = assets;
+    return true;
+}
+
+export fn intgine_world_create(sim: Simulation(GameplayWorld)*, pose: CrudeTransform*, out: CrudeEntityHandle*): void {
+    var id = crude_entity_store_create(&sim.entities);
+    forget_destroyed_pose(&sim.world.presentation, id.index);
+    bind_simulation_node(&sim.world.nodes, &sim.entities, id);
+    crude_transform_store_add(&sim.world.transforms, id, *pose);
+    *out = id;
+}
+
+fn gameplay_objectives(world: GameplayWorld*): ObjectiveEntities {
+    return {nodes: &world.nodes, kinds: world.contacts.pickups.health, owners: world.contacts.pickups.owners};
+}
+
+fn gameplay_source(world: GameplayWorld*): CrudeEntityId {
+    return crude_entity_id(convert(i32, world.controller.index), world.controller.generation);
+}
+
+export fn intgine_world_start(sim: Simulation(GameplayWorld)*, start: MatchStart*, controller: CrudeEntityHandle*): bool {
+    var world = &sim.world;
+    var node = simulation_node(&world.nodes, *controller);
+    if sim.started || node == null { return false; }
+    var session = enabled_component(node, world.contacts.pickups.matches);
+    if session == null { return false; }
+    simulation_start(sim, *start);
+    world.controller = *controller;
+    return awaken_match(session, &world.history, &sim.start, world.players) == MatchAwakeResult.Ready;
+}
+
+fn gameplay_enter_round(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool {
+    var world = &sim.world;
+    ++session.round;
+    session.phase = MatchPhase.InRound;
+    session.start_frame = sim.frame;
+    session.scores = default;
+    if !match_try_prepare_objectives(sim, &session.settings, gameplay_objectives(world), true) { return false; }
+    var round: RoundData = {round: session.round};
+    simulation_emit(sim, EventKind.RoundStart, gameplay_source(world), crude_entity_id(-1, -1), round, CrudeEventDeliveryMode.AuthoritativeOnly);
+    if !intgine_gameplay_start_round_players(sim, session) { return false; }
+    return intgine_bots_begin_round(sim, session.round);
+}
+
+fn advance_gameplay_clock(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool {
+    if session.game == CrudeGameMode.None { return true; }
+    if session.phase == MatchPhase.Connecting {
+        var world = &sim.world;
+        if !match_try_enter_pregame_roster(sim, gameplay_source(world), session, world.players, gameplay_objectives(world)) { return false; }
+        return session.settings.pregame_seconds != 0 || gameplay_enter_round(sim, session);
+    }
+    var elapsed = sim.frame - session.start_frame;
+    var duration: i32;
+    if session.phase == MatchPhase.PreGame {
+        if !gameplay_pregame_frames(&session.settings, &duration) { return false; }
+        return elapsed < duration || gameplay_enter_round(sim, session);
+    }
+    if session.phase == MatchPhase.BetweenRounds {
+        if !gameplay_intermission_frames(&session.settings, &duration) { return false; }
+        return elapsed < duration || gameplay_enter_round(sim, session);
+    }
+    if session.phase != MatchPhase.InRound { return true; }
+    var world = &sim.world;
+    var source = gameplay_source(world);
+    if !match_try_update_map_objective(sim, source, session, gameplay_objectives(world)) { return false; }
+    if session.phase == MatchPhase.EndGame { return true; }
+    var modifiers = gameplay_sudden(&session.settings, &sim.start, session.game, session.round);
+    apply_round_head_start(sim, session, modifiers.objective, elapsed);
+    if !apply_round_echo_damage(sim, session, modifiers.echo_damage, elapsed) { return false; }
+    if session.game == CrudeGameMode.KingOfTheHill {
+        if !intgine_physics_score_hill(sim, &source, session) { return false; }
+    } else if !match_try_finish_scored_round(sim, source, session) { return false; }
+    if session.phase == MatchPhase.EndGame { return true; }
+    if !gameplay_frames(session.round_seconds, &duration) { return false; }
+    if elapsed < duration { return true; }
+    if session.round + 1 >= session.settings.rounds {
+        match_end(sim, gameplay_source(&sim.world), session, {winner: -1, rounds: session.settings.rounds});
+    } else {
+        var round: RoundData = {round: session.round};
+        simulation_emit(sim, EventKind.RoundEnd, gameplay_source(&sim.world), crude_entity_id(-1, -1), round, CrudeEventDeliveryMode.AuthoritativeOnly);
+        session.phase = MatchPhase.BetweenRounds;
+        session.start_frame = sim.frame;
+        if session.settings.intermission_seconds == 0 { return gameplay_enter_round(sim, session); }
+    }
+    return true;
+}
+
+extern fn strlen(text: u8*): usize;
+fn gameplay_pickup_history_full(world: GameplayWorld*): void {
+    var message = "Player exceeded max pickup count";
+    intgine_log(&world.log, IntgineLogType.Error, message, strlen(message));
+}
+fn gameplay_resolve(world: GameplayWorld*, id: CrudeEntityHandle): Entity* { return simulation_node(&world.nodes, id); }
+
+export fn intgine_world_tick(sim: Simulation(GameplayWorld)*, inputs: PlayerSlots(SimulationInputs)*): bool {
+    if sim == null || !sim.started || inputs == null { return false; }
+    var session = enabled_singleton(sim.world.contacts.pickups.matches);
+    if session == null { return false; }
+    sim.inputs = *inputs;
+    if !update_gameplay_world(sim, session) { return false; }
+    ++sim.frame;
+    return true;
+}
+
+// Standalone Simulation.Update callers supply the current frame and inputs.
+// Physics, animation and retirement also run in scenes with no controller.
+export fn intgine_world_update(sim: Simulation(GameplayWorld)*): bool {
+    if sim == null || sim.world.store == null { return false; }
+    return update_gameplay_world(sim, enabled_singleton(sim.world.contacts.pickups.matches));
+}
+
+fn update_gameplay_world(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool {
+    var world = &sim.world;
+    var simulation_scope = intgine_profile_begin(&world.profile, IntgineProfileMarker.SimulationUpdate);
+    defer intgine_profile_end(simulation_scope);
+    {
+        var scope = intgine_profile_begin(&world.profile, IntgineProfileMarker.SimulationWorldUpdate);
+        defer intgine_profile_end(scope);
+        {
+            var scope = intgine_profile_begin(&world.profile, IntgineProfileMarker.WorldGameSystemsUpdate);
+            defer intgine_profile_end(scope);
+            if session != null {
+                if !intgine_gameplay_record_positions(sim, session) { return false; }
+                if sim.started && !advance_gameplay_clock(sim, session) { return false; }
+            }
+        }
+        intgine_animation_step(sim);
+        {
+            var scope = intgine_profile_begin(&world.profile, IntgineProfileMarker.WorldPlayersUpdate);
+            defer intgine_profile_end(scope);
+            if session != null {
+                for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
+                    if is_bot(sim.start.bots.values[lane]) { sim.inputs.values[lane] = default; }
+                }
+                if session.phase == MatchPhase.InRound && !intgine_bots_inputs(sim) { return false; }
+                if !record_match_inputs(sim, world.contacts.pickups.matches, &world.history) { return false; }
+            }
+            var count = entity_query_enabled_count(world.players.row.entity);
+            if !vector_reserve(&world.movement, count) { return false; }
+            var moved: usize;
+            if !try_update_player_motion(sim, world.contacts.pickups.matches, &world.history, &world.transforms, &world.nodes,
+                world.players, world.contacts.pickups.owners, &world.motion, world.movement.data, world.movement.capacity, &moved) { return false; }
+            for (var i: usize = 0; i < moved; ++i) {
+                var row = &world.movement.data[i];
+                var flag = update_flag_trigger(sim, convert(i32, row.id.index), row.player, row.control.frame);
+                if flag == FlagTriggerResult.InvalidEntity || flag == FlagTriggerResult.MissingMotionInput ||
+                    !intgine_combat_fire_player(sim, row) { return false; }
+                apply_player_contacts(sim, &world.transforms, world.contacts, row.id, row.player, world, gameplay_resolve, gameplay_pickup_history_full);
+            }
+        }
+        if !intgine_physics_projectiles(sim) { return false; }
+        {
+            var scope = intgine_profile_begin(&world.profile, IntgineProfileMarker.WorldCollisionUpdate);
+            defer intgine_profile_end(scope);
+            if !intgine_physics_collide(sim) { return false; }
+            intgine_animation_refresh_support(sim);
+        }
+        {
+            var scope = intgine_profile_begin(&world.profile, IntgineProfileMarker.WorldProjectilesResolveContacts);
+            defer intgine_profile_end(scope);
+            if !intgine_combat_impacts(sim, session) { return false; }
+        }
+    }
+    capture_spawned_poses(world);
+    {
+        var scope = intgine_profile_begin(&world.profile, IntgineProfileMarker.SimulationFlushPendingDestroy);
+        defer intgine_profile_end(scope);
+        crude_entity_store_flush_destroy_with(&sim.entities, world, retire_gameplay_entity);
+    }
+    return true;
+}
+
+export fn intgine_world_close(sim: Simulation(GameplayWorld)*): void {
+    var world = &sim.world;
+    if world.store == null { return; }
+    close_player_motion_workers(&world.motion);
+    world.presentation.entities = null;
+    retire_simulation_entities(sim);
+    close_presentation(&world.presentation);
+    asset_catalog_dispose(&world.asset_catalog);
+    entity_release(world.prefab_schema.entity);
+    vector_dispose(&world.prefab_references);
+    entity_release(world.enable_schema.entity);
+    close_match_history(&world.history);
+    intgine_animation_close(world);
+    intgine_bots_close(world);
+    intgine_physics_close(world);
+    vector_dispose(&world.movement);
+    crude_transform_store_dispose(&world.transforms);
+    release_switchable(&world.transform_kind);
+    release_switchable(&world.players);
+    release_switchable(&world.spawns.points);
+    release_switchable(&world.contacts.portals);
+    release_switchable(&world.contacts.pickups.owners);
+    release_switchable(&world.contacts.pickups.weapons);
+    release_switchable(&world.contacts.pickups.matches);
+    release_switchable(&world.contacts.pickups.ghosts.points);
+    release_switchable(&world.contacts.pickups.health.health);
+    release_switchable(&world.circles.mobile);
+    release_switchable(&world.circles.obstacle);
+    close_simulation_nodes(&world.nodes);
+    if !entity_store_dispose(world.store) { trap("gameplay world still owns components", 1); }
+    intgine_immutable_close(world.immutable_assets);
+    simulation_dispose(sim);
+}

@@ -1,0 +1,68 @@
+import tower;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.interpolation;
+import ...benchmarks.intgine.fixed_point.rounding;
+
+fn fixed_q32_copy_sign(value: FixedQ32, sign: FixedQ32): FixedQ32 {
+    var magnitude = fixed_q32_abs(value);
+    return sign.raw < 0 ? fixed_q32_negate(magnitude) : magnitude;
+}
+
+fn fixed_q32_move_towards(value: FixedQ32, target: FixedQ32, maximum: FixedQ32): FixedQ32 {
+    if value.raw < target.raw {
+        var moved = fixed_q32_add(value,maximum);
+        return moved.raw > target.raw ? target : moved;
+    }
+    if value.raw > target.raw {
+        var moved = fixed_q32_subtract(value,maximum);
+        return moved.raw < target.raw ? target : moved;
+    }
+    return value;
+}
+
+fn fixed_q32_smooth_step(start: FixedQ32, end: FixedQ32, amount: FixedQ32): FixedQ32 {
+    var square = fixed_q32_multiply(amount,amount);
+    var slope = fixed_q32_subtract(fixed_q32_from_int(3),fixed_q32_multiply(fixed_q32_from_int(2),amount));
+    return fixed_q32_interpolate(start,end,fixed_q32_multiply(square,slope));
+}
+
+fn fixed_q32_cubic_interpolate(start: FixedQ32, end: FixedQ32, start_slope: FixedQ32,
+    end_slope: FixedQ32, amount: FixedQ32): FixedQ32 {
+    var two = fixed_q32_from_int(2);
+    var three = fixed_q32_from_int(3);
+    var square = fixed_q32_multiply(amount,amount);
+    var cube = fixed_q32_multiply(square,amount);
+    // Each coefficient and term uses saturating fixed operations in the same
+    // order as the scalar curve. Regrouping terms can change an endpoint.
+    var cubic = fixed_q32_subtract(fixed_q32_multiply(two,start),fixed_q32_multiply(two,end));
+    cubic = fixed_q32_add(fixed_q32_add(cubic,start_slope),end_slope);
+    var quadratic = fixed_q32_add(fixed_q32_multiply(fixed_q32_negate(three),start),fixed_q32_multiply(three,end));
+    quadratic = fixed_q32_subtract(fixed_q32_subtract(quadratic,fixed_q32_multiply(two,start_slope)),end_slope);
+    var value = fixed_q32_add(fixed_q32_multiply(cubic,cube),fixed_q32_multiply(quadratic,square));
+    return fixed_q32_add(fixed_q32_add(value,fixed_q32_multiply(start_slope,amount)),start);
+}
+
+fn fixed_q32_fuzzy_component_equal(first: FixedQ32, second: FixedQ32, fraction: FixedQ32): bool {
+    var difference = fixed_q32_abs(fixed_q32_subtract(first,second));
+    var tolerance = first.raw == 0 ? fraction : fixed_q32_multiply(fixed_q32_abs(first),fraction);
+    return difference.raw <= tolerance.raw;
+}
+
+export fn intgine_fixed_copy_sign_v1(value: i64, sign: i64): i64 {
+    return fixed_q32_copy_sign({raw:value},{raw:sign}).raw;
+}
+export fn intgine_fixed_move_towards_v1(value: i64, target: i64, maximum: i64): i64 {
+    return fixed_q32_move_towards({raw:value},{raw:target},{raw:maximum}).raw;
+}
+export fn intgine_fixed_lerp_v1(start: i64, end: i64, amount: i64): i64 {
+    return fixed_q32_interpolate({raw:start},{raw:end},{raw:amount}).raw;
+}
+export fn intgine_fixed_smooth_step_v1(start: i64, end: i64, amount: i64): i64 {
+    return fixed_q32_smooth_step({raw:start},{raw:end},{raw:amount}).raw;
+}
+export fn intgine_fixed_cubic_interpolate_v1(start: i64, end: i64, start_slope: i64, end_slope: i64, amount: i64): i64 {
+    return fixed_q32_cubic_interpolate({raw:start},{raw:end},{raw:start_slope},{raw:end_slope},{raw:amount}).raw;
+}
+export fn intgine_fixed_fuzzy_component_equal_v1(first: i64, second: i64, fraction: i64): bool {
+    return fixed_q32_fuzzy_component_equal({raw:first},{raw:second},{raw:fraction});
+}

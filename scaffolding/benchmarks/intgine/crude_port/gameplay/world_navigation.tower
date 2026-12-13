@@ -1,0 +1,105 @@
+import tower;
+import collision_layers;
+import map_components;
+import portal;
+import world_types;
+import world_bots_api;
+import .abstractions;
+import .physics.colliders;
+import .simulation;
+import .switchable_components;
+import .transform_store;
+import ....library.bytes_types;
+import ....library.entity_api;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.navigation_settings;
+import ....library.intgine.navigation_source;
+import ....library.intgine.navigation_source_types;
+import ....library.intgine.simulation_entities;
+import ....library.vector;
+
+extern fn intgine_navigation_bake_scene(settings: NavigationSettings*, rows: vector(NavigationSourceRow)*, output: ByteBuffer*): bool;
+
+fn navigation_platform_ancestor(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle): bool {
+    loop {
+        if attached_component(simulation_node(&sim.world.nodes, id), sim.world.platforms) != null { return true; }
+        var parent = sim.entities.parents[id.index];
+        if parent < 0 { return false; }
+        id = {index: convert(usize, parent), generation: sim.entities.generations[parent]};
+    }
+}
+
+fn capture_navigation_kind(T: type, sim: Simulation(GameplayWorld)*, kind: SwitchableKind(T),
+    rows: vector(NavigationSourceRow)*): bool {
+    var count = entity_query_count(kind.row.entity);
+    for (var i: usize = 0; i < count; ++i) {
+        var cell = entity_query_at(kind.row.entity, i);
+        var component = bits(SwitchableValue(T)*, entity_component_data(cell));
+        if !component.enabled { continue; }
+        var id = *sim_component(entity_component_owner(cell), sim.world.nodes.identity);
+        if !crude_entity_store_is_enabled(&sim.entities, id) { continue; }
+        var row: NavigationSourceRow = default;
+        if T == StaticCircleShape {
+            var shape = bits(StaticCircleShape*, &component.value);
+            row.kind = NavigationSourceKind.Circle;
+            row.radius = shape.radius;
+            row.layer = shape.layer;
+            row.collides = shape.collides;
+        } else if T == StaticRectangleShape {
+            var shape = bits(StaticRectangleShape*, &component.value);
+            row.kind = NavigationSourceKind.Rectangle;
+            row.half_width = shape.half_width;
+            row.half_height = shape.half_height;
+            row.collider_angle = shape.rotation;
+            row.layer = shape.layer;
+            row.collides = shape.collides;
+        } else if T == Portal {
+            var target = bits(Portal*, &component.value).destination.entity_index;
+            if target < 0 || convert(usize, target) >= sim.entities.allocated_slots || !sim.entities.alive[target] ||
+                !sim.entities.enabled[target] { continue; }
+            var destination: CrudeEntityHandle = {index: convert(usize, target), generation: sim.entities.generations[target]};
+            if enabled_component(simulation_node(&sim.world.nodes, destination), sim.world.contacts.portals) == null { continue; }
+            row.kind = NavigationSourceKind.Portal;
+            row.destination = crude_transform_store_world(&sim.world.transforms, &sim.entities, destination).position;
+        } else if T == MapSpawnPoint {
+            row.kind = NavigationSourceKind.Spawn;
+        } else { trap("unsupported navigation source component", 1); }
+        if (T == StaticCircleShape || T == StaticRectangleShape) &&
+            ((row.layer & (StaticLayer | GeneratorLayer)) == 0 || navigation_platform_ancestor(sim, id)) { continue; }
+        var pose = crude_transform_store_world(&sim.world.transforms, &sim.entities, id);
+        row.occludes = (row.layer & StaticLayer) != 0 && (row.collides & (ProjectileTeam0 | ProjectileTeam1 | UnownedProjectile)) != 0;
+        row.position = pose.position;
+        row.world_angle = pose.rotation;
+        if !vector_push(rows, row) { return false; }
+    }
+    return true;
+}
+
+fn capture_navigation_world(sim: Simulation(GameplayWorld)*, rows: vector(NavigationSourceRow)*): bool {
+    if sim == null || sim.world.store == null { return false; }
+    return capture_navigation_kind(sim, sim.world.circles.obstacle, rows) &&
+        capture_navigation_kind(sim, sim.world.shapes.static_rectangles, rows) &&
+        capture_navigation_kind(sim, sim.world.spawns.points, rows) &&
+        capture_navigation_kind(sim, sim.world.contacts.portals, rows);
+}
+export fn intgine_world_navigation_hash(sim: Simulation(GameplayWorld)*, settings: NavigationSettings*, output: NavigationSourceHash*): bool {
+    var rows: vector(NavigationSourceRow) = default;
+    defer vector_dispose(&rows);
+    return valid_navigation_settings(settings) && output != null && capture_navigation_world(sim, &rows) &&
+        navigation_source_hash(settings, &rows, output);
+}
+export fn intgine_world_set_navigation(sim: Simulation(GameplayWorld)*, data: u8*, size: usize): bool {
+    if sim == null || !sim.started || sim.frame != 0 || sim.world.navigation.root != null { return false; }
+    var game = sim.start.game_mode;
+    if game != CrudeGameMode.DestroyTheGenerator && game != CrudeGameMode.KingOfTheHill &&
+        game != CrudeGameMode.CaptureTheFlag && game != CrudeGameMode.Pylons { game = CrudeGameMode.DeathMatch; }
+    return intgine_bots_bind_bundle(&sim.world, data, size, game, sim.start.match_mode);
+}
+
+export fn intgine_world_bake_navigation(sim: Simulation(GameplayWorld)*, settings: NavigationSettings*, output: ByteBuffer*): bool {
+    var rows: vector(NavigationSourceRow) = default;
+    defer vector_dispose(&rows);
+    return valid_navigation_settings(settings) && output != null && capture_navigation_world(sim, &rows) &&
+        intgine_navigation_bake_scene(settings, &rows, output);
+}

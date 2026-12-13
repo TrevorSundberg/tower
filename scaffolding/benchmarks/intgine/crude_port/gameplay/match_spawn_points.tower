@@ -7,7 +7,6 @@ import .match_start;
 import .simulation_components;
 import .switchable_components;
 import ....library.entity_api;
-import ....library.entities;
 import ....library.entity_types;
 
 enum SpawnLookup: u8 { Missing, Found, Invalid }
