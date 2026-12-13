@@ -155,7 +155,7 @@ fn sem_syntax_narrowing(c: SemanticContext*, revision: FrontendRevision*, entity
     var query = sem_get(entity);
     query.kind = KSyntaxProperty;
     query.value = value;
-    query.op = convert(u32, property);
+    query.op = property;
     query.binding = c.program.modules.capture_kind;
     query.type = *type;
     if !sem_set_name(c, query, names) { return false; }
@@ -224,7 +224,7 @@ fn sem_syntax_identity(c: SemanticContext*, tree: void*, identity: u64*): bool {
     while sem_parent(top) != null && sem_parent(top) != c.program.root { top = sem_parent(top); }
     var anchor = sem_find(c.syntax_anchors, null, top);
     if anchor == null {
-        *identity = convert(u64, entity_id(tree));
+        *identity = entity_id(tree);
         return *identity < SyntaxIdentityTreeSpan;
     }
     var offset = convert(u64, entity_id(tree)) - convert(u64, entity_id(anchor.value)) + SyntaxIdentityTreeSpan / 2;
@@ -446,7 +446,7 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
     result.type = sem_type_value(c, type_result ? SType : (property == SyntaxProperty.IsArray ? SBool : SUSize), 0, null);
     if sem_syntax_text_property(property) { result.type = sem_type_value(c, SU8, 1, null); }
     result.value = value;
-    result.op = convert(u32, property);
+    result.op = property;
     result.binding = c.program.modules.capture_kind;
     var error: WorkBudgetError;
     var site = bits(CapturedSyntax*, entity_component_data(entity_component_add_result(node, result.binding, &error)));
@@ -516,7 +516,7 @@ fn sem_syntax_member(c: SemanticContext*, node: void*, value: FoundationNode*, n
     value.kind = KSyntaxProperty;
     value.value = value.left;
     value.left = null;
-    value.op = convert(u32, SyntaxProperty.Member);
+    value.op = SyntaxProperty.Member;
     value.binding = c.program.modules.capture_kind;
     value.type = sem_type_value(c, SSyntax, 0, bits(void*, child));
     var error: WorkBudgetError;
@@ -543,7 +543,7 @@ fn sem_syntax_item(c: SemanticContext*, node: void*, value: FoundationNode*, ind
     value.value = value.left;
     value.left = null;
     value.indirect = false;
-    value.op = convert(u32, SyntaxProperty.Child);
+    value.op = SyntaxProperty.Child;
     value.binding = c.program.modules.capture_kind;
     value.type = sem_type_value(c, SSyntax, 0, bits(void*, element));
     var error: WorkBudgetError;
@@ -605,7 +605,7 @@ fn sem_syntax_items(c: SemanticContext*, body: void*, located: SyntaxCaptureEnti
         comparison.type = sem_type_value(c, SBool, 0, null);
         comparison.op = OEq;
         comparison.left = sem_control_read(c, equal, index);
-        comparison.right = sem_surface_constant(c, equal, &sem_get(index).type, convert(u64, k));
+        comparison.right = sem_surface_constant(c, equal, &sem_get(index).type, k);
         var matched = sem_control_local(c, body, equal);
         if matched == null { return; }
         sem_get(branch).value = sem_control_read(c, branch, matched);
@@ -728,7 +728,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
     var text = staged ? "Syntax query has no run-time lookup; only compile-time stages reach it" : sem_syntax_lookup_failure(c, query);
     if !sem_set_name(c, sem_get(message), text) { return null; }
     sem_get(failure).left = message;
-    sem_get(failure).right = sem_surface_constant(c, failure, sem_type_new(c, SU32, 0, null), convert(u64, query.start));
+    sem_get(failure).right = sem_surface_constant(c, failure, sem_type_new(c, SU32, 0, null), query.start);
     sem_lift_append(c, body, failure);
     return function;
 }
@@ -958,8 +958,8 @@ fn sem_syntax_hex_read(c: SemanticContext*, block: void*, hex: void*, table: voi
     var u64_type = sem_type_value(c, SU64, 0, null);
     var arguments: void*[3] = default;
     arguments[0] = sem_control_read(c, block, table);
-    arguments[1] = sem_lift_binary(c, block, OAdd, sem_control_read(c, block, at), sem_surface_constant(c, block, &usize_type, convert(u64, offset)), &usize_type);
-    arguments[2] = sem_surface_constant(c, block, &usize_type, convert(u64, digits));
+    arguments[1] = sem_lift_binary(c, block, OAdd, sem_control_read(c, block, at), sem_surface_constant(c, block, &usize_type, offset), &usize_type);
+    arguments[2] = sem_surface_constant(c, block, &usize_type, digits);
     var read = sem_syntax_call(c, block, hex, &arguments[0], 3, &u64_type);
     return sem_syntax_local(c, block, OAdd, read, sem_surface_constant(c, block, &u64_type, base), &u64_type);
 }
@@ -1015,9 +1015,7 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
     var key_digits = sem_syntax_hex_digits(records.data[records.length - 1].key - key_base);
     var index_digits = child ? sem_syntax_hex_digits(index_top) : 0;
     var value_digits = presence ? 0 : sem_syntax_hex_digits(value_top - value_base);
-    var encoded: vector(u8);
-    vector_init(&encoded);
-    defer vector_dispose(&encoded);
+    var encoded: vector(u8) = default defer encoded.dispose();
     foreach (var &record in records) {
         if !sem_syntax_hex_append(&encoded, record.key - key_base, key_digits)
             || !sem_syntax_hex_append(&encoded, record.index, index_digits)
@@ -1026,14 +1024,14 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
             return null;
         }
     }
-    if !vector_push(&encoded, 0) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return null; }
+    if !encoded.push(0) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return null; }
     var literal = sem_control_node(c, body, KString);
     if literal == null { return null; }
     sem_get(literal).type = sem_type_value(c, SU8, 1, null);
     if !sem_set_name(c, sem_get(literal), encoded.data) { return null; }
     var table = sem_control_local(c, body, literal);
     var low = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, 0));
-    var high = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, convert(u64, records.length)));
+    var high = sem_control_local(c, body, sem_surface_constant(c, body, &usize_type, records.length));
     var index64: void* = null;
     if child {
         var widen = sem_control_node(c, body, KConvert);
@@ -1053,7 +1051,7 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
     var sum = sem_lift_binary(c, inner, OAdd, sem_control_read(c, inner, low), sem_control_read(c, inner, high), &usize_type);
     var middle = sem_syntax_local(c, inner, ODiv, sum, sem_surface_constant(c, inner, &usize_type, 2), &usize_type);
     var at = sem_syntax_local(c, inner, OMul, sem_control_read(c, inner, middle),
-        sem_surface_constant(c, inner, &usize_type, convert(u64, key_digits + index_digits + value_digits)), &usize_type);
+        sem_surface_constant(c, inner, &usize_type, key_digits + index_digits + value_digits), &usize_type);
     // Order records by identity, then by item index for children.
     var key = sem_syntax_hex_read(c, inner, hex, table, at, 0, key_digits, key_base);
     var hit = sem_syntax_narrow_range(c, inner, key, parameters[0], low, high, middle);
@@ -1082,7 +1080,7 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
         sem_get(message).type = sem_type_value(c, SU8, 1, null);
         if !sem_set_name(c, sem_get(message), sem_syntax_lookup_failure(c, query)) { return null; }
         sem_get(finish).left = message;
-        sem_get(finish).right = sem_surface_constant(c, finish, sem_type_new(c, SU32, 0, null), convert(u64, query.start));
+        sem_get(finish).right = sem_surface_constant(c, finish, sem_type_new(c, SU32, 0, null), query.start);
     }
     sem_lift_append(c, body, finish);
     return sem_ok(c) ? function : null;
@@ -1099,9 +1097,7 @@ fn sem_syntax_lookup_failure(c: SemanticContext*, query: FoundationNode*): u8* {
 // Many rows read a table; few keep the branch form, whose output is unchanged.
 fn sem_syntax_lookup_build(c: SemanticContext*, query: FoundationNode*, entities: vector(void*)*, roots: vector(void*)*, hex: void**): void* {
     if !sem_syntax_table_eligible(convert(SyntaxProperty, query.op)) { return sem_syntax_lookup(c, query, entities, roots, false); }
-    var records: vector(SyntaxLookupRecord);
-    vector_init(&records);
-    defer vector_dispose(&records);
+    var records: vector(SyntaxLookupRecord) = default defer records.dispose();
     if !sem_syntax_table_records(c, query, entities, roots, &records) { return null; }
     if records.length < SyntaxLookupTableRows { return sem_syntax_lookup(c, query, entities, roots, false); }
     *hex ??= sem_syntax_hex_function(c);
@@ -1193,7 +1189,7 @@ fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, c
         run = i != 0 && roots.data[i] == roots.data[i - 1] ? run + 1 : 1;
         if run > largest_count { largest_count = run; largest = bits(CapturedSyntax*, roots.data[i]); }
     }
-    sem_fail(c, largest == null ? first : largest.tree, sem_cat(c, "Run-time lookups for ", sem_cat(c, sem_decimal(c, convert(u64, entities.length)),
+    sem_fail(c, largest == null ? first : largest.tree, sem_cat(c, "Run-time lookups for ", sem_cat(c, sem_decimal(c, entities.length),
         " captured parser entities exceed the compiler's node budget")));
     return false;
 }

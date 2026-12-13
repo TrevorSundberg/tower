@@ -221335,3 +221335,41 @@ same lines in a different order, and it is identical at 1 and 12 jobs.
 
 Next: adopt methods in Language-owned compiler files, per file, under the
 "publish before adoption" rule, now that adoption is measured to be free.
+
+### Adopting the new forms in semantic_syntax_values
+
+Implemented on 2026-12-12: the first per-file adoption of the published
+forms, done under "publish before adoption" with the af95ed398 pin. Of the
+files where the Language role made most of the commits,
+semantic_syntax_values.tower had the most candidates: 5 method-shaped calls
+and 33 widening or enum `convert` calls.
+
+Edits:
+
+- The two `var x: vector(T); vector_init(&x); defer vector_dispose(&x);`
+  triples became `var x: vector(T) = default defer x.dispose();`. The
+  function `vector_init` is exactly `*value = default`.
+- `vector_push(&encoded, 0)` became `encoded.push(0)`.
+- Four enum stores into the u32 field `op` dropped `convert(u32, ...)`.
+- Seven u64 arguments of `sem_surface_constant`, one of `sem_decimal` and
+  one store through a `u64*` dropped `convert(u64, ...)`.
+
+A `convert` was removed only where the destination's type is exactly the
+converted type: a typed field, a typed parameter or a pointer target. Both
+spellings then perform the same checked conversion. Comparisons, shifts,
+inferred `var`s, array extents and index arithmetic keep their explicit
+conversions.
+
+Evidence: I compared the semantics unit's Foundation before and after,
+with generated names normalized and lines sorted. The differences are:
+
+- `convert(u64, x)` became calls to the prelude's `implicit_usize_u64`.
+- The two `vector_init` calls became the default zero fill.
+- The digit sum passed as a `u64` is now added in `u64` rather than
+  `usize`, the same value for these digit counts.
+
+The `execution_syntax_snapshot` program prints the same output with the
+published pin and with this build, in the interpreter, the fast interpreter
+and a native executable. The staged diagnostics fixtures pass. This
+measurement is unrelated to runtime cost: the edits change spelling, not
+the work performed, apart from the conversion call, which LLVM inlines.
