@@ -13,8 +13,8 @@ extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
 
 fn check(ok: bool, message: u8*): void { if !ok { trap(message,0); } }
 
-fn compare(owner: NativeGuestSession*, input: u8*): void {
-    fresh(input,strlen(input));
+fn compare_bytes(owner: NativeGuestSession*, input: u8*, size: usize): void {
+    fresh(input,size);
     var offset: usize[2] = default;
     for (var slot = tw_native_next_write(owner,0); slot != 0; slot = tw_native_next_write(owner,slot)) {
         var write: NativeGuestWrite;
@@ -26,6 +26,45 @@ fn compare(owner: NativeGuestSession*, input: u8*): void {
         offset[write.stream-1] += write.size;
     }
     check(offset[0] == oracle_stdout.length && offset[1] == oracle_stderr.length,"Missing stream bytes");
+}
+
+fn compare(owner: NativeGuestSession*, input: u8*): void {
+    compare_bytes(owner,input,strlen(input));
+}
+
+// Exercise both the unrolled loop and its short-input bypass on each target.
+fn check_bulk_hash(owner: NativeGuestSession*): void {
+    var input = "8geernjnjnjn2jnjjjjjjjjnjknknmooo\n";
+    var size = strlen(input);
+    check(tw_native_record(owner,1,input,size),"Cannot record bulk hash");
+    compare(owner,input);
+    var initial: NativeGuestWrite;
+    check(tw_native_write(owner,0,&initial) && initial.size == 4 && memcmp(initial.bytes,"153\n",4) == 0,
+        "Incorrect bulk hash with trailing newline");
+    var lengths: usize[3] = {size-1,size,size};
+    var revision: u32 = 1;
+    foreach (var length in &lengths) {
+        check(tw_native_image(owner,revision,revision+1,input,length),tw_native_problem(owner) ?? "Cannot edit bulk hash");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics),"Missing bulk hash metrics");
+        if revision == 3 {
+            check(metrics.executed == 0 && metrics.changes == 0,"Identical bulk hash produced marks");
+        } else {
+            var change = tw_native_change(owner,0);
+            check(metrics.executed != 0 && metrics.changes == 1 && change != null && change.stream == 1
+                && change.occurrence == initial.occurrence && change.old_start == 1 && change.new_start == 1
+                && change.old_length == 1 && change.new_length == 1,"Wrong bulk hash digit marked");
+        }
+        check(tw_native_accept(owner,++revision),"Cannot publish bulk hash");
+        compare_bytes(owner,input,length);
+    }
+    var short_run = tw_native_open();
+    check(short_run != null,"Cannot open short bulk hash");
+    defer tw_native_close(short_run);
+    check(tw_native_record(short_run,1,"AB",2),"Cannot record the unroll bypass");
+    compare(short_run,"AB");
+    check(tw_native_image(short_run,1,2,"AC",2) && tw_native_accept(short_run,2),"Cannot edit the unroll bypass");
+    compare(short_run,"AC");
 }
 
 fn check_rolling(owner: NativeGuestSession*): void {
@@ -477,6 +516,11 @@ export fn main(argc: i32, argv: u8**): i32 {
         check(tw_native_image(checked,1,3,"!BC",3) && tw_native_accept(checked,3),"Cannot retry after conversion failure");
         compare(checked,"!BC");
         printf("interior_new_writes=4 retained_markers=3 identical_guest=0\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"bulk-hash") == 0 {
+        check_bulk_hash(owner);
+        printf("bulk_hash_with_lf=153 changed_digits=1 identical_guest=0\n",0,0,0,0,0,0,0,0);
         return 0;
     }
     if argc == 2 && strcmp(argv[1],"rolling") == 0 {

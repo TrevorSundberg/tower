@@ -277,13 +277,6 @@ fn native_phis(t: NativeLowering*, instructions: void**, first: usize, end: usiz
         var selector = LLVMBuildPhi(b.builder,b.i64,"temporal.incoming.site");
         for (var edge: u32 = 0; edge < LLVMCountIncoming(phi); edge++) {
             var value = LLVMGetIncomingValue(phi,edge);
-            if LLVMIsPoison(value) != 0 { return native_refuse(b,phi); }
-            if LLVMIsUndef(value) != 0 {
-                // LLVM permits any value on this incoming edge. Make the
-                // private program and its producer receipt use the same word.
-                value = LLVMConstNull(LLVMTypeOf(phi));
-                LLVMSetOperand(phi,edge,value);
-            }
             var selected = native_operand_site(t,value,phi);
             if selected == null { return false; }
             var block = LLVMGetIncomingBlock(phi,edge);
@@ -715,11 +708,6 @@ fn native_incoming_values(t: NativeLowering*, block: NativeControlBlock*, first:
         while edge < LLVMCountIncoming(phi) && LLVMGetIncomingBlock(phi,edge) != block.block { edge++; }
         if edge == LLVMCountIncoming(phi) { return native_refuse(t.b,phi); }
         var operand = LLVMGetIncomingValue(phi,edge);
-        if LLVMIsPoison(operand) != 0 || LLVMIsUndef(operand) != 0 {
-            block.incoming_value = null;
-            block.extra_incoming.length = 0;
-            return true;
-        }
         if phi == first { block.incoming_value = operand; }
         else { if !vector_push(&block.extra_incoming,operand) { backend_resource_fail(t.b,WorkBudgetError.Memory); return false; } }
     }
@@ -1588,7 +1576,18 @@ fn native_opcode_lower(b: Backend*): bool {
         LLVMRemoveBasicBlockFromParent(block); LLVMAppendExistingBasicBlock(func,block);
         var body = instructions.length;
         for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
-            if LLVMGetInstructionOpcode(i) == TemporalPhi { body++; }
+            if LLVMGetInstructionOpcode(i) == TemporalPhi {
+                body++;
+                // Loop unrolling can leave a poison incoming value on a bypass
+                // edge. Pick one concrete value of its type before recording
+                // the phi or building alternate-edge repair descriptors.
+                for (var edge: u32 = 0; edge < LLVMCountIncoming(i); edge++) {
+                    var value = LLVMGetIncomingValue(i,edge);
+                    if LLVMIsPoison(value) != 0 || LLVMIsUndef(value) != 0 {
+                        LLVMSetOperand(i,edge,LLVMConstNull(LLVMTypeOf(i)));
+                    }
+                }
+            }
             if !vector_push(&instructions,i) || !backend_associate(&t.sites,i,LLVMConstInt(b.i64,convert(u64,instructions.length),0)) {
                 backend_resource_fail(b, WorkBudgetError.Memory); return false;
             }

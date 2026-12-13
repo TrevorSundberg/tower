@@ -221844,3 +221844,103 @@ at 1 and 12 jobs. With this compiler, the semantics unit compiles from the
 adopted sources, and its Foundation, with generated names normalized and
 lines sorted, differs from the unadopted sources only by the six
 `vector_init` calls becoming zero fills and two empty blocks.
+
+## Optimized bulk hash with a trailing newline
+
+At 1958d69d7 the ordinary digest reads once, accumulates an eight-bit hash
+from byte one, and XORs byte zero at the end. The owner's 34-byte stdin,
+including LF, prints 153. Removing LF prints 143. Both optimized temporal
+builds refused the function before recording. Wasm reported the loop-exit
+phi with incoming values poison and %157. Native LLVM reported %128.
+Loop unrolling created a bypass on which the phi has no defined result.
+On the path that uses the computed hash its producer is the last loop visit.
+
+The temporal lowering now chooses a typed zero for literal poison and undef
+phi inputs before it builds control descriptors. The phi and its alternate
+edge therefore name the same value that recording and repair will read.
+Defined edges keep their original producers. LLVM permits this refinement
+in its [undefined behavior manual](https://llvm.org/docs/UndefinedBehavior.html#summary).
+The ordinary guest objects were byte-identical before and after on each target.
+
+The native and Wasm differential tests record the user's input, remove LF,
+undo and submit an identical revision. Both compare every accepted write
+with ordinary execution. The changed decimal digit occupies stdout byte 1
+of the same write in both directions. The identical edit dispatches zero
+guest instructions and emits zero output marks. A second session starts
+with AB and edits it to AC to exercise the short-input bypass. The local
+reproduction also retains the two unused example helpers and tests fixed-size
+first and last payload edits. The production digest needs neither helper.
+
+On CPU 4 of the Xeon Gold 6130, three alternating one-worker LLVM 19 object
+emissions per target used the same source and profile. Before the fix, median
+wall/CPU seconds to refusal were 0.56/0.55 on x86-64 and 0.58/0.57 on
+Wasm. After the fix, successful emission took 0.61/0.60 and 0.58/0.58.
+Peak compiler RSS across the three runs grew from 104204 to 108344 KiB on
+native and from 103200 to 105472 KiB on Wasm. The failing compiler had no
+guest execution cost to compare. Input, IR, objects, commands' timings and
+transcripts are under build/typed-repair/poison-hash-1958.
+
+Separate dynamic path failures remain reproducible through the public API on
+both targets. Starting this digest from AB and appending C refuses an interior
+join with a changed saved phi input. Starting empty and appending A requests
+an undescribed entry operation. The reported LF deletion and undo both pass.
+Earlier compiler preflight probes against the unmodified base also found that
+the native source and import scanners can accept an append and undo, then
+refuse a repeated append. Their transcripts are under
+build/typed-repair/compiler-control-1958. Compiler-wide reuse of an independent
+later function is still open.
+
+In a blank Chromium project the exact source, including the unused functions,
+produced 153, 143, 153 and 153 on successive revisions on Graph, Fast and
+LLVM/Wasm. All panes marked only byte 1 on removal and undo. All reported
+zero new operations, trace rows and marks on the identical input. On the
+compiled paths a separate 45-length binary sweep exercised 360 revisions
+per target, checking fresh stdout including the empty and 1024-byte cases.
+It varied the first, middle and last byte, reversed each change and resubmitted
+the identical input at every length.
+
+A separate browser history beginning at AB reproduced the LLVM refusal on
+append. After undoing to AB, Graph refused the contraction to empty. Fast
+accepted both. On native, the short-input append conservatively rejects a
+saved phi input needed for undo while the new predecessor is being inserted.
+A private experiment admitted that first append but still refused a later
+append and a redo. Starting the compiled digest empty and appending a single
+byte also reaches an absent entry descriptor for its print. Evidence and
+experimental limitations are in the joins directory alongside the recordings.
+
+Local presubmit on 1958d69d7 was interrupted when main advanced with a new
+bootstrap at ab27110b5. The partial stage and test checkpoint log is retained
+with the candidate evidence. The new base requires its own complete recipe.
+
+The reconciled ab27110b5 browser build passed the same four exact-source
+revisions in each pane. Its cold qualification reached both passing compiled
+matrices and 181 browser passes before the 15-minute limit. The first-edit
+browser case took eight minutes. The complete retry on that candidate was
+interrupted by the new 902e54587 bootstrap. No tests were removed. Partial
+checkpoints for both attempts are retained under qualification-ab271.
+
+The 902e54587 candidate also passed the exact-source browser check. Both
+target suites passed on its second local run. The cold run exceeded the
+time limit and the second run was interrupted by the 4c4f8dea0 bootstrap.
+
+The 4c4f8dea0 cold run reached 15 minutes during the Wasm fixture suite
+and linker handoffs. The exact-source browser check had passed. The next
+compiler and bootstrap landed at a9ea9c972 before the warm retry started.
+The longest individual Playwright case took 7.9 minutes. To fit validation
+between upstream changes, prepare the changed compiler and reactor build
+inputs first, then run every required stage in a fresh qualification checkout.
+
+On a9ea9c972, both 16-program target matrices passed, as did the four
+exact-source Chromium revisions. The full qualification timed out after 214
+of 217 browser tests. A restart initially found a native-language helper
+from the earlier interrupted preparation still running. After draining that
+process group, the warmed language, WASI and package checks completed in
+123, 41 and 6 seconds on the next run. Main advanced to d83bd59f7 during
+that run. Per-attempt timings are under qualification-a9ea.
+
+The d83bd59f7 candidate passed the same exact-source test on its packaged
+Graph, Fast and LLVM workers. Main advanced again during the complete
+rerun. The next cold qualification uses 16 distinct physical cores on one
+Xeon socket, within the same CPU quota. The two-socket runs also had 16
+physical cores. Both retain the Jenkins build settings and six browser
+workers. This is a scheduling experiment, with no test or stage removed.
