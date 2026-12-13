@@ -9165,6 +9165,10 @@ need to get our first temporal examples working, with llvm as well
 also all this should sort of play into the compile time kind of like #define style system or conditional compilation basically
  - like I'm not sure what we settled on but we want a modern way to do this easily not like C macro define style, probably scoped {}
  - and uses compile time conditions, which is basically just real interpreted tower code that can do anything itself
+realistically, before starting the spirv backend etc
+ - I should absolutely get all the vector types etc
+ - and basically get our platform to parity with C + SSE
+ - and then probably see if we can do anything else to get it to shader parity before actually approaching shaders
 
 DONE
 why is `import tower;` special, and how is the tower compiler files importing itself?
@@ -9726,17 +9730,6 @@ basically since you've cut out C++ its time to cut the others too, launch in a p
 SENT
 git language changes to make tower a real language
 
-we should write a bunch of tests using C# burst compiler and dots, like a thousand different unique tests and examples testing all sorts of things
- - find a bunch of code online using burst and transform it into performance tests etc, doing random things, physics, springs, decoding, encoding, graphics, etc
- - and then rewrite a lot of that as simple confined tests
- - check unity's produced llvm if we can, x86, arm, etc
- - how it vectorized different things
- - safety mechanisms
- - basically just compare our burst style compilation vs theirs
- - ours should basically be on always, truly part of the compiler used wherever we can of course, especially with ECS
- - so I want to compare our ECS performance vs theirs as well with dots, etc
- - basically just suggesting we live compare against unity with unity cli etc and check its outputs of llvm/x86/arm etc vs ours, and compare performance, memory etc
-
 theres this idea I keep thinking of that I'm trying to think what's the best idea here, its like our optimized single megastructure to vulkan
  - that like, imagine I tried to write a game / engine and then I tried ot like do dependency memory tracking on it
  - it would like explode, because every frame is writing, we'd need an endless history basically
@@ -9766,12 +9759,6 @@ make backends for pretty much any language
  - Lua
    - test with lua jit and other flavors, profile and use extra features if known for speed
    - test this with roblox
-
-
-realistically, before starting the spirv backend etc
- - I should absolutely get all the vector types etc
- - and basically get our platform to parity with C + SSE
- - and then probably see if we can do anything else to get it to shader parity before actually approaching shaders
 
 how do I get people using it now?
  - I mean doing all the rest of the stuff I want plus a clean install, package manager, and good versioned ecosystem
@@ -9841,6 +9828,7 @@ shithub
  - ai made repostories
  - joking, but kind of not!
 
+SENT
 now as part of moving everything into ECS, I want you to do a final audit and identify and places we can share code, remove unused or cleanup redundant code
  - and more importanlty is there any syntax or primitives that could be introduced that would vastly simplify and cleanup a lot of the ECS use cases/threading etc
  - and any primitives or syntax that makes using them more easy and understandable for normal humans, sometimes the threading and ecs stuff can be terse, easy understanding and dependencies etc is awesome
@@ -9858,9 +9846,16 @@ now as part of moving everything into ECS, I want you to do a final audit and id
  - launch agents on all machines again 2x per, its ok if some of them complete soon because of the audits being good just make sure you're monitoring it all and having a more overall view to make sure all integration looks good and performant/easy and human to use
  - also as a part of the final cleanup and perf push, be sure to measure the compiler compilation itself end to end and make sure its lightning fast (as much as we can, low memory, good cache coherency, good core utilization, etc) as its a large project itself, including in the browser test on web as well as native!)
  - be sure warm and cold builds work as fast as they used to or way faster in browser ideally, including also ide/language features/hover/autocomplete/errors/highlighting/interpreter etc
+ - even just basic tower syntax that gets us closer to C or other modern languages is good, do a compiler wide audit of all .tower code
+ - add to agents.md and create CLEAR guidance by doing a full audit of everything you've done and all child worker findings and reports, basically we want clearly written rules and guidance for how to write properly behaved and well tested race free correct dependency proper ECS thredable components in the future, this should probably be the first thing priority #1
+ - we're going to be connecting up a build server soon so get it ready to have clear ways to build portable clean binaries for all major platforms/targets etc, inluding standard ways of installing this per platform (simple shell wget or curl install scripts, or mac /powershell equivalents possibly)
 
+SENT
 need to do a test pass, I really love the whole expected etc type text file tests
  - move all tests and the rest of javascript (except temporal research) into .tower
+ - in some ways I want them to be in like an _test.tower file side by side but still with test syntax
+ - actually yes, lets do this, lets make it so files that end in _test.tower are actually special and it automatically moves it to a side by side test library compiled for your library, but optional
+ - so we can declare inline like D style, or just decalre a whole file as a test as if the entire thing is inside a test scope
  - unify the etnire test framework, all tests should run under the same framework, part of tower, part of the compiler, part of the language/grammar, etc
  - but also probably a ton for the internal compiler/ecs/scheduler etc
  - unify our entire testing framework
@@ -9889,6 +9884,10 @@ compile time values currently require integer arugments?
  - and really just like any type, any struct, etc, even function pointers, just like I want every single named type defined within tower itself
  - I also want everything to be able to be compiletime evaluated, including even file io etc, see journals
  - attributes should basically just be compiletime things
+ - also do an audit, I see tons of void* places make sure we actually do everything typed
+ - consider any typed features that make it safe to do ecs and threading, getting closer to stronghold
+ - create an example in the playground for Tests showing how it works including the file or inline syntax etc
+ - not sure if this test syntax should be part of bedrock or foundation, because we can use the _test.tower files for bedrock or foundation if needed I suppose, decide
 
 need a good approach to strings for our standard library / tower.tower, twines? what are modern languages doing, must be efficient and native, maybe play well with range based iterators, utf8 all that
  - ideally a very human approach, read what users say about each language approach and if they particularly like it for being easy to use / intuitive (but make sure its native fast perf)
@@ -9948,6 +9947,7 @@ thinking that in the future we should probably move this openhands stuff also to
 
 really want web hooks from github, probably
 
+SENT
 I want you to examine now the logs from the local "Launch distributed coding"... codex agent, review the entire chat history from start to end including all the communication with the subagents etc
  - can we effectively replicate this pipeline using proper openhands primitives
  - I have stopped the development locally, I would like to you move and resume where it was so that its now being done entirely in the cloud
@@ -9970,4 +9970,725 @@ I want you to examine now the logs from the local "Launch distributed coding"...
  - cleanup the tasks/chats you've already added on there, I want this work on tower to be the only thing on there (also make sure our agents and push/pull with our github as well, not sure how that works on openhands but make git keys if needed with gh etc, forever keys ideally)
  - clarify what default account means, it only has one option and just says cloud account, can we remove this, do we need this? does it add more later somehow?
 
+SENT
+we need to figure out how we do a build server, and I think the best way is to use a vast instance as well
+ - for example, if we look at kinmen kill we had a build server that is using jenkins and watching git checkouts all that
+ - we can certainly deploy and reuse that, I'm happy to do that and get it working on kinmenkill.com in kinmen cloud
+ - but also wonder if openhands has a solution for this since it already handles git clones launching child machines etc
+ - can we have a more like, non Ai repeating task that watches git/github, or should we still just use jenkins here etc?
+ - for tower it should be used for deployments onto github pages, not like we did where we designated one random agent to push/deploy etc
+ - should be able to pull github as well, even private repos, but not necessarily push anything
+ - I've had a lot of success with automatically kicking off an agent job when a build failure occurs, would like that to be translated into a cloud version
+ - lets get jenkins all running on the web if we can (ideally just workers or static or whatever or cloudflare sql etc)
+ - but if we can't then ideally a proper cloudflare container for jenkins to run with separate fleet as registered agents
+ - those fleet should not be mixed with fleet used for chats etc, not sure how we currently assign these but make sure they are untouched, build machines should only be used for builds and nothing else, keep them reserved/on and just keep issueing builds etc
+ - make sure it works again with tower deploys, C:\Sandbox\draw deploys (setup a build server for that as well)
+ - use the jenkins work we've done here plus the stuff to launch codex on failed jobs etc to make it all work properly (it should all be committed in this DroneFlight repo, pull/rebase if needed)
+ - also how do we get or handle mac/windows/linux builds, we can cross compile but we'd like to properly test (find some services and integrate them as part of our cloud, dont need to integrate yet but consider gpus and games/latest)
 
+SENT
+if I wanted to say easily launch another manager doing something else, like say porting my draw project in C/vulkan/shaders etc over to all tower
+ - how would I launch this kind of thing, reserve the vast instances, etc
+ - do I just say what I want, how many, all that, and then our a manager instance in cloudflare schedules it all out or runs all the vast instances etc
+ - do I need to do that all manually
+ - how do I copy, or setup this pipeline since its similar to the other tower one right now?
+ - say like I wanted to do 4 vast instances for this one and a manger, my own manager not the one thats already managing tower
+ - walk me through it, how easy is it from our dashboards / the open hands dashboard
+ - can we make this easier for me to do entirely from like a mobile phone, some easy chat way and it handles everything
+ - and we ensure properly that everything shows up and is registered with our dashboard (not just up to AI or codex agents to make it show up, its properly part of the infrastructure code in launching it)
+ - like teh vast or cloudflare instances show up, the chats, the children, the terminals for the manager and children etc
+ - and all done in a proper way ideally
+ - does the new manager have an easy way to launch and automate new children all that etc
+ - is setting up new pipelines like this easy in the future, can I use a chat on the openhands itself to change and self modify infrastructure/create new infra
+ - I want this to also be used as guidance (journal it all) for your current implementation, as we get here, since this is everything I want to be able to do
+discuss
+
+need to eventually get all my billing in one place
+ - vast, openai accounts, etc
+
+DONE
+need to verify that all the work that was done to make jenkins builds work for drone flight including the automatic codex kickoff etc is all properly committed and that the repo here is up to date to latest and all committed to clean
+
+SENT
+ok I like this right now but I want to do some overall optimizations, there sa lot of lag and slowness when I click like a child of the tower parent etc
+ - I want to make this whole thing like a studio and window based wrapping each of these things as a window with tabs at the top. I want to stop doing the whole default layout, for now lets just clear the bottom top etc all that and just have everything be windows/full screen by default
+ - and I can arrange them as I see fit, since we already have vscode can we just use that windowing and docking system for the outside but in our blueish theme colors so its clear its different (but nothing else, dont invent our own windowing basically)
+ - so by default it would go to the openhands view, clicking any chlid or whatever would actually just open a new tab/window in the outside docking framework with top bar window etc
+ - so now we don't like open up terminal + ssh or terminal + desktop or like openhands + terminal or any of that nonsense
+ - we DO provide the links and quick links like we did before wherever we can, up top context or wherever
+ - but generally these just open new windows and again I can dock them however (we don't open multiple, if Iwant to see vnc Ihave to openn it but I can dock it next to the same thing)
+ - make sure all window names use a consistent short name for the machine etc first so I can easily group in the windowing dashboard etc
+ - same with like desktop or ssh, those should be separated tabs that I click on etc, focus terminal shoul dopen the winodw or focus it if its open all that (always do open or focus etc if it exists)
+ - do profiling passes, make sure everyhting is optimized and that its quick to show windows, including in deployed practical builds, I saw a lot of loading and lag
+ - make sure fleet  and codex accounts are just windows we can open
+ - top bar might even be a vscode styled top bar with like winodws or view etc, but just buttons we have and sign out etc (minimal, share code where possible)
+
+ai game studio, lets make it!
+ - tower, as the main language
+
+need to support a staging and test development version of the site, and then have some kind of way for the site to work on itself, revert rollback easily
+ - deal with health checks failing etc
+
+Template prompt:
+Use the Tower manager’s workflow to quote a separate team with four Vast GPU workers. Port Draw from <source GitHub URL> into <destination GitHub URL> on branch <branch>. The first milestone is an offscreen frame compared against the original.
+
+I really like this idea of this openhands thing being able to work on itself or repair itself if it failed like it just did this time
+
+SENT
+resource monitoring per container/instance etc
+ - where should it be stored? how long? can it be efficiently packed into like curve or compressed data? maybe just logged and we can build the graphs out of the log data
+ - I know we had cloudflare logs enabled for kinmen cloud and for the game, can we make sure that all our containers and codex sessions etc are logging to the cloudfalre 2 or 7 day log push thingy so I can review it
+ - and I think in kinmen cloud we also had a log viewer, please also build that into this as a tab as well
+ - I want to start to see logs for containers / vast instances etc, literally every single container should have this as some kind of micro service
+ - like a health check but exposes more, cpu gpu stats etc
+probably want a machine utilization dashboard at some point, disk space, gpu memory, cpu memory, gpu %, cpu %, rss, disk size or build size, core usage etc, all sorts of resources
+ - just whatever kind of detailed lifetime data we can get
+ - also want a centralized logging area, I think we currently use this in kinmen cloud and agent workshop possibly can we make sure this all works too here?
+ - track per agent or even cloudflare container metrics etc
+ - tokens, turns, usage, etc also track metrics from codex itself etc
+ - we want to make sure we don't flood the logs, or that if we do it doesnt' affect performance and doesn't explode our billing, (should only store for 7 or 2 days or whatever anyways)
+ - make sure logging works as well as graph viewing etc, lots of tests for it, double check use screenshots to verify against real data you can check for yourself
+ - we want to monitor ALL of our containers or instances period, logs etc from ALL
+ - including even like build executors etc, tiny non invasive service, absolutely no overhead (barely any)
+ - must eventually work on windows linux mac phones mobile etc
+ - audit if we already have any kind of reusable resource monitoring we can use / share
+
+should have some cron
+
+SENT
+I also want to entirely redo how we assign vast and other workers
+ - right now we do it as if a manager owns the vast workers etc and its spun up as part of its plan
+ - I like that managers can specifically have an affinity and even priorty system for specific workers (maybe it can overlap and normalizes out)
+ - because its good to manage space constraints etc with disk space and all that, and not have a bunch of different projects using the same machine
+ - and to have the same project reusing the same machine or even codex instance, its great, everything still running same repo
+ - so I want you to develop a simple affinity system, basically just a link between manager and worker
+ - for now the link can have little or no data, but in the future we may put conditions, maybe its a negative link etc (do not use!)
+ - just a way to data drive this relationship
+ - so we change existing vast instances to all be just workers, no owners
+ - and then change the current links into affinities
+ - this means that regardless, ANY manager can spin up tasks for workers, even if they have no affinities
+ - but if others are constantly using their affinity workers, then this one will starve a bit (intentionally I think)
+ - be sure this system avoids starvation, research correcty priority systems all that queues
+ - obviously while its assigned workers just complete the task they don't like stop because someone else had an affinity
+ - affinities can overlap, two can have an affinity for the same worker etc
+ - I may put weights in there as data as well, but probably all normalized 1
+ - lastly, I want to rename the vast workers. I want to be able to rename any machine on the fleet in the fleet page so its all data driven
+ - but also the vast instances I hate the numbers aren't lined up at all, I want to just refer to them by their hash I think, like just "Vast 62409794"
+discuss, is this how typically this is done, how does openhands or others handle this style of stuff?
+
+I wonder if build servers should be the same, or just clean probably...
+ - yeah I don't want codex doing wild tasks on them
+
+I want to add a rendering screenshot and video recording skill (for anything animated, with fps counters etc)
+ - so that in chat the agents working on rendering etc can show what they work on as it goes
+
+lets get PID setup as a build executor for jenkins
+ - need windows machines too though
+
+SENT
+I want you to begin work on the tower opcode instrumentation and temporal opcode
+ - look through all the javascript research we did including the proper C like API that we finally came up with
+ - I want you to implement it so that it works extremely fast with our fast interpreter, as fast as it can with our graph interpreter, and also with instrumented llvm (add extra code around loads stores etc)
+ - I want the storage pattern to be optimial for how we store all the history state and the SSA liek format
+ - look over ALL my journals and todo.txt for all occurances of temporal opcode ideas and rewinding/replaying writes etc, incremental computation like react/preact for ui
+ - The BIGGEST overall goal is that the tower compiler does not itself need to support minimal rebuild (still can support caching if it helps), but instead we use the temporal rewinding to know that a change happened to a file (file watch)
+ - and that when the change happened, we ran effectively a diff algorithm to know what moved, what stayed, deleted, added, etc
+ - which btw is more operations than our original temporal research had, I think memory moves / region deletes and all that are very useful info, I think?
+ - basically the goal would be like if you changed the name of a variable but thats all you did and correctly renamed it
+ - that like our compiler would be able to trace the exact bytes and memory locations that changed
+ - and ONLY re-run the exact code needed to re-compute that part
+ - and more importantly, because we eventually converge (since a variable renaming doesn't actually change anything)
+ - then the end result x86 and output bytcode etc should all be identical effectively except maybe reflection data etc
+ - we did a bunch of temporal research in JavaScript and even made a fake bytecode for testing, please move all these tests and work into the foundation of tower itself
+ - not sure if this is like foundation or bedrock or just like a thing in the compiler hardcore
+ - but it must be supported
+ - and I'm not sure how compiler targets do this, but it's effectively a target tripple itself I think?
+ - like, in order to work properly with code you have to work with similarly instrumented code correctly otherwise you can't know what got modified correctly
+ - so not sure how we should do it but I think we need to make it some kind of metadata or something so we know when code needs to be instrumented and not
+ - and I think it makes a lot of sense even to mix instrumented code and non instrumented
+ - I never really remember what I came up with for this, but you almost need to isolate regions of memory to make this work properly
+ - like I never really knew how a compiler should work with this in a way that's like "you just write the compiler and minimal rebuild just works"
+ - thats the goal is that anyone can write any generic program and then minimal rebuild Just works
+ - even changing a value of a property on a game object, a property grid inspector doesn't need to do a full refresh of the game object and all properties
+ - instead it can see the value in memory was modified due to instrumentation, and therefore it only needs to run the exact imgui code for that single property grid element (minimal updates like react like etc, just an example!)
+ - first we sohuld just get small simple programs working with an isolated memory region or whatever
+ - generically be able to apply this to any full tower program as well
+ - may need to take care with malloc etc since it shares the same memory region, creates a massive point of contention
+ - I believe this pattern however works extremely well with ECS since ECS already has to be thread safe and separate memory etc all that
+ - and using hash collision data structures etc etc
+ - so from that we already deconflict memory and we can better support minimal rebuild
+ - part of our work however to best support minimal rebuild is choosing data structures that don't share the same memory pointers or lists etc not global all that
+ - so we can rebuild only whats needed
+ - start with small simple tower examples, then full programs, then sub-sandboxed memory regions/programs with mixed instrumented and non instrumented code on the outside etc
+ - then eventually move the entire compiler so that its a CLEAR WIN fast/low memory fast minimal rebuild great performance and completely using the instrumented tower opcode with rewind/minimal replay/ssa style tracking
+ - not sure how threading and thread recording is supposed to work, need a model that works proerly and efficiently
+ - and I think it was mentioned in the temporal research but that not all functions need to be perfectly tracked (we can re-perform some small function data, its like a momory tradeof), we can like measure and optimize etc
+ - be sure to effectively use children that are powerful vast instances with great cpus and memory, utilize as much as you can for big tasks
+
+SENT
+it sounds like every one of these instances is suffering from lack of disk space for one, all at like 99%
+ - can we increase our disk space rentals for the same machines, or do we need to rent more/renew? at least 500gb per (make this our default filter)
+ - can keep our existing machines but future machines should have more space (or increase existing if we can)
+ - and also can we have our disk space monitor add an immediate or queued task to clear out disk space when we reach 60% (configurable) (ideally a prioritized message to the codex instance itself)
+ - like "hey disk space is low" maybe a simple like windir stat style query or something or tell it to run that on the disk to clear out unused or freeable space?
+ - can put these messages and % parameters etc in Fleet tab so I can customize it
+ - maybe can make this somehow a tiny shim in our container resource monitoring
+ - and also if there's any automatic disk space freeing we can do as well at some configurable amount like 99% full, clearing temp and any other automatic linux or windows or whatever style freespace clearing or something when a turn finishes (only when its not running anything I think? or after a timeout if its still running and never gets a chance like 5 minutes after hitting and holding at 99%)
+ - all data driven and configurable
+ - tackle from multiple angles
+ - restart the vast instance if we can and try to scrape what we can from the chat and restart the history
+ - can we make an automatic monitoring step from the outside to flag instances taht are no longer connectable? no ssh, not responding entirely, and automatically set this kill/restart process up?
+ - like I'd rather have this be something we support than something you do manually, like a frozen instance/container restart mechanism that tries to preseve chat history that we can maybe from openhands etc, with a data driven Fleet extra message about it being restarted and to attempt to recover and resume work from the message history alone and possibly commits, I don't think we can recover the drive
+ - use everything we learned abou the disk space being full and this current stopped ssh instance host 10 or whatever to fix this issue, harden and make it more resilient
+ - including like clearing shader cache potentially automatically, other caches, etc (but this may be for ANY repo or manager, so keep it generic)
+
+SENT
+I'm GOING to have another codex instance actually do this implementation since you do NOT yet have full capability to do all this:
+ - I want you to write a detailed report of everything that works today for this and everything that needs to be implemented, run tests from your perspective as the president since you know
+ - I will run this exact prompt again (GOING and above part) on the capable machine, so you just test and gather what works now and what you need, NO IMPLEMENTATION YET
+ - include this latest failure with the jenkins and agent etc, this shoudl be something the president SHOULD be able to fix
+
+SENT
+I want to come up with a way for kinmen cloud to work on itself
+ - Basically like a stable cloudflare container that survives restarts/deploys and can generally stay alive and stay alive or safely restart itself (cron backup maybe?)
+ - obviously still has to depend on the account stuff, maybe it can cache creds or something for different accounts and handle if account manager is offline, basically handle if all other containers are offline, in invalid states, restarting etc
+ - needs full cloudflare access and github access just like president
+ - wrangler, can push new pages and handle full cloudflare deployment itself
+ - can restart other services, check logs, inspect etc
+ - also uses codex instances / cloudflare containers just like president/manager but we call this one Administrator and it appears next to President
+ - its can even restart the president and has permission to modify the whole site, but generally doens't need workers (though nothing restricting it, should have fleet access as well)
+ - basically higher access than the president, can even access fleet, all github (read/write make keys tokens gh etc)
+ - hmm, I do wonder if maybe this should just be the president itself, I really only go to the president for things like this when I need to make architectural changes or structural changes, fleet, communcation between managers, etc
+ - if president could deploy to cloudflare itself as well and work locally, but somehow safely survive restarts and handle account outages (biggest worry is accounts go offline and then president cant run codex, or codesx runs out of usage etc and we're stuck in a half state)
+ - even changes like the above free space fix should have been ENTIRELY doable from our own president, potentially even with some sort of safe restart mechanism/fallback of even itself if needed
+ - or maybe like a temporary service that acts like a second president (VP) that can be spun up temporarily while a president restarts themselves, it monitors the president, then goes away when its successfully back up
+ - or maybe like president can launch a second version of itself while deploying itself etc, maybe any can do this
+ - full access to jenkins, full access to openhands, code, repo, cloudflare, containers, all of it
+ - since we're installing more tools into the containers, do an audit to see if there's any other commonly used languages or tools that are missing from our logs / all chats etc with child workers vast cloudoflare etc
+ - just test all this stuff out and make sure it all works, I know its never going to be 100% safe for an agent to work on the live site itself, but for right now its fine
+
+SENT
+For the temporal opcode, I want to make sure we setup great examples that really show off temporal working
+ - I think having an input output think would be cool
+ - and when we change the input we can show how it only executes parts needed
+ - but its kinda hard to do this properly, like, we could easily just diff the end result and be like "it worked" when really it didn't and just ran two full times
+ - I want a convincing way to show people that temporal is really working and really only rebuilding minimally
+ - maybe we can include like prints or something, since those will be re-run but will produce non-standard ordered behavior
+ - is that currently true with prints and temporal?
+ - how does our temporal stuff handle external calls like print/stdout etc? does it just redo them as expected?
+ - something that highlights the differences with a ping like css highlight etc (maybe one we can resuse elsewhere too for like text highlight effects or something)
+ - maybe just stdin/stdout/stderr I suppose, but with a way we can re-run the whole program, like its a whole input provided and re-run over and over with every input edit (diffed for temporal opcode), just for example apps
+I want to make it so the standard program output by tower can include the tower compiler with a dynamic import feature
+ - I know we already have async import which is great and probably needed to work here too
+ - but basically this would be like import this, but don't compile its code (or compile it once for like a fast boot/lazy etc to include the entire program in)
+ - the idea is that we can make like a partially live reloaded file watched version of ANY program where tower can be the script
+ - if we ever edit that dynamic live text import .tower file (or any of its dependencies, etc) then 
+ - this means when we output an executable we need to put effectively the data/assets next to it (the .tower files that were dynamically imported)
+ - lets call this "script import" its a pretty unique feature in some ways for a half native half dynamic compilable language
+ - for example, a javascript import always imports js which means its always editable, yet a C# import or C include/link are hard dependencies that can't be edited at runtime, compiled out
+ - I want the best of both worlds, we can import everything we want for super fast built in behavior, and then script import any files we want to be editable (or even the entire program)
+ - a program could literally be the simplest main that just script imports the rest of the program (or maybe even some root feature saying ALL our code even entrypoint are scriptable, I guess that would need to be a project flag, I don't love compiler flags but I can see it here)
+ - but yes then we support the fastest live updating we can possibly, using both temporal opcode for minimal rebuilds (compile runtime build in minimally / optimized)
+ - its like an automatic import of the compiler services when you use the script import feature, but it just acts like any other library, if you don't use that feature it doesn't import it in
+ - can even use grammar replacements possibly to represent it in tower.tower where it async imports the compiler and invokes all this, to make one single async script import etc
+ - data drive what we can and write it all in .tower itself
+ - MUST work with temporal edits and diffing the detected file changes, must work on all platforms, handle file watch threads duplicates debouncing, all that, written all in tower as part of the ide compiler services for file watch stuff (file watch is a generic platform primtive too)
+ - make sure that this style of live editing works in the web as well, obviously we can live edit our files, but indicate if the file is a script file and always be sure if it is that we live edit using the scripting mechanism, not the full recompile
+ - I suppoose the live update/file watch feature(s) could be an option somehow, attributes? or this is all just a simple function call style with options, etc
+ - I only say that because if our app is not fully using temporal or all that, I don't know how this should function, basically needs to a full reload which we can't really do without knowing history
+ - so I guess in that case script import just means we do a lazy compile on request and only import it once like most import/require systems anyways, but its still copmiled from source (with the prebuild -cahced version, and caching each changed/build version as well cacche style, our normal compilation should probably do ccache style anyways)
+ - but if temporal instrumentation etc is all enabled then we rely on the file watch/diff/ etc to do live updates and fully patch our instrumented program rewind/replay (reconcile temporal edits etc)
+ - make an example using the script import above
+ - because I mentioned how prints would not be re-run, I think if my understanding is correct then right now, even with temporal minimal rebuild working on the compiler itself etc
+   - imagine in the web editor, we're editing a file that's NOT script imported
+   - if we were to have an app with various prints and did a code edit where we only needed to rebuild part of it say in the web, but because this is not a script import
+   - then our web build will still do a full rebuild of the app
+   - note that STILL does a minimal temporal rebuild because the tower compiler itself should be live in the web service and have the minimal temporal instrumentation itself (always, this should be our standard tower compiler now, especially for live service, with a nice compiler services api way to submit the file changes/diff etc all that)
+   - but even with the minimal temporal rebuild, it still has to re-run the whole program generally (unless we compile the entire program as a script style with precopmiled first pass etc)
+   - but then we could demonstrate that editing code inside the script import still results in FAST native x86 AND minimal rebuild from the tower copmiler temporal
+   - PLUS it only re-runs te prints that were needed to rerun etc, make an excellent demo for all this and make sure it works on the web
+ - so examples just showing the temporal api and inputs and outputs
+ - examples showing the temporal minimal recompiling of basically any code with the tower Compiler
+ - temporal examples (well not an example but just tests) of the tower compiler compiling itself properly with minimal rebuild and minimal changes, lots of work on that already
+ - and this script import temporal example too fully working verified only calls what's needed minimal rebuild etc
+continue your work on making sure the tower compiler minimal edits and tests to its own compiler still work (temporal opcode work, continue that as well)
+
+SENT
+Ok at this point I realize that our biggest stability issue is hitting that 20GB limit.
+Adding infrastructure to help with disk outages is needed and we should keep working on it/verify its working and can recover properly.
+However my original goal of running president/managers etc running on cloudflare containers isn't working out, the 20gb limit is too low
+I need you to make sure ALL infrastructure works generically whether its a cf container or vast container and that our fleet API lets us spin up one or ther other whatever we need
+However I want to stop using cloudflare containers for now (keep the code again and tested)
+but migrate all managers and even the president itself over to RELIABLE vast instances, any we've used before that proved especially reliable for the president etc, maybe even verified
+
+I want to make sure tower gets deployed again, with all those tests/external link page examples removed, always done as proper tower project examples like ForEach or Increment, etc
+ - with the new stdin and canvas windows
+
+we need to get all of kinmen cloud moveed outside of drone flight also, like entirely off and into its own repo
+
+SENT
+ok these tower temporal examples and even script import are absolute shit and hard to understand examples
+ - I want to change the script import syntax so it's just `import script 
+ - offset.tower is missing the script label in the web ui, investigate why it should be imported by another script so should be labeled script as well
+ - why is the compiler services not showing above in the imports in the import script example?
+   - I get that it's not actually imported by anyone in script, so that makes sense, maybe its more like a dynamic linked library
+   - and just like C# or even C++, because we used a compiler feature like RTTI or whatever, it links in compiler runtime services stuff
+   - I guess I just wanted to make sure that our dependencies were properly working, and I think because we used the compiler feature, then when we make the runtime build, that's a proper dependency
+   - maybe we can show it above, but differentiate direct imports that we did in our project from implicit imports (including dependencies of dependencies, etc)
+   - not sure if that's useful, but just think that should appear up top I think...
+ - ok, for the temporal example, I want to redo this
+   - first, we should NOT just lose all the windows down below, x86, tower instructions, outputs, etc
+   - we already had a place to show output, lets just use it, and make highlighting for temporal stuff work there as needed!
+   - that way we show it for all of them, graph interpreter, fast interpreter, and llvm too! temporal should be instrumenting all of them anyways!
+ - so we just show our normal output as before for each thing not just this big single window that it suddenly turns into, with the change highlighting
+ - remove temporal byte inspector and temporal fare, and please just add a single VERY SIMPLE example for base64 encoding (does this work?)
+   - or maybe something like base64 encoding, where it encodes the entire stdin, and what we show is that with temporal when we change stdin, it only updates the section that needs it (I think base64 has no cascading effect so it works well)
+   - but make sure the base64 algorithm looks just like a standard algorithm, the whole point is to not know its temporal
+   - but then have the little temporal file reader or whatever for stdin below it, one file, this should be our only temporal example for now
+   - except for having import script working eventually properly with temporal or not (so convert these two temporal examples into just one for now)
+ - for the import script, this example is ALSO horrible, I can't even understand it at all
+   - script import "scripts/score.tower" as score; for this syntax can we just do `import script scripts.score;`?
+   - I feel like this would work correctly and then we don't need the as in this case, I mean as aliases can still work as can "" but just thinking this should work?
+   - script_entry is entirely the wrong way to do this, it should support prints and just be able to re-run literally whatever we want
+   - I'm not sure exactly how this would work, but my intention is that we effectively only support script imports if the whole program (or the thing we're importing) is temporal instrumented
+   - otherwise it does the lazy script (precompile) plus lazy script compile and import on first use if changed all that
+   - but the primary case is for when the entire program is temporal, we can basically include part of the program as script, have it be precompiled so its super fast to load the first program, but then when edited it async recompiles and does the proper temporal recompile from the beginning and updates everything, program wide
+
+I want to make the UI all in tower also
+ - port yoga over to tower
+ - as well as font rendering, get it working like a little SDL or SFML but in vulkan/our platform abstraction (gpu) and use .tower shaders too
+ - get UI working with it
+ - ideally try to make them as independent libraries, but use graphics acceleration and gpu/shaders/vertex/compute where we can to accelerate the rendering
+ - ideally we do something like we do for the draw example with just one big struct that we optimize and pass everything in in huge batches
+ - and utilize our ecs components where we can, maybe not even port yoga, but basically do a 1:1 comparison with all their tests and live data
+ - and add additional fuzz and other special case tests where we compare the exact c/C++ impl of yoga to our own
+ - except ours should be way faster and run in ECS with threads, be able to update huge amounts of ui very fast
+ - I know the ecs stuff is used by the compiler, but be sure just like burst in unity there's an easy way to just utilize it for our own libraries, in this case ui ecs etc
+ - try to keep components small and generic, this is a generic ui frameowrk but could be used for anything really, 2d, 3d, support both with all layouts, somewhat CSS style/dom style layout ish
+ - ideally event driven as well where we can, but also I want to lean as heavily as we can on tower
+ - I want all flexbox stuff to work properly and only update when it needs to
+ - ideally we use temporal eventually as well, the goal is to have the ui be extremely simple, maybe even imgui style kind of react style
+ - and then use our temporal replay to only update minimal, so that we effectively get extreme react style minimal rebuild of the trees, but even better because its exact tracked dependencies (and we have to try to reduce collision etc)
+ - especially with our ecs ui system, layout, etc etc
+
+SENT
+ok I know we want to be able to compile shaders at runtime as well so this is all fine, however for our "gpu_shader" I think this is a great example, but I also do not think it should be doing any kind of file IO if we can avoid it
+ - like normal vulkan I don't think it does the file io for us, I think we have to read the shader code and provide it, what if it was just a string and not a file?
+ - I know this is our abstraction around vulkan/dx12/metal/webgpu etc however it needs revision, I don't think it doing file io or using json files is right
+ - do not store things in json and try to read json files or whatever
+ - instead use attributes where we can for marking functions or whatever and use imports
+ - I think we have an import syntax where we can just import specific symbols that are externed from a file, maybe we can use that to specify the vertex/fragment etc
+ - but like ideally I want to be able to import a shader properly, and even have it pre-compiled by tower, not at runtime per-se
+ - obviously the user can write code to read files at rutnime and do the newer version of gpu_shader with a string, so we still support dynamic
+ - and we should work with our import script syntax, I mentioned that normally it does the lazy kind of code stuff if temporal is not enabled
+ - but shader code gives us an opportunity to recompile at runtime (tower to wgsl for example) without the temporal stuff even being enabled, basically it can be better than just a single one loaded pre-compile lazy once only first time loaded thing
+ - instead it can actually hot load and be changed as expected (temporal allows us to do this ideally with normal cpu side tower code, but for gpu code since it's all buffers and input output we can swap easier and safer)
+ - so we should be sure our platform is data driven and setup in a way with our platform attributes that we know we can compile tower code
+ - Also I should mention, its awesome that smooth_vertex.tower is now a straight up shader file and tower file itself!
+ - I just want to be clear that part of our goal is to be able to share code, cpu side AND gpu side, meaning we can dual import
+ - so our whole import system needs to basically track what platform or target/tripple etc is requesting this stuff
+ - we should be able to apply like a single type pass only that kind of stuff, decltype compiletime etc since it SHOULD NOT change under which platform we compile to
+   - if it works, then it should be invariant
+   - meaning, we could still get a compiler error on a particular platform obviously
+   - and be able to "escape" the abstraction so to speak to make one off code for a specfic platform (attributes etc)
+ - but then the actual code generation part of it, kind of like where we split graph vs fast interpreter vs llvm etc, we also want the shader codegen side of it too
+ - that way we can literally share the same exact code
+ - but for example if ddx wasn't implemented on the cpu side, and I tried to call some code that eventually tried to call ddx, it would fail because its not implemented on my platform
+ - but it would compile on other platforms that do have it or even in shaders (basically a plaform that supports it)
+ - but again, I also mentioned we want CPU side simulation versions of each of these ddx ddy etc where we can kind of have a cpu side special api (cpu only library) that allows us to override these values or somehow spawn local fake contexts etc
+ - as I mentioned before, this almost turns parts of the cpu side of tower libraries and implementation into sort of a gpu emulator but not really, just expect the same results with emulated gpu values
+ - the best comparison however is if the cpu side could fully simulate shaders etc not just compute (just start with compute) but if it could do it all, even interpolation and stages like vertex/fragment etc
+ - and that we could actually implemement a full WARP or whatever style fast as heck software rasterizer, just for tower code to match the gpu etc (roughly, obviously floats and halfs etc aren't the same)
+ - the point is to be able to like write an ocean wave simulation on the vertex shader and use that exact same code on the gpu to apply height changes to a boat, etc
+ - add this all to the journal/tasks
+ - it should work at runtime with just loading code and invoking the tower compiler directly to convert to what the platform wants
+ - it should work with import script
+ - and it should straight up work with just static import
+ - and somehow we can hand the function pointer or something to gpu_shader (or a variant / overloaded version that doesn't takae a string)
+ - and somehow it can associate that cpu function pointer or name (compile time, hard dependency!) but isntead pulls out the platform spirv compiled version
+   - it says "hey, now someone depends on X wgsl version of this compiled function pointer"
+   - technically if the cpu side never actually calls the function pointer or does anything with the gpu side code, we should be able to avoid code-generation cpu side for it
+   - and just basically use the function pointer like a hard symbol
+   - but I want to be sure our dependency system I believe should be used here for how we like request a specific target tripple version
+ - I know when we invoke the compiler obviously we can specify a tripple and it means like hey compile this file to this target platform, if left off, use our platform asa the default target, all makes sense
+ - and technically we should be able to throw shaders in there as well as a target tripple like wgsl, so we could pre-compile a .tower file using the tower compiler to wgsl for example, even if its just a regular tower file
+ - but the core idea that I'm getting at is that at compile time, we should be able to trace dependencies and know specifically what a platform imports or actually uses
+ - not sure if indirection like function pointers messes this idea up, like a function pointer may try and use ddx ddy, but if for example it wasnt implemented on the cpu, then the function is basically marked as only abel to support N platforms because we used XYZ etc (each thing we use limits us)
+ - and our system can effectively request compilation types for a specific platform
+ - we may even need ot annotate types for this, I'm not really sure, but I imagine it would work well somehow with ECS components
+ - so in this case that different version of gpu_shader that actually takes a hard symbol would somehow resolve it to the spirv compilation of it
+   - so as an example, say that function did something stupid like tried to read a file which isn't supported or even implemented on the shader side
+   - the cpu import of the function may compile just fine
+   - but when we pass it to gpu_shader, it would break because the dependency tracking would request the spriv version of it, which would fail to find an impl for file io etc
+ - maybe a better way to do this is to actually specify the platform on the import so we aren't doing this weird passing of cpu stuff when we don't need it, like storing a cpu function pointer etc
+ - I imagine gpu_shader might also be weird because it may need to be somehow statically typed? like I cant just give it a function pointer to something it doens't know, it would have to be a hard symbol I imagine
+ - I guess we could some kinda wonky RTTI style thing where we look up the actual function pointer and trace it to the source and cause a compile but that sounds nuts at runtime, certainly requires the compiler services linked in
+discuss all this
+
+SENT
+Right now we're running jenkins, I want to stop running jenkins and shut this down for now. I want to set this machine itself up as a jenkins node for the kinmenkill.com agent kinmen cloud. Pull latest DroneFlight and rebasee if needed UnityProjects. Then the latest has code for kinmen cloud (it may be on a branch, check the latest activity not just main). Also I should tell you that the kinmen cloud stuff on DroneFlight is in the process of migrating to my kinmen-cloud repo on github (another instances is doing this in tandem so watch for that and make sure we update). My goal is to be able to register this local machine easily as a node on the remote kinmen cloud (adding any ui needed to the fleet or whatever so we can run external jenkins nodes, but safely register them together. this one should appear as the windows machine since we already have a linux executor, and should only do 1 serial job at a time no running 2 jobs. I also want you to do the work needed to allow this machine to regsiter itself as an openhands node as well, just like the vast workers, except in this case it would be our first windows executor that could run claud and the openahdns service or whatever (just a worker). again part of fleet where we register it, share this ui with jenkins executors etc in the tables on fleet. I haven't deciced whether this should be a build executor or a windows machine yet, but just do the work for both and verify (inform the president if needed on kinmenkill.com/agents) and for now just leave it as a jenkins build executor but make sure switching or even adding it as both still works, etc. install wrangler or gh if needed and bring up logins for me if needed to auth them so you can make these changes, and again note the president is making cahgnes right now to migrate to kinmen-cloud repo so don't interrupt it but just inform of these changes
+
+SENT
+lets merge the three compute and indirect draw, perspective triangle, and bound vertex colors into a single demo
+ - I notice we keep using these really ugly numeric constants, add whatever we need to for .tower to make the constants nicer, like color functions or whatever, compiletime ideally, or hex literals just whatever!
+ - but rather than that ideally we use float 3s/4s (if they can currently work) to represent colors etc f32_4 all that
+ - maybe we're doing this all with uints because thats all the currently works, I guess we need to march forward on making those work as well, all floats, and especially spirv f32_* etc as real shader values
+ - make sure live editing of the shaders works as well, both for script imports but also normal imports that reload the entire program, all that
+ - lets actually get some kind of way of doing request animation frame binding all that, since I don't think we should try to do asyncify style anything
+ - I'd rather just have our platform APIs from the start provide a proper main loop for games, for any looping app (but still needs to be by request always)
+ - I dont ever want to allow people to just sign up for an infinite loop, every single frame they need to rquest the next one, but it should run as fast as request animation frame in browsers
+ - and use high precision timers (make sure we have a timers/clock platform library too with high precision crono and fast per platform used for games etc, no drift)
+ - but even with the request, we still want to be sure we can target or hit a specific framerate, though on browsers its just a hint/request since its probably ignored
+ - but on native platforms it should be effectively the fixed frame rate, with sleep times to make sure we're using as little battery but always accurately hitting our frames a we can
+ - including work that the program or frame does, make sure its all scheduled out correctly with proper timing, maybe even spin wait after os sleep not sure but needs to be very power efficient
+ - and then set this example up on the website, a single example that uses this frame requested timing
+ - maybe for the request we could just actually have a fallback for like "whatever the system is, refresh rate, etc", browsers thats again just already what it does, others can use screen vsync or wahtever hz rate
+ - but we also want this timing library, I know this is a little less platform specific so maybe this is a wrapper clock/timing/chrono library, but I want to be able to also do things like unity fixed update as well
+ - where we can have them scheduled to run a fixed frame rate and its enforced properly with multiple iterations of a frame etc, and work together as well (since we need to run fixed frames during request animation frame probably etc)
+ - this fixed mode also lets us request an exact, or catchup (but include limits on all this, min max frame times and max iterations etc etc)
+ - all of these should work with ecs and threads etc
+ - just a nice library that wraps up all this behavior we need to make a properly timed game engine and graphics framework
+ - then use it in the example, and since we combined all 3 I want you to make a single live demo that actually moves
+ - lets make a very simple pong game but demonstrate all things, compute, vertex, fragment, indirect draw, basically try and use the whole apis and shader features etc
+ - and have it live animate
+ - make sure that the tower browser canvas example can receive focus and have a border around it when it has focus (via mouse click etc)
+ - and when it has focus, capture keys and mouse movements etc
+ - I believe the draw repo has this support for mouse and keyboard already, and we NEED to make a proper platform input library, so please lift this into a .tower platform library for input and we will eventually expand to mouse/keyboard on native, controllers, xinput, joysticks, trackpads and touch, multi-touch, etc it should be a modern api that is low level and handles a lot of things rewired does for unity for example
+ - so we'll make the draw repo use our platform input library as well when we finish implementing it, including in the browser canvas
+ - for our very simple example, please implement a concise and easy to read clean looking version of PONG that actually works with WS or up down arrow keys, vs a simple dumb computer
+ - or with the mouse, on move it snaps to the mouse position, but otherwise moves with keyboard and focus etc, or eventually with gamepad left or right stick up down, or dpad up down etc
+ - just call the example Pong, please keep the compute and rendering simple to understand with simple colors and interpolations etc, comments where needed, concise minimal number of files
+ - also create a simple mandelbrot example as well, this should demonstrate how we can share cpu OR gpu code together, render a cpu side entirely uploaded to a texture on the right and the gpu shader version on the left (then rendered together as one on the canvas, proper aspect ratios enforced etc)
+ - this way we can show how we can import the exact same code and it runs both cpu OR gpu
+ - as far as what to use the compute for, I like using it entirely for issuing indirect draws as much as we can, like if the whole of pong could be represented in an efficient single struct given to the gpu that issues different quad draws etc
+ - and then the gpu compute issues multiple calls, and we comment it and make it all look good
+ - again, as weird as it is, the gpu side draw code should as much as possible even mirror the cpu side draw code, so it can be called on either, but still work with indirect draw where we can support it (single or multi)
+   - I love the idea that we can somehow with our gpu abstraction, in some extremely efficient way, support multi indirect, single indirect, or just plain original cpu side draw calls but all as one single system where it's effectively opaque to the user and uses the fastest option or hints
+   - and that way the same exact code that runs the draws on the gpu compute shader with multi-indirect could also work from the cpu as cpu issued draw calls if neither sid or mid is supported, etc
+ - and somehow in tower, we find a very very clean way to abstract this all so "it just works" extremely efficiently, that woudl be amazing, profiled, low memory, fast to compile both, share what we can including pre-optimizations llvm, wahtever passes, typing checking, etc
+
+SENT
+I need a way to edit the prompts for managers, president, and workers in some sort of hierarchy
+ - each manager and president I want to be able to edit individually in the fleet UI
+ - I think right now the prompts show up under the git repos?
+ - I like this, but we need a system of basically concatenating together different prompts at different levels to create a single prompt for that specific machine at that time
+ - each of them should be editable text that I can update etc
+ - there should be a global prompt that we give to all things at the very beginning (beginning of every prompt)
+ - just like how the repos for draw and tower show up in the fleet, please also make kinmen-cloud show up there too, but this one is assigned to the president, because the president itself owns kinmen-cloud for now (just like managers can manage a repo, president can optionally manage a repo(s) as well, and in this case its kinmen-cloud)
+ - obviously the president already has full gh etc permissions but it could request the key just the same like other managers to be uniform with them
+ - the git repos should have prompts that we concatenate together (separate from agents.md, like part of our fleet data in the fleet tab like we have now but editable)
+ - then we concatenate the individual (president or manager) prompts after the repo prompts after the global prompt etc
+ - updating these prompts should eventually get them reconsumed, I'm not sure how that works I don't want to like restart or cancel anyone, but just like editing an agents.md we really want this to be picked up on context compacts or all that like an updated system prompt even before agents.md for the repos
+ - also in the fleet ui separately, please use the nice row column look everywhere and make that a shared piece of UI, its great
+ - and too many times we have these dropdowns to show stuff, just show everything and arrange them all into those row column views no more just floating text things
+ - make sure kinmen-cloud is also built by jenkins, a very fast build that does a few tests and verifies, it doesn't need to be the thing that deploys however because the president can do that but its good to have confirmation
+ - in the top right drop down that shows the context for the current machine, add the Logs link, and also add a thing that resolves and shows the current prompt we give to the machine/agent we're looking at
+ - worker prompts can be generic since they are a pool and not individually assigned (except for affinity of course)
+ - make a generic overall ANY worker prompt, that gets concatenated after the global > repo > then this generic worker prompt
+ - but also then make a worker prompt thats per manager (specific to that managers workers)
+ - when the maanger launches a new task (or whenever we can update it etc) it will use this global > repo > generic worker prompt > manager specific worker prompt > the actual task prompt etc
+ - before then issuing its own actual instructions as well, and I guess it could not be concatenated if there's a proper place for system prompts but we want to make sure workers can get updated prompts as well even live while running (and again hoping a context compact or something re-picks it up like agents.md)
+ - roughly fill in and approximate all the correct prompts right now for the setup we have, no blank boxes/prompts, confirm that they are eventually consumed by all managers, president, workers, etc
+ - I want to include in there that the managers and workers should always obey the president (but continue their work if it's not an interruption)
+ - audit how they've all been working together today, president, workers, etc, try to come up with prompts that are concise easy to read and will help everyone to function faster and more efficently, solving problems and solutions for common things etc, retries all that
+ - [Sent by President, another conversation, not by the user. It does not approve anything on the user's behalf. Answer in this conversation. The sender is not told when you do.] - also give me a way to edit this for all cases (maybe mixed with our prompts if needed? not sure I do want it to be this concise)
+ - in general I want this to remove the "It does not approve anything on the user's behalf." at least for now so make the default prompt int he fleet textbox have this instead
+ - also as part of this, make it so all the workers can push to git as well and get assigned a key based on the task etc, doens't need to be a temporary key, I realize its a little bit of a risk if the keys stay on the machine and then an unrelated task to that repo gets assigned, but its all our machines anyways
+ - we could do temporary keys if its easy with the github api and connector, but it needs to be very very stable and have a grace all that, check in/out etc
+ - basically the thing I just asked you about with git pushing on workers and removing manditory review, make it so, optimize this workflow (and mention in prompts concisely)
+ - lets actually just remove manager review and mentions of it entirely, if a worker decides it wants a manager review that can be up to it since it can talk with the manager, or as a user I oculd even request it, etc
+ - and yes do the github auto merge stuff too, lots of work so journal it all down and make sure its 100% done at the end! do NOT stop until its all complete!
+
+SENT
+we should write a bunch of tests using C# burst compiler and dots, like a bunch of different unique tests and examples testing all sorts of things
+ - find a bunch of code online using burst and transform it into performance tests etc, doing random things, physics, springs, decoding, encoding, graphics, etc
+ - and then rewrite a lot of that as simple confined tests
+ - check unity's produced llvm if we can, x86, arm, etc
+ - how it vectorized different things
+ - safety mechanisms
+ - basically just compare our burst style compilation vs theirs
+ - ours should basically be on always, truly part of the compiler used wherever we can of course, especially with ECS
+ - so I want to compare our ECS performance vs theirs as well with dots, etc
+ - basically just suggesting we live compare against unity with unity cli etc and check its outputs of llvm/x86/arm etc vs ours, and compare performance, memory etc
+need to start porting intgine - note, DO THE BURST UNITY COMPARISON WITH TOWER FIRST!
+ - try and start with the core, use our internal ECS system and threading where we can to replace intgine style components but still ints only
+ - for importing intgine
+ - add features to ecs where needed, but make sure they keep things fast and they fit efficiently with our usage as compiler nodes, ast, parse tree nodes, etc, threaded always and memory safe
+ - need to do prefab clone all that handle proper transforms and children parent hierarchy relationships
+ - however try and keep actual gameplay code separated, game state, player, projectiles all that
+ - replace all intgine components with our ecs components/archteypes, sparse/dense etc
+ - may need to support features like enabled disabled handles or whatever, or translate over into this style so it works safely but still fast
+ - need to port the physics engine, ideally again memory disjoint with broadphase or hash style things, already has a very very fast 2d physics engine
+ - the 2d physics library for intgine should be an importable module
+ - get the replaying rewinding working but it MUST use our temporal feature, try and see if we can make sure the optimized llvm plus temporal history is not too slow
+ - and that we can actually save time by replaying on average only things that happened and not the entire simulation, temporal must be used (no saving state and full rewind replay that tower does anymore, MUST use temporal memory tracking and replay/reconile/edits etc)
+ - for example, an authoritative input coming in overwriting a predicted would be a temporal edit, etc
+ - we also need to port the entire math library into an extremely optimized and fast version that only uses ints and is purely deterministic, fixed ints etc
+ - I'd love it if we implemented these and the math behind them as proper working primitives, even in spirv/wgsl targetted shader .tower code etc
+ - and vectors of them just like the _1 _2 _3 _4 sse/shader simd vectors, very fast and optimized, burst like performance optimizations
+ - i32, f32, part of me is wondering if I should change to int32 int64 and uint32 uin64, float32 float64, float32_3, float64_2 etc, and then this would be fixed32/fixed64 all that, maybe fixed 128? not sure if we have that or even use it, but probably like vectors too so fixed32_4 etc
+ - and integer vector optimized where possible especially by automatic llvm passes / burst style etc for our fixed int emulation operations, we need them to be the fastest possible optimized assembly
+ - and make sure our x86 and actual assembly is on par with burst style ops and very optimal as well, test perf against the actual unity C# intgine burst etc
+ - have both output code, audit the code and make sure ours is just as fast
+ - components, cloning, prefabs, etc all that should work, we should replace the entire intinge library
+ - and please if we can in a data driven way make it so that its easy to add and remove components etc, declare new ones etc
+ - right now in World its a bit annoying to have to make all arrays as static and members all that
+ - I'm not sure how our current ecs system works and reserves memory and all that, but this version MUST be able to work with rewinds, potentially arbitrary sizes maybe we can lift the giant 1mb struct limit, but still try to keep state size small
+ - see if we can replace the entire intgine in unity C# with this intgine compiled from pure .tower (dll import in C# first to test, and do direct unity comparisons with unity cli it must match 100% gameplay behavior but ideally faster / threaded / better performance! and all using temporal rewind replay only!)
+ - make sure all gameplay things go into a gameplay library, and I say data driven but basically I just never loved that in intgine because of C# we HAD to declare everything inside of world, which meant that world needed to know about gameplay and all that
+ - I tried to make Simulation generic with a template struct type so that at least world could be gameplay and specific but still, even the component arrays all taht, very annoying
+ - and I feel like with tower we could avoid a lot of the rtti stuff, I mean we can still do a ton of it but make sure its like precompiled and pre-generated using our awesome compiletime code generation, macros, etc etc
+ - must be an overall win, use less memory, faster on all tests better perf, exact replicated behavior, etc
+ - for intgine, please try and use features and safe memory patterns that can easily be replaced with future stronghold type safe patterns, btu still very threadable optimized and highly performant
+ - as a manager, you can launch workers but try to do most of it yourself for now and keep iterating on everything above until its complete, use workers sparingly if needed
+ - just like how we already said we MUST use temporal and must use ecs and threading, add all this to agents.md to start
+---
+as the president, I want you to launch a new manager for porting intgine over to tower, and launch a new vast instance for that manager you have my approval
+do NOT allow access to committing to tachyon tactics, read only pull just for viewing
+
+lower priority but right now the managers look like they have the wrong tags on them, if these tags are just manually added them remove them, they should only be used if they reflect live up to date information all the time
+ - provider cloudflare, etc, definately wrong its running on vast
+
+for draw, I want to consider possibly just always doing half res rendering, and a custom dlss neural upres
+
+SENT
+As the president I want you do do a full audit of recent conversations to see how often they are being interrupted and how fast they are supposed to be working on thier work
+ - rihgt now I see so many build notifications and deliveries to multiple managers
+ - what I would like is that if its possible somehow to attach the information of who committed and then only notify that exact manager that their change or their workers change didn't compile in a build
+ - of course the reason it could not be compiling is because of something else, but still right now we're kind of spamming everyone with these messages
+ - certainly should be restricted to the managers of the repo (and president) but also restricted to the one who actually owned that change or whose child worker owned It
+ - not sure if we need like separate keys for this or some kind of faked git login or something so that we can even mark workers etc
+ - also designate a primary manager, for example if we have multiple managers on a repo, have a single designated primary and allow us to set this in the fleet
+ - for example, the draw manager is the correct one, the new intgine is not the primary manager even though it also pushes to draw
+ - if we can't discover who actually pushed it, fall back to delivering to this default manager instead of both, but again prefer to deliver it exactly to who it belongs To
+ - make it so we're interruption managers less with build notifications and scoping them
+ - probably related to when we assign workers for a jenkins failure for example, who that worker lives under is probably the default I'd imagine, but maybe ideally related to who handled that error or introduced it somehow
+ - find a way to make this more efficient, the goal is better responsibility handling of build failures etc
+I want to also audit the agents.md for all these repos as well as the repo prompts as well to remove speciifc things about it like guids managers etc.
+Clean up the prompt text and match it to our latest goals, and given the above audit just correct anything so that it goes faster and uses our latest build patterns especially those of jenkins (since we told everyone to use jenkins builds, it would be good if their agents.md explained to them how that worekd on each and recommended building it as well before committing)
+Cleanup the agents.md as well for each repo that we have write keys to, and note that the agents.md information can be similar to the repo information but probably more detailed about all the specific tools, paths, workflows, tests, profiling, etc
+
+when done porting intgine, we should try and get tachyon tactics working with unity by replacing our intgine C# library with tower intgine
+we really want to keep the core intgine, just like C#, separate and its own library when ported to tower ecs threading and temporal opcode for rewind/replay
+however we also want a tower+C# port of the current intgine tower unity binding, including bridge and everything we do with prefab manifests etc, to be part unity C# where it makes sense and then part tower unity intgine bridge, but do not work on this now, this is for future goals (but probalby should be in the prompt).
+basically, since we really don't want anything Unity specific in tower repo at all, or even in intgine, then this should all remain as C# binding with unity (like the C#)
+ - like we keep as much of the intgine C# binding in unity as we can in C#, but then if we can pull out anything generic that might also be useful for intgine in tower, such as the object diffing or whatever maybe
+ - basically we just make sure that tachyon tactics can eventually replace intgine with tower intgine
+ - but with some minimal binding to unity, written in tower if we have to, but keep it basically separate from tower code itself and probably in TT repo (anything specific to unity)
+ - it MUST be faster in all tests, and must ensure that after the max number of rounds from several bot playthroughs etc that the memory doesn't explode out of control, especially with temporal history etc
+ - and that live reload works with editing tower even in unity where we can, but with a proper bridge between them so unity visuals can query info they need, health transforms etc
+ - use the windows machine for now to test this out, networking e2e MUST work as well
+
+SENT
+side note, for the whole implicit function pointer thing I mentioned for gpu_shader
+ - really, this is just inference (rust or zig style, reverses through the entire graph)
+ - note right now its function(ReturnType, ArgType1, ArgType2), but really we should put return at the end to match our syntax
+ - but we should have an explicit way to request a function pointer of type gpu
+ - not sure if we can do this all properly with variadic arguments, unless maybe the `gpu` and `cpu` flags or whatever were like not just types?
+ - though types seem like they would make for great tags for gpu and cpu, wgsl, x86, x64, arm64, wasm etc, all these tags are usable here, the default is cpu
+ - something akin to like `function(cpu, arg1, arg2, ret)`
+ - so if I wanted to specifically take a gpu version I would declare function(gpu, arg1, arg2, ret)`
+   - because I'm just specifying `gpu` here, we need an entirely in .tower and data driven way that this actually compiles ALL possible platforms for this target platform
+   - for example, it could be windows x64 cpu, and because of that we could be running vulkan OR dx12, so in that case we must precompile both
+   - so that if the runtime changes, we have the proper shader version for that runtime as well
+ - I guess we could always require passing this in
+ - `cpu` means the current cpu, or `gpu` means the current gpu etc
+ - actually wait, the default should not be cpu, it should be `any`
+ - effectively it compiles under all targets, you're only allowed to reference code that is well defined for all targets
+ - something like this, I need to think of what the proper elegant system is
+ - from my point of view, invoking the compiler from the command line on my current platform without specifying a target uses my current platform target for example
+ - and then because of that the "main" target of all the .tower entrypoints we passed in is then currently that cpu
+ - but we need to support multiple targets
+ - and it kind of plays into these tags, they're almost like flags? bit flags?
+ - or like union/intersection types almost like TypeScript?
+ - like cpu = x86 | x64 | arm64 | wasm... gpu = wgsl | spirv | dxil | metal
+ - and of course we can use combos of any of these to request specific ones
+ - this kind of relates to the "platform breakout" idea I had, not sure
+ - except I don't rightly know what all the union types would mean in tower, we can't work like typescript interfaces, so not sure how this union types thing works
+ - or maybe it is just actual flags for now, maybe thats way easier because our compiletime can still treat them as constants and evaluate?
+ - and make sure we support properly variadic templates etc in a simple elegant way (see other modern languages)
+and in a weird way, I would want this to be implemented with our compiletime features
+ - like I know a lot of this dives into low level compiler stuff and we need to make it fast
+ - but in some ways, I could also see this implemented not even in the compiler, but as like a tower library again (still included by tower.tower)
+ - like when we do the gpu tag for example it could just be some kind of compiletime function evaluation that results in an object containing spirv/wgsl etc or wahtever is needed by that build target/platform (the requester)
+[gpu_vertex(present_vertex)] I guess remove this if we can
+
+SENT
+there are WAY too many queued assignments
+ - we need to limit the number of queued assignments per manager, set a limit that we can edit in fleet by default 3 per manager max (including persident)
+ - otherwise it needs to remove them, update them, or replace them
+ - consolodate all the existing tasks and have the managers consume them back and write them down for later
+ - so that the remaining tasks are way less than 80+ (this was written when it was 81, its like 30+ now but still applies)
+ - actually for now, for each manager, match the affinity for how many machines prefer it, plus 1, so if 2 machines have affinity to this manager, then 3 max
+ - including specifically targetted instances or resume jobs etc, make sure managers have permission to manager their tasks and remove/revise/change etc
+ - group tasks together where they make sense, but still probably should focus on one primary thing at a time
+also I do not like that we ever stop committing, I want you to setup an alert if a commit hasn't been made or a build hasn't been made every 3 hours to one of our managers repos
+ - I also want you to add a separate alert for if a manager ever goes idle for more than 1 hour, alert the manager with a new prompt (defined in fleet) to continue looking for tasks in its todo/journal goals etc and always continue working
+ - I also want you to setup a similar alert (these all go in your concatenated alerts) that tells you if a machine is not being effectively used, using the cpu monitor/gpu usage
+ - detect when usage is idle below some small threshold for 1 hour as well, if its idle too long alert it and wake it up with that same above prompt, and include instructions to be sure to utilize cpu/ram (and gpu if it applies)
+ - we MUST be making regular commits and regular builds, update the global prompt as well to tell everyone to try and make regular commits at least every hour with progress and real work
+this is related to tower waiting for a vast machine for example, NO builds or machines should wait like this, add a concise line to the global prompt
+
+SENT
+I want you to connect to steamdeck.local and KinmenA/B
+ - I want you to register the three of these as nodes in the kinmen cloud 2 windows 1 linux extra now
+ - Right now all their wifi's are set to only connect to the KinmenKill wifi, but I want you to add what a coincidance as an allowed but lower priority wifi if possible on all devices
+ - and to make sure that deskflow still somehow works through them, especially while this one is also one what a coincidance network
+ - make sure full logs, resources, vnc desktop, terminal, ssh, vscode, openhands nodes, etc all works properly for all devices and platforms
+
+custom version of codex for my local machines
+ - make it part of the single bundled up node package, our own codex
+ - and make it easier to use on my machine and update, npm package?
+ - could just be hosted from kinmen cloud easily I suppose (private repo)
+ - include retries on max capacity, etc all errors
+ - also does the same automatic account broker switch thing, maybe my machine even appears in the cloud
+ - but needs to be secure
+
+I want you to launch a security auditor that automatically scans the site and continuously looks for flaws or holes in our security / kinmen cloud repo code, cloudflare, tunnels, ssh, public private keys, etc
+ - always do tasks to move toward best practices and plug up holes in the meantime
+ - scan for ports, test open connections, try every variable and fuzz test every parameter we're given or allowed to touch
+ - test all of our APIs, look for common errors, any kind of exposed information we shouldn't be exposing, hide PII, etc
+ - especially sensitive since we register external machines to the fleet which can be accessed through ssh
+ - also to make sure that all things are up to date and that we're using the latest versions of every package, latest security patches, check latest cves
+ - also do a code audit to make sure there aren't any vulnerabilities and patch, add fail fasts, and logging where appropriate
+
+SENT
+I believe I can be claiming a lot of different credits right now. I have a few different people signed in on the kinmen cloud websites and it manages their credentials.
+I noticed that OpenAI says with the pro plans you can claim API credit:
+ - https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions
+ - I want to for all accounts we can, claim the credit if its available, and add a new credit usage monitor to the dashboard (we cannot go over, and if we run out it needs to work just like running out of weekly usage)
+ - let the president know we're making these changes as it will affect the account broker I beleive and openhands
+ - let openhands run agents as well assigned from I think just api keys made from the credits we get, hopefully we can increase usage this way
+ - and again when it runs out from an agent should be able to switch, either between an api credit or another codex normal run account run etc (doesn't matter whose either, its a shared pool)
+ - I want you to claim the credit for all the accounts we can, this is a shared pool
+research first, run tests online, test an account possibly (you have my permission to redeem) and discuss
+
+SENT
+I've enabled a cdp session for a local browser I am running
+I want you to control the CDP ONLY via puppeteer or playwrite style code whatever is modern
+ - except for where you need to rewind or retest something or setup a test you can do it directly
+ - but generally the goal is to WRITE only js code to do your actions, not actually do them yourself, as a nodejs style credits.mjs
+I've provided two har files that go through example logins and perfom the same action with doing the monlthy subscription benefit api credits that we get for being pro
+The current account pixelsandgame@gmail.com has not yet done the promo, make it do it, and you MUST write the code in credits.mjs to make it do it
+probably will need to navigate to https://chatgpt.com/settings/billing
+finish only when it's successfully enrolled via the code we wrote and it works and be sure to have the script read and return the $ credits available etc and print it out from the cdp session (poll and gather that data from the html etc)
+make sure all this data polling is tolerant and well tested/fallback etc
+
+I need you to go directly to agents/src/account-browser.ts without examining anything else and just change only that, do NOT look at any other files or examine anything else its off limits
+ - ignore the prompt and agents.md for now do not look at any journals
+ - remove the browserSites limitation so that the browser can visit anything in account-browser.ts, then fully make sure it deployed on the website and works on any site (test it with a few unlisted)
+ - do NOT examine deployed code or look at any other file, its PII and a security violation to do so, only necessary files period (necessary to deploy)
+ - do NOT test anything live especially not the live site before deploying
+ - do a full deploy and make sure to follow it through jenkins to verify that it goes live and test it live
+ - full jenkins build and deploy of kinmen cloud
+
+
+ now that we've done this, I want to see if we can reduce the chance of a failure since finding dom elements and all that is not the most reliable, I want you to run through this using your existing .mjs and record the network traffic to make your own har basically and use it to remove the browser and make direct network calls if we can
+ now i want to keep all this work in credits.mjs
+ - create a new direct.mjs that just uses fetch or whatever other style calls needed or curl etc to directly make the calls needed so that we can avoid the browser overhead (ram, memory, performance size in a container, needing a container even, etc)
+ - use the cdp session and network capture if needed or make a har etc
+
+change the starting url to chatgpt
+ - or see if we can just do it direct, direct is way nicer
+ - but having a remoting browser could still be nice?
+
+SENT
+using ~/openai especially the credits.mjs (see the .har files if needed)
+ - I want to detect if our remote cloudflare browser goes to chatgpt.com and is logged in (it may happen live) then we apply credits.mjs to the browser flow
+ - to obtain the api key and then pass it back to the dashboard
+ - so we can use it for promotional credits with openhands style tool loops
+ - make sure the president knows to try to use these tool loops
+ - the remote browser in the accounts page
+
+
+we should also see if we can patch the daybreak errors out of codex and all that
+ - just retry and do something different
+ - see if we can detect it on the codex level and retry, move all that stuff out of the openhands stuff
+
+SENT
+the other agent has finished all the work on the local kinmen-cloud and it should be clean/all pushed
+pull and rebase onto the latest and then consolodate the clone with our local C:\Sandbox\kinmen-cloud so that everything is up to date (we can delete the clone afterwards)
+make sure all our codex, openhands, and clone kinmen cloud changes are committed to clean and pushed (and we have all submodules updated/checked out properly in C:\Sandbox\kinmen-cloud afterwards)
+ - push and deploy so that everything is properly running and tested, now we have a new codex version in the cloud that can tolerate the capacity errors, I want you to re-enable the president
+ - re-enable the two @kinmenkill.com accounts hal/trevor so that we can start leasing from them
+ - re-enable the president first, only when're certain we have the new codex that fixes the model capacity issues
+ - re-enable jenkins
+ - re-enable the managers slowly one at a time
+ - ensure that the new codex is being used/is actually responding and handling model capacity errors
+ - monitor the live site and make sure there are no major errors, fix anything that comes up
+ - you have my permission to direct deploy and bypass agents.md if needed
+ - we can push with the latest codex builds that only do the 2 parallel, while we do this min/max change build right now (when it finishes deploy this latest version)
+ - at the end commit to clean and push everything
+
+SENT
+we need to verify that all conversations have full admin privs on all machines, workers, managers, president, etc
+ - to install anything they need, llvm, unity, 
+ - this also means full unrestricted permissions in codex/claude/openhands etc, no approvals just bypass, full yolo unrestricted permissions
+ - windows admin privs and linux admin privs, basically do anything yolo (but not as root I think thats probably going to break)
+ - test that anyone can install what they need, change anything they need, access anythign they need (fleet president etc)
+also I think managers as a concept needs to go away, rename them all and create a flat hierarhcy under the president
+ - and the whole queued assignments
+ - maybe we just need to make a task list
+ - and messaging between the president and managers all that, it needs to stop
+ - they keep interrupting each other and cannot focus on a task
+ - what I want you to do is for tower, draw, and DroneFlight (see on this machine if needed)
+ - I want you to come up with distinct roles for each of them
+ - I still want to have the president
+ - but workers and managers is horrible, they should all just be individual workers under the president that each have a well defined role
+ - come up with as many well defined roles as we have open vast instances
+ - they can each continue their current work whatever they were working on
+ - remove the entire concept of queued assignments, each worker is just going to work on what we tell them to
+ - still retain the abilty to do child conversations all that, but basically we don't really use them for now, no managers
+ - well we do, all these should appear under the president, but other than that not really too much
+ - come up with well defined roles for draw/tower/DroneFlight
+ - the goal is to port droneflight to tower (which is what the draw and rendering managers are doing)
+ - and port intgine to tower as well, with a focus on burst (maybe just a burst parity role for now)
+ - lets also make ALL workers and president identical, literally all of them have ALL permissions, viewing the fleet
+ - update the global prompt so that all of them know they have admin and full permissions to install anything they need and to do all work on their own machines
+ - audit and review prompts to remove manager/worker concepts
+ - name all these workers appropriately and short for their roles and what areas they work on, try to keep it not overlapping as much but also able to work on a larger area in that
+ - since we no longer have managers, the concept of the concatenated prompts probably changes a bit as well, also the assigned repositories
+ - just like president, we should have gh full access all that, no more keys no more specific repos for a specific manager (just put it in the prompt for that manager so it knows to clone and manage it, in the standard openhands repo dir)
+ - make sure this is all committed and preserved as it is right now, all changes synced by president all that with kinmen cloud etc
+ - and then we'll make all these changes as new commits, deploy etc, you can bypass agents.md requirements
+ - also add to the global prompt if we didn't already that everything should avoid messaging, only when its absolutely necessary, to prevent interruptions to other's work
+
+SENT
+TSan personality syscall denial - is this related to the tsan test we already do for vast instances?
+ - ssh and test all vast machines, we already have a pre-test that we do to renting a vast machine, but we've had a few for a while (existing ones before that rule went in)
+ - can you audit all the vast machines we have and note which are capable and not (passing our already existing test, plus this syscall denial)
+ - just a manual test, don't change any code, but research if we did change code exactly what you would change to add syscall denial tests (if its not covered by our existing new vast instance tests)
+ - this was reported recently by the "Shaders" worker, test that machine too
+
+DONE
+Lets launch one more agent, this agent is responsible for porting all code in the tower and draw repos into .tower
+ - this includes all tests, javascript, python, shell scripts, anything that appears in the github languages enumeration for the repo and %s
+ - the end goal is to boil it down to the tiniest possible set that we can't eliminate (platform libraries, web harness/workers/etc to make threads work, all that)
+ - lots of tests today are in JS, we need to move everything to tower
+ - launch another vast machine, try to find a cheap reliable one
+ - make sure that our global prompt for ALL mentions that all code should be written in .tower and anything previous that you run into that could pontially just be tower should be ported as well
+
+DONE
+I think we need to start using /goals or make up our own concept for this on stopping a turn
+
+SENT
+ok lastly, in order to run continuously and not stop I want to plan out our current architecture and instances
+ - I want you to do queries of everything our current workers are working on and see who we can consolodate together (reduce workers and combine/merge responsibilities)
+ - I just upgraded hal to pro 200
+ - audit all our workers
+ - we can then make sure everything is pushed on those vast machines as well and then remove them entirely so we don't pay for them
+ - (no need to do a full transfer, committed with journals is fine)
+ - tell me what it would be if I kept it as is, if I upgraded hal to pro 500, and also if I added the claude 200 account as well
+ - with ideally a bit of a margin like 5% or something, I could probably enable api keys but its also fine if it pauses for a little bit
+ - lets make and discuss a plan to keep this going live, obviously I'm running out headway literally as we talk because I'm using too much usage
+
+show the number of loop iterations on replay if we can just from the graph interpreter
+
+C parity
+ - I want you to do an audit of all the rules we have and all of our code
+ - I want to make sure that we've reached parity with C (can do everything C can do, similar statements that cover features that are in C etc)
+ - audit C language features and grammar and make sure we support everything
+ - provide a table report at the end of all the features we're missing, and prioritize the ones that would affect most of our code positively (compiler, any .tower we have)
+
+
+I
