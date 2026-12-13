@@ -800,7 +800,7 @@ fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entitie
             for (var k = 0 .. entity_child_count(located.entity)) {
                 var item: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, k), root: located.root };
                 var record: SyntaxLookupRecord = { key: identity, index: convert(u64, k), value: syntax_entity_identity(&item) };
-                if !vector_push(records, record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
+                if !records.push(record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
             }
             continue;
         }
@@ -814,7 +814,7 @@ fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entitie
         }
         if !known || property == SyntaxProperty.Selects && bits_value == 0 { continue; }
         var record: SyntaxLookupRecord = { key: identity, index: 0, value: bits_value };
-        if !vector_push(records, record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
+        if !records.push(record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
     }
     sem_syntax_records_sort(records);
     return true;
@@ -823,7 +823,7 @@ fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entitie
 fn sem_syntax_hex_append(text: vector(u8)*, value: u64, digits: usize): bool {
     for (var d = digits; d > 0; d--) {
         var nibble = convert(u8, (value >> convert(u64, (d - 1) * 4)) & 15);
-        if !vector_push(text, nibble < 10 ? nibble + 48 : nibble + 87) { return false; }
+        if !text.push(nibble < 10 ? nibble + 48 : nibble + 87) { return false; }
     }
     return true;
 }

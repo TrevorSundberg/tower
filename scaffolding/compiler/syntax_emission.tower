@@ -464,7 +464,7 @@ fn emission_insert(values: vector(usize)*, item: usize, changed: bool*): bool {
         }
     }
     var count = values.length + 1;
-    var ok = vector_reserve(values, count);
+    var ok = values.reserve(count);
     if ok {
         var index = values.length;
         loop {

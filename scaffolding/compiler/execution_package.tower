@@ -101,6 +101,6 @@ fn execution_package_encode(program: SemanticProgram*, modules: void*, profile: 
     var result = canonical.machine.storage_error;
     if result == WorkBudgetError.None { result = WorkBudgetError.Invalid; }
     // Transfer counted presentation and its grant even when no capacity remains.
-    work_vector_move(error, &canonical.error);
+    error.move(&canonical.error);
     return result;
 }

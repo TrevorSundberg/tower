@@ -130,7 +130,7 @@ export fn syntax_replacement_capture(context: void*, name: u8*, source: void*): 
         }
     }
     var capture: SyntaxReplacementCapture = default;
-    if !node_text_set(&capture.name, name) || !vector_reserve(captures, captures.length + 1) {
+    if !node_text_set(&capture.name, name) || !captures.reserve(captures.length + 1) {
         capture.name.dispose();
         value.failed = true;
         return;

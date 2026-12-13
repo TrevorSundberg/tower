@@ -32,7 +32,7 @@ fn syntax_highlight_style(value: SyntaxHighlights*, text: u8*): u8* {
 
 export fn syntax_highlights_clear(value: SyntaxHighlights*): void {
     foreach(var & style in &value.styles) {
-        vector_dispose(style);
+        style.dispose();
     }
     value.styles.length = 0;
     value.items.length = 0;

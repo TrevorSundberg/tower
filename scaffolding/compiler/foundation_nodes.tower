@@ -50,7 +50,7 @@ export fn foundation_attribute_get(declaration: FoundationNode*, type: void*): F
 }
 
 export fn foundation_nodes_push(values: vector(void*)*, node: void*): bool {
-    return vector_push(values, node);
+    return values.push(node);
 }
 
 export fn foundation_nodes_erase(values: vector(void*)*, first: usize, count: usize): bool {
@@ -104,7 +104,7 @@ export fn foundation_nodes_prepend(values: vector(void*)*, source: void**, count
             return false;
         }
     }
-    var ok = vector_reserve(values, total);
+    var ok = values.reserve(total);
     if ok {
         if values.length != 0 {
             bytes = values.length * sizeof(void*);
@@ -126,7 +126,7 @@ export fn foundation_name_append(value: vector(u8)*, byte: u8): bool {
     if needed < value.length {
         return false;
     }
-    var ok = vector_reserve(value, needed);
+    var ok = value.reserve(needed);
     if ok {
         value.data[value.length] = byte;
         value.length++;

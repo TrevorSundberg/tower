@@ -156,7 +156,7 @@ fn im_map_set(m: IMState*, map: work_vector(IMEntry)*, key: u64, value: u64): bo
     }
     var needed = map.length + 1;
     var result = needed == 0 ? WorkBudgetError.Invalid
-        : work_vector_reserve_result(map, m.budget, needed);
+        : map.reserve_result(m.budget, needed);
     if !im_storage_result(m, result) { return false; }
     var tail = map.length -index;
     var bytes = tail *sizeof(IMEntry);

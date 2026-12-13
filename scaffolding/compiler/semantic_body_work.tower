@@ -1976,13 +1976,13 @@ fn sem_body_lease(c: SemanticContext*, result: SemanticBodyWork*, pending: work_
     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
     pending.length = 0;
     for(var index = result.cursor.next; index < end; index++) {
-        if !sem_work_resource(c, result.subject, work_vector_push_result(pending, budget, sem_child(result.cursor.subject, index))) { return false; }
+        if !sem_work_resource(c, result.subject, pending.push_result(budget, sem_child(result.cursor.subject, index))) { return false; }
     }
     for (var index = 0 .. pending.length) {
         var node = pending.data[index];
         if !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, node)) { return false; }
         for (var child = 0 .. sem_child_count(node)) {
-            if !sem_work_resource(c, result.subject, work_vector_push_result(pending, budget, sem_child(node, child))) { return false; }
+            if !sem_work_resource(c, result.subject, pending.push_result(budget, sem_child(node, child))) { return false; }
         }
     }
     return true;

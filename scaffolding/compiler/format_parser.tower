@@ -45,7 +45,7 @@ fn format_tree_push(result: FormatResult*, pending: work_vector(FormatTreeEntry)
         format_storage_fail(result, WorkBudgetError.Invalid);
         return false;
     }
-    var error = work_vector_reserve_result(pending, result.budget, needed);
+    var error = pending.reserve_result(result.budget, needed);
     format_storage_fail(result, error);
     var ok = error == WorkBudgetError.None;
     if ok {

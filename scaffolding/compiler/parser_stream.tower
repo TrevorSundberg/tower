@@ -318,7 +318,7 @@ fn parser_stream_error_dispose(text: vector(u8)*, owner: WorkReservation*, work:
     if *work {
         var buffer = init(WorkBuffer) {data: text.data, capacity: text.capacity, reservation: *owner};
         work_buffer_dispose(&buffer);
-    } else { vector_dispose(text); }
+    } else { text.dispose(); }
     *text = default;
     *owner = default;
     *work = false;

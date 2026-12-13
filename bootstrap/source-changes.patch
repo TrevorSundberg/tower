@@ -1,516 +1,1275 @@
+diff --git a/scaffolding/compiler/bytecode_package.tower b/scaffolding/compiler/bytecode_package.tower
+index 2c5695f846a0673528f71ee8f1c9abaad6f126d1..77a957fa5090b3abef26629643b75899c9ab499b 100644
+--- a/scaffolding/compiler/bytecode_package.tower
++++ b/scaffolding/compiler/bytecode_package.tower
+@@ -234,7 +234,7 @@ export fn bytecode_encode(f: FMState*, source: u8*, source_size: usize, width: u
+         || bc_read(data, 24, 4) != convert(u64, profile) || !bytecode_matches(f, data) {
+         return WorkBudgetError.Invalid;
+     }
+-    work_vector_move(output, &next);
++    output.move(&next);
+     return WorkBudgetError.None;
+ }
+ 
+diff --git a/scaffolding/compiler/c_emitter.tower b/scaffolding/compiler/c_emitter.tower
+index 71651335fe74c1576667af5c5a06f5dc32cc00b9..5e4156b8f1d610b9010d61a0ba3d14ff26c920f5 100644
+--- a/scaffolding/compiler/c_emitter.tower
++++ b/scaffolding/compiler/c_emitter.tower
+@@ -223,7 +223,7 @@ fn ce_function_name(c: CEmitter*, entity: void*): void {
+             }
+         }
+         if valid {
+-            sem_require(vector_push(c.text, b));
++            sem_require(c.text.push(b));
+         }
+         else {
+             ce_text(c, "_");
+@@ -426,7 +426,7 @@ fn ce_comments(c: CEmitter*, n: FoundationNode*): void {
+             ce_text(c, "\\x5c");
+         }
+         else {
+-            sem_require(vector_push(c.text, b));
++            sem_require(c.text.push(b));
+         }
+         // Prevent preprocessing trigraphs and backslash/newline splicing in C.
+         if b == 63 {
 diff --git a/scaffolding/compiler/execution_graph_temporal.tower b/scaffolding/compiler/execution_graph_temporal.tower
-index 9fdd804060ed8014e301eadb753d3ae345ac7dfb..3fb1a46202c7b9136c76ecf75d7e6299d08a661f 100644
+index 3fb1a46202c7b9136c76ecf75d7e6299d08a661f..1d91cf3db1cbaffac05f31230fe8ec817fc7e02b 100644
 --- a/scaffolding/compiler/execution_graph_temporal.tower
 +++ b/scaffolding/compiler/execution_graph_temporal.tower
-@@ -280,9 +280,9 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
-         if write {
-             var effect = opcode_row(h, TemporalOpcode.Write, task.node, args[2], graph.candidate.writes.length);
-             if !h.failed {
--                h.rows.data[effect-1].address = convert(usize, args[1]);
-+                h.rows.data[effect-1].address = args[1];
-                 h.rows.data[effect-1].extent = machine.memory.length;
--                h.rows.data[effect-1].allocation = opcode_allocation(h, convert(usize, args[1]));
-+                h.rows.data[effect-1].allocation = opcode_allocation(h, args[1]);
-                 graph_call_edges(machine, effect, task.node, count);
-             }
-             for (var i: usize = 0; !h.failed && i < length; i++) {
-@@ -298,13 +298,13 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
-             var start = run.input.cursor;
-             var n = temporal_stdin_read(&run.input, stream, address, length);
-             if n < 0 { graph_stop(graph, "Cannot record temporal stdin observation", task.offset); return 0; }
--            var possible = graph_read_capacity(length,convert(usize,n),0);
-+            var possible = graph_read_capacity(length,n,0);
-             h.last_result = opcode_row(h, TemporalOpcode.ReadCount, task.node, bits(u64, n), run.input.reads.length-1);
-             if !h.failed {
-                 var read_row = &h.rows.data[h.last_result-1];
-                 read_row.extent = h.input.length;
-                 read_row.operation = shape;
--                read_row.address = convert(usize, args[1]);
-+                read_row.address = args[1];
-                 h.rows.data[shape-1].address = read_row.address;
-                 h.rows.data[shape-1].extent = possible;
-                 h.rows.data[shape-1].detail = possible;
-@@ -405,7 +405,7 @@ fn graph_prepare(graph: ExecutionGraphTemporal*, identity: u64, image: SourceSna
-         var checkpoint = &prior.checkpoints.data[index];
-         run.rewind_cursor = prior.input.reads.data[index].cursor;
-         writes = checkpoint.writes;
--        run.reused = convert(usize, checkpoint.state.steps);
-+        run.reused = checkpoint.state.steps;
-         output_bytes = checkpoint.state.output_bytes;
+@@ -166,7 +166,7 @@ fn graph_checkpoint_save(run: GraphTemporalRun*, machine: IMState*, task: IMTask
+             var bytes = &checkpoint.bytes;
+             var end = bytes.length + length;
+             if length > GraphCheckpointBytes - run.checkpoint_bytes
+-                || !work_vector_reserve(bytes, budget, end)
++                || !bytes.reserve(budget, end)
+                 || !checkpoint.pages.push(budget, init(GraphPage) {
+                     address: address, offset: bytes.length, length: length }) { return false; }
+             copy(bytes.data + bytes.length, data, length);
+@@ -196,7 +196,7 @@ fn graph_step_location(machine: IMState*, node: void*): void {
+     var graph = bits(ExecutionGraphTemporal*, machine.graph.owner);
+     if machine.opcodes != null { graph.candidate.repair.tasks++; return; }
+     var locations = &graph.candidate.locations;
+-    if locations.length >= GraphStepLimit || !work_vector_push(locations, machine.budget, node) {
++    if locations.length >= GraphStepLimit || !locations.push(machine.budget, node) {
+         graph_stop(graph, "Temporal Graph instruction receipt limit exceeded", 0);
      }
-     var budget = graph.machine.budget;
-@@ -796,7 +796,7 @@ fn graph_extend_copy(graph: ExecutionGraphTemporal*, id: usize): u8* {
-         var lane = end+i+1;
-         var version = h.versions.length+1;
-         if !h.rows.push(h.budget, init(TemporalOccurrence){ node: op.node, invocation: op.invocation, control: op.control, taken_arm:op.taken_arm,
--            kind: TemporalOpcode.TransferByte, operation: id, extent: id, first: convert(u32,h.edges.length), dormant: true, ..default })
-+            kind: TemporalOpcode.TransferByte, operation: id, extent: id, first: h.edges.length, dormant: true, ..default })
-             || !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), previous: 0})
-             || !h.appended_versions.push(h.budget, version) { return "Cannot allocate temporal copy occurrence"; }
-         if !opcode_control_add(h,op.control,lane) { return "Cannot retain copy control dependency"; }
-@@ -1047,7 +1047,7 @@ fn graph_change_read_range(graph: ExecutionGraphTemporal*, shape_id: usize): u8*
-     var input = &run.input; var previous = *temporal_stdin_read_at(input,row.detail);
-     if previous.requested == convert(usize, requested) && row.address == convert(usize, address) { return null; }
-     var next: TemporalStdinRead = default;
--    if !temporal_stdin_observe_at(input, previous.cursor, convert(usize, requested), &next) { return "Cannot observe changed stdin range"; }
-+    if !temporal_stdin_observe_at(input, previous.cursor, requested, &next) { return "Cannot observe changed stdin range"; }
-     // Reserved lanes already cover the delivered bytes. Changing only the
-     // request within these bounds leaves every memory producer and cursor in place.
-     if row.address == convert(usize,address) && next.count == previous.count && next.requested >= h.rows.data[row.operation-1].detail {
-@@ -1062,7 +1062,7 @@ fn graph_change_read_range(graph: ExecutionGraphTemporal*, shape_id: usize): u8*
-         if !graph_copy_index(h, &run.history) { return "Cannot stage changed stdin range"; }
-         h = &run.history;
-     }
--    var problem = graph_select_read_range(h, r, id, convert(usize, address), input, next);
-+    var problem = graph_select_read_range(h, r, id, address, input, next);
-     if problem != null { return problem; }
-     if graph_same_read(graph.accepted, input, id, previous) { run.reused_reads--; }
-     if graph_same_read(graph.accepted, input, id, next) { run.reused_reads++; }
-@@ -1112,7 +1112,7 @@ fn graph_toggle_read(graph: ExecutionGraphTemporal*, id: usize, creating: bool):
-     while at != 0 && opcode_position(h, ids.data[at-1]) > position { at--; r.inspected++; }
+ }
+@@ -1113,7 +1113,7 @@ fn graph_toggle_read(graph: ExecutionGraphTemporal*, id: usize, creating: bool):
      var cursor = at == ids.length ? input.cursor : input.reads.data[at].cursor;
      var observed: TemporalStdinRead = default;
--    if !temporal_stdin_observe_at(input, cursor, convert(usize, requested), &observed) { return "Cannot record new stdin observation"; }
-+    if !temporal_stdin_observe_at(input, cursor, requested, &observed) { return "Cannot record new stdin observation"; }
-     if !input.reads.push(observed) || !work_vector_push(ids, h.budget, id) { return "Cannot insert temporal stdin observation"; }
+     if !temporal_stdin_observe_at(input, cursor, requested, &observed) { return "Cannot record new stdin observation"; }
+-    if !input.reads.push(observed) || !work_vector_push(ids, h.budget, id) { return "Cannot insert temporal stdin observation"; }
++    if !input.reads.push(observed) || !ids.push(h.budget, id) { return "Cannot insert temporal stdin observation"; }
      for (var j = ids.length-1; j > at; j--) {
          ids.data[j] = ids.data[j-1];
-@@ -1127,10 +1127,10 @@ fn graph_toggle_read(graph: ExecutionGraphTemporal*, id: usize, creating: bool):
-     h.rows.data[id-1].detail = at;
-     if shape.operation != id {
-         shape.operation = id;
--        shape.address = convert(usize, address);
-+        shape.address = address;
-         shape.extent = 0;
-     }
--    return graph_select_read_range(h, r, id, convert(usize, address), input, observed);
-+    return graph_select_read_range(h, r, id, address, input, observed);
+         h.rows.data[ids.data[j]-1].detail = j;
+diff --git a/scaffolding/compiler/execution_history.tower b/scaffolding/compiler/execution_history.tower
+index 7c8796b71f6cb3fb5272416bcb6fdc5e9ecc8856..eab21899095f8ac0b26f7afd958c1f51f6aaaa4b 100644
+--- a/scaffolding/compiler/execution_history.tower
++++ b/scaffolding/compiler/execution_history.tower
+@@ -66,7 +66,7 @@ fn execution_history_trace(owner: ExecutionHistory*, revision: u32, limit: usize
+ 
+ fn historical_dispose_prepared(entries: work_vector(FMState*)*): void {
+     foreach(var cache in entries) { fast_interpreter_dispose(bits(void*, cache)); }
+-    work_vector_dispose(entries);
++    entries.dispose();
  }
  
- fn graph_output_range(run: GraphTemporalRun*, budget: WorkBudget*, first: usize, at: usize): bool {
-@@ -1197,7 +1197,7 @@ fn graph_fixed_writes(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistory*)
-             if printing { byte = formatted[i]; }
-             else {
-                 var source = opcode_selected_operand(h,r,row,selected ? &r.selections.data[lo] : null,3+i);
--                byte = convert(u8,opcode_projection(opcode_candidate_value(h,r,source.producer),source.lane));
-+                byte = opcode_projection(opcode_candidate_value(h,r,source.producer),source.lane);
+ fn historical_access(view: IMSelectiveMemory*, address: u64, width: usize, writing: bool, value: u64*): bool {
+@@ -161,7 +161,7 @@ fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(F
+             if growth.data != null {
+                 if entries.length != 0 { copy(growth.data, entries.data, entries.length * sizeof(FMState*)); }
+                 growth.length = entries.length;
+-                work_vector_move(entries, &growth);
++                entries.move(&growth);
              }
-             run.output_bytes_checked++;
-             if byte != prior.output.data[write.offset+i] {
-@@ -1326,8 +1326,8 @@ fn graph_render_edited_write(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHi
-     }
-     var chosen = selected < r.selections.length && r.selections.data[selected].row == id;
-     if row.kind == TemporalOpcode.Write {
--        stream = convert(u32, opcode_read_operand(h, r, convert(usize,row.first)));
--        size = convert(usize, opcode_candidate_value(h,r,id));
-+        stream = opcode_read_operand(h, r, convert(usize,row.first));
-+        size = opcode_candidate_value(h,r,id);
-     }
-     var formatted: u8[80];
-     if row.kind == TemporalOpcode.Print {
-@@ -1471,7 +1471,7 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
-             var address = convert(usize, allocation.key);
-             var birth = opcode_allocation_at(h, address, h.rows.length+1, &r.edits);
-             if birth == 0 || !h.live.push(h.budget, init(TemporalAllocation){
--                start: address, size: convert(usize, allocation.value), birth: birth}) {
-+                start: address, size: allocation.value, birth: birth}) {
-                 graph_stop(graph, "Cannot retain live temporal allocation", 0); return;
-             }
-         }
-@@ -1497,7 +1497,7 @@ fn graph_heap_event(heap: IMState*, row: TemporalOccurrence*): u8* {
-     if row.value == 0 {
-         if !interpreter_layout_free(heap, convert(u64, row.detail)) { return "Cannot reconstruct temporal free interval"; }
-     } else {
--        var address = interpreter_layout_allocate(heap, convert(usize, row.value));
-+        var address = interpreter_layout_allocate(heap, row.value);
-         if address == 0 || address != convert(u64, row.detail) { return "Temporal edit changes a surviving heap allocation address"; }
-         if row.node != null && sem_get(row.node).kind == KString
-             && !im_strings_set(heap, convert(u64, bits(usize, row.node)), address) { return "Cannot retain temporal literal site"; }
-@@ -1574,7 +1574,7 @@ fn graph_literal_position(graph: ExecutionGraphTemporal*, position: usize): u8*
-         var found: bool;
-         var pointer = im_strings_get(heap, convert(u64, bits(usize, row.node)), &found);
-         if found {
--            row.address = convert(usize, pointer);
-+            row.address = pointer;
-             if pointer != opcode_candidate_value(h,r,id) { opcode_queue(r, id); }
-             return null;
-         }
-@@ -1594,12 +1594,12 @@ fn graph_literal_position(graph: ExecutionGraphTemporal*, position: usize): u8*
-         graph_literal_toggle(run, id, required);
-         if required {
-             var previous_end = heap.heap;
--            var address = interpreter_layout_allocate(heap, convert(usize, row.value));
-+            var address = interpreter_layout_allocate(heap, row.value);
-             if address == 0 || !im_strings_set(heap, key, address) { return "Cannot reserve checked literal allocation"; }
-             if address < convert(u64, previous_end) && (row.dormant || address != convert(u64, row.detail)) {
-                 return "Temporal literal birth requires rebinding recycled heap bytes";
-             }
--            if !opcode_move_lifetime(h,id,convert(usize,address)) { return "Cannot move temporal literal lifetime"; }
-+            if !opcode_move_lifetime(h,id,address) { return "Cannot move temporal literal lifetime"; }
-         }
-         return null;
-     }
-@@ -1844,7 +1844,7 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*,
-             }
-             var versions = &run.history.versions;
-             foreach (var &change in &moved.predecessors.entries) {
--                versions.data[change.id-1].previous = convert(usize,change.value);
-+                versions.data[change.id-1].previous = change.value;
-             }
-             moved.published_predecessors = moved.predecessors.entries.length;
-             foreach (var &change in &moved.sample_activity.entries) {
-@@ -1869,12 +1869,12 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*,
-             row.dormant = opcode_dormant(row, &run.repair, i+1);
-         }
-         foreach (var &edit in &run.repair.previous_effects.entries) {
--            run.history.rows.data[edit.id-1].previous_effect = convert(usize,edit.value);
-+            run.history.rows.data[edit.id-1].previous_effect = edit.value;
-         }
-         run.repair.previous_effects.entries.dispose();
-         run.repair.previous_effects.buckets.dispose();
-         foreach (var &edit in &run.repair.call_ordinals.entries) {
--            run.history.rows.data[edit.id-1].detail = convert(usize,edit.value);
-+            run.history.rows.data[edit.id-1].detail = edit.value;
-         }
-         run.repair.call_ordinals.entries.dispose();
-         run.repair.call_ordinals.buckets.dispose();
+             entries.data[entries.length] = entry.prepared;
+             entries.length++;
+diff --git a/scaffolding/compiler/execution_package.tower b/scaffolding/compiler/execution_package.tower
+index c4a2bdc6173493ccccb2111c4a12fd5805fa51c3..a437992c400cecf2d53ec7d1868fd608e88bbc79 100644
+--- a/scaffolding/compiler/execution_package.tower
++++ b/scaffolding/compiler/execution_package.tower
+@@ -101,6 +101,6 @@ fn execution_package_encode(program: SemanticProgram*, modules: void*, profile:
+     var result = canonical.machine.storage_error;
+     if result == WorkBudgetError.None { result = WorkBudgetError.Invalid; }
+     // Transfer counted presentation and its grant even when no capacity remains.
+-    work_vector_move(error, &canonical.error);
++    error.move(&canonical.error);
+     return result;
+ }
 diff --git a/scaffolding/compiler/fast_interpreter.tower b/scaffolding/compiler/fast_interpreter.tower
-index ca0d5aed1887245b42f74302aa79a6647fd9cf02..f601dbbb6a950d9c2e482a45e0e43c85df2a8067 100644
+index f601dbbb6a950d9c2e482a45e0e43c85df2a8067..c48adc1954cf3eddad2278acb749e7dd45eafc51 100644
 --- a/scaffolding/compiler/fast_interpreter.tower
 +++ b/scaffolding/compiler/fast_interpreter.tower
-@@ -180,7 +180,7 @@ fn fm_patch(f: FMState*, at: usize, operand: usize, target: usize): void {
-     if header != 255 {
-         index = at + 1;
-     }
--    f.words.data[index] = convert(u32, target);
-+    f.words.data[index] = target;
+@@ -54,7 +54,7 @@ fn fm_storage_result(f: FMState*, result: WorkBudgetError, message: u8*, offset:
  }
  
- fn fm_constant(f: FMState*, value: u64): usize {
-@@ -268,7 +268,7 @@ fn fm_local(f: FMState*, node: void*): usize {
-             return 0;
-         }
-         if f.locals.data[i].key == key {
--            return convert(usize, f.locals.data[i].value);
-+            return f.locals.data[i].value;
-         }
-         i++;
-     }
-@@ -801,7 +801,7 @@ fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: F
-         var found = false;
-         for (var j: usize = 0 .. f.labels.length) {
-             if f.labels.data[j].key == f.jumps.data[i].key {
--                fm_patch(f, convert(usize, f.jumps.data[i].value), 2, convert(usize, f.labels.data[j].value));
-+                fm_patch(f, f.jumps.data[i].value, 2, f.labels.data[j].value);
-                 found = true;
-                 break;
-             }
-@@ -960,7 +960,7 @@ fn fm_binary(m: IMState*, opcode: usize, x: u64, y: u64): u64 {
-     var tag = instruction % FMIntegerTypeCount;
-     var mask = fm_mask(tag);
-     var signed = tag == FMInt8 || tag == FMInt16 || tag == FMInt32 || tag == FMInt64;
--    var result = im_binary_scalar(m, convert(u32, op), x, y, mask, signed, 0);
-+    var result = im_binary_scalar(m, op, x, y, mask, signed, 0);
-     result = result & mask;
-     return result;
+ fn fm_reserve(T: type, f: FMState*, values: work_vector(T)*, needed: usize): bool {
+-    return fm_build_ok(f) && fm_storage_result(f, work_vector_reserve_result(values, f.budget, needed),
++    return fm_build_ok(f) && fm_storage_result(f, values.reserve_result(f.budget, needed),
+         "Cannot allocate Fast interpreter execution storage", f.current_offset);
  }
-@@ -1078,10 +1078,10 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
-                                                 size = size * r[b];
-                                                 var result: u64 = 0;
-                                                 if op == 8 {
--                                                    result = interpreter_allocate(m, convert(usize, size));
-+                                                    result = interpreter_allocate(m, size);
-                                                 }
-                                                 else {
--                                                    result = interpreter_reallocate(m, r[a], convert(usize, size));
-+                                                    result = interpreter_reallocate(m, r[a], size);
-                                                 }
-                                                 r[a] = result;
-                                             }
-@@ -1422,14 +1422,14 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
+ 
+@@ -1338,7 +1338,7 @@ export fn fast_interpreter_stat(f: FMState*, key: usize): usize {
+ // activation initializes its pinned slots to the machine's initial zero word.
+ fn fm_init_producers(f: FMState*, start: usize, count: usize): bool {
+     var ids = &f.recording.producers;
+-    if !work_vector_reserve(ids, f.budget, start+count) { return false; }
++    if !ids.reserve(f.budget, start+count) { return false; }
+     ids.length = start+count;
+     for (var i = start; i < ids.length; i++) { ids.data[i] = 1; }
+     return true;
+@@ -1366,7 +1366,7 @@ fn fm_call_ordinal(f: FMState*, invocation: usize, site: void*): usize {
+         if entry.invocation != invocation { break; }
+         if entry.site == site { entry.ordinal++; return entry.ordinal; }
+     }
+-    return work_vector_push(counts, f.budget, init(FMCallCount){
++    return counts.push(f.budget, init(FMCallCount){
+         invocation: invocation, site: site, ordinal: 1}) ? 1 : 0;
+ }
+ 
+@@ -1575,7 +1575,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
          }
-         if op == FMLoad || op == FMLocalLoad || op == FMGlobalLoad {
-             kind = TemporalOpcode.Load;
--            if op == FMLoad { address = convert(usize, reg[i.b]); left = ids[i.b]; }
-+            if op == FMLoad { address = reg[i.b]; left = ids[i.b]; }
-             else {
-                 address = (op == FMLocalLoad ? frame_base : InterpreterRootBase)+i.b;
-                 left = opcode_row(h, TemporalOpcode.Constant, null, convert(u64, address), 0);
+         if h.failed { im_fail(m, opcode_recording_error(h,"Cannot retain Fast instruction output"), fm_offset(f, pc)); return; }
+         var pcs = &h.instructions;
+-        if !work_vector_reserve(pcs, h.budget, row) { im_fail(m, "Cannot retain Fast dispatch PC", fm_offset(f, pc)); return; }
++        if !pcs.reserve(h.budget, row) { im_fail(m, "Cannot retain Fast dispatch PC", fm_offset(f, pc)); return; }
+         while pcs.length < row { pcs.data[pcs.length] = 0; pcs.length++; }
+         pcs.data[row-1] = pc+1;
+         if op == FMMove && i.a < owner.pinned && !fm_index_definition(f,h,null,row) {
+@@ -1591,7 +1591,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
+             if recording.joins.data[pc] == f.words.length {
+                 decision.operation = f.words.length+1;
              }
-         }
-         if op == FMStore {
--            row = opcode_store(h, site, convert(usize, reg[i.a]), i.c, ids[i.a], ids[i.b]);
-+            row = opcode_store(h, site, reg[i.a], i.c, ids[i.a], ids[i.b]);
-             if !h.failed { h.rows.data[row-1].extent = m.memory.length; }
-         }
-         if op == FMPrint || op == FMBranch {
-@@ -1476,7 +1476,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
-             var size = reg[i.c];
-             var limit = convert(u64, m.memory.length);
-             if size <= limit && to <= limit-size && (op == FMFill || from <= limit-size) {
--                opcode_move(h, site, convert(usize, to), convert(usize, from), convert(usize, size),
-+                opcode_move(h, site, to, from, size,
-                     op == FMFill ? ids[i.b] : 0, row);
+-            if !work_vector_push(guards, h.budget, init(FMGuard){depth: depth, join: recording.joins.data[pc], previous: h.control, pc: pc}) {
++            if !guards.push(h.budget, init(FMGuard){depth: depth, join: recording.joins.data[pc], previous: h.control, pc: pc}) {
+                 im_fail(m, "Cannot retain Fast control decision", fm_offset(f, pc)); return;
              }
-         }
+             h.control = row;
+diff --git a/scaffolding/compiler/fast_opcode_control.tower b/scaffolding/compiler/fast_opcode_control.tower
+index 0517b2d512579e710eca044ef1c74366a5c97e1d..07a8e35aa613587f36037d9ca6bd5099278ce9d6 100644
+--- a/scaffolding/compiler/fast_opcode_control.tower
++++ b/scaffolding/compiler/fast_opcode_control.tower
+@@ -103,7 +103,7 @@ fn fm_prepare_register_joins(f: FMState*): bool {
+                             visited.data[cursor] = generation;
+                             var i = fm_decode(f, cursor);
+                             if fm_reads_slot(f, i, word.a) {
+-                                if !work_vector_push(slots, f.budget, init(FMJoinSlot){pc: pc, slot: word.a}) { return false; }
++                                if !slots.push(f.budget, init(FMJoinSlot){pc: pc, slot: word.a}) { return false; }
+                                 work.length = 0; break;
+                             }
+                             if i.op == FMReturn || i.op == FMTrap || (i.op == FMMove && i.a == word.a) { break; }
 diff --git a/scaffolding/compiler/fast_packed_arm.tower b/scaffolding/compiler/fast_packed_arm.tower
-index 1bd4704961ef63309d3d0dcf61584ef1e027c79f..1740a53bf0fe73c05bde3cc8a964e657a3e8a8ff 100644
+index 1740a53bf0fe73c05bde3cc8a964e657a3e8a8ff..67871e365b92558fb9d65c55bda8891012e2f797 100644
 --- a/scaffolding/compiler/fast_packed_arm.tower
 +++ b/scaffolding/compiler/fast_packed_arm.tower
-@@ -152,7 +152,7 @@ fn fm_select_arm(path: FMPackedArm*, backend: void*, pc: usize, guard: TemporalO
+@@ -368,7 +368,7 @@ fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
+         if kind == TemporalOpcode.BackendScalar { b.h.rows.data[id-1].detail = pc; }
+         if op == FMMove { b.h.rows.data[id-1].operation = fm_arm_source(path,b,&regs,i.a); }
+         var pcs = &b.h.instructions;
+-        if !work_vector_reserve(pcs, b.h.budget, id) { return "Cannot stage packed branch PCs"; }
++        if !pcs.reserve(b.h.budget, id) { return "Cannot stage packed branch PCs"; }
+         while pcs.length < id { pcs.data[pcs.length] = 0; pcs.length++; }
+         pcs.data[id-1] = pc+1;
+         if returning { b.result = id; return null; }
+diff --git a/scaffolding/compiler/format_parser.tower b/scaffolding/compiler/format_parser.tower
+index 1f6d1e1c72ae30df98de85e8cfd0b3b0c2fcf1bd..c915c3c9e7f32dc198eb881e8ad01aa4fb333ab7 100644
+--- a/scaffolding/compiler/format_parser.tower
++++ b/scaffolding/compiler/format_parser.tower
+@@ -45,7 +45,7 @@ fn format_tree_push(result: FormatResult*, pending: work_vector(FormatTreeEntry)
+         format_storage_fail(result, WorkBudgetError.Invalid);
+         return false;
+     }
+-    var error = work_vector_reserve_result(pending, result.budget, needed);
++    var error = pending.reserve_result(result.budget, needed);
+     format_storage_fail(result, error);
+     var ok = error == WorkBudgetError.None;
+     if ok {
+diff --git a/scaffolding/compiler/format_source.tower b/scaffolding/compiler/format_source.tower
+index 735046e47629e70d2f5f24e669a9ade8d785aa1d..300d1c738275c211a40ff30aa10f14c6f830d654 100644
+--- a/scaffolding/compiler/format_source.tower
++++ b/scaffolding/compiler/format_source.tower
+@@ -134,7 +134,7 @@ fn format_operator_leaf(f: FormatEngine*, entity: void*, source: u8*): bool {
+ fn format_token_push(f: FormatEngine*, tokens: work_vector(FormatToken)*, start: usize, end: usize,
+ comment: bool, pointer: bool, call: bool): void {
+     var needed = tokens.length + 1;
+-    var error = needed == 0 ? WorkBudgetError.Invalid : work_vector_reserve_result(tokens, f.result.budget, needed);
++    var error = needed == 0 ? WorkBudgetError.Invalid : tokens.reserve_result(f.result.budget, needed);
+     format_storage_fail(f.result, error);
+     if !f.result.failed {
+         var t = &tokens.data[tokens.length];
+diff --git a/scaffolding/compiler/format_syntax_preview.tower b/scaffolding/compiler/format_syntax_preview.tower
+index 9ada6857f8b06edb98663db9004c654ac5793f92..65f6c18c90d4b748ff4604ca4ecaa1502f3d0f09 100644
+--- a/scaffolding/compiler/format_syntax_preview.tower
++++ b/scaffolding/compiler/format_syntax_preview.tower
+@@ -219,7 +219,7 @@ source_b: u8*, size_b: usize, syntax: void*, kind: void*, pending: work_vector(F
+         *error = WorkBudgetError.Invalid;
+         return false;
+     }
+-    *error = work_vector_reserve_result(pending, budget, needed);
++    *error = pending.reserve_result(budget, needed);
+     if *error != WorkBudgetError.None {
+         return false;
+     }
+diff --git a/scaffolding/compiler/foundation_nodes.tower b/scaffolding/compiler/foundation_nodes.tower
+index 4f850fd346ae81b89feca495bc196b1f7e29916d..52858b19eb68a6e9672786230775228d2dd20175 100644
+--- a/scaffolding/compiler/foundation_nodes.tower
++++ b/scaffolding/compiler/foundation_nodes.tower
+@@ -50,7 +50,7 @@ export fn foundation_attribute_get(declaration: FoundationNode*, type: void*): F
+ }
  
- // Scratch registers live inside the new block. Resolve a pinned live-in
- // on its first actual use, then keep its producer for the rest of the block.
--var FMUnresolvedRegister: usize = ~convert(usize,0);
-+var FMUnresolvedRegister: usize = ~0;
- fn fm_arm_registers(path: FMPackedArm*, b: GraphArmBuilder*, regs: work_vector(usize)*): bool {
-     if !work_vector_reserve(regs,b.h.budget,path.owner.registers) { return false; }
-     regs.length = path.owner.registers;
+ export fn foundation_nodes_push(values: vector(void*)*, node: void*): bool {
+-    return vector_push(values, node);
++    return values.push(node);
+ }
+ 
+ export fn foundation_nodes_erase(values: vector(void*)*, first: usize, count: usize): bool {
+@@ -104,7 +104,7 @@ export fn foundation_nodes_prepend(values: vector(void*)*, source: void**, count
+             return false;
+         }
+     }
+-    var ok = vector_reserve(values, total);
++    var ok = values.reserve(total);
+     if ok {
+         if values.length != 0 {
+             bytes = values.length * sizeof(void*);
+@@ -126,7 +126,7 @@ export fn foundation_name_append(value: vector(u8)*, byte: u8): bool {
+     if needed < value.length {
+         return false;
+     }
+-    var ok = vector_reserve(value, needed);
++    var ok = value.reserve(needed);
+     if ok {
+         value.data[value.length] = byte;
+         value.length++;
+diff --git a/scaffolding/compiler/frontend_cache.tower b/scaffolding/compiler/frontend_cache.tower
+index aa1a1b2c79ccf6a0973d351c4df7a5ee1fb54474..feabc5edb86c1addd945bdf00fb19ed25f744083 100644
+--- a/scaffolding/compiler/frontend_cache.tower
++++ b/scaffolding/compiler/frontend_cache.tower
+@@ -104,7 +104,7 @@ fn frontend_revision_nodes(target: vector(void*)*, nodes: void**, count: usize):
+     if needed < target.length {
+         return false;
+     }
+-    if !vector_reserve(target, needed) {
++    if !target.reserve(needed) {
+         return false;
+     }
+     var i: usize = 0;
+diff --git a/scaffolding/compiler/frontend_modules.tower b/scaffolding/compiler/frontend_modules.tower
+index 1da0a61a48c9f7aeda226b799662d93f4bbb038e..dfe144508caa9dcdbe99109723a84bffcd219f8f 100644
+--- a/scaffolding/compiler/frontend_modules.tower
++++ b/scaffolding/compiler/frontend_modules.tower
+@@ -205,12 +205,12 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
+     var absolute = path[0] == 47;
+     absolute ||= path[0] == 92;
+     if absolute {
+-        module_require(vector_push(result, 47));
++        module_require(result.push(47));
+         i = 1;
+         var network = path[1] == 47;
+         network ||= path[1] == 92;
+         if network {
+-            module_require(vector_push(result, 47));
++            module_require(result.push(47));
+             i = 2;
+             protected_parts = 2;
+         }
+@@ -236,7 +236,7 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
+             parts.dispose();
+             return false;
+         }
+-        module_require(vector_push(result, letter));
++        module_require(result.push(letter));
+         module_require(bytes_append(result, ":/", 2));
+         absolute = true;
+         i = 3;
+@@ -313,7 +313,7 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
+             var last = result.length -1;
+             var slash = result.data[last] == 47;
+             if !slash {
+-                module_require(vector_push(result, 47));
++                module_require(result.push(47));
+             }
+         }
+         var segment = path + start;
+@@ -324,7 +324,7 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
+     if !complete {
+         return false;
+     }
+-    module_require(vector_push(result, 0));
++    module_require(result.push(0));
+     result.length--;
+     return true;
+ }
+@@ -498,7 +498,7 @@ fn module_read_stream(file: void*, path: u8*, text: vector(u8)*): u32 {
+         if !(tower_utf8_validate(text.data, text.length, 1) != 0) {
+             return ModuleInvalidSource;
+         }
+-        module_require(vector_push(text, 0));
++        module_require(text.push(0));
+         text.length--;
+     }
+     return status;
+@@ -512,7 +512,7 @@ fn module_fail(module: FrontendModule*, message: u8*, detail: u8*): void {
+         module_require(bytes_append(error, ": ", 2));
+         module_require(bytes_append(error, message, syntax_text_length(message)));
+         module_require(bytes_append(error, detail, syntax_text_length(detail)));
+-        module_require(vector_push(error, 0));
++        module_require(error.push(0));
+         error.length--;
+     }
+ }
+@@ -806,7 +806,7 @@ fn module_grammar_visit(module: FrontendModule*, grammar: ModuleGrammar*, seen:
+             return;
+         }
+     }
+-    module_require(vector_push(seen, module));
++    module_require(seen.push(module));
+     i = 0;
+     for(; i != module.dependencies.length; i++) {
+         module_grammar_visit(module.dependencies.data[i], grammar, seen);
+@@ -976,8 +976,8 @@ export fn frontend_module_instance(module: FrontendModule*): u8* {
+ // field once, so nested configurations grow linearly with the import chain.
+ fn module_instance_field(key: vector(u8)*, field: u8*): bool {
+     for (var i: usize = 0; field[i] != 0; i++) {
+-        if (field[i] == b'|' || field[i] == b'%') && !vector_push(key, b'%') { return false; }
+-        if !vector_push(key, field[i]) { return false; }
++        if (field[i] == b'|' || field[i] == b'%') && !key.push(b'%') { return false; }
++        if !key.push(field[i]) { return false; }
+     }
+     return true;
+ }
+@@ -1339,7 +1339,7 @@ export fn frontend_module_discover_tests(root: FrontendModule*, selection: TestF
+     test_fixture_pairs_dispose(&selection.fixtures);
+     selection.fixtures.move(&grants);
+     selection.registered_fixtures = probe == null;
+-    vector_move(pairs, &found);
++    pairs.move(&found);
+     return true;
+ }
+ 
+@@ -1536,7 +1536,7 @@ fn module_script_root(graph: ModuleGraph*, value: SyntaxNode*, dependency: Front
+     if !graph.tracked || value.text.length == 0 { return true; }
+     var roots = &graph.environment.script_roots;
+     if dependency.script_root { return true; }
+-    if vector_push(roots, dependency.source) {
++    if roots.push(dependency.source) {
+         dependency.script_root = true;
+         syntax_source_retain(dependency.source);
+         return true;
+@@ -2458,12 +2458,12 @@ fn module_make_path(text: vector(u8)*, path: u8*): void {
+         escape ||= byte == 58;
+         escape ||= byte == 92;
+         if escape {
+-            module_require(vector_push(text, 92));
++            module_require(text.push(92));
+         }
+         if byte == 36 {
+-            module_require(vector_push(text, 36));
++            module_require(text.push(36));
+         }
+-        module_require(vector_push(text, byte));
++        module_require(text.push(byte));
+         i++;
+     }
+ }
+diff --git a/scaffolding/compiler/generics.tower b/scaffolding/compiler/generics.tower
+index a4f8e6ed01a197082381828c2e17453eae5d0459..d7273ae1d6055f79beaa5353e4714cf4dda0b5a1 100644
+--- a/scaffolding/compiler/generics.tower
++++ b/scaffolding/compiler/generics.tower
+@@ -174,7 +174,7 @@ fn compiler_clone_branch(source: Entity*, remaining: usize*, context: GenericCon
+     }
+     var frames = &scratch.frames;
+     frames.length = 0;
+-    scratch.error = work_vector_reserve_result(frames, scratch.budget, CloneInitialFrames);
++    scratch.error = frames.reserve_result(scratch.budget, CloneInitialFrames);
+     if scratch.error != WorkBudgetError.None {
+         return null;
+     }
+@@ -200,7 +200,7 @@ fn compiler_clone_branch(source: Entity*, remaining: usize*, context: GenericCon
+             break;
+         }
+         if frames.length == frames.capacity {
+-            scratch.error = work_vector_reserve_result(frames, scratch.budget, frames.length + 1);
++            scratch.error = frames.reserve_result(scratch.budget, frames.length + 1);
+             if scratch.error != WorkBudgetError.None {
+                 failed = true;
+                 break;
+diff --git a/scaffolding/compiler/host_metadata.tower b/scaffolding/compiler/host_metadata.tower
+index 4f6faf4b5cba0e9d79407429d7b45c6518724a4b..41309cc0d80d50f34618a9959eec5308b57f8f30 100644
+--- a/scaffolding/compiler/host_metadata.tower
++++ b/scaffolding/compiler/host_metadata.tower
+@@ -80,7 +80,7 @@ fn metadata_name(node: Entity*, text: vector(u8)*): void {
+         if terminal {
+             var label = parser_match_get_label(span);
+             for(var index: usize = 0; label[index] != 0; index++) {
+-                compiler_entity_require(vector_push(text, label[index]));
++                compiler_entity_require(text.push(label[index]));
+             }
+         } else {
+             var count = entity_child_count(current);
+@@ -92,7 +92,7 @@ fn metadata_name(node: Entity*, text: vector(u8)*): void {
+     }
+     pending.dispose();
+     var length = text.length;
+-    compiler_entity_require(vector_push(text, 0));
++    compiler_entity_require(text.push(0));
+     text.length = syntax_identifier_decode_in_place(text.data, length);
+ }
+ 
 diff --git a/scaffolding/compiler/interpreter.tower b/scaffolding/compiler/interpreter.tower
-index 6d20332b1a65093c0270c894c4720b28ce6a9f69..11745536c2d57aa2d80c81a55923df89f9b9a080 100644
+index 11745536c2d57aa2d80c81a55923df89f9b9a080..2ec4d58162478d66494fffc2fe8b5fd5e3949247 100644
 --- a/scaffolding/compiler/interpreter.tower
 +++ b/scaffolding/compiler/interpreter.tower
-@@ -206,7 +206,7 @@ fn im_host_max(): usize {
- 
- fn im_byte(value: u64): u8 {
-     value = value & 255;
--    return convert(u8, value);
-+    return value;
- }
- 
- // Execution over the original shared foundation entities. Caches below are
-@@ -477,7 +477,7 @@ fn ix_allocate_block(m: IMExecution*, count: usize, site: void*, materialize: bo
-                     return 0;
+@@ -426,8 +426,8 @@ export fn ix_allocate(m: IMExecution*, count: usize): u64 {
+     var end = m.state.heap - InterpreterStackBytes;
+     var bytes = &m.context.heap_bytes;
+     var initialized = &m.context.heap_initialized;
+-    if !im_storage_result(m.state, work_vector_reserve_result(bytes, m.state.budget, end))
+-        || !im_storage_result(m.state, work_vector_reserve_result(initialized, m.state.budget, end))
++    if !im_storage_result(m.state, bytes.reserve_result(m.state.budget, end))
++        || !im_storage_result(m.state, initialized.reserve_result(m.state.budget, end))
+         || !im_map_set(m.state, &m.context.heap_extents, at, convert(u64, count)) {
+         ix_fail(m, "Cannot allocate compile-time heap storage", 0);
+         return 0;
+@@ -619,8 +619,8 @@ fn ix_stage_literal(m: IMExecution*, node: void*, text: vector(u8)*, offset: usi
+     var address = convert(u64, at);
+     var states = &m.context.literal_states;
+     // Leave the one-past address outside both neighboring literals.
+-    if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, pool.length + size + 1))
+-        || states.length != 0 && !im_storage_result(m.state, work_vector_reserve_result(states, m.state.budget, pool.length + size + 1))
++    if !im_storage_result(m.state, pool.reserve_result(m.state.budget, pool.length + size + 1))
++        || states.length != 0 && !im_storage_result(m.state, states.reserve_result(m.state.budget, pool.length + size + 1))
+         || !im_allocations_set(m.state, address, convert(u64, size))
+         || !im_strings_set(m.state, im_key(node), address) {
+         ix_fail(m, "Cannot allocate compile-time string literal storage", offset);
+@@ -656,8 +656,8 @@ fn ix_staged_append(m: IMExecution*, declaration: void*, storage: IMStagedStorag
+     var needed = pool.length + storage.bytes + 1;
+     var address = convert(u64, InterpreterHeapBytes + pool.length);
+     var copied: IMStagedCopy = { declaration: declaration, address: address, bytes: convert(u64, storage.bytes) };
+-    if !im_storage_result(m.state, work_vector_reserve_result(pool, m.state.budget, needed))
+-        || !im_storage_result(m.state, work_vector_reserve_result(states, m.state.budget, needed))
++    if !im_storage_result(m.state, pool.reserve_result(m.state.budget, needed))
++        || !im_storage_result(m.state, states.reserve_result(m.state.budget, needed))
+         || !im_storage_result(m.state, m.context.staged.push_result(m.state.budget, copied))
+         || !im_map_set(m.state, &m.context.staged_index, im_key(declaration), address)
+         || !im_allocations_set(m.state, address, convert(u64, storage.bytes)) {
+@@ -1957,93 +1957,89 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
+                     ix_queue(m, n.items.data[i], 2, offset);
+                 }
+                 ix_queue(m, n.value, 2, offset);
+-            } else {
+-                if n.kind == KAddress {
+-                    ix_queue(m, n.value, 3, offset);
++            } else if n.kind == KAddress {
++                ix_queue(m, n.value, 3, offset);
++            }
++            else {
++                var place = n.kind == KField;
++                var test = n.kind == KIndex;
++                place = im_or(place, test);
++                if n.kind == KOperand {
++                    if !n.constant {
++                        place = true;
++                    }
++                }
++                if place {
++                    ix_queue(m, task.node, 3, offset);
+                 }
+                 else {
+-                    var place = n.kind == KField;
+-                    var test = n.kind == KIndex;
+-                    place = im_or(place, test);
+-                    if n.kind == KOperand {
+-                        if !n.constant {
+-                            place = true;
+-                        }
+-                    }
+-                    if place {
+-                        ix_queue(m, task.node, 3, offset);
+-                    }
+-                    else {
+-                        ix_queue(m, n.value, 2, offset);
++                    ix_queue(m, n.value, 2, offset);
++                    ix_queue(m, n.right, 2, offset);
++                    ix_queue(m, n.left, 2, offset);
++                }
++            }
++            continue;
++        } else if task.phase == 3 {
++            var found = false;
++            im_addresses_get(m.state, im_key(task.node), &found);
++            if found {
++                continue;
++            }
++            ix_queue(m, task.node, InterpreterFinishAddressPhase, offset);
++            if n.kind == KLoad {
++                ix_queue(m, n.value, 2, offset);
++            }
++            else {
++                var place = n.kind == KField;
++                var test = n.kind == KIndex;
++                place = im_or(place, test);
++                if place {
++                    if n.kind == KIndex {
+                         ix_queue(m, n.right, 2, offset);
+-                        ix_queue(m, n.left, 2, offset);
+                     }
++                    var phase: usize = 3;
++                    if n.indirect {
++                        phase = 2;
++                    }
++                    ix_queue(m, n.left, phase, offset);
                  }
              }
--            if m.state.opcodes != null { opcode_birth(m.state.opcodes, site, convert(usize, at), count); }
-+            if m.state.opcodes != null { opcode_birth(m.state.opcodes, site, at, count); }
-             return at;
+             continue;
+         } else {
+-            if task.phase == 3 {
+-                var found = false;
+-                im_addresses_get(m.state, im_key(task.node), &found);
+-                if found {
+-                    continue;
+-                }
+-                ix_queue(m, task.node, InterpreterFinishAddressPhase, offset);
+-                if n.kind == KLoad {
+-                    ix_queue(m, n.value, 2, offset);
+-                }
+-                else {
+-                    var place = n.kind == KField;
+-                    var test = n.kind == KIndex;
+-                    place = im_or(place, test);
+-                    if place {
+-                        if n.kind == KIndex {
+-                            ix_queue(m, n.right, 2, offset);
+-                        }
+-                        var phase: usize = 3;
+-                        if n.indirect {
+-                            phase = 2;
+-                        }
+-                        ix_queue(m, n.left, phase, offset);
+-                    }
++            if task.phase == InterpreterFinishAddressPhase {
++                var address = ix_address(m, task.node, task.offset);
++                if m.state.opcodes != null && ix_ok(m) { im_record_address(m.state, task.node, n, address); }
++                if ix_ok(m) && !im_addresses_set(m.state, im_key(task.node), address) {
++                    ix_fail(m, "Cannot allocate interpreter address storage", task.offset);
+                 }
+                 continue;
+             } else {
+-                if task.phase == InterpreterFinishAddressPhase {
+-                    var address = ix_address(m, task.node, task.offset);
+-                    if m.state.opcodes != null && ix_ok(m) { im_record_address(m.state, task.node, n, address); }
+-                    if ix_ok(m) && !im_addresses_set(m.state, im_key(task.node), address) {
+-                        ix_fail(m, "Cannot allocate interpreter address storage", task.offset);
++                if task.phase == InterpreterFinishValuePhase {
++                    if n.kind == KCall {
++                        ix_call(m, task.node, task.offset, &task);
++                        if m.context != null && m.context.waiting_function {
++                            // Callee and arguments are already cached. Resume
++                            // this finish task, never their effects or statements.
++                            if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
++                            m.state.steps--;
++                            break;
++                        }
+                     }
+-                    continue;
+-                } else {
+-                    if task.phase == InterpreterFinishValuePhase {
+-                        if n.kind == KCall {
+-                            ix_call(m, task.node, task.offset, &task);
+-                            if m.context != null && m.context.waiting_function {
+-                                // Callee and arguments are already cached. Resume
+-                                // this finish task, never their effects or statements.
+-                                if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
+-                                m.state.steps--;
+-                                break;
+-                            }
++                    else {
++                        // Value tasks already checked this node's cache before scheduling
++                        // FinishValue; completing its children cannot evaluate the parent.
++                        var result = ix_evaluate_uncached(m, task.node, n, task.offset);
++                        if m.state.opcodes != null && ix_ok(m) { im_record_value(m.state, task.node, n, result); }
++                        if m.context != null && m.context.waiting_type {
++                            if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
++                            m.state.steps--;
++                            break;
+                         }
+-                        else {
+-                            // Value tasks already checked this node's cache before scheduling
+-                            // FinishValue; completing its children cannot evaluate the parent.
+-                            var result = ix_evaluate_uncached(m, task.node, n, task.offset);
+-                            if m.state.opcodes != null && ix_ok(m) { im_record_value(m.state, task.node, n, result); }
+-                            if m.context != null && m.context.waiting_type {
+-                                if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
+-                                m.state.steps--;
+-                                break;
+-                            }
+-                            if ix_ok(m) && !im_values_set(m.state, im_key(task.node), result) {
+-                                ix_fail(m, "Cannot allocate interpreter value storage", task.offset);
+-                            }
++                        if ix_ok(m) && !im_values_set(m.state, im_key(task.node), result) {
++                            ix_fail(m, "Cannot allocate interpreter value storage", task.offset);
+                         }
+-                        continue;
+                     }
++                    continue;
+                 }
+             }
          }
-         var next = at + 1;
-@@ -497,7 +497,7 @@ fn ix_allocate_block(m: IMExecution*, count: usize, site: void*, materialize: bo
-     at = convert(u64, heap);
-     if !im_allocations_set(m.state, at, convert(u64, count)) { return 0; }
-     m.state.heap = end;
--    if m.state.opcodes != null { opcode_birth(m.state.opcodes, site, convert(usize, at), count); }
-+    if m.state.opcodes != null { opcode_birth(m.state.opcodes, site, at, count); }
-     return at;
+diff --git a/scaffolding/compiler/interpreter_storage.tower b/scaffolding/compiler/interpreter_storage.tower
+index 4066d8b5ac778f861ba039ed1c58815014fec4b6..f45c150eaac9f79341cb7c5888a23fab3093a860 100644
+--- a/scaffolding/compiler/interpreter_storage.tower
++++ b/scaffolding/compiler/interpreter_storage.tower
+@@ -156,7 +156,7 @@ fn im_map_set(m: IMState*, map: work_vector(IMEntry)*, key: u64, value: u64): bo
+     }
+     var needed = map.length + 1;
+     var result = needed == 0 ? WorkBudgetError.Invalid
+-        : work_vector_reserve_result(map, m.budget, needed);
++        : map.reserve_result(m.budget, needed);
+     if !im_storage_result(m, result) { return false; }
+     var tail = map.length -index;
+     var bytes = tail *sizeof(IMEntry);
+diff --git a/scaffolding/compiler/interpreter_types.tower b/scaffolding/compiler/interpreter_types.tower
+index 478ad5f8e22355204a5da28cdbe73b6f54cd4f27..77b014a4fcf7eb2369d1af59d07423f87127ba61 100644
+--- a/scaffolding/compiler/interpreter_types.tower
++++ b/scaffolding/compiler/interpreter_types.tower
+@@ -115,7 +115,7 @@ struct IMState {
+ 
+ fn im_copy_vector(T: type, out: work_vector(T)*, input: work_vector(T)*,
+     count: usize, budget: WorkBudget*): bool {
+-    if !work_vector_reserve(out, budget, count) { return false; }
++    if !out.reserve(budget, count) { return false; }
+     if count != 0 { copy(out.data, input.data, count * sizeof(T)); }
+     out.length = count;
+     return true;
+diff --git a/scaffolding/compiler/lr_analysis.tower b/scaffolding/compiler/lr_analysis.tower
+index 6b4d8f290bd7182179849bcab6ce8c1bfdf647d8..fa2c5ab6932165ca5b3f15a89e5aec1160032d2c 100644
+--- a/scaffolding/compiler/lr_analysis.tower
++++ b/scaffolding/compiler/lr_analysis.tower
+@@ -83,7 +83,7 @@ fn lr_append(T: type, values: vector(T)*, value: T*): bool {
+     if count == 0 {
+         return false;
+     }
+-    var ok = vector_reserve(values, count);
++    var ok = values.reserve(count);
+     if ok {
+         copy(&values.data[values.length], value, sizeof(T));
+         values.length = count;
+@@ -95,7 +95,7 @@ fn lr_append(T: type, values: vector(T)*, value: T*): bool {
+ // scratch. The borrowed budget is fixed before dispatch; null is standalone only.
+ fn lr_reserve_result(T: type, values: work_vector(T)*, count: usize, budget: WorkBudget*): WorkBudgetError {
+     if sizeof(T) == 0 || count > maxof(usize) / sizeof(T) { return WorkBudgetError.Invalid; }
+-    return work_vector_reserve_result(values, budget, count);
++    return values.reserve_result(budget, count);
  }
  
-@@ -525,7 +525,7 @@ fn ix_deallocate_at(m: IMExecution*, at: u64, offset: usize): void {
-         ix_fail(m, "Invalid allocation passed to free", offset);
-         return;
-     }
--    if m.state.opcodes != null { opcode_death(m.state.opcodes, null, convert(usize, at), convert(usize, count)); }
-+    if m.state.opcodes != null { opcode_death(m.state.opcodes, null, at, count); }
-     var neighbors: IMNeighbors;
-     im_free_neighbors(m.state, at, &neighbors);
-     var available = neighbors.next_count;
-@@ -600,10 +600,10 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64
-         to -= InterpreterStackBytes;
-         from -= InterpreterStackBytes;
-         var initialized = m.context.heap_initialized.data;
--        copy(initialized + to, initialized + from, convert(usize, previous));
-+        copy(initialized + to, initialized + from, previous);
-     }
--    if m.state.opcodes != null { opcode_move(m.state.opcodes, null, to, from, convert(usize, previous), 0, 0); }
--    copy(&memory[to], &memory[from], convert(usize, previous));
-+    if m.state.opcodes != null { opcode_move(m.state.opcodes, null, to, from, previous, 0, 0); }
-+    copy(&memory[to], &memory[from], previous);
-     ix_deallocate_at(m, at, offset);
-     return result;
- }
-@@ -1128,7 +1128,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
-             if property == SyntaxProperty.Text { return ix_stage_syntax_text(m, &located, offset); }
-             if property == SyntaxProperty.Name || property == SyntaxProperty.Rule { return ix_stage_syntax_label(m, &located, property, offset); }
-             var index: usize = 0;
--            if property == SyntaxProperty.Child { index = convert(usize, ix_read(m, n.right, offset)); }
-+            if property == SyntaxProperty.Child { index = ix_read(m, n.right, offset); }
-             var value: u64 = 0;
-             if ix_ok(m) && syntax_entity_fact(&located, property, n.name.data, index, &value) {
-                 // Remember a member or item, so reading it next needs no search.
-@@ -1207,8 +1207,8 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
-             return 0;
+ fn lr_push_result(T: type, values: work_vector(T)*, value: T, budget: WorkBudget*): WorkBudgetError {
+diff --git a/scaffolding/compiler/lr_runtime.tower b/scaffolding/compiler/lr_runtime.tower
+index d80c1b2d5441c7c9d10ca741b7e874e7e237e3b3..082c2e8bfe7c8438af014ee51d14fd5bf51c6610 100644
+--- a/scaffolding/compiler/lr_runtime.tower
++++ b/scaffolding/compiler/lr_runtime.tower
+@@ -81,7 +81,7 @@ fn lr_action_insert(values: work_vector(LRAction)*, budget: WorkBudget*, value:
          }
-         count = count * size;
--        var at = n.kind == KAllocate ? ix_allocate(m, convert(usize, count))
--            : ix_reallocate_at(m, p, convert(usize, count), offset);
-+        var at = n.kind == KAllocate ? ix_allocate(m, count)
-+            : ix_reallocate_at(m, p, count, offset);
-         if at != 0 && ix_strict(m) && ix_ok(m) && !im_map_set(m.state, &m.context.heap_types, at, im_key(node)) {
-             ix_fail(m, "Cannot record compile-time heap storage", offset);
-             return 0;
-@@ -1261,7 +1261,7 @@ fn ix_construct_type(m: IMExecution*, node: void*, n: FoundationNode*, offset: u
-         if n.right != null { request.second = ix_read(m, n.right, offset); }
-         if n.third != null { request.third = ix_read(m, n.third, offset); }
-         if !ix_ok(m) { return 0; }
--        if n.op == convert(u32, TypeConstructionKind.Pointer) || n.op == convert(u32, TypeConstructionKind.Array) {
-+        if n.op == TypeConstructionKind.Pointer || n.op == TypeConstructionKind.Array {
-             var reference = request.first;
-             request.first = 0;
-             if reference == 0 || reference > convert(u64, m.state.type_values.values.length) {
-@@ -1601,7 +1601,7 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
-         var calls = &im_frame(m.state).call_counts;
-         var found: bool;
-         var ordinal = im_map_get(calls, key, &found) + 1;
--        var id = opcode_row(history, TemporalOpcode.Fixed, node, 0, convert(usize, ordinal));
-+        var id = opcode_row(history, TemporalOpcode.Fixed, node, 0, ordinal);
-         if id == 0 || !im_map_set(m.state, calls, key, ordinal) {
-             ix_fail(m, opcode_recording_error(history,"Cannot retain temporal call occurrence"), offset); return;
+     }
+     var count = values.length + 1;
+-    *error = count == 0 ? WorkBudgetError.Invalid : work_vector_reserve_result(values, budget, count);
++    *error = count == 0 ? WorkBudgetError.Invalid : values.reserve_result(budget, count);
+     if *error != WorkBudgetError.None { return false; }
+     var moved = values.length -low;
+     var bytes = moved *sizeof(LRAction);
+@@ -464,7 +464,7 @@ fn lr_runtime_build(value: LRRuntime*, source: LRStates*, buckets: work_vector(u
+     if count > (maxof(usize) - 1) / 2 { *error = WorkBudgetError.Invalid; return false; }
+     var bucket_count = count *2;
+     bucket_count++;
+-    *error = work_vector_reserve_result(buckets, value.budget, bucket_count);
++    *error = buckets.reserve_result(value.budget, bucket_count);
+     if *error != WorkBudgetError.None { return false; }
+     buckets.length = bucket_count;
+     bytes = bucket_count * sizeof(usize);
+diff --git a/scaffolding/compiler/lr_work.tower b/scaffolding/compiler/lr_work.tower
+index 6645cc4f21294c93cb620043f7571767bd66992f..a18145803c958887086196439125b852b9913b24 100644
+--- a/scaffolding/compiler/lr_work.tower
++++ b/scaffolding/compiler/lr_work.tower
+@@ -227,7 +227,7 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
+     for (var i = 0 .. value.states.length) {
+         var state = value.states.data[i];
+         var actions = &state.actions;
+-        if state.actions_owned { work_vector_dispose(actions); }
++        if state.actions_owned { actions.dispose(); }
+         *actions = results[i];
+         state.actions_owned = false;
+     }
+diff --git a/scaffolding/compiler/parser_nodes.tower b/scaffolding/compiler/parser_nodes.tower
+index aeef64d0b01ffa75b0b3b74f9e17293847ae5f0c..e02b5279d2d4754de8b41f245ad38b55185bac2a 100644
+--- a/scaffolding/compiler/parser_nodes.tower
++++ b/scaffolding/compiler/parser_nodes.tower
+@@ -75,7 +75,7 @@ fn node_text_set_result(text: vector(u8)*, source: u8*, count: usize): WorkBudge
+     if text == null || (source == null && count != 0) || count == maxof(usize) {
+         return WorkBudgetError.Invalid;
+     }
+-    if !vector_reserve(text, count + 1) { return WorkBudgetError.Memory; }
++    if !text.reserve(count + 1) { return WorkBudgetError.Memory; }
+     if count != 0 { copy(text.data, source, count); }
+     text.data[count] = 0;
+     text.length = count;
+diff --git a/scaffolding/compiler/parser_state.tower b/scaffolding/compiler/parser_state.tower
+index dec967e2556113c55b3342e2d4d8313760233b1c..23a24e9c9998606b8c3b3f3830415813664a0f25 100644
+--- a/scaffolding/compiler/parser_state.tower
++++ b/scaffolding/compiler/parser_state.tower
+@@ -160,7 +160,7 @@ fn parser_request_error_assign(request: ParserRequest*, output: work_vector(u8)*
+     }
+     var bytes = length + 1;
+     if bytes == 0 { return WorkBudgetError.Invalid; }
+-    var error = work_vector_reserve_result(output, request.runtime.budget, bytes);
++    var error = output.reserve_result(request.runtime.budget, bytes);
+     if error != WorkBudgetError.None { return error; }
+     copy(output.data, text, bytes);
+     output.length = length;
+diff --git a/scaffolding/compiler/parser_stream.tower b/scaffolding/compiler/parser_stream.tower
+index a3f4ef911d9fee97fc26e8a4b2f9d4934cf9fe1e..dd85fd9b83f068059e35c6237c81445e3e785da5 100644
+--- a/scaffolding/compiler/parser_stream.tower
++++ b/scaffolding/compiler/parser_stream.tower
+@@ -318,7 +318,7 @@ fn parser_stream_error_dispose(text: vector(u8)*, owner: WorkReservation*, work:
+     if *work {
+         var buffer = init(WorkBuffer) {data: text.data, capacity: text.capacity, reservation: *owner};
+         work_buffer_dispose(&buffer);
+-    } else { vector_dispose(text); }
++    } else { text.dispose(); }
+     *text = default;
+     *owner = default;
+     *work = false;
+diff --git a/scaffolding/compiler/roku_emitter.tower b/scaffolding/compiler/roku_emitter.tower
+index c1fdf79f9de3eb3e8335a137980fb0b5bbd2a102..5d63d010df0f9f432f47b94e7a1d457b7221f192 100644
+--- a/scaffolding/compiler/roku_emitter.tower
++++ b/scaffolding/compiler/roku_emitter.tower
+@@ -97,7 +97,7 @@ fn re_comments(r: RokuEmitter*, n: FoundationNode*): void {
+         if b == 13 {
+             b = 10;
          }
-@@ -2206,7 +2206,7 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
+-        sem_require(vector_push(r.common.text, b));
++        sem_require(r.common.text.push(b));
+         if b == 10 {
+             re_text(r, "' ");
+         }
+diff --git a/scaffolding/compiler/semantic_body_work.tower b/scaffolding/compiler/semantic_body_work.tower
+index a232cebd299ca55bafab1d9bf37cae7c5d929a6b..905df78efd02520947ab239c8d7fa5972ce068ff 100644
+--- a/scaffolding/compiler/semantic_body_work.tower
++++ b/scaffolding/compiler/semantic_body_work.tower
+@@ -1976,13 +1976,13 @@ fn sem_body_lease(c: SemanticContext*, result: SemanticBodyWork*, pending: work_
+     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
+     pending.length = 0;
+     for(var index = result.cursor.next; index < end; index++) {
+-        if !sem_work_resource(c, result.subject, work_vector_push_result(pending, budget, sem_child(result.cursor.subject, index))) { return false; }
++        if !sem_work_resource(c, result.subject, pending.push_result(budget, sem_child(result.cursor.subject, index))) { return false; }
+     }
+     for (var index = 0 .. pending.length) {
+         var node = pending.data[index];
+         if !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, node)) { return false; }
+         for (var child = 0 .. sem_child_count(node)) {
+-            if !sem_work_resource(c, result.subject, work_vector_push_result(pending, budget, sem_child(node, child))) { return false; }
++            if !sem_work_resource(c, result.subject, pending.push_result(budget, sem_child(node, child))) { return false; }
+         }
+     }
+     return true;
+diff --git a/scaffolding/compiler/semantic_completion_work.tower b/scaffolding/compiler/semantic_completion_work.tower
+index a4e1b5665dece150dc0acddf2f3493977d1dc70a..3242a6050173aff8c2ee88c50d88ddad9fe678e8 100644
+--- a/scaffolding/compiler/semantic_completion_work.tower
++++ b/scaffolding/compiler/semantic_completion_work.tower
+@@ -24,7 +24,7 @@ fn sem_work_query(c: SemanticContext*, subject: void*, ok: bool): bool {
+ fn sem_work_push(T: type, c: SemanticContext*, subject: void*, values: vector(T)*, value: T): bool {
+     if !sem_ok(c) { return false; }
+     if values.length == maxof(usize) { return sem_work_resource(c, subject, WorkBudgetError.Invalid); }
+-    return vector_push(values, value) || sem_work_resource(c, subject, WorkBudgetError.Memory);
++    return values.push(value) || sem_work_resource(c, subject, WorkBudgetError.Memory);
  }
  
- fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
--    if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", convert(usize, offset)); return; }
-+    if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", offset); return; }
-     var at = convert(usize, offset);
-     var bytes = ix_bytes(m, message, 1, at);
-     var failed = bytes == null;
-diff --git a/scaffolding/compiler/temporal_call_order.tower b/scaffolding/compiler/temporal_call_order.tower
-index b21059dc64696a24e193b65b2e9e550d1b968dc5..eb9505bdc80f0607b9095624d8f190eddfb73e3d 100644
---- a/scaffolding/compiler/temporal_call_order.tower
-+++ b/scaffolding/compiler/temporal_call_order.tower
-@@ -49,6 +49,6 @@ fn opcode_index_new_call(h: TemporalOpcodeHistory*, id: usize): bool {
-     var order = &h.call_order;
-     if !work_vector_reserve(order,h.budget,order.length+1) { return false; }
-     copy(order.data+at+1,order.data+at,(order.length-at)*sizeof(u32));
--    order.data[at] = convert(u32,id); order.length++;
-+    order.data[at] = id; order.length++;
+ fn sem_work_finish(c: SemanticContext*, subject: void*, ticket: WorkTicket*, success: bool): bool {
+diff --git a/scaffolding/compiler/semantic_context.tower b/scaffolding/compiler/semantic_context.tower
+index c3feaaf3bb428c01ad4041df9789bd65de1c3194..631471eb3f3201e100ea67791edb53176371280b 100644
+--- a/scaffolding/compiler/semantic_context.tower
++++ b/scaffolding/compiler/semantic_context.tower
+@@ -80,7 +80,7 @@ fn sem_query_read_checked(c: SemanticContext*, query: usize): bool {
+     if c.query_reads == null { return true; }
+     var reads = c.query_reads;
+     if reads.length == 0 || reads.data[reads.length - 1] != query {
+-        return vector_push(reads, query);
++        return reads.push(query);
+     }
      return true;
  }
-diff --git a/scaffolding/compiler/temporal_opcode_repair.tower b/scaffolding/compiler/temporal_opcode_repair.tower
-index f4fd90c38cbc2e42ac66568d8656f5d6b43cd03a..3235e3cbfc99e5bd692431a1bbd932eacca43049 100644
---- a/scaffolding/compiler/temporal_opcode_repair.tower
-+++ b/scaffolding/compiler/temporal_opcode_repair.tower
-@@ -246,7 +246,7 @@ struct TemporalReadRange { address: usize; length: usize; before: usize; }
- fn opcode_recorded_range(row: TemporalOccurrence*, id: usize): TemporalReadRange {
-     match row.kind {
-         TemporalOpcode.Load => { return { address: row.detail, length: convert(usize,row.count)-1, before: id }; }
--        TemporalOpcode.Write => { return { address: row.address, length: convert(usize, row.value), before: id }; }
-+        TemporalOpcode.Write => { return { address: row.address, length: row.value, before: id }; }
-         TemporalOpcode.LifetimeByte => { return { address: row.detail, length: 1, before: id }; }
-         TemporalOpcode.RetainedByte => { return { address: row.address, length: 1, before: id }; }
-         _ => {}
-@@ -427,7 +427,7 @@ fn opcode_order_calls(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool
- 
- fn opcode_call_detail(r: TemporalOpcodeRepair*, id: usize, previous: usize): usize {
-     var entry = r == null ? null : opcode_edit_find(&r.call_ordinals,id);
--    return entry == null ? previous : convert(usize,entry.value);
-+    return entry == null ? previous : entry.value;
+diff --git a/scaffolding/compiler/semantic_declarations.tower b/scaffolding/compiler/semantic_declarations.tower
+index 120f0c538641a2ce0644a0eba152975bb1ab66b7..1f21bbcfc69e19d3cd398953d106a407ef632e4d 100644
+--- a/scaffolding/compiler/semantic_declarations.tower
++++ b/scaffolding/compiler/semantic_declarations.tower
+@@ -167,7 +167,7 @@ fn sem_array_type_check(c: SemanticContext*, result: SemanticDeclaration*): void
+ fn sem_declaration_scan_push(c: SemanticContext*, scan: vector(DeclarationScan)*, node: void*, type: bool): void {
+     if node == null { return; }
+     if !sem_ok(c) { return; }
+-    if !vector_reserve(scan, scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
++    if !scan.reserve(scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
+     scan.data[scan.length].node = node;
+     scan.data[scan.length].type = type;
+     scan.length++;
+@@ -1619,7 +1619,7 @@ fn sem_declaration_subject(node: void*): bool {
+ fn sem_declaration_call_push(c: SemanticContext*, scan: vector(DeclarationCallScan)*, node: void*, type: bool, unevaluated: bool, complete: bool, evaluation_depth: usize): void {
+     if node == null { return; }
+     if !sem_ok(c) { return; }
+-    if !vector_reserve(scan, scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
++    if !scan.reserve(scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
+     var entry = &scan.data[scan.length];
+     entry.node = node;
+     entry.type = type;
+diff --git a/scaffolding/compiler/semantic_defer.tower b/scaffolding/compiler/semantic_defer.tower
+index 49fd0dd566a11c5300a34ba687a9aa23425b682f..38cc112676150d2483118bf0f27f5609bb051cf0 100644
+--- a/scaffolding/compiler/semantic_defer.tower
++++ b/scaffolding/compiler/semantic_defer.tower
+@@ -26,7 +26,7 @@ fn sem_defer_copy_text(c: SemanticContext*, subject: void*, destination: vector(
+     if source.length == 0 {
+         return true;
+     }
+-    if !vector_reserve(destination, source.length + 1) {
++    if !destination.reserve(source.length + 1) {
+         sem_scratch_error(c, subject, WorkBudgetError.Memory);
+         return false;
+     }
+diff --git a/scaffolding/compiler/semantic_evaluation.tower b/scaffolding/compiler/semantic_evaluation.tower
+index 3af0ea6e29b66f5a9b0c11e559b4a0cb6f01038b..0f19651834ee32cd1bd5364b2926483f605c9a6d 100644
+--- a/scaffolding/compiler/semantic_evaluation.tower
++++ b/scaffolding/compiler/semantic_evaluation.tower
+@@ -62,7 +62,7 @@ fn sem_evaluation_clone(c: SemanticContext*, original: void*, clone: void*): voi
+     alias.original = original;
+     alias.clone = clone;
+     var aliases = c.evaluation_aliases == null ? &result.aliases : c.evaluation_aliases;
+-    if aliases.length == maxof(usize) || !vector_reserve(aliases, aliases.length + 1) {
++    if aliases.length == maxof(usize) || !aliases.reserve(aliases.length + 1) {
+         sem_scratch_error(c, original, WorkBudgetError.Memory); return;
+     }
+     var error: WorkBudgetError;
+@@ -727,7 +727,7 @@ fn sem_evaluation_dispose_jobs(jobs: vector(void*)*): void {
+         result.error.dispose();
+         index++;
+     }
+-    vector_dispose(jobs);
++    jobs.dispose();
  }
  
- // A consumer outside either straight-line arm must have selected a memory
-@@ -572,7 +572,7 @@ fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id:
-     if creating {
-         var a = row.count == 1 ? convert(u64, row.detail) : opcode_read_operand(h, r, convert(usize,row.first));
-         if row.count == 2 && (a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a) { return "Address outside interpreter memory"; }
--        address = convert(usize, a);
-+        address = a;
-         if !opcode_record_selection(h, r, id, address, opcode_allocation_at(h, address, id, &r.edits)) {
-             return "Cannot restore conditional store subscription";
-         }
-@@ -731,13 +731,13 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
-         }
-         if length > convert(u64, InterpreterOutputLimit) { return "Temporal Graph output limit exceeded"; }
-         if creating || address != convert(u64, row.address) || length != row.value
--            || opcode_changed_binding(h, r, first+3, row.address, convert(usize, length), id) {
-+            || opcode_changed_binding(h, r, first+3, row.address, length, id) {
-             var kept: usize = 0;
-             if !creating && address == convert(u64,row.address) && !r.moved.opened {
-                 kept = convert(usize,length < row.value ? length : row.value);
+ fn sem_evaluation_dispose(c: SemanticContext*): void {
+diff --git a/scaffolding/compiler/semantic_evaluation_storage.tower b/scaffolding/compiler/semantic_evaluation_storage.tower
+index 394b07d801a258ca8bc178e406e31bd09827d89a..96f1a81bc1de1f39395d5166ff2c361e4e7657ce 100644
+--- a/scaffolding/compiler/semantic_evaluation_storage.tower
++++ b/scaffolding/compiler/semantic_evaluation_storage.tower
+@@ -816,18 +816,18 @@ fn sem_staged_table_calls(c: SemanticContext*, function: void*, origin: void*, t
+ }
+ 
+ fn sem_staged_texts_dispose(texts: vector(vector(u8))*): void {
+-    foreach (var &text in texts) { vector_dispose(text); }
+-    vector_dispose(texts);
++    foreach (var &text in texts) { text.dispose(); }
++    texts.dispose();
+ }
+ 
+ // Append one record to the current literal, starting a new one when it
+ // would exceed StagedTableChunk characters.
+ fn sem_staged_text(c: SemanticContext*, texts: vector(vector(u8))*, counts: vector(usize)*, length: usize): vector(u8)* {
+     if texts.length == 0 || texts.data[texts.length - 1].length + length + 1 > StagedTableChunk {
+-        if !vector_push(texts, default) || !vector_push(counts, 0) { sem_type_resource(c, c.program.root, WorkBudgetError.Memory); return null; }
++        if !texts.push(default) || !counts.push(0) { sem_type_resource(c, c.program.root, WorkBudgetError.Memory); return null; }
+     }
+     var text = &texts.data[texts.length - 1];
+-    if !vector_reserve(text, text.length + length + 1) { sem_type_resource(c, c.program.root, WorkBudgetError.Memory); return null; }
++    if !text.reserve(text.length + length + 1) { sem_type_resource(c, c.program.root, WorkBudgetError.Memory); return null; }
+     counts.data[counts.length - 1]++;
+     return text;
+ }
+@@ -947,13 +947,13 @@ fn sem_staged_tables(c: SemanticContext*): void {
+                 }
              }
--            if !r.selections.push(h.budget, init(TemporalOperandSelection){ row: id, address: convert(usize, address),
--                first: r.sources.length, kept:convert(u32,kept), allocation: opcode_allocation_at(h, convert(usize, address), id, &r.edits), ..default }) {
-+            if !r.selections.push(h.budget, init(TemporalOperandSelection){ row: id, address: address,
-+                first: r.sources.length, kept:kept, allocation: opcode_allocation_at(h, address, id, &r.edits), ..default }) {
-                 return "Cannot retain changed temporal write";
-             }
-             for (var i = kept; i < convert(usize, length); i++) {
-@@ -1001,7 +1001,7 @@ fn opcode_publish_write_length(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
          }
-         r.relocated_operands += count;
-         first = dest;
--        row.first = convert(u32,first);
-+        row.first = first;
-         kept = unchanged;
-     } else {
-         if cap > old {
-@@ -1021,10 +1021,10 @@ fn opcode_publish_write_length(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
-             opcode_link_use(h,first+i+1);
+-        foreach (var &text in &texts) { vector_push(text, 0); }
++        foreach (var &text in &texts) { text.push(0); }
+         var fill = sem_staged_fill_function(c, object_digits, offset_digits, length_digits);
+         if fill == null { return; }
+         sem_staged_table_calls(c, fill, origin, &texts, &counts);
+     }
+     if patches.length == 0 || !sem_ok(c) { return; }
+-    foreach (var &text in &texts) { vector_dispose(text); }
++    foreach (var &text in &texts) { text.dispose(); }
+     texts.length = 0;
+     counts.length = 0;
+     var width = 2 * (object_digits + offset_digits);
+@@ -962,7 +962,7 @@ fn sem_staged_tables(c: SemanticContext*): void {
+         if text == null { return; }
+         for (var f: usize = 0 .. 4) { sem_syntax_hex_append(text, patches.data[r + f], f % 2 == 0 ? object_digits : offset_digits); }
+     }
+-    foreach (var &text in &texts) { vector_push(text, 0); }
++    foreach (var &text in &texts) { text.push(0); }
+     var patch = sem_staged_patch_function(c, object_digits, offset_digits);
+     if patch == null { return; }
+     sem_staged_table_calls(c, patch, origin, &texts, &counts);
+diff --git a/scaffolding/compiler/semantic_known_work.tower b/scaffolding/compiler/semantic_known_work.tower
+index 854be5c2bf918d74936a4db1fdd1db88299961e6..cda9c62b2d04736e43d5fcc6f719a1713dfb2b29 100644
+--- a/scaffolding/compiler/semantic_known_work.tower
++++ b/scaffolding/compiler/semantic_known_work.tower
+@@ -409,5 +409,5 @@ fn sem_known_jobs_dispose(jobs: vector(SemanticKnownWork*)*): void {
+         job.storage.dispose();
+         job.context = null;
+     }
+-    vector_dispose(jobs);
++    jobs.dispose();
+ }
+diff --git a/scaffolding/compiler/semantic_lifecycle.tower b/scaffolding/compiler/semantic_lifecycle.tower
+index 1635c8566b88a2c0d8fcf1fdf0b3b960e373ca88..a4ad4c330142d9c2bcae41badae4b6194246476c 100644
+--- a/scaffolding/compiler/semantic_lifecycle.tower
++++ b/scaffolding/compiler/semantic_lifecycle.tower
+@@ -260,7 +260,7 @@ export fn semantic_format_type(t: FoundationType*, output: vector(u8)*): void {
+     var text: u8* = sem_type_name(&context, t);
+     var count: usize = sem_length(text);
+     var step5 = count + 1;
+-    sem_require(vector_reserve(output, step5));
++    sem_require(output.reserve(step5));
+     var step7 = count + 1;
+     copy(output.data, text, step7);
+     output.length = count;
+@@ -274,7 +274,7 @@ export fn semantic_format_number(value: u64, t: FoundationType*, output: vector(
+     var text: u8* = sem_number(&context, value, t);
+     var count: usize = sem_length(text);
+     var step4 = count + 1;
+-    sem_require(vector_reserve(output, step4));
++    sem_require(output.reserve(step4));
+     var step6 = count + 1;
+     copy(output.data, text, step6);
+     output.length = count;
+diff --git a/scaffolding/compiler/semantic_statements.tower b/scaffolding/compiler/semantic_statements.tower
+index a197cde933a909e0a635a07bb693fefb6769e01d..2bc6676a5200c5786815911e3e03ba8178894418 100644
+--- a/scaffolding/compiler/semantic_statements.tower
++++ b/scaffolding/compiler/semantic_statements.tower
+@@ -1033,7 +1033,7 @@ fn sem_select_module_items(c: SemanticContext*): void {
+             if !sem_push_checked(c, &selected, declaration) { return; }
          }
      }
--    if cap > needed { h.edges.data[first+needed] = {packed_operand:s.row,next:convert(u32,cap),..default}; }
-+    if cap > needed { h.edges.data[first+needed] = {packed_operand:s.row,next:cap,..default}; }
-     h.unused_edges += h.edges.length-previous_end+count-needed;
--    opcode_update_edge_block(h,s.row,row.count,convert(u32,needed));
--    row.count = convert(u32,needed);
-+    opcode_update_edge_block(h,s.row,row.count,needed);
-+    row.count = needed;
-     r.resized_writes++;
+-    vector_move(items, &selected);
++    items.move(&selected);
+     sem_select_tests(c);
+     if !sem_ok(c) { return; }
+     c.control_names = null;
+diff --git a/scaffolding/compiler/semantic_support.tower b/scaffolding/compiler/semantic_support.tower
+index 067f9d9238da1e8614a4a8cbfa028bc9855a5c8f..224675690abc9197837aa199d7c744b2c71ac5ed 100644
+--- a/scaffolding/compiler/semantic_support.tower
++++ b/scaffolding/compiler/semantic_support.tower
+@@ -491,7 +491,7 @@ export fn sem_push_checked(c: SemanticContext*, v: vector(void*)*, n: void*): bo
+         v.data[v.length++] = n;
+         return true;
+     }
+-    if vector_push(v, n) { return true; }
++    if v.push(n) { return true; }
+     sem_scratch_error(c, c.current, WorkBudgetError.Memory);
+     return false;
+ }
+@@ -499,7 +499,7 @@ export fn sem_push_checked(c: SemanticContext*, v: vector(void*)*, n: void*): bo
+ // Compatibility for non-semantic API clients. Scratch owners use the checked
+ // context-taking operation above so a denial has a durable failure receipt.
+ export fn sem_push(v: vector(void*)*, n: void*): void {
+-    sem_require(vector_push(v, n));
++    sem_require(v.push(n));
  }
  
-diff --git a/scaffolding/compiler/temporal_opcode_types.tower b/scaffolding/compiler/temporal_opcode_types.tower
-index eb21d499732794a925167f11cd56038681bb0f03..739af1ad5516741b90e40ed1c80163f26aec058e 100644
---- a/scaffolding/compiler/temporal_opcode_types.tower
-+++ b/scaffolding/compiler/temporal_opcode_types.tower
-@@ -28,7 +28,7 @@ struct TemporalOperand { producer: usize; lane: u32; }
- var OpcodeLaneBits: usize = 4;
- // Packed operands reserve their high bit for input observations added after
- // recording. No addressable array of TemporalOccurrence can reach this ID.
--var OpcodeExtraInput: usize = (~convert(usize,0) >> (OpcodeLaneBits+1))+1;
-+var OpcodeExtraInput: usize = (~0 >> (OpcodeLaneBits+1))+1;
- // A full occurrence occupies more than 64 bytes on either supported ABI.
- // The next lower tag therefore also lies outside any addressable row table.
- var OpcodeInitialWord: usize = OpcodeExtraInput >> 1;
+ export fn sem_list(c: SemanticContext*): vector(void*)* {
+diff --git a/scaffolding/compiler/semantic_syntax_values.tower b/scaffolding/compiler/semantic_syntax_values.tower
+index a4a354919b1b03152a5a18330c3e84b80a706e2d..bfa7c9f8484cffc45e8b7711827c2bfdd065c4d0 100644
+--- a/scaffolding/compiler/semantic_syntax_values.tower
++++ b/scaffolding/compiler/semantic_syntax_values.tower
+@@ -800,7 +800,7 @@ fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entitie
+             for (var k = 0 .. entity_child_count(located.entity)) {
+                 var item: SyntaxCaptureEntity = { entity: entity_child_at(located.entity, k), root: located.root };
+                 var record: SyntaxLookupRecord = { key: identity, index: convert(u64, k), value: syntax_entity_identity(&item) };
+-                if !vector_push(records, record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
++                if !records.push(record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
+             }
+             continue;
+         }
+@@ -814,7 +814,7 @@ fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entitie
+         }
+         if !known || property == SyntaxProperty.Selects && bits_value == 0 { continue; }
+         var record: SyntaxLookupRecord = { key: identity, index: 0, value: bits_value };
+-        if !vector_push(records, record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
++        if !records.push(record) { sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false; }
+     }
+     sem_syntax_records_sort(records);
+     return true;
+@@ -823,7 +823,7 @@ fn sem_syntax_table_records(c: SemanticContext*, query: FoundationNode*, entitie
+ fn sem_syntax_hex_append(text: vector(u8)*, value: u64, digits: usize): bool {
+     for (var d = digits; d > 0; d--) {
+         var nibble = convert(u8, (value >> convert(u64, (d - 1) * 4)) & 15);
+-        if !vector_push(text, nibble < 10 ? nibble + 48 : nibble + 87) { return false; }
++        if !text.push(nibble < 10 ? nibble + 48 : nibble + 87) { return false; }
+     }
+     return true;
+ }
+diff --git a/scaffolding/compiler/semantic_types.tower b/scaffolding/compiler/semantic_types.tower
+index 90ea1fc978a06928609e2167f6816a86ca43f02f..8390b90a985c35d736cd014a0952c3aebf6107b2 100644
+--- a/scaffolding/compiler/semantic_types.tower
++++ b/scaffolding/compiler/semantic_types.tower
+@@ -186,7 +186,7 @@ fn sem_type_use(c: SemanticContext*, node: void*, type: FoundationType*): void {
+     }
+     if c.type_observations != null {
+         var observation: SemanticTypeObservation = { node: node, type: *type };
+-        if !vector_push(c.type_observations, observation) {
++        if !c.type_observations.push(observation) {
+             sem_type_resource(c, node, WorkBudgetError.Memory);
+         }
+         return;
+@@ -216,7 +216,7 @@ fn sem_type_use(c: SemanticContext*, node: void*, type: FoundationType*): void {
+ 
+ fn sem_type_observations_publish(c: SemanticContext*, observations: vector(SemanticTypeObservation)*): void {
+     sem_require(c.entity_stage == null && c.type_observations == null);
+-    defer vector_dispose(observations);
++    defer observations.dispose();
+     foreach(var &observation in observations) {
+         if !sem_ok(c) { break; }
+         // Keep each privately constructed signature reachable for the later
+diff --git a/scaffolding/compiler/source_comments.tower b/scaffolding/compiler/source_comments.tower
+index 16eb80dfde667167ba106c16b1860ab094047248..66a749b03bdc7c0706c41e1dc37ab3eaf08e35fc 100644
+--- a/scaffolding/compiler/source_comments.tower
++++ b/scaffolding/compiler/source_comments.tower
+@@ -15,7 +15,7 @@ fn source_comment_targets(entity: void*, base: usize, limit: usize, targets: vec
+     var inside = n.start >= base;
+     inside &&= n.start < limit;
+     if inside {
+-        sem_require(vector_push(targets, entity));
++        sem_require(targets.push(entity));
+     }
+     var function = n.kind == KFunction;
+     if n.kind == KLoop {
+diff --git a/scaffolding/compiler/syntax_emission.tower b/scaffolding/compiler/syntax_emission.tower
+index 53b508667821874d6de098b9f6e96fe55e1bc3e6..2a5afaa65041a4781a8f68aebed916bfca8d5d1b 100644
+--- a/scaffolding/compiler/syntax_emission.tower
++++ b/scaffolding/compiler/syntax_emission.tower
+@@ -464,7 +464,7 @@ fn emission_insert(values: vector(usize)*, item: usize, changed: bool*): bool {
+         }
+     }
+     var count = values.length + 1;
+-    var ok = vector_reserve(values, count);
++    var ok = values.reserve(count);
+     if ok {
+         var index = values.length;
+         loop {
+diff --git a/scaffolding/compiler/syntax_emission_lexical.tower b/scaffolding/compiler/syntax_emission_lexical.tower
+index a420b8855e8dbb85d43c9c9c8772d9431b93661c..340d95844929f5b551951eded680b1ce4e53810f 100644
+--- a/scaffolding/compiler/syntax_emission_lexical.tower
++++ b/scaffolding/compiler/syntax_emission_lexical.tower
+@@ -417,8 +417,8 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids:
+     while index < priority_count {
+         var id = syntax_emission_literal(value, priorities[index]);
+         if id != SyntaxTokenId.End {
+-            ok = vector_push(words, priorities[index]);
+-            ok &&= vector_push(ids, id);
++            ok = words.push(priorities[index]);
++            ok &&= ids.push(id);
+             if !ok {
+                 return false;
+             }
+@@ -432,8 +432,8 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids:
+         excluded ||= lr_name_equal(row.text, "(") || lr_name_equal(row.text, "[")
+         || lr_name_equal(row.text, ".") || lr_name_equal(row.text, ",");
+         if !excluded {
+-            ok = vector_push(words, row.text);
+-            ok &&= vector_push(ids, row.id);
++            ok = words.push(row.text);
++            ok &&= ids.push(row.id);
+             if !ok {
+                 return false;
+             }
+@@ -444,7 +444,7 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids:
+     if number != SyntaxTokenId.End {
+         // The pinned bootstrap decodes a literal twice during type inference.
+         ok = vector_push(u8*, words, "0");
+-        ok &&= vector_push(ids, number);
++        ok &&= ids.push(number);
+     }
+     return ok;
+ }
+diff --git a/scaffolding/compiler/syntax_expansion.tower b/scaffolding/compiler/syntax_expansion.tower
+index 33330ed24e8338a64ff07365ca81e0f9a0ef88b9..926b1d6d751f2898b5ced0cb996ab12a958f1234 100644
+--- a/scaffolding/compiler/syntax_expansion.tower
++++ b/scaffolding/compiler/syntax_expansion.tower
+@@ -176,7 +176,7 @@ fn expansion_push_frame(state: ExpansionState*, node: void*, index: usize): bool
+ fn expansion_push_work(state: ExpansionState*, work: vector(ExpansionWork)*, source: void*, parent: void*, role: u8*): bool {
+     var count = work.length;
+     var needed = count + 1;
+-    if vector_reserve(work, needed) {
++    if work.reserve(needed) {
+         work.data[count].source = source;
+         work.data[count].parent = parent;
+         work.data[count].role = role;
+diff --git a/scaffolding/compiler/syntax_highlights.tower b/scaffolding/compiler/syntax_highlights.tower
+index 33620e56b6871a9e3de343547ae779d41ccfc641..455a5c31d0f61d707d492b85988b9593112a6459 100644
+--- a/scaffolding/compiler/syntax_highlights.tower
++++ b/scaffolding/compiler/syntax_highlights.tower
+@@ -32,7 +32,7 @@ fn syntax_highlight_style(value: SyntaxHighlights*, text: u8*): u8* {
+ 
+ export fn syntax_highlights_clear(value: SyntaxHighlights*): void {
+     foreach(var & style in &value.styles) {
+-        vector_dispose(style);
++        style.dispose();
+     }
+     value.styles.length = 0;
+     value.items.length = 0;
+diff --git a/scaffolding/compiler/syntax_nodes.tower b/scaffolding/compiler/syntax_nodes.tower
+index f283bf3f79e0dd90104f457440bea72b148dd6f2..4c6e549239c6ff9520638ffb193e7b0fb6f038d6 100644
+--- a/scaffolding/compiler/syntax_nodes.tower
++++ b/scaffolding/compiler/syntax_nodes.tower
+@@ -116,7 +116,7 @@ export fn syntax_comments_push(comments: vector(vector(u8))*, text: u8*, length:
+         }
+         snapshot.data[length] = 0;
+         snapshot.length = length;
+-        ok = vector_reserve(comments, count);
++        ok = comments.reserve(count);
+     }
+     if ok {
+         var target = &comments.data[comments.length];
+@@ -138,7 +138,7 @@ export fn syntax_node_dispose(value: SyntaxNode*): void {
+     value.items.dispose();
+     value.attributes.dispose();
+     foreach(var & comment in &value.comments) {
+-        vector_dispose(comment);
++        comment.dispose();
+     }
+     value.comments.dispose();
+     syntax_node_source(value, null);
+@@ -156,7 +156,7 @@ fn syntax_comparison_push(pending: vector(SyntaxComparison)*, left: void*, right
+     var count = pending.length + 1;
+     if count == 0 { *error = WorkBudgetError.Invalid; return false; }
+     if count > pending.capacity {
+-        if budget == null { if !vector_reserve(pending, count) { *error = WorkBudgetError.Memory; } }
++        if budget == null { if !pending.reserve(count) { *error = WorkBudgetError.Memory; } }
+         else {
+             *error = work_buffer_grow_elements(storage, budget, pending.length, pending.capacity, count, sizeof(SyntaxComparison), alignof(SyntaxComparison));
+             if *error == WorkBudgetError.None { pending.data = bits(SyntaxComparison*, storage.data); pending.capacity = storage.capacity / sizeof(SyntaxComparison); }
+diff --git a/scaffolding/compiler/syntax_reader.tower b/scaffolding/compiler/syntax_reader.tower
+index ce5f7a61dd675ed2a7c4dc4e24b0598b136fadf8..2939167002edf1de7368280a6836d8d004636123 100644
+--- a/scaffolding/compiler/syntax_reader.tower
++++ b/scaffolding/compiler/syntax_reader.tower
+@@ -87,7 +87,7 @@ fn syntax_reader_finish(reader: SyntaxReader*, error: vector(u8)*): bool {
+     }
+     if !ok {
+         if reader.resource_error == WorkBudgetError.None { reader.resource_error = WorkBudgetError.Memory; }
+-        vector_dispose(error);
++        error.dispose();
+     }
+     return false;
+ }
+diff --git a/scaffolding/compiler/syntax_replacement_owner.tower b/scaffolding/compiler/syntax_replacement_owner.tower
+index 45d16cb9548252b0b8e6695d8facd6a8ecd840ce..b8f22a3dae4a591b7adb2d18aa1aca3ca3cf8886 100644
+--- a/scaffolding/compiler/syntax_replacement_owner.tower
++++ b/scaffolding/compiler/syntax_replacement_owner.tower
+@@ -130,7 +130,7 @@ export fn syntax_replacement_capture(context: void*, name: u8*, source: void*):
+         }
+     }
+     var capture: SyntaxReplacementCapture = default;
+-    if !node_text_set(&capture.name, name) || !vector_reserve(captures, captures.length + 1) {
++    if !node_text_set(&capture.name, name) || !captures.reserve(captures.length + 1) {
+         capture.name.dispose();
+         value.failed = true;
+         return;
+diff --git a/scaffolding/compiler/syntax_replacements.tower b/scaffolding/compiler/syntax_replacements.tower
+index 1b097d501a7c0f041bfe0a6a3e6656d9e785f508..0959d2176a06df82695896946d41d5237978a3c8 100644
+--- a/scaffolding/compiler/syntax_replacements.tower
++++ b/scaffolding/compiler/syntax_replacements.tower
+@@ -162,7 +162,7 @@ fn replacement_parents(state: ReplacementPlanState*): bool {
+                                 duplicate = parents.data[last] == index;
+                             }
+                             if !duplicate {
+-                                state.allocated = vector_push(parents, index);
++                                state.allocated = parents.push(index);
+                                 if !state.allocated {
+                                     return false;
+                                 }
+diff --git a/scaffolding/compiler/syntax_validation.tower b/scaffolding/compiler/syntax_validation.tower
+index bafa1a5eb1dcdaf169f6256880a3e10aa955bbe0..cf073a9c0a62fd469cf64b159a228c10b287ca19 100644
+--- a/scaffolding/compiler/syntax_validation.tower
++++ b/scaffolding/compiler/syntax_validation.tower
+@@ -732,7 +732,7 @@ export fn syntax_validate_result(rules: SyntaxRuleView*, count: usize, tokens: v
+     value.captures.dispose();
+     if !value.allocated {
+         *resource_error = WorkBudgetError.Memory;
+-        vector_dispose(error);
++        error.dispose();
+         index = 0;
+         for(; index != count; index++) {
+             pending[index] = null;
 diff --git a/scaffolding/compiler/temporal_opcodes.tower b/scaffolding/compiler/temporal_opcodes.tower
-index ecb2ed44cc307c378d9a296036871cfd8f066202..874a18eb749d0335429e8d8b04042302a0161c3f 100644
+index 874a18eb749d0335429e8d8b04042302a0161c3f..d62a05232159a5c5115b9bd10b813eee35bda8df 100644
 --- a/scaffolding/compiler/temporal_opcodes.tower
 +++ b/scaffolding/compiler/temporal_opcodes.tower
-@@ -347,7 +347,7 @@ fn opcode_index_edge_blocks(h: TemporalOpcodeHistory*): bool {
-         for (var j = (i-1)*OpcodeEdgeBlockRows; j < i*OpcodeEdgeBlockRows; j++) {
-             subtotal += convert(usize,h.rows.data[j].count);
-         }
--        h.edge_blocks.data[h.edge_blocks.length++] = convert(u32,subtotal);
-+        h.edge_blocks.data[h.edge_blocks.length++] = subtotal;
-     }
-     return true;
+@@ -509,7 +509,7 @@ fn opcode_bind_byte(h: TemporalOpcodeHistory*, at: usize, address: usize, value:
+     var source = opcode_pack_operand(value);
+     var saved = source;
+     if at == map.length || map.data[at].address != address {
+-        if !work_vector_reserve(map, h.budget, map.length + 1) { h.failed = true; return; }
++        if !map.reserve(h.budget, map.length + 1) { h.failed = true; return; }
+         if at < map.length { copy(map.data + at + 1, map.data + at, (map.length - at) * sizeof(TemporalByteVersion)); }
+         map.length++;
+         if h.fixed_writers {
+@@ -1063,7 +1063,7 @@ fn opcode_move_lifetime(h: TemporalOpcodeHistory*, id: usize, address: usize): b
+         if at < events.length { copy(events.data+at,events.data+at+1,(events.length-at)*sizeof(usize)); }
+         if events.length == 0 {
+             h.lifetime_bytes -= events.capacity*sizeof(usize);
+-            work_vector_dispose(events);
++            events.dispose();
+             ranges.length--;
+             if slot < ranges.length { copy(ranges.data+slot,ranges.data+slot+1,(ranges.length-slot)*sizeof(TemporalLifetimeRange)); }
+             opcode_range_prefix(h,slot);
+diff --git a/scaffolding/compiler/test_file_rule.tower b/scaffolding/compiler/test_file_rule.tower
+index e7d0f4fbaa2358fe5249072524737c892583789b..76abc4a0a3fbcb232eac1e478c1f514b7085b228 100644
+--- a/scaffolding/compiler/test_file_rule.tower
++++ b/scaffolding/compiler/test_file_rule.tower
+@@ -47,7 +47,7 @@ fn test_file_rule_valid(rule: TestFileRule*): bool {
  }
-@@ -368,7 +368,7 @@ fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, valu
-     if h.calls.length != 0 { call = h.calls.data[h.calls.length - 1]; }
-     if h.rows.length+h.initial_words.length >= h.limit { h.occurrence_limit_reached = true; h.failed = true; return 0; }
-     if !h.rows.push(h.budget, init(TemporalOccurrence) {
--        kind: kind, node: node, invocation: call, control: h.control, value: value, detail: detail, first: convert(u32,h.edges.length), ..default }) {
-+        kind: kind, node: node, invocation: call, control: h.control, value: value, detail: detail, first: h.edges.length, ..default }) {
-         h.failed = true;
+ 
+ fn test_file_append(out: vector(u8)*, data: u8*, length: usize): bool {
+-    if length > ~convert(usize, 0) - out.length || !vector_reserve(out, out.length + length) { return false; }
++    if length > ~convert(usize, 0) - out.length || !out.reserve(out.length + length) { return false; }
+     copy(out.data + out.length, data, length);
+     out.length += length;
+     return true;
+@@ -88,7 +88,7 @@ fn test_fixture_pair_dispose(pair: TestFixturePair*): void {
+ 
+ fn test_fixture_pairs_dispose(pairs: vector(TestFixturePair)*): void {
+     foreach (var &pair in pairs) { test_fixture_pair_dispose(pair); }
+-    vector_dispose(pairs);
++    pairs.dispose();
+ }
+ 
+ fn test_fixture_library(path: u8*, module: u8*): bool {
+@@ -109,7 +109,7 @@ fn test_fixture_grant_pair(pairs: vector(TestFixturePair)*, rule: TestFileRule*,
+     }
+     --pair.companion.length;
+     --pair.source.length;
+-    if vector_push(pairs, pair) { return true; }
++    if pairs.push(pair) { return true; }
+     test_fixture_pair_dispose(&pair);
+     return false;
+ }
+diff --git a/scaffolding/compiler/type_objects.tower b/scaffolding/compiler/type_objects.tower
+index bf32e4f7529b2e9096bc86976aa8d525aa8e84b2..111a71e73518642c09c3b8d26134a09c4bf5a13d 100644
+--- a/scaffolding/compiler/type_objects.tower
++++ b/scaffolding/compiler/type_objects.tower
+@@ -136,7 +136,7 @@ export fn type_object_program_result(root: void*, budget: WorkBudget*, contains:
+ export fn type_object_intern(values: vector(FoundationType)*, type: FoundationType*): u64 {
+     var found = type_object_find(values.data, values.length, type);
+     if found != 0 { return found; }
+-    if values.length == TypeObjectIndexLimit || !vector_push(values, *type) { return 0; }
++    if values.length == TypeObjectIndexLimit || !values.push(*type) { return 0; }
+     return convert(u64, values.length);
+ }
+ 
+@@ -160,7 +160,7 @@ export fn type_object_index_intern(index: TypeObjectIndex*, budget: WorkBudget*,
+         index.error = WorkBudgetError.Capacity;
          return 0;
      }
-@@ -387,7 +387,7 @@ fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, valu
- 
- fn opcode_literal_use(h: TemporalOpcodeHistory*, id: usize): void {
-     var use = &h.rows.data[id-1];
--    use.address = convert(usize,use.value);
-+    use.address = use.value;
-     if id > 1 && h.rows.data[id-2].kind == TemporalOpcode.LiteralByte && h.rows.data[id-2].node == use.node {
-         var birth = h.rows.data[id-2].allocation;
-         use.allocation = birth;
-@@ -447,8 +447,8 @@ fn opcode_link_use(h: TemporalOpcodeHistory*, id: usize): void {
-     var head = opcode_user_head(h,operand);
-     edge.previous = 0;
-     edge.next = *head;
--    if edge.next != 0 { h.edges.data[edge.next-1].previous = convert(u32,id); }
--    *head = convert(u32,id);
-+    if edge.next != 0 { h.edges.data[edge.next-1].previous = id; }
-+    *head = id;
+-    index.error = work_vector_push_result(values, budget, *type);
++    index.error = values.push_result(budget, *type);
+     return index.error == WorkBudgetError.None ? convert(u64, values.length) : 0;
  }
  
- fn opcode_unlink_use(h: TemporalOpcodeHistory*, id: usize): void {
-@@ -557,7 +557,7 @@ fn opcode_store(h: TemporalOpcodeHistory*, node: void*, address: usize, size: us
-     opcode_arg(h, id, value);
-     var slot = opcode_byte_slot(h, address);
-     for (var i: usize = 0; !h.failed && i < size; i++) {
--        opcode_bind_byte(h, slot+i, address+i, init(TemporalOperand) { producer: id, lane: convert(u32,i) });
-+        opcode_bind_byte(h, slot+i, address+i, init(TemporalOperand) { producer: id, lane: i });
-     }
-     return id;
- }

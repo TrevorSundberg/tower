@@ -103,7 +103,7 @@ fn fm_prepare_register_joins(f: FMState*): bool {
                             visited.data[cursor] = generation;
                             var i = fm_decode(f, cursor);
                             if fm_reads_slot(f, i, word.a) {
-                                if !work_vector_push(slots, f.budget, init(FMJoinSlot){pc: pc, slot: word.a}) { return false; }
+                                if !slots.push(f.budget, init(FMJoinSlot){pc: pc, slot: word.a}) { return false; }
                                 work.length = 0; break;
                             }
                             if i.op == FMReturn || i.op == FMTrap || (i.op == FMMove && i.a == word.a) { break; }

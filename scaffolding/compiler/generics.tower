@@ -174,7 +174,7 @@ fn compiler_clone_branch(source: Entity*, remaining: usize*, context: GenericCon
     }
     var frames = &scratch.frames;
     frames.length = 0;
-    scratch.error = work_vector_reserve_result(frames, scratch.budget, CloneInitialFrames);
+    scratch.error = frames.reserve_result(scratch.budget, CloneInitialFrames);
     if scratch.error != WorkBudgetError.None {
         return null;
     }
@@ -200,7 +200,7 @@ fn compiler_clone_branch(source: Entity*, remaining: usize*, context: GenericCon
             break;
         }
         if frames.length == frames.capacity {
-            scratch.error = work_vector_reserve_result(frames, scratch.budget, frames.length + 1);
+            scratch.error = frames.reserve_result(scratch.budget, frames.length + 1);
             if scratch.error != WorkBudgetError.None {
                 failed = true;
                 break;

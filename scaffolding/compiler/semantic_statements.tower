@@ -1033,7 +1033,7 @@ fn sem_select_module_items(c: SemanticContext*): void {
             if !sem_push_checked(c, &selected, declaration) { return; }
         }
     }
-    vector_move(items, &selected);
+    items.move(&selected);
     sem_select_tests(c);
     if !sem_ok(c) { return; }
     c.control_names = null;

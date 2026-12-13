@@ -26,7 +26,7 @@ fn sem_defer_copy_text(c: SemanticContext*, subject: void*, destination: vector(
     if source.length == 0 {
         return true;
     }
-    if !vector_reserve(destination, source.length + 1) {
+    if !destination.reserve(source.length + 1) {
         sem_scratch_error(c, subject, WorkBudgetError.Memory);
         return false;
     }

@@ -260,7 +260,7 @@ export fn semantic_format_type(t: FoundationType*, output: vector(u8)*): void {
     var text: u8* = sem_type_name(&context, t);
     var count: usize = sem_length(text);
     var step5 = count + 1;
-    sem_require(vector_reserve(output, step5));
+    sem_require(output.reserve(step5));
     var step7 = count + 1;
     copy(output.data, text, step7);
     output.length = count;
@@ -274,7 +274,7 @@ export fn semantic_format_number(value: u64, t: FoundationType*, output: vector(
     var text: u8* = sem_number(&context, value, t);
     var count: usize = sem_length(text);
     var step4 = count + 1;
-    sem_require(vector_reserve(output, step4));
+    sem_require(output.reserve(step4));
     var step6 = count + 1;
     copy(output.data, text, step6);
     output.length = count;

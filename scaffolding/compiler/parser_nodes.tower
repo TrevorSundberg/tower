@@ -75,7 +75,7 @@ fn node_text_set_result(text: vector(u8)*, source: u8*, count: usize): WorkBudge
     if text == null || (source == null && count != 0) || count == maxof(usize) {
         return WorkBudgetError.Invalid;
     }
-    if !vector_reserve(text, count + 1) { return WorkBudgetError.Memory; }
+    if !text.reserve(count + 1) { return WorkBudgetError.Memory; }
     if count != 0 { copy(text.data, source, count); }
     text.data[count] = 0;
     text.length = count;

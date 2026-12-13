@@ -47,7 +47,7 @@ fn test_file_rule_valid(rule: TestFileRule*): bool {
 }
 
 fn test_file_append(out: vector(u8)*, data: u8*, length: usize): bool {
-    if length > ~convert(usize, 0) - out.length || !vector_reserve(out, out.length + length) { return false; }
+    if length > ~convert(usize, 0) - out.length || !out.reserve(out.length + length) { return false; }
     copy(out.data + out.length, data, length);
     out.length += length;
     return true;
@@ -88,7 +88,7 @@ fn test_fixture_pair_dispose(pair: TestFixturePair*): void {
 
 fn test_fixture_pairs_dispose(pairs: vector(TestFixturePair)*): void {
     foreach (var &pair in pairs) { test_fixture_pair_dispose(pair); }
-    vector_dispose(pairs);
+    pairs.dispose();
 }
 
 fn test_fixture_library(path: u8*, module: u8*): bool {
@@ -109,7 +109,7 @@ fn test_fixture_grant_pair(pairs: vector(TestFixturePair)*, rule: TestFileRule*,
     }
     --pair.companion.length;
     --pair.source.length;
-    if vector_push(pairs, pair) { return true; }
+    if pairs.push(pair) { return true; }
     test_fixture_pair_dispose(&pair);
     return false;
 }

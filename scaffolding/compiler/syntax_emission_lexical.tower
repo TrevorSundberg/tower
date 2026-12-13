@@ -417,8 +417,8 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids: 
     while index < priority_count {
         var id = syntax_emission_literal(value, priorities[index]);
         if id != SyntaxTokenId.End {
-            ok = vector_push(words, priorities[index]);
-            ok &&= vector_push(ids, id);
+            ok = words.push(priorities[index]);
+            ok &&= ids.push(id);
             if !ok {
                 return false;
             }
@@ -432,8 +432,8 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids: 
         excluded ||= lr_name_equal(row.text, "(") || lr_name_equal(row.text, "[")
         || lr_name_equal(row.text, ".") || lr_name_equal(row.text, ",");
         if !excluded {
-            ok = vector_push(words, row.text);
-            ok &&= vector_push(ids, row.id);
+            ok = words.push(row.text);
+            ok &&= ids.push(row.id);
             if !ok {
                 return false;
             }
@@ -444,7 +444,7 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids: 
     if number != SyntaxTokenId.End {
         // The pinned bootstrap decodes a literal twice during type inference.
         ok = vector_push(u8*, words, "0");
-        ok &&= vector_push(ids, number);
+        ok &&= ids.push(number);
     }
     return ok;
 }

@@ -732,7 +732,7 @@ export fn syntax_validate_result(rules: SyntaxRuleView*, count: usize, tokens: v
     value.captures.dispose();
     if !value.allocated {
         *resource_error = WorkBudgetError.Memory;
-        vector_dispose(error);
+        error.dispose();
         index = 0;
         for(; index != count; index++) {
             pending[index] = null;

@@ -186,7 +186,7 @@ fn sem_type_use(c: SemanticContext*, node: void*, type: FoundationType*): void {
     }
     if c.type_observations != null {
         var observation: SemanticTypeObservation = { node: node, type: *type };
-        if !vector_push(c.type_observations, observation) {
+        if !c.type_observations.push(observation) {
             sem_type_resource(c, node, WorkBudgetError.Memory);
         }
         return;
@@ -216,7 +216,7 @@ fn sem_type_use(c: SemanticContext*, node: void*, type: FoundationType*): void {
 
 fn sem_type_observations_publish(c: SemanticContext*, observations: vector(SemanticTypeObservation)*): void {
     sem_require(c.entity_stage == null && c.type_observations == null);
-    defer vector_dispose(observations);
+    defer observations.dispose();
     foreach(var &observation in observations) {
         if !sem_ok(c) { break; }
         // Keep each privately constructed signature reachable for the later

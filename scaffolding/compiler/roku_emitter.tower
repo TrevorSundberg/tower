@@ -97,7 +97,7 @@ fn re_comments(r: RokuEmitter*, n: FoundationNode*): void {
         if b == 13 {
             b = 10;
         }
-        sem_require(vector_push(r.common.text, b));
+        sem_require(r.common.text.push(b));
         if b == 10 {
             re_text(r, "' ");
         }

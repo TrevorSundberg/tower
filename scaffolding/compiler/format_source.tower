@@ -134,7 +134,7 @@ fn format_operator_leaf(f: FormatEngine*, entity: void*, source: u8*): bool {
 fn format_token_push(f: FormatEngine*, tokens: work_vector(FormatToken)*, start: usize, end: usize,
 comment: bool, pointer: bool, call: bool): void {
     var needed = tokens.length + 1;
-    var error = needed == 0 ? WorkBudgetError.Invalid : work_vector_reserve_result(tokens, f.result.budget, needed);
+    var error = needed == 0 ? WorkBudgetError.Invalid : tokens.reserve_result(f.result.budget, needed);
     format_storage_fail(f.result, error);
     if !f.result.failed {
         var t = &tokens.data[tokens.length];

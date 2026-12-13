@@ -104,7 +104,7 @@ fn frontend_revision_nodes(target: vector(void*)*, nodes: void**, count: usize):
     if needed < target.length {
         return false;
     }
-    if !vector_reserve(target, needed) {
+    if !target.reserve(needed) {
         return false;
     }
     var i: usize = 0;

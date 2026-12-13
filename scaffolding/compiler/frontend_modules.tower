@@ -205,12 +205,12 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
     var absolute = path[0] == 47;
     absolute ||= path[0] == 92;
     if absolute {
-        module_require(vector_push(result, 47));
+        module_require(result.push(47));
         i = 1;
         var network = path[1] == 47;
         network ||= path[1] == 92;
         if network {
-            module_require(vector_push(result, 47));
+            module_require(result.push(47));
             i = 2;
             protected_parts = 2;
         }
@@ -236,7 +236,7 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
             parts.dispose();
             return false;
         }
-        module_require(vector_push(result, letter));
+        module_require(result.push(letter));
         module_require(bytes_append(result, ":/", 2));
         absolute = true;
         i = 3;
@@ -313,7 +313,7 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
             var last = result.length -1;
             var slash = result.data[last] == 47;
             if !slash {
-                module_require(vector_push(result, 47));
+                module_require(result.push(47));
             }
         }
         var segment = path + start;
@@ -324,7 +324,7 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
     if !complete {
         return false;
     }
-    module_require(vector_push(result, 0));
+    module_require(result.push(0));
     result.length--;
     return true;
 }
@@ -498,7 +498,7 @@ fn module_read_stream(file: void*, path: u8*, text: vector(u8)*): u32 {
         if !(tower_utf8_validate(text.data, text.length, 1) != 0) {
             return ModuleInvalidSource;
         }
-        module_require(vector_push(text, 0));
+        module_require(text.push(0));
         text.length--;
     }
     return status;
@@ -512,7 +512,7 @@ fn module_fail(module: FrontendModule*, message: u8*, detail: u8*): void {
         module_require(bytes_append(error, ": ", 2));
         module_require(bytes_append(error, message, syntax_text_length(message)));
         module_require(bytes_append(error, detail, syntax_text_length(detail)));
-        module_require(vector_push(error, 0));
+        module_require(error.push(0));
         error.length--;
     }
 }
@@ -806,7 +806,7 @@ fn module_grammar_visit(module: FrontendModule*, grammar: ModuleGrammar*, seen: 
             return;
         }
     }
-    module_require(vector_push(seen, module));
+    module_require(seen.push(module));
     i = 0;
     for(; i != module.dependencies.length; i++) {
         module_grammar_visit(module.dependencies.data[i], grammar, seen);
@@ -976,8 +976,8 @@ export fn frontend_module_instance(module: FrontendModule*): u8* {
 // field once, so nested configurations grow linearly with the import chain.
 fn module_instance_field(key: vector(u8)*, field: u8*): bool {
     for (var i: usize = 0; field[i] != 0; i++) {
-        if (field[i] == b'|' || field[i] == b'%') && !vector_push(key, b'%') { return false; }
-        if !vector_push(key, field[i]) { return false; }
+        if (field[i] == b'|' || field[i] == b'%') && !key.push(b'%') { return false; }
+        if !key.push(field[i]) { return false; }
     }
     return true;
 }
@@ -1339,7 +1339,7 @@ export fn frontend_module_discover_tests(root: FrontendModule*, selection: TestF
     test_fixture_pairs_dispose(&selection.fixtures);
     selection.fixtures.move(&grants);
     selection.registered_fixtures = probe == null;
-    vector_move(pairs, &found);
+    pairs.move(&found);
     return true;
 }
 
@@ -1536,7 +1536,7 @@ fn module_script_root(graph: ModuleGraph*, value: SyntaxNode*, dependency: Front
     if !graph.tracked || value.text.length == 0 { return true; }
     var roots = &graph.environment.script_roots;
     if dependency.script_root { return true; }
-    if vector_push(roots, dependency.source) {
+    if roots.push(dependency.source) {
         dependency.script_root = true;
         syntax_source_retain(dependency.source);
         return true;
@@ -2458,12 +2458,12 @@ fn module_make_path(text: vector(u8)*, path: u8*): void {
         escape ||= byte == 58;
         escape ||= byte == 92;
         if escape {
-            module_require(vector_push(text, 92));
+            module_require(text.push(92));
         }
         if byte == 36 {
-            module_require(vector_push(text, 36));
+            module_require(text.push(36));
         }
-        module_require(vector_push(text, byte));
+        module_require(text.push(byte));
         i++;
     }
 }

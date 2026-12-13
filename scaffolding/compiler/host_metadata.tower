@@ -80,7 +80,7 @@ fn metadata_name(node: Entity*, text: vector(u8)*): void {
         if terminal {
             var label = parser_match_get_label(span);
             for(var index: usize = 0; label[index] != 0; index++) {
-                compiler_entity_require(vector_push(text, label[index]));
+                compiler_entity_require(text.push(label[index]));
             }
         } else {
             var count = entity_child_count(current);
@@ -92,7 +92,7 @@ fn metadata_name(node: Entity*, text: vector(u8)*): void {
     }
     pending.dispose();
     var length = text.length;
-    compiler_entity_require(vector_push(text, 0));
+    compiler_entity_require(text.push(0));
     text.length = syntax_identifier_decode_in_place(text.data, length);
 }
 

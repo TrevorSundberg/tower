@@ -162,7 +162,7 @@ fn replacement_parents(state: ReplacementPlanState*): bool {
                                 duplicate = parents.data[last] == index;
                             }
                             if !duplicate {
-                                state.allocated = vector_push(parents, index);
+                                state.allocated = parents.push(index);
                                 if !state.allocated {
                                     return false;
                                 }

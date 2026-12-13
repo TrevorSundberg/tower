@@ -160,7 +160,7 @@ fn parser_request_error_assign(request: ParserRequest*, output: work_vector(u8)*
     }
     var bytes = length + 1;
     if bytes == 0 { return WorkBudgetError.Invalid; }
-    var error = work_vector_reserve_result(output, request.runtime.budget, bytes);
+    var error = output.reserve_result(request.runtime.budget, bytes);
     if error != WorkBudgetError.None { return error; }
     copy(output.data, text, bytes);
     output.length = length;

@@ -409,5 +409,5 @@ fn sem_known_jobs_dispose(jobs: vector(SemanticKnownWork*)*): void {
         job.storage.dispose();
         job.context = null;
     }
-    vector_dispose(jobs);
+    jobs.dispose();
 }

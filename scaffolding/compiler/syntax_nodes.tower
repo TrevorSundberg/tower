@@ -116,7 +116,7 @@ export fn syntax_comments_push(comments: vector(vector(u8))*, text: u8*, length:
         }
         snapshot.data[length] = 0;
         snapshot.length = length;
-        ok = vector_reserve(comments, count);
+        ok = comments.reserve(count);
     }
     if ok {
         var target = &comments.data[comments.length];
@@ -138,7 +138,7 @@ export fn syntax_node_dispose(value: SyntaxNode*): void {
     value.items.dispose();
     value.attributes.dispose();
     foreach(var & comment in &value.comments) {
-        vector_dispose(comment);
+        comment.dispose();
     }
     value.comments.dispose();
     syntax_node_source(value, null);
@@ -156,7 +156,7 @@ fn syntax_comparison_push(pending: vector(SyntaxComparison)*, left: void*, right
     var count = pending.length + 1;
     if count == 0 { *error = WorkBudgetError.Invalid; return false; }
     if count > pending.capacity {
-        if budget == null { if !vector_reserve(pending, count) { *error = WorkBudgetError.Memory; } }
+        if budget == null { if !pending.reserve(count) { *error = WorkBudgetError.Memory; } }
         else {
             *error = work_buffer_grow_elements(storage, budget, pending.length, pending.capacity, count, sizeof(SyntaxComparison), alignof(SyntaxComparison));
             if *error == WorkBudgetError.None { pending.data = bits(SyntaxComparison*, storage.data); pending.capacity = storage.capacity / sizeof(SyntaxComparison); }

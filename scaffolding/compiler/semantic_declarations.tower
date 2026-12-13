@@ -167,7 +167,7 @@ fn sem_array_type_check(c: SemanticContext*, result: SemanticDeclaration*): void
 fn sem_declaration_scan_push(c: SemanticContext*, scan: vector(DeclarationScan)*, node: void*, type: bool): void {
     if node == null { return; }
     if !sem_ok(c) { return; }
-    if !vector_reserve(scan, scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
+    if !scan.reserve(scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
     scan.data[scan.length].node = node;
     scan.data[scan.length].type = type;
     scan.length++;
@@ -1619,7 +1619,7 @@ fn sem_declaration_subject(node: void*): bool {
 fn sem_declaration_call_push(c: SemanticContext*, scan: vector(DeclarationCallScan)*, node: void*, type: bool, unevaluated: bool, complete: bool, evaluation_depth: usize): void {
     if node == null { return; }
     if !sem_ok(c) { return; }
-    if !vector_reserve(scan, scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
+    if !scan.reserve(scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
     var entry = &scan.data[scan.length];
     entry.node = node;
     entry.type = type;

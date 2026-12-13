@@ -15,7 +15,7 @@ fn source_comment_targets(entity: void*, base: usize, limit: usize, targets: vec
     var inside = n.start >= base;
     inside &&= n.start < limit;
     if inside {
-        sem_require(vector_push(targets, entity));
+        sem_require(targets.push(entity));
     }
     var function = n.kind == KFunction;
     if n.kind == KLoop {

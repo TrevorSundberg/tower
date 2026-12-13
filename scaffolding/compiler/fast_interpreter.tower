@@ -54,7 +54,7 @@ fn fm_storage_result(f: FMState*, result: WorkBudgetError, message: u8*, offset:
 }
 
 fn fm_reserve(T: type, f: FMState*, values: work_vector(T)*, needed: usize): bool {
-    return fm_build_ok(f) && fm_storage_result(f, work_vector_reserve_result(values, f.budget, needed),
+    return fm_build_ok(f) && fm_storage_result(f, values.reserve_result(f.budget, needed),
         "Cannot allocate Fast interpreter execution storage", f.current_offset);
 }
 
@@ -1338,7 +1338,7 @@ export fn fast_interpreter_stat(f: FMState*, key: usize): usize {
 // activation initializes its pinned slots to the machine's initial zero word.
 fn fm_init_producers(f: FMState*, start: usize, count: usize): bool {
     var ids = &f.recording.producers;
-    if !work_vector_reserve(ids, f.budget, start+count) { return false; }
+    if !ids.reserve(f.budget, start+count) { return false; }
     ids.length = start+count;
     for (var i = start; i < ids.length; i++) { ids.data[i] = 1; }
     return true;
@@ -1366,7 +1366,7 @@ fn fm_call_ordinal(f: FMState*, invocation: usize, site: void*): usize {
         if entry.invocation != invocation { break; }
         if entry.site == site { entry.ordinal++; return entry.ordinal; }
     }
-    return work_vector_push(counts, f.budget, init(FMCallCount){
+    return counts.push(f.budget, init(FMCallCount){
         invocation: invocation, site: site, ordinal: 1}) ? 1 : 0;
 }
 
@@ -1575,7 +1575,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
         }
         if h.failed { im_fail(m, opcode_recording_error(h,"Cannot retain Fast instruction output"), fm_offset(f, pc)); return; }
         var pcs = &h.instructions;
-        if !work_vector_reserve(pcs, h.budget, row) { im_fail(m, "Cannot retain Fast dispatch PC", fm_offset(f, pc)); return; }
+        if !pcs.reserve(h.budget, row) { im_fail(m, "Cannot retain Fast dispatch PC", fm_offset(f, pc)); return; }
         while pcs.length < row { pcs.data[pcs.length] = 0; pcs.length++; }
         pcs.data[row-1] = pc+1;
         if op == FMMove && i.a < owner.pinned && !fm_index_definition(f,h,null,row) {
@@ -1591,7 +1591,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
             if recording.joins.data[pc] == f.words.length {
                 decision.operation = f.words.length+1;
             }
-            if !work_vector_push(guards, h.budget, init(FMGuard){depth: depth, join: recording.joins.data[pc], previous: h.control, pc: pc}) {
+            if !guards.push(h.budget, init(FMGuard){depth: depth, join: recording.joins.data[pc], previous: h.control, pc: pc}) {
                 im_fail(m, "Cannot retain Fast control decision", fm_offset(f, pc)); return;
             }
             h.control = row;

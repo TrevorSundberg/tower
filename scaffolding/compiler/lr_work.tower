@@ -227,7 +227,7 @@ graph: WorkGraph*, pool: WorkPool*): WorkBudgetError {
     for (var i = 0 .. value.states.length) {
         var state = value.states.data[i];
         var actions = &state.actions;
-        if state.actions_owned { work_vector_dispose(actions); }
+        if state.actions_owned { actions.dispose(); }
         *actions = results[i];
         state.actions_owned = false;
     }

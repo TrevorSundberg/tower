@@ -62,7 +62,7 @@ fn sem_evaluation_clone(c: SemanticContext*, original: void*, clone: void*): voi
     alias.original = original;
     alias.clone = clone;
     var aliases = c.evaluation_aliases == null ? &result.aliases : c.evaluation_aliases;
-    if aliases.length == maxof(usize) || !vector_reserve(aliases, aliases.length + 1) {
+    if aliases.length == maxof(usize) || !aliases.reserve(aliases.length + 1) {
         sem_scratch_error(c, original, WorkBudgetError.Memory); return;
     }
     var error: WorkBudgetError;
@@ -727,7 +727,7 @@ fn sem_evaluation_dispose_jobs(jobs: vector(void*)*): void {
         result.error.dispose();
         index++;
     }
-    vector_dispose(jobs);
+    jobs.dispose();
 }
 
 fn sem_evaluation_dispose(c: SemanticContext*): void {

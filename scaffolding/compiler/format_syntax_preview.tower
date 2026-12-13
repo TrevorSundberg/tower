@@ -219,7 +219,7 @@ source_b: u8*, size_b: usize, syntax: void*, kind: void*, pending: work_vector(F
         *error = WorkBudgetError.Invalid;
         return false;
     }
-    *error = work_vector_reserve_result(pending, budget, needed);
+    *error = pending.reserve_result(budget, needed);
     if *error != WorkBudgetError.None {
         return false;
     }

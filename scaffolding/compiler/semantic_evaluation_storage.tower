@@ -816,18 +816,18 @@ fn sem_staged_table_calls(c: SemanticContext*, function: void*, origin: void*, t
 }
 
 fn sem_staged_texts_dispose(texts: vector(vector(u8))*): void {
-    foreach (var &text in texts) { vector_dispose(text); }
-    vector_dispose(texts);
+    foreach (var &text in texts) { text.dispose(); }
+    texts.dispose();
 }
 
 // Append one record to the current literal, starting a new one when it
 // would exceed StagedTableChunk characters.
 fn sem_staged_text(c: SemanticContext*, texts: vector(vector(u8))*, counts: vector(usize)*, length: usize): vector(u8)* {
     if texts.length == 0 || texts.data[texts.length - 1].length + length + 1 > StagedTableChunk {
-        if !vector_push(texts, default) || !vector_push(counts, 0) { sem_type_resource(c, c.program.root, WorkBudgetError.Memory); return null; }
+        if !texts.push(default) || !counts.push(0) { sem_type_resource(c, c.program.root, WorkBudgetError.Memory); return null; }
     }
     var text = &texts.data[texts.length - 1];
-    if !vector_reserve(text, text.length + length + 1) { sem_type_resource(c, c.program.root, WorkBudgetError.Memory); return null; }
+    if !text.reserve(text.length + length + 1) { sem_type_resource(c, c.program.root, WorkBudgetError.Memory); return null; }
     counts.data[counts.length - 1]++;
     return text;
 }
@@ -947,13 +947,13 @@ fn sem_staged_tables(c: SemanticContext*): void {
                 }
             }
         }
-        foreach (var &text in &texts) { vector_push(text, 0); }
+        foreach (var &text in &texts) { text.push(0); }
         var fill = sem_staged_fill_function(c, object_digits, offset_digits, length_digits);
         if fill == null { return; }
         sem_staged_table_calls(c, fill, origin, &texts, &counts);
     }
     if patches.length == 0 || !sem_ok(c) { return; }
-    foreach (var &text in &texts) { vector_dispose(text); }
+    foreach (var &text in &texts) { text.dispose(); }
     texts.length = 0;
     counts.length = 0;
     var width = 2 * (object_digits + offset_digits);
@@ -962,7 +962,7 @@ fn sem_staged_tables(c: SemanticContext*): void {
         if text == null { return; }
         for (var f: usize = 0 .. 4) { sem_syntax_hex_append(text, patches.data[r + f], f % 2 == 0 ? object_digits : offset_digits); }
     }
-    foreach (var &text in &texts) { vector_push(text, 0); }
+    foreach (var &text in &texts) { text.push(0); }
     var patch = sem_staged_patch_function(c, object_digits, offset_digits);
     if patch == null { return; }
     sem_staged_table_calls(c, patch, origin, &texts, &counts);

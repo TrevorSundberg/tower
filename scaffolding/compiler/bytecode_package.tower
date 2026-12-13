@@ -234,7 +234,7 @@ export fn bytecode_encode(f: FMState*, source: u8*, source_size: usize, width: u
         || bc_read(data, 24, 4) != convert(u64, profile) || !bytecode_matches(f, data) {
         return WorkBudgetError.Invalid;
     }
-    work_vector_move(output, &next);
+    output.move(&next);
     return WorkBudgetError.None;
 }
 

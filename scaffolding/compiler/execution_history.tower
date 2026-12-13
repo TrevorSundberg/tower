@@ -66,7 +66,7 @@ fn execution_history_trace(owner: ExecutionHistory*, revision: u32, limit: usize
 
 fn historical_dispose_prepared(entries: work_vector(FMState*)*): void {
     foreach(var cache in entries) { fast_interpreter_dispose(bits(void*, cache)); }
-    work_vector_dispose(entries);
+    entries.dispose();
 }
 
 fn historical_access(view: IMSelectiveMemory*, address: u64, width: usize, writing: bool, value: u64*): bool {
@@ -161,7 +161,7 @@ fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(F
             if growth.data != null {
                 if entries.length != 0 { copy(growth.data, entries.data, entries.length * sizeof(FMState*)); }
                 growth.length = entries.length;
-                work_vector_move(entries, &growth);
+                entries.move(&growth);
             }
             entries.data[entries.length] = entry.prepared;
             entries.length++;

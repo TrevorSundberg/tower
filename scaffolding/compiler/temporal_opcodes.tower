@@ -509,7 +509,7 @@ fn opcode_bind_byte(h: TemporalOpcodeHistory*, at: usize, address: usize, value:
     var source = opcode_pack_operand(value);
     var saved = source;
     if at == map.length || map.data[at].address != address {
-        if !work_vector_reserve(map, h.budget, map.length + 1) { h.failed = true; return; }
+        if !map.reserve(h.budget, map.length + 1) { h.failed = true; return; }
         if at < map.length { copy(map.data + at + 1, map.data + at, (map.length - at) * sizeof(TemporalByteVersion)); }
         map.length++;
         if h.fixed_writers {
@@ -1063,7 +1063,7 @@ fn opcode_move_lifetime(h: TemporalOpcodeHistory*, id: usize, address: usize): b
         if at < events.length { copy(events.data+at,events.data+at+1,(events.length-at)*sizeof(usize)); }
         if events.length == 0 {
             h.lifetime_bytes -= events.capacity*sizeof(usize);
-            work_vector_dispose(events);
+            events.dispose();
             ranges.length--;
             if slot < ranges.length { copy(ranges.data+slot,ranges.data+slot+1,(ranges.length-slot)*sizeof(TemporalLifetimeRange)); }
             opcode_range_prefix(h,slot);

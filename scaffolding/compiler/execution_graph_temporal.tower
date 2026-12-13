@@ -166,7 +166,7 @@ fn graph_checkpoint_save(run: GraphTemporalRun*, machine: IMState*, task: IMTask
             var bytes = &checkpoint.bytes;
             var end = bytes.length + length;
             if length > GraphCheckpointBytes - run.checkpoint_bytes
-                || !work_vector_reserve(bytes, budget, end)
+                || !bytes.reserve(budget, end)
                 || !checkpoint.pages.push(budget, init(GraphPage) {
                     address: address, offset: bytes.length, length: length }) { return false; }
             copy(bytes.data + bytes.length, data, length);
@@ -196,7 +196,7 @@ fn graph_step_location(machine: IMState*, node: void*): void {
     var graph = bits(ExecutionGraphTemporal*, machine.graph.owner);
     if machine.opcodes != null { graph.candidate.repair.tasks++; return; }
     var locations = &graph.candidate.locations;
-    if locations.length >= GraphStepLimit || !work_vector_push(locations, machine.budget, node) {
+    if locations.length >= GraphStepLimit || !locations.push(machine.budget, node) {
         graph_stop(graph, "Temporal Graph instruction receipt limit exceeded", 0);
     }
 }
@@ -1113,7 +1113,7 @@ fn graph_toggle_read(graph: ExecutionGraphTemporal*, id: usize, creating: bool):
     var cursor = at == ids.length ? input.cursor : input.reads.data[at].cursor;
     var observed: TemporalStdinRead = default;
     if !temporal_stdin_observe_at(input, cursor, requested, &observed) { return "Cannot record new stdin observation"; }
-    if !input.reads.push(observed) || !work_vector_push(ids, h.budget, id) { return "Cannot insert temporal stdin observation"; }
+    if !input.reads.push(observed) || !ids.push(h.budget, id) { return "Cannot insert temporal stdin observation"; }
     for (var j = ids.length-1; j > at; j--) {
         ids.data[j] = ids.data[j-1];
         h.rows.data[ids.data[j]-1].detail = j;

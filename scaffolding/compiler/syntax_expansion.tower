@@ -176,7 +176,7 @@ fn expansion_push_frame(state: ExpansionState*, node: void*, index: usize): bool
 fn expansion_push_work(state: ExpansionState*, work: vector(ExpansionWork)*, source: void*, parent: void*, role: u8*): bool {
     var count = work.length;
     var needed = count + 1;
-    if vector_reserve(work, needed) {
+    if work.reserve(needed) {
         work.data[count].source = source;
         work.data[count].parent = parent;
         work.data[count].role = role;

@@ -81,7 +81,7 @@ fn lr_action_insert(values: work_vector(LRAction)*, budget: WorkBudget*, value: 
         }
     }
     var count = values.length + 1;
-    *error = count == 0 ? WorkBudgetError.Invalid : work_vector_reserve_result(values, budget, count);
+    *error = count == 0 ? WorkBudgetError.Invalid : values.reserve_result(budget, count);
     if *error != WorkBudgetError.None { return false; }
     var moved = values.length -low;
     var bytes = moved *sizeof(LRAction);
@@ -464,7 +464,7 @@ fn lr_runtime_build(value: LRRuntime*, source: LRStates*, buckets: work_vector(u
     if count > (maxof(usize) - 1) / 2 { *error = WorkBudgetError.Invalid; return false; }
     var bucket_count = count *2;
     bucket_count++;
-    *error = work_vector_reserve_result(buckets, value.budget, bucket_count);
+    *error = buckets.reserve_result(value.budget, bucket_count);
     if *error != WorkBudgetError.None { return false; }
     buckets.length = bucket_count;
     bytes = bucket_count * sizeof(usize);

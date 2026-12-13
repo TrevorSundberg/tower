@@ -223034,3 +223034,17 @@ With this batch every compiler file has been through every adoption tool:
 - string `==` (adopt2.py, Language files);
 - match (adopt_match.py);
 - implicit conversions (adopt_widen.py and adopt_widen2.py).
+
+### Methods on pointer receivers in compiler files
+
+Implemented on 2026-12-13, as the thirteenth batch of plan step 6. The
+method rewrite had matched only calls whose receiver is written with `&`,
+`vector_push(&v, x)`. With `--pointers` it also rewrites calls whose first
+argument is a lowercase variable or field path, `vector_push(list, x)` into
+`list.push(x)`: a pointer receiver passes to the method unchanged. Scalar
+type arguments and `init` are left alone. Over every compiler file it
+rewrote 110 calls and exposed 2 more `else if`.
+
+Evidence: every unit in compiler/units compiles to identical normalized
+Foundation before and after, apart from `trap` source offsets in the
+parser_modules units, which shift as the source shrinks.

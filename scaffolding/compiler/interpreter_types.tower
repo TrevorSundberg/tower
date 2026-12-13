@@ -115,7 +115,7 @@ struct IMState {
 
 fn im_copy_vector(T: type, out: work_vector(T)*, input: work_vector(T)*,
     count: usize, budget: WorkBudget*): bool {
-    if !work_vector_reserve(out, budget, count) { return false; }
+    if !out.reserve(budget, count) { return false; }
     if count != 0 { copy(out.data, input.data, count * sizeof(T)); }
     out.length = count;
     return true;

@@ -223,7 +223,7 @@ fn ce_function_name(c: CEmitter*, entity: void*): void {
             }
         }
         if valid {
-            sem_require(vector_push(c.text, b));
+            sem_require(c.text.push(b));
         }
         else {
             ce_text(c, "_");
@@ -426,7 +426,7 @@ fn ce_comments(c: CEmitter*, n: FoundationNode*): void {
             ce_text(c, "\\x5c");
         }
         else {
-            sem_require(vector_push(c.text, b));
+            sem_require(c.text.push(b));
         }
         // Prevent preprocessing trigraphs and backslash/newline splicing in C.
         if b == 63 {

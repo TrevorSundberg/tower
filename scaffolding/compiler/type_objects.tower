@@ -136,7 +136,7 @@ export fn type_object_program_result(root: void*, budget: WorkBudget*, contains:
 export fn type_object_intern(values: vector(FoundationType)*, type: FoundationType*): u64 {
     var found = type_object_find(values.data, values.length, type);
     if found != 0 { return found; }
-    if values.length == TypeObjectIndexLimit || !vector_push(values, *type) { return 0; }
+    if values.length == TypeObjectIndexLimit || !values.push(*type) { return 0; }
     return convert(u64, values.length);
 }
 
@@ -160,7 +160,7 @@ export fn type_object_index_intern(index: TypeObjectIndex*, budget: WorkBudget*,
         index.error = WorkBudgetError.Capacity;
         return 0;
     }
-    index.error = work_vector_push_result(values, budget, *type);
+    index.error = values.push_result(budget, *type);
     return index.error == WorkBudgetError.None ? convert(u64, values.length) : 0;
 }
 

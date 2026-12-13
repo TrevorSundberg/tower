@@ -491,7 +491,7 @@ export fn sem_push_checked(c: SemanticContext*, v: vector(void*)*, n: void*): bo
         v.data[v.length++] = n;
         return true;
     }
-    if vector_push(v, n) { return true; }
+    if v.push(n) { return true; }
     sem_scratch_error(c, c.current, WorkBudgetError.Memory);
     return false;
 }
@@ -499,7 +499,7 @@ export fn sem_push_checked(c: SemanticContext*, v: vector(void*)*, n: void*): bo
 // Compatibility for non-semantic API clients. Scratch owners use the checked
 // context-taking operation above so a denial has a durable failure receipt.
 export fn sem_push(v: vector(void*)*, n: void*): void {
-    sem_require(vector_push(v, n));
+    sem_require(v.push(n));
 }
 
 export fn sem_list(c: SemanticContext*): vector(void*)* {

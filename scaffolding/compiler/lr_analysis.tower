@@ -83,7 +83,7 @@ fn lr_append(T: type, values: vector(T)*, value: T*): bool {
     if count == 0 {
         return false;
     }
-    var ok = vector_reserve(values, count);
+    var ok = values.reserve(count);
     if ok {
         copy(&values.data[values.length], value, sizeof(T));
         values.length = count;
@@ -95,7 +95,7 @@ fn lr_append(T: type, values: vector(T)*, value: T*): bool {
 // scratch. The borrowed budget is fixed before dispatch; null is standalone only.
 fn lr_reserve_result(T: type, values: work_vector(T)*, count: usize, budget: WorkBudget*): WorkBudgetError {
     if sizeof(T) == 0 || count > maxof(usize) / sizeof(T) { return WorkBudgetError.Invalid; }
-    return work_vector_reserve_result(values, budget, count);
+    return values.reserve_result(budget, count);
 }
 
 fn lr_push_result(T: type, values: work_vector(T)*, value: T, budget: WorkBudget*): WorkBudgetError {

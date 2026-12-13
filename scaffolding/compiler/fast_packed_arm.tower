@@ -368,7 +368,7 @@ fn fm_build_arm(path: FMPackedArm*, b: GraphArmBuilder*): u8* {
         if kind == TemporalOpcode.BackendScalar { b.h.rows.data[id-1].detail = pc; }
         if op == FMMove { b.h.rows.data[id-1].operation = fm_arm_source(path,b,&regs,i.a); }
         var pcs = &b.h.instructions;
-        if !work_vector_reserve(pcs, b.h.budget, id) { return "Cannot stage packed branch PCs"; }
+        if !pcs.reserve(b.h.budget, id) { return "Cannot stage packed branch PCs"; }
         while pcs.length < id { pcs.data[pcs.length] = 0; pcs.length++; }
         pcs.data[id-1] = pc+1;
         if returning { b.result = id; return null; }

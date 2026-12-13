@@ -87,7 +87,7 @@ fn syntax_reader_finish(reader: SyntaxReader*, error: vector(u8)*): bool {
     }
     if !ok {
         if reader.resource_error == WorkBudgetError.None { reader.resource_error = WorkBudgetError.Memory; }
-        vector_dispose(error);
+        error.dispose();
     }
     return false;
 }

@@ -80,7 +80,7 @@ fn sem_query_read_checked(c: SemanticContext*, query: usize): bool {
     if c.query_reads == null { return true; }
     var reads = c.query_reads;
     if reads.length == 0 || reads.data[reads.length - 1] != query {
-        return vector_push(reads, query);
+        return reads.push(query);
     }
     return true;
 }
