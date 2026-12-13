@@ -1,6 +1,8 @@
 import tower;
 import ....library.intgine.diagnostics;
 import recovery_types;
+import match_data;
+import .abstractions;
 import world_network_types;
 import .match_start;
 import .runtime_input_format;
@@ -19,3 +21,20 @@ extern fn intgine_recovery_complete(owner: void*, wait: bool): bool;
 extern fn intgine_recovery_progress(owner: void*, progress: RecoveryProgress*): bool;
 extern fn intgine_recovery_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool;
 extern fn intgine_recovery_close(owner: void*): void;
+extern fn intgine_recovery_read(owner: void*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool;
+
+// Direct recovery owners borrow a joined world and accept a null preview.
+fn recovery_entity_data(T: type, owner: void*, preview: RecoveryPreview*, id: CrudeEntityId, out: T*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query = entity_query(T, id);
+    var reply: MatchReply;
+    return intgine_recovery_read(owner, preview, &query, &reply) && match_value(&reply, out);
+}
+fn recovery_global_data(T: type, owner: void*, preview: RecoveryPreview*, out: T*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query = global_query(T);
+    var reply: MatchReply;
+    return intgine_recovery_read(owner, preview, &query, &reply) && match_value(&reply, out);
+}

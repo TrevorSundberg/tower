@@ -115,10 +115,17 @@ fn simulation_destroy(W: type, sim: Simulation(W)*, entity: CrudeEntityHandle): 
 }
 
 fn retire_simulation_entities(W: type, sim: Simulation(W)*): void {
+    retire_simulation_entities_with(sim, sim.retire_entity);
+}
+
+// A recorded world supplies its concrete retirement function so destruction
+// of each subtree can be lowered into the same opcode stream as the tick.
+fn retire_simulation_entities_with(W: type, sim: Simulation(W)*, retire: function(void, W*, CrudeEntityHandle)): void {
     if sim.entities.free_count < sim.entities.capacity {
         for (var i: usize = 0; i < sim.entities.allocated_slots; ++i) {
             if sim.entities.alive[i] && sim.entities.parents[i] < 0 {
-                simulation_destroy(sim, {index: i, generation: sim.entities.generations[i]});
+                var root: CrudeEntityHandle = {index: i, generation: sim.entities.generations[i]};
+                crude_entity_store_destroy_with(&sim.entities, root, &sim.world, retire);
             }
         }
     }
@@ -126,6 +133,12 @@ fn retire_simulation_entities(W: type, sim: Simulation(W)*): void {
 
 fn simulation_dispose(W: type, sim: Simulation(W)*): void {
     if sim.retire_entity != null { retire_simulation_entities(sim); }
+    simulation_dispose_retired(sim);
+}
+
+// Some worlds must retire all owners before closing their ECS store.
+// After that point it is no longer valid to call the retirement handler.
+fn simulation_dispose_retired(W: type, sim: Simulation(W)*): void {
     crude_event_store_dispose(&sim.events);
     crude_entity_store_dispose(&sim.entities);
     *sim = default;

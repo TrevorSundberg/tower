@@ -223261,6 +223261,48 @@ Other indirect calls still have failure paths. These are compiler
 observations only. Exercising a complete authored match and comparing
 corrected event order and entity state are separate work.
 
+### Reading accepted Intgine data from a recorded world
+
+The Linux x64 live and recovery hosts now request one ECS value after
+joining a scheduled tick. A recorded read prepares a 16-byte IGQ1 suffix
+at the end of the accepted input. It copies one pending 148-byte reply,
+checks the echoed request and discards the candidate. A new ticket is
+required even when the previous candidate was discarded. Direct recovery
+uses the same typed accessors on its joined world.
+
+Compiled project.tower with the checked-in Linux x64 bootstrap, Clang 19
+and INTGINE_EMIT_BITCODE=1. Verified both linked modules with opt-19.
+Linked the whole 24-unit archive with ld.lld-19 -r and built all 101
+Intgine fixture binaries with deterministic numeric semantics. The
+capture-round fixture hit the 65,536-node expansion limit during the
+first conversion. Sharing the switchable row lookup across component
+types kept the existing fixture under that limit.
+
+Examined tower_main before and after final simplification in
+TemporalOpcodesV1. Indirect calls that the recorder cannot lower can
+terminate the guest. The first reader build had 174 indirect transform
+lookups and two indirect toggles. The next build exposed two indirect
+retirement calls when closing the world. The bound store now borrows
+the registered transform kind and enable layout. Gameplay retirement
+passes its handler explicitly to the same subtree destructor.
+
+Both retirement calls disappeared after separating generic disposal
+from disposal of a world that already retired all its entities.
+The final entry has five input reads, 13 writes including the data
+reply, and two thread starts on both sides of simplification.
+Other indirect calls remain, including optional callbacks and worker
+dispatch fallbacks. Their runtime reachability still needs checking.
+
+The Linux build commands are in the crude port README. Using the
+source backend from f7fd9123e and the native runtime from 72f4793cd,
+instrument_recovery.tower and a diagnostic build observing LLVM passes
+emitted byte-identical bitcode. opt-19 verified it. llc-19 -O0 emitted
+the object in 398.34 s with a peak of 31,391,736 KiB. The recorded
+example linked in 3.34 s. llvm-nm-19 found separate local and exported
+worker entries and both data readers. These measurements cover build
+and linkage only. Comparing reads across edits, ticks and worker counts
+against the pinned reference remains open.
+
 ### Repairing a shortened loop inside a reopened arm
 
 On December 13 the compiled bulk-read digest still refused an empty

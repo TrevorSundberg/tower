@@ -5,6 +5,7 @@ import event_store;
 import gameplay.world_assets_api;
 import switchable_components;
 import gameplay.match_session;
+import gameplay.match_data;
 import gameplay.match_clock;
 import gameplay.world_scene;
 import gameplay.world_events_api;
@@ -24,16 +25,12 @@ import simulation;
 import .record_input;
 import ...host.memory;
 import ...host.work_dispatch;
-import ...library.entity_types;
+import standalone_lifecycle;
 import ...library.platform;
 
 extern fn strlen(text: u8*): usize;
 extern fn intgine_replay_start_scene(scene: ReplayScene*, sim: Simulation(GameplayWorld)*,
     start: MatchStart*, input: RecoverySceneInput*): bool;
-
-export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
-    trap("unknown standalone component finalizer", 1);
-}
 
 fn write_event(context: void*, wire: EventWire*): void {
     var offset: usize = 0;
@@ -42,6 +39,31 @@ fn write_event(context: void*, wire: EventWire*): void {
         if n <= 0 { trap("cannot write simulation events", 1); }
         offset += convert(usize, n);
     }
+}
+
+// The native guest can preview a single typed read at the current EOF.
+// Wait for EOF so a short read at a pipe boundary cannot split a frame.
+fn read_recovery_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, queries: bool): bool {
+    if !queries { return read_input_record(bits(u8*, row), sizeof(RecoveryWireFrame)); }
+    var offset: usize = 0;
+    while offset < sizeof(RecoveryWireFrame) {
+        var n = platform_read(0, bits(u8*, row) + offset, sizeof(RecoveryWireFrame) - offset);
+        if n < 0 { trap("Input read failed", 0); }
+        if n == 0 {
+            if offset == 0 { return false; }
+            if offset != sizeof(MatchQuery) { trap("Incomplete input record", 0); }
+            var query: MatchQuery;
+            copy(&query, row, sizeof(MatchQuery));
+            var reply: MatchReply;
+            if !match_reply(sim, &query, &reply) { trap("Invalid Intgine data request", 1); }
+            if platform_write(1, bits(u8*, &reply), sizeof(MatchReply)) != convert(i64, sizeof(MatchReply)) {
+                trap("Cannot write Intgine data", 1);
+            }
+            return false;
+        }
+        offset += convert(usize, n);
+    }
+    return true;
 }
 
 fn register_stock_level(sim: Simulation(GameplayWorld)*): bool {
@@ -101,7 +123,7 @@ fn run_stock_stream(require_recovery_header: bool): void {
         var humans = ((1 << crude_match_mode_player_count(start.match_mode)) - 1) & ~bot_assignment_mask(&start.bots);
         var authority: i32 = -1;
         var row: RecoveryWireFrame;
-        while read_input_record(bits(u8*, &row), sizeof(RecoveryWireFrame)) {
+        while read_recovery_frame(&sim, &row, require_recovery_header) {
             var frame = sim.frame;
             if !intgine_world_tick(&sim, &row.lanes) || !intgine_events_capture(&reader, &sim.events, frame) {
                 trap("cannot advance recovery world", 1);

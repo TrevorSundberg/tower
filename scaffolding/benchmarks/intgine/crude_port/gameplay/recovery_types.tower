@@ -31,3 +31,19 @@ struct RecoveryOpcodeModule {
     next_write: function(usize, void*, usize);
     read_write: function(bool, void*, usize, RecoveryWrite*);
 }
+
+// Companion to RecoveryOpcodeModule. The same guest provides both tables.
+// Existing event-only hosts do not need the preview entry points.
+struct RecoveryChangeRange {
+    occurrence: usize;
+    stream: u32;
+    old_start: usize;
+    old_length: usize;
+    new_start: usize;
+    new_length: usize;
+}
+struct RecoveryPreview {
+    change: function(RecoveryChangeRange*, void*, usize);
+    read: function(bool, void*, u32, usize, u8*, usize);
+    discard: function(bool, void*, u32);
+}

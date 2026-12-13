@@ -2,6 +2,7 @@ import tower;
 import ....library.intgine.diagnostics;
 import recovery_types;
 import opcode_match;
+import match_data;
 import world_network_api;
 import world_network_types;
 import .inputs;
@@ -281,6 +282,18 @@ export fn intgine_recovery_progress(owner: void*, progress: RecoveryProgress*): 
 export fn intgine_recovery_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
     var r = bits(Recovery*, owner);
     return r != null && intgine_recovery_complete(owner,false) && opcode_match_writes(&r.guest,context,sink);
+}
+
+export fn intgine_recovery_read(owner: void*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {
+    if reply == null { return false; }
+    *reply = default;
+    if query == null || query.magic != MatchQueryMagic || !intgine_recovery_complete(owner, true) { return false; }
+    var r = bits(Recovery*, owner);
+    if r.world != null {
+        var sim = completed_gameplay_world(r.world);
+        return sim != null && match_reply(sim, query, reply);
+    }
+    return opcode_match_read(&r.guest, preview, query, reply);
 }
 
 export fn intgine_recovery_close(owner: void*): void {

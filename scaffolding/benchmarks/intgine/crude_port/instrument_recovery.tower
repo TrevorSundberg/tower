@@ -1,0 +1,45 @@
+// Compile the already linked entry so the recorder can see the entire ECS
+// update, including code in the standalone archive's separate units.
+import tower;
+import ...backend.bindings;
+import ...backend.context as backend;
+import ...backend.codegen_types;
+
+extern fn backend_open(triple: u8*): backend.Backend*;
+extern fn backend_enable_temporal_profile(state: backend.Backend*, profile: BackendExecutionProfile): bool;
+extern fn backend_optimize(state: backend.Backend*, optimize: bool): bool;
+extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
+extern fn LLVMParseBitcodeInContext2(context: void*, buffer: void*, module: void**): i32;
+extern fn LLVMLinkModules2(destination: void*, source: void*): i32;
+extern fn LLVMWriteBitcodeToFile(module: void*, path: u8*): i32;
+extern fn puts(text: u8*): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("Usage: instrument-recovery intgine-recovery.bc guest.bc"); return 2; }
+    var state = backend_open("x86_64-pc-linux-gnu");
+    if state == null { puts("Cannot open the Linux x64 backend"); return 1; }
+    defer backend.backend_close(state);
+    if !backend_enable_temporal_profile(state, BackendExecutionProfile.TemporalOpcodesV1) {
+        puts(backend.backend_error(state)); return 1;
+    }
+    var input: void* = null;
+    var error: u8* = null;
+    if LLVMCreateMemoryBufferWithContentsOfFile(argv[1], &input, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return 1;
+    }
+    defer LLVMDisposeMemoryBuffer(input);
+    var program: void* = null;
+    if LLVMParseBitcodeInContext2(state.context, input, &program) != 0 {
+        puts("Invalid recovery bitcode"); return 1;
+    }
+    // LLVMLinkModules2 consumes program even on failure.
+    if LLVMLinkModules2(state.module, program) != 0 {
+        puts("Cannot link the recovery entry"); return 1;
+    }
+    state.discard_ir = true;
+    if !backend_optimize(state, true) { puts(backend.backend_error(state)); return 1; }
+    if LLVMWriteBitcodeToFile(state.module, argv[2]) != 0 {
+        puts("Cannot write the instrumented guest"); return 1;
+    }
+    return 0;
+}

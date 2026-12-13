@@ -4,7 +4,7 @@ import match_replay_types;
 import ...host.memory;
 import ...host.work_linux;
 import ...host.work_dispatch;
-import ...library.entity_types;
+import standalone_lifecycle;
 import ...library.platform;
 import ...library.intgine.diagnostics;
 import ...library.bytes;
@@ -14,9 +14,6 @@ import ...tools.tool_streams_posix;
 extern fn getenv(key: u8*): u8*;
 extern fn exit(status: i32): void;
 
-export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
-    trap("unknown standalone component finalizer", 1);
-}
 fn replay_output(fd: u32, data: u8*, length: usize): bool {
     while length > 0 {
         var count = platform_write(fd,data,length);

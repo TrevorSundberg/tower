@@ -52,34 +52,6 @@ import ....library.intgine.entity_nodes;
 import ....library.intgine.prefab_components;
 import ....library.intgine.simulation_entities;
 import ....library.vector;
-import ....library.work_budget_types;
-
-fn gameplay_pose(context: void*, id: CrudeEntityHandle, enabled_only: bool): CrudeTransform* {
-    var world = bits(GameplayWorld*, context);
-    var node = simulation_node(&world.nodes, id);
-    return enabled_only ? enabled_component(node, world.transform_kind) : attached_component(node, world.transform_kind);
-}
-fn add_gameplay_pose(context: void*, id: CrudeEntityHandle, pose: CrudeTransform*): void {
-    var world = bits(GameplayWorld*, context);
-    var node = simulation_node(&world.nodes, id);
-    if node == null { trap("cannot attach a transform to a stale entity", 1); }
-    add_switchable(node, world.transform_kind, *pose, true);
-}
-fn remove_gameplay_pose(context: void*, id: CrudeEntityHandle): void {
-    var world = bits(GameplayWorld*, context);
-    var node = simulation_node(&world.nodes, id);
-    if attached_component(node, world.transform_kind) == null { return; }
-    if entity_component_remove_result(node, world.transform_kind.row.entity) != WorkBudgetError.None {
-        trap("cannot remove transform component", 1);
-    }
-}
-fn enable_gameplay_pose(context: void*, id: CrudeEntityHandle, enabled: bool): void {
-    var world = bits(GameplayWorld*, context);
-    var node = simulation_node(&world.nodes, id);
-    if node == null { return; }
-    var result = try_set_component_enabled(node, world.transform_kind, enabled);
-    if result != EnableResult.Missing && result != EnableResult.Applied { trap("cannot toggle transform component", 1); }
-}
 
 fn retire_gameplay_entity(world: GameplayWorld*, id: CrudeEntityHandle): void {
     capture_destroyed_pose(world, id);
@@ -119,8 +91,8 @@ export fn intgine_world_open_with_assets(sim: Simulation(GameplayWorld)*, capaci
     world.presentation.frame = &sim.frame;
     crude_transform_store_init(&world.transforms, capacity);
     world.transform_kind = register_limited_switchable(CrudeTransform, world.store, null, capacity, capacity);
-    world.transforms.rows = {context: bits(void*, world), lookup: gameplay_pose, attach: add_gameplay_pose,
-        remove: remove_gameplay_pose, enable: enable_gameplay_pose};
+    world.transforms.rows = {nodes: &world.nodes, kind: world.transform_kind.row,
+        layout: entity_enable_layout(world.transform_kind), maximum: world.transform_kind.maximum};
     var mobile_limit = convert(usize, MaxPlayerCharacters * 6 / 5);
     world.circles = {identity: world.nodes.identity,
         mobile: register_limited_switchable(CircleShape, world.store, initialize_circle_shape, 2 * mobile_limit, mobile_limit),
@@ -313,7 +285,7 @@ export fn intgine_world_close(sim: Simulation(GameplayWorld)*): void {
     if world.store == null { return; }
     close_player_motion_workers(&world.motion);
     world.presentation.entities = null;
-    retire_simulation_entities(sim);
+    retire_simulation_entities_with(sim, retire_gameplay_entity);
     close_presentation(&world.presentation);
     asset_catalog_dispose(&world.asset_catalog);
     entity_release(world.prefab_schema.entity);
@@ -339,5 +311,5 @@ export fn intgine_world_close(sim: Simulation(GameplayWorld)*): void {
     close_simulation_nodes(&world.nodes);
     if !entity_store_dispose(world.store) { trap("gameplay world still owns components", 1); }
     intgine_immutable_close(world.immutable_assets);
-    simulation_dispose(sim);
+    simulation_dispose_retired(sim);
 }

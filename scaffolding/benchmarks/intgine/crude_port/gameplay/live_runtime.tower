@@ -4,6 +4,7 @@ import .match_start;
 import .runtime_inputs;
 import ....library.intgine.diagnostics;
 import opcode_match;
+import match_data;
 import .inputs;
 import .local_input;
 import .runtime_input_api;
@@ -159,4 +160,12 @@ export fn intgine_runtime_progress(owner: void*, frame: i32*, authority: i32*, r
 export fn intgine_runtime_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
     var live = bits(LiveMatchRuntime*,owner);
     return intgine_runtime_complete_tick(owner) && opcode_match_writes(&live.guest,context,sink);
+}
+
+export fn intgine_runtime_read(owner: void*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {
+    if reply == null { return false; }
+    *reply = default;
+    if query == null || query.magic != MatchQueryMagic || !intgine_runtime_complete_tick(owner) { return false; }
+    var live = bits(LiveMatchRuntime*, owner);
+    return opcode_match_read(&live.guest, preview, query, reply);
 }

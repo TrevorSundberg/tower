@@ -1,5 +1,6 @@
 import tower;
 import recovery_types;
+import match_data;
 import .runtime_input_types;
 import ....library.intgine.diagnostics;
 
@@ -7,6 +8,8 @@ struct OpcodeMatch {
     module: RecoveryOpcodeModule;
     session: void*;
     revision: u32;
+    // The native session consumes a ticket even for a discarded preview.
+    latest: u32;
     accepted_bytes: usize;
 }
 fn opcode_match_open(guest: OpcodeMatch*, inputs: MatchInputStream*, module: RecoveryOpcodeModule*): bool {
@@ -15,23 +18,45 @@ fn opcode_match_open(guest: OpcodeMatch*, inputs: MatchInputStream*, module: Rec
     var session = module.open();
     if session == null { return false; }
     if !module.record(session, 1, inputs.wire.data, inputs.wire.length) { module.close(session); return false; }
-    *guest = {module:*module,session:session,revision:1,accepted_bytes:inputs.wire.length};
+    *guest = {module:*module,session:session,revision:1,latest:1,accepted_bytes:inputs.wire.length};
     return true;
 }
 fn opcode_match_publish(guest: OpcodeMatch*, inputs: MatchInputStream*): bool {
     var length = inputs.wire.length;
     var offset = inputs.edited_offset < guest.accepted_bytes ? inputs.edited_offset : guest.accepted_bytes;
     if offset == length { return true; }
-    if guest.revision == ~convert(u32,0) { return false; }
+    if guest.latest == ~convert(u32,0) { return false; }
     var scope: IntgineProfileScope = default;
     if offset < guest.accepted_bytes { scope = intgine_profile_begin(&inputs.profile,IntgineProfileMarker.ReplayFromFrame); }
     defer intgine_profile_end(scope);
-    var next = guest.revision+1;
+    var next = ++guest.latest;
     if !guest.module.splice(guest.session,guest.revision,next,offset,guest.accepted_bytes-offset,inputs.wire.data+offset,length-offset) ||
         !guest.module.accept(guest.session,next) { return false; }
     guest.revision = next;
     guest.accepted_bytes = length;
     inputs.edited_offset = ~convert(usize,0);
+    return true;
+}
+
+// Append a query only to a pending edit of the last accepted input. Discard
+// the candidate before exposing the result. Its output never becomes an event.
+fn opcode_match_read(guest: OpcodeMatch*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {
+    if guest.session == null || guest.latest == ~convert(u32, 0) || preview == null ||
+        preview.change == null || preview.read == null || preview.discard == null { return false; }
+    var ticket = ++guest.latest;
+    var session = guest.session;
+    if !guest.module.splice(session, guest.revision, ticket, guest.accepted_bytes, 0,
+        bits(u8*, query), sizeof(MatchQuery)) { return false; }
+    var range = preview.change(session, 0);
+    var result: MatchReply;
+    var ok = range != null && range.stream == 1 && range.old_length == 0 &&
+        range.new_length == sizeof(MatchReply) && preview.change(session, 1) == null &&
+        preview.read(session, ticket, 0, bits(u8*, &result), sizeof(MatchReply));
+    if !preview.discard(session, ticket) || !ok { return false; }
+    if result.query.magic != MatchQueryMagic || result.query.field != query.field ||
+        result.query.slot != query.slot || result.query.generation != query.generation ||
+        convert(usize, result.length) > sizeof(result.data) { return false; }
+    *reply = result;
     return true;
 }
 fn opcode_match_writes(guest: OpcodeMatch*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {

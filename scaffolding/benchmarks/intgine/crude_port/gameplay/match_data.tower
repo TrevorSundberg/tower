@@ -1,0 +1,86 @@
+import tower;
+import .abstractions;
+import .event_payload;
+import .simulation;
+import picked_up_data;
+import presentation_types;
+import world_presentation_api;
+import world_types;
+
+// Only the opcode guest accepts an IGQ1 tail after the last complete frame.
+// A full frame is always input, regardless of its first four bytes.
+var MatchQueryMagic: u32 = 827410249;
+enum MatchField: u32 { Health, Ammo, Weapon, Pickups, Entity, Pose, Match, Hill }
+struct MatchQuery { magic: u32; field: MatchField; slot: i32; generation: i32; }
+struct MatchReply {
+    query: MatchQuery;
+    length: u32;
+    // Fixed capacity keeps the IGQ1 envelope independent of the requested type.
+    data: u8[128];
+}
+
+fn entity_query(T: type, id: CrudeEntityId): MatchQuery {
+    var query: MatchQuery = {magic: MatchQueryMagic, slot: id.index, generation: id.generation, ..default};
+    if T == HealthData { query.field = MatchField.Health; }
+    else if T == AmmoData { query.field = MatchField.Ammo; }
+    else if T == WeaponData { query.field = MatchField.Weapon; }
+    else if T == PickedUpData { query.field = MatchField.Pickups; }
+    else if T == PresentedEntity { query.field = MatchField.Entity; }
+    else if T == PresentationState { query.field = MatchField.Pose; }
+    else { trap("unregistered Intgine entity data type", 1); }
+    return query;
+}
+
+fn global_query(T: type): MatchQuery {
+    var query: MatchQuery = {magic: MatchQueryMagic, slot: -1, ..default};
+    if T == PresentedMatch { query.field = MatchField.Match; }
+    else if T == TeamHillOccupantsData { query.field = MatchField.Hill; }
+    else { trap("unregistered Intgine global data type", 1); }
+    return query;
+}
+
+fn match_reply_value(T: type, reply: MatchReply*, value: T*): void {
+    if sizeof(T) > sizeof(reply.data) { trap("Intgine data exceeds reply capacity", 1); }
+    copy(&reply.data[0], bits(u8*, value), sizeof(T));
+    reply.length = convert(u32, sizeof(T));
+}
+
+fn match_entity_reply(T: type, sim: Simulation(GameplayWorld)*, id: CrudeEntityId, reply: MatchReply*): void {
+    var value: T = default;
+    if gameplay_entity_data(sim, id, &value) { match_reply_value(reply, &value); }
+}
+fn match_global_reply(T: type, sim: Simulation(GameplayWorld)*, reply: MatchReply*): void {
+    var value: T = default;
+    if gameplay_global_data(sim, &value) { match_reply_value(reply, &value); }
+}
+
+// A missing component or stale generation has a valid, zero-length reply.
+fn match_reply(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: MatchReply*): bool {
+    *reply = default;
+    if query.magic != MatchQueryMagic { return false; }
+    reply.query = *query;
+    if query.field == MatchField.Match || query.field == MatchField.Hill {
+        if query.slot != -1 || query.generation != 0 { return false; }
+        if query.field == MatchField.Match { match_global_reply(PresentedMatch, sim, reply); }
+        else { match_global_reply(TeamHillOccupantsData, sim, reply); }
+        return true;
+    }
+    if query.slot < 0 || query.slot > 32767 { return true; }
+    var id = crude_entity_id(query.slot, query.generation);
+    match query.field {
+        MatchField.Health => { match_entity_reply(HealthData, sim, id, reply); }
+        MatchField.Ammo => { match_entity_reply(AmmoData, sim, id, reply); }
+        MatchField.Weapon => { match_entity_reply(WeaponData, sim, id, reply); }
+        MatchField.Pickups => { match_entity_reply(PickedUpData, sim, id, reply); }
+        MatchField.Entity => { match_entity_reply(PresentedEntity, sim, id, reply); }
+        MatchField.Pose => { match_entity_reply(PresentationState, sim, id, reply); }
+        _ => { return false; }
+    }
+    return true;
+}
+
+fn match_value(T: type, reply: MatchReply*, out: T*): bool {
+    if convert(usize, reply.length) != sizeof(T) || sizeof(T) > sizeof(reply.data) { return false; }
+    copy(bits(u8*, out), &reply.data[0], sizeof(T));
+    return true;
+}

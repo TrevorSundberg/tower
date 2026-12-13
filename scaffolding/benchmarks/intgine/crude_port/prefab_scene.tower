@@ -14,15 +14,11 @@ import ...host.memory;
 import ...host.work_linux;
 import ...host.work_dispatch;
 import ...library.entity_api;
-import ...library.entity_types;
+import standalone_lifecycle;
 import ...library.intgine.entity_nodes;
 import ...library.intgine.simulation_entities;
 
 extern fn strlen(text: u8*): usize;
-
-export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
-    trap("unexpected prefab finalizer", 1);
-}
 
 fn standalone_scene(): void {
     var sim: Simulation(GameplayWorld) = default;

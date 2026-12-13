@@ -1,0 +1,63 @@
+// Link this host with libintgine.a, the instrumented recovery entry and
+// native_opcode_entry. Both reader tables refer to that one guest.
+import tower;
+import standalone_lifecycle;
+import abstractions;
+import event_payload;
+import inputs;
+import match_start;
+import runtime_inputs;
+import gameplay.live_runtime_api;
+import gameplay.picked_up_data;
+import gameplay.presentation_types;
+import gameplay.recovery_api;
+import gameplay.recovery_native_binding;
+import gameplay.recovery_types;
+import gameplay.world_presentation_api;
+import ...host.memory;
+import ...host.work_dispatch;
+import ...host.work_linux;
+
+fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: RecoveryPreview*): void {
+    var owner = intgine_runtime_open(start, module);
+    if owner == null { trap("cannot open live guest", 1); }
+    defer intgine_runtime_close(owner);
+    var prefab = crude_entity_id(1, 1);
+    var entity: PresentedEntity;
+    var health: HealthData;
+    var ammo: AmmoData;
+    var weapon: WeaponData;
+    var pickups: PickedUpData;
+    var pose: PresentationState;
+    if !intgine_runtime_schedule_tick(owner) || !runtime_entity_data(owner, preview, prefab, &entity) ||
+        !runtime_entity_data(owner, preview, prefab, &health) || !runtime_entity_data(owner, preview, prefab, &ammo) ||
+        !runtime_entity_data(owner, preview, prefab, &weapon) || !runtime_entity_data(owner, preview, prefab, &pickups) ||
+        !runtime_entity_data(owner, preview, prefab, &pose) { trap("cannot read prefab data", 1); }
+
+    var input: SimulationInputs = {horizontal: 64, ..default};
+    var received = intgine_runtime_authoritative_input(owner, 0, 1, bits(u8*, &input), sizeof(SimulationInputs));
+    var match_state: PresentedMatch;
+    var hill: TeamHillOccupantsData;
+    if received == FrameInputWrite.Invalid || received == FrameInputWrite.Conflict ||
+        !intgine_runtime_complete_replay(owner) || !runtime_global_data(owner, preview, &match_state) ||
+        !runtime_global_data(owner, preview, &hill) { trap("cannot read corrected match", 1); }
+}
+
+fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: RecoveryPreview*): void {
+    var owner = intgine_recovery_open_guest(start, 3, module);
+    if owner == null { trap("cannot open recovery guest", 1); }
+    defer intgine_recovery_close(owner);
+    var input: SimulationInputs = default;
+    var entity: PresentedEntity;
+    var state: PresentedMatch;
+    if !intgine_recovery_input(owner, 0, 0, &input, true) || !intgine_recovery_input(owner, 0, 1, &input, true) ||
+        !intgine_recovery_target(owner, 1) || !intgine_recovery_start(owner) ||
+        !recovery_entity_data(owner, preview, crude_entity_id(1, 1), &entity) ||
+        !recovery_global_data(owner, preview, &state) { trap("cannot read recovered match", 1); }
+}
+
+var start: MatchStart = {match_mode: 1, game_mode: CrudeGameMode.DeathMatch, round_seconds: 30, ..default};
+var module = recovery_native_opcodes();
+var preview = recovery_native_preview();
+read_live(&start, &module, &preview);
+read_recovery(&start, &module, &preview);

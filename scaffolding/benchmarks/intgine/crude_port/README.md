@@ -253,6 +253,80 @@ Build `scheduled_scene.tower` with the same archive and math library as
 `prefab_scene.tower`. It reads a disabled player prefab after one scheduled
 tick, then reads the match state and hill occupants after another.
 
+## Reading an accepted Temporal frame
+
+Import `gameplay.recovery_native_binding` alongside
+`gameplay.live_runtime_api` or `gameplay.recovery_api`. Obtain both
+tables from the same loaded guest and keep it resident until close.
+Call these readers on the coordinator. They join scheduled work.
+A queued authority edit becomes visible after
+`intgine_runtime_complete_replay` or the next publication.
+
+```tower
+var preview = recovery_native_preview();
+var health: HealthData;
+var state: PresentedMatch;
+var has_health = runtime_entity_data(owner, &preview, id, &health);
+var has_state = runtime_global_data(owner, &preview, &state);
+```
+
+Recovery owners use `recovery_entity_data` and `recovery_global_data`.
+A direct recovery world accepts a null preview. The entity readers
+support health, ammo, weapon identity, pickups, entity state and pose.
+Global readers support match state and team hill occupancy. A stale
+generation or absent component returns false and clears the typed value.
+
+A recorded read appends a 16-byte `IGQ1` request at the accepted input
+length in a temporary splice. Only the recovery guest recognizes this
+short final record. It reads the selected ECS data without ticking.
+The coordinator copies the pending reply and discards the splice.
+The accepted input, events and revision stay in place. Subsequent
+publications can skip ticket numbers consumed by previews. The native
+`intgine_runtime_read` and `intgine_recovery_read` calls return a
+`MatchReply` with length zero for an absent value.
+
+### Linking the recorded example on Linux x64
+
+Build the standalone archive with `INTGINE_EMIT_BITCODE=1`. Use the
+`share/tower` resources from a native build of the matching compiler.
+`instrument_recovery.tower` runs the same TemporalOpcodesV1 backend
+on the linked module so it can see calls across compilation units.
+
+From the repository root, set `kit` to that resource directory and
+`out` to the directory containing `intgine-recovery.bc` and
+`libintgine.a`. The example uses the LLVM 19 tools.
+
+```sh
+src=scaffolding/benchmarks/intgine/crude_port
+tc=bootstrap/linux-x64/towerc
+"$tc" "$src/instrument_recovery.tower" --library --emit object \
+  --target x86_64-pc-linux-gnu -o "$out/record.o"
+llvm-objcopy-19 --keep-global-symbol=main "$out/record.o" "$out/main.o"
+opt-19 -internalize-public-api-list=runtime_format_value,tower_allocate,tower_reallocate,tower_deallocate,tower_trap \
+  -passes='internalize,globaldce' "$kit/runtime-host-linux-x64.ll" -o "$out/runtime.bc"
+llc-19 -relocation-model=pic -filetype=obj "$out/runtime.bc" -o "$out/runtime.o"
+clang-19 -Wl,--export-dynamic "$out/main.o" "$out/runtime.o" -Wl,--start-group \
+  "$kit/script-native-linux-x64.a" "$kit/script-linux-x64.a" -Wl,--end-group \
+  -lLLVM-19 -ldl -lm -lpthread -o "$out/instrument-recovery"
+"$out/instrument-recovery" "$out/intgine-recovery.bc" "$out/guest.bc"
+opt-19 -passes=verify -disable-output "$out/guest.bc"
+llc-19 -O0 -relocation-model=pic -filetype=obj "$out/guest.bc" -o "$out/full-record.o"
+llvm-objcopy-19 --localize-symbol=work_thread_entry "$out/full-record.o" "$out/guest.o"
+"$tc" scaffolding/host/native_opcode_entry.tower --library --emit object \
+  --target x86_64-pc-linux-gnu --cc clang-19 -o "$out/host.o"
+llvm-objcopy-19 --wildcard '--keep-global-symbol=tw_native_*' '--keep-global-symbol=tower_native_*' \
+  "$out/host.o" "$out/guest-runtime.o"
+"$tc" "$src/recorded_scene.tower" --cc clang-19 --target x86_64-pc-linux-gnu \
+  --link "$out/guest.o" --link "$out/guest-runtime.o" --link "$out/libintgine.a" \
+  --link /lib/x86_64-linux-gnu/libm.so.6 -o "$out/recorded-scene"
+```
+
+Localizing the guest's `work_thread_entry` keeps its recorded jobs
+separate from the host worker pool, which resolves its entry dynamically.
+The full guest object can take several minutes and about 30 GiB of RAM
+to compile. This example has compile and link coverage. Executing the
+match and comparing corrected values with C# remain open.
+
 ## Standalone diagnostics
 
 A native host can install `IntgineLogSink` and `IntgineProfileSink` through `intgine_network_set_log` and `intgine_network_set_profile`. The network match joins any pending tick before replacing its callbacks. A log callback receives a level and borrows the UTF-8 message bytes for the duration of the call. The default console sink writes ordinary messages to stdout and warnings and errors to stderr.

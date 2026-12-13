@@ -187,14 +187,19 @@ fn clone_switchable_subtree(T: type, C: type, entities: CrudeEntityStore*, map: 
 fn component_is_enabled(T: type, node: Entity*, kind: SwitchableKind(T)): bool {
     return enabled_component(node, kind) != null;
 }
+// Share the lookup across component types. As for enabled_singleton_data,
+// the value starts at the row address and only the flag offset varies.
+fn switchable_data(node: Entity*, kind: Entity*, enabled_only: bool, offset: usize): u8* {
+    if node == null { return null; }
+    var data = entity_component_data(entity_component_get(node, kind));
+    if data == null || (enabled_only && !*bits(bool*, data + offset)) { return null; }
+    return data;
+}
 fn attached_component(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
-    var row = find_sim_component(node, kind.row);
-    return row == null ? null : &row.value;
+    return bits(T*, switchable_data(node, kind.row.entity, false, 0));
 }
 fn enabled_component(T: type, node: Entity*, kind: SwitchableKind(T)): T* {
-    var row = find_sim_component(node, kind.row);
-    if row == null || !row.enabled { return null; }
-    return &row.value;
+    return bits(T*, switchable_data(node, kind.row.entity, true, offsetof(SwitchableValue(T), enabled)));
 }
 fn try_set_component_enabled(T: type, node: Entity*, kind: SwitchableKind(T), enabled: bool): EnableResult {
     var component = entity_component_get(node, kind.row.entity);

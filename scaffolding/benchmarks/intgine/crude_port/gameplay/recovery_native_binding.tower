@@ -10,6 +10,13 @@ extern fn tw_native_splice(session: void*, base: u32, revision: u32, offset: usi
 extern fn tw_native_accept(session: void*, revision: u32): bool;
 extern fn tw_native_next_write(session: void*, previous: usize): usize;
 extern fn tw_native_write(session: void*, index: usize, out: RecoveryWrite*): bool;
+extern fn tw_native_change(session: void*, index: usize): RecoveryChangeRange*;
+extern fn tw_native_preview_bytes(session: void*, revision: u32, index: usize, dest: u8*, capacity: usize): bool;
+extern fn tw_native_discard(session: void*, revision: u32): bool;
+
+fn recovery_native_preview(): RecoveryPreview {
+    return {change: tw_native_change, read: tw_native_preview_bytes, discard: tw_native_discard};
+}
 
 fn recovery_native_opcodes(): RecoveryOpcodeModule {
     return {open: tw_native_open, close: tw_native_close, record: tw_native_record, splice: tw_native_splice,

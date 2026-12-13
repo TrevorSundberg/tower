@@ -1,0 +1,8 @@
+import tower;
+import ...library.entity_types;
+
+// Standalone hosts own the ECS finalizer entry. No registered component
+// in the stock schema requests a custom finalizer.
+export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
+    trap("unknown standalone component finalizer", 1);
+}

@@ -1,5 +1,10 @@
 import tower;
+import ...library.entity_api;
+import ...library.intgine.components;
+import ...library.intgine.entity_nodes;
 import ...library.intgine.simulation_entities;
+import ...library.work_budget_types;
+import switchable_components;
 import fixed_trig;
 import .fixed_point.fixed_q32;
 import .fixed_point.fixed_vec2;
@@ -9,14 +14,13 @@ import .fixed_point.fixed_vec2;
 struct CrudeTransform { position: FixedVec2; rotation: FixedQ32; }
 
 struct TransformSlot { dense_plus_one: i32; generation: i32; }
-// A simulation binds these operations to its ECS. Isolated transform stores own
-// the sparse slots and dense rows below, including their allocation counters.
+// A bound store borrows the world's typed ECS rows. Keep dispatch direct so
+// Temporal can record pose access. Isolated stores own their slots and rows.
 struct TransformRows {
-    context: void*;
-    lookup: function(CrudeTransform*, void*, CrudeEntityHandle, bool);
-    attach: function(void, void*, CrudeEntityHandle, CrudeTransform*);
-    remove: function(void, void*, CrudeEntityHandle);
-    enable: function(void, void*, CrudeEntityHandle, bool);
+    nodes: SimulationNodes*;
+    kind: ComponentKind(SwitchableValue(CrudeTransform));
+    layout: EntityEnableLayout;
+    maximum: usize;
 }
 struct CrudeTransformStore {
     rows: TransformRows;
@@ -57,7 +61,10 @@ fn crude_transform_store_enabled(value: CrudeTransformStore*, entity: CrudeEntit
 }
 
 fn local_transform_row(value: CrudeTransformStore*, entity: CrudeEntityHandle, enabled_only: bool): CrudeTransform* {
-    if value.rows.lookup != null { return value.rows.lookup(value.rows.context, entity, enabled_only); }
+    if value.rows.nodes != null {
+        var node = simulation_node(value.rows.nodes, entity);
+        return bits(CrudeTransform*, switchable_data(node, value.rows.kind.entity, enabled_only, value.rows.layout.offset));
+    }
     if entity.index >= value.slot_capacity { return null; }
     var slot = &value.slots[entity.index];
     if slot.dense_plus_one == 0 || slot.generation != entity.generation { return null; }
@@ -111,7 +118,15 @@ fn grow_transform_store(value: CrudeTransformStore*, index: usize, dense: usize)
 }
 
 fn crude_transform_store_add(value: CrudeTransformStore*, entity: CrudeEntityHandle, transform: CrudeTransform): void {
-    if value.rows.attach != null { value.rows.attach(value.rows.context, entity, &transform); return; }
+    if value.rows.nodes != null {
+        var node = simulation_node(value.rows.nodes, entity);
+        if node == null { trap("cannot attach a transform to a stale entity", 1); }
+        if attach_switchable_value(node, value.rows.kind.entity, value.rows.maximum, value.rows.layout,
+            bits(u8*, &transform), sizeof(CrudeTransform), true) == null {
+            trap("duplicate component or component limit reached", 1);
+        }
+        return;
+    }
     var index = entity.index;
     var dense = value.count_including_disabled;
     if index >= value.slot_capacity || dense == value.dense_capacity {
@@ -128,7 +143,14 @@ fn crude_transform_store_add(value: CrudeTransformStore*, entity: CrudeEntityHan
 }
 
 fn crude_transform_store_remove(value: CrudeTransformStore*, entity: CrudeEntityHandle): void {
-    if value.rows.remove != null { value.rows.remove(value.rows.context, entity); return; }
+    if value.rows.nodes != null {
+        var node = simulation_node(value.rows.nodes, entity);
+        if node == null || entity_component_get(node, value.rows.kind.entity) == null { return; }
+        if entity_component_remove_result(node, value.rows.kind.entity) != WorkBudgetError.None {
+            trap("cannot remove transform component", 1);
+        }
+        return;
+    }
     if !crude_transform_store_has(value, entity) { return; }
     var dense = convert(usize, value.slots[entity.index].dense_plus_one - 1);
     if dense < value.count {
@@ -142,7 +164,15 @@ fn crude_transform_store_remove(value: CrudeTransformStore*, entity: CrudeEntity
 }
 
 fn crude_transform_store_set_enabled(value: CrudeTransformStore*, entity: CrudeEntityHandle, enabled: bool): void {
-    if value.rows.enable != null { value.rows.enable(value.rows.context, entity, enabled); return; }
+    if value.rows.nodes != null {
+        var node = simulation_node(value.rows.nodes, entity);
+        if node == null { return; }
+        var cell = entity_component_get(node, value.rows.kind.entity);
+        if cell != null && update_enabled_row(cell, value.rows.layout, enabled) != EnableResult.Applied {
+            trap("cannot toggle transform component", 1);
+        }
+        return;
+    }
     if !crude_transform_store_has(value, entity) { return; }
     var dense = convert(usize, value.slots[entity.index].dense_plus_one - 1);
     if (dense < value.count) == enabled { return; }
