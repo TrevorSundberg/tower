@@ -804,6 +804,10 @@ which keeps every value on every target, where `usize` is 32 or 64 bits:
 | `i32` | `i64`, `f64` |
 | `f32` | `f64` |
 
+An object pointer also converts to `void*`, as in C, so a function taking an
+opaque pointer accepts `&value` directly. A `void*` becomes a typed pointer
+only through `bits(T*, p)`.
+
 Two families follow from that table and `convert` without a function each:
 
 - An enum converts to its representation and to every type the table widens

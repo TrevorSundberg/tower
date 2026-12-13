@@ -54,9 +54,7 @@ fn sem_function_declare(c: SemanticContext*, n: void*, name: u8*): void {
     }
     if published {
         if !sem_set_name(c, function_node, name) { return; }
-    } else {
-        if !sem_set_name(c, function_node, sem_output_name(c, n, name)) { return; }
-    }
+    } else if !sem_set_name(c, function_node, sem_output_name(c, n, name)) { return; }
     var step26 = name[0] == 0;
     if !step26 {
         var step28 = sem_owned(c.functions, sem_owner(c, n), name);
@@ -253,7 +251,7 @@ fn sem_scope_locals(c: SemanticContext*, scope: SemanticScope*, locals: vector(v
             if !sem_push_checked(c, locals, entry.value) { return; }
         }
     }
-    for (var i: usize = 1; i < locals.length; i++) {
+    for (var i: usize = 1 .. locals.length) {
         var value = locals.data[i];
         var name = sem_order_name(c, value, sem_get(value));
         if !sem_ok(c) { return; }
@@ -416,10 +414,8 @@ fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {
         }
         var next = sem_statement(c, at, cursor.depth + 1);
         sem_block_accept(c, cursor, at, next);
-    } else {
-        if !sem_is(at, "{") && !sem_is(at, "}") {
-            sem_fail(c, at, "Malformed CoreBlock tree");
-        }
+    } else if !sem_is(at, "{") && !sem_is(at, "}") {
+        sem_fail(c, at, "Malformed CoreBlock tree");
     }
 }
 
@@ -998,7 +994,7 @@ fn sem_select_module_items(c: SemanticContext*): void {
     if !sem_ok(c) { return; }
 
     var selected: vector(void*) = default;
-    defer vector_dispose(&selected);
+    defer selected.dispose();
     for (var i = 0 .. items.length) {
         var node = items.data[i];
         if i < first || !sem_is(node, "TowerConditionalDeclaration") {
@@ -1197,9 +1193,7 @@ fn sem_run(c: SemanticContext*): void {
             if head == null {
                 head = sem_control_node(c, node, KCall);
                 if head == null { return; }
-            } else {
-                if sem_node_result(c, head, KCall) == null { return; }
-            }
+            } else if sem_node_result(c, head, KCall) == null { return; }
             var call = sem_get(head);
             call.binding = node;
             call.type = sem_get(node).type;

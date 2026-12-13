@@ -126,14 +126,12 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         if parent.pointers != 0 {
             parent.pointers--;
             sem_set_type(&value.type, parent);
+        } else if parent.scalar == SArray {
+            var step40 = sem_get(parent.record);
+            sem_set_type(&value.type, &step40.element);
         } else {
-            if parent.scalar == SArray {
-                var step40 = sem_get(parent.record);
-                sem_set_type(&value.type, &step40.element);
-            } else {
-                sem_fail(c, n, "Indexing requires a pointer or an array");
-                return n;
-            }
+            sem_fail(c, n, "Indexing requires a pointer or an array");
+            return n;
         }
         // Index scaling consumes the published layout during lowering/execution.
         // Type checking needs only to reject void; aggregates always have storage.
@@ -560,57 +558,55 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
             sem_fail(c, n, "A void call cannot be used as a value");
             return n;
         }
-    } else {
-        if sem_is(n, "CoreAddress") || sem_is(n, "CoreLoad") {
-            if !sem_shape(c, n, "name") {
-                return n;
-            }
-            var address: bool = sem_is(n, "CoreAddress");
-            var kind: u32 = KLoad;
-            if address && sem_function_reference(c, n, sem_member(n, "name")) {
-                return sem_surface_expected(c, n, expected_type);
-            }
-            if address {
-                kind = KAddress;
-            }
-            var value: FoundationNode* = sem_node_result(c, n, kind);
-            if value == null { return default; }
-            if address {
-                var step33 = sem_member(n, "name");
-                var step34 = sem_location(c, step33, 0);
-                value.value = step34;
-            } else {
-                var step35 = sem_member(n, "name");
-                var load_expected: FoundationType* = null;
-                if sem_editor_contains(c, step35) {
-                    c.editor.require_pointer = true;
-                    if c.editor.has_expected {
-                        load_expected = &c.editor.type;
-                    }
-                }
-                var step36 = sem_operand(c, step35, load_expected);
-                value.value = step36;
-            }
-            if !sem_ok(c) {
-                return n;
-            }
-            var step39 = sem_get(value.value);
-            sem_set_type(&value.type, &step39.type);
-            if address {
-                value.type.pointers++;
-            } else {
-                if value.type.pointers == 0 {
-                    sem_fail(c, n, "Load requires a pointer");
-                    return n;
-                } else {
-                    value.type.pointers--;
-                }
-            }
+    } else if sem_is(n, "CoreAddress") || sem_is(n, "CoreLoad") {
+        if !sem_shape(c, n, "name") {
+            return n;
+        }
+        var address: bool = sem_is(n, "CoreAddress");
+        var kind: u32 = KLoad;
+        if address && sem_function_reference(c, n, sem_member(n, "name")) {
+            return sem_surface_expected(c, n, expected_type);
+        }
+        if address {
+            kind = KAddress;
+        }
+        var value: FoundationNode* = sem_node_result(c, n, kind);
+        if value == null { return default; }
+        if address {
+            var step33 = sem_member(n, "name");
+            var step34 = sem_location(c, step33, 0);
+            value.value = step34;
         } else {
-            if !sem_literal(c, n) {
-                if !sem_enum_operand(c, n) && !sem_function_reference(c, n, n) && !sem_named_type_value(c, n) {
-                    n = sem_location(c, n, 0);
+            var step35 = sem_member(n, "name");
+            var load_expected: FoundationType* = null;
+            if sem_editor_contains(c, step35) {
+                c.editor.require_pointer = true;
+                if c.editor.has_expected {
+                    load_expected = &c.editor.type;
                 }
+            }
+            var step36 = sem_operand(c, step35, load_expected);
+            value.value = step36;
+        }
+        if !sem_ok(c) {
+            return n;
+        }
+        var step39 = sem_get(value.value);
+        sem_set_type(&value.type, &step39.type);
+        if address {
+            value.type.pointers++;
+        } else {
+            if value.type.pointers == 0 {
+                sem_fail(c, n, "Load requires a pointer");
+                return n;
+            } else {
+                value.type.pointers--;
+            }
+        }
+    } else {
+        if !sem_literal(c, n) {
+            if !sem_enum_operand(c, n) && !sem_function_reference(c, n, n) && !sem_named_type_value(c, n) {
+                n = sem_location(c, n, 0);
             }
         }
     }

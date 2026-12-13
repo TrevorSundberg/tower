@@ -222030,3 +222030,65 @@ continuation sample now names `'<=>'`.
 Cost: a two-line program costs 3,322,248,776 instructions with this
 compiler, against 3,621,135,058 with the f5c94bf4f pin (-8.3%), together
 with the cleanup clause removal above.
+
+### Adopting published forms in semantic checker files
+
+Implemented on 2026-12-13, as the first batch of plan step 6. The tool
+(scratchpad adopt2.py) applies only rewrites whose Foundation is identical,
+or differs in a known equivalent way:
+
+- `vector_*` and `work_vector_*` calls on `&location` become method calls,
+  except reserved names such as `init`;
+- `var x: vector(T); vector_init(&x); defer vector_dispose(&x);` becomes
+  `var x: vector(T) = default;` followed by `defer x.dispose();`;
+- counted loops with a typed counter and a plain `i < bound` test become
+  range `for` loops;
+- `sizeof(decltype(x)) / sizeof(T)` becomes `countof(x)`;
+- an `else` block holding only an `if` chain becomes `else if`.
+
+Files and counts:
+
+| File | Triples | Methods | Range `for` | `else if` |
+| --- | --- | --- | --- | --- |
+| semantic_declarations | 3 | 38 | 0 | 3 |
+| semantic_body_work | 3 | 33 | 3 | 8 |
+| semantic_statements | 0 | 1 | 1 | 3 |
+| semantic_values | 0 | 1 | 0 | 2 |
+| semantic_modules | 0 | 3 | 0 | 0 |
+
+semantic_attributes had none.
+
+Two tool defects were found by the comparison and fixed:
+
+- The range `for` pattern accepted compound tests such as
+  `i < pending.length && sem_ok(c)`, which stopped compilation ("Expected
+  bool, got usize"). The bound now excludes `&&`, `||` and `?`.
+- The method rewrite changed a comment's example; it now rewrites code
+  only, leaving the text after `//`.
+
+Evidence: compiled with the pin, the semantics unit's Foundation, with
+generated names normalized and lines sorted, differs from the unadopted
+sources only by six `vector_init` calls becoming zero fills, two
+`vector_init` instances that are no longer needed, and empty blocks. The
+range `for` and `else if` rewrites produce identical Foundation.
+
+### Object pointers to void*
+
+Implemented on 2026-12-13 for plan step 8. Workers wrote
+`bits(void*, pointer)` or hit "Expected void*, got u8*" when passing a
+typed pointer to an opaque parameter. In a Tower module,
+`sem_implicit_convert` now reinterprets any data pointer as `void*` with a
+`KBits` node, as C converts object pointers. `void*` to a typed pointer
+stays explicit (C++ and Tower require a cast there), and Foundation-only
+modules are unchanged. The conversion fixture adds `opaque_set(&value)`; a
+rejection keeps `var bytes: u8* = opaque;` an error.
+
+The same step's other items:
+
+- **Shift literals:** a literal shift amount already takes its type from
+  the left operand (`x >> 8` with a u32 `x`, `w << 40` with a u64 `w`).
+  Draw's `convert(u32, 15)` comes from mechanically translated shader code,
+  so nothing changed there.
+- **Integer literal suffixes (`1u`):** not added, because a literal already
+  takes the type its context gives, and the owner asked for no second
+  spelling where a good one exists.

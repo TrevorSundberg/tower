@@ -1,0 +1,5 @@
+import tower;
+
+print(123);
+var opaque: void* = null;
+var bytes: u8* = opaque;

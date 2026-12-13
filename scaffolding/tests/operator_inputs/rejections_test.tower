@@ -63,6 +63,8 @@ test() {
     "Unknown function 'strlen'; 'strlen' is declared in library/libc.tower; import that module");
     expect_rejection("operator_inputs/import_hint_range",
     "Unknown type constructor 'range'; 'range' is declared in library/range.tower; import that module");
+    // A void pointer becomes a typed pointer only explicitly, through bits.
+    expect_rejection("operator_inputs/void_to_typed", "Expected u8*, got void*; use an explicit conversion");
     // try and ?? return keep the rules of the code they spell.
     expect_rejection("operator_inputs/guard_scalar",
     "Null coalescing requires a pointer or null-conditional access");

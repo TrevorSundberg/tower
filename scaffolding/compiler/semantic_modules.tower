@@ -205,7 +205,7 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
             var pinned = false;
             foreach (var previous in &program.syntax_revisions) { if previous == revision { pinned = true; break; } }
             if !pinned {
-                if !vector_push(&program.syntax_revisions, revision) { return sem_module_error(program, WorkBudgetError.Memory, base); }
+                if !program.syntax_revisions.push(revision) { return sem_module_error(program, WorkBudgetError.Memory, base); }
                 frontend_revision_retain(revision);
             }
             bits(SemanticModuleLink*, entity_component_data(entity_component_get(root, registry.owner_kind))).revision = revision;
@@ -670,8 +670,8 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
         // Each scope's own binding wins; visited scopes bound cyclic imports.
         var pending_values: vector(void*) = default;
         var seen_values: vector(void*) = default;
-        defer vector_dispose(&pending_values);
-        defer vector_dispose(&seen_values);
+        defer pending_values.dispose();
+        defer seen_values.dispose();
         var pending = &pending_values;
         var seen = &seen_values;
         for (var i = 0 .. count) {

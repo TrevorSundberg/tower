@@ -65,3 +65,8 @@ var small_signed: i16 = negative;
 print(low(200));
 print(narrowed_sum(100, 55));
 print(small_signed);
+
+// An object pointer converts to void*, as in C. The reverse stays explicit.
+fn opaque_set(p: void*): bool { return p != null; }
+var opaque_target: Kind = Kind.One;
+print(opaque_set(&opaque_target));

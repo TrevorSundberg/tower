@@ -295,6 +295,17 @@ fn sem_implicit_family(c: SemanticContext*, node: void*, from: FoundationType*, 
 fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
     var value = sem_get(node);
     if value == null || expected_type == null || !sem_ok(c) { return null; }
+    // An object pointer converts to void*, as in C; void* to a typed pointer
+    // stays explicit.
+    var from = &value.type;
+    if from.pointers != 0 && expected_type.pointers == 1 && expected_type.scalar == SVoid && !semantic_type_equal(from, expected_type)
+        && c.language_module != null && sem_suggestion_reaches(c, sem_owner(c, node), c.language_module, true) {
+        var reinterpreted = sem_control_node(c, node, KBits);
+        if reinterpreted == null { return null; }
+        sem_set_type(&sem_get(reinterpreted).type, expected_type);
+        sem_get(reinterpreted).value = node;
+        return reinterpreted;
+    }
     var function = sem_implicit_find(c, node, &value.type, expected_type);
     if function == null && sem_ok(c) && c.implicit_conversions != null && sem_implicit_family(c, node, &value.type, expected_type) {
         var converted = sem_control_node(c, node, KConvert);
