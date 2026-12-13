@@ -10690,5 +10690,32 @@ C parity
  - audit C language features and grammar and make sure we support everything
  - provide a table report at the end of all the features we're missing, and prioritize the ones that would affect most of our code positively (compiler, any .tower we have)
 
+I want to know if theres a clever way we can add Lean style support into tower
+ - so that we can somehow formally prove projects and type safety (part of our stronghold safety layer)
+ - but also in a way where we add the actual sytnax into the language in some way that makes sense
+ - I really love this concept of how we used like comptime etc to implement sizeof decltype all that
+ - the concept that users can actually implement parse rules or other major parts of the compiler but all in userland code, not having to modify the compiler itsefl
+ - so my wonder, can we invent our own lean like syntax (and utilize all the tests from lean etc to verify the exact same behavior)
+ - and how would it work, audit the compiler and audit implementations of features, can we bring even more features of type safety and checking into the userland implementation
+ - I know there are some difficulties because like we emit a byte-code/llvm etc which couold have its own errors, so its not like we can just invent anything we want our system has to at least be safe and correct enough for that to work
+ - but maybe this is like bedrock or something, not sure, we want it to be minimal too
+ - give me examples of how it might look and audit operations that we could fundamentally move to user implementation rather that in the tower compiler source code/library itself
+ - research lean and other proovers / symbolic solvers etc
+ - check all of towers notes, including for features like parse and token stuff, byte code / tower instructions, bedrock/foundation/tower.tower itself, check journals (even temporal and how it may related, shaders, etc)
+ - obviously we have tower but I really want to encourage people to be able to even just from foundation or bedrock to create their own languages etc with full formal verification
+ - I also very much want to add stronghold like features like a borrow checker etc to make stronghold completely type safe and memory safe (plus unity burst features or classic ECS engine features for guaranteeing thread safety all that)
+ - but something I do hate in lean or Rust is how terse it is and hard to understand what the hell is going on, I would love it if there's some sort of human intuitive way of doing this
+ - right now tower's syntax and parse rules being defined in language is very human, like the increment example is very easy to understand
+ - I feel like a lot of these academic langauges are terse and just made to weed people out
 
-I
+how do we currently do conditional compilation in tower?
+ - I don't mind the C/C# way of doing it but in some ways I feel like we should have a kind of compiletime solution
+ - we already have a way with syntax that can just get a tree without type checking it
+ - but I've never liked how conditional compilation doesn't actually check uncompiled code
+ - I realize this is because it may or may not exist
+ - but I feel like there are so many places where I could want one or the other
+ - at least syntax checked if not type checked
+ - or ability ot do any of the above, completely not checked (removed like #defines)
+ - syntax only checked, or fully type checked but just not compiled/linked in etc
+ - and ideally this system is unified and somehow uses our comptime decltype like lazy dependency graph all that
+ - what would be our proposed syntax?
