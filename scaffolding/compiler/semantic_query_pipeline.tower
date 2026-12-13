@@ -45,7 +45,7 @@ fn sem_query_pipeline_pump(c: SemanticContext*): SemanticPumpResult {
             // Layout components retain their original diagnostics. As in the
             // body coordinator, let earlier lexical owners settle before the
             // failure walker selects a visible error from those receipts.
-            vector_dispose(&c.program.error);
+            c.program.error.dispose();
             c.program.error_offset = 0;
         }
     }

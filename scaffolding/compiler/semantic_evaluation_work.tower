@@ -149,8 +149,8 @@ fn sem_evaluation_work_all(c: SemanticContext*, cloning: bool): void {
     var query_kind = convert(u32, cloning ? SemanticQuery.KnownClone : SemanticQuery.EvaluationPrepare);
     if c.workers.count == 0 && !sem_workers_open(c) { return; }
     var batch: vector(SemanticEvaluationWork*) = default;
-    defer vector_dispose(&batch);
-    if !vector_reserve(&batch, SemanticPreparationWindow) {
+    defer batch.dispose();
+    if !batch.reserve(SemanticPreparationWindow) {
         sem_type_resource(c, c.program.root, WorkBudgetError.Memory);
         return;
     }
@@ -180,7 +180,7 @@ fn sem_evaluation_work_all(c: SemanticContext*, cloning: bool): void {
             // Resource diagnostics must not grow their storage after a worker
             // exhausts its arena/buffer budget. Reserve the short fixed receipt
             // and its immediate coordinator destination before dispatch.
-            sem_require(vector_reserve(&c.program.error, EvaluationResourceDiagnosticBytes));
+            sem_require(c.program.error.reserve(EvaluationResourceDiagnosticBytes));
             for (var i = 0 .. count) {
                 sem_require(vector_reserve(&batch.data[i].evaluation.error, EvaluationResourceDiagnosticBytes));
             }
@@ -208,23 +208,21 @@ fn sem_evaluation_work_all(c: SemanticContext*, cloning: bool): void {
                 if evaluation.resource_error == WorkBudgetError.None {
                     evaluation.resource_error = result.resource.error;
                     evaluation.error_offset = result.resource.offset;
-                    vector_dispose(&evaluation.error);
+                    evaluation.error.dispose();
                     evaluation.error = result.error;
                     result.error = default;
                 }
-            } else {
-                if result.error.length != 0 && sem_ok(c) {
-                    sem_evaluation_fail(c, result.evaluation, result.error.data, result.error_offset);
-                }
+            } else if result.error.length != 0 && sem_ok(c) {
+                sem_evaluation_fail(c, result.evaluation, result.error.data, result.error_offset);
             }
             if c.count > c.node_limit && result.resource.error == WorkBudgetError.None {
                 sem_evaluation_fail(c, result.evaluation, "Foundation component memory budget exceeded", sem_get(result.evaluation.subject).start);
             }
             sem_require(work_finish(&c.queries, &result.ticket, result.resource.error == WorkBudgetError.None
                 && result.error.length == 0 && c.count <= c.node_limit));
-            vector_dispose(&result.error);
-            vector_dispose(&result.query_reads);
-            vector_dispose(&result.aliases);
+            result.error.dispose();
+            result.query_reads.dispose();
+            result.aliases.dispose();
         }
     }
 }

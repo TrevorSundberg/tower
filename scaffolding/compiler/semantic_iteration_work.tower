@@ -59,15 +59,15 @@ fn sem_iteration_resolution_check(c: SemanticContext*, result: SemanticIteration
             return;
         }
         var actual: vector(FoundationType*) = default;
-        defer vector_dispose(&actual);
-        if !vector_push(&actual, &sem_get(source).type) || !vector_push(&actual, null) {
+        defer actual.dispose();
+        if !actual.push(&sem_get(source).type) || !actual.push(null) {
             sem_scratch_error(c, use, WorkBudgetError.Memory); return;
         }
         var order = sem_list(c);
         if !sem_ok(c) { return; }
         var types = sem_infer_typed(c, result.definition, use, &actual, order);
         if !sem_ok(c) { return; }
-        if !vector_reserve(&result.types, types.length) || !vector_reserve(&result.order, order.length) {
+        if !result.types.reserve(types.length) || !result.order.reserve(order.length) {
             sem_scratch_error(c, use, WorkBudgetError.Memory); return;
         }
         foreach(var type in types) {
@@ -76,10 +76,8 @@ fn sem_iteration_resolution_check(c: SemanticContext*, result: SemanticIteration
         foreach(var type in order) {
             result.order.data[result.order.length++] = *bits(FoundationType*, type);
         }
-    } else {
-        if result.function == null {
-            sem_fail(c, use, sem_cat(c, "Missing iteration protocol function '", sem_cat(c, name, "' in the source type's module")));
-        }
+    } else if result.function == null {
+        sem_fail(c, use, sem_cat(c, "Missing iteration protocol function '", sem_cat(c, name, "' in the source type's module")));
     }
 }
 
@@ -145,10 +143,10 @@ fn sem_iteration_resolution_publish(c: SemanticContext*, result: SemanticIterati
             sem_body_preparation_failed(c, owner);
         }
     }
-    vector_dispose(&result.types);
-    vector_dispose(&result.order);
-    vector_dispose(&result.query_reads);
-    vector_dispose(&result.error);
+    result.types.dispose();
+    result.order.dispose();
+    result.query_reads.dispose();
+    result.error.dispose();
     result.owner = null;
     result.definition = null;
     result.function = null;
@@ -156,7 +154,7 @@ fn sem_iteration_resolution_publish(c: SemanticContext*, result: SemanticIterati
 
 fn sem_iteration_resolutions(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize, role: IterationRole): usize {
     var jobs: vector(SemanticIterationResolution*) = default;
-    defer vector_dispose(&jobs);
+    defer jobs.dispose();
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     for(var i: usize = 0; i < count && i <= failed; i++) {
         var owner = batch[i];
@@ -178,7 +176,7 @@ fn sem_iteration_resolutions(c: SemanticContext*, batch: SemanticBodyWork**, cou
         var ticket: WorkTicket;
         sem_require(work_take_task(&c.queries, &ticket, owner.preparation));
         sem_require(work_suspend(&c.queries, &ticket, id));
-        sem_require(vector_push(&jobs, result));
+        sem_require(jobs.push(result));
     }
     if jobs.length == 0 { return 0; }
     // Reserve every receipt before a worker can observe the shared graph.

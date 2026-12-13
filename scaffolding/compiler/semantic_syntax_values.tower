@@ -662,12 +662,10 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
         } else if property == SyntaxProperty.Text || property == SyntaxProperty.Child {
             known = property == SyntaxProperty.Child ? entity_child_count(located.entity) != 0
                 : located.root.source != null && syntax_entity_span(&located, &start, &end);
+        } else if located.entity == located.root.tree && !sem_syntax_named(query.op) {
+            known = syntax_capture_fact(located.root, property, &type, &bits_value);
         } else {
-            if located.entity == located.root.tree && !sem_syntax_named(query.op) {
-                known = syntax_capture_fact(located.root, property, &type, &bits_value);
-            } else {
-                known = syntax_entity_fact(&located, property, query.name.data, 0, &bits_value);
-            }
+            known = syntax_entity_fact(&located, property, query.name.data, 0, &bits_value);
         }
         if !known || property == SyntaxProperty.Selects && bits_value == 0 { continue; }
         var branch = sem_control_node(c, body, KIf);
@@ -699,16 +697,14 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
             var spelling = label ?? sem_text(c, located.root.source + start, end - start);
             if !sem_set_name(c, sem_get(text), spelling) { return null; }
             sem_get(returned).value = text;
+        } else if type == null {
+            sem_get(returned).value = sem_surface_constant(c, returned, &query.type, bits_value);
         } else {
-            if type == null {
-                sem_get(returned).value = sem_surface_constant(c, returned, &query.type, bits_value);
-            } else {
-                var ref = sem_control_node(c, returned, KTypeReference);
-                if ref == null { return null; }
-                sem_get(ref).element = *type;
-                sem_get(ref).type = query.type;
-                sem_get(returned).value = ref;
-            }
+            var ref = sem_control_node(c, returned, KTypeReference);
+            if ref == null { return null; }
+            sem_get(ref).element = *type;
+            sem_get(ref).type = query.type;
+            sem_get(returned).value = ref;
         }
         sem_lift_append(c, arm, returned);
         sem_lift_append(c, body, branch);

@@ -88,8 +88,8 @@ fn sem_publish_storage(c: SemanticContext*, result: SemanticKnownWork*, nodes: S
         var value = sem_get(node);
         if value == null || (value.kind != KProgram && value.kind != KFunction && value.kind != KBlock) { continue; }
         var update: SemanticKnownStorage = default;
-        defer vector_dispose(&update.items);
-        defer vector_dispose(&update.locals);
+        defer update.items.dispose();
+        defer update.locals.dispose();
         update.subject = node;
         foreach(var item in &value.items) {
             update.replace_items ||= item == null || sem_find(&dropped, null, item) != null;
@@ -97,7 +97,7 @@ fn sem_publish_storage(c: SemanticContext*, result: SemanticKnownWork*, nodes: S
         foreach(var local in &value.locals) { update.replace_locals ||= sem_find(&dead.index, null, local) != null; }
         if update.replace_items {
             foreach(var item in &value.items) {
-                if item != null && sem_find(&dropped, null, item) == null && !vector_push(&update.items, item) {
+                if item != null && sem_find(&dropped, null, item) == null && !update.items.push(item) {
                     sem_publish_result(result, WorkBudgetError.Memory);
                     return;
                 }
@@ -105,14 +105,14 @@ fn sem_publish_storage(c: SemanticContext*, result: SemanticKnownWork*, nodes: S
         }
         if update.replace_locals {
             foreach(var local in &value.locals) {
-                if sem_find(&dead.index, null, local) == null && !vector_push(&update.locals, local) {
+                if sem_find(&dead.index, null, local) == null && !update.locals.push(local) {
                     sem_publish_result(result, WorkBudgetError.Memory);
                     return;
                 }
             }
         }
         if update.replace_items || update.replace_locals {
-            if !vector_push(&result.storage, update) {
+            if !result.storage.push(update) {
                 sem_publish_result(result, WorkBudgetError.Memory);
                 return;
             }
@@ -145,7 +145,7 @@ export fn semantic_known_publish_kernel(result: SemanticKnownWork*): void {
         }
         if !evaluation.ready.ready || evaluation.ready.failed { continue; }
         var patch = init(SemanticKnownPatch) {subject: subject, literal: evaluation.literal, declaration: declaration};
-        if !vector_push(&result.patches, patch) {
+        if !result.patches.push(patch) {
             sem_publish_result(result, WorkBudgetError.Memory);
             return;
         }

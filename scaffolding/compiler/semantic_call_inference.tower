@@ -121,13 +121,11 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
             if actual.pointers == 0 && actual.scalar == SArray {
                 sem_infer_match(inference, base, &sem_get(actual.record).element, substitutions, depth + 1);
             }
-        } else {
-            if actual.pointers != 0 {
-                var pointee = sem_type_copy(c, actual);
-                if !sem_ok(c) { return; }
-                pointee.pointers--;
-                sem_infer_match(inference, base, pointee, substitutions, depth + 1);
-            }
+        } else if actual.pointers != 0 {
+            var pointee = sem_type_copy(c, actual);
+            if !sem_ok(c) { return; }
+            pointee.pointers--;
+            sem_infer_match(inference, base, pointee, substitutions, depth + 1);
         }
         return;
     }

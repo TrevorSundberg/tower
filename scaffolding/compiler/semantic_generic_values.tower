@@ -257,10 +257,8 @@ fn generic_record_result(a: GenericAnalysis*, definition: void*): void* {
                 return null;
             }
             record = info.declaration;
-        } else {
-            if !sem_is(node, "CoreStruct") {
-                return null;
-            }
+        } else if !sem_is(node, "CoreStruct") {
+            return null;
         }
     }
     // The returned declaration must be one of those direct declarations.
@@ -600,16 +598,14 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
                 generic_view_copy(info, generic_info(left, a.component));
             }
             generic_expression_check(a, node, null, next);
-        } else {
-            if sem_child_count(node) != 1 {
-                info = generic_info_add(a, node, node, GenericInfoKind.Value);
-                if info == null { return; }
-                if left == null && right != null && sem_equal(sem_surface_operator(a.context, node, null), "*") {
-                    info.kind = GenericInfoKind.Load;
-                    generic_element(a, node, info, generic_info(right, a.component), next);
-                }
-                generic_expression_check(a, node, null, next);
+        } else if sem_child_count(node) != 1 {
+            info = generic_info_add(a, node, node, GenericInfoKind.Value);
+            if info == null { return; }
+            if left == null && right != null && sem_equal(sem_surface_operator(a.context, node, null), "*") {
+                info.kind = GenericInfoKind.Load;
+                generic_element(a, node, info, generic_info(right, a.component), next);
             }
+            generic_expression_check(a, node, null, next);
         }
     }
     if a.context.program.resource.error != WorkBudgetError.None { return; }
@@ -632,10 +628,8 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
             if bare != node {
                 generic_info_bind(a, node, bare);
             }
-        } else {
-            if sem_child_count(node) == 1 {
-                generic_info_bind(a, node, sem_child(node, 0));
-            }
+        } else if sem_child_count(node) == 1 {
+            generic_info_bind(a, node, sem_child(node, 0));
         }
     }
     if sem_is(node, "CoreTarget") {

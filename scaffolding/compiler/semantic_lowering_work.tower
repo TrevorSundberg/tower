@@ -92,7 +92,7 @@ fn sem_lower_finish(c: SemanticContext*, signature: bool): void {
         if id == 0 || work_task(&c.queries, id).state == WorkState.Succeeded { continue; }
         if sem_declaration_failure(c, id) { return; }
         var cycle: vector(usize) = default;
-        defer vector_dispose(&cycle);
+        defer cycle.dispose();
         var cyclic = work_cycle(&c.queries, id, &cycle);
         if !sem_query_check(c, subject, work_ok(&c.queries)) { return; }
         sem_fail(c, subject, cyclic
@@ -265,7 +265,7 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
             result.context = null;
         }
         if !sem_ok(c) { work_cancel(&c.queries); }
-        work_vector_dispose(&batch);
+        batch.dispose();
     }
     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
     {
@@ -289,7 +289,7 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
             }
             var result = bits(SemanticLowering*, entity_component_data(entity_component_get(subject, result_kind)));
             sem_require(result != null);
-            var admission = work_vector_push_result(&batch, budget, result);
+            var admission = batch.push_result(budget, result);
             if admission != WorkBudgetError.None { sem_lower_resource(c, subject, admission); return SemanticPumpResult.Failed; }
             result.ticket = ticket;
             // Signature publication can replace the body with a prelude after
@@ -359,7 +359,7 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
                 var producer = sem_evaluation_get(c, alias.producer);
                 sem_require(producer != null);
                 var needed = producer.aliases.length + result.evaluation_aliases.length;
-                if needed < producer.aliases.length || !vector_reserve(&producer.aliases, needed) {
+                if needed < producer.aliases.length || !producer.aliases.reserve(needed) {
                     sem_lower_resource(c, result.subject, needed < producer.aliases.length ? WorkBudgetError.Invalid : WorkBudgetError.Memory);
                     return SemanticPumpResult.Failed;
                 }
@@ -371,8 +371,8 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
             }
             c.count += result.count;
             failing ||= result.error.length != 0;
-            vector_dispose(&result.query_reads);
-            vector_dispose(&result.evaluation_aliases);
+            result.query_reads.dispose();
+            result.evaluation_aliases.dispose();
         }
         if !sem_completion_reserve(c, batch.data, count, failing) { return SemanticPumpResult.Failed; }
         foreach(var result in &batch) {
@@ -396,9 +396,9 @@ fn sem_lower_dispose_kind(kind: void*): void {
         var result = bits(SemanticLowering*, entity_component_data(entity_query_at(kind, i)));
         sem_require(result.stage == null);
         result.context = null;
-        vector_dispose(&result.error);
-        vector_dispose(&result.query_reads);
-        vector_dispose(&result.evaluation_aliases);
+        result.error.dispose();
+        result.query_reads.dispose();
+        result.evaluation_aliases.dispose();
     }
 }
 

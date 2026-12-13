@@ -78,11 +78,9 @@ fn sem_enum_fields(c: SemanticContext*, n: void*): void {
             }
             var constant = sem_get(literal);
             next = constant.bits;
-        } else {
-            if overflow {
-                sem_fail(c, member, "Enum discriminant overflow; provide an explicit in-range value");
-                return;
-            }
+        } else if overflow {
+            sem_fail(c, member, "Enum discriminant overflow; provide an explicit in-range value");
+            return;
         }
         if !sem_put(c, names, name, member) {
             sem_fail(c, member, sem_cat(c, "Duplicate enum member '", sem_cat(c, name, "'")));

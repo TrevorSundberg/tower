@@ -136,12 +136,10 @@ fn sem_known_inputs(c: SemanticContext*, expression: void*, pending: vector(void
         // it neither chooses a branch nor computes a constant.
         if value.kind == SurfaceSelect {
             if !sem_push_checked(c, pending, value.value) { return default; }
+        } else if value.kind == SurfaceAnd || value.kind == SurfaceOr || value.kind == SurfaceCoalesce {
+            if !sem_push_checked(c, pending, value.left) { return default; }
         } else {
-            if value.kind == SurfaceAnd || value.kind == SurfaceOr || value.kind == SurfaceCoalesce {
-                if !sem_push_checked(c, pending, value.left) { return default; }
-            } else {
-                sem_known_edges(c, pending, value);
-            }
+            sem_known_edges(c, pending, value);
         }
     }
     return true;
@@ -223,10 +221,10 @@ export fn sem_known_infer(c: SemanticContext*): void {
     // publish. Each worker owns its eligibility scratch and candidate output.
     foreach(var job in &scans) { job.action = SemanticKnownAction.Inputs; }
     var inputs = sem_known_jobs(c, scan_kind, scans.length, SemanticQuery.KnownInputs);
-    if !sem_ok(c) { vector_dispose(&inputs); return; }
+    if !sem_ok(c) { inputs.dispose(); return; }
     // Both vectors point at the same components. Transfer output ownership to
     // inputs by releasing only this pointer vector; the deferred owner is empty.
-    vector_dispose(&scans);
+    scans.dispose();
     foreach(var job in &inputs) {
         var query = work_find(&c.queries, job.subject, convert(u32, SemanticQuery.KnownInputs), 0);
         foreach(var &candidate in &job.candidates) { sem_known_binding(c, candidate.subject).input_query = query; }

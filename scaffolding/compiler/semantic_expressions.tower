@@ -145,7 +145,7 @@ fn sem_storage_fill(c: SemanticContext*, n: void*, expected_type: FoundationType
     } else {
         var pattern = byte;
         if byte != 0 {
-            for (var i: usize = 1; i < semantic_size(type); i++) { pattern = (pattern << 8) | byte; }
+            for (var i: usize = 1 .. semantic_size(type)) { pattern = (pattern << 8) | byte; }
         }
         if type.pointers == 0 && semantic_enum(type) {
             // Zero need not name an enum member. Preserve its ordinary compilable
@@ -544,10 +544,8 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
         if !equality {
             if semantic_enum(input) {
                 sem_fail(c, n, "Enum operations require equality or inequality");
-            } else {
-                if !semantic_numeric_binary(input, op) {
-                    sem_surface_integer(c, value.left);
-                }
+            } else if !semantic_numeric_binary(input, op) {
+                sem_surface_integer(c, value.left);
             }
         }
     }
@@ -998,30 +996,28 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
                 if input.scalar != SBool || pointer {
                     sem_fail(c, n, "Logical compound assignment requires bool operands");
                 }
+            } else if code == SurfaceCoalesce {
+                if !pointer && input.scalar != SFunction {
+                    sem_fail(c, n, "Null-coalescing assignment requires a pointer location");
+                }
             } else {
-                if code == SurfaceCoalesce {
-                    if !pointer && input.scalar != SFunction {
-                        sem_fail(c, n, "Null-coalescing assignment requires a pointer location");
-                    }
-                } else {
-                    if pointer {
-                        var offset = code == OAdd;
-                        offset ||= code == OSub;
-                        if offset {
-                            sem_surface_pointee(c, n, input);
-                            input = null;
-                        }
-                        else {
-                            sem_fail(c, n, "Only += and -= (or ??=) apply to pointers");
-                        }
-                    } else {
-                        if !semantic_numeric_binary(input, code) || shift {
-                            sem_surface_integer(c, value.target);
-                        }
-                    }
-                    if shift {
+                if pointer {
+                    var offset = code == OAdd;
+                    offset ||= code == OSub;
+                    if offset {
+                        sem_surface_pointee(c, n, input);
                         input = null;
                     }
+                    else {
+                        sem_fail(c, n, "Only += and -= (or ??=) apply to pointers");
+                    }
+                } else {
+                    if !semantic_numeric_binary(input, code) || shift {
+                        sem_surface_integer(c, value.target);
+                    }
+                }
+                if shift {
+                    input = null;
                 }
             }
         }

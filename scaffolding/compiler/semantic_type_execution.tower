@@ -190,9 +190,7 @@ fn sem_type_execution_input(c: SemanticContext*, input: FoundationType*): bool {
         var record = sem_get(input.record);
         if record == null || record.kind != KType || record.type.record != input.record
             || record.type.scalar != input.scalar || record.type.pointer_bytes != input.pointer_bytes { return false; }
-    } else {
-        if input.scalar == SStruct || input.scalar == SArray || input.scalar == SFunction { return false; }
-    }
+    } else if input.scalar == SStruct || input.scalar == SArray || input.scalar == SFunction { return false; }
     return true;
 }
 
@@ -229,55 +227,51 @@ export fn sem_type_execution_pump(c: SemanticContext*): SemanticPumpResult {
             var scalar = integer ? type_integer_scalar(request.first, request.second != 0) : type_float_scalar(request.first);
             if integer && request.second > 1 {
                 sem_type_execution_error(c, request, "Integer signedness must be 0 (unsigned) or 1 (signed)");
-            } else {
-                if scalar == InvalidTypeScalar { sem_type_execution_error(c, request, "Unsupported primitive numeric width"); }
-                else {
-                    state.type = { scalar: scalar, pointer_bytes: c.program.pointer_bytes, ..default };
-                    var policy = floating && sem_get(state.subject).right != null ? request.second
-                        : integer && sem_get(state.subject).third != null ? request.third : maxof(u64);
-                    if policy != maxof(u64) {
-                        if policy > convert(u64, BinaryArithmeticMask) {
-                            sem_type_execution_error(c, request,
-                                floating ? "Unsupported floating arithmetic policy bits" : "Unsupported integer arithmetic policy bits");
-                        } else { state.type.denied_arithmetic = BinaryArithmeticMask ^ convert(u32, policy); }
-                    }
+            } else if scalar == InvalidTypeScalar { sem_type_execution_error(c, request, "Unsupported primitive numeric width"); }
+            else {
+                state.type = { scalar: scalar, pointer_bytes: c.program.pointer_bytes, ..default };
+                var policy = floating && sem_get(state.subject).right != null ? request.second
+                    : integer && sem_get(state.subject).third != null ? request.third : maxof(u64);
+                if policy != maxof(u64) {
+                    if policy > convert(u64, BinaryArithmeticMask) {
+                        sem_type_execution_error(c, request,
+                            floating ? "Unsupported floating arithmetic policy bits" : "Unsupported integer arithmetic policy bits");
+                    } else { state.type.denied_arithmetic = BinaryArithmeticMask ^ convert(u32, policy); }
                 }
             }
+        } else if (!pointer && !array) || !sem_type_execution_input(c, &request.input) {
+            sem_type_execution_error(c, request, "Invalid type construction descriptor or target");
         } else {
-            if (!pointer && !array) || !sem_type_execution_input(c, &request.input) {
-                sem_type_execution_error(c, request, "Invalid type construction descriptor or target");
+            state.type = request.input;
+            if pointer {
+                if state.type.pointers == FoundationPointerDepthLimit {
+                    sem_type_execution_error(c, request, "Foundation pointer nesting limit is 16");
+                } else { state.type.pointers++; }
             } else {
-                state.type = request.input;
-                if pointer {
-                    if state.type.pointers == FoundationPointerDepthLimit {
-                        sem_type_execution_error(c, request, "Foundation pointer nesting limit is 16");
-                    } else { state.type.pointers++; }
+                var extent = &state.extent;
+                var negative = semantic_signed(extent) && (request.second & (semantic_mask(extent) / 2 + 1)) != 0;
+                if negative || request.second == 0 || request.second > FoundationArrayLengthLimit {
+                    sem_type_execution_error(c, request, "Array length must be between 1 and 1,048,576");
                 } else {
-                    var extent = &state.extent;
-                    var negative = semantic_signed(extent) && (request.second & (semantic_mask(extent) / 2 + 1)) != 0;
-                    if negative || request.second == 0 || request.second > FoundationArrayLengthLimit {
-                        sem_type_execution_error(c, request, "Array length must be between 1 and 1,048,576");
+                    if request.input.scalar == SVoid && request.input.pointers == 0 {
+                        sem_type_execution_error(c, request, "An array cannot have void elements");
                     } else {
-                        if request.input.scalar == SVoid && request.input.pointers == 0 {
-                            sem_type_execution_error(c, request, "An array cannot have void elements");
-                        } else {
-                            if semantic_aggregate(&request.input) {
-                                var fields = sem_declaration_layout_waiting(c, request.input.record);
-                                if !sem_ok(c) { return SemanticPumpResult.Failed; }
-                                if fields != 0 {
-                                    sem_declaration_discover(c);
-                                    if !sem_ok(c) { return SemanticPumpResult.Failed; }
-                                    if !work_suspend(&c.queries, &ticket, fields) {
-                                        sem_type_execution_resource(c, state.subject, sem_query_error(c));
-                                        return SemanticPumpResult.Failed;
-                                    }
-                                    return SemanticPumpResult.Progress;
-                                }
-                            }
-                            var type = sem_array_intern(c, &request.input, convert(usize, request.second), request.subject);
+                        if semantic_aggregate(&request.input) {
+                            var fields = sem_declaration_layout_waiting(c, request.input.record);
                             if !sem_ok(c) { return SemanticPumpResult.Failed; }
-                            state.type = *type;
+                            if fields != 0 {
+                                sem_declaration_discover(c);
+                                if !sem_ok(c) { return SemanticPumpResult.Failed; }
+                                if !work_suspend(&c.queries, &ticket, fields) {
+                                    sem_type_execution_resource(c, state.subject, sem_query_error(c));
+                                    return SemanticPumpResult.Failed;
+                                }
+                                return SemanticPumpResult.Progress;
+                            }
                         }
+                        var type = sem_array_intern(c, &request.input, convert(usize, request.second), request.subject);
+                        if !sem_ok(c) { return SemanticPumpResult.Failed; }
+                        state.type = *type;
                     }
                 }
             }

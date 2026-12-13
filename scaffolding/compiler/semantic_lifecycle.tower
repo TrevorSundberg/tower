@@ -94,17 +94,17 @@ export fn sem_context_dispose(c: SemanticContext*): void {
     sem_executables_dispose(c);
     sem_captures_dispose(c);
     sem_source_bindings_dispose(c);
-    vector_dispose(&c.flow_dependencies);
+    c.flow_dependencies.dispose();
     sem_declaration_dispose(c);
     sem_generic_body_dispose(c);
     sem_constructor_dispose(c);
     sem_scan_dispose(c);
     work_dispose(&c.queries);
-    vector_dispose(&c.type_arguments);
-    vector_dispose(&c.constant_arguments);
-    vector_dispose(&c.generated);
-    vector_dispose(&c.template_nodes);
-    vector_dispose(&c.inferring);
+    c.type_arguments.dispose();
+    c.constant_arguments.dispose();
+    c.generated.dispose();
+    c.template_nodes.dispose();
+    c.inferring.dispose();
     sem_scratch_dispose(&c.scratch);
 }
 
@@ -120,7 +120,7 @@ export fn semantic_initialize(program: SemanticProgram*, root: void*, width: u32
         return;
     }
     n.type.scalar = SVoid;
-    if !vector_push(&program.functions, root) {
+    if !program.functions.push(root) {
         sem_resource_record(program, WorkBudgetError.Memory, 0);
     }
     // Named types enter through ordinary source declarations. The interpreter
@@ -243,10 +243,10 @@ export fn semantic_compile(program: SemanticProgram*, roots: void**, bases: usiz
 
 export fn semantic_program_dispose(program: SemanticProgram*): void {
     foreach (var revision in &program.syntax_revisions) { frontend_revision_release(revision); }
-    vector_dispose(&program.syntax_revisions);
-    vector_dispose(&program.functions);
-    vector_dispose(&program.types);
-    vector_dispose(&program.error);
+    program.syntax_revisions.dispose();
+    program.functions.dispose();
+    program.types.dispose();
+    program.error.dispose();
 }
 
 export fn semantic_format_type(t: FoundationType*, output: vector(u8)*): void {

@@ -105,7 +105,7 @@ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: 
     if copied != null {
         var imported: SemanticStagedStorage = { declaration: copied.declaration, address: extent.key, bytes: extent.value,
             object: true, built: true, imported: true, ..default };
-        if !vector_push(&result.storage, imported) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return 0; }
+        if !result.storage.push(imported) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return 0; }
         return result.storage.length;
     }
     var element = sem_type_value(c, SU8, 0, null);
@@ -128,7 +128,7 @@ fn sem_staged_object(c: SemanticContext*, result: SemanticEvaluation*, address: 
     global.global = true;
     global.type = *array;
     var entry: SemanticStagedStorage = { declaration: declaration, address: extent.key, bytes: extent.value, object: true, ..default };
-    if !vector_push(&result.storage, entry) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return 0; }
+    if !result.storage.push(entry) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return 0; }
     return result.storage.length;
 }
 
@@ -435,7 +435,7 @@ fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: 
     var data = ix_bytes(&execution, entry.address, size, 0);
     var state = ix_state_bytes(&execution, entry.address, size);
     sem_require(data != null && !result.invocation.state.failed);
-    if !vector_reserve(&entry.data, size) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
+    if !entry.data.reserve(size) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
     for (var i = 0 .. size) {
         entry.data.data[i] = state == null || state[i] != 0 ? data[i] : 0;
     }
@@ -507,7 +507,7 @@ fn sem_staged_reference(c: SemanticContext*, result: SemanticEvaluation*, node: 
     var object = result.storage.data[index - 1];
     var entry: SemanticStagedStorage = { declaration: declaration, value: expression, built: true,
         target: object.declaration, offset: address - object.address, ..default };
-    if !vector_push(&result.storage, entry) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
+    if !result.storage.push(entry) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
     value.kind = KOperand;
     value.constant = false;
     value.bits = 0;
@@ -855,7 +855,7 @@ fn sem_staged_tables(c: SemanticContext*): void {
     var bases = sem_list(c);
     if !sem_ok(c) { return; }
     var patches: vector(u64) = default;
-    defer vector_dispose(&patches);
+    defer patches.dispose();
     var largest: u64 = 0;
     var filled: usize = 0;
     foreach (var job in &c.evaluation_jobs) {
@@ -876,8 +876,8 @@ fn sem_staged_tables(c: SemanticContext*): void {
                 if object == maxof(usize) || target == maxof(usize) { return; }
                 // The target may be an earlier stage's object, not counted above.
                 if slot.target_offset > largest { largest = slot.target_offset; }
-                if !vector_push(&patches, convert(u64, object)) || !vector_push(&patches, convert(u64, slot.offset))
-                    || !vector_push(&patches, convert(u64, target)) || !vector_push(&patches, slot.target_offset) {
+                if !patches.push(convert(u64, object)) || !patches.push(convert(u64, slot.offset))
+                    || !patches.push(convert(u64, target)) || !patches.push(slot.target_offset) {
                     sem_type_resource(c, root, WorkBudgetError.Memory); return;
                 }
             }
@@ -926,7 +926,7 @@ fn sem_staged_tables(c: SemanticContext*): void {
     var texts: vector(vector(u8)) = default;
     defer sem_staged_texts_dispose(&texts);
     var counts: vector(usize) = default;
-    defer vector_dispose(&counts);
+    defer counts.dispose();
     if filled != 0 {
         var length_digits = sem_syntax_hex_digits(convert(u64, StagedFillRecord));
         var head = object_digits + offset_digits + length_digits;

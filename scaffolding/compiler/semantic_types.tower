@@ -157,7 +157,7 @@ fn sem_type_entity(c: SemanticContext*, t: FoundationType*, subject: void*): voi
     sem_set_type(&value.type, t);
     var step11 = sem_type_name(c, t);
     if !sem_set_name(c, value, step11) { return default; }
-    if !vector_push(&c.type_arguments, n) {
+    if !c.type_arguments.push(n) {
         sem_type_resource(c, subject, WorkBudgetError.Memory);
         sem_require(entity_attach_result(n, null, null) == WorkBudgetError.None);
         return null;
@@ -192,7 +192,7 @@ fn sem_type_use(c: SemanticContext*, node: void*, type: FoundationType*): void {
         return;
     }
     if type.scalar == SFunction && !sem_has(&c.type_arguments, type.record)
-        && !vector_push(&c.type_arguments, type.record) {
+        && !c.type_arguments.push(type.record) {
         sem_type_resource(c, node, WorkBudgetError.Memory);
         return;
     }
@@ -222,7 +222,7 @@ fn sem_type_observations_publish(c: SemanticContext*, observations: vector(Seman
         // Keep each privately constructed signature reachable for the later
         // signature-lowering barrier, even when its type is structurally equal.
         if observation.type.scalar == SFunction && !sem_has(&c.type_arguments, observation.type.record) {
-            if !vector_push(&c.type_arguments, observation.type.record) {
+            if !c.type_arguments.push(observation.type.record) {
                 sem_type_resource(c, observation.node, WorkBudgetError.Memory);
                 break;
             }
@@ -324,7 +324,7 @@ fn sem_constant_argument(c: SemanticContext*, n: void*, expected_type: Foundatio
     out.constant = true;
     sem_set_type(&out.type, &constant.type);
     out.bits = constant.bits;
-    if !vector_push(&c.constant_arguments, result) {
+    if !c.constant_arguments.push(result) {
         sem_type_resource(c, n, WorkBudgetError.Memory);
         sem_require(entity_attach_result(result, null, null) == WorkBudgetError.None);
         return null;
@@ -727,7 +727,7 @@ fn sem_array_intern(c: SemanticContext*, element: FoundationType*, length: usize
     array.element = *element;
     array.length = length;
     array.type = sem_type_value(c, SArray, 0, entity);
-    if !vector_push(&c.program.types, entity) {
+    if !c.program.types.push(entity) {
         sem_type_resource(c, subject, WorkBudgetError.Memory);
         sem_require(entity_attach_result(entity, null, null) == WorkBudgetError.None);
         return null;

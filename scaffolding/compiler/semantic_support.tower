@@ -366,7 +366,7 @@ fn sem_type_name(c: SemanticContext*, t: FoundationType*): u8* {
     var name: u8* = "";
     if t.scalar == SSyntax {
         name = sem_cat(c, "syntax(", sem_cat(c, bits(SyntaxRuleView*, t.record).name, ")"));
-        for (var i: u32 = 0; i < t.pointers; i++) { name = sem_cat(c, name, "*"); }
+        for (var i: u32 = 0 .. t.pointers) { name = sem_cat(c, name, "*"); }
         return name;
     }
     if t.scalar == SFunction {
@@ -394,20 +394,18 @@ fn sem_type_name(c: SemanticContext*, t: FoundationType*): u8* {
                 if semantic_float(t) {
                     name = sem_cat(c, t.scalar == SF32 ? "float_type(32, " : "float_type(64, ",
                         sem_cat(c, sem_decimal(c, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic)), ")"));
-                } else {
-                    if semantic_integer(t) {
-                        var width = sem_decimal(c, convert(u64, semantic_width(t)));
-                        var sign = semantic_signed(t) ? "1, " : "0, ";
-                        var mask = sem_decimal(c, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
-                        name = sem_cat(c, "integer_type(", sem_cat(c, width,
-                            sem_cat(c, ", ", sem_cat(c, sign, sem_cat(c, mask, ")")))));
-                    }
+                } else if semantic_integer(t) {
+                    var width = sem_decimal(c, convert(u64, semantic_width(t)));
+                    var sign = semantic_signed(t) ? "1, " : "0, ";
+                    var mask = sem_decimal(c, convert(u64, BinaryArithmeticMask ^ t.denied_arithmetic));
+                    name = sem_cat(c, "integer_type(", sem_cat(c, width,
+                        sem_cat(c, ", ", sem_cat(c, sign, sem_cat(c, mask, ")")))));
                 }
             }
         }
     }
     }
-    for(var i: u32 = 0; i < t.pointers; i++) {
+    for (var i: u32 = 0 .. t.pointers) {
         name = sem_cat(c, name, "*");
     }
     return name;
@@ -443,7 +441,7 @@ fn sem_set_name(c: SemanticContext*, n: FoundationNode*, name: u8*): bool {
     if !sem_ok(c) || name == null { return false; }
     var count: usize = sem_length(name);
     var step2 = count + 1;
-    if !vector_reserve(&n.name, step2) {
+    if !n.name.reserve(step2) {
         sem_scratch_error(c, c.current, WorkBudgetError.Memory); return false;
     }
     var step4 = count + 1;
@@ -845,7 +843,7 @@ export fn sem_restore_resource(c: SemanticContext*, error: WorkBudgetError, mess
 fn sem_restore_error(c: SemanticContext*, error: vector(u8)*, offset: usize): bool {
     if error.length == 0 { return false; }
     if sem_ok(c) {
-        if !vector_reserve(&c.program.error, error.length + 1) {
+        if !c.program.error.reserve(error.length + 1) {
             sem_resource_record(c.program, WorkBudgetError.Memory, offset);
             return true;
         }
@@ -908,7 +906,7 @@ export fn sem_fail(c: SemanticContext*, n: void*, text: u8*): void {
     if !sem_ok(c) { return; }
     var count: usize = sem_length(text);
     var step30 = count + 1;
-    if !vector_reserve(&c.program.error, step30) {
+    if !c.program.error.reserve(step30) {
         sem_scratch_error(c, n, WorkBudgetError.Memory);
         return;
     }

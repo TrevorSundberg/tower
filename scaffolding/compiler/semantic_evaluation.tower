@@ -81,7 +81,7 @@ fn sem_evaluation_aliases(c: SemanticContext*, aliases: vector(SemanticEvaluatio
     foreach(var &alias in aliases) {
         var result = sem_evaluation_get(c, alias.producer);
         if result == null { sem_scratch_error(c, alias.original, WorkBudgetError.Invalid); break; }
-        if !vector_push(&result.aliases, *alias) { sem_scratch_error(c, alias.original, WorkBudgetError.Memory); break; }
+        if !result.aliases.push(*alias) { sem_scratch_error(c, alias.original, WorkBudgetError.Memory); break; }
     }
     aliases.length = 0;
 }
@@ -98,7 +98,7 @@ export fn sem_evaluation_get(c: SemanticContext*, subject: void*): SemanticEvalu
 fn sem_evaluation_fail_counted(c: SemanticContext*, result: SemanticEvaluation*, message: u8*, length: usize, offset: usize): void {
     if result.error.length == 0 {
         result.error_offset = offset;
-        if length == maxof(usize) || !vector_reserve(&result.error, length + 1) {
+        if length == maxof(usize) || !result.error.reserve(length + 1) {
             if result.resource_error == WorkBudgetError.None { result.resource_error = WorkBudgetError.Memory; }
             return;
         }
@@ -157,18 +157,14 @@ fn sem_evaluation_failed(c: SemanticContext*, result: SemanticEvaluation*): bool
         message = "Compile-time evaluation storage reservation failed";
         if result.resource_error == WorkBudgetError.Capacity {
             message = "Compile-time evaluation memory budget exceeded";
+        } else if result.resource_error == WorkBudgetError.Memory {
+            message = "Cannot allocate compile-time evaluation storage";
         } else {
-            if result.resource_error == WorkBudgetError.Memory {
-                message = "Cannot allocate compile-time evaluation storage";
-            } else {
-                if result.resource_error == WorkBudgetError.Invalid {
-                    message = "Invalid compile-time evaluation storage request";
-                }
+            if result.resource_error == WorkBudgetError.Invalid {
+                message = "Invalid compile-time evaluation storage request";
             }
         }
-    } else {
-        if message == null || message[0] == 0 { message = "Compile-time evaluation failed"; }
-    }
+    } else if message == null || message[0] == 0 { message = "Compile-time evaluation failed"; }
     sem_evaluation_fail(c, result, message, sem_get(result.subject).start);
     return false;
 }
@@ -244,7 +240,7 @@ fn sem_evaluation_node(c: SemanticContext*, parent: void*): void* {
 fn sem_evaluation_state(c: SemanticContext*, subject: void*): SemanticEvaluation* {
     sem_evaluation_begin_at(c, subject);
     if !sem_ok(c) { return null; }
-    if !vector_reserve(&c.evaluation_jobs, c.evaluation_jobs.length + 1) {
+    if !c.evaluation_jobs.reserve(c.evaluation_jobs.length + 1) {
         sem_type_resource(c, subject, WorkBudgetError.Memory); return null;
     }
     var error: WorkBudgetError;
@@ -467,7 +463,7 @@ export fn sem_evaluation_start(c: SemanticContext*, result: SemanticEvaluation*,
 fn sem_evaluation_cycle(c: SemanticContext*, id: usize): void {
     var cycle: vector(usize);
     vector_init(usize, &cycle);
-    defer vector_dispose(&cycle);
+    defer cycle.dispose();
     var found = work_cycle(&c.queries, id, &cycle);
     if !found {
         sem_fail(c, work_task(&c.queries, id).subject, "Compile-time dependency is waiting for an unfinished compiler query");
@@ -529,8 +525,8 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
     if !sem_ok(c) { return SemanticPumpResult.Failed; }
     if c.workers.count == 0 && !sem_workers_open(c) { return SemanticPumpResult.Failed; }
     var batch: vector(SemanticEvaluation*) = default;
-    defer vector_dispose(&batch);
-    if !vector_reserve(&batch, SemanticPreparationWindow) {
+    defer batch.dispose();
+    if !batch.reserve(SemanticPreparationWindow) {
         sem_type_resource(c, c.program.root, WorkBudgetError.Memory);
         return SemanticPumpResult.Failed;
     }
@@ -584,64 +580,62 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
                 var optional = sem_evaluation_failed(c, result);
                 sem_require(work_finish(&c.queries, &result.ticket, optional));
                 interpreter_invocation_dispose(invocation);
+            } else if invocation.state.done {
+                // Suspensions record missing producers. Also publish the
+                // captures already ready when the interpreter read them.
+                foreach (var query in &invocation.context.capture_reads) {
+                    var supplier = sem_get(work_task(&c.queries, query).subject).start;
+                    var consumer = sem_get(result.subject).start;
+                    sem_observe(c, GrammarPhase.SemanticCaptureRead, true, consumer, supplier);
+                    var observed = work_observe(&c.queries, &result.ticket, query);
+                    sem_observe(c, GrammarPhase.SemanticCaptureRead, false, consumer, supplier);
+                    if !sem_query_check(c, result.subject, observed) { break; }
+                }
+                if !sem_ok(c) { sem_evaluation_stop(c, result); index++; continue; }
+                if result.aggregate { sem_evaluation_aggregate_publish(c, result); }
+                else {
+                    sem_evaluation_value(c, result, result.subject, invocation.context.result);
+                    sem_evaluation_value(c, result, result.literal, invocation.context.result);
+                }
+                var success = true;
+                if invocation.state.failed || invocation.state.storage_error != WorkBudgetError.None {
+                    success = sem_evaluation_failed(c, result);
+                }
+                foreach(var &alias in &result.aliases) {
+                    if invocation.state.failed || !success { break; }
+                    var original = sem_get(alias.original);
+                    // A relocated address is a read of its generated declaration.
+                    var staged = original.kind == KOperand && original.binding != null && sem_staged_declaration(c, original.binding);
+                    if original.constant || original.kind == KFunctionReference || original.kind == KTypeReference || staged {
+                        var target = sem_get(alias.clone);
+                        target.bits = original.bits;
+                        target.binding = original.binding;
+                        target.element = original.element;
+                        target.kind = original.kind;
+                        target.constant = original.constant;
+                    }
+                }
+                if success && sem_ok(c) && !invocation.state.failed { sem_staged_publish(c, result); }
+                result.ready.failed = invocation.state.failed || !success || !sem_ok(c);
+                result.ready.ready = true;
+                sem_require(work_finish(&c.queries, &result.ticket, sem_ok(c) && success));
+                interpreter_invocation_dispose(invocation);
             } else {
-                if invocation.state.done {
-                    // Suspensions record missing producers. Also publish the
-                    // captures already ready when the interpreter read them.
-                    foreach (var query in &invocation.context.capture_reads) {
-                        var supplier = sem_get(work_task(&c.queries, query).subject).start;
-                        var consumer = sem_get(result.subject).start;
-                        sem_observe(c, GrammarPhase.SemanticCaptureRead, true, consumer, supplier);
-                        var observed = work_observe(&c.queries, &result.ticket, query);
-                        sem_observe(c, GrammarPhase.SemanticCaptureRead, false, consumer, supplier);
-                        if !sem_query_check(c, result.subject, observed) { break; }
-                    }
-                    if !sem_ok(c) { sem_evaluation_stop(c, result); index++; continue; }
-                    if result.aggregate { sem_evaluation_aggregate_publish(c, result); }
-                    else {
-                        sem_evaluation_value(c, result, result.subject, invocation.context.result);
-                        sem_evaluation_value(c, result, result.literal, invocation.context.result);
-                    }
-                    var success = true;
-                    if invocation.state.failed || invocation.state.storage_error != WorkBudgetError.None {
-                        success = sem_evaluation_failed(c, result);
-                    }
-                    foreach(var &alias in &result.aliases) {
-                        if invocation.state.failed || !success { break; }
-                        var original = sem_get(alias.original);
-                        // A relocated address is a read of its generated declaration.
-                        var staged = original.kind == KOperand && original.binding != null && sem_staged_declaration(c, original.binding);
-                        if original.constant || original.kind == KFunctionReference || original.kind == KTypeReference || staged {
-                            var target = sem_get(alias.clone);
-                            target.bits = original.bits;
-                            target.binding = original.binding;
-                            target.element = original.element;
-                            target.kind = original.kind;
-                            target.constant = original.constant;
-                        }
-                    }
-                    if success && sem_ok(c) && !invocation.state.failed { sem_staged_publish(c, result); }
-                    result.ready.failed = invocation.state.failed || !success || !sem_ok(c);
-                    result.ready.ready = true;
-                    sem_require(work_finish(&c.queries, &result.ticket, sem_ok(c) && success));
-                    interpreter_invocation_dispose(invocation);
+                var waiting = invocation.context.waiting;
+                if invocation.context.waiting_type {
+                    var dependency = sem_type_execution_request(c, result.subject,
+                        &invocation.context.type_construction, &result.ticket);
+                    if dependency == 0 {
+                        sem_evaluation_stop(c, result);
+                    } else { sem_require(work_suspend(&c.queries, &result.ticket, dependency)); }
                 } else {
-                    var waiting = invocation.context.waiting;
-                    if invocation.context.waiting_type {
-                        var dependency = sem_type_execution_request(c, result.subject,
-                            &invocation.context.type_construction, &result.ticket);
-                        if dependency == 0 {
-                            sem_evaluation_stop(c, result);
-                        } else { sem_require(work_suspend(&c.queries, &result.ticket, dependency)); }
-                    } else {
-                        if waiting != null {
-                            var dependency = !sem_ok(c) ? 0 : invocation.context.waiting_function ? sem_executable_request(c, waiting)
-                                : invocation.context.waiting_binding ? sem_capture_request(c, waiting)
-                                : work_request(&c.queries, waiting, EvaluationQuery, 0);
-                            if dependency == 0 { sem_evaluation_stop(c, result); }
-                            else { sem_require(work_suspend(&c.queries, &result.ticket, dependency)); }
-                        } else { sem_require(work_yield(&c.queries, &result.ticket)); }
-                    }
+                    if waiting != null {
+                        var dependency = !sem_ok(c) ? 0 : invocation.context.waiting_function ? sem_executable_request(c, waiting)
+                            : invocation.context.waiting_binding ? sem_capture_request(c, waiting)
+                            : work_request(&c.queries, waiting, EvaluationQuery, 0);
+                        if dependency == 0 { sem_evaluation_stop(c, result); }
+                        else { sem_require(work_suspend(&c.queries, &result.ticket, dependency)); }
+                    } else { sem_require(work_yield(&c.queries, &result.ticket)); }
                 }
             }
             index++;
@@ -722,14 +716,14 @@ fn sem_evaluation_dispose_jobs(jobs: vector(void*)*): void {
     var index: usize = 0;
     while index < jobs.length {
         var result = bits(SemanticEvaluation*, jobs.data[index]);
-        vector_dispose(&result.aliases);
-        vector_dispose(&result.leaves);
+        result.aliases.dispose();
+        result.leaves.dispose();
         foreach(var &entry in &result.storage) {
-            vector_dispose(&entry.data);
-            vector_dispose(&entry.slots);
+            entry.data.dispose();
+            entry.slots.dispose();
         }
-        vector_dispose(&result.storage);
-        vector_dispose(&result.error);
+        result.storage.dispose();
+        result.error.dispose();
         index++;
     }
     vector_dispose(jobs);

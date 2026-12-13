@@ -51,12 +51,12 @@ fn sem_layout_request(c: SemanticContext*, subject: void*): usize {
     *result = { subject: subject, ..default };
     result.kernel.kind = CompilerKernelKind.Layout;
     result.kernel.payload = bits(void*, result);
-    if !vector_push(&c.layout_jobs, result) {
+    if !c.layout_jobs.push(result) {
         sem_type_resource(c, subject, WorkBudgetError.Memory);
         return 0;
     }
     if type.type.scalar == SStruct && !semantic_enum(&type.type) {
-        if !vector_reserve(&result.offsets, type.items.length) {
+        if !result.offsets.reserve(type.items.length) {
             sem_type_resource(c, subject, WorkBudgetError.Memory);
             return 0;
         }
@@ -99,12 +99,10 @@ export fn sem_layout_discover(c: SemanticContext*, n: void*): usize {
         }
         if type.type.scalar == SArray {
             if !sem_layout_dependency(c, id, &type.element) { return 0; }
-        } else {
-            if !semantic_enum(&type.type) {
-                foreach(var & item in &type.items) {
-                    var field = sem_get(*item);
-                    if !sem_layout_dependency(c, id, &field.type) { return 0; }
-                }
+        } else if !semantic_enum(&type.type) {
+            foreach(var & item in &type.items) {
+                var field = sem_get(*item);
+                if !sem_layout_dependency(c, id, &field.type) { return 0; }
             }
         }
         if !work_seal(graph, id) { sem_type_resource(c, subject, sem_query_error(c)); return 0; }
@@ -119,9 +117,8 @@ fn sem_layout_cycle(c: SemanticContext*, root: usize): void {
     var task = work_task(graph, root);
     if task.state == WorkState.Succeeded { return; }
     var subject = task.subject;
-    var cycle: vector(usize);
-    vector_init(&cycle);
-    defer vector_dispose(&cycle);
+    var cycle: vector(usize) = default;
+    defer cycle.dispose();
     var found = work_cycle(graph, root, &cycle);
     sem_require(work_ok(graph));
     var chain: u8* = "";
@@ -248,7 +245,7 @@ fn sem_layout_all(c: SemanticContext*): void {
     // once, including queries discovered earlier by declarations. This is an
     // admission frontier, never a cross-revision/type-identity cache.
     var pending: vector(usize) = default;
-    defer vector_dispose(&pending);
+    defer pending.dispose();
     var index = c.layout_checked;
     while index < c.program.types.length {
         var type = c.program.types.data[index];
@@ -256,7 +253,7 @@ fn sem_layout_all(c: SemanticContext*): void {
             var query = sem_layout_discover(c, sem_get(type).type.record);
             if query == 0 { return; }
             if work_task(&c.queries, query).state != WorkState.Succeeded {
-                if !vector_push(&pending, query) { sem_type_resource(c, type, WorkBudgetError.Memory); return; }
+                if !pending.push(query) { sem_type_resource(c, type, WorkBudgetError.Memory); return; }
             }
         }
         index++;
@@ -269,7 +266,7 @@ fn sem_layout_all(c: SemanticContext*): void {
 fn sem_layout_dispose(c: SemanticContext*): void {
     work_pool_close(&c.workers);
     foreach(var result in &c.layout_jobs) {
-        vector_dispose(&result.offsets);
+        result.offsets.dispose();
     }
-    vector_dispose(&c.layout_jobs);
+    c.layout_jobs.dispose();
 }

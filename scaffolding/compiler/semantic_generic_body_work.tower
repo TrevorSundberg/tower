@@ -192,7 +192,7 @@ export fn sem_generic_copies_execute(c: SemanticContext*): bool {
         // Wave defers have already discarded unpublished stages and returned
         // worker grants. Only now may graph cancellation release their leases.
         if !sem_ok(c) { work_cancel(&c.queries); }
-        work_vector_dispose(&batch);
+        batch.dispose();
     }
     var ticket: WorkTicket;
     while batch.length < SemanticPreparationWindow
@@ -200,7 +200,7 @@ export fn sem_generic_copies_execute(c: SemanticContext*): bool {
         var result = sem_generic_body_work(c, work_task(&c.queries, ticket.task).subject);
         if result == null { return false; }
         result.ticket = ticket;
-        var admitted = work_vector_push_result(&batch, budget, result);
+        var admitted = batch.push_result(budget, result);
         if admitted != WorkBudgetError.None {
             sem_generic_copy_resource(c, &result.request, admitted);
             return false;

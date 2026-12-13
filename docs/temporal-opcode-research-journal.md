@@ -222117,3 +222117,22 @@ Evidence: tests/array_copies.tower (typed, untyped, field, nested row and
 local swaps) prints the same output in --interpret, --interpret-fast, at
 1 and 4 jobs, and as a native executable. The operator_inputs/array_compare
 rejection is new, and the fixture joins the Node operators list.
+
+### Adopting published forms in the remaining semantic files
+
+Implemented on 2026-12-13, as the second batch of plan step 6. The same tool
+ran over every non-test `compiler/semantic_*.tower` file:
+
+- 124 method calls;
+- 29 `else if`, including chains the first batch exposed;
+- 3 range `for` loops;
+- one `= default` with a separate `defer`.
+
+Files the Temporal worker is changing (temporal_*, execution_graph_temporal
+and the interpreters) are left for later.
+
+Evidence: the semantics unit's normalized, sorted Foundation differs from
+the unadopted sources only by one `vector_init(usize)` call becoming a zero
+fill. Comments are unchanged in every file. All interpreter fixtures, 42
+rejections, the syntax messages and fixture_diagnostics pass with the
+adopted compiler.

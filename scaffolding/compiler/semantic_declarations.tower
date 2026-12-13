@@ -2401,18 +2401,16 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
                 if !sem_ok(c) { return SemanticPumpResult.Failed; }
                 if !sem_work_query(c, node, work_suspend_access(&c.queries, &result.ticket, result.waiting,
                     convert(u64, SemanticWorkDomain.Compiler), convert(u64, SemanticAccess.Declaration), result.waiting, 1, WorkAccessMode.Read)) { return SemanticPumpResult.Failed; }
-            } else {
-                if success && readmit {
-                    if result.storage_pending && semantic_aggregate(&sem_get(node).type) {
-                        var layout = work_find(&c.queries, sem_get(node).type.record, convert(u32, SemanticQuery.Layout), 0);
-                        sem_require(layout != 0 && work_task(&c.queries, layout).state == WorkState.Succeeded);
-                        if !sem_work_query(c, node, work_suspend_access(&c.queries, &result.ticket, layout,
-                            convert(u64, SemanticWorkDomain.Compiler), convert(u64, SemanticAccess.Layout), layout, 1, WorkAccessMode.Read)) { return SemanticPumpResult.Failed; }
-                    } else { if !sem_work_query(c, node, work_yield(&c.queries, &result.ticket)) { return SemanticPumpResult.Failed; } }
-                }
-                else {
-                    finishing.data[finishing.length++] = result;
-                }
+            } else if success && readmit {
+                if result.storage_pending && semantic_aggregate(&sem_get(node).type) {
+                    var layout = work_find(&c.queries, sem_get(node).type.record, convert(u32, SemanticQuery.Layout), 0);
+                    sem_require(layout != 0 && work_task(&c.queries, layout).state == WorkState.Succeeded);
+                    if !sem_work_query(c, node, work_suspend_access(&c.queries, &result.ticket, layout,
+                        convert(u64, SemanticWorkDomain.Compiler), convert(u64, SemanticAccess.Layout), layout, 1, WorkAccessMode.Read)) { return SemanticPumpResult.Failed; }
+                } else { if !sem_work_query(c, node, work_yield(&c.queries, &result.ticket)) { return SemanticPumpResult.Failed; } }
+            }
+            else {
+                finishing.data[finishing.length++] = result;
             }
             if c.program.resource.error != WorkBudgetError.None { selected_error.dispose(); }
             else {

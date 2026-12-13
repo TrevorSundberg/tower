@@ -50,10 +50,8 @@ fn sem_find_occupied(t: SemanticTable*, text: u8*, entity: void*, first: usize):
             if entry.entity == entity && entry.text != null && sem_key_equal(entry.text, text) {
                 return entry;
             }
-        } else {
-            if entry.text == null && entry.entity == entity {
-                return entry;
-            }
+        } else if entry.text == null && entry.entity == entity {
+            return entry;
         }
         i =(i + 1) % t.capacity;
     }

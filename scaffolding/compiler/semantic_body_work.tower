@@ -804,16 +804,14 @@ fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, p
                 begun = true;
             } else { begun = sem_control_for_begin(c, node, depth, &frame.loop_state); }
             depth += 2;
+        } else if iteration {
+            frame.kind = SemanticBodyBlockKind.Foreach;
+            begun = sem_iteration_prepared(c, node, depth, &frame.iteration_state, result.prepared_value, &result.iteration_plan);
+            depth += 3;
         } else {
-            if iteration {
-                frame.kind = SemanticBodyBlockKind.Foreach;
-                begun = sem_iteration_prepared(c, node, depth, &frame.iteration_state, result.prepared_value, &result.iteration_plan);
-                depth += 3;
-            } else {
-                frame.kind = SemanticBodyBlockKind.Defer;
-                begun = sem_defer_begin(c, node, depth, &frame.defer_state);
-                depth++;
-            }
+            frame.kind = SemanticBodyBlockKind.Defer;
+            begun = sem_defer_begin(c, node, depth, &frame.defer_state);
+            depth++;
         }
         if !begun {
             result.blocks.length--;
@@ -1634,33 +1632,29 @@ fn sem_body_declarations_publish(c: SemanticContext*, batch: SemanticBodyWork**,
                 if sem_is(node, "TowerForeach") && (result.iteration_plan.ready || sem_iteration_array(producer.value)) {
                     sem_require(!result.iteration_plan.ready || result.iteration_plan.state_ready);
                     result.prepared_header = node;
+                } else if sem_is(node, "TowerForeach") {
+                    // Unprepared extension paths retain structural
+                    // ownership. Standard protocols always arrive ready.
+                    var entered = sem_body_enter(c, result, node, null);
+                    sem_require(!sem_ok(c) || entered);
+                    result.prepared_value = null;
                 } else {
-                    if sem_is(node, "TowerForeach") {
-                        // Unprepared extension paths retain structural
-                        // ownership. Standard protocols always arrive ready.
-                        var entered = sem_body_enter(c, result, node, null);
-                        sem_require(!sem_ok(c) || entered);
-                        result.prepared_value = null;
-                    } else {
-                        // If/while/match already run in body workers when
-                        // their operands need no preparation. A completed
-                        // expression receipt grants the same ownership.
-                        result.prepared_header = node;
-                    }
+                    // If/while/match already run in body workers when
+                    // their operands need no preparation. A completed
+                    // expression receipt grants the same ownership.
+                    result.prepared_header = node;
                 }
+            }
+        } else if result.declaration_header != null {
+            var header = result.declaration_header;
+            if sem_ok(c) {
+                sem_control_for_accept(c, header, node, sem_statement_complete(c, node, FlowNext), &result.declaration_loop);
+                result.for_tail = sem_ok(c);
             }
         } else {
-            if result.declaration_header != null {
-                var header = result.declaration_header;
-                if sem_ok(c) {
-                    sem_control_for_accept(c, header, node, sem_statement_complete(c, node, FlowNext), &result.declaration_loop);
-                    result.for_tail = sem_ok(c);
-                }
-            } else {
-                var cursor = sem_body_cursor(result);
-                cursor.next++;
-                sem_block_accept(c, cursor, node, FlowNext);
-            }
+            var cursor = sem_body_cursor(result);
+            cursor.next++;
+            sem_block_accept(c, cursor, node, FlowNext);
         }
         if !result.for_tail { result.boundary++; }
         sem_body_save(c, &result.lexical);

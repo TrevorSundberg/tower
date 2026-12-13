@@ -595,19 +595,15 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
         sem_set_type(&value.type, &step39.type);
         if address {
             value.type.pointers++;
+        } else if value.type.pointers == 0 {
+            sem_fail(c, n, "Load requires a pointer");
+            return n;
         } else {
-            if value.type.pointers == 0 {
-                sem_fail(c, n, "Load requires a pointer");
-                return n;
-            } else {
-                value.type.pointers--;
-            }
+            value.type.pointers--;
         }
-    } else {
-        if !sem_literal(c, n) {
-            if !sem_enum_operand(c, n) && !sem_function_reference(c, n, n) && !sem_named_type_value(c, n) {
-                n = sem_location(c, n, 0);
-            }
+    } else if !sem_literal(c, n) {
+        if !sem_enum_operand(c, n) && !sem_function_reference(c, n, n) && !sem_named_type_value(c, n) {
+            n = sem_location(c, n, 0);
         }
     }
     if !sem_ok(c) {

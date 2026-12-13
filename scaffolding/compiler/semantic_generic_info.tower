@@ -415,13 +415,13 @@ export fn sem_generic_inspect(c: SemanticContext*, resolve_types: bool, truncate
         // Carry only the completed binding values across the worker join. The
         // source tree stays owned by the document, and discard drops its leases.
         var bindings: work_vector(GenericBoundAnnotation) = default;
-        defer work_vector_dispose(&bindings);
+        defer bindings.dispose();
         var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
         for(var index: usize = 0; ; index++) {
             var owner = entity_stage_lease_at(stage, index);
             if owner == null { break; }
             var bound: GenericBoundAnnotation = { owner: owner, info: *generic_info(owner, component) };
-            error = work_vector_push_result(&bindings, budget, bound);
+            error = bindings.push_result(budget, bound);
             if error != WorkBudgetError.None { sem_scratch_error(c, c.program.root, error); return null; }
         }
         entity_stage_discard(stage);

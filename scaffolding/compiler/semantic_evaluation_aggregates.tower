@@ -41,7 +41,7 @@ fn sem_evaluation_aggregate(c: SemanticContext*, result: SemanticEvaluation*, no
         projection.index = index;
         projection.type = *element;
         var projection_index = result.leaves.length;
-        if !vector_push(&result.leaves, projection) { sem_scratch_error(c, node, WorkBudgetError.Memory); return; }
+        if !result.leaves.push(projection) { sem_scratch_error(c, node, WorkBudgetError.Memory); return; }
         var entry = sem_control_node(c, node, KAssign);
         if entry == null { return; }
         var assignment = sem_get(entry);

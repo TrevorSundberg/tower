@@ -117,16 +117,14 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
             sem_source_scan(c, job, sem_member(node, "source"), depth + 1);
             sem_source_bind(c, node);
             sem_source_scan(c, job, sem_member(node, "body"), depth + 1);
+        } else if sem_is(node, "TowerFor") {
+            sem_source_scan(c, job, sem_member(node, "initial"), depth + 1);
+            sem_source_scan(c, job, sem_member(node, "condition"), depth + 1);
+            sem_source_scan(c, job, sem_member(node, "step"), depth + 1);
+            sem_source_scan(c, job, sem_member(node, "body"), depth + 1);
         } else {
-            if sem_is(node, "TowerFor") {
-                sem_source_scan(c, job, sem_member(node, "initial"), depth + 1);
-                sem_source_scan(c, job, sem_member(node, "condition"), depth + 1);
-                sem_source_scan(c, job, sem_member(node, "step"), depth + 1);
-                sem_source_scan(c, job, sem_member(node, "body"), depth + 1);
-            } else {
-                for (var i = 0 .. sem_child_count(node)) {
-                    sem_source_scan(c, job, sem_child(node, i), depth + 1);
-                }
+            for (var i = 0 .. sem_child_count(node)) {
+                sem_source_scan(c, job, sem_child(node, i), depth + 1);
             }
         }
         c.scope = previous;
@@ -139,7 +137,7 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
         if job.owner != null || c.scope.parent != null { sem_source_bind(c, node); }
         if !sem_ok(c) { return; }
         var candidate: SemanticKnownCandidate = { subject: node, ordinal: job.source_ordinal++ };
-        if !vector_push(&job.candidates, candidate) { sem_scratch_error(c, node, WorkBudgetError.Memory); return; }
+        if !job.candidates.push(candidate) { sem_scratch_error(c, node, WorkBudgetError.Memory); return; }
     }
     if sem_is(node, "CoreAssign") { sem_source_write(c, job, sem_member(node, "target")); }
     if sem_is(node, "CoreAddress") { sem_source_write(c, job, sem_member(node, "name")); }
@@ -151,10 +149,8 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
             if sem_equal(operation, "++") || sem_equal(operation, "--")
                 || left == null && sem_equal(operation, "&") {
                 sem_source_write(c, job, left ?? right);
-            } else {
-                if left != null && (sem_equal(operation, "=") || sem_surface_compound(operation)) {
-                    sem_source_write(c, job, left);
-                }
+            } else if left != null && (sem_equal(operation, "=") || sem_surface_compound(operation)) {
+                sem_source_write(c, job, left);
             }
         }
     }
@@ -201,7 +197,7 @@ fn semantic_source_binding_kernel(job: SemanticKnownWork*): void {
             job.resource_error = program.resource.error;
             job.resource_offset = program.resource.offset;
         }
-        vector_dispose(&program.error);
+        program.error.dispose();
         sem_scan_dispose(&context);
         sem_scratch_dispose(&context.scratch);
     }
@@ -286,7 +282,7 @@ fn sem_source_binding_roots(c: SemanticContext*): void {
     pipeline = bits(SemanticSourceBindingPipeline*, entity_component_data(entity_component_add_result(c.program.root, c.source_binding_pipeline, &error)));
     if pipeline == null { sem_known_admission_error(c, c.program.root, error); return; }
     *pipeline = default;
-    if !vector_reserve(&pipeline.source_roots, sem_get(c.program.root).items.length) {
+    if !pipeline.source_roots.reserve(sem_get(c.program.root).items.length) {
         sem_known_admission_error(c, c.program.root, WorkBudgetError.Memory); return;
     }
     foreach(var node in &sem_get(c.program.root).items) { sem_push_checked(c, &pipeline.source_roots, node); }
@@ -387,6 +383,6 @@ fn sem_source_bindings_dispose(c: SemanticContext*): void {
     for (var index = 0 .. entity_query_count(c.source_binding_pipeline)) {
         var pipeline = bits(SemanticSourceBindingPipeline*, entity_component_data(entity_query_at(c.source_binding_pipeline, index)));
         sem_known_jobs_dispose(&pipeline.jobs);
-        vector_dispose(&pipeline.source_roots);
+        pipeline.source_roots.dispose();
     }
 }

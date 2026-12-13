@@ -49,7 +49,7 @@ fn sem_flow_known(c: SemanticContext*, node: void*): bool {
     var dependency = sem_evaluation_dependency(c, node);
     if dependency != null && !dependency.ready {
         if !sem_has(&c.flow_dependencies, dependency.subject) {
-            if !vector_push(&c.flow_dependencies, dependency.subject) {
+            if !c.flow_dependencies.push(dependency.subject) {
                 // Body workers own their private program receipt. Cancellation
                 // belongs to the joined body caller, never to this worker.
                 sem_flow_resource(c, c.current, WorkBudgetError.Memory);
@@ -193,8 +193,8 @@ export fn sem_flows_pump(c: SemanticContext*): SemanticPumpResult {
     defer entity_view_close(view);
     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
     var jobs: work_vector(SemanticFlow*) = default;
-    defer work_vector_dispose(&jobs);
-    error = work_vector_reserve_result(&jobs, budget, c.flow_count);
+    defer jobs.dispose();
+    error = jobs.reserve_result(budget, c.flow_count);
     if error != WorkBudgetError.None { sem_flow_resource(c, owner, error); return SemanticPumpResult.Failed; }
     jobs.length = c.flow_count;
     fill(jobs.data, 0, jobs.length * sizeof(SemanticFlow*));
@@ -212,8 +212,8 @@ export fn sem_flows_pump(c: SemanticContext*): SemanticPumpResult {
         }
     }
     var batch: work_vector(SemanticFlow*) = default;
-    defer work_vector_dispose(&batch);
-    error = work_vector_reserve_result(&batch, budget, jobs.length < SemanticPreparationWindow ? jobs.length : SemanticPreparationWindow);
+    defer batch.dispose();
+    error = batch.reserve_result(budget, jobs.length < SemanticPreparationWindow ? jobs.length : SemanticPreparationWindow);
     if error != WorkBudgetError.None { sem_flow_resource(c, owner, error); return SemanticPumpResult.Failed; }
     foreach(var result in &jobs) {
         var id = work_find(&c.queries, result.subject, FlowQuery, 0);
@@ -277,7 +277,7 @@ export fn sem_flows(c: SemanticContext*): void {
         if task.query != FlowQuery || task.state == WorkState.Succeeded { continue; }
         var id = work_find(&c.queries, task.subject, FlowQuery, 0);
         var cycle: vector(usize) = default;
-        defer vector_dispose(&cycle);
+        defer cycle.dispose();
         var found = work_cycle(&c.queries, id, &cycle);
         if !sem_query_check(c, task.subject, work_ok(&c.queries)) { return; }
         var message: u8* = "Flow is waiting for an unfinished compiler query";
