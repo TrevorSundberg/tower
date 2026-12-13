@@ -80,68 +80,33 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
         assert(run.history.rows.length != 0 && run.checkpoints.length == 0
             && run.repair.dispatched.length == (i < 2 ? 0 : reruns), "Source opcode dispatch cutoff");
     }
-    // Both validators exit early on a NUL. Keep the last accepted history
-    // live when the shared engine refuses this changed path.
     var session = &owner.session;
-    var accepted = session.graph_temporal.accepted;
+    var graph = session.graph_temporal;
+    var accepted = graph.accepted;
+    var saved_rows = accepted.history.rows.length;
     match_at[operand_offset] = 0;
-    owner.input++;
-    assert(execution_session_graph_begin(session, 1, owner.input,
-        init(SourceSnapshot){data: file.data, size: file.length}));
-    while !session.machine.done && !session.machine.failed { execution_session_graph_step(session, 1024); }
-    var refused = session.machine.failed;
-    if refused {
-        assert(execution_text(&session.error, "Temporal repair requires a new control path"),
-            "Unexpected reason for refusing the NUL edit");
-        var graph = session.graph_temporal;
-        var guard = source_opcode_refused_guard(graph);
-        var history = graph_opcode_history(graph, graph.candidate);
-        assert(guard.id != 0);
-        var offset = bits(usize, match_at) - bits(usize, file.data) + operand_offset;
-        if !guard.surviving {
-            assert(guard.parent != 0 && opcode_position(history, guard.parent) < opcode_position(history, guard.id)
-                && !opcode_dormant(&history.rows.data[guard.parent-1], &graph.candidate.repair, guard.parent),
-                "First visit belongs to the selected parent");
-            var message = guard.id > accepted.history.rows.length
-                ? "refused_new_guard=%zu producer=%zu active_parent=%zu proposed=%zu file_byte=%zu entry=%zu\n"
-                : "refused_reactivated_guard=%zu producer=%zu active_parent=%zu proposed=%zu file_byte=%zu entry=%zu\n";
-            printf(message, guard.id, guard.producer, guard.parent, convert(usize, guard.proposed), offset, convert(usize, entry));
-        } else {
-            assert((guard.before != 0) != (guard.proposed != 0));
-            printf("refused_guard=%zu producer=%zu before=%zu proposed=%zu file_byte=%zu entry=%zu\n",
-                guard.id, guard.producer, convert(usize, guard.before), convert(usize, guard.proposed), offset, convert(usize, entry));
-        }
-        var previous_rows = accepted.history.rows.length;
-        var anchor = guard.id;
-        while anchor != 0 && (anchor > previous_rows || accepted.history.rows.data[anchor-1].dormant) {
-            anchor = history.rows.data[anchor-1].control;
-        }
-        assert(anchor != 0 && accepted.history.rows.data[anchor-1].kind == TemporalOpcode.Guard);
-        var saved_guard = accepted.history.rows.data[anchor-1];
-        var saved_input = opcode_edge_operand(&accepted.history,convert(usize,saved_guard.first));
-        assert(!graph_accept(graph) && execution_session_graph_cancel(session) && graph.accepted == accepted);
-        var saved: usize;
-        copy(&saved, accepted.output.data, sizeof(usize));
-        var retained = &accepted.history.rows.data[anchor-1];
-        var input = opcode_edge_operand(&accepted.history,convert(usize,retained.first));
-        assert(saved == result && accepted.history.rows.length == previous_rows && graph.candidate == null
-            && retained.value == saved_guard.value && input.producer == saved_input.producer && input.lane == saved_input.lane,
-            "Refused scan preserves the displayed result, guard and input edge");
-        printf("retained_guard=%zu accepted_rows=%zu producer=%zu value=%zu\n",
-            anchor, previous_rows, input.producer, convert(usize, retained.value), 0, 0);
-    } else {
-        var changed = session.graph_temporal.candidate;
-        var wanted = entry ? bits(usize, match_at) - bits(usize, file.data) + operand_offset : 0;
-        var actual: usize;
-        assert(graph_prepare_result(session.graph_temporal) && changed.checkpoints.length == 0
+    var wanted = entry ? bits(usize, match_at) - bits(usize, file.data) + operand_offset : 0;
+    for (var attempt: usize = 0; attempt < 2; attempt++) {
+        owner.input++;
+        assert(execution_session_graph_begin(session, 1, owner.input, init(SourceSnapshot){data:file.data, size:file.length}));
+        while !session.machine.done && !session.machine.failed { execution_session_graph_step(session, 1024); }
+        assert(!session.machine.failed, "NUL edit must reach the checked validator's early return");
+        var changed = graph.candidate;
+        assert(graph_prepare_result(graph) && changed.checkpoints.length == 0
             && changed.output.length == sizeof(usize) && changed.repair.dispatched.length > 0);
+        var actual: usize;
         copy(&actual, changed.output.data, sizeof(usize));
-        assert(actual == wanted && graph_accept(session.graph_temporal), "Changed NUL position or validity");
-        puts("branch_outcome=accepted");
+        assert(actual == wanted, "NUL position or validity");
+        if attempt == 0 {
+            assert(execution_session_graph_cancel(session) && graph.accepted == accepted && graph.candidate == null);
+            copy(&actual, accepted.output.data, sizeof(usize));
+            assert(actual == result && accepted.history.rows.length == saved_rows, "Cancelling NUL edit preserves accepted scan");
+        } else { assert(graph_accept(graph)); }
     }
+    puts("branch_outcome=accepted");
     match_at[operand_offset] = old;
-    assert(source_opcode_run(handle, file.data, file.length) == result
-        && (!refused || session.graph_temporal.accepted.repair.dispatched.length == 0), "Restore after branch edit");
+    assert(source_opcode_run(handle, file.data, file.length) == result && graph.accepted.repair.dispatched.length > 0,
+        "Restore after branch edit");
     check_output_budget(owner, init(SourceSnapshot){data: file.data, size: file.length}, false);
     assert(source_opcode_run(handle, file.data, file.length) == result
         && session.graph_temporal.accepted.repair.dispatched.length == 0, "Output denial preserves reuse");

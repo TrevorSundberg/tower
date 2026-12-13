@@ -221373,3 +221373,86 @@ published pin and with this build, in the interpreter, the fast interpreter
 and a native executable. The staged diagnostics fixtures pass. This
 measurement is unrelated to runtime cost: the edits change spelling, not
 the work performed, apart from the conversion call, which LLVM inlines.
+### Graph repairs a return when all function exits are inside a loop
+
+The compiled normal-return change landed as 9aa4d2286 at tree
+28de8bc98516061fc5f55b939a3f21ca40a939b9 on 4325b9b3d. The exact-tree
+recipe took 872,973 ms, with 216 browser passes and one configured skip.
+Commit and receipt-verified push took 881.72 s together. Full logs and
+partial failures remain in build/typed-repair/aggregate-result-dd9a.
+
+The Graph recorder previously built its checked control graph only for
+functions with returns both inside and outside loops. The imported compiler
+UTF-8 validator returns from inside one loop on every exit. The edit to
+file byte 45 reached a new nested return guard whose caller continuation
+the lexical path could not identify. The revised walk finds competing function exits and at least one return
+inside a loop. A void fallthrough counts as an exit. The existing control
+graph supplies the joins for those functions. A sole return site keeps its
+iteration-specific producer.
+The checked program owns the static sites. The retained interpreter
+invocation owns the active guard, result producer and revision.
+
+The regression requires a successful NUL edit on both the entry source
+preflight and the imported validator. For each it cancels a successful
+candidate and checks that the previous result and row count survive. It
+then retries, accepts, undoes and repeats an identical input with zero
+guest dispatches. This replaces the former allowance for an unsupported
+branch. The independent output-storage denial and cancellation tests still
+run. The new assertion failed against the old interpreter on the imported
+validator, and both validators passed with the new interpreter. Native
+LLVM and Wasm compilation of guest programs use a different control pass.
+
+The first full qualification (tree 773b89f51) admitted every loop return to
+the control graph. The temporal-opcode test caught an incorrect producer
+when shortening a loop with a single return site. Its output bytes were
+correct. The history still credited the original iteration. The run was
+stopped and drained after the native lane failed. Partial timings are in
+qualification-9aa4-graph-checkpoints.log. With competing exits required,
+the existing temporal-opcodes and graph-temporal suites and both strict
+compiler scans passed on the same interpreter object. The check for the
+specific iteration's producer remains in the suite.
+
+Five alternating before/after Linux x86-64 trials used a single physical
+core, the same checked source and the same scanner and linker objects.
+Every accepted result was compared to native tower_utf8_validate. The
+median recording times (wall / process CPU) were 1.107 / 1.103 ms before
+and 1.106 / 1.103 ms after. Across 128 identical inputs the medians were
+0.114 / 0.113 and 0.103 / 0.102 ms with zero guest dispatches. Across
+128 valid one-byte substitutions they were 0.407 / 0.406 and
+0.372 / 0.371 ms with 1,536 guest dispatches and 1,792 recorder
+inspections in both versions. The old code refused the first NUL. The
+new code accepted all 128 alternating NUL edits and undos in 30.534 /
+30.518 ms, with 28,800 guest dispatches and 790,720 recorder inspections.
+Initial retained index capacity grew from 870,700 to 872,748 bytes and
+was 892,396 after the NUL cycles. Maximum process RSS over the five trials
+was 90,420 KiB before and 90,328 KiB after. The fixture runs serially.
+These costs cover the checked scanner and its value oracle, not a full
+compiler build. The source, strict negative control, frozen inputs and
+samples are in graph-loop-exit-probe beside the qualification logs.
+
+Jenkins 562 qualified compiled-return revision 9aa4d2286 in 987,809 ms
+after 2 ms in the queue. Publication 49042764464 succeeded. The live
+receipt and the receipt in archived Pages artifact 16645324028 agree on
+revision 9aa4d2286 and source archive SHA-256
+e90b584a1b6de7d707b6ac367f86e280a62d71f9d98d621dfdc15cd9c10aa4a7.
+
+The exact-tree Graph run on 9aa4d2286 passed both temporal-opcode suites,
+including the producer-identity check and both compiler validators. Main
+then advanced to af95ed398 with a new bootstrap. Stopped the obsolete
+qualification and drained its workers. Its partial times are in
+qualification-9aa4-graph-exits-checkpoints.log. The next qualification
+uses the new bootstrap and current target.
+
+Cold tree 4580b5101 on the new bootstrap passed the Graph producer
+regression, both compiler scans, the native and sanitizer lanes and both
+compiled opcode matrices (76 s x86-64, 66 s Wasm). It reached 180 passing
+browser cases before the local 15-minute cutoff. The two first-edit compiler
+controls and the shader emitter remained the longest browser cases. Partial
+stage and test times are in qualification-af95-graph-checkpoints.log. The
+retry uses the hook's input comparison to reuse verified build inputs. It
+repeats the entire recipe, including all browser tests and packaging.
+
+The warm run of tree eb5497648 reached the browser stage before main advanced
+to 03531da93. The replacement bootstrap and syntax-value implementation are
+part of the new base. The interrupted run's stage and test times are in
+qualification-af95-graph-warm-checkpoints.log.

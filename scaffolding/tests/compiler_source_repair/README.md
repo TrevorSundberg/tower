@@ -74,13 +74,12 @@ cmake --build "$native" --target tower-compiler-source-scans
 ctest --test-dir "$native" -R '^tower-compiler-source-opcodes$' --no-tests=error --output-on-failure
 ```
 
-It asserts convergence on each file, then inserts a NUL in place of the edited
-byte. The resulting branch flip currently fails with a control-path diagnostic.
-With CTest's `-V` option, `refused_guard` identifies the attempted one-based
-occurrence. Its receipt gives the consumed producer, proposed guard value
-and edited file offset. A surviving guard also reports its previous value.
-A first-visit guard reports its controlling parent. The probe reads the
-candidate before cancellation. The same test exercises a first-visit
+The test edits an operand in each file, checks convergence, and then replaces
+the edited byte with NUL. The source preflight returns the byte offset. The
+imported UTF-8 validator returns zero. Each candidate is cancelled once before
+the same edit is retried and accepted. Undo restores the original result.
+With CTest's `-V` option each successful early return prints
+`branch_outcome=accepted`. The same test exercises a first-visit
 dispatch beyond the displayed row range and a surviving load whose byte
 subscription changes, with both fixed and resized write operand slices.
 Cancelling must preserve the prior accepted history and permit a zero-dispatch

@@ -14,14 +14,15 @@ export fn checked_flow_close(index: CheckedFlowIndex*): void {
     work_vector_dispose(&index.functions);
 }
 
-// A return inside a loop can bypass subsequent iterations and the
-// function's fallthrough, including the implicit exit of a void function.
-struct CheckedFlowExits { loop_return: bool; outside_return: bool; }
+// The loop recorder binds a sole return to the specific iteration that
+// reaches it. Competing exits need the function's checked control joins.
+struct CheckedFlowExits { returns: usize; loop_return: bool; }
 fn checked_flow_exits(node: void*, in_loop: bool, exits: CheckedFlowExits*): void {
-    if node == null || (exits.loop_return && exits.outside_return) { return; }
+    if node == null || (exits.loop_return && exits.returns > 1) { return; }
     var n = sem_get(node);
     if n.kind == KReturn {
-        if in_loop { exits.loop_return = true; } else { exits.outside_return = true; }
+        exits.returns++;
+        if in_loop { exits.loop_return = true; }
     }
     if n.kind == KBlock { foreach (var child in &n.items) { checked_flow_exits(child,in_loop,exits); } }
     if n.kind == KLoop || n.kind == KIf { checked_flow_exits(n.body,in_loop || n.kind == KLoop,exits); }
@@ -67,9 +68,10 @@ export fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize {
     var plan: CheckedFunctionFlow = {function:node,..default};
     var function = sem_get(node);
     var body = function.body;
-    var exits: CheckedFlowExits = {outside_return:function.type.scalar == SVoid && function.type.pointers == 0,..default};
+    var exits: CheckedFlowExits = default;
+    if function.type.scalar == SVoid && function.type.pointers == 0 { exits.returns = 1; }
     checked_flow_exits(body,false,&exits);
-    if exits.loop_return && exits.outside_return {
+    if exits.loop_return && exits.returns > 1 {
         var builder: CheckedFlowBuilder = {function:&plan,budget:h.budget,..default};
         plan.entry = checked_flow_block(&builder,body,0,0,0);
         var graph: ControlJoinGraph = default; defer control_join_close(&graph);
