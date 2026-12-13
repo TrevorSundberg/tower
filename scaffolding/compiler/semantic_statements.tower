@@ -399,7 +399,8 @@ fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*
     }
     // A declaration's cleanup clause is the defer statement that follows it.
     var cleanup = sem_is(at, "CoreDeclare") ? sem_member(at, "cleanup") : null;
-    if cleanup != null && sem_ok(c) { sem_defer_register(c, cleanup, cursor.depth + 1); }
+    // Body work registers a prepared cleanup itself, before this step.
+    if cleanup != null && sem_get(cleanup) == null && sem_ok(c) { sem_defer_register(c, cleanup, cursor.depth + 1); }
 }
 
 fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {

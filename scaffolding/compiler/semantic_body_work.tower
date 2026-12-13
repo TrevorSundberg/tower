@@ -279,9 +279,14 @@ struct SemanticBodyWork {
     declaration: SemanticDeclaration*;
     bound_declaration: void*;
     initialization: SemanticDeclaration*;
+    // The expression query of a declaration's cleanup clause, which prepares
+    // its calls, such as a generic disposer, before a worker registers it.
+    cleanup: SemanticDeclaration*;
     expression_header: void*;
     expression_statement: void*;
     prepared_value: void*;
+    // The checked expression of the prepared declaration's cleanup clause.
+    prepared_cleanup: void*;
     prepared_header: void*;
     prepared_statement: void*;
     deferred_statement: void*;
@@ -437,11 +442,20 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
     return true;
 }
 
-// A declaration with a cleanup clause registers that defer, which can
-// specialize a generic disposer. The coordinator checks it whole, like any
-// other statement it has not prepared, instead of admitting a declaration.
+// The expression of a declaration's cleanup clause, when it is one statement.
+fn sem_body_cleanup_value(node: void*): void* {
+    var cleanup = sem_member(node, "cleanup");
+    if cleanup == null { return null; }
+    var body = sem_member(cleanup, "body");
+    return sem_is(body, "TowerExpressionStatement") ? sem_member(body, "value") : null;
+}
+
+// A declaration is admitted with its cleanup clause's expression, whose
+// query prepares calls such as a generic disposer. A block cleanup can hold
+// several statements, so the coordinator checks that declaration whole, like
+// any other statement it has not prepared.
 fn sem_body_declaration(c: SemanticContext*, node: void*): bool {
-    return sem_is(node, "CoreDeclare") && sem_member(node, "cleanup") == null;
+    return sem_is(node, "CoreDeclare") && (sem_member(node, "cleanup") == null || sem_body_cleanup_value(node) != null);
 }
 
 fn sem_body_boundary(c: SemanticContext*, result: SemanticBodyWork*, subject: void*, header: bool): void {
@@ -898,6 +912,19 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
                 if value != null { sem_get(statement).value = value; }
                 sem_require(sem_member(statement, "value") == null || sem_get(statement).value != null);
                 sem_declaration_finish(c, statement);
+                // Register the cleanup with its prepared expression, as a
+                // deferred statement would be; the block step then skips it.
+                if result.prepared_cleanup != null && sem_ok(c) {
+                    var cleanup = sem_member(statement, "cleanup");
+                    var state: SemanticDeferCursor;
+                    if sem_defer_begin(c, cleanup, cursor.depth + 1, &state) {
+                        var body = sem_member(cleanup, "body");
+                        var cleanup_flow = sem_expression_statement(c, body, result.prepared_cleanup);
+                        cleanup_flow = sem_statement_complete(c, body, cleanup_flow);
+                        sem_defer_finish(c, cleanup, &state, cleanup_flow);
+                    }
+                    result.prepared_cleanup = null;
+                }
             } else {
                 flow = sem_is(statement, "CoreReturn") ? sem_return_statement(c, statement, value)
                     : sem_is(statement, "TowerExpressionStatement") ? sem_expression_statement(c, statement, value)
@@ -1230,6 +1257,7 @@ fn sem_body_preparation_failed(c: SemanticContext*, result: SemanticBodyWork*): 
     result.done = true;
     result.preparation = 0;
     result.initialization = null;
+    result.cleanup = null;
     result.expression_header = null;
     result.expression_statement = null;
     result.iteration_plan = default;
@@ -1588,22 +1616,37 @@ fn sem_body_initializers_start(c: SemanticContext*, batch: SemanticBodyWork**, c
         var node = declaration.subject;
         var value = sem_get(node);
         var source = sem_member(node, "value");
-        if source == null || value.value != null { continue; }
-        sem_require(declaration.storage_ready);
-        result.initialization = sem_expression_add_result(c, source, &value.type, &declaration.lexical, SemanticExpressionMode.Initializer);
-        if result.initialization == null { return; }
-        if !sem_work_query(c, result.subject, work_depend(&c.queries, result.initialization.query, declaration.query)) { return; }
-        initializers++;
+        var waits = false;
+        if source != null && value.value == null {
+            sem_require(declaration.storage_ready);
+            result.initialization = sem_expression_add_result(c, source, &value.type, &declaration.lexical, SemanticExpressionMode.Initializer);
+            if result.initialization == null { return; }
+            if !sem_work_query(c, result.subject, work_depend(&c.queries, result.initialization.query, declaration.query)) { return; }
+            waits = true;
+        }
+        var cleanup = sem_body_cleanup_value(node);
+        if cleanup != null && result.cleanup == null {
+            // The cleanup reads the declared name, so it follows its type and,
+            // when there is one, its initializer.
+            result.cleanup = sem_expression_add_result(c, cleanup, null, &declaration.lexical, SemanticExpressionMode.Discard);
+            if result.cleanup == null { return; }
+            if !sem_work_query(c, result.subject, work_depend(&c.queries, result.cleanup.query, declaration.query)) { return; }
+            if result.initialization != null
+                && !sem_work_query(c, result.subject, work_depend(&c.queries, result.cleanup.query, result.initialization.query)) { return; }
+            waits = true;
+        }
+        if waits { initializers++; }
     }
     if initializers != 0 {
         sem_declaration_discover(c);
         if !sem_ok(c) { return; }
         for(var i: usize = 0; i < count && i <= failed; i++) {
             var result = batch[i];
-            if result.initialization == null { continue; }
+            var last = result.cleanup ?? result.initialization;
+            if last == null { continue; }
             var ticket: WorkTicket;
             if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
-            if !sem_work_query(c, result.subject, work_suspend(&c.queries, &ticket, result.initialization.query)) { return; }
+            if !sem_work_query(c, result.subject, work_suspend(&c.queries, &ticket, last.query)) { return; }
         }
     }
 }
@@ -1625,6 +1668,10 @@ fn sem_body_declarations_publish(c: SemanticContext*, batch: SemanticBodyWork**,
         if sem_ok(c) && declaration != null && result.initialization != null {
             producer = result.initialization;
             sem_declaration_report(c, producer.subject);
+        }
+        if sem_ok(c) && result.cleanup != null {
+            sem_declaration_report(c, result.cleanup.subject);
+            if !sem_ok(c) { producer = result.cleanup; }
         }
         if sem_ok(c) { if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; } }
         else {
@@ -1703,8 +1750,10 @@ fn sem_body_declarations_publish(c: SemanticContext*, batch: SemanticBodyWork**,
             result.done = true;
         }
         if !result.for_tail || !ok { result.preparation = 0; }
+        result.prepared_cleanup = result.cleanup != null ? result.cleanup.value : null;
         result.declaration = null;
         result.initialization = null;
+        result.cleanup = null;
         result.expression_header = null;
         result.expression_statement = null;
         if result.prepared_header == null { result.iteration_plan = default; }
@@ -1823,6 +1872,7 @@ fn sem_body_clear(result: SemanticBodyWork*): void {
     result.declaration = null;
     result.bound_declaration = null;
     result.initialization = null;
+    result.cleanup = null;
     result.expression_header = null;
     result.expression_statement = null;
     result.prepared_value = null;

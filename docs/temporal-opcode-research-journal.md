@@ -221804,3 +221804,43 @@ Along the way, two separate rules that each made the `foreach` borrow
 optional conflicted (reduce/reduce on the empty borrow), whichever order
 they took. The reference also corrected its range `for` paragraph:
 floating bounds work and step by one.
+
+### Cleanup clauses prepared on body workers
+
+Implemented on 2026-12-13, as a prerequisite for adoption (plan step 6).
+Adopting cleanup clauses and method calls in semantic_declarations.tower
+and semantic_body_work.tower (3 `vector_init`/`defer vector_dispose`
+triples and 38 and 33 method calls) stopped the semantics unit compiling
+with the published pin: "Declaration type is waiting for an unfinished
+compiler query", instantiated by `vector_dispose(&c.flow_dependencies)`.
+Body work checked a declaration with a cleanup clause synchronously on the
+coordinator (the Fallback route), so specializing `vector_dispose` there
+failed while another query was preparing the same instance. Method calls
+had shown this failure mode before.
+
+Change, in semantic_body_work.tower:
+
+- A declaration whose cleanup is one expression statement is admitted like
+  any declaration.
+- `sem_body_initializers_start` adds an expression query for the cleanup's
+  expression in Discard mode (`result.cleanup`). It depends on the
+  declaration's query, and on its initializer's query when there is one.
+  The preparation suspends on it, so its calls, such as a generic disposer,
+  are prepared before the worker resumes.
+- Publication reports its failures and keeps its checked value in
+  `prepared_cleanup`.
+- The worker registers the cleanup right after `sem_declaration_finish`
+  with that value, as a prepared deferred statement is registered.
+  `sem_block_accept` then skips a cleanup it finds registered.
+- A block cleanup can hold several statements, so it keeps the
+  coordinator route.
+
+A first version let the worker register the cleanup by checking its
+expression again. That checked the same syntax twice and the interpreter
+crashed (`compiler_node_get` from `ix_step`).
+
+Evidence: declaration_cleanup and method_calls match their expected output
+at 1 and 12 jobs. With this compiler, the semantics unit compiles from the
+adopted sources, and its Foundation, with generated names normalized and
+lines sorted, differs from the unadopted sources only by the six
+`vector_init` calls becoming zero fills and two empty blocks.
