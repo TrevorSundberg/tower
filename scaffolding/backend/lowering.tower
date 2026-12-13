@@ -60,15 +60,11 @@ fn backend_float_value(b: Backend*, value: void*, type: FoundationType*): void* 
     return value;
 }
 
-fn backend_float_helper(b: Backend*, name: u8*, count: u32, binary: bool): void* {
+fn backend_float_call(b: Backend*, name: u8*, args: void**): void* {
+    var helper = scalar_strict_helper(name);
     var function = LLVMGetNamedFunction(b.module, name);
-    if function != null { return function; }
-    var types: void*[4];
-    types[0] = b.i64;
-    types[1] = binary ? b.i64 : b.i32;
-    types[2] = b.i32;
-    types[3] = b.i32;
-    return backend_runtime(b, name, b.i64, &types[0], count, null);
+    if function == null { function = LLVMAddFunction(b.module, name, scalar_strict_type(b,helper)); }
+    return backend_call_values(b, function, args, helper.arguments);
 }
 
 fn backend_native_float_cast(b: Backend*, from: FoundationType*, to: FoundationType*, value: void*): void* {
@@ -135,18 +131,15 @@ fn backend_float_conversion(b: Backend*, n: FoundationNode*, from: FoundationTyp
     args[1] = LLVMConstInt(b.i32, convert(u64, semantic_width(from)), 0);
     args[2] = LLVMConstInt(b.i32, convert(u64, semantic_width(&n.type)), 0);
     var name = "tower_strict_float_convert";
-    var count: u32 = 3;
     if !semantic_float(from) {
         name = "tower_strict_float_from_integer";
-        count = 4;
         args[3] = args[2];
         args[2] = LLVMConstInt(b.i32, convert(u64, semantic_signed(from)), 0);
     } else { if !semantic_float(&n.type) {
         name = "tower_strict_float_to_integer";
-        count = 4;
         args[3] = LLVMConstInt(b.i32, convert(u64, semantic_signed(&n.type)), 0);
     } }
-    raw = backend_call_values(b, backend_float_helper(b, name, count, false), &args[0], count);
+    raw = backend_float_call(b, name, &args[0]);
     return backend_float_value(b, raw, &n.type);
 }
 
@@ -649,7 +642,7 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
         args[1] = backend_float_bits(b, right, from);
         args[2] = LLVMConstInt(b.i32, convert(u64, n.op), 0);
         args[3] = LLVMConstInt(b.i32, convert(u64, semantic_width(from)), 0);
-        var result = backend_call_values(b, backend_float_helper(b, "tower_strict_float_binary", 4, true), &args[0], 4);
+        var result = backend_float_call(b, "tower_strict_float_binary", &args[0]);
         return backend_float_value(b, result, &n.type);
     }
     var pointer = from.pointers != 0;
@@ -991,9 +984,7 @@ fn backend_statement(b: Backend*, entity: void*): void {
 }
 
 fn backend_reserved(name: u8*): bool {
-    if backend_equal(name, "tower_strict_float_binary") || backend_equal(name, "tower_strict_float_convert") ||
-        backend_equal(name, "tower_strict_float_from_integer") || backend_equal(name, "tower_strict_float_to_integer") ||
-        backend_equal(name, "tower_strict_float_print") { return true; }
+    if scalar_strict_helper(name).values != 0 || backend_equal(name, "tower_strict_float_print") { return true; }
     var found = backend_equal(name, "tower_main");
     if found {
         return true;

@@ -250,7 +250,8 @@ fn check_typed_blocks(): void {
     var size = sizeof(decltype(words));
     require(native_record(&s,tower_native_record_v1,input,size),s.problem ?? "Cannot record typed fields");
     check_stream_values(&s,input,size);
-    require(s.effects.length == 3 && oracle_stdout.length == 4 && oracle_stderr.length == 12,"Invalid typed fixture outputs");
+    require(s.effects.length == 4 && oracle_stdout.length == sizeof(f32)+1 && oracle_stderr.length == 12
+        && oracle_stdout.data[sizeof(f32)] == 7,"Invalid typed fixture outputs");
     var entry: void* = null;
     var first_site: usize = 0;
     var distinct_sites = false;
@@ -264,6 +265,7 @@ fn check_typed_blocks(): void {
     var x_write = s.effects.data[0].occurrence;
     var y_write = s.effects.data[1].occurrence;
     var tag_write = s.effects.data[2].occurrence;
+    var bucket_write = s.effects.data[3].occurrence;
     var images: u32[8] = {2147483648,2143294004,2143294004,1069547520,1069547520,0,0,1069547520};
     var wanted: u32[8] = {2147483648,2143289344,2143289344,1077936128,1077936128,0,0,1077936128};
     var add: usize = 0;
@@ -288,7 +290,7 @@ fn check_typed_blocks(): void {
             if id == add { adds++; }
             if id == square { squares++; }
             x ||= id == x_write; y ||= id == y_write;
-            require(id != tag_write,"Editing a sibling field dispatched the tag write");
+            require(id != tag_write && id != bucket_write,"Editing a sibling field dispatched a tag-dependent write");
         }
         if i == 4 {
             require(square != 0,"Missing integer chain");
@@ -318,16 +320,33 @@ fn check_typed_blocks(): void {
         require(memcmp(oracle_stdout.data,bits(u8*,&wanted[i]),4) == 0
             && memcmp(oracle_stderr.data,bits(u8*,&integer),4) == 0,"Wrong signed zero, NaN, multiply or wrapping add");
     }
-    words[3] = 73;
-    require(native_prepare_next(&s,&c,input,size),c.problem ?? "Cannot change the returned struct tag");
-    var tag = false;
-    foreach (var id in &c.repair.dispatched) {
-        require(id != x_write && id != y_write,"Changing the returned tag dispatched a sibling write");
-        tag ||= id == tag_write;
+    // Truncation changes the first bucket, then maps 18.25 and 18.5 to 18.
+    var tags: u32[3] = {73,74,31};
+    for (var i: usize = 0; i < countof(tags); i++) {
+        var changed = words[3]/4 != tags[i]/4;
+        words[3] = tags[i];
+        require(native_prepare_next(&s,&c,input,size),c.problem ?? "Cannot change the returned struct tag");
+        var tag = false; var bucket = false;
+        foreach (var id in &c.repair.dispatched) {
+            require(id != x_write && id != y_write,"Changing the returned tag dispatched a sibling write");
+            tag ||= id == tag_write;
+            bucket ||= id == bucket_write;
+        }
+        require(tag && bucket == changed,"Wrong dispatch through strict numeric conversion");
+        var marks: usize = 0;
+        foreach (var &range in &c.ranges) {
+            if range.stream == 2 { continue; }
+            require(range.stream == 1 && range.occurrence == bucket_write
+                && range.new_start == sizeof(f32) && range.old_start == sizeof(f32)
+                && range.new_length == 1 && range.old_length == 1,"Wrong converted byte mark");
+            marks++;
+        }
+        require(marks == convert(usize,changed),"Wrong converted byte range count");
+        require(native_accept(&s,&c),"Cannot accept converted byte");
+        check_stream_values(&s,input,size);
+        require(oracle_stdout.data[sizeof(f32)] == convert(u8,tags[i]/4),"Incorrect converted byte");
+        require(memcmp(oracle_stderr.data+sizeof(u32),bits(u8*,&words[2]),sizeof(u64)) == 0,"Lost high bytes of the returned struct");
     }
-    require(tag && native_accept(&s,&c),"Expected a changed tag write");
-    check_stream_values(&s,input,size);
-    require(memcmp(oracle_stderr.data+sizeof(u32),bits(u8*,&words[2]),sizeof(u64)) == 0,"Lost high bytes of the returned struct");
     puts("Returned struct fields shared one repair entry and matched fresh float, integer and tag bytes");
 }
 

@@ -3,6 +3,7 @@ import {expect, test} from './failure-diagnostics.mjs';
 import {downloadedProject} from './project-helpers.mjs';
 
 const rot13 = (await readFile(new URL('./whole-program-rot13.tower', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
+const numeric = (await readFile(new URL('../../../scaffolding/tests/whole_program_numeric_fixture.tower', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 const cumulative = `import tower;
 import library.platform;
 
@@ -72,7 +73,7 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     await page.keyboard.insertText(source);
     expect(await sourceText()).toBe(source);
   }
-  async function run(stdin, stdout, temporal = true) {
+  async function run(stdin, stdout, temporal = true, reads = Buffer.byteLength(stdin) + 1) {
     const source = await sourceText();
     await input.fill(stdin);
     const start = await page.evaluate(() => window.executionReplies.length);
@@ -120,7 +121,7 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     expect(graph.wholeProgramTemporal).toBe(true);
     expect(graph.streamKey).toEqual(expect.any(String));
     expect(graph.stream).toMatchObject({mode, revision:graph.id, bytes:Buffer.byteLength(stdout),
-      displayBytes:Buffer.byteLength(stdout), reads:Buffer.byteLength(stdin) + 1, writes:stdout.length});
+      displayBytes:Buffer.byteLength(stdout), reads, writes:stdout.length});
     const displayed = await output.getAttribute('data-stream');
     expect(JSON.parse(displayed)).toEqual(graph.stream);
     return graph;
@@ -192,7 +193,7 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
       return;
     }
     expect(trace.rows.length).toBeGreaterThan(0);
-    const read = Buffer.byteLength(source.slice(0, source.indexOf('platform_read(0, &byte, 1)')));
+    const read = Buffer.byteLength(source.slice(0, source.indexOf('platform_read(0,')));
     await expect.poll(() => editor.locator('.tw-executed').evaluateAll((marks, at) =>
       marks.some(mark => Number(mark.dataset.traceStart) <= at && at < Number(mark.dataset.traceEnd)), read))
       .toBe(trace.rows.some(row => row.span?.file === 'main.tower' && row.span.start <= read && read < row.span.end));
@@ -280,6 +281,13 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     expect(next.streamKey).not.toBe(graph.streamKey);
     fresh(next);
     await repair(next, await run('225', '350'), revised, '350', [[2,3]]);
+
+    await paste(numeric);
+    graph = await run('PE', 'E', true, 1);
+    fresh(graph);
+    next = await run('QE', 'E', true, 1);
+    await repair(graph, next, numeric, 'E', []);
+    await repair(next, await run('LE', 'D', true, 1), numeric, 'D', [[0,1]]);
   } finally {
     await info.attach('whole-program-worker-replies.json',
       {body:JSON.stringify(evidence, null, 2), contentType:'application/json'});

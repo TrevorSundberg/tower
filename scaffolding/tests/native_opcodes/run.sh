@@ -25,6 +25,7 @@ if [[ $# -lt 4 ]]; then
 fi
 "$tc" "$f/check.tower" "${flags[@]}" --optimized-ir "$work/check.ll" -o "$work/check.o"
 exports=tower_allocate,tower_reallocate,tower_deallocate,platform_write,tower_trap
+exports+=,tower_strict_float_binary,tower_strict_float_convert,tower_strict_float_from_integer,tower_strict_float_to_integer
 if [[ $suffix = wasm32 ]]; then exports+=,malloc,realloc,free; fi
 opt -passes='internalize,globaldce,default<O2>' "-internalize-public-api-list=$exports" "$runtime" -o "$work/runtime.bc"
 llc -filetype=obj -relocation-model=pic "$work/runtime.bc" -o "$work/runtime.o"

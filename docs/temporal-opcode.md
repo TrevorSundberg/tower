@@ -13,6 +13,14 @@ the original LLVM type. A wrapping `u32` add stores 32 bits. An `f32`
 multiply uses the compiled floating-point operation. These blocks share one
 entry address on native and Wasm targets.
 
+Some targets lower strict arithmetic and conversions to calls. The repair
+block clones the checked call and binds its one or two data operands.
+The operation, widths and signedness stay constant. The raw bits cross
+the existing numeric runtime ABI in 64-bit words. This representation
+does not determine the type of the guest expression. Ordered effects
+such as printing need separate write records. In Graph, only the address
+operand of a load needs a pointer-width conversion when recording a value.
+
 The recorder currently retains scalar results in word-sized slots. It can
 repair independently observed scalar fields of a struct. Supporting a
 larger aggregate as one result requires storage sized and aligned to its

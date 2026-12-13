@@ -57,8 +57,11 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
         im_fail(m, "Unsupported temporal value operation", n.start); return;
     }
     if h.failed { return; }
-    var address = a == 0 ? 0 : convert(usize, h.rows.data[a-1].value);
-    var id = opcode_row(h, kind, node, value, kind == TemporalOpcode.Load ? address : 0);
+    // Only a load consumes an address here. Other operands (including f64
+    // bits and wide integers) can exceed the recorder host's pointer width.
+    var address: usize = 0;
+    if kind == TemporalOpcode.Load && a != 0 { address = convert(usize,h.rows.data[a-1].value); }
+    var id = opcode_row(h, kind, node, value, address);
     if !h.failed && n.kind == KString { opcode_literal_use(h,id); }
     if a != 0 { opcode_arg(h, id, a); }
     if b != 0 { opcode_arg(h, id, b); }

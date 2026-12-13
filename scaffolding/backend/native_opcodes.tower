@@ -403,12 +403,23 @@ fn native_memory_intrinsic(t: NativeLowering*, inst: void*): NativeOpcode {
     return NativeOpcode.Scalar;
 }
 
-// Count only data operands. Cloning a constrained call retains its rounding,
-// exception and comparison metadata; those operands have no occurrence.
-fn native_float_arity(callee: void*): u32 {
-    if LLVMIsAFunction(callee) == null || LLVMGetIntrinsicID(callee) == 0 { return 0; }
+// Cloning the original call keeps the strict runtime controls or the LLVM
+// rounding, exception and comparison metadata. Only values need bindings.
+fn native_float_arity(b: Backend*, inst: void*): u32 {
+    var callee = LLVMGetCalledValue(inst);
+    if LLVMIsAFunction(callee) == null { return 0; }
     var length: usize = 0;
     var name = LLVMGetValueName2(callee,&length);
+    if LLVMGetIntrinsicID(callee) == 0 {
+        var helper = scalar_strict_helper(name);
+        if helper.values == 0 || LLVMIsDeclaration(callee) == 0 || LLVMGetFunctionCallConv(callee) != 0 { return 0; }
+        var type = scalar_strict_type(b,helper);
+        if LLVMGlobalGetValueType(callee) != type || LLVMGetCalledFunctionType(inst) != type { return 0; }
+        for (var i = helper.values; i < helper.arguments; i++) {
+            if LLVMIsAConstantInt(LLVMGetOperand(inst,i)) == null { return 0; }
+        }
+        return helper.values;
+    }
     var prefix = "llvm.experimental.constrained.";
     if !backend_prefix(name,prefix) { return 0; }
     name += strlen(prefix);
@@ -419,14 +430,14 @@ fn native_float_arity(callee: void*): u32 {
     return 0;
 }
 
-fn native_scalar_operands(inst: void*, op: u32): u32 {
+fn native_scalar_operands(b: Backend*, inst: void*, op: u32): u32 {
     if op != TemporalCall { return convert(u32,LLVMGetNumOperands(inst)); }
-    var numeric = native_float_arity(LLVMGetCalledValue(inst));
+    var numeric = native_float_arity(b,inst);
     return numeric != 0 ? numeric : LLVMGetNumArgOperands(inst);
 }
 
 fn native_scalar_opcode(b: Backend*, inst: void*, op: u32): bool {
-    if op == TemporalCall { return native_integer_intrinsic(LLVMGetCalledValue(inst)) || native_float_arity(LLVMGetCalledValue(inst)) != 0; }
+    if op == TemporalCall { return native_integer_intrinsic(LLVMGetCalledValue(inst)) || native_float_arity(b,inst) != 0; }
     return (op >= TemporalAdd && op <= TemporalXor) || op == TemporalGEP || (op >= TemporalTrunc && op <= 38)
         || (op >= 41 && op <= 43) || op == TemporalFNeg || op == NativeLLVMFreeze
         || (op == NativeLLVMIntToPtr && LLVMTypeOf(inst) == b.pointer_type)
@@ -447,8 +458,8 @@ fn native_single_consumer(producer: void*): void* {
 
 // A shared input can put a sibling ahead of the consumer. Avoid adding
 // a long edge for that case. The scheduler still decides actual readiness.
-fn native_has_competing_user(producer: void*, op: u32): bool {
-    var count = native_scalar_operands(producer,op);
+fn native_has_competing_user(b: Backend*, producer: void*, op: u32): bool {
+    var count = native_scalar_operands(b,producer,op);
     for (var i: u32 = 0; i < count; i++) {
         var input = LLVMGetOperand(producer,i);
         if LLVMIsAInstruction(input) != null && native_single_consumer(input) != producer { return true; }
@@ -474,7 +485,7 @@ fn native_plan_repair_links(t: NativeLowering*, instructions: vector(void*)*): b
         if site == null { continue; }
         var destination = convert(usize,LLVMConstIntGetZExtValue(site));
         if destination <= i+1 || destination > limit || LLVMGetInstructionOpcode(consumer) == TemporalSelect { continue; }
-        if destination > i+2 && native_has_competing_user(producer,op) { continue; }
+        if destination > i+2 && native_has_competing_user(t.b,producer,op) { continue; }
         if t.links.length == 0 {
             if !vector_reserve(&t.links,instructions.length) { return false; }
             t.links.length = instructions.length;
@@ -689,7 +700,7 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
         }
         if kind == NativeOpcode.Scalar {
             if !native_scalar_opcode(b,inst,op) { return native_refuse(b,inst); }
-            count = native_scalar_operands(inst,op);
+            count = native_scalar_operands(b,inst,op);
         }
         var param_types: void*[3] = {b.i32, b.pointer_type, b.size_type};
         var result_type = b.i64;
@@ -916,7 +927,7 @@ fn native_arm_body(t: NativeLowering*, arm: void*): bool {
             if op == TemporalSelect {
                 if LLVMIsAInstruction(LLVMGetOperand(inst,0)) == null { return false; }
             } else { if !native_scalar_opcode(b,inst,op) { return false; } }
-            var count = native_scalar_operands(inst,op);
+            var count = native_scalar_operands(t.b,inst,op);
             if count > NativeOpcodeOperands { return false; }
         }
         var type = op == TemporalStore ? LLVMTypeOf(LLVMGetOperand(inst,0)) : LLVMTypeOf(inst);
@@ -1027,7 +1038,7 @@ fn native_defer_arm(t: NativeLowering*, instructions: vector(void*)*, arm: Nativ
                 if LLVMIsAInstruction(value) == null { args[5] = native_word(b,value); }
             }
         } else { if op != TemporalBranch {
-            var count = native_scalar_operands(inst,op);
+            var count = native_scalar_operands(b,inst,op);
             var type = LLVMTypeOf(inst);
             var width = convert(u64,native_value_width(b,type));
             args[2] = LLVMConstInt(b.i64,convert(u64,NativeOpcode.DeferredScalar),0);

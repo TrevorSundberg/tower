@@ -223839,3 +223839,99 @@ There is no demonstrated general latency gain. Do not infer whole-loop
 fusion, compiler self-application or a checkpoint comparison from this
 test. The next performance question is whether a proven change through
 a chain can safely remove a scheduler call while retaining every receipt.
+
+## Strict numeric repair and wide Graph operands
+
+Two new blank-project programs exposed independent failures on
+`521f5c4a72cc28b7554446d8e97c52c3c7c45d0c`. That revision shipped through
+Jenkins 610 (1 ms queue, 996.36 s build, 217 Playwright passes and one
+configured skip). The live receipt matched the site archive SHA-256
+`286ff3639dab40f3d8959cbe9042ffbaad1421800b34f6bced27d91b50a403d5`.
+Its first local attempt timed out during browser checks. A full rerun
+with warm compiler intermediates took 830 s including the push.
+The 305 live submissions on that version matched local execution,
+source and output records across three panes. Four first-load requests
+timed out awaiting an idle execution panel after 55 submissions.
+Retaining those logs and running the unfinished cases with two browsers
+completed the matrix under the same live receipt. All 54 identical
+edits executed zero guest opcodes with no new source or output marks.
+
+### Findings and changes
+
+* Converting a byte to a float, updating a struct and converting an output
+  back to a byte failed during LLVM instrumentation. Optimized and debug
+  browser builds rejected `tower_strict_float_from_integer`. With the CLI
+  and deterministic semantics both targets also rejected the reverse
+  conversion. Ordinary lowering and temporal lowering now share the
+  signatures of four reserved pure runtime calls. Check the direct
+  declaration, calling convention, function types and constant control
+  operands. Clone the original call in the generated typed repair block
+  and rebind only its data operands. The existing runtime ABI takes raw
+  bits in words. Printing is an ordered effect and remains outside this
+  set. The test linker retains these four symbols during internalization.
+* Adding a signed fractional offset to a byte trapped in Graph on the threaded
+  browser worker, including on the first nonempty input. Fast and the
+  repaired LLVM path returned the expected byte. Removing the explicit
+  f64 conversion still left a wide constant. Changing signedness also
+  failed. A local worker exposing the Wasm stack and a matching module
+  with symbols located the trap at offset `0x6a426` in `ix_step`, after
+  loading the operand word and checking that it fit the host pointer.
+  `im_record_value` narrowed the first operand even when the operation
+  ignored the address. Now only a load converts its address. A 64-bit
+  recorder with either 4-byte or 8-byte guest pointers passed before
+  the fix, so the regression runs on the browser recorder itself.
+* In the existing typed fixture, the high tag word changes through
+  31, 73, 74, 31. A conversion through f32 and f64 produces bytes
+  7, 18, 18, 7. Check every revision against both fresh streams. The
+  changed byte belongs to stdout offset 4. At 73 to 74 the tag write
+  dispatches on stderr and the converted stdout write stays reusable.
+  Sibling edits leave both writes reusable. The x64 and wasm32
+  `scaffolding/tests/native_opcodes/run.sh` matrices passed all 17
+  fixtures per target including optimized and debug bulk hash with LF.
+* The browser regression shares setup with the existing stdin test.
+  Against the old package it caught the trap. An initial assertion
+  expected one read per byte plus EOF. The new fixture makes one bulk
+  read, now asserted separately. On a private local site with rebuilt
+  LLVM and threaded reactors the focused desktop Playwright check passed
+  in 19.6 s with both backend and thread requirements enabled. No existing
+  test was dropped. The temporary native pointer-width probe is retained
+  as a patch in the experiment directory.
+* The same private site passed the two sequences in optimized and debug
+  modes against fresh output. The 17 struct edits per mode had 39 marked,
+  6 removed and 45 retained bytes across Graph, Fast and Wasm. Changing
+  the integer input from Y to G squared 9 and then minus 9 to 81. Guest
+  counts were 44, 7 and 4 with no output marks. The 14 signed cases per
+  mode had 27 marked, 3 removed and 9 retained bytes. PE to QE preserved
+  E, repeating QE ran zero opcodes, and LE marked just D in each pane.
+
+### Measurements
+
+Local evidence is under `build/typed-repair/strict-float-521f`. The
+`compares` directory holds frozen sources, hashes and per-run logs.
+On the Xeon Gold 6130 Linux x64 host I alternated two Release compilers
+on CPU 31 for seven fresh processes per build, fixture and target with
+warm filesystem cache. I used `--jobs 1 --numeric-semantics deterministic`,
+the `tower.temporal.opcodes.v1` profile, object output and optimized IR.
+I verified successful IR with LLVM 19 and compared object bytes for the
+previously supported inputs. Medians are wall seconds, total CPU seconds
+and peak KiB, measured independently with GNU time.
+
+| Program | Target | 521f5c4a7 | Candidate |
+| --- | --- | --- | --- |
+| Bulk hash | x64 | 0.56 / 0.56 / 106064 | 0.55 / 0.54 / 106332 |
+| Bulk hash | wasm32 | 0.54 / 0.53 / 103508 | 0.55 / 0.54 / 103372 |
+| Original typed fields | x64 | 0.56 / 0.55 / 105740 | 0.54 / 0.53 / 106032 |
+| Original typed fields | wasm32 | 0.54 / 0.54 / 103164 | 0.53 / 0.52 / 101584 |
+| Signed conversion | x64 | refused | 0.54 / 0.53 / 102820 |
+| Signed conversion | wasm32 | refused | 0.54 / 0.53 / 103152 |
+
+The old digest and typed objects were byte-identical to the new ones.
+There is no successful baseline repair time for the signed conversion.
+A separate single sample of `tower-execution-tests` with the private
+Graph probe and `temporal-opcodes` on CPUs 16 through 19 measured
+15.00 / 17.17 / 127164 before and 13.75 / 15.71 / 120192 after.
+These measurements establish neither a general speedup nor worker
+scaling. No scheduler or retained row layout changed. The stack mapping,
+failed runs, fresh oracles, generated IR and range checks are retained.
+Arbitrary aggregate results, general foreign calls and instruction-level
+repair of the compiler itself remain open.

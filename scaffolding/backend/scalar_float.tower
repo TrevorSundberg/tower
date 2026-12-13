@@ -12,6 +12,24 @@ extern fn LLVMBuildFSub(builder: void*, left: void*, right: void*, name: u8*): v
 extern fn LLVMBuildFMul(builder: void*, left: void*, right: void*, name: u8*): void*;
 extern fn LLVMBuildFDiv(builder: void*, left: void*, right: void*, name: u8*): void*;
 
+// The strict numeric runtime takes one or two values followed by constant
+// operation, width and signedness arguments. Printing is an ordered effect.
+struct StrictFloatHelper { values: u32; arguments: u32; }
+
+fn scalar_strict_helper(name: u8*): StrictFloatHelper {
+    if backend_equal(name,"tower_strict_float_binary") { return {values:2, arguments:4}; }
+    if backend_equal(name,"tower_strict_float_convert") { return {values:1, arguments:3}; }
+    if backend_equal(name,"tower_strict_float_from_integer") || backend_equal(name,"tower_strict_float_to_integer") {
+        return {values:1, arguments:4};
+    }
+    return default;
+}
+
+fn scalar_strict_type(b: Backend*, helper: StrictFloatHelper): void* {
+    var types: void*[4] = {b.i64, helper.values == 2 ? b.i64 : b.i32, b.i32, b.i32};
+    return LLVMFunctionType(b.i64,&types[0],helper.arguments,0);
+}
+
 fn scalar_intrinsic(b: Backend*, name: u8*, types: void**, count: usize): void* {
     return LLVMGetIntrinsicDeclaration(b.module, LLVMLookupIntrinsicID(name, backend_length(name)), types, count);
 }

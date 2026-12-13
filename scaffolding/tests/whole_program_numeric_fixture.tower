@@ -1,0 +1,11 @@
+import tower;
+import library.platform;
+
+var data: u8[2];
+if platform_read(0, &data[0], sizeof(data)) != 2 { return; }
+var delta = convert(i8, convert(i32, data[0]) - 80);
+var base = convert(f32, data[1]);
+var shift = convert(f64, convert(f32, delta)) * 0.25;
+var total = convert(f32, convert(f64, base) + shift);
+var byte = bits(u8, convert(i8, total));
+platform_write(1, &byte, 1);
