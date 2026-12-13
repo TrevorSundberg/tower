@@ -51,13 +51,11 @@ test() {
     "A byte literal holds one byte; this one is empty");
     expect_rejection("operator_inputs/byte_literal_float",
     "A byte literal needs an integer type, not f32");
-    // Guarded exits, try and ?? return keep the rules of the code they spell.
+    // try and ?? return keep the rules of the code they spell.
     expect_rejection("operator_inputs/guard_scalar",
     "Null coalescing requires a pointer or null-conditional access");
     expect_rejection("operator_inputs/try_void",
     "try requires an enclosing function that returns a scalar error value");
-    expect_rejection("operator_inputs/unless_integer",
-    "Expected bool, got i32; use an explicit conversion");
     // Narrowing happens only where a value is stored, passed or returned;
     // floating values never convert to integers or from u64 implicitly.
     expect_rejection("operator_inputs/implicit_float",

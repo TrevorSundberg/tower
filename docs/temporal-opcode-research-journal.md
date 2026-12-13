@@ -221646,3 +221646,25 @@ source patch, control failures and command results are retained under
 build/typed-repair/direct-edges-b718. Further fusion that removes a
 readiness call still needs a proof of each dynamic input and convergence
 point, including internal uses across loop iterations.
+
+### Removing postfix exit guards and `unless`
+
+Removed on 2026-12-13 at the owner's direction: "drop the whole x if c and
+unless thing". The postfix forms `return VALUE if C;`, `return if C;`,
+`break if C;`, `continue if C;` and their `unless` spellings are gone from
+tower.tower (`TowerExitGuard` and four `TowerExitStatement` alternatives),
+together with `sem_guarded_exit` in the checker, `unless` in the editor
+keyword list, and the `unless_integer` rejection. `try VALUE;` and
+`VALUE ?? return RESULT` remain.
+
+Uses at removal: 13 postfix exits, all in Language test fixtures
+(statement_forms 7, text_equality 3, method_calls 2, declaration_cleanup
+1). Each became the equivalent `if C { ... }`, so every expected output is
+unchanged. No compiler or library source used the forms. The owner's
+discussion before the decision compared them with Perl and Ruby statement
+modifiers, which C-family languages lack.
+
+Cost: a two-line program costs 3,620,315,815 instructions with this
+compiler, against 3,678,839,840 with the 9822f7028 pin (-1.6%). The removed
+alternatives each followed a value expression with `if` or `unless`, which
+enlarged the lookahead of every expression state.

@@ -3,9 +3,9 @@ import tower;
 // == and != between a u8 pointer and a string literal compare the bytes up
 // to the terminating zero, on either side. A null pointer equals no string.
 fn kind(name: u8*): i32 {
-    return 1 if name == "convert";
-    return 2 if "bits" == name;
-    return 3 if name == "";
+    if name == "convert" { return 1; }
+    if "bits" == name { return 2; }
+    if name == "" { return 3; }
     return 0;
 }
 

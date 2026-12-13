@@ -10,16 +10,15 @@ fn run(fail: bool): Outcome {
     return Outcome.None;
 }
 
-// Guarded exits name their condition after the exit.
 fn first(values: i32*, count: usize): i32 {
-    return -1 if count == 0;
-    return values[0] unless values == null;
+    if count == 0 { return -1; }
+    if values != null { return values[0]; }
     return -2;
 }
 
 fn find(values: i32*, count: usize, wanted: i32): i32* {
     for (var i = 0 .. count) {
-        continue unless values[i] == wanted;
+        if values[i] != wanted { continue; }
         return &values[i];
     }
     return null;
@@ -28,14 +27,14 @@ fn find(values: i32*, count: usize, wanted: i32): i32* {
 fn last_below(values: i32*, count: usize, limit: i32): i32 {
     var result = -1;
     for (var i = 0 .. count) {
-        break if values[i] >= limit;
+        if values[i] >= limit { break; }
         result = values[i];
     }
     return result;
 }
 
 fn quiet(flag: bool): void {
-    return if flag;
+    if flag { return; }
     print(5);
 }
 
@@ -60,8 +59,8 @@ fn looped(): i32 {
     for (var i = 0; i < 4; i++) {
         var mark = 30 + i;
         defer note(&mark);
-        continue if i == 1;
-        break if i == 3;
+        if i == 1 { continue; }
+        if i == 3 { break; }
         total += i;
     }
     return total;

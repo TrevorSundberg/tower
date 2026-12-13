@@ -600,32 +600,6 @@ export fn sem_exit(c: SemanticContext*, owner: void*, keyword: void*, returned: 
     return exit;
 }
 
-// `EXIT if CONDITION;` and `EXIT unless CONDITION;` are a conditional whose
-// taken branch holds the exit.
-fn sem_guarded_exit(c: SemanticContext*, n: void*): u32 {
-    if sem_is(sem_child(n, 0), "try") { return sem_try(c, n); }
-    if !sem_shape(c, n, "condition") { return FlowNext; }
-    var negated = false;
-    for (var i = 0 .. sem_child_count(n)) {
-        var child = sem_child(n, i);
-        negated ||= sem_is(child, "TowerExitGuard") && sem_is(sem_child(child, 0), "unless");
-    }
-    var condition = sem_control_expression(c, sem_member(n, "condition"), sem_type_new(c, SBool, 0, null), SemanticExpressionMode.Operand);
-    if !sem_ok(c) { return FlowNext; }
-    var value = sem_node_result(c, n, KIf);
-    if value == null { return FlowStop; }
-    value.value = condition;
-    var taken = sem_control_node(c, n, KBlock);
-    var skipped = sem_control_node(c, n, KBlock);
-    if taken == null || skipped == null { return FlowStop; }
-    var flow: u32 = FlowStop;
-    var exit = sem_exit(c, n, sem_child(n, 0), sem_member(n, "result"), &flow);
-    if exit == null || !sem_push_checked(c, &sem_get(taken).items, exit) { return FlowStop; }
-    value.body = negated ? skipped : taken;
-    value.otherwise = negated ? taken : skipped;
-    return negated ? sem_if_finish(c, n, FlowNext, flow) : sem_if_finish(c, n, flow, FlowNext);
-}
-
 // `try VALUE;` keeps the value in a local and returns it unless it is the
 // type's zero value, which error enums name None.
 fn sem_try(c: SemanticContext*, n: void*): u32 {
@@ -798,7 +772,7 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
         return sem_defer_register(c, n, depth);
     }
     if sem_is(n, "TowerExitStatement") {
-        return sem_guarded_exit(c, n);
+        return sem_try(c, n);
     }
     if sem_is(n, "TowerForeach") {
         return sem_iteration(c, n, depth);

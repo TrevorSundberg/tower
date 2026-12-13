@@ -1160,32 +1160,27 @@ ordinary Tower function found by the usual name lookup, so a module that
 imports only `foundation` keeps address comparison. Functions of the Tower
 language module are emitted only when a program calls them.
 
-## Guarded exits, try and `?? return`
+## `try` and `?? return`
 
 ```tower
-return -1 if count == 0;                // if count == 0 { return -1; }
-return values[0] unless values == null; // if !(values == null) { ... }
-continue unless values[i] == wanted;    // also break, and return with no value
 var found = find(key) ?? return null;   // found is non-null below
 try write(&out, bytes);                 // returns the error unless it is zero
 ```
 
-- `return VALUE if CONDITION;` and `return VALUE unless CONDITION;` leave when
-  the condition holds, or fails. `return`, `break` and `continue` take the same
-  suffixes. The condition is an ordinary `bool`.
 - `VALUE ?? return RESULT` returns `RESULT` from the function when `VALUE` is
   null and otherwise produces `VALUE`, so a declaration such as
   `var found = find(key) ?? return null;` sees a non-null pointer. The returned
   value extends over every operator after it. Only `return` is allowed after
-  `??`; a loop exit is written as a guarded `break` or `continue`.
+  `??`; a loop exit is written with an ordinary `if`.
 - `try VALUE;` evaluates the value once with the function's return type and
   returns it unless it is the type's zero value, which error enums such as
   `WorkBudgetError` name `None`. The function must return a scalar.
 
 Pending cleanup runs before each exit, exactly as for the statements they
-spell. These forms are plain grammar rules in `tower.tower` that the checker
-expands to conditionals, a local and the existing exits, so they add no
-expansion templates. `try` and `unless` are reserved words.
+spell. Both are plain grammar rules in `tower.tower` that the checker expands
+to a conditional, a local and the existing `return`, so they add no expansion
+templates. `try` is a reserved word. Conditional exits use an ordinary
+`if CONDITION { return VALUE; }`; Tower has no postfix `if` or `unless`.
 
 ## Collection basics
 

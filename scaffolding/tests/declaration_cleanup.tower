@@ -38,7 +38,7 @@ fn early(stop: bool): i32 {
     }
     second = 2;
     defer report(3);
-    return 7 if stop;
+    if stop { return 7; }
     report(4);
     return 8;
 }

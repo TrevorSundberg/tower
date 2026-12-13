@@ -35,14 +35,14 @@ fn pile(T: type): type {
 }
 
 fn pile_add(T: type, into: pile(T)*, item: T): bool {
-    return false if into.count == countof(into.items);
+    if into.count == countof(into.items) { return false; }
     into.items[into.count] = item;
     into.count++;
     return true;
 }
 
 fn pile_take(T: type, from: pile(T)*, item: T*): bool {
-    return false if from.count == 0;
+    if from.count == 0 { return false; }
     from.count--;
     *item = from.items[from.count];
     return true;
