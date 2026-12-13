@@ -94,10 +94,10 @@ id: u32*, start: usize*, length: usize*): void* {
     if result.resource_error != WorkBudgetError.None {
         if value.resource_error == WorkBudgetError.None { value.resource_error = result.resource_error; }
         parser_stream_resource_fail(stream, result.resource_error);
-        *id = convert(u32, SyntaxTokenId.End);
+        *id = SyntaxTokenId.End;
     } else if result.error is not null {
         parser_stream_set_error(stream, result.error);
-        *id = convert(u32, SyntaxTokenId.End);
+        *id = SyntaxTokenId.End;
     }
     return node;
 }
@@ -155,12 +155,12 @@ fn syntax_session_operand_ready(value: SyntaxSession*): bool {
     if !syntax_session_operand_tokens(value, &tokens[0]) { return false; }
     var emission = bits(SyntaxEmission*, value.pins.version.emission);
     var identifier = syntax_emission_terminal(emission, "Identifier");
-    if tokens[0].id != identifier && tokens[0].id != convert(u32, SyntaxTokenId.Name)
-        || tokens[2].id != identifier && tokens[2].id != convert(u32, SyntaxTokenId.Name)
+    if tokens[0].id != identifier && tokens[0].id != SyntaxTokenId.Name
+        || tokens[2].id != identifier && tokens[2].id != SyntaxTokenId.Name
         || !syntax_session_spells(value, tokens[0].start, tokens[0].end, "syntax") || !syntax_session_spells(value, tokens[1].start, tokens[1].end, "(")
         || !syntax_session_spells(value, tokens[3].start, tokens[3].end, ",") { return false; }
     var operand = syntax_emission_terminal(emission, "SyntaxOperand");
-    if operand == convert(u32, SyntaxTokenId.End) { return false; }
+    if operand == SyntaxTokenId.End { return false; }
     if parser_recognizer_accepts(bits(ParserRequest*, value.recognizer), operand) { return true; }
     // Elsewhere, reading the operand as an expression would report a misleading error.
     syntax_session_operand_position(value, tokens[0].start);
@@ -184,7 +184,7 @@ fn syntax_session_operand_tokens(value: SyntaxSession*, tokens: SyntaxRecentToke
         var input: SyntaxScanInput;
         syntax_session_scan_input(value, position, null, null, &input);
         var id: u32 = 0;
-        if !syntax_scan_peek(&input, &id) || id == convert(u32, SyntaxTokenId.End) { return false; }
+        if !syntax_scan_peek(&input, &id) || id == SyntaxTokenId.End { return false; }
         tokens[k] = { id: id, start: position, end: input.cursor };
         position = input.cursor;
     }
@@ -205,7 +205,7 @@ fn syntax_session_operand_version(value: SyntaxSession*, name: vector(u8)*, erro
     defer { if !kept { syntax_version_release(version); } }
     if !syntax_version_seed_result(version, base.grammar, name.data, bits(SyntaxEmission*, base.emission), error) { return null; }
     var table = parser_table_open_result(version.rules, &version.kinds, bits(void*, version), ParserPresentation.Syntax,
-        convert(u32, ParserReadMode.WholeInput), error);
+        ParserReadMode.WholeInput, error);
     if table == null { return null; }
     var diagnostic: WorkBuffer = default;
     defer work_buffer_dispose(&diagnostic);
@@ -392,7 +392,7 @@ fn syntax_session_operand_token(stream: ParserStream*, value: SyntaxSession*, na
 // The whole call becomes one SyntaxOperand token: a CoreSyntaxOperand node
 // holding the call's own tokens and, as its `tree` member, the operand's tree.
 fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
-    *id = convert(u32, SyntaxTokenId.End);
+    *id = SyntaxTokenId.End;
     var parts: void*[6] = default;
     defer { for (var k = 0 .. countof(parts)) { if parts[k] != null { entity_release(parts[k]); } } }
     var begin: usize = 0;
@@ -481,13 +481,13 @@ fn syntax_session_declared_ready(value: SyntaxSession*): bool {
     var rule = syntax_session_recent(value, 3);
     if !syntax_session_spells(value, syntax_session_recent(value, 1).start, syntax_session_recent(value, 1).end, "=")
         || !syntax_session_spells(value, syntax_session_recent(value, 2).start, syntax_session_recent(value, 2).end, ")")
-        || rule.id != identifier && rule.id != convert(u32, SyntaxTokenId.Name)
+        || rule.id != identifier && rule.id != SyntaxTokenId.Name
         || !syntax_session_spells(value, syntax_session_recent(value, 4).start, syntax_session_recent(value, 4).end, "(")
         || !syntax_session_spells(value, syntax_session_recent(value, 5).start, syntax_session_recent(value, 5).end, "syntax")
         || !syntax_session_spells(value, syntax_session_recent(value, 6).start, syntax_session_recent(value, 6).end, ":")
         || !syntax_session_spells(value, syntax_session_recent(value, 8).start, syntax_session_recent(value, 8).end, "var") { return false; }
     var operand = syntax_emission_terminal(emission, "SyntaxOperand");
-    if operand == convert(u32, SyntaxTokenId.End) || !parser_recognizer_accepts(bits(ParserRequest*, value.recognizer), operand) { return false; }
+    if operand == SyntaxTokenId.End || !parser_recognizer_accepts(bits(ParserRequest*, value.recognizer), operand) { return false; }
     var name = &value.source[rule.start];
     var length = rule.end - rule.start;
     var grammar = value.pins.version.grammar;
@@ -523,7 +523,7 @@ fn syntax_session_operand_node(stream: ParserStream*, value: SyntaxSession*, par
 
 // The initializer of `var name: syntax(Rule) = operand;` read with Rule.
 fn syntax_session_declared(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
-    *id = convert(u32, SyntaxTokenId.End);
+    *id = SyntaxTokenId.End;
     var rule = syntax_session_recent(value, 3);
     var name: vector(u8) = default;
     defer name.dispose();
@@ -623,7 +623,7 @@ export fn syntax_capture_comments(opaque: void*, module: FrontendModule*): void 
 
 fn syntax_completion_token(value: SyntaxSession*, text: u8*): u32 {
     if value.completion is null {
-        return convert(u32, SyntaxTokenId.End);
+        return SyntaxTokenId.End;
     }
     var completion = bits(LRCompletion*, value.completion);
     var context: ParserRequestLookahead;
@@ -636,7 +636,7 @@ fn syntax_completion_token(value: SyntaxSession*, text: u8*): u32 {
     var result: SyntaxScanResult = default;
     defer syntax_scan_dispose(&result);
     syntax_scan_token(&input, &result);
-    return result.error is null && result.start == 0 && result.length == input.size ? result.id: convert(u32, SyntaxTokenId.End);
+    return result.error is null && result.start == 0 && result.length == input.size ? result.id: SyntaxTokenId.End;
 }
 
 export fn syntax_completion_enable(opaque: void*): void {
@@ -668,7 +668,7 @@ export fn syntax_completion_accepts(opaque: void*, text: u8*, literal: bool): bo
         return false;
     }
     var id = literal ? syntax_emission_literal(bits(SyntaxEmission*, value.pins.completion_version.emission), text): syntax_completion_token(value, text);
-    if literal && id == convert(u32, SyntaxTokenId.End) {
+    if literal && id == SyntaxTokenId.End {
         return false;
     }
     var accepted = lr_completion_accepts(bits(LRCompletion*, value.completion), id);
@@ -681,7 +681,7 @@ export fn syntax_completion_callable(opaque: void*): bool {
         return false;
     }
     var id = syntax_emission_literal(bits(SyntaxEmission*, value.pins.completion_version.emission), "(");
-    var accepted = id != convert(u32, SyntaxTokenId.End) && lr_completion_follows(bits(LRCompletion*, value.completion), convert(u32, SyntaxTokenId.Name), id);
+    var accepted = id != SyntaxTokenId.End && lr_completion_follows(bits(LRCompletion*, value.completion), SyntaxTokenId.Name, id);
     return !syntax_completion_failed(value) && accepted;
 }
 

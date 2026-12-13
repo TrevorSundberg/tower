@@ -86,13 +86,13 @@ fn parser_presentation_format(table: ParserHostTable*, kind: ParserFormatKind, f
         } else {
             var f: FormatEngine = {result: &label, ..default};
             match table.presentation {
-                ParserPresentation.Utf8 => { format_parser_scalar(&label, convert(u32, index)); }
+                ParserPresentation.Utf8 => { format_parser_scalar(&label, index); }
                 ParserPresentation.NonTerminal => {
                     var owner = bits(ParserHostTable*, table.userdata);
                     if owner == null || owner.grammar == null { format_storage_fail(&label, WorkBudgetError.Invalid); }
                     else { if index < lr_grammar_name_count(owner.grammar) { format_text(&f, lr_grammar_name(owner.grammar, index)); } }
                 }
-                ParserPresentation.Syntax => { syntax_parser_token_name_into(table.userdata, convert(u32, index), &label); }
+                ParserPresentation.Syntax => { syntax_parser_token_name_into(table.userdata, index, &label); }
                 _ => {}
             }
         }

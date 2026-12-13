@@ -222635,3 +222635,16 @@ differences are only these kinds:
 
 parser_modules and its check units show the most (153 lines), the 32
 other changed units fewer.
+
+### Implicit conversions in the remaining compiler files
+
+Implemented on 2026-12-13, as the eighth batch of plan step 6. The
+conversion search (scratchpad adopt_widen2.py) now resolves each unit's
+import closure, from compiler/units, and checks each file against the
+smallest unit that compiles it. Over the 159 files of the seventh batch it
+kept 93 of 343 candidate removals, in 26 files and 464 compiles. A removal
+is kept only when that unit's normalized, sorted Foundation is unchanged.
+Eleven files belong to no unit the search compiles (checked_fast_observation
+and execution_* among them) and keep their conversions. The rejected
+candidates change the code: a conversion that narrows, or one whose operand
+has no expected type to widen to.

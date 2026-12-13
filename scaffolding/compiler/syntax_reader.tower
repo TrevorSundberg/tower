@@ -480,7 +480,7 @@ fn syntax_reader_attribute_value(reader: SyntaxReader*, node: void*): bool {
             source = entity_child_at(source, 0);
         }
     }
-    var value = syntax_reader_attach(reader, node, convert(u32, kind));
+    var value = syntax_reader_attach(reader, node, kind);
     if value == null { return false; }
     if kind == SyntaxKind.AttributeString { return syntax_reader_quoted(reader, source, &value.text); }
     return syntax_reader_name(reader, source, &value.text);
@@ -526,7 +526,7 @@ fn syntax_reader_attributes(reader: SyntaxReader*, node: void*, owner: SyntaxNod
     while attributes != null {
         var attribute = syntax_reader_member(attributes, "attribute");
         if attribute == null { break; }
-        var value = syntax_reader_attach(reader, attribute, convert(u32, SyntaxKind.Attribute));
+        var value = syntax_reader_attach(reader, attribute, SyntaxKind.Attribute);
         if value == null { return false; }
         var expression = syntax_reader_member(attribute, "value");
         if expression != null {
@@ -554,12 +554,12 @@ fn syntax_reader_attribute_node(reader: SyntaxReader*, entity: void*): SyntaxNod
 }
 
 fn syntax_reader_attribute_precedence(reader: SyntaxReader*, attribute: SyntaxNode*, owner: SyntaxNode*): bool {
-    if owner.kind != convert(u32, SyntaxKind.Rule) { return syntax_reader_fail(reader, "Precedence applies only to parse declarations"); }
+    if owner.kind != SyntaxKind.Rule { return syntax_reader_fail(reader, "Precedence applies only to parse declarations"); }
     if owner.precedence != 0 { return syntax_reader_fail(reader, "Duplicate grammar precedence"); }
     if attribute.items.length != 2 { return syntax_reader_fail(reader, "precedence requires a positive integer and associativity"); }
     var number = syntax_reader_attribute_node(reader, attribute.items.data[0]);
     var direction = syntax_reader_attribute_node(reader, attribute.items.data[1]);
-    if number.kind != convert(u32, SyntaxKind.AttributeInteger) { return syntax_reader_fail(reader, "Grammar precedence requires decimal digits"); }
+    if number.kind != SyntaxKind.AttributeInteger { return syntax_reader_fail(reader, "Grammar precedence requires decimal digits"); }
     var maximum = maxof(u32);
     foreach(var digit in &number.text) {
         if digit < AttributeDecimalZero || convert(u32, digit - AttributeDecimalZero) >= AttributeDecimalBase {
@@ -570,8 +570,8 @@ fn syntax_reader_attribute_precedence(reader: SyntaxReader*, attribute: SyntaxNo
         owner.precedence = owner.precedence * AttributeDecimalBase + value;
     }
     if owner.precedence == 0 { return syntax_reader_fail(reader, "Grammar precedence must be positive"); }
-    owner.associativity = convert(u32, grammar_attribute_direction(&direction.text));
-    if owner.associativity == convert(u32, GrammarAssociativity.None) { return syntax_reader_fail(reader, "Unknown grammar associativity"); }
+    owner.associativity = grammar_attribute_direction(&direction.text);
+    if owner.associativity == GrammarAssociativity.None { return syntax_reader_fail(reader, "Unknown grammar associativity"); }
     return true;
 }
 
@@ -586,13 +586,13 @@ fn syntax_reader_apply_attributes(reader: SyntaxReader*, owner: SyntaxNode*, exp
             if !syntax_reader_attribute_precedence(reader, attribute, owner) { return false; }
             continue;
         }
-        if owner.kind != convert(u32, SyntaxKind.Token) && owner.kind != convert(u32, SyntaxKind.Skip) {
+        if owner.kind != SyntaxKind.Token && owner.kind != SyntaxKind.Skip {
             return syntax_reader_fail(reader, "Lexical attributes apply only to token and skip declarations");
         }
         if kind == GrammarAttributeKind.Contextual {
             if attribute.items.length != 0 { return syntax_reader_fail(reader, "contextual takes no arguments"); }
             if owner.contextual { return syntax_reader_fail(reader, "Duplicate contextual attribute"); }
-            if owner.kind == convert(u32, SyntaxKind.Skip) { return syntax_reader_fail(reader, "Skip rules cannot be contextual"); }
+            if owner.kind == SyntaxKind.Skip { return syntax_reader_fail(reader, "Skip rules cannot be contextual"); }
             owner.contextual = true;
             continue;
         }
@@ -602,7 +602,7 @@ fn syntax_reader_apply_attributes(reader: SyntaxReader*, owner: SyntaxNode*, exp
         if grammar_attribute_equal(text, "style") {
             if attribute.items.length != 1 { return syntax_reader_fail(reader, "style requires one name or string"); }
             var argument = syntax_reader_attribute_node(reader, attribute.items.data[0]);
-            if argument.kind == convert(u32, SyntaxKind.AttributeInteger) { return syntax_reader_fail(reader, "style requires one name or string"); }
+            if argument.kind == SyntaxKind.AttributeInteger { return syntax_reader_fail(reader, "style requires one name or string"); }
             text = &argument.text;
         } else { if attribute.items.length != 0 { return syntax_reader_fail(reader, "Highlight markers take no arguments"); } }
         if !syntax_reader_ok(reader, bytes_assign_text(&owner.style, text.data, text.length)) { return false; }

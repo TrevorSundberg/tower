@@ -160,7 +160,7 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
     }
     var diagnostic: WorkBuffer = default;
     defer work_buffer_dispose(&diagnostic);
-    var table = parser_table_open_result(grammar.rules, &grammar.kinds, bits(void*, grammar), ParserPresentation.Syntax, convert(u32, ParserReadMode.WholeInput), &resource_error);
+    var table = parser_table_open_result(grammar.rules, &grammar.kinds, bits(void*, grammar), ParserPresentation.Syntax, ParserReadMode.WholeInput, &resource_error);
     if table is null { return template_build_resource(owner, resource_error, "Unable to allocate replacement parser"); }
     // A finite ledger must have the same headroom for a different next grammar.
     // Names, rule order, holes, terminals and parser profile are checked at lookup.

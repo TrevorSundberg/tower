@@ -43,7 +43,7 @@ fn compiled_symbol_binding(selector: void*, invocation: IMInvocation*, result: v
     if interpreter_invocation_init(invocation, selector, convert(usize, node.type.pointer_bytes), null, 0, true, CompiledSelectorFuel) {
         invocation.context.require_relocatable = true;
         while !invocation.state.failed && !invocation.state.done {
-            interpreter_invocation_step(invocation, convert(usize, CompiledSelectorFuel));
+            interpreter_invocation_step(invocation, CompiledSelectorFuel);
         }
         if !invocation.state.failed {
             *result = interpreter_function_result(invocation, invocation.context.result, &node.type, node.start);

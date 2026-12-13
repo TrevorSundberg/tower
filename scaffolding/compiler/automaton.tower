@@ -84,7 +84,7 @@ export fn automaton_add(value: Automaton*, kind: u32, out: i32, other: i32, nega
     value.states[index].other = other;
     value.states[index].negated = negated;
     value.count = index + 1;
-    return convert(i32, index);
+    return index;
 }
 
 export fn automaton_range(value: Automaton*, index: i32, first: u32, last: u32): bool {

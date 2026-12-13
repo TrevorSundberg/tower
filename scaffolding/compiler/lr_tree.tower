@@ -190,7 +190,7 @@ export fn lr_tree_reduce_kind(parser: LRParser*, forest: void*, grammar: LRGramm
             return false;
         }
         var id = rule.owner &4294967295;
-        data.id = convert(u32, id);
+        data.id = id;
         data.rule = step.rule;
         data.start = step.start;
         data.length = step.end - step.start;

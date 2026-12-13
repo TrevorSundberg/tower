@@ -67,7 +67,7 @@ export fn syntax_template_holes_revision_result(input: SyntaxTemplateGrammar*, r
         }
         var term = emission_node(value, capture.source);
         var ordinal = index &4294967295;
-        var id = convert(u32, ordinal) + convert(u32, SyntaxTokenId.Hole);
+        var id = convert(u32, ordinal) + SyntaxTokenId.Hole;
         if term.repetition == 0 {
             var category = capture.wrapper;
             missing = category == null;
@@ -221,8 +221,8 @@ fn template_named(input: SyntaxTemplateRemap*, name: u8*): usize {
 
 fn template_remap_node(input: SyntaxTemplateRemap*, node: void*, revision: SyntaxEmission*, destination: SyntaxEmission*, error: WorkBudgetError*): bool {
     var data = lr_tree_match(node, input.match_kind);
-    var ordinal = data.id - convert(u32, SyntaxTokenId.Hole);
-    var hole = data.id >= convert(u32, SyntaxTokenId.Hole);
+    var ordinal = data.id - SyntaxTokenId.Hole;
+    var hole = data.id >= SyntaxTokenId.Hole;
     hole &&= convert(usize, ordinal) < input.count;
     if hole {
         input.uses[ordinal] = input.uses[ordinal] + 1;
@@ -255,10 +255,10 @@ fn template_remap_node(input: SyntaxTemplateRemap*, node: void*, revision: Synta
     var id = lr_grammar_lookup(bits(LRGrammar*, input.grammar), label, lr_name_hash(label));
     var missing = id == lr_none();
     if missing {
-        data.id = convert(u32, SyntaxTokenId.End);
+        data.id = SyntaxTokenId.End;
     } else {
         id = id & 4294967295;
-        data.id = convert(u32, id);
+        data.id = id;
     }
     if !node_match_set_label(data, label) {
         *error = WorkBudgetError.Memory;

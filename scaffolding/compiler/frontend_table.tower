@@ -48,18 +48,18 @@ export fn frontend_table_finish(table: FrontendTable*, constructs: bool, special
 
 export fn frontend_table_finish_result(table: FrontendTable*, constructs: bool, specialize: bool,
     error: WorkBudgetError*): u32 {
-    if error == null { return convert(u32, FrontendTableStatus.ResourceFailure); }
+    if error == null { return FrontendTableStatus.ResourceFailure; }
     *error = WorkBudgetError.Invalid;
-    if table == null || table.grammar == null { return convert(u32, FrontendTableStatus.ResourceFailure); }
+    if table == null || table.grammar == null { return FrontendTableStatus.ResourceFailure; }
     *error = WorkBudgetError.None;
     var grammar = table.grammar;
     if lr_grammar_pending(grammar) != lr_none() {
-        return convert(u32, FrontendTableStatus.Unresolved);
+        return FrontendTableStatus.Unresolved;
     }
     var analysis = lr_analysis_create_budget_result(lr_grammar_rule_data(grammar), lr_grammar_rule_count(grammar),
     lr_grammar_symbol_data(grammar), lr_grammar_symbol_count(grammar), lr_grammar_name_count(grammar), grammar.budget, error);
     if analysis == null {
-        return convert(u32, FrontendTableStatus.ResourceFailure);
+        return FrontendTableStatus.ResourceFailure;
     }
     for(var index: usize = 0; index != lr_grammar_name_count(grammar); index++) {
         lr_analysis_order(analysis, index, lr_grammar_name_order(grammar, index));
@@ -87,13 +87,13 @@ export fn frontend_table_finish_result(table: FrontendTable*, constructs: bool, 
     if ok {
         var conflict: LRConflict;
         if lr_runtime_conflict(table.runtime, &conflict) {
-            status = convert(u32, FrontendTableStatus.Conflict);
+            status = FrontendTableStatus.Conflict;
         } else {
             if specialize {
                 lr_runtime_specialize(table.runtime, states);
             }
             lr_grammar_finish(grammar);
-            status = convert(u32, FrontendTableStatus.Complete);
+            status = FrontendTableStatus.Complete;
         }
     }
     lr_states_destroy(states);
@@ -149,7 +149,7 @@ export fn frontend_read_characters_result(table: FrontendTable*, kinds: Frontend
     if error == null { return null; }
     *error = WorkBudgetError.Invalid;
     if input == null { return null; }
-    input.error = convert(u32, FrontendCharacterStatus.ResourceFailure);
+    input.error = FrontendCharacterStatus.ResourceFailure;
     if table == null || table.runtime == null || table.grammar == null || kinds == null
         || (input.source == null && input.length != 0) || input.cursor > input.length { return null; }
     var parser = lr_parser_create_result(table.runtime, false, true, error);
@@ -170,7 +170,7 @@ export fn frontend_read_characters_result(table: FrontendTable*, kinds: Frontend
         }
         var step: LRStep;
         var action = lr_parser_step(parser, ready, id, false, start, length, &step);
-        if action == convert(u32, ParserAction.NeedInput) {
+        if action == ParserAction.NeedInput {
             start = input.cursor;
             length = 0;
             id = ParserStreamEnd;
@@ -178,7 +178,7 @@ export fn frontend_read_characters_result(table: FrontendTable*, kinds: Frontend
                 var count = input.length -start;
                 length = tower_utf8_decode(&input.source[start], count, &id);
                 if length == 0 {
-                    input.error = convert(u32, FrontendCharacterStatus.InvalidUtf8);
+                    input.error = FrontendCharacterStatus.InvalidUtf8;
                     break;
                 }
                 input.cursor = start + length;
@@ -186,14 +186,14 @@ export fn frontend_read_characters_result(table: FrontendTable*, kinds: Frontend
             ready = true;
             continue;
         }
-        if action == convert(u32, ParserAction.Accept) {
+        if action == ParserAction.Accept {
             root = lr_tree_accept(parser, forest);
-            if root != null { input.error = convert(u32, FrontendCharacterStatus.Complete); }
+            if root != null { input.error = FrontendCharacterStatus.Complete; }
             else { *error = WorkBudgetError.Invalid; }
             break;
         }
-        var shift = action == convert(u32, ParserAction.Shift);
-        var sequence = action == convert(u32, ParserAction.SequenceShift);
+        var shift = action == ParserAction.Shift;
+        var sequence = action == ParserAction.SequenceShift;
         if sequence {
             shift = true;
         }
@@ -204,21 +204,21 @@ export fn frontend_read_characters_result(table: FrontendTable*, kinds: Frontend
             ready = false;
             continue;
         }
-        var reduce = action == convert(u32, ParserAction.Reduce);
-        sequence = action == convert(u32, ParserAction.SequenceReduce);
+        var reduce = action == ParserAction.Reduce;
+        sequence = action == ParserAction.SequenceReduce;
         if sequence {
             reduce = true;
         }
         if reduce {
             ok = lr_tree_reduce_kind(parser, forest, table.grammar, kinds.`match`, &step, &root);
             if root != null {
-                input.error = convert(u32, FrontendCharacterStatus.Complete);
+                input.error = FrontendCharacterStatus.Complete;
                 break;
             }
             continue;
         }
         if parser.storage_error != WorkBudgetError.None { *error = parser.storage_error; }
-        else { input.error = convert(u32, FrontendCharacterStatus.Unexpected); }
+        else { input.error = FrontendCharacterStatus.Unexpected; }
         break;
     }
     input.offset = start;
@@ -241,7 +241,7 @@ export fn frontend_pattern_table_result(table: FrontendTable*, kinds: FrontendKi
     var ok = frontend_table_init_result(table, root, kinds, error);
     if ok {
         var status = frontend_table_finish_result(table, false, true, error);
-        ok = status == convert(u32, FrontendTableStatus.Complete);
+        ok = status == FrontendTableStatus.Complete;
     }
     if root != null {
         entity_release(root);

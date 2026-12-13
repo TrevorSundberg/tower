@@ -16,8 +16,8 @@ fn format_grammar_attribute(f: FormatEngine*, attribute: SyntaxNode*): void {
         for (var index = 0 .. attribute.items.length) {
             if index != 0 { format_text(f, ", "); }
             var value = format_syntax(f, attribute.items.data[index]);
-            if value.kind == convert(u32, SyntaxKind.AttributeString) { format_quote(f, &value.text); }
-            else { if value.kind == convert(u32, SyntaxKind.AttributeInteger) { format_bytes(f, &value.text); }
+            if value.kind == SyntaxKind.AttributeString { format_quote(f, &value.text); }
+            else { if value.kind == SyntaxKind.AttributeInteger { format_bytes(f, &value.text); }
             else { format_identifier(f, &value.text); } }
         }
         format_text(f, ")");
@@ -174,7 +174,7 @@ fn format_grammar(f: FormatEngine*, entity: void*): void {
     format_indent(f);
     var begin = f.result.text.length;
     format_grammar_attributes(f, n);
-    if n.kind == convert(u32, SyntaxKind.Attribute) { format_grammar_attribute(f, n); return; }
+    if n.kind == SyntaxKind.Attribute { format_grammar_attribute(f, n); return; }
     if n.kind == 7 {
         format_text(f, n.text.length == 0 ? "import " : "import script ");
         var selected = syntax_reader_member(entity, "selected");

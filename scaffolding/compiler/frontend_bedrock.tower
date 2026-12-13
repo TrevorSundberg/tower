@@ -139,7 +139,7 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
     // Attributes share one reader across grammar and ordinary declarations.
     // Bedrock arguments have only lexical values; Foundation extends their
     // evaluation without importing the standard type prelude into Bedrock.
-    frontend_bedrock_token(&b, convert(u32, SyntaxKind.Token), "AttributeInteger", "[0-9]+", "number", true);
+    frontend_bedrock_token(&b, SyntaxKind.Token, "AttributeInteger", "[0-9]+", "number", true);
     frontend_bedrock_rule(&b, "Attributes");
     frontend_bedrock_alternative(&b);
     frontend_bedrock_term(&b, b.alternative, "AttributeList", "list", false);

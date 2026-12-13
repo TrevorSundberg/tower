@@ -76,7 +76,7 @@ export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recogni
     var operand = syntax_emission_terminal(emission, "SyntaxOperand");
     var listed = diagnostic.options.length;
     // A grammar without the token reports End, which is a real option.
-    for (var i: usize = 0; operand != convert(u32, SyntaxTokenId.End) && i < listed; ) {
+    for (var i: usize = 0; operand != SyntaxTokenId.End && i < listed; ) {
         if diagnostic.options.data[i].id != operand { i++; continue; }
         var hidden = diagnostic.options.data[i];
         for (var j = i; j + 1 < diagnostic.options.length; j++) { diagnostic.options.data[j] = diagnostic.options.data[j + 1]; }

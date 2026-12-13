@@ -198,7 +198,7 @@ export fn lex_table_match(table: LexerTable*, source: u8*, length: usize, start:
         if done {
             return longest;
         }
-        state = convert(usize, next);
+        state = next;
         position = position + bytes;
         if table.accepting.data[state] != 0 {
             longest = position - start;

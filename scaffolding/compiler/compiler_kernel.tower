@@ -60,7 +60,7 @@ fn compiler_kernel_dispatch_result(T: type, pool: WorkPool*, jobs: T**, count: u
     if count == 0 { return WorkBudgetError.None; }
     if pool == null { return WorkBudgetError.Invalid; }
     // The existing capacity is a total lane ceiling, including this caller.
-    var extra = pool.count == 0 ? convert(usize, 0) : pool.count - 1;
+    var extra = pool.count == 0 ? 0 : pool.count - 1;
     return compiler_kernel_dispatch_admitted_result(pool, jobs, count, extra);
 }
 

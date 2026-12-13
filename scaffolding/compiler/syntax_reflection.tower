@@ -156,8 +156,8 @@ fn syntax_rule_listed(names: u8*, label: u8*): bool {
 // terminals; other named tokens are numbered from SyntaxTokenId.Token in
 // declaration order. A literal token has no name.
 fn syntax_token_name(root: CapturedSyntax*, id: u32): u8* {
-    if id == convert(u32, SyntaxTokenId.Name) { return "Identifier"; }
-    if id == convert(u32, SyntaxTokenId.String) { return "String"; }
+    if id == SyntaxTokenId.Name { return "Identifier"; }
+    if id == SyntaxTokenId.String { return "String"; }
     var base = convert(u32, SyntaxTokenId.Token);
     if root == null || id < base || convert(usize, id - base) >= root.token_count { return null; }
     return root.tokens[convert(usize, id - base)];

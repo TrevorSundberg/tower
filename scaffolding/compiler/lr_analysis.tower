@@ -804,7 +804,7 @@ fn lr_item_index_reserve_result(index: LRItemIndex*, values: work_vector(LRItem)
     fill(index.slots.data, 0, capacity * sizeof(usize));
     for (var i: usize = 0; i < values.length; ++i) {
         var slot = lr_item_hash(&values.data[i]) & (capacity - 1);
-        while index.slots.data[slot] != convert(usize, LRItemSlot.Vacant) { slot = (slot + 1) & (capacity - 1); }
+        while index.slots.data[slot] != LRItemSlot.Vacant { slot = (slot + 1) & (capacity - 1); }
         index.slots.data[slot] = i + 1;
     }
     return WorkBudgetError.None;
@@ -817,7 +817,7 @@ fn lr_item_index_insert(index: LRItemIndex*, items: LRItems*, item: LRItem*, que
     if error != WorkBudgetError.None { return lr_items_fail(items, error); }
     var mask = index.slots.length - 1;
     var slot = lr_item_hash(&saved) & mask;
-    while index.slots.data[slot] != convert(usize, LRItemSlot.Vacant) {
+    while index.slots.data[slot] != LRItemSlot.Vacant {
         var previous = &items.values.data[index.slots.data[slot] - 1];
         if previous.rule == saved.rule && previous.position == saved.position &&
             previous.first == saved.first && previous.last == saved.last { return true; }

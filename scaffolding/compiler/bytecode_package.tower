@@ -174,11 +174,11 @@ export fn bytecode_error(code: u32): u8* {
 }
 
 export fn bytecode_source_size(data: u8*): usize {
-    return convert(usize, bc_read(data, 28, 4));
+    return bc_read(data, 28, 4);
 }
 
 export fn bytecode_pointer_bytes(data: u8*): usize {
-    return convert(usize, bc_read(data, 20, 4));
+    return bc_read(data, 20, 4);
 }
 
 export fn bytecode_encode(f: FMState*, source: u8*, source_size: usize, width: usize, profile: u32, output: work_vector(u8)*): WorkBudgetError {

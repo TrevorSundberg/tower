@@ -3,7 +3,7 @@ import foundation_tags;
 
 // Private execution representations. Source types select a representation using
 // Foundation constructors; these scalar tags are never a source-level ABI.
-var InvalidTypeScalar: u32 = ~convert(u32, 0);
+var InvalidTypeScalar: u32 = ~0;
 
 fn type_integer_scalar(width: u64, signed: bool): u32 {
     if width == convert(u64, IntegerByteWidth) { return signed ? SI8 : SU8; }

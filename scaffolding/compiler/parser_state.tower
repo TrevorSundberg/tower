@@ -205,11 +205,11 @@ export fn parser_return_lookahead(request: ParserRequest*): void {
 
 // Advance ordinary LR control, requesting at most one stream token per step.
 fn parser_request_advance(request: ParserRequest*, step: LRStep*, polling: bool): u32 {
-    if request.resource_error != WorkBudgetError.None { return convert(u32, ParserAction.Invalid); }
+    if request.resource_error != WorkBudgetError.None { return ParserAction.Invalid; }
     var error = request.lookahead_error.length != 0;
     var kind = lr_parser_step(request.control, request.has_lookahead, request.read_id,
     error, request.read_start, request.read_length, step);
-    if kind == convert(u32, ParserAction.NeedInput) {
+    if kind == ParserAction.NeedInput {
         var waiting = polling;
         waiting &&= request.stream.kind == ParserInputService.Empty;
         waiting &&= request.stream.buffered == false;
@@ -217,7 +217,7 @@ fn parser_request_advance(request: ParserRequest*, step: LRStep*, polling: bool)
             return kind;
         }
         parser_recognizer_read_id(request);
-        if request.resource_error != WorkBudgetError.None { return convert(u32, ParserAction.Invalid); }
+        if request.resource_error != WorkBudgetError.None { return ParserAction.Invalid; }
         error = request.lookahead_error.length != 0;
         kind = lr_parser_step(request.control, request.has_lookahead, request.read_id,
         error, request.read_start, request.read_length, step);

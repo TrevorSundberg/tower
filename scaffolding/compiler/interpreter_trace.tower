@@ -48,7 +48,7 @@ fn im_trace_event(m: IMState*, node: void*, event: IMTraceEvent): u64 {
 fn im_trace_occurrence(t: IMTrace*, node: void*, event: IMTraceEvent, id: usize): u64 {
     if id == 0 { t.omitted++; return 0; }
     var mask = t.slots.length - 1;
-    var hash = (bits(usize, node) >> 3) ^ (id * 2654435761) ^ convert(usize, event);
+    var hash = (bits(usize, node) >> 3) ^ (id * 2654435761) ^ event;
     var slot = (hash ^ (hash >> 16)) & mask;
     while t.slots.data[slot] != 0 {
         var row = &t.rows.data[t.slots.data[slot] - 1];

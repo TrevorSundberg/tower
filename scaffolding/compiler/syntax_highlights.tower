@@ -63,7 +63,7 @@ export fn syntax_highlights_push(value: SyntaxHighlights*, start: usize, end: us
 // former fatal allocation policy; fallible owner operations are tested directly.
 export fn syntax_scan_highlight(host: void*, start: usize, end: usize, revision: usize, style: u8*, id: u32, skipped: bool): void {
     if !syntax_highlights_push(bits(SyntaxHighlights*, host), start, end, revision, style, id,
-    skipped || id == convert(u32, SyntaxTokenId.String)) {
+    skipped || id == SyntaxTokenId.String) {
         abort();
     }
 }

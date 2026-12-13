@@ -163,7 +163,7 @@ fn syntax_version_build_reusing(world: void*, source: FrontendRevision*, bedrock
     var error: WorkBuffer = default;
     defer work_buffer_dispose(&error);
     var table = parser_table_open_result(value.rules, &value.kinds, bits(void*, value), ParserPresentation.Syntax,
-        convert(u32, ParserReadMode.Constructs), &diagnostic.resource_error);
+        ParserReadMode.Constructs, &diagnostic.resource_error);
     if table is null { return null; }
     table.reuse = reuse;
     if table is not null { table.trace = entity_member_index(value.kinds.`match`, "parser.trace") != lr_none(); }

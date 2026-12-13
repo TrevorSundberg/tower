@@ -7,7 +7,7 @@ var AttributeDecimalZero: u8 = 48;
 var AttributeDecimalNine: u8 = 57;
 var AttributeSingleQuote: u8 = 39;
 var AttributeDoubleQuote: u8 = 34;
-var AttributeTerminalRule: usize = ~convert(usize, 0);
+var AttributeTerminalRule: usize = ~0;
 
 enum GrammarAttributeKind: u32 { Unknown, Style, Contextual, Precedence }
 enum GrammarAssociativity: u32 { None, Left, Right, Nonassociative }

@@ -225,7 +225,7 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*): 
                 scan_unknown(result, &name);
             } else {
                 ordinal = ordinal & 4294967295;
-                result.id = convert(u32, ordinal);
+                result.id = ordinal;
                 result.id = result.id + 3145728;
                 result.length = input.cursor - result.start;
             }

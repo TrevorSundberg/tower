@@ -95,7 +95,7 @@ fn emission_lexical_rows(value: SyntaxEmission*, ordered: SyntaxEmissionEntry**)
             var attributes = entry.text.length == 1 && entry.text.data[0] == AttributeOpenByte;
             out.keyword_starts &&= word || attributes;
         }
-        if entry.literal != convert(u32, SyntaxTokenId.End) {
+        if entry.literal != SyntaxTokenId.End {
             var row: SyntaxEmissionLiteral = { text: entry.text.data, length: entry.text.length, id: entry.literal };
             copy(&out.literals[out.literal_count], &row, sizeof(SyntaxEmissionLiteral));
             ++out.literal_count;
@@ -118,7 +118,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
     var out = &value.lexical;
     out.identifier = "declaration name";
     out.string = "quoted grammar literal";
-    out.number = convert(u32, SyntaxTokenId.End);
+    out.number = SyntaxTokenId.End;
     var index: usize = 0;
     while index < value.input.token_count {
         var source = emission_node(value, value.input.tokens[index]);
@@ -126,15 +126,15 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
         var row: LexiconToken = default;
         row.table = source.compiled ?. table;
         var ordinal = index &convert(usize, maxof(u32));
-        row.id = convert(u32, ordinal);
-        row.id += convert(u32, SyntaxTokenId.Token);
+        row.id = ordinal;
+        row.id += SyntaxTokenId.Token;
         row.identifier = lr_name_equal(entry.text.data, "Identifier");
         if row.identifier {
-            row.id = convert(u32, SyntaxTokenId.Name);
+            row.id = SyntaxTokenId.Name;
         }
         var string = lr_name_equal(entry.text.data, "String");
         if string {
-            row.id = convert(u32, SyntaxTokenId.String);
+            row.id = SyntaxTokenId.String;
         }
         // Completion historically offers the concrete Number spelling even
         // when that token declaration is skipped in the active lexer.
@@ -142,7 +142,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
             out.number = row.id;
         }
         row.style = node_text_get(&source.style);
-        row.skipped = source.kind == convert(u32, SyntaxKind.Skip);
+        row.skipped = source.kind == SyntaxKind.Skip;
         row.contextual = source.contextual;
         var name: u8* = null;
         if !row.skipped {
@@ -211,12 +211,12 @@ fn emission_dispose_lexical(value: SyntaxEmissionLexical*): void {
 
 export fn syntax_emission_literal(value: SyntaxEmission*, text: u8*): u32 {
     var entry = emission_find_entry(value, text);
-    return entry ?. literal ?? convert(u32, SyntaxTokenId.End);
+    return entry ?. literal ?? SyntaxTokenId.End;
 }
 
 export fn syntax_emission_terminal(value: SyntaxEmission*, text: u8*): u32 {
     var entry = emission_find_entry(value, text);
-    return entry ?. terminal ?? convert(u32, SyntaxTokenId.End);
+    return entry ?. terminal ?? SyntaxTokenId.End;
 }
 
 export fn syntax_emission_literal_count(value: SyntaxEmission*): usize {
@@ -353,7 +353,7 @@ export fn syntax_emission_token_into(value: SyntaxEmission*, id: u32, output: Fo
     var prefix: u8* = "";
     var suffix: u8* = "";
     var text: u8* = null;
-    var hole = id -convert(u32, SyntaxTokenId.Hole);
+    var hole = id -SyntaxTokenId.Hole;
     var present = convert(usize, hole) < value.lexical.holes.length;
     if present {
         text = value.lexical.holes.data[hole];
@@ -365,14 +365,14 @@ export fn syntax_emission_token_into(value: SyntaxEmission*, id: u32, output: Fo
             prefix = "'";
             suffix = "'";
         } else {
-            var identifier = id == convert(u32, SyntaxTokenId.Name);
-            var string = id == convert(u32, SyntaxTokenId.String);
+            var identifier = id == SyntaxTokenId.Name;
+            var string = id == SyntaxTokenId.String;
             if identifier {
                 text = value.lexical.identifier;
             } else if string {
                 text = value.lexical.string;
             } else {
-                var ordinal = id -convert(u32, SyntaxTokenId.Token);
+                var ordinal = id -SyntaxTokenId.Token;
                 present = convert(usize, ordinal) < value.lexical.token_names.length;
                 if present {
                     text = value.lexical.token_names.data[ordinal];
@@ -416,7 +416,7 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids: 
     var ok = true;
     while index < priority_count {
         var id = syntax_emission_literal(value, priorities[index]);
-        if id != convert(u32, SyntaxTokenId.End) {
+        if id != SyntaxTokenId.End {
             ok = vector_push(words, priorities[index]);
             ok &&= vector_push(ids, id);
             if !ok {
@@ -441,7 +441,7 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids: 
         ++index;
     }
     var number = value.lexical.number;
-    if number != convert(u32, SyntaxTokenId.End) {
+    if number != SyntaxTokenId.End {
         // The pinned bootstrap decodes a literal twice during type inference.
         ok = vector_push(u8*, words, "0");
         ok &&= vector_push(ids, number);

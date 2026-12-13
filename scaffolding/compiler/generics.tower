@@ -111,7 +111,7 @@ export fn generic_register_result(context: GenericContext*, definition: Entity*,
         if data == null { return ordinary; }
         *data = *template;
     }
-    return convert(u32, template.kind);
+    return template.kind;
 }
 
 export fn generic_parameter_count(context: GenericContext*, definition: Entity*): usize {
