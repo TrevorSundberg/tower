@@ -861,6 +861,16 @@ Unknown type 'usise'; did you mean 'usize'?
 Unknown field 'hieght' in 'Box'; did you mean 'height'?
 ```
 
+When nothing is close, a module that the program loaded but this one does
+not import may declare the exact name; the diagnostic then gives the import
+to add, relative to the importing file. A standard library container named
+without any import says which library file declares it.
+
+```text
+Unknown type constructor 'vector'; 'vector' is declared in a module this one does not import; add `import ..library.vector;`
+Unknown type constructor 'vector'; 'vector' is declared in library/vector.tower; import that module
+```
+
 ## Enums
 
 ```tower

@@ -221698,3 +221698,37 @@ interpreter, the fast interpreter, a native executable and after a
 Foundation round trip; its Foundation holds no `0x` or `0b`. Rejections:
 `var small: u8 = 0x100;` reports "Integer literal out of range for u8", and
 `var ratio: f32 = 0x10;` reports the floating-context diagnostic.
+
+### Import hints for unknown names
+
+Implemented on 2026-12-13, as step 3 of the Language plan. The audit found
+20 "Unknown type constructor 'vector'" failures where code used a library
+type without importing it, and failures for `strlen`, `puts` and `assert`.
+The old diagnostic gave no lead.
+
+Implementation, in semantic_modules.tower:
+
+- When no close spelling and no aliased import binds the name,
+  `sem_import_hint` looks the exact name up in the same tables the spelling
+  suggestion searched, across every loaded module, with `sem_text_owners`.
+  The first owner that the current module does not import directly
+  (`sem_suggestion_reaches(..., false)`; a transitive import does not make a
+  name visible) produces the import to add.
+- `sem_import_spelling` makes that import relative to the importer: one
+  leading dot per directory above the importer's, then the dotted path. A
+  path that is not a dotted name gives no hint.
+- For code that has not loaded a module at all, `sem_library_home` lists
+  the standard containers (`vector`, `stack`, `queue`, `work_vector`,
+  `ByteBuffer`) and the testing `assert` with their library files. Step 4's shared libc module will
+  add its names there.
+- "Unknown type constructor" now carries the same suggestion as an unknown
+  function.
+
+Evidence: operator rejections cover both forms.
+`tests/operator_inputs/import_hint_loaded.tower` imports a helper that
+loads library/vector.tower and reports "add `import ..library.vector;`",
+the helper's own spelling. import_hint_library imports only tower and names
+library/vector.tower. The Node operators harness compiles each rejection
+with a fixed file list, which now includes the helper and
+library/vector.tower, so the loaded case gives the same spelling there. The
+hint costs nothing unless a name is unknown.

@@ -1,50 +1,8 @@
-diff --git a/scaffolding/compiler/semantic_integer_literal.tower b/scaffolding/compiler/semantic_integer_literal.tower
-index 3338af4e755488b30d2b9309f8844b862368f1b1..9aba6230f61e65158083ff22496d0679c8c1ca81 100644
---- a/scaffolding/compiler/semantic_integer_literal.tower
-+++ b/scaffolding/compiler/semantic_integer_literal.tower
-@@ -1,15 +1,33 @@
- import tower;
- 
-+// The base of an integer literal's text: 16 after 0x, 2 after 0b, else 10.
-+fn semantic_literal_base(text: u8*): u64 {
-+    var i: usize = text[0] == b'-' ? 1 : 0;
-+    if text[i] != b'0' { return 10; }
-+    if text[i + 1] == b'x' || text[i + 1] == b'X' { return 16; }
-+    if text[i + 1] == b'b' || text[i + 1] == b'B' { return 2; }
-+    return 10;
-+}
-+
-+// Decimal, 0x hexadecimal and 0b binary digits, with `_` between digit groups.
- // Preserve the accumulated prefix on error for the semantic caller.
- fn semantic_decimal_magnitude(text: u8*, magnitude: u64*): bool {
-     var number: u64 = 0;
--    for (var i: usize = text[0] == 45 ? 1 : 0; text[i] != 0; i++) {
--        var digit = convert(u64, text[i]) - 48;
--        if digit > 9 || number > (maxof(u64) - digit) / 10 {
-+    var base = semantic_literal_base(text);
-+    var i: usize = text[0] == b'-' ? 1 : 0;
-+    if base != 10 { i += 2; }
-+    for (; text[i] != 0; i++) {
-+        var c = text[i];
-+        if c == b'_' { continue; }
-+        var digit: u64 = 16;
-+        if c >= b'0' && c <= b'9' { digit = c - b'0'; }
-+        else if c >= b'a' && c <= b'f' { digit = c - b'a' + 10; }
-+        else if c >= b'A' && c <= b'F' { digit = c - b'A' + 10; }
-+        if digit >= base || number > (maxof(u64) - digit) / base {
-             *magnitude = number;
-             return false;
-         }
--        number = number * 10 + digit;
-+        number = number * base + digit;
-     }
-     *magnitude = number;
-     return true;
 diff --git a/scaffolding/compiler/semantic_modules.tower b/scaffolding/compiler/semantic_modules.tower
-index 5cb416b3e28691edf0641be6cb31cbd9c7c21b93..2160f1ab5d4a189735f4ba8b268b12b910190b80 100644
+index 5cb416b3e28691edf0641be6cb31cbd9c7c21b93..43663b712b2dacf3339f1a1782f3e80019102602 100644
 --- a/scaffolding/compiler/semantic_modules.tower
 +++ b/scaffolding/compiler/semantic_modules.tower
-@@ -495,6 +495,38 @@ fn sem_suggestion_text(c: SemanticContext*, s: SemanticSuggestion*): u8* {
+@@ -495,6 +495,63 @@ fn sem_suggestion_text(c: SemanticContext*, s: SemanticSuggestion*): u8* {
      return sem_cat(c, "; did you mean '", sem_cat(c, s.text, "'?"));
  }
  
@@ -58,15 +16,39 @@ index 5cb416b3e28691edf0641be6cb31cbd9c7c21b93..2160f1ab5d4a189735f4ba8b268b12b9
 +        if found > countof(owners) { found = countof(owners); }
 +        for (var i = 0 .. found) {
 +            var module = owners[i];
-+            if module == owner || sem_suggestion_reaches(c, owner, module, true) { continue; }
-+            var path = sem_module_path(c, module);
-+            if path[0] == 0 { continue; }
-+            return sem_cat(c, "; '", sem_cat(c, s.name, sem_cat(c, "' is declared in ", sem_cat(c, path, ", which this module does not import"))));
++            if module == owner || sem_suggestion_reaches(c, owner, module, false) { continue; }
++            var spelling = sem_import_spelling(c, sem_module_path(c, owner), sem_module_path(c, module));
++            if spelling == null { continue; }
++            return sem_cat(c, "; '", sem_cat(c, s.name, sem_cat(c, "' is declared in a module this one does not import; add `import ", sem_cat(c, spelling, ";`"))));
 +        }
 +    }
 +    var library = sem_library_home(s.name);
 +    if library == null { return ""; }
 +    return sem_cat(c, "; '", sem_cat(c, s.name, sem_cat(c, "' is declared in ", sem_cat(c, library, "; import that module"))));
++}
++
++// The import that names `target` from the module at `importer`: one leading
++// dot per directory above the importer's, then the remaining directories and
++// the file name without `.tower`, joined by dots; null for a path that is not
++// a dotted name, such as one holding a dot or a hyphen.
++fn sem_import_spelling(c: SemanticContext*, importer: u8*, target: u8*): u8* {
++    var importer_dir: usize = 0;
++    for (var i: usize = 0; importer[i] != 0; i++) { if importer[i] == b'/' { importer_dir = i + 1; } }
++    var length = sem_length(target);
++    if importer_dir == 0 || length < 7 || target[length - 6] != b'.' || target[length - 5] != b't' { return null; }
++    // The longest shared directory prefix.
++    var shared: usize = 0;
++    for (var i: usize = 0; i < importer_dir && target[i] == importer[i]; i++) { if target[i] == b'/' { shared = i + 1; } }
++    var spelling = "";
++    for (var i = shared .. importer_dir) { if importer[i] == b'/' { spelling = sem_cat(c, spelling, "."); } }
++    var part: vector(u8) = default defer part.dispose();
++    for (var i = shared .. length - 6) {
++        var byte = target[i] == b'/' ? b'.' : target[i];
++        if byte == b'.' && target[i] != b'/' || byte == b'-' { return null; }
++        if !part.push(byte) { return null; }
++    }
++    if !part.push(0) { return null; }
++    return sem_cat(c, spelling, part.data);
 +}
 +
 +// Standard library modules that declare common names, for code that has not
@@ -77,13 +59,14 @@ index 5cb416b3e28691edf0641be6cb31cbd9c7c21b93..2160f1ab5d4a189735f4ba8b268b12b9
 +    if name == "queue" { return "library/queue.tower"; }
 +    if name == "work_vector" { return "library/work_vector.tower"; }
 +    if name == "ByteBuffer" { return "library/bytes_types.tower"; }
++    if name == "assert" { return "library/testing.tower"; }
 +    return null;
 +}
 +
  // An import with an alias keeps its declarations qualified. When one binds
  // the exact name, the suggestion is the qualified spelling, as `left.helper`.
  fn sem_suggest_aliased(c: SemanticContext*, s: SemanticSuggestion*, tables: SemanticTable**, count: usize, owner: void*): void {
-@@ -522,7 +554,7 @@ fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
+@@ -522,7 +579,7 @@ fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
      sem_suggest_table(c, &s, c.type_functions, owner, false);
      var tables: SemanticTable*[3] = {c.functions, c.templates, c.type_functions};
      sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
@@ -92,7 +75,7 @@ index 5cb416b3e28691edf0641be6cb31cbd9c7c21b93..2160f1ab5d4a189735f4ba8b268b12b9
  }
  
  fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
-@@ -532,7 +564,7 @@ fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
+@@ -532,7 +589,7 @@ fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
      sem_suggest_table(c, &s, c.globals, owner, false);
      var tables: SemanticTable*[1] = {c.globals};
      sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
@@ -101,7 +84,7 @@ index 5cb416b3e28691edf0641be6cb31cbd9c7c21b93..2160f1ab5d4a189735f4ba8b268b12b9
  }
  
  fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
-@@ -541,7 +573,7 @@ fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
+@@ -541,7 +598,7 @@ fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
      sem_suggest_table(c, &s, c.types, owner, true);
      var tables: SemanticTable*[1] = {c.types};
      sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
@@ -123,128 +106,54 @@ index b35a9e49a72eaaa3dfd38ad211b3e062fdb670da..7662d5f152ce87deb86e307e126deaf1
          if !sem_ok(c) { return default; }
          sem_fail(c, n, step7);
          return null;
-diff --git a/scaffolding/compiler/semantic_values.tower b/scaffolding/compiler/semantic_values.tower
-index 2b65d0f93585bb6b744dc7a53f1ef84109e87432..2e5aad3341f97077e3169e94a808056b2d2a1859 100644
---- a/scaffolding/compiler/semantic_values.tower
-+++ b/scaffolding/compiler/semantic_values.tower
-@@ -689,8 +689,20 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
-                         sem_set_type(&value.type, step80);
-                     }
-                     if semantic_float(&value.type) {
-+                        if semantic_literal_base(text) != 10 {
-+                            sem_fail(c, n, sem_cat(c, "A hexadecimal or binary literal needs an integer type, not ", sem_type_name(c, &value.type)));
-+                            return n;
-+                        }
-+                        // Digit groups read as the digits alone.
-+                        var digits = sem_cat(c, text, "");
-+                        if !sem_ok(c) { return default; }
-+                        var kept: usize = 0;
-+                        for (var i: usize = 0; digits[i] != 0; i++) {
-+                            if digits[i] != b'_' { digits[kept] = digits[i]; kept++; }
-+                        }
-+                        digits[kept] = 0;
-                         var status: FloatParseStatus;
--                        value.bits = float_parse(text, semantic_width(&value.type), &status);
-+                        value.bits = float_parse(digits, semantic_width(&value.type), &status);
-                         if status != FloatParseStatus.Valid {
-                             sem_fail(c, n, status == FloatParseStatus.Overflow ? "Floating literal out of range" :
-                                 (status == FloatParseStatus.DigitLimit ? "Floating literal exceeds decimal digit budget" : "Invalid floating literal"));
-diff --git a/scaffolding/tests/number_literals.expected b/scaffolding/tests/number_literals.expected
+diff --git a/scaffolding/tests/operator_inputs/hint_helper.tower b/scaffolding/tests/operator_inputs/hint_helper.tower
 new file mode 100644
-index 0000000000000000000000000000000000000000..17f95f32499e264b52585d452c2f73743806c8d2
+index 0000000000000000000000000000000000000000..0d9ad39853b95e78f80fc6aae6d3aee36890f988
 --- /dev/null
-+++ b/scaffolding/tests/number_literals.expected
-@@ -0,0 +1,9 @@
-+4278255360
-+165
-+1000000
-+18446744073709551615
-+-128
-+19
-+16711935
-+true
-+1.0e3
-diff --git a/scaffolding/tests/number_literals.tower b/scaffolding/tests/number_literals.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..6391ffe34d2c8194ce7980837f3e57a7140b8e98
---- /dev/null
-+++ b/scaffolding/tests/number_literals.tower
-@@ -0,0 +1,21 @@
++++ b/scaffolding/tests/operator_inputs/hint_helper.tower
+@@ -0,0 +1,8 @@
 +import tower;
++import ..library.vector;
 +
-+// Hexadecimal, binary and grouped decimal integer literals take the integer
-+// type their context gives, like any decimal literal. Foundation spells the
-+// values in decimal.
-+var mask: u32 = 0xff00_ff00;
-+var flags: u8 = 0b1010_0101;
-+var million = 1_000_000;
-+var widest: u64 = 0xFFFF_FFFF_FFFF_FFFF;
-+var low: i32 = -0x80;
-+var quiet_nan: u32 = 0x7fc0_0000;
-+var scale: f64 = 1_000;
-+print(mask);
-+print(flags);
-+print(million);
-+print(widest);
-+print(low);
-+print(0x10 + 0b11);
-+print(mask >> 0x8);
-+print(bits(f32, quiet_nan) != bits(f32, quiet_nan));
-+print(scale);
-diff --git a/scaffolding/tests/operator_inputs/hex_float.tower b/scaffolding/tests/operator_inputs/hex_float.tower
++// Loads library/vector.tower for import_hint_loaded, which does not import it.
++fn hint_helper_count(): usize {
++    var values: vector(i32) = default;
++    return values.length;
++}
+diff --git a/scaffolding/tests/operator_inputs/import_hint_library.tower b/scaffolding/tests/operator_inputs/import_hint_library.tower
 new file mode 100644
-index 0000000000000000000000000000000000000000..ac74514c23e765e762aba47f1f900d04d4ffb20a
+index 0000000000000000000000000000000000000000..ed5b681c2b1b439009ba5303db947a956cd8ef8e
 --- /dev/null
-+++ b/scaffolding/tests/operator_inputs/hex_float.tower
++++ b/scaffolding/tests/operator_inputs/import_hint_library.tower
 @@ -0,0 +1,4 @@
 +import tower;
 +
 +print(123);
-+var ratio: f32 = 0x10;
-diff --git a/scaffolding/tests/operator_inputs/hex_range.tower b/scaffolding/tests/operator_inputs/hex_range.tower
++var values: vector(i32);
+diff --git a/scaffolding/tests/operator_inputs/import_hint_loaded.tower b/scaffolding/tests/operator_inputs/import_hint_loaded.tower
 new file mode 100644
-index 0000000000000000000000000000000000000000..9f66ce4cd23e4f9ab231974015900aa4796f6108
+index 0000000000000000000000000000000000000000..0b1136e8c31e18fb41e80b2ac40b4e251990f432
 --- /dev/null
-+++ b/scaffolding/tests/operator_inputs/hex_range.tower
-@@ -0,0 +1,4 @@
++++ b/scaffolding/tests/operator_inputs/import_hint_loaded.tower
+@@ -0,0 +1,5 @@
 +import tower;
++import hint_helper;
 +
 +print(123);
-+var small: u8 = 0x100;
++var values: vector(i32);
 diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
-index 82d40861358daf80bcd71193b25c8e71331ca3e7..8476e7f633d6ae606dfbe72523a759bd421fd9a0 100644
+index 8476e7f633d6ae606dfbe72523a759bd421fd9a0..51203ed0a72792b62ba65326974abfe02a62974b 100644
 --- a/scaffolding/tests/operator_inputs/rejections_test.tower
 +++ b/scaffolding/tests/operator_inputs/rejections_test.tower
-@@ -51,6 +51,9 @@ test() {
-     "A byte literal holds one byte; this one is empty");
-     expect_rejection("operator_inputs/byte_literal_float",
-     "A byte literal needs an integer type, not f32");
-+    // Prefixed literals keep the integer range checks; floats need decimals.
-+    expect_rejection("operator_inputs/hex_range", "Integer literal out of range for u8");
-+    expect_rejection("operator_inputs/hex_float", "A hexadecimal or binary literal needs an integer type, not f32");
+@@ -54,6 +54,11 @@ test() {
+     // Prefixed literals keep the integer range checks; floats need decimals.
+     expect_rejection("operator_inputs/hex_range", "Integer literal out of range for u8");
+     expect_rejection("operator_inputs/hex_float", "A hexadecimal or binary literal needs an integer type, not f32");
++    // An unknown name that a module declares says which import provides it.
++    expect_rejection("operator_inputs/import_hint_library",
++    "Unknown type constructor 'vector'; 'vector' is declared in library/vector.tower; import that module");
++    expect_rejection("operator_inputs/import_hint_loaded",
++    "Unknown type constructor 'vector'; 'vector' is declared in a module this one does not import; add `import ..library.vector;`");
      // try and ?? return keep the rules of the code they spell.
      expect_rejection("operator_inputs/guard_scalar",
      "Null coalescing requires a pointer or null-conditional access");
-diff --git a/scaffolding/tower.tower b/scaffolding/tower.tower
-index f0f5b1cdd0cec38125fb67b405b9a0b39ba71691..0fda9acf6e93b455ff2764cb5fb07c20e8841095 100644
---- a/scaffolding/tower.tower
-+++ b/scaffolding/tower.tower
-@@ -30,11 +30,13 @@ parse Statement = ';';
- parse Attribute = '[' $name:Identifier ']' | '[' $name:Identifier '(' $args:AttributeArguments ')' ']';
- parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String | 'true' | 'false' | 'null'
-                        | '(' $value:TowerComma ')';
--// A byte literal spells one byte's value, as b'a' or b'\n'. Either quote
--// delimits a string, so the prefix marks the byte; the checker reports text
--// that is not exactly one byte.
--[contextual][number] token ByteLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'/;
--parse TowerExpression |= ByteLiteral;
-+// Integer literals beyond decimal digits share one token: a byte literal
-+// spells one byte's value, as b'a' or b'\n' (either quote delimits a string,
-+// so the prefix marks the byte), and `0xff`, `0b1010` and digit groups such as
-+// `1_000_000` spell a number. Each takes the integer type its context gives,
-+// and the checker reports a byte literal that is not exactly one byte.
-+[contextual][number] token IntegerLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'|0[xX][0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?|0[bB][01]([01_]*[01])?|[0-9]+(_[0-9]+)+/;
-+parse TowerExpression |= IntegerLiteral;
- // `implicit` is the marker value of an implicit conversion; the marker type
- // and the primitive conversions are in the type prelude, types.tower.
- // The rule sits among the expression rules; one after the last declaration

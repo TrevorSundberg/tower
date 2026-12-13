@@ -54,6 +54,11 @@ test() {
     // Prefixed literals keep the integer range checks; floats need decimals.
     expect_rejection("operator_inputs/hex_range", "Integer literal out of range for u8");
     expect_rejection("operator_inputs/hex_float", "A hexadecimal or binary literal needs an integer type, not f32");
+    // An unknown name that a module declares says which import provides it.
+    expect_rejection("operator_inputs/import_hint_library",
+    "Unknown type constructor 'vector'; 'vector' is declared in library/vector.tower; import that module");
+    expect_rejection("operator_inputs/import_hint_loaded",
+    "Unknown type constructor 'vector'; 'vector' is declared in a module this one does not import; add `import ..library.vector;`");
     // try and ?? return keep the rules of the code they spell.
     expect_rejection("operator_inputs/guard_scalar",
     "Null coalescing requires a pointer or null-conditional access");

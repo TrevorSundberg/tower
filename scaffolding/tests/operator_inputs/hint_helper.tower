@@ -1,0 +1,8 @@
+import tower;
+import ..library.vector;
+
+// Loads library/vector.tower for import_hint_loaded, which does not import it.
+fn hint_helper_count(): usize {
+    var values: vector(i32) = default;
+    return values.length;
+}

@@ -495,6 +495,63 @@ fn sem_suggestion_text(c: SemanticContext*, s: SemanticSuggestion*): u8* {
     return sem_cat(c, "; did you mean '", sem_cat(c, s.text, "'?"));
 }
 
+// When no spelling is close, a loaded module that this one does not open
+// may declare the exact name: say which, so the fix is one import.
+fn sem_import_hint(c: SemanticContext*, s: SemanticSuggestion*, tables: SemanticTable**, count: usize, owner: void*): u8* {
+    if s.text != null || owner == null { return sem_suggestion_text(c, s); }
+    var owners: void*[4] = default;
+    for (var k = 0 .. count) {
+        var found = sem_text_owners(tables[k], s.name, &owners[0], countof(owners));
+        if found > countof(owners) { found = countof(owners); }
+        for (var i = 0 .. found) {
+            var module = owners[i];
+            if module == owner || sem_suggestion_reaches(c, owner, module, false) { continue; }
+            var spelling = sem_import_spelling(c, sem_module_path(c, owner), sem_module_path(c, module));
+            if spelling == null { continue; }
+            return sem_cat(c, "; '", sem_cat(c, s.name, sem_cat(c, "' is declared in a module this one does not import; add `import ", sem_cat(c, spelling, ";`"))));
+        }
+    }
+    var library = sem_library_home(s.name);
+    if library == null { return ""; }
+    return sem_cat(c, "; '", sem_cat(c, s.name, sem_cat(c, "' is declared in ", sem_cat(c, library, "; import that module"))));
+}
+
+// The import that names `target` from the module at `importer`: one leading
+// dot per directory above the importer's, then the remaining directories and
+// the file name without `.tower`, joined by dots; null for a path that is not
+// a dotted name, such as one holding a dot or a hyphen.
+fn sem_import_spelling(c: SemanticContext*, importer: u8*, target: u8*): u8* {
+    var importer_dir: usize = 0;
+    for (var i: usize = 0; importer[i] != 0; i++) { if importer[i] == b'/' { importer_dir = i + 1; } }
+    var length = sem_length(target);
+    if importer_dir == 0 || length < 7 || target[length - 6] != b'.' || target[length - 5] != b't' { return null; }
+    // The longest shared directory prefix.
+    var shared: usize = 0;
+    for (var i: usize = 0; i < importer_dir && target[i] == importer[i]; i++) { if target[i] == b'/' { shared = i + 1; } }
+    var spelling = "";
+    for (var i = shared .. importer_dir) { if importer[i] == b'/' { spelling = sem_cat(c, spelling, "."); } }
+    var part: vector(u8) = default defer part.dispose();
+    for (var i = shared .. length - 6) {
+        var byte = target[i] == b'/' ? b'.' : target[i];
+        if byte == b'.' && target[i] != b'/' || byte == b'-' { return null; }
+        if !part.push(byte) { return null; }
+    }
+    if !part.push(0) { return null; }
+    return sem_cat(c, spelling, part.data);
+}
+
+// Standard library modules that declare common names, for code that has not
+// loaded them at all: a program importing only tower that writes vector(i32).
+fn sem_library_home(name: u8*): u8* {
+    if name == "vector" { return "library/vector.tower"; }
+    if name == "stack" { return "library/stack.tower"; }
+    if name == "queue" { return "library/queue.tower"; }
+    if name == "work_vector" { return "library/work_vector.tower"; }
+    if name == "ByteBuffer" { return "library/bytes_types.tower"; }
+    if name == "assert" { return "library/testing.tower"; }
+    return null;
+}
+
 // An import with an alias keeps its declarations qualified. When one binds
 // the exact name, the suggestion is the qualified spelling, as `left.helper`.
 fn sem_suggest_aliased(c: SemanticContext*, s: SemanticSuggestion*, tables: SemanticTable**, count: usize, owner: void*): void {
@@ -522,7 +579,7 @@ fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
     sem_suggest_table(c, &s, c.type_functions, owner, false);
     var tables: SemanticTable*[3] = {c.functions, c.templates, c.type_functions};
     sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
-    return sem_suggestion_text(c, &s);
+    return sem_import_hint(c, &s, &tables[0], countof(tables), owner);
 }
 
 fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
@@ -532,7 +589,7 @@ fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
     sem_suggest_table(c, &s, c.globals, owner, false);
     var tables: SemanticTable*[1] = {c.globals};
     sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
-    return sem_suggestion_text(c, &s);
+    return sem_import_hint(c, &s, &tables[0], countof(tables), owner);
 }
 
 fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
@@ -541,7 +598,7 @@ fn sem_suggest_type(c: SemanticContext*, node: void*, name: u8*): u8* {
     sem_suggest_table(c, &s, c.types, owner, true);
     var tables: SemanticTable*[1] = {c.types};
     sem_suggest_aliased(c, &s, &tables[0], countof(tables), owner);
-    return sem_suggestion_text(c, &s);
+    return sem_import_hint(c, &s, &tables[0], countof(tables), owner);
 }
 
 fn sem_alias_edge(owner: void*, name: u8*): void* {

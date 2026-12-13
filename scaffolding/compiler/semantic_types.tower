@@ -451,7 +451,7 @@ fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*): 
     if definition == null {
         var step6 = sem_cat(c, "Unknown type constructor '", name);
         if !sem_ok(c) { return default; }
-        var step7 = sem_cat(c, step6, "'");
+        var step7 = sem_cat(c, step6, sem_cat(c, "'", sem_suggest_callable(c, sem_member(n, "name"), name)));
         if !sem_ok(c) { return default; }
         sem_fail(c, n, step7);
         return null;

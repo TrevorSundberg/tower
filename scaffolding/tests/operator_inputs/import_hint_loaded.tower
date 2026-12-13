@@ -1,0 +1,5 @@
+import tower;
+import hint_helper;
+
+print(123);
+var values: vector(i32);

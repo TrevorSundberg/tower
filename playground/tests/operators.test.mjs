@@ -53,10 +53,13 @@ test('invalid operator operands are rejected before execution', async () => {
   const encoder = new TextEncoder();
   const helperPath = '.tower/tests/increment_builtin.tower';
   const helper = {path:helperPath, text:fixtureSource(helperPath)};
+  // The import hint fixture names a module that another import loads.
+  const loaded = ['.tower/tests/operator_inputs/hint_helper.tower', '.tower/library/vector.tower']
+    .map(path => ({path, text:fixtureSource(path)}));
   const checks = await openTower({imports: {
     operator_execute(context, name) {
       const entry = '.tower/tests/' + guestString(context, name) + '.tower';
-      const handle = tower.compileFiles([{path:entry, text:fixtureSource(entry)}, helper]);
+      const handle = tower.compileFiles([{path:entry, text:fixtureSource(entry)}, helper, ...loaded]);
       try {
         result = tower.execute(handle, 100000);
         return result.steps;
