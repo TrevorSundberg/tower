@@ -228,6 +228,8 @@ struct SemanticContext {
     evaluation_depth: usize;
     unevaluated: bool;
     type_query_operand: void*;
+    // The untyped initializer or assignment target that copies a whole array.
+    array_copy_operand: void*;
     context_type: FoundationType*;
     flow_results: void*;
     flow_count: usize;

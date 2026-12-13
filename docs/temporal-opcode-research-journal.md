@@ -222092,3 +222092,28 @@ The same step's other items:
 - **Integer literal suffixes (`1u`):** not added, because a literal already
   takes the type its context gives, and the owner asked for no second
   spelling where a good one exists.
+
+### Copying whole fixed arrays
+
+Implemented on 2026-12-13 for plan step 8. Workers hit "Array values require
+indexing or a pointer; wrap an array in a struct for copying". Lowering
+already copied arrays element by element inside struct copies
+(`sem_aggregate_transfer`), so the change is in the checker only:
+
+- `sem_value_aggregate` takes the expected type and accepts an array value
+  where any array type is expected. A different array type then reaches the
+  ordinary "Expected i32[4], got i32[2]" check.
+- An untyped declaration's initializer and an assignment target are marked
+  through `SemanticContext.array_copy_operand`, and an assignment
+  expression's own result is accepted, since it is the copy.
+- The assignment-target rejection in `sem_assignment_target` is gone.
+
+Remaining uses (`a == b`, `print(a)`, arithmetic) are rejected with "An array
+value is copied only into a variable, field or element of the same array
+type; index it or take its address". Parameters and returns keep their
+pointer-or-struct rule: copying through a call frame is separate work.
+
+Evidence: tests/array_copies.tower (typed, untyped, field, nested row and
+local swaps) prints the same output in --interpret, --interpret-fast, at
+1 and 4 jobs, and as a native executable. The operator_inputs/array_compare
+rejection is new, and the fixture joins the Node operators list.

@@ -1224,6 +1224,24 @@ to a conditional, a local and the existing `return`, so they add no expansion
 templates. `try` is a reserved word. Conditional exits use an ordinary
 `if CONDITION { return VALUE; }`; Tower has no postfix `if` or `unless`.
 
+## Copying fixed arrays
+
+Assigning a whole fixed array copies its elements, as arrays do in Go, Rust
+and Swift. The copy happens in an initializer, typed or untyped, and in an
+assignment to a variable, field or element of the same array type:
+
+```tower
+var source: i32[4] = {1, 2, 3, 4};
+var copy = source;           // copy[0] = 9 leaves source[0] at 1
+var rows: i32[4][2] = default;
+rows[1] = source;            // i32[4][2] holds two rows of i32[4]
+```
+
+Another array type is an ordinary mismatch: "Expected i32[4], got i32[2]".
+Anywhere else, such as `a == b` or `print(a)`, an array stays a place to index
+or take the address of. Arrays still pass to and return from functions by
+pointer, or inside a struct.
+
 ## Collection basics
 
 ```tower

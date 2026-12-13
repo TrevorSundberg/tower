@@ -459,7 +459,7 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         var result = sem_surface(c, n, expected_type);
         if sem_ok(c) {
             var value = sem_get(result);
-            sem_value_aggregate(c, result, value);
+            sem_value_aggregate(c, result, value, expected_type);
         }
         return result;
     }
@@ -742,7 +742,7 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
             }
         }
     }
-    sem_value_aggregate(c, n, value);
+    sem_value_aggregate(c, n, value, expected_type);
     if expected_type != null && !semantic_type_equal(&value.type, expected_type) {
         var converted = sem_implicit_convert(c, n, expected_type);
         if converted != null || !sem_ok(c) { return converted ?? n; }
@@ -1601,7 +1601,7 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
     if value == null {
         return n;
     }
-    sem_value_aggregate(c, n, value);
+    sem_value_aggregate(c, n, value, expected_type);
     if expected_type != null && !semantic_type_equal(&value.type, expected_type) {
         var converted = sem_implicit_convert(c, n, expected_type);
         if converted != null || !sem_ok(c) { return converted ?? n; }
@@ -1614,12 +1614,18 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
     return n;
 }
 
-// Struct values are shallow snapshots. Arrays remain places, except when copied
-// recursively as fields of a struct. Layout is requested by declaration/body
-// admission and lowering uses the same published field entities.
-fn sem_value_aggregate(c: SemanticContext*, n: void*, value: FoundationNode*): void {
+// Struct values are shallow snapshots. An array is copied element by element
+// where its context expects the same array type, as in `var b: i32[4] = a;`
+// or `b = a;`; elsewhere it remains a place. Layout is requested by
+// declaration/body admission and lowering uses the same published field
+// entities.
+fn sem_value_aggregate(c: SemanticContext*, n: void*, value: FoundationNode*, expected_type: FoundationType*): void {
     if !semantic_aggregate(&value.type) { return; }
-    if value.type.scalar == SArray && !sem_type_place(c, n, value) {
-        sem_fail(c, n, "Array values require indexing or a pointer; wrap an array in a struct for copying");
+    // Another array type is left to the caller's "Expected ..., got ..." check.
+    var copied = expected_type != null && expected_type.pointers == 0 && expected_type.scalar == SArray;
+    copied ||= expected_type == null && c.array_copy_operand != null && c.array_copy_operand == sem_surface_unwrap(n);
+    copied ||= value.kind == SurfaceAssign;
+    if value.type.scalar == SArray && !copied && !sem_type_place(c, n, value) {
+        sem_fail(c, n, "An array value is copied only into a variable, field or element of the same array type; index it or take its address");
     } else { c.surface_expressions = true; }
 }

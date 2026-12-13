@@ -1186,7 +1186,10 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
         }
         state.number = 1;
         if !sem_push_checked(c, &c.inferring, n) { return default; }
+        var previous_copy = c.array_copy_operand;
+        c.array_copy_operand = sem_surface_unwrap(initial);
         var step34 = sem_initial_value(c, initial, null);
+        c.array_copy_operand = previous_copy;
         value.value = step34;
         c.inferring.length--;
         if !sem_ok(c) || value.value == null {

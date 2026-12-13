@@ -1,0 +1,6 @@
+import tower;
+
+print(123);
+var left: i32[4] = default;
+var right: i32[4] = default;
+print(left == right);
