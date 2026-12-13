@@ -54,12 +54,12 @@ fn fm_reads_slot(f: FMState*, i: FMInstruction, slot: usize): bool {
 }
 
 fn fm_prepare_register_joins(f: FMState*): bool {
-    var visited: work_vector(usize) = default; defer work_vector_dispose(&visited);
-    var work: work_vector(usize) = default; defer work_vector_dispose(&work);
-    var pending: work_vector(usize) = default; defer work_vector_dispose(&pending);
-    var arm_visits: work_vector(usize) = default; defer work_vector_dispose(&arm_visits);
+    var visited: work_vector(usize) = default; defer visited.dispose();
+    var work: work_vector(usize) = default; defer work.dispose();
+    var pending: work_vector(usize) = default; defer pending.dispose();
+    var arm_visits: work_vector(usize) = default; defer arm_visits.dispose();
     var generation: usize = 0;
-    for (var index: usize = 0; index < f.functions.length; index++) {
+    for (var index: usize = 0 .. f.functions.length) {
         var owner = &f.functions.data[index];
         if owner.pinned == 0 { continue; }
         var end = index+1 < f.functions.length ? f.functions.data[index+1].entry : f.words.length;
@@ -68,8 +68,8 @@ fn fm_prepare_register_joins(f: FMState*): bool {
             var join = f.recording.joins.data[pc];
             if branch.op == FMBranch && join > pc && join < end {
                 if visited.length == 0 {
-                    if !work_vector_reserve(&visited, f.budget, f.words.length)
-                        || !work_vector_reserve(&arm_visits, f.budget, f.words.length) { return false; }
+                    if !visited.reserve(f.budget, f.words.length)
+                        || !arm_visits.reserve(f.budget, f.words.length) { return false; }
                     visited.length = f.words.length; fill(visited.data, 0, visited.length*sizeof(usize));
                     arm_visits.length = f.words.length; fill(arm_visits.data, 0, arm_visits.length*sizeof(usize));
                 }
@@ -94,7 +94,7 @@ fn fm_prepare_register_joins(f: FMState*): bool {
                     }
                     if duplicate { continue; }
                     generation++;
-                    if !work_vector_push(&work, f.budget, join) { return false; }
+                    if !work.push(f.budget, join) { return false; }
                     while work.length != 0 {
                         work.length--; var cursor = work.data[work.length];
                         // Follow the current path directly. Only the other successor
@@ -107,7 +107,7 @@ fn fm_prepare_register_joins(f: FMState*): bool {
                                 work.length = 0; break;
                             }
                             if i.op == FMReturn || i.op == FMTrap || (i.op == FMMove && i.a == word.a) { break; }
-                            if i.op == FMBranch && !work_vector_push(&work, f.budget, i.b) { return false; }
+                            if i.op == FMBranch && !work.push(f.budget, i.b) { return false; }
                             cursor = i.op == FMJump ? i.a : i.next;
                         }
                     }

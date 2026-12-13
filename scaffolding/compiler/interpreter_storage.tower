@@ -17,7 +17,7 @@ export fn im_memory(m: IMState*): u8* {
 }
 
 export fn im_memory_resize(m: IMState*, count: usize): bool {
-    var result = work_vector_reserve_result(&m.memory, m.budget, count);
+    var result = m.memory.reserve_result(m.budget, count);
     var ok = im_storage_result(m, result);
     if ok {
         if count > m.memory.length {
@@ -34,7 +34,7 @@ export fn im_memory_resize(m: IMState*, count: usize): bool {
 var InterpreterNodeCacheEntries: usize = 256;
 
 fn im_node_cache_init(m: IMState*): bool {
-    if !im_storage_result(m, work_vector_reserve_result(&m.node_cache, m.budget, InterpreterNodeCacheEntries)) {
+    if !im_storage_result(m, m.node_cache.reserve_result(m.budget, InterpreterNodeCacheEntries)) {
         return false;
     }
     m.node_cache.length = InterpreterNodeCacheEntries;
@@ -46,22 +46,22 @@ export fn interpreter_storage_dispose(m: IMState*): void {
     var i: usize = 0;
     for(; i != m.frames.capacity; i++) {
         var frame = &m.frames.data[i];
-        work_vector_dispose(&frame.tasks);
-        work_vector_dispose(&frame.values);
-        work_vector_dispose(&frame.addresses);
-        work_vector_dispose(&frame.call_counts);
-        work_vector_dispose(&frame.value_producers);
-        work_vector_dispose(&frame.address_producers);
+        frame.tasks.dispose();
+        frame.values.dispose();
+        frame.addresses.dispose();
+        frame.call_counts.dispose();
+        frame.value_producers.dispose();
+        frame.address_producers.dispose();
     }
-    work_vector_dispose(&m.frames);
-    work_vector_dispose(&m.node_cache);
-    work_vector_dispose(&m.function_values);
+    m.frames.dispose();
+    m.node_cache.dispose();
+    m.function_values.dispose();
     type_object_index_dispose(&m.type_values);
-    work_vector_dispose(&m.allocations);
-    work_vector_dispose(&m.free_blocks);
-    work_vector_dispose(&m.strings);
-    work_vector_dispose(&m.sequenced);
-    work_vector_dispose(&m.memory);
+    m.allocations.dispose();
+    m.free_blocks.dispose();
+    m.strings.dispose();
+    m.sequenced.dispose();
+    m.memory.dispose();
     m.budget = null;
 }
 
@@ -80,10 +80,10 @@ export fn im_copy_continuation(out: IMState*, input: IMState*): bool {
     out.function_values = default;
     out.type_values.values = default;
     var budget = input.budget;
-    if !work_vector_reserve(&out.frames, budget, input.frames.length) { return false; }
+    if !out.frames.reserve(budget, input.frames.length) { return false; }
     if out.frames.capacity != 0 { fill(out.frames.data, 0, out.frames.capacity * sizeof(IMFrame)); }
     out.frames.length = input.frames.length;
-    for (var i: usize = 0; i < input.frames.length; i++) {
+    for (var i: usize = 0 .. input.frames.length) {
         var frame = &out.frames.data[i];
         var original = &input.frames.data[i];
         *frame = *original;
@@ -178,10 +178,10 @@ fn im_heap_admit(m: IMState*): bool {
     if allocations == 0 || intervals < allocations {
         return im_storage_result(m, WorkBudgetError.Invalid);
     }
-    if !im_storage_result(m, work_vector_reserve_result(&m.allocations, m.budget, allocations)) {
+    if !im_storage_result(m, m.allocations.reserve_result(m.budget, allocations)) {
         return false;
     }
-    return im_storage_result(m, work_vector_reserve_result(&m.free_blocks, m.budget, intervals));
+    return im_storage_result(m, m.free_blocks.reserve_result(m.budget, intervals));
 }
 
 fn im_map_take(map: work_vector(IMEntry)*, key: u64, found: bool*): u64 {
@@ -224,7 +224,7 @@ export fn im_frame_push(m: IMState*, function: void*, base: usize, offset: usize
     // Growth requires every existing depth to be active, so the vector's live
     // prefix includes all retained per-depth owners before it copies storage.
     var result = needed == 0 ? WorkBudgetError.Invalid
-        : work_vector_reserve_result(&m.frames, m.budget, needed);
+        : m.frames.reserve_result(m.budget, needed);
     if !im_storage_result(m, result) { return false; }
     if m.frames.capacity > previous {
         var extra = m.frames.capacity -previous;
@@ -268,7 +268,7 @@ export fn im_task_push(m: IMState*, node: void*, loop_resume: bool, phase: usize
     var frame = im_frame(m);
     var needed = frame.tasks.length + 1;
     var result = needed == 0 ? WorkBudgetError.Invalid
-        : work_vector_reserve_result(&frame.tasks, m.budget, needed);
+        : frame.tasks.reserve_result(m.budget, needed);
     if !im_storage_result(m, result) { return false; }
     var task = &frame.tasks.data[frame.tasks.length];
     task.node = node;

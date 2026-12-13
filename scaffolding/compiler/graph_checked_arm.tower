@@ -53,7 +53,7 @@ struct GraphArmBuilder {
 }
 
 fn graph_arm_task(b: GraphArmBuilder*, node: void*, phase: GraphArmPhase): void {
-    if node != null && !work_vector_push(&b.tasks, b.h.budget, init(GraphArmTask){node: node, phase: phase}) {
+    if node != null && !b.tasks.push(b.h.budget, init(GraphArmTask){node: node, phase: phase}) {
         b.error = "Cannot allocate checked branch work";
     }
 }
@@ -67,9 +67,9 @@ fn graph_arm_lookup(b: GraphArmBuilder*, node: void*, address: bool): usize {
 fn graph_arm_row(b: GraphArmBuilder*, node: void*, kind: TemporalOpcode, value: u64, a: usize, c: usize): usize {
     var h = b.h;
     if h.rows.length >= h.limit { b.error = "Temporal branch exceeds occurrence history limit"; return 0; }
-    if !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
+    if !h.rows.push(h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
         control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: convert(u32,h.edges.length), ..default})
-        || !work_vector_push(&h.appended_versions, h.budget, convert(usize, 0)) {
+        || !h.appended_versions.push(h.budget, convert(usize, 0)) {
         b.error = "Cannot allocate checked branch occurrence"; return 0;
     }
     var id = h.rows.length;
@@ -112,13 +112,11 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
         if n.kind == KField || n.kind == KIndex {
             a = graph_arm_lookup(b, n.left, !n.indirect);
             if n.kind == KIndex { index = graph_arm_lookup(b, n.right, false); }
-        } else {
-            if n.kind == KLoad { a = graph_arm_lookup(b, n.value, false); }
-            else {
-                if n.kind != KOperand && n.kind != KDeclare { b.error = "Temporal repair requires a new control path"; return 0; }
-                var binding = n.binding == null ? n : sem_get(n.binding);
-                base = convert(u64, (binding.global ? InterpreterRootBase : b.base)+binding.byte_offset);
-            }
+        } else if n.kind == KLoad { a = graph_arm_lookup(b, n.value, false); }
+        else {
+            if n.kind != KOperand && n.kind != KDeclare { b.error = "Temporal repair requires a new control path"; return 0; }
+            var binding = n.binding == null ? n : sem_get(n.binding);
+            base = convert(u64, (binding.global ? InterpreterRootBase : b.base)+binding.byte_offset);
         }
         return graph_arm_row(b, node, TemporalOpcode.Address, base, a, index);
     }
@@ -166,7 +164,7 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
     if kind == TemporalOpcode.Load && id != 0 {
         var width = semantic_size(&n.type);
         if width != 1 && width != 2 && width != 4 && width != 8 { b.error = "Unsupported temporal scalar load width"; return 0; }
-        for (var i: usize = 0; i < width; i++) { opcode_arg(b.h, id, 1); }
+        for (var i: usize = 0 .. width) { opcode_arg(b.h, id, 1); }
     }
     return id;
 }
@@ -174,9 +172,9 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
 fn graph_arm_store_versions(b: GraphArmBuilder*, id: usize, width: usize): u8* {
     if !opcode_moved_open(b.h, &b.r.moved) { return "Cannot stage conditional store versions"; }
     b.h.appended_versions.data[b.h.appended_versions.length-1] = b.h.versions.length+1;
-    for (var i: usize = 0; i < width; i++) {
+    for (var i: usize = 0 .. width) {
         var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:convert(u32,i)});
-        if !work_vector_push(&b.h.versions, b.h.budget, init(TemporalVersionLink){
+        if !b.h.versions.push(b.h.budget, init(TemporalVersionLink){
             packed_source:source,previous:0}) { return "Cannot stage conditional store versions"; }
     }
     return null;
@@ -203,7 +201,7 @@ fn graph_arm_call(b: GraphArmBuilder*, site: void*, n: FoundationNode*, call: us
         b.h.rows.data[birth-1].detail = base;
         b.h.rows.data[birth-1].extent = opcode_parameter_prefix(function);
     }
-    for (var i: usize = 0; i < n.items.length; i++) {
+    for (var i: usize = 0 .. n.items.length) {
         var parameter = function.parameters.data[i];
         var width = semantic_size(&sem_get(parameter).type);
         if width != 1 && width != 2 && width != 4 && width != 8 { b.error = "Unsupported temporal parameter width"; return 0; }
@@ -258,7 +256,7 @@ fn graph_flow_tasks(b: GraphArmBuilder*): bool {
         if b.error != null { return false; }
         cursor = sem_get(site.node).kind == KIf ? site.join : site.next;
     }
-    for (var i: usize = 0; i < b.tasks.length/2; i++) {
+    for (var i: usize = 0 .. b.tasks.length/2) {
         var other = b.tasks.length-i-1;
         var task = b.tasks.data[i]; b.tasks.data[i] = b.tasks.data[other]; b.tasks.data[other] = task;
     }
@@ -266,7 +264,7 @@ fn graph_flow_tasks(b: GraphArmBuilder*): bool {
 }
 
 fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
-    defer work_vector_dispose(&b.tasks); defer work_vector_dispose(&b.values);
+    defer b.tasks.dispose(); defer b.values.dispose();
     var decision = &b.h.rows.data[b.guard-1];
     if b.checked_flow == 0 && b.return_path {
         var function = sem_get(b.h.rows.data[b.parent-1].called);
@@ -300,11 +298,11 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
             if b.taken != (opcode_exit_arm(b.h, b.iteration, sem_get(decision.node)) == 2) {
                 graph_arm_task(b, header.node, GraphArmPhase.ArmBackedge);
                 var parents: work_vector(usize) = default;
-                defer work_vector_dispose(&parents);
+                defer parents.dispose();
                 var cursor = b.guard;
                 while cursor != b.iteration {
                     if cursor == 0 || b.h.rows.data[cursor-1].operation != b.iteration
-                        || !work_vector_push(&parents, b.h.budget, cursor) { return "Missing checked loop continuation"; }
+                        || !parents.push(b.h.budget, cursor) { return "Missing checked loop continuation"; }
                     cursor = b.h.rows.data[cursor-1].control;
                 }
                 while parents.length != 0 {
@@ -436,7 +434,7 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
         }
         var id = graph_arm_value(b, task.node, n, address);
         if b.error != null && b.r.refused_node == null { b.r.refused_node = task.node; }
-        if id != 0 && !work_vector_push(&b.values, b.h.budget, init(GraphArmValue){node: task.node, address: address, id: id}) {
+        if id != 0 && !b.values.push(b.h.budget, init(GraphArmValue){node: task.node, address: address, id: id}) {
             return "Cannot retain checked branch operand";
         }
     }

@@ -1,787 +1,318 @@
-diff --git a/scaffolding/compiler/automaton.tower b/scaffolding/compiler/automaton.tower
-index 46e29ded620326ae37bef9ae289e9124fcbad9fc..c4df94c9668f6381bf24e423b324fc37c04318be 100644
---- a/scaffolding/compiler/automaton.tower
-+++ b/scaffolding/compiler/automaton.tower
-@@ -84,7 +84,7 @@ export fn automaton_add(value: Automaton*, kind: u32, out: i32, other: i32, nega
-     value.states[index].other = other;
-     value.states[index].negated = negated;
-     value.count = index + 1;
--    return convert(i32, index);
-+    return index;
+diff --git a/scaffolding/compiler/fast_opcode_control.tower b/scaffolding/compiler/fast_opcode_control.tower
+index 4202bd724eb1f451866d8ae57f72428243df0984..0517b2d512579e710eca044ef1c74366a5c97e1d 100644
+--- a/scaffolding/compiler/fast_opcode_control.tower
++++ b/scaffolding/compiler/fast_opcode_control.tower
+@@ -54,12 +54,12 @@ fn fm_reads_slot(f: FMState*, i: FMInstruction, slot: usize): bool {
  }
  
- export fn automaton_range(value: Automaton*, index: i32, first: u32, last: u32): bool {
-diff --git a/scaffolding/compiler/bytecode_package.tower b/scaffolding/compiler/bytecode_package.tower
-index 501f272ace77d69e4314bcae04ade190d47914b0..2c5695f846a0673528f71ee8f1c9abaad6f126d1 100644
---- a/scaffolding/compiler/bytecode_package.tower
-+++ b/scaffolding/compiler/bytecode_package.tower
-@@ -174,11 +174,11 @@ export fn bytecode_error(code: u32): u8* {
- }
- 
- export fn bytecode_source_size(data: u8*): usize {
--    return convert(usize, bc_read(data, 28, 4));
-+    return bc_read(data, 28, 4);
- }
- 
- export fn bytecode_pointer_bytes(data: u8*): usize {
--    return convert(usize, bc_read(data, 20, 4));
-+    return bc_read(data, 20, 4);
- }
- 
- export fn bytecode_encode(f: FMState*, source: u8*, source_size: usize, width: usize, profile: u32, output: work_vector(u8)*): WorkBudgetError {
-diff --git a/scaffolding/compiler/compiled_symbol.tower b/scaffolding/compiler/compiled_symbol.tower
-index 961ed3ab5dc9a9f266f4ed7efbb894008bc02dd3..3e1c12688e4fe7af03af0db1566ed0da59302484 100644
---- a/scaffolding/compiler/compiled_symbol.tower
-+++ b/scaffolding/compiler/compiled_symbol.tower
-@@ -43,7 +43,7 @@ fn compiled_symbol_binding(selector: void*, invocation: IMInvocation*, result: v
-     if interpreter_invocation_init(invocation, selector, convert(usize, node.type.pointer_bytes), null, 0, true, CompiledSelectorFuel) {
-         invocation.context.require_relocatable = true;
-         while !invocation.state.failed && !invocation.state.done {
--            interpreter_invocation_step(invocation, convert(usize, CompiledSelectorFuel));
-+            interpreter_invocation_step(invocation, CompiledSelectorFuel);
-         }
-         if !invocation.state.failed {
-             *result = interpreter_function_result(invocation, invocation.context.result, &node.type, node.start);
-diff --git a/scaffolding/compiler/compiler_kernel.tower b/scaffolding/compiler/compiler_kernel.tower
-index dcb75a10478777ad628d43507ebd8e425cb7cb9a..1a1ae710fd2e82f095fb66aeb7303f570f4e6a34 100644
---- a/scaffolding/compiler/compiler_kernel.tower
-+++ b/scaffolding/compiler/compiler_kernel.tower
-@@ -60,7 +60,7 @@ fn compiler_kernel_dispatch_result(T: type, pool: WorkPool*, jobs: T**, count: u
-     if count == 0 { return WorkBudgetError.None; }
-     if pool == null { return WorkBudgetError.Invalid; }
-     // The existing capacity is a total lane ceiling, including this caller.
--    var extra = pool.count == 0 ? convert(usize, 0) : pool.count - 1;
-+    var extra = pool.count == 0 ? 0 : pool.count - 1;
-     return compiler_kernel_dispatch_admitted_result(pool, jobs, count, extra);
- }
- 
-diff --git a/scaffolding/compiler/format_grammar.tower b/scaffolding/compiler/format_grammar.tower
-index c813fb60f7389f12f1106320a375774946712181..5744ce25b2742cfd16cce1cada7c3c66dc6a97be 100644
---- a/scaffolding/compiler/format_grammar.tower
-+++ b/scaffolding/compiler/format_grammar.tower
-@@ -16,8 +16,8 @@ fn format_grammar_attribute(f: FormatEngine*, attribute: SyntaxNode*): void {
-         for (var index = 0 .. attribute.items.length) {
-             if index != 0 { format_text(f, ", "); }
-             var value = format_syntax(f, attribute.items.data[index]);
--            if value.kind == convert(u32, SyntaxKind.AttributeString) { format_quote(f, &value.text); }
--            else { if value.kind == convert(u32, SyntaxKind.AttributeInteger) { format_bytes(f, &value.text); }
-+            if value.kind == SyntaxKind.AttributeString { format_quote(f, &value.text); }
-+            else { if value.kind == SyntaxKind.AttributeInteger { format_bytes(f, &value.text); }
-             else { format_identifier(f, &value.text); } }
-         }
-         format_text(f, ")");
-@@ -174,7 +174,7 @@ fn format_grammar(f: FormatEngine*, entity: void*): void {
-     format_indent(f);
-     var begin = f.result.text.length;
-     format_grammar_attributes(f, n);
--    if n.kind == convert(u32, SyntaxKind.Attribute) { format_grammar_attribute(f, n); return; }
-+    if n.kind == SyntaxKind.Attribute { format_grammar_attribute(f, n); return; }
-     if n.kind == 7 {
-         format_text(f, n.text.length == 0 ? "import " : "import script ");
-         var selected = syntax_reader_member(entity, "selected");
-diff --git a/scaffolding/compiler/frontend_bedrock.tower b/scaffolding/compiler/frontend_bedrock.tower
-index 39fdeba01967febe786abc2ef4f4fe2ed8b71d23..4ab052e84be49da1399c9f447a3e0f6d9c077be7 100644
---- a/scaffolding/compiler/frontend_bedrock.tower
-+++ b/scaffolding/compiler/frontend_bedrock.tower
-@@ -139,7 +139,7 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
-     // Attributes share one reader across grammar and ordinary declarations.
-     // Bedrock arguments have only lexical values; Foundation extends their
-     // evaluation without importing the standard type prelude into Bedrock.
--    frontend_bedrock_token(&b, convert(u32, SyntaxKind.Token), "AttributeInteger", "[0-9]+", "number", true);
-+    frontend_bedrock_token(&b, SyntaxKind.Token, "AttributeInteger", "[0-9]+", "number", true);
-     frontend_bedrock_rule(&b, "Attributes");
-     frontend_bedrock_alternative(&b);
-     frontend_bedrock_term(&b, b.alternative, "AttributeList", "list", false);
-diff --git a/scaffolding/compiler/frontend_table.tower b/scaffolding/compiler/frontend_table.tower
-index fdc572b38d670950185e83b9a5517caa89692b89..db1eb453fa0433903a25e47f8c4e234c46d856a3 100644
---- a/scaffolding/compiler/frontend_table.tower
-+++ b/scaffolding/compiler/frontend_table.tower
-@@ -48,18 +48,18 @@ export fn frontend_table_finish(table: FrontendTable*, constructs: bool, special
- 
- export fn frontend_table_finish_result(table: FrontendTable*, constructs: bool, specialize: bool,
-     error: WorkBudgetError*): u32 {
--    if error == null { return convert(u32, FrontendTableStatus.ResourceFailure); }
-+    if error == null { return FrontendTableStatus.ResourceFailure; }
-     *error = WorkBudgetError.Invalid;
--    if table == null || table.grammar == null { return convert(u32, FrontendTableStatus.ResourceFailure); }
-+    if table == null || table.grammar == null { return FrontendTableStatus.ResourceFailure; }
-     *error = WorkBudgetError.None;
-     var grammar = table.grammar;
-     if lr_grammar_pending(grammar) != lr_none() {
--        return convert(u32, FrontendTableStatus.Unresolved);
-+        return FrontendTableStatus.Unresolved;
-     }
-     var analysis = lr_analysis_create_budget_result(lr_grammar_rule_data(grammar), lr_grammar_rule_count(grammar),
-     lr_grammar_symbol_data(grammar), lr_grammar_symbol_count(grammar), lr_grammar_name_count(grammar), grammar.budget, error);
-     if analysis == null {
--        return convert(u32, FrontendTableStatus.ResourceFailure);
-+        return FrontendTableStatus.ResourceFailure;
-     }
-     for(var index: usize = 0; index != lr_grammar_name_count(grammar); index++) {
-         lr_analysis_order(analysis, index, lr_grammar_name_order(grammar, index));
-@@ -87,13 +87,13 @@ export fn frontend_table_finish_result(table: FrontendTable*, constructs: bool,
-     if ok {
-         var conflict: LRConflict;
-         if lr_runtime_conflict(table.runtime, &conflict) {
--            status = convert(u32, FrontendTableStatus.Conflict);
-+            status = FrontendTableStatus.Conflict;
-         } else {
-             if specialize {
-                 lr_runtime_specialize(table.runtime, states);
-             }
-             lr_grammar_finish(grammar);
--            status = convert(u32, FrontendTableStatus.Complete);
-+            status = FrontendTableStatus.Complete;
-         }
-     }
-     lr_states_destroy(states);
-@@ -149,7 +149,7 @@ export fn frontend_read_characters_result(table: FrontendTable*, kinds: Frontend
-     if error == null { return null; }
-     *error = WorkBudgetError.Invalid;
-     if input == null { return null; }
--    input.error = convert(u32, FrontendCharacterStatus.ResourceFailure);
-+    input.error = FrontendCharacterStatus.ResourceFailure;
-     if table == null || table.runtime == null || table.grammar == null || kinds == null
-         || (input.source == null && input.length != 0) || input.cursor > input.length { return null; }
-     var parser = lr_parser_create_result(table.runtime, false, true, error);
-@@ -170,7 +170,7 @@ export fn frontend_read_characters_result(table: FrontendTable*, kinds: Frontend
-         }
-         var step: LRStep;
-         var action = lr_parser_step(parser, ready, id, false, start, length, &step);
--        if action == convert(u32, ParserAction.NeedInput) {
-+        if action == ParserAction.NeedInput {
-             start = input.cursor;
-             length = 0;
-             id = ParserStreamEnd;
-@@ -178,7 +178,7 @@ export fn frontend_read_characters_result(table: FrontendTable*, kinds: Frontend
-                 var count = input.length -start;
-                 length = tower_utf8_decode(&input.source[start], count, &id);
-                 if length == 0 {
--                    input.error = convert(u32, FrontendCharacterStatus.InvalidUtf8);
-+                    input.error = FrontendCharacterStatus.InvalidUtf8;
-                     break;
+ fn fm_prepare_register_joins(f: FMState*): bool {
+-    var visited: work_vector(usize) = default; defer work_vector_dispose(&visited);
+-    var work: work_vector(usize) = default; defer work_vector_dispose(&work);
+-    var pending: work_vector(usize) = default; defer work_vector_dispose(&pending);
+-    var arm_visits: work_vector(usize) = default; defer work_vector_dispose(&arm_visits);
++    var visited: work_vector(usize) = default; defer visited.dispose();
++    var work: work_vector(usize) = default; defer work.dispose();
++    var pending: work_vector(usize) = default; defer pending.dispose();
++    var arm_visits: work_vector(usize) = default; defer arm_visits.dispose();
+     var generation: usize = 0;
+-    for (var index: usize = 0; index < f.functions.length; index++) {
++    for (var index: usize = 0 .. f.functions.length) {
+         var owner = &f.functions.data[index];
+         if owner.pinned == 0 { continue; }
+         var end = index+1 < f.functions.length ? f.functions.data[index+1].entry : f.words.length;
+@@ -68,8 +68,8 @@ fn fm_prepare_register_joins(f: FMState*): bool {
+             var join = f.recording.joins.data[pc];
+             if branch.op == FMBranch && join > pc && join < end {
+                 if visited.length == 0 {
+-                    if !work_vector_reserve(&visited, f.budget, f.words.length)
+-                        || !work_vector_reserve(&arm_visits, f.budget, f.words.length) { return false; }
++                    if !visited.reserve(f.budget, f.words.length)
++                        || !arm_visits.reserve(f.budget, f.words.length) { return false; }
+                     visited.length = f.words.length; fill(visited.data, 0, visited.length*sizeof(usize));
+                     arm_visits.length = f.words.length; fill(arm_visits.data, 0, arm_visits.length*sizeof(usize));
                  }
-                 input.cursor = start + length;
-@@ -186,14 +186,14 @@ export fn frontend_read_characters_result(table: FrontendTable*, kinds: Frontend
-             ready = true;
-             continue;
-         }
--        if action == convert(u32, ParserAction.Accept) {
-+        if action == ParserAction.Accept {
-             root = lr_tree_accept(parser, forest);
--            if root != null { input.error = convert(u32, FrontendCharacterStatus.Complete); }
-+            if root != null { input.error = FrontendCharacterStatus.Complete; }
-             else { *error = WorkBudgetError.Invalid; }
-             break;
-         }
--        var shift = action == convert(u32, ParserAction.Shift);
--        var sequence = action == convert(u32, ParserAction.SequenceShift);
-+        var shift = action == ParserAction.Shift;
-+        var sequence = action == ParserAction.SequenceShift;
-         if sequence {
-             shift = true;
-         }
-@@ -204,21 +204,21 @@ export fn frontend_read_characters_result(table: FrontendTable*, kinds: Frontend
-             ready = false;
-             continue;
-         }
--        var reduce = action == convert(u32, ParserAction.Reduce);
--        sequence = action == convert(u32, ParserAction.SequenceReduce);
-+        var reduce = action == ParserAction.Reduce;
-+        sequence = action == ParserAction.SequenceReduce;
-         if sequence {
-             reduce = true;
-         }
-         if reduce {
-             ok = lr_tree_reduce_kind(parser, forest, table.grammar, kinds.`match`, &step, &root);
-             if root != null {
--                input.error = convert(u32, FrontendCharacterStatus.Complete);
-+                input.error = FrontendCharacterStatus.Complete;
-                 break;
-             }
-             continue;
-         }
-         if parser.storage_error != WorkBudgetError.None { *error = parser.storage_error; }
--        else { input.error = convert(u32, FrontendCharacterStatus.Unexpected); }
-+        else { input.error = FrontendCharacterStatus.Unexpected; }
-         break;
-     }
-     input.offset = start;
-@@ -241,7 +241,7 @@ export fn frontend_pattern_table_result(table: FrontendTable*, kinds: FrontendKi
-     var ok = frontend_table_init_result(table, root, kinds, error);
-     if ok {
-         var status = frontend_table_finish_result(table, false, true, error);
--        ok = status == convert(u32, FrontendTableStatus.Complete);
-+        ok = status == FrontendTableStatus.Complete;
-     }
-     if root != null {
-         entity_release(root);
-diff --git a/scaffolding/compiler/generics.tower b/scaffolding/compiler/generics.tower
-index b071e636443eec729917f9616b43bae71914cd92..a4f8e6ed01a197082381828c2e17453eae5d0459 100644
---- a/scaffolding/compiler/generics.tower
-+++ b/scaffolding/compiler/generics.tower
-@@ -111,7 +111,7 @@ export fn generic_register_result(context: GenericContext*, definition: Entity*,
-         if data == null { return ordinary; }
-         *data = *template;
-     }
--    return convert(u32, template.kind);
-+    return template.kind;
+@@ -94,7 +94,7 @@ fn fm_prepare_register_joins(f: FMState*): bool {
+                     }
+                     if duplicate { continue; }
+                     generation++;
+-                    if !work_vector_push(&work, f.budget, join) { return false; }
++                    if !work.push(f.budget, join) { return false; }
+                     while work.length != 0 {
+                         work.length--; var cursor = work.data[work.length];
+                         // Follow the current path directly. Only the other successor
+@@ -107,7 +107,7 @@ fn fm_prepare_register_joins(f: FMState*): bool {
+                                 work.length = 0; break;
+                             }
+                             if i.op == FMReturn || i.op == FMTrap || (i.op == FMMove && i.a == word.a) { break; }
+-                            if i.op == FMBranch && !work_vector_push(&work, f.budget, i.b) { return false; }
++                            if i.op == FMBranch && !work.push(f.budget, i.b) { return false; }
+                             cursor = i.op == FMJump ? i.a : i.next;
+                         }
+                     }
+diff --git a/scaffolding/compiler/graph_checked_arm.tower b/scaffolding/compiler/graph_checked_arm.tower
+index 5ee2e7b7a273522eae897f8cba475a6ca1692e57..3e43ace42955a32879904bb228c0c0da60825b16 100644
+--- a/scaffolding/compiler/graph_checked_arm.tower
++++ b/scaffolding/compiler/graph_checked_arm.tower
+@@ -53,7 +53,7 @@ struct GraphArmBuilder {
  }
  
- export fn generic_parameter_count(context: GenericContext*, definition: Entity*): usize {
-diff --git a/scaffolding/compiler/grammar_attributes.tower b/scaffolding/compiler/grammar_attributes.tower
-index c1b6897078d10b941b72a8c4891b6cab30ab82ac..4a9a1a2172fd556b3d6405eb2240d3158d85fe78 100644
---- a/scaffolding/compiler/grammar_attributes.tower
-+++ b/scaffolding/compiler/grammar_attributes.tower
-@@ -7,7 +7,7 @@ var AttributeDecimalZero: u8 = 48;
- var AttributeDecimalNine: u8 = 57;
- var AttributeSingleQuote: u8 = 39;
- var AttributeDoubleQuote: u8 = 34;
--var AttributeTerminalRule: usize = ~convert(usize, 0);
-+var AttributeTerminalRule: usize = ~0;
- 
- enum GrammarAttributeKind: u32 { Unknown, Style, Contextual, Precedence }
- enum GrammarAssociativity: u32 { None, Left, Right, Nonassociative }
-diff --git a/scaffolding/compiler/interpreter_trace.tower b/scaffolding/compiler/interpreter_trace.tower
-index 7fa271cc561765818a9a25b95f87cdadf031a770..b3e4f65493dbd31a4cb0b94c22a592babe5c2a4e 100644
---- a/scaffolding/compiler/interpreter_trace.tower
-+++ b/scaffolding/compiler/interpreter_trace.tower
-@@ -48,7 +48,7 @@ fn im_trace_event(m: IMState*, node: void*, event: IMTraceEvent): u64 {
- fn im_trace_occurrence(t: IMTrace*, node: void*, event: IMTraceEvent, id: usize): u64 {
-     if id == 0 { t.omitted++; return 0; }
-     var mask = t.slots.length - 1;
--    var hash = (bits(usize, node) >> 3) ^ (id * 2654435761) ^ convert(usize, event);
-+    var hash = (bits(usize, node) >> 3) ^ (id * 2654435761) ^ event;
-     var slot = (hash ^ (hash >> 16)) & mask;
-     while t.slots.data[slot] != 0 {
-         var row = &t.rows.data[t.slots.data[slot] - 1];
-diff --git a/scaffolding/compiler/lexer_table.tower b/scaffolding/compiler/lexer_table.tower
-index 6c0a4fb121e722b16bdf4a33481d43e65c589e4c..40608fddc69d55b290a1d2341bf75868e7fce56c 100644
---- a/scaffolding/compiler/lexer_table.tower
-+++ b/scaffolding/compiler/lexer_table.tower
-@@ -198,7 +198,7 @@ export fn lex_table_match(table: LexerTable*, source: u8*, length: usize, start:
-         if done {
-             return longest;
-         }
--        state = convert(usize, next);
-+        state = next;
-         position = position + bytes;
-         if table.accepting.data[state] != 0 {
-             longest = position - start;
-diff --git a/scaffolding/compiler/lr_analysis.tower b/scaffolding/compiler/lr_analysis.tower
-index 15876adb9dc78e82cdc118c9cbd6152a0adb696f..6b4d8f290bd7182179849bcab6ce8c1bfdf647d8 100644
---- a/scaffolding/compiler/lr_analysis.tower
-+++ b/scaffolding/compiler/lr_analysis.tower
-@@ -804,7 +804,7 @@ fn lr_item_index_reserve_result(index: LRItemIndex*, values: work_vector(LRItem)
-     fill(index.slots.data, 0, capacity * sizeof(usize));
-     for (var i: usize = 0; i < values.length; ++i) {
-         var slot = lr_item_hash(&values.data[i]) & (capacity - 1);
--        while index.slots.data[slot] != convert(usize, LRItemSlot.Vacant) { slot = (slot + 1) & (capacity - 1); }
-+        while index.slots.data[slot] != LRItemSlot.Vacant { slot = (slot + 1) & (capacity - 1); }
-         index.slots.data[slot] = i + 1;
+ fn graph_arm_task(b: GraphArmBuilder*, node: void*, phase: GraphArmPhase): void {
+-    if node != null && !work_vector_push(&b.tasks, b.h.budget, init(GraphArmTask){node: node, phase: phase}) {
++    if node != null && !b.tasks.push(b.h.budget, init(GraphArmTask){node: node, phase: phase}) {
+         b.error = "Cannot allocate checked branch work";
      }
-     return WorkBudgetError.None;
-@@ -817,7 +817,7 @@ fn lr_item_index_insert(index: LRItemIndex*, items: LRItems*, item: LRItem*, que
-     if error != WorkBudgetError.None { return lr_items_fail(items, error); }
-     var mask = index.slots.length - 1;
-     var slot = lr_item_hash(&saved) & mask;
--    while index.slots.data[slot] != convert(usize, LRItemSlot.Vacant) {
-+    while index.slots.data[slot] != LRItemSlot.Vacant {
-         var previous = &items.values.data[index.slots.data[slot] - 1];
-         if previous.rule == saved.rule && previous.position == saved.position &&
-             previous.first == saved.first && previous.last == saved.last { return true; }
-diff --git a/scaffolding/compiler/lr_tree.tower b/scaffolding/compiler/lr_tree.tower
-index 0fce48c04b40739d921a0f6712c45dcbc5665cfd..82f5292518fbcb848757de1c26199cbd22585c14 100644
---- a/scaffolding/compiler/lr_tree.tower
-+++ b/scaffolding/compiler/lr_tree.tower
-@@ -190,7 +190,7 @@ export fn lr_tree_reduce_kind(parser: LRParser*, forest: void*, grammar: LRGramm
-             return false;
+ }
+@@ -67,9 +67,9 @@ fn graph_arm_lookup(b: GraphArmBuilder*, node: void*, address: bool): usize {
+ fn graph_arm_row(b: GraphArmBuilder*, node: void*, kind: TemporalOpcode, value: u64, a: usize, c: usize): usize {
+     var h = b.h;
+     if h.rows.length >= h.limit { b.error = "Temporal branch exceeds occurrence history limit"; return 0; }
+-    if !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
++    if !h.rows.push(h.budget, init(TemporalOccurrence){node: node, kind: kind, value: value,
+         control: b.guard, taken_arm: b.taken, dormant: true, extent: b.bound, invocation: b.parent, first: convert(u32,h.edges.length), ..default})
+-        || !work_vector_push(&h.appended_versions, h.budget, convert(usize, 0)) {
++        || !h.appended_versions.push(h.budget, convert(usize, 0)) {
+         b.error = "Cannot allocate checked branch occurrence"; return 0;
+     }
+     var id = h.rows.length;
+@@ -112,13 +112,11 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
+         if n.kind == KField || n.kind == KIndex {
+             a = graph_arm_lookup(b, n.left, !n.indirect);
+             if n.kind == KIndex { index = graph_arm_lookup(b, n.right, false); }
+-        } else {
+-            if n.kind == KLoad { a = graph_arm_lookup(b, n.value, false); }
+-            else {
+-                if n.kind != KOperand && n.kind != KDeclare { b.error = "Temporal repair requires a new control path"; return 0; }
+-                var binding = n.binding == null ? n : sem_get(n.binding);
+-                base = convert(u64, (binding.global ? InterpreterRootBase : b.base)+binding.byte_offset);
+-            }
++        } else if n.kind == KLoad { a = graph_arm_lookup(b, n.value, false); }
++        else {
++            if n.kind != KOperand && n.kind != KDeclare { b.error = "Temporal repair requires a new control path"; return 0; }
++            var binding = n.binding == null ? n : sem_get(n.binding);
++            base = convert(u64, (binding.global ? InterpreterRootBase : b.base)+binding.byte_offset);
          }
-         var id = rule.owner &4294967295;
--        data.id = convert(u32, id);
-+        data.id = id;
-         data.rule = step.rule;
-         data.start = step.start;
-         data.length = step.end - step.start;
-diff --git a/scaffolding/compiler/parser_presentation.tower b/scaffolding/compiler/parser_presentation.tower
-index 6d00007264778be8f66339fe8c90ab706c140b15..f5d3e4e5e01e0d1a9e983cf3e0a8fca63013e1f9 100644
---- a/scaffolding/compiler/parser_presentation.tower
-+++ b/scaffolding/compiler/parser_presentation.tower
-@@ -86,13 +86,13 @@ fn parser_presentation_format(table: ParserHostTable*, kind: ParserFormatKind, f
-         } else {
-             var f: FormatEngine = {result: &label, ..default};
-             match table.presentation {
--                ParserPresentation.Utf8 => { format_parser_scalar(&label, convert(u32, index)); }
-+                ParserPresentation.Utf8 => { format_parser_scalar(&label, index); }
-                 ParserPresentation.NonTerminal => {
-                     var owner = bits(ParserHostTable*, table.userdata);
-                     if owner == null || owner.grammar == null { format_storage_fail(&label, WorkBudgetError.Invalid); }
-                     else { if index < lr_grammar_name_count(owner.grammar) { format_text(&f, lr_grammar_name(owner.grammar, index)); } }
+         return graph_arm_row(b, node, TemporalOpcode.Address, base, a, index);
+     }
+@@ -166,7 +164,7 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
+     if kind == TemporalOpcode.Load && id != 0 {
+         var width = semantic_size(&n.type);
+         if width != 1 && width != 2 && width != 4 && width != 8 { b.error = "Unsupported temporal scalar load width"; return 0; }
+-        for (var i: usize = 0; i < width; i++) { opcode_arg(b.h, id, 1); }
++        for (var i: usize = 0 .. width) { opcode_arg(b.h, id, 1); }
+     }
+     return id;
+ }
+@@ -174,9 +172,9 @@ fn graph_arm_value(b: GraphArmBuilder*, node: void*, n: FoundationNode*, address
+ fn graph_arm_store_versions(b: GraphArmBuilder*, id: usize, width: usize): u8* {
+     if !opcode_moved_open(b.h, &b.r.moved) { return "Cannot stage conditional store versions"; }
+     b.h.appended_versions.data[b.h.appended_versions.length-1] = b.h.versions.length+1;
+-    for (var i: usize = 0; i < width; i++) {
++    for (var i: usize = 0 .. width) {
+         var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:convert(u32,i)});
+-        if !work_vector_push(&b.h.versions, b.h.budget, init(TemporalVersionLink){
++        if !b.h.versions.push(b.h.budget, init(TemporalVersionLink){
+             packed_source:source,previous:0}) { return "Cannot stage conditional store versions"; }
+     }
+     return null;
+@@ -203,7 +201,7 @@ fn graph_arm_call(b: GraphArmBuilder*, site: void*, n: FoundationNode*, call: us
+         b.h.rows.data[birth-1].detail = base;
+         b.h.rows.data[birth-1].extent = opcode_parameter_prefix(function);
+     }
+-    for (var i: usize = 0; i < n.items.length; i++) {
++    for (var i: usize = 0 .. n.items.length) {
+         var parameter = function.parameters.data[i];
+         var width = semantic_size(&sem_get(parameter).type);
+         if width != 1 && width != 2 && width != 4 && width != 8 { b.error = "Unsupported temporal parameter width"; return 0; }
+@@ -258,7 +256,7 @@ fn graph_flow_tasks(b: GraphArmBuilder*): bool {
+         if b.error != null { return false; }
+         cursor = sem_get(site.node).kind == KIf ? site.join : site.next;
+     }
+-    for (var i: usize = 0; i < b.tasks.length/2; i++) {
++    for (var i: usize = 0 .. b.tasks.length/2) {
+         var other = b.tasks.length-i-1;
+         var task = b.tasks.data[i]; b.tasks.data[i] = b.tasks.data[other]; b.tasks.data[other] = task;
+     }
+@@ -266,7 +264,7 @@ fn graph_flow_tasks(b: GraphArmBuilder*): bool {
+ }
+ 
+ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
+-    defer work_vector_dispose(&b.tasks); defer work_vector_dispose(&b.values);
++    defer b.tasks.dispose(); defer b.values.dispose();
+     var decision = &b.h.rows.data[b.guard-1];
+     if b.checked_flow == 0 && b.return_path {
+         var function = sem_get(b.h.rows.data[b.parent-1].called);
+@@ -300,11 +298,11 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
+             if b.taken != (opcode_exit_arm(b.h, b.iteration, sem_get(decision.node)) == 2) {
+                 graph_arm_task(b, header.node, GraphArmPhase.ArmBackedge);
+                 var parents: work_vector(usize) = default;
+-                defer work_vector_dispose(&parents);
++                defer parents.dispose();
+                 var cursor = b.guard;
+                 while cursor != b.iteration {
+                     if cursor == 0 || b.h.rows.data[cursor-1].operation != b.iteration
+-                        || !work_vector_push(&parents, b.h.budget, cursor) { return "Missing checked loop continuation"; }
++                        || !parents.push(b.h.budget, cursor) { return "Missing checked loop continuation"; }
+                     cursor = b.h.rows.data[cursor-1].control;
                  }
--                ParserPresentation.Syntax => { syntax_parser_token_name_into(table.userdata, convert(u32, index), &label); }
-+                ParserPresentation.Syntax => { syntax_parser_token_name_into(table.userdata, index, &label); }
-                 _ => {}
+                 while parents.length != 0 {
+@@ -436,7 +434,7 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
+         }
+         var id = graph_arm_value(b, task.node, n, address);
+         if b.error != null && b.r.refused_node == null { b.r.refused_node = task.node; }
+-        if id != 0 && !work_vector_push(&b.values, b.h.budget, init(GraphArmValue){node: task.node, address: address, id: id}) {
++        if id != 0 && !b.values.push(b.h.budget, init(GraphArmValue){node: task.node, address: address, id: id}) {
+             return "Cannot retain checked branch operand";
+         }
+     }
+diff --git a/scaffolding/compiler/interpreter_opcodes.tower b/scaffolding/compiler/interpreter_opcodes.tower
+index f3765da368de6e39f991fc782c5b7ea20fdd9573..e842017239da95dd03d662183812e8d931a66fe8 100644
+--- a/scaffolding/compiler/interpreter_opcodes.tower
++++ b/scaffolding/compiler/interpreter_opcodes.tower
+@@ -182,7 +182,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
+                     if matches {
+                         guard.operation = guard.invocation;
+                         frame.has_return_guard = true;
+-                        for (var i: usize = 0; i < pending.length; i++) { pending.data[i].control = h.last_result; }
++                        for (var i: usize = 0 .. pending.length) { pending.data[i].control = h.last_result; }
+                     }
+                 }
              }
-         }
-diff --git a/scaffolding/compiler/parser_state.tower b/scaffolding/compiler/parser_state.tower
-index f3286a55a94f23188f5ded7fa7986d4cd0970025..dec967e2556113c55b3342e2d4d8313760233b1c 100644
---- a/scaffolding/compiler/parser_state.tower
-+++ b/scaffolding/compiler/parser_state.tower
-@@ -205,11 +205,11 @@ export fn parser_return_lookahead(request: ParserRequest*): void {
- 
- // Advance ordinary LR control, requesting at most one stream token per step.
- fn parser_request_advance(request: ParserRequest*, step: LRStep*, polling: bool): u32 {
--    if request.resource_error != WorkBudgetError.None { return convert(u32, ParserAction.Invalid); }
-+    if request.resource_error != WorkBudgetError.None { return ParserAction.Invalid; }
-     var error = request.lookahead_error.length != 0;
-     var kind = lr_parser_step(request.control, request.has_lookahead, request.read_id,
-     error, request.read_start, request.read_length, step);
--    if kind == convert(u32, ParserAction.NeedInput) {
-+    if kind == ParserAction.NeedInput {
-         var waiting = polling;
-         waiting &&= request.stream.kind == ParserInputService.Empty;
-         waiting &&= request.stream.buffered == false;
-@@ -217,7 +217,7 @@ fn parser_request_advance(request: ParserRequest*, step: LRStep*, polling: bool)
-             return kind;
-         }
-         parser_recognizer_read_id(request);
--        if request.resource_error != WorkBudgetError.None { return convert(u32, ParserAction.Invalid); }
-+        if request.resource_error != WorkBudgetError.None { return ParserAction.Invalid; }
-         error = request.lookahead_error.length != 0;
-         kind = lr_parser_step(request.control, request.has_lookahead, request.read_id,
-         error, request.read_start, request.read_length, step);
-diff --git a/scaffolding/compiler/syntax_emission_lexical.tower b/scaffolding/compiler/syntax_emission_lexical.tower
-index 497559baddcf3a1e0327789dbe5ccf1f5eb349cf..a420b8855e8dbb85d43c9c9c8772d9431b93661c 100644
---- a/scaffolding/compiler/syntax_emission_lexical.tower
-+++ b/scaffolding/compiler/syntax_emission_lexical.tower
-@@ -95,7 +95,7 @@ fn emission_lexical_rows(value: SyntaxEmission*, ordered: SyntaxEmissionEntry**)
-             var attributes = entry.text.length == 1 && entry.text.data[0] == AttributeOpenByte;
-             out.keyword_starts &&= word || attributes;
-         }
--        if entry.literal != convert(u32, SyntaxTokenId.End) {
-+        if entry.literal != SyntaxTokenId.End {
-             var row: SyntaxEmissionLiteral = { text: entry.text.data, length: entry.text.length, id: entry.literal };
-             copy(&out.literals[out.literal_count], &row, sizeof(SyntaxEmissionLiteral));
-             ++out.literal_count;
-@@ -118,7 +118,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
-     var out = &value.lexical;
-     out.identifier = "declaration name";
-     out.string = "quoted grammar literal";
--    out.number = convert(u32, SyntaxTokenId.End);
-+    out.number = SyntaxTokenId.End;
-     var index: usize = 0;
-     while index < value.input.token_count {
-         var source = emission_node(value, value.input.tokens[index]);
-@@ -126,15 +126,15 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
-         var row: LexiconToken = default;
-         row.table = source.compiled ?. table;
-         var ordinal = index &convert(usize, maxof(u32));
--        row.id = convert(u32, ordinal);
--        row.id += convert(u32, SyntaxTokenId.Token);
-+        row.id = ordinal;
-+        row.id += SyntaxTokenId.Token;
-         row.identifier = lr_name_equal(entry.text.data, "Identifier");
-         if row.identifier {
--            row.id = convert(u32, SyntaxTokenId.Name);
-+            row.id = SyntaxTokenId.Name;
-         }
-         var string = lr_name_equal(entry.text.data, "String");
-         if string {
--            row.id = convert(u32, SyntaxTokenId.String);
-+            row.id = SyntaxTokenId.String;
-         }
-         // Completion historically offers the concrete Number spelling even
-         // when that token declaration is skipped in the active lexer.
-@@ -142,7 +142,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
-             out.number = row.id;
-         }
-         row.style = node_text_get(&source.style);
--        row.skipped = source.kind == convert(u32, SyntaxKind.Skip);
-+        row.skipped = source.kind == SyntaxKind.Skip;
-         row.contextual = source.contextual;
-         var name: u8* = null;
-         if !row.skipped {
-@@ -211,12 +211,12 @@ fn emission_dispose_lexical(value: SyntaxEmissionLexical*): void {
- 
- export fn syntax_emission_literal(value: SyntaxEmission*, text: u8*): u32 {
-     var entry = emission_find_entry(value, text);
--    return entry ?. literal ?? convert(u32, SyntaxTokenId.End);
-+    return entry ?. literal ?? SyntaxTokenId.End;
+diff --git a/scaffolding/compiler/interpreter_storage.tower b/scaffolding/compiler/interpreter_storage.tower
+index 2450f3258a5dafa7d3504d83b7a54c3c971b7910..4066d8b5ac778f861ba039ed1c58815014fec4b6 100644
+--- a/scaffolding/compiler/interpreter_storage.tower
++++ b/scaffolding/compiler/interpreter_storage.tower
+@@ -17,7 +17,7 @@ export fn im_memory(m: IMState*): u8* {
  }
  
- export fn syntax_emission_terminal(value: SyntaxEmission*, text: u8*): u32 {
-     var entry = emission_find_entry(value, text);
--    return entry ?. terminal ?? convert(u32, SyntaxTokenId.End);
-+    return entry ?. terminal ?? SyntaxTokenId.End;
+ export fn im_memory_resize(m: IMState*, count: usize): bool {
+-    var result = work_vector_reserve_result(&m.memory, m.budget, count);
++    var result = m.memory.reserve_result(m.budget, count);
+     var ok = im_storage_result(m, result);
+     if ok {
+         if count > m.memory.length {
+@@ -34,7 +34,7 @@ export fn im_memory_resize(m: IMState*, count: usize): bool {
+ var InterpreterNodeCacheEntries: usize = 256;
+ 
+ fn im_node_cache_init(m: IMState*): bool {
+-    if !im_storage_result(m, work_vector_reserve_result(&m.node_cache, m.budget, InterpreterNodeCacheEntries)) {
++    if !im_storage_result(m, m.node_cache.reserve_result(m.budget, InterpreterNodeCacheEntries)) {
+         return false;
+     }
+     m.node_cache.length = InterpreterNodeCacheEntries;
+@@ -46,22 +46,22 @@ export fn interpreter_storage_dispose(m: IMState*): void {
+     var i: usize = 0;
+     for(; i != m.frames.capacity; i++) {
+         var frame = &m.frames.data[i];
+-        work_vector_dispose(&frame.tasks);
+-        work_vector_dispose(&frame.values);
+-        work_vector_dispose(&frame.addresses);
+-        work_vector_dispose(&frame.call_counts);
+-        work_vector_dispose(&frame.value_producers);
+-        work_vector_dispose(&frame.address_producers);
++        frame.tasks.dispose();
++        frame.values.dispose();
++        frame.addresses.dispose();
++        frame.call_counts.dispose();
++        frame.value_producers.dispose();
++        frame.address_producers.dispose();
+     }
+-    work_vector_dispose(&m.frames);
+-    work_vector_dispose(&m.node_cache);
+-    work_vector_dispose(&m.function_values);
++    m.frames.dispose();
++    m.node_cache.dispose();
++    m.function_values.dispose();
+     type_object_index_dispose(&m.type_values);
+-    work_vector_dispose(&m.allocations);
+-    work_vector_dispose(&m.free_blocks);
+-    work_vector_dispose(&m.strings);
+-    work_vector_dispose(&m.sequenced);
+-    work_vector_dispose(&m.memory);
++    m.allocations.dispose();
++    m.free_blocks.dispose();
++    m.strings.dispose();
++    m.sequenced.dispose();
++    m.memory.dispose();
+     m.budget = null;
  }
  
- export fn syntax_emission_literal_count(value: SyntaxEmission*): usize {
-@@ -353,7 +353,7 @@ export fn syntax_emission_token_into(value: SyntaxEmission*, id: u32, output: Fo
-     var prefix: u8* = "";
-     var suffix: u8* = "";
-     var text: u8* = null;
--    var hole = id -convert(u32, SyntaxTokenId.Hole);
-+    var hole = id -SyntaxTokenId.Hole;
-     var present = convert(usize, hole) < value.lexical.holes.length;
-     if present {
-         text = value.lexical.holes.data[hole];
-@@ -365,14 +365,14 @@ export fn syntax_emission_token_into(value: SyntaxEmission*, id: u32, output: Fo
-             prefix = "'";
-             suffix = "'";
-         } else {
--            var identifier = id == convert(u32, SyntaxTokenId.Name);
--            var string = id == convert(u32, SyntaxTokenId.String);
-+            var identifier = id == SyntaxTokenId.Name;
-+            var string = id == SyntaxTokenId.String;
-             if identifier {
-                 text = value.lexical.identifier;
-             } else if string {
-                 text = value.lexical.string;
-             } else {
--                var ordinal = id -convert(u32, SyntaxTokenId.Token);
-+                var ordinal = id -SyntaxTokenId.Token;
-                 present = convert(usize, ordinal) < value.lexical.token_names.length;
-                 if present {
-                     text = value.lexical.token_names.data[ordinal];
-@@ -416,7 +416,7 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids:
-     var ok = true;
-     while index < priority_count {
-         var id = syntax_emission_literal(value, priorities[index]);
--        if id != convert(u32, SyntaxTokenId.End) {
-+        if id != SyntaxTokenId.End {
-             ok = vector_push(words, priorities[index]);
-             ok &&= vector_push(ids, id);
-             if !ok {
-@@ -441,7 +441,7 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids:
-         ++index;
+@@ -80,10 +80,10 @@ export fn im_copy_continuation(out: IMState*, input: IMState*): bool {
+     out.function_values = default;
+     out.type_values.values = default;
+     var budget = input.budget;
+-    if !work_vector_reserve(&out.frames, budget, input.frames.length) { return false; }
++    if !out.frames.reserve(budget, input.frames.length) { return false; }
+     if out.frames.capacity != 0 { fill(out.frames.data, 0, out.frames.capacity * sizeof(IMFrame)); }
+     out.frames.length = input.frames.length;
+-    for (var i: usize = 0; i < input.frames.length; i++) {
++    for (var i: usize = 0 .. input.frames.length) {
+         var frame = &out.frames.data[i];
+         var original = &input.frames.data[i];
+         *frame = *original;
+@@ -178,10 +178,10 @@ fn im_heap_admit(m: IMState*): bool {
+     if allocations == 0 || intervals < allocations {
+         return im_storage_result(m, WorkBudgetError.Invalid);
      }
-     var number = value.lexical.number;
--    if number != convert(u32, SyntaxTokenId.End) {
-+    if number != SyntaxTokenId.End {
-         // The pinned bootstrap decodes a literal twice during type inference.
-         ok = vector_push(u8*, words, "0");
-         ok &&= vector_push(ids, number);
-diff --git a/scaffolding/compiler/syntax_highlights.tower b/scaffolding/compiler/syntax_highlights.tower
-index 232424931ad7dab167cfd67a781058b843710236..33620e56b6871a9e3de343547ae779d41ccfc641 100644
---- a/scaffolding/compiler/syntax_highlights.tower
-+++ b/scaffolding/compiler/syntax_highlights.tower
-@@ -63,7 +63,7 @@ export fn syntax_highlights_push(value: SyntaxHighlights*, start: usize, end: us
- // former fatal allocation policy; fallible owner operations are tested directly.
- export fn syntax_scan_highlight(host: void*, start: usize, end: usize, revision: usize, style: u8*, id: u32, skipped: bool): void {
-     if !syntax_highlights_push(bits(SyntaxHighlights*, host), start, end, revision, style, id,
--    skipped || id == convert(u32, SyntaxTokenId.String)) {
-+    skipped || id == SyntaxTokenId.String) {
-         abort();
+-    if !im_storage_result(m, work_vector_reserve_result(&m.allocations, m.budget, allocations)) {
++    if !im_storage_result(m, m.allocations.reserve_result(m.budget, allocations)) {
+         return false;
      }
- }
-diff --git a/scaffolding/compiler/syntax_reader.tower b/scaffolding/compiler/syntax_reader.tower
-index 97a282cfbf34db97c0a77e30ebdafc0aeaa65ba8..ce5f7a61dd675ed2a7c4dc4e24b0598b136fadf8 100644
---- a/scaffolding/compiler/syntax_reader.tower
-+++ b/scaffolding/compiler/syntax_reader.tower
-@@ -480,7 +480,7 @@ fn syntax_reader_attribute_value(reader: SyntaxReader*, node: void*): bool {
-             source = entity_child_at(source, 0);
-         }
-     }
--    var value = syntax_reader_attach(reader, node, convert(u32, kind));
-+    var value = syntax_reader_attach(reader, node, kind);
-     if value == null { return false; }
-     if kind == SyntaxKind.AttributeString { return syntax_reader_quoted(reader, source, &value.text); }
-     return syntax_reader_name(reader, source, &value.text);
-@@ -526,7 +526,7 @@ fn syntax_reader_attributes(reader: SyntaxReader*, node: void*, owner: SyntaxNod
-     while attributes != null {
-         var attribute = syntax_reader_member(attributes, "attribute");
-         if attribute == null { break; }
--        var value = syntax_reader_attach(reader, attribute, convert(u32, SyntaxKind.Attribute));
-+        var value = syntax_reader_attach(reader, attribute, SyntaxKind.Attribute);
-         if value == null { return false; }
-         var expression = syntax_reader_member(attribute, "value");
-         if expression != null {
-@@ -554,12 +554,12 @@ fn syntax_reader_attribute_node(reader: SyntaxReader*, entity: void*): SyntaxNod
+-    return im_storage_result(m, work_vector_reserve_result(&m.free_blocks, m.budget, intervals));
++    return im_storage_result(m, m.free_blocks.reserve_result(m.budget, intervals));
  }
  
- fn syntax_reader_attribute_precedence(reader: SyntaxReader*, attribute: SyntaxNode*, owner: SyntaxNode*): bool {
--    if owner.kind != convert(u32, SyntaxKind.Rule) { return syntax_reader_fail(reader, "Precedence applies only to parse declarations"); }
-+    if owner.kind != SyntaxKind.Rule { return syntax_reader_fail(reader, "Precedence applies only to parse declarations"); }
-     if owner.precedence != 0 { return syntax_reader_fail(reader, "Duplicate grammar precedence"); }
-     if attribute.items.length != 2 { return syntax_reader_fail(reader, "precedence requires a positive integer and associativity"); }
-     var number = syntax_reader_attribute_node(reader, attribute.items.data[0]);
-     var direction = syntax_reader_attribute_node(reader, attribute.items.data[1]);
--    if number.kind != convert(u32, SyntaxKind.AttributeInteger) { return syntax_reader_fail(reader, "Grammar precedence requires decimal digits"); }
-+    if number.kind != SyntaxKind.AttributeInteger { return syntax_reader_fail(reader, "Grammar precedence requires decimal digits"); }
-     var maximum = maxof(u32);
-     foreach(var digit in &number.text) {
-         if digit < AttributeDecimalZero || convert(u32, digit - AttributeDecimalZero) >= AttributeDecimalBase {
-@@ -570,8 +570,8 @@ fn syntax_reader_attribute_precedence(reader: SyntaxReader*, attribute: SyntaxNo
-         owner.precedence = owner.precedence * AttributeDecimalBase + value;
+ fn im_map_take(map: work_vector(IMEntry)*, key: u64, found: bool*): u64 {
+@@ -224,7 +224,7 @@ export fn im_frame_push(m: IMState*, function: void*, base: usize, offset: usize
+     // Growth requires every existing depth to be active, so the vector's live
+     // prefix includes all retained per-depth owners before it copies storage.
+     var result = needed == 0 ? WorkBudgetError.Invalid
+-        : work_vector_reserve_result(&m.frames, m.budget, needed);
++        : m.frames.reserve_result(m.budget, needed);
+     if !im_storage_result(m, result) { return false; }
+     if m.frames.capacity > previous {
+         var extra = m.frames.capacity -previous;
+@@ -268,7 +268,7 @@ export fn im_task_push(m: IMState*, node: void*, loop_resume: bool, phase: usize
+     var frame = im_frame(m);
+     var needed = frame.tasks.length + 1;
+     var result = needed == 0 ? WorkBudgetError.Invalid
+-        : work_vector_reserve_result(&frame.tasks, m.budget, needed);
++        : frame.tasks.reserve_result(m.budget, needed);
+     if !im_storage_result(m, result) { return false; }
+     var task = &frame.tasks.data[frame.tasks.length];
+     task.node = node;
+diff --git a/scaffolding/compiler/temporal_opcode_memory.tower b/scaffolding/compiler/temporal_opcode_memory.tower
+index 248a2bbd5095b3fbebd1b05d05b6540bc22e4844..e0a5100368876eb9723f7c284adcaa9e2f47e7d8 100644
+--- a/scaffolding/compiler/temporal_opcode_memory.tower
++++ b/scaffolding/compiler/temporal_opcode_memory.tower
+@@ -25,13 +25,13 @@ struct TemporalMovedMemory {
+ }
+ 
+ fn opcode_moved_close(memory: TemporalMovedMemory*): void {
+-    work_vector_dispose(&memory.bytes);
+-    work_vector_dispose(&memory.predecessors.entries);
+-    work_vector_dispose(&memory.predecessors.buckets);
+-    work_vector_dispose(&memory.heads.entries);
+-    work_vector_dispose(&memory.heads.buckets);
+-    work_vector_dispose(&memory.sample_activity.entries);
+-    work_vector_dispose(&memory.sample_activity.buckets);
++    memory.bytes.dispose();
++    memory.predecessors.entries.dispose();
++    memory.predecessors.buckets.dispose();
++    memory.heads.entries.dispose();
++    memory.heads.buckets.dispose();
++    memory.sample_activity.entries.dispose();
++    memory.sample_activity.buckets.dispose();
+     *memory = default;
+ }
+ 
+@@ -88,8 +88,8 @@ fn opcode_expand_byte_map(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory
+     foreach (var &change in &memory.heads.entries) {
+         opcode_assign_head(h,&memory.bytes.data[change.id-1],convert(usize,change.value));
      }
-     if owner.precedence == 0 { return syntax_reader_fail(reader, "Grammar precedence must be positive"); }
--    owner.associativity = convert(u32, grammar_attribute_direction(&direction.text));
--    if owner.associativity == convert(u32, GrammarAssociativity.None) { return syntax_reader_fail(reader, "Unknown grammar associativity"); }
-+    owner.associativity = grammar_attribute_direction(&direction.text);
-+    if owner.associativity == GrammarAssociativity.None { return syntax_reader_fail(reader, "Unknown grammar associativity"); }
+-    work_vector_dispose(&memory.heads.entries);
+-    work_vector_dispose(&memory.heads.buckets);
++    memory.heads.entries.dispose();
++    memory.heads.buckets.dispose();
+     memory.dense = true;
      return true;
  }
- 
-@@ -586,13 +586,13 @@ fn syntax_reader_apply_attributes(reader: SyntaxReader*, owner: SyntaxNode*, exp
-             if !syntax_reader_attribute_precedence(reader, attribute, owner) { return false; }
-             continue;
-         }
--        if owner.kind != convert(u32, SyntaxKind.Token) && owner.kind != convert(u32, SyntaxKind.Skip) {
-+        if owner.kind != SyntaxKind.Token && owner.kind != SyntaxKind.Skip {
-             return syntax_reader_fail(reader, "Lexical attributes apply only to token and skip declarations");
-         }
-         if kind == GrammarAttributeKind.Contextual {
-             if attribute.items.length != 0 { return syntax_reader_fail(reader, "contextual takes no arguments"); }
-             if owner.contextual { return syntax_reader_fail(reader, "Duplicate contextual attribute"); }
--            if owner.kind == convert(u32, SyntaxKind.Skip) { return syntax_reader_fail(reader, "Skip rules cannot be contextual"); }
-+            if owner.kind == SyntaxKind.Skip { return syntax_reader_fail(reader, "Skip rules cannot be contextual"); }
-             owner.contextual = true;
-             continue;
-         }
-@@ -602,7 +602,7 @@ fn syntax_reader_apply_attributes(reader: SyntaxReader*, owner: SyntaxNode*, exp
-         if grammar_attribute_equal(text, "style") {
-             if attribute.items.length != 1 { return syntax_reader_fail(reader, "style requires one name or string"); }
-             var argument = syntax_reader_attribute_node(reader, attribute.items.data[0]);
--            if argument.kind == convert(u32, SyntaxKind.AttributeInteger) { return syntax_reader_fail(reader, "style requires one name or string"); }
-+            if argument.kind == SyntaxKind.AttributeInteger { return syntax_reader_fail(reader, "style requires one name or string"); }
-             text = &argument.text;
-         } else { if attribute.items.length != 0 { return syntax_reader_fail(reader, "Highlight markers take no arguments"); } }
-         if !syntax_reader_ok(reader, bytes_assign_text(&owner.style, text.data, text.length)) { return false; }
-diff --git a/scaffolding/compiler/syntax_reflection.tower b/scaffolding/compiler/syntax_reflection.tower
-index 4f92a9c2f40f316b2e114651492b52034cfa9820..830c80e229c79f9f22306ce2faccc156f15b1616 100644
---- a/scaffolding/compiler/syntax_reflection.tower
-+++ b/scaffolding/compiler/syntax_reflection.tower
-@@ -156,8 +156,8 @@ fn syntax_rule_listed(names: u8*, label: u8*): bool {
- // terminals; other named tokens are numbered from SyntaxTokenId.Token in
- // declaration order. A literal token has no name.
- fn syntax_token_name(root: CapturedSyntax*, id: u32): u8* {
--    if id == convert(u32, SyntaxTokenId.Name) { return "Identifier"; }
--    if id == convert(u32, SyntaxTokenId.String) { return "String"; }
-+    if id == SyntaxTokenId.Name { return "Identifier"; }
-+    if id == SyntaxTokenId.String { return "String"; }
-     var base = convert(u32, SyntaxTokenId.Token);
-     if root == null || id < base || convert(usize, id - base) >= root.token_count { return null; }
-     return root.tokens[convert(usize, id - base)];
-diff --git a/scaffolding/compiler/syntax_scan.tower b/scaffolding/compiler/syntax_scan.tower
-index 18fa94183843a86097afd6ede29daa6354737287..6b42ff40fd9dc0f2263dd12ec3adc01c8b8669da 100644
---- a/scaffolding/compiler/syntax_scan.tower
-+++ b/scaffolding/compiler/syntax_scan.tower
-@@ -225,7 +225,7 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*):
-                 scan_unknown(result, &name);
-             } else {
-                 ordinal = ordinal & 4294967295;
--                result.id = convert(u32, ordinal);
-+                result.id = ordinal;
-                 result.id = result.id + 3145728;
-                 result.length = input.cursor - result.start;
-             }
-diff --git a/scaffolding/compiler/syntax_session_diagnostic.tower b/scaffolding/compiler/syntax_session_diagnostic.tower
-index 24bb5bbf21393a626e4537198a038dbaab2f4b79..cc9cab32006edb32b0dae553d9ecd729fbea39f4 100644
---- a/scaffolding/compiler/syntax_session_diagnostic.tower
-+++ b/scaffolding/compiler/syntax_session_diagnostic.tower
-@@ -76,7 +76,7 @@ export fn syntax_session_diagnostic_buffer_result(value: SyntaxSession*, recogni
-     var operand = syntax_emission_terminal(emission, "SyntaxOperand");
-     var listed = diagnostic.options.length;
-     // A grammar without the token reports End, which is a real option.
--    for (var i: usize = 0; operand != convert(u32, SyntaxTokenId.End) && i < listed; ) {
-+    for (var i: usize = 0; operand != SyntaxTokenId.End && i < listed; ) {
-         if diagnostic.options.data[i].id != operand { i++; continue; }
-         var hidden = diagnostic.options.data[i];
-         for (var j = i; j + 1 < diagnostic.options.length; j++) { diagnostic.options.data[j] = diagnostic.options.data[j + 1]; }
-diff --git a/scaffolding/compiler/syntax_session_scan.tower b/scaffolding/compiler/syntax_session_scan.tower
-index d97718815ea006d203d055c321ea07a8fd541c1f..207546421310d35f2bb87439d66c2f4a7beaf608 100644
---- a/scaffolding/compiler/syntax_session_scan.tower
-+++ b/scaffolding/compiler/syntax_session_scan.tower
-@@ -94,10 +94,10 @@ id: u32*, start: usize*, length: usize*): void* {
-     if result.resource_error != WorkBudgetError.None {
-         if value.resource_error == WorkBudgetError.None { value.resource_error = result.resource_error; }
-         parser_stream_resource_fail(stream, result.resource_error);
--        *id = convert(u32, SyntaxTokenId.End);
-+        *id = SyntaxTokenId.End;
-     } else if result.error is not null {
-         parser_stream_set_error(stream, result.error);
--        *id = convert(u32, SyntaxTokenId.End);
-+        *id = SyntaxTokenId.End;
-     }
-     return node;
- }
-@@ -155,12 +155,12 @@ fn syntax_session_operand_ready(value: SyntaxSession*): bool {
-     if !syntax_session_operand_tokens(value, &tokens[0]) { return false; }
-     var emission = bits(SyntaxEmission*, value.pins.version.emission);
-     var identifier = syntax_emission_terminal(emission, "Identifier");
--    if tokens[0].id != identifier && tokens[0].id != convert(u32, SyntaxTokenId.Name)
--        || tokens[2].id != identifier && tokens[2].id != convert(u32, SyntaxTokenId.Name)
-+    if tokens[0].id != identifier && tokens[0].id != SyntaxTokenId.Name
-+        || tokens[2].id != identifier && tokens[2].id != SyntaxTokenId.Name
-         || !syntax_session_spells(value, tokens[0].start, tokens[0].end, "syntax") || !syntax_session_spells(value, tokens[1].start, tokens[1].end, "(")
-         || !syntax_session_spells(value, tokens[3].start, tokens[3].end, ",") { return false; }
-     var operand = syntax_emission_terminal(emission, "SyntaxOperand");
--    if operand == convert(u32, SyntaxTokenId.End) { return false; }
-+    if operand == SyntaxTokenId.End { return false; }
-     if parser_recognizer_accepts(bits(ParserRequest*, value.recognizer), operand) { return true; }
-     // Elsewhere, reading the operand as an expression would report a misleading error.
-     syntax_session_operand_position(value, tokens[0].start);
-@@ -184,7 +184,7 @@ fn syntax_session_operand_tokens(value: SyntaxSession*, tokens: SyntaxRecentToke
-         var input: SyntaxScanInput;
-         syntax_session_scan_input(value, position, null, null, &input);
-         var id: u32 = 0;
--        if !syntax_scan_peek(&input, &id) || id == convert(u32, SyntaxTokenId.End) { return false; }
-+        if !syntax_scan_peek(&input, &id) || id == SyntaxTokenId.End { return false; }
-         tokens[k] = { id: id, start: position, end: input.cursor };
-         position = input.cursor;
-     }
-@@ -205,7 +205,7 @@ fn syntax_session_operand_version(value: SyntaxSession*, name: vector(u8)*, erro
-     defer { if !kept { syntax_version_release(version); } }
-     if !syntax_version_seed_result(version, base.grammar, name.data, bits(SyntaxEmission*, base.emission), error) { return null; }
-     var table = parser_table_open_result(version.rules, &version.kinds, bits(void*, version), ParserPresentation.Syntax,
--        convert(u32, ParserReadMode.WholeInput), error);
-+        ParserReadMode.WholeInput, error);
-     if table == null { return null; }
-     var diagnostic: WorkBuffer = default;
-     defer work_buffer_dispose(&diagnostic);
-@@ -392,7 +392,7 @@ fn syntax_session_operand_token(stream: ParserStream*, value: SyntaxSession*, na
- // The whole call becomes one SyntaxOperand token: a CoreSyntaxOperand node
- // holding the call's own tokens and, as its `tree` member, the operand's tree.
- fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
--    *id = convert(u32, SyntaxTokenId.End);
-+    *id = SyntaxTokenId.End;
-     var parts: void*[6] = default;
-     defer { for (var k = 0 .. countof(parts)) { if parts[k] != null { entity_release(parts[k]); } } }
-     var begin: usize = 0;
-@@ -481,13 +481,13 @@ fn syntax_session_declared_ready(value: SyntaxSession*): bool {
-     var rule = syntax_session_recent(value, 3);
-     if !syntax_session_spells(value, syntax_session_recent(value, 1).start, syntax_session_recent(value, 1).end, "=")
-         || !syntax_session_spells(value, syntax_session_recent(value, 2).start, syntax_session_recent(value, 2).end, ")")
--        || rule.id != identifier && rule.id != convert(u32, SyntaxTokenId.Name)
-+        || rule.id != identifier && rule.id != SyntaxTokenId.Name
-         || !syntax_session_spells(value, syntax_session_recent(value, 4).start, syntax_session_recent(value, 4).end, "(")
-         || !syntax_session_spells(value, syntax_session_recent(value, 5).start, syntax_session_recent(value, 5).end, "syntax")
-         || !syntax_session_spells(value, syntax_session_recent(value, 6).start, syntax_session_recent(value, 6).end, ":")
-         || !syntax_session_spells(value, syntax_session_recent(value, 8).start, syntax_session_recent(value, 8).end, "var") { return false; }
-     var operand = syntax_emission_terminal(emission, "SyntaxOperand");
--    if operand == convert(u32, SyntaxTokenId.End) || !parser_recognizer_accepts(bits(ParserRequest*, value.recognizer), operand) { return false; }
-+    if operand == SyntaxTokenId.End || !parser_recognizer_accepts(bits(ParserRequest*, value.recognizer), operand) { return false; }
-     var name = &value.source[rule.start];
-     var length = rule.end - rule.start;
-     var grammar = value.pins.version.grammar;
-@@ -523,7 +523,7 @@ fn syntax_session_operand_node(stream: ParserStream*, value: SyntaxSession*, par
- 
- // The initializer of `var name: syntax(Rule) = operand;` read with Rule.
- fn syntax_session_declared(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
--    *id = convert(u32, SyntaxTokenId.End);
-+    *id = SyntaxTokenId.End;
-     var rule = syntax_session_recent(value, 3);
-     var name: vector(u8) = default;
-     defer name.dispose();
-@@ -623,7 +623,7 @@ export fn syntax_capture_comments(opaque: void*, module: FrontendModule*): void
- 
- fn syntax_completion_token(value: SyntaxSession*, text: u8*): u32 {
-     if value.completion is null {
--        return convert(u32, SyntaxTokenId.End);
-+        return SyntaxTokenId.End;
-     }
-     var completion = bits(LRCompletion*, value.completion);
-     var context: ParserRequestLookahead;
-@@ -636,7 +636,7 @@ fn syntax_completion_token(value: SyntaxSession*, text: u8*): u32 {
-     var result: SyntaxScanResult = default;
-     defer syntax_scan_dispose(&result);
-     syntax_scan_token(&input, &result);
--    return result.error is null && result.start == 0 && result.length == input.size ? result.id: convert(u32, SyntaxTokenId.End);
-+    return result.error is null && result.start == 0 && result.length == input.size ? result.id: SyntaxTokenId.End;
- }
- 
- export fn syntax_completion_enable(opaque: void*): void {
-@@ -668,7 +668,7 @@ export fn syntax_completion_accepts(opaque: void*, text: u8*, literal: bool): bo
-         return false;
-     }
-     var id = literal ? syntax_emission_literal(bits(SyntaxEmission*, value.pins.completion_version.emission), text): syntax_completion_token(value, text);
--    if literal && id == convert(u32, SyntaxTokenId.End) {
-+    if literal && id == SyntaxTokenId.End {
-         return false;
-     }
-     var accepted = lr_completion_accepts(bits(LRCompletion*, value.completion), id);
-@@ -681,7 +681,7 @@ export fn syntax_completion_callable(opaque: void*): bool {
-         return false;
-     }
-     var id = syntax_emission_literal(bits(SyntaxEmission*, value.pins.completion_version.emission), "(");
--    var accepted = id != convert(u32, SyntaxTokenId.End) && lr_completion_follows(bits(LRCompletion*, value.completion), convert(u32, SyntaxTokenId.Name), id);
-+    var accepted = id != SyntaxTokenId.End && lr_completion_follows(bits(LRCompletion*, value.completion), SyntaxTokenId.Name, id);
-     return !syntax_completion_failed(value) && accepted;
- }
- 
-diff --git a/scaffolding/compiler/syntax_template.tower b/scaffolding/compiler/syntax_template.tower
-index f33d4727ca56005715e5622786b4bebe0b96827b..efd71c19b1193bfb5ad6f24adbf7f1049044e7eb 100644
---- a/scaffolding/compiler/syntax_template.tower
-+++ b/scaffolding/compiler/syntax_template.tower
-@@ -67,7 +67,7 @@ export fn syntax_template_holes_revision_result(input: SyntaxTemplateGrammar*, r
-         }
-         var term = emission_node(value, capture.source);
-         var ordinal = index &4294967295;
--        var id = convert(u32, ordinal) + convert(u32, SyntaxTokenId.Hole);
-+        var id = convert(u32, ordinal) + SyntaxTokenId.Hole;
-         if term.repetition == 0 {
-             var category = capture.wrapper;
-             missing = category == null;
-@@ -221,8 +221,8 @@ fn template_named(input: SyntaxTemplateRemap*, name: u8*): usize {
- 
- fn template_remap_node(input: SyntaxTemplateRemap*, node: void*, revision: SyntaxEmission*, destination: SyntaxEmission*, error: WorkBudgetError*): bool {
-     var data = lr_tree_match(node, input.match_kind);
--    var ordinal = data.id - convert(u32, SyntaxTokenId.Hole);
--    var hole = data.id >= convert(u32, SyntaxTokenId.Hole);
-+    var ordinal = data.id - SyntaxTokenId.Hole;
-+    var hole = data.id >= SyntaxTokenId.Hole;
-     hole &&= convert(usize, ordinal) < input.count;
-     if hole {
-         input.uses[ordinal] = input.uses[ordinal] + 1;
-@@ -255,10 +255,10 @@ fn template_remap_node(input: SyntaxTemplateRemap*, node: void*, revision: Synta
-     var id = lr_grammar_lookup(bits(LRGrammar*, input.grammar), label, lr_name_hash(label));
-     var missing = id == lr_none();
-     if missing {
--        data.id = convert(u32, SyntaxTokenId.End);
-+        data.id = SyntaxTokenId.End;
-     } else {
-         id = id & 4294967295;
--        data.id = convert(u32, id);
-+        data.id = id;
-     }
-     if !node_match_set_label(data, label) {
-         *error = WorkBudgetError.Memory;
-diff --git a/scaffolding/compiler/syntax_template_build.tower b/scaffolding/compiler/syntax_template_build.tower
-index 6e61edd63667a0a3f6c76622ea50f52f583cbb16..00eab11fa12cdbe8fdb1c42913ae4fa80ec2cf06 100644
---- a/scaffolding/compiler/syntax_template_build.tower
-+++ b/scaffolding/compiler/syntax_template_build.tower
-@@ -160,7 +160,7 @@ export fn syntax_replacement_attempt_reusing(context: void*, category: u8*, stru
-     }
-     var diagnostic: WorkBuffer = default;
-     defer work_buffer_dispose(&diagnostic);
--    var table = parser_table_open_result(grammar.rules, &grammar.kinds, bits(void*, grammar), ParserPresentation.Syntax, convert(u32, ParserReadMode.WholeInput), &resource_error);
-+    var table = parser_table_open_result(grammar.rules, &grammar.kinds, bits(void*, grammar), ParserPresentation.Syntax, ParserReadMode.WholeInput, &resource_error);
-     if table is null { return template_build_resource(owner, resource_error, "Unable to allocate replacement parser"); }
-     // A finite ledger must have the same headroom for a different next grammar.
-     // Names, rule order, holes, terminals and parser profile are checked at lookup.
-diff --git a/scaffolding/compiler/syntax_version_build.tower b/scaffolding/compiler/syntax_version_build.tower
-index 78f515dd22272fd037ea5664fc6af2901dc7adc8..6cd360badd35b923dfee1ff33eaa3ac624ce0e23 100644
---- a/scaffolding/compiler/syntax_version_build.tower
-+++ b/scaffolding/compiler/syntax_version_build.tower
-@@ -163,7 +163,7 @@ fn syntax_version_build_reusing(world: void*, source: FrontendRevision*, bedrock
-     var error: WorkBuffer = default;
-     defer work_buffer_dispose(&error);
-     var table = parser_table_open_result(value.rules, &value.kinds, bits(void*, value), ParserPresentation.Syntax,
--        convert(u32, ParserReadMode.Constructs), &diagnostic.resource_error);
-+        ParserReadMode.Constructs, &diagnostic.resource_error);
-     if table is null { return null; }
-     table.reuse = reuse;
-     if table is not null { table.trace = entity_member_index(value.kinds.`match`, "parser.trace") != lr_none(); }
-diff --git a/scaffolding/compiler/type_primitives.tower b/scaffolding/compiler/type_primitives.tower
-index 2a58629c8ae0aca0c20f98e96a8fd30954895422..cec21ad6d5d3b9813efe8abf1d43e918bc0cb714 100644
---- a/scaffolding/compiler/type_primitives.tower
-+++ b/scaffolding/compiler/type_primitives.tower
-@@ -3,7 +3,7 @@ import foundation_tags;
- 
- // Private execution representations. Source types select a representation using
- // Foundation constructors; these scalar tags are never a source-level ABI.
--var InvalidTypeScalar: u32 = ~convert(u32, 0);
-+var InvalidTypeScalar: u32 = ~0;
- 
- fn type_integer_scalar(width: u64, signed: bool): u32 {
-     if width == convert(u64, IntegerByteWidth) { return signed ? SI8 : SU8; }

@@ -182,7 +182,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
                     if matches {
                         guard.operation = guard.invocation;
                         frame.has_return_guard = true;
-                        for (var i: usize = 0; i < pending.length; i++) { pending.data[i].control = h.last_result; }
+                        for (var i: usize = 0 .. pending.length) { pending.data[i].control = h.last_result; }
                     }
                 }
             }

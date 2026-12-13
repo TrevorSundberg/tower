@@ -25,13 +25,13 @@ struct TemporalMovedMemory {
 }
 
 fn opcode_moved_close(memory: TemporalMovedMemory*): void {
-    work_vector_dispose(&memory.bytes);
-    work_vector_dispose(&memory.predecessors.entries);
-    work_vector_dispose(&memory.predecessors.buckets);
-    work_vector_dispose(&memory.heads.entries);
-    work_vector_dispose(&memory.heads.buckets);
-    work_vector_dispose(&memory.sample_activity.entries);
-    work_vector_dispose(&memory.sample_activity.buckets);
+    memory.bytes.dispose();
+    memory.predecessors.entries.dispose();
+    memory.predecessors.buckets.dispose();
+    memory.heads.entries.dispose();
+    memory.heads.buckets.dispose();
+    memory.sample_activity.entries.dispose();
+    memory.sample_activity.buckets.dispose();
     *memory = default;
 }
 
@@ -88,8 +88,8 @@ fn opcode_expand_byte_map(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory
     foreach (var &change in &memory.heads.entries) {
         opcode_assign_head(h,&memory.bytes.data[change.id-1],convert(usize,change.value));
     }
-    work_vector_dispose(&memory.heads.entries);
-    work_vector_dispose(&memory.heads.buckets);
+    memory.heads.entries.dispose();
+    memory.heads.buckets.dispose();
     memory.dense = true;
     return true;
 }

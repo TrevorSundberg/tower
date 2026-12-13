@@ -222648,3 +222648,33 @@ Eleven files belong to no unit the search compiles (checked_fast_observation
 and execution_* among them) and keep their conversions. The rejected
 candidates change the code: a conversion that narrows, or one whose operand
 has no expected type to widen to.
+
+### Adopting published forms in older interpreter files
+
+Implemented on 2026-12-13, as the ninth batch of plan step 6. Nineteen
+compiler files had changes by other workers since 2026-12-11. This batch
+takes the nine that the Temporal worker last changed more than a day
+earlier: fast_interpreter_types, fast_opcode_control,
+fast_register_definitions, graph_checked_arm, interpreter_opcodes,
+interpreter_storage, interpreter_types, temporal_control_ranges and
+temporal_opcode_memory. It rewrites:
+
+- 47 method calls;
+- 7 range `for` loops;
+- 1 `else if`.
+
+Evidence: every unit in compiler/units compiles to identical normalized
+Foundation before and after.
+
+The other ten are left to their owners while they change them:
+
+- execution_graph_temporal, fast_interpreter, interpreter,
+  temporal_call_order, temporal_opcode_types and temporal_opcodes (changed
+  13 hours earlier);
+- temporal_opcode_repair (9 hours earlier) and checked_control_flow (10
+  hours earlier);
+- fast_packed_arm (Temporal and Library, 16 hours earlier);
+- semantic_expression_lowering (the Burst worker, 3 hours earlier).
+
+Rewriting them now would conflict with their work in progress. The same
+tool applies when they settle; the dry run counts 249 rewrites there.
