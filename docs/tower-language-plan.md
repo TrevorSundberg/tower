@@ -964,6 +964,14 @@ leaves, which follow as stores. Smaller objects keep one store per scalar.
 Uninitialized bytes of a large object become zeros. A 1 MiB byte buffer
 compiles in 0.22 s; one store per scalar stopped at 64 KiB.
 
+Implemented, December 2026: a stage that allocated at least 16 KiB has
+every relocated object written from tables; smaller stages keep stores.
+A bases array holds each object's address, one store per object. A
+generated fill function decodes records of object, offset, length and
+bytes, and a generated patch function decodes records naming a pointer slot
+and its target by object and offset. Each address used to be a store
+through a projection chain, and each small object one store per scalar.
+
 Implemented, December 2026: a later required stage reads relocated storage.
 When an object's stage publishes, its generated declaration receives an
 ECS component with the object's initial target bytes and slots for the

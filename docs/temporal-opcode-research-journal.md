@@ -221456,3 +221456,114 @@ The warm run of tree eb5497648 reached the browser stage before main advanced
 to 03531da93. The replacement bootstrap and syntax-value implementation are
 part of the new base. The interrupted run's stage and test times are in
 qualification-af95-graph-warm-checkpoints.log.
+
+### Relocation from fill and patch tables
+
+Implemented on 2026-12-13, toward the owner's materialization goal. Before
+this change, a staged graph was relocated with one generated store per
+pointer: a chain of index and field projections, an address node and
+sometimes a cast. Objects under 256 bytes also took one store per scalar.
+
+Measurement with the published pin (03531da93): a captured list of N
+numbers copied by `comptime(syntax_snapshot(captured))` compiled up to
+N = 3,000 (6,004 records, 4.80 s, 524 MB). At N = 4,000 it failed with
+"Foundation component memory budget exceeded". A temporary count of
+semantic nodes at N = 3,000 found 116,186 nodes before publication and
+348,939 after, against a limit of 571,950; the same program without
+relocation uses 2,170. The emitted Foundation held:
+
+- 48,035 single-byte stores, for a 2-byte text literal and a 14-byte copy
+  of the rule name in every item;
+- 9,012 address stores;
+- 3,003 fill-destination locals.
+
+Each item is three objects: a one-element children array, the text and the
+rule name.
+
+Implementation, in semantic_evaluation_storage.tower:
+
+- **Every object starts from its bytes.** `sem_staged_run` now always
+  holds.
+- **Pointer leaves leave the initializer.** A pointer inside a run records
+  only its `IMStagedSlot` (`sem_staged_patched`), which later stages
+  already used. A record whose only references are pointers is walked
+  without creating any initializer nodes (`sem_staged_walk`).
+- **Two tables.** `sem_staged_tables` builds a bases array (`u8*[K]`,
+  one store per object). A generated fill function decodes records of
+  object, offset, length and bytes. A generated patch function decodes
+  records of slot object, slot offset, target object and target offset.
+  Field widths are the hex digits of the largest index and offset. Literals
+  hold at most 8 KiB of text, and a fill record at most 2 KiB of an object.
+- **Stores.** Function and type values keep their stores, emitted after the
+  tables.
+- **Removed.** The previous per-object fill function and its call are gone.
+
+Two failures found on the way:
+
+- **Segfault.** At N = 5,500 an intermediate version crashed in
+  `sem_staged_stores`. `sem_control_read` returned null after the node
+  budget ran out, and the projection loop read through it. The read is
+  now checked.
+- **Diagnostic location.** Budget failures during publication reported
+  `bedrock.tower:1:1`, because generated statements belong to the module
+  root. They now report the stage when an entry's stores fail
+  (`sem_staged_failure`).
+
+Evidence:
+
+| Items | Published pin | Tables |
+| --- | --- | --- |
+| 3,000 | 4.80 s, 524 MB | 1.86 s, 191 MB |
+| 4,500 | fails (component budget) | succeeds |
+| 5,500 | fails (component budget) | 3.04 s, 252 MB |
+| 6,000 and more | fails | fails: stage fuel |
+
+Stage fuel is now the binding limit: 1,000,000 steps, about 170 steps per
+item for `syntax_snapshot`. In the fast interpreter, whose separate
+semantic memory budget limits it, the pin failed at 2,000 items and the
+new compiler handles 3,000. A 1 MiB buffer filled in a stage gives the same
+sum in 2.76 s against 2.73 s with the pin. The three storage fixtures
+(`comptime_storage`, `comptime_storage_stages`, `comptime_storage_runs`)
+print 0:
+
+- in both interpreters at 1 and 12 jobs;
+- with 4-byte pointers through wasm32;
+- after a Foundation round trip;
+- in a native executable.
+
+Next: the stage fuel limit. Raising it is a policy choice about compile
+time, so it stays unchanged here. Making `syntax_snapshot` cheaper per
+record is the Language-side option.
+
+First qualification of the tables, 2026-12-13: the WASI lane failed
+"Graph and Fast walk and narrow a staged copy of a capture whose stored
+handles, names and rules keep their entities". That check runs
+syntax_snapshot_graph with a 100,000-step budget. Instrumenting it in the
+native `core-static` selection gave:
+
+- the graph engine finished in 41,000 steps;
+- the fast engine needed 217,000 steps.
+
+The program relocates only about 1,270 bytes, so the fast engine spends
+roughly 150 steps per byte decoding the hex tables. Per-scalar stores run
+in far fewer steps than decoding. String literals cannot carry arbitrary
+bytes (escapes cover `\n`, `\r`, `\t`, `\\`, quotes and `\0`), so a
+one-step `copy` from raw literal bytes is not available.
+
+Decision: tables apply per evaluation, by the bytes it allocated
+(`sem_staged_tabled`: heap extents plus literal allocations).
+
+- **At least 16 KiB:** the evaluation writes every object from the fill
+  table and every address from the patch table.
+- **Smaller:** the earlier behaviour. Objects of 256 bytes or more start
+  from fill records, smaller ones use one store per scalar, and every
+  address is a store.
+
+With this change, `core-static` passes. The three storage fixtures print 0:
+
+- in both interpreters at 1 and 12 jobs;
+- with 4-byte pointers on both engines;
+- after a Foundation round trip;
+- in a native executable.
+
+The 5,500-item snapshot still relocates in 3.08 s and 253 MB.

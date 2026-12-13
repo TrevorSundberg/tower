@@ -648,11 +648,16 @@ covers chained stages, interior addresses, copied records, string literals
 and function values.
 
 Relocated storage shares the 4 MiB module storage limit, and one allocation
-can hold at most 1,048,576 elements. An object smaller than 256 bytes
-starts from one store per initialized scalar. A larger one starts from its
-bytes, written at startup from hexadecimal string literals of up to 4 KiB of
-data each, followed by stores of the addresses and function values it holds;
-a 1 MiB byte buffer compiles and runs on either interpreter. The
+can hold at most 1,048,576 elements. Generated module statements initialize
+it at startup. An object of 256 bytes or more starts from its bytes, spelled
+in hexadecimal string literals of a fill table. When a stage allocated at
+least 16 KiB, every object it relocates starts that way, and a patch table
+names each stored address by the object and offset of its slot and of its
+target. A smaller stage keeps one store per initialized scalar and per
+address, which costs fewer interpreter steps at startup than decoding.
+Function and type values always need one store each. A 1 MiB byte buffer
+compiles and runs on either interpreter, and a parse-tree snapshot of 5,000
+list items relocates in about 3 s. The
 [byte run fixture](../scaffolding/tests/comptime_storage_runs.tower) covers a
 buffer across chunk boundaries and a ring of records with callbacks.
 

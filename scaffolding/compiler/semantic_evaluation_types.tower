@@ -53,4 +53,8 @@ struct SemanticEvaluation {
     aggregate: bool;
     // Discovery order from the result's leaves, before invocation disposal.
     storage: vector(SemanticStagedStorage);
+    // Whether relocation writes this result's storage from tables, decided
+    // once from the bytes the evaluation allocated.
+    tabled: bool;
+    tabled_known: bool;
 }
