@@ -221763,3 +221763,44 @@ common spelling of each.
 
 Replacing the existing per-module declarations is per-file adoption work,
 not part of this change.
+
+### Range values
+
+Implemented on 2026-12-13, as step 5 of the Language plan, in the form the
+measurements allowed. `library/range.tower` provides:
+
+- `range(T)`, holding `first` and `end`;
+- `range_of(first, end)`;
+- `range_length` (`r.length()`, `end - first` or zero);
+- `range_iterate_begin`, `_next`, `_element` and `_end`.
+
+So a range can be stored, passed and returned, and `foreach (var i in &r)`
+visits its values in order. The protocol uses only `<` and `+= 1`, so any
+integer or floating type works, and user types can join once operators by
+protocol exist (plan step 9). `library/range_test.tower` passes in the
+interpreter and natively, and is registered with the native library tests.
+The import-hint catalog names library/range.tower for `range` and
+`range_of`.
+
+Syntax for range values, measured on a two-line program against
+3,621,258,164 instructions with the 902e54587 pin:
+
+| Form | Instructions | Change |
+| --- | --- | --- |
+| `CoreValue \|= a '..' b => replace { init(range(...)) {...} }`, after the range `for` rules | 4,793,704,688 | +32% |
+| The same rule replaced by a `range_of` call | 4,793,436,714 | +32% |
+| The plain alternative, no template | 4,670,081,897 | +29% |
+| The call template moved beside `parse CoreValue` | 4,530,137,214 | +25% |
+| `foreach (var i in a .. b)` as a template to the range `for` | 4,647,801,537 | +28% |
+| `..` only as a `foreach` source, plain alternatives with the borrow spelled out | 3,659,749,108 | +1.1% |
+
+A general value makes `..` follow an expression wherever a `CoreValue` can
+appear, which is nearly everywhere. The last form would still need a
+checker expansion of its own, with scope, continue, cleanup and body-work
+handling. The existing `for (var i = a .. b)` already covers counting, so
+that expansion is a proposal, not implemented.
+
+Along the way, two separate rules that each made the `foreach` borrow
+optional conflicted (reduce/reduce on the empty borrow), whichever order
+they took. The reference also corrected its range `for` paragraph:
+floating bounds work and step by one.

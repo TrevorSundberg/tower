@@ -1,0 +1,30 @@
+import library.testing;
+import range;
+
+fn total(values: range(i32)): i32 {
+    var sum = 0;
+    foreach (var v in &values) { sum += v; }
+    return sum;
+}
+
+fn doubled(count: usize): range(usize) { return range_of(0, count * 2); }
+
+test() {
+    // Ranges are values: stored, passed, returned and iterated in order.
+    var r = range_of(2, 6);
+    assert(total(r) == 14, "a stored range visits first up to end");
+    assert(total(range_of(-3, 0)) == -6, "negative bounds");
+    var wide = doubled(3);
+    assert(wide.length() == 6, "a returned range keeps its bounds");
+    var seen: usize = 0;
+    foreach (var i in &wide) { assert(i == seen, "values arrive in order"); seen++; }
+    assert(seen == 6, "every value is visited once");
+    // Any type with < and += 1 works, and an empty range visits nothing.
+    var halves = range_of(0.5, 2.0);
+    var sum = 0.0;
+    foreach (var x in &halves) { sum += x; }
+    assert(sum == 2.0, "a floating range steps by one");
+    var empty = range_of(5, 5);
+    foreach (var i in &empty) { assert(false, "an empty range has no values"); }
+    assert(empty.length() == 0, "an empty range has no length");
+}

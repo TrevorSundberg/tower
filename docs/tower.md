@@ -1006,11 +1006,30 @@ execute when `end <= start`. `start` runs once and `end` is re-read before every
 test, exactly as in the expanded loop. Both bounds are integers of one type; a
 literal takes the other bound's type, so `0 .. count` counts in `usize` above,
 while `first .. count()` with a `u32` start and a `usize` end reports
-`Expected u32, got usize; use an explicit conversion` at the end bound. A
-non-integer bound reports `This operation requires integer operands`. The
-`decltype` query evaluates nothing. `break`, `continue`, `defer` and nested
+`Expected u32, got usize; use an explicit conversion` at the end bound.
+Floating bounds also work and step by one: `0.5 .. 3.0` visits 0.5, 1.5 and
+2.5. The `decltype` query evaluates nothing. `break`, `continue`, `defer` and nested
 loops behave as in `for`. `..` is the same token as the `..default` initializer
 entry; the formatter prints the header as `for(var i = 0 .. count)`.
+
+A range can also be a value. `import library.range;` provides `range(T)`,
+holding `first` and `end`, the constructor `range_of(first, end)` and the
+iteration protocol, so a range can be stored, passed and returned, and
+`foreach (var i in &r)` visits its values once each in order. It works for
+any type with `<` and `+= 1`, and `r.length()` is `end - first`, or zero.
+
+```tower
+import library.range;
+fn total(values: range(i32)): i32 {
+    var sum = 0;
+    foreach (var v in &values) { sum += v; }
+    return sum;
+}
+print(total(range_of(2, 6)));   // 14
+```
+
+`..` itself stays a `for` header spelling: a general `a .. b` value would make
+every program about a quarter slower to compile.
 
 `countof(value)` is the element count of a fixed-size array, as a `usize`
 constant:

@@ -1,109 +1,144 @@
 diff --git a/cmake/TowerLanguageTestSuite.cmake b/cmake/TowerLanguageTestSuite.cmake
-index c94eb59e0ddbf7c210b481fdabf76352d92ed203..23cfb431f9e7e29f9972fbf62a1bba2214376653 100644
+index 23cfb431f9e7e29f9972fbf62a1bba2214376653..ea5db89bee3e2d96b044c71d0d888ec29c8e1e19 100644
 --- a/cmake/TowerLanguageTestSuite.cmake
 +++ b/cmake/TowerLanguageTestSuite.cmake
-@@ -59,6 +59,7 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
+@@ -59,7 +59,7 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
    scaffolding/library/entity_stage_ownership_test.tower
    scaffolding/library/stack_test.tower scaffolding/library/queue_test.tower
    scaffolding/library/arithmetic_test.tower scaffolding/library/ar_archive_test.tower scaffolding/library/decimal_text_test.tower scaffolding/library/hex_text_test.tower
-+  scaffolding/library/libc_test.tower
+-  scaffolding/library/libc_test.tower
++  scaffolding/library/libc_test.tower scaffolding/library/range_test.tower
    scaffolding/library/crc32_test.tower scaffolding/library/zip_archive_crc_test.tower
    scaffolding/library/gzip_test.tower scaffolding/library/gzip_test_data.tower
    DESTINATION scc-suite/share/tower/library ${scc_install})
 diff --git a/cmake/TowerLanguageTests.cmake.in b/cmake/TowerLanguageTests.cmake.in
-index fb619fb14efb2156328c50e4b159cdb29284883b..28324994db37db27e61f78368bccaef1f4b02da0 100644
+index 28324994db37db27e61f78368bccaef1f4b02da0..cc13e85c6c6b2ca65dd9c2a14badb36a15c38d4b 100644
 --- a/cmake/TowerLanguageTests.cmake.in
 +++ b/cmake/TowerLanguageTests.cmake.in
-@@ -65,6 +65,7 @@ if(driver_tests)
-   register_language_tests(ar-archive library/ar_archive 11 ${archive_links})
+@@ -66,6 +66,7 @@ if(driver_tests)
    register_language_tests(hex-text library/hex_text 3)
    register_language_tests(decimal-text library/decimal_text 5)
-+  register_language_tests(libc library/libc 1)
+   register_language_tests(libc library/libc 1)
++  register_language_tests(range library/range 1)
    register_language_tests(temporal-region library/temporal_region 2)
    register_language_tests(float-bits library/float_bits 9)
    register_language_tests(integer-bits library/integer_bits 1 --test-suffix _width_test.tower)
 diff --git a/scaffolding/compiler/semantic_modules.tower b/scaffolding/compiler/semantic_modules.tower
-index 43663b712b2dacf3339f1a1782f3e80019102602..74b65098363c39d85a5eb9a10a2e72ab57b80324 100644
+index 74b65098363c39d85a5eb9a10a2e72ab57b80324..7e025fce2f1c1d2cd7a4f75315c25b3d440067ae 100644
 --- a/scaffolding/compiler/semantic_modules.tower
 +++ b/scaffolding/compiler/semantic_modules.tower
-@@ -549,6 +549,10 @@ fn sem_library_home(name: u8*): u8* {
+@@ -549,6 +549,7 @@ fn sem_library_home(name: u8*): u8* {
      if name == "work_vector" { return "library/work_vector.tower"; }
      if name == "ByteBuffer" { return "library/bytes_types.tower"; }
      if name == "assert" { return "library/testing.tower"; }
-+    var libc: u8*[10] = { "puts", "strlen", "strcmp", "strncmp", "strstr", "memcmp", "atoi", "getenv", "exit", "abort" };
-+    for (var i = 0 .. countof(libc)) {
-+        if sem_equal(name, libc[i]) { return "library/libc.tower"; }
-+    }
-     return null;
- }
- 
-diff --git a/scaffolding/library/libc.tower b/scaffolding/library/libc.tower
++    if name == "range" || name == "range_of" { return "library/range.tower"; }
+     var libc: u8*[10] = { "puts", "strlen", "strcmp", "strncmp", "strstr", "memcmp", "atoi", "getenv", "exit", "abort" };
+     for (var i = 0 .. countof(libc)) {
+         if sem_equal(name, libc[i]) { return "library/libc.tower"; }
+diff --git a/scaffolding/library/range.tower b/scaffolding/library/range.tower
 new file mode 100644
-index 0000000000000000000000000000000000000000..1bbcc2daa06d5340c7a25c37b4fbd21ee936dffa
+index 0000000000000000000000000000000000000000..f5087cd66c731466f415648b97749eaeac2202f4
 --- /dev/null
-+++ b/scaffolding/library/libc.tower
-@@ -0,0 +1,19 @@
++++ b/scaffolding/library/range.tower
+@@ -0,0 +1,42 @@
 +import tower;
 +
-+// The C library functions Tower modules call most, declared once. Import
-+// this module rather than repeating the declarations: two modules that
-+// spell one symbol with different types fail with "Incompatible
-+// declarations of foreign symbol".
-+//
-+// printf and snprintf are variadic in C, and a Tower declaration has a fixed
-+// parameter list, so each module still declares the shape it calls.
-+extern fn puts(text: u8*): i32;
-+extern fn strlen(text: u8*): usize;
-+extern fn strcmp(left: u8*, right: u8*): i32;
-+extern fn strncmp(left: u8*, right: u8*, count: usize): i32;
-+extern fn strstr(text: u8*, part: u8*): u8*;
-+extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
-+extern fn atoi(text: u8*): i32;
-+extern fn getenv(name: u8*): u8*;
-+extern fn exit(status: i32): void;
-+extern fn abort(): void;
-diff --git a/scaffolding/library/libc_test.tower b/scaffolding/library/libc_test.tower
-new file mode 100644
-index 0000000000000000000000000000000000000000..66dc972579ff9876c105e8ae5c12e08cda47004b
---- /dev/null
-+++ b/scaffolding/library/libc_test.tower
-@@ -0,0 +1,16 @@
-+import library.testing;
-+import libc;
++// A half-open range of values: first, first + 1, ... up to but not including
++// end. It is an ordinary value, so it can be stored, passed and returned, and
++// `foreach (var i in &r)` visits its values once each. Any type with `<` and
++// `+= 1` works, including every integer and floating type. Iteration copies
++// each value into its own state, so the range itself never changes.
++fn range(T: type): type {
++    struct Result { first: T; end: T; }
++    return Result;
++}
 +
-+// The shared declarations call the platform C library; a module that keeps
-+// its own identical declaration links beside them.
-+extern fn strlen(text: u8*): usize;
++fn range_of(T: type, first: T, end: T): range(T) {
++    return { first: first, end: end };
++}
++
++fn range_length(T: type, values: range(T)*): T {
++    if !(values.first < values.end) { return 0; }
++    return values.end - values.first;
++}
++
++fn range_iteration(T: type): type {
++    struct Result { next: T; current: T; }
++    return Result;
++}
++
++fn range_iterate_begin(T: type, source: range(T)*, state: range_iteration(T)*): void {
++    state.next = source.first;
++}
++
++fn range_iterate_next(T: type, source: range(T)*, state: range_iteration(T)*): bool {
++    if !(state.next < source.end) { return false; }
++    state.current = state.next;
++    state.next += 1;
++    return true;
++}
++
++fn range_iterate_element(T: type, source: range(T)*, state: range_iteration(T)*): T* {
++    return &state.current;
++}
++
++fn range_iterate_end(T: type, source: range(T)*, state: range_iteration(T)*): void {}
+diff --git a/scaffolding/library/range_test.tower b/scaffolding/library/range_test.tower
+new file mode 100644
+index 0000000000000000000000000000000000000000..c677cb0de254670726e5ed3e40b135746f8350ea
+--- /dev/null
++++ b/scaffolding/library/range_test.tower
+@@ -0,0 +1,30 @@
++import library.testing;
++import range;
++
++fn total(values: range(i32)): i32 {
++    var sum = 0;
++    foreach (var v in &values) { sum += v; }
++    return sum;
++}
++
++fn doubled(count: usize): range(usize) { return range_of(0, count * 2); }
 +
 +test() {
-+    assert(strlen("abcd") == 4, "strlen counts bytes before the terminator");
-+    assert(strcmp("same", "same") == 0 && strcmp("a", "b") < 0, "strcmp orders text");
-+    assert(strncmp("prefix-a", "prefix-b", 6) == 0, "strncmp compares a prefix");
-+    assert(memcmp("ab", "ab", 2) == 0, "memcmp compares bytes");
-+    assert(strstr("haystack", "st") != null && strstr("haystack", "zz") == null, "strstr finds text");
-+    assert(atoi("42") == 42, "atoi reads a decimal");
-+    assert(getenv("TOWER_LIBC_TEST_UNSET_VARIABLE") == null, "getenv reports an unset variable");
++    // Ranges are values: stored, passed, returned and iterated in order.
++    var r = range_of(2, 6);
++    assert(total(r) == 14, "a stored range visits first up to end");
++    assert(total(range_of(-3, 0)) == -6, "negative bounds");
++    var wide = doubled(3);
++    assert(wide.length() == 6, "a returned range keeps its bounds");
++    var seen: usize = 0;
++    foreach (var i in &wide) { assert(i == seen, "values arrive in order"); seen++; }
++    assert(seen == 6, "every value is visited once");
++    // Any type with < and += 1 works, and an empty range visits nothing.
++    var halves = range_of(0.5, 2.0);
++    var sum = 0.0;
++    foreach (var x in &halves) { sum += x; }
++    assert(sum == 2.0, "a floating range steps by one");
++    var empty = range_of(5, 5);
++    foreach (var i in &empty) { assert(false, "an empty range has no values"); }
++    assert(empty.length() == 0, "an empty range has no length");
 +}
-diff --git a/scaffolding/tests/operator_inputs/import_hint_libc.tower b/scaffolding/tests/operator_inputs/import_hint_libc.tower
+diff --git a/scaffolding/tests/operator_inputs/import_hint_range.tower b/scaffolding/tests/operator_inputs/import_hint_range.tower
 new file mode 100644
-index 0000000000000000000000000000000000000000..5eadcf5e8f2fd2de10eb7d090f1dd7d330da5a64
+index 0000000000000000000000000000000000000000..c2131dfccb71b7a3954b60216d9049dd3a5fe5fd
 --- /dev/null
-+++ b/scaffolding/tests/operator_inputs/import_hint_libc.tower
++++ b/scaffolding/tests/operator_inputs/import_hint_range.tower
 @@ -0,0 +1,4 @@
 +import tower;
 +
 +print(123);
-+print(strlen("abc"));
++var values: range(i32);
 diff --git a/scaffolding/tests/operator_inputs/rejections_test.tower b/scaffolding/tests/operator_inputs/rejections_test.tower
-index 51203ed0a72792b62ba65326974abfe02a62974b..36c3a3564d02899db3918f040503a5423de5d881 100644
+index 36c3a3564d02899db3918f040503a5423de5d881..7f70d7f6acc139678516ea971820be668bdf61e9 100644
 --- a/scaffolding/tests/operator_inputs/rejections_test.tower
 +++ b/scaffolding/tests/operator_inputs/rejections_test.tower
-@@ -59,6 +59,8 @@ test() {
-     "Unknown type constructor 'vector'; 'vector' is declared in library/vector.tower; import that module");
-     expect_rejection("operator_inputs/import_hint_loaded",
+@@ -61,6 +61,8 @@ test() {
      "Unknown type constructor 'vector'; 'vector' is declared in a module this one does not import; add `import ..library.vector;`");
-+    expect_rejection("operator_inputs/import_hint_libc",
-+    "Unknown function 'strlen'; 'strlen' is declared in library/libc.tower; import that module");
+     expect_rejection("operator_inputs/import_hint_libc",
+     "Unknown function 'strlen'; 'strlen' is declared in library/libc.tower; import that module");
++    expect_rejection("operator_inputs/import_hint_range",
++    "Unknown type constructor 'range'; 'range' is declared in library/range.tower; import that module");
      // try and ?? return keep the rules of the code they spell.
      expect_rejection("operator_inputs/guard_scalar",
      "Null coalescing requires a pointer or null-conditional access");
