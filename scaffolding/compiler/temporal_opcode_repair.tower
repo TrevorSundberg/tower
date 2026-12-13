@@ -143,6 +143,7 @@ fn opcode_queue(r: TemporalOpcodeRepair*, id: usize): void {
 // Insertion preserves the relative order of occurrences already in the heap.
 fn opcode_first_ready(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): usize {
     var q = &r.ready;
+    if q.length == 1 { return q.data[0]; }
     while r.heap_length < q.length {
         var at = r.heap_length++;
         var id = q.data[at];
@@ -177,10 +178,13 @@ fn opcode_next_ready(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): usize
 }
 
 fn opcode_change(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, value: u64): void {
-    var previous = opcode_candidate_value(h,r,id);
+    var row = opcode_edit_find(&r.edits,id);
+    var previous = row != null && row.changed ? row.value : *opcode_stored_slot(h,id);
     if previous == value { return; }
-    var row = opcode_edit_touch(&r.edits,id);
-    if row == null { return; }
+    if row == null {
+        row = opcode_edit_touch(&r.edits,id);
+        if row == null { return; }
+    }
     row.value = value;
     row.changed = true;
     if id >= OpcodeExtraInput {

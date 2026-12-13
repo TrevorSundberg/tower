@@ -725,6 +725,12 @@ export fn main(argc:i32,argv:u8**): i32 {
             edit(&s,initial,answer,right,left,false,repetitions==1,10);
         }
     }
+    if parser {
+        edit(&s,"(3+2)*(8-5)",answer,left,0,false,repetitions==1,11);
+        edit(&s,"(3+2)*(6-3)",answer,right,left,false,repetitions==1,12);
+        edit(&s,"(2+3)*(6-3)",answer,left,right,false,repetitions==1,13);
+        edit(&s,initial,answer,right,left,false,repetitions==1,14);
+    }
     var late:NativeCandidate=default;
     defer native_candidate_close(&late);
     require(native_prepare(&s,&late,changed,strlen(changed)),"Cannot stage cancellation control");

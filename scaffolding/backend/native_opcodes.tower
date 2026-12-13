@@ -49,6 +49,8 @@ var NativeLLVMPtrToInt: u32 = 39;
 var NativeLLVMIntToPtr: u32 = 40;
 var NativeLLVMFreeze: u32 = 68;
 
+struct NativeRepairLink { entry: void*; successor: bool; }
+
 struct NativeLowering {
     b: Backend*;
     session: void*;
@@ -78,6 +80,7 @@ struct NativeLowering {
     repair: void*;
     dispatch: void*;
     completed: void*;
+    links: vector(NativeRepairLink);
 }
 
 // slots[0] is the candidate result. The remaining addresses name this
@@ -107,7 +110,7 @@ fn native_repair_result(t: NativeLowering*, builder: void*, value: void*): void 
     LLVMBuildBr(builder,t.completed);
 }
 
-fn native_repair_loop(t: NativeLowering*, next: void*): void {
+fn native_repair_loop(t: NativeLowering*, next: void*): void* {
     var b = t.b;
     var params: void*[3] = {b.i32,b.pointer_type,b.pointer_type};
     var f = LLVMAddFunction(b.module,"tower.repair",LLVMFunctionType(LLVMVoidTypeInContext(b.context),&params[0],3,0));
@@ -134,11 +137,13 @@ fn native_repair_loop(t: NativeLowering*, next: void*): void {
     LLVMPositionBuilderAtEnd(builder,more);
     var another = native_call(builder,next,&state,1);
     LLVMAddIncoming(site,&another,&more,1); LLVMBuildBr(builder,select);
+    return done;
 }
 
 fn native_repair_case(t: NativeLowering*, builder: void*, site: void*): void* {
     var block = LLVMAppendBasicBlockInContext(t.b.context,t.repair,"operation");
     LLVMAddCase(t.dispatch,LLVMConstInt(t.b.i32,LLVMConstIntGetZExtValue(site),0),block);
+    if t.links.length != 0 { t.links.data[convert(usize,LLVMConstIntGetZExtValue(site))-1].entry = block; }
     LLVMPositionBuilderAtEnd(builder,block);
     return block;
 }
@@ -413,6 +418,51 @@ fn native_scalar_opcode(b: Backend*, inst: void*, op: u32): bool {
         || (op >= 41 && op <= 43) || op == TemporalFNeg || op == NativeLLVMFreeze
         || (op == NativeLLVMIntToPtr && LLVMTypeOf(inst) == b.pointer_type)
         || (op == NativeLLVMPtrToInt && LLVMTypeOf(LLVMGetOperand(inst,0)) == b.pointer_type);
+}
+
+// Inspect the original SSA use lists before installing recorder calls.
+fn native_plan_repair_links(t: NativeLowering*, instructions: vector(void*)*): bool {
+    for (var i: usize = 0; i+1 < instructions.length; i++) {
+        var producer = instructions.data[i];
+        var consumer = instructions.data[i+1];
+        if LLVMGetNextInstruction(producer) != consumer { continue; }
+        var use = LLVMGetFirstUse(producer);
+        if use == null || LLVMGetNextUse(use) != null || LLVMGetUser(use) != consumer { continue; }
+        if !native_scalar_opcode(t.b,producer,LLVMGetInstructionOpcode(producer))
+            || !native_scalar_opcode(t.b,consumer,LLVMGetInstructionOpcode(consumer)) { continue; }
+        if t.links.length == 0 {
+            if !vector_reserve(&t.links,instructions.length) { return false; }
+            t.links.length = instructions.length;
+            fill(t.links.data,0,t.links.length*sizeof(NativeRepairLink));
+        }
+        t.links.data[i].successor = true;
+    }
+    return true;
+}
+
+fn native_link_repair_cases(t: NativeLowering*, next: void*, done: void*): void {
+    var b = t.b;
+    var builder = LLVMCreateBuilderInContext(b.context); defer LLVMDisposeBuilder(builder);
+    var select = LLVMGetInstructionParent(t.dispatch);
+    var site = LLVMGetFirstInstruction(select);
+    var state = LLVMGetParam(t.repair,2);
+    for (var i: usize = 0; i+1 < t.links.length; i++) {
+        var link = &t.links.data[i];
+        if !link.successor { continue; }
+        var target = t.links.data[i+1].entry;
+        if link.entry == null || target == null { continue; }
+        var advance = LLVMAppendBasicBlockInContext(b.context,t.repair,"chain");
+        LLVMInstructionEraseFromParent(LLVMGetBasicBlockTerminator(link.entry));
+        LLVMPositionBuilderAtEnd(builder,link.entry);
+        LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,state,LLVMConstNull(b.pointer_type),""),done,advance);
+        LLVMPositionBuilderAtEnd(builder,advance);
+        // This publishes the result, checks convergence and binds the actual
+        // next occurrence's live-ins, even on a different visit to this site.
+        var ready = native_call(builder,next,&state,1);
+        var consumer_site = LLVMConstInt(b.i32,convert(u64,i+2),0);
+        LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,ready,consumer_site,""),target,select);
+        LLVMAddIncoming(site,&ready,&advance,1);
+    }
 }
 
 // The host may retain a diagnostic pointer for the lifetime of this module.
@@ -1507,6 +1557,7 @@ fn native_opcode_lower(b: Backend*): bool {
         operand: LLVMAddFunction(b.module,hooks[1],LLVMFunctionType(b.i64,&params[0],3,0)),
         step: LLVMAddFunction(b.module,hooks[2],LLVMFunctionType(b.i64,&params[0],9,0)), ..default };
     defer vector_dispose(&t.sites);
+    defer vector_dispose(&t.links);
     defer vector_dispose(&t.switch_targets);
     defer vector_dispose(&t.replaced);
     var global = LLVMAddFunction(b.module,hooks[3],LLVMFunctionType(unit,&params[0],3,0));
@@ -1554,7 +1605,9 @@ fn native_opcode_lower(b: Backend*): bool {
     if instructions.length > convert(usize,~convert(u32,0)) {
         backend_fail(b,"Temporal module exceeds the 32-bit instruction site limit"); return false;
     }
-    native_repair_loop(&t,LLVMAddFunction(b.module,hooks[14],LLVMFunctionType(b.i32,&params[0],1,0)));
+    var next_repair = LLVMAddFunction(b.module,hooks[14],LLVMFunctionType(b.i32,&params[0],1,0));
+    var repair_done = native_repair_loop(&t,next_repair);
+    if !native_plan_repair_links(&t,&instructions) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
     var other_traps=false;
     if conditional && (!native_prepare_joins(&t,&blocks,false,&other_traps) || (other_traps && !native_prepare_joins(&t,&blocks,true,&other_traps))) {
         backend_resource_fail(b,WorkBudgetError.Memory); return false;
@@ -1613,6 +1666,7 @@ fn native_opcode_lower(b: Backend*): bool {
             ordinal++;
         }
     }
+    native_link_repair_cases(&t,next_repair,repair_done);
     if !native_opcode_sources(b,&instructions) { return false; }
     native_literal_lookup(&t);
     foreach (var inst in &t.replaced) { LLVMInstructionEraseFromParent(inst); }

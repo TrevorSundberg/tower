@@ -67,12 +67,16 @@ after this edit. An uncertain proof leaves the sites separately schedulable.
 Use one generated repair entry to drain ready occurrences. Branch on the
 static site once on entry to a chain. A proven ready successor can be reached
 by a direct branch. LLVM can lower the selection to branches or a jump table.
-Wasm can express it with structured branches and `br_table`. The public pass
-currently checks convergence and polls the ready queue after each batched
-scalar. It then branches to the next ready site's block inside the same
-function. Direct branches along statically proven chains are a further
-optimization. Measure emitted size, calls, queue trips, latency and retained
-bytes on the same edits when changing this layout.
+Wasm can express it with structured branches and `br_table`. The public
+pass checks the original SSA uses before inserting instrumentation. If a
+scalar has exactly one use in the immediately following scalar instruction
+of the same basic block, the compiler emits a conditional branch to that
+consumer's repair block. After publishing the typed result, the runtime
+checks convergence and returns the site of the next ready occurrence with
+its operands bound. A match takes the direct branch. Other sites use the
+shared dispatcher. Each visited instruction still has its own receipt.
+The current lowering saves multiway dispatches. It still makes one
+readiness call per batched scalar.
 
 ### Resuming a recorded loop visit
 

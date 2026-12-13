@@ -221567,3 +221567,82 @@ With this change, `core-static` passes. The three storage fixtures print 0:
 - in a native executable.
 
 The 5,500-item snapshot still relocates in 3.08 s and 253 MB.
+
+### Direct branches between typed repair sites
+
+The compiler reads the original SSA use lists before recorder calls add uses.
+It considers an adjacent pair of scalar instructions in one basic block when
+the first instruction's only use is the second. A function in the instrumented
+module owns both repair blocks. The lowering context owns the temporary
+site-to-block table until code generation finishes. At run time the candidate
+still publishes each result, checks convergence and chooses a ready
+occurrence. If its static site matches the predicted consumer, the generated
+code branches directly to that block. Its operand addresses belong to the
+selected occurrence, including when the same instruction has several visits.
+Other ready sites return to the shared switch. A standalone repair call
+returns after one instruction. Each dispatched operation retains its source
+and write attribution. The serial scheduler also reads a single ready slot
+directly and uses the edit row it already found when publishing a changed
+value. A shared effect, branch decision or memory version still participates
+in the ordinary dependency history.
+
+The parser fixture had assertions for four compensating edits but never
+submitted those edits. On the original input, changing both operand pairs to
+(3+2)*(8-5) dispatched one left add and one right subtract, zero multiplies
+and zero writes. Then (3+2)*(6-3), (2+3)*(6-3) and undo each changed one
+subtree. Both compiled targets matched fresh execution at every revision,
+with zero product dispatches and zero output marks across all four. Seven
+Graph/Fast/heap CTests passed. The normal 15-program LLVM differential matrix
+passed on x86-64 and Wasm, including both streams, placement of removals,
+float and struct returns, stale publication, EOF, repeated calls and undo.
+
+At base b71824e0e the two compiler variants emitted identical ordinary
+parser objects. Qualification uses the reconciled target bootstrap. For
+the native execution counts, LLVM 19 opt with pgo-instr-gen and instrprof
+instrumented the actual generated guest. llvm-profdata merge and opt with
+pgo-instr-use recovered the edge counts. One parser suite used the direct
+edge 47 times. Base64 took 1,673 direct edges and returned to the general
+dispatcher 50 times. In a private Base64 object, dropping the selected
+consumer at site 39 still passed the LLVM verifier. The normal display test
+then failed on the changed partial quartet bytes. Each measured direct
+edge saves a multiway dispatch, with one readiness call per batched scalar.
+
+On this Xeon Gold 6130, trials used CPU 4, a single guest worker, and frozen
+guest and driver objects. The native parser object grew from 21,872 to
+22,384 bytes, and the Wasm object from 12,346 to 12,507. A left-operand
+edit still dispatched 13 opcodes, changed three bytes, and retained 20,528
+bytes on x86-64 and 12,704 on Wasm. Five alternating processes per variant
+gave median sparse wall/CPU times in microseconds of 37.52/36.67 before,
+37.43/36.56 after on native, and 9.21/7.00 before, 9.33/7.00 after on
+Wasm. Peak process RSS over these trials was 2,140/2,152 KiB native
+and 61,976/62,208 KiB with Node hosting Wasm.
+
+A second driver verified every accepted Base64 write against a fresh
+execution on 294 input bytes. It ran 96 identical, 96 middle-byte and 96
+all-byte edits with alternating undo. Eight rotated runs crossed both guest
+objects with both host schedulers. Median wall times in milliseconds for
+each complete set of 96 edits were:
+
+| Target and configuration | Identical | Sparse | All bytes |
+| --- | ---: | ---: | ---: |
+| x86-64 baseline | 0.300 | 0.431 | 55.785 |
+| x86-64 direct branches only | 0.291 | 0.403 | 54.945 |
+| x86-64 scheduler changes only | 0.291 | 0.424 | 54.953 |
+| x86-64 both | 0.292 | 0.420 | 53.714 |
+| Wasm baseline | 5.531 | 16.450 | 143.178 |
+| Wasm direct branches only | 5.578 | 16.297 | 141.519 |
+| Wasm scheduler changes only | 5.503 | 15.652 | 140.553 |
+| Wasm both | 5.689 | 14.875 | 138.764 |
+
+All-byte edits dispatched 301,056 native operations or 272,832 Wasm
+operations per 96 edits, with identical counts for each variant on its
+target. The earlier five-pair trial also improved all-byte time. Sparse
+latencies varied between trials, including regressions in the five-pair
+trial. The results support a broad-edit improvement on this fixture.
+They do not establish a general latency improvement. Compiling the first
+prototype failed on a reserved local identifier. The corrected compiler
+built before the comparisons. Raw profiles, CPU times, RSS, inputs,
+source patch, control failures and command results are retained under
+build/typed-repair/direct-edges-b718. Further fusion that removes a
+readiness call still needs a proof of each dynamic input and convergence
+point, including internal uses across loop iterations.
