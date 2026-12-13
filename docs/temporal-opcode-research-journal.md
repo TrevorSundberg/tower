@@ -223224,3 +223224,39 @@ return type. tests/user_ranges.tower adds `monday <=> friday` at module
 scope and inside a function, with the same output in both interpreters at
 1 and 4 jobs and natively. Integer `<=>` in tests/operators.tower is
 unchanged. A rejection, three_way_missing, is new.
+
+### Preserve scene loading in the recorded Intgine program
+
+The full recovery module at d1a27dcdb linked, but the first prefab schema
+visitor was an unresolved call. The recorder terminates that path on
+purpose. Simplifying the control flow then removed the entire event
+delivery loop. An LLVM pass observer captured tower_main immediately
+before and after function(simplifycfg). The observed and unobserved
+instrumentations produced byte-identical bitcode.
+
+The built-in schema now supplies the same typed initializers directly
+and uses a component tag to select the field visitor. ECS registration,
+deserialization, reflection and serialization share this visitor.
+An explicit ancestry path checks parent cycles and filters. A second
+stack resumes each prefab at its next reference, then its next child.
+This keeps the original depth-first order without recursive recording.
+
+Built project.tower on Linux x64 with Clang 19 and INTGINE_EMIT_BITCODE=1.
+Linked intgine-recovery.bc into the source backend with TemporalOpcodesV1,
+verified the resulting bitcode with opt-19, and counted calls in tower_main
+before and after the final simplification.
+
+| Static calls | Previous before | Previous after | Revised before | Revised after |
+| --- | ---: | ---: | ---: | ---: |
+| Input read | 5 | 2 | 5 | 5 |
+| Output write | 12 | 0 | 12 | 12 |
+| Worker start | 2 | 1 | 2 | 2 |
+
+The recorded LLVM module also contains 12 Write and two ThreadStart
+sites. llc-19 -O0 -relocation-model=pic emitted the object in 387.73 s
+with a peak of 30,559,988 KiB. It linked with the Linux x64 recording
+host on d1a27dcdb and again after rebuilding the host on 989ff5eb1.
+llvm-nm-19 found the worker dispatcher and thread step in both executables.
+Other indirect calls still have failure paths. These are compiler
+observations only. Exercising a complete authored match and comparing
+corrected event order and entity state are separate work.

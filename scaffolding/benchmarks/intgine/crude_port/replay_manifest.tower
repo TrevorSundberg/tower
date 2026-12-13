@@ -115,15 +115,14 @@ fn read_scene_node(s: ReplayScene*, n: ReplayNode*, catalog: AssetCatalog*): boo
     }
     return true;
 }
-fn replay_eligible(s: ReplayScene*, n: ReplayNode*, mode: CrudeGameMode, format: CrudeMatchFormat, catalog: AssetCatalog*): bool {
-    if n.eligibility >= 2 { return true; }
-    if n.eligibility == 1 { return false; }
-    n.eligibility = 1;
-    if n.parent >= 0 {
-        var parent = replay_find(&s.prefabs,n.parent);
-        if parent == null || !replay_eligible(s,parent,mode,format,catalog) { return false; }
-        if parent.eligibility == 2 { n.eligibility = 2; return true; }
-    }
+// Keep both traversals in the recording entry. Scene nodes live in completed
+// arrays and stay at stable addresses while the two scratch vectors grow.
+struct ReplayVisit { node: ReplayNode*; reference: usize; child: usize; }
+struct ReplayWalk {
+    scene: ReplayScene*; mode: CrudeGameMode; format: CrudeMatchFormat; catalog: AssetCatalog*;
+    ancestry: vector(ReplayNode*); visits: vector(ReplayVisit);
+}
+fn replay_filter(s: ReplayScene*, n: ReplayNode*, mode: CrudeGameMode, format: CrudeMatchFormat, catalog: AssetCatalog*): bool {
     n.eligibility = 2;
     if !read_scene_node(s,n,catalog) { return false; }
     if (n.games & convert(i32,mode)) == 0 || (n.formats & convert(i32,format)) == 0 { return true; }
@@ -135,21 +134,54 @@ fn replay_eligible(s: ReplayScene*, n: ReplayNode*, mode: CrudeGameMode, format:
         ((flags & CrudeEntityPylon) != 0 && mode != CrudeGameMode.Pylons) { return true; }
     n.eligibility = 3; return true;
 }
-fn replay_visit(s: ReplayScene*, n: ReplayNode*, mode: CrudeGameMode, format: CrudeMatchFormat, catalog: AssetCatalog*): bool {
-    if n == null || !replay_eligible(s,n,mode,format,catalog) { return false; }
+fn replay_eligible(walk: ReplayWalk*, node: ReplayNode*): bool {
+    var path = &walk.ancestry;
+    var current = node;
+    while current.eligibility < 2 {
+        if current.eligibility == 1 || !vector_push(path, current) { return false; }
+        current.eligibility = 1;
+        if current.parent < 0 { break; }
+        current = replay_find(&walk.scene.prefabs, current.parent);
+        if current == null { return false; }
+    }
+    var excluded = current.eligibility == 2;
+    while path.length != 0 {
+        --path.length;
+        current = path.data[path.length];
+        if excluded { current.eligibility = 2; continue; }
+        if !replay_filter(walk.scene, current, walk.mode, walk.format, walk.catalog) { return false; }
+        excluded = current.eligibility == 2;
+    }
+    return true;
+}
+fn replay_descend(walk: ReplayWalk*, n: ReplayNode*): bool {
+    if n == null || !replay_eligible(walk, n) { return false; }
     if n.eligibility == 2 || n.included { return true; }
     n.included = true;
-    for (var i: usize = 0; i < n.references.length; ++i) {
-        var id: i64;
-        if !json_integer(&n.json,n.references.data[i],-1,2147483647,&id) { return false; }
-        if id == -1 { continue; }
-        var target = replay_find(&s.prefabs,convert(i32,id));
-        if target == null || !replay_eligible(s,target,mode,format,catalog) || target.eligibility != 3 ||
-            !replay_visit(s,replay_find(&s.prefabs,target.root),mode,format,catalog) { return false; }
-    }
-    for (var i: usize = 0; i < s.prefabs.length; ++i) {
-        var child = &s.prefabs.data[i];
-        if child.parent == n.original && !replay_visit(s,child,mode,format,catalog) { return false; }
+    var next: ReplayVisit = {node: n, ..default};
+    return vector_push(&walk.visits, next);
+}
+fn replay_visit(walk: ReplayWalk*, root: ReplayNode*): bool {
+    if !replay_descend(walk, root) { return false; }
+    var stack = &walk.visits;
+    var prefabs = &walk.scene.prefabs;
+    while stack.length != 0 {
+        var frame = &stack.data[stack.length - 1];
+        var n = frame.node;
+        // Resume in descriptor order, then scan children in manifest order.
+        // Advance the cursor before descent can relocate the stack.
+        if frame.reference < n.references.length {
+            var id: i64;
+            if !json_integer(&n.json, n.references.data[frame.reference++], -1, 2147483647, &id) { return false; }
+            if id == -1 { continue; }
+            var target = replay_find(prefabs, convert(i32, id));
+            if target == null || !replay_eligible(walk, target) || target.eligibility != 3 ||
+                !replay_descend(walk, replay_find(prefabs, target.root)) { return false; }
+            continue;
+        }
+        if frame.child == prefabs.length { --stack.length; continue; }
+        var child = &prefabs.data[frame.child++];
+        if child.parent == n.original && !replay_descend(walk, child) { return false; }
     }
     return true;
 }
@@ -163,9 +195,11 @@ fn prepare_replay_nodes(s: ReplayScene*, sim: Simulation(GameplayWorld)*, mode: 
     if !read_scene_list(s,s.core,true) || !read_scene_list(s,s.level,true) ||
         !read_scene_list(s,s.level,false) || !read_scene_list(s,s.core,false) ||
         intgine_reflection_component_count(sim) <= 0 { return false; }
+    var walk: ReplayWalk = {scene: s, mode: mode, format: format, catalog: &sim.world.asset_catalog, ..default};
+    defer { vector_dispose(&walk.ancestry); vector_dispose(&walk.visits); }
     for (var i: usize = 0; i < s.entities.length; ++i) {
         var e = &s.entities.data[i];
-        if e.parent < 0 && !replay_visit(s,replay_find(&s.prefabs,e.source),mode,format,&sim.world.asset_catalog) { return false; }
+        if e.parent < 0 && !replay_visit(&walk, replay_find(&s.prefabs,e.source)) { return false; }
     }
     var count: usize = 0;
     for (var i: usize = 0; i < s.prefabs.length; ++i) {

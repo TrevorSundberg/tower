@@ -89,7 +89,7 @@ export fn intgine_gameplay_register_prefabs(world: GameplayWorld*): void {
         cursor.base = row.payload;
         var valid = true;
         var field: AuthoredField = {valid: &valid, inspector: &cursor, ..default};
-        row.visit(field, row.payload);
+        visit_authored_row(row, field, row.payload);
         if !valid { trap("cannot register prefab references", 1); }
         add_sim_component(row.kind, world.prefab_schema, {size: row.size, switchable: row.enable.offset != 0,
             maximum: row.maximum, enable: row.enable, first_reference: first,

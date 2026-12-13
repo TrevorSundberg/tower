@@ -72,6 +72,9 @@ fn default_static_circle(): StaticCircleShape {
 
 fn initialize_circle_shape(shape: CircleShape*): void { *shape = default_circle_shape(); }
 fn initialize_static_circle(shape: StaticCircleShape*): void { *shape = default_static_circle(); }
+fn initialize_gameplay_swept_point(value: SweptPointShape*): void { *value = default_swept_point(); }
+fn initialize_gameplay_rectangle(value: RectangleShape*): void { *value = default_rectangle_shape(); }
+fn initialize_gameplay_static_rectangle(value: StaticRectangleShape*): void { *value = default_static_rectangle(); }
 
 fn default_static_rectangle(): StaticRectangleShape {
     return {half_width: {raw: FixedQ32Unit}, half_height: {raw: FixedQ32Unit}, layer: StaticLayer, collides: DynamicLayers, ..default};

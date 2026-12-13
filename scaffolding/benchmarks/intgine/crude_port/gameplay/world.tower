@@ -54,8 +54,6 @@ import ....library.intgine.simulation_entities;
 import ....library.vector;
 import ....library.work_budget_types;
 
-fn initialize_gameplay_swept_point(value: SweptPointShape*): void { *value = default_swept_point(); }
-
 fn gameplay_pose(context: void*, id: CrudeEntityHandle, enabled_only: bool): CrudeTransform* {
     var world = bits(GameplayWorld*, context);
     var node = simulation_node(&world.nodes, id);

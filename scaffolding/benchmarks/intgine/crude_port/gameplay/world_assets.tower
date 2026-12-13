@@ -40,7 +40,7 @@ fn decode_authored_entity(sim: Simulation(GameplayWorld)*, j: AuthoredJson*, ent
         row.present = true;
         entity.order[entity.count++] = index;
         var field: AuthoredField = {json: j, index: json_field(j, item, "value"), valid: &valid, ..default};
-        row.visit(field, row.payload);
+        visit_authored_row(row, field, row.payload);
         if !valid { return false; }
         if awake {
             if row.kind == sim.world.players.row.entity { awaken_player(&entity.player); }

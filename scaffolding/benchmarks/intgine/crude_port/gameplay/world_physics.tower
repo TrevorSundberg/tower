@@ -25,9 +25,6 @@ import ....library.intgine.physics.sweep_workers;
 import ....library.intgine.physics.collision_world;
 import ....library.vector;
 
-fn initialize_gameplay_rectangle(value: RectangleShape*): void { *value = default_rectangle_shape(); }
-fn initialize_gameplay_static_rectangle(value: StaticRectangleShape*): void { *value = default_static_rectangle(); }
-
 export fn intgine_physics_open(world: GameplayWorld*, lanes: usize): bool {
     world.shapes = {circles: world.circles,
         rectangles: register_limited_switchable(RectangleShape, world.store, initialize_gameplay_rectangle, 64, 32),

@@ -36,7 +36,7 @@ fn build_asset_catalog(world: GameplayWorld*): bool {
         cursor.path.length = 0;
         var field: AuthoredField = {valid: &valid, inspector: &cursor, ..default};
         var first = catalog.members.length;
-        row.visit(field, row.payload);
+        visit_authored_row(row, field, row.payload);
         if !valid { return false; }
         catalog.components.data[catalog.components.length++] = {name: row.name, kind: row.kind,
             first: first, count: catalog.members.length - first};
@@ -232,7 +232,7 @@ fn write_component_json(row: AuthoredRow*, payload: u8*, out: ByteBuffer*): bool
     if !asset_text(out, "{\"type\":\"") || !asset_text(out, row.name) || !asset_text(out, "\",\"value\":") { return false; }
     var valid = true;
     var field: AuthoredField = {valid: &valid, output: out, ..default};
-    row.visit(field, payload);
+    visit_authored_row(row, field, payload);
     return valid && asset_text(out, "}");
 }
 fn finish_asset_json(buffer: ByteBuffer*, output: ByteBuffer*): bool {
