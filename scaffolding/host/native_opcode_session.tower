@@ -2103,11 +2103,26 @@ fn native_stage_join(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, gu
         && native_arm_after_exit(s,c,guard,id);
     if !follows_exit && c.exit.guard != 0 && phi >= opcode_position(h,c.exit.guard) { return false; }
     if !follows_exit && s.exit.guard != 0 && phi >= opcode_position(h,s.exit.guard) {
-        // Only the restored interval keeps its original incoming edges. The
-        // continuation after previous_visit may have rebound operands.
-        if !c.restore_exit || opcode_position(h,guard) <= opcode_position(h,s.exit.guard)
-            || opcode_position(h,id) >= opcode_position(h,s.exit.previous_visit) { return false; }
+        // A restored interval keeps its original incoming edges. Past its
+        // exit, only admit a phi whose operand the shortcut didn't rebind.
+        if !c.restore_exit { return false; }
+        if phi < opcode_position(h,s.exit.previous_visit) {
+            if opcode_position(h,guard) <= opcode_position(h,s.exit.guard) { return false; }
+        } else {
+            foreach (var &binding in &s.exit_operands) {
+                c.repair.edges_checked++;
+                if binding.occurrence == id { return false; }
+            }
+        }
     }
+    return native_track_join(s,c,id,guard,direct,entry);
+}
+
+// An arm change and a loop exit can both reach this phi. Keep one pending
+// choice and resolve its incoming edge after the last predecessor settles.
+fn native_track_join(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, guard: usize, direct: bool, entry: usize): bool {
+    var h = &s.history;
+    var row = &h.rows.data[id-1];
     var pending = native_join_slot(c,&c.joined_values,c.joins_unordered,id);
     if pending != c.joined_values.length {
         var binding = &c.joined_values.data[pending];
@@ -2146,9 +2161,13 @@ fn native_stage_join(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, gu
         change.entry = entry;
     }
     change.producer = 0;
-    if c.joined_values.length != 0 && c.joined_values.data[c.joined_values.length-1].occurrence > id { c.joins_unordered = true; }
-    if !work_vector_push(&c.joined_values,h.budget,change) { return false; }
-    opcode_queue_flags(&c.repair,id,NativeJoinRebind);
+    return native_queue_join(s,c,change);
+}
+
+fn native_queue_join(s: NativeOpcodeSession*, c: NativeCandidate*, change: NativeJoinedValue): bool {
+    if c.joined_values.length != 0 && c.joined_values.data[c.joined_values.length-1].occurrence > change.occurrence { c.joins_unordered = true; }
+    if !work_vector_push(&c.joined_values,s.history.budget,change) { return false; }
+    opcode_queue_flags(&c.repair,change.occurrence,NativeJoinRebind);
     return true;
 }
 
@@ -2527,12 +2546,19 @@ fn native_exit_has_ancestor(h: TemporalOpcodeHistory*, c: NativeCandidate*, visi
     return visit != 0;
 }
 
+// A pending phi can outlive the cut if an enclosing arm is returning to
+// a predecessor beyond the old exit, or to its retained bypass above it.
+fn native_enclosing_join(h: TemporalOpcodeHistory*, join: NativeJoinedValue*, first: usize, stop: usize): bool {
+    if join.inserted || join.direct_source != 0 || join.other_source != 0 || join.guard == 0
+        || join.first_guard != join.guard || opcode_position(h,join.guard) >= first
+        || native_exit_displaces(h,join.previous,first,stop) { return false; }
+    return (join.has_retained_arm && join.previous_control == join.guard)
+        || opcode_position(h,join.previous_control) > stop;
+}
+
 fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, target: u64): bool {
     var h = &s.history;
     var first = opcode_position(h,guard);
-    foreach (var &join in &c.joined_values) {
-        if join.producer == 0 || opcode_position(h,join.occurrence) >= first { return false; }
-    }
     var visit = h.rows.data[guard-1].invocation;
     var last: usize = 0;
     while visit != 0 {
@@ -2545,11 +2571,30 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
     if last == 0 { return false; }
     var stop = opcode_position(h,last);
     if stop <= first || !native_lane_interval(s,first,h.rows.length) { return false; }
+    foreach (var &join in &c.joined_values) {
+        var phi = opcode_position(h,join.occurrence);
+        if phi < first && join.producer != 0 { continue; }
+        if phi <= stop || join.producer != 0 || !native_enclosing_join(h,join,first,stop) { return false; }
+    }
     foreach (var &join in &s.joined_values) {
         var phi = opcode_position(h,join.occurrence);
         if phi <= first { continue; }
-        if phi > stop && opcode_position(h,join.first_guard) > stop
-            && opcode_position(h,join.guard) > stop && opcode_position(h,join.previous_control) > stop
+        if phi > stop && (opcode_flags(&c.repair,join.occurrence) & NativeJoinRebind) != 0
+            && native_enclosing_join(h,join,first,stop) && !native_exit_displaces(h,join.producer,first,stop) { continue; }
+        var surrounds = join.has_retained_arm && opcode_position(h,join.first_guard) < first
+            && (join.previous_control == join.first_guard || opcode_position(h,join.previous_control) > stop)
+            && (join.guard == join.previous_control || opcode_position(h,join.guard) > stop)
+            && join.direct_source == 0 && join.other_source == 0;
+        // A previously inserted arm feeds this phi from the old exit.
+        // It needs a new control edge even for an equal incoming value.
+        if phi > stop && join.has_retained_arm && join.guard == last
+            && opcode_position(h,join.previous_control) <= stop
+            && join.direct_source == 0 && join.other_source == 0 {
+            if !native_track_join(s,c,join.occurrence,guard,true,join.entry) { return false; }
+            continue;
+        }
+        if phi > stop && (surrounds || (opcode_position(h,join.first_guard) > stop
+            && opcode_position(h,join.guard) > stop && opcode_position(h,join.previous_control) > stop))
             && !native_exit_displaces(h,join.previous,first,stop) && !native_exit_displaces(h,join.producer,first,stop)
             && !native_exit_displaces(h,join.direct_source,first,stop) && !native_exit_displaces(h,join.other_source,first,stop) {
             continue;
@@ -2573,6 +2618,7 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
         if last != s.exit.previous_visit || (!c.restore_exit && first >= previous_first) { return false; }
         c.restore_exit = true;
     }
+    var exit_guard = &h.rows.data[last-1];
     // The reached continuation keeps its effect slots. An independent
     // write can survive a shorter loop even when its stream offset moves.
     for (var pos = stop; pos < h.rows.length; pos++) {
@@ -2590,6 +2636,11 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
             || native_exit_displaces(h,row.allocation,first,stop)) { return false; }
         var control = row.control == s.exit.guard && c.restore_exit ? s.exit.previous_visit : row.control;
         var control_position = opcode_position(h,control);
+        // The unselected arm belongs to the old visit. Its history becomes
+        // reachable only after that visit and its producers are restored.
+        if row.dormant && opcode_dormant(row,&c.repair,id) && control_position >= stop
+            && exit_guard.known_arms != 0 && pos < opcode_position(h,exit_guard.operation)
+            && native_exit_has_ancestor(h,c,id,last) { continue; }
         // A select keeps its unselected producer outside the active edge list.
         // That producer must still be available on a later predicate flip.
         var select = row.kind == TemporalOpcode.Select;
@@ -2607,16 +2658,20 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
         // An enclosing arm can reopen and take an earlier loop exit in the
         // same edit. Only rebind its revived continuation on the recorded arm.
         var revived = row.dormant && !opcode_dormant(row,&c.repair,id);
+        var pending = row.kind == TemporalOpcode.Forward && (opcode_flags(&c.repair,id) & NativeJoinRebind) != 0;
         var outer = false;
         if control != 0 && control_position < first && !opcode_dormant(&h.rows.data[control-1],&c.repair,control) {
             var outcome = opcode_candidate_value(h,&c.repair,control);
-            outer = (h.rows.data[control-1].value == outcome || (revived && row.taken_arm == (outcome != 0)))
+            outer = (pending || h.rows.data[control-1].value == outcome || (revived && row.taken_arm == (outcome != 0)))
                 && native_exit_has_ancestor(h,c,guard,control) && native_exit_has_ancestor(h,c,last,control);
         }
         if (row.dormant && !revived && control_position <= stop) || (control != 0 && control_position < stop && !outer)
             || (row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Guard
                 && row.kind != TemporalOpcode.Forward && row.kind != TemporalOpcode.Result && !memory_or_effect && !select && !input_cell
                 && !native_surviving_stack_end(h,row,first)) { return false; }
+        // The pending phi owns its subscription. An exit operand would
+        // compete for the same edge during publication or restoration.
+        if pending { continue; }
         for (var a: u32 = 0; a < row.count; a++) {
             var edge = convert(usize,row.first+a);
             var slot = select && a == 1 ? native_selected_slot(row) : convert(usize,a);
@@ -2672,7 +2727,7 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
     return true;
 }
 
-fn native_restore_exit(s: NativeOpcodeSession*, c: NativeCandidate*): void {
+fn native_restore_exit(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
     var h = &s.history;
     c.restore_exit = true;
     var stop = opcode_position(h,s.exit.previous_visit);
@@ -2684,12 +2739,20 @@ fn native_restore_exit(s: NativeOpcodeSession*, c: NativeCandidate*): void {
         c.repair.inspected++;
         if !opcode_is_recorder(row) || row.kind == TemporalOpcode.Lifetime { native_arm_activity(c,row,id,true); }
     }
+    // Waking the skipped iterations alone leaves the continuation reading
+    // the induction variable and accumulator from the short path.
+    foreach (var &join in &s.joined_values) {
+        if join.guard == s.exit.guard && opcode_position(h,join.occurrence) > stop {
+            if !native_track_join(s,c,join.occurrence,s.exit.previous_visit,true,join.entry) { return false; }
+        }
+    }
     foreach (var &binding in &s.exit_operands) {
         var row = &h.rows.data[binding.occurrence-1];
         if row.kind != TemporalOpcode.Select || binding.slot == 0 || binding.slot == native_selected_slot(row) {
             opcode_queue(&c.repair,binding.occurrence);
         }
     }
+    return true;
 }
 
 // A conditional wholly inside the surviving continuation can exchange its
@@ -2955,13 +3018,13 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
                     return trap.message;
                 }
             }
-            if s.exit.guard == id { native_restore_exit(s,c); reached = true; }
+            if s.exit.guard == id { reached = native_restore_exit(s,c); }
             else { if row.known_arms != 0 && opcode_position(h,row.operation) > opcode_position(h,id) {
                 var first = opcode_position(h,id);
                 var last = opcode_position(h,row.operation);
                 var accepted_exit = opcode_position(h,s.exit.guard);
                 if c.exit.guard == 0 && !c.restore_exit && first < accepted_exit && last >= opcode_position(h,s.exit.previous_visit) {
-                    native_restore_exit(s,c);
+                    if !native_restore_exit(s,c) { return "Missing restored loop join"; }
                 }
                 if (c.exit.guard == 0 && (s.exit.guard == 0 || c.restore_exit || last < accepted_exit))
                     || native_arm_after_exit(s,c,id,row.operation) {
@@ -3924,13 +3987,18 @@ fn native_publish_exit(s: NativeOpcodeSession*, c: NativeCandidate*): void {
     var previous = c.restore_exit ? s.exit.guard : original;
     var next = shortened ? c.exit.guard : original;
     // A replacement exit is admitted only for the same recorded visit.
-    // Its last publication moved every direct child to the current guard.
-    // The compiled history keeps its rows across these edits.
+    // Move the continuation with it. The untaken arm stays attached to
+    // the old visit even when it falls between that visit and the join.
+    var decision = &h.rows.data[original-1];
     var start = opcode_position(h,original);
     c.repair.inspected += h.rows.length-start;
     for (var pos = start; pos < h.rows.length; pos++) {
         var row = &h.rows.data[opcode_at(h,pos+1)-1];
-        if row.control == previous { row.control = next; }
+        if row.control == previous {
+            if previous == original && row.dormant && decision.known_arms != 0
+                && pos < opcode_position(h,decision.operation) && row.taken_arm != (decision.value != 0) { continue; }
+            row.control = next;
+        }
     }
     h.last_effect = exit.last_effect;
     if shortened {

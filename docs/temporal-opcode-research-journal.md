@@ -223446,3 +223446,55 @@ returns is excluded. It helped empty starts but still refused other
 paths. Logs, drivers, receipts, frozen inputs and timings are under
 `build/typed-repair/stack-birth-cecc` and
 `build/typed-repair/fast-rot13-72f4`.
+
+### Restoring a compiled loop exit through a reopened branch
+
+Starting at `e4d694a86`, the optimized bulk digest accepted `A` then
+`BBBBBBBBB` and refused `CCCCCC`. The earlier exit falls inside a
+previously inserted arm. Its surviving phis need the incoming edges for
+that earlier visit. A private experiment that only relaxed the crossing
+check gave a wrong preview on lengths 3, 10, 2, 7, 10. Reactivating the
+iterations left the tail reading the shorter loop's index. The longer
+counterexample at seed 8, step 120 read index 21 in place of 33.
+
+Keep one pending choice per dynamic phi. Check the saved controls and
+producers against the removed interval. Resolve the phi when its guards
+have settled, both when shortening and when restoring the loop. Leave
+the untaken branch attached to its original visit. If a returning arm
+extends on the same edit, check the predecessor and incoming producer
+before replacing the pending choice with the new edge. Preserve the old
+producer for undo. These changes use the session's existing occurrence
+history, target descriptors and candidate publication. No guest type,
+source spelling or input pattern selects the repair.
+
+The expanded bulk hash receipt failed on the original runtime on both
+x86-64 and Wasm. It now checks changed and removed bytes, write identity,
+source location, actual dispatch, discard, undo and repeat against the
+ordinary guest. The 34-byte LF input still prints 153. Removing LF prints
+143 and marks just the second digit. For lengths 1, 9, 6 with binary
+contents the first proposed shrink dispatched 42 guest operations on
+native and 44 on Wasm. Discard and retry produced the same counts. The
+final repeat dispatched zero with zero output marks on both.
+
+Using the same LLVM 19 guest objects, each optimized target completed
+all 6,859 seven-edit sequences, up from 5,092. Unoptimized results were
+unchanged at 5,833 complete and 1,026 refusals, all involving empty
+input. Separate optimized splice suites agreed across targets. Out of
+100,000 short, 24,000 long and 2,304 buffer-limit proposals, 4,798, 5,433
+and 217 respectively were refused. No accepted or tentative bytes or
+marks disagreed with the oracle. Longer x86-64 runs refused 55,614 of
+1,200,000 and 26,318 of 120,000 proposals. These tests leave the previous
+revision intact on refusal, so later generated edits can diverge between
+versions. The fixed sequence of 66 proposals including step 120 passed.
+
+Five alternating Linux x86-64 samples on CPU 31 with one worker, the
+Linux bootstrap and frozen optimized objects measured 204,800 LF edits,
+restores and repeats with fresh checks. Median wall/CPU was 0.41/0.41 s
+before and 0.42/0.42 s after. Peak RSS was 1,696–1,852 KiB before and
+1,756–1,920 KiB after. Both counted 2,662,413 guest dispatches, 136,534
+change ranges and 38,536 bytes retained. For 2,048 recordings and full
+1, 9, 6 sequences the new median was 1.17/1.16 s, peak 1,740–1,852 KiB.
+The original refused every sequence. These serial measurements include
+oracle execution. Evidence and private Tower drivers are under
+`build/typed-repair/nested-exit-e4d6`. Longer mixed edits and unoptimized
+growth from an empty stack lifetime remain open.

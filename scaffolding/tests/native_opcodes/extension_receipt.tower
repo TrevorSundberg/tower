@@ -38,15 +38,15 @@ fn compare(owner: NativeGuestSession*, input: u8*): void {
 
 struct PrintEdit { input: u8*; offset: usize; removed: usize; added: usize; }
 
-fn check_digest_joins(first: u8*, middle: u8*, end: u8*): void {
+// Each history discards its second proposal and ends with a no-op.
+fn check_digest_edits(first: u8*, edits: u8**, count: usize): void {
     var owner = tw_native_open();
     check(owner != null, "Cannot open digest join check");
     defer tw_native_close(owner);
     var base: u32 = 1;
     check(tw_native_record(owner, base, first, strlen(first)), "Cannot record digest join");
     compare(owner, first);
-    var edits: u8*[7] = {middle, end, end, middle, first, end, end};
-    for (var i: usize = 0; i < countof(edits); i++) {
+    for (var i: usize = 0; i < count; i++) {
         var input = edits[i];
         var revision = convert(u32, i + 2);
         var previous: NativeGuestWrite = default;
@@ -59,6 +59,40 @@ fn check_digest_joins(first: u8*, middle: u8*, end: u8*): void {
         var metrics: NativeGuestMetrics;
         check(tw_native_metrics(owner, &metrics), "Missing digest join metrics");
         fresh(input, strlen(input));
+        // One decimal u8 and a newline. Verify both coordinate systems
+        // before publication, including the speculative edit we discard.
+        var before: u8[4] = default;
+        var after: u8[4] = default;
+        var preview: u8[4];
+        check(previous.size <= sizeof(before) && oracle_stdout.length <= sizeof(after), "Oversized digest print");
+        for (var j: usize = 0; j < metrics.changes; j++) {
+            var range = tw_native_change(owner,j);
+            check(range != null && range.stream == 1 && range.old_length + range.new_length != 0
+                && (previous.size == 0 || range.occurrence == previous.occurrence)
+                && tw_native_location(owner,range.occurrence) != null, "Wrong digest write or source");
+            if range.old_length != 0 {
+                var old = tw_native_previous_bytes(owner,j);
+                check(range.old_start <= previous.size && range.old_length <= previous.size - range.old_start
+                    && old != null && memcmp(old,previous.bytes+range.old_start,range.old_length) == 0, "Wrong previous digest bytes");
+                for (var k: usize = 0; k < range.old_length; k++) { before[range.old_start+k]++; }
+            }
+            if range.new_length != 0 {
+                var seen = false;
+                for (var k: usize = 0; k < metrics.executed; k++) {
+                    if tw_native_dispatch(owner,k) == range.occurrence { seen = true; }
+                }
+                check(seen && range.new_start <= oracle_stdout.length && range.new_length <= oracle_stdout.length - range.new_start
+                    && tw_native_preview_bytes(owner,revision,j,&preview[0],sizeof(preview))
+                    && memcmp(&preview[0],oracle_stdout.data+range.new_start,range.new_length) == 0, "Wrong digest preview");
+                for (var k: usize = 0; k < range.new_length; k++) { after[range.new_start+k]++; }
+            }
+        }
+        for (var j: usize = 0; j < previous.size; j++) {
+            check(before[j] == convert(u8,j >= oracle_stdout.length || previous.bytes[j] != oracle_stdout.data[j]), "Wrong previous digest marks");
+        }
+        for (var j: usize = 0; j < oracle_stdout.length; j++) {
+            check(after[j] == convert(u8,j >= previous.size || previous.bytes[j] != oracle_stdout.data[j]), "Wrong new digest marks");
+        }
         if oracle_stdout.length < previous.size {
             check(metrics.changes != 0, "Missing digest removal");
             var removal = tw_native_change(owner, metrics.changes - 1);
@@ -68,10 +102,10 @@ fn check_digest_joins(first: u8*, middle: u8*, end: u8*): void {
         }
         if i == 1 {
             check(tw_native_discard(owner, revision), "Cannot discard tentative digest join");
-            compare(owner, middle);
+            compare(owner, edits[0]);
             continue;
         }
-        if i + 1 == countof(edits) {
+        if i + 1 == count {
             check(metrics.executed == 0 && metrics.changes == 0,
                 "Repeated digest dispatched or highlighted output");
         }
@@ -81,6 +115,11 @@ fn check_digest_joins(first: u8*, middle: u8*, end: u8*): void {
     }
 }
 
+fn check_digest_joins(first: u8*, middle: u8*, end: u8*): void {
+    var edits: u8*[7] = {middle, end, end, middle, first, end, end};
+    check_digest_edits(first, &edits[0], countof(edits));
+}
+
 // Exercise both the unrolled loop and its short-input bypass on each target.
 fn check_bulk_hash(owner: NativeGuestSession*): void {
     check_digest_joins("", "AB", "C");
@@ -88,6 +127,15 @@ fn check_bulk_hash(owner: NativeGuestSession*): void {
     check_digest_joins("", "BBBBBB", "CC");
     check_digest_joins("", "BBBBBBBBB", "CCCCCC");
     check_digest_joins("A", "ABCD", "CD");
+    check_digest_joins("A", "BBBBBBBBB", "CCCCCC");
+    check_digest_joins("ABCDEF", "BB", "CCCCCCCCC");
+    check_digest_joins("123456789", "BBBBBB", "CCCCCCCCCCCCCCCC");
+    check_digest_joins("123456789", "B", "CCCCCC");
+    check_digest_joins("abcdefghijk", "BB", "CCCC");
+    // The final growth needs the restored induction variable as well as
+    // the accumulator. A stale index here reads the wrong tail byte.
+    var restore: u8*[6] = {"abcdefghij", "ab", "ab", "abcdefg", "abcdefghij", "abcdefghij"};
+    check_digest_edits("abc", &restore[0], countof(restore));
     var input = "8geernjnjnjn2jnjjjjjjjjnjknknmooo\n";
     var size = strlen(input);
     check(tw_native_record(owner,1,input,size),"Cannot record bulk hash");
