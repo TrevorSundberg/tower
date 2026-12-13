@@ -460,7 +460,7 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
             || (h.instructions.length != 0 && kind == TemporalOpcode.Result);
         var invocation = row.invocation;
         var whole_call = invocation != 0 && (opcode_flags(r,invocation) & OpcodeControlToggle) != 0;
-        var join = returning && invocation != 0 ? h.rows.data[invocation-1].operation : 0;
+        var join = returning ? (invocation == 0 ? h.entry_return_join : h.rows.data[invocation-1].operation) : 0;
         if returning && invocation == 0 && h.instructions.length != 0 {
             var last = opcode_at(h,h.rows.length);
             if h.rows.data[last-1].kind == TemporalOpcode.ReturnJoin { join = last; }
@@ -468,7 +468,7 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
         var supported = kind == TemporalOpcode.Address || kind == TemporalOpcode.Load || kind == TemporalOpcode.Store
             || kind == TemporalOpcode.Convert || kind == TemporalOpcode.Binary || kind == TemporalOpcode.Print || kind == TemporalOpcode.Write || kind == TemporalOpcode.Guard
             || (kind == TemporalOpcode.Constant && row.node != null)
-            || (kind == TemporalOpcode.Forward && row.node != null && (!returning || whole_call || (decision.operation != 0 && join != 0)))
+            || (kind == TemporalOpcode.Forward && row.node != null && (!returning || whole_call || ((decision.operation != 0 || (decision.known_arms & GraphEntryReturnArm) != 0) && join != 0)))
             || (kind == TemporalOpcode.ReturnJoin && whole_call)
             || (kind == TemporalOpcode.Fixed && row.called != null && row.count == 0);
         if kind == TemporalOpcode.Control && row.node != null {

@@ -1,4 +1,6 @@
 import tower;
+import {check_display} from display_receipt;
+import {check_extension} from extension_receipt;
 import oracle;
 import ..library.bytes;
 import ..host.native_opcode_session;
@@ -616,6 +618,8 @@ fn check_base64_regions(): void {
 }
 
 export fn main(argc:i32,argv:u8**): i32 {
+    if argc > 1 && strcmp(argv[1], "display") == 0 { return check_display(); }
+    if argc > 1 && strcmp(argv[1], "extension") == 0 { return check_extension(argc - 1, argv + 1); }
     var regions = argc >= 4 && strcmp(argv[1],"base64-regions") == 0;
     if argc >= 4 && (regions || strcmp(argv[1],"revisions") == 0) {
         if regions { check_base64_regions(); }

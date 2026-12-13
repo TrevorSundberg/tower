@@ -82,11 +82,15 @@ fn opcode_block_index(block: void*, node: void*): usize {
     return 0;
 }
 
-// A direct return in a function-body branch controls the following
-// statements through the invocation's return join.
-fn opcode_function_exit_index(function: FoundationNode*, site: void*, branch: FoundationNode*): usize {
+fn opcode_frame_body(owner: void*): void* {
+    var n = sem_get(owner);
+    return n.kind == KFunction ? n.body : owner;
+}
+
+// A direct return controls the remaining statements in this activation.
+fn opcode_function_exit_index(body: void*, site: void*, branch: FoundationNode*): usize {
     if branch.kind != KIf || (opcode_block_exit(branch.body) != KReturn && opcode_block_exit(branch.otherwise) != KReturn) { return 0; }
-    return opcode_block_index(function.body,site);
+    return opcode_block_index(body,site);
 }
 
 // A continue and a fallthrough can meet at the same next iteration. Only

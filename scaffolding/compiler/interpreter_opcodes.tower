@@ -168,19 +168,24 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
                 guard.operation = guard.invocation;
                 frame.flow_control = h.last_result;
             } else { im_record_loop_exit(m, guard, h.last_result); }
-            if guard.operation == 0 && guard.invocation != 0 {
-                var function = sem_get(frame.function);
-                var index = opcode_function_exit_index(function,node,n);
+            if guard.operation == 0 {
+                var body = opcode_frame_body(frame.function);
+                var index = opcode_function_exit_index(body,node,n);
                 if index != 0 {
-                    var items = &sem_get(function.body).items;
+                    var items = &sem_get(body).items;
                     var pending = &frame.tasks;
-                    var matches = items.length-index == pending.length;
+                    var remaining = pending.length;
+                    var matches = true;
                     for (var i = index; matches && i < items.length; i++) {
-                        var task = &pending.data[items.length-i-1];
+                        var kind = sem_get(items.data[i]).kind;
+                        if kind == KFunction || kind == KType { continue; }
+                        if remaining == 0 { matches = false; break; }
+                        var task = &pending.data[--remaining];
                         matches = task.node == items.data[i] && task.phase == 0 && task.loop_resume == 0;
                     }
-                    if matches {
+                    if matches && remaining == 0 {
                         guard.operation = guard.invocation;
+                        if guard.invocation == 0 { guard.known_arms |= GraphEntryReturnArm; }
                         frame.has_return_guard = true;
                         for (var i: usize = 0 .. pending.length) { pending.data[i].control = h.last_result; }
                     }

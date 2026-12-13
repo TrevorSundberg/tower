@@ -18,6 +18,8 @@ enum TemporalOpcode: u8 {
     Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation, BackendScalar, ArgumentStore, ReturnJoin, FastRegisterJoin, Select, InputWord, TransferWord
 }
 var OpcodeControlToggle: u8 = 4;
+// On a checked Graph guard the two low bits describe materialized arms.
+var GraphEntryReturnArm: u8 = 4;
 var TemporalWholeWord: u32 = 8;
 struct TemporalOperand { producer: usize; lane: u32; }
 // The low four bits identify byte lanes 0..7 or the whole word (8).
@@ -162,6 +164,7 @@ struct TemporalOpcodeHistory {
     last_effect: usize;
     guest_rows: usize;
     last_result: usize;
+    entry_return_join: usize;
     failed: bool;
     occurrence_limit_reached: bool;
 }

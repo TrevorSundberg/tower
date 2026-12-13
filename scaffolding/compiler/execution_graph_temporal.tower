@@ -623,7 +623,7 @@ fn graph_opcode_history(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*):
 fn graph_copy_index(from: TemporalOpcodeHistory*, to: TemporalOpcodeHistory*): bool {
     var b = from.budget;
     *to = { checked: from.checked, budget: b, limit: from.limit, control: from.control, last_control: from.last_control,
-        last_effect: from.last_effect, last_result: from.last_result, guest_rows: from.guest_rows, unused_edges: from.unused_edges, ..default };
+        last_effect: from.last_effect, last_result: from.last_result, entry_return_join: from.entry_return_join, guest_rows: from.guest_rows, unused_edges: from.unused_edges, ..default };
     to.definitions.root = from.definitions.root;
     to.order_prefix = from.order_prefix;
     to.order_wide = from.order_wide;
@@ -714,17 +714,17 @@ fn graph_extend_arm(graph: ExecutionGraphTemporal*, id: usize): u8* {
         if (guard.known_arms & bit) != 0 { return null; }
         var checked = sem_get(guard.node);
         block = taken ? checked.body : checked.otherwise;
-        if !header && guard.operation == 0 && (block == null || (sem_get(block).kind == KBlock && sem_get(block).items.length == 0)) { return null; }
+        if !header && (guard.known_arms & GraphEntryReturnArm) == 0 && guard.operation == 0 && (block == null || (sem_get(block).kind == KBlock && sem_get(block).items.length == 0)) { return null; }
     }
     if h != &run.history {
         if !graph_copy_index(h, &run.history) { return "Cannot stage expanded temporal index"; }
         h = &run.history;
     }
-    var return_path = path.engine == null && guard.operation != 0 && guard.operation == guard.invocation;
+    var return_path = path.engine == null && ((guard.known_arms & GraphEntryReturnArm) != 0 || (guard.operation != 0 && guard.operation == guard.invocation));
     var builder = init(GraphArmBuilder){h: h, r: &run.repair, guard: id, taken: taken, base: guard.address,
         bound: guard.extent, parent: guard.invocation, root: graph.request.entry, original: h.rows.length,
         return_path:return_path,iteration:header ? id : (return_path ? 0 : guard.operation), ..default};
-    if return_path {
+    if return_path && guard.invocation != 0 {
         builder.checked_flow = checked_flow_prepare(h,h.rows.data[guard.invocation-1].called);
         if h.failed { return "Cannot index checked control continuation"; }
         if builder.checked_flow != 0 {

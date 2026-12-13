@@ -1666,6 +1666,8 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
         }
         if row.kind == TemporalOpcode.Forward && row.extent == decision.detail && row.invocation == guard {
             if row.allocation == 0 { return false; }
+            // The selected predecessor reaches this phi even after the enclosing arm was retired.
+            native_arm_activity(c,row,id,true);
             opcode_queue_flags(&c.repair,id,NativeSelectRebind);
             continue;
         }

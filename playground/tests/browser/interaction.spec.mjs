@@ -156,10 +156,11 @@ test('reload restores the selected document and its text together',async({page,r
 test('legacy saved example text recovers its filename without discarding edits', {tag:'@mobile-only'}, async({page,request})=>{
  const source=await(await request.get('/execution.tower')).text();
  await page.addInitScript(source=>localStorage.setItem('tower-playground-source-v1',source),source);
- await page.goto('/');
- await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
+ await openEditor(page);
  await expect(page.locator('#filename')).toHaveText('execution.tower');
  expect(await savedSource(page)).toBe(source);
+ await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
+ await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
 });
 
 test('timings follow pipeline order and label current-run cached loads; controls share gaps',async({page},info)=>{

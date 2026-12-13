@@ -222721,3 +222721,298 @@ include tests, tools, host and the draw project. Plan step 6 covers compiler
 code, and the owner's rule against repository-wide mechanical sweeps keeps
 it there. The cleanup-clause pairs (1,926) have no target since the clause
 was removed.
+
+## Repairing a return from the checked program entry
+
+The owner's rolling hash reads up to 1,024 bytes and returns before printing
+when the read is empty. The compiled handling of newly reached scalar prints
+reached main in e8c349a3e. Its full local recipe took 839.02 seconds and the
+normal pre-push verification took 7.25 seconds. All 216 enabled desktop
+and mobile browser tests passed, along with packaging and both compiled
+target matrices. The preceding cold qualification timed out during the
+browser suite. Its platform and Node stages took 592 and 614 seconds.
+The successful qualification verified the same tree and platform packages.
+
+Graph could switch the same return inside a named function. At the top
+level it refused an edit across EOF and preserved the prior revision.
+The checked entry is itself a block and has no calling occurrence. A named
+function owns a body block. Both activations schedule only executable
+statements, skipping function and type declarations. A declaration between
+the guard and the print exposed both differences.
+
+The Graph recorder now retains the return guard on the entry and puts
+its remaining executable statements under that guard. A join selects the
+explicit return or the implicit fallthrough. Its ID belongs to the history
+and follows the candidate dependency index across acceptance or cancellation.
+The existing byte that records a Graph guard's arms has a spare bit for
+this property. Each occurrence keeps its previous size. The builder can
+stage top-level continuation statements after a previously taken return.
+
+The new Tower regression compares stdout, guest memory and entry result
+with ordinary execution on all seven accepted revisions. It also cancels
+a completed insertion, re-enters the same source print, checks its old
+range on retirement and checks the one changed digit and no-op. The
+unmodified Graph failed at the first cancelled insertion. The proposed
+implementation passed the complete native temporal-opcodes suite.
+Across 134 successive length and newline edits from zero through 64 bytes,
+every Graph output matched a freshly launched native executable. A second
+program with two top-level returns and writes to both streams matched all
+eight fresh runs. Sixty A/EOF edit-and-undo cycles kept exactly 146
+history rows after the first insertion. The initial history had 58 rows.
+
+In a blank project with the original source and its two unused example
+functions, the packaged browser used the candidate portable and threaded
+reactors. Graph, Fast and compiled LLVM/Wasm all accepted empty, A, empty,
+A, B and identical B. Removing A withdrew the stdout write at [0,3).
+The engines reported the same source span [339,388) and their own occurrence
+IDs of 119, 1283 and 22. Replacing A with B highlighted byte 1, and identical
+B produced zero guest dispatches and zero new marks. The original long
+input still printed 153 with LF and 143 without LF on all three engines.
+
+Performance used the same Linux x64 Xeon Gold 6130, checked-in bootstrap,
+one guest worker, CPU 4 and six processes per variant in alternating order
+after the release build had exited. Every process opened the same checked
+session and validated all 289 outputs. For the long-input remove-LF,
+restore and no-op cycle, five samples after the first gave median wall
+times of 0.54 seconds before and 0.53 seconds after. Median CPU times
+were 0.54 and 0.53 seconds. Maximum process RSS was 87,660 and 87,804 KiB.
+The entry A/EOF/no-op cycle took 0.53 seconds median wall and CPU in the
+new engine. The previous engine refused the first insertion. These times
+include session setup. Both versions were serial. The single extra entry
+join accounts for one additional recorded row on the long-input control.
+
+The input, typed probe, old and new receipts, red/green test, timings and
+reproducible patches are under
+`build/typed-repair/poison-hash-1958/graph-eof/root-24f5`.
+The browser receipts are `dom-graph-root-return-24f5.jsonl` and
+`dom-graph-root-long-24f5.jsonl` in its grandparent. The compiled AB-to-ABC
+interior phi and strict floating-point runtime calls remain separate gaps.
+
+The first full local check on e8c349a3e timed out after 900.60 seconds.
+It passed the native and Wasm differential suites and 192 browser tests.
+Node took 601 seconds and the platform handoffs took 580 seconds in
+parallel. The second check reused the verified packages, finishing the
+handoffs in seven seconds, before upstream advanced to f72fc172f.
+The qualification logs and partial stage times are under
+`build/typed-repair/poison-hash-1958/qualification-graph-entry-*`.
+
+A private compiled-loop experiment on e8c349a3e traced a different failure
+on AB, ABC, AB, ABC. Restoring the first exit phi removed the remembered
+predecessor that re-entry needed. Rebinding the phi to its dynamic producer
+and retaining the original incoming edge for undo allowed 249 short input
+revisions and 83 cancelled candidates on both x86-64 and Wasm. A second
+11-revision test grew the loop by two iterations in the same edit and then
+shortened it by one. The original short-loop probe refused that shrink.
+Both targets passed it after recording the intervening guard's join.
+The four-to-five-byte transition enters the optimized four-way unrolled
+loop. A native probe selected its three leading phi inputs and matched
+fresh output on that transition. Undo still refused the branch. The
+prototype and its fresh-run comparisons are in
+`build/typed-repair/poison-hash-1958/joins-e8c3`. These measurements
+describe an experiment outside the Graph entry-return change.
+
+The first local check on f72fc172f reached 188 passing Playwright cases
+in 900.62 seconds. Both native and Wasm differential suites passed. Node
+took 603 seconds and the Windows and Apple package handoffs took 585
+seconds in parallel. Two language checks print the same checkmark as
+Playwright. The browser counts above use only Playwright reporter rows.
+
+A second independent fixture on f72fc172f used a user-defined Point
+addition and returned a struct with two u32 fields. The native and Wasm
+drivers checked six revisions against fresh output. Changing the second
+byte dispatched only its print. Wrapping the first field from 4294967295
+to zero dispatched only the first print, even as the second moved on
+screen. On the same source in a blank Playground, Graph, Fast and compiled
+LLVM/Wasm all reported the old stdout interval [2,11) on shrink. The
+changed first write occupies [0,2), including its newline. The identical
+edit dispatched zero guest opcodes and added no marks in all three panes.
+The initial browser assertion expected only the digit and was corrected
+to check changed offsets within the recorded write. The input and results
+are in `build/typed-repair/poison-hash-1958/struct-operator-f72f`.
+
+The 5ef6fc905 local build checked tree 318880e9c and reached 123 passing
+Playwright cases before the remaining pre-push time had to be reserved.
+The run took 890 seconds and timed out. Pinning all 16 physical cores on
+one socket slowed the full build. A newer bootstrap reached main before
+the retry. The stage logs and browser checkpoints are under
+`build/typed-repair/poison-hash-1958/qualification-graph-entry-5ef6*`.
+No commit came from this run.
+
+The compiled-loop experiment also isolated the eight-to-nine-byte refusal
+to a saved LLVM phi with an unconditional literal as its old input. Relaxing
+that check alone gave wrong output on undo. The separate test in
+`joins-e8c3/second-loop-5ef6` consulted the compiled predecessor table on
+branch restoration and checked each accepted result against an ordinary
+run. Both x86-64 and Wasm passed 251 revisions and 84 discarded candidates,
+including three growth and shrink cycles through 45 bytes. Direct growth
+from two to seventeen bytes still refused the changed branch. The probe
+changes remain outside the Graph entry-return qualification.
+
+On base 4af2952eb the first local run recorded 174 passing browser cases
+before its 890-second timeout. Node tests took 627 seconds and platform
+handoffs 574 seconds with overlapping execution. An independent experiment
+compiled the three temporal test drivers together. Each of the 16 fixture
+commands passed on both native and Wasm. Swapping the expected parser site
+still failed. The old bulk hash object from before newly reached print
+descriptors failed its current EOF regression, and a freshly configured
+object passed. Two idle runs on CPU 2 per target cut driver construction
+from 27–30 to 11–13 seconds, at a peak RSS cost of about 30 MiB. See
+`build/typed-repair/poison-hash-1958/combined-drivers-4af2`. The primary
+Graph candidate retains the full existing three-driver recipe.
+
+The retry of the Graph tree on 4af2952eb verified the cached handoffs in
+seven seconds. At the local limit the browser suite had 104 passes and
+one timeout. The desktop shader-emitter test spent its ten-minute budget
+waiting for compiler generation four. The trace recorded generations one,
+two and three at 189, 392 and 551 seconds. Both native and Wasm differential
+stages finished, in 164 and 175 seconds. The recipe and trace evidence
+are in `qualification-graph-entry-warm-4af2*` and `browser-timeout-4af2`.
+
+The next candidate uses the measured shared temporal driver for both
+native and Wasm, preserving all sixteen source programs, ordinary guests,
+revision sequences, write and dispatch checks, and the swapped-site negative
+control. It removes the two extra compilations of shared host code per
+target. Each fixture still runs in a fresh executable or Wasm instance.
+
+The unchanged shader-emitter browser test passed in 3.7 minutes alone
+on the same packaged 4af2952eb candidate. Jenkins 586 recorded 7.9 minutes
+for that case in its successful main build. The local full-run timeout
+is sensitive to concurrent work. The combined-driver attempt keeps 14
+build jobs and six Playwright workers, with 32 physical CPUs eligible
+under the same 15.36-CPU quota. The complete shader test and its independent
+all-object comparisons remain enabled.
+
+The first combined-driver run on 6502ad98e passed the native differential
+matrix. The platform handoffs took 613 seconds. The complete run reached
+its local cutoff during the browser suite. The mobile legacy-example test
+had started its stdout assertion during navigation. At the ten-second
+deadline the browser was still updating. Its failure snapshot then showed
+the expected six stdout bytes. The test now waits for the editor and the
+accepted execution, checks the recovered filename and saved source, and
+still requires the exact output. The isolated check passed in 6.2 seconds
+on the same packaged site. The trace and timing are in
+`build/typed-repair/poison-hash-1958/legacy-example-6502`.
+
+On 912b80348 the exact checked-entry tree
+`266255c5f69a953abb809dffb6b243e11b648504` hit the local time limit.
+The x86-64 temporal differential stage finished in 71 seconds. Playwright
+reported 137 passes and one timeout. The project folder/undo/link test
+reached its final layout assertion at the 30-second deadline. Its three
+separate backend agreements took 6.0, 4.5 and 2.9 seconds. Keep the three
+executions across rename, import and reload. Allow the full workflow 60
+seconds while preserving the original assertion deadlines and total
+qualification limit. The same packaged site passed in isolation on desktop
+in 14.0 seconds and mobile in 13.6. The shader compiler case passed in
+8.4 minutes during the full run. The candidate was left uncommitted.
+Partial checkpoints and the project trace are under
+`build/typed-repair/poison-hash-1958/qualification-graph-entry-combined-912b*`
+and `projects-desktop-912b` in that directory.
+
+After draining all test processes, host CPU counters showed cores 1–14
+at 15–16 percent idle, with most of 15–29 and 31 above 90 percent on both
+hardware threads. The local quota is 15.36 CPUs. Use the less occupied
+sixteen physical cores for the next full run with the same jobs and browser
+worker settings. The native backend stages and platform artifacts still
+undergo the complete recipe.
+
+A separate compiled-loop experiment started from the owner's 24-byte digest,
+shortened to nine bytes, restored the 24-byte prefix and repeated the edit.
+The old unrolled loop exits at a later visit of the same guard. A subsequent
+instruction depends on a common enclosing control occurrence that survives
+both visits. The remainder loop can then select a different phi predecessor
+outside the shortened interval. Verify the enclosing control on both visits
+and check for operand overlap on restoration as well as on the forward edit.
+A private native prototype passed 90 of 144 cold-size edit/undo/redo/no-op
+sequences, up from 42, each checked against a separate clean execution.
+Its Wasm counterpart passed the same 90 and refused the same 54.
+A broader phi discovery rule accepted an incorrect redo on eight to eleven
+bytes and was rejected. The clean native patch and both target matrices
+are in `build/typed-repair/poison-hash-1958/cold-loop-912b`. These compiled
+experiments run independently of the checked-entry candidate.
+
+The candidate on 912b80348 reached both compiled opcode suites, deployment
+verification, platform packaging and 62 passing browser cases. Main then
+advanced to f21aea0b2 with a new bootstrap. The run stopped after 610.42 s.
+No process from the qualification remained. Stage timings are in
+`qualification-graph-entry-warm-free-912b-checkpoints.log` beside the
+other qualification evidence above. The project workflow passed on the
+packaged desktop and mobile site separately before this run.
+
+In the independent digest experiment, preserving the dynamic phi's prior
+producer subscription across undo brought both targets to 120/144.
+Verifying that later join guards and their producer subscriptions survive the
+retired interval brought both to 144/144. A further middle-byte replacement
+and undo passed in each case on both targets. A wider x86-64 sweep passed
+1,569 of 1,617 cold-size pairs with output, mark and discard checks. All
+48 refusals started from an empty input and introduced bytes. These compiled
+prototype results belong to the local experiment, outside this Graph change.
+
+On f21aea0b2, candidate tree d9bc527b580876895035b556cdcc1b8ac7a1d43c
+reached 176 passing browser cases before the local qualification limit. Both
+compiled opcode suites finished in 51 seconds each. The cold Node lane took
+623 seconds, bootstrap comparison 463, language checks 427 and WASI checks
+297. These lanes overlap. The terminal checkpoints are in
+`qualification-graph-entry-free-f21a-checkpoints.log` beside the prior logs.
+The candidate remains uncommitted. All owned build and browser processes
+exited. The warm rerun uses the same job count, browser suite, packaging and
+verification stages. No test was removed.
+
+Re-emitting the owner's exact digest with f21aea0b2 explains the 48
+empty-input refusals above. The earlier frozen guest predated the descriptor
+for a newly reached print. The published compiled host passed 231 of 1,617
+cold length pairs on each target. The separate loop prototype passed all
+1,617 on each using the same newly emitted objects. On a longer sequence,
+the published host and the prototype both produced a wrong result after
+AAAAAA, BB, empty input and CCCCCC. Three joined values stayed dormant when
+the enclosing branch became active again. Fresh output is 76 followed by LF.
+
+The isolated repair activates a reached phi when rebinding its selected
+producer. A focused native and Wasm regression checked the complete preview
+and accepted output. The standalone change passed all 16 existing fixtures
+on both targets. On top of the loop prototype it matched ordinary execution
+and marks on all 2,016 shrink-to-empty-and-regrow sequences per target.
+On 4,000 sustained binary splices per target, 3,004 passed and 996 refused a
+changed path. One refusal reduces to a 50-byte input growing to 62 and then
+shrinking to 42. These compiled results and patches remain separate from the
+checked Graph candidate. See the local `cold-loop-912b/findings.md`, traces
+and `validated-print-evidence.sha256`.
+
+On the idle machine, three single-core batches of 40 processes each checked
+2,048 newline edit/undo/identity revisions per process. The published native
+host took 0.23–0.25 seconds wall per batch and the standalone phi fix took
+0.22–0.23. Both produced 26,637 guest dispatches, 1,366 marked ranges and
+38,536 retained bytes per process. Single-process peak RSS was 1,772–1,896
+KiB across both builds. This compares an already successful edit path.
+
+The 5da45db6e cold run stopped at the 890-second local limit with 167
+browser cases passed. The Node lane took 633 seconds, Windows and Apple
+handoffs 599, bootstrap comparison 467 and language checks 429. The two
+compiled opcode suites passed in 48 and 45 seconds. The hook retained verified
+inputs on the full retry. After 116.91 seconds main advanced to 62eccb1eb,
+including changes to the interpreter and its bootstrap. The retry stopped.
+
+The candidate on 62eccb1eb includes the isolated compiled phi reactivation
+alongside the checked Graph entry fix. It also includes the native and Wasm
+stdout regression for AAAAAA, BB, empty input and CCCCCC. In two real
+Chromium contexts on the same packaged 5da45db6e site, the old compiled
+host showed 0 on the refill while Graph and Fast showed 76. Replacing only
+the compiled host object made all three show 76 on that revision. The
+reached print marked three bytes, including LF. Repeating the input produced
+zero guest dispatches, marked bytes and removals. Compiled repair executed
+60 guest occurrences on refill, up from 57. The experimental generalization
+for changing loop lengths is separate. Across 6,859 fixed length triples,
+it completed all seven edits in 3,940 sequences on each target. The other
+2,919 returned a refusal. The browser receipts, source hashes and fixed
+sequence results are in the local cold-loop-912b evidence.
+
+On 62eccb1eb the checked-in bootstrap produced identical retained and
+ordinary digest objects to f21 for each target. The staged native and Wasm
+hosts each completed 291 of the 2,016 refill cases correctly and refused
+1,725. Neither produced a wrong result. The baseline had 90 wrong answers.
+The cold full recipe reached 114 passing browser cases at 890 seconds. Its
+30-CPU affinity exceeded this host's 15.36-core quota and the measured
+five-minute full CPU stall fraction reached 32%. The local checkpoints are
+in qualification-graph-entry-regrow-62ecc-checkpoints.log. The verified-input
+rerun used 15 physical cores and stopped after 177.28 seconds when 182c10e0b
+changed the bootstrap and interpreter. Its native and browser processes
+exited before the new candidate was prepared.

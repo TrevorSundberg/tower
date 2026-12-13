@@ -2314,7 +2314,57 @@ fn opcode_test_digest(req: DriverRequest*, width: u32, empty_start: bool): void 
     }
 }
 
+fn opcode_test_graph_entry_return(req: DriverRequest*): void {
+    var path: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_bulk_hash_fixture.tower")
+        && driver_read_file(path.data, &source), "read top-level return fixture");
+    execution_fixture_input(req, "main.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, 8, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+        && execution_session_opcode_enable(&session, request), "instrument checked entry with a return before a declaration");
+    var graph = session.graph_temporal;
+    var images: u8*[7] = {"", "A", "", "A", "B", "B", ""};
+    var outputs: u8*[7] = {"", "65\n", "", "65\n", "66\n", "66\n", ""};
+    var write: usize = 0;
+    for (var i: usize = 0; i < countof(images); i++) {
+        if i == 1 {
+            var accepted = graph.accepted;
+            execution_check(graph_test_begin(&session, 1, 2, images[i]), "start candidate entry continuation");
+            while !session.machine.failed && !session.machine.done { execution_session_graph_step(&session, 7); }
+            execution_check(graph_prepare_result(graph) && execution_text(&graph.candidate.output, outputs[i])
+                && execution_session_graph_cancel(&session) && graph.accepted == accepted
+                && accepted.writes.length == 0, "cancelling a created print preserves the empty entry");
+        }
+        execution_check(graph_test_begin(&session, 1, convert(u32, i == 0 ? 1 : i+2), images[i]), "start entry return revision");
+        graph_test_finish(&session);
+        var run = graph.accepted;
+        execution_check(execution_text(&run.output, outputs[i]), "entry return controls the printed digest");
+        opcode_store_oracle(req, &session, source.data, 8, images[i]);
+        if i == 1 { write = run.writes.data[0].occurrence; }
+        if images[i][0] != 0 {
+            execution_check(write != 0 && run.writes.length == 1 && run.writes.data[0].occurrence == write
+                && sem_get(run.writes.data[0].node).kind == KPrint, "reenter the source-attributed print");
+        } else { if i != 0 {
+            execution_check(run.changes.length == 1, "retire one entry print");
+            var removed = &run.changes.data[0];
+            execution_check(removed.before && !removed.after && removed.previous.stream == 1 && removed.previous.occurrence == write
+                && removed.previous.offset == 0 && removed.previous.length == strlen(outputs[i-1]), "remove the previous stdout coordinates");
+        } }
+        if i == 4 { execution_check(run.output_ranges.length == 1 && run.output_ranges.data[0].start == 1
+            && run.output_ranges.data[0].size == 1, "mark the one changed digit"); }
+        if i == 5 { execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0,
+            "identical entry input produces no dispatch or output mark"); }
+    }
+}
+
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
+    opcode_test_graph_entry_return(request);
     opcode_test_digest(request,4,true);
     opcode_test_digest(request,4,false);
     opcode_test_digest(request,8,true);

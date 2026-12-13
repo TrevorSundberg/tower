@@ -9,6 +9,7 @@ const source = path => readFile(new URL(path, import.meta.url), 'utf8');
 const parser = await source('../../../scaffolding/tests/whole_program_bulk_expression_fixture.tower');
 const parity = await source('../../../scaffolding/tests/whole_program_parity_fixture.tower');
 const digest = await source('../../../scaffolding/tests/whole_program_digest_fixture.tower');
+const bulkHash = await source('../../../scaffolding/tests/whole_program_bulk_hash_fixture.tower');
 const rot13 = await source('./whole-program-rot13.tower');
 const base64 = await source('../../../scaffolding/examples/base64/main.tower');
 const writes = await source('./disjoint_stdout.tower');
@@ -216,6 +217,28 @@ test('Fast repairs the rolling hash across EOF in a blank project', {tag:'@deskt
     else stepsByInput.set(stdin, activeSteps);
     previousRevision = revision;
     previousStdin = stdin;
+  }
+});
+
+test('a top-level return retires and restores the printed digest', {tag:'@desktop-only'}, async ({page},info) => {
+  await blank(page,bulkHash);
+  for (const [input,output,mark,removed] of [
+    ['','','',false], ['A','65\n','65\n',false], ['','','',true],
+    ['A','65\n','65\n',false], ['B','66\n','6',false], ['B','66\n','',false],
+  ]) {
+    const reply = await edit(page,info,input,output);
+    await expectBackendReceipts(page);
+    for (const id of ['execution-output','fast-output','llvm-output']) {
+      const pane = page.locator('#'+id);
+      await expect(pane.locator('mark.stdout-change')).toHaveText(mark ? [mark] : []);
+      const removal = page.locator('#'+id+' ~ .stdout-removal');
+      if (removed) await expect(removal).toHaveAttribute('title','Previous stdout bytes [0, 3)');
+      else await expect(removal).toHaveCount(0);
+    }
+    if (input === 'B' && !mark) {
+      expect(reply.stream.newSteps).toBe(0);
+      expect(reply.trace.rows).toHaveLength(0);
+    }
   }
 });
 

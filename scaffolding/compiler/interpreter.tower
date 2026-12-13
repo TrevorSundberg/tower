@@ -1537,12 +1537,12 @@ fn ix_returned(m: IMExecution*, value: u64): void {
             // The frame dies once for this call, whichever return supplied
             // its result. Closing the frame is a sibling of its birth.
             history.control = history.rows.data[history.calls.data[history.calls.length-1]-1].control;
-        }
-        if !history.failed && history.calls.length != 0 && (frame.checked_flow != 0 || frame.has_return_guard || opcode_return_loop(im_cached_node(m.state, frame.function)) != null) {
-            var invocation = history.calls.data[history.calls.length-1];
+        } else { if frame.has_return_guard { history.control = 0; } }
+        if !history.failed && (frame.has_return_guard || (history.calls.length != 0 && (frame.checked_flow != 0 || opcode_return_loop(im_cached_node(m.state, frame.function)) != null))) {
             var join = opcode_row(history, TemporalOpcode.ReturnJoin, call, value, 0);
             opcode_arg(history, join, history.last_result);
-            history.rows.data[invocation-1].operation = join;
+            if history.calls.length == 0 { history.entry_return_join = join; }
+            else { history.rows.data[history.calls.data[history.calls.length-1]-1].operation = join; }
             history.last_result = join;
         }
         opcode_death(history, call, frame.base, im_align(im_cached_node(m.state, frame.function).frame_size));

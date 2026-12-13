@@ -267,9 +267,9 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
     defer b.tasks.dispose(); defer b.values.dispose();
     var decision = &b.h.rows.data[b.guard-1];
     if b.checked_flow == 0 && b.return_path {
-        var function = sem_get(b.h.rows.data[b.parent-1].called);
-        var items = &sem_get(function.body).items;
-        var index = opcode_function_exit_index(function,decision.node,sem_get(decision.node));
+        var body = opcode_frame_body(b.parent == 0 ? b.root : b.h.rows.data[b.parent-1].called);
+        var items = &sem_get(body).items;
+        var index = opcode_function_exit_index(body,decision.node,sem_get(decision.node));
         if index == 0 { return "Missing checked return continuation"; }
         if opcode_block_exit(block) != KReturn {
             for (var i = items.length; i > index;) { i--; graph_arm_task(b,items.data[i],GraphArmPhase.ArmVisitStatement); }
@@ -368,6 +368,7 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
                 continue;
             }
             if n.kind == KDeclare && n.value == null { continue; }
+            if n.kind == KFunction || n.kind == KType { continue; }
             if n.kind != KDeclare && n.kind != KAssign && n.kind != KPrint && n.kind != KIf && task.node != b.terminal {
                 b.r.refused_node = task.node; return "Temporal repair requires a new control path";
             }
@@ -410,8 +411,9 @@ fn graph_arm_compile(b: GraphArmBuilder*, block: void*): u8* {
                     }
                     var arm = b.iteration == 0 ? 0 : opcode_continue_arm(n);
                     if arm != 0 && graph_arm_continue_tail(b,row,n,arm) { row.operation = b.iteration; }
-                    if b.iteration == 0 && b.parent != 0 && opcode_function_exit_index(sem_get(b.h.rows.data[b.parent-1].called),task.node,n) != 0 {
+                    if b.iteration == 0 && opcode_function_exit_index(opcode_frame_body(b.parent == 0 ? b.root : b.h.rows.data[b.parent-1].called),task.node,n) != 0 {
                         row.operation = b.parent;
+                        if b.parent == 0 { row.known_arms |= GraphEntryReturnArm; }
                         b.has_return_guard = true;
                         b.tasks.length = 0;
                     }

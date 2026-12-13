@@ -24,8 +24,6 @@ if [[ $# -lt 4 ]]; then
     "$tc" "$f/configured/project.tower" --target x86_64-pc-linux-gnu --cc clang -o "$configured"
 fi
 "$tc" "$f/check.tower" "${flags[@]}" --optimized-ir "$work/check.ll" -o "$work/check.o"
-"$tc" "$f/display_receipt.tower" "${flags[@]}" -o "$work/display.o"
-"$tc" "$f/extension_receipt.tower" "${flags[@]}" -o "$work/extension.o"
 exports=tower_allocate,tower_reallocate,tower_deallocate,platform_write,tower_trap
 if [[ $suffix = wasm32 ]]; then exports+=,malloc,realloc,free; fi
 opt -passes='internalize,globaldce,default<O2>' "-internalize-public-api-list=$exports" "$runtime" -o "$work/runtime.bc"
@@ -41,7 +39,6 @@ fi
 for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_move base64 base64_unoptimized rot13 rolling_hash bulk_hash conditional_copy conditional_read jump_arm struct_return float_return; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
-    driver="$work/check.o"
     option=
     case "$fixture" in
         bulk_expression) args=(parser 41 83 1);;
@@ -50,15 +47,15 @@ for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_mo
         typed_blocks) args=(typed);;
         loop_exit) args=(revisions ABC AXC A ABC ABC);;
         heap_move) args=(heap);;
-        rot13) args=(); driver="$work/extension.o";;
-        bulk_hash) args=(bulk-hash); driver="$work/extension.o";;
-        rolling_hash) args=(rolling); driver="$work/extension.o";;
-        conditional_copy) args=(interior); driver="$work/extension.o";;
-        conditional_read) args=(reads); driver="$work/extension.o";;
-        jump_arm) args=(jumps); driver="$work/extension.o"; option=--no-optimize;;
-        struct_return) args=(struct-return); driver="$work/extension.o"; option=--no-optimize;;
-        float_return) args=(float-return); driver="$work/extension.o"; option=--no-optimize;;
-        base64) args=(); source=scaffolding/examples/base64/main.tower; driver="$work/display.o";;
+        rot13) args=(extension);;
+        bulk_hash) args=(extension bulk-hash);;
+        rolling_hash) args=(extension rolling);;
+        conditional_copy) args=(extension interior);;
+        conditional_read) args=(extension reads);;
+        jump_arm) args=(extension jumps); option=--no-optimize;;
+        struct_return) args=(extension struct-return); option=--no-optimize;;
+        float_return) args=(extension float-return); option=--no-optimize;;
+        base64) args=(display); source=scaffolding/examples/base64/main.tower;;
         base64_unoptimized) args=(base64-regions catdogx catdigx catdigx catdogx); source=scaffolding/examples/base64/main.tower; option=--no-optimize;;
     esac
     configured_work="$work/configured-$fixture"
@@ -76,11 +73,11 @@ for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_mo
         opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
         llc -filetype=obj -relocation-model=pic -o "$base.fresh.o"
     if [[ $suffix = linux-x64 ]]; then
-        "$tc" --sysroot "$sdk" --link-executable "$driver" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" -o "$base"
+        "$tc" --sysroot "$sdk" --link-executable "$work/check.o" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" -o "$base"
         "$base" "${args[@]}" > "$base.trace"
     else
         wasm-ld --no-entry --stack-first -z stack-size=262144 --initial-memory=8388608 --export=main --export=malloc --allow-undefined \
-            "$driver" "$base.o" "$base.fresh.o" "$work/runtime.o" "$work"/libc/*.obj "$builtins" -o "$base.wasm"
+            "$work/check.o" "$base.o" "$base.fresh.o" "$work/runtime.o" "$work"/libc/*.obj "$builtins" -o "$base.wasm"
         node "$f/wasm_host.mjs" "$base.wasm" "${args[@]}" > "$base.trace"
     fi
     tail -n 1 "$base.trace"

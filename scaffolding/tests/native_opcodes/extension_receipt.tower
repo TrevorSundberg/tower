@@ -60,6 +60,27 @@ fn check_bulk_hash(owner: NativeGuestSession*): void {
         check(tw_native_accept(owner,++revision),"Cannot publish bulk hash");
         compare_bytes(owner,input,length);
     }
+    var regrow = tw_native_open();
+    check(regrow != null,"Cannot open repeated digest");
+    defer tw_native_close(regrow);
+    check(tw_native_record(regrow,1,"AAAAAA",6),"Cannot record the unrolled digest");
+    var inputs: u8*[3] = {"BB","","CCCCCC"};
+    var accepted: u32 = 1;
+    foreach (var bytes in &inputs) {
+        check(tw_native_image(regrow,accepted,accepted+1,bytes,strlen(bytes)),tw_native_problem(regrow) ?? "Cannot reenter digest");
+        if accepted == 3 {
+            var marks: NativeGuestMetrics;
+            var mark = tw_native_change(regrow,0);
+            var preview: u8[3];
+            check(tw_native_metrics(regrow,&marks) && marks.changes == 1 && mark != null && mark.stream == 1
+                && mark.old_length == 0 && mark.new_start == 0 && mark.new_length == sizeof(preview)
+                && tw_native_location(regrow,mark.occurrence) != null
+                && tw_native_preview_bytes(regrow,accepted+1,0,&preview[0],sizeof(preview))
+                && memcmp(&preview[0],"76\n",sizeof(preview)) == 0,"Regrown loop preview differs from fresh output");
+        }
+        check(tw_native_accept(regrow,++accepted),"Cannot accept reentered digest");
+        compare(regrow,bytes);
+    }
     var short_run = tw_native_open();
     check(short_run != null,"Cannot open short bulk hash");
     defer tw_native_close(short_run);
@@ -519,7 +540,7 @@ fn check_return(owner: NativeGuestSession*, original: u8*, inactive: u8*, select
     }
 }
 
-export fn main(argc: i32, argv: u8**): i32 {
+fn check_extension(argc: i32, argv: u8**): i32 {
     var owner = tw_native_open();
     check(owner != null,"Cannot allocate host");
     defer tw_native_close(owner);
