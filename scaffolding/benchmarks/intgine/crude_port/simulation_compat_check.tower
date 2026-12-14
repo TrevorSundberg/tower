@@ -12,6 +12,7 @@ import ...library.intgine.authored_visit;
 import ...library.intgine.serializer_compat;
 import ...library.intgine.simulation_entities as storage;
 import ...library.intgine.events_compat;
+import ...library.intgine.diagnostics;
 import ...library.entity_api;
 import ...library.entities;
 import ...host.memory;
@@ -47,9 +48,48 @@ fn dispatch(raw: void*): void {
     job.update(job.world, job.simulation, job.index, job.payload);
 }
 
+fn plain_update(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*): void {
+    world.owner = intgine_entity_create_with_root(&sim.entities, 0);
+    world.child = intgine_entity_create_with_root(&sim.entities, 0);
+    if !intgine_simulation_attach(sim, world.child, world.owner) ||
+        intgine_entity_parent(&sim.entities, convert(i32, world.child.index)) != convert(i32, world.owner.index) ||
+        !intgine_simulation_detach(sim, world.child) ||
+        intgine_entity_first_child(&sim.entities, convert(i32, world.owner.index)) != -1 {
+        trap("plain identity hierarchy requires no poses", 1);
+    }
+}
+
 fn move_row(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*, index: usize, raw: void*): void {
+    if sim.ecs_world.views == 0 { trap("worker received unguarded ECS rows", 1); }
     var pose = bits(CrudeTransform*, raw);
     pose.position.x.raw = convert(i64, sim.current_frame) + convert(i64, index);
+}
+
+struct Profile {
+    simulation: IntgineSimulation(CompatWorld)*;
+    clock: i64;
+    completed: usize;
+}
+
+fn stamp(context: void*): i64 {
+    var profile = bits(Profile*, context);
+    return ++profile.clock;
+}
+fn begin_scope(context: void*, marker: IntgineProfileMarker): void {
+    var profile = bits(Profile*, context);
+    if marker == IntgineProfileMarker.SimulationFlushPendingDestroy &&
+        (profile.completed != 1 || profile.simulation.rows.history.pending_created_count != 0 ||
+        profile.simulation.rows.history.destroyed_count != 0) { trap("creation capture outside tick", 1); }
+}
+fn end_scope(context: void*, marker: IntgineProfileMarker, elapsed: i64): void {
+    var profile = bits(Profile*, context);
+    var order: IntgineProfileMarker[3] = {IntgineProfileMarker.SimulationWorldUpdate,
+        IntgineProfileMarker.SimulationFlushPendingDestroy, IntgineProfileMarker.SimulationUpdate};
+    if profile.completed >= countof(order) || marker != order[profile.completed] ||
+        elapsed != (profile.completed == 2 ? 5 : 1) || profile.simulation.ecs_world.views != 0 {
+        trap("simulation marker order or worker lifetime", 1);
+    }
+    ++profile.completed;
 }
 
 fn finish_link(bytes: u8*, map: storage.SubtreeCloneMap, frame: i32): void {
@@ -64,11 +104,29 @@ fn advance(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*): void {
     var root = intgine_entity_create(&sim.entities, 0, 0, true);
     var leaf = intgine_entity_create(&sim.entities, 0, 1, true);
     var original = intgine_simulation_bind_entity(sim, root);
-    if !intgine_entity_attach(&sim.entities, leaf, root) || original == null ||
+    if original == null ||
         intgine_simulation_bind_entity(sim, leaf) == null { trap("cannot attach ECS hierarchy", 1); }
     var poses = &sim.rows.transforms;
-    crude_transform_store_add(poses, root, default);
-    crude_transform_store_add(poses, leaf, default);
+    crude_transform_store_add(poses, root, {position: {x: {raw: 50}, ..default}, ..default});
+    if intgine_simulation_attach(sim, leaf, root) { trap("attached a missing transform", 1); }
+    crude_transform_store_add(poses, leaf, {position: {x: {raw: 70}, ..default}, ..default});
+    if !intgine_simulation_attach(sim, leaf, root) ||
+        crude_transform_store_get_local(poses, leaf).position.x.raw != 20 ||
+        intgine_simulation_attach(sim, root, leaf) || intgine_simulation_set_parent(sim, leaf, -2, true) ||
+        !intgine_simulation_attach(sim, leaf, root) ||
+        crude_transform_store_world(poses, &sim.entities, leaf).position.x.raw != 70 {
+        trap("attach did not preserve world pose", 1);
+    }
+    var view = entity_view_open(original);
+    if view == null || intgine_simulation_detach(sim, leaf) || intgine_simulation_set_enabled(sim, leaf, false) {
+        trap("changed borrowed hierarchy", 1);
+    }
+    entity_view_close(view);
+    if !intgine_simulation_detach(sim, leaf) || crude_transform_store_get_local(poses, leaf).position.x.raw != 70 ||
+        !intgine_simulation_set_parent(sim, leaf, convert(i32, root.index), false) ||
+        crude_transform_store_world(poses, &sim.entities, leaf).position.x.raw != 120 {
+        trap("detach or local-space parent change lost the pose", 1);
+    }
     add_sim_component(original, world.link, {slot: convert(i16, leaf.index), external: 17, ..default});
     var reference = object_reference_from_index(convert(i32, leaf.index));
     add_sim_component(original, world.authored, {indices: {reference.entity_index, 0}, child: reference, ignored: reference});
@@ -152,9 +210,14 @@ if !intgine_simulation_register_authored(sim.rows, sim.world.authored, visit_lin
     intgine_simulation_register_authored(sim.rows, sim.world.authored, visit_link, null) {
     trap("authored schema must register exactly once", 1);
 }
+var profile: Profile = {simulation: &sim, ..default};
+var sink: IntgineProfileSink = {context: bits(void*, &profile), now: stamp, ticks_per_second: 1,
+    begin: begin_scope, end: end_scope};
 if !intgine_simulation_enable_transforms(&sim) ||
     !simulation_workers_open(CompatWorld, &sim.world.workers, 2, dispatch) || !sim.world.workers.pool.threaded ||
-    !intgine_simulation_update(&sim, advance) { trap("threaded simulation update failed", 1); }
+    !intgine_simulation_update_profiled(&sim, advance, &sink) || profile.completed != 3 {
+    trap("threaded simulation update failed", 1);
+}
 simulation_workers_close(CompatWorld, &sim.world.workers);
 var child = sim.world.child;
 var slot = convert(i32, child.index);
@@ -180,6 +243,7 @@ if sim.events.count != 2 || !crude_event_store_try_get(&sim.events, 0, &event) |
 var replacement = intgine_entity_ensure_authored(&sim.entities, slot);
 if replacement.generation == child.generation || intgine_simulation_bind_entity(&sim, child) != null ||
     intgine_simulation_bind_entity(&sim, replacement) == null ||
+    intgine_simulation_attach(&sim, replacement, child) || intgine_simulation_detach(&sim, child) ||
     intgine_entity_lifecycle_try_created(&sim.rows.history, slot, child.generation, &pose, &frame) ||
     intgine_entity_lifecycle_try_destroyed(&sim.rows.history, slot, child.generation, &pose, &frame) ||
     !intgine_simulation_destroy_immediate(&sim, replacement) ||
@@ -193,5 +257,6 @@ if intgine_simulation_is_initialized(&sim) || ecs != null && !entity_store_dispo
 }
 if !intgine_simulation_start(&sim, start) || !intgine_simulation_is_initialized(&sim) ||
     !intgine_simulation_has_started(&sim) { trap("start did not initialize a fresh simulation", 1); }
+if !intgine_simulation_update(&sim, plain_update) { trap("plain simulation update failed", 1); }
 intgine_simulation_dispose(&sim);
 print(1);

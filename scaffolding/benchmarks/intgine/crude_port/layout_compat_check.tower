@@ -69,6 +69,22 @@ if fixed64_to_double(lane.raw) != -0.125 || fixed64_from_float(fixed64_to_float(
     fixed64_divide_int({raw: 5}, 2).raw != 2 || fixed64_divide_int({raw: 7}, 2).raw != 4 {
     trap("invalid Fixed64 boundary conversion", 1);
 }
+// The output scale factor has already been rounded before it is multiplied
+// by the raw value. Decimal input takes the separate binary64 conversion.
+var negative_unit = fixed64_to_decimal(-Fixed64OneRaw);
+var smallest = fixed64_to_decimal(Fixed64MinRaw);
+if fixed64_to_decimal(0).scale != 0 || fixed64_to_decimal(1).low != 2328306436538696289 ||
+    !negative_unit.negative || negative_unit.scale != 28 || negative_unit.high != 542101086 ||
+    negative_unit.low != 4477988020124909568 || fixed64_from_decimal(negative_unit).raw != -Fixed64OneRaw ||
+    !smallest.negative || smallest.scale != 19 || smallest.high != 1164153218 || smallest.low != 4968596288320038960 ||
+    fixed64_from_decimal({low: 125, scale: 3, ..default}).raw != Fixed64OneRaw / 8 {
+    trap("invalid Fixed64 decimal conversion", 1);
+}
+var even = fixed64_to_decimal(34028236705);
+var odd = fixed64_to_decimal(34028236715);
+if even.scale != 27 || even.low != 14072994506291044710 || odd.low != 16401300942829741000 {
+    trap("invalid Fixed64 decimal midpoint", 1);
+}
 lane = fixed64_from_long(2147483647);
 if fixed64_post_increment(&lane).raw != fixed64_from_int(2147483647).raw ||
     fixed64_post_decrement(&lane).raw != Fixed64MinRaw || fixed64_to_int(lane) != 2147483647 ||
@@ -77,9 +93,48 @@ if fixed64_post_increment(&lane).raw != fixed64_from_int(2147483647).raw ||
     fixed64_shift_right(lane, 64).raw != lane.raw || fixed64_compare(lane, fixed64_one()) != 1 {
     trap("invalid Fixed64 offset or shift", 1);
 }
-var east: Vector3d = {x: fixed64_one(), ..default};
-var west: Vector3d = {x: fixed64_from_int(-1), ..default};
-var north: Vector3d = {y: fixed64_one(), ..default};
+var east = vector3d_right();
+var west = vector3d_left();
+var north = vector3d_up();
+// A caller can pass lanes from the same component being changed. Keep
+// returned values independent of subsequent writes through the receiver.
+var planar_edit = vector2d_from_int(2, -3);
+vector2d_set(&planar_edit, planar_edit.y, planar_edit.x);
+var added = vector2d_add_in_place(&planar_edit, vector2d_splat(fixed64_one()));
+var scaled = vector2d_scale_in_place(&planar_edit, planar_edit);
+if !vector2d_equal(added, vector2d_from_int(-2, 3)) || !vector2d_equal(scaled, vector2d_from_int(4, 9)) ||
+    !vector2d_equal(vector2d_rotate_in_place(&planar_edit, fixed64_zero(), fixed64_one()), vector2d_from_int(-9, 4)) ||
+    !vector2d_equal(vector2d_rotate_right_in_place(&planar_edit), scaled) ||
+    !vector2d_equal(vector2d_rotate_left_in_place(&planar_edit), vector2d_from_double(-9.0, 4.0)) ||
+    !vector2d_equal(vector2d_reflect_in_place(&planar_edit, vector2d_default_rotation()), vector2d_from_int(-9, -4)) ||
+    !vector2d_equal(vector2d_reflect_projection_in_place(&planar_edit, vector2d_forward(), planar_edit.y),
+        vector2d_from_float(convert(f32, 9), convert(f32, -4))) ||
+    !vector2d_is_zero(vector2d_subtract_in_place(&planar_edit, planar_edit)) ||
+    !vector2d_is_zero(vector2d_normalize_in_place(&planar_edit)) ||
+    vector2d_negate({x: {raw: Fixed64MinRaw}, ..default}).x.raw != Fixed64MaxRaw {
+    trap("2D vector edit lost an input lane", 1);
+}
+var spatial_edit = vector3d_from_int(1, 2, 3);
+var reversed = vector3d_set(&spatial_edit, spatial_edit.z, spatial_edit.y, spatial_edit.x);
+if vector3d_compare(reversed, vector3d_from_int(1, 2, 3)) != 0 ||
+    vector3d_less_equal(east, north) || vector3d_greater_equal(east, north) ||
+    vector3d_less(east, east) || !vector3d_greater(reversed, default) ||
+    !vector3d_greater_equal(east, east) || !vector3d_less_equal(east, reversed) ||
+    !vector3d_equal(vector3d_add_in_place(&spatial_edit, vector3d_negate(east)), vector3d_from_int(2, 2, 1)) ||
+    !vector3d_equal(vector3d_scale_in_place(&spatial_edit, vector3d_splat(fixed64_half())),
+        vector3d_from_double(1.0, 1.0, 0.5)) ||
+    !vector3d_equal(vector3d_subtract_in_place(&spatial_edit, vector3d_from_int(1, 1, 0)),
+        vector3d_from_float(convert(f32, 0), convert(f32, 0), convert(f32, 0.5))) ||
+    !vector3d_equal(vector3d_normalize_in_place(&spatial_edit), vector3d_forward()) {
+    trap("3D vector edit or comparison mismatch", 1);
+}
+var divided = vector3d_divide_int({x: {raw: 5}, y: {raw: 7}, z: {raw: -7}}, 2);
+if divided.x.raw != 2 || divided.y.raw != 4 || divided.z.raw != -4 ||
+    !vector3d_is_zero(vector3d_divide_int(reversed, 0)) ||
+    !vector3d_equal(vector3d_multiply_int(reversed, -2), vector3d_from_int(-6, -4, -2)) ||
+    !vector3d_equal(vector3d_divide_scalar_by_lanes(fixed64_from_int(6), reversed), vector3d_from_int(2, 3, 6)) {
+    trap("vector integer or reciprocal lane mismatch", 1);
+}
 if fixed64_precision().raw != 1 || fixed64_epsilon().raw != 4096 ||
     fixed64_more_than_epsilon(fixed64_epsilon()) || !fixed64_less_than_epsilon(fixed64_precision()) ||
     fixed64_abs_less_than(fixed64_zero(), west.x) {
@@ -141,6 +196,13 @@ if !vector3d_equal(arc, north) || vector3d_are_almost_parallel(east, west, fixed
     trap("vector direction, intersection or signed cosine changed", 1);
 }
 var identity = fixed64_quaternion_identity();
+var rotation_edit: FixedQuaternion64 = default;
+fixed64_quaternion_set(&rotation_edit, fixed64_zero(), fixed64_zero(), fixed64_zero(), fixed64_from_int(2));
+var unit_rotation = fixed64_quaternion_normalize(&rotation_edit);
+if unit_rotation.w.raw != Fixed64OneRaw || rotation_edit.w.raw != Fixed64OneRaw ||
+    fixed64_quaternion_rotated(rotation_edit, fixed64_zero(), fixed64_one(), null).w.raw != Fixed64OneRaw {
+    trap("quaternion receiver was not normalized", 1);
+}
 var translated = vector3d_add(point, north);
 var divisor: Vector3d = {x: fixed64_one(), z: west.x, ..default};
 var quotient = vector3d_divide_lanes(point, divisor);

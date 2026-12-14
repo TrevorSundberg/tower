@@ -27,6 +27,50 @@ fn fixed64_to_double(raw: i64): f64 { return convert(f64, raw) / 4294967296.0; }
 fn fixed64_to_float(raw: i64): f32 { return convert(f32, raw) / convert(f32, 4294967296.0); }
 fn fixed64_to_precise_float(value: FixedQ32): f32 { return convert(f32, fixed64_to_double(value.raw)); }
 
+// Base-ten input and output at the managed API boundary. The unsigned
+// coefficient is high * 2^64 + low. ECS fields keep their Q32.32 layout.
+struct Fixed64Decimal { low: u64; high: u32; scale: u8; negative: bool; }
+var Fixed64DecimalScale: u8 = 28;
+
+fn fixed64_from_decimal(value: Fixed64Decimal): FixedQ32 {
+    if value.scale > Fixed64DecimalScale { trap("Fixed64 decimal scale exceeds 28", 1); }
+    // The decimal cast goes through binary64. Each half of the power of
+    // ten is exact, so only the final multiplication rounds the divisor.
+    var first: f64 = 1.0;
+    var second: f64 = 1.0;
+    for (var i: u8 = 0; i < value.scale; ++i) {
+        if i < 14 { first *= 10.0; } else { second *= 10.0; }
+    }
+    var coefficient = convert(f64, value.low) + convert(f64, value.high) * 18446744073709551616.0;
+    var magnitude = coefficient / (first * second);
+    return fixed64_from_double(value.negative ? -magnitude : magnitude);
+}
+
+fn fixed64_to_decimal(raw: i64): Fixed64Decimal {
+    if raw == 0 { return default; }
+    // The scale factor 1 / 2^32 is rounded to 28 places before the
+    // multiplication. Dividing the raw integer directly changes low digits.
+    var product = float_product(fixed_q32_magnitude(raw), 2328306436538696289);
+    var scale = Fixed64DecimalScale;
+    var sticky = false;
+    while product.high > FloatLimbMask {
+        // Divide all 128 bits by ten, carrying the remainder across limbs.
+        var middle = ((product.high % 10) << FloatLimbBits) | (product.low >> FloatLimbBits);
+        var last = ((middle % 10) << FloatLimbBits) | (product.low & FloatLimbMask);
+        product.high /= 10;
+        product.low = ((middle / 10) << FloatLimbBits) | (last / 10);
+        --scale;
+        var digit = last % 10;
+        // Round once at 96 bits, with ties going to the even coefficient.
+        if product.high <= FloatLimbMask && (digit > 5 || (digit == 5 && (sticky || (product.low & 1) != 0))) {
+            ++product.low;
+            if product.low == 0 { ++product.high; }
+        }
+        sticky = sticky || digit != 0;
+    }
+    return {low: product.low, high: convert(u32, product.high), scale: scale, negative: raw < 0};
+}
+
 // Presentation uses binary64 decimal rounding. Vector2d selects even ties,
 // whereas the scalar formatted accessors and Vector3d round away from zero.
 fn fixed64_display_round(value: FixedQ32, places: i32, away: bool): f64 {

@@ -9,6 +9,7 @@ import entity_identity as identity;
 import entity_nodes;
 import components;
 import component_schema_types;
+import diagnostics;
 import authored_visit;
 import prefab_components;
 import .vector;
@@ -56,7 +57,7 @@ var IntgineSimulationFlagStarted: u8 = 2;
 fn IntgineSimulation(W: type): type {
     struct State {
         world: W;
-        external_inputs: FixedArray8(Inputs);
+        external_inputs: FixedArray(Inputs, convert(usize, IntgineSimulationMaxPlayers));
         events: EventStore;
         entities: SimulationEntityStore;
         ecs_world: EntityStore*;
@@ -177,9 +178,31 @@ fn intgine_change_membership(rows: IntgineSimulationRows*, id: SimulationEntityI
 }
 
 fn intgine_simulation_set_enabled(W: type, value: IntgineSimulation(W)*, id: SimulationEntityId, enabled: bool): bool {
-    if value == null || !intgine_entity_validate_id(&value.entities, id) { return false; }
+    if value == null || (value.ecs_world != null && value.ecs_world.views != 0) ||
+        !intgine_entity_validate_id(&value.entities, id) { return false; }
     storage.crude_entity_store_set_enabled_with(&value.entities, id, enabled, value.rows, intgine_change_membership);
     return true;
+}
+
+// Reparent on the coordinator after all borrowed row ranges have joined.
+// Transform registration opts a generic world into pose preservation.
+fn intgine_simulation_set_parent(W: type, value: IntgineSimulation(W)*, child: SimulationEntityId,
+    parent_index: i32, preserve_world: bool): bool {
+    if value == null || (value.ecs_world != null && value.ecs_world.views != 0) { return false; }
+    if preserve_world && value.rows != null && value.rows.history.capacity != 0 {
+        return intgine_entity_set_parent_preserve_world(&value.entities, &value.rows.transforms, child, parent_index);
+    }
+    return intgine_entity_set_parent(&value.entities, child, parent_index);
+}
+
+fn intgine_simulation_attach(W: type, value: IntgineSimulation(W)*, child: SimulationEntityId,
+    parent: SimulationEntityId): bool {
+    return value != null && intgine_entity_validate_id(&value.entities, parent) &&
+        intgine_simulation_set_parent(value, child, convert(i32, parent.index), true);
+}
+
+fn intgine_simulation_detach(W: type, value: IntgineSimulation(W)*, child: SimulationEntityId): bool {
+    return intgine_simulation_set_parent(value, child, SimulationEntityInvalidIndex, true);
 }
 
 // Copy offsets during registration. Clone callbacks borrow only the current
@@ -326,13 +349,31 @@ fn intgine_simulation_destroy_immediate(W: type, value: IntgineSimulation(W)*, i
 // before its return. Capture creation while pending owners still resolve.
 fn intgine_simulation_update(W: type, value: IntgineSimulation(W)*,
     update: function(void, W*, IntgineSimulation(W)*)): bool {
-    if update == null || !intgine_simulation_initialize_default(value) { return false; }
-    update(&value.world, value);
+    return intgine_simulation_update_profiled(value, update, null);
+}
+
+// Borrow a sink for this update only. Capture is inside the simulation
+// scope, between the joined world callback and the destruction pass.
+fn intgine_simulation_update_profiled(W: type, value: IntgineSimulation(W)*,
+    update: function(void, W*, IntgineSimulation(W)*), sink: IntgineProfileSink*): bool {
+    if update == null || !valid_profile_sink(sink) || !intgine_simulation_initialize_default(value) ||
+        (value.ecs_world != null && value.ecs_world.views != 0) { return false; }
+    var tick_scope = intgine_profile_begin(sink, IntgineProfileMarker.SimulationUpdate);
+    defer intgine_profile_end(tick_scope);
+    {
+        var scope = intgine_profile_begin(sink, IntgineProfileMarker.SimulationWorldUpdate);
+        defer intgine_profile_end(scope);
+        update(&value.world, value);
+    }
     var context = intgine_simulation_retirement(value);
     if context.history != null {
         intgine_entity_lifecycle_capture_created(context.history, context.entities, context.poses, context.frame);
     }
-    storage.crude_entity_store_flush_destroy_with(&value.entities, &context, intgine_retire_owner);
+    {
+        var scope = intgine_profile_begin(sink, IntgineProfileMarker.SimulationFlushPendingDestroy);
+        defer intgine_profile_end(scope);
+        storage.crude_entity_store_flush_destroy_with(&value.entities, &context, intgine_retire_owner);
+    }
     return true;
 }
 
@@ -340,6 +381,14 @@ fn IntgineSimulationWorkItem(W: type): type { return jobs.SimulationBatchItem(W,
 
 fn intgine_simulation_run_workers(W: type, value: IntgineSimulation(W)*, workers: jobs.SimulationWorkers(W)*,
     items: IntgineSimulationWorkItem(W)*, count: usize): bool {
+    // Enabled queries already borrow a view. Direct jobs need the same
+    // structural guard while their disjoint payload addresses are in use.
+    var view: EntityView* = null;
+    if count != 0 && value != null && value.rows != null && value.ecs_world != null && value.ecs_world.views == 0 {
+        view = entity_view_open(value.rows.nodes.identity.entity);
+        if view == null { return false; }
+    }
+    defer { if view != null { entity_view_close(view); } }
     return jobs.run_simulation_batch(W, IntgineSimulation(W), workers, value, items, count);
 }
 

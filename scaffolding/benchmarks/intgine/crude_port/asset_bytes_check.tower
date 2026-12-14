@@ -3,6 +3,7 @@ import asset_bytes;
 import ...library.bytes;
 import ...library.bytes_types;
 import ...library.sha256;
+import ...library.intgine.immutable_schema;
 
 fn require(ok: bool, msg: u8*): void { if !ok { trap(msg, 1); } }
 // Original ImmutableAssetBuilder<int> output for this synthetic payload.
@@ -17,7 +18,9 @@ var reference: u8[83] = {
 var builder: AssetPayload = default;
 var encoded: ByteBuffer = default;
 var schema: Sha256Digest = default;
-copy(&schema.bytes[0], &reference[4], sizeof(Sha256Digest));
+var integer = intgine_asset_layout(i32);
+require(intgine_immutable_schema(i32, &integer, &schema) &&
+    bytes_compare(&schema.bytes[0], 32, &reference[4], 32) == 0, "standalone int schema");
 var root: i32 = -77;
 require(asset_begin(&builder, sizeof(i32)), "asset begin");
 var tags: u8[3] = {83,127,19};

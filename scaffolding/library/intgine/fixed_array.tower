@@ -1,38 +1,37 @@
 import tower;
 
-// FixedArray6<T> and FixedArray8<T> are packed value containers in the
-// standalone managed API. Keeping the elements inline gives ECS components
-// the same contiguous layout without an allocator or Unity dependency.
-fn FixedArray6(T: type): type {
-    struct Value { values: T[6]; }
+// Capacity is a type argument. Even for struct elements the entire value
+// is inline and copies with its containing ECS component.
+fn FixedArray(T: type, capacity: usize): type {
+    struct Value { values: T[capacity]; }
     return Value;
 }
+
+fn fixed_array_at(A: type, value: A*, index: usize): decltype(&value.values[0]) {
+    if value == null || index >= countof(value.values) { trap("FixedArray index outside capacity", 1); }
+    return &value.values[index];
+}
+
+// Retain the standalone names for callers using the two managed widths.
+fn FixedArray6(T: type): type { return FixedArray(T, 6); }
+fn FixedArray8(T: type): type { return FixedArray(T, 8); }
 
 fn fixed_array6_capacity(): usize { return 6; }
 
 fn fixed_array6_get(T: type, value: FixedArray6(T)*, index: usize): T {
-    if value == null || index >= 6 { trap("FixedArray6 index outside capacity", 1); }
-    return value.values[index];
+    return *fixed_array_at(value, index);
 }
 
 fn fixed_array6_set(T: type, value: FixedArray6(T)*, index: usize, element: T): void {
-    if value == null || index >= 6 { trap("FixedArray6 index outside capacity", 1); }
-    value.values[index] = element;
-}
-
-fn FixedArray8(T: type): type {
-    struct Value { values: T[8]; }
-    return Value;
+    *fixed_array_at(value, index) = element;
 }
 
 fn fixed_array8_capacity(): usize { return 8; }
 
 fn fixed_array8_get(T: type, value: FixedArray8(T)*, index: usize): T {
-    if value == null || index >= 8 { trap("FixedArray8 index outside capacity", 1); }
-    return value.values[index];
+    return *fixed_array_at(value, index);
 }
 
 fn fixed_array8_set(T: type, value: FixedArray8(T)*, index: usize, element: T): void {
-    if value == null || index >= 8 { trap("FixedArray8 index outside capacity", 1); }
-    value.values[index] = element;
+    *fixed_array_at(value, index) = element;
 }

@@ -94,6 +94,13 @@ export fn intgine_immutable_load(store: ImmutableAssetStore*, schema: u8*, encod
         intgine_immutable_acquire(store, schema, payload.data, payload.length, root_size, lease, &borrowed);
 }
 
+fn immutable_free_if_detached(record: ImmutableAssetRecord*): void {
+    if record.leases == 0 && record.views == 0 {
+        free(record.bytes);
+        free(record);
+    }
+}
+
 export fn intgine_immutable_release(store: ImmutableAssetStore*, lease: ImmutableAssetId*): void {
     if store == null || lease == null { return; }
     asset_store_enter(store);
@@ -106,10 +113,48 @@ export fn intgine_immutable_release(store: ImmutableAssetStore*, lease: Immutabl
         --record.leases;
         if record.leases == 0 {
             *link = record.next;
-            free(record.bytes);
-            free(record);
+            record.next = null;
+            immutable_free_if_detached(record);
         }
     }
+    finish_asset_store_release(store);
+}
+
+// Caller holds the store gate. Only records with live leases are indexed.
+fn immutable_record_range(store: ImmutableAssetStore*, schema: u8*, id: i32,
+    offset: usize, length: usize): ImmutableAssetRecord* {
+    var record = store.records;
+    while record != null {
+        if record.id.value == id {
+            if bytes_compare(schema, 32, &record.schema[0], 32) != 0 || offset > record.length ||
+                length > record.length - offset { return null; }
+            return record;
+        }
+        record = record.next;
+    }
+    return null;
+}
+
+// A view retains only the bytes and store gate. The last lease immediately
+// removes the id, even while the detached record still has readers.
+fn immutable_view_retain(store: ImmutableAssetStore*, schema: u8*, id: i32,
+    root_size: usize, offset: usize, length: usize): ImmutableAssetRecord* {
+    if store == null || schema == null || id <= 0 { return null; }
+    asset_store_enter(store);
+    defer asset_store_leave(store);
+    var record = immutable_record_range(store, schema, id, offset, length);
+    if record == null || record.root_size != root_size || store.owners == ~convert(usize, 0) ||
+        record.views == ~convert(usize, 0) { return null; }
+    ++record.views;
+    ++store.owners;
+    return record;
+}
+
+fn immutable_view_release(store: ImmutableAssetStore*, record: ImmutableAssetRecord*): void {
+    asset_store_enter(store);
+    --record.views;
+    immutable_free_if_detached(record);
+    --store.owners;
     finish_asset_store_release(store);
 }
 
@@ -118,15 +163,8 @@ export fn intgine_immutable_copy(store: ImmutableAssetStore*, schema: u8*, id: i
     if store == null || schema == null || id <= 0 || (destination == null && length != 0) { return false; }
     asset_store_enter(store);
     defer asset_store_leave(store);
-    var record = store.records;
-    while record != null {
-        if record.id.value == id {
-            if bytes_compare(schema, 32, &record.schema[0], 32) != 0 || offset > record.length ||
-                length > record.length - offset { return false; }
-            if length != 0 { copy(destination, record.bytes + offset, length); }
-            return true;
-        }
-        record = record.next;
-    }
-    return false;
+    var record = immutable_record_range(store, schema, id, offset, length);
+    if record == null { return false; }
+    if length != 0 { copy(destination, record.bytes + offset, length); }
+    return true;
 }

@@ -160,22 +160,26 @@ fn intgine_entity_disable(value: SimulationEntityStore*, id: SimulationEntityId)
 fn intgine_entity_validate_id(value: SimulationEntityStore*, id: SimulationEntityId): bool {
     return value != null && crude.crude_entity_store_is_valid(value, id);
 }
-fn intgine_entity_set_parent(value: SimulationEntityStore*, child: SimulationEntityId, parent_index: i32): bool {
-    if value == null || !crude.crude_entity_store_is_valid(value, child) { return false; }
-    if parent_index < 0 {
-        crude.crude_entity_store_set_parent_link(value, convert(i32, child.index), SimulationEntityInvalidIndex);
-    } else {
-        var parent = intgine_entity_id(value, parent_index);
-        if !crude.crude_entity_store_is_valid(value, parent) { return false; }
-        crude.crude_entity_store_set_parent(value, child, parent);
+// Check the proposed chain before changing any links or local transforms.
+fn intgine_entity_can_set_parent(value: SimulationEntityStore*, child: SimulationEntityId, parent_index: i32): bool {
+    if !intgine_entity_validate_id(value, child) { return false; }
+    var current = parent_index;
+    var remaining = value.capacity;
+    while current != SimulationEntityInvalidIndex {
+        if remaining == 0 || !intgine_entity_is_alive(value, current) || convert(usize, current) == child.index { return false; }
+        --remaining;
+        current = value.parents[current];
     }
     return true;
 }
-fn intgine_entity_attach(value: SimulationEntityStore*, child: SimulationEntityId, parent: SimulationEntityId): bool {
-    if value == null || !crude.crude_entity_store_is_valid(value, child) ||
-        !crude.crude_entity_store_is_valid(value, parent) { return false; }
-    crude.crude_entity_store_set_parent(value, child, parent);
+fn intgine_entity_set_parent(value: SimulationEntityStore*, child: SimulationEntityId, parent_index: i32): bool {
+    if !intgine_entity_can_set_parent(value, child, parent_index) { return false; }
+    crude.crude_entity_store_set_parent_link(value, convert(i32, child.index), parent_index);
     return true;
+}
+fn intgine_entity_attach(value: SimulationEntityStore*, child: SimulationEntityId, parent: SimulationEntityId): bool {
+    return intgine_entity_validate_id(value, parent) &&
+        intgine_entity_set_parent(value, child, convert(i32, parent.index));
 }
 fn intgine_entity_detach(value: SimulationEntityStore*, child: SimulationEntityId): bool {
     return intgine_entity_set_parent(value, child, SimulationEntityInvalidIndex);

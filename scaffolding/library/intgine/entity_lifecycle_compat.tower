@@ -1,5 +1,6 @@
 import tower;
 import entity_nodes;
+import transform_compat as pose_api;
 import ..benchmarks.intgine.crude_port.entity_store as crude;
 import ..benchmarks.intgine.crude_port.transform_store as transforms;
 
@@ -165,14 +166,7 @@ fn intgine_entity_lifecycle_capture_created(value: IntgineEntityLifecycle*, enti
 // store itself.
 fn intgine_entity_set_parent_preserve_world(entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*,
     child: SimulationLifecycleId, parent_index: i32): bool {
-    if entities == null || poses == null || !crude.crude_entity_store_is_valid(entities, child) { return false; }
-    var parent: SimulationLifecycleId = default;
-    if parent_index >= 0 {
-        if convert(usize, parent_index) >= entities.capacity || !entities.alive[convert(usize, parent_index)] { return false; }
-        parent = {index: convert(usize, parent_index), generation: entities.generations[convert(usize, parent_index)]};
-    }
-    transforms.crude_transform_store_set_parent_preserve_world(poses, entities, child, parent);
-    return true;
+    return pose_api.intgine_transform_set_parent_preserve_world(entities, poses, child, parent_index);
 }
 
 fn intgine_entity_lifecycle_try_created(value: IntgineEntityLifecycle*, index: i32, generation: i32,

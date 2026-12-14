@@ -1,5 +1,21 @@
 import tower;
 import ...library.intgine.dynamic_array;
+import ...library.intgine.fixed_array;
+
+struct Lane { x: i32; y: i32; }
+var triple: FixedArray(Lane, 3) = default;
+var six: FixedArray(Lane, 6) = default;
+var eight: FixedArray8(Lane) = default;
+*fixed_array_at(&triple, 2) = {x: 4, y: -7};
+fixed_array6_set(Lane, &six, 5, *fixed_array_at(&triple, 2));
+fixed_array8_set(Lane, &eight, 7, fixed_array6_get(Lane, &six, 5));
+var copied: FixedArray(Lane, 8) = eight;
+fixed_array_at(&copied, 7).x = 8;
+if sizeof(decltype(triple)) != 3 * sizeof(Lane) || sizeof(decltype(six)) != 6 * sizeof(Lane) ||
+    sizeof(decltype(eight)) != 8 * sizeof(Lane) || fixed_array8_get(Lane, &eight, 7).x != 4 ||
+    copied.values[7].x != 8 || copied.values[7].y != -7 {
+    trap("inline struct array layout or value copy", 1);
+}
 
 var values: DynamicArray6(i32) = default;
 if dynamic_array6_count(i32, &values) != 0 || dynamic_array6_capacity() != 6 { trap("array initial state", 1); }

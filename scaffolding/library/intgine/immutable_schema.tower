@@ -1,0 +1,158 @@
+import tower;
+import .decimal_text;
+import .sha256;
+import .vector;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+
+// Registration uses the managed names and declaration order, with native
+// sizeof/offsetof for storage. Keep one descriptor per distinct closed type.
+// All links are borrowed only for the duration of schema construction.
+struct IntgineAssetField {
+    name: u8*;
+    offset: usize;
+    value: IntgineAssetLayout*;
+    fixed_count: usize;
+}
+
+struct IntgineAssetLayout {
+    identity: type_type();
+    size: usize;
+    name: u8*;
+    fields: IntgineAssetField*;
+    count: usize;
+    explicit_size: usize;
+    underlying: IntgineAssetLayout*;
+    element: IntgineAssetLayout*;
+}
+
+fn intgine_asset_primitive_name(identity: type_type()): u8* {
+    if identity == type_value(i32) { return "System.Int32"; }
+    if identity == type_value(i16) { return "System.Int16"; }
+    if identity == type_value(u8) { return "System.Byte"; }
+    if identity == type_value(i64) { return "System.Int64"; }
+    if identity == type_value(u64) { return "System.UInt64"; }
+    if identity == type_value(bool) { return "System.Boolean"; }
+    return null;
+}
+
+fn intgine_asset_layout(T: type): IntgineAssetLayout {
+    var layout: IntgineAssetLayout = default;
+    layout.identity = type_value(T);
+    layout.size = sizeof(T);
+    layout.name = intgine_asset_primitive_name(layout.identity);
+    if T == FixedQ32 { layout.name = "FixedMathSharp.Fixed64"; }
+    return layout;
+}
+
+fn intgine_asset_enum(T: type, name: u8*, underlying: IntgineAssetLayout*): IntgineAssetLayout {
+    var layout = intgine_asset_layout(T);
+    layout.name = name;
+    layout.underlying = underlying;
+    return layout;
+}
+
+fn intgine_asset_record(T: type, name: u8*, fields: IntgineAssetField*, count: usize): IntgineAssetLayout {
+    var layout = intgine_asset_layout(T);
+    layout.name = name;
+    layout.fields = fields;
+    layout.count = count;
+    return layout;
+}
+
+struct IntgineSchemaWriter {
+    hash: Sha256;
+    seen: vector(IntgineAssetLayout*);
+}
+
+fn asset_schema_text(writer: IntgineSchemaWriter*, text: u8*): bool {
+    if text == null || text[0] == 0 { return false; }
+    var n: usize = 0;
+    while text[n] != 0 { ++n; }
+    return sha256_update(&writer.hash, text, n);
+}
+
+fn asset_schema_number(writer: IntgineSchemaWriter*, number: usize): bool {
+    var digits: DecimalDigits;
+    var n = decimal_unsigned(&digits[0], convert(u64, number));
+    return sha256_update(&writer.hash, &digits[0], n);
+}
+
+// Only array arguments enter the generic name. The record fields can
+// point back to a previously named type (a tree of nodes, for example).
+fn asset_schema_name(writer: IntgineSchemaWriter*, layout: IntgineAssetLayout*): bool {
+    var slow = layout;
+    var fast = layout;
+    while fast != null && fast.element != null {
+        slow = slow.element;
+        fast = fast.element.element;
+        if fast == slow { return false; }
+    }
+    var depth: usize = 0;
+    while layout.element != null {
+        if !asset_schema_text(writer, "Intgine.Core.ImmutableArray`1;<") { return false; }
+        ++depth;
+        layout = layout.element;
+    }
+    if !asset_schema_text(writer, layout.name) || !asset_schema_text(writer, ";") { return false; }
+    while depth > 0 {
+        if !asset_schema_text(writer, ">") { return false; }
+        --depth;
+    }
+    return true;
+}
+
+fn asset_schema_describe(writer: IntgineSchemaWriter*, layout: IntgineAssetLayout*): bool {
+    if layout == null || layout.size == 0 || layout.size > 2147483647 ||
+        !asset_schema_name(writer, layout) { return false; }
+    for (var i: usize = 0; i < writer.seen.length; ++i) {
+        var prior = writer.seen.data[i];
+        if prior.identity == layout.identity { return prior == layout; }
+    }
+    if !vector_push(&writer.seen, layout) { return false; }
+    if layout.element != null {
+        return layout.fields == null && layout.underlying == null && layout.explicit_size == 0 &&
+            layout.size == 2 * sizeof(i32) && asset_schema_describe(writer, layout.element) &&
+            asset_schema_text(writer, "Offset@0:System.Int32;Length@4:System.Int32;");
+    }
+    if layout.identity == type_value(FixedQ32) {
+        return layout.fields == null && layout.underlying == null && layout.explicit_size == 0 &&
+            asset_schema_text(writer, "m_rawValue@0:System.Int64;");
+    }
+    if layout.underlying != null {
+        return layout.fields == null && layout.explicit_size == 0 && layout.underlying.size == layout.size &&
+            intgine_asset_primitive_name(layout.underlying.identity) != null &&
+            asset_schema_describe(writer, layout.underlying);
+    }
+    if intgine_asset_primitive_name(layout.identity) != null {
+        return layout.fields == null && layout.count == 0 && layout.explicit_size == 0;
+    }
+    if layout.fields == null || layout.count == 0 { return false; }
+    if layout.explicit_size != 0 {
+        if layout.explicit_size != layout.size || !asset_schema_text(writer, "size=") ||
+            !asset_schema_number(writer, layout.explicit_size) || !asset_schema_text(writer, ";") { return false; }
+    }
+    var next: usize = 0;
+    for (var i: usize = 0; i < layout.count; ++i) {
+        var field = &layout.fields[i];
+        var count = field.fixed_count == 0 ? convert(usize, 1) : field.fixed_count;
+        if field.offset != next || field.value == null || field.value.size > (layout.size - next) / count ||
+            !asset_schema_text(writer, field.name) || !asset_schema_text(writer, "@") ||
+            !asset_schema_number(writer, next) || !asset_schema_text(writer, ":") { return false; }
+        if field.fixed_count != 0 && (intgine_asset_primitive_name(field.value.identity) == null ||
+            !asset_schema_number(writer, count) ||
+            !asset_schema_text(writer, "*")) { return false; }
+        if !asset_schema_describe(writer, field.value) { return false; }
+        next += field.value.size * count;
+    }
+    return next == layout.size || layout.explicit_size != 0;
+}
+
+fn intgine_immutable_schema(T: type, layout: IntgineAssetLayout*, out: Sha256Digest*): bool {
+    if out == null || layout == null || layout.identity != type_value(T) || layout.size != sizeof(T) { return false; }
+    var writer: IntgineSchemaWriter = default;
+    defer vector_dispose(&writer.seen);
+    sha256_init(&writer.hash);
+    if !asset_schema_describe(&writer, layout) { return false; }
+    *out = sha256_finish(&writer.hash);
+    return true;
+}

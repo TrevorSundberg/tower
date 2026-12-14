@@ -1,10 +1,70 @@
 import tower;
 import ...library.intgine.immutable_asset_compat;
+import ...library.intgine.immutable_schema;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.sha256;
 import ...host.work_portable;
+
+struct Branch { key: i32; children: IntgineImmutableArray(Branch); }
+
+fn check_tree(store: IntgineImmutableAssetStore*): void {
+    var integer = intgine_asset_layout(i32);
+    var invalid = intgine_asset_layout(f32);
+    var node = intgine_asset_layout(Branch);
+    var children = intgine_asset_array_layout(Branch, &node);
+    var fields: IntgineAssetField[2] = {
+        {name: "Key", offset: offsetof(Branch, key), value: &integer, fixed_count: 0},
+        {name: "Children", offset: offsetof(Branch, children), value: &children, fixed_count: 0}
+    };
+    node = intgine_asset_record(Branch, "Fixture.Branch", &fields[0], countof(fields));
+    var builder: IntgineImmutableAssetBuilder(Branch) = default;
+    defer intgine_immutable_builder_dispose(Branch, &builder);
+    var unsupported = intgine_asset_array_layout(f32, &invalid);
+    fields[1].value = &unsupported;
+    if intgine_immutable_builder_open(Branch, &builder, &node) { trap("unsupported nested schema", 1); }
+    fields[1].value = &children;
+    if !intgine_immutable_builder_open(Branch, &builder, &node) { trap("cannot open tree builder", 1); }
+    var schema = &builder.schema.bytes[0];
+    var explicit_hash: Sha256Digest = default;
+    node.explicit_size = sizeof(Branch);
+    if !intgine_immutable_schema(Branch, &node, &explicit_hash) ||
+        bytes_compare(schema, 32, &explicit_hash.bytes[0], 32) == 0 { trap("lost explicit record size", 1); }
+    node.explicit_size = 0;
+    var rejected: IntgineImmutableArray(f32) = default;
+    if intgine_immutable_builder_add(Branch, f32, &builder, &invalid, null, 0, &rejected) {
+        trap("unsupported empty array element accepted", 1);
+    }
+    var leaf: Branch = {key: 7, ..default};
+    var root: Branch = {key: 13, ..default};
+    if !intgine_immutable_builder_add(Branch, Branch, &builder, &node, null, 0, &leaf.children) ||
+        !intgine_immutable_builder_add(Branch, Branch, &builder, &node, &leaf, 1, &root.children) ||
+        root.children.offset != convert(i32, sizeof(Branch)) { trap("cannot append tree", 1); }
+    leaf.key = -1;
+    var encoded: ByteBuffer = default;
+    defer bytes_dispose(&encoded);
+    if !intgine_immutable_builder_build(Branch, &builder, &root, &encoded) { trap("cannot encode tree", 1); }
+    var lease: IntgineImmutableAssetLease(Branch) = default;
+    defer intgine_immutable_asset_lease_release(Branch, &lease);
+    if intgine_immutable_asset_lease_load(Branch, store, schema, encoded.data, encoded.length, sizeof(i32), &lease) ||
+        !intgine_immutable_asset_lease_load(Branch, store, schema, encoded.data, encoded.length, sizeof(Branch), &lease) {
+        trap("tree root size check", 1);
+    }
+    root.key = -2;
+    if !intgine_immutable_builder_build(Branch, &builder, &root, &encoded) { trap("cannot reuse tree builder", 1); }
+    var asset = intgine_immutable_asset_lease_asset(Branch, lease);
+    var written: usize = 0;
+    if !intgine_immutable_asset_read_root(Branch, store, schema, asset, &root) || root.key != 13 ||
+        !intgine_immutable_asset_read_array(Branch, Branch, store, schema, asset,
+            root.children, bits(u8*, &leaf), sizeof(Branch), &written) || written != sizeof(Branch) || leaf.key != 7 ||
+        !intgine_immutable_asset_read_array(Branch, Branch, store, schema, asset,
+            leaf.children, null, 0, &written) || written != 0 { trap("tree range mismatch", 1); }
+}
 
 var store = intgine_immutable_asset_store_open();
 if store == null { trap("cannot open immutable compatibility store", 1); }
 defer intgine_immutable_asset_store_close(store);
+check_tree(store);
 var schema: u8[32] = default;
 schema[0] = 91;
 var source: i32[3] = {17, 29, 41};
@@ -28,8 +88,23 @@ if intgine_immutable_asset_read_array(i32, i32, store, &schema[0], asset, invali
     bits(u8*, &output[0]), sizeof(output), &written) || output[0] != before0 || written != 0 {
     trap("immutable invalid root range accepted", 1);
 }
+var view: IntgineImmutableView(i32) = default;
+defer intgine_immutable_view_close(i32, &view);
+invalid = {offset: array.offset, length: 2147483647};
+if intgine_immutable_view_open(i32, i32, store, &schema[0], asset, invalid, &view) ||
+    !intgine_immutable_view_open(i32, i32, store, &schema[0], asset, array, &view) {
+    trap("invalid immutable view length", 1);
+}
 intgine_immutable_asset_lease_release(i32, &lease);
 if lease.id.value != 0 || intgine_immutable_asset_valid(asset) != true {
     trap("immutable lease release changed copied asset unexpectedly", 1);
 }
+if intgine_immutable_asset_read_root(i32, store, &schema[0], asset, &root) ||
+    !intgine_immutable_asset_lease_acquire(i32, store, &schema[0], bits(u8*, &source[0]),
+        sizeof(source), sizeof(i32), &lease) || lease.id.value == asset.id {
+    trap("old immutable asset id remained live", 1);
+}
+intgine_immutable_asset_lease_release(i32, &lease);
+if !intgine_immutable_view_read(i32, &view, 1, &root) || root != 41 ||
+    intgine_immutable_view_read(i32, &view, 2, &root) { trap("immutable view lifetime mismatch", 1); }
 print(1);

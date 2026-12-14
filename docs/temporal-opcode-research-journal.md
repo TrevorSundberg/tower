@@ -224782,3 +224782,74 @@ The fixture observes input edits with controlled opcode callbacks. A
 private recording directory was unavailable. No claim about playback
 of a real match, per-segment wall observations, parity or speed follows
 from these build and input checks.
+
+### 2026-12-14 — Standalone Intgine typed assets and ECS update ownership
+
+Audited the standalone Core immutable builder and layout rules, simulation
+and entity store, the fixed-point boundary and the existing Tower callers.
+The read-only reference remains 5dee413fc366e7fd30d2958c08d57198a05d19e8.
+The byte encoder already wrote the envelope. What callers lacked was typed
+construction, recursive schemas and a way to retain a range when its asset
+ID expires. The schema walk uses explicit managed names and Tower offsets.
+It emits the name on each visit and the fields once per type, including
+the recursive case where an array holds more records of the root type.
+Separate read references retain the packed bytes and gate only. A final
+lease release removes the record from lookup. The generic fixture builds
+an empty leaf, reuses the builder and acquires the same payload after
+release. The existing integer envelope supplies an independent schema
+fingerprint. The first compile caught an incomplete field initializer.
+Declared fixed counts explicitly and kept the original byte comparisons.
+
+Reparenting in worlds with transforms preserves the world pose by default.
+Worlds using just the identity store can reparent without a pose column.
+Check the parent chain before unlinking, and keep the same local values
+on a repeated attachment. Direct ECS batches now hold a view until the
+worker join. The coordinator can then capture new poses and retire pending
+owners. An optional per-update sink observes the world callback and flush
+inside the update. The threaded simulation example shares this setup.
+
+The generic FixedArray takes a compile-time capacity, including for struct
+elements. Existing six- and eight-element names use the same inline storage.
+The decimal boundary carries the coefficient in two unsigned parts. Input
+passes through binary64. Output multiplies by the scale factor rounded
+to 28 decimal places before reducing to 96 bits with ties to even. These
+conversions leave simulation arithmetic and the ECS field width unchanged.
+
+Built a source copy based on fb6645ece with bootstrap/linux-x64/towerc
+and Clang 19 on Linux x64. The project.tower driver compiled in 0.95 s.
+Running with INTGINE_EMIT_BITCODE=1 took 171.07 s with 709248 KiB peak
+RSS. The two programs linked and opt-19 verified the stream and recovery
+modules. llvm-ar-19 and llvm-nm-19 found the same 24 archive members and
+293 Intgine exports. The recovery SHA-256 changed to
+374c744e84b9cb53f94a3809107b5e57989d8e8a7c3e69b018c048b64a98529e.
+
+The separate native recording link completed on the earlier fb6645ece
+tree. Its verified instrumented module was built with llc-19 -O0 and a
+private disk-backed allocator in 37 min 17.44 s. The host linked in 5.07 s
+after localizing the guest worker entry. llvm-readelf-19 reported ELF64
+and llvm-nm-19 found no unresolved Intgine or native opcode references.
+The executable SHA-256 was
+297597987cc6acc84f2e5042a7c46fe355c85378f5b1c99082a10fb7a6610670.
+That supplemental link is specific to the earlier recovery module.
+The current source build still needs a fresh instrumented link for
+recorded comparisons, an audit of remaining standalone APIs and a
+complete tick oracle. These builds establish neither gameplay parity
+nor speed.
+
+The first local qualification on tree 4dea31a4b705983f03a3000ac473812262588b2c
+exceeded the 900 s limit during Playwright with 177 browser checks passed.
+The 127 Intgine fixtures passed. No commit resulted. A new module name
+prevented input retention on the cold run. Windows and Apple handoffs
+took 607 s, Node 577 s and WASI 324 s, overlapping other stages. Keep the
+full recipe and all distinct fixtures on the next run. The hook can now
+retain verified inputs with the same list of module names.
+
+While that tree was frozen, audited Vector2d, Vector3d and FixedQuaternion.
+Added the mutable calls, lane and scalar operand forms, quaternion editing
+and vector constructors to the same compatibility module. The shared
+layout caller now also exercises argument aliasing, mutation results,
+signed integer division and lane comparisons independent of CompareTo.
+The bootstrap compiled the module in 0.89 s and linked its caller in
+1.92 s. After applying project.tower's LLVM symbol visibility options,
+cmp found the identical fixed64_compat.o in the archive above. These
+changes are Tower source APIs with no new native entry points.

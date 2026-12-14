@@ -2,6 +2,11 @@ import tower;
 import ..benchmarks.intgine.crude_port.immutable_asset_types as crude;
 import ..benchmarks.intgine.crude_port.immutable_asset_api as api;
 import ..benchmarks.intgine.crude_port.immutable_asset as impl;
+import ..benchmarks.intgine.crude_port.asset_bytes as payload;
+import immutable_schema;
+import .bytes;
+import .bytes_types;
+import .sha256;
 
 // Typed value descriptors matching Intgine.Core.ImmutableArray<T> and
 // ImmutableAsset<T>. The backing store remains explicit and caller-owned in
@@ -22,6 +27,54 @@ fn intgine_immutable_asset_store_close(store: IntgineImmutableAssetStore*): void
 fn IntgineImmutableArray(T: type): type {
     struct Array { offset: i32; length: i32; }
     return Array;
+}
+
+fn intgine_asset_array_layout(T: type, element: IntgineAssetLayout*): IntgineAssetLayout {
+    if element == null || element.identity != type_value(T) || element.size != sizeof(T) { return default; }
+    var layout = intgine_asset_layout(IntgineImmutableArray(T));
+    layout.element = element;
+    return layout;
+}
+
+// The builder owns the bytes it appends. Build can be called repeatedly
+// with different roots, and each encoded buffer is independently owned.
+fn IntgineImmutableAssetBuilder(T: type): type {
+    struct Builder { image: payload.AssetPayload; schema: Sha256Digest; }
+    return Builder;
+}
+
+fn intgine_immutable_builder_open(T: type, builder: IntgineImmutableAssetBuilder(T)*,
+    layout: IntgineAssetLayout*): bool {
+    if builder == null || builder.image.root_size != 0 { return false; }
+    var digest: Sha256Digest;
+    if !intgine_immutable_schema(T, layout, &digest) || !payload.asset_begin(&builder.image, sizeof(T)) {
+        return false;
+    }
+    builder.schema = digest;
+    return true;
+}
+
+fn intgine_immutable_builder_add(T: type, E: type, builder: IntgineImmutableAssetBuilder(T)*,
+    element: IntgineAssetLayout*, values: E*, count: usize, result: IntgineImmutableArray(E)*): bool {
+    var digest: Sha256Digest;
+    var range: payload.AssetRange = default;
+    if builder == null || builder.image.root_size != sizeof(T) || result == null ||
+        !intgine_immutable_schema(E, element, &digest) ||
+        !payload.asset_append(&builder.image, bits(u8*, values), sizeof(E), count, &range) { return false; }
+    *result = {offset: range.offset, length: range.length};
+    return true;
+}
+
+fn intgine_immutable_builder_build(T: type, builder: IntgineImmutableAssetBuilder(T)*,
+    root: T*, output: ByteBuffer*): bool {
+    return builder != null && builder.image.root_size == sizeof(T) &&
+        payload.asset_encode(&builder.image, bits(u8*, root), &builder.schema, output);
+}
+
+fn intgine_immutable_builder_dispose(T: type, builder: IntgineImmutableAssetBuilder(T)*): void {
+    if builder == null { return; }
+    bytes_dispose(&builder.image.bytes);
+    *builder = default;
 }
 
 fn IntgineImmutableAsset(T: type): type {
@@ -59,20 +112,61 @@ fn intgine_immutable_asset_read_root(T: type, store: IntgineImmutableAssetStore*
         bits(u8*, output), sizeof(T));
 }
 
-// Read an ImmutableArray descriptor into caller-owned bytes. The root value
-// occupies the first sizeof(T) bytes, and multiplication/range checks mirror
-// the managed Read<E> path before any copy is attempted.
+// Offsets, lengths and byte counts must fit the signed standalone format
+// even on a host with 64-bit pointers.
+fn intgine_immutable_array_range(T: type, E: type, array: IntgineImmutableArray(E), bytes: usize*): bool {
+    if array.offset < 0 || convert(usize, array.offset) < sizeof(T) || array.length < 0 { return false; }
+    var count = convert(usize, array.length);
+    if count != 0 && sizeof(E) > (2147483647 - convert(usize, array.offset)) / count { return false; }
+    *bytes = count * sizeof(E);
+    return true;
+}
+
+// An open view owns one read reference. Keep the view at a stable address,
+// close it once, and use copies for possibly unaligned elements.
+fn IntgineImmutableView(E: type): type {
+    struct View {
+        store: IntgineImmutableAssetStore*;
+        record: crude.ImmutableAssetRecord*;
+        offset: usize;
+        length: usize;
+    }
+    return View;
+}
+
+fn intgine_immutable_view_open(T: type, E: type, store: IntgineImmutableAssetStore*,
+    schema: u8*, asset: IntgineImmutableAsset(T), array: IntgineImmutableArray(E),
+    view: IntgineImmutableView(E)*): bool {
+    var bytes: usize = 0;
+    if view == null || view.record != null || !intgine_immutable_array_range(T, E, array, &bytes) { return false; }
+    var offset = convert(usize, array.offset);
+    var record = impl.immutable_view_retain(store, schema, asset.id, sizeof(T), offset, bytes);
+    if record == null { return false; }
+    *view = {store: store, record: record, offset: offset, length: convert(usize, array.length)};
+    return true;
+}
+
+fn intgine_immutable_view_read(E: type, view: IntgineImmutableView(E)*, index: usize, output: E*): bool {
+    if view == null || view.record == null || output == null || index >= view.length { return false; }
+    copy(bits(u8*, output), view.record.bytes + view.offset + index * sizeof(E), sizeof(E));
+    return true;
+}
+
+fn intgine_immutable_view_close(E: type, view: IntgineImmutableView(E)*): void {
+    if view == null || view.record == null { return; }
+    impl.immutable_view_release(view.store, view.record);
+    *view = default;
+}
+
+// Copy the whole array into caller-owned storage, including empty leaves.
 fn intgine_immutable_asset_read_array(T: type, E: type,
     store: IntgineImmutableAssetStore*, schema: u8*, value: IntgineImmutableAsset(T),
     array: IntgineImmutableArray(E), output: u8*, output_capacity: usize, written: usize*): bool {
     if written == null { return false; }
     *written = 0;
-    if !intgine_immutable_asset_valid(value) || output == null || array.offset < convert(i32, sizeof(T)) ||
-        array.length < 0 { return false; }
-    var count = convert(usize, array.length);
-    if count != 0 && sizeof(E) > (~convert(usize, 0)) / count { return false; }
-    var bytes = count * sizeof(E);
-    if bytes > output_capacity { return false; }
+    var bytes: usize = 0;
+    if !intgine_immutable_asset_valid(value) || !intgine_immutable_array_range(T, E, array, &bytes) ||
+        bytes > output_capacity { return false; }
     if !api.intgine_immutable_copy(store, schema, value.id, convert(usize, array.offset), output, bytes) {
         return false;
     }
@@ -83,7 +177,7 @@ fn intgine_immutable_asset_read_array(T: type, E: type,
 fn intgine_immutable_asset_lease_load(T: type, store: IntgineImmutableAssetStore*,
     schema: u8*, encoded: u8*, length: usize, root_size: usize,
     lease: IntgineImmutableAssetLease(T)*): bool {
-    if lease == null || lease.id.value != 0 || store == null { return false; }
+    if lease == null || lease.id.value != 0 || store == null || root_size != sizeof(T) { return false; }
     var id: IntgineImmutableAssetId = default;
     if !api.intgine_immutable_load(store, schema, encoded, length, root_size, &id) { return false; }
     *lease = {store: store, id: id};
@@ -93,7 +187,7 @@ fn intgine_immutable_asset_lease_load(T: type, store: IntgineImmutableAssetStore
 fn intgine_immutable_asset_lease_acquire(T: type, store: IntgineImmutableAssetStore*,
     schema: u8*, data: u8*, length: usize, root_size: usize,
     lease: IntgineImmutableAssetLease(T)*): bool {
-    if lease == null || lease.id.value != 0 || store == null { return false; }
+    if lease == null || lease.id.value != 0 || store == null || root_size != sizeof(T) { return false; }
     var id: IntgineImmutableAssetId = default;
     var borrowed: u8*;
     if !api.intgine_immutable_acquire(store, schema, data, length, root_size, &id, &borrowed) { return false; }

@@ -20,7 +20,10 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | `library.intgine.component_metadata_compat` | ECS-independent `ComponentMetadata` schema records with sparse and enabled capacities, lifecycle callbacks, validated `i16` entity-reference offsets, and generation-map remapping. The crude caller now imports this library implementation instead of carrying a second metadata helper. |
 | `library.intgine.component_reference_remapper` | Registered-offset `ComponentReferenceRemapper<T>` for ECS prefab clones. It preserves invalid and external references, remaps only in-subtree `ObjectReference` fields, and exposes stable metadata count/offset accessors. |
 | `library.intgine.component_schema_types` | Dependency-free shared lifecycle operation and callback types used by the ECS component array and metadata schema. |
-| `library.intgine.immutable_asset_compat` | Typed `ImmutableArray<T>`, `ImmutableAsset<T>` and explicit lease records with checked root/array reads over the standalone asset store. Array descriptors retain packed signed offsets and lengths. |
+| `library.intgine.fixed_array` | `FixedArray(T, capacity)` keeps structs inline with a compile-time element count. The six- and eight-element names are aliases. `DynamicArray6` also retains its live count. |
+| `library.intgine.math.fixed64_conversions` | `Fixed64Decimal` carries a 96-bit unsigned coefficient, a decimal scale from 0 through 28 and a sign. Simulation values stay in Q32.32. |
+| `library.intgine.math.fixed64_compat` | Vector constructors, directions, editing and arithmetic. Pass `vector2d_splat` or `vector3d_splat` to an in-place method for the scalar overload. The method returns a copy of the edited vector. The 3D relational operators compare every lane. `vector3d_compare` orders squared magnitudes. |
+| `library.intgine.immutable_schema`, `library.intgine.immutable_asset_compat` | Typed builders, signed offset and length descriptors, checked copies, leases and independently retained array views. |
 | `library.intgine.simulation_compat` | Generic simulation updates, threaded ECS jobs, prefab cloning, pose history, deferred retirement and event emission. Initialization is idempotent. A second start fails. |
 | `library.intgine.transform_compat` | Managed `Transform` local/world reads and writes, parent changes that preserve world pose, enabled-prefix packing, generation-checked membership and removal over the ECS-bound transform rows. |
 | `library.intgine.world_operations_compat` | Load, save, clear and clone the declared component arrays of a bound identity. Update enabled rows in disjoint worker ranges. |
@@ -42,6 +45,34 @@ frame. `intgine_entity_lifecycle_flush_destroy` records pending rows before
 retiring them, while `intgine_entity_lifecycle_clear_reused` removes history
 when a slot is authored again. This mirrors the C# transform lifecycle without
 putting transform arrays in worlds that do not use presentation data.
+
+## Building and reading an immutable asset
+
+`immutable_asset_compat_check.tower` builds a recursive tree. Register a
+single `IntgineAssetLayout` per type. Supply managed record and field names
+in declaration order and use `offsetof` on the Tower record. Set
+`explicit_size` only for a declared size. Use `intgine_asset_array_layout`
+for an array descriptor and `fixed_count` for an inline fixed buffer.
+The schema writer accepts these explicit registrations for packed records,
+primitive values, enums, Fixed64 and nested immutable arrays. It hashes
+the type name on every reference and describes each type's fields once.
+Keep the descriptor graph alive through each call that uses it.
+
+Start a zeroed `IntgineImmutableAssetBuilder(T)` with
+`intgine_immutable_builder_open`. Add the leaves first with
+`intgine_immutable_builder_add`. It copies the elements and returns the
+descriptor to store in the parent. An empty leaf accepts a null source
+and a count of zero. `intgine_immutable_builder_build` writes the root
+and the appended ranges into a separate `ByteBuffer`. Release the builder
+with `intgine_immutable_builder_dispose` and the buffer with `bytes_dispose`.
+
+Each successful load owns one lease. To keep reading a range after
+releasing it, open an `IntgineImmutableView(E)` before releasing the lease.
+Use `intgine_immutable_view_read` for unaligned elements. Closing the last
+lease invalidates the ID immediately. The bytes survive until the last
+view closes. Call `intgine_immutable_view_close` once per open view.
+Keep builders, leases and open views in their own storage without copying
+the owner records.
 
 ## Updating a generic ECS world
 
@@ -79,6 +110,15 @@ poses and flushes pending destruction in child-first order. Use
 `intgine_simulation_set_enabled` and `intgine_simulation_destroy_immediate`
 for structural changes to bound owners. The lower-level identity store alone
 cannot release ECS rows.
+
+`intgine_simulation_attach` and `intgine_simulation_detach` preserve the
+world pose when transforms are registered. For a local pose, use
+`intgine_simulation_set_parent` with `preserve_world` set to false.
+Worlds without transform registration can use the same calls to change
+links alone. Direct worker batches hold an ECS view until the join.
+Make hierarchy and membership changes on the coordinator after the join.
+`intgine_simulation_update_profiled` takes an optional caller-owned sink
+for the entire update, the world callback and pending destruction.
 
 ### Loading a generic world
 

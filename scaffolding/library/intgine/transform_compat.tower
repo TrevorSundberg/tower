@@ -44,16 +44,23 @@ fn intgine_transform_set_world(entities: SimulationEntityStore*, transforms: Tra
     return true;
 }
 
+fn intgine_transform_chain_present(entities: SimulationEntityStore*, transforms: TransformStore*, index: i32): bool {
+    while index != SimulationEntityInvalidIndex {
+        if !intgine_entity_is_alive(entities, index) ||
+            !intgine_transform_has(entities, transforms, intgine_entity_id(entities, index)) { return false; }
+        index = entities.parents[index];
+    }
+    return true;
+}
+
 fn intgine_transform_set_parent_preserve_world(entities: SimulationEntityStore*,
     transforms: TransformStore*, child: SimulationEntityId, parent_index: i32): bool {
-    if entities == null || transforms == null ||
-        !crude.crude_entity_store_is_valid(entities, child) { return false; }
-    var parent: SimulationEntityId = default;
-    if parent_index >= 0 {
-        parent = intgine_entity_id(entities, parent_index);
-        if !crude.crude_entity_store_is_valid(entities, parent) { return false; }
-    }
-    impl.crude_transform_store_set_parent_preserve_world(transforms, entities, child, parent);
+    if transforms == null || !intgine_entity_can_set_parent(entities, child, parent_index) { return false; }
+    // A second attach to the same parent must not round a rotated pose again.
+    if entities.parents[child.index] == parent_index { return true; }
+    if !intgine_transform_chain_present(entities, transforms, convert(i32, child.index)) ||
+        !intgine_transform_chain_present(entities, transforms, parent_index) { return false; }
+    impl.crude_transform_store_set_parent_preserve_world(transforms, entities, child, intgine_entity_id(entities, parent_index));
     return true;
 }
 

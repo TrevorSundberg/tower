@@ -12,6 +12,7 @@ struct ImmutableAssetRecord {
     length: usize;
     bytes: u8*;
     leases: usize;
+    views: usize;
 }
 
 struct ImmutableAssetStore {

@@ -5,7 +5,7 @@ import fixed_array;
 // 16-bit field like the managed packed struct. Storage is inline and therefore
 // can be owned by an ECS component without a hidden allocation.
 fn DynamicArray6(T: type): type {
-    struct Value { items: FixedArray6(T); count: i16; }
+    struct Value { items: FixedArray(T, 6); count: i16; }
     return Value;
 }
 
