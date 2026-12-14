@@ -69,4 +69,5 @@ struct SyntaxTemplateRemap {
     grammar: void*;
     uses: usize*;
     count: usize;
+    preserve_unreachable: bool;
 }

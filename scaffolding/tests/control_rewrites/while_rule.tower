@@ -1,0 +1,18 @@
+import tower;
+
+parse Statement |= 'repeat_while' $condition:CoreOperand $body:CoreBlock
+    => run {
+        if syntax_info(condition).is_immediate {
+            replace { loop { if $condition $body else { break; } } };
+        }
+        replace { loop { var guard: bool = $condition; if guard $body else { break; } } };
+    };
+
+fn repeat(keep: bool, count: i32): i32 {
+    var total = 0;
+    repeat_while keep { total++; break; }
+    repeat_while total < count { total++; }
+    repeat_while true { return total; }
+}
+
+print(repeat(true, 4));

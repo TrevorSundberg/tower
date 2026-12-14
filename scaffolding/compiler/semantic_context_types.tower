@@ -145,6 +145,14 @@ struct SemanticContext {
     generics: void*;
     source: u8*;
     functions: SemanticTable*;
+    // Derived once during header registration, keyed by grammar alternative.
+    run_definitions: SemanticTable*;
+    run_functions: vector(void*);
+    run_outputs: SemanticTable*;
+    run_versions: SemanticTable*;
+    run_pins: vector(void*);
+    run_quotes: SemanticTable*;
+    run_plans: vector(void*);
     types: SemanticTable*;
     globals: SemanticTable*;
     global_name_initials: u64;

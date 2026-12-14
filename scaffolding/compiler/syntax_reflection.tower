@@ -5,6 +5,7 @@ import semantic_program_types;
 import interpreter_context_types;
 import parser_types;
 import syntax_emission_types;
+import syntax_expansion_types;
 import .library.entity_types;
 
 extern fn entity_query_count(kind: void*): usize;
@@ -22,7 +23,7 @@ extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn sem_get(node: void*): FoundationNode*;
 
 enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Child,
-    Narrow, Selects, Name, Rule, Invalid }
+    Narrow, Selects, Name, Rule, Immediate, Invalid }
 
 struct CapturedSyntax {
     tree: void*;
@@ -31,6 +32,7 @@ struct CapturedSyntax {
     end: usize;
     projection: bool;
     typed: bool;
+    immediate: bool;
     expression_type: FoundationType;
     layout_type: FoundationType;
     source: u8*; // The snapshot's source text; [start, end) is this capture.
@@ -39,10 +41,39 @@ struct CapturedSyntax {
     // module's revision, so executors need no compiler components.
     tokens: u8**;
     token_count: usize;
+    origins: SyntaxCaptureOrigins*;
 }
 
 // A parser entity of a captured tree and the registered capture holding it.
 struct SyntaxCaptureEntity { entity: void*; root: CapturedSyntax*; }
+
+struct SyntaxCaptureOrigins { pieces: SyntaxPiece*; count: usize; inputs: SyntaxCaptureEntity*; input_count: usize; }
+
+fn syntax_capture_piece(located: SyntaxCaptureEntity*): SyntaxPiece* {
+    var origins = located.root.origins;
+    if origins == null { return null; }
+    var id = entity_id(located.entity);
+    var low: usize = 0;
+    var high = origins.count;
+    while low < high {
+        var mid = low + (high - low) / 2;
+        var row = &origins.pieces[mid];
+        if row.id == id { return row; }
+        if row.id < id { low = mid + 1; } else { high = mid; }
+    }
+    return null;
+}
+
+// A member projected through a splice still designates the supplied entity.
+// Each hop goes to an earlier value of this invocation, never to a guest word.
+fn syntax_original_piece(located: SyntaxCaptureEntity): SyntaxCaptureEntity {
+    while located.root.origins != null {
+        var piece = syntax_capture_piece(&located);
+        if piece == null || piece.hole >= located.root.origins.input_count { break; }
+        located = {entity: piece.source, root: located.root.origins.inputs[piece.hole].root};
+    }
+    return located;
+}
 
 // The snapshot owns each row and its syntax entity. Executors intern a type
 // in their own type table after this target-independent lookup.
@@ -67,6 +98,7 @@ fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type:
     if property == SyntaxProperty.SourceStart { *bits_value = convert(u64, capture.start); return true; }
     if property == SyntaxProperty.SourceEnd { *bits_value = convert(u64, capture.end); return true; }
     if !capture.typed { return false; }
+    if property == SyntaxProperty.Immediate { *bits_value = convert(u64, capture.immediate); return true; }
     if property == SyntaxProperty.StaticType { *type = &capture.expression_type; return true; }
     if property == SyntaxProperty.LayoutType { *type = &capture.layout_type; return true; }
     var layout = &capture.layout_type;
@@ -81,6 +113,10 @@ fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type:
 // Entities of one capture's module keep their parse-order offsets, so a member's
 // identity follows from the capture's identity and the two entity ids.
 fn syntax_entity_identity(located: SyntaxCaptureEntity*): u64 {
+    if located.root.origins != null {
+        var actual = syntax_original_piece(*located);
+        return actual.root.identity + convert(u64, entity_id(actual.entity)) - convert(u64, entity_id(actual.root.tree));
+    }
     return located.root.identity + convert(u64, entity_id(located.entity)) - convert(u64, entity_id(located.root.tree));
 }
 

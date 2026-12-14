@@ -253,7 +253,7 @@ export fn syntax_nodes_equal_result(left: void*, right: void*, kind: void*, loca
         same &&= x.items.length == y.items.length;
         same &&= x.attributes.length == y.attributes.length;
         if locations {
-            if x.kind == 6 {
+            if x.kind == SyntaxKind.Template || x.kind == SyntaxKind.RunTemplate {
                 same &&= x.start == y.start;
                 same &&= x.end == y.end;
             }

@@ -100,6 +100,7 @@ fn sem_check_register_capture(c: SemanticContext*, cap_entity: void*, root_base:
     var checked = sem_get(cap_entity);
     if checked != null {
         row.typed = true;
+        row.immediate = checked.constant;
         row.expression_type = checked.type;
         row.layout_type = checked.type;
     }
@@ -153,11 +154,13 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
             var node = stack.data[stack.length];
             if node == null { continue; }
             if sem_is(node, "CoreSyntaxOperand") && sem_member(node, "splice") == null { continue; }
+            var emitted = sem_run_actual(c, node);
             var data = bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
             if data != null && data.entries.length != 0 {
-                var checked_entity = sem_check_resolve_output(node);
+                var checked_entity = sem_check_resolve_output(emitted);
                 foreach (var &entry in &data.entries) {
                     if !sem_ok(c) { break; }
+                    if sem_run_body(entry.check_body) { continue; }
                     var def_fn: void* = null;
                     foreach (var &def in &defs) {
                         if def.check_body == entry.check_body && def.alternative == entry.alternative {
@@ -165,7 +168,7 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
                             break;
                         }
                     }
-                    if def_fn == null { continue; }
+                    if def_fn == null { sem_fail(c, node, "Check function is unavailable for its grammar alternative"); return; }
                     var fn_node = sem_get(def_fn);
                     var param_count = fn_node.parameters.length;
                     args.length = 0;
@@ -225,6 +228,16 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
                     interpreter_invocation_dispose(&invocation);
                 }
             }
+            if emitted != node {
+                // The original captures are still available to this rule's
+                // check. Only the emitted program owns nested applications.
+                // `emitted` is unwrapped for statement checking. The outer
+                // Statement entity itself may own a replace-plus-check hook.
+                var root = sem_member(node, "__run_expanded");
+                if root == null { sem_fail(c, node, "Missing run result for check traversal"); return; }
+                if !stack.push(root) { sem_resource_record(c.program, WorkBudgetError.Memory, root_base); return; }
+                continue;
+            }
             var child_count = entity_child_count(node);
             if child_count != 0 {
                 if !stack.reserve(stack.length + child_count) {
@@ -261,7 +274,7 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
     c.program.functions.length = kept_fns;
 }
 
-fn sem_checked_trap_stub(c: SemanticContext*, return_type: FoundationType*, stubs: vector(void*)*): void* {
+fn sem_checked_trap_stub(c: SemanticContext*, return_type: FoundationType*, stubs: vector(void*)*, reason: u8*): void* {
     foreach (var existing in stubs) {
         if semantic_type_equal(&sem_get(existing).type, return_type) {
             return existing;
@@ -285,7 +298,7 @@ fn sem_checked_trap_stub(c: SemanticContext*, return_type: FoundationType*, stub
     var message = sem_control_node(c, failure, KString);
     if !sem_ok(c) { return null; }
     sem_get(message).type = sem_type_value(c, SU8, 1, null);
-    if !sem_set_name(c, sem_get(message), "Checked-tree query requires a compile-time check hook") { return null; }
+    if !sem_set_name(c, sem_get(message), reason) { return null; }
     sem_get(failure).left = message;
     sem_get(failure).right = sem_surface_constant(c, failure, sem_type_new(c, SU32, 0, null), 0);
     sem_lift_append(c, body, failure);
@@ -300,6 +313,9 @@ fn sem_publish_check_queries(c: SemanticContext*): void {
     if !sem_ok(c) { return; }
     var stubs: vector(void*) = default;
     defer stubs.dispose();
+    var builders: vector(void*) = default;
+    defer builders.dispose();
+    var runtime: SemanticTable* = null;
     var pending: vector(void*) = default;
     defer pending.dispose();
     var fn_count = c.program.functions.length;
@@ -324,7 +340,14 @@ fn sem_publish_check_queries(c: SemanticContext*): void {
             var value = sem_get(node);
             if value == null { continue; }
             if value.kind == KSyntaxProperty && value.op >= CheckedPropertyBase {
-                var stub = sem_checked_trap_stub(c, &value.type, &stubs);
+                var building = value.op == SyntaxBuildOperation;
+                if building {
+                    runtime ??= sem_syntax_runtime_nodes(c);
+                    if runtime == null || !sem_ok(c) { return; }
+                    if sem_find(runtime, null, node) != null { sem_fail(c, node, "Constructing syntax requires a grammar run"); return; }
+                }
+                var stub = sem_checked_trap_stub(c, &value.type, building ? &builders : &stubs,
+                    building ? "Constructing syntax requires a grammar run" : "Checked-tree query requires a compile-time check hook");
                 if stub == null { return; }
                 value.kind = KCall;
                 value.binding = stub;

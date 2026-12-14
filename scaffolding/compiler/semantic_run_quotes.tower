@@ -1,0 +1,272 @@
+import tower;
+import component_kinds;
+import foundation_tags;
+import foundation_types;
+import frontend_revision_types;
+import interpreter_context_types;
+import semantic_context;
+import semantic_context_types;
+import semantic_evaluation_types;
+import semantic_modules;
+import semantic_run_rules;
+import semantic_support;
+import semantic_syntax_values;
+import semantic_types;
+import syntax_expansion_types;
+import syntax_emission_types;
+import syntax_reflection;
+import syntax_template_types;
+import syntax_version_types;
+import .library.vector;
+import .library.work_budget_types;
+
+extern fn entity_retain(node: void*): usize;
+extern fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*): u32;
+extern fn syntax_template_product_dispose(product: SyntaxTemplateProduct*): void;
+extern fn syntax_run_render(version: SyntaxVersion*, rule: SyntaxExpansionRule*, site: void*, trace: void*, values: void**, count: usize,
+    normalize: bool, origins: vector(SyntaxPiece)*, result: SyntaxExpansionResult*): bool;
+extern fn interpreter_syntax_locate(invocation: IMInvocation*, kind: void*, identity: u64, located: SyntaxCaptureEntity*): bool;
+extern fn interpreter_syntax_supply(invocation: IMInvocation*, entity: SyntaxCaptureEntity*): bool;
+
+struct RunQuotePlan {
+    version: SyntaxVersion*;
+    syntax: SyntaxTemplateProduct;
+    rule: SyntaxExpansionRule;
+    captures: vector(SyntaxExpansionCapture);
+}
+
+// A run owns its constructed parser trees. Their high-half handles never
+// enter the program's published capture registry (or a different invocation).
+struct RunQuoteValue {
+    capture: CapturedSyntax;
+    capture_origins: SyntaxCaptureOrigins;
+    plan: RunQuotePlan*;
+    inputs: vector(SyntaxCaptureEntity);
+    origins: vector(SyntaxPiece);
+    code: void*;
+}
+
+struct RunQuoteWork {
+    trace: void*;
+    values: vector(RunQuoteValue*);
+    returned: SyntaxCaptureEntity;
+    nodes: usize;
+    replacements: usize;
+}
+
+var RunSyntaxNamespace: u64 = 2147483648;
+
+fn sem_run_quote_dispose(job: SemanticEvaluation*): void {
+    var work = bits(RunQuoteWork*, job.run_work);
+    if work == null { return; }
+    foreach (var v in &work.values) {
+        if v.capture.tree != null { entity_release(v.capture.tree); }
+        if v.code != null { entity_release(v.code); }
+        v.inputs.dispose();
+        v.origins.dispose();
+    }
+    work.values.dispose();
+    syntax_trace_release(work.trace);
+    job.run_work = null;
+}
+
+fn sem_run_plans_dispose(c: SemanticContext*): void {
+    foreach (var p in &c.run_plans) {
+        var plan = bits(RunQuotePlan*, p);
+        syntax_template_product_dispose(&plan.syntax);
+        plan.captures.dispose();
+    }
+    c.run_plans.dispose();
+}
+
+fn sem_quote_plan(c: SemanticContext*, op: FoundationNode*): RunQuotePlan* {
+    var site = op.binding;
+    c.run_quotes ??= sem_table(c);
+    if !sem_ok(c) { return null; }
+    var slot = sem_state(c, c.run_quotes, site);
+    if slot == null || slot.value != null { return bits(RunQuotePlan*, slot?.value); }
+    var plan = bits(RunQuotePlan*, sem_allocate(c, sizeof(RunQuotePlan)));
+    if plan == null { return null; }
+    *plan = default;
+    if !sem_push_checked(c, &c.run_plans, bits(void*, plan)) { return null; }
+    var template = sem_member(site, "template");
+    var span = sem_match(template);
+    if span == null || c.source == null || op.items.length != sem_child_count(template) {
+        sem_fail(c, site, "Missing typed syntax template inputs"); return null;
+    }
+    var version = sem_run_version(c, site, sem_syntax_revision(c, site));
+    if version == null { return null; }
+    plan.version = bits(SyntaxVersion*, version);
+    var terms: vector(SyntaxTemplateCapture) = default;
+    var ranges: vector(SyntaxHoleRange) = default;
+    defer { terms.dispose(); ranges.dispose(); }
+    for (var i = 0 .. op.items.length) {
+        var hole = sem_child(template, i);
+        var location = sem_match(hole);
+        var view = bits(SyntaxRuleView*, sem_get(op.items.data[i]).type.record);
+        if view == null || sem_syntax_any(view) { sem_fail(c, hole, "A syntax hole needs a named rule; narrow the handle first"); return null; }
+        var element = sem_syntax_list_element(view);
+        var display = sem_cat(c, "hole", sem_decimal(c, convert(u64, i)));
+        if !sem_ok(c) { return null; }
+        var term: SyntaxTemplateCapture = {name: display, category: element == null ? view.name : element.name,
+            repetition: element == null ? 0 : b'*', ..default};
+        if !terms.push(term) || !plan.captures.push(init(SyntaxExpansionCapture){name: display, repeated: element != null, uses: 1})
+            || !ranges.push(init(SyntaxHoleRange){start: location.start - span.start, end: location.start - span.start + location.length}) {
+            sem_type_resource(c, hole, WorkBudgetError.Memory); return null;
+        }
+    }
+    var wanted = bits(SyntaxRuleView*, op.type.record);
+    var text: SyntaxTemplateText = {text: c.source + sem_offset(c, template), length: span.length, category: wanted.name,
+        base: span.start, captures: terms.data, count: terms.length, ranges: ranges.data, ..default};
+    if syntax_compile_template(plan.version, &text, null, &plan.syntax) != 1 {
+        if plan.syntax.resource_error != WorkBudgetError.None { sem_type_resource(c, site, plan.syntax.resource_error); }
+        else {
+            for (var i = 0 .. terms.length) {
+                var from = span.start + ranges.data[i].start;
+                if plan.syntax.offset >= from && plan.syntax.offset < span.start + ranges.data[i].end {
+                    sem_fail(c, sem_member(sem_child(template, i), "expression"), sem_cat(c, "Syntax hole with rule ",
+                        sem_cat(c, terms.data[i].category, sem_cat(c, " does not fit this position in ", wanted.name))));
+                    return null;
+                }
+            }
+            sem_fail(c, site, plan.syntax.diagnostic.data ?? "Holes do not fit the syntax template");
+        }
+        return null;
+    }
+    foreach (var uses in &plan.syntax.uses) { if uses != 1 { sem_fail(c, site, "A syntax hole did not match its grammar position"); return null; } }
+    plan.rule = {tree: plan.syntax.tree, rule: wanted.name, category: wanted.name, start: span.start, end: span.start + span.length,
+        captures: plan.captures.data, count: plan.captures.length, ..default};
+    slot.value = bits(void*, plan);
+    return plan;
+}
+
+fn sem_run_make_syntax(c: SemanticContext*, job: SemanticEvaluation*): bool {
+    var context = &job.invocation.context;
+    var work = bits(RunQuoteWork*, job.run_work);
+    if work == null || context.syntax_request == null { sem_fail(c, job.subject, "Missing run syntax construction request"); return false; }
+    var plan = sem_quote_plan(c, sem_get(context.syntax_request));
+    if plan == null { return false; }
+    if work.values.length >= 4096 { sem_fail(c, job.run_site, "Run syntax construction limit exceeded (4096 values)"); return false; }
+    var v = bits(RunQuoteValue*, sem_allocate(c, sizeof(RunQuoteValue)));
+    if v == null { return false; }
+    *v = default;
+    if !work.values.push(v) { sem_type_resource(c, job.run_site, WorkBudgetError.Memory); return false; }
+    v.plan = plan;
+    var values: vector(void*) = default;
+    defer values.dispose();
+    foreach (var id in &context.syntax_arguments) {
+        var located: SyntaxCaptureEntity = default;
+        if !interpreter_syntax_locate(&job.invocation, c.program.modules.capture_kind, id, &located) {
+            sem_fail(c, job.run_site, "A syntax hole returned an unknown handle"); return false;
+        }
+        if !v.inputs.push(located) || !values.push(located.entity) { sem_type_resource(c, job.run_site, WorkBudgetError.Memory); return false; }
+    }
+    var raw: SyntaxExpansionResult = {generated_nodes: work.nodes, replacements: work.replacements, ..default};
+    defer syntax_expansion_result_dispose(&raw);
+    if !syntax_run_render(plan.version, &plan.rule, job.run_site, work.trace, values.data, values.length, false, &v.origins, &raw) {
+        if raw.resource_error != WorkBudgetError.None { sem_type_resource(c, job.run_site, raw.resource_error); }
+        else { sem_fail(c, job.run_site, raw.error.data ?? "Cannot construct syntax"); }
+        return false;
+    }
+    work.nodes = raw.generated_nodes + raw.copied_nodes;
+    work.replacements = raw.replacements;
+    var identity = (RunSyntaxNamespace + convert(u64, work.values.length)) << 32;
+    var start = sem_get(job.subject).start;
+    v.capture_origins = {pieces: v.origins.data, count: v.origins.length, inputs: v.inputs.data, input_count: v.inputs.length};
+    v.capture = {tree: raw.root, identity: identity, start: start, end: start + sem_match(job.run_site).length,
+        source: c.source, origins: &v.capture_origins, tokens: plan.version.grammar.token_labels.data, token_count: plan.version.grammar.token_labels.length, ..default};
+    var root: SyntaxCaptureEntity = {entity: raw.root, root: &v.capture};
+    if interpreter_syntax_supply(&job.invocation, &root) { return true; }
+    if job.invocation.state.storage_error != WorkBudgetError.None { sem_type_resource(c, job.run_site, job.invocation.state.storage_error); }
+    else { sem_fail(c, job.run_site, "Cannot publish constructed syntax to the run invocation"); }
+    return false;
+}
+
+fn sem_run_value(work: RunQuoteWork*, located: SyntaxCaptureEntity*): RunQuoteValue* {
+    if located.root.origins == null { return null; }
+    var index = (located.root.identity >> 32) - RunSyntaxNamespace - 1;
+    if index >= convert(u64, work.values.length) { return null; }
+    var v = work.values.data[convert(usize, index)];
+    return &v.capture == located.root ? v : null;
+}
+
+// A returned projection may omit most of the constructed syntax. Normalize
+// only the holes inside its selected subtemplate; unrelated syntax stays data.
+fn sem_run_used_holes(c: SemanticContext*, source: void*, used: vector(bool)*, count: usize): bool {
+    if !used.reserve(count) { sem_type_resource(c, source, WorkBudgetError.Memory); return false; }
+    used.length = count;
+    fill(used.data, 0, count * sizeof(bool));
+    var pending: vector(void*) = default;
+    defer pending.dispose();
+    if !sem_push_checked(c, &pending, source) { return false; }
+    while pending.length != 0 {
+        var n = pending.data[--pending.length];
+        var m = sem_match(n);
+        if m == null { continue; }
+        if m.id >= SyntaxTokenId.Hole && m.label.length != 0 && m.label.data[0] == b'$' {
+            var i = convert(usize, m.id - SyntaxTokenId.Hole);
+            if i >= count { sem_fail(c, source, "Invalid projected syntax hole"); return false; }
+            used.data[i] = true;
+        } else {
+            for (var i = 0 .. sem_child_count(n)) { if !sem_push_checked(c, &pending, sem_child(n, i)) { return false; } }
+        }
+    }
+    return true;
+}
+
+fn sem_run_code(c: SemanticContext*, job: SemanticEvaluation*, location: SyntaxCaptureEntity, depth: usize): void* {
+    if depth > 256 { sem_fail(c, job.run_site, "Nested syntax construction exceeds 256 levels"); return null; }
+    var work = bits(RunQuoteWork*, job.run_work);
+    var actual = syntax_original_piece(location);
+    var v = sem_run_value(work, &actual);
+    var site = job.run_site;
+    var rendered: SyntaxExpansionResult = default;
+    defer syntax_expansion_result_dispose(&rendered);
+    var ok = false;
+    if v == null {
+        var forwarded = false;
+        for (var n = actual.entity; n != null && !forwarded; n = sem_parent(n)) { forwarded = n == site; }
+        var kind = compiler_world_type_existing(compiler_node_world(site), CompilerParserMatch);
+        rendered.generated_nodes = work.nodes;
+        rendered.replacements = work.replacements;
+        ok = syntax_run_output(kind, site, actual.entity, work.trace, forwarded, &rendered);
+        if ok && !forwarded && sem_match(actual.entity).rule != maxof(usize) {
+            var revision = sem_syntax_revision(c, actual.entity);
+            var version = sem_run_version(c, site, revision);
+            ok = version != null && syntax_run_expand_literal(compiler_node_world(site), version, sem_label(actual.root.tree), &rendered);
+        }
+    } else {
+        if actual.entity == v.capture.tree && v.code != null { entity_retain(v.code); return v.code; }
+        var piece = syntax_capture_piece(&actual);
+        if piece == null || piece.hole != maxof(usize) { sem_fail(c, site, "Unknown generated syntax piece"); return null; }
+        var values: vector(void*) = default;
+        defer { foreach (var node in &values) { entity_release(node); } values.dispose(); }
+        if !values.reserve(v.inputs.length) { sem_type_resource(c, site, WorkBudgetError.Memory); return null; }
+        var used: vector(bool) = default;
+        defer used.dispose();
+        if piece.source != v.plan.rule.tree && !sem_run_used_holes(c, piece.source, &used, v.inputs.length) { return null; }
+        for (var i = 0 .. v.inputs.length) {
+            var input = &v.inputs.data[i];
+            var child = input.entity;
+            if used.length != 0 && !used.data[i] { entity_retain(child); }
+            else { child = sem_run_code(c, job, *input, depth + 1); }
+            if child == null { return null; }
+            values.data[values.length++] = child;
+        }
+        var rule = v.plan.rule;
+        rule.tree = piece.source;
+        rendered.generated_nodes = work.nodes;
+        rendered.replacements = work.replacements;
+        ok = syntax_run_render(v.plan.version, &rule, site, work.trace, values.data, values.length, true, null, &rendered);
+        if ok && actual.entity == v.capture.tree { v.code = rendered.root; entity_retain(v.code); }
+    }
+    if ok {
+        work.nodes = rendered.generated_nodes + rendered.copied_nodes;
+        work.replacements = rendered.replacements;
+        return rendered.root;
+    }
+    if rendered.root != null { entity_release(rendered.root); }
+    if rendered.resource_error != WorkBudgetError.None { sem_type_resource(c, site, rendered.resource_error); }
+    else if sem_ok(c) { sem_fail(c, site, rendered.error.data ?? "Cannot materialize run result"); }
+    return null;
+}

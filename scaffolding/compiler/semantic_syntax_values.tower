@@ -17,6 +17,7 @@ import semantic_values;
 import semantic_types;
 import syntax_reflection;
 import checked_reflection;
+import semantic_check_builtins;
 import .library.work_budget_types;
 import semantic_expression_lowering;
 import .library.vector;
@@ -229,7 +230,7 @@ fn sem_syntax_identity(c: SemanticContext*, tree: void*, identity: u64*): bool {
         return *identity < SyntaxIdentityTreeSpan;
     }
     var offset = convert(u64, entity_id(tree)) - convert(u64, entity_id(anchor.value)) + SyntaxIdentityTreeSpan / 2;
-    if offset >= SyntaxIdentityTreeSpan { return false; }
+    if offset >= SyntaxIdentityTreeSpan || convert(u64, anchor.number) >= 0x7fffffff { return false; }
     *identity = (convert(u64, anchor.number) + 1) * SyntaxIdentityTreeSpan + offset;
     return true;
 }
@@ -269,6 +270,7 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
         } else {
             var checked = sem_query_expression(c, expression);
             if !sem_ok(c) || checked == null { return null; }
+            row.immediate = sem_get(checked).constant;
             row.expression_type = sem_get(checked).type;
             row.layout_type = row.expression_type;
         }
@@ -284,7 +286,8 @@ fn sem_syntax_operand_type(c: SemanticContext*, node: void*): FoundationType* {
     var spelled = sem_member(node, "rule");
     var name = spelled == null ? sem_label(tree) : sem_identifier(c, spelled);
     if !sem_ok(c) { return null; }
-    var rule = tree == null && sem_member(node, "splice") == null ? null : sem_syntax_view(sem_syntax_revision(c, node), name, sem_length(name));
+    var rule = tree == null && sem_member(node, "splice") == null && sem_member(node, "template") == null
+        ? null : sem_syntax_view(sem_syntax_revision(c, node), name, sem_length(name));
     if rule == null { sem_fail(c, node, "The operand must be a visible grammar rule or token"); return null; }
     return sem_type_new(c, SSyntax, 0, bits(void*, rule));
 }
@@ -418,12 +421,37 @@ fn sem_syntax_forward(c: SemanticContext*, node: void*, expression: void*, expec
     return sem_surface_expected(c, value, expected_type);
 }
 
+fn sem_syntax_build(c: SemanticContext*, node: void*, template: void*, expected_type: FoundationType*): void* {
+    var type = sem_syntax_operand_type(c, node);
+    if type == null || !sem_ok(c) { return null; }
+    var op = sem_node_result(c, node, KSyntaxProperty);
+    if op == null { return null; }
+    op.type = *type;
+    op.op = SyntaxBuildOperation;
+    op.binding = node;
+    for (var i = 0 .. sem_child_count(template)) {
+        var expr = sem_member(sem_child(template, i), "expression");
+        if expr == null { sem_fail(c, node, "Missing syntax hole expression"); return null; }
+        var arg = sem_operand(c, expr, null);
+        if arg == null || !sem_ok(c) { return null; }
+        if sem_get(arg).type.scalar != SSyntax || sem_get(arg).type.pointers != 0 {
+            sem_fail(c, expr, "A syntax hole must evaluate to a syntax value"); return null;
+        }
+        if !sem_push_checked(c, &op.items, arg) { return null; }
+    }
+    if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
+        return sem_syntax_coerce_handle(c, sem_syntax_revision(c, node), node, node, expected_type);
+    }
+    return sem_surface_expected(c, node, expected_type);
+}
+
 fn sem_syntax_property_name(name: u8*): SyntaxProperty {
     if name == "static_type" { return SyntaxProperty.StaticType; }
     if name == "layout_type" { return SyntaxProperty.LayoutType; }
     if name == "size" { return SyntaxProperty.Size; }
     if name == "alignment" { return SyntaxProperty.Alignment; }
     if name == "is_array" { return SyntaxProperty.IsArray; }
+    if name == "is_immediate" { return SyntaxProperty.Immediate; }
     if name == "extent" { return SyntaxProperty.Extent; }
     if name == "source_start" { return SyntaxProperty.SourceStart; }
     if name == "source_end" { return SyntaxProperty.SourceEnd; }
@@ -455,7 +483,7 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
     var result = sem_node_result(c, node, KSyntaxProperty);
     if result == null { return null; }
     var type_result = property == SyntaxProperty.StaticType || property == SyntaxProperty.LayoutType;
-    result.type = sem_type_value(c, type_result ? SType : (property == SyntaxProperty.IsArray ? SBool : SUSize), 0, null);
+    result.type = sem_type_value(c, type_result ? SType : (property == SyntaxProperty.IsArray || property == SyntaxProperty.Immediate ? SBool : SUSize), 0, null);
     if sem_syntax_text_property(property) { result.type = sem_type_value(c, SU8, 1, null); }
     result.value = value;
     result.op = property;
@@ -760,7 +788,7 @@ struct SyntaxLookupRecord { key: u64; index: u64; value: u64; }
 
 fn sem_syntax_table_eligible(property: SyntaxProperty): bool {
     return property != SyntaxProperty.StaticType && property != SyntaxProperty.LayoutType && !sem_syntax_text_property(property)
-        && property != SyntaxProperty.IsArray;
+        && property != SyntaxProperty.IsArray && property != SyntaxProperty.Immediate;
 }
 
 fn sem_syntax_record_before(a: SyntaxLookupRecord*, b: SyntaxLookupRecord*): bool {
@@ -1166,6 +1194,15 @@ fn sem_syntax_runtime_use(runtime: SemanticTable*, component: void*): bool {
     return sem_find(runtime, null, entity_component_owner(component)) != null;
 }
 
+fn sem_syntax_erased_handler(c: SemanticContext*, node: void*): bool {
+    if c.run_definitions == null { return false; }
+    for (var at = node; at != null; at = sem_parent(at)) {
+        var head = bits(SyntaxCheckData*, compiler_node_get(at, CompilerSyntaxCheck));
+        if head != null && head.is_definition && sem_run_body(head.check_body) { return true; }
+    }
+    return false;
+}
+
 var SyntaxLookupNodesPerRow: usize = 10;
 
 // Each lookup function spends about ten nodes per row. Diagnose a capture too
@@ -1256,6 +1293,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
         if use.kind != KSyntaxProperty || use.op >= CheckedPropertyBase || use.binding != registry { continue; }
         var node = entity_component_owner(component);
         var reached = sem_syntax_runtime_use(runtime, component);
+        if !reached && sem_syntax_erased_handler(c, node) { continue; }
         var helper = reached ? helpers[use.op] : staged[use.op];
         var named = sem_syntax_named(use.op);
         var uses = reached ? named_uses : staged_uses;

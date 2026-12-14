@@ -1,0 +1,5 @@
+import tower;
+
+parse Statement |= 'not_a_statement' ';' => run { return syntax(Number, 5); };
+
+fn rejected(): void { not_a_statement; }

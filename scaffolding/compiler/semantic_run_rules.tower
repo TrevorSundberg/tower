@@ -1,0 +1,138 @@
+import tower;
+import component_kinds;
+import foundation_tags;
+import foundation_types;
+import semantic_context;
+import semantic_context_types;
+import semantic_check_builtins;
+import semantic_control;
+import semantic_evaluation;
+import semantic_evaluation_work;
+import semantic_declarations;
+import semantic_completion_work;
+import semantic_modules;
+import semantic_support;
+import semantic_syntax_values;
+import semantic_run_quotes;
+import semantic_types;
+import syntax_expansion_types;
+import syntax_reflection;
+import syntax_types;
+import syntax_version_types;
+import .library.work_budget_types;
+import .library.work_graph;
+import .library.vector;
+
+extern fn compiler_node_world(node: void*): void*;
+extern fn syntax_expansion_trace_result(rule: u8*, start: usize, end: usize, invocation: void*, error: WorkBudgetError*): void*;
+extern fn syntax_trace_release(trace: void*): void;
+extern fn syntax_run_output(match_kind: void*, site: void*, tree: void*, trace: void*, forwarded: bool, result: SyntaxExpansionResult*): bool;
+extern fn syntax_expansion_result_dispose(result: SyntaxExpansionResult*): void;
+extern fn syntax_run_version(world: void*, source: FrontendRevision*, diagnostic: SyntaxVersionDiagnostic*): void*;
+extern fn syntax_version_diagnostic_dispose(diagnostic: SyntaxVersionDiagnostic*): void;
+extern fn syntax_run_expand_literal(world: void*, version: void*, category: u8*, result: SyntaxExpansionResult*): bool;
+extern fn syntax_version_release(version: void*): void;
+
+fn sem_run_version(c: SemanticContext*, site: void*, revision: FrontendRevision*): void* {
+    c.run_versions ??= sem_table(c);
+    if !sem_ok(c) { return null; }
+    var slot = sem_entry_at(c, c.run_versions, null, bits(void*, revision), site);
+    if slot == null || slot.value != null { return slot?.value; }
+    var diagnostic: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&diagnostic);
+    var version = syntax_run_version(compiler_node_world(site), revision, &diagnostic);
+    if version == null {
+        if diagnostic.resource_error != WorkBudgetError.None { sem_type_resource(c, site, diagnostic.resource_error); }
+        else { sem_fail(c, site, diagnostic.text.data ?? diagnostic.fallback); }
+        return null;
+    }
+    if !c.run_pins.push(version) { syntax_version_release(version); sem_type_resource(c, site, WorkBudgetError.Memory); return null; }
+    slot.value = version;
+    return version;
+}
+
+// The coordinator borrows the defining function and caller's lexical scope
+// to build an ordinary staged call. Evaluation owns its own frame and may
+// suspend for a helper body, just like an explicit comptime expression.
+fn sem_run_start(c: SemanticContext*, site: void*, entry: SyntaxCheckEntry*): void* {
+    var slot = sem_find(c.run_definitions, null, entry.alternative);
+    if slot == null || slot.value == null { sem_fail(c, site, "Run function is unavailable"); return null; }
+    var handler = sem_get(slot.value);
+    var stage = sem_control_node(c, site, KOperand);
+    if stage == null { return null; }
+    var call = sem_control_node(c, stage, KCall);
+    if call == null { return null; }
+    var code = sem_get(call);
+    code.type = handler.type;
+    code.binding = slot.value;
+    var revision = sem_syntax_revision(c, site);
+    for (var i = 0 .. handler.parameters.length) {
+        var param = sem_get(handler.parameters.data[i]);
+        var tree = entry.replaced && i < entry.captures.length ? entry.captures.data[i] : sem_member(site, sem_name(param));
+        if tree == null { sem_fail(c, site, "Missing syntax capture for run function"); return null; }
+        var view = bits(SyntaxRuleView*, param.type.record);
+        var value = sem_capture_entity(c, call, tree, revision, view, &param.type);
+        if value == null || !sem_push_checked(c, &code.items, value) { return null; }
+    }
+    sem_get(stage).start = sem_node_offset(c, site);
+    var staged = sem_evaluation_expression(c, stage, call, c.current, true);
+    if staged == null || !sem_ok(c) { return null; }
+    var job = sem_evaluation_get(c, staged);
+    if job == null { sem_type_resource(c, site, WorkBudgetError.Invalid); return null; }
+    job.run_site = site;
+    var work = bits(RunQuoteWork*, sem_allocate(c, sizeof(RunQuoteWork)));
+    if work == null { return null; }
+    *work = default;
+    job.run_work = bits(void*, work);
+    var action = bits(SyntaxNode*, compiler_node_get(entry.check_body, CompilerSyntax));
+    var error = WorkBudgetError.None;
+    work.trace = syntax_expansion_trace_result(sem_label(site), action.start, action.end, site, &error);
+    if work.trace == null { sem_type_resource(c, site, error); return null; }
+    return staged;
+}
+
+fn sem_run_statement_output(c: SemanticContext*, site: void*, entry: SyntaxCheckEntry*, stage: void*): void* {
+    var row = sem_evaluation_get(c, stage);
+    if row == null || !row.ready.ready || row.ready.failed { sem_fail(c, site, "Run function did not produce a syntax value"); return null; }
+    var work = bits(RunQuoteWork*, row.run_work);
+    var result = work.returned;
+    if result.entity == null {
+        sem_fail(c, site, "Run function returned an unknown syntax handle"); return null;
+    }
+    var revision = sem_syntax_revision(c, site);
+    var wanted = sem_syntax_view(revision, "Statement", 9);
+    var built = sem_run_value(work, &result);
+    var supplied_revision = built == null ? sem_syntax_revision(c, result.entity) : built.plan.version.grammar;
+    var label = sem_label(result.entity);
+    var supplied = supplied_revision == null ? null : sem_syntax_view(supplied_revision, label, sem_length(label));
+    if !sem_rule_accepts(c, revision, wanted, supplied) { sem_fail(c, site, "Run function must produce a Statement here"); return null; }
+    var output = sem_run_code(c, row, result, 0);
+    if output == null { return null; }
+    defer entity_release(output);
+    var error = entity_attach_result(output, site, "__run_expanded");
+    if error != WorkBudgetError.None { sem_type_resource(c, site, error); return null; }
+    var checked_input = sem_unwrap(output);
+    var published = sem_state(c, c.run_outputs, site);
+    if published == null { return null; }
+    published.value = checked_input;
+    return checked_input;
+}
+
+fn sem_run_module_statement(c: SemanticContext*, site: void*, action: SyntaxCheckEntry*): void* {
+    if c.run_outputs.count >= 4096 { sem_fail(c, site, "Run expansion limit exceeded (4096 module applications)"); return null; }
+    var stage = sem_run_start(c, site, action);
+    if stage == null || !sem_ok(c) { return null; }
+    // The called handler may itself suspend at a local declaration. Service
+    // that producer as well as evaluation, without demanding unrelated stages.
+    sem_evaluation_work_register(c, false);
+    var id = work_find(&c.queries, stage, EvaluationQuery, 0);
+    if !sem_ok(c) || !sem_work_query(c, site, id != 0 && work_demand(&c.queries, id)) { return null; }
+    var roots: vector(void*) = default;
+    sem_declarations_execute(c, &roots);
+    if !sem_ok(c) { return null; }
+    if work_task(&c.queries, id).state != WorkState.Succeeded {
+        if !sem_declaration_failure(c, id) { sem_evaluation_cycle(c, id); }
+        return null;
+    }
+    return sem_run_statement_output(c, site, action, stage);
+}

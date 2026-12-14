@@ -1,0 +1,7 @@
+import tower;
+parse Statement |= 'refuse_body' $body:CoreBlock
+    => run { report(body, "Rejected this body before checking its code"); replace { $body }; };
+
+fn rejected(): void {
+    refuse_body { print(unchecked); }
+}

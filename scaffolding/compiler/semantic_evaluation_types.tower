@@ -28,6 +28,8 @@ struct SemanticStagedStorage {
 }
 
 struct SemanticEvaluation {
+    run_site: void*;
+    run_work: void*;
     kernel: CompilerKernel;
     ticket: WorkTicket;
     subject: void*;

@@ -1,0 +1,62 @@
+import tower;
+import library.checked;
+
+fn choose_block(first: syntax(CoreBlock), second: syntax(CoreBlock)): syntax(CoreBlock) {
+    if syntax_info(second).child_count > 2 { return second; }
+    return first;
+}
+
+parse Statement |= 'choose_block_from' $first:CoreBlock 'or' $second:CoreBlock
+    => run {
+        var picked = choose_block(first, second);
+        replace { $picked };
+    } check {
+        if checked_info(checked_output()).kind != convert(u32, CheckedKind.Block) { report(first, "Expected the selected block"); }
+    };
+
+parse Statement |= 'refuse_body' $body:CoreBlock
+    => run { report(body, "Rejected this body before checking its code"); replace { $body }; };
+
+parse Statement |= 'for_u32' $value:CoreValue $yes:CoreBlock 'otherwise' $no:CoreBlock
+    => run {
+        if syntax_info(value).static_type == u32 { replace { $yes }; }
+        replace { $no };
+    };
+
+parse EmitCode = 'emit_code' ';' => replace { print(47); };
+parse Statement |= EmitCode;
+parse Statement |= 'emit_from_run' ';' => run { replace { emit_code; }; };
+parse EmitCode = 'emit_code' ';' => replace { print(91); };
+
+fn guarded_branch(body: syntax(CoreBlock)): syntax(Statement) {
+    return syntax(Statement, if private_guard $body);
+}
+
+fn keep_condition(value: syntax(CoreOperand)): syntax(CoreOperand) { return value; }
+
+parse Statement |= 'when_guard' $condition:CoreOperand $body:CoreBlock
+    => run {
+        var branch = guarded_branch(body);
+        replace { { var private_guard: bool = $(keep_condition(condition)); $branch } };
+    };
+
+parse FramedBlock = 'frame' $tag:Identifier $block:CoreBlock;
+fn compose_frame(tag: syntax(Identifier), block: syntax(CoreBlock)): syntax(FramedBlock) {
+    return syntax(FramedBlock, frame $tag $block);
+}
+
+parse Statement |= 'project_block' $tag:Identifier $body:CoreBlock
+    => run {
+        var framed = compose_frame(tag, body);
+        if framed.tag != tag || framed.block != body || syntax_info(framed.tag).source_start != syntax_info(tag).source_start {
+            report(tag, "A projected splice lost its original capture");
+        }
+        replace { $(framed.block) };
+    };
+
+parse BranchPair = 'cases' $chosen:CoreBlock 'other' $spare:CoreBlock;
+fn branch_pair(value: syntax(CoreOperand), spare: syntax(CoreBlock)): syntax(BranchPair) {
+    return syntax(BranchPair, cases { print($value); } other $spare);
+}
+parse Statement |= 'print_branch' $value:CoreOperand $spare:CoreBlock
+    => run { var pair = branch_pair(value, spare); replace { $(pair.chosen) }; };

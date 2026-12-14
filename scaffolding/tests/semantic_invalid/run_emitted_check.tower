@@ -1,0 +1,6 @@
+import tower;
+parse Statement |= 'checked_literal' ';' => replace { print(1); }
+    check { report(checked_output(), "Check on emitted syntax ran"); };
+parse Statement |= 'produce_literal' ';' => run { replace { checked_literal; }; };
+
+produce_literal;

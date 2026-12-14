@@ -15,6 +15,7 @@ import syntax_highlights;
 import syntax_lexer;
 import syntax_reader;
 import syntax_scan;
+import syntax_quote_scan;
 import syntax_session_state;
 import syntax_session_setup;
 import syntax_session_diagnostic;
@@ -416,12 +417,28 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
     }
     name.length--;
     syntax_session_skip(value, &value.cursor, &value.highlights);
+    var begin_template = value.cursor;
+    var ranges: vector(SyntaxHoleRange) = default;
+    defer ranges.dispose();
+    var close = syntax_quote_close(bits(SyntaxLexicon*, value.pins.version.lexicon), value.source, value.source_length, begin_template, &ranges);
+    if close == maxof(usize) { parser_stream_resource_fail(stream, WorkBudgetError.Memory); return null; }
     var splice = value.cursor + 1 < value.source_length && value.source[value.cursor] == b'$'
         && (value.source[value.cursor + 1] == b'(' || lexicon_identifier(bits(SyntaxLexicon*, value.pins.version.lexicon),
             value.source, value.source_length, value.cursor + 1) != 0);
+    var compound = ranges.length != 0;
+    if compound && ranges.length == 1 && ranges.data[0].start == begin_template {
+        var after = ranges.data[0].end;
+        var scratch: SyntaxHighlights = default;
+        syntax_session_skip(value, &after, &scratch);
+        syntax_highlights_dispose(&scratch);
+        if after == close { compound = false; }
+    }
+    splice &&= !compound;
     var operand_index: usize = splice ? 5 : 4;
     var declined = false;
-    if splice {
+    if compound {
+        parts[operand_index] = syntax_session_template_body(stream, value, &ranges, begin_template, close);
+    } else if splice {
         var input: SyntaxScanInput;
         syntax_session_scan_input(value, value.cursor, &value.highlights, null, &input);
         var dollar: u32 = 0; var from: usize = 0; var size: usize = 0;
@@ -446,8 +463,52 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
     var names: u8*[7] = default;
     names[2] = "rule";
     if splice { names[4] = "hole_prefix"; }
-    names[operand_index] = splice ? "splice" : "tree";
+    names[operand_index] = compound ? "template" : splice ? "splice" : "tree";
     return syntax_session_operand_node(stream, value, &parts[0], &names[0], operand_index + 2, begin, close_start + close_length, id, start, length);
+}
+
+fn syntax_quote_node(stream: ParserStream*, value: SyntaxSession*, label: u8*, start: usize, end: usize): void* {
+    var error = WorkBudgetError.None;
+    var node = entity_create_related_result(value.pins.version.rules, &error);
+    if node == null { parser_stream_resource_fail(stream, error); return null; }
+    var component = entity_component_add_result(node, value.pins.version.kinds.`match`, &error);
+    if component != null {
+        var m = bits(ParserMatchData*, entity_component_data(component));
+        node_payload_init(CompilerParserMatch, m);
+        m.start = start;
+        m.length = end - start;
+        error = node_match_set_label_result(m, label);
+    }
+    if error == WorkBudgetError.None { return node; }
+    entity_release(node);
+    parser_stream_resource_fail(stream, error);
+    return null;
+}
+
+fn syntax_session_template_body(stream: ParserStream*, value: SyntaxSession*, ranges: vector(SyntaxHoleRange)*, start: usize, end: usize): void* {
+    var root = syntax_quote_node(stream, value, "CoreSyntaxTemplate", start, end);
+    if root == null { return null; }
+    var kept = false;
+    defer { if !kept { entity_release(root); } }
+    foreach (var &span in ranges) {
+        var hole = syntax_quote_node(stream, value, "CoreSyntaxHole", span.start, span.end);
+        if hole == null { return null; }
+        defer entity_release(hole);
+        value.cursor = span.start + 1;
+        var full = value.source_length;
+        value.source_length = span.end;
+        var expression = syntax_session_splice_expression(stream, value);
+        value.source_length = full;
+        if expression == null { return null; }
+        defer entity_release(expression);
+        if value.cursor != span.end { return syntax_session_operand_fail(stream, value, value.cursor, "Trailing tokens in syntax hole"); }
+        var error = entity_attach_result(expression, hole, "expression");
+        if error == WorkBudgetError.None { error = entity_attach_result(hole, root, null); }
+        if error != WorkBudgetError.None { parser_stream_resource_fail(stream, error); return null; }
+    }
+    value.cursor = end;
+    kept = true;
+    return root;
 }
 
 // A whole-hole quotation forwards an ordinary expression's syntax handle.

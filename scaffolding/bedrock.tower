@@ -24,8 +24,10 @@ parse GrammarSkipDeclaration = $attributes:Attributes 'skip' $name:Identifier '=
 parse GrammarTokenMode = | 'when' 'expected';
 parse GrammarAssignment = '=' | '|=';
 [contextual][keyword] token GrammarCheckKeyword = /check/;
+[contextual][keyword] token GrammarRunKeyword = /run/;
 parse GrammarCheck = | GrammarCheckKeyword $body:GrammarTemplate;
 parse GrammarReplacement = | '=>' 'replace' $body:GrammarTemplate $check:GrammarCheck
+                           | '=>' $runner:GrammarRunKeyword $body:GrammarTemplate $check:GrammarCheck
                            | '=>' $kind:GrammarCheckKeyword $body:GrammarTemplate;
 parse GrammarAlternatives = $previous:GrammarAlternatives '|' $sequence:GrammarSequence
                            | $sequence:GrammarSequence;

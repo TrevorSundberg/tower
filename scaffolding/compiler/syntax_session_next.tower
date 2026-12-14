@@ -28,6 +28,8 @@ import syntax_highlights;
 import syntax_nodes;
 import syntax_pending;
 import syntax_reader;
+import syntax_run_text;
+import syntax_run_reexpand;
 import syntax_replacement_owner;
 import syntax_revision;
 import syntax_session_diagnostic;
@@ -279,7 +281,7 @@ fn syntax_session_append_ident(out: vector(u8)*, text: u8*, length: usize): bool
     return out.push(b'`');
 }
 
-fn syntax_session_remap_offsets(root: void*, prefix: usize, body_len: usize, dest_start: usize, dest_end: usize): bool {
+fn syntax_session_remap_offsets(root: void*, prefix: usize, body_len: usize, dest_start: usize, dest_end: usize, spans: vector(RunTextSpan)*): bool {
     var stack: vector(void*) = default;
     defer stack.dispose();
     if !stack.push(root) { return false; }
@@ -290,11 +292,9 @@ fn syntax_session_remap_offsets(root: void*, prefix: usize, body_len: usize, des
         var m = syntax_session_match(node);
         if m != null {
             if m.start >= prefix && m.start <= body_end {
-                var rel = m.start - prefix;
-                m.start = dest_start + rel;
-                if m.length > body_len - rel {
-                    m.length = dest_end > m.start ? dest_end - m.start : 0;
-                }
+                var end = m.length > body_end - m.start ? body_end : m.start + m.length;
+                m.start = run_text_offset(spans, m.start, prefix, dest_start);
+                m.length = run_text_offset(spans, end, prefix, dest_start) - m.start;
             } else if m.start < prefix && m.start + m.length > prefix {
                 m.start = dest_start;
                 m.length = dest_end > dest_start ? dest_end - dest_start : 0;
@@ -311,8 +311,9 @@ fn syntax_session_remap_offsets(root: void*, prefix: usize, body_len: usize, des
     return true;
 }
 
-fn syntax_session_parse_check_alt(value: SyntaxSession*, check_entity: void*, alt_entity: void*, alt_index: usize): bool {
+fn syntax_session_parse_handler(value: SyntaxSession*, check_entity: void*, alt_entity: void*, alt_index: usize, category: vector(u8)*): bool {
     var check_node = syntax_session_node(check_entity);
+    var computed = check_node.kind == SyntaxKind.RunTemplate;
     var alt_node = syntax_session_node(alt_entity);
     // Sort captures alphabetically by name so parameter order matches SyntaxExpansionRule.captures.
     var captures: vector(SyntaxNode*) = default;
@@ -339,13 +340,15 @@ fn syntax_session_parse_check_alt(value: SyntaxSession*, check_entity: void*, al
     }
     var synthetic: vector(u8) = default;
     defer synthetic.dispose();
-    var ok = bytes_append(&synthetic, "fn __tower_check_", 17);
+    var ok = computed ? bytes_append(&synthetic, "fn __tower_run_", 15) : bytes_append(&synthetic, "fn __tower_check_", 17);
     ok &&= syntax_session_append_usize(&synthetic, check_node.start);
     ok &&= synthetic.push(b'_');
     ok &&= syntax_session_append_usize(&synthetic, alt_index);
-    ok &&= bytes_append(&synthetic, "(__checked_output: checked_node_type()", 38);
+    ok &&= computed ? synthetic.push(b'(') : bytes_append(&synthetic, "(__checked_output: checked_node_type()", 38);
+    var comma = !computed;
     foreach (var term in &captures) {
-        ok &&= bytes_append(&synthetic, ", ", 2);
+        if comma { ok &&= bytes_append(&synthetic, ", ", 2); }
+        comma = true;
         ok &&= syntax_session_append_ident(&synthetic, term.capture.data, term.capture.length);
         ok &&= bytes_append(&synthetic, ": syntax(", 9);
         if !term.literal && !term.terminal_set {
@@ -356,9 +359,18 @@ fn syntax_session_parse_check_alt(value: SyntaxSession*, check_entity: void*, al
         }
         ok &&= synthetic.push(b')');
     }
-    ok &&= bytes_append(&synthetic, "): empty_type() {", 17);
+    ok &&= computed ? bytes_append(&synthetic, "): syntax() {", 13) : bytes_append(&synthetic, "): empty_type() {", 17);
     var body_prefix = synthetic.length;
-    ok &&= bytes_append(&synthetic, check_node.text.data, check_node.text.length);
+    var spans: vector(RunTextSpan) = default;
+    defer spans.dispose();
+    var mapping: vector(RunTextSpan)* = null;
+    if computed {
+        mapping = &spans;
+        var statement: vector(u8) = {data: "Statement", length: 9, ..default};
+        if syntax_session_unit_reaches(value.pins.version.grammar, statement.data, statement.length, category.data, category.length) { category = &statement; }
+        ok &&= run_text_body(&synthetic, &spans, bits(SyntaxLexicon*, value.pins.version.lexicon), check_node, category);
+    } else { ok &&= bytes_append(&synthetic, check_node.text.data, check_node.text.length); }
+    var body_length = synthetic.length - body_prefix;
     ok &&= bytes_append(&synthetic, "\n}", 2);
     ok &&= synthetic.push(0);
     if !ok {
@@ -429,8 +441,8 @@ fn syntax_session_parse_check_alt(value: SyntaxSession*, check_entity: void*, al
         }
         if fn_root is null && child.operand_error {
             var off = child.operand_offset;
-            if off >= body_prefix && off <= body_prefix + check_node.text.length {
-                value.error_offset = check_node.start + (off - body_prefix);
+            if off >= body_prefix && off <= body_prefix + body_length {
+                value.error_offset = run_text_offset(mapping, off, body_prefix, check_node.start);
             } else {
                 value.error_offset = check_node.start;
             }
@@ -443,8 +455,8 @@ fn syntax_session_parse_check_alt(value: SyntaxSession*, check_entity: void*, al
         }
         if fn_root is null {
             var off = child.error_offset;
-            if off >= body_prefix && off <= body_prefix + check_node.text.length {
-                value.error_offset = check_node.start + (off - body_prefix);
+            if off >= body_prefix && off <= body_prefix + body_length {
+                value.error_offset = run_text_offset(mapping, off, body_prefix, check_node.start);
             } else {
                 value.error_offset = check_node.start;
             }
@@ -466,15 +478,15 @@ fn syntax_session_parse_check_alt(value: SyntaxSession*, check_entity: void*, al
     syntax_session_skip(child, &child.cursor, &child.highlights);
     if child.cursor != child.source_length {
         var off = child.cursor;
-        if off >= body_prefix && off <= body_prefix + check_node.text.length {
-            value.error_offset = check_node.start + (off - body_prefix);
+        if off >= body_prefix && off <= body_prefix + body_length {
+            value.error_offset = run_text_offset(mapping, off, body_prefix, check_node.start);
         } else {
             value.error_offset = check_node.start;
         }
         syntax_session_error(value, "Unexpected trailing tokens in check block");
         return false;
     }
-    if !syntax_session_remap_offsets(fn_root, body_prefix, check_node.text.length, check_node.start, check_node.end) {
+    if !syntax_session_remap_offsets(fn_root, body_prefix, body_length, check_node.start, check_node.end, mapping) {
         syntax_session_resource_fail(value, WorkBudgetError.Memory);
         return false;
     }
@@ -743,9 +755,14 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
     if value.inputs.module is not null && !value.formatting { frontend_module_record_grammar(bits(FrontendModule*, value.inputs.module), root, value.declaration, value.pins.grammar); }
     if rule && !value.formatting && !value.bootstrapping && value.inputs.module is not null {
         var declaration = syntax_session_node(construct);
+        if declaration.replacement != null && syntax_session_node(declaration.replacement).kind == SyntaxKind.RunTemplate {
+            for (var alt_i = 0 .. declaration.items.length) {
+                if !syntax_session_parse_handler(value, declaration.replacement, declaration.items.data[alt_i], alt_i, &declaration.name) { return null; }
+            }
+        }
         if declaration.check is not null {
             for (var alt_i: usize = 0; alt_i < declaration.items.length; ++alt_i) {
-                if !syntax_session_parse_check_alt(value, declaration.check, declaration.items.data[alt_i], alt_i) {
+                if !syntax_session_parse_handler(value, declaration.check, declaration.items.data[alt_i], alt_i, &declaration.name) {
                     return null;
                 }
             }

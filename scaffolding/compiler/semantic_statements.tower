@@ -3,6 +3,7 @@ import semantic_context_types;
 import semantic_declaration_types;
 import semantic_attributes;
 import semantic_check_builtins;
+import semantic_run_rules;
 import semantic_shader_call;
 import semantic_control;
 import semantic_defer;
@@ -57,6 +58,7 @@ fn sem_function_declare(c: SemanticContext*, n: void*, name: u8*): void {
         if !sem_set_name(c, function_node, name) { return; }
     } else if !sem_set_name(c, function_node, sem_output_name(c, n, name)) { return; }
     var is_check_def = sem_check_is_definition(n);
+    if is_check_def { sem_register_run_definition(c, n); }
     if !is_check_def {
         var step26 = name[0] == 0;
         if !step26 {
@@ -400,6 +402,7 @@ fn sem_block_begin(c: SemanticContext*, n: void*, depth: u32, cursor: SemanticBl
 
 // Completion is shared by immediate statements and resumed nested blocks.
 fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*, next: u32): void {
+    at = sem_run_actual(c, at);
     if sem_is(at, "CoreCallStatement") {
         at = sem_member(at, "call");
     }
@@ -420,7 +423,7 @@ fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {
     var at = sem_child(cursor.subject, cursor.next);
     cursor.next++;
     if sem_is(at, "Statement") || sem_is(at, "CoreIf") {
-        at = sem_unwrap(at);
+        at = sem_run_actual(c, sem_unwrap(at));
         var label_call = sem_control_call(c, at, "label");
         if label_call != null {
             if cursor.labeled {
@@ -535,6 +538,14 @@ fn sem_declaration_finish(c: SemanticContext*, n: void*): void {
 }
 
 fn sem_statement(c: SemanticContext*, n: void*, depth: u32): u32 {
+    if c.run_definitions != null && c.current == c.program.root && c.entity_stage == null {
+        var action = sem_run_handler(c, n);
+        while action != null {
+            n = sem_run_module_statement(c, n, action);
+            if n == null || !sem_ok(c) { return FlowStop; }
+            action = sem_run_handler(c, n);
+        }
+    }
     if sem_is(n, "TowerConditionalDeclaration") {
         sem_fail(c, n, "Conditional declarations require module scope");
         return FlowNext;
@@ -1192,11 +1203,18 @@ fn sem_run(c: SemanticContext*): void {
             step59 = !step60;
         }
         if step59 && !sem_type_binding(c, n) {
+            var action = sem_run_handler(c, n);
+            if action != null {
+                n = sem_run_module_statement(c, n, action);
+                if n == null || !sem_ok(c) { return; }
+                statements.data[i] = n;
+            }
             if sem_ok(c) && sem_is(n, "CoreDeclare") {
                 if i >= initializers_until { initializers_until = sem_module_initializer_range(c, statements, i); }
                 sem_module_initializer_finish(c, n);
             }
             sem_statement(c, n, 0);
+            if sem_ok(c) && c.run_outputs != null { n = sem_run_actual(c, n); statements.data[i] = n; }
             if sem_ok(c) && sem_is(n, "CoreCallStatement") {
                 var step63 = sem_member(n, "call");
                 statements.data[i] = step63;

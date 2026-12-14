@@ -235,6 +235,12 @@ export fn expansion_copy_node(state: ExpansionState*, source: void*, copied: boo
             }
         }
         if ok {
+            if state.origin_rows != null && !state.origin_rows.push(init(SyntaxPiece){id: entity_id(node), source: source,
+                hole: copied ? state.origin_hole : maxof(usize)}) {
+                entity_release(node);
+                expansion_memory(state);
+                return null;
+            }
             if copied {
                 state.result.copied_nodes++;
             } else {
@@ -308,6 +314,7 @@ fn expansion_hole(state: ExpansionState*, rule: SyntaxExpansionRule*, trace: voi
     var repeated = state.borrow_captures || rule.check_body != null || capture.remaining != 0;
     var value: void*;
     if repeated {
+        state.origin_hole = index;
         value = expansion_copy_tree(state, capture.node);
     } else {
         value = capture.node;
@@ -480,7 +487,7 @@ fn expansion_captured(state: ExpansionState*, node: void*): bool {
     if entity_child_count(node) == 0 { return false; }
     var data = expansion_match(state, node);
     return data != null && data.rule == lr_none() && expansion_same("CoreSyntaxOperand", node_text_get(&data.label))
-        && entity_member_index(node, "splice") == lr_none();
+        && entity_member_index(node, "splice") == lr_none() && entity_member_index(node, "template") == lr_none();
 }
 
 fn expansion_run(state: ExpansionState*): bool {
@@ -534,6 +541,10 @@ fn expansion_run(state: ExpansionState*): bool {
         }
         if rule == null {
             var deferred = expansion_rule(state, frame.node);
+            if deferred != null && deferred.run_body != null {
+                ok = expansion_resource(state, syntax_check_attach(frame.node, deferred.run_body, deferred.alternative, null, 0, root.start, false));
+                if !ok { return false; }
+            }
             if deferred != null && deferred.tree == null && deferred.check_body != null {
                 ok = expansion_resource(state, syntax_check_attach(frame.node, deferred.check_body, deferred.alternative, null, 0, root.start, false));
                 if !ok {
@@ -675,7 +686,12 @@ export fn syntax_expand(input: SyntaxExpansionInput*, result: SyntaxExpansionRes
 // result root on success; no input's parent, identity or origin is changed.
 export fn syntax_instantiate(input: SyntaxExpansionInput*, rule: SyntaxExpansionRule*, site: void*, trace: void*,
     values: void**, count: usize, result: SyntaxExpansionResult*): bool {
-    var state: ExpansionState = {input: input, result: result, borrow_captures: true, ..default};
+    return syntax_instantiate_mode(input, rule, site, trace, values, count, false, null, result);
+}
+
+export fn syntax_instantiate_mode(input: SyntaxExpansionInput*, rule: SyntaxExpansionRule*, site: void*, trace: void*,
+    values: void**, count: usize, normalize: bool, origins: vector(SyntaxPiece)*, result: SyntaxExpansionResult*): bool {
+    var state: ExpansionState = {input: input, result: result, borrow_captures: true, origin_rows: origins, ..default};
     defer expansion_state_dispose(&state);
     if result == null { return false; }
     if result.root != null || input == null || input.match_kind == null || rule == null || site == null || trace == null
@@ -691,6 +707,32 @@ export fn syntax_instantiate(input: SyntaxExpansionInput*, rule: SyntaxExpansion
         state.captures.data[i] = {node: values[i], remaining: rule.captures[i].uses};
     }
     result.root = expansion_render(&state, rule, site, trace);
+    if result.root == null { return false; }
+    if normalize {
+        // The splice copies are already marked normal. Apply the defining
+        // revision's handlers to fresh template nodes only.
+        state.borrow_captures = false;
+        if !expansion_run(&state) { entity_release(result.root); result.root = null; return false; }
+    }
+    return true;
+}
+
+// Turn a returned syntax value into fresh checkable input. A forwarded
+// capture retains its lexical marks and source bytes. A quoted literal is
+// generated at this invocation, as in an ordinary replace template.
+export fn syntax_run_output(match_kind: void*, site: void*, tree: void*, trace: void*, forwarded: bool, result: SyntaxExpansionResult*): bool {
+    var input: SyntaxExpansionInput = {match_kind: match_kind, ..default};
+    var state: ExpansionState = {input: &input, result: result, borrow_captures: true, ..default};
+    defer expansion_state_dispose(&state);
+    if forwarded {
+        result.root = expansion_copy_tree(&state, tree);
+        if result.root == null { return false; }
+        var error = syntax_expansion_origin_result(trace, result.root, tree, false);
+        if error != WorkBudgetError.None { entity_release(result.root); result.root = null; return expansion_resource(&state, error); }
+    } else {
+        var literal: SyntaxExpansionRule = {tree: tree, ..default};
+        result.root = expansion_render(&state, &literal, site, trace);
+    }
     return result.root != null;
 }
 

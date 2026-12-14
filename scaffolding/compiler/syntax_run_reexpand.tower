@@ -1,0 +1,48 @@
+import tower;
+import frontend_revision_types;
+import syntax_baselines;
+import syntax_emission;
+import syntax_expansion;
+import syntax_expansion_types;
+import syntax_replacement_owner;
+import syntax_template;
+import syntax_template_types;
+import syntax_version;
+import syntax_version_build;
+import syntax_version_types;
+import .library.vector;
+import .library.work_budget_types;
+
+extern fn frontend_revision_release(revision: FrontendRevision*): void;
+extern fn parser_table_grammar(table: void*): void*;
+
+export fn syntax_run_version(world: void*, source: FrontendRevision*, diagnostic: SyntaxVersionDiagnostic*): SyntaxVersion* {
+    var seed = syntax_world_revision(world, SyntaxSeedBaseline);
+    if seed == null { diagnostic.resource_error = WorkBudgetError.Memory; return null; }
+    defer frontend_revision_release(seed);
+    return syntax_version_build(world, source, seed, diagnostic);
+}
+
+export fn syntax_run_render(version: SyntaxVersion*, rule: SyntaxExpansionRule*, site: void*, trace: void*,
+    values: void**, count: usize, normalize: bool, origins: vector(SyntaxPiece)*, result: SyntaxExpansionResult*): bool {
+    return syntax_instantiate_mode(syntax_replacement_input(bits(SyntaxReplacementOwner*, version.replacements)),
+        rule, site, trace, values, count, normalize, origins, result);
+}
+
+// Ordinary quotation retains its original, inert parse tree. Only the copy
+// returned as code acquires rewrite/check handlers. Reconstruct the rooted
+// emission's numbering from its pinned revision, not the caller's vocabulary.
+export fn syntax_run_expand_literal(world: void*, version: SyntaxVersion*, category: u8*, result: SyntaxExpansionResult*): bool {
+    var grammar = syntax_version_create_result(world, version.grammar, version.bedrock, &result.resource_error);
+    if grammar == null { return false; }
+    defer syntax_version_release(grammar);
+    var destination = bits(SyntaxEmission*, version.emission);
+    if !syntax_version_seed_result(grammar, version.grammar, category, destination, &result.resource_error) { return false; }
+    var source = bits(SyntaxEmission*, grammar.emission);
+    var remap: SyntaxTemplateRemap = {root: result.root, match_kind: version.kinds.`match`,
+        source: syntax_emission_productions(source), source_count: syntax_emission_production_count(source),
+        destination: syntax_emission_productions(destination), destination_count: syntax_emission_production_count(destination),
+        grammar: parser_table_grammar(version.table), ..default};
+    if !syntax_template_remap_revisions_result(&remap, source, destination, &result.resource_error) { return false; }
+    return syntax_expand(syntax_replacement_input(bits(SyntaxReplacementOwner*, version.replacements)), result);
+}

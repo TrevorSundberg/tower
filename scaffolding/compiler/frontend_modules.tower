@@ -1629,6 +1629,10 @@ export fn frontend_module_update_check_grammars(module: FrontendModule*, revisio
         }
         var check = node == null ? null : bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
         if check != null && check.is_definition && module.root_grammars.data[i] != revision {
+            // Reifying a literal from a run must use the revision that parsed
+            // it, not a later override of that rule in the same module.
+            var body = bits(SyntaxNode*, compiler_node_get(check.check_body, CompilerSyntax));
+            if body != null && body.kind == SyntaxKind.RunTemplate { continue; }
             var prior = module.root_grammars.data[i];
             frontend_revision_retain(revision);
             module.root_grammars.data[i] = revision;

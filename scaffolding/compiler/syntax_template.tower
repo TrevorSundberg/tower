@@ -247,6 +247,10 @@ fn template_remap_node(input: SyntaxTemplateRemap*, node: void*, revision: Synta
     } else {
         data.rule = template_named(input, label);
     }
+    // Syntax data may use a public rule unreachable from the executable
+    // grammar. Keep its nonterminal label without assigning the production
+    // number of some other rule (lr_none itself denotes a token).
+    if input.preserve_unreachable && data.rule == lr_none() { data.rule = lr_none() - 1; }
     var id = lr_grammar_lookup(bits(LRGrammar*, input.grammar), label, lr_name_hash(label));
     var missing = id == lr_none();
     if missing {

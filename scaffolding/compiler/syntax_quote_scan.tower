@@ -1,0 +1,36 @@
+import tower;
+import syntax_lexer;
+import syntax_template_types;
+import syntax_types;
+import .library.vector;
+
+// Offsets in the captured source (not byte offsets in rendered output). The
+// active lexicon consumes complete strings, quoted identifiers, and comments.
+// Parentheses in those tokens do not terminate either an expression or a quote.
+fn syntax_quote_close(lexicon: SyntaxLexicon*, source: u8*, size: usize, start: usize, holes: vector(SyntaxHoleRange)*): usize {
+    var depth: usize = 0;
+    var at = start;
+    while at < size {
+        var begin = at;
+        var choice: LexiconChoice;
+        lexicon_choose(lexicon, source, size, begin, false, null, 0, &choice);
+        var count = choice.length == 0 ? 1 : choice.length;
+        at += count;
+        if choice.skipped || count != 1 { continue; }
+        var ch = source[begin];
+        if ch == b'(' { depth++; continue; }
+        if ch == b')' { if depth == 0 { return begin; } depth--; continue; }
+        if holes == null || ch != b'$' || at == size { continue; }
+        if source[at] == b'(' {
+            var close = syntax_quote_close(lexicon, source, size, at + 1, null);
+            if close >= size { return size; }
+            at = close + 1;
+        } else {
+            var length = lexicon_identifier(lexicon, source, size, at);
+            if length == 0 { continue; }
+            at += length;
+        }
+        if !holes.push(init(SyntaxHoleRange){start: begin, end: at}) { return maxof(usize); }
+    }
+    return size;
+}

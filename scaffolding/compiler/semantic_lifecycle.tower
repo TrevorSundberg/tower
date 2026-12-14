@@ -3,6 +3,8 @@ import semantic_context_types;
 import tower;
 import semantic_attributes;
 import semantic_checks;
+import semantic_run_rules;
+import semantic_run_quotes;
 import semantic_syntax_values;
 import semantic_shader_call;
 import foundation_tags;
@@ -92,6 +94,10 @@ export fn sem_context_dispose(c: SemanticContext*): void {
     sem_layout_dispose(c);
     sem_lower_dispose(c);
     sem_evaluation_dispose(c);
+    sem_run_plans_dispose(c);
+    c.run_functions.dispose();
+    foreach (var version in &c.run_pins) { syntax_version_release(version); }
+    c.run_pins.dispose();
     sem_executables_dispose(c);
     sem_captures_dispose(c);
     sem_source_bindings_dispose(c);

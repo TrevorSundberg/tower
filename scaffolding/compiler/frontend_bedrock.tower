@@ -254,6 +254,7 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
     frontend_bedrock_term(&b, b.alternative, "|=", "", true);
 
     frontend_bedrock_token(&b, 2, "GrammarCheckKeyword", "check", "keyword", true);
+    frontend_bedrock_token(&b, 2, "GrammarRunKeyword", "run", "keyword", true);
     frontend_bedrock_rule(&b, "GrammarCheck");
     frontend_bedrock_alternative(&b);
     frontend_bedrock_alternative(&b);
@@ -265,6 +266,11 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
     frontend_bedrock_alternative(&b);
     frontend_bedrock_term(&b, b.alternative, "=>", "", true);
     frontend_bedrock_term(&b, b.alternative, "replace", "", true);
+    frontend_bedrock_term(&b, b.alternative, "GrammarTemplate", "body", false);
+    frontend_bedrock_term(&b, b.alternative, "GrammarCheck", "check", false);
+    frontend_bedrock_alternative(&b);
+    frontend_bedrock_term(&b, b.alternative, "=>", "", true);
+    frontend_bedrock_term(&b, b.alternative, "GrammarRunKeyword", "runner", false);
     frontend_bedrock_term(&b, b.alternative, "GrammarTemplate", "body", false);
     frontend_bedrock_term(&b, b.alternative, "GrammarCheck", "check", false);
     frontend_bedrock_alternative(&b);

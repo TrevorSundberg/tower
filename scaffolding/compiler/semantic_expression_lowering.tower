@@ -1,4 +1,5 @@
 import tower;
+import checked_reflection;
 import semantic_context_types;
 import foundation_tags;
 import foundation_types;
@@ -802,6 +803,11 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
     }
     if value.kind == KCall {
         sem_aggregate_arguments(c, block, n);
+    } else if value.kind == KSyntaxProperty && value.op == SyntaxBuildOperation {
+        for (var i = 0 .. value.items.length) {
+            value.items.data[i] = sem_lift_value(c, block, value.items.data[i]);
+            if !sem_ok(c) { return null; }
+        }
     }
     var discarded = value.type.pointers == 0;
     discarded &&= value.type.scalar == SVoid;

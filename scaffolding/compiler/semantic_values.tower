@@ -450,6 +450,8 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
     if sem_is(n, "TowerTypeProperty") { return sem_type_property(c, n, expected_type); }
     if sem_is(n, "CoreSyntaxCapture") { return sem_explicit_capture(c, n, expected_type); }
     if sem_is(n, "CoreSyntaxOperand") {
+        var template = sem_member(n, "template");
+        if template != null { return sem_syntax_build(c, n, template, expected_type); }
         var splice = sem_member(n, "splice");
         if splice != null { return sem_syntax_forward(c, n, splice, expected_type); }
         return sem_syntax_operand_capture(c, n, sem_member(n, "tree"), expected_type);

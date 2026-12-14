@@ -750,6 +750,8 @@ fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
 }
 
 fn ix_syntax_remember(m: IMExecution*, identity: u64, located: SyntaxCaptureEntity*): bool {
+    var actual: SyntaxCaptureEntity;
+    if located.root.origins != null { actual = syntax_original_piece(*located); located = &actual; }
     var found = false;
     im_map_get(&m.context.syntax_index, identity, &found);
     if found { return true; }
@@ -776,6 +778,42 @@ fn ix_syntax_locate(m: IMExecution*, kind: void*, identity: u64, located: Syntax
     }
     if !syntax_capture_locate(kind, identity, located) { return false; }
     return ix_syntax_remember(m, identity, located);
+}
+
+export fn interpreter_syntax_locate(invocation: IMInvocation*, kind: void*, identity: u64, located: SyntaxCaptureEntity*): bool {
+    var m: IMExecution = {state: &invocation.state, context: &invocation.context};
+    return ix_syntax_locate(&m, kind, identity, located);
+}
+
+export fn interpreter_syntax_supply(invocation: IMInvocation*, entity: SyntaxCaptureEntity*): bool {
+    var m: IMExecution = {state: &invocation.state, context: &invocation.context};
+    var id = entity.root.identity;
+    if !ix_syntax_remember(&m, id, entity) { return false; }
+    invocation.context.syntax_reply = id;
+    return true;
+}
+
+fn ix_build_syntax(m: IMExecution*, node: void*, n: FoundationNode*, offset: usize): u64 {
+    if m.context == null || !m.context.build_syntax || !ix_strict(m) { ix_fail(m, "Constructing syntax requires a grammar run", offset); return 0; }
+    if m.context.syntax_reply != 0 {
+        if m.context.syntax_request != node { ix_fail(m, "Stale syntax construction reply", offset); return 0; }
+        var reply = m.context.syntax_reply;
+        m.context.syntax_request = null;
+        m.context.syntax_reply = 0;
+        return reply;
+    }
+    var args = &m.context.syntax_arguments;
+    var error = args.reserve_result(m.state.budget, n.items.length);
+    if error != WorkBudgetError.None { m.state.storage_error = error; ix_fail(m, "Cannot allocate syntax construction arguments", offset); return 0; }
+    args.length = 0;
+    foreach (var item in &n.items) {
+        var value = ix_read(m, item, offset);
+        if !ix_ok(m) { return 0; }
+        args.data[args.length++] = value;
+    }
+    m.context.syntax_request = node;
+    m.context.waiting_syntax = true;
+    return 0;
 }
 
 // Failure text naming a member, or the rule a narrowing requested: the first
@@ -1272,6 +1310,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
         return ix_type_reference(m, &n.element, offset);
     }
     if n.kind == KSyntaxProperty {
+        if n.op == SyntaxBuildOperation { return ix_build_syntax(m, node, n, offset); }
         if n.op >= CheckedPropertyBase {
             return ix_checked_property(m, n, offset);
         }
@@ -2042,6 +2081,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
             m.context.waiting_function = false;
             m.context.waiting_binding = false;
             m.context.waiting_type = false;
+            m.context.waiting_syntax = false;
         }
         if m.context != null && m.context.dependency_kind != null {
             if ix_pending(m, task.node) {
@@ -2112,7 +2152,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                 continue;
             }
             ix_queue(m, task.node, InterpreterFinishValuePhase, offset);
-            if n.kind == KCall {
+            if n.kind == KCall || n.kind == KSyntaxProperty && n.op == SyntaxBuildOperation {
                 var i = n.items.length;
                 loop {
                     if i == 0 {
@@ -2195,7 +2235,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                         // FinishValue; completing its children cannot evaluate the parent.
                         var result = ix_evaluate_uncached(m, task.node, n, task.offset);
                         if m.state.opcodes != null && ix_ok(m) { im_record_value(m.state, task.node, n, result); }
-                        if m.context != null && m.context.waiting_type {
+                        if m.context != null && (m.context.waiting_type || m.context.waiting_syntax) {
                             if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
                             m.state.steps--;
                             break;
@@ -2505,6 +2545,7 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     invocation.context.heap_types.dispose();
     invocation.context.literal_bytes.dispose();
     invocation.context.type_construction.error.dispose();
+    invocation.context.syntax_arguments.dispose();
     invocation.context.input_storage.dispose();
     invocation.context.capture_reads.dispose();
     invocation.context.syntax_index.dispose();

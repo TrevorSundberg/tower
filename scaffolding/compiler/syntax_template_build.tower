@@ -271,7 +271,7 @@ export fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateT
         root: body, match_kind: version.kinds.`match`, source: syntax_emission_productions(emission),
         source_count: syntax_emission_production_count(emission), destination: syntax_emission_productions(destination),
         destination_count: syntax_emission_production_count(destination), grammar: parser_table_grammar(version.table),
-        uses: product.uses.data, count: text.count, ..default
+        uses: product.uses.data, count: text.count, preserve_unreachable: text.ranges != null, ..default
     };
     if !syntax_template_remap_revisions_result(&remap, emission, destination, &resource_error) {
         return template_product_error(product, resource_error, "Unable to map replacement template");

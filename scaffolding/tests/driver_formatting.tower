@@ -33,5 +33,27 @@ fn driver_test_formatting(compiler: u8*, library: u8*): void {
     format_reject_embedded_nul(fixture);
     format_output_errors_and_empty_source(fixture);
     format_bedrock_and_foundation(compiler, library);
+    format_control_rewrite(compiler, library);
     puts("Scoped native source formatting, canonical checks, imports and failure preservation passed.");
+}
+
+// Compare the serialized operations, bindings, and temporary names, including
+// the immediate condition of the infinite loop. Runtime output alone misses
+// an extra or missing snapshot of either nonconstant guard.
+fn format_control_rewrite(compiler: u8*, library: u8*): void {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    var variants: u8*[2] = {"while_original.tower", "while_rule.tower"};
+    var widths: u8*[2] = {"1", "4"};
+    for (var v = 0 .. countof(variants)) {
+        path.length = 0;
+        driver_check(driver_text(&path, library) && driver_text(&path, "/tests/control_rewrites/")
+            && driver_text(&path, variants[v]) && host_text_terminate(&path), "control fixture path");
+        for (var w = 0 .. countof(widths)) {
+            var reference = v == 0 && w == 0;
+            var output = reference ? "control-reference.tower" : "control-output.tower";
+            driver_check(driver_test_compile(compiler, path.data, "foundation", output, "--jobs", widths[w]) == 0, "emit control Foundation");
+            if !reference { driver_test_same_file("control-reference.tower", output); }
+        }
+    }
 }

@@ -1,0 +1,82 @@
+import tower;
+import syntax_types;
+import syntax_lexer;
+import .library.vector;
+
+extern fn bytes_append(out: vector(u8)*, data: u8*, length: usize): bool;
+extern fn bytes_compare(a: u8*, alen: usize, b: u8*, blen: usize): i32;
+
+// Generated spans are relative to the synthetic function text; source spans
+// are offsets in the defining module. Inserted punctuation anchors at the
+// keyword or closing brace, while original expressions map byte for byte.
+struct RunTextSpan { begin: usize; source: usize; copied: bool; }
+
+fn run_text_append(out: vector(u8)*, spans: vector(RunTextSpan)*, text: u8*, count: usize, source: usize, copied: bool): bool {
+    if count == 0 { return true; }
+    return spans.push(init(RunTextSpan){begin: out.length, source: source, copied: copied}) && bytes_append(out, text, count);
+}
+
+fn run_text_offset(spans: vector(RunTextSpan)*, at: usize, first: usize, original: usize): usize {
+    if spans == null { return original + at - first; }
+    var lo: usize = 0;
+    var hi = spans.length;
+    while lo < hi {
+        var mid = lo + (hi - lo) / 2;
+        if spans.data[mid].begin <= at { lo = mid + 1; } else { hi = mid; }
+    }
+    if lo == 0 { return original; }
+    var span = &spans.data[lo - 1];
+    return span.source + (span.copied ? at - span.begin : 0);
+}
+
+// Lower `replace { ... };` to the ordinary return of a syntax value. Use the
+// defining lexicon so comments, strings and quoted names own their braces.
+fn run_text_body(out: vector(u8)*, spans: vector(RunTextSpan)*, lexicon: SyntaxLexicon*, body: SyntaxNode*, category: vector(u8)*): bool {
+    var source = body.text.data;
+    var size = body.text.length;
+    var last: usize = 0;
+    var depth: usize = 0;
+    var parentheses: usize = 0;
+    var statement_start = true;
+    var at: usize = 0;
+    while at < size {
+        var token_start = at;
+        var choice: LexiconChoice;
+        lexicon_choose(lexicon, source, size, at, false, null, 0, &choice);
+        at += choice.length != 0 ? choice.length : 1;
+        if choice.skipped { continue; }
+        if depth != 0 {
+            if choice.length == 1 && source[token_start] == b'{' { depth++; }
+            if choice.length == 1 && source[token_start] == b'}' && --depth == 0 {
+                if !run_text_append(out, spans, source + last, token_start - last, body.start + last, true)
+                    || !run_text_append(out, spans, ")", 1, body.start + token_start, false) { return false; }
+                last = at;
+            }
+            continue;
+        }
+        var keyword = statement_start && parentheses == 0 && choice.length == 7 && bytes_compare(source + token_start, 7, "replace", 7) == 0;
+        if choice.length == 1 {
+            var c = source[token_start];
+            if c == b'(' || c == b'[' { parentheses++; }
+            if (c == b')' || c == b']') && parentheses != 0 { parentheses--; }
+            statement_start = c == b';' || c == b'{' || c == b'}';
+        } else { statement_start = false; }
+        if !keyword { continue; }
+        var brace = at;
+        while brace < size {
+            lexicon_skip(lexicon, source, size, brace, &choice);
+            if choice.length == 0 { break; }
+            brace += choice.length;
+        }
+        if brace == size || source[brace] != b'{' { continue; }
+        if !run_text_append(out, spans, source + last, token_start - last, body.start + last, true)
+            || !run_text_append(out, spans, "return syntax(", 14, body.start + token_start, false)
+            || !run_text_append(out, spans, category.data, category.length, body.start + token_start, false)
+            || !run_text_append(out, spans, ", ", 2, body.start + brace, false) { return false; }
+        at = brace + 1;
+        last = at;
+        depth = 1;
+    }
+    return run_text_append(out, spans, source + last, size - last, body.start + last, true)
+        && spans.push(init(RunTextSpan){begin: out.length, source: body.end, copied: false});
+}

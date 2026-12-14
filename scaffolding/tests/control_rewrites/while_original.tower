@@ -1,0 +1,10 @@
+import tower;
+
+fn repeat(keep: bool, count: i32): i32 {
+    var total = 0;
+    while keep { total++; break; }
+    while total < count { total++; }
+    while true { return total; }
+}
+
+print(repeat(true, 4));

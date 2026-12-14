@@ -737,6 +737,7 @@ fn syntax_reader_rule(reader: SyntaxReader*, node: void*): bool {
     var body = syntax_reader_member(replacement, "body");
     var handler_kind = syntax_reader_member(replacement, "kind");
     var check_tail = syntax_reader_member(replacement, "check");
+    var runner = syntax_reader_member(replacement, "runner");
     var replace_body = handler_kind != null ? null : body;
     var check_body = handler_kind != null ? body : syntax_reader_member(check_tail, "body");
     if replace_body != null {
@@ -748,7 +749,7 @@ fn syntax_reader_rule(reader: SyntaxReader*, node: void*): bool {
         if span.length < 2 {
             return syntax_reader_fail(reader, "Replacement body must contain opening and closing delimiters");
         }
-        var value = syntax_reader_attach(reader, replace_body, 6);
+        var value = syntax_reader_attach(reader, replace_body, runner != null ? SyntaxKind.RunTemplate : SyntaxKind.Template);
         failed = value == null;
         if failed {
             return false;

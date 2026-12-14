@@ -1,0 +1,35 @@
+import tower;
+import run_rules;
+
+choose_block_from { print(unselected); } or { print(7); }
+choose_block_from {} or { choose_block_from { print(11); } or {} }
+
+fn selected(n: i32): i32 {
+    var total = n + 4;
+    choose_block_from { return total; } or {}
+}
+
+fn also_selected(n: i32): i32 {
+    choose_block_from { refuse_body {} } or { choose_block_from { return n + 1; } or {} }
+}
+
+print(selected(8));
+print(also_selected(20));
+
+fn type_case(n: u32): i32 {
+    for_u32 n++ { return convert(i32, n); } otherwise { return not_taken; }
+}
+print(type_case(31));
+emit_from_run;
+emit_code;
+
+fn guarded(take: bool): i32 {
+    var private_guard = 5;
+    var total = 0;
+    when_guard take { total += private_guard; }
+    return total;
+}
+print(guarded(true));
+print(guarded(false));
+project_block witness { print(53); }
+print_branch 59 { refuse_body { print(never); } }

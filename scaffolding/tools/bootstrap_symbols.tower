@@ -185,6 +185,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
             || bootstrap_symbol_in("syntax_template_holes_revision_result syntax_template_remap_revisions_result syntax_version_create_result syntax_version_lexicon_result syntax_version_release syntax_version_seed_result", symbol, length);
     }
     if unit == BootstrapUnit.Semantics {
+        if bootstrap_symbol_in("interpreter_syntax_locate interpreter_syntax_supply syntax_compile_template syntax_template_product_dispose syntax_run_render", symbol, length) { return true; }
+        if bootstrap_symbol_in("syntax_expansion_result_dispose syntax_expansion_trace_result syntax_run_output syntax_trace_release syntax_run_version syntax_run_expand_literal syntax_version_diagnostic_dispose syntax_version_release", symbol, length) { return true; }
         // Syntax handles retain the grammar that interpreted the caller's token.
         if bootstrap_symbol_in("frontend_module_root_grammar frontend_revision_retain frontend_revision_release syntax_revision_rule compiler_world_type_existing", symbol, length) { return true; }
         // A syntax type can also name a token or list view built with the revision.

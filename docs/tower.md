@@ -302,6 +302,26 @@ If a caller changes that rule, names written inside the replacement and
 its `$operand` still have their original spelling. The caller's argument
 and subsequent declarations use the caller's current identifier rule.
 
+Template-introduced local variables and labels belong to one expansion.
+Names passed through holes keep their original bindings. A statement rule can
+also compute its output at compile time with `=> run { … }`. Its captures are
+typed `syntax` values. A `replace { … };` statement returns syntax, and the
+compiler checks the selected result in the caller's lexical scope. For example:
+
+```tower
+parse Statement |= 'when_guard' $condition:CoreOperand $body:CoreBlock
+    => run { replace { { var guard: bool = $condition; if guard $body } }; };
+```
+
+`$name` inserts an existing syntax value; `$(expression)` evaluates a Tower
+expression to obtain one. Ordinary helpers called by the run can build compound
+`syntax(Rule, …)` values the same way. A whole-hole quotation just forwards a
+handle. Constructing a new tree requires the compiler snapshot of a grammar
+run. Selected syntax is checked before it is used, including hooks attached to
+an emitted replacement. A `check { … }` after the run inspects its checked
+output, and `report(site, text)` can reject it. Neither hook produces a proof.
+See [the nested rule fixture](../scaffolding/tests/run_rules.tower).
+
 `syntax(Rule)` is a value type indexed by a grammar rule visible at the
 declaration. A local initializer, argument, field initializer or return with
 an expected syntax type can capture the corresponding subtree. An inferred

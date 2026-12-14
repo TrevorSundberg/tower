@@ -4,6 +4,9 @@ import foundation_tags;
 // Checked-tree queries share KSyntaxProperty with op >= CheckedPropertyBase
 // and binding == null, keeping syntax reflection and backend opcodes unchanged.
 var CheckedPropertyBase: u32 = 256;
+// An executed syntax constructor suspends the strict interpreter. Its inputs
+// have been evaluated; only the coordinator may create parser entities.
+var SyntaxBuildOperation: u32 = 512;
 
 enum CheckedProperty: u32 {
     Output = 256,

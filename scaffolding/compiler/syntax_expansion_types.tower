@@ -17,6 +17,7 @@ struct SyntaxExpansionRule {
     captures: SyntaxExpansionCapture*;
     count: usize;
     check_body: void*;
+    run_body: void*;
     alternative: void*;
 }
 
@@ -53,10 +54,17 @@ struct ExpansionCapture {
     remaining: usize;
 }
 
+// Optional correspondence for a computed quotation. Copied nodes came from
+// one hole; generated nodes name a subtemplate in the original grammar.
+// Store IDs, not potentially freed pointers to flattened list wrappers.
+struct SyntaxPiece { id: usize; source: void*; hole: usize; }
+
 struct ExpansionState {
     input: SyntaxExpansionInput*;
     result: SyntaxExpansionResult*;
     borrow_captures: bool;
+    origin_rows: vector(SyntaxPiece)*;
+    origin_hole: usize;
     normal: vector(usize);
     normal_count: usize;
     frames: vector(ExpansionFrame);

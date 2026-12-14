@@ -1,6 +1,7 @@
 import tower;
 import .library.work_budget_types;
 import semantic_context_types;
+import semantic_check_builtins;
 import semantic_lowering_types;
 import compiler_kernel;
 import semantic_context;
@@ -55,7 +56,7 @@ export fn semantic_lowering_kernel(result: SemanticLowering*): void {
     fill(&context.scan, 0, sizeof(stack(void*)));
     vector_init(u8, &program.error);
     context.control_prefix = sem_cat(&context, result.signature ? "va" : "v",
-        sem_cat(&context, sem_decimal(&context, convert(u64, result.ordinal)), "_"));
+        sem_cat(&context, sem_decimal(&context, convert(u64, sem_visible_ordinal(&context, result.ordinal))), "_"));
     if result.signature { sem_aggregate_function(&context, result.subject); }
     else {
         sem_lift_block(&context, result.block);

@@ -1,0 +1,8 @@
+import tower;
+parse NumberBox = '[' $number:Number ']';
+parse Statement |= 'bad_box' $body:CoreBlock => run {
+    var bad = syntax(NumberBox, [$body]);
+    if syntax_info(bad).child_count == 0 { report(body, "Unexpected empty box"); }
+    replace { $body };
+};
+bad_box {}

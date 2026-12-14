@@ -394,11 +394,10 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
     }
 }
 
-fn replacement_prepare_check(state: ReplacementPlanState*, index: usize, alternative: usize): bool {
+fn replacement_prepare_handler(state: ReplacementPlanState*, index: usize, alternative: usize, body: SyntaxNode*): bool {
     var rule = &state.plan.rules[index];
     var source = rule.alternatives[alternative];
     var sequence = replacement_node(state, source);
-    var body = replacement_node(state, sequence.check);
     syntax_replacement_begin(state.plan.host, rule.name, source, body.start, body.end);
     foreach(var entity in &sequence.items) {
         var term = replacement_node(state, entity);
@@ -471,12 +470,14 @@ fn replacement_prepare_all(state: ReplacementPlanState*): bool {
                 }
                 var sequence = replacement_node(state, rule.alternatives[alternative]);
                 if sequence.replacement != null {
-                    ok = replacement_prepare_one(state, index, alternative);
+                    var body = replacement_node(state, sequence.replacement);
+                    ok = body.kind == SyntaxKind.RunTemplate ? replacement_prepare_handler(state, index, alternative, body)
+                        : replacement_prepare_one(state, index, alternative);
                     if !ok {
                         return false;
                     }
                 } else if sequence.check != null {
-                    ok = replacement_prepare_check(state, index, alternative);
+                    ok = replacement_prepare_handler(state, index, alternative, replacement_node(state, sequence.check));
                     if !ok {
                         return false;
                     }

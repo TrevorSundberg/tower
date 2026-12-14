@@ -1,0 +1,8 @@
+import tower;
+parse NumberBox = '[' $number:Number ']';
+fn make_box(number: syntax(Number)): syntax(NumberBox) {
+    return syntax(NumberBox, [$number]);
+}
+var leaf = syntax(Number, 7);
+var outside = make_box(leaf);
+print(syntax_info(outside).child_count);

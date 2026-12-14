@@ -6,7 +6,7 @@ import .library.work_vector_types;
 // Native adapters borrow these exact payloads; there is only one grammar model.
 enum SyntaxKind: u32 {
     Document, Rule, Token, Skip, Alternative, Term, Template, Import,
-    Attribute, AttributeName, AttributeString, AttributeInteger
+    Attribute, AttributeName, AttributeString, AttributeInteger, RunTemplate
 }
 
 struct LexerTable {

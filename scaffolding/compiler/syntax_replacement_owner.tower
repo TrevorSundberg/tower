@@ -327,6 +327,10 @@ export fn syntax_replacement_freeze_result(value: SyntaxReplacementOwner*, error
         rule.captures = rule.count == 0 ? null: &value.captures.data[offset];
         rule.check_body = entry.check_body;
         rule.alternative = entry.alternative;
+        var alt = bits(SyntaxNode*, entity_component_data(entity_component_get(entry.alternative, value.kind)));
+        var action = alt == null ? null : alt.replacement;
+        var body = action == null ? null : bits(SyntaxNode*, entity_component_data(entity_component_get(action, value.kind)));
+        rule.run_body = body != null && body.kind == SyntaxKind.RunTemplate ? action : null;
         for(var j: usize = 0; j < rule.count; ++j) {
             var capture = &entry.captures.data[j];
             var view = &value.captures.data[offset++];

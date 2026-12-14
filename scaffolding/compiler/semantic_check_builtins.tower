@@ -18,6 +18,55 @@ fn sem_check_is_definition(node: void*): bool {
     return data != null && data.is_definition;
 }
 
+fn sem_run_body(body: void*): bool {
+    if body == null { return false; }
+    var parsed = bits(SyntaxNode*, compiler_node_get(body, CompilerSyntax));
+    return parsed != null && parsed.kind == SyntaxKind.RunTemplate;
+}
+
+fn sem_register_run_definition(c: SemanticContext*, fn_entity: void*): void {
+    var data = bits(SyntaxCheckData*, compiler_node_get(fn_entity, CompilerSyntaxCheck));
+    if data == null || !sem_run_body(data.check_body) { return; }
+    c.run_definitions ??= sem_table(c);
+    c.run_outputs ??= sem_table(c);
+    if !sem_ok(c) { return; }
+    var slot = sem_state(c, c.run_definitions, data.alternative);
+    if slot == null { return; }
+    if slot.value != null { sem_fail(c, fn_entity, "Duplicate run function for one grammar alternative"); return; }
+    if !sem_push_checked(c, &c.run_functions, fn_entity) { return; }
+    slot.value = fn_entity;
+}
+
+// Work tickets keep their original ordinal. The spelling of a public local
+// must not count staging functions which are absent from canonical Foundation.
+fn sem_visible_ordinal(c: SemanticContext*, ordinal: usize): usize {
+    var result = ordinal;
+    foreach (var handler in &c.run_functions) {
+        var at = sem_get(handler).index;
+        if at < ordinal && at < c.program.functions.length && c.program.functions.data[at] == handler { result--; }
+    }
+    return result;
+}
+
+fn sem_run_handler(c: SemanticContext*, node: void*): SyntaxCheckEntry* {
+    if c.run_definitions == null { return null; }
+    var data = bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
+    if data == null { return null; }
+    foreach (var &entry in &data.entries) { if sem_run_body(entry.check_body) { return entry; } }
+    return null;
+}
+
+fn sem_run_actual(c: SemanticContext*, node: void*): void* {
+    if c.run_outputs != null {
+        loop {
+            var entry = sem_find(c.run_outputs, null, node);
+            if entry == null { break; }
+            node = entry.value;
+        }
+    }
+    return node;
+}
+
 fn sem_checked_builtin_name(name: u8*): bool {
     return name == "checked_info" || name == "checked_output" || name == "checked_item"
         || name == "checked_parameter" || name == "checked_local" || name == "checked_attribute"
