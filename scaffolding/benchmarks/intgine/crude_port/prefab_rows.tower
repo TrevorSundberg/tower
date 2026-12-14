@@ -4,6 +4,7 @@ import switchable_components;
 import ...library.entity_api;
 import ...library.entity_types;
 import ...library.intgine.components;
+import ...library.intgine.component_schema_types;
 import ...library.intgine.simulation_entities;
 
 // Stored on each independently copyable component kind. The world owns the
@@ -16,6 +17,8 @@ struct PrefabRowLayout {
     first_reference: usize;
     reference_count: usize;
     finish: function(void, u8*, SubtreeCloneMap, i32);
+    lifecycle: function(void, void*, void*, IntgineComponentOperation);
+    context: void*;
 }
 
 fn include_prefab_value(T: type, schema: ComponentKind(PrefabRowLayout), kind: ComponentKind(T),
@@ -31,6 +34,29 @@ fn include_prefab_switchable(T: type, schema: ComponentKind(PrefabRowLayout), ki
     add_sim_component(kind.row.entity, schema, layout);
 }
 
+// The direct world copy and subtree clone share the same publication order.
+fn clone_prefab_row(layout: PrefabRowLayout*, kind: Entity*, original: EntityComponent*, destination: Entity*,
+    enabled: bool, map: SubtreeCloneMap, frame: i32, references: usize*): u8* {
+    var row: u8*;
+    if layout.switchable { row = attach_switchable_row(destination, kind, layout.maximum, layout.enable, enabled); }
+    else { row = try_attach_component_data(destination, kind); }
+    if row == null { return null; }
+    copy(row, entity_component_data(original), layout.size);
+    for (var field: usize = 0; field < layout.reference_count; ++field) {
+        var address = row + references[layout.first_reference + field];
+        remap_object_field(address, map.destination_by_source, map.slots);
+    }
+    if layout.switchable {
+        *bits(bool*, row + layout.enable.offset) = enabled && !kind.enabled_prefix;
+        if kind.enabled_prefix { publish_ordered_row(row, enabled); }
+    }
+    if layout.finish != null { layout.finish(row, map, frame); }
+    if layout.lifecycle != null {
+        layout.lifecycle(bits(void*, row), layout.context, IntgineComponentOperation.Awake);
+    }
+    return row;
+}
+
 fn clone_registered_prefab_rows(S: type, schema: ComponentKind(PrefabRowLayout), source: Entity*, destination: Entity*,
     enabled: bool, map: SubtreeCloneMap, frame: i32, references: usize*, sim: S*,
     awake: function(void, S*, Entity*, u8*)): void {
@@ -41,20 +67,8 @@ fn clone_registered_prefab_rows(S: type, schema: ComponentKind(PrefabRowLayout),
         var original = entity_component_get(source, kind);
         if original == null { continue; }
         var layout = bits(PrefabRowLayout*, entity_component_data(registration));
-        var row: u8*;
-        if layout.switchable { row = attach_switchable_row(destination, kind, layout.maximum, layout.enable, enabled); }
-        else { row = try_attach_component_data(destination, kind); }
+        var row = clone_prefab_row(layout, kind, original, destination, enabled, map, frame, references);
         if row == null { trap("cannot attach prefab component", 1); }
-        copy(row, entity_component_data(original), layout.size);
-        for (var field: usize = 0; field < layout.reference_count; ++field) {
-            var address = row + references[layout.first_reference + field];
-            remap_object_field(address, map.destination_by_source, map.slots);
-        }
-        if layout.switchable {
-            *bits(bool*, row + layout.enable.offset) = enabled && !kind.enabled_prefix;
-            if kind.enabled_prefix { publish_ordered_row(row, enabled); }
-        }
-        if layout.finish != null { layout.finish(row, map, frame); }
         if awake != null { awake(sim, kind, row); }
     }
 }

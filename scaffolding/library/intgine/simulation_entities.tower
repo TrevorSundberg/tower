@@ -208,7 +208,8 @@ fn crude_entity_store_unlink(value: CrudeEntityStore*, child: i32): void {
 }
 
 // A world's coordinator can remove owned components while the leaf's identity
-// and parent still resolve. The callback must leave the hierarchy unchanged.
+// and parent still resolve. It may detach that leaf after capturing its pose.
+// No other structural changes are allowed during the callback.
 fn crude_entity_store_destroy_with(C: type, value: CrudeEntityStore*, handle: CrudeEntityHandle,
     context: C*, retire: function(void, C*, CrudeEntityHandle)): void {
     if !crude_entity_store_is_valid(value, handle) { trap("stale entity handle", 1); }
@@ -221,7 +222,7 @@ fn crude_entity_store_destroy_with(C: type, value: CrudeEntityStore*, handle: Cr
             // Unlinking this leaf exposes its next sibling on the parent.
             var parent = value.parents[slot];
             if retire != null { retire(context, {index: slot, generation: value.generations[slot]}); }
-            crude_entity_store_unlink(value, convert(i32, slot));
+            if value.parents[slot] >= 0 { crude_entity_store_unlink(value, convert(i32, slot)); }
             value.alive[slot] = false;
             value.enabled[slot] = false;
             value.default_enabled[slot] = false;

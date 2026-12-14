@@ -1,6 +1,26 @@
 import tower;
-import ..library.entity_api;
-import ..library.entity_types;
+import .bytes;
+import .bytes_types;
+import .entity_api;
+import .entity_types;
+import .vector;
+import .work_pool;
+import authored_json;
+import authored_visit;
+import authored_values;
+import component_array_compat;
+import component_schema_types;
+import component_schema_compat;
+import components;
+import entity_json_surface;
+import entity_nodes;
+import entity_store_compat;
+import simulation_compat;
+import simulation_entities as storage;
+import ..benchmarks.intgine.crude_port.prefab_rows as prefabs;
+import ..benchmarks.intgine.crude_port.simulation_workers as jobs;
+import ..benchmarks.intgine.crude_port.switchable_components;
+import ..benchmarks.intgine.crude_port.transform_store;
 import ..library.entities;
 
 // ECS-native equivalent of Intgine.Core.WorldOperations. A world owns the
@@ -68,6 +88,244 @@ fn intgine_world_clone_ecs_entity(source: Entity*, destination: Entity*, hooks: 
             }
         }
         if hooks.awake != null { hooks.awake(hooks.context, entity_component_data(cloned_component)); }
+    }
+    return true;
+}
+
+// The caller declares the schema in component order. Each entry borrows an
+// initialized ECS kind and a visitor for the payload at the start of its row.
+struct IntgineWorldField {
+    name: u8*;
+    kind: Entity*;
+    visit: function(void, AuthoredField, u8*);
+}
+
+fn intgine_field_name_valid(name: u8*): bool {
+    if name == null || name[0] == 0 { return false; }
+    for (var i: usize = 0; name[i] != 0; ++i) {
+        var c = name[i];
+        if c < 32 || c >= 127 || c == 34 || c == 92 { return false; }
+    }
+    return true;
+}
+
+fn intgine_world_field(T: type, rows: IntgineSimulationRows*, name: u8*, array: IntgineComponentArray(T)*,
+    visit: function(void, AuthoredField, u8*)): IntgineWorldField {
+    if rows == null || array == null || !array.initialized || array.kind.store != rows.nodes.identity.entity.store ||
+        array.kind.store.views != 0 || visit == null || !intgine_field_name_valid(name) { return default; }
+    var enable: EntityEnableLayout = {offset: offsetof(IntgineComponentRow(T), enabled), maximum_enabled: array.enabled_capacity};
+    if find_sim_component(array.kind, rows.enable_schema) != null { return default; }
+    var sample: T = default;
+    var offsets: vector(usize) = default;
+    defer vector_dispose(&offsets);
+    var cursor: AssetInspector = {base: bits(u8*, &sample), references: &offsets, ..default};
+    var valid = true;
+    visit({valid: &valid, inspector: &cursor, ..default}, bits(u8*, &sample));
+    if !valid || try_add_sim_component(array.kind, rows.enable_schema, enable) == null { return default; }
+    if !intgine_register_layout(rows, array.kind, {size: sizeof(T), switchable: true, maximum: array.capacity,
+        enable: enable, lifecycle: array.lifecycle.callback, context: array.lifecycle.context, ..default},
+        offsets.data, offsets.length) {
+        entity_component_remove_result(array.kind, rows.enable_schema.entity);
+        return default;
+    }
+    return {name: name, kind: array.kind, visit: visit};
+}
+
+// Use one typed schema per ECS kind. The caller owns the
+// component array and the callback context for the lifetime of this world.
+fn intgine_world_register(T: type, Schema: type, rows: IntgineSimulationRows*, name: u8*, array: IntgineComponentArray(T)*,
+    schema: Schema, visit: function(void, AuthoredField, u8*)): IntgineWorldField {
+    if rows == null || !intgine_component_schema_valid(schema.capacity, schema.enabled_capacity) ||
+        rows.nodes.identity.entity.store.views != 0 ||
+        !intgine_component_array_init(array, rows.nodes.identity.entity.store,
+            schema.capacity, schema.enabled_capacity, schema.lifecycle) {
+        return default;
+    }
+    var result = intgine_world_field(rows, name, array, visit);
+    if result.kind == null { intgine_component_array_dispose(array); }
+    return result;
+}
+
+fn visit_world_transform(field: AuthoredField, bytes: u8*): void {
+    authored_pose(field, bits(CrudeTransform*, bytes));
+}
+
+fn intgine_world_transform(rows: IntgineSimulationRows*): IntgineWorldField {
+    if rows == null || rows.history.capacity == 0 { return default; }
+    return {name: "Transform", kind: rows.transforms.rows.kind.entity, visit: visit_world_transform};
+}
+
+// Each job borrows a distinct range of the enabled prefix. The pool joins
+// every admitted job before the ECS view and the query descriptors expire.
+// The worker receives an EntityQuery* in its payload and may edit only the
+// values in that range. Structural edits belong to the coordinator after join.
+fn intgine_world_update_enabled(W: type, T: type, sim: IntgineSimulation(W)*, workers: jobs.SimulationWorkers(W)*,
+    array: IntgineComponentArray(T)*, update: function(void, W*, IntgineSimulation(W)*, usize, void*)): bool {
+    if sim == null || sim.rows == null || workers == null || workers.lanes == 0 || workers.pool.running != 0 ||
+        array == null || !array.initialized || update == null || array.kind.store != sim.ecs_world ||
+        find_sim_component(array.kind, sim.rows.enable_schema) == null { return false; }
+    var count = intgine_component_array_enabled_count(array);
+    if count == 0 { return true; }
+    var lanes = workers.lanes < count ? workers.lanes : count;
+    if lanes > WorkPoolMaximumCapacity { return false; }
+    var view = entity_view_open(array.kind);
+    if view == null { return false; }
+    defer entity_view_close(view);
+    var queries: EntityQuery[WorkPoolMaximumCapacity];
+    var items: IntgineSimulationWorkItem(W)[WorkPoolMaximumCapacity];
+    var first: usize = 0;
+    for (var lane: usize = 0; lane < lanes; ++lane) {
+        var length = count / lanes;
+        if lane < count % lanes { ++length; }
+        if !entity_view_query(view, array.kind, first, length, &queries[lane]) { return false; }
+        items[lane] = {payload: bits(void*, &queries[lane]), update: update, ..default};
+        first += length;
+    }
+    return intgine_simulation_run_workers(sim, workers, &items[0], lanes);
+}
+
+fn intgine_world_fields_valid(rows: IntgineSimulationRows*, owner: Entity*, fields: IntgineWorldField*, count: usize): bool {
+    if owner == null || owner.stage != null || owner.store.views != 0 ||
+        (fields == null && count != 0) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        var field = &fields[i];
+        if field.kind == null || field.kind.store != owner.store || !field.kind.registered ||
+            field.kind.stage != null || !field.kind.enabled_prefix || field.visit == null ||
+            !intgine_field_name_valid(field.name) || find_sim_component(field.kind, rows.schema) == null { return false; }
+        var length = asset_text_length(field.name);
+        for (var j: usize = 0; j < i; ++j) {
+            if field.kind == fields[j].kind ||
+                bytes_compare(field.name, length, fields[j].name, asset_text_length(fields[j].name)) == 0 { return false; }
+        }
+    }
+    return true;
+}
+
+fn intgine_world_clear_entity(W: type, sim: IntgineSimulation(W)*, id: SimulationEntityId,
+    fields: IntgineWorldField*, count: usize): bool {
+    if sim == null || sim.rows == null || !intgine_entity_validate_id(&sim.entities, id) { return false; }
+    var owner = simulation_node(&sim.rows.nodes, id);
+    if !intgine_world_fields_valid(sim.rows, owner, fields, count) { return false; }
+    sim.entities.flags[id.index] = 0;
+    for (var i: usize = 0; i < count; ++i) {
+        var kind = fields[i].kind;
+        if !intgine_remove_row(owner, kind, sim_component(kind, sim.rows.schema)) { return false; }
+    }
+    return true;
+}
+
+// Copy into an existing identity. The destination keeps its enabled state
+// and parent. An absent map preserves every object reference.
+fn intgine_world_clone_entity(W: type, sim: IntgineSimulation(W)*, source: SimulationEntityId,
+    destination: SimulationEntityId, fields: IntgineWorldField*, count: usize, remap: i32*, slots: usize): bool {
+    if sim == null || sim.rows == null || source.index == destination.index ||
+        !intgine_entity_validate_id(&sim.entities, source) || (remap == null && slots != 0) { return false; }
+    var from = simulation_node(&sim.rows.nodes, source);
+    if from == null || from.stage != null || !intgine_world_clear_entity(sim, destination, fields, count) { return false; }
+    var to = simulation_node(&sim.rows.nodes, destination);
+    sim.entities.flags[destination.index] = sim.entities.flags[source.index];
+    var map: storage.SubtreeCloneMap = {destination_by_source: remap, slots: slots, ..default};
+    for (var i: usize = 0; i < count; ++i) {
+        var kind = fields[i].kind;
+        var cell = entity_component_get(from, kind);
+        if cell == null { continue; }
+        var layout = sim_component(kind, sim.rows.schema);
+        if prefabs.clone_prefab_row(layout, kind, cell, to, sim.entities.enabled[destination.index], map,
+            sim.current_frame, sim.rows.references.data) == null { return false; }
+    }
+    return true;
+}
+
+fn intgine_world_save_entity(W: type, sim: IntgineSimulation(W)*, id: SimulationEntityId,
+    fields: IntgineWorldField*, count: usize, output: ByteBuffer*): bool {
+    if sim == null || sim.rows == null || output == null ||
+        !intgine_entity_validate_id(&sim.entities, id) { return false; }
+    var owner = simulation_node(&sim.rows.nodes, id);
+    if !intgine_world_fields_valid(sim.rows, owner, fields, count) { return false; }
+    var buffer: ByteBuffer = default;
+    defer bytes_dispose(&buffer);
+    var valid = true;
+    var f: AuthoredField = {valid: &valid, output: &buffer, ..default};
+    if !authored_object(f) { return false; }
+    asset_append(authored_member(f, "components"), "[");
+    var first = true;
+    for (var i: usize = 0; i < count && valid; ++i) {
+        var field = &fields[i];
+        var cell = entity_component_get(owner, field.kind);
+        if cell == null { continue; }
+        if !first { asset_append(f, ","); }
+        first = false;
+        asset_append(f, "{\"type\":\"");
+        asset_append(f, field.name);
+        asset_append(f, "\",\"value\":");
+        field.visit(f, cell.data);
+        asset_append(f, "}");
+    }
+    asset_append(f, "]");
+    var flags = sim.entities.flags[id.index];
+    if flags != 0 { authored_byte(authored_member(f, "flags"), &flags); }
+    var enabled = sim.entities.enabled[id.index];
+    if !enabled { authored_bool(authored_member(f, "enabled"), &enabled); }
+    authored_end(f);
+    if !valid { return false; }
+    bytes_dispose(output);
+    *output = buffer;
+    buffer = default;
+    return true;
+}
+
+fn intgine_world_load_field(rows: IntgineSimulationRows*, field: IntgineWorldField*, owner: Entity*, input: AuthoredField,
+    enabled: bool, awake: bool): bool {
+    var layout = sim_component(field.kind, rows.schema);
+    if entity_component_get(owner, field.kind) != null || entity_query_count(field.kind) >= layout.maximum ||
+        (enabled && entity_query_enabled_count(field.kind) >= layout.enable.maximum_enabled) { return false; }
+    var cell = entity_component_add(owner, field.kind);
+    if cell == null { return false; }
+    fill(cell.data, 0, field.kind.layout.data_size);
+    if layout.lifecycle != null {
+        layout.lifecycle(bits(void*, cell.data), layout.context, IntgineComponentOperation.SetDefaults);
+    }
+    if enabled && !entity_set_component_enabled(cell, true) { return false; }
+    // AddComponentForLoad sets defaults before publishing enabled membership.
+    // WorldReflection then sets them again immediately before reading fields.
+    if layout.lifecycle != null {
+        layout.lifecycle(bits(void*, cell.data), layout.context, IntgineComponentOperation.SetDefaults);
+    }
+    field.visit(input, cell.data);
+    if !*input.valid { return false; }
+    if awake && layout.lifecycle != null {
+        layout.lifecycle(bits(void*, cell.data), layout.context, IntgineComponentOperation.Awake);
+    }
+    return true;
+}
+
+// Load into a bound, live identity. Clear only its declared columns. Other
+// columns, the owner, its generation and the parent links survive the edit.
+fn intgine_world_load_entity(W: type, sim: IntgineSimulation(W)*, id: SimulationEntityId,
+    fields: IntgineWorldField*, count: usize, bytes: u8*, length: usize, awake: bool): bool {
+    if sim == null || sim.rows == null || !intgine_entity_validate_id(&sim.entities, id) { return false; }
+    var owner = simulation_node(&sim.rows.nodes, id);
+    var json: AuthoredJson = default;
+    defer vector_dispose(&json.tokens);
+    if !entity_json_open(bytes, length, &json) { return false; }
+    var list = json_field(&json, 0, "components");
+    if json_kind(&json, list) != 91 { return false; }
+    var valid = true;
+    var root: AuthoredField = {valid: &valid, json: &json, ..default};
+    var enabled = true;
+    var flags: u8 = 0;
+    authored_bool(authored_member(root, "enabled"), &enabled);
+    authored_byte(authored_member(root, "flags"), &flags);
+    if !valid || flags >= 64 || !intgine_world_clear_entity(sim, id, fields, count) { return false; }
+    sim.entities.flags[id.index] = flags;
+    if !intgine_simulation_set_enabled(sim, id, enabled) { return false; }
+    for (var item = list+1; item < json.tokens.data[list].next; item = json.tokens.data[item].next) {
+        var name = json_field(&json, item, "type");
+        var i: usize = 0;
+        while i < count && !json_named(&json, name, fields[i].name) { ++i; }
+        if i == count { return false; }
+        var input: AuthoredField = {valid: &valid, json: &json, index: json_field(&json, item, "value"), ..default};
+        if !intgine_world_load_field(sim.rows, &fields[i], owner, input, sim.entities.enabled[id.index], awake) { return false; }
     }
     return true;
 }

@@ -224093,3 +224093,38 @@ and simulation examples returned 1 as their success output. These checks
 cover explicit schemas, with fixed arrays excluded from reference
 discovery. Generic whole-world loading, managed tick comparisons and
 performance measurements remain separate work.
+
+### Intgine world loading, component lifetime and worker ranges
+
+The standalone reference at `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+uses WorldReflection to enumerate component arrays. The Tower generic
+world now declares these in order using `IntgineWorldField` in
+`world_operations_compat`. Each registered array uses the existing ECS
+kind for serialization, membership, prefab remapping and lifecycle calls.
+The simulation borrows the array and callback context. All owners must be
+cleared or retired before releasing their arrays. Use the underlying
+ECS operations only for entities without a simulation identity.
+
+The reference applies defaults both during insertion and after publishing
+enabled membership. A disabled row can still receive Awake after its
+fields load. Direct clone clears the declared destination rows and
+copies flags while keeping its identity and enabled state. Subtree clone
+and direct clone share remapping and initialization. Retirement captures
+the world pose before detaching the leaf and clearing flags for Destroy.
+These are ordinary world operations. Loading JSON does not repair time.
+
+The first registration signature tried to use runtime sizes in a computed
+type. Passing the schema as a generic type instead lets the caller declare
+`IntgineComponentSchema(Settings, 4, 3)` and supply the limits at setup.
+The registration validates the supplied limits at runtime. It cannot infer
+those limits from the numeric arguments alone.
+
+The Linux x64 example used a native threaded pool. Two jobs borrowed
+disjoint ECS ranges of two and one enabled rows while a disabled row
+retained its original value. It checked both clone paths, default and
+deferred initialization, row replacement, transform round-trip, clear,
+destruction and stale handles. The deterministic bootstrap entry printed
+1. The standalone project built both executables and a 24-member archive.
+The eight-job `check-intgine` build executed 126 Tower fixtures through
+`--run-built`. This does not cover every gameplay registration, managed
+tick equivalence, or comparative performance.

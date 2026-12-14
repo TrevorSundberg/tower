@@ -1,0 +1,152 @@
+import tower;
+import ...library.intgine.simulation_compat;
+import ...library.intgine.world_operations_compat;
+import ...library.intgine.component_array_compat;
+import ...library.intgine.component_schema_types;
+import ...library.intgine.component_schema_compat;
+import ...library.intgine.entity_store_compat;
+import ...library.intgine.entity_nodes;
+import ...library.intgine.authored_visit;
+import ...library.intgine.serializer_compat;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.entity_api;
+import ...library.entity_types;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_linux;
+import ...host.work_dispatch;
+import simulation_workers;
+import transform_store;
+
+struct Settings { speed: i32; owner: ObjectReference; spare: i16; }
+struct World {
+    settings: IntgineComponentArray(Settings);
+    defaults: i32; awakes: i32; destroys: i32; last_speed: i32; last_owner: i16;
+}
+
+export fn tower_entity_finalize(lifecycle: usize, cell: EntityComponent*, data: u8*): void {
+    trap("unexpected ECS finalizer", 1);
+}
+
+fn visit_settings(f: AuthoredField, bytes: u8*): void {
+    var value = bits(Settings*, bytes);
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_int(authored_member(f, "Speed"), &value.speed);
+    serializer_reference(authored_member(f, "Owner"), &value.owner);
+    authored_short(authored_member(f, "Spare"), &value.spare);
+}
+
+fn setup(data: void*, context: void*, op: IntgineComponentOperation): void {
+    var value = bits(Settings*, data);
+    var world = bits(World*, context);
+    if op == IntgineComponentOperation.SetDefaults {
+        ++world.defaults;
+        value.owner = object_reference_invalid();
+        value.speed = 4;
+    } else if op == IntgineComponentOperation.Awake {
+        ++world.awakes;
+        world.last_speed = value.speed;
+        world.last_owner = value.owner.entity_index;
+    } else { ++world.destroys; }
+}
+
+fn dispatch(raw: void*): void {
+    var job = bits(IntgineSimulationWorkItem(World)*, raw);
+    job.update(job.world, job.simulation, job.index, job.payload);
+}
+
+fn update_settings(world: World*, sim: IntgineSimulation(World)*, index: usize, payload: void*): void {
+    var query = bits(EntityQuery*, payload);
+    if sim.ecs_world.views == 0 || query.length != 2 - index { trap("invalid borrowed range", 1); }
+    for (var i: usize = 0; i < query.length; ++i) {
+        var value = bits(Settings*, query.data[i].data);
+        value.speed += 1 + convert(i32, index);
+    }
+}
+
+var sim: IntgineSimulation(World) = default;
+var store = entity_store_create();
+var array = &sim.world.settings;
+if !intgine_simulation_initialize(&sim, 16) || !intgine_simulation_attach_ecs(&sim, store) ||
+    !intgine_simulation_enable_transforms(&sim) {
+    trap("cannot open reflected ECS world", 1);
+}
+var schema: IntgineComponentSchema(Settings, 4, 3) = {capacity: 4, enabled_capacity: 3,
+    lifecycle: {callback: setup, context: bits(void*, &sim.world)}};
+var fields: IntgineWorldField[2] = {intgine_world_transform(sim.rows),
+    intgine_world_register(sim.rows, "Settings", array, schema, visit_settings)};
+var src = intgine_entity_ensure_authored(&sim.entities, 9);
+var dst = intgine_entity_ensure_authored(&sim.entities, 11);
+var a = intgine_simulation_bind_entity(&sim, src);
+var b = intgine_simulation_bind_entity(&sim, dst);
+var input = "{\"components\":[{\"type\":\"Settings\",\"value\":{\"Speed\":8}},{\"type\":\"Transform\",\"value\":{\"Rotation\":{\"m_rawValue\":-31}}}],\"flags\":3,\"enabled\":false}";
+if !intgine_world_load_entity(&sim, src, &fields[0], countof(fields), input, asset_text_length(input), true) ||
+    sim.world.awakes != 1 || sim.world.last_speed != 8 || intgine_component_array_get_required(array, a).owner.entity_index != -1 ||
+    intgine_component_array_is_enabled(array, a) || crude_transform_store_enabled(&sim.rows.transforms, src) {
+    trap("defaults and disabled component initialization", 1);
+}
+var encoded: ByteBuffer = default;
+defer bytes_dispose(&encoded);
+if !intgine_world_save_entity(&sim, src, &fields[0], countof(fields), &encoded) ||
+    !intgine_world_load_entity(&sim, dst, &fields[0], countof(fields), encoded.data, encoded.length, false) ||
+    sim.world.awakes != 1 || intgine_entity_get_flags(&sim.entities, 11) != 3 ||
+    intgine_component_array_get_required(array, b).speed != 8 ||
+    intgine_component_array_count(array) != 2 || intgine_component_array_enabled_count(array) != 0 ||
+    crude_transform_store_get_local(&sim.rows.transforms, dst).rotation.raw != -31 {
+    trap("disabled entity serialization and deferred awake", 1);
+}
+intgine_component_array_get_required(array, b).spare = 71;
+var patch = "{\"components\":[{\"type\":\"Settings\",\"value\":{}}]}";
+if !intgine_world_load_entity(&sim, dst, &fields[0], countof(fields), patch, asset_text_length(patch), true) ||
+    sim.world.awakes != 2 || sim.world.last_speed != 4 || sim.world.destroys != 1 ||
+    intgine_component_array_get_required(array, b).spare != 0 || simulation_node(&sim.rows.nodes, dst) != b ||
+    !intgine_component_array_is_enabled(array, b) || crude_transform_store_has(&sim.rows.transforms, dst) ||
+    !intgine_simulation_set_enabled(&sim, dst, false) || intgine_component_array_enabled_count(array) != 0 ||
+    !intgine_simulation_set_enabled(&sim, src, true) || !intgine_component_array_is_enabled(array, a) ||
+    !crude_transform_store_enabled(&sim.rows.transforms, src) { trap("world replacement and enable membership", 1); }
+intgine_component_array_get_required(array, a).owner = object_reference_from_index(9);
+if !intgine_simulation_set_enabled(&sim, src, false) { trap("disable prefab", 1); }
+var clone = intgine_simulation_clone(&sim, src, default);
+if sim.world.defaults != 6 || sim.world.awakes != 3 || sim.world.last_speed != 8 ||
+    convert(i32, sim.world.last_owner) != convert(i32, clone.index) ||
+    intgine_component_array_get_required(array, a).owner.entity_index != 9 ||
+    !intgine_simulation_destroy_immediate(&sim, clone) || sim.world.destroys != 2 {
+    trap("prefab lifecycle and reference remap", 1);
+}
+var remap: i32[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, 11};
+if !intgine_simulation_set_enabled(&sim, src, true) ||
+    intgine_world_clone_entity(&sim, src, src, &fields[0], countof(fields), null, 0) ||
+    !intgine_world_clone_entity(&sim, src, dst, &fields[0], countof(fields), &remap[0], countof(remap)) ||
+    sim.world.destroys != 3 || sim.world.awakes != 4 || sim.world.defaults != 6 || sim.world.last_owner != 11 ||
+    intgine_component_array_is_enabled(array, b) || intgine_entity_get_flags(&sim.entities, 11) != 3 ||
+    simulation_node(&sim.rows.nodes, dst) != b || crude_transform_store_get_local(&sim.rows.transforms, dst).rotation.raw != -31 {
+    trap("clone onto an existing disabled owner", 1);
+}
+var left = intgine_simulation_clone(&sim, src, default);
+var right = intgine_simulation_clone(&sim, src, default);
+var pool: SimulationWorkers(World) = default;
+if !simulation_workers_open(World, &pool, 2, dispatch) || !pool.pool.threaded ||
+    !intgine_world_update_enabled(&sim, &pool, array, update_settings) {
+    trap("cannot run reflected world on two lanes", 1);
+}
+simulation_workers_close(World, &pool);
+if store.views != 0 || intgine_component_array_enabled_count(array) != 3 ||
+    intgine_component_array_get_required(array, a).speed != 9 ||
+    intgine_component_array_get_required(array, simulation_node(&sim.rows.nodes, left)).speed != 9 ||
+    intgine_component_array_get_required(array, simulation_node(&sim.rows.nodes, right)).speed != 10 ||
+    intgine_component_array_get_required(array, b).speed != 8 ||
+    !intgine_simulation_destroy_immediate(&sim, left) || !intgine_simulation_destroy_immediate(&sim, right) {
+    trap("enabled row partition or join", 1);
+}
+if !intgine_world_clear_entity(&sim, dst, &fields[0], countof(fields)) || sim.world.destroys != 6 ||
+    intgine_entity_get_flags(&sim.entities, 11) != 0 || intgine_component_array_has(array, b) ||
+    !intgine_simulation_destroy_immediate(&sim, src) || sim.world.destroys != 7 ||
+    intgine_world_load_entity(&sim, src, &fields[0], countof(fields), input, asset_text_length(input), true) {
+    trap("world clear and stale identity", 1);
+}
+intgine_component_array_dispose(array);
+intgine_simulation_dispose(&sim);
+if !entity_store_dispose(store) { trap("leaked reflected world", 1); }
+print(1);

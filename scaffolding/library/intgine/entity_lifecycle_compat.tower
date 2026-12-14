@@ -269,6 +269,8 @@ struct IntgineRetirement {
     entities: SimulationLifecycleStore*;
     poses: transforms.CrudeTransformStore*;
     nodes: SimulationNodes*;
+    release_components: function(void, void*, SimulationLifecycleId);
+    context: void*;
     frame: i32;
 }
 
@@ -276,6 +278,12 @@ fn intgine_retire_owner(context: IntgineRetirement*, id: SimulationLifecycleId):
     if context.poses != null {
         intgine_entity_lifecycle_record_destroyed(context.history, context.entities, context.poses, id, context.frame);
         if context.nodes == null { transforms.crude_transform_store_remove(context.poses, id); }
+    }
+    if context.release_components != null {
+        // Preserve the old parent for pose history, then detach before Destroy.
+        crude.crude_entity_store_unlink(context.entities, convert(i32, id.index));
+        context.entities.flags[id.index] = 0;
+        context.release_components(context.context, id);
     }
     if context.nodes != null { retire_simulation_node(context.nodes, id); }
 }

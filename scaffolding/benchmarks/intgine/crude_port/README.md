@@ -23,7 +23,7 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | `library.intgine.immutable_asset_compat` | Typed `ImmutableArray<T>`, `ImmutableAsset<T>` and explicit lease records with checked root/array reads over the standalone asset store. Array descriptors retain packed signed offsets and lengths. |
 | `library.intgine.simulation_compat` | Generic simulation updates, threaded ECS jobs, prefab cloning, pose history, deferred retirement and event emission. Initialization is idempotent. A second start fails. |
 | `library.intgine.transform_compat` | Managed `Transform` local/world reads and writes, parent changes that preserve world pose, enabled-prefix packing, generation-checked membership and removal over the ECS-bound transform rows. |
-| `library.intgine.world_operations_compat` | ECS-native clear, enable/disable, and component-wise clone operations with explicit reference-remap and Awake hooks, replacing the managed reflection loop at the world boundary. |
+| `library.intgine.world_operations_compat` | Load, save, clear and clone the declared component arrays of a bound identity. Update enabled rows in disjoint worker ranges. |
 | `library.intgine.layout_compat` | Packed unmanaged-layout primitive checks and non-mutating contiguous-field validation for the standalone `LayoutEnforcer` and `TypeUtility` contracts. |
 | `library.intgine.runtime_compat` | Pure runtime and recovery entry names for the standalone `IIntgineRuntime` lifecycle, typed input and progress records, and opaque-owner join/dispose helpers. Unity synchronization is outside this library. |
 | `library.intgine.runtime_bridge_compat` | Packed Tower records matching the standalone `IntgineRuntime.Bridge.cs` entity, global, transform and presentation state, with conversion helpers over the ECS presentation records. |
@@ -79,6 +79,38 @@ poses and flushes pending destruction in child-first order. Use
 `intgine_simulation_set_enabled` and `intgine_simulation_destroy_immediate`
 for structural changes to bound owners. The lower-level identity store alone
 cannot release ECS rows.
+
+### Loading a generic world
+
+`world_reflection_compat_check.tower` registers a settings array and the
+simulation's transform column. Keep an ordered `IntgineWorldField` array
+for the world. Use `intgine_world_transform` for the built-in transform
+and `intgine_world_field` for an existing `IntgineComponentArray(T)`.
+Register each kind once. Keep the kind, its name and its lifecycle context
+alive until all its rows have been cleared or retired. The visitor receives
+the address of a `T` payload and walks the same members on load, save and
+object reference discovery. Use value types with no owned pointers.
+
+`intgine_world_load_entity` accepts borrowed UTF-8 for a live bound identity.
+It clears the declared rows, applies flags and enabled state, then reads
+the input components in order. Defaults run at insertion and again before
+reading fields. Pass `false` for `awake` to defer callbacks to the caller.
+`intgine_world_save_entity` replaces an owned or empty byte buffer on
+success and emits present components in schema order. A failed load or
+copy can leave earlier components applied.
+
+`intgine_world_clone_entity` copies the declared rows onto another bound
+identity. Supply a source-to-destination slot map or null with zero slots.
+The destination keeps its hierarchy, generation and enabled state. For a
+new prefab subtree use `intgine_simulation_clone`. Both paths remap object
+references before invoking `Awake`. Clear registered rows and flags with
+`intgine_world_clear_entity` before reusing an owner.
+
+`intgine_world_update_enabled` lends one contiguous `EntityQuery` to each
+job. The caller supplies a simulation worker pool. Workers may write their
+own payloads. Change membership and publish events on the coordinator
+after the call joins. The example splits three enabled rows across two
+jobs and leaves a fourth row disabled.
 
 ## Compile the standalone library and driver
 

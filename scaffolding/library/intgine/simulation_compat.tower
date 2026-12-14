@@ -8,9 +8,12 @@ import entity_store_compat;
 import entity_identity as identity;
 import entity_nodes;
 import components;
+import component_schema_types;
 import authored_visit;
 import prefab_components;
 import .vector;
+import .work_budget_types;
+import .entity_types;
 import entity_lifecycle_compat;
 import simulation_entities as storage;
 import ..benchmarks.intgine.crude_port.simulation as tick;
@@ -181,26 +184,36 @@ fn intgine_simulation_set_enabled(W: type, value: IntgineSimulation(W)*, id: Sim
 
 // Copy offsets during registration. Clone callbacks borrow only the current
 // subtree map, so neither the caller's offsets nor map pointers escape.
-fn intgine_simulation_register_value(T: type, rows: IntgineSimulationRows*, kind: ComponentKind(T),
-    offsets: usize*, count: usize, finish: function(void, u8*, storage.SubtreeCloneMap, i32)): bool {
-    if rows == null || rows.schema.entity == null || kind.entity == null ||
-        kind.entity.store != rows.schema.entity.store || !kind.entity.registered ||
-        kind.entity.enabled_prefix || kind.entity.layout.lifecycle != 0 || kind.entity.layout.data_size != sizeof(T) ||
-        find_sim_component(kind.entity, rows.schema) != null || (count != 0 && offsets == null) ||
-        count > sizeof(T) / sizeof(i16) { return false; }
+fn intgine_register_layout(rows: IntgineSimulationRows*, kind: Entity*, layout: prefabs.PrefabRowLayout,
+    offsets: usize*, count: usize): bool {
+    if rows == null || rows.schema.entity == null || kind == null || kind.stage != null ||
+        kind.store != rows.schema.entity.store || !kind.registered || kind.layout.lifecycle != 0 ||
+        kind.enabled_prefix != layout.switchable || layout.size > kind.layout.data_size ||
+        find_sim_component(kind, rows.schema) != null || (count != 0 && offsets == null) ||
+        count > layout.size / sizeof(i16) { return false; }
+    if layout.switchable && (layout.enable.offset < layout.size || layout.enable.offset >= kind.layout.data_size ||
+        layout.enable.offset != bits(EntityEnabledLayout*, kind.layout).flag_offset) { return false; }
     var first = rows.references.length;
     for (var i: usize = 0; i < count; ++i) {
-        if offsets[i] > sizeof(T) - sizeof(i16) || offsets[i] % sizeof(i16) != 0 { return false; }
+        if offsets[i] > layout.size - sizeof(i16) || offsets[i] % sizeof(i16) != 0 { return false; }
         for (var previous: usize = 0; previous < i; ++previous) {
             if offsets[i] == offsets[previous] { return false; }
         }
     }
     if count > ~convert(usize, 0) - first || !vector_reserve(&rows.references, first + count) { return false; }
     for (var i: usize = 0; i < count; ++i) { rows.references.data[first + i] = offsets[i]; }
-    if try_add_sim_component(kind.entity, rows.schema, {size: sizeof(T), first_reference: first,
-        reference_count: count, finish: finish, ..default}) == null { return false; }
+    layout.first_reference = first;
+    layout.reference_count = count;
+    if try_add_sim_component(kind, rows.schema, layout) == null { return false; }
     rows.references.length = first + count;
     return true;
+}
+
+fn intgine_simulation_register_value(T: type, rows: IntgineSimulationRows*, kind: ComponentKind(T),
+    offsets: usize*, count: usize, finish: function(void, u8*, storage.SubtreeCloneMap, i32)): bool {
+    if kind.entity == null || !kind.entity.registered || kind.entity.enabled_prefix ||
+        kind.entity.layout.data_size != sizeof(T) { return false; }
+    return intgine_register_layout(rows, kind.entity, {size: sizeof(T), finish: finish, ..default}, offsets, count);
 }
 
 // Traverse a zero value once while configuring a world. The same visitor
@@ -261,10 +274,39 @@ fn intgine_simulation_clone(W: type, value: IntgineSimulation(W)*, source: Simul
     return storage.clone_prefab(&value.entities, source, creator, value.current_frame, &prefab, intgine_copy_prefab);
 }
 
+fn intgine_remove_row(node: Entity*, kind: Entity*, layout: prefabs.PrefabRowLayout*): bool {
+    var cell = entity_component_get(node, kind);
+    if cell == null { return true; }
+    if layout.lifecycle != null {
+        layout.lifecycle(bits(void*, cell.data), layout.context, IntgineComponentOperation.Destroy);
+    }
+    return entity_component_remove_result(node, kind) == WorkBudgetError.None;
+}
+
+fn intgine_destroy_rows(context: void*, id: SimulationEntityId): void {
+    var rows = bits(IntgineSimulationRows*, context);
+    var node = simulation_node(&rows.nodes, id);
+    if node == null { return; }
+    var i: usize = 0;
+    while i < entity_query_count(rows.schema.entity) {
+        var entry = entity_query_at(rows.schema.entity, i);
+        var layout = bits(prefabs.PrefabRowLayout*, entity_component_data(entry));
+        var kind = entity_component_owner(entry);
+        if !intgine_remove_row(node, kind, layout) { trap("cannot retire Intgine component", 1); }
+        // A released kind can lose its last owning row here. Visit the
+        // registration moved into this slot before advancing.
+        if entity_query_at(rows.schema.entity, i) == entry { ++i; }
+    }
+}
+
 fn intgine_simulation_retirement(W: type, value: IntgineSimulation(W)*): IntgineRetirement {
     var rows = value.rows;
     var context: IntgineRetirement = {entities: &value.entities, frame: value.current_frame, ..default};
-    if rows != null { context.nodes = &rows.nodes; }
+    if rows != null {
+        context.nodes = &rows.nodes;
+        context.release_components = intgine_destroy_rows;
+        context.context = bits(void*, rows);
+    }
     if rows != null && rows.history.capacity != 0 {
         context.history = &rows.history;
         context.poses = &rows.transforms;
@@ -273,7 +315,8 @@ fn intgine_simulation_retirement(W: type, value: IntgineSimulation(W)*): Intgine
 }
 
 fn intgine_simulation_destroy_immediate(W: type, value: IntgineSimulation(W)*, id: SimulationEntityId): bool {
-    if value == null || !intgine_entity_validate_id(&value.entities, id) { return false; }
+    if value == null || !intgine_entity_validate_id(&value.entities, id) ||
+        (value.ecs_world != null && value.ecs_world.views != 0) { return false; }
     var context = intgine_simulation_retirement(value);
     storage.crude_entity_store_destroy_with(&value.entities, id, &context, intgine_retire_owner);
     return true;
