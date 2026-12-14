@@ -102,12 +102,7 @@ struct IntgineWorldField {
 }
 
 fn intgine_field_name_valid(name: u8*): bool {
-    if name == null || name[0] == 0 { return false; }
-    for (var i: usize = 0; name[i] != 0; ++i) {
-        var c = name[i];
-        if c < 32 || c >= 127 || c == 34 || c == 92 { return false; }
-    }
-    return true;
+    return authored_component_name_valid(name);
 }
 
 fn intgine_world_field(T: type, rows: IntgineSimulationRows*, name: u8*, array: IntgineComponentArray(T)*,
@@ -256,9 +251,7 @@ fn intgine_world_save_entity(W: type, sim: IntgineSimulation(W)*, id: Simulation
         if cell == null { continue; }
         if !first { asset_append(f, ","); }
         first = false;
-        asset_append(f, "{\"type\":\"");
-        asset_append(f, field.name);
-        asset_append(f, "\",\"value\":");
+        if !valid || !authored_component_header(&buffer, field.name) { return false; }
         field.visit(f, entity_component_data(cell));
         asset_append(f, "}");
     }

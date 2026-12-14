@@ -27,6 +27,31 @@ fn asset_append(f: AuthoredField, text: u8*): void {
     if *f.valid && !asset_text(f.output, text) { *f.valid = false; }
 }
 
+// Component names are unescaped schema identifiers in the entity format.
+fn authored_component_name_valid(name: u8*): bool {
+    if name == null || name[0] == 0 { return false; }
+    for (var i: usize = 0; name[i] != 0; ++i) {
+        var c = name[i];
+        if c < 32 || c >= 127 || c == 34 || c == 92 { return false; }
+    }
+    return true;
+}
+fn authored_component_header(out: ByteBuffer*, name: u8*): bool {
+    return authored_component_name_valid(name) && asset_text(out, "{\"type\":\"") &&
+        asset_text(out, name) && asset_text(out, "\",\"value\":");
+}
+
+// Publish only a completed document. The owner can keep it after releasing
+// its schema. The UTF-8 length excludes the trailing zero for native callers.
+fn finish_asset_json(buffer: ByteBuffer*, output: ByteBuffer*): bool {
+    if !bytes_append(buffer, "", 1) { return false; }
+    --buffer.length;
+    bytes_dispose(output);
+    *output = *buffer;
+    *buffer = default;
+    return true;
+}
+
 fn authored_member(parent: AuthoredField, name: u8*): AuthoredField {
     if parent.json != null { parent.index = json_field(parent.json, parent.index, name); }
     if parent.output != null && *parent.valid {

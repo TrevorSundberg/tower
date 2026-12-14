@@ -187,13 +187,11 @@ export fn intgine_reflection_set_enabled(sim: Simulation(GameplayWorld)*, slot: 
     return true;
 }
 export fn intgine_reflection_add_component(sim: Simulation(GameplayWorld)*, slot: i32, id: i32): bool {
-    if !reflection_edit(sim, slot) { return false; }
+    if !reflection_edit(sim, slot) || id < 0 || convert(usize, id) >= AuthoredComponentCount { return false; }
     var entity: AuthoredEntity = default;
-    if id < 0 || convert(usize, id) >= countof(entity.rows) { return false; }
-    authored_schema(&sim.world, &entity);
-    var row = &entity.rows[id];
+    var row = authored_component(&sim.world, &entity, convert(AuthoredKind, id));
     var node = reflection_node(sim, slot);
-    if node != null && entity_component_get(node, row.kind) != null { return false; }
+    if row.kind == null || (node != null && entity_component_get(node, row.kind) != null) { return false; }
     var enabled = node == null || sim.entities.enabled[slot];
     var count = entity_query_count(row.kind);
     if (row.maximum != 0 && count >= row.maximum) ||
@@ -201,9 +199,9 @@ export fn intgine_reflection_add_component(sim: Simulation(GameplayWorld)*, slot
     if node == null { node = editable_node(sim, slot); }
     var cell = entity_component_add(node, row.kind);
     if cell == null { return false; }
-    // AddComponentForLoad creates a zeroed row; the JSON/default constructors
-    // explicitly invoke the separate SetDefaults operation when appropriate.
-    fill(entity_component_data(cell), 0, row.size);
+    // AddComponentForLoad applies defaults before publishing membership.
+    // Awake belongs to the caller after references have been loaded.
+    copy(entity_component_data(cell), row.payload, row.size);
     if row.enable.offset != 0 {
         if row.kind.enabled_prefix { return entity_set_component_enabled(cell, enabled); }
         *bits(bool*, entity_component_data(cell) + row.enable.offset) = enabled;
@@ -301,29 +299,27 @@ export fn intgine_reflection_set_bool(sim: Simulation(GameplayWorld)*, slot: i32
 }
 
 fn write_component_json(row: AuthoredRow*, payload: u8*, out: ByteBuffer*): bool {
-    if !asset_text(out, "{\"type\":\"") || !asset_text(out, row.name) || !asset_text(out, "\",\"value\":") { return false; }
+    if !authored_component_header(out, row.name) { return false; }
+    var start = out.length;
     var valid = true;
     var field: AuthoredField = {valid: &valid, output: out, ..default};
     visit_authored_row(row, field, payload);
-    return valid && asset_text(out, "}");
+    return valid && out.length > start && asset_text(out, "}");
 }
-fn finish_asset_json(buffer: ByteBuffer*, output: ByteBuffer*): bool {
-    if !bytes_append(buffer, "", 1) { return false; }
-    // length counts UTF-8 bytes. A trailing zero is available to C consumers.
-    --buffer.length;
-    bytes_dispose(output);
-    *output = *buffer;
-    *buffer = default;
-    return true;
-}
-export fn intgine_reflection_default_json(sim: Simulation(GameplayWorld)*, component: i32, output: ByteBuffer*): bool {
+
+// Component ids and initializers are defined by the build. This entry point
+// needs neither a descriptor handle nor an ECS world.
+export fn intgine_reflection_create_default_json(component: i32, output: ByteBuffer*): bool {
+    if output == null || component < 0 || convert(usize, component) >= AuthoredComponentCount { return false; }
+    var layout: GameplayWorld = default;
     var entity: AuthoredEntity = default;
-    if !reflection_world(sim) || output == null || component < 0 || convert(usize, component) >= countof(entity.rows) { return false; }
-    authored_schema(&sim.world, &entity);
-    var row = &entity.rows[component];
+    var row = authored_component(&layout, &entity, convert(AuthoredKind, component));
     var out: ByteBuffer = default;
     defer bytes_dispose(&out);
-    return write_component_json(row, row.payload, &out) && finish_asset_json(&out, output);
+    return write_component_json(&row, row.payload, &out) && finish_asset_json(&out, output);
+}
+export fn intgine_reflection_default_json(sim: Simulation(GameplayWorld)*, component: i32, output: ByteBuffer*): bool {
+    return reflection_world(sim) && intgine_reflection_create_default_json(component, output);
 }
 export fn intgine_reflection_save_entity(sim: Simulation(GameplayWorld)*, slot: i32, output: ByteBuffer*): bool {
     if !reflection_slot(sim, slot) || output == null { return false; }

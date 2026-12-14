@@ -167,6 +167,17 @@ handle. The disposed registry cannot issue new handles.
 
 ### Loading a generic world
 
+To serialize defaults before opening an ECS store, import
+`library.intgine.entity_json_surface` and call
+`intgine_create_default_component_json("Settings", lifecycle, settings_fields, &json)`.
+Pass the `IntgineComponentLifecycle(Settings)` used for registration and
+a visitor taking `AuthoredField` and `Settings*`. The helper zeroes a
+temporary value, calls `SetDefaults` once if present and writes the
+component's type and value. It never attaches or awakens a row. The
+visitor must provide the value and set `*field.valid = false` on failure.
+Initialize the output `ByteBuffer` to `default` and release it with
+`bytes_dispose`. A failure leaves its previous contents intact.
+
 `world_reflection_compat_check.tower` registers a settings array and the
 simulation's transform column. Keep an ordered `IntgineWorldField` array
 for the world. Use `intgine_world_transform` for the built-in transform
@@ -808,6 +819,18 @@ check presence even when the entity is disabled. Check its enabled state
 separately with `intgine_bridge_is_enabled(reader, slot)`. The type passed
 to `intgine_bridge_read_member(reader, slot, member.id, &value)` must match
 the descriptor. Signed short fields and object references use `i32`.
+
+For gameplay defaults, use `reflection_find_component(schema, "Owner", &component)`
+and copy `component.id` before closing the schema. Calling
+`intgine_reflection_create_default_json(id, &json)` needs only the ID from
+this build. It works before creating a simulation and while a worker runs.
+It writes a single component object suitable for the entity's `components`
+array. Invalid IDs leave the output unchanged. The older
+`intgine_reflection_default_json` still requires an open simulation.
+Both calls use the same ownership rules as saving an entity.
+When adding a component in an authoring scope, the ECS row receives
+the same defaults and inherits the entity's enabled state. Loading
+defers `Awake` until references are ready.
 
 Pass an initially empty `ByteBuffer` to
 `intgine_bridge_save_entity(reader, slot, &json)`. The returned UTF-8

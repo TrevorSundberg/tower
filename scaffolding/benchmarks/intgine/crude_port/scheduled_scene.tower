@@ -18,6 +18,7 @@ import gameplay.world_network_api;
 import gameplay.world_event_types;
 import gameplay.network_bridge;
 import gameplay.event_observer;
+import ...library.bytes_types;
 import ...library.crc32;
 import gameplay.world_reflection_api;
 import debug_draw;
@@ -93,6 +94,18 @@ fn draw_circle(context: void*, x: i64, y: i64, radius: i64, color: DebugColor): 
     *calls = *calls + 1;
 }
 fn scheduled_scene(): void {
+    var schema = intgine_reflection_open_schema();
+    var descriptor: AssetMemberDescriptor;
+    if !reflection_find_member(schema, "Health", "Current", &descriptor) { trap("missing health member", 1); }
+    var member = descriptor.id;
+    var component = descriptor.component_id;
+    intgine_reflection_close_schema(schema);
+    var json: ByteBuffer = default;
+    if !intgine_reflection_create_default_json(component, &json) || json.length == 0 {
+        trap("missing default health component", 1);
+    }
+    intgine_reflection_dispose_json(&json);
+
     var session: GameplayNetworkMatch = default;
     var observer: IntgineEventDispatcher;
     intgine_dispatcher_open(&observer);
@@ -105,11 +118,6 @@ fn scheduled_scene(): void {
 
     var inputs: PlayerSlots(SimulationInputs) = default;
     var reader = intgine_network_reader(&session);
-    var schema = intgine_reflection_open_schema();
-    defer intgine_reflection_close_schema(schema);
-    var descriptor: AssetMemberDescriptor;
-    if !reflection_find_member(schema, "Health", "Current", &descriptor) { trap("missing health member", 1); }
-    var member = descriptor.id;
     var calls: i32 = 0;
     var draw: NetworkDebugDraw = default;
     var debug_observer: DebugDraw(void) = {context: bits(void*, &calls), line: draw_line, circle: draw_circle, rectangle: draw_box};
@@ -142,7 +150,7 @@ fn scheduled_scene(): void {
         !network_entity_data(&session, player, &entity) || entity.enabled || !network_entity_data(&session, player, &pose) {
         trap("cannot read scheduled entity", 1);
     }
-    if !intgine_bridge_has_component(reader, 1, descriptor.component_id) || intgine_bridge_is_enabled(reader, 1) ||
+    if !intgine_bridge_has_component(reader, 1, component) || intgine_bridge_is_enabled(reader, 1) ||
         !network_read_member(&session, 1, member, &current) || current != health.current ||
         network_read_member(&session, 1, member, &wrong) || wrong != 0 ||
         network_write_member(&session, 1, member, current) || network_replace_entity(&session, 1, null, 0, true) {

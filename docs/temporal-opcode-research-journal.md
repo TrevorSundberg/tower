@@ -225783,3 +225783,53 @@ Full recorded match parity and performance remain open.
 Whole-hole forwarding reached main at `da912bb7a`. Statement `run` now uses the ordinary staged interpreter. On return, the coordinator borrows the caller's scope, rechecks the returned tree and publishes leases for further worker checking. A negative generated-literal fixture detected a skipped outer check; it now rejects at the invocation, and a later grammar override no longer changes a previously quoted literal. The [proposal log](research/stronghold-proofs-proposal.md#15-progress-log) records the 1/4-worker and reparse results and the 157-byte trap-offset comparison. Compound construction and the three library rewrites remain open.
 
 Two statement-run trees passed qualification but raced updates to main. The combined candidate now builds compound syntax from typed holes on the coordinator; its run test checks a nested helper's hygienic local and projected caller/generated syntax. The first `while` witness matches the old lowering byte-for-byte at both widths, now a native driver regression. See the proposal log for the exact digest, timings and remaining bootstrap and migration checks. No later proof roadmap gate has been claimed.
+
+### 2026-12-14 — Standalone Intgine component defaults before world creation
+
+At `30c358617` the standalone reflection schema could list components
+before a session opened. Creating the corresponding default JSON still
+required a live simulation. The reference runtime schema and accessors
+at `5dee413fc366e7fd30d2958c08d57198a05d19e8` initialize a temporary
+value for the requested component and serialize it without attaching a
+row. The gameplay declaration contains 17 component kinds.
+
+The authored kind order now selects a typed constructor for either a
+single component or the complete staging table. This keeps the visitor
+dispatch visible to the opcode recorder. Static creation has no ECS
+borrow or worker dependency. The previous live-world entry keeps its
+open-store check. A generic Tower caller can also supply a typed
+lifecycle and visitor directly. Both paths publish owned JSON only
+after the value and its terminating zero have been written.
+
+Extended the existing reflection fixtures to construct defaults before
+store creation, inspect all component envelopes, retain output beyond
+schema closure and reject invalid input or a failed visitor. The
+scheduled scene imports the new entry before preparing the match.
+The first compile rejected a reserved local name in the fixture. Renaming
+it to `expected_json` resolved the diagnostic. On Linux x64 with the
+native Tower compiler, Clang 19 and deterministic numeric semantics,
+`ninja -k0 -j9` compiled all 127 Intgine fixture targets in 54.53 seconds.
+Compared target names and verified checksums before deleting the temporary
+build. Full qualification uses the tracked hooks with `bash ./internal.sh`,
+packaging and browser checks. No fixture was removed. This increment
+does not establish equivalence to managed output or measure tick speed.
+
+Interrupted the first qualification after 145.26 seconds when upstream
+advanced to `f6f6bbb41`. Integrated its ECS accessors, including
+`entity_component_data` in the shared world serializer. The new base
+requires a fresh run of the whole recipe.
+
+Reviewing the runtime add accessor and component lifecycle uncovered
+a second use of these defaults. The reference applies them on
+`AddComponentForLoad` before publishing enabled membership, deferring
+`Awake`. Gameplay reflection had discarded the initialized payload
+and zeroed its row. Stopped the superseded qualification after 88.48
+seconds and reused the single-component constructor for addition.
+The reflection fixture also adds an owner to a disabled entity and
+checks both unassigned indices, duplicate rejection and removal.
+
+The fixture list on `f6f6bbb41` matched all 127 previous Intgine
+paths. The reflection checks returned -17 and 1. That qualification
+was interrupted at 806.09 seconds after another upstream change.
+Verified the checksums of all 411 library and crude port source files
+after integrating `5041e4718` for a complete new qualification.

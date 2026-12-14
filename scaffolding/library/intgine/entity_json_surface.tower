@@ -1,7 +1,28 @@
 import tower;
 import authored_json;
 import authored_visit;
+import component_schema_types;
+import .bytes;
+import .bytes_types;
 import .vector;
+
+// Build an authored component before an entity or store exists. The caller
+// supplies the same typed lifecycle and visitor used for the ECS payload.
+fn intgine_create_default_component_json(T: type, name: u8*, lifecycle: IntgineComponentLifecycle(T),
+    visit: function(void, AuthoredField, T*), output: ByteBuffer*): bool {
+    if output == null || visit == null { return false; }
+    var buffer: ByteBuffer = default;
+    defer bytes_dispose(&buffer);
+    if !authored_component_header(&buffer, name) { return false; }
+    var start = buffer.length;
+    var value: T = default;
+    if lifecycle.callback != null {
+        lifecycle.callback(bits(void*, &value), lifecycle.context, IntgineComponentOperation.SetDefaults);
+    }
+    var valid = true;
+    visit({valid: &valid, output: &buffer, ..default}, &value);
+    return valid && buffer.length > start && asset_text(&buffer, "}") && finish_asset_json(&buffer, output);
+}
 
 // The parser borrows UTF-8 and owns a temporary token index. Initialize the
 // document to default and dispose its tokens even when parsing fails.

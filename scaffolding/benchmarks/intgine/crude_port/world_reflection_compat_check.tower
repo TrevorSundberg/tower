@@ -7,6 +7,7 @@ import ...library.intgine.component_schema_compat;
 import ...library.intgine.entity_store_compat;
 import ...library.intgine.entity_nodes;
 import ...library.intgine.authored_visit;
+import ...library.intgine.entity_json_surface;
 import ...library.intgine.serializer_compat;
 import ...library.bytes;
 import ...library.bytes_types;
@@ -29,13 +30,21 @@ export fn tower_entity_finalize(lifecycle: usize, cell: EntityComponent*, data: 
     trap("unexpected ECS finalizer", 1);
 }
 
-fn visit_settings(f: AuthoredField, bytes: u8*): void {
-    var value = bits(Settings*, bytes);
+fn settings_fields(f: AuthoredField, value: Settings*): void {
     if !authored_object(f) { return; }
     defer authored_end(f);
     authored_int(authored_member(f, "Speed"), &value.speed);
     serializer_reference(authored_member(f, "Owner"), &value.owner);
     authored_short(authored_member(f, "Spare"), &value.spare);
+}
+
+fn visit_settings(f: AuthoredField, bytes: u8*): void {
+    settings_fields(f, bits(Settings*, bytes));
+}
+
+fn reject_settings(f: AuthoredField, value: Settings*): void {
+    settings_fields(f, value);
+    *f.valid = false;
 }
 
 fn setup(data: void*, context: void*, op: IntgineComponentOperation): void {
@@ -66,6 +75,22 @@ fn update_settings(world: World*, sim: IntgineSimulation(World)*, index: usize, 
     }
 }
 
+fn standalone_defaults(): void {
+    var context: World = default;
+    var lifecycle: IntgineComponentLifecycle(Settings) = {callback: setup, context: bits(void*, &context)};
+    var output: ByteBuffer = default;
+    defer bytes_dispose(&output);
+    var expected_json = "{\"type\":\"Settings\",\"value\":{\"Speed\":4,\"Owner\":-1,\"Spare\":0}}";
+    if !intgine_create_default_component_json("Settings", lifecycle, settings_fields, &output) ||
+        intgine_create_default_component_json("Invalid\"Name", lifecycle, settings_fields, &output) ||
+        context.defaults != 1 || intgine_create_default_component_json("Settings", lifecycle, reject_settings, &output) ||
+        context.defaults != 2 || context.awakes != 0 || context.destroys != 0 || output.data[output.length] != 0 ||
+        bytes_compare(output.data, output.length, expected_json, asset_text_length(expected_json)) != 0 {
+        trap("standalone component initialization or JSON publication", 1);
+    }
+}
+
+standalone_defaults();
 var sim: IntgineSimulation(World) = default;
 var store = entity_store_create();
 var array = &sim.world.settings;

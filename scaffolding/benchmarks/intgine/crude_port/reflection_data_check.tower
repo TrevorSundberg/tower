@@ -1,7 +1,10 @@
 import tower;
 import simulation;
 import entity_store;
+import ...library.bytes;
+import ...library.bytes_types;
 import ...library.entities;
+import ...library.vector;
 import ...host.memory;
 import ...host.work_portable;
 import gameplay.match_data;
@@ -9,8 +12,10 @@ import gameplay.world_types;
 import gameplay.world_reflection;
 import gameplay.world_reflection_api as api;
 import gameplay.health;
+import gameplay.map_components;
 import switchable_components;
 import ...library.intgine.authored_catalog_types;
+import ...library.intgine.authored_json;
 import ...library.intgine.authored_visit;
 import ...library.intgine.entity_nodes;
 
@@ -20,26 +25,65 @@ export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*):
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 
+// The host can construct a component before starting a simulation.
+var schema = intgine_reflection_open_schema();
+var count = api.intgine_reflection_schema_count(schema);
+require(count == 17, "incomplete standalone schema");
+var json: ByteBuffer = default;
+defer intgine_reflection_dispose_json(&json);
+var document: AuthoredJson = default;
+defer vector_dispose(&document.tokens);
+var component: AssetComponentDescriptor;
+for (var i: i32 = 0; i < count; ++i) {
+    require(api.intgine_reflection_schema_component(schema, i, &component) &&
+        api.intgine_reflection_create_default_json(component.id, &json) && json.length != 0 &&
+        json.data[json.length] == 0 && json_document(&document, json.data, json.length) &&
+        json_named(&document, json_field(&document, 0, "type"), component.name) &&
+        json_kind(&document, json_field(&document, 0, "value")) == 123, "component descriptor and JSON disagree");
+}
+require(!api.reflection_find_component(schema, "Missing", &component) &&
+    api.reflection_find_component(schema, "Owner", &component) &&
+    api.intgine_reflection_create_default_json(component.id, &json), "missing owner constructor");
+var owner_id = component.id;
+var member: AssetMemberDescriptor;
+require(schema != null && api.reflection_find_member(schema, "Health", "Current", &member) &&
+    member.kind == AssetValueKind.Int32, "missing standalone member");
+intgine_reflection_close_schema(schema);
 var sim: Simulation(GameplayWorld) = default;
+var expected_json = "{\"type\":\"Owner\",\"value\":{\"PlayerIndex\":-1,\"TeamIndex\":-1}}";
+require(!api.intgine_reflection_create_default_json(-1, &json) &&
+    !api.intgine_reflection_create_default_json(count, &json) &&
+    !api.intgine_reflection_create_default_json(owner_id, null) &&
+    !intgine_reflection_default_json(&sim, owner_id, &json) &&
+    bytes_compare(json.data, json.length, expected_json, asset_text_length(expected_json)) == 0, "lost standalone defaults");
+
+// Match the standalone descriptors to the live world's ECS rows, including
+// signed short storage and disabled components. Never pass a pointer through IGQ1.
 sim.world.store = entity_store_create();
 require(sim.world.store != null, "cannot create reflection store");
 crude_entity_store_init(&sim.entities, 4);
 var reply: MatchReply;
 var query: MatchQuery;
-
-// Match the standalone descriptors to the live world's ECS rows, including
-// signed short storage and disabled components. Never pass a pointer through IGQ1.
-var schema = intgine_reflection_open_schema();
-var member: AssetMemberDescriptor;
-require(schema != null && api.reflection_find_member(schema, "Health", "Current", &member) &&
-    member.kind == AssetValueKind.Int32, "missing standalone member");
+require(intgine_reflection_default_json(&sim, owner_id, &json) &&
+    bytes_compare(json.data, json.length, expected_json, asset_text_length(expected_json)) == 0, "live defaults diverged");
 sim.world.nodes = open_simulation_nodes(sim.world.store);
 var health = register_health(sim.world.store);
 sim.world.contacts.pickups.health.health = health;
+var owners = register_map_owners(sim.world.store);
+sim.world.contacts.pickups.owners = owners;
 var id = ensure_sim_entity(&sim.entities, 1, 1, 1, true);
 var node = bind_simulation_node(&sim.world.nodes, &sim.entities, id);
 add_switchable(node, health, {current: -17, maximum: 123}, false);
 crude_entity_store_set_enabled(&sim.entities, id, false);
+require(!intgine_reflection_add_component(&sim, 1, owner_id), "added outside authoring scope");
+++sim.world.authoring_depth;
+require(intgine_reflection_add_component(&sim, 1, owner_id) &&
+    !intgine_reflection_add_component(&sim, 1, owner_id), "reflected owner membership");
+var owner = attached_component(node, owners);
+require(owner != null && owner.player_index == -1 && owner.team_index == -1 &&
+    enabled_component(node, owners) == null, "disabled row lost its defaults");
+require(intgine_reflection_remove_component(&sim, 1, owner_id), "remove reflected owner");
+--sim.world.authoring_depth;
 var state: bool;
 query = reflection_query(MatchField.HasComponent, 1, member.component_id);
 require(intgine_reflection_query(&sim, &query, &reply) && match_value(&reply, &state) && state, "disabled component hidden");
@@ -52,10 +96,10 @@ require(member_query(i64, 1, member.id, &query) && intgine_reflection_query(&sim
     reply.length == 0, "wrong member type accepted");
 require(member_query(i32, 0, member.id, &query) && intgine_reflection_query(&sim, &query, &reply) &&
     reply.length == 0, "absent member returned data");
-intgine_reflection_close_schema(schema);
 asset_catalog_dispose(&sim.world.asset_catalog);
 close_simulation_nodes(&sim.world.nodes);
 release_switchable(&health);
+release_switchable(&owners);
 crude_entity_store_dispose(&sim.entities);
 require(entity_store_dispose(sim.world.store), "reflection store leaked");
 print(current);

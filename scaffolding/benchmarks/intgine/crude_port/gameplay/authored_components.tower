@@ -21,8 +21,9 @@ import ....library.entity_types;
 
 enum AuthoredKind: u8 {
     Pose, Owner, Spawn, Player, Bot, Weapon, Projectile, Sweep, Circle,
-    Obstacle, Rectangle, Wall, Match, Health, Portal, Runner, Platform
+    Obstacle, Rectangle, Wall, Match, Health, Portal, Runner, Platform, Count
 }
+var AuthoredComponentCount: usize = convert(usize, AuthoredKind.Count);
 struct AuthoredRow {
     name: u8*; kind: Entity*; size: usize; payload_offset: usize; enable: EntityEnableLayout; maximum: usize;
     payload: u8*; tag: AuthoredKind; present: bool;
@@ -45,8 +46,8 @@ struct AuthoredEntity {
     portal: Portal;
     runner: AnimationRunner;
     platform: MovingPlatform;
-    rows: AuthoredRow[17];
-    order: usize[17];
+    rows: AuthoredRow[AuthoredComponentCount];
+    order: usize[AuthoredComponentCount];
     count: usize;
 }
 
@@ -82,22 +83,35 @@ fn visit_authored_row(row: AuthoredRow*, f: AuthoredField, dest: u8*): void {
     }
 }
 
+// A constructor only applies the selected component's defaults. A schema
+// query supplies an empty layout, so no ECS store or live row is borrowed.
+fn authored_component(world: GameplayWorld*, entity: AuthoredEntity*, tag: AuthoredKind): AuthoredRow {
+    var row: AuthoredRow;
+    match tag {
+        AuthoredKind.Pose => { row = stage_authored_row("Transform", world.transform_kind, &entity.pose, tag, null); }
+        AuthoredKind.Owner => { row = stage_authored_row("Owner", world.contacts.pickups.owners, &entity.owner, tag, initialize_map_owner); }
+        AuthoredKind.Spawn => { row = stage_authored_row("SpawnPoint", world.spawns.points, &entity.spawn, tag, initialize_map_spawn); }
+        AuthoredKind.Player => { row = stage_authored_row("Player", world.players, &entity.player, tag, initialize_player); }
+        AuthoredKind.Bot => { row = stage_authored_row("Bot", world.bots, &entity.bot, tag, null); }
+        AuthoredKind.Weapon => { row = stage_authored_row("Weapon", world.contacts.pickups.weapons, &entity.weapon, tag, initialize_weapon); }
+        AuthoredKind.Projectile => { row = stage_authored_row("Projectile", world.projectiles, &entity.projectile, tag, projectile_defaults); }
+        AuthoredKind.Sweep => { row = stage_authored_row("SweptPointCollider", world.contacts.pickups.ghosts.points, &entity.sweep, tag, initialize_gameplay_swept_point); }
+        AuthoredKind.Circle => { row = stage_authored_row("CircleCollider", world.circles.mobile, &entity.circle, tag, initialize_circle_shape); }
+        AuthoredKind.Obstacle => { row = stage_authored_row("CircleColliderStatic", world.circles.obstacle, &entity.obstacle, tag, initialize_static_circle); }
+        AuthoredKind.Rectangle => { row = stage_authored_row("RectangleCollider", world.shapes.rectangles, &entity.rectangle, tag, initialize_gameplay_rectangle); }
+        AuthoredKind.Wall => { row = stage_authored_row("RectangleColliderStatic", world.shapes.static_rectangles, &entity.wall, tag, initialize_gameplay_static_rectangle); }
+        AuthoredKind.Match => { row = stage_authored_row("GameSystem", world.contacts.pickups.matches, &entity.session, tag, initialize_match_component); }
+        AuthoredKind.Health => { row = stage_authored_row("Health", world.contacts.pickups.health.health, &entity.health, tag, null); }
+        AuthoredKind.Portal => { row = stage_authored_row("Portal", world.contacts.portals, &entity.portal, tag, initialize_portal); }
+        AuthoredKind.Runner => { row = stage_authored_row("AnimationRunner", world.runners, &entity.runner, tag, initialize_animation_runner); }
+        AuthoredKind.Platform => { row = stage_authored_row("MovingPlatform", world.platforms, &entity.platform, tag, initialize_moving_platform); }
+        _ => { trap("unknown authored component kind", 1); }
+    }
+    return row;
+}
+
 fn authored_schema(world: GameplayWorld*, entity: AuthoredEntity*): void {
-    entity.rows[0] = stage_authored_row("Transform", world.transform_kind, &entity.pose, AuthoredKind.Pose, null);
-    entity.rows[1] = stage_authored_row("Owner", world.contacts.pickups.owners, &entity.owner, AuthoredKind.Owner, initialize_map_owner);
-    entity.rows[2] = stage_authored_row("SpawnPoint", world.spawns.points, &entity.spawn, AuthoredKind.Spawn, initialize_map_spawn);
-    entity.rows[3] = stage_authored_row("Player", world.players, &entity.player, AuthoredKind.Player, initialize_player);
-    entity.rows[4] = stage_authored_row("Bot", world.bots, &entity.bot, AuthoredKind.Bot, null);
-    entity.rows[5] = stage_authored_row("Weapon", world.contacts.pickups.weapons, &entity.weapon, AuthoredKind.Weapon, initialize_weapon);
-    entity.rows[6] = stage_authored_row("Projectile", world.projectiles, &entity.projectile, AuthoredKind.Projectile, projectile_defaults);
-    entity.rows[7] = stage_authored_row("SweptPointCollider", world.contacts.pickups.ghosts.points, &entity.sweep, AuthoredKind.Sweep, initialize_gameplay_swept_point);
-    entity.rows[8] = stage_authored_row("CircleCollider", world.circles.mobile, &entity.circle, AuthoredKind.Circle, initialize_circle_shape);
-    entity.rows[9] = stage_authored_row("CircleColliderStatic", world.circles.obstacle, &entity.obstacle, AuthoredKind.Obstacle, initialize_static_circle);
-    entity.rows[10] = stage_authored_row("RectangleCollider", world.shapes.rectangles, &entity.rectangle, AuthoredKind.Rectangle, initialize_gameplay_rectangle);
-    entity.rows[11] = stage_authored_row("RectangleColliderStatic", world.shapes.static_rectangles, &entity.wall, AuthoredKind.Wall, initialize_gameplay_static_rectangle);
-    entity.rows[12] = stage_authored_row("GameSystem", world.contacts.pickups.matches, &entity.session, AuthoredKind.Match, initialize_match_component);
-    entity.rows[13] = stage_authored_row("Health", world.contacts.pickups.health.health, &entity.health, AuthoredKind.Health, null);
-    entity.rows[14] = stage_authored_row("Portal", world.contacts.portals, &entity.portal, AuthoredKind.Portal, initialize_portal);
-    entity.rows[15] = stage_authored_row("AnimationRunner", world.runners, &entity.runner, AuthoredKind.Runner, initialize_animation_runner);
-    entity.rows[16] = stage_authored_row("MovingPlatform", world.platforms, &entity.platform, AuthoredKind.Platform, initialize_moving_platform);
+    for (var i: usize = 0; i < countof(entity.rows); ++i) {
+        entity.rows[i] = authored_component(world, entity, convert(AuthoredKind, i));
+    }
 }
