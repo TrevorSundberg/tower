@@ -30,10 +30,12 @@ fn initialize_health_pack(pack: HealthPack*): void {
 }
 
 fn register_map_owners(store: EntityStore*): SwitchableKind(MapOwner) {
-    return register_limited_switchable(MapOwner, store, initialize_map_owner,
-        convert(usize, MaxMapAndPlayerOwners + MaxDisabledMapAndPlayerOwners), convert(usize, MaxMapAndPlayerOwners));
+    var schema: SwitchableSchema(MapOwner, convert(usize, MaxMapAndPlayerOwners), convert(usize, MaxDisabledMapAndPlayerOwners))
+        = {lifecycle: initialize_map_owner};
+    return register_declared_switchable(store, schema);
 }
 fn register_map_spawns(store: EntityStore*): SwitchableKind(MapSpawnPoint) {
-    return register_limited_switchable(MapSpawnPoint, store, initialize_map_spawn,
-        convert(usize, MapSpawnSlots + DisabledMapSpawnSlots), convert(usize, MapSpawnSlots));
+    var schema: SwitchableSchema(MapSpawnPoint, convert(usize, MapSpawnSlots), convert(usize, DisabledMapSpawnSlots))
+        = {lifecycle: initialize_map_spawn};
+    return register_declared_switchable(store, schema);
 }

@@ -26,7 +26,8 @@ fn projectile_defaults(value: Projectile*): void {
     value.pending_destroy = 0;
 }
 fn register_projectiles(store: EntityStore*): SwitchableKind(Projectile) {
-    return register_limited_switchable(Projectile, store, projectile_defaults, ProjectileCapacity, ProjectileCapacity);
+    var schema: SwitchableSchema(Projectile, ProjectileCapacity, 0) = {lifecycle: projectile_defaults};
+    return register_declared_switchable(store, schema);
 }
 fn projectile_refresh_step(value: Projectile*, delta: FixedQ32): void {
     value.step = fixed_vec2_scale(fixed_vec2_scale(value.direction, value.speed), delta);

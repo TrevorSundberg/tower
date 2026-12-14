@@ -18,7 +18,8 @@ struct Portal { destination: CrudeObjectReference; reserved: i16; }
 var MaxPortals: usize = 32;
 fn initialize_portal(portal: Portal*): void { *portal = {destination: {entity_index: -1}, ..default}; }
 fn register_portals(store: EntityStore*): SwitchableKind(Portal) {
-    return register_limited_switchable(Portal, store, initialize_portal, MaxPortals, MaxPortals);
+    var schema: SwitchableSchema(Portal, MaxPortals, 0) = {lifecycle: initialize_portal};
+    return register_declared_switchable(store, schema);
 }
 
 fn remap_portal_destination(portal: Portal*, map: SubtreeCloneMap): void {

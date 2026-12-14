@@ -120,14 +120,16 @@ export fn intgine_world_open_with_assets(sim: Simulation(GameplayWorld)*, capaci
     world.transforms.rows = {nodes: &world.nodes, kind: world.transform_kind.row,
         layout: entity_enable_layout(world.transform_kind), maximum: world.transform_kind.maximum};
     var mobile_limit = convert(usize, MaxPlayerCharacters * 6 / 5);
+    var circles: SwitchableSchema(CircleShape, mobile_limit, mobile_limit) = {lifecycle: initialize_circle_shape};
+    var obstacles: SwitchableSchema(StaticCircleShape, 750, 0) = {lifecycle: initialize_static_circle};
+    var points: SwitchableSchema(SweptPointShape, ProjectileCapacity, 0) = {lifecycle: initialize_gameplay_swept_point};
     world.circles = {identity: world.nodes.identity,
-        mobile: register_limited_switchable(CircleShape, world.store, initialize_circle_shape, 2 * mobile_limit, mobile_limit),
-        obstacle: register_limited_switchable(StaticCircleShape, world.store, initialize_static_circle, 750, 750)};
+        mobile: register_declared_switchable(world.store, circles),
+        obstacle: register_declared_switchable(world.store, obstacles)};
     world.contacts = {portals: register_portals(world.store), obstacles: world.circles.obstacle,
         pickups: {health: {identity: world.nodes.identity, health: register_health(world.store)},
             owners: register_map_owners(world.store), weapons: register_weapons(world.store), matches: register_matches(world.store),
-            ghosts: {circles: world.circles.mobile, points: register_limited_switchable(SweptPointShape, world.store,
-                initialize_gameplay_swept_point, ProjectileCapacity, ProjectileCapacity)}}};
+            ghosts: {circles: world.circles.mobile, points: register_declared_switchable(world.store, points)}}};
     world.spawns = {identity: world.nodes.identity, points: register_map_spawns(world.store), owners: world.contacts.pickups.owners};
     world.players = register_players(world.store);
     if !intgine_physics_open(world, lanes) { return false; }

@@ -36,7 +36,8 @@ fn match_defaults(): MatchSession {
 }
 fn initialize_match_component(value: MatchSession*): void { *value = match_defaults(); }
 fn register_matches(store: EntityStore*): SwitchableKind(MatchSession) {
-    return register_limited_switchable(MatchSession, store, initialize_match_component, 2, 1);
+    var schema: SwitchableSchema(MatchSession, 1, 1) = {lifecycle: initialize_match_component};
+    return register_declared_switchable(store, schema);
 }
 fn record_match_inputs(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*): bool {
     var session = enabled_singleton(matches);

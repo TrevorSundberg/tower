@@ -26,9 +26,11 @@ import ....library.intgine.physics.collision_world;
 import ....library.vector;
 
 export fn intgine_physics_open(world: GameplayWorld*, lanes: usize): bool {
+    var rectangles: SwitchableSchema(RectangleShape, 32, 32) = {lifecycle: initialize_gameplay_rectangle};
+    var obstacles: SwitchableSchema(StaticRectangleShape, 500, 0) = {lifecycle: initialize_gameplay_static_rectangle};
     world.shapes = {circles: world.circles,
-        rectangles: register_limited_switchable(RectangleShape, world.store, initialize_gameplay_rectangle, 64, 32),
-        static_rectangles: register_limited_switchable(StaticRectangleShape, world.store, initialize_gameplay_static_rectangle, 500, 500)};
+        rectangles: register_declared_switchable(world.store, rectangles),
+        static_rectangles: register_declared_switchable(world.store, obstacles)};
     world.projectiles = register_projectiles(world.store);
     return open_sweep_workers(&world.sweep_workers, lanes);
 }

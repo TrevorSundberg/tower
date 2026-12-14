@@ -2,17 +2,24 @@ import tower;
 import component_schema_types;
 import constants;
 
-// Compile-time component schema values replace the managed attribute lookup
-// without putting reflection or Unity metadata in the standalone library.
-// Capacity arguments are part of the type and therefore cannot vary between
-// worlds that use the same component layout.
-fn IntgineComponentSchema(T: type, capacity: usize, enabled_capacity: usize): type {
+// The two array types carry the declared counts through generic inference.
+// Neither array occupies storage. Each world supplies its own lifecycle.
+fn IntgineComponentDeclaration(T: type, Slots: type, EnabledSlots: type, Lifecycle: type): type {
     struct Schema {
-        capacity: usize;
-        enabled_capacity: usize;
-        lifecycle: IntgineComponentLifecycle(T);
+        lifecycle: Lifecycle;
     }
     return Schema;
+}
+
+fn IntgineComponentSchema(T: type, capacity: usize, enabled_capacity: usize): type {
+    return IntgineComponentDeclaration(T, u8[capacity], u8[enabled_capacity], IntgineComponentLifecycle(T));
+}
+
+struct IntgineComponentLimits { capacity: usize; enabled_capacity: usize; }
+
+fn intgine_component_limits(T: type, Slots: type, EnabledSlots: type, Lifecycle: type,
+    schema: IntgineComponentDeclaration(T, Slots, EnabledSlots, Lifecycle)): IntgineComponentLimits {
+    return {capacity: type_layout(Slots).extent, enabled_capacity: type_layout(EnabledSlots).extent};
 }
 
 fn intgine_component_schema_valid(capacity: usize, enabled_capacity: usize): bool {
@@ -24,7 +31,7 @@ fn intgine_component_schema_valid(capacity: usize, enabled_capacity: usize): boo
 }
 
 fn intgine_component_schema_default(T: type): IntgineComponentSchema(T, 64, 64) {
-    return {capacity: 64, enabled_capacity: 64, lifecycle: default};
+    return default;
 }
 
 fn intgine_component_schema_capacity(T: type, capacity: usize, enabled_capacity: usize): usize {

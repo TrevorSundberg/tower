@@ -3,6 +3,7 @@ import ...library.entity_api;
 import ...library.entity_types;
 import ...library.intgine.simulation_entities;
 import ...library.intgine.components;
+import ...library.intgine.component_schema_compat;
 
 // An enabled flag belongs only to types whose schema requests this capability.
 // Queries read it in the same payload as the value. Toggling a bit requires
@@ -38,6 +39,22 @@ fn register_limited_switchable(T: type, store: EntityStore*, initialize: functio
     kind.maximum_enabled = maximum_enabled;
     return kind;
 }
+
+// Match the attribute's enabled count and additional disabled slots.
+// Gameplay initializers only need the typed payload address.
+fn SwitchableSchema(T: type, enabled: usize, disabled: usize): type {
+    return IntgineComponentDeclaration(T, u8[enabled + disabled], u8[enabled], function(void, T*));
+}
+
+fn register_declared_switchable(T: type, Slots: type, EnabledSlots: type, store: EntityStore*,
+    schema: IntgineComponentDeclaration(T, Slots, EnabledSlots, function(void, T*))): SwitchableKind(T) {
+    var total = type_layout(Slots).extent;
+    var enabled = type_layout(EnabledSlots).extent;
+    if !intgine_component_schema_valid(total, enabled) { trap("invalid declared component limits", 1); }
+    var row = register_ordered_kind(store, sizeof(SwitchableValue(T)), alignof(SwitchableValue(T)), offsetof(SwitchableValue(T), enabled));
+    return {row: {entity: row}, initialize: schema.lifecycle, maximum: total, maximum_enabled: enabled};
+}
+
 // Attach this capability to the ECS kind once while configuring the world.
 // A plain component has no layout record and needs no enable storage.
 struct EntityEnableLayout { offset: usize; maximum_enabled: usize; }

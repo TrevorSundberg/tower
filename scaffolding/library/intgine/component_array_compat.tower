@@ -3,6 +3,7 @@ import ..library.entity_api;
 import ..library.entity_types;
 import ..library.entities;
 import component_schema_types;
+import component_schema_compat;
 import component_reference_remapper;
 
 // ECS-backed compatibility for Intgine.Core.ComponentArray<T>. Each registered
@@ -29,8 +30,8 @@ fn IntgineComponentArray(T: type): type {
 fn intgine_component_array_init(T: type, value: IntgineComponentArray(T)*,
     store: EntityStore*, capacity: usize, enabled_capacity: usize,
     lifecycle: IntgineComponentLifecycle(T)): bool {
-    if value == null || store == null || value.initialized || capacity == 0 ||
-        enabled_capacity == 0 || enabled_capacity > capacity { return false; }
+    if value == null || store == null || value.initialized ||
+        !intgine_component_schema_valid(capacity, enabled_capacity) { return false; }
     var kind = entity_create(store);
     if kind == null || !entity_register_enabled(kind, sizeof(IntgineComponentRow(T)),
         alignof(IntgineComponentRow(T)), 0, offsetof(IntgineComponentRow(T), enabled)) {
@@ -40,6 +41,13 @@ fn intgine_component_array_init(T: type, value: IntgineComponentArray(T)*,
     *value = {kind: kind, capacity: capacity, enabled_capacity: enabled_capacity,
         lifecycle: lifecycle, initialized: true};
     return true;
+}
+
+fn intgine_component_array_register(T: type, Slots: type, EnabledSlots: type,
+    value: IntgineComponentArray(T)*, store: EntityStore*,
+    schema: IntgineComponentDeclaration(T, Slots, EnabledSlots, IntgineComponentLifecycle(T))): bool {
+    var limits = intgine_component_limits(schema);
+    return intgine_component_array_init(value, store, limits.capacity, limits.enabled_capacity, schema.lifecycle);
 }
 
 fn intgine_component_array_dispose(T: type, value: IntgineComponentArray(T)*): void {

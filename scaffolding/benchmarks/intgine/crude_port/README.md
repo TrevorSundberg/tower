@@ -167,6 +167,31 @@ handle. The disposed registry cannot issue new handles.
 
 ### Loading a generic world
 
+Declare the total and enabled limits once in the component type. For
+example, the settings fixture permits four stored rows, of which at most
+three can be enabled.
+
+```tower
+var schema: IntgineComponentSchema(Settings, 4, 3) = {
+    lifecycle: {callback: setup, context: bits(void*, &sim.world)}};
+var field = intgine_world_register(sim.rows, "Settings", &sim.world.settings, schema, visit_settings);
+```
+
+The schema stores only the lifecycle. Replace the former `capacity` and
+`enabled_capacity` initializer fields with the numeric arguments above.
+Read the counts with `intgine_component_limits(schema)`. Use the same
+declaration with `intgine_component_array_register` for an independent
+array or `intgine_component_metadata_register` for reference offsets and
+lifecycle metadata. The default schema enables all 64 slots. Registration
+requires a positive enabled limit at most equal to the total, which is
+capped at 1,984.
+
+Gameplay uses `SwitchableSchema(T, enabled, disabled)` to mirror the
+component attribute. Its last argument is the number of extra slots for
+disabled rows. For example, `SwitchableSchema(Settings, 3, 1)` gives the
+same limits as the example above. Disabling a row keeps its storage.
+The transform column continues to take its capacity from the world.
+
 To serialize defaults before opening an ECS store, import
 `library.intgine.entity_json_surface` and call
 `intgine_create_default_component_json("Settings", lifecycle, settings_fields, &json)`.

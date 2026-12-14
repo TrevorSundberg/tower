@@ -227280,3 +227280,45 @@ The Windows and Metal inputs verified, both differential matrices passed
 753 s, and Node passed 551 with two configured skips in 622 s. See
 build/logs/typed-qual-dbfb0a7120-201621.*. All processes exited before
 retry. Keep the original package checks and rerun the entire recipe.
+
+### 2026-12-14 — Intgine component limits from Tower type arguments
+
+The defaults change shipped as `74db53010`. Local qualification and
+push took 799.89 seconds. Jenkins 646 finished in 964.369 seconds after
+1 ms in queue. The published revision and archive digest matched the
+live receipt. The standalone build linked with 294 Intgine exports.
+
+At that revision, the schema type named two counts while the ECS world
+trusted two mutable copies in each initializer. The standalone component
+attribute at `5dee413fc366e7fd30d2958c08d57198a05d19e8` gives an enabled
+count and optional extra disabled capacity. The total is limited to
+1,984, and both the total and enabled count must be positive.
+
+On Linux x64, compile-only probes with the bootstrap compiler, Clang 19
+and `--emit object --optimized-ir` compared a pointer to a nested array
+with two array types as generic arguments. The latter left only the
+16-byte lifecycle in a generic schema, even with 1,984 slots. Tower
+infers both array types and reads their extents with `type_layout`.
+The compiler folds the two counts to literals. The typed world, array
+and metadata entry points now use one declaration. The existing generic
+schema takes total and enabled counts, while 16 gameplay registrations
+use the attribute convention. Transform storage still follows world size.
+
+The first world compile reached the cumulative 65,536-node template
+limit when forwarding through several generic registration helpers.
+Calling the existing ordered row registrar directly from the gameplay
+adapter removed that expansion. Kept the same initializer, membership
+order and worker boundaries. No compiler limits changed.
+
+The native compiler built all 127 deterministic fixture targets with
+Clang 19 and Ninja `-k0 -j9` in 56.58 seconds. Verified all marker names
+and binary checksums. The existing registration fixtures cover an
+invalid declaration before store mutation, the upper bound, offsets,
+lifecycle calls and an enabled prefix partitioned between two workers.
+No fixtures were removed. Full execution belongs to the tracked release
+hooks. A complete Tower-driven match comparison remains open.
+
+The first qualification was superseded at 327.96 seconds after
+`f166725c5` changed the compiler and browser suite. The 79 native tests
+had passed. All 411 Intgine sources retained their checksums after
+integration. Restarted the full recipe on the new base.

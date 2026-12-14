@@ -98,10 +98,18 @@ if !intgine_simulation_initialize(&sim, 16) || !intgine_simulation_attach_ecs(&s
     !intgine_simulation_enable_transforms(&sim) {
     trap("cannot open reflected ECS world", 1);
 }
-var schema: IntgineComponentSchema(Settings, 4, 3) = {capacity: 4, enabled_capacity: 3,
+var invalid: IntgineComponentSchema(Settings, 4, 5) = default;
+if intgine_world_register(sim.rows, "Settings", array, invalid, visit_settings).kind != null ||
+    array.initialized {
+    trap("invalid schema published an ECS kind", 1);
+}
+var schema: IntgineComponentSchema(Settings, 4, 3) = {
     lifecycle: {callback: setup, context: bits(void*, &sim.world)}};
 var fields: IntgineWorldField[2] = {intgine_world_transform(sim.rows),
     intgine_world_register(sim.rows, "Settings", array, schema, visit_settings)};
+if fields[1].kind == null || array.capacity != 4 || array.enabled_capacity != 3 {
+    trap("ECS world lost component declaration", 1);
+}
 var src = intgine_entity_ensure_authored(&sim.entities, 9);
 var dst = intgine_entity_ensure_authored(&sim.entities, 11);
 var a = intgine_simulation_bind_entity(&sim, src);

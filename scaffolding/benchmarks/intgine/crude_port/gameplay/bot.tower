@@ -35,8 +35,8 @@ var HadronBotCharacter: i32 = 1;
 var QuarkBotCharacter: i32 = 2;
 
 fn register_bots(store: EntityStore*): SwitchableKind(Bot) {
-    var capacity = convert(usize, CrudeMaxPlayers);
-    return register_limited_switchable(Bot, store, null, 2 * capacity, capacity);
+    var schema: SwitchableSchema(Bot, convert(usize, CrudeMaxPlayers), convert(usize, CrudeMaxPlayers)) = default;
+    return register_declared_switchable(store, schema);
 }
 
 fn bot_initial_direction(controller: BotController*, variation: FixedQ32): CrudeBotInputAxis {

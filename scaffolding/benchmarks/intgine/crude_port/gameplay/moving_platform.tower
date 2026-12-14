@@ -26,8 +26,9 @@ fn initialize_moving_platform(platform: MovingPlatform*): void {
     platform.half_size = {x: {raw: FixedQ32Unit}, y: {raw: FixedQ32Unit}};
 }
 fn register_moving_platforms(store: EntityStore*): SwitchableKind(MovingPlatform) {
-    return register_limited_switchable(MovingPlatform, store, initialize_moving_platform,
-        MaxEnabledMovingPlatforms + MaxDisabledMovingPlatforms, MaxEnabledMovingPlatforms);
+    var schema: SwitchableSchema(MovingPlatform, MaxEnabledMovingPlatforms, MaxDisabledMovingPlatforms)
+        = {lifecycle: initialize_moving_platform};
+    return register_declared_switchable(store, schema);
 }
 fn draw_moving_platform(C: type, platform: MovingPlatform*, entities: CrudeEntityStore*, transforms: CrudeTransformStore*,
     id: CrudeEntityHandle, draw: DebugDraw(C)*): void {

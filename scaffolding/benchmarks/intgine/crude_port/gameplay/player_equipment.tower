@@ -25,7 +25,8 @@ fn initialize_weapon(weapon: Weapon*): void {
     *weapon = {projectile: {entity_index: -1}, cooldown_frames: 19, maximum_ammo: -1, projectiles_per_shot: 1, ..default};
 }
 fn register_weapons(store: EntityStore*): SwitchableKind(Weapon) {
-    return register_limited_switchable(Weapon, store, initialize_weapon, 2 * MaxActiveWeapons, MaxActiveWeapons);
+    var schema: SwitchableSchema(Weapon, MaxActiveWeapons, MaxActiveWeapons) = {lifecycle: initialize_weapon};
+    return register_declared_switchable(store, schema);
 }
 
 enum EquipResult: u8 { Equipped, MissingWeapon, InvalidEntity, InvalidReference }

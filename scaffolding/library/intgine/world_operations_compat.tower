@@ -131,10 +131,8 @@ fn intgine_world_field(T: type, rows: IntgineSimulationRows*, name: u8*, array: 
 // component array and the callback context for the lifetime of this world.
 fn intgine_world_register(T: type, Schema: type, rows: IntgineSimulationRows*, name: u8*, array: IntgineComponentArray(T)*,
     schema: Schema, visit: function(void, AuthoredField, u8*)): IntgineWorldField {
-    if rows == null || !intgine_component_schema_valid(schema.capacity, schema.enabled_capacity) ||
-        rows.nodes.identity.entity.store.views != 0 ||
-        !intgine_component_array_init(array, rows.nodes.identity.entity.store,
-            schema.capacity, schema.enabled_capacity, schema.lifecycle) {
+    if rows == null || rows.nodes.identity.entity.store.views != 0 ||
+        !intgine_component_array_register(array, rows.nodes.identity.entity.store, schema) {
         return default;
     }
     var result = intgine_world_field(rows, name, array, visit);

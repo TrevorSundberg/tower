@@ -1,5 +1,6 @@
 import tower;
 import component_schema_types;
+import component_schema_compat;
 
 // The standalone C# ComponentMetadata stores the byte layout of one value
 // component, its sparse and enabled capacities, lifecycle callbacks and the
@@ -26,8 +27,8 @@ struct IntgineComponentMetadata {
 fn intgine_component_metadata_init(value: IntgineComponentMetadata*,
     size: usize, capacity: usize, enabled_capacity: usize, offsets: i32*, offset_count: usize,
     lifecycle: IntgineComponentLifecycle(u8)): bool {
-    if value == null || value.initialized || size == 0 || capacity == 0 ||
-        enabled_capacity > capacity || (offset_count != 0 && offsets == null) ||
+    if value == null || value.initialized || size == 0 ||
+        !intgine_component_schema_valid(capacity, enabled_capacity) || (offset_count != 0 && offsets == null) ||
         offset_count > size / sizeof(IntgineObjectReference()) { return false; }
     for (var i: usize = 0; i < offset_count; ++i) {
         if offsets[i] < 0 || convert(usize, offsets[i]) > size - sizeof(IntgineObjectReference()) {
@@ -44,6 +45,14 @@ fn intgine_component_metadata_init(value: IntgineComponentMetadata*,
         reference_offsets: value.reference_offsets, reference_count: offset_count,
         lifecycle: lifecycle, initialized: true};
     return true;
+}
+
+fn intgine_component_metadata_register(T: type, Slots: type, EnabledSlots: type,
+    value: IntgineComponentMetadata*, schema: IntgineComponentDeclaration(T, Slots, EnabledSlots, IntgineComponentLifecycle(T)),
+    offsets: i32*, offset_count: usize): bool {
+    var limits = intgine_component_limits(schema);
+    return intgine_component_metadata_init(value, sizeof(T), limits.capacity, limits.enabled_capacity,
+        offsets, offset_count, {callback: schema.lifecycle.callback, context: schema.lifecycle.context});
 }
 
 fn intgine_component_metadata_dispose(value: IntgineComponentMetadata*): void {

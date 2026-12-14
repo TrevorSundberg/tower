@@ -38,8 +38,9 @@ fn initialize_animation_runner(runner: AnimationRunner*): void {
     for (var i: usize = 0; i < countof(runner.targets); ++i) { runner.targets[i].entity_index = -1; }
 }
 fn register_animation_runners(store: EntityStore*): SwitchableKind(AnimationRunner) {
-    return register_limited_switchable(AnimationRunner, store, initialize_animation_runner,
-        EnabledAnimationRunnerCapacity + DisabledAnimationRunnerCapacity, EnabledAnimationRunnerCapacity);
+    var schema: SwitchableSchema(AnimationRunner, EnabledAnimationRunnerCapacity, DisabledAnimationRunnerCapacity)
+        = {lifecycle: initialize_animation_runner};
+    return register_declared_switchable(store, schema);
 }
 fn awake_animation_runner(runner: AnimationRunner*, frame: i32): void {
     runner.bindings_initialized = false;

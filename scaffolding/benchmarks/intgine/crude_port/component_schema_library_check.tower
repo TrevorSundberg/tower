@@ -1,13 +1,23 @@
 import tower;
 import ...library.intgine.component_schema_compat;
+import ...library.intgine.component_schema_types;
 
-var schema: IntgineComponentSchema(i32, 16, 8) = {capacity: 16, enabled_capacity: 8, lifecycle: default};
-if schema.capacity != 16 || schema.enabled_capacity != 8 ||
+var schema: IntgineComponentSchema(i32, 16, 8) = default;
+var limits = intgine_component_limits(schema);
+if limits.capacity != 16 || limits.enabled_capacity != 8 ||
     !intgine_component_schema_valid(16, 8) || intgine_component_schema_valid(8, 16) ||
     intgine_component_schema_capacity(i32, 16, 8) != 16 ||
     intgine_component_schema_enabled_capacity(i32, 16, 8) != 8 {
     trap("component schema capacity", 1);
 }
-var defaults = intgine_component_schema_default(i32);
+var defaults = intgine_component_limits(intgine_component_schema_default(i32));
 if defaults.capacity != 64 || defaults.enabled_capacity != 64 { trap("component schema defaults", 1); }
+var full: IntgineComponentSchema(i32, 1984, 7) = default;
+var large = intgine_component_limits(full);
+if sizeof(decltype(full)) != sizeof(IntgineComponentLifecycle(i32)) ||
+    large.capacity != 1984 || large.enabled_capacity != 7 ||
+    !intgine_component_schema_valid(large.capacity, large.enabled_capacity) ||
+    intgine_component_schema_valid(1985, 1) || intgine_component_schema_valid(64, 0) {
+    trap("component limits must stay in the type", 1);
+}
 print(1);

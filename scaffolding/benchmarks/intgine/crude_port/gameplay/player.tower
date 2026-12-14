@@ -55,8 +55,9 @@ fn awaken_player(player: Player*): void {
 }
 
 fn register_players(store: EntityStore*): SwitchableKind(Player) {
-    return register_limited_switchable(Player, store, initialize_player,
-        convert(usize, MaxPlayerCharacters + MaxDisabledPlayerCharacters), convert(usize, MaxPlayerCharacters));
+    var schema: SwitchableSchema(Player, convert(usize, MaxPlayerCharacters), convert(usize, MaxDisabledPlayerCharacters))
+        = {lifecycle: initialize_player};
+    return register_declared_switchable(store, schema);
 }
 
 fn add_player(node: Entity*, kind: SwitchableKind(Player), initial: Player, enabled: bool): Player* {

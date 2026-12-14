@@ -15,7 +15,8 @@ struct HealthKinds { identity: ComponentKind(CrudeEntityHandle); health: Switcha
 fn register_health(store: EntityStore*): SwitchableKind(Health) {
     var enabled = CrudeMaxRounds * CrudeMaxPlayers + CrudeTeamMatchTeams;
     var disabled = (CrudeMaxRounds - 1) * CrudeMaxPlayers + CrudeTeamMatchTeams + 2;
-    return register_limited_switchable(Health, store, null, convert(usize, enabled + disabled), convert(usize, enabled));
+    var schema: SwitchableSchema(Health, convert(usize, enabled), convert(usize, disabled)) = default;
+    return register_declared_switchable(store, schema);
 }
 
 fn required_health(node: Entity*, kind: SwitchableKind(Health)): Health* {
