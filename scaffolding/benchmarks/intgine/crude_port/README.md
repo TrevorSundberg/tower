@@ -184,6 +184,41 @@ its own source and root, and detaches it from its previous parent. The
 guest uses the same pre-start loader as `network_replace_entity`. Parent
 -2 is reserved for this operation. Ordinary scene roots still use -1.
 
+### Incremental startup
+
+Use `intgine_runtime_open_setup(&module)` when the host needs to inspect
+or change the world between registrations. Keep this owner and its
+`intgine_live_reader(owner, &preview)` through startup and the first tick.
+
+1. Call `intgine_runtime_register_entity(owner, &row)` for each scene or
+   prefab row. A replacement is valid only before start data.
+2. Call `intgine_runtime_set_start(owner, &start)` once. You can register
+   more rows, such as a controller, before the first tick.
+3. Optionally call `intgine_runtime_set_navigation(owner, data, length)`
+   once after start data. The runtime accepts one call to
+   `intgine_runtime_set_animation_sources(owner, clips, count)` anywhere
+   during setup, including an empty list.
+4. Schedule or run the first tick to finish setup. A tick requested before
+   start data returns false and leaves setup open. Close with
+   `intgine_runtime_close(owner)`.
+
+Setup calls copy their inputs. The guest applies them to one ECS world
+in call order. Rebuild the guest and host together for this format.
+`IGR4` and its raw event variant `IGC4` set the command bit and start with
+zero untagged frames. Tag 4 precedes the 192-byte match start. Tags 5, 6
+and 7 each precede a little-endian u32 byte length and a payload. The
+payload is one registered row, a u32 count followed by animation sources,
+or a navigation bundle, respectively. These four tags apply only before
+the first tick. Tick, pose and save commands keep their existing layouts.
+
+To inspect the current geometry, pass the owner, preview, settings and
+output to `intgine_runtime_navigation_hash` or `intgine_runtime_bake_navigation`.
+Each call joins pending work and discards the preview. The hash includes
+the terminating zero. For a bake, pass an initialized `ByteBuffer` and
+release it with `bytes_dispose`. A failed bake leaves the buffer intact.
+Use its length because mesh bytes can contain zeros. See
+`recorded_scene.tower` for a read before start and a late registration.
+
 ### Raw frame events
 
 Use `IntgineEventSink` from `gameplay.world_event_types` to observe simulation
@@ -224,7 +259,8 @@ captured frame on rejoin. `intgine_dispatcher_clear` starts a new timeline.
 Use `intgine_dispatcher_close` to release the owned queues.
 
 Capture requires a matching guest. The live runtime selects `IGC1` for stock,
-`IGC2` for manifests or `IGC3` for registrations. Each uses the corresponding
+`IGC2` for manifests, `IGC3` for batch registrations or `IGC4` for incremental
+startup. Each uses the corresponding
 recovery layout.
 Guest stream 2 records each tick's diagnostics, a four-byte frame number
 and one 76-byte write per raw event. A diagnostic is a 396-byte `IGL1`
@@ -597,8 +633,9 @@ while `runtime_destroyed_at_data` and `recovery_destroyed_at_data` select its
 position in the retained list. Missing events, expired generations and out of
 range retained positions return false without mutating the destination.
 
-A recorded read appends a 16-byte `IGQ1` request at the accepted input
-length in a temporary splice. Only the recovery guest recognizes this
+A recorded read appends a 16-byte `IGQ1` header at the accepted input
+length in a temporary splice. Navigation requests also append 32 bytes
+of settings. Only the recovery guest recognizes this
 short final record. It reads the selected ECS data without ticking.
 The coordinator copies the pending reply and discards the splice.
 The accepted input, events and revision stay in place. Subsequent

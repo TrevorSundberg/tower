@@ -1,6 +1,8 @@
 import tower;
 import ...library.intgine.runtime_compat;
 import ...library.intgine.diagnostics;
+import ...library.intgine.navigation_settings;
+import ...library.intgine.navigation_source_types;
 import gameplay.live_runtime as runtime;
 import gameplay.match_data;
 import gameplay.presentation_types;
@@ -326,6 +328,7 @@ fn check_replay(): void {
 // commands. A preview has a ticket but never changes the accepted length.
 var pose_change: RecoveryChangeRange = {stream: 1, new_length: sizeof(MatchReply), ..default};
 var pose_reply: MatchReply = default;
+var nav_request: NavigationQuery = default;
 var pose_ticket: u32 = 0;
 var pose_reject: bool = true;
 fn pose_range(owner: void*, index: usize): RecoveryChangeRange* {
@@ -334,6 +337,19 @@ fn pose_range(owner: void*, index: usize): RecoveryChangeRange* {
 }
 fn pose_read(owner: void*, ticket: u32, index: usize, dest: u8*, size: usize): bool {
     if pose_ticket != ticket || index != 0 || size != pose_change.new_length { return false; }
+    if navigation_query(pose_reply.query.field) {
+        copy(dest, &nav_request, sizeof(NavigationQuery));
+        var data = dest + sizeof(NavigationQuery);
+        if pose_reply.query.field == MatchField.NavigationHash {
+            fill(data, 65, 44);
+            data[44] = 0;
+        } else {
+            data[0] = 1;
+            data[1] = 0;
+            data[2] = 2;
+        }
+        return true;
+    }
     if pose_reply.query.field == MatchField.EntityJson {
         copy(dest, &pose_reply.query, sizeof(MatchQuery));
         copy(dest + sizeof(MatchQuery), "{}", 2);
@@ -356,6 +372,17 @@ fn pose_splice(owner: void*, previous: u32, next: u32, offset: usize, removed: u
         copy(&header, data, size);
         if header.marker != (RecoveryStreamMagic | RecoveryCommands) || header.plain_frames != 1 { fail(); }
     } else if offset == observed.length && removed == 0 {
+        if size == sizeof(NavigationQuery) {
+            copy(&nav_request, data, size);
+            pose_reply.query = nav_request.query;
+            if size >= sizeof(RecoveryWireFrame) || !navigation_query(nav_request.query.field) ||
+                nav_request.query.slot != -1 || nav_request.settings.portal_cost_raw != 17 { fail(); }
+            var hash = nav_request.query.field == MatchField.NavigationHash;
+            pose_change.new_length = size + (hash ? sizeof(NavigationSourceHash) : 3);
+            if nav_request.settings.clearance_raw == 0 { pose_change.new_length = size; }
+            pose_ticket = next;
+            return true;
+        }
         if size == sizeof(MatchQuery) {
             copy(&pose_reply.query, data, size);
             pose_change.new_length = pose_reply.query.field == MatchField.EntityJson ? sizeof(MatchQuery) + 2 : sizeof(MatchReply);
@@ -414,6 +441,73 @@ fn check_pose_commands(): void {
         observed.length != length + sizeof(RecoverySave) || saved.length != 2 || saved.data[2] != 0 ||
         bytes_compare(saved.data, saved.length, "{}", 2) != 0 || pose_ticket != 0 ||
         runtime.intgine_runtime_save_entity(owner, &preview, -1, &saved) || saved.length != 2 { fail(); }
+    var settings = navigation_default_settings();
+    settings.portal_cost_raw = 17;
+    var hash: NavigationSourceHash;
+    if !runtime.intgine_runtime_navigation_hash(owner, &preview, &settings, &hash) ||
+        hash.text[43] != 65 || hash.text[44] != 0 ||
+        !runtime.intgine_runtime_bake_navigation(owner, &preview, &settings, &saved) ||
+        saved.length != 3 || saved.data[0] != 1 || saved.data[1] != 0 || saved.data[2] != 2 { fail(); }
+    settings.clearance_raw = 0;
+    if runtime.intgine_runtime_bake_navigation(owner, &preview, &settings, &saved) ||
+        saved.length != 3 || saved.data[2] != 2 || pose_ticket != 0 || observed.revision != 13 ||
+        observed.length != length + sizeof(RecoverySave) { fail(); }
+}
+
+fn setup_record(session: void*, revision: u32, data: u8*, length: usize): bool {
+    if revision != 1 || length != sizeof(RecoveryCommandHeader) ||
+        recovery_stream_marker(data) != (RecoverySetupMagic | RecoveryCommands) { return false; }
+    observed = {length: length, revision: revision, ..default};
+    return true;
+}
+fn setup_splice(session: void*, previous: u32, next: u32, offset: usize, removed: usize, data: u8*, length: usize): bool {
+    if previous != observed.revision || offset != observed.length || removed != 0 || length < sizeof(u32) { return false; }
+    var tag = recovery_stream_marker(data);
+    if next == 4 {
+        var start: MatchStart;
+        if tag != RecoveryStart || length != sizeof(u32) + sizeof(MatchStart) ||
+            !match_start_read(data + sizeof(u32), sizeof(MatchStart), &start) || start.version != 5 ||
+            start.match_mode != 1 { fail(); }
+    } else if next == 7 {
+        if tag != RecoveryTick || length != sizeof(u32) + sizeof(RecoveryWireFrame) { fail(); }
+    } else {
+        var header: SetupSpan;
+        if length < sizeof(SetupSpan) { fail(); }
+        copy(&header, data, sizeof(SetupSpan));
+        if convert(usize, header.size) != length - sizeof(SetupSpan) { fail(); }
+        if next == 2 {
+            if tag != RecoveryAnimations || header.size != 4 { fail(); }
+        } else if next == 6 {
+            if tag != RecoveryNavigation || header.size != 1 || data[sizeof(SetupSpan)] != 42 { fail(); }
+        } else {
+            var row: RegisteredRow;
+            if tag != RecoveryRegister || length != sizeof(SetupSpan) + sizeof(RegisteredRow) { fail(); }
+            copy(&row, data + sizeof(SetupSpan), sizeof(RegisteredRow));
+            if row.slot != 5 || row.parent != (next == 3 ? RegisteredReplacement : -1) { fail(); }
+        }
+    }
+    observed.length += length;
+    return true;
+}
+fn check_incremental_setup(): void {
+    var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: setup_record,
+        splice: setup_splice, accept: accept, next_write: next_write, read_write: read_write};
+    var owner = runtime.intgine_runtime_open_setup(&module);
+    if owner == null { fail(); }
+    defer intgine_runtime_dispose(owner);
+    var start: MatchStart = {match_mode: 1, version: 99, ..default};
+    var row = registered_replacement(5, null, 0, false);
+    var byte: u8 = 42;
+    if runtime.intgine_runtime_schedule_tick(owner) || runtime.intgine_runtime_set_navigation(owner, &byte, 1) ||
+        !runtime.intgine_runtime_set_animation_sources(owner, null, 0) ||
+        runtime.intgine_runtime_set_animation_sources(owner, null, 0) ||
+        !runtime.intgine_runtime_register_entity(owner, &row) ||
+        !runtime.intgine_runtime_set_start(owner, &start) || start.version != 99 ||
+        runtime.intgine_runtime_set_start(owner, &start) || runtime.intgine_runtime_register_entity(owner, &row) { fail(); }
+    row.parent = -1;
+    if !runtime.intgine_runtime_register_entity(owner, &row) || !runtime.intgine_runtime_set_navigation(owner, &byte, 1) ||
+        runtime.intgine_runtime_set_navigation(owner, &byte, 1) || !runtime.intgine_runtime_schedule_tick(owner) ||
+        runtime.intgine_runtime_register_entity(owner, &row) || observed.revision != 7 { fail(); }
 }
 
 fn check_registered_inputs(): void {
@@ -502,5 +596,6 @@ check_repairs();
 check_remote_prediction();
 check_pose_commands();
 check_registered_inputs();
+check_incremental_setup();
 check_retention();
 print(1);

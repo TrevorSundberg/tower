@@ -7,6 +7,7 @@ import picked_up_data;
 import presentation_types;
 import world_presentation_api;
 import world_types;
+import ....library.intgine.navigation_settings;
 
 // Only the opcode guest accepts an IGQ1 tail after the last complete frame.
 // A full untagged frame is always input, regardless of its first four bytes.
@@ -15,8 +16,16 @@ var MatchQueryMagic: u32 = 827410249;
 // bridge data that IntgineRuntime.Bridge publishes after a completed tick.
 enum MatchField: u32 { Health, Ammo, Weapon, Pickups, Entity, Pose, Match, Hill,
     Event, EventCount, Destroyed, DestroyedCount, DestroyedSlot, Presentation, Transform, LocalTransform,
-    Drawing, HasComponent, Enabled, MemberByte, MemberInt32, MemberInt64, MemberBool, EntityJson }
+    Drawing, HasComponent, Enabled, MemberByte, MemberInt32, MemberInt64, MemberBool, EntityJson,
+    NavigationHash, NavigationBake }
 struct MatchQuery { magic: u32; field: MatchField; slot: i32; generation: i32; }
+struct NavigationQuery { query: MatchQuery; settings: NavigationSettings; }
+fn navigation_query(field: MatchField): bool {
+    return field == MatchField.NavigationHash || field == MatchField.NavigationBake;
+}
+fn uses_match_reply(field: MatchField): bool {
+    return field != MatchField.Drawing && field != MatchField.EntityJson && !navigation_query(field);
+}
 struct MatchReply {
     query: MatchQuery;
     length: u32;
@@ -145,7 +154,7 @@ extern fn intgine_reflection_query(sim: Simulation(GameplayWorld)*, query: Match
 // A missing component or stale generation has a valid, zero-length reply.
 fn match_reply(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: MatchReply*): bool {
     *reply = default;
-    if query.magic != MatchQueryMagic || query.field == MatchField.Drawing || query.field == MatchField.EntityJson { return false; }
+    if query.magic != MatchQueryMagic || !uses_match_reply(query.field) { return false; }
     reply.query = *query;
     if query.field == MatchField.Match || query.field == MatchField.Hill ||
         query.field == MatchField.EventCount || query.field == MatchField.DestroyedCount {

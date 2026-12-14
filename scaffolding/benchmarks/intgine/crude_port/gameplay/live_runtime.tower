@@ -1,4 +1,7 @@
 import tower;
+import .abstractions;
+import animation_types;
+import ....library.bytes;
 import recovery_types;
 import world_event_types;
 import .event_abi;
@@ -12,6 +15,8 @@ import presentation_types;
 import ....library.bytes_types;
 import .inputs;
 import ....library.intgine.constants;
+import ....library.intgine.navigation_settings;
+import ....library.intgine.navigation_source_types;
 import ....library.intgine.simulation_limits;
 import .local_input;
 import .runtime_input_api;
@@ -25,7 +30,11 @@ export fn intgine_runtime_version(): i32 { return IntgineSimulationVersion; }
 export fn intgine_runtime_max_entities(): i32 { return convert(i32, IntgineMaxEntities); }
 export fn intgine_runtime_input_byte_count(): i32 { return convert(i32, sizeof(SimulationInputs)); }
 
+export fn intgine_runtime_open_setup(module: RecoveryOpcodeModule*): void* {
+    return open_live_match(null, module, null, null);
+}
 export fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*): void* {
+    if start == null { return null; }
     return open_live_match(start, module, null, null);
 }
 
@@ -40,18 +49,105 @@ export fn intgine_runtime_open_registered(start: MatchStart*, module: RecoveryOp
 }
 
 fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*, registrations: RegisteredScene*): void* {
-    if start == null || module == null { return null; }
+    if module == null || (start == null && (scene != null || registrations != null)) { return null; }
     var live = alloc(LiveMatchRuntime,1);
     if live == null { return null; }
     *live = default;
     var ready: bool;
-    if registrations != null { ready = intgine_input_open_registered(&live.inputs, start, registrations); }
+    live.setup = start == null;
+    if live.setup { ready = intgine_input_open_setup(&live.inputs); }
+    else if registrations != null { ready = intgine_input_open_registered(&live.inputs, start, registrations); }
     else if scene != null { ready = intgine_input_open_scene(&live.inputs, start, scene); }
     else { ready = intgine_input_open_recovery(&live.inputs, start); }
     if !ready || !opcode_match_open(&live.guest,&live.inputs,module) {
         intgine_input_close(&live.inputs); free(live); return null;
     }
     return bits(void*,live);
+}
+
+// Setup calls append the original arguments in call order, allowing reads
+// between calls. Only the guest owns the simulated world.
+fn can_configure(live: LiveMatchRuntime*): bool {
+    return live != null && live.setup && intgine_runtime_complete_tick(bits(void*, live)) && live.inputs.next_frame == 0;
+}
+export fn intgine_runtime_set_start(owner: void*, start: MatchStart*): bool {
+    var live = bits(LiveMatchRuntime*, owner);
+    var format: CrudeMatchFormat;
+    if start == null || !can_configure(live) || live.inputs.player_count != 0 ||
+        !crude_match_mode_try_format(start.match_mode, &format) ||
+        (start.game_mode != CrudeGameMode.None && !crude_game_mode_is_single(start.game_mode)) { return false; }
+    var data = runtime_match_start(start);
+    var tag = RecoveryStart;
+    var command: u8[sizeof(u32) + sizeof(MatchStart)];
+    copy(&command[0], &tag, sizeof(u32));
+    if !match_start_write(&data, &command[sizeof(u32)], sizeof(MatchStart)) ||
+        !opcode_append_bytes(&live.guest, &live.inputs, &command[0], countof(command)) { return false; }
+    var count = crude_match_format_players(format);
+    live.inputs.player_count = count;
+    live.inputs.humans = ((1 << count) - 1) & ~bot_assignment_mask(&data.bots);
+    return true;
+}
+fn send_setup_span(live: LiveMatchRuntime*, tag: u32, command: ByteBuffer*): bool {
+    var size = command.length - sizeof(SetupSpan);
+    if size > 4294967295 { return false; }
+    var header: SetupSpan = {tag: tag, size: convert(u32, size)};
+    copy(command.data, &header, sizeof(SetupSpan));
+    return opcode_append_bytes(&live.guest, &live.inputs, command.data, command.length);
+}
+export fn intgine_runtime_register_entity(owner: void*, row: RegisteredEntity*): bool {
+    var live = bits(LiveMatchRuntime*, owner);
+    if row == null || !can_configure(live) { return false; }
+    var command: ByteBuffer = default;
+    defer bytes_dispose(&command);
+    if !bytes_reserve(&command, sizeof(SetupSpan)) { return false; }
+    command.length = sizeof(SetupSpan);
+    return append_registration(&command, row, live.inputs.player_count != 0) &&
+        send_setup_span(live, RecoveryRegister, &command);
+}
+export fn intgine_runtime_set_animation_sources(owner: void*, clips: AnimationSourceDocument*, count: usize): bool {
+    var live = bits(LiveMatchRuntime*, owner);
+    if !can_configure(live) || live.animations_installed || count > 4294967295 { return false; }
+    var command: ByteBuffer = default;
+    defer bytes_dispose(&command);
+    if !bytes_reserve(&command, sizeof(SetupSpan) + sizeof(u32)) { return false; }
+    command.length = sizeof(SetupSpan);
+    var entries = convert(u32, count);
+    if !bytes_append(&command, bits(u8*, &entries), sizeof(u32)) || !append_animation_sources(&command, clips, count) ||
+        !send_setup_span(live, RecoveryAnimations, &command) { return false; }
+    live.animations_installed = true;
+    return true;
+}
+export fn intgine_runtime_set_navigation(owner: void*, data: u8*, size: usize): bool {
+    var live = bits(LiveMatchRuntime*, owner);
+    if !can_configure(live) || live.inputs.player_count == 0 || live.navigation_installed ||
+        data == null || size == 0 || size > 4294967295 { return false; }
+    var command: ByteBuffer = default;
+    defer bytes_dispose(&command);
+    if !bytes_reserve(&command, sizeof(SetupSpan) + size) { return false; }
+    command.length = sizeof(SetupSpan);
+    if !bytes_append(&command, data, size) || !send_setup_span(live, RecoveryNavigation, &command) { return false; }
+    live.navigation_installed = true;
+    return true;
+}
+
+export fn intgine_runtime_navigation_hash(owner: void*, preview: RecoveryPreview*, settings: NavigationSettings*,
+    output: NavigationSourceHash*): bool {
+    if settings == null || output == null || !intgine_runtime_complete_tick(owner) { return false; }
+    var live = bits(LiveMatchRuntime*, owner);
+    var query: NavigationQuery = {query: reflection_query(MatchField.NavigationHash, -1, 0), settings: *settings};
+    var result: ByteBuffer = default;
+    defer bytes_dispose(&result);
+    if !opcode_buffer_preview(&live.guest, preview, &query, &result) ||
+        result.length != countof(output.text) || result.data[result.length - 1] != 0 { return false; }
+    copy(&output.text[0], result.data, result.length);
+    return true;
+}
+export fn intgine_runtime_bake_navigation(owner: void*, preview: RecoveryPreview*, settings: NavigationSettings*,
+    output: ByteBuffer*): bool {
+    if settings == null || output == null || !intgine_runtime_complete_tick(owner) { return false; }
+    var live = bits(LiveMatchRuntime*, owner);
+    var query: NavigationQuery = {query: reflection_query(MatchField.NavigationBake, -1, 0), settings: *settings};
+    return opcode_buffer_preview(&live.guest, preview, &query, output);
 }
 
 export fn intgine_runtime_set_event_sink(owner: void*, sink: IntgineEventSink*): bool {
@@ -197,7 +293,7 @@ export fn intgine_runtime_authoritative_input(owner: void*, frame: i32, lane: i3
 }
 fn start_live_tick(owner: void*, schedule: bool, replay: bool): bool {
     var live = bits(LiveMatchRuntime*,owner);
-    if !intgine_runtime_complete_tick(owner) { return false; }
+    if !intgine_runtime_complete_tick(owner) || live.inputs.player_count == 0 { return false; }
     if schedule && live.worker.count == 0 && !work_pool_open_background(&live.worker,live_publish_frame) { return false; }
     // Missing authority is retryable. A failed publication still closes the runtime to further ticks.
     if replay && !runtime_can_tick_replay(&live.inputs) { return false; }

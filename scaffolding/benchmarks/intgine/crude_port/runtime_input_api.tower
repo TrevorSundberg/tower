@@ -6,6 +6,7 @@ import runtime_inputs;
 import runtime_input_types;
 import runtime_input_format;
 
+extern fn intgine_input_open_setup(stream: MatchInputStream*): bool;
 extern fn intgine_input_open(stream: MatchInputStream*, start: MatchStart*): bool;
 extern fn intgine_input_open_recovery(stream: MatchInputStream*, start: MatchStart*): bool;
 extern fn intgine_input_open_scene(stream: MatchInputStream*, start: MatchStart*, scene: RecoverySceneInput*): bool;

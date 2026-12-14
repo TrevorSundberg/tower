@@ -1,5 +1,9 @@
 import tower;
 import inputs;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.libc as libc;
+import ...library.intgine.constants;
 import match_start;
 import gameplay.animation_types;
 import gameplay.presentation_types;
@@ -9,10 +13,12 @@ struct RecoveryWireFrame { lanes: PlayerSlots(SimulationInputs); authority: u8; 
 var RecoveryStreamMagic: u32 = 827475785; // Little-endian "IGR1".
 var RecoverySceneMagic: u32 = 844253001; // Little-endian "IGR2".
 var RecoveryRegisteredMagic: u32 = 861030217; // "IGR3".
+var RecoverySetupMagic: u32 = 877807433; // "IGR4".
 // The IGC variants request raw frame effects on the guest's second stream.
 var CaptureStreamMagic: u32 = 826492745; // "IGC1".
 var CaptureSceneMagic: u32 = 843269961; // "IGC2".
 var CaptureRegisteredMagic: u32 = 860047177; // "IGC3".
+var CaptureSetupMagic: u32 = 876824393; // "IGC4".
 
 // The high bit adds an i32 count of untagged frames after the marker.
 // Subsequent records begin with a u32 tag. IGQ1 is still a preview.
@@ -22,6 +28,13 @@ var RecoveryTick: u32 = 0;
 var RecoveryWorldPose: u32 = 1;
 var RecoveryLocalPose: u32 = 2;
 var RecoverySaveEntity: u32 = 3;
+// An empty standalone runtime receives its start and registrations as
+// ordered commands. It can answer a query between any two setup calls.
+var RecoveryStart: u32 = 4;
+var RecoveryRegister: u32 = 5;
+var RecoveryAnimations: u32 = 6;
+var RecoveryNavigation: u32 = 7;
+struct SetupSpan { tag: u32; size: u32; }
 struct RecoverySave { tag: u32; slot: i32; }
 struct RecoveryCommandHeader { marker: u32; plain_frames: i32; }
 struct RecoveryPose { tag: u32; slot: i32; value: PresentationTransform; }
@@ -72,6 +85,39 @@ struct RegisteredRow {
     enabled: u32; name_length: u32; length: u32;
 }
 
+// Batch and incremental setup store the same pointer-free rows and clips.
+fn append_animation_sources(wire: ByteBuffer*, clips: AnimationSourceDocument*, count: usize): bool {
+    var limit: usize = 4294967295;
+    if count > limit / (sizeof(i64) + sizeof(u32)) || (count != 0 && clips == null) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        var clip = &clips[i];
+        if clip.key == 0 || clip.data == null || clip.length == 0 || clip.length > limit { return false; }
+        var size = convert(u32, clip.length);
+        if !bytes_append(wire, bits(u8*, &clip.key), sizeof(i64)) || !bytes_append(wire, bits(u8*, &size), sizeof(u32)) ||
+            !bytes_append(wire, clip.data, clip.length) { return false; }
+    }
+    return true;
+}
+fn append_registration(wire: ByteBuffer*, row: RegisteredEntity*, started: bool): bool {
+    var limit: usize = 4294967295;
+    var capacity = convert(i32, IntgineMaxEntities);
+    if row.slot < 0 || row.slot >= capacity || row.length > limit || (row.length != 0 && row.json == null) { return false; }
+    if row.parent == RegisteredReplacement {
+        if started || row.prefab_name != null || row.root != row.slot || row.source != row.slot { return false; }
+    } else if row.parent < -1 || row.parent >= capacity || row.parent == row.slot { return false; }
+    var name: usize = 0;
+    if row.prefab_name != null {
+        name = libc.strlen(row.prefab_name);
+        if name == 0 || name >= limit { return false; }
+        ++name;
+    }
+    var record: RegisteredRow = {slot: row.slot, parent: row.parent, root: row.root, source: row.source,
+        enabled: row.enabled ? 1 : 0, name_length: convert(u32, name), length: convert(u32, row.length)};
+    if !bytes_append(wire, bits(u8*, &record), sizeof(RegisteredRow)) ||
+        !bytes_append(wire, row.prefab_name, name) || !bytes_append(wire, row.json, row.length) { return false; }
+    return true;
+}
+
 fn recovery_stream_marker(data: u8*): u32 {
     var marker: u32;
     copy(&marker, data, sizeof(u32));
@@ -82,5 +128,6 @@ fn recovery_stream_header(data: u8*): bool {
     var marker = recovery_stream_marker(data) & ~RecoveryCommands;
     return marker == RecoveryStreamMagic || marker == RecoverySceneMagic ||
         marker == CaptureStreamMagic || marker == CaptureSceneMagic ||
-        marker == RecoveryRegisteredMagic || marker == CaptureRegisteredMagic;
+        marker == RecoveryRegisteredMagic || marker == CaptureRegisteredMagic ||
+        marker == RecoverySetupMagic || marker == CaptureSetupMagic;
 }

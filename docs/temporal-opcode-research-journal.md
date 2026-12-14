@@ -224475,3 +224475,32 @@ llvm-nm-19 found all 273 prior Intgine exports and eight additions.
 scheduled_scene and prefab_scene linked in 3.74 s and 2.51 s.
 recorded_scene compiled as an object. Integrated guest execution, full
 standalone parity and performance comparisons are still open.
+
+### 2026-12-14 — Configure a recorded Intgine world one call at a time
+
+The standalone registration flow at reference
+5dee413fc366e7fd30d2958c08d57198a05d19e8 reads entities and writes
+poses between setup calls. At Tower aa08dd555 the recorded input
+required the complete registration list and start data at open.
+An empty IGR4 session now accepts registration, animation sources,
+start data and navigation as ordered edits before frame zero runs.
+The guest uses the same loaders as batch registration. The first tick
+gets its authority mask from the installed match. IGC4 preserves setup
+when the host switches on raw events. The host keeps the original
+command arguments and the guest owns the ECS world.
+
+A navigation read joins pending work. It appends the settings to IGQ1
+in a temporary edit, checks the echoed request and discards the ticket.
+The caller receives a terminated source hash or a binary bundle. A
+header-only response preserves the caller's previous buffer. The same
+length-aware copy handles authored JSON.
+
+On Linux x64 with Clang 19, cmake --build with --target check-intgine
+--parallel 8 ran the 127 entries in 6.12 s. The controlled publisher
+checks setup ordering, a retry before start, copied settings, a hash,
+binary zeros, rejection and preview disposal. The project.tower driver
+linked the two programs and 24-member archive in 87.17 s. llvm-nm-19
+found all 281 previous Intgine exports and eight additions. Linking
+scheduled_scene took 3.77 s and prefab_scene took 2.52 s. The recorded
+example compiled as an object. Integrated execution, whole-match
+behavior and performance comparisons remain open.

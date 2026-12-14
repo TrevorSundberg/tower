@@ -12,9 +12,6 @@ import runtime_input_types as layout;
 import ...library.bytes;
 import ...library.bytes_types;
 import ...library.vector;
-import ...library.intgine.constants;
-
-extern fn strlen(text: u8*): usize;
 
 var MatchInputStream: type = layout.MatchInputStream;
 var BufferedMatchFrame: type = layout.BufferedMatchFrame;
@@ -34,13 +31,28 @@ export fn intgine_input_open_scene(stream: MatchInputStream*, start: MatchStart*
         scene.length > 4294967295 { return false; }
     return open_input_stream(stream, start, true, scene);
 }
+fn initial_inputs(): MatchInputStream {
+    return {edited_offset: ~convert(usize, 0), first_changed_frame: 2147483647, authority: -1, local_lane: -1,
+        delay: 1, earliest_authority_edit: 2147483647, local: local_input_init(), ..default};
+}
+export fn intgine_input_open_setup(stream: MatchInputStream*): bool {
+    if stream == null || stream.wire.data != null { return false; }
+    var state = initial_inputs();
+    var header: RecoveryCommandHeader = {marker: RecoverySetupMagic | RecoveryCommands, plain_frames: 0};
+    if !bytes_append(&state.wire, bits(u8*, &header), sizeof(RecoveryCommandHeader)) { return false; }
+    state.commands = true;
+    state.recovery_wire = true;
+    state.frames_offset = state.wire.length;
+    *stream = state;
+    return true;
+}
 fn open_input_stream(stream: MatchInputStream*, start: MatchStart*, recovery: bool, scene: RecoverySceneInput*): bool {
     if stream == null || start == null || stream.wire.data != null { return false; }
     var count = crude_match_mode_player_count(start.match_mode);
     if count < 1 || count > CrudeMaxPlayers { return false; }
-    var state: MatchInputStream = {player_count: count, humans: ((1 << count) - 1) & ~bot_assignment_mask(&start.bots),
-        edited_offset: ~convert(usize, 0), first_changed_frame: 2147483647, authority: -1, local_lane: -1,
-        delay: 1, earliest_authority_edit: 2147483647, local: local_input_init(), ..default};
+    var state = initial_inputs();
+    state.player_count = count;
+    state.humans = ((1 << count) - 1) & ~bot_assignment_mask(&start.bots);
     state.recovery_wire = recovery;
     var prefix = recovery ? sizeof(u32) : 0;
     if !bytes_reserve(&state.wire, prefix + sizeof(MatchStart)) { return false; }
@@ -68,38 +80,17 @@ fn open_input_stream(stream: MatchInputStream*, start: MatchStart*, recovery: bo
 fn append_registrations(wire: ByteBuffer*, scene: RegisteredScene*): bool {
     var limit: usize = 4294967295;
     if scene.start_after > scene.count || scene.count > limit / sizeof(RegisteredRow) ||
-        scene.animation_count > limit / (sizeof(i64) + sizeof(u32)) || scene.navigation_length > limit ||
-        (scene.count != 0 && scene.rows == null) || (scene.animation_count != 0 && scene.animations == null) ||
+        scene.navigation_length > limit ||
+        (scene.count != 0 && scene.rows == null) ||
         (scene.navigation_length != 0 && scene.navigation == null) { return false; }
     var offset = wire.length;
     var header: RegisteredHeader = {count: convert(u32, scene.count), start_after: convert(u32, scene.start_after),
         animation_count: convert(u32, scene.animation_count), navigation_length: convert(u32, scene.navigation_length), length: 0};
     if !bytes_append(wire, bits(u8*, &header), sizeof(RegisteredHeader)) { return false; }
     var body = wire.length;
-    for (var i: usize = 0; i < scene.animation_count; ++i) {
-        var clip = &scene.animations[i];
-        if clip.key == 0 || clip.data == null || clip.length == 0 || clip.length > limit { return false; }
-        var size = convert(u32, clip.length);
-        if !bytes_append(wire, bits(u8*, &clip.key), sizeof(i64)) || !bytes_append(wire, bits(u8*, &size), sizeof(u32)) ||
-            !bytes_append(wire, clip.data, clip.length) { return false; }
-    }
-    var capacity = convert(i32, IntgineMaxEntities);
+    if !append_animation_sources(wire, scene.animations, scene.animation_count) { return false; }
     for (var i: usize = 0; i < scene.count; ++i) {
-        var row = &scene.rows[i];
-        if row.slot < 0 || row.slot >= capacity || row.length > limit || (row.length != 0 && row.json == null) { return false; }
-        if row.parent == RegisteredReplacement {
-            if i >= scene.start_after || row.prefab_name != null || row.root != row.slot || row.source != row.slot { return false; }
-        } else if row.parent < -1 || row.parent >= capacity || row.parent == row.slot { return false; }
-        var name: usize = 0;
-        if row.prefab_name != null {
-            name = strlen(row.prefab_name);
-            if name == 0 || name >= limit { return false; }
-            ++name;
-        }
-        var record: RegisteredRow = {slot: row.slot, parent: row.parent, root: row.root, source: row.source,
-            enabled: row.enabled ? 1 : 0, name_length: convert(u32, name), length: convert(u32, row.length)};
-        if !bytes_append(wire, bits(u8*, &record), sizeof(RegisteredRow)) ||
-            !bytes_append(wire, row.prefab_name, name) || !bytes_append(wire, row.json, row.length) { return false; }
+        if !append_registration(wire, &scene.rows[i], i >= scene.start_after) { return false; }
     }
     if !bytes_append(wire, scene.navigation, scene.navigation_length) || wire.length - body > limit { return false; }
     header.length = convert(u32, wire.length - body);
@@ -343,7 +334,7 @@ export fn intgine_input_advance_replay(stream: MatchInputStream*): bool {
     return intgine_input_advance_with_repairs(stream, true, null);
 }
 export fn intgine_input_advance_with_repairs(stream: MatchInputStream*, replay: bool, repairs: InputRepairSink*): bool {
-    if stream == null || stream.wire.data == null || stream.next_frame == 2147483647 { return false; }
+    if stream == null || stream.wire.data == null || stream.player_count == 0 || stream.next_frame == 2147483647 { return false; }
     // Check before releasing buffered inputs. Only already authoritative frames qualify.
     if (replay && !layout.runtime_can_tick_replay(stream)) || (repairs != null && repairs.publish == null) { return false; }
     var retain = !replay;

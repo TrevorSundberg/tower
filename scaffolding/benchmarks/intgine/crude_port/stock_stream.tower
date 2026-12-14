@@ -12,6 +12,9 @@ import gameplay.match_data;
 import gameplay.match_drawing;
 import gameplay.world_presentation_api;
 import gameplay.world_reflection_api;
+import ...library.intgine.navigation_settings;
+import ...library.intgine.navigation_source_types;
+import ...library.bytes;
 import ...library.bytes_types;
 import gameplay.match_clock;
 import gameplay.world_scene;
@@ -71,19 +74,43 @@ fn write_raw_event(context: void*, wire: EventWire*): void {
     }
 }
 
+fn write_buffer_reply(T: type, query: T*, bytes: u8*, length: usize): void {
+    var size = sizeof(T) + length;
+    if size < length { trap("Intgine data exceeds reply limit", 1); }
+    var data = alloc(u8, size);
+    if data == null { trap("Cannot allocate Intgine reply", 1); }
+    defer free(data);
+    copy(data, query, sizeof(T));
+    if length != 0 { copy(data + sizeof(T), bytes, length); }
+    if platform_write(1, data, size) != convert(i64, size) { trap("Cannot write Intgine reply", 1); }
+}
+fn write_navigation_result(sim: Simulation(GameplayWorld)*, query: NavigationQuery*): void {
+    if query.query.magic != MatchQueryMagic || query.query.slot != -1 || query.query.generation != 0 ||
+        !navigation_query(query.query.field) { trap("Invalid Intgine navigation request", 1); }
+    if query.query.field == MatchField.NavigationHash {
+        var hash: NavigationSourceHash;
+        if intgine_world_navigation_hash(sim, &query.settings, &hash) {
+            write_buffer_reply(query, &hash.text[0], countof(hash.text));
+            return;
+        }
+    } else {
+        var bundle: ByteBuffer = default;
+        defer bytes_dispose(&bundle);
+        if intgine_world_bake_navigation(sim, &query.settings, &bundle) {
+            write_buffer_reply(query, bundle.data, bundle.length);
+            return;
+        }
+    }
+    // A header alone reports a rejected bake or invalid settings.
+    write_buffer_reply(query, null, 0);
+}
+
 fn write_query_result(sim: Simulation(GameplayWorld)*, query: MatchQuery*): void {
     if query.magic == MatchQueryMagic && query.field == MatchField.EntityJson && query.generation == 0 {
         var json: ByteBuffer = default;
         defer intgine_reflection_dispose_json(&json);
         if !intgine_reflection_save_entity(sim, query.slot, &json) { trap("Cannot save Intgine entity", 1); }
-        var size = sizeof(MatchQuery) + json.length;
-        if size < json.length { trap("Intgine entity exceeds reply limit", 1); }
-        var data = alloc(u8, size);
-        if data == null { trap("Cannot allocate Intgine entity reply", 1); }
-        defer free(data);
-        copy(data, query, sizeof(MatchQuery));
-        copy(data + sizeof(MatchQuery), json.data, json.length);
-        if platform_write(1, data, size) != convert(i64, size) { trap("Cannot write Intgine entity", 1); }
+        write_buffer_reply(query, json.data, json.length);
         return;
     }
     if query.magic == MatchQueryMagic && query.field == MatchField.Drawing && query.generation == 0 {
@@ -104,7 +131,7 @@ fn write_query_result(sim: Simulation(GameplayWorld)*, query: MatchQuery*): void
 
 // Each command affects the ECS at this boundary, before the next tick or
 // preview. A corrected history may no longer have a transform in this slot.
-fn read_command_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, queries: bool): bool {
+fn read_command_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, queries: bool, setup: bool): bool {
     var tag: u32;
     while read_input_record(bits(u8*, &tag), sizeof(u32)) {
         if tag == RecoveryTick {
@@ -114,10 +141,23 @@ fn read_command_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, 
         if tag == MatchQueryMagic && queries {
             var query: MatchQuery = {magic: tag, ..default};
             var trailing: u8;
-            if !read_input_record(bits(u8*, &query) + sizeof(u32), sizeof(MatchQuery) - sizeof(u32)) ||
-                read_input_record(&trailing, 1) { trap("Invalid Intgine preview tail", 1); }
+            if !read_input_record(bits(u8*, &query) + sizeof(u32), sizeof(MatchQuery) - sizeof(u32)) {
+                trap("Incomplete Intgine preview", 1);
+            }
+            if navigation_query(query.field) {
+                var nav: NavigationQuery = {query: query, ..default};
+                if !read_input_record(bits(u8*, &nav.settings), sizeof(NavigationSettings)) ||
+                    read_input_record(&trailing, 1) { trap("Invalid Intgine navigation tail", 1); }
+                write_navigation_result(sim, &nav);
+                return false;
+            }
+            if read_input_record(&trailing, 1) { trap("Invalid Intgine preview tail", 1); }
             write_query_result(sim, &query);
             return false;
+        }
+        if setup && tag >= RecoveryStart && tag <= RecoveryNavigation {
+            if sim.frame != 0 || !read_setup_command(sim, tag) { trap("Invalid Intgine setup command", 1); }
+            continue;
         }
         if tag == RecoverySaveEntity {
             var slot: i32;
@@ -138,10 +178,10 @@ fn read_command_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, 
 
 // The native guest can preview a single typed read at the current EOF.
 // Wait for EOF so a short read at a pipe boundary cannot split a frame.
-fn read_recovery_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, queries: bool, plain_frames: i32): bool {
+fn read_recovery_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, queries: bool, plain_frames: i32, setup: bool): bool {
     if plain_frames >= 0 {
         if sim.frame < plain_frames { return read_input_record(bits(u8*, row), sizeof(RecoveryWireFrame)); }
-        return read_command_frame(sim, row, queries);
+        return read_command_frame(sim, row, queries, setup);
     }
     if !queries { return read_input_record(bits(u8*, row), sizeof(RecoveryWireFrame)); }
     var offset: usize = 0;
@@ -150,6 +190,12 @@ fn read_recovery_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*,
         if n < 0 { trap("Input read failed", 0); }
         if n == 0 {
             if offset == 0 { return false; }
+            if offset == sizeof(NavigationQuery) {
+                var nav: NavigationQuery;
+                copy(&nav, row, sizeof(NavigationQuery));
+                write_navigation_result(sim, &nav);
+                return false;
+            }
             if offset != sizeof(MatchQuery) { trap("Incomplete input record", 0); }
             var query: MatchQuery;
             copy(&query, row, sizeof(MatchQuery));
@@ -220,6 +266,27 @@ fn register_stream_entity(sim: Simulation(GameplayWorld)*, input: RegistrationIn
     return name[row.name_length - 1] == 0 && strlen(name) + 1 == convert(usize, row.name_length) &&
         intgine_assets_register_prefab(sim, name, row.slot, json, length, row.enabled != 0, row.parent, row.root);
 }
+fn read_setup_command(sim: Simulation(GameplayWorld)*, tag: u32): bool {
+    if tag == RecoveryStart {
+        var start: MatchStart;
+        return read_input_record(bits(u8*, &start), sizeof(MatchStart)) && start_registered_scene(sim, &start);
+    }
+    var size: u32;
+    if !read_input_record(bits(u8*, &size), sizeof(u32)) || size == 0 { return false; }
+    var length = convert(usize, size);
+    var data = alloc(u8, length);
+    if data == null { return false; }
+    defer free(data);
+    if !read_input_record(data, length) { return false; }
+    if tag == RecoveryNavigation { return intgine_world_set_navigation(sim, data, length); }
+    var input: RegistrationInput = {data: data, remaining: length};
+    if tag == RecoveryRegister { return register_stream_entity(sim, &input) && input.remaining == 0; }
+    var count: u32;
+    if tag != RecoveryAnimations || !read_registration_field(&input, &count) { return false; }
+    if count == 0 { return input.remaining == 0 && intgine_animation_set_sources(sim, null, 0); }
+    return register_stream_animations(sim, &input, convert(usize, count)) && input.remaining == 0;
+}
+
 fn register_stream_level(sim: Simulation(GameplayWorld)*, start: MatchStart*): bool {
     var header: RegisteredHeader;
     if !read_input_record(bits(u8*, &header), sizeof(RegisteredHeader)) || header.start_after > header.count ||
@@ -244,25 +311,26 @@ fn register_stream_level(sim: Simulation(GameplayWorld)*, start: MatchStart*): b
 // input block per tick. Embedders can author the level before starting it.
 fn run_stock_stream(require_recovery_header: bool): void {
     var header: u8[sizeof(MatchStart)];
-    if !read_input_record(&header[0], countof(header)) { return; }
+    if !read_input_record(&header[0], sizeof(u32)) { return; }
     var recovering = recovery_stream_header(&header[0]);
     var marker = recovery_stream_marker(&header[0]) & ~RecoveryCommands;
+    var setup = marker == RecoverySetupMagic || marker == CaptureSetupMagic;
     var plain_frames: i32 = -1;
     var authored = marker == RecoverySceneMagic || marker == CaptureSceneMagic;
     if require_recovery_header && !recovering { trap("expected recovery match header", 1); }
-    if recovering {
-        var prefix = sizeof(u32);
-        if (recovery_stream_marker(&header[0]) & RecoveryCommands) != 0 {
-            prefix = sizeof(RecoveryCommandHeader);
-            copy(&plain_frames, &header[sizeof(u32)], sizeof(i32));
-            if plain_frames < 0 { trap("Invalid Intgine command boundary", 1); }
+    if recovering && (recovery_stream_marker(&header[0]) & RecoveryCommands) != 0 {
+        if !read_input_record(bits(u8*, &plain_frames), sizeof(i32)) || plain_frames < 0 {
+            trap("Invalid Intgine command boundary", 1);
         }
-        var rest = countof(header) - prefix;
-        for (var i: usize = 0; i < rest; ++i) { header[i] = header[i + prefix]; }
-        if !read_input_record(&header[rest], prefix) { trap("incomplete recovery match header", 1); }
     }
-    var start: MatchStart;
-    if !match_start_read(&header[0], countof(header), &start) { trap("invalid match header", 1); }
+    var start: MatchStart = default;
+    if setup {
+        if plain_frames != 0 { trap("Expected tagged Intgine setup", 1); }
+    } else {
+        var offset = recovering ? convert(usize, 0) : sizeof(u32);
+        if !read_input_record(&header[offset], countof(header) - offset) ||
+            !match_start_read(&header[0], countof(header), &start) { trap("invalid match header", 1); }
+    }
     var input: RecoverySceneInput = default;
     defer { if input.manifest != null { free(input.manifest); } }
     var scene: ReplayScene = default;
@@ -270,7 +338,8 @@ fn run_stock_stream(require_recovery_header: bool): void {
     var sim: Simulation(GameplayWorld) = default;
     if !intgine_world_open(&sim, DefaultSimulationEntityCapacity, 2) { trap("cannot open stream world", 1); }
     defer intgine_world_close(&sim);
-    var capturing = marker == CaptureStreamMagic || marker == CaptureSceneMagic || marker == CaptureRegisteredMagic;
+    var capturing = marker == CaptureStreamMagic || marker == CaptureSceneMagic ||
+        marker == CaptureRegisteredMagic || marker == CaptureSetupMagic;
     if capturing {
         var log: IntgineLogSink = {context: bits(void*, &sim.frame), message: write_diagnostic};
         if !intgine_world_set_log(&sim.world, &log) { trap("cannot install capture diagnostics", 1); }
@@ -287,7 +356,7 @@ fn run_stock_stream(require_recovery_header: bool): void {
         input.manifest = alloc(u8, input.length);
         if input.manifest == null || !read_input_record(input.manifest, input.length) ||
             !intgine_replay_start_scene(&scene, &sim, &start, &input) { trap("cannot load recovery scene", 1); }
-    } else {
+    } else if !setup {
         if !register_stock_level(&sim) { trap("cannot load stock level", 1); }
         var controller = gameplay_scene_handle(&sim, 0);
         if !intgine_world_start(&sim, &start, &controller) { trap("cannot start stock level", 1); }
@@ -302,11 +371,15 @@ fn run_stock_stream(require_recovery_header: bool): void {
             var capture: IntgineEventSink = {context: null, begin_frame: write_frame_marker, add_event: write_raw_event};
             if !intgine_events_set_sink(&reader, &capture) { trap("cannot install raw event sink", 1); }
         }
-        var humans = ((1 << crude_match_mode_player_count(start.match_mode)) - 1) & ~bot_assignment_mask(&start.bots);
+        var humans: i32 = 0;
         var authority: i32 = -1;
         var row: RecoveryWireFrame;
-        while read_recovery_frame(&sim, &row, require_recovery_header, plain_frames) {
+        while read_recovery_frame(&sim, &row, require_recovery_header, plain_frames, setup) {
             var frame = sim.frame;
+            if frame == 0 {
+                if !sim.started { trap("Missing Intgine start data", 1); }
+                humans = ((1 << crude_match_mode_player_count(sim.start.match_mode)) - 1) & ~bot_assignment_mask(&sim.start.bots);
+            }
             if !intgine_world_tick(&sim, &row.lanes) || !intgine_events_capture(&reader, &sim.events, frame) {
                 trap("cannot advance recovery world", 1);
             }
