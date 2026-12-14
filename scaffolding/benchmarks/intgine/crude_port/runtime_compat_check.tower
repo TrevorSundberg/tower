@@ -1,0 +1,94 @@
+import tower;
+import ...library.intgine.runtime_compat;
+import gameplay.live_runtime as runtime;
+import runtime_input_stream as stream;
+import runtime_input_format;
+import runtime_inputs;
+import match_start;
+import profile_clock_linux;
+import ...host.memory;
+import ...host.work_dispatch;
+import ...host.work_linux;
+
+fn fail(): void { trap("runtime compat contract failed", 1); }
+
+// Observe the runtime's opcode input boundary without loading a simulation guest.
+struct Publications { length: usize; revision: u32; last: RecoveryWireFrame; }
+var observed: Publications = default;
+fn open_session(): void* { return bits(void*, &observed); }
+fn close_session(session: void*): void { }
+fn record(session: void*, revision: u32, bytes: u8*, length: usize): bool {
+    if revision != 1 || !recovery_stream_header(bytes) { return false; }
+    observed = {length: length, revision: revision, ..default};
+    return true;
+}
+fn splice(session: void*, previous: u32, next: u32, offset: usize, removed: usize, bytes: u8*, length: usize): bool {
+    if previous != observed.revision || offset != observed.length || removed != 0 ||
+        length != sizeof(RecoveryWireFrame) { return false; }
+    copy(&observed.last, bytes, length);
+    observed.length += length;
+    return true;
+}
+fn accept(session: void*, revision: u32): bool { return revision == ++observed.revision; }
+fn next_write(session: void*, slot: usize): usize { return 0; }
+fn read_write(session: void*, slot: usize, write: IntgineRuntimeWrite*): bool { return false; }
+
+fn check_replay(): void {
+    var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: record,
+        splice: splice, accept: accept, next_write: next_write, read_write: read_write};
+    var start: MatchStart = {match_mode: 1, ..default};
+    var owner = runtime.intgine_runtime_open(&start, &module);
+    if !intgine_runtime_is_open(owner) { fail(); }
+    defer intgine_runtime_dispose(owner);
+    var input: IntgineRuntimeInputs = {horizontal: 41, ..default};
+    var bytes = bits(u8*, &input);
+    var size = sizeof(IntgineRuntimeInputs);
+    if runtime.intgine_runtime_authoritative_input(owner, 0, 0, bytes, size) != FrameInputWrite.Changed ||
+        intgine_runtime_tick_replay(owner) || observed.revision != 1 { fail(); }
+    if runtime.intgine_runtime_authoritative_input(owner, 0, 1, bytes, size) != FrameInputWrite.Changed ||
+        !intgine_runtime_tick_replay(owner) || !intgine_runtime_finish_replay(owner) { fail(); }
+    var frame: i32;
+    var authority: i32;
+    var revision: u32;
+    if !runtime.intgine_runtime_progress(owner, &frame, &authority, &revision) || frame != 1 || authority != 0 ||
+        revision != 2 || observed.revision != 2 || observed.last.authority != 3 ||
+        observed.last.lanes.values[1].horizontal != 41 { fail(); }
+    if runtime.intgine_runtime_authoritative_input(owner, 0, 0, bytes, size) != FrameInputWrite.Invalid { fail(); }
+    // The scheduled frame leaves an authority gap even if both current lanes arrive.
+    if !intgine_runtime_schedule_once(owner) || !intgine_runtime_join(owner) { fail(); }
+    for (var lane: i32 = 0; lane < 2; ++lane) {
+        if runtime.intgine_runtime_authoritative_input(owner, 2, lane, bytes, size) != FrameInputWrite.Unchanged { fail(); }
+    }
+    if intgine_runtime_tick_replay(owner) || observed.revision != 3 { fail(); }
+}
+
+fn check_retention(): void {
+    var start: MatchStart = {match_mode: 1, ..default};
+    start.bots.values[1] = default_bot_settings();
+    var inputs: stream.MatchInputStream = default;
+    if !stream.intgine_input_open_recovery(&inputs, &start) { fail(); }
+    defer stream.intgine_input_close(&inputs);
+    var value: IntgineRuntimeInputs = default;
+    for (var frame: i32 = 0; frame < 3; ++frame) {
+        if stream.intgine_input_authoritative(&inputs, frame, 0, &value) != FrameInputWrite.Unchanged { fail(); }
+        if frame == 0 {
+            if !stream.intgine_input_advance(&inputs) { fail(); }
+        } else if !stream.intgine_input_advance_replay(&inputs) { fail(); }
+    }
+    if inputs.retained.length != 0 || inputs.authority != 2 ||
+        stream.intgine_input_authoritative(&inputs, 0, 0, &value) != FrameInputWrite.Invalid { fail(); }
+    for (var i: i32 = 0; i <= IntgineRuntimeMaxRewindFrames; ++i) {
+        if !stream.intgine_input_advance(&inputs) { fail(); }
+    }
+    value.horizontal = 29;
+    if stream.intgine_input_authoritative(&inputs, 3, 0, &value) != FrameInputWrite.Invalid ||
+        stream.intgine_input_authoritative(&inputs, 4, 0, &value) != FrameInputWrite.Changed ||
+        inputs.edited_offset != inputs.frames_offset + 4 * sizeof(RecoveryWireFrame) { fail(); }
+}
+
+if IntgineRuntimeInputByteCount != 7 || IntgineRuntimeMaxPlayers != 8 ||
+    IntgineRuntimeMaxRewindFrames != 195 { fail(); }
+if intgine_runtime_is_open(null) || intgine_recovery_is_open(null) { fail(); }
+check_replay();
+check_retention();
+print(1);

@@ -27,4 +27,11 @@ struct MatchInputStream {
     delay: i32;
     earliest_authority_edit: i32;
     edited_lanes: i32;
+    // Origin of the editable ring. Replay frames stay on the opcode wire only.
+    first_retained_frame: i32;
+}
+
+fn runtime_can_tick_replay(stream: MatchInputStream*): bool {
+    return stream != null && stream.wire.data != null && stream.authority == stream.next_frame - 1 &&
+        (stream.current.authoritative & stream.humans) == stream.humans;
 }

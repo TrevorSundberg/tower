@@ -16,7 +16,7 @@ for (var r: usize = 0; r < countof(indices); ++r) {
             crude_entity_store_set_parent(&entities, child, parent);
             var clone = crude_entity_store_clone_subtree(&entities, parent);
             crude_entity_store_clone_subtree(&entities, clone);
-            for (var slot: usize = 0; slot < entities.allocated_slots; ++slot) {
+            for (var slot: usize = 0; slot < convert(usize, entities.allocated_slots); ++slot) {
                 observe(&trace, &entities.generations[slot]);
                 observe(&trace, &entities.clone_roots[slot]);
                 observe(&trace, &entities.sources[slot]);

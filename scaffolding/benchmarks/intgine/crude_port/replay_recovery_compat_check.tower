@@ -1,0 +1,22 @@
+import tower;
+import ...library.intgine.replay_recovery_compat;
+
+fn fail(): void { trap("ReplayRecovery compatibility contract failed", 1); }
+
+if replay_recovery_is_open(null) ||
+    ReplayRecoveryPhase.Idle != RecoveryPhase.Idle ||
+    ReplayRecoveryPhase.CaughtUp != RecoveryPhase.CaughtUp ||
+    ReplayRecoveryPhase.NeedsTemporal != RecoveryPhase.NeedsTemporal {
+    fail();
+}
+
+var progress: ReplayRecoveryProgress = {target_frame: 9, phase: ReplayRecoveryPhase.Idle, ..default};
+if progress.target_frame != 9 || progress.phase != RecoveryPhase.Idle || progress.caught_up {
+    fail();
+}
+
+// The ABI forwarding functions are intentionally not invoked with a null
+// owner here.  Their symbols are supplied by the gameplay recovery object in
+// a standalone link, while this focused contract checks the library types and
+// the safe owner predicate without manufacturing a worker or ECS world.
+print(1);

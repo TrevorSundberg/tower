@@ -35,12 +35,12 @@ fn gameplay_entity_data(T: type, sim: Simulation(GameplayWorld)*, id: CrudeEntit
     *out = default;
     if sim == null || id.index < 0 || !crude_entity_store_is_valid(&sim.entities,
         {index: convert(usize, id.index), generation: id.generation}) { return false; }
-    if T == HealthData { return intgine_present_health(sim, id.index, id.generation, bits(HealthData*, out)); }
-    if T == AmmoData { return intgine_present_ammo(sim, id.index, id.generation, bits(AmmoData*, out)); }
-    if T == WeaponData { return intgine_present_weapon(sim, id.index, id.generation, bits(WeaponData*, out)); }
-    if T == PickedUpData { return intgine_present_pickups(sim, id.index, id.generation, bits(PickedUpData*, out)); }
-    if T == PresentedEntity { return intgine_present_entity(sim, id.index, bits(PresentedEntity*, out)); }
-    if T == PresentationState { return intgine_present_entity_pose(sim, id.index, id.generation, bits(PresentationState*, out)); }
+    if T == HealthData { return intgine_present_health(sim, convert(i32, id.index), id.generation, bits(HealthData*, out)); }
+    if T == AmmoData { return intgine_present_ammo(sim, convert(i32, id.index), id.generation, bits(AmmoData*, out)); }
+    if T == WeaponData { return intgine_present_weapon(sim, convert(i32, id.index), id.generation, bits(WeaponData*, out)); }
+    if T == PickedUpData { return intgine_present_pickups(sim, convert(i32, id.index), id.generation, bits(PickedUpData*, out)); }
+    if T == PresentedEntity { return intgine_present_entity(sim, convert(i32, id.index), bits(PresentedEntity*, out)); }
+    if T == PresentationState { return intgine_present_entity_pose(sim, convert(i32, id.index), id.generation, bits(PresentationState*, out)); }
     trap("unregistered Intgine entity data type", 1);
 }
 struct TeamHillOccupantsData { occupants: TeamScores; }

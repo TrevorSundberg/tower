@@ -99,8 +99,10 @@ fn compile_port_source(compiler: u8*, cc: u8*, target: u8*, source: u8*, object:
 // These modules provide ordinary Tower imports. Compiling them also emits
 // their dependencies' exports, which have separate owners in the native ABI.
 fn compile_source_modules(compiler: u8*, cc: u8*, target: u8*, stage: u8*): bool {
-    var sources: u8*[19] = {
+    var sources: u8*[38] = {
         "scaffolding/library/intgine/fixed_array.tower",
+        "scaffolding/library/intgine/fixed_allocator.tower",
+        "scaffolding/library/intgine/event_store_compat.tower",
         "scaffolding/library/intgine/navigation_baker_compat.tower",
         "scaffolding/library/intgine/constants.tower",
         "scaffolding/library/intgine/dynamic_array.tower",
@@ -118,7 +120,24 @@ fn compile_source_modules(compiler: u8*, cc: u8*, target: u8*, stage: u8*): bool
         "scaffolding/library/intgine/customizations_compat.tower",
         "scaffolding/library/intgine/inputs_compat.tower",
         "scaffolding/library/intgine/protocols_compat.tower",
-        "scaffolding/library/intgine/native_metadata_compat.tower"
+        "scaffolding/library/intgine/native_metadata_compat.tower",
+        "scaffolding/library/intgine/entity_store_compat.tower",
+        "scaffolding/library/intgine/entity_lifecycle_compat.tower",
+        "scaffolding/library/intgine/component_array_compat.tower",
+        "scaffolding/library/intgine/component_metadata_compat.tower",
+        "scaffolding/library/intgine/component_schema_types.tower",
+        "scaffolding/library/intgine/component_schema_compat.tower",
+        "scaffolding/library/intgine/event_data_compat.tower",
+        "scaffolding/library/intgine/filter_definition.tower",
+        "scaffolding/library/intgine/component_reference_remapper.tower",
+        "scaffolding/library/intgine/immutable_asset_compat.tower",
+        "scaffolding/library/intgine/simulation_compat.tower",
+        "scaffolding/library/intgine/transform_compat.tower",
+        "scaffolding/library/intgine/world_operations_compat.tower",
+        "scaffolding/library/intgine/layout_compat.tower",
+        "scaffolding/library/intgine/runtime_compat.tower",
+        "scaffolding/library/intgine/runtime_bridge_compat.tower",
+        "scaffolding/library/intgine/replay_recovery_compat.tower"
     };
     var object: ByteBuffer = default;
     defer bytes_dispose(&object);

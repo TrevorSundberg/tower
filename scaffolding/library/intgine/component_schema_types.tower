@@ -1,0 +1,19 @@
+import tower;
+
+// Shared schema metadata has no ECS or host dependency. Keeping the operation
+// and callback records in this small module lets standalone metadata callers
+// avoid importing the entity store while ComponentArray<T> still uses the same
+// lifecycle contract.
+enum IntgineComponentOperation: u8 {
+    SetDefaults = 0,
+    Awake = 1,
+    Destroy = 2,
+}
+
+fn IntgineComponentLifecycle(T: type): type {
+    struct Lifecycle {
+        callback: function(void, void*, void*, IntgineComponentOperation);
+        context: void*;
+    }
+    return Lifecycle;
+}

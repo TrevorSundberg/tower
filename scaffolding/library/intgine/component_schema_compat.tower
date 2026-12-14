@@ -1,0 +1,36 @@
+import tower;
+import component_schema_types;
+import constants;
+
+// Compile-time component schema values replace the managed attribute lookup
+// without putting reflection or Unity metadata in the standalone library.
+// Capacity arguments are part of the type and therefore cannot vary between
+// worlds that use the same component layout.
+fn IntgineComponentSchema(T: type, capacity: usize, enabled_capacity: usize): type {
+    struct Schema {
+        capacity: usize;
+        enabled_capacity: usize;
+        lifecycle: IntgineComponentLifecycle(T);
+    }
+    return Schema;
+}
+
+fn intgine_component_schema_valid(capacity: usize, enabled_capacity: usize): bool {
+    if capacity == 0 || enabled_capacity == 0 || enabled_capacity > capacity ||
+        capacity > convert(usize, IntgineMaxComponentsOfOneType) {
+        return false;
+    }
+    return true;
+}
+
+fn intgine_component_schema_default(T: type): IntgineComponentSchema(T, 64, 64) {
+    return {capacity: 64, enabled_capacity: 64, lifecycle: default};
+}
+
+fn intgine_component_schema_capacity(T: type, capacity: usize, enabled_capacity: usize): usize {
+    return capacity;
+}
+
+fn intgine_component_schema_enabled_capacity(T: type, capacity: usize, enabled_capacity: usize): usize {
+    return enabled_capacity;
+}

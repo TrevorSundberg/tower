@@ -1,0 +1,49 @@
+import tower;
+import ...library.intgine.entity_store_compat;
+import ...library.intgine.entity_lifecycle_compat;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_portable;
+import standalone_lifecycle;
+import transform_store;
+
+var entities: SimulationEntityStore = default;
+intgine_entity_store_init(&entities, 8);
+defer intgine_entity_store_dispose(&entities);
+var poses: CrudeTransformStore = default;
+crude_transform_store_init(&poses, 8);
+defer crude_transform_store_dispose(&poses);
+var lifecycle: IntgineEntityLifecycle = default;
+intgine_entity_lifecycle_init(&lifecycle, 8);
+defer intgine_entity_lifecycle_dispose(&lifecycle);
+
+var root = intgine_entity_create(&entities, 0, 0, true);
+crude_transform_store_add(&poses, root, default);
+if !intgine_entity_lifecycle_mark_created(&lifecycle, root) { trap("mark created", 1); }
+if intgine_entity_lifecycle_capture_created(&lifecycle, &entities, &poses, 12) != 1 { trap("capture created", 1); }
+var created: SimulationLifecycleTransform = default;
+var created_frame: i32 = -1;
+if !intgine_entity_lifecycle_try_created(&lifecycle, convert(i32, root.index), root.generation, &created, &created_frame) ||
+    created_frame != 12 { trap("created query", 1); }
+
+if !intgine_entity_lifecycle_record_destroyed(&lifecycle, &entities, &poses, root, 13) { trap("record destroyed", 1); }
+var destroyed: SimulationLifecycleTransform = default;
+var destroyed_frame: i32 = -1;
+if !intgine_entity_lifecycle_try_destroyed(&lifecycle, convert(i32, root.index), root.generation, &destroyed, &destroyed_frame) ||
+    destroyed_frame != 13 { trap("destroyed query", 1); }
+var generation: i32 = -1;
+var clone_root: i32 = -1;
+var source: i32 = -1;
+var parent: i32 = -1;
+if !intgine_entity_lifecycle_try_destroyed_state(&lifecycle, convert(i32, root.index), &generation, &clone_root, &source, &parent) ||
+    generation != root.generation || clone_root != entities.clone_roots[root.index] || source != entities.sources[root.index] {
+    trap("destroyed state query", 1);
+}
+var destroyed_index: i32 = -1;
+if intgine_entity_lifecycle_destroyed_count(&lifecycle) != 1 ||
+    !intgine_entity_lifecycle_try_destroyed_index(&lifecycle, 0, &destroyed_index) ||
+    destroyed_index != convert(i32, root.index) { trap("destroyed index query", 1); }
+
+if !intgine_entity_lifecycle_destroy_immediate(&lifecycle, &entities, &poses, root, 14) ||
+    intgine_entity_is_alive(&entities, convert(i32, root.index)) { trap("lifecycle destroy", 1); }
+print(1);

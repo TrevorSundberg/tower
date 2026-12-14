@@ -1,0 +1,13 @@
+import tower;
+import ...library.intgine.filter_definition;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var all = intgine_filter_everything();
+require(intgine_filter_matches(all, 0, 0), "empty filter");
+require(intgine_filter_matches(all, 8, 2), "everything filter");
+var restricted: IntgineFilterDefinition = {game_modes: 8, match_formats: 2};
+require(intgine_filter_matches(restricted, 8, 2), "restricted filter");
+require(!intgine_filter_matches(restricted, 4, 2), "mode filter");
+require(!intgine_filter_matches(restricted, 8, 4), "format filter");
+print(1);

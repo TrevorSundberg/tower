@@ -1,0 +1,49 @@
+import tower;
+import ...library.intgine.layout_compat;
+
+struct Packed { a: u8; b: u8; c: u16; }
+struct Padded { a: u8; b: i32; }
+
+if !intgine_layout_is_supported_primitive(i32) ||
+    !intgine_layout_is_supported_primitive(i16) ||
+    !intgine_layout_is_supported_primitive(u8) ||
+    !intgine_layout_is_supported_primitive(i64) ||
+    !intgine_layout_is_supported_primitive(u64) ||
+    !intgine_layout_is_supported_primitive(Fixed64) ||
+    !intgine_layout_is_supported_primitive(bool) {
+    trap("supported standalone primitive rejected", 1);
+}
+if intgine_layout_is_supported_primitive(u16) || intgine_layout_is_supported_primitive(f32) {
+    trap("unsupported standalone primitive accepted", 1);
+}
+if intgine_layout_primitive_size(i64) != sizeof(i64) ||
+    intgine_layout_primitive_alignment(Fixed64) != alignof(Fixed64) ||
+    intgine_layout_primitive_size(f32) != 0 {
+    trap("primitive layout metadata changed", 1);
+}
+
+var packed_fields: IntgineLayoutField[3] = {
+    {offset: offsetof(Packed, a), size: sizeof(u8)},
+    {offset: offsetof(Packed, b), size: sizeof(u8)},
+    {offset: offsetof(Packed, c), size: sizeof(u16)}
+};
+if !intgine_layout_validate(Packed, &packed_fields[0], countof(packed_fields)) ||
+    !intgine_layout_is_contiguous(&packed_fields[0], countof(packed_fields), sizeof(Packed)) {
+    trap("packed layout rejected", 1);
+}
+
+var gap: IntgineLayoutField[2] = {{offset: 0, size: 1}, {offset: 2, size: 1}};
+var overlap: IntgineLayoutField[2] = {{offset: 0, size: 2}, {offset: 1, size: 2}};
+var duplicate: IntgineLayoutField[2] = {{offset: 0, size: 1}, {offset: 0, size: 1}};
+if intgine_layout_is_contiguous(&gap[0], countof(gap), 3) ||
+    intgine_layout_is_contiguous(&overlap[0], countof(overlap), 3) ||
+    intgine_layout_is_contiguous(&duplicate[0], countof(duplicate), 2) {
+    trap("invalid packed layout accepted", 1);
+}
+var empty: IntgineLayoutField[1] = default;
+if !intgine_layout_is_contiguous(null, 0, 0) ||
+    intgine_layout_is_contiguous(&empty[0], 0, 1) {
+    trap("empty layout contract changed", 1);
+}
+if intgine_layout_validate(Padded, &packed_fields[0], countof(packed_fields)) { trap("mismatched layout accepted", 1); }
+print(1);

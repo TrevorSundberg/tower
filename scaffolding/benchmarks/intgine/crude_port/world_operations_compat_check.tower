@@ -1,0 +1,79 @@
+import tower;
+import ...library.entities;
+import ...library.entity_api;
+import ...library.entity_types;
+import ...library.intgine.world_operations_compat;
+import ...host.memory;
+import ...host.work_portable;
+
+struct Payload { target: i16; value: i32; enabled: bool; }
+
+var finalized: i32 = 0;
+var awakened: i32 = 0;
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { ++finalized; }
+
+fn remap_payload(context: void*, data: u8*, size: usize, map: i32*, map_count: usize): void {
+    var payload = bits(Payload*, data);
+    if payload.target >= 0 && convert(usize, payload.target) < map_count && map[convert(usize, payload.target)] >= 0 {
+        payload.target = convert(i16, map[convert(usize, payload.target)]);
+    }
+}
+fn awake_payload(context: void*, data: u8*): void { ++*bits(i32*, context); }
+
+var store = entity_store_create();
+if store == null { trap("cannot open ECS world", 1); }
+var kind = entity_create(store);
+if kind == null || !entity_register_enabled(kind, sizeof(Payload), alignof(Payload), 1, offsetof(Payload, enabled)) {
+    trap("cannot register ECS operation payload", 1);
+}
+var failing_kind = entity_create(store);
+if failing_kind == null || !entity_register(failing_kind, sizeof(i32), alignof(i32), 0) {
+    trap("cannot register failing ECS operation payload", 1);
+}
+var source = entity_create(store);
+var destination = entity_create(store);
+var rollback_source = entity_create(store);
+var rollback_destination = entity_create(store);
+if source == null || destination == null || rollback_source == null || rollback_destination == null {
+    trap("cannot create ECS operation entities", 1);
+}
+var original = entity_component_add(source, kind);
+if original == null { trap("cannot attach source payload", 1); }
+var source_value: Payload = {target: 1, value: 9, enabled: false};
+copy(entity_component_data(original), bits(u8*, &source_value), sizeof(source_value));
+if !entity_set_component_enabled(original, true) { trap("cannot enable source payload", 1); }
+var map: i32[3] = {-1, 2, -1};
+var hooks: IntgineWorldOperationHooks = {context: bits(void*, &awakened), remap: remap_payload, awake: awake_payload};
+if !intgine_world_clone_ecs_entity(source, destination, hooks, &map[0], countof(map)) {
+    trap("ECS clone operation failed", 1);
+}
+var cloned = entity_component_get(destination, kind);
+if cloned == null { trap("ECS clone did not attach destination", 1); }
+var cloned_value = bits(Payload*, entity_component_data(cloned));
+if cloned_value.target != 2 { print(convert(i32, cloned_value.target)); trap("ECS clone remap changed", 1); }
+if cloned_value.value != 9 { print(cloned_value.value); trap("ECS clone value changed", 1); }
+if !cloned_value.enabled { trap("ECS clone enabled state changed", 1); }
+if finalized != 0 || awakened != 1 { print(finalized); print(awakened); trap("ECS clone lifecycle changed", 1); }
+if !intgine_world_set_ecs_entity_enabled(destination, false) ||
+    bits(Payload*, entity_component_data(cloned)).enabled ||
+    !intgine_world_set_ecs_entity_enabled(destination, true) {
+    trap("ECS enabled operation failed", 1);
+}
+if !intgine_world_clear_ecs_entity(destination) || destination.component_count != 0 || finalized != 1 {
+    trap("ECS clear operation failed", 1);
+}
+// Force the second source column to reject allocation after the first column
+// has been copied.  The destination must be empty after the failed transaction.
+var rollback_first = entity_component_add(rollback_source, kind);
+var rollback_second = entity_component_add(rollback_source, failing_kind);
+if rollback_first == null || rollback_second == null { trap("cannot prepare rollback source", 1); }
+*bits(i32*, entity_component_data(rollback_second)) = 17;
+failing_kind.stage = bits(void*, convert(usize, 1));
+if intgine_world_clone_ecs_entity(rollback_source, rollback_destination, hooks, &map[0], countof(map)) {
+    trap("ECS clone accepted a retired schema", 1);
+}
+if rollback_destination.component_count != 0 || finalized != 2 { trap("ECS clone left partial destination", 1); }
+failing_kind.stage = null;
+entity_release(source); entity_release(destination); entity_release(rollback_source); entity_release(rollback_destination); entity_release(kind); entity_release(failing_kind);
+if !entity_store_dispose(store) { trap("ECS operation store retained rows", 1); }
+print(1);

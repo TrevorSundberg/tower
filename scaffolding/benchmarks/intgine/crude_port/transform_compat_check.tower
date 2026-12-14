@@ -1,0 +1,50 @@
+import tower;
+import ...library.entities;
+import ...library.entity_api;
+import ...library.intgine.entity_store_compat;
+import ...library.intgine.transform_compat;
+import ...host.memory;
+import ...host.work_portable;
+import entity_store as crude;
+import transform_store as impl;
+import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import fixed_trig;
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
+
+var entities: SimulationEntityStore = default;
+var transforms: TransformStore = default;
+intgine_entity_store_init(&entities, 8);
+impl.crude_transform_store_init(&transforms, 8);
+var root = crude.crude_entity_store_create(&entities);
+var child = crude.crude_entity_store_create(&entities);
+if !intgine_entity_set_parent(&entities, child, convert(i32, root.index)) {
+    trap("transform parent setup failed", 1);
+}
+var root_pose: Transform = {position: {x: fixed_q32_from_int(10), y: default}, rotation: {raw: FixedHalfPiRaw}};
+impl.crude_transform_store_add(&transforms, root, root_pose);
+impl.crude_transform_store_add(&transforms, child,
+    {position: {x: fixed_q32_from_int(2), y: default}, rotation: default});
+if !intgine_transform_has(&entities, &transforms, child) { trap("transform row missing", 1); }
+var world = intgine_transform_get_world(&entities, &transforms, child);
+if world.position.x.raw != 10 * FixedQ32Unit || world.position.y.raw != -2 * FixedQ32Unit {
+    trap("world transform mismatch", 1);
+}
+if !intgine_transform_set_parent_preserve_world(&entities, &transforms, child, -1) {
+    trap("preserve-world parent operation failed", 1);
+}
+var preserved = intgine_transform_get_world(&entities, &transforms, child);
+if preserved.position.x.raw != world.position.x.raw || preserved.position.y.raw != world.position.y.raw {
+    trap("preserve-world parent changed pose", 1);
+}
+if !intgine_transform_set_enabled(&transforms, child, false) || transforms.count != 1 ||
+    !intgine_transform_set_enabled(&transforms, child, true) || transforms.count != 2 {
+    trap("transform enable packing changed", 1);
+}
+if !intgine_transform_remove(&transforms, child) || intgine_transform_has(&entities, &transforms, child) {
+    trap("transform remove changed", 1);
+}
+impl.crude_transform_store_dispose(&transforms);
+intgine_entity_store_dispose(&entities);
+print(1);

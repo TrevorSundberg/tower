@@ -7,6 +7,8 @@ import event_payload;
 import inputs;
 import match_start;
 import runtime_inputs;
+import gameplay.match_data;
+import event_abi;
 import gameplay.live_runtime_api;
 import gameplay.picked_up_data;
 import gameplay.presentation_types;
@@ -29,7 +31,9 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
     var weapon: WeaponData;
     var pickups: PickedUpData;
     var pose: PresentationState;
+    var slot_state: PresentedEntity;
     if !intgine_runtime_schedule_tick(owner) || !runtime_entity_data(owner, preview, prefab, &entity) ||
+        !runtime_entity_state(owner, preview, prefab.index, &slot_state) ||
         !runtime_entity_data(owner, preview, prefab, &health) || !runtime_entity_data(owner, preview, prefab, &ammo) ||
         !runtime_entity_data(owner, preview, prefab, &weapon) || !runtime_entity_data(owner, preview, prefab, &pickups) ||
         !runtime_entity_data(owner, preview, prefab, &pose) { trap("cannot read prefab data", 1); }
@@ -38,9 +42,20 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
     var received = intgine_runtime_authoritative_input(owner, 0, 1, bits(u8*, &input), sizeof(SimulationInputs));
     var match_state: PresentedMatch;
     var hill: TeamHillOccupantsData;
+    var events: EventCountData;
+    var destroyed: DestroyedCountData;
     if received == FrameInputWrite.Invalid || received == FrameInputWrite.Conflict ||
         !intgine_runtime_complete_replay(owner) || !runtime_global_data(owner, preview, &match_state) ||
-        !runtime_global_data(owner, preview, &hill) { trap("cannot read corrected match", 1); }
+        !runtime_global_data(owner, preview, &hill) || !runtime_global_data(owner, preview, &events) ||
+        !runtime_global_data(owner, preview, &destroyed) { trap("cannot read corrected match", 1); }
+    if events.count != 0 {
+        var event: EventWire;
+        if !runtime_event_data(owner, preview, 0, &event) { trap("cannot read retained event", 1); }
+    }
+    if destroyed.count != 0 {
+        var dead: PresentedEntity;
+        if !runtime_destroyed_at_data(owner, preview, 0, &dead) { trap("cannot read destroyed presentation", 1); }
+    }
 }
 
 fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: RecoveryPreview*): void {
@@ -49,11 +64,24 @@ fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Rec
     defer intgine_recovery_close(owner);
     var input: SimulationInputs = default;
     var entity: PresentedEntity;
+    var slot_state: PresentedEntity;
     var state: PresentedMatch;
+    var events: EventCountData;
+    var destroyed: DestroyedCountData;
     if !intgine_recovery_input(owner, 0, 0, &input, true) || !intgine_recovery_input(owner, 0, 1, &input, true) ||
         !intgine_recovery_target(owner, 1) || !intgine_recovery_start(owner) ||
         !recovery_entity_data(owner, preview, crude_entity_id(1, 1), &entity) ||
-        !recovery_global_data(owner, preview, &state) { trap("cannot read recovered match", 1); }
+        !recovery_entity_state(owner, preview, 1, &slot_state) ||
+        !recovery_global_data(owner, preview, &state) || !recovery_global_data(owner, preview, &events) ||
+        !recovery_global_data(owner, preview, &destroyed) { trap("cannot read recovered match", 1); }
+    if events.count != 0 {
+        var event: EventWire;
+        if !recovery_event_data(owner, preview, 0, &event) { trap("cannot read recovered event", 1); }
+    }
+    if destroyed.count != 0 {
+        var dead: PresentedEntity;
+        if !recovery_destroyed_at_data(owner, preview, 0, &dead) { trap("cannot read recovered destruction", 1); }
+    }
 }
 
 var start: MatchStart = {match_mode: 1, game_mode: CrudeGameMode.DeathMatch, round_seconds: 30, ..default};

@@ -81,7 +81,7 @@ export fn intgine_present_weapon(sim: Simulation(GameplayWorld)*, slot: i32, gen
     var identity = crude_entity_id(-1, -1);
     if weapon != -1 {
         if weapon < 0 || convert(usize, weapon) >= sim.entities.capacity { return false; }
-        identity = crude_entity_id(weapon, sim.entities.generations[weapon]);
+        identity = crude_entity_id(convert(i32, weapon), sim.entities.generations[convert(usize, weapon)]);
     }
     *out = event_weapon_record(identity);
     return true;
@@ -116,20 +116,21 @@ export fn intgine_present_prepare_event(sim: Simulation(GameplayWorld)*, wire: E
     copy(bits(u8*, &slot), &wire.source.index[0], sizeof(slot));
     copy(bits(u8*, &generation), &wire.source.generation[0], sizeof(generation));
     copy(bits(u8*, &spawn), bits(u8*, &wire.source_spawn), sizeof(spawn));
-    if !presentation_slot(sim, slot) || (crude_spawn_id_valid(spawn) && !crude_spawn_id_equals(spawn, sim.entities.spawn_ids[slot])) {
+    var source_slot = convert(i32, slot);
+    if !presentation_slot(sim, source_slot) || (crude_spawn_id_valid(spawn) && !crude_spawn_id_equals(spawn, sim.entities.spawn_ids[convert(usize, slot)])) {
         return false;
     }
     if event.kind == EventKind.PickupWeapon {
         var weapon: WeaponData;
-        if !intgine_present_weapon(sim, slot, generation, &weapon) { return false; }
+        if !intgine_present_weapon(sim, source_slot, generation, &weapon) { return false; }
         event_set_data(&event, weapon);
     } else if event.kind == EventKind.AmmoUpdated {
         var ammo: AmmoData;
-        if !intgine_present_ammo(sim, slot, generation, &ammo) { return false; }
+        if !intgine_present_ammo(sim, source_slot, generation, &ammo) { return false; }
         event_set_data(&event, ammo);
     } else {
         var health: HealthData;
-        if !intgine_present_health(sim, slot, generation, &health) { return false; }
+        if !intgine_present_health(sim, source_slot, generation, &health) { return false; }
         event_set_data(&event, health);
     }
     wire.payload = event.payload;

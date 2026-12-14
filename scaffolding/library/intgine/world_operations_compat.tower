@@ -1,0 +1,73 @@
+import tower;
+import ..library.entity_api;
+import ..library.entity_types;
+import ..library.entities;
+
+// ECS-native equivalent of Intgine.Core.WorldOperations. A world owns the
+// component kinds and supplies hooks for type-specific reference remapping and
+// Awake. The operation itself only walks the owner's registered ECS rows.
+struct IntgineWorldOperationHooks {
+    context: void*;
+    remap: function(void, void*, u8*, usize, i32*, usize);
+    awake: function(void, void*, u8*);
+}
+
+fn intgine_world_clear_ecs_entity(owner: Entity*): bool {
+    if owner == null || owner.stage != null || owner.store.views != 0 { return false; }
+    while owner.component_count != 0 {
+        var component = entity_component_at(owner, 0);
+        if component == null || !entity_component_remove(owner, entity_component_type(component)) { return false; }
+    }
+    return true;
+}
+
+fn intgine_world_set_ecs_entity_enabled(owner: Entity*, enabled: bool): bool {
+    if owner == null || owner.stage != null || owner.store.views != 0 { return false; }
+    for (var index: usize = 0; index < owner.component_count; ++index) {
+        var component = entity_component_at(owner, index);
+        if component == null { return false; }
+        if component.type.enabled_prefix && !entity_set_component_enabled(component, enabled) { return false; }
+    }
+    return true;
+}
+
+fn intgine_world_clone_ecs_entity(source: Entity*, destination: Entity*, hooks: IntgineWorldOperationHooks,
+    map: i32*, map_count: usize): bool {
+    if source == null || destination == null || source.store != destination.store ||
+        source == destination || destination.stage != null || source.store.views != 0 ||
+        destination.component_count != 0 { return false; }
+    var source_count = source.component_count;
+    for (var index: usize = 0; index < source_count; ++index) {
+        var original = entity_component_at(source, index);
+        if original == null || original.type.layout == null { return false; }
+        var kind = original.type;
+        var cloned_component = entity_component_add(destination, kind);
+        // A clone is one transaction at the world boundary.  Component
+        // allocation can fail after earlier columns have been published, for
+        // example when a schema is retired between source inspection and the
+        // add.  C# WorldOperations leaves no half-populated destination on
+        // that path, so remove every row already attached before returning.
+        if cloned_component == null {
+            intgine_world_clear_ecs_entity(destination);
+            return false;
+        }
+        var bytes = kind.layout.data_size;
+        var enabled = true;
+        if kind.enabled_prefix {
+            var prefix = bits(EntityEnabledLayout*, kind.layout);
+            enabled = *(bits(bool*, entity_component_data(original) + prefix.flag_offset));
+        }
+        copy(entity_component_data(cloned_component), entity_component_data(original), bytes);
+        if hooks.remap != null { hooks.remap(hooks.context, entity_component_data(cloned_component), bytes, map, map_count); }
+        if kind.enabled_prefix {
+            var prefix = bits(EntityEnabledLayout*, kind.layout);
+            *(bits(bool*, entity_component_data(cloned_component) + prefix.flag_offset)) = false;
+            if !entity_set_component_enabled(cloned_component, enabled) {
+                intgine_world_clear_ecs_entity(destination);
+                return false;
+            }
+        }
+        if hooks.awake != null { hooks.awake(hooks.context, entity_component_data(cloned_component)); }
+    }
+    return true;
+}

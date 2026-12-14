@@ -1,0 +1,81 @@
+import tower;
+
+// Fixed-capacity event history with caller-owned event records. The storage
+// grows geometrically until the Intgine ring is full, then evicts the oldest
+// frame in place. The event type stays a generic ECS/library boundary.
+var IntgineEventStoreCapacity: usize = 2048;
+var IntgineEventStoreFirstAllocation: usize = 8;
+
+fn IntgineEventStore(T: type): type {
+    struct Value {
+        events: T*;
+        start_index: usize;
+        count: usize;
+        allocated: usize;
+        initialized: bool;
+        allow_same_frame_eviction: bool;
+    }
+    return Value;
+}
+
+fn intgine_event_store_init(T: type, value: IntgineEventStore(T)*): void {
+    if value == null { trap("null event store", 1); }
+    if value.initialized { trap("event store already initialized", 1); }
+    *value = {initialized: true, ..default};
+}
+
+fn intgine_event_store_init_release(T: type, value: IntgineEventStore(T)*): void {
+    intgine_event_store_init(T, value);
+    value.allow_same_frame_eviction = true;
+}
+
+fn intgine_event_store_dispose(T: type, value: IntgineEventStore(T)*): void {
+    if value == null { return; }
+    if value.events != null { free(value.events); }
+    *value = default;
+}
+
+fn intgine_event_store_try_add(T: type, value: IntgineEventStore(T)*, event_data: T): bool {
+    if value == null || !value.initialized { return false; }
+    var write_index: usize;
+    if value.count < IntgineEventStoreCapacity {
+        if value.count == value.allocated {
+            var capacity = value.allocated == 0 ? IntgineEventStoreFirstAllocation : value.allocated * 2;
+            if capacity > IntgineEventStoreCapacity { capacity = IntgineEventStoreCapacity; }
+            var next = realloc(T, value.events, capacity);
+            if next == null { return false; }
+            value.events = next;
+            value.allocated = capacity;
+        }
+        write_index = value.count;
+        ++value.count;
+    } else {
+        write_index = value.start_index;
+        value.start_index = (value.start_index + 1) % IntgineEventStoreCapacity;
+    }
+    value.events[write_index] = event_data;
+    return true;
+}
+
+fn intgine_event_store_add(T: type, value: IntgineEventStore(T)*, event_data: T): void {
+    if intgine_event_store_try_add(T, value, event_data) { return; }
+    if value == null || !value.initialized { trap("event store is not initialized", 1); }
+    if value.count < IntgineEventStoreCapacity { trap("event store allocation failed", 1); }
+    trap("one simulation frame exceeded event capacity", 1);
+}
+
+fn intgine_event_store_try_get(T: type, value: IntgineEventStore(T)*, index: usize, result: T*): bool {
+    if result == null { return false; }
+    if value == null || index >= value.count { *result = default; return false; }
+    var read_index = (value.start_index + index) % IntgineEventStoreCapacity;
+    *result = value.events[read_index];
+    return true;
+}
+
+fn intgine_event_store_count(T: type, value: IntgineEventStore(T)*): usize {
+    return value == null ? 0 : value.count;
+}
+
+fn intgine_event_store_empty(T: type, value: IntgineEventStore(T)*): bool {
+    return intgine_event_store_count(T, value) == 0;
+}

@@ -135,11 +135,14 @@ export fn intgine_runtime_authoritative_input(owner: void*, frame: i32, lane: i3
     copy(bits(u8*,&value),source,length);
     return intgine_input_authoritative(&live.inputs,frame,lane,&value);
 }
-fn start_live_tick(owner: void*, schedule: bool): bool {
+fn start_live_tick(owner: void*, schedule: bool, replay: bool): bool {
     var live = bits(LiveMatchRuntime*,owner);
     if !intgine_runtime_complete_tick(owner) { return false; }
     if schedule && live.worker.count == 0 && !work_pool_open_background(&live.worker,live_publish_frame) { return false; }
-    if !intgine_input_advance(&live.inputs) { live.failed = true; return false; }
+    // Missing authority is retryable. A failed publication still closes the runtime to further ticks.
+    if replay && !runtime_can_tick_replay(&live.inputs) { return false; }
+    var advanced = replay ? intgine_input_advance_replay(&live.inputs) : intgine_input_advance(&live.inputs);
+    if !advanced { live.failed = true; return false; }
     if schedule {
         live.pending = work_pool_submit(&live.worker,owner);
         live.failed = !live.pending;
@@ -149,8 +152,9 @@ fn start_live_tick(owner: void*, schedule: bool): bool {
     }
     return !live.failed;
 }
-export fn intgine_runtime_tick(owner: void*): bool { return start_live_tick(owner,false); }
-export fn intgine_runtime_schedule_tick(owner: void*): bool { return start_live_tick(owner,true); }
+export fn intgine_runtime_tick(owner: void*): bool { return start_live_tick(owner,false,false); }
+export fn intgine_runtime_schedule_tick(owner: void*): bool { return start_live_tick(owner,true,false); }
+export fn intgine_runtime_tick_replay(owner: void*): bool { return start_live_tick(owner,false,true); }
 export fn intgine_runtime_progress(owner: void*, frame: i32*, authority: i32*, revision: u32*): bool {
     var live = bits(LiveMatchRuntime*,owner);
     if frame == null || authority == null || revision == null || !intgine_runtime_complete_tick(owner) { return false; }

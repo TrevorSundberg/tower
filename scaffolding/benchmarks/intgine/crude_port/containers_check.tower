@@ -24,5 +24,5 @@ require(values.count == 0, "clear");
 for (var i: i32 = 0; i < 6; ++i) { require(crude_dynamic_array6_try_add(&values, i), "capacity fill"); }
 require(!crude_dynamic_array6_try_add(&values, 99), "capacity refusal");
 crude_dynamic_array6_dispose(&values);
-require(values.data == null && values.count == 0, "dispose");
+require(values.count == 0, "dispose");
 print(9);

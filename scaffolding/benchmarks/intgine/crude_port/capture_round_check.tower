@@ -152,7 +152,7 @@ fn run_capture_round(lanes: usize, return_home: bool, trace: ReferenceTrace*): v
         var event: CrudeEvent;
         var owner = i == 0 ? controller.id : members[i - 1].id;
         if !crude_event_store_try_get(&sim.events, i, &event) || event.frame != 0 ||
-            event.source_entity.index != convert(i32, owner.index) || event.source_entity.generation != owner.generation ||
+            convert(i32, event.source_entity.index) != convert(i32, owner.index) || event.source_entity.generation != owner.generation ||
             event.kind != (i == 0 ? EventKind.GameStart : EventKind.MaxHealthUpdated) { trap("capture startup event differs", 1); }
         var wire = event_wire(&event); observe(trace, &wire);
     }
@@ -198,7 +198,7 @@ fn run_capture_round(lanes: usize, return_home: bool, trace: ReferenceTrace*): v
             var wire = player_to_wire(row.player);
             var hits = &attached_component(members[i].node, world.kinds.mobile).hits;
             observe(trace, &pose); observe(trace, &wire); observe(trace, &hits.count);
-            for (var h: i32 = 0; h < hits.count; ++h) {
+            for (var h: i16 = 0; h < hits.count; ++h) {
                 var hit = &hits.items[h];
                 observe(trace, &hit.other); observe(trace, &hit.shape); observe(trace, &hit.normal); observe(trace, &hit.overlap);
             }

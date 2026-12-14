@@ -1,0 +1,86 @@
+import tower;
+import ...library.intgine.runtime_bridge_compat;
+
+fn fail(): void { trap("runtime bridge compatibility contract failed", 1); }
+
+// These sizes are the Pack=1 records in IntgineRuntime.Bridge.cs.  Keeping
+// them executable catches accidental padding before a native bridge is added.
+if sizeof(IntgineTransformWire) != IntgineTransformWireSize ||
+    sizeof(IntgineEntityStateWire) != IntgineEntityStateWireSize ||
+    sizeof(IntgineGlobalStateWire) != IntgineGlobalStateWireSize ||
+    sizeof(IntgineEntityPresentationStateWire) != IntgineEntityPresentationStateWireSize ||
+    sizeof(IntgineEntityId) != 8 || sizeof(IntgineEntitySpawnId) != 16 ||
+    sizeof(IntgineTeamScores) != 32 || sizeof(IntgineSuddenDeathModifiers) != 24 { fail(); }
+
+var transform: PresentationTransform = {x: 1.5, z: -2.25, rotation_y_degrees: 90.0};
+var wire = intgine_bridge_transform(transform);
+if wire.position_x != transform.x || wire.position_z != transform.z ||
+    wire.rotation_y_degrees != transform.rotation_y_degrees { fail(); }
+var round_trip = intgine_bridge_presentation_transform(wire);
+if round_trip.x != transform.x || round_trip.z != transform.z ||
+    round_trip.rotation_y_degrees != transform.rotation_y_degrees { fail(); }
+var transform_bytes: IntgineTransformWire;
+if !intgine_bridge_write_transform(&transform_bytes, wire) { fail(); }
+var transform_decoded: IntgineTransform = default;
+if !intgine_bridge_read_transform(&transform_bytes, &transform_decoded) ||
+    transform_decoded.position_x != wire.position_x ||
+    transform_decoded.position_z != wire.position_z ||
+    transform_decoded.rotation_y_degrees != wire.rotation_y_degrees { fail(); }
+
+var entity: PresentedEntity = {slot: 4, generation: 3, clone_root: 2, source: 1,
+    parent: 0, player: 5, source_player: 6, team: 1, source_round: 7,
+    alive: true, enabled: true, ghost: false, spawn: {high: 8, low: 9}};
+var entity_wire = intgine_bridge_entity(entity);
+if entity_wire.entity_index != 4 || entity_wire.generation != 3 ||
+    entity_wire.clone_root_entity_index != 2 || entity_wire.source_entity_index != 1 ||
+    entity_wire.parent_entity_index != 0 || entity_wire.player_index != 5 ||
+    entity_wire.source_player_index != 6 || entity_wire.team_index != 1 ||
+    entity_wire.source_round != 7 || !entity_wire.is_alive || !entity_wire.is_enabled ||
+    entity_wire.is_ghost || entity_wire.spawn_id.high != 8 || entity_wire.spawn_id.low != 9 { fail(); }
+var entity_bytes: IntgineEntityStateWire;
+if !intgine_bridge_write_entity(&entity_bytes, entity_wire) { fail(); }
+var entity_decoded: IntgineEntityState = default;
+if !intgine_bridge_read_entity(&entity_bytes, &entity_decoded) ||
+    entity_decoded.entity_index != entity_wire.entity_index ||
+    entity_decoded.generation != entity_wire.generation ||
+    entity_decoded.spawn_id.high != entity_wire.spawn_id.high ||
+    entity_decoded.spawn_id.low != entity_wire.spawn_id.low ||
+    !entity_decoded.is_alive || !entity_decoded.is_enabled { fail(); }
+
+var global_input: PresentedMatch = {remaining_ms: 1200, phase: 3, round: 4,
+    mode: GameMode.DeathMatch, points_to_win: 30,
+    scores: {points: {1, 2, 3, 4, 5, 6, 7, 8}},
+    sudden: {speed_percent: 10, health: 2, echo_damage: 3, objective: 4, weapon: 5, ammo: 6}};
+var global = intgine_bridge_match(global_input);
+var global_bytes: IntgineGlobalStateWire;
+if !intgine_bridge_write_global(&global_bytes, global) { fail(); }
+var global_decoded: IntgineGlobalState = default;
+if !intgine_bridge_read_global(&global_bytes, &global_decoded) ||
+    global_decoded.milliseconds_remaining_in_state != global.milliseconds_remaining_in_state ||
+    global_decoded.current_state != global.current_state ||
+    global_decoded.current_round != global.current_round ||
+    global_decoded.game_mode != global.game_mode ||
+    global_decoded.points_to_win != global.points_to_win ||
+    global_decoded.team_scores.points[7] != 8 ||
+    global_decoded.sudden_death.ammo != 6 { fail(); }
+
+var presentation: PresentationState = {
+    motion_reference: {index: 2, generation: 5}, motion_local: transform,
+    has_motion_reference: true, pose: transform, local: {x: -3.0, z: 4.0, rotation_y_degrees: -15.0},
+    created: {x: 5.0, z: 6.0, rotation_y_degrees: 25.0},
+    destroyed: {x: 7.0, z: 8.0, rotation_y_degrees: 35.0}, created_frame: 11, destroyed_frame: 12,
+    has_pose: true, has_local: true, has_created: false, has_destroyed: true};
+var presentation_wire = intgine_bridge_presentation(presentation);
+var presentation_bytes: IntgineEntityPresentationStateWire;
+if !intgine_bridge_write_presentation(&presentation_bytes, presentation_wire) { fail(); }
+var presentation_decoded: IntgineEntityPresentationState = default;
+if !intgine_bridge_read_presentation(&presentation_bytes, &presentation_decoded) ||
+    presentation_decoded.motion_reference.index != 2 ||
+    presentation_decoded.motion_reference.generation != 5 ||
+    presentation_decoded.transform.position_x != 1.5 ||
+    presentation_decoded.local_transform.position_z != 4.0 ||
+    presentation_decoded.created_frame != 11 || presentation_decoded.destroyed_frame != 12 ||
+    !presentation_decoded.has_motion_reference || !presentation_decoded.has_transform ||
+    presentation_decoded.has_created_transform || !presentation_decoded.has_destroyed_transform { fail(); }
+
+print(1);

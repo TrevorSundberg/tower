@@ -1,0 +1,49 @@
+import tower;
+import math.fixed64_compat;
+
+// The standalone C# LayoutEnforcer accepts these primitive members in packed
+// unmanaged records. Tower's type checker owns recursive field declarations,
+// while this descriptor API validates the byte contract at the ABI boundary.
+fn intgine_layout_is_supported_primitive(T: type): bool {
+    return T == i32 || T == i16 || T == u8 || T == i64 || T == u64 ||
+        T == Fixed64 || T == bool;
+}
+
+fn intgine_layout_primitive_size(T: type): usize {
+    return intgine_layout_is_supported_primitive(T) ? sizeof(T) : 0;
+}
+
+fn intgine_layout_primitive_alignment(T: type): usize {
+    return intgine_layout_is_supported_primitive(T) ? alignof(T) : 0;
+}
+
+struct IntgineLayoutField {
+    offset: usize;
+    size: usize;
+}
+
+// Validate a sorted-by-byte packed layout without mutating the caller's
+// descriptor array. Selecting the next exact offset also rejects overlap,
+// gaps, duplicate offsets and arithmetic overflow.
+fn intgine_layout_is_contiguous(fields: IntgineLayoutField*, count: usize,
+    total_size: usize): bool {
+    if count == 0 { return total_size == 0; }
+    if fields == null { return false; }
+    var next_offset: usize = 0;
+    for (var step: usize = 0; step < count; ++step) {
+        var found = false;
+        for (var i: usize = 0; i < count; ++i) {
+            if fields[i].offset != next_offset { continue; }
+            if fields[i].size == 0 || fields[i].size > total_size - next_offset { return false; }
+            next_offset += fields[i].size;
+            found = true;
+            break;
+        }
+        if !found { return false; }
+    }
+    return next_offset == total_size;
+}
+
+fn intgine_layout_validate(T: type, fields: IntgineLayoutField*, count: usize): bool {
+    return intgine_layout_is_contiguous(fields, count, sizeof(T));
+}

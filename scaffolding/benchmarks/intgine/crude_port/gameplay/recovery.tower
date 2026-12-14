@@ -221,8 +221,13 @@ fn run_recovery(r: Recovery*): RecoveryPhase {
         if !authoritative && (r.world != null || frame < target - RuntimeRetainedInputFrames) {
             return RecoveryPhase.WaitingForAuthority;
         }
-        if !authoritative && frame < r.retain_from { r.retain_from = frame; }
-        if !feed_recovery_frame(r, &row) || !intgine_input_advance(&r.inputs) { return RecoveryPhase.Failed; }
+        if !feed_recovery_frame(r, &row) { return RecoveryPhase.Failed; }
+        if authoritative && frame < r.retain_from {
+            if !intgine_input_advance_replay(&r.inputs) { return RecoveryPhase.Failed; }
+        } else {
+            if frame < r.retain_from { r.retain_from = frame; }
+            if !intgine_input_advance(&r.inputs) { return RecoveryPhase.Failed; }
+        }
         phase = publish_recovery_inputs(r);
         if phase != RecoveryPhase.Running { return phase; }
         if present { --r.frames.length; }

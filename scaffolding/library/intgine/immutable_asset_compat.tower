@@ -1,0 +1,114 @@
+import tower;
+import ..benchmarks.intgine.crude_port.immutable_asset_types as crude;
+import ..benchmarks.intgine.crude_port.immutable_asset_api as api;
+import ..benchmarks.intgine.crude_port.immutable_asset as impl;
+
+// Typed value descriptors matching Intgine.Core.ImmutableArray<T> and
+// ImmutableAsset<T>. The backing store remains explicit and caller-owned in
+// Tower, so an ECS world can retain one asset owner without process-global
+// Unity state. Offsets and lengths stay signed 32-bit values to preserve the
+// packed C# ABI.
+var IntgineImmutableAssetId: type = crude.ImmutableAssetId;
+var IntgineImmutableAssetStore: type = crude.ImmutableAssetStore;
+
+fn intgine_immutable_asset_store_open(): IntgineImmutableAssetStore* {
+    return impl.intgine_immutable_open();
+}
+
+fn intgine_immutable_asset_store_close(store: IntgineImmutableAssetStore*): void {
+    impl.intgine_immutable_close(store);
+}
+
+fn IntgineImmutableArray(T: type): type {
+    struct Array { offset: i32; length: i32; }
+    return Array;
+}
+
+fn IntgineImmutableAsset(T: type): type {
+    struct Asset { id: i32; }
+    return Asset;
+}
+
+fn IntgineImmutableAssetLease(T: type): type {
+    struct Lease { store: IntgineImmutableAssetStore*; id: IntgineImmutableAssetId; }
+    return Lease;
+}
+
+fn intgine_immutable_asset_invalid(T: type): IntgineImmutableAsset(T) {
+    return default;
+}
+
+fn intgine_immutable_asset_from_id(T: type, id: IntgineImmutableAssetId): IntgineImmutableAsset(T) {
+    return {id: id.value};
+}
+
+fn intgine_immutable_asset_id(T: type, value: IntgineImmutableAsset(T)): i32 {
+    return value.id;
+}
+
+fn intgine_immutable_asset_valid(T: type, value: IntgineImmutableAsset(T)): bool {
+    return value.id != 0;
+}
+
+// Read the root value through the checked store ABI. This keeps unaligned
+// payloads legal and prevents callers from borrowing storage past a lease.
+fn intgine_immutable_asset_read_root(T: type, store: IntgineImmutableAssetStore*,
+    schema: u8*, value: IntgineImmutableAsset(T), output: T*): bool {
+    if output == null || !intgine_immutable_asset_valid(value) { return false; }
+    return api.intgine_immutable_copy(store, schema, value.id, 0,
+        bits(u8*, output), sizeof(T));
+}
+
+// Read an ImmutableArray descriptor into caller-owned bytes. The root value
+// occupies the first sizeof(T) bytes, and multiplication/range checks mirror
+// the managed Read<E> path before any copy is attempted.
+fn intgine_immutable_asset_read_array(T: type, E: type,
+    store: IntgineImmutableAssetStore*, schema: u8*, value: IntgineImmutableAsset(T),
+    array: IntgineImmutableArray(E), output: u8*, output_capacity: usize, written: usize*): bool {
+    if written == null { return false; }
+    *written = 0;
+    if !intgine_immutable_asset_valid(value) || output == null || array.offset < convert(i32, sizeof(T)) ||
+        array.length < 0 { return false; }
+    var count = convert(usize, array.length);
+    if count != 0 && sizeof(E) > (~convert(usize, 0)) / count { return false; }
+    var bytes = count * sizeof(E);
+    if bytes > output_capacity { return false; }
+    if !api.intgine_immutable_copy(store, schema, value.id, convert(usize, array.offset), output, bytes) {
+        return false;
+    }
+    *written = bytes;
+    return true;
+}
+
+fn intgine_immutable_asset_lease_load(T: type, store: IntgineImmutableAssetStore*,
+    schema: u8*, encoded: u8*, length: usize, root_size: usize,
+    lease: IntgineImmutableAssetLease(T)*): bool {
+    if lease == null || lease.id.value != 0 || store == null { return false; }
+    var id: IntgineImmutableAssetId = default;
+    if !api.intgine_immutable_load(store, schema, encoded, length, root_size, &id) { return false; }
+    *lease = {store: store, id: id};
+    return true;
+}
+
+fn intgine_immutable_asset_lease_acquire(T: type, store: IntgineImmutableAssetStore*,
+    schema: u8*, data: u8*, length: usize, root_size: usize,
+    lease: IntgineImmutableAssetLease(T)*): bool {
+    if lease == null || lease.id.value != 0 || store == null { return false; }
+    var id: IntgineImmutableAssetId = default;
+    var borrowed: u8*;
+    if !api.intgine_immutable_acquire(store, schema, data, length, root_size, &id, &borrowed) { return false; }
+    *lease = {store: store, id: id};
+    return true;
+}
+
+fn intgine_immutable_asset_lease_asset(T: type,
+    lease: IntgineImmutableAssetLease(T)): IntgineImmutableAsset(T) {
+    return intgine_immutable_asset_from_id(T, lease.id);
+}
+
+fn intgine_immutable_asset_lease_release(T: type,
+    lease: IntgineImmutableAssetLease(T)*): void {
+    if lease == null || lease.id.value == 0 { return; }
+    api.intgine_immutable_release(lease.store, &lease.id);
+    *lease = default;
+}

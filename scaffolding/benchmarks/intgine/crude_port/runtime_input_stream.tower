@@ -79,12 +79,15 @@ export fn intgine_input_set_local(stream: MatchInputStream*, source: u8*, length
     return stream != null && stream.wire.data != null && local_input_set_bytes(&stream.local, source, length);
 }
 fn oldest_input(stream: MatchInputStream*): i32 {
-    return stream.next_frame > RuntimeRetainedInputFrames ? stream.next_frame - RuntimeRetainedInputFrames : 0;
+    return stream.next_frame - convert(i32, stream.retained.length);
+}
+fn retained_slot(stream: MatchInputStream*, frame: i32): usize {
+    return convert(usize, (frame - stream.first_retained_frame) % RuntimeRetainedInputFrames);
 }
 fn input_record(stream: MatchInputStream*, frame: i32): RuntimeInputFrame* {
     if frame == stream.next_frame { return &stream.current; }
     if frame < oldest_input(stream) || frame > stream.next_frame { return null; }
-    return &stream.retained.data[frame % RuntimeRetainedInputFrames];
+    return &stream.retained.data[retained_slot(stream, frame)];
 }
 fn input_wire_frame(stream: MatchInputStream*, frame: i32): usize {
     var stride = stream.recovery_wire ? sizeof(RecoveryWireFrame) : sizeof(PlayerSlots(SimulationInputs));
@@ -239,7 +242,7 @@ fn release_due_inputs(stream: MatchInputStream*): bool {
 fn predict_delayed_lanes(stream: MatchInputStream*): void {
     if stream.local_lane < 0 || stream.delay == 0 { return; }
     var first = stream.next_frame - stream.delay + 1;
-    if first < 0 { first = 0; }
+    if first < oldest_input(stream) { first = oldest_input(stream); }
     for (var frame = first; frame <= stream.next_frame; ++frame) {
         var row = input_record(stream, frame);
         for (var lane: i32 = 0; lane < stream.player_count; ++lane) {
@@ -258,10 +261,18 @@ fn predict_delayed_lanes(stream: MatchInputStream*): void {
 }
 
 export fn intgine_input_advance(stream: MatchInputStream*): bool {
+    return advance_input_stream(stream, true);
+}
+export fn intgine_input_advance_replay(stream: MatchInputStream*): bool {
+    // Check before releasing buffered inputs. Only already authoritative frames qualify.
+    return layout.runtime_can_tick_replay(stream) && advance_input_stream(stream, false);
+}
+fn advance_input_stream(stream: MatchInputStream*, retain: bool): bool {
     if stream == null || stream.wire.data == null || stream.next_frame == 2147483647 { return false; }
     var block = stream.recovery_wire ? sizeof(RecoveryWireFrame) : sizeof(PlayerSlots(SimulationInputs));
     if ~convert(usize, 0) - stream.wire.length < block || !bytes_reserve(&stream.wire, stream.wire.length + block) { return false; }
-    if stream.retained.length < convert(usize, RuntimeRetainedInputFrames) && !vector_reserve(&stream.retained, stream.retained.length + 1) { return false; }
+    if retain && stream.retained.length < convert(usize, RuntimeRetainedInputFrames) &&
+        !vector_reserve(&stream.retained, stream.retained.length + 1) { return false; }
     {
         var scope = intgine_profile_begin(&stream.profile, IntgineProfileMarker.RuntimeApplyBufferedInputs);
         defer intgine_profile_end(scope);
@@ -281,9 +292,14 @@ export fn intgine_input_advance(stream: MatchInputStream*): bool {
     copy(payload, bits(u8*, &stream.current.lanes), sizeof(PlayerSlots(SimulationInputs)));
     if stream.recovery_wire { payload[sizeof(PlayerSlots(SimulationInputs))] = convert(u8, stream.current.authoritative); }
     stream.wire.length += block;
-    var slot = convert(usize, stream.next_frame % RuntimeRetainedInputFrames);
-    if slot == stream.retained.length { ++stream.retained.length; }
-    stream.retained.data[slot] = stream.current;
+    if retain {
+        var slot = retained_slot(stream, stream.next_frame);
+        if slot == stream.retained.length { ++stream.retained.length; }
+        stream.retained.data[slot] = stream.current;
+    } else {
+        stream.first_retained_frame = stream.next_frame + 1;
+        stream.retained.length = 0;
+    }
     if stream.authority == stream.next_frame - 1 && (stream.current.authoritative & stream.humans) == stream.humans { ++stream.authority; }
     advance_frame_inputs(&stream.current);
     stream.local_lane = -1;

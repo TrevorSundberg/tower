@@ -1,0 +1,18 @@
+import tower;
+import ...library.intgine.event_data_compat;
+
+struct Payload { first: i32; second: i32; }
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var first: Payload = {first: 17, second: -4};
+var packed = intgine_event_data_from(Payload, 6, first, true);
+var second: Payload = default;
+require(intgine_event_data_try_read(Payload, 6, packed, true, &second), "typed payload read");
+require(second.first == first.first && second.second == first.second, "typed payload value");
+require(intgine_event_data_equals(packed, packed), "typed payload equality");
+var hash = intgine_event_data_hash(packed);
+require(hash != 0, "typed payload hash");
+intgine_event_data_clear(&packed);
+require(packed.size == 0, "typed payload clear");
+print(1);

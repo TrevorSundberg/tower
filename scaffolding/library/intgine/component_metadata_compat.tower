@@ -1,0 +1,104 @@
+import tower;
+import component_schema_types;
+
+// The standalone C# ComponentMetadata stores the byte layout of one value
+// component, its sparse and enabled capacities, lifecycle callbacks and the
+// offsets of entity references that must be remapped during a prefab clone.
+// This record is deliberately independent of a particular ECS store. A world
+// can keep the metadata beside its ComponentArray and register both with one
+// schema owner.
+
+fn IntgineObjectReference(): type {
+    struct Reference { entity_index: i16; }
+    return Reference;
+}
+
+struct IntgineComponentMetadata {
+    size: usize;
+    capacity: usize;
+    enabled_capacity: usize;
+    reference_offsets: i32*;
+    reference_count: usize;
+    lifecycle: IntgineComponentLifecycle(u8);
+    initialized: bool;
+}
+
+fn intgine_component_metadata_init(value: IntgineComponentMetadata*,
+    size: usize, capacity: usize, enabled_capacity: usize, offsets: i32*, offset_count: usize,
+    lifecycle: IntgineComponentLifecycle(u8)): bool {
+    if value == null || value.initialized || size == 0 || capacity == 0 ||
+        enabled_capacity > capacity || (offset_count != 0 && offsets == null) ||
+        offset_count > size / sizeof(IntgineObjectReference()) { return false; }
+    for (var i: usize = 0; i < offset_count; ++i) {
+        if offsets[i] < 0 || convert(usize, offsets[i]) > size - sizeof(IntgineObjectReference()) {
+            return false;
+        }
+    }
+    value.reference_offsets = null;
+    if offset_count != 0 {
+        value.reference_offsets = alloc(i32, offset_count);
+        if value.reference_offsets == null { return false; }
+        copy(value.reference_offsets, offsets, offset_count * sizeof(i32));
+    }
+    *value = {size: size, capacity: capacity, enabled_capacity: enabled_capacity,
+        reference_offsets: value.reference_offsets, reference_count: offset_count,
+        lifecycle: lifecycle, initialized: true};
+    return true;
+}
+
+fn intgine_component_metadata_dispose(value: IntgineComponentMetadata*): void {
+    if value == null || !value.initialized { return; }
+    if value.reference_offsets != null { free(value.reference_offsets); }
+    *value = default;
+}
+
+// The explicit context is used by the C# call sites that pass the simulation
+// or world as an argument to each lifecycle operation. A null context falls
+// back to the schema's retained context for callers that register one.
+fn intgine_component_metadata_invoke(value: IntgineComponentMetadata*,
+    component: void*, context: void*, operation: IntgineComponentOperation): void {
+    if value == null || !value.initialized || value.lifecycle.callback == null { return; }
+    var owner = context != null ? context : value.lifecycle.context;
+    value.lifecycle.callback(component, owner, operation);
+}
+
+fn intgine_component_metadata_try_remap(source: i16, destinations: i32*, count: usize,
+    mapped: i16*): bool {
+    if mapped == null || source < 0 || destinations == null || convert(usize, source) >= count ||
+        destinations[source] < 0 || destinations[source] > 32767 { return false; }
+    *mapped = convert(i16, destinations[source]);
+    return true;
+}
+
+fn intgine_component_metadata_remap_field(field: u8*, remap: i32*, remap_count: usize): bool {
+    if field == null { return false; }
+    var source: i16;
+    copy(bits(u8*, &source), field, sizeof(i16));
+    var destination: i16;
+    if !intgine_component_metadata_try_remap(source, remap, remap_count, &destination) { return false; }
+    copy(field, bits(u8*, &destination), sizeof(i16));
+    return true;
+}
+
+// Returns the number of references that changed. Invalid or external
+// references remain untouched, matching ComponentReferenceRemapper's clone
+// behavior. A zero-reference schema accepts null payload and map pointers.
+fn intgine_component_metadata_remap(value: IntgineComponentMetadata*,
+    component: u8*, remap: i32*, remap_count: usize): usize {
+    if value == null || !value.initialized || value.reference_count == 0 { return 0; }
+    if component == null || remap == null { trap("component remap requires storage", 1); }
+    var changed: usize = 0;
+    for (var i: usize = 0; i < value.reference_count; ++i) {
+        var field = component + convert(usize, value.reference_offsets[i]);
+        if intgine_component_metadata_remap_field(field, remap, remap_count) { ++changed; }
+    }
+    return changed;
+}
+
+fn intgine_component_metadata_capacity(value: IntgineComponentMetadata*): usize {
+    return value == null || !value.initialized ? 0 : value.capacity;
+}
+
+fn intgine_component_metadata_enabled_capacity(value: IntgineComponentMetadata*): usize {
+    return value == null || !value.initialized ? 0 : value.enabled_capacity;
+}

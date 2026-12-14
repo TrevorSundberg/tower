@@ -1,0 +1,48 @@
+import tower;
+import ...library.intgine.component_array_compat;
+import ...library.intgine.component_metadata_compat;
+import ...host.memory;
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
+
+struct Sample { bytes: u8[6]; }
+struct Fixture { defaults: i32; awake: i32; destroys: i32; }
+
+fn observe(component: void*, context: void*, operation: IntgineComponentOperation): void {
+    if component == null || context == null { trap("metadata callback lost its context", 1); }
+    var fixture = bits(Fixture*, context);
+    match operation {
+        IntgineComponentOperation.SetDefaults => { ++fixture.defaults; }
+        IntgineComponentOperation.Awake => { ++fixture.awake; }
+        IntgineComponentOperation.Destroy => { ++fixture.destroys; }
+        _ => { trap("unknown metadata operation", 1); }
+    }
+}
+
+var metadata: IntgineComponentMetadata = default;
+var fixture: Fixture = default;
+var offsets: i32[2] = {1, 3};
+if !intgine_component_metadata_init(&metadata, sizeof(Sample), 8, 6, &offsets[0], 2,
+    {callback: observe, context: bits(void*, &fixture)}) {
+    trap("metadata initialization failed", 1);
+}
+var original: Sample = {bytes: {11, 1, 0, 2, 0, 99}};
+var map: i32[4] = {-1, 17, -1, -1};
+if intgine_component_metadata_remap(&metadata, &original.bytes[0], &map[0], 4) != 1 ||
+    original.bytes[1] != 17 || original.bytes[3] != 2 || original.bytes[0] != 11 || original.bytes[5] != 99 {
+    trap("metadata did not preserve or remap references", 1);
+}
+intgine_component_metadata_invoke(&metadata, bits(void*, &original), null,
+    IntgineComponentOperation.SetDefaults);
+intgine_component_metadata_invoke(&metadata, bits(void*, &original), null,
+    IntgineComponentOperation.Awake);
+intgine_component_metadata_invoke(&metadata, bits(void*, &original), bits(void*, &fixture),
+    IntgineComponentOperation.Destroy);
+if fixture.defaults != 1 || fixture.awake != 1 || fixture.destroys != 1 ||
+    intgine_component_metadata_capacity(&metadata) != 8 ||
+    intgine_component_metadata_enabled_capacity(&metadata) != 6 {
+    trap("metadata lifecycle or limits differ", 1);
+}
+intgine_component_metadata_dispose(&metadata);
+if metadata.initialized || metadata.reference_offsets != null { trap("metadata dispose retained storage", 1); }
+print(fixture.defaults + fixture.awake + fixture.destroys);

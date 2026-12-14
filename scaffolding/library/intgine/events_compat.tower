@@ -2,9 +2,14 @@ import tower;
 import ..benchmarks.intgine.crude_port.event_payload;
 import ..benchmarks.intgine.crude_port.event_store;
 import ..benchmarks.intgine.crude_port.gameplay.team_scores;
+import event_data_compat;
 
 // Managed event payload names over the packed ECS event records.
 var EventStore: type = CrudeEventStore;
+var IntgineEvent: type = CrudeEvent;
+var EventDeliveryMode: type = CrudeEventDeliveryMode;
+var EventStatus: type = CrudeEventStatus;
+var IntgineEvents: type = EventKind;
 var PlayerStatEventData: type = PlayerStatData;
 var ProjectileImpactWallData: type = WallImpactData;
 

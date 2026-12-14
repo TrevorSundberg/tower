@@ -1,6 +1,7 @@
 import tower;
 import .abstractions;
 import .event_payload;
+import .event_abi;
 import .simulation;
 import picked_up_data;
 import presentation_types;
@@ -10,7 +11,10 @@ import world_types;
 // Only the opcode guest accepts an IGQ1 tail after the last complete frame.
 // A full frame is always input, regardless of its first four bytes.
 var MatchQueryMagic: u32 = 827410249;
-enum MatchField: u32 { Health, Ammo, Weapon, Pickups, Entity, Pose, Match, Hill }
+// Keep the original fields stable. The appended fields expose the retained
+// bridge data that IntgineRuntime.Bridge publishes after a completed tick.
+enum MatchField: u32 { Health, Ammo, Weapon, Pickups, Entity, Pose, Match, Hill,
+    Event, EventCount, Destroyed, DestroyedCount }
 struct MatchQuery { magic: u32; field: MatchField; slot: i32; generation: i32; }
 struct MatchReply {
     query: MatchQuery;
@@ -18,6 +22,9 @@ struct MatchReply {
     // Fixed capacity keeps the IGQ1 envelope independent of the requested type.
     data: u8[128];
 }
+// The managed bridge exposes both counts as signed Int32 properties.
+struct EventCountData { count: i32; }
+struct DestroyedCountData { count: i32; }
 
 fn entity_query(T: type, id: CrudeEntityId): MatchQuery {
     var query: MatchQuery = {magic: MatchQueryMagic, slot: id.index, generation: id.generation, ..default};
@@ -31,10 +38,34 @@ fn entity_query(T: type, id: CrudeEntityId): MatchQuery {
     return query;
 }
 
+// The managed bridge's TryGetEntityState is indexed by slot and intentionally
+// does not require a caller to know the current generation. A negative
+// generation is reserved for this live-slot query. Component and pose reads
+// continue to require the generation carried by their EntityId.
+fn entity_state_query(index: i32): MatchQuery {
+    return {magic: MatchQueryMagic, field: MatchField.Entity, slot: index, generation: -1, ..default};
+}
+
+fn event_query(index: i32): MatchQuery {
+    return {magic: MatchQueryMagic, field: MatchField.Event, slot: index, generation: 0, ..default};
+}
+
+fn destroyed_query(id: CrudeEntityId): MatchQuery {
+    return {magic: MatchQueryMagic, field: MatchField.Destroyed, slot: convert(i32, id.index), generation: id.generation, ..default};
+}
+
+fn destroyed_position_query(position: i32): MatchQuery {
+    // -1 asks for the position in the retained destroyed list rather than an
+    // entity slot. A real generation is always non-negative.
+    return {magic: MatchQueryMagic, field: MatchField.Destroyed, slot: position, generation: -1, ..default};
+}
+
 fn global_query(T: type): MatchQuery {
     var query: MatchQuery = {magic: MatchQueryMagic, slot: -1, ..default};
     if T == PresentedMatch { query.field = MatchField.Match; }
     else if T == TeamHillOccupantsData { query.field = MatchField.Hill; }
+    else if T == EventCountData { query.field = MatchField.EventCount; }
+    else if T == DestroyedCountData { query.field = MatchField.DestroyedCount; }
     else { trap("unregistered Intgine global data type", 1); }
     return query;
 }
@@ -49,9 +80,34 @@ fn match_entity_reply(T: type, sim: Simulation(GameplayWorld)*, id: CrudeEntityI
     var value: T = default;
     if gameplay_entity_data(sim, id, &value) { match_reply_value(reply, &value); }
 }
+
+fn match_entity_state_reply(sim: Simulation(GameplayWorld)*, index: i32, reply: MatchReply*): void {
+    var value: PresentedEntity = default;
+    if index >= 0 && intgine_present_entity(sim, index, &value) { match_reply_value(reply, &value); }
+}
+
+fn match_event_reply(sim: Simulation(GameplayWorld)*, index: i32, reply: MatchReply*): void {
+    var value: EventWire = default;
+    if index >= 0 && intgine_present_event(sim, index, &value) { match_reply_value(reply, &value); }
+}
+
+fn match_destroyed_reply(sim: Simulation(GameplayWorld)*, id: CrudeEntityId, reply: MatchReply*): void {
+    var value: PresentedEntity = default;
+    if convert(i32, id.index) >= 0 && intgine_present_destroyed(sim, convert(i32, id.index), &value) &&
+        (id.generation == -1 || value.generation == id.generation) {
+        match_reply_value(reply, &value);
+    }
+}
+
 fn match_global_reply(T: type, sim: Simulation(GameplayWorld)*, reply: MatchReply*): void {
     var value: T = default;
-    if gameplay_global_data(sim, &value) { match_reply_value(reply, &value); }
+    if T == EventCountData {
+        var count: EventCountData = {count: convert(i32, sim.events.count)};
+        match_reply_value(reply, &count);
+    } else if T == DestroyedCountData {
+        var count: DestroyedCountData = {count: convert(i32, sim.world.presentation.destroyed.length)};
+        match_reply_value(reply, &count);
+    } else if gameplay_global_data(sim, &value) { match_reply_value(reply, &value); }
 }
 
 // A missing component or stale generation has a valid, zero-length reply.
@@ -59,13 +115,34 @@ fn match_reply(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: Match
     *reply = default;
     if query.magic != MatchQueryMagic { return false; }
     reply.query = *query;
-    if query.field == MatchField.Match || query.field == MatchField.Hill {
+    if query.field == MatchField.Match || query.field == MatchField.Hill ||
+        query.field == MatchField.EventCount || query.field == MatchField.DestroyedCount {
         if query.slot != -1 || query.generation != 0 { return false; }
         if query.field == MatchField.Match { match_global_reply(PresentedMatch, sim, reply); }
-        else { match_global_reply(TeamHillOccupantsData, sim, reply); }
+        else if query.field == MatchField.Hill { match_global_reply(TeamHillOccupantsData, sim, reply); }
+        else if query.field == MatchField.EventCount { match_global_reply(EventCountData, sim, reply); }
+        else { match_global_reply(DestroyedCountData, sim, reply); }
         return true;
     }
     if query.slot < 0 || query.slot > 32767 { return true; }
+    if query.field == MatchField.Event {
+        if query.generation != 0 { return false; }
+        match_event_reply(sim, query.slot, reply);
+        return true;
+    }
+    if query.field == MatchField.Destroyed {
+        var value: PresentedEntity = default;
+        if query.generation == -1 {
+            if intgine_present_destroyed_at(sim, query.slot, &value) { match_reply_value(reply, &value); }
+        } else {
+            match_destroyed_reply(sim, {index: convert(i16, query.slot), generation: query.generation}, reply);
+        }
+        return true;
+    }
+    if query.field == MatchField.Entity && query.generation == -1 {
+        match_entity_state_reply(sim, query.slot, reply);
+        return true;
+    }
     var id = crude_entity_id(query.slot, query.generation);
     match query.field {
         MatchField.Health => { match_entity_reply(HealthData, sim, id, reply); }

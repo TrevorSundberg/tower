@@ -9,17 +9,39 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | `customizations_compat` | Managed `Customizations` and `Enhancement` names, packed bitfield accessors, target metadata and validity forwarding over the existing match-start representation. |
 | `inputs` | The seven-byte per-player replay input, including signed movement, little-endian aim, shooting flags and world-space aim. |
 | `inputs_compat` | Managed `Inputs` and `InputFlags` names and property-shaped accessors over the same seven-byte replay input layout and quantization routines. |
-| `events_compat`, `standalone_surface_compat` | Managed `EventStore`, `FixedAllocator`, `ComponentMetadata`, lifecycle, collision, ghost-state, sudden-death and simulation-limit names over the existing ECS records. |
+| `library.intgine.event_store_compat`, `events_compat`, `standalone_surface_compat` | Generic ECS-library event history plus the managed `EventStore`, `FixedAllocator`, `ComponentMetadata`, lifecycle, collision, ghost-state, sudden-death and simulation-limit names over the existing ECS records. The event ring grows to the fixed C# capacity, then preserves logical order while evicting the oldest frame. |
+| `library.intgine.replay_recovery_compat` | Pure Tower names for the managed `ReplayRecovery` owner, progress, phase, opcode, preview, write and input contracts. The ECS-backed worker and Temporal splice behavior remain in the gameplay recovery implementation; this façade keeps the public owner opaque and requires completion before recovered-state reads. |
 | `protocols_compat` | Pure Tower protocol, authenticator, relay, server-layout and Seq limits from the standalone abstractions, with immutable command and environment names. |
 | `native_metadata_compat` | Caller-owned arrays and slots with generation-checked handles. Keep the registry at a stable address until every job and handle finishes. Allocate and release on the coordinator with readers drained. |
 | `random`, `bot_axis`, `bot_controller` | Seeded input decisions, held targets, spring response, button hysteresis and changes in behavior during a match. |
-| `allocator`, `containers`, `entity_store` | Arena and bounded-array operations, generation-checked entity handles, parent and sibling links, subtree clone, enable restoration and deferred destruction. The entity store uses a fixed capacity and one writer. |
+| `library.intgine.fixed_allocator`, `library.intgine.dynamic_array`, `allocator`, `containers`, `entity_store`, `library.intgine.entity_store_compat`, `library.intgine.entity_lifecycle_compat` | Arena and bounded-array operations, generation-checked entity handles, parent and sibling links, authored-enable state, subtree clone with creator/frame identity, immediate and deferred destruction, and enable restoration. The fixed allocator now lives in the reusable library with an explicit caller-owned arena. The generic inline `DynamicArray6<T>` now owns the former crude fixture facade and matches the managed `FixedArray6<T>` layout. The entity store uses a fixed capacity and one writer. The compatibility facade exposes the standalone C# `EntityStore` operations over the same ECS-backed generation store, including retained spawn identities for destroyed slots. Optional lifecycle rows now provide generation-checked created and destroyed transforms, retired entity state, dense destroyed-index lookup, subtree capture and lifecycle-aware destruction. Worlds without transform history do not allocate these rows. |
+| `library.intgine.component_array_compat` | ECS-backed `ComponentArray<T>` compatibility with sparse membership, enabled dense-prefix indexing, capacity checks, default/awake/destroy lifecycle callbacks, raw clone remapping, load-time insertion, get-or-add, dense-index access, snapshot iteration and removal. Component payloads stay in ECS-owned allocations while type queries provide the C# dense ordering. |
+| `library.intgine.component_schema_compat` | Compile-time typed component schema values with enabled and total capacities plus lifecycle callbacks. Numeric capacity arguments are part of the schema type and are validated against Intgine limits. |
+| `library.intgine.component_metadata_compat` | ECS-independent `ComponentMetadata` schema records with sparse and enabled capacities, lifecycle callbacks, validated `i16` entity-reference offsets, and generation-map remapping. The crude caller now imports this library implementation instead of carrying a second metadata helper. |
+| `library.intgine.component_reference_remapper` | Registered-offset `ComponentReferenceRemapper<T>` for ECS prefab clones. It preserves invalid and external references, remaps only in-subtree `ObjectReference` fields, and exposes stable metadata count/offset accessors. |
+| `library.intgine.component_schema_types` | Dependency-free shared lifecycle operation and callback types used by the ECS component array and metadata schema. |
+| `library.intgine.immutable_asset_compat` | Typed `ImmutableArray<T>`, `ImmutableAsset<T>` and explicit lease records with checked root/array reads over the standalone asset store. Array descriptors retain packed signed offsets and lengths. |
+| `library.intgine.simulation_compat` | Typed `Simulation<TWorld>` state with the managed input, event, entity, fixed-delta, timeline-owner, navigation, animation, start-data, allocator and lifecycle fields. Initialization and start validation are idempotent and deterministic. An optional Tower ECS store can be attached while the legacy identity columns are migrated. |
+| `library.intgine.transform_compat` | Managed `Transform` local/world reads and writes, parent changes that preserve world pose, enabled-prefix packing, generation-checked membership and removal over the ECS-bound transform rows. |
+| `library.intgine.world_operations_compat` | ECS-native clear, enable/disable, and component-wise clone operations with explicit reference-remap and Awake hooks, replacing the managed reflection loop at the world boundary. |
+| `library.intgine.layout_compat` | Packed unmanaged-layout primitive checks and non-mutating contiguous-field validation for the standalone `LayoutEnforcer` and `TypeUtility` contracts. |
+| `library.intgine.runtime_compat` | Pure runtime and recovery entry names for the standalone `IIntgineRuntime` lifecycle, typed input and progress records, and opaque-owner join/dispose helpers. Unity synchronization is outside this library. |
+| `library.intgine.runtime_bridge_compat` | Packed Tower records matching the standalone `IntgineRuntime.Bridge.cs` entity, global, transform and presentation state, with conversion helpers over the ECS presentation records. |
 | `animation_curve`, `animation_sampling`, `animation_rotation`, `fixed_trig` | Fixed-point curve baking, step and frame lookup, clamp/loop/ping-pong time, integer and vector interpolation, angle and quaternion interpolation. `animation_compat` now exposes the managed sampler entry names over these routines. |
 | `asset_bytes` | Standalone immutable-asset envelope, SHA-256 validation, root bytes and checked relative array ranges. The caller supplies the expected schema fingerprint. |
 | `immutable_asset_api` | `intgine_immutable_load` acquires a four-byte asset ID after checking the envelope. `intgine_immutable_copy` copies a checked payload range. Release each acquisition once. |
-| `external_timeline_compat` | Standalone names for external rewind timeline handles, write modes and write results, mapped to the owner-keyed generic timeline without a second storage implementation. |
+| `external_timeline_compat` | Standalone external rewind timeline handles, write modes and write results, including the C# 20-bit slot plus generation encoding, owner-local create/ensure, read/write and stale-handle rejection over the ECS world's generic timeline storage. |
 | `transform_store`, `component_metadata` | Local and world transforms, optional lifecycle callbacks and component reference remapping after subtree identity allocation. Transform rows grow with component count. The generation-checked index grows separately with the highest transformed slot. Enabled rows form the dense prefix. |
 | `event_payload`, `event_store`, `event_dispatch`, `event_abi` | Built-in typed payloads, bounded event retention, ordered prediction and authority delivery, and the packed 76-byte bridge output on little-endian Linux x64. |
+
+`entity_lifecycle_compat` is an optional companion to the identity store. Call
+`intgine_entity_lifecycle_mark_created_subtree` after a prefab allocation and
+`intgine_entity_lifecycle_capture_created` after transforms are available. The
+created and destroyed queries return a generation-checked `CrudeTransform` and
+frame. `intgine_entity_lifecycle_flush_destroy` records pending rows before
+retiring them, while `intgine_entity_lifecycle_clear_reused` removes history
+when a slot is authored again. This mirrors the C# transform lifecycle without
+putting transform arrays in worlds that do not use presentation data.
 
 ## Compile the standalone library and driver
 
@@ -57,6 +79,21 @@ so the scene remains part of the original Temporal recording.
 
 The stream entry accepts a match header followed by blocks of eight player inputs. It advances a recorded frame after all human lanes are authoritative. The `runtime_input_stream` module produces this format from local, confirmed and authoritative inputs, including delayed delivery and edits within the 195-frame input window. It retains input records and exposes the edited bytes. Repairing the running world from those bytes still requires temporal execution.
 
+`intgine_runtime_tick_replay` joins outstanding work and consumes one frame.
+It returns false without advancing if an earlier frame lacks authority or
+any current human lane lacks authoritative input. Bot lanes need no input.
+After a successful replay tick, the wire still includes the published frame.
+Only subsequent ordinary ticks can be edited. Recovery uses replay ticks for
+the authoritative prefix before its retention boundary.
+`intgine_runtime_complete_replay` publishes pending edits without ticking.
+Rebuild direct `MatchInputStream` clients with the new ring origin field.
+
+For local fixture runs, follow `playground/scripts/check-language-ci.sh`.
+Set `TOWER_FIXTURE_RUNNER` to the compiled `check-intgine` tool when
+configuring CMake. Check for the `--run-built` command and the list of
+executed fixtures in the log. The presence of `.ready` files alone only
+establishes compilation.
+
 Import `library.intgine.math.scalar` for the Q32.32 power, binary exponent, binary and natural logarithms, tangent, and cosine magnitude from sine. The standalone archive exports these as `intgine_fixed_{pow,pow2,log2,ln,tan,sin_to_cos}_v1` and exports the unchecked, truncating multiply as `intgine_fixed_fast_multiply_v1`. Every argument and result in these seven ABI functions is a signed 64-bit raw Q32.32 value. The natural logarithm rounds to an integral fixed-point result after scaling the binary logarithm.
 
 The companion module `library.intgine.math.scalar_interpolation` provides clamped linear interpolation, smooth step, cubic Hermite interpolation, signed movement toward a target, sign copying and component tolerance comparisons. Its native functions use the same raw Q32.32 arguments.
@@ -86,8 +123,15 @@ leaves decoded assets and animated ECS rows owned by the gameplay library.
 
 The `library.intgine.events_compat` module supplies the remaining standalone
 event payload aliases, team-hill occupancy payload, and stable serialized event
-IDs. Runtime delivery and sink interfaces remain in the separate native bridge
-layer.
+IDs. `library.intgine.event_data_compat` adds the packed sixteen-byte typed
+payload storage, size checks, equality, hashing, and typed reads used by
+`IntgineEventData`. Runtime delivery and sink interfaces remain in the separate
+native bridge layer.
+
+The `library.intgine.filter_definition` module owns the two serialized filter
+masks and their zero-selection matching rule. Match-mode-to-format resolution
+stays in the gameplay selection table, so the metadata record does not carry a
+second catalog or hidden global state.
 
 The `library.intgine.bot_input_compat` module exposes the managed bot-axis and
 bot-controller names over the deterministic spring and random stream already
@@ -275,6 +319,20 @@ A direct recovery world accepts a null preview. The entity readers
 support health, ammo, weapon identity, pickups, entity state and pose.
 Global readers support match state and team hill occupancy. A stale
 generation or absent component returns false and clears the typed value.
+
+The accepted-frame bridge also exposes the retained data that the standalone
+`IntgineRuntime.Bridge` uses after a completed tick. Read `EventCountData` and
+`DestroyedCountData` with `runtime_global_data` or `recovery_global_data`.
+Use `runtime_entity_state` or `recovery_entity_state` when a caller has only a
+slot and needs the current live state. This slot-only query resolves the
+generation inside the accepted frame. Generation-bearing reads remain strict
+and reject stale identities.
+Use `runtime_event_data` or `recovery_event_data` with a zero-based logical
+event index to obtain the packed `EventWire`. `runtime_destroyed_data` and
+`recovery_destroyed_data` select a retained entity by slot and generation,
+while `runtime_destroyed_at_data` and `recovery_destroyed_at_data` select its
+position in the retained list. Missing events, expired generations and out of
+range retained positions return false without mutating the destination.
 
 A recorded read appends a 16-byte `IGQ1` request at the accepted input
 length in a temporary splice. Only the recovery guest recognizes this

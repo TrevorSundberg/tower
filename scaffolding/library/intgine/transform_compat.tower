@@ -1,0 +1,71 @@
+import tower;
+import entity_store_compat;
+import ..benchmarks.intgine.crude_port.entity_store as crude;
+import ..benchmarks.intgine.crude_port.transform_store as impl;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+
+// Managed Intgine.Components.Transform names over the generation-checked,
+// enabled-prefix transform rows. The store can be bound to ECS nodes through
+// TransformRows, so these helpers never allocate a second component column.
+var Transform: type = impl.CrudeTransform;
+var Vector2d: type = FixedVec2;
+var Fixed64: type = FixedQ32;
+var TransformStore: type = impl.CrudeTransformStore;
+
+fn intgine_transform_has(entities: SimulationEntityStore*, transforms: TransformStore*,
+    entity: SimulationEntityId): bool {
+    return entities != null && transforms != null &&
+        crude.crude_entity_store_is_valid(entities, entity) &&
+        impl.crude_transform_store_has(transforms, entity);
+}
+
+fn intgine_transform_get_local(transforms: TransformStore*, entity: SimulationEntityId): Transform {
+    return impl.crude_transform_store_get_local(transforms, entity);
+}
+
+fn intgine_transform_get_world(entities: SimulationEntityStore*, transforms: TransformStore*,
+    entity: SimulationEntityId): Transform {
+    return impl.crude_transform_store_world(transforms, entities, entity);
+}
+
+fn intgine_transform_set_local(transforms: TransformStore*, entity: SimulationEntityId,
+    value: Transform): bool {
+    if transforms == null { return false; }
+    impl.crude_transform_store_set_local(transforms, entity, value);
+    return true;
+}
+
+fn intgine_transform_set_world(entities: SimulationEntityStore*, transforms: TransformStore*,
+    entity: SimulationEntityId, value: Transform): bool {
+    if entities == null || transforms == null ||
+        !crude.crude_entity_store_is_valid(entities, entity) { return false; }
+    impl.crude_transform_store_set_world(transforms, entities, entity, value);
+    return true;
+}
+
+fn intgine_transform_set_parent_preserve_world(entities: SimulationEntityStore*,
+    transforms: TransformStore*, child: SimulationEntityId, parent_index: i32): bool {
+    if entities == null || transforms == null ||
+        !crude.crude_entity_store_is_valid(entities, child) { return false; }
+    var parent: SimulationEntityId = default;
+    if parent_index >= 0 {
+        parent = intgine_entity_id(entities, parent_index);
+        if !crude.crude_entity_store_is_valid(entities, parent) { return false; }
+    }
+    impl.crude_transform_store_set_parent_preserve_world(transforms, entities, child, parent);
+    return true;
+}
+
+fn intgine_transform_set_enabled(transforms: TransformStore*, entity: SimulationEntityId,
+    enabled: bool): bool {
+    if transforms == null { return false; }
+    impl.crude_transform_store_set_enabled(transforms, entity, enabled);
+    return true;
+}
+
+fn intgine_transform_remove(transforms: TransformStore*, entity: SimulationEntityId): bool {
+    if transforms == null || !impl.crude_transform_store_has(transforms, entity) { return false; }
+    impl.crude_transform_store_remove(transforms, entity);
+    return true;
+}

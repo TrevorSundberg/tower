@@ -223935,3 +223935,38 @@ scaling. No scheduler or retained row layout changed. The stack mapping,
 failed runs, fresh oracles, generated IR and range checks are retained.
 Arbitrary aggregate results, general foreign calls and instruction-level
 repair of the compiler itself remain open.
+
+### Standalone Intgine runtime and authoritative replay ticks
+
+The port targets standalone Intgine at 5dee413fc366e7fd30d2958c08d57198a05d19e8.
+Core/IntgineRuntime.cs distinguishes advancing an authoritative replay frame
+from flushing edits. The original Tower compatibility call mapped both to the
+flush operation, and the recovery worker retained the whole prefix in its
+editable ring. Core/ReplayRecovery.cs selects the replay path before its
+retention boundary. The Tower implementation now checks continuous authority
+and the current human mask before applying delayed input. It appends the same
+wire row as a normal tick, publishes through the existing opcode session and
+resets the editable ring origin. The next ordinary frame can therefore use
+slot zero at any frame number. Delayed prediction starts at the oldest
+available input. This changes the direct MatchInputStream layout. The opaque
+owner still owns its input buffers and joins outstanding work before close.
+
+The standalone build now compiles 38 source modules, including ECS component
+metadata, lifecycle and reference remapping, simulation, events, transform,
+runtime bridge and recovery contracts. The Linux x64 project.tower driver
+built with bootstrap/linux-x64/towerc and clang-19 produced both commands and
+a 24-object libintgine.a in 82.86 seconds. llvm-nm-19 confirmed distinct
+runtime tick, replay tick and completion exports. The runtime fixture first
+failed to link without the Linux profile clock. With that import, it drives
+the real coordinator and scheduled worker with a wire observer, checks missing
+authority, retry, bot lanes, a history gap and wrap after a replay prefix.
+
+The earlier standalone matrix logs ending in a bare directory change prove
+compilation only. Following playground/scripts/check-language-ci.sh, compiling
+scaffolding/tools/check_intgine.tower and linking guest-host-library.o gives
+the runner for -DTOWER_FIXTURE_RUNNER. With that setting, cmake --build
+target check-intgine executed 124 fixture binaries successfully both before
+and after this replay change. These checks do not establish whole-game C#
+parity, correction through every opcode path, or performance. The remaining
+work includes connecting standalone bridge reads to a running simulation
+and exercising recovered worlds across the retention boundary.

@@ -1,0 +1,51 @@
+import tower;
+
+// The standalone IntgineEventData is a packed sixteen-byte payload plus an
+// explicit size byte.  Tower has no managed reflection table, so event
+// schemas are supplied by the caller as a checked `supported` bit.  The
+// storage and typed copy semantics stay in this reusable library module.
+var IntgineEventDataCapacity: usize = 16;
+
+struct IntgineEventData {
+    bytes: u8[16];
+    size: u8;
+}
+
+fn intgine_event_data_from(T: type, event_id: i32, value: T, supported: bool): IntgineEventData {
+    if event_id <= 0 || !supported { trap("event payload does not support this event", 1); }
+    if sizeof(T) > IntgineEventDataCapacity { trap("event payload exceeds capacity", 1); }
+    var result: IntgineEventData = default;
+    result.size = convert(u8, sizeof(T));
+    if sizeof(T) != 0 { copy(&result.bytes[0], bits(u8*, &value), sizeof(T)); }
+    return result;
+}
+
+fn intgine_event_data_try_read(T: type, event_id: i32, value: IntgineEventData, supported: bool, result: T*): bool {
+    if result == null { return false; }
+    *result = default;
+    if event_id <= 0 || !supported || convert(usize, value.size) != sizeof(T) || sizeof(T) > IntgineEventDataCapacity {
+        return false;
+    }
+    if sizeof(T) != 0 { copy(bits(u8*, result), &value.bytes[0], sizeof(T)); }
+    return true;
+}
+
+fn intgine_event_data_equals(left: IntgineEventData, right: IntgineEventData): bool {
+    if left.size != right.size { return false; }
+    for (var index: usize = 0; index < IntgineEventDataCapacity; ++index) {
+        if left.bytes[index] != right.bytes[index] { return false; }
+    }
+    return true;
+}
+
+fn intgine_event_data_hash(value: IntgineEventData): i32 {
+    var hash = convert(u32, value.size);
+    for (var index: usize = 0; index < IntgineEventDataCapacity; ++index) {
+        hash = hash * 397 ^ convert(u32, value.bytes[index]);
+    }
+    return bits(i32, hash);
+}
+
+fn intgine_event_data_clear(value: IntgineEventData*): void {
+    if value != null { *value = default; }
+}

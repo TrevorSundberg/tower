@@ -19,6 +19,10 @@ fn owned_timeline(T: type, owner: TimelineOwner(T)*, key: TimelineKey(T)): Timel
 }
 fn ensure_timeline(T: type, owner: TimelineOwner(T)*, key: TimelineKey(T)*, lanes: i32): bool {
     if lanes <= 0 { return false; }
+    // Managed ExternalTimelines encodes a positive generation in every
+    // handle. A zero-initialized owner is still convenient for ECS worlds, so
+    // publish generation one at its first allocation.
+    if owner.generation == 0 { owner.generation = 1; }
     if key.slot != 0 {
         var existing = owned_timeline(owner, *key);
         return existing != null && existing.lanes == convert(usize, lanes);

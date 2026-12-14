@@ -1,6 +1,6 @@
 import tower;
 import core_compat;
-import ..benchmarks.intgine.crude_port.allocator;
+import fixed_allocator;
 import ..benchmarks.intgine.crude_port.component_metadata;
 import ..benchmarks.intgine.crude_port.physics.colliders;
 import ..benchmarks.intgine.crude_port.gameplay.collision_layers;
@@ -9,7 +9,7 @@ import ..benchmarks.intgine.crude_port.gameplay.match_parameters;
 
 // Pure standalone records and constants whose ECS implementations already live
 // in the crude gameplay modules.
-var FixedAllocator: type = CrudeFixedAllocator;
+var FixedAllocator: type = IntgineFixedAllocator;
 var ComponentMetadata: type = CrudeComponentMetadata;
 var ComponentOperation: type = CrudeComponentOperation;
 var ColliderContactType: type = ShapeKind;

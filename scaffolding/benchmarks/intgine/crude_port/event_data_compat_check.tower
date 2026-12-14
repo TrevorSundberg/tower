@@ -1,0 +1,17 @@
+import tower;
+import event_payload;
+import event_store;
+import ...library.intgine.events_compat;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var payload: HealthData = {current: 3, maximum: 9};
+var event: IntgineEvent = event_header(4, IntgineEvents.HealthUpdated, default, 0, default, default, default,
+    EventDeliveryMode.AuthoritativeOnly);
+event_set_data(HealthData, &event, payload);
+var readback: HealthData = default;
+require(event_try_data(HealthData, &event, &readback), "health event payload");
+require(readback.current == 3 && readback.maximum == 9, "health event values");
+require(event.kind == EventKind.GameStart || event.kind == IntgineEvents.HealthUpdated, "event enum alias");
+require(IntgineEventData == CrudeEventData, "event payload alias");
+print(1);

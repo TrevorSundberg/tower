@@ -1,0 +1,17 @@
+import tower;
+import ...library.intgine.dynamic_array;
+
+var values: DynamicArray6(i32) = default;
+if dynamic_array6_count(i32, &values) != 0 || dynamic_array6_capacity() != 6 { trap("array initial state", 1); }
+if !dynamic_array6_try_add(i32, &values, 4) || !dynamic_array6_try_add(i32, &values, 8) {
+    trap("array add", 1);
+}
+dynamic_array6_set(i32, &values, 1, 9);
+if dynamic_array6_get(i32, &values, 1) != 9 { trap("array set", 1); }
+dynamic_array6_remove_at_swap_back(i32, &values, 0);
+if dynamic_array6_count(i32, &values) != 1 || dynamic_array6_get(i32, &values, 0) != 9 {
+    trap("array swap remove", 1);
+}
+dynamic_array6_clear(i32, &values);
+if dynamic_array6_count(i32, &values) != 0 { trap("array clear", 1); }
+print(1);

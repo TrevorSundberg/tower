@@ -127,14 +127,14 @@ fn take_free_entity_slot(value: CrudeEntityStore*): usize {
 }
 
 fn initialize_entity_slot(value: CrudeEntityStore*, index: usize, clone_root: i32, source: i32, default_enabled: bool): CrudeEntityHandle {
-    if index >= value.allocated_slots { value.allocated_slots = convert(u32, index + 1); }
+    if index >= convert(usize, value.allocated_slots) { value.allocated_slots = convert(u32, index + 1); }
     value.alive[index] = true;
     value.enabled[index] = true;
     value.default_enabled[index] = default_enabled;
     value.clone_roots[index] = clone_root;
     value.sources[index] = source;
     value.spawn_ids[index] = {high: convert(u64, bits(u32, value.generations[index])), low: convert(u64, index) + 1};
-    if index < value.spawn_sequence_capacity { value.spawn_sequences[index] = {frame: -1, ordinal: 0}; }
+    if index < convert(usize, value.spawn_sequence_capacity) { value.spawn_sequences[index] = {frame: -1, ordinal: 0}; }
     return {index: index, generation: value.generations[index]};
 }
 
@@ -350,7 +350,7 @@ fn next_subtree_slot(value: CrudeEntityStore*, root: i32, slot: i32, descend: bo
 // Only creators need an ordinal. The world has its own sequence when a prefab
 // is instantiated without a creator. A reused slot starts a new sequence.
 fn creator_spawn_sequence(value: CrudeEntityStore*, slot: usize): SpawnSequence* {
-    if slot >= value.spawn_sequence_capacity {
+    if slot >= convert(usize, value.spawn_sequence_capacity) {
         var old_count = convert(usize, value.spawn_sequence_capacity);
         var count = vector_growth(old_count, slot + 1, sizeof(SpawnSequence));
         if count == 0 { trap("too many prefab creator slots", 1); }
@@ -462,9 +462,9 @@ fn crude_entity_store_clone_subtree(value: CrudeEntityStore*, source: CrudeEntit
 fn crude_entity_store_find_next_with_flags(value: CrudeEntityStore*, flags: u8, start: i32): i32 {
     var slot = start < 0 ? convert(usize, 0) : convert(usize, start);
     var width = sizeof(u64);
-    var full_words_end = value.allocated_slots / width * width;
+    var full_words_end = convert(usize, value.allocated_slots) / width * width;
     var mask = convert(u64, flags) * OneBitPerFlagByte;
-    while slot < value.allocated_slots {
+    while slot < convert(usize, value.allocated_slots) {
         // A word with no candidate flag can be skipped on either byte order.
         if slot % width == 0 && slot < full_words_end && (bits(u64*, value.flags)[slot / width] & mask) == 0 {
             slot += width;

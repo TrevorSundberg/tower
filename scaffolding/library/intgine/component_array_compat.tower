@@ -1,0 +1,269 @@
+import tower;
+import ..library.entity_api;
+import ..library.entity_types;
+import ..library.entities;
+import component_schema_types;
+import component_reference_remapper;
+
+// ECS-backed compatibility for Intgine.Core.ComponentArray<T>. Each registered
+// kind keeps enabled rows in a dense prefix while disabled rows stay in the
+// same sparse type column. Payload addresses remain stable until the owner is
+// removed, matching the source ComponentArray contract.
+
+fn IntgineComponentRow(T: type): type {
+    struct Row { value: T; enabled: bool; }
+    return Row;
+}
+
+fn IntgineComponentArray(T: type): type {
+    struct Array {
+        kind: Entity*;
+        capacity: usize;
+        enabled_capacity: usize;
+        lifecycle: IntgineComponentLifecycle(T);
+        initialized: bool;
+    }
+    return Array;
+}
+
+fn intgine_component_array_init(T: type, value: IntgineComponentArray(T)*,
+    store: EntityStore*, capacity: usize, enabled_capacity: usize,
+    lifecycle: IntgineComponentLifecycle(T)): bool {
+    if value == null || store == null || value.initialized || capacity == 0 ||
+        enabled_capacity == 0 || enabled_capacity > capacity { return false; }
+    var kind = entity_create(store);
+    if kind == null || !entity_register_enabled(kind, sizeof(IntgineComponentRow(T)),
+        alignof(IntgineComponentRow(T)), 0, offsetof(IntgineComponentRow(T), enabled)) {
+        if kind != null { entity_release(kind); }
+        return false;
+    }
+    *value = {kind: kind, capacity: capacity, enabled_capacity: enabled_capacity,
+        lifecycle: lifecycle, initialized: true};
+    return true;
+}
+
+fn intgine_component_array_dispose(T: type, value: IntgineComponentArray(T)*): void {
+    if value == null || !value.initialized { return; }
+    entity_release(value.kind);
+    *value = default;
+}
+
+fn intgine_component_array_count(T: type, value: IntgineComponentArray(T)*): usize {
+    if value == null || !value.initialized { return 0; }
+    return entity_query_count(value.kind);
+}
+
+fn intgine_component_array_enabled_count(T: type, value: IntgineComponentArray(T)*): usize {
+    if value == null || !value.initialized { return 0; }
+    return entity_query_enabled_count(value.kind);
+}
+
+fn intgine_component_array_has(T: type, value: IntgineComponentArray(T)*, owner: Entity*): bool {
+    return value != null && value.initialized && owner != null &&
+        entity_component_get(owner, value.kind) != null;
+}
+
+fn intgine_component_array_try_dense(T: type, value: IntgineComponentArray(T)*,
+    owner: Entity*, dense: i32*): bool {
+    if dense == null { return false; }
+    *dense = -1;
+    if !intgine_component_array_has(value, owner) { return false; }
+    var cell = entity_component_get(owner, value.kind);
+    if cell.type_index == ~convert(usize, 0) || cell.type_index > convert(usize, 2147483647) { return false; }
+    *dense = convert(i32, cell.type_index);
+    return true;
+}
+
+fn intgine_component_array_is_enabled(T: type, value: IntgineComponentArray(T)*,
+    owner: Entity*): bool {
+    var dense: i32;
+    if !intgine_component_array_try_dense(value, owner, &dense) { return false; }
+    return convert(usize, dense) < entity_query_enabled_count(value.kind);
+}
+
+fn intgine_component_array_access_dense(T: type, value: IntgineComponentArray(T)*,
+    dense: i32): T* {
+    if value == null || !value.initialized || dense < 0 ||
+        convert(usize, dense) >= entity_query_count(value.kind) { return null; }
+    var cell = entity_query_at(value.kind, convert(usize, dense));
+    return cell == null ? null : bits(T*, entity_component_data(cell));
+}
+
+fn intgine_component_array_get(T: type, value: IntgineComponentArray(T)*, owner: Entity*): T* {
+    if !intgine_component_array_has(value, owner) { return null; }
+    return bits(T*, entity_component_data(entity_component_get(owner, value.kind)));
+}
+
+fn intgine_component_array_get_required(T: type, value: IntgineComponentArray(T)*, owner: Entity*): T* {
+    var result = intgine_component_array_get(value, owner);
+    if result == null { trap("required Intgine component is missing", 1); }
+    return result;
+}
+
+fn intgine_component_array_invoke(T: type, value: IntgineComponentArray(T)*,
+    component: T*, operation: IntgineComponentOperation): void {
+    if value.lifecycle.callback != null {
+        value.lifecycle.callback(bits(void*, component), value.lifecycle.context, operation);
+    }
+}
+
+fn intgine_component_array_try_add_with_lifecycle(T: type, value: IntgineComponentArray(T)*,
+    owner: Entity*, initial: T, enabled: bool, set_defaults: bool, awake: bool): T* {
+    if value == null || !value.initialized || owner == null || owner.store != value.kind.store ||
+        intgine_component_array_has(value, owner) || entity_query_count(value.kind) >= value.capacity ||
+        (enabled && entity_query_enabled_count(value.kind) >= value.enabled_capacity) { return null; }
+    var cell = entity_component_add(owner, value.kind);
+    if cell == null { return null; }
+    var row = bits(IntgineComponentRow(T)*, entity_component_data(cell));
+    row.value = initial;
+    row.enabled = false;
+    if set_defaults {
+        intgine_component_array_invoke(value, &row.value, IntgineComponentOperation.SetDefaults);
+    }
+    if enabled && !entity_set_component_enabled(cell, true) {
+        entity_component_remove(owner, value.kind);
+        return null;
+    }
+    if awake {
+        intgine_component_array_invoke(value, &row.value, IntgineComponentOperation.Awake);
+    }
+    return &row.value;
+}
+
+fn intgine_component_array_try_add(T: type, value: IntgineComponentArray(T)*,
+    owner: Entity*, initial: T, enabled: bool): T* {
+    return intgine_component_array_try_add_with_lifecycle(value, owner, initial, enabled, true, true);
+}
+
+fn intgine_component_array_add(T: type, value: IntgineComponentArray(T)*,
+    owner: Entity*, initial: T, enabled: bool): T* {
+    var result = intgine_component_array_try_add(value, owner, initial, enabled);
+    if result == null { trap("duplicate or capacity-limited Intgine component", 1); }
+    return result;
+}
+
+// C# AddComponentForLoad reserves a row and applies defaults without invoking
+// Awake. The coordinator can awaken the row after deserialization has filled
+// references and identity remaps.
+fn intgine_component_array_add_for_load(T: type, value: IntgineComponentArray(T)*,
+    owner: Entity*): T* {
+    var result = intgine_component_array_try_add_with_lifecycle(value, owner, default, false, true, false);
+    if result == null { trap("duplicate or capacity-limited Intgine load component", 1); }
+    return result;
+}
+
+fn intgine_component_array_get_dense_index(T: type, value: IntgineComponentArray(T)*,
+    owner: Entity*): i32 {
+    var dense: i32;
+    if !intgine_component_array_try_dense(value, owner, &dense) { return -1; }
+    return dense;
+}
+
+fn intgine_component_array_get_or_add(T: type, value: IntgineComponentArray(T)*,
+    owner: Entity*): T* {
+    var result = intgine_component_array_get(value, owner);
+    if result != null { return result; }
+    return intgine_component_array_add(value, owner, default, true);
+}
+
+// Iterate a stable enabled snapshot. ECS queries can reorder rows when a
+// worker toggles a component, so owners are copied to a local vector before
+// callbacks run. The callback may safely read or remove the current row.
+fn intgine_component_array_for_each(T: type, value: IntgineComponentArray(T)*,
+    callback: function(void, void*, Entity*, T*), context: void*): void {
+    if value == null || !value.initialized || callback == null { return; }
+    var count = entity_query_enabled_count(value.kind);
+    if count == 0 { return; }
+    var owners = alloc(Entity*, count);
+    if owners == null { trap("component iteration snapshot allocation failed", 1); }
+    defer free(owners);
+    for (var i: usize = 0; i < count; ++i) {
+        owners[i] = entity_component_owner(entity_query_at(value.kind, i));
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        var owner = owners[i];
+        var component = intgine_component_array_get(value, owner);
+        if component != null && intgine_component_array_is_enabled(value, owner) {
+            callback(context, owner, component);
+        }
+    }
+}
+
+fn intgine_component_array_set_enabled(T: type, value: IntgineComponentArray(T)*,
+    owner: Entity*, enabled: bool): bool {
+    var cell = owner == null || value == null || !value.initialized ? null : entity_component_get(owner, value.kind);
+    if cell == null { return false; }
+    if enabled && !intgine_component_array_is_enabled(value, owner) &&
+        entity_query_enabled_count(value.kind) >= value.enabled_capacity { return false; }
+    return entity_set_component_enabled(cell, enabled);
+}
+
+fn intgine_component_array_awake(T: type, value: IntgineComponentArray(T)*, owner: Entity*): bool {
+    var result = intgine_component_array_get(value, owner);
+    if result == null { return false; }
+    intgine_component_array_invoke(value, result, IntgineComponentOperation.Awake);
+    return true;
+}
+
+fn intgine_component_array_remove(T: type, value: IntgineComponentArray(T)*, owner: Entity*): bool {
+    var result = intgine_component_array_get(value, owner);
+    if result == null { return false; }
+    intgine_component_array_invoke(value, result, IntgineComponentOperation.Destroy);
+    return entity_component_remove(owner, value.kind);
+}
+
+fn intgine_component_array_clone(T: type, value: IntgineComponentArray(T)*,
+    source: Entity*, destination: Entity*, destination_enabled: bool,
+    remap: function(void, T*, i32*, usize), map: i32*, map_count: usize): T* {
+    var original = intgine_component_array_get(value, source);
+    if original == null || destination == null || value == null || !value.initialized ||
+        intgine_component_array_has(value, destination) || entity_query_count(value.kind) >= value.capacity ||
+        (destination_enabled && entity_query_enabled_count(value.kind) >= value.enabled_capacity) { return null; }
+    var cell = entity_component_add(destination, value.kind);
+    if cell == null { return null; }
+    var row = bits(IntgineComponentRow(T)*, entity_component_data(cell));
+    row.value = *original;
+    row.enabled = false;
+    if remap != null { remap(&row.value, map, map_count); }
+    if destination_enabled && !entity_set_component_enabled(cell, true) {
+        entity_component_remove(destination, value.kind);
+        return null;
+    }
+    intgine_component_array_invoke(value, &row.value, IntgineComponentOperation.Awake);
+    return &row.value;
+}
+
+// Schema-driven clone path used by components whose payload contains
+// ObjectReference fields. This is the ECS equivalent of Component<T>.Clone's
+// ComponentReferenceRemapper<T>.Remap call. The destination row is owned by
+// the ECS before remapping or Awake observes it, so a failed enable transition
+// removes the row without exposing a partially cloned component.
+fn intgine_component_array_clone_with_reference_remapper(T: type,
+    value: IntgineComponentArray(T)*, source: Entity*, destination: Entity*,
+    destination_enabled: bool, remapper: IntgineComponentReferenceRemapper(T)*,
+    map: i32*, map_count: usize): T* {
+    var original = intgine_component_array_get(value, source);
+    if original == null || destination == null || value == null || !value.initialized ||
+        intgine_component_array_has(value, destination) || entity_query_count(value.kind) >= value.capacity ||
+        (destination_enabled && entity_query_enabled_count(value.kind) >= value.enabled_capacity) { return null; }
+    var cell = entity_component_add(destination, value.kind);
+    if cell == null { return null; }
+    var row = bits(IntgineComponentRow(T)*, entity_component_data(cell));
+    row.value = *original;
+    row.enabled = false;
+    if remapper != null {
+        intgine_component_reference_remapper_remap(T, remapper, &row.value, map, map_count);
+    }
+    if destination_enabled && !entity_set_component_enabled(cell, true) {
+        entity_component_remove(destination, value.kind);
+        return null;
+    }
+    intgine_component_array_invoke(value, &row.value, IntgineComponentOperation.Awake);
+    return &row.value;
+}
+
+fn intgine_component_array_clear(T: type, value: IntgineComponentArray(T)*, owner: Entity*): usize {
+    var removed: usize = 0;
+    while intgine_component_array_remove(value, owner) { ++removed; }
+    return removed;
+}

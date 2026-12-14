@@ -1,0 +1,86 @@
+import tower;
+import component_metadata_compat;
+
+// The managed ComponentReferenceRemapper<T> discovers ObjectReference fields
+// once and keeps their byte offsets in native metadata. Tower has no runtime
+// reflection in a deterministic simulation, so schema registration supplies
+// the same offsets at compile time. The registered map is owned by the ECS
+// schema and may be reused by every clone of that component type.
+fn IntgineComponentReferenceRemapper(T: type): type {
+    struct Remapper {
+        offsets: i32*;
+        count: usize;
+        initialized: bool;
+    }
+    return Remapper;
+}
+
+fn intgine_component_reference_remapper_init(T: type,
+    value: IntgineComponentReferenceRemapper(T)*, offsets: i32*, count: usize): bool {
+    if value == null || value.initialized || (count != 0 && offsets == null) ||
+        count > sizeof(T) / sizeof(IntgineObjectReference()) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        if offsets[i] < 0 || convert(usize, offsets[i]) > sizeof(T) - sizeof(IntgineObjectReference()) ||
+            convert(usize, offsets[i]) % sizeof(i16) != 0 { return false; }
+    }
+    var copied_offsets: i32* = null;
+    if count != 0 {
+        copied_offsets = alloc(i32, count);
+        if copied_offsets == null { return false; }
+        copy(copied_offsets, offsets, count * sizeof(i32));
+    }
+    *value = {offsets: copied_offsets, count: count, initialized: true};
+    return true;
+}
+
+fn intgine_component_reference_remapper_dispose(T: type,
+    value: IntgineComponentReferenceRemapper(T)*): void {
+    if value == null || !value.initialized { return; }
+    if value.offsets != null { free(value.offsets); }
+    *value = default;
+}
+
+fn intgine_component_reference_remapper_count(T: type,
+    value: IntgineComponentReferenceRemapper(T)*): usize {
+    return value == null || !value.initialized ? 0 : value.count;
+}
+
+fn intgine_component_reference_remapper_offset(T: type,
+    value: IntgineComponentReferenceRemapper(T)*, index: usize): i32 {
+    if value == null || !value.initialized || index >= value.count { return -1; }
+    return value.offsets[index];
+}
+
+// Remap only valid in-subtree references. An invalid, external, or unmapped
+// ObjectReference is preserved exactly as in the managed clone path. The
+// return value counts fields changed, which lets ECS clone code retain one
+// deterministic diagnostics path without scanning component bytes twice.
+fn intgine_component_reference_remapper_remap(T: type,
+    value: IntgineComponentReferenceRemapper(T)*, component: T*, remap: i32*, remap_count: usize): usize {
+    if value == null || !value.initialized || value.count == 0 { return 0; }
+    if component == null || remap == null { trap("component reference remap requires storage", 1); }
+    var changed: usize = 0;
+    var bytes = bits(u8*, component);
+    for (var i: usize = 0; i < value.count; ++i) {
+        var field = bytes + convert(usize, value.offsets[i]);
+        var source: i16;
+        copy(bits(u8*, &source), field, sizeof(i16));
+        if source < 0 || convert(usize, source) >= remap_count ||
+            convert(usize, source) >= 1984 { continue; }
+        var destination = remap[convert(usize, source)];
+        if destination < 0 || destination > 32767 { continue; }
+        var mapped = convert(i16, destination);
+        copy(field, bits(u8*, &mapped), sizeof(i16));
+        ++changed;
+    }
+    return changed;
+}
+
+// A byte-oriented entry is useful to ComponentArray<T> clone callbacks that
+// already own an untyped dense row. It intentionally shares the exact map and
+// validation path above rather than duplicating reference arithmetic.
+fn intgine_component_reference_remapper_remap_bytes(T: type,
+    value: IntgineComponentReferenceRemapper(T)*, component: u8*, remap: i32*, remap_count: usize): usize {
+    if component == null { return 0; }
+    return intgine_component_reference_remapper_remap(T, value, bits(T*, component), remap, remap_count);
+}

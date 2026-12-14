@@ -1,6 +1,7 @@
 import tower;
 import timeline;
 import timeline_owner;
+import .vector;
 
 // The managed Intgine API exposes a small handle/result vocabulary around its
 // rewindable external timelines. Tower owns the actual generic timeline and
@@ -35,13 +36,40 @@ fn external_timeline_handle_value(handle: ExternalTimelineHandle): i32 {
     return handle.value;
 }
 
+// ExternalTimelineHandle uses the same 20-bit slot and positive generation
+// layout as the standalone C# registry. Keeping the encoded value in one i32
+// leaves the native bridge layout unchanged while the owner pointer supplied
+// to the operations below provides the ECS world-local registry.
+var ExternalTimelineHandleIndexBits: i32 = 20;
+var ExternalTimelineHandleIndexMask: u32 = 1048575;
+var ExternalTimelineHandleMaxGeneration: u64 = 2047;
+
+fn external_timeline_handle_slot(handle: ExternalTimelineHandle): usize {
+    if handle.value == 0 { return 0; }
+    return convert(usize, bits(u32, handle.value) & ExternalTimelineHandleIndexMask);
+}
+
+fn external_timeline_handle_generation(handle: ExternalTimelineHandle): u64 {
+    if handle.value == 0 { return 0; }
+    return convert(u64, bits(u32, handle.value) >> convert(u32, ExternalTimelineHandleIndexBits));
+}
+
+fn external_timeline_make_handle(slot: usize, generation: u64): ExternalTimelineHandle {
+    if slot == 0 || slot > convert(usize, ExternalTimelineHandleIndexMask) ||
+        generation == 0 || generation > ExternalTimelineHandleMaxGeneration {
+        trap("external timeline handle value is out of range", 1);
+    }
+    return {value: bits(i32, convert(u32, generation << convert(u64, ExternalTimelineHandleIndexBits) |
+        convert(u64, slot)))};
+}
+
 // A key is represented by its stable owner slot in the managed-compatible
 // value. The generation remains checked by owned_timeline before every use.
 fn external_timeline_handle_from_key(T: type, key: TimelineKey(T)): ExternalTimelineHandle {
     if key.owner == null || key.generation != key.owner.generation || key.slot == 0 {
         return external_timeline_invalid_handle();
     }
-    return {value: convert(i32, key.slot)};
+    return external_timeline_make_handle(key.slot, key.generation);
 }
 
 fn external_timeline_mode(mode: ExternalTimelineWriteMode): TimelineWriteMode {
@@ -52,4 +80,69 @@ fn external_timeline_write_result(write: TimelineWrite): ExternalTimelineWriteRe
     var changed = write.status == TimelineWriteStatus.Created || write.status == TimelineWriteStatus.Updated;
     return {changed: changed, created: write.status == TimelineWriteStatus.Created,
         frame: write.frame, lane: write.lane};
+}
+
+fn external_timeline_resolve(T: type, owner: TimelineOwner(T)*,
+    handle: ExternalTimelineHandle): Timeline(T)* {
+    if owner == null || handle.value == 0 { return null; }
+    var slot = external_timeline_handle_slot(handle);
+    if slot == 0 || slot > owner.streams.length ||
+        external_timeline_handle_generation(handle) != owner.generation { return null; }
+    return owner.streams.data[slot - 1];
+}
+
+// C# ExternalTimelines.Create and Ensure are expressed against the stable
+// owner that belongs to a Simulation. The Tower owner is explicit so callers
+// cannot accidentally share mutable timeline state between ECS worlds.
+fn external_timeline_create(T: type, owner: TimelineOwner(T)*, lanes: i32): ExternalTimelineHandle {
+    if owner == null || lanes <= 0 { trap("external timeline owner or lane count is invalid", 1); }
+    if owner.generation == 0 { owner.generation = 1; }
+    var stream = alloc(Timeline(T), 1);
+    if stream == null { trap("external timeline allocation failed", 1); }
+    *stream = timeline_open(T, lanes);
+    if !vector_push(&owner.streams, stream) {
+        timeline_close(stream);
+        free(stream);
+        trap("external timeline owner table is full", 1);
+    }
+    return external_timeline_make_handle(owner.streams.length, owner.generation);
+}
+
+fn external_timeline_ensure(T: type, owner: TimelineOwner(T)*,
+    handle: ExternalTimelineHandle*, lanes: i32): bool {
+    if owner == null || handle == null || lanes <= 0 { return false; }
+    if handle.value != 0 {
+        var stream = external_timeline_resolve(owner, *handle);
+        return stream != null && stream.lanes == convert(usize, lanes);
+    }
+    *handle = external_timeline_create(owner, lanes);
+    return true;
+}
+
+fn external_timeline_write(T: type, owner: TimelineOwner(T)*,
+    handle: ExternalTimelineHandle, frame: i32, lane: i32, value: T,
+    mode: ExternalTimelineWriteMode): ExternalTimelineWriteResult {
+    var stream = external_timeline_resolve(owner, handle);
+    if stream == null { trap("external timeline handle is invalid or stale", 1); }
+    return external_timeline_write_result(timeline_try_write(stream, frame, lane,
+        value, external_timeline_mode(mode)));
+}
+
+fn external_timeline_try_read(T: type, owner: TimelineOwner(T)*,
+    handle: ExternalTimelineHandle, frame: i32, lane: i32, output: T*): bool {
+    var stream = external_timeline_resolve(owner, handle);
+    if stream == null || output == null { return false; }
+    return timeline_try_read(stream, frame, lane, output);
+}
+
+fn external_timeline_read(T: type, owner: TimelineOwner(T)*,
+    handle: ExternalTimelineHandle, frame: i32, lane: i32): T {
+    var stream = external_timeline_resolve(owner, handle);
+    if stream == null { trap("external timeline handle is invalid or stale", 1); }
+    return timeline_read(stream, frame, lane);
+}
+
+fn external_timeline_release_owner(T: type, owner: TimelineOwner(T)*): void {
+    if owner == null { return; }
+    close_timelines(owner);
 }

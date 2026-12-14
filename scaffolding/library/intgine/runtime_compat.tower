@@ -1,0 +1,44 @@
+import tower;
+import ..benchmarks.intgine.crude_port.gameplay.live_runtime_api as live;
+import ..benchmarks.intgine.crude_port.gameplay.recovery_api;
+import ..benchmarks.intgine.crude_port.gameplay.recovery_types;
+import ..benchmarks.intgine.crude_port.runtime_input_format;
+import ..benchmarks.intgine.crude_port.runtime_input_types;
+import ..benchmarks.intgine.crude_port.inputs;
+import ..benchmarks.intgine.crude_port.metadata;
+
+// Pure Tower names for the standalone IIntgineRuntime contract. The runtime
+// owns its opaque state and the caller only borrows buffers during a call.
+// Unity-facing synchronization remains outside this module.
+var IntgineRuntimeOpcodeModule: type = RecoveryOpcodeModule;
+var IntgineRuntimeSceneInput: type = RecoverySceneInput;
+var IntgineRuntimePreview: type = RecoveryPreview;
+var IntgineRuntimeWrite: type = RecoveryWrite;
+var IntgineRuntimeProgress: type = RecoveryProgress;
+var IntgineRuntimeInputs: type = SimulationInputs;
+
+var IntgineRuntimeInputByteCount: usize = sizeof(SimulationInputs);
+var IntgineRuntimeMaxPlayers: usize = convert(usize, CrudeMaxPlayers);
+var IntgineRuntimeMaxRewindFrames: i32 = RuntimeRetainedInputFrames;
+
+fn intgine_runtime_is_open(owner: void*): bool { return owner != null; }
+
+// These names mirror the managed Tick, TickReplay, CompleteReplay,
+// ScheduleTick, CompleteTick and Dispose operations while keeping the native
+// ABI entry names available to C callers through live_runtime_api.
+fn intgine_runtime_tick_once(owner: void*): bool { return live.intgine_runtime_tick(owner); }
+fn intgine_runtime_tick_replay(owner: void*): bool { return live.intgine_runtime_tick_replay(owner); }
+fn intgine_runtime_schedule_once(owner: void*): bool { return live.intgine_runtime_schedule_tick(owner); }
+fn intgine_runtime_join(owner: void*): bool { return live.intgine_runtime_complete_tick(owner); }
+fn intgine_runtime_finish_replay(owner: void*): bool { return live.intgine_runtime_complete_replay(owner); }
+fn intgine_runtime_dispose(owner: void*): void { live.intgine_runtime_close(owner); }
+
+// The recovery owner uses the same pure ABI and is kept separate from a live
+// runtime so callers cannot accidentally mix an input stream with its owner.
+fn intgine_recovery_is_open(owner: void*): bool { return owner != null; }
+fn intgine_recovery_queue_input(owner: void*, frame: i32, lane: i32,
+    input: SimulationInputs*, authoritative: bool): bool {
+    return intgine_recovery_input(owner, frame, lane, input, authoritative);
+}
+fn intgine_recovery_join(owner: void*, wait: bool): bool { return intgine_recovery_complete(owner, wait); }
+fn intgine_recovery_dispose(owner: void*): void { intgine_recovery_close(owner); }

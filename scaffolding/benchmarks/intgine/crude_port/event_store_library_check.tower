@@ -1,0 +1,21 @@
+import tower;
+import ...library.intgine.event_store_compat;
+
+struct LibraryEvent { frame: i32; value: i32; }
+
+var store: IntgineEventStore(LibraryEvent) = default;
+intgine_event_store_init(LibraryEvent, &store);
+if !intgine_event_store_empty(LibraryEvent, &store) || intgine_event_store_count(LibraryEvent, &store) != 0 {
+    trap("event store initial state", 1);
+}
+for (var i: i32 = 0; i < 3; ++i) {
+    intgine_event_store_add(LibraryEvent, &store, {frame: i, value: i * 10});
+}
+var read: LibraryEvent;
+if !intgine_event_store_try_get(LibraryEvent, &store, 1, &read) || read.frame != 1 || read.value != 10 {
+    trap("event store read", 1);
+}
+if intgine_event_store_count(LibraryEvent, &store) != 3 { trap("event store count", 1); }
+intgine_event_store_dispose(LibraryEvent, &store);
+if !intgine_event_store_empty(LibraryEvent, &store) || store.events != null { trap("event store dispose", 1); }
+print(1);

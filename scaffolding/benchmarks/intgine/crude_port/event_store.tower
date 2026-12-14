@@ -1,6 +1,8 @@
 import tower;
 import abstractions;
 import event_payload;
+import ...library.intgine.event_store_compat;
+import ...library.intgine.event_data_compat;
 import ...library.byte_span;
 
 // IntgineEventData is a fixed 16-byte payload with an explicit size. The
@@ -10,7 +12,9 @@ var CrudeEventPayloadCapacity: usize = 16;
 var CrudeEventStoreCapacity: usize = 2048;
 var CrudeEventFirstAllocation: usize = 8;
 
-struct CrudeEventData { bytes: u8[CrudeEventPayloadCapacity]; size: u8; }
+// Keep one payload implementation for standalone callers and the ECS event
+// ring. The library record is the exact packed sixteen-byte storage.
+var CrudeEventData: type = IntgineEventData;
 
 enum CrudeEventDeliveryMode: u8 {
     Predictive = 0,
@@ -49,7 +53,7 @@ struct CrudeEventStore {
 }
 
 fn crude_event_data_equals(left: CrudeEventData, right: CrudeEventData): bool {
-    return left.size == right.size && bytes_equal(&left.bytes[0], &right.bytes[0], CrudeEventPayloadCapacity);
+    return intgine_event_data_equals(left, right);
 }
 
 fn crude_event_store_init(value: CrudeEventStore*): void {
@@ -117,16 +121,14 @@ fn event_store_payload(event: CrudeEvent*, data: u8*, size: usize, supported: bo
         trap("payload type does not support this event", 1);
     }
     var payload: CrudeEventData = default;
-    copy(&payload.bytes[0], data, size);
+    if size != 0 { copy(&payload.bytes[0], data, size); }
     payload.size = convert(u8, size);
     event.payload = payload;
 }
 
 fn event_try_data(T: type, event: CrudeEvent*, data: T*): bool {
-    *data = default;
-    if convert(usize, event.payload.size) != sizeof(T) || !supports_payload(T, event.kind) { return false; }
-    copy(bits(u8*, data), &event.payload.bytes[0], sizeof(T));
-    return true;
+    return intgine_event_data_try_read(T, convert(i32, event.kind), event.payload,
+        supports_payload(T, event.kind), data);
 }
 
 fn event_header(frame: i32, kind: EventKind, source: CrudeEntityId, ordinal: i32,

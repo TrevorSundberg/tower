@@ -1,0 +1,265 @@
+import tower;
+import ..benchmarks.intgine.crude_port.entity_store as crude;
+import ..benchmarks.intgine.crude_port.transform_store as transforms;
+
+// EntityStore in the standalone C# project keeps transform lifecycle rows
+// beside its identity columns.  Tower keeps those rows in an optional object
+// so worlds without presentation or transform history do not pay for them.
+// The rows are generation checked and use the same signed invalid-index value
+// as EntityStore.
+var SimulationLifecycleStore: type = crude.CrudeEntityStore;
+var SimulationLifecycleId: type = crude.CrudeEntityHandle;
+var SimulationLifecycleTransform: type = transforms.CrudeTransform;
+var SimulationLifecycleInvalidIndex: i32 = crude.CrudeEntityInvalidIndex;
+
+struct IntgineEntityLifecycle {
+    created_generations: i32*;
+    created_frames: i32*;
+    created_values: SimulationLifecycleTransform*;
+    destroyed_generations: i32*;
+    destroyed_frames: i32*;
+    destroyed_values: SimulationLifecycleTransform*;
+    destroyed_clone_roots: i32*;
+    destroyed_sources: i32*;
+    destroyed_parents: i32*;
+    destroyed_entities: i32*;
+    destroyed_positions: i32*;
+    pending_created_entities: i32*;
+    capacity: usize;
+    destroyed_count: usize;
+    pending_created_count: usize;
+}
+
+fn intgine_entity_lifecycle_init(value: IntgineEntityLifecycle*, capacity: usize): void {
+    if value == null || capacity == 0 || capacity > 2147483647 { trap("lifecycle capacity exceeds index range", 1); }
+    *value = {capacity: capacity, ..default};
+    value.created_generations = alloc(i32, capacity);
+    value.created_frames = alloc(i32, capacity);
+    value.created_values = alloc(SimulationLifecycleTransform, capacity);
+    value.destroyed_generations = alloc(i32, capacity);
+    value.destroyed_frames = alloc(i32, capacity);
+    value.destroyed_values = alloc(SimulationLifecycleTransform, capacity);
+    value.destroyed_clone_roots = alloc(i32, capacity);
+    value.destroyed_sources = alloc(i32, capacity);
+    value.destroyed_parents = alloc(i32, capacity);
+    value.destroyed_entities = alloc(i32, capacity);
+    value.destroyed_positions = alloc(i32, capacity);
+    value.pending_created_entities = alloc(i32, capacity);
+    if value.created_generations == null || value.created_frames == null || value.created_values == null ||
+        value.destroyed_generations == null || value.destroyed_frames == null || value.destroyed_values == null ||
+        value.destroyed_clone_roots == null || value.destroyed_sources == null || value.destroyed_parents == null ||
+        value.destroyed_entities == null || value.destroyed_positions == null || value.pending_created_entities == null {
+        trap("cannot allocate entity lifecycle rows", 1);
+    }
+    for (var i: usize = 0; i < capacity; ++i) {
+        value.created_generations[i] = SimulationLifecycleInvalidIndex;
+        value.created_frames[i] = SimulationLifecycleInvalidIndex;
+        value.destroyed_generations[i] = SimulationLifecycleInvalidIndex;
+        value.destroyed_frames[i] = SimulationLifecycleInvalidIndex;
+        value.destroyed_clone_roots[i] = SimulationLifecycleInvalidIndex;
+        value.destroyed_sources[i] = SimulationLifecycleInvalidIndex;
+        value.destroyed_parents[i] = SimulationLifecycleInvalidIndex;
+        value.destroyed_positions[i] = SimulationLifecycleInvalidIndex;
+        value.destroyed_entities[i] = SimulationLifecycleInvalidIndex;
+        value.pending_created_entities[i] = SimulationLifecycleInvalidIndex;
+    }
+}
+
+fn intgine_entity_lifecycle_dispose(value: IntgineEntityLifecycle*): void {
+    if value == null { return; }
+    free(value.created_generations);
+    free(value.created_frames);
+    free(value.created_values);
+    free(value.destroyed_generations);
+    free(value.destroyed_frames);
+    free(value.destroyed_values);
+    free(value.destroyed_clone_roots);
+    free(value.destroyed_sources);
+    free(value.destroyed_parents);
+    free(value.destroyed_entities);
+    free(value.destroyed_positions);
+    free(value.pending_created_entities);
+    *value = default;
+}
+
+fn lifecycle_valid(value: IntgineEntityLifecycle*, entity: SimulationLifecycleId): bool {
+    return value != null && entity.index < value.capacity;
+}
+
+fn intgine_entity_lifecycle_clear_destroyed(value: IntgineEntityLifecycle*, index: usize): void {
+    if value == null || index >= value.capacity { return; }
+    var position = value.destroyed_positions[index];
+    if position >= 0 {
+        var last = value.destroyed_count - 1;
+        var moved = value.destroyed_entities[last];
+        value.destroyed_entities[convert(usize, position)] = moved;
+        value.destroyed_positions[convert(usize, moved)] = position;
+        value.destroyed_entities[last] = SimulationLifecycleInvalidIndex;
+        value.destroyed_positions[index] = SimulationLifecycleInvalidIndex;
+        --value.destroyed_count;
+    }
+    value.destroyed_generations[index] = SimulationLifecycleInvalidIndex;
+    value.destroyed_frames[index] = SimulationLifecycleInvalidIndex;
+    value.destroyed_clone_roots[index] = SimulationLifecycleInvalidIndex;
+    value.destroyed_sources[index] = SimulationLifecycleInvalidIndex;
+    value.destroyed_parents[index] = SimulationLifecycleInvalidIndex;
+}
+
+// Call this after EnsureEntity or CreateEntity reuses a slot.  The managed
+// store clears stale destroyed history at the same point.
+fn intgine_entity_lifecycle_clear_reused(value: IntgineEntityLifecycle*, entity: SimulationLifecycleId): void {
+    if lifecycle_valid(value, entity) { intgine_entity_lifecycle_clear_destroyed(value, entity.index); }
+}
+
+fn intgine_entity_lifecycle_mark_created(value: IntgineEntityLifecycle*, entity: SimulationLifecycleId): bool {
+    if !lifecycle_valid(value, entity) { return false; }
+    var index = entity.index;
+    if value.created_generations[index] == entity.generation && value.created_frames[index] == SimulationLifecycleInvalidIndex {
+        return true;
+    }
+    if value.pending_created_count >= value.capacity { return false; }
+    value.created_generations[index] = entity.generation;
+    value.created_frames[index] = SimulationLifecycleInvalidIndex;
+    value.pending_created_entities[value.pending_created_count] = convert(i32, index);
+    ++value.pending_created_count;
+    return true;
+}
+
+fn intgine_entity_lifecycle_mark_created_subtree(value: IntgineEntityLifecycle*, entities: SimulationLifecycleStore*, root: SimulationLifecycleId): bool {
+    if value == null || entities == null || !crude.crude_entity_store_is_valid(entities, root) { return false; }
+    var root_index = convert(i32, root.index);
+    for (var slot = root_index; slot >= 0; slot = crude.next_subtree_slot(entities, root_index, slot, true)) {
+        var index = convert(usize, slot);
+        var entity: SimulationLifecycleId = {index: index, generation: entities.generations[index]};
+        if !intgine_entity_lifecycle_mark_created(value, entity) { return false; }
+    }
+    return true;
+}
+
+fn intgine_entity_lifecycle_capture_created(value: IntgineEntityLifecycle*, entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*, frame: i32): usize {
+    if value == null || entities == null || poses == null { return 0; }
+    var captured: usize = 0;
+    var count = value.pending_created_count;
+    value.pending_created_count = 0;
+    for (var i: usize = 0; i < count; ++i) {
+        var slot = value.pending_created_entities[i];
+        if slot < 0 || convert(usize, slot) >= value.capacity { continue; }
+        var index = convert(usize, slot);
+        if !entities.alive[index] || value.created_generations[index] != entities.generations[index] ||
+            value.created_frames[index] != SimulationLifecycleInvalidIndex { continue; }
+        var id: SimulationLifecycleId = {index: index, generation: entities.generations[index]};
+        if !transforms.crude_transform_store_has(poses, id) { value.created_generations[index] = SimulationLifecycleInvalidIndex; continue; }
+        value.created_values[index] = transforms.crude_transform_store_world(poses, entities, id);
+        value.created_frames[index] = frame;
+        ++captured;
+    }
+    return captured;
+}
+
+// The generic Tower transform store owns preservation because it needs the
+// fixed-point pose rows.  This adapter keeps the C# EntityStore call shape at
+// the boundary and leaves the optional transform history out of the identity
+// store itself.
+fn intgine_entity_set_parent_preserve_world(entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*,
+    child: SimulationLifecycleId, parent_index: i32): bool {
+    if entities == null || poses == null || !crude.crude_entity_store_is_valid(entities, child) { return false; }
+    var parent: SimulationLifecycleId = default;
+    if parent_index >= 0 {
+        if convert(usize, parent_index) >= entities.capacity || !entities.alive[convert(usize, parent_index)] { return false; }
+        parent = {index: convert(usize, parent_index), generation: entities.generations[convert(usize, parent_index)]};
+    }
+    transforms.crude_transform_store_set_parent_preserve_world(poses, entities, child, parent);
+    return true;
+}
+
+fn intgine_entity_lifecycle_try_created(value: IntgineEntityLifecycle*, index: i32, generation: i32,
+    transform: SimulationLifecycleTransform*, frame: i32*): bool {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return false; }
+    var slot = convert(usize, index);
+    if value.created_generations[slot] != generation || value.created_frames[slot] == SimulationLifecycleInvalidIndex { return false; }
+    if transform != null { *transform = value.created_values[slot]; }
+    if frame != null { *frame = value.created_frames[slot]; }
+    return true;
+}
+
+fn intgine_entity_lifecycle_record_destroyed(value: IntgineEntityLifecycle*, entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*, entity: SimulationLifecycleId, frame: i32): bool {
+    if value == null || entities == null || poses == null || !crude.crude_entity_store_is_valid(entities, entity) { return false; }
+    var index = entity.index;
+    intgine_entity_lifecycle_clear_destroyed(value, index);
+    if !transforms.crude_transform_store_has(poses, entity) { return false; }
+    value.destroyed_generations[index] = entity.generation;
+    value.destroyed_frames[index] = frame;
+    value.destroyed_values[index] = transforms.crude_transform_store_world(poses, entities, entity);
+    value.destroyed_clone_roots[index] = entities.clone_roots[index];
+    value.destroyed_sources[index] = entities.sources[index];
+    value.destroyed_parents[index] = entities.parents[index];
+    value.destroyed_entities[value.destroyed_count] = convert(i32, index);
+    value.destroyed_positions[index] = convert(i32, value.destroyed_count);
+    ++value.destroyed_count;
+    return true;
+}
+
+fn intgine_entity_lifecycle_try_destroyed(value: IntgineEntityLifecycle*, index: i32, generation: i32,
+    transform: SimulationLifecycleTransform*, frame: i32*): bool {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return false; }
+    var slot = convert(usize, index);
+    if value.destroyed_generations[slot] != generation || value.destroyed_frames[slot] == SimulationLifecycleInvalidIndex { return false; }
+    if transform != null { *transform = value.destroyed_values[slot]; }
+    if frame != null { *frame = value.destroyed_frames[slot]; }
+    return true;
+}
+
+fn intgine_entity_lifecycle_try_destroyed_state(value: IntgineEntityLifecycle*, index: i32,
+    generation: i32*, clone_root: i32*, source: i32*, parent: i32*): bool {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return false; }
+    var slot = convert(usize, index);
+    if value.destroyed_generations[slot] == SimulationLifecycleInvalidIndex ||
+        value.destroyed_frames[slot] == SimulationLifecycleInvalidIndex ||
+        value.destroyed_clone_roots[slot] == SimulationLifecycleInvalidIndex ||
+        value.destroyed_sources[slot] == SimulationLifecycleInvalidIndex { return false; }
+    if generation != null { *generation = value.destroyed_generations[slot]; }
+    if clone_root != null { *clone_root = value.destroyed_clone_roots[slot]; }
+    if source != null { *source = value.destroyed_sources[slot]; }
+    if parent != null { *parent = value.destroyed_parents[slot]; }
+    return true;
+}
+
+fn intgine_entity_lifecycle_destroyed_count(value: IntgineEntityLifecycle*): usize {
+    return value == null ? 0 : value.destroyed_count;
+}
+
+fn intgine_entity_lifecycle_try_destroyed_index(value: IntgineEntityLifecycle*, position: i32, index: i32*): bool {
+    if value == null || position < 0 || convert(usize, position) >= value.destroyed_count { return false; }
+    if index != null { *index = value.destroyed_entities[convert(usize, position)]; }
+    return true;
+}
+
+fn intgine_entity_lifecycle_record_subtree(value: IntgineEntityLifecycle*, entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*, root: SimulationLifecycleId, frame: i32): void {
+    if value == null || entities == null || poses == null || !crude.crude_entity_store_is_valid(entities, root) { return; }
+    var root_index = convert(i32, root.index);
+    for (var slot = root_index; slot >= 0; slot = crude.next_subtree_slot(entities, root_index, slot, true)) {
+        var index = convert(usize, slot);
+        var id: SimulationLifecycleId = {index: index, generation: entities.generations[index]};
+        intgine_entity_lifecycle_record_destroyed(value, entities, poses, id, frame);
+        transforms.crude_transform_store_remove(poses, id);
+    }
+}
+
+fn intgine_entity_lifecycle_destroy_immediate(value: IntgineEntityLifecycle*, entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*, entity: SimulationLifecycleId, frame: i32): bool {
+    if value == null || entities == null || !crude.crude_entity_store_is_valid(entities, entity) { return false; }
+    intgine_entity_lifecycle_record_subtree(value, entities, poses, entity, frame);
+    crude.crude_entity_store_destroy(entities, entity);
+    return true;
+}
+
+fn intgine_entity_lifecycle_flush_destroy(value: IntgineEntityLifecycle*, entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*, frame: i32): usize {
+    if value == null || entities == null { return 0; }
+    for (var index: usize = 0; index < entities.capacity; ++index) {
+        if entities.alive[index] && entities.pending_destroy[index] {
+            var id: SimulationLifecycleId = {index: index, generation: entities.generations[index]};
+            intgine_entity_lifecycle_record_destroyed(value, entities, poses, id, frame);
+            if poses != null { transforms.crude_transform_store_remove(poses, id); }
+        }
+    }
+    return crude.crude_entity_store_flush_destroy(entities);
+}

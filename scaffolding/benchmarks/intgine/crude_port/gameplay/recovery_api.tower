@@ -31,10 +31,42 @@ fn recovery_entity_data(T: type, owner: void*, preview: RecoveryPreview*, id: Cr
     var reply: MatchReply;
     return intgine_recovery_read(owner, preview, &query, &reply) && match_value(&reply, out);
 }
+
+fn recovery_entity_state(owner: void*, preview: RecoveryPreview*, slot: i32, out: PresentedEntity*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query = entity_state_query(slot);
+    var reply: MatchReply;
+    return intgine_recovery_read(owner, preview, &query, &reply) && match_value(&reply, out);
+}
 fn recovery_global_data(T: type, owner: void*, preview: RecoveryPreview*, out: T*): bool {
     if out == null { return false; }
     *out = default;
     var query = global_query(T);
+    var reply: MatchReply;
+    return intgine_recovery_read(owner, preview, &query, &reply) && match_value(&reply, out);
+}
+
+fn recovery_event_data(owner: void*, preview: RecoveryPreview*, index: i32, out: EventWire*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query = event_query(index);
+    var reply: MatchReply;
+    return intgine_recovery_read(owner, preview, &query, &reply) && match_value(&reply, out);
+}
+
+fn recovery_destroyed_data(owner: void*, preview: RecoveryPreview*, id: CrudeEntityId, out: PresentedEntity*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query = destroyed_query(id);
+    var reply: MatchReply;
+    return intgine_recovery_read(owner, preview, &query, &reply) && match_value(&reply, out);
+}
+
+fn recovery_destroyed_at_data(owner: void*, preview: RecoveryPreview*, position: i32, out: PresentedEntity*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query = destroyed_position_query(position);
     var reply: MatchReply;
     return intgine_recovery_read(owner, preview, &query, &reply) && match_value(&reply, out);
 }

@@ -1,0 +1,20 @@
+import tower;
+
+// Unity-free filter metadata.  The two masks retain the serialized C# bit
+// values, while match-mode lookup stays with the gameplay selection table.
+struct IntgineFilterDefinition {
+    game_modes: u32;
+    match_formats: u32;
+}
+
+fn intgine_filter_everything(): IntgineFilterDefinition {
+    return {game_modes: 4294967295, match_formats: 4294967295};
+}
+
+// `game_mode` and `match_format` are already resolved at the boundary. Zero
+// means the editor/sandbox selection is not started yet and therefore matches
+// every mask, exactly as FilterDefinition.Matches does in the managed API.
+fn intgine_filter_matches(value: IntgineFilterDefinition, game_mode: u32, match_format: u32): bool {
+    return (game_mode == 0 || (value.game_modes & game_mode) != 0) &&
+        (match_format == 0 || (value.match_formats & match_format) != 0);
+}

@@ -1,0 +1,132 @@
+import tower;
+import fixed_array;
+import fixed_allocator;
+import inputs_compat;
+import events_compat;
+import animation_compat;
+import entity_store_compat;
+import ..benchmarks.intgine.crude_port.event_store as event_impl;
+import ..benchmarks.intgine.crude_port.match_start as start_impl;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import navigation_compat;
+import immutable_asset_compat;
+import mode_compat;
+import simulation_limits;
+import ..library.entity_api;
+
+var MatchStart: type = start_impl.MatchStart;
+
+// Standalone-compatible state for Intgine.Core.Simulation<TWorld>. The
+// identity store remains available during the migration, while ecs_world is
+// the owning Tower ECS store used by new component schemas. Keeping both
+// handles in one value lets old worlds compile before their columns move.
+enum IntgineSimulationFlags: u8 {
+    None = 0,
+    Initialized = 1,
+    Started = 2,
+}
+
+var IntgineSimulationFlagInitialized: u8 = 1;
+var IntgineSimulationFlagStarted: u8 = 2;
+
+fn IntgineSimulation(W: type): type {
+    struct State {
+        world: W;
+        external_inputs: FixedArray8(Inputs);
+        events: EventStore;
+        entities: SimulationEntityStore;
+        ecs_world: EntityStore*;
+        fixed_delta_time: Fixed64;
+        current_frame: i32;
+        external_timeline_owner_id: i32;
+        navigation: IntgineImmutableAsset(NavigationMesh);
+        animations: IntgineImmutableAsset(AnimationLibrary);
+        start_data: MatchStart;
+        allocator: IntgineFixedAllocator;
+        flags: u8;
+    }
+    return State;
+}
+
+// Keep the managed type spelling available to callers that are moving one
+// source file at a time. New code can use the qualified IntgineSimulation name
+// while old generic declarations continue to compile unchanged.
+fn Simulation(W: type): type { return IntgineSimulation(W); }
+var StartData: type = MatchStart;
+
+var IntgineSimulationMaxPlayers: i32 = 8;
+var IntgineSimulationFixedFramesPerSecond: i32 = 45;
+var IntgineSimulationMaxRewindFrames: i32 = 195;
+
+fn intgine_simulation_default_delta_time(): Fixed64 {
+    return fixed_q32_divide(fixed_q32_from_int(1),
+        fixed_q32_from_int(IntgineSimulationFixedFramesPerSecond));
+}
+
+fn intgine_simulation_is_initialized(W: type, value: IntgineSimulation(W)*): bool {
+    return value != null && (value.flags & IntgineSimulationFlagInitialized) != 0;
+}
+
+fn intgine_simulation_has_started(W: type, value: IntgineSimulation(W)*): bool {
+    return value != null && (value.flags & IntgineSimulationFlagStarted) != 0;
+}
+
+// InitializeOnce in the C# implementation is intentionally idempotent. The
+// capacity is explicit here so a world can migrate to dynamic ECS storage
+// without hard-coding the historical one-megabyte limit into every instance.
+fn intgine_simulation_initialize(W: type, value: IntgineSimulation(W)*, capacity: usize): bool {
+    if value == null || intgine_simulation_is_initialized(value) || capacity == 0 ||
+        capacity > convert(usize, 2147483647) { return false; }
+    intgine_entity_store_init(&value.entities, capacity);
+    event_impl.crude_event_store_init(&value.events);
+    value.fixed_delta_time = intgine_simulation_default_delta_time();
+    value.current_frame = 0;
+    value.external_timeline_owner_id = 0;
+    value.flags = IntgineSimulationFlagInitialized;
+    return true;
+}
+
+fn intgine_simulation_initialize_default(W: type, value: IntgineSimulation(W)*): bool {
+    return intgine_simulation_initialize(value, convert(usize, 1984));
+}
+
+// This mirrors Simulation.SetStartData. Match-mode helpers perform the same
+// single-format and player-count checks as the managed source. A failed start
+// leaves the initialized state untouched and does not publish a partial start.
+fn intgine_simulation_start(W: type, value: IntgineSimulation(W)*, start: MatchStart): bool {
+    if value == null || !intgine_simulation_is_initialized(value) ||
+        intgine_simulation_has_started(value) { return false; }
+    if start.game_mode != GameMode.None && !game_mode_info_require_single(start.game_mode) { return false; }
+    var players = match_mode_get_player_count(start.match_mode);
+    if players <= 0 || players > IntgineSimulationMaxPlayers { return false; }
+    value.start_data = start;
+    value.flags |= IntgineSimulationFlagStarted;
+    return true;
+}
+
+fn intgine_simulation_attach_ecs(W: type, value: IntgineSimulation(W)*, store: EntityStore*): bool {
+    if value == null || store == null || !intgine_simulation_is_initialized(value) { return false; }
+    if value.ecs_world != null && value.ecs_world != store { return false; }
+    value.ecs_world = store;
+    return true;
+}
+
+fn intgine_simulation_set_frame(W: type, value: IntgineSimulation(W)*, frame: i32): bool {
+    if value == null || !intgine_simulation_is_initialized(value) { return false; }
+    value.current_frame = frame;
+    return true;
+}
+
+fn intgine_simulation_set_external_timeline_owner(W: type, value: IntgineSimulation(W)*,
+    owner_id: i32): bool {
+    if value == null || !intgine_simulation_is_initialized(value) { return false; }
+    value.external_timeline_owner_id = owner_id;
+    return true;
+}
+
+fn intgine_simulation_dispose(W: type, value: IntgineSimulation(W)*): void {
+    if value == null { return; }
+    event_impl.crude_event_store_dispose(&value.events);
+    intgine_entity_store_dispose(&value.entities);
+    *value = default;
+}

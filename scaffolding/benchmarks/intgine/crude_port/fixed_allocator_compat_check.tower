@@ -1,0 +1,17 @@
+import tower;
+import ...library.intgine.fixed_allocator;
+
+var arena: IntgineFixedAllocator;
+intgine_fixed_allocator_init(&arena);
+if arena.memory == null || arena.allocation_head != 0 { trap("allocator init", 1); }
+var first = intgine_fixed_allocator_allocate_bytes(&arena, 3, sizeof(i32));
+var second = intgine_fixed_allocator_allocate_bytes(&arena, 2, sizeof(i32));
+if first != 4 || second != 16 || arena.allocation_head != 24 { trap("allocator alignment", 1); }
+var a = intgine_fixed_allocator_index_i32(&arena, first, 1, 3);
+var b = intgine_fixed_allocator_index_i32(&arena, second, 0, 2);
+*a = 41;
+*b = 73;
+if *a != 41 || *b != 73 { trap("allocator indexing", 1); }
+intgine_fixed_allocator_dispose(&arena);
+if arena.memory != null || arena.allocation_head != 0 { trap("allocator dispose", 1); }
+print(1);

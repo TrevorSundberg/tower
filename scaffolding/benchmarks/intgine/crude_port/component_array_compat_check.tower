@@ -1,0 +1,78 @@
+import tower;
+import ...library.intgine.component_array_compat;
+import ...library.entity_api;
+import ...library.entity_types;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(lifecycle: usize, cell: EntityComponent*, data: u8*): void {
+    trap("unexpected component array finalizer", 1);
+}
+
+struct Fixture {
+    defaults: i32;
+    awakes: i32;
+    destroys: i32;
+    remaps: i32;
+}
+
+fn lifecycle(component: void*, context: void*, operation: IntgineComponentOperation): void {
+    var fixture = bits(Fixture*, context);
+    if fixture == null || component == null { trap("missing component lifecycle", 1); }
+    var value = bits(i32*, component);
+    if operation == IntgineComponentOperation.SetDefaults {
+        ++fixture.defaults;
+        *value += 10;
+    } else if operation == IntgineComponentOperation.Awake {
+        ++fixture.awakes;
+    } else {
+        ++fixture.destroys;
+    }
+}
+
+fn remap(component: i32*, map: i32*, count: usize): void {
+    var value = component;
+    if map != null && count != 0 { *value += map[0]; }
+}
+
+var store = entity_store_create();
+if store == null { trap("cannot create ECS store", 1); }
+var fixture: Fixture = default;
+var array: IntgineComponentArray(i32) = default;
+if !intgine_component_array_init(&array, store, 4, 2,
+    {callback: lifecycle, context: bits(void*, &fixture)}) { trap("cannot initialize component array", 1); }
+var root = entity_create(store);
+var child = entity_create(store);
+var sibling = entity_create(store);
+var clone = entity_create(store);
+if root == null || child == null || sibling == null || clone == null { trap("cannot create component owners", 1); }
+var root_value = intgine_component_array_add(&array, root, 1, true);
+var child_value = intgine_component_array_add(&array, child, 2, false);
+var sibling_value = intgine_component_array_add(&array, sibling, 3, true);
+if root_value == null || child_value == null || sibling_value == null ||
+    intgine_component_array_count(&array) != 3 || intgine_component_array_enabled_count(&array) != 2 ||
+    *root_value != 11 || *child_value != 12 || *sibling_value != 13 { trap("component add/default mismatch", 1); }
+var dense: i32;
+if !intgine_component_array_try_dense(&array, root, &dense) || dense != 0 ||
+    intgine_component_array_access_dense(&array, dense) != root_value ||
+    intgine_component_array_is_enabled(&array, root) == false { trap("enabled dense prefix mismatch", 1); }
+if intgine_component_array_set_enabled(&array, child, true) ||
+    !intgine_component_array_set_enabled(&array, root, false) ||
+    !intgine_component_array_set_enabled(&array, child, true) ||
+    intgine_component_array_enabled_count(&array) != 2 ||
+    intgine_component_array_is_enabled(&array, child) == false { trap("component enable capacity mismatch", 1); }
+var map: i32[1] = {7};
+var clone_value = intgine_component_array_clone(&array, sibling, clone, false, remap, &map[0], 1);
+if clone_value == null || *clone_value != 20 || intgine_component_array_count(&array) != 4 ||
+    intgine_component_array_enabled_count(&array) != 2 || intgine_component_array_is_enabled(&array, clone) { trap("component clone mismatch", 1); }
+if !intgine_component_array_awake(&array, clone) || fixture.awakes != 5 { trap("component awake mismatch", 1); }
+if !intgine_component_array_remove(&array, child) || fixture.destroys != 1 ||
+    intgine_component_array_has(&array, child) || intgine_component_array_count(&array) != 3 { trap("component remove mismatch", 1); }
+if intgine_component_array_clear(&array, root) != 1 || intgine_component_array_has(&array, root) ||
+    fixture.destroys != 2 { trap("component clear mismatch", 1); }
+if fixture.defaults != 3 || fixture.awakes != 5 { trap("component lifecycle counts mismatch", 1); }
+intgine_component_array_dispose(&array);
+entity_release(root); entity_release(child); entity_release(sibling); entity_release(clone);
+if !entity_store_dispose(store) { trap("component array retained ECS rows", 1); }
+print(fixture.awakes);

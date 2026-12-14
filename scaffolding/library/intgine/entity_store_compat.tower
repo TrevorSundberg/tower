@@ -1,0 +1,215 @@
+import tower;
+import ..benchmarks.intgine.crude_port.entity_store as crude;
+import entity_identity as identity;
+
+// The standalone C# EntityStore surface is backed by the simulation's stable
+// generation store.  The compiler's generic EntityStore has a different
+// lifetime and ownership contract, so this name is deliberately qualified.
+var SimulationEntityStore: type = crude.CrudeEntityStore;
+var SimulationEntityId: type = crude.CrudeEntityHandle;
+var SimulationEntitySpawnId: type = identity.EntitySpawnId;
+
+var SimulationEntityInvalidIndex: i32 = crude.CrudeEntityInvalidIndex;
+
+// The C# store exposes the authored enable bit separately from the current
+// enabled flag.  Keep the read/write pair in this facade so prefab loading and
+// subtree restoration do not reach into the crude store's columns directly.
+fn intgine_entity_is_default_enabled(value: SimulationEntityStore*, index: i32): bool {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity ||
+        !intgine_entity_is_alive(value, index) { return false; }
+    return value.default_enabled[convert(usize, index)];
+}
+fn intgine_entity_set_default_enabled(value: SimulationEntityStore*, id: SimulationEntityId, enabled: bool): bool {
+    if value == null || !crude.crude_entity_store_is_valid(value, id) { return false; }
+    crude.crude_entity_store_set_default_enabled(value, id, enabled);
+    return true;
+}
+
+fn intgine_entity_store_init(value: SimulationEntityStore*, capacity: usize): void {
+    crude.crude_entity_store_init(value, capacity);
+}
+fn intgine_entity_store_dispose(value: SimulationEntityStore*): void {
+    crude.crude_entity_store_dispose(value);
+}
+fn intgine_entity_is_alive(value: SimulationEntityStore*, index: i32): bool {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return false; }
+    return value.alive[convert(usize, index)];
+}
+fn intgine_entity_is_pending_destroy(value: SimulationEntityStore*, index: i32): bool {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return false; }
+    return value.alive[convert(usize, index)] && value.pending_destroy[convert(usize, index)];
+}
+fn intgine_entity_is_enabled(value: SimulationEntityStore*, index: i32): bool {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return false; }
+    var slot = convert(usize, index);
+    return value.alive[slot] && value.enabled[slot];
+}
+fn intgine_entity_get_flags(value: SimulationEntityStore*, index: i32): u8 {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return 0; }
+    return value.flags[convert(usize, index)];
+}
+fn intgine_entity_set_flags(value: SimulationEntityStore*, index: i32, flags: u8): bool {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity || flags >= 64 ||
+        !intgine_entity_is_alive(value, index) { return false; }
+    value.flags[convert(usize, index)] = flags;
+    return true;
+}
+fn intgine_entity_has_any_flags(value: SimulationEntityStore*, index: i32, flags: u8): bool {
+    return (intgine_entity_get_flags(value, index) & flags) != 0;
+}
+fn intgine_entity_has_enabled_flags(value: SimulationEntityStore*, index: i32, flags: u8): bool {
+    return intgine_entity_is_enabled(value, index) && intgine_entity_has_any_flags(value, index, flags);
+}
+fn intgine_entity_find_next_with_flags(value: SimulationEntityStore*, flags: u8, start: i32): i32 {
+    if value == null || flags == 0 { return SimulationEntityInvalidIndex; }
+    var index = start < 0 ? 0 : start;
+    while index < convert(i32, value.allocated_slots) {
+        if intgine_entity_has_enabled_flags(value, index, flags) { return index; }
+        ++index;
+    }
+    return SimulationEntityInvalidIndex;
+}
+fn intgine_entity_count_with_flags(value: SimulationEntityStore*, flags: u8): usize {
+    var count: usize = 0;
+    var index = intgine_entity_find_next_with_flags(value, flags, 0);
+    while index >= 0 {
+        ++count;
+        index = intgine_entity_find_next_with_flags(value, flags, index + 1);
+    }
+    return count;
+}
+fn intgine_entity_find_ancestor_with_flags(value: SimulationEntityStore*, index: i32, flags: u8): i32 {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity || !intgine_entity_is_alive(value, index) {
+        return SimulationEntityInvalidIndex;
+    }
+    var current = index;
+    while current >= 0 {
+        if intgine_entity_has_enabled_flags(value, current, flags) { return current; }
+        current = value.parents[convert(usize, current)];
+    }
+    return SimulationEntityInvalidIndex;
+}
+fn intgine_entity_id(value: SimulationEntityStore*, index: i32): SimulationEntityId {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return default; }
+    return {index: convert(usize, index), generation: value.generations[convert(usize, index)]};
+}
+fn intgine_entity_clone_root(value: SimulationEntityStore*, index: i32): i32 {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return SimulationEntityInvalidIndex; }
+    return value.clone_roots[convert(usize, index)];
+}
+fn intgine_entity_source(value: SimulationEntityStore*, index: i32): i32 {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return SimulationEntityInvalidIndex; }
+    return value.sources[convert(usize, index)];
+}
+fn intgine_entity_parent(value: SimulationEntityStore*, index: i32): i32 {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return SimulationEntityInvalidIndex; }
+    return value.parents[convert(usize, index)];
+}
+fn intgine_entity_first_child(value: SimulationEntityStore*, index: i32): i32 {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return SimulationEntityInvalidIndex; }
+    return value.first_children[convert(usize, index)];
+}
+fn intgine_entity_next_sibling(value: SimulationEntityStore*, index: i32): i32 {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return SimulationEntityInvalidIndex; }
+    return value.next_siblings[convert(usize, index)];
+}
+fn intgine_entity_previous_sibling(value: SimulationEntityStore*, index: i32): i32 {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return SimulationEntityInvalidIndex; }
+    return value.previous_siblings[convert(usize, index)];
+}
+fn intgine_entity_spawn_id(value: SimulationEntityStore*, index: i32): SimulationEntitySpawnId {
+    // EntityStore.GetSpawnId validates only the sentinel index. It intentionally
+    // retains the last identity in a retired slot so bridge records can name a
+    // destroyed entity before the slot is reused.
+    if value == null || index < 0 || convert(usize, index) >= value.capacity {
+        return default;
+    }
+    return value.spawn_ids[convert(usize, index)];
+}
+fn intgine_entity_ensure(value: SimulationEntityStore*, index: i32, clone_root: i32,
+    source: i32, default_enabled: bool): SimulationEntityId {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity { return default; }
+    return crude.ensure_sim_entity(value, index, clone_root, source, default_enabled);
+}
+fn intgine_entity_ensure_authored(value: SimulationEntityStore*, index: i32): SimulationEntityId {
+    return intgine_entity_ensure(value, index, index, index, true);
+}
+fn intgine_entity_ensure_with_root(value: SimulationEntityStore*, index: i32,
+    clone_root: i32): SimulationEntityId {
+    return intgine_entity_ensure(value, index, clone_root, index, true);
+}
+fn intgine_entity_create(value: SimulationEntityStore*, clone_root: i32, source: i32,
+    default_enabled: bool): SimulationEntityId {
+    if value == null { return default; }
+    return crude.create_sim_entity(value, clone_root, source, default_enabled);
+}
+fn intgine_entity_create_with_root(value: SimulationEntityStore*, clone_root: i32): SimulationEntityId {
+    return intgine_entity_create(value, clone_root, clone_root, true);
+}
+fn intgine_entity_set_enabled(value: SimulationEntityStore*, id: SimulationEntityId, enabled: bool): bool {
+    if value == null || !crude.crude_entity_store_is_valid(value, id) { return false; }
+    crude.crude_entity_store_set_enabled_recursive(value, id, enabled);
+    return true;
+}
+fn intgine_entity_enable(value: SimulationEntityStore*, id: SimulationEntityId): bool {
+    return intgine_entity_set_enabled(value, id, true);
+}
+fn intgine_entity_disable(value: SimulationEntityStore*, id: SimulationEntityId): bool {
+    return intgine_entity_set_enabled(value, id, false);
+}
+fn intgine_entity_validate_id(value: SimulationEntityStore*, id: SimulationEntityId): bool {
+    return value != null && crude.crude_entity_store_is_valid(value, id);
+}
+fn intgine_entity_set_parent(value: SimulationEntityStore*, child: SimulationEntityId, parent_index: i32): bool {
+    if value == null || !crude.crude_entity_store_is_valid(value, child) { return false; }
+    if parent_index < 0 {
+        crude.crude_entity_store_set_parent_link(value, convert(i32, child.index), SimulationEntityInvalidIndex);
+    } else {
+        var parent = intgine_entity_id(value, parent_index);
+        if !crude.crude_entity_store_is_valid(value, parent) { return false; }
+        crude.crude_entity_store_set_parent(value, child, parent);
+    }
+    return true;
+}
+fn intgine_entity_attach(value: SimulationEntityStore*, child: SimulationEntityId, parent: SimulationEntityId): bool {
+    if value == null || !crude.crude_entity_store_is_valid(value, child) ||
+        !crude.crude_entity_store_is_valid(value, parent) { return false; }
+    crude.crude_entity_store_set_parent(value, child, parent);
+    return true;
+}
+fn intgine_entity_detach(value: SimulationEntityStore*, child: SimulationEntityId): bool {
+    return intgine_entity_set_parent(value, child, SimulationEntityInvalidIndex);
+}
+fn intgine_entity_mark_destroy(value: SimulationEntityStore*, id: SimulationEntityId): bool {
+    if value == null || !crude.crude_entity_store_is_valid(value, id) { return false; }
+    crude.crude_entity_store_mark_destroy_recursive(value, id);
+    return true;
+}
+fn intgine_entity_destroy(value: SimulationEntityStore*, id: SimulationEntityId): bool {
+    return intgine_entity_mark_destroy(value, id);
+}
+fn intgine_entity_flush_destroy(value: SimulationEntityStore*): usize {
+    if value == null { return 0; }
+    return crude.crude_entity_store_flush_destroy(value);
+}
+fn intgine_entity_destroy_immediate(value: SimulationEntityStore*, id: SimulationEntityId): bool {
+    if value == null || !crude.crude_entity_store_is_valid(value, id) { return false; }
+    crude.crude_entity_store_destroy(value, id);
+    return true;
+}
+fn intgine_entity_clone_subtree(value: SimulationEntityStore*, source: SimulationEntityId): SimulationEntityId {
+    if value == null || !crude.crude_entity_store_is_valid(value, source) { return default; }
+    return crude.crude_entity_store_clone_subtree(value, source);
+}
+fn intgine_entity_clone_subtree_at(value: SimulationEntityStore*, source: SimulationEntityId,
+    creator: SimulationEntityId, frame: i32): SimulationEntityId {
+    if value == null || !crude.crude_entity_store_is_valid(value, source) { return default; }
+    if (creator.index != 0 || creator.generation != 0) && !crude.crude_entity_store_is_valid(value, creator) {
+        return default;
+    }
+    return crude.clone_prefab(SimulationEntityStore, value, source, creator, frame, null, null);
+}
+fn intgine_entity_clone(value: SimulationEntityStore*, source: SimulationEntityId,
+    creator: SimulationEntityId, frame: i32): SimulationEntityId {
+    return intgine_entity_clone_subtree_at(value, source, creator, frame);
+}

@@ -23,6 +23,8 @@ extern fn intgine_runtime_copy_input_bytes(owner: void*, destination: u8*, capac
 extern fn intgine_runtime_player_input_frame(owner: void*, frame: i32, source: u8*, length: usize, mask: u8): FrameInputWrite;
 extern fn intgine_runtime_authoritative_input(owner: void*, frame: i32, lane: i32, source: u8*, length: usize): FrameInputWrite;
 extern fn intgine_runtime_tick(owner: void*): bool;
+// Synchronously publish one fully authoritative frame and end its edit window.
+extern fn intgine_runtime_tick_replay(owner: void*): bool;
 extern fn intgine_runtime_schedule_tick(owner: void*): bool;
 extern fn intgine_runtime_complete_tick(owner: void*): bool;
 extern fn intgine_runtime_complete_replay(owner: void*): bool;
@@ -37,10 +39,48 @@ fn runtime_entity_data(T: type, owner: void*, preview: RecoveryPreview*, id: Cru
     var reply: MatchReply;
     return intgine_runtime_read(owner, preview, &query, &reply) && match_value(&reply, out);
 }
+
+// Slot-only state mirrors IIntgineRuntimeBridge.TryGetEntityState. The query
+// resolves the current generation inside the accepted frame, so callers do
+// not need a prior identity read merely to inspect liveness and ownership.
+fn runtime_entity_state(owner: void*, preview: RecoveryPreview*, slot: i32, out: PresentedEntity*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query = entity_state_query(slot);
+    var reply: MatchReply;
+    return intgine_runtime_read(owner, preview, &query, &reply) && match_value(&reply, out);
+}
 fn runtime_global_data(T: type, owner: void*, preview: RecoveryPreview*, out: T*): bool {
     if out == null { return false; }
     *out = default;
     var query = global_query(T);
+    var reply: MatchReply;
+    return intgine_runtime_read(owner, preview, &query, &reply) && match_value(&reply, out);
+}
+
+// These readers retain the bridge's index semantics. Event indices address the
+// logical event ring. Destroyed entity reads use the last generation retained
+// for that slot, so a stale handle cannot reinterpret an older death record.
+fn runtime_event_data(owner: void*, preview: RecoveryPreview*, index: i32, out: EventWire*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query = event_query(index);
+    var reply: MatchReply;
+    return intgine_runtime_read(owner, preview, &query, &reply) && match_value(&reply, out);
+}
+
+fn runtime_destroyed_data(owner: void*, preview: RecoveryPreview*, id: CrudeEntityId, out: PresentedEntity*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query = destroyed_query(id);
+    var reply: MatchReply;
+    return intgine_runtime_read(owner, preview, &query, &reply) && match_value(&reply, out);
+}
+
+fn runtime_destroyed_at_data(owner: void*, preview: RecoveryPreview*, position: i32, out: PresentedEntity*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query = destroyed_position_query(position);
     var reply: MatchReply;
     return intgine_runtime_read(owner, preview, &query, &reply) && match_value(&reply, out);
 }

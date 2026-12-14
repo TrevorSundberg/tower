@@ -1,0 +1,57 @@
+import tower;
+import ...library.intgine.entity_store_compat;
+
+var HillFlag: u8 = 2;
+var store: SimulationEntityStore = default;
+intgine_entity_store_init(&store, 8);
+defer intgine_entity_store_dispose(&store);
+
+var root = intgine_entity_create(&store, 0, 0, true);
+var child = intgine_entity_create(&store, 0, 1, true);
+var root_spawn = intgine_entity_spawn_id(&store, convert(i32, root.index));
+if !intgine_entity_is_alive(&store, convert(i32, root.index)) { trap("root must be alive", 1); }
+if !intgine_entity_set_parent(&store, child, convert(i32, root.index)) { trap("parent link", 1); }
+if !intgine_entity_is_default_enabled(&store, convert(i32, child.index)) { trap("default-enabled read", 1); }
+if !intgine_entity_set_default_enabled(&store, child, false) { trap("default-enabled setter", 1); }
+if intgine_entity_is_default_enabled(&store, convert(i32, child.index)) { trap("default-enabled getter", 1); }
+if intgine_entity_previous_sibling(&store, convert(i32, child.index)) != SimulationEntityInvalidIndex {
+    trap("first-child previous link", 1);
+}
+if !intgine_entity_set_flags(&store, convert(i32, child.index), HillFlag) { trap("set flags", 1); }
+if intgine_entity_find_next_with_flags(&store, HillFlag, 0) != convert(i32, child.index) { trap("initial flag query", 1); }
+if !intgine_entity_set_enabled(&store, child, false) { trap("disable child", 1); }
+if intgine_entity_count_with_flags(&store, HillFlag) != 0 { trap("disabled child included", 1); }
+if !intgine_entity_set_enabled(&store, root, true) { trap("enable subtree", 1); }
+if intgine_entity_count_with_flags(&store, HillFlag) != 0 { trap("default-disabled child enabled", 1); }
+if !intgine_entity_set_default_enabled(&store, child, true) || !intgine_entity_enable(&store, root) {
+    trap("restore default-enabled child", 1);
+}
+if intgine_entity_count_with_flags(&store, HillFlag) != 1 { trap("enabled child missing", 1); }
+if intgine_entity_find_ancestor_with_flags(&store, convert(i32, child.index), HillFlag) != convert(i32, child.index) { trap("ancestor query", 1); }
+if intgine_entity_parent(&store, convert(i32, child.index)) != convert(i32, root.index) { trap("parent query", 1); }
+if !intgine_entity_mark_destroy(&store, root) { trap("mark subtree", 1); }
+if !intgine_entity_is_pending_destroy(&store, convert(i32, root.index)) { trap("pending root", 1); }
+if intgine_entity_flush_destroy(&store) != 2 { trap("flush subtree", 1); }
+if intgine_entity_is_alive(&store, convert(i32, root.index)) { trap("root retired", 1); }
+var retired_spawn = intgine_entity_spawn_id(&store, convert(i32, root.index));
+if retired_spawn.high != root_spawn.high || retired_spawn.low != root_spawn.low { trap("retired spawn id", 1); }
+var replacement = intgine_entity_ensure(&store, convert(i32, root.index), 7, 8, true);
+if replacement.generation == root.generation { trap("generation did not advance", 1); }
+var replacement_spawn = intgine_entity_spawn_id(&store, convert(i32, replacement.index));
+if replacement_spawn.high == retired_spawn.high && replacement_spawn.low == retired_spawn.low { trap("spawn id was reused", 1); }
+if !intgine_entity_validate_id(&store, replacement) || !intgine_entity_disable(&store, replacement) ||
+    intgine_entity_is_enabled(&store, convert(i32, replacement.index)) || !intgine_entity_enable(&store, replacement) {
+    trap("enable aliases", 1);
+}
+var clone = intgine_entity_clone_subtree_at(&store, replacement, replacement, 4);
+if !intgine_entity_validate_id(&store, clone) || clone.index == replacement.index {
+    trap("creator clone", 1);
+}
+var clone_spawn = intgine_entity_spawn_id(&store, convert(i32, clone.index));
+if clone_spawn.high == replacement_spawn.high && clone_spawn.low == replacement_spawn.low {
+    trap("creator clone identity", 1);
+}
+if !intgine_entity_destroy_immediate(&store, clone) || intgine_entity_is_alive(&store, convert(i32, clone.index)) {
+    trap("immediate destroy", 1);
+}
+print(10);

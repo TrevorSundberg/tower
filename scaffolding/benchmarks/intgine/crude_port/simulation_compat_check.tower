@@ -1,0 +1,52 @@
+import tower;
+import ...library.intgine.simulation_compat;
+import ...library.intgine.fixed_array;
+import ...library.intgine.inputs_compat;
+import ...library.intgine.mode_compat;
+import ...library.intgine.entity_store_compat;
+import ...library.entity_api;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_portable;
+
+struct CompatWorld { marker: i32; }
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
+
+var sim: IntgineSimulation(CompatWorld) = default;
+if intgine_simulation_is_initialized(&sim) || intgine_simulation_has_started(&sim) {
+    trap("simulation zero state is not empty", 1);
+}
+if !intgine_simulation_initialize(CompatWorld, &sim, 32) {
+    trap("simulation did not initialize", 1);
+}
+if !intgine_simulation_is_initialized(&sim) || intgine_simulation_has_started(&sim) ||
+    sim.entities.capacity != 32 || sim.fixed_delta_time.raw != 95443718 {
+    trap("simulation initialization contract changed", 1);
+}
+
+var ecs = entity_store_create();
+if ecs == null || !intgine_simulation_attach_ecs(CompatWorld, &sim, ecs) ||
+    intgine_simulation_attach_ecs(CompatWorld, &sim, ecs) == false {
+    trap("simulation did not attach its ECS world", 1);
+}
+
+var start: MatchStart = default;
+start.match_mode = match_mode_create(MatchFormat.Format2v2, false);
+start.game_mode = GameMode.DeathMatch;
+if !intgine_simulation_start(CompatWorld, &sim, start) ||
+    !intgine_simulation_has_started(&sim) || sim.start_data.match_mode != start.match_mode {
+    trap("simulation start contract changed", 1);
+}
+if intgine_simulation_start(CompatWorld, &sim, start) {
+    trap("simulation accepted a second start", 1);
+}
+if !intgine_simulation_set_frame(CompatWorld, &sim, 45) || sim.current_frame != 45 ||
+    !intgine_simulation_set_external_timeline_owner(CompatWorld, &sim, 7) ||
+    sim.external_timeline_owner_id != 7 { trap("simulation scalar setters changed", 1); }
+
+intgine_simulation_dispose(CompatWorld, &sim);
+if intgine_simulation_is_initialized(&sim) || ecs != null && !entity_store_dispose(ecs) {
+    trap("simulation disposal retained state", 1);
+}
+print(1);

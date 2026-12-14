@@ -1,0 +1,36 @@
+import tower;
+import ...library.intgine.component_array_compat;
+import ...library.intgine.component_reference_remapper;
+import ...library.entity_api;
+import ...library.entity_types;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_portable;
+
+struct Payload { target: i16; value: i32; }
+
+export fn tower_entity_finalize(lifecycle: usize, cell: EntityComponent*, data: u8*): void {
+    trap("unexpected component reference finalizer", 1);
+}
+
+var store = entity_store_create();
+if store == null { trap("cannot create component reference store", 1); }
+var array: IntgineComponentArray(Payload) = default;
+if !intgine_component_array_init(&array, store, 8, 8, default) { trap("cannot initialize component reference array", 1); }
+var offsets: i32[1] = {0};
+var remapper: IntgineComponentReferenceRemapper(Payload) = default;
+if !intgine_component_reference_remapper_init(Payload, &remapper, &offsets[0], 1) { trap("cannot initialize component reference schema", 1); }
+var source = entity_create(store);
+var destination = entity_create(store);
+if source == null || destination == null { trap("cannot create component reference owners", 1); }
+var original = intgine_component_array_add(&array, source, {target: 1, value: 9}, true);
+var map: i32[2] = {-1, 3};
+var cloned = intgine_component_array_clone_with_reference_remapper(Payload, &array,
+    source, destination, true, &remapper, &map[0], countof(map));
+if original == null || cloned == null || cloned.target != 3 || cloned.value != 9 ||
+    intgine_component_array_enabled_count(&array) != 2 { trap("component clone did not use reference remapper", 1); }
+intgine_component_reference_remapper_dispose(Payload, &remapper);
+intgine_component_array_dispose(Payload, &array);
+entity_release(source); entity_release(destination);
+if !entity_store_dispose(store) { trap("component reference store retained rows", 1); }
+print(1);

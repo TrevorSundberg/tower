@@ -122,7 +122,7 @@ fn retire_simulation_entities(W: type, sim: Simulation(W)*): void {
 // of each subtree can be lowered into the same opcode stream as the tick.
 fn retire_simulation_entities_with(W: type, sim: Simulation(W)*, retire: function(void, W*, CrudeEntityHandle)): void {
     if sim.entities.free_count < sim.entities.capacity {
-        for (var i: usize = 0; i < sim.entities.allocated_slots; ++i) {
+        for (var i: usize = 0; i < convert(usize, sim.entities.allocated_slots); ++i) {
             if sim.entities.alive[i] && sim.entities.parents[i] < 0 {
                 var root: CrudeEntityHandle = {index: i, generation: sim.entities.generations[i]};
                 crude_entity_store_destroy_with(&sim.entities, root, &sim.world, retire);

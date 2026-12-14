@@ -1,0 +1,65 @@
+import tower;
+import abstractions;
+import simulation;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_portable;
+import gameplay.match_data;
+import gameplay.world_presentation;
+import gameplay.world_types;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
+    trap("unexpected shared-data finalizer", 1);
+}
+// The count/event fixture does not exercise hill scoring. Keep the global
+// presentation API linkable without pulling the full physics object graph.
+export fn intgine_physics_hill_occupants(sim: Simulation(GameplayWorld)*, out: TeamScores*): bool {
+    return false;
+}
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+// Query envelopes must expose the same stable bridge categories before a world
+// is joined. Count reads are snapshots and do not require an ECS component row.
+var sim: Simulation(GameplayWorld) = default;
+sim.events.initialized = true;
+sim.events.count = 13;
+sim.world.presentation.destroyed.length = 7;
+
+var reply: MatchReply;
+var event_count: EventCountData;
+var query = global_query(EventCountData);
+require(match_reply(&sim, &query, &reply) && match_value(&reply, &event_count) &&
+    event_count.count == 13, "event count query");
+
+var destroyed_count: DestroyedCountData;
+query = global_query(DestroyedCountData);
+require(match_reply(&sim, &query, &reply) && match_value(&reply, &destroyed_count) &&
+    destroyed_count.count == 7, "destroyed count query");
+
+query = event_query(-1);
+require(query.field == MatchField.Event && query.slot == -1 && query.generation == 0 &&
+    match_reply(&sim, &query, &reply) && reply.length == 0, "empty event query");
+
+query = destroyed_query(crude_entity_id(-1, -1));
+require(query.field == MatchField.Destroyed && query.slot == -1 && query.generation == -1 &&
+    match_reply(&sim, &query, &reply) && reply.length == 0, "empty destroyed query");
+
+query = destroyed_position_query(-1);
+require(query.field == MatchField.Destroyed && query.generation == -1 &&
+    match_reply(&sim, &query, &reply) && reply.length == 0, "empty destroyed position query");
+
+// A slot-only state query is distinct from a generation-bearing EntityId. It
+// remains a valid query envelope when the slot is not alive and returns an
+// empty value rather than accepting a stale identity.
+query = entity_state_query(0);
+require(query.field == MatchField.Entity && query.generation == -1 &&
+    match_reply(&sim, &query, &reply) && reply.length == 0, "empty slot state query");
+
+// A nonzero generation is required for a live event query. This protects the
+// event index from being mistaken for a generation-bearing ECS identity.
+query = event_query(0);
+query.generation = 1;
+require(!match_reply(&sim, &query, &reply), "event generation was accepted");
+
+print(event_count.count + destroyed_count.count);

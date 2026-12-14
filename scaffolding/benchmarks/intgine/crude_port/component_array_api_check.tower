@@ -1,0 +1,62 @@
+import tower;
+import ...library.intgine.component_array_compat;
+import ...library.entity_api;
+import ...library.entity_types;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_portable;
+
+export fn tower_entity_finalize(lifecycle: usize, cell: EntityComponent*, data: u8*): void {
+    trap("unexpected component array API finalizer", 1);
+}
+
+struct Fixture { defaults: i32; awakes: i32; visited: i32; sum: i32; }
+
+fn lifecycle(component: void*, context: void*, operation: IntgineComponentOperation): void {
+    var fixture = bits(Fixture*, context);
+    if fixture == null || component == null { trap("missing component lifecycle", 1); }
+    var value = bits(i32*, component);
+    if operation == IntgineComponentOperation.SetDefaults {
+        ++fixture.defaults;
+        *value += 10;
+    } else if operation == IntgineComponentOperation.Awake {
+        ++fixture.awakes;
+    }
+}
+
+fn visit(context: void*, owner: Entity*, component: i32*): void {
+    var fixture = bits(Fixture*, context);
+    if fixture == null || owner == null || component == null { trap("invalid component iteration row", 1); }
+    ++fixture.visited;
+    fixture.sum += *component;
+}
+
+var store = entity_store_create();
+if store == null { trap("cannot create component API store", 1); }
+var fixture: Fixture = default;
+var array: IntgineComponentArray(i32) = default;
+if !intgine_component_array_init(&array, store, 8, 4,
+    {callback: lifecycle, context: bits(void*, &fixture)}) { trap("cannot initialize component API array", 1); }
+var first = entity_create(store);
+var second = entity_create(store);
+var third = entity_create(store);
+if first == null || second == null || third == null { trap("cannot create component API owners", 1); }
+var first_value = intgine_component_array_add(&array, first, 1, true);
+var second_value = intgine_component_array_add_for_load(&array, second);
+if first_value == null || second_value == null || *first_value != 11 || *second_value != 10 ||
+    fixture.defaults != 2 || fixture.awakes != 1 || intgine_component_array_enabled_count(&array) != 1 ||
+    intgine_component_array_get_dense_index(&array, first) != 0 ||
+    intgine_component_array_get_dense_index(&array, third) != -1 { trap("component API insertion mismatch", 1); }
+*second_value = 22;
+if !intgine_component_array_awake(&array, second) || fixture.awakes != 2 ||
+    intgine_component_array_get_or_add(&array, second) != second_value { trap("component API load awake mismatch", 1); }
+if !intgine_component_array_set_enabled(&array, second, true) { trap("component API enable mismatch", 1); }
+var third_value = intgine_component_array_get_or_add(&array, third);
+if third_value == null || *third_value != 10 || fixture.defaults != 3 || fixture.awakes != 3 ||
+    intgine_component_array_enabled_count(&array) != 3 { trap("component API get-or-add mismatch", 1); }
+intgine_component_array_for_each(&array, visit, bits(void*, &fixture));
+if fixture.visited != 3 || fixture.sum != 43 { trap("component API iteration mismatch", 1); }
+intgine_component_array_dispose(&array);
+entity_release(first); entity_release(second); entity_release(third);
+if !entity_store_dispose(store) { trap("component API store retained rows", 1); }
+print(fixture.visited);

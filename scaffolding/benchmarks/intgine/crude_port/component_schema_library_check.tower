@@ -1,0 +1,13 @@
+import tower;
+import ...library.intgine.component_schema_compat;
+
+var schema: IntgineComponentSchema(i32, 16, 8) = {capacity: 16, enabled_capacity: 8, lifecycle: default};
+if schema.capacity != 16 || schema.enabled_capacity != 8 ||
+    !intgine_component_schema_valid(16, 8) || intgine_component_schema_valid(8, 16) ||
+    intgine_component_schema_capacity(i32, 16, 8) != 16 ||
+    intgine_component_schema_enabled_capacity(i32, 16, 8) != 8 {
+    trap("component schema capacity", 1);
+}
+var defaults = intgine_component_schema_default(i32);
+if defaults.capacity != 64 || defaults.enabled_capacity != 64 { trap("component schema defaults", 1); }
+print(1);

@@ -1,0 +1,80 @@
+import tower;
+import ..benchmarks.intgine.crude_port.gameplay.recovery_api;
+import ..benchmarks.intgine.crude_port.gameplay.recovery_types;
+import ..benchmarks.intgine.crude_port.gameplay.match_data;
+import ..benchmarks.intgine.crude_port.gameplay.world_network_types;
+import ..benchmarks.intgine.crude_port.match_start;
+import ..benchmarks.intgine.crude_port.inputs;
+
+// Pure Tower compatibility names for Intgine.Core.ReplayRecovery.  The owner
+// remains an opaque pointer because the implementation owns its ECS world,
+// input stream, worker and Temporal opcode session.  Callers must join before
+// reading the recovered world, just as the managed class requires
+// CheckCompleted before presentation reads.
+var ReplayRecovery: type = void*;
+var ReplayRecoveryProgress: type = RecoveryProgress;
+var ReplayRecoveryPhase: type = RecoveryPhase;
+var ReplayRecoverySceneInput: type = RecoverySceneInput;
+var ReplayRecoveryOpcodeModule: type = RecoveryOpcodeModule;
+var ReplayRecoveryPreview: type = RecoveryPreview;
+var ReplayRecoveryWrite: type = RecoveryWrite;
+var ReplayRecoveryInputs: type = SimulationInputs;
+var ReplayRecoveryWorld: type = GameplayNetworkMatch;
+var ReplayRecoveryMatchStart: type = MatchStart;
+
+fn replay_recovery_is_open(owner: ReplayRecovery): bool {
+    return owner != null;
+}
+
+fn replay_recovery_open_world(world: ReplayRecoveryWorld*, human_mask: u8): ReplayRecovery {
+    return intgine_recovery_open_world(world, human_mask);
+}
+
+fn replay_recovery_open_guest(start: ReplayRecoveryMatchStart*, human_mask: u8,
+    module: ReplayRecoveryOpcodeModule*): ReplayRecovery {
+    return intgine_recovery_open_guest(start, human_mask, module);
+}
+
+fn replay_recovery_open_scene(start: ReplayRecoveryMatchStart*, human_mask: u8,
+    module: ReplayRecoveryOpcodeModule*, scene: ReplayRecoverySceneInput*): ReplayRecovery {
+    return intgine_recovery_open_scene(start, human_mask, module, scene);
+}
+
+fn replay_recovery_add_input(owner: ReplayRecovery, frame: i32, lane: i32,
+    input: ReplayRecoveryInputs*, authoritative: bool): bool {
+    return intgine_recovery_input(owner, frame, lane, input, authoritative);
+}
+
+fn replay_recovery_set_profile(owner: ReplayRecovery, sink: IntgineProfileSink*): bool {
+    return intgine_recovery_set_profile(owner, sink);
+}
+
+fn replay_recovery_set_target(owner: ReplayRecovery, frame: i32): bool {
+    return intgine_recovery_target(owner, frame);
+}
+
+fn replay_recovery_start(owner: ReplayRecovery): bool {
+    return intgine_recovery_start(owner);
+}
+
+fn replay_recovery_complete(owner: ReplayRecovery, wait: bool): bool {
+    return intgine_recovery_complete(owner, wait);
+}
+
+fn replay_recovery_progress(owner: ReplayRecovery, progress: ReplayRecoveryProgress*): bool {
+    return intgine_recovery_progress(owner, progress);
+}
+
+fn replay_recovery_writes(owner: ReplayRecovery, context: void*,
+    sink: function(bool, void*, ReplayRecoveryWrite*)): bool {
+    return intgine_recovery_writes(owner, context, sink);
+}
+
+fn replay_recovery_read(owner: ReplayRecovery, preview: ReplayRecoveryPreview*,
+    query: MatchQuery*, reply: MatchReply*): bool {
+    return intgine_recovery_read(owner, preview, query, reply);
+}
+
+fn replay_recovery_close(owner: ReplayRecovery): void {
+    intgine_recovery_close(owner);
+}

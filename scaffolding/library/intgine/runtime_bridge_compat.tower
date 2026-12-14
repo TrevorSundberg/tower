@@ -1,0 +1,313 @@
+import tower;
+import core_compat;
+import entity_identity as identity;
+import ..benchmarks.intgine.crude_port.gameplay.match_parameters;
+import ..benchmarks.intgine.crude_port.gameplay.presentation_types;
+import ..benchmarks.intgine.crude_port.gameplay.team_scores;
+
+// The native bridge records are kept as ordinary Tower values.  Tower's
+// natural alignment is intentionally not exposed as the native ABI because
+// IntgineRuntime.Bridge.cs uses Pack=1.  The explicit wire arrays below carry
+// the byte-exact records. Unity can import the C ABI around those arrays later,
+// while the simulation and all ownership stay in Tower. Field order follows
+// IntgineRuntime.Bridge.cs at the pinned Tachyon Tactics revision.
+struct IntgineTransform {
+    position_x: f32;
+    position_z: f32;
+    rotation_y_degrees: f32;
+}
+
+struct IntgineEntityState {
+    entity_index: i32;
+    generation: i32;
+    clone_root_entity_index: i32;
+    source_entity_index: i32;
+    parent_entity_index: i32;
+    player_index: i32;
+    source_player_index: i32;
+    team_index: i32;
+    source_round: i32;
+    is_alive: bool;
+    is_enabled: bool;
+    is_ghost: bool;
+    spawn_id: identity.EntitySpawnId;
+}
+
+struct IntgineGlobalState {
+    milliseconds_remaining_in_state: i32;
+    current_state: i32;
+    current_round: i32;
+    game_mode: GameMode;
+    points_to_win: i32;
+    team_scores: TeamScores;
+    sudden_death: SuddenModifiers;
+}
+
+struct IntgineEntityPresentationState {
+    motion_reference: identity.EntityId;
+    motion_local_transform: IntgineTransform;
+    has_motion_reference: bool;
+    transform: IntgineTransform;
+    local_transform: IntgineTransform;
+    created_transform: IntgineTransform;
+    destroyed_transform: IntgineTransform;
+    created_frame: i32;
+    destroyed_frame: i32;
+    has_transform: bool;
+    has_local_transform: bool;
+    has_created_transform: bool;
+    has_destroyed_transform: bool;
+}
+
+// Managed names that are useful to generic Tower callers.  Existing ECS
+// records remain the storage owner, so these aliases do not allocate a second
+// component column.
+var IntgineEntityId: type = identity.EntityId;
+var IntgineEntitySpawnId: type = identity.EntitySpawnId;
+var IntgineGameMode: type = GameMode;
+var IntgineTeamScores: type = TeamScores;
+var IntgineSuddenDeathModifiers: type = SuddenModifiers;
+
+var IntgineTransformWireSize: usize = 12;
+var IntgineEntityStateWireSize: usize = 55;
+var IntgineGlobalStateWireSize: usize = 76;
+var IntgineEntityPresentationStateWireSize: usize = 79;
+
+var IntgineTransformWire: type = u8[IntgineTransformWireSize];
+var IntgineEntityStateWire: type = u8[IntgineEntityStateWireSize];
+var IntgineGlobalStateWire: type = u8[IntgineGlobalStateWireSize];
+var IntgineEntityPresentationStateWire: type = u8[IntgineEntityPresentationStateWireSize];
+
+fn bridge_write_bytes(out: u8*, offset: usize, source: void*, size: usize): void {
+    copy(out + offset, bits(u8*, source), size);
+}
+
+fn bridge_read_bytes(source: u8*, offset: usize, out: void*, size: usize): void {
+    copy(bits(u8*, out), source + offset, size);
+}
+
+fn bridge_write_bool(out: u8*, offset: usize, value: bool): void {
+    out[offset] = value ? 1 : 0;
+}
+
+fn bridge_read_bool(source: u8*, offset: usize): bool { return source[offset] != 0; }
+
+fn bridge_write_entity_id(out: u8*, offset: usize, value: identity.EntityId): void {
+    bridge_write_bytes(out, offset, bits(void*, &value.index), sizeof(value.index));
+    bridge_write_bytes(out, offset + sizeof(value.index), bits(void*, &value.generation), sizeof(value.generation));
+}
+
+fn bridge_read_entity_id(source: u8*, offset: usize): identity.EntityId {
+    var value: identity.EntityId = default;
+    bridge_read_bytes(source, offset, bits(void*, &value.index), sizeof(value.index));
+    bridge_read_bytes(source, offset + sizeof(value.index), bits(void*, &value.generation), sizeof(value.generation));
+    return value;
+}
+
+fn bridge_write_spawn_id(out: u8*, offset: usize, value: identity.EntitySpawnId): void {
+    bridge_write_bytes(out, offset, bits(void*, &value.high), sizeof(value.high));
+    bridge_write_bytes(out, offset + sizeof(value.high), bits(void*, &value.low), sizeof(value.low));
+}
+
+fn bridge_read_spawn_id(source: u8*, offset: usize): identity.EntitySpawnId {
+    var value: identity.EntitySpawnId = default;
+    bridge_read_bytes(source, offset, bits(void*, &value.high), sizeof(value.high));
+    bridge_read_bytes(source, offset + sizeof(value.high), bits(void*, &value.low), sizeof(value.low));
+    return value;
+}
+
+fn intgine_bridge_transform(value: PresentationTransform): IntgineTransform {
+    return {position_x: value.x, position_z: value.z, rotation_y_degrees: value.rotation_y_degrees};
+}
+
+fn intgine_bridge_presentation_transform(value: IntgineTransform): PresentationTransform {
+    return {x: value.position_x, z: value.position_z, rotation_y_degrees: value.rotation_y_degrees};
+}
+
+fn intgine_bridge_entity(value: PresentedEntity): IntgineEntityState {
+    return {
+        entity_index: value.slot,
+        generation: value.generation,
+        clone_root_entity_index: value.clone_root,
+        source_entity_index: value.source,
+        parent_entity_index: value.parent,
+        player_index: value.player,
+        source_player_index: value.source_player,
+        team_index: value.team,
+        source_round: value.source_round,
+        is_alive: value.alive,
+        is_enabled: value.enabled,
+        is_ghost: value.ghost,
+        spawn_id: value.spawn,
+    };
+}
+
+fn intgine_bridge_match(value: PresentedMatch): IntgineGlobalState {
+    return {
+        milliseconds_remaining_in_state: value.remaining_ms,
+        current_state: value.phase,
+        current_round: value.round,
+        game_mode: value.mode,
+        points_to_win: value.points_to_win,
+        team_scores: value.scores,
+        sudden_death: value.sudden,
+    };
+}
+
+fn intgine_bridge_presentation(value: PresentationState): IntgineEntityPresentationState {
+    return {
+        motion_reference: value.motion_reference,
+        motion_local_transform: intgine_bridge_transform(value.motion_local),
+        has_motion_reference: value.has_motion_reference,
+        transform: intgine_bridge_transform(value.pose),
+        local_transform: intgine_bridge_transform(value.local),
+        created_transform: intgine_bridge_transform(value.created),
+        destroyed_transform: intgine_bridge_transform(value.destroyed),
+        created_frame: value.created_frame,
+        destroyed_frame: value.destroyed_frame,
+        has_transform: value.has_pose,
+        has_local_transform: value.has_local,
+        has_created_transform: value.has_created,
+        has_destroyed_transform: value.has_destroyed,
+    };
+}
+
+fn intgine_bridge_write_transform_raw(out: u8*, value: IntgineTransform): bool {
+    if out == null { return false; }
+    bridge_write_bytes(out, 0, bits(void*, &value.position_x), sizeof(value.position_x));
+    bridge_write_bytes(out, 4, bits(void*, &value.position_z), sizeof(value.position_z));
+    bridge_write_bytes(out, 8, bits(void*, &value.rotation_y_degrees), sizeof(value.rotation_y_degrees));
+    return true;
+}
+
+fn intgine_bridge_write_transform(out: IntgineTransformWire*, value: IntgineTransform): bool {
+    return intgine_bridge_write_transform_raw(bits(u8*, out), value);
+}
+
+fn intgine_bridge_read_transform_raw(source: u8*, out: IntgineTransform*): bool {
+    if source == null || out == null { return false; }
+    bridge_read_bytes(source, 0, bits(void*, &out.position_x), sizeof(out.position_x));
+    bridge_read_bytes(source, 4, bits(void*, &out.position_z), sizeof(out.position_z));
+    bridge_read_bytes(source, 8, bits(void*, &out.rotation_y_degrees), sizeof(out.rotation_y_degrees));
+    return true;
+}
+
+fn intgine_bridge_read_transform(source: IntgineTransformWire*, out: IntgineTransform*): bool {
+    return intgine_bridge_read_transform_raw(bits(u8*, source), out);
+}
+
+fn intgine_bridge_write_entity_raw(out: u8*, value: IntgineEntityState): bool {
+    if out == null { return false; }
+    bridge_write_bytes(out, 0, bits(void*, &value.entity_index), 4);
+    bridge_write_bytes(out, 4, bits(void*, &value.generation), 4);
+    bridge_write_bytes(out, 8, bits(void*, &value.clone_root_entity_index), 4);
+    bridge_write_bytes(out, 12, bits(void*, &value.source_entity_index), 4);
+    bridge_write_bytes(out, 16, bits(void*, &value.parent_entity_index), 4);
+    bridge_write_bytes(out, 20, bits(void*, &value.player_index), 4);
+    bridge_write_bytes(out, 24, bits(void*, &value.source_player_index), 4);
+    bridge_write_bytes(out, 28, bits(void*, &value.team_index), 4);
+    bridge_write_bytes(out, 32, bits(void*, &value.source_round), 4);
+    bridge_write_bool(out, 36, value.is_alive);
+    bridge_write_bool(out, 37, value.is_enabled);
+    bridge_write_bool(out, 38, value.is_ghost);
+    bridge_write_spawn_id(out, 39, value.spawn_id);
+    return true;
+}
+
+fn intgine_bridge_write_entity(out: IntgineEntityStateWire*, value: IntgineEntityState): bool {
+    return intgine_bridge_write_entity_raw(bits(u8*, out), value);
+}
+
+fn intgine_bridge_read_entity_raw(source: u8*, out: IntgineEntityState*): bool {
+    if source == null || out == null { return false; }
+    bridge_read_bytes(source, 0, bits(void*, &out.entity_index), 4);
+    bridge_read_bytes(source, 4, bits(void*, &out.generation), 4);
+    bridge_read_bytes(source, 8, bits(void*, &out.clone_root_entity_index), 4);
+    bridge_read_bytes(source, 12, bits(void*, &out.source_entity_index), 4);
+    bridge_read_bytes(source, 16, bits(void*, &out.parent_entity_index), 4);
+    bridge_read_bytes(source, 20, bits(void*, &out.player_index), 4);
+    bridge_read_bytes(source, 24, bits(void*, &out.source_player_index), 4);
+    bridge_read_bytes(source, 28, bits(void*, &out.team_index), 4);
+    bridge_read_bytes(source, 32, bits(void*, &out.source_round), 4);
+    out.is_alive = bridge_read_bool(source, 36);
+    out.is_enabled = bridge_read_bool(source, 37);
+    out.is_ghost = bridge_read_bool(source, 38);
+    out.spawn_id = bridge_read_spawn_id(source, 39);
+    return true;
+}
+
+fn intgine_bridge_read_entity(source: IntgineEntityStateWire*, out: IntgineEntityState*): bool {
+    return intgine_bridge_read_entity_raw(bits(u8*, source), out);
+}
+
+fn intgine_bridge_write_global_raw(out: u8*, value: IntgineGlobalState): bool {
+    if out == null { return false; }
+    bridge_write_bytes(out, 0, bits(void*, &value.milliseconds_remaining_in_state), 4);
+    bridge_write_bytes(out, 4, bits(void*, &value.current_state), 4);
+    bridge_write_bytes(out, 8, bits(void*, &value.current_round), 4);
+    bridge_write_bytes(out, 12, bits(void*, &value.game_mode), 4);
+    bridge_write_bytes(out, 16, bits(void*, &value.points_to_win), 4);
+    bridge_write_bytes(out, 20, bits(void*, &value.team_scores), sizeof(value.team_scores));
+    bridge_write_bytes(out, 52, bits(void*, &value.sudden_death), sizeof(value.sudden_death));
+    return true;
+}
+
+fn intgine_bridge_write_global(out: IntgineGlobalStateWire*, value: IntgineGlobalState): bool {
+    return intgine_bridge_write_global_raw(bits(u8*, out), value);
+}
+
+fn intgine_bridge_read_global_raw(source: u8*, out: IntgineGlobalState*): bool {
+    if source == null || out == null { return false; }
+    bridge_read_bytes(source, 0, bits(void*, &out.milliseconds_remaining_in_state), 4);
+    bridge_read_bytes(source, 4, bits(void*, &out.current_state), 4);
+    bridge_read_bytes(source, 8, bits(void*, &out.current_round), 4);
+    bridge_read_bytes(source, 12, bits(void*, &out.game_mode), 4);
+    bridge_read_bytes(source, 16, bits(void*, &out.points_to_win), 4);
+    bridge_read_bytes(source, 20, bits(void*, &out.team_scores), sizeof(out.team_scores));
+    bridge_read_bytes(source, 52, bits(void*, &out.sudden_death), sizeof(out.sudden_death));
+    return true;
+}
+
+fn intgine_bridge_read_global(source: IntgineGlobalStateWire*, out: IntgineGlobalState*): bool {
+    return intgine_bridge_read_global_raw(bits(u8*, source), out);
+}
+
+fn intgine_bridge_write_presentation(out: IntgineEntityPresentationStateWire*, value: IntgineEntityPresentationState): bool {
+    if out == null { return false; }
+    var raw = bits(u8*, out);
+    bridge_write_entity_id(raw, 0, value.motion_reference);
+    var transform: IntgineTransformWire;
+    intgine_bridge_write_transform(&transform, value.motion_local_transform);
+    copy(raw + 6, bits(u8*, &transform), sizeof(transform));
+    bridge_write_bool(raw, 18, value.has_motion_reference);
+    intgine_bridge_write_transform_raw(raw + 19, value.transform);
+    intgine_bridge_write_transform_raw(raw + 31, value.local_transform);
+    intgine_bridge_write_transform_raw(raw + 43, value.created_transform);
+    intgine_bridge_write_transform_raw(raw + 55, value.destroyed_transform);
+    bridge_write_bytes(raw, 67, bits(void*, &value.created_frame), 4);
+    bridge_write_bytes(raw, 71, bits(void*, &value.destroyed_frame), 4);
+    bridge_write_bool(raw, 75, value.has_transform);
+    bridge_write_bool(raw, 76, value.has_local_transform);
+    bridge_write_bool(raw, 77, value.has_created_transform);
+    bridge_write_bool(raw, 78, value.has_destroyed_transform);
+    return true;
+}
+
+fn intgine_bridge_read_presentation(source: IntgineEntityPresentationStateWire*, out: IntgineEntityPresentationState*): bool {
+    if source == null || out == null { return false; }
+    var raw = bits(u8*, source);
+    out.motion_reference = bridge_read_entity_id(raw, 0);
+    intgine_bridge_read_transform_raw(raw + 6, &out.motion_local_transform);
+    out.has_motion_reference = bridge_read_bool(raw, 18);
+    intgine_bridge_read_transform_raw(raw + 19, &out.transform);
+    intgine_bridge_read_transform_raw(raw + 31, &out.local_transform);
+    intgine_bridge_read_transform_raw(raw + 43, &out.created_transform);
+    intgine_bridge_read_transform_raw(raw + 55, &out.destroyed_transform);
+    bridge_read_bytes(raw, 67, bits(void*, &out.created_frame), 4);
+    bridge_read_bytes(raw, 71, bits(void*, &out.destroyed_frame), 4);
+    out.has_transform = bridge_read_bool(raw, 75);
+    out.has_local_transform = bridge_read_bool(raw, 76);
+    out.has_created_transform = bridge_read_bool(raw, 77);
+    out.has_destroyed_transform = bridge_read_bool(raw, 78);
+    return true;
+}

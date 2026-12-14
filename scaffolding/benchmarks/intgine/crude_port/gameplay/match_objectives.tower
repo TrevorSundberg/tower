@@ -23,7 +23,7 @@ struct ObjectiveEntities {
 
 fn objective_bound_node(store: CrudeEntityStore*, view: ObjectiveEntities, index: usize): Entity* {
     if view.nodes == null || view.nodes.identity.entity != view.kinds.identity.entity ||
-        index >= store.allocated_slots || !store.alive[index] { return null; }
+        index >= convert(usize, store.allocated_slots) || !store.alive[index] { return null; }
     return simulation_node(view.nodes, {index: index, generation: store.generations[index]});
 }
 

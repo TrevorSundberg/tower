@@ -1,0 +1,32 @@
+import tower;
+import ...library.intgine.component_reference_remapper;
+
+struct NestedReference { target: i16; value: i32; }
+struct RemapComponent { first: i16; padding: u8[2]; nested: NestedReference; untouched: i16; }
+
+var offsets: i32[2] = {0, 4};
+var remap: i32[6] = {-1, 4, -1, -1, 7, -1};
+var references: IntgineComponentReferenceRemapper(RemapComponent) = default;
+
+if !intgine_component_reference_remapper_init(RemapComponent, &references, &offsets[0], countof(offsets)) {
+    trap("reference remapper initialization failed", 1);
+}
+var value: RemapComponent = {first: 1, padding: default, nested: {target: 4, value: 73}, untouched: 5};
+if intgine_component_reference_remapper_count(RemapComponent, &references) != 2 ||
+    intgine_component_reference_remapper_offset(RemapComponent, &references, 1) != 4 {
+    trap("reference remapper schema was not retained", 1);
+}
+if intgine_component_reference_remapper_remap(RemapComponent, &references, &value, &remap[0], countof(remap)) != 2 ||
+    value.first != 4 || value.nested.target != 7 || value.untouched != 5 || value.nested.value != 73 {
+    trap("reference remapper did not update nested object references", 1);
+}
+var external: RemapComponent = {first: 3, padding: default, nested: {target: -1, value: 91}, untouched: 6};
+if intgine_component_reference_remapper_remap_bytes(RemapComponent, &references, bits(u8*, &external), &remap[0], countof(remap)) != 0 ||
+    external.first != 3 || external.nested.target != -1 {
+    trap("reference remapper changed invalid or external references", 1);
+}
+intgine_component_reference_remapper_dispose(RemapComponent, &references);
+if intgine_component_reference_remapper_count(RemapComponent, &references) != 0 || references.offsets != null {
+    trap("reference remapper retained metadata after dispose", 1);
+}
+print(1);

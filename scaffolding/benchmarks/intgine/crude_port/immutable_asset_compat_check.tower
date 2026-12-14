@@ -1,0 +1,35 @@
+import tower;
+import ...library.intgine.immutable_asset_compat;
+import ...host.work_portable;
+
+var store = intgine_immutable_asset_store_open();
+if store == null { trap("cannot open immutable compatibility store", 1); }
+defer intgine_immutable_asset_store_close(store);
+var schema: u8[32] = default;
+schema[0] = 91;
+var source: i32[3] = {17, 29, 41};
+var lease: IntgineImmutableAssetLease(i32) = default;
+if !intgine_immutable_asset_lease_acquire(i32, store, &schema[0], bits(u8*, &source[0]),
+    sizeof(source), sizeof(i32), &lease) { trap("cannot acquire immutable compatibility asset", 1); }
+var asset = intgine_immutable_asset_lease_asset(i32, lease);
+var root: i32 = 0;
+if !intgine_immutable_asset_read_root(i32, store, &schema[0], asset, &root) || root != 17 {
+    trap("immutable root read mismatch", 1);
+}
+var array: IntgineImmutableArray(i32) = {offset: convert(i32, sizeof(i32)), length: 2};
+var output: i32[2] = default;
+var written: usize = 0;
+if !intgine_immutable_asset_read_array(i32, i32, store, &schema[0], asset, array,
+    bits(u8*, &output[0]), sizeof(output), &written) || written != sizeof(output) ||
+    output[0] != 29 || output[1] != 41 { trap("immutable array read mismatch", 1); }
+var before0 = output[0];
+var invalid: IntgineImmutableArray(i32) = {offset: 0, length: 1};
+if intgine_immutable_asset_read_array(i32, i32, store, &schema[0], asset, invalid,
+    bits(u8*, &output[0]), sizeof(output), &written) || output[0] != before0 || written != 0 {
+    trap("immutable invalid root range accepted", 1);
+}
+intgine_immutable_asset_lease_release(i32, &lease);
+if lease.id.value != 0 || intgine_immutable_asset_valid(asset) != true {
+    trap("immutable lease release changed copied asset unexpectedly", 1);
+}
+print(1);

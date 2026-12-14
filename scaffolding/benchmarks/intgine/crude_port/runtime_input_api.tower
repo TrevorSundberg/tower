@@ -19,3 +19,4 @@ extern fn intgine_input_authoritative(stream: MatchInputStream*, frame: i32, lan
 extern fn intgine_input_submit(stream: MatchInputStream*, frame: i32, inputs: PlayerSlots(SimulationInputs)*, mask: i32): FrameInputWrite;
 extern fn intgine_input_flush_authority(stream: MatchInputStream*): void;
 extern fn intgine_input_advance(stream: MatchInputStream*): bool;
+extern fn intgine_input_advance_replay(stream: MatchInputStream*): bool;
