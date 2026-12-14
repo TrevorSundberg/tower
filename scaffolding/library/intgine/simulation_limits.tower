@@ -1,3 +1,4 @@
 import tower;
 
 var IntgineFixedFramesPerSecond: i32 = 45;
+var IntgineSimulationVersion: i32 = 5;

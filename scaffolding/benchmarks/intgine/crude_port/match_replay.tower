@@ -6,6 +6,7 @@ import replay_animation;
 import replay_json;
 import ...library.intgine.authored_json;
 import match_start;
+import ...library.intgine.simulation_limits;
 import runtime_input_format;
 import metadata;
 import abstractions;
@@ -54,7 +55,7 @@ fn replay_match_start(record: MatchReplay*, level: ReplayLevelSettings*, start: 
     else if game == CrudeGameMode.CaptureTheFlag { seconds = level.capture_seconds; }
     else if game == CrudeGameMode.DeathMatch { seconds = level.death_match_seconds; }
     *start = {match_mode:record.match_mode,game_mode:game,seed:record.seed,customizations:{value:record.customizations},
-        round_seconds:seconds,solo_team_spawn:level.solo_spawn, ..default};
+        round_seconds:seconds,solo_team_spawn:level.solo_spawn,version:IntgineSimulationVersion, ..default};
     assign_all_squads(&start.squads,-1);
     for (var i: usize = 0; i < record.players.length; ++i) {
         var p = &record.players.data[i];
@@ -183,7 +184,9 @@ export fn intgine_replay_run(record: MatchReplay*, manifest: u8*, length: usize,
     if selected == SceneSelection.MissingLevel {
         return record.level >= 0 && replay_result(result,"level-manifest-missing","none",0,false,-1);
     }
-    if record.version != 0 && record.version != 5 { return replay_result(result,"intgine-version-mismatch","none",0,false,-1); }
+    if record.version != 0 && record.version != IntgineSimulationVersion {
+        return replay_result(result,"intgine-version-mismatch","none",0,false,-1);
+    }
     if record.input_size > 0 && record.input_size != CrudeInputByteCount { return replay_result(result,"input-size-mismatch","none",0,false,-1); }
     var start: MatchStart;
     var format: CrudeMatchFormat;

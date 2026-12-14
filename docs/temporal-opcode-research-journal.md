@@ -224231,3 +224231,26 @@ the expectation to follow the input edits. The check-intgine target then
 ran all 126 fixtures with --run-built. The worker fixture covers four
 sorted ECS groups, a saturated receiver and one swept impact per frame.
 A full comparison against reference diagnostic rows is still pending.
+
+### Standalone Intgine runtime properties and match start
+
+Compared the bridge and simulation start paths, bridge contract cases and
+runtime delay setting at `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+The standalone bridge sets the version on a copy of start data before
+the simulation receives it. The raw 192-byte format must also round-trip
+other versions. Share the current version between replay validation,
+compatibility names and runtime start paths. Export standalone version,
+slot limit, input width and current remote delivery delay through the
+live runtime API. The latter reads coordinator-owned data and preserves
+pending frame publication.
+
+The Linux x64 project driver with clang-19 built the stream and replay
+programs and the 24-unit archive in 105.76 seconds. llvm-nm-19 showed the
+four new getters. Native deterministic and bootstrap builds of
+runtime_compat_check printed 1. The controlled opcode callback saw
+version 5, and a raw header kept version 19. The authored input check
+reads the header only. The delay checks cover 0, 1, 194 and rejected
+values on either side. Both scheduled_scene builds linked against the
+archive and exited 0. The eight-job check-intgine target executed 126
+fixtures with --run-built in 36.31 seconds. These are compilation and
+focused protocol checks. The recorded end-to-end comparison remains open.

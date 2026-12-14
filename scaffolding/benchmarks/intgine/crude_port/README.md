@@ -132,6 +132,20 @@ transitive imports from exporting duplicate copies of the same functions.
 
 Set `INTGINE_EMIT_BITCODE=1` to produce `<executable>.bc` for the stream CLI and `<executable>-recovery.bc` for the native opcode session. The recovery entry requires the tagged match header and reads eight input lanes and an authority mask per tick. The build compiles the library units once for both bitcode entries, links each entry’s dependencies and verifies both modules with LLVM 19. The recovery module retains `tower_main` and `work_thread_entry`, and passes that worker function directly to the Linux thread launcher. A named pool can still request its own entry. Pass this ordinary module directly to the temporal backend for scalar optimization and instrumentation. Its gate, counting-signal and worker-capacity imports bind to the Linux host. Recording retains each gate’s lifetime and ordered acquisitions and releases, the post consumed by each successful wait, and the CPU capacity observed at each query. A correction that needs different synchronization bindings still requires recorder support. The compiler assigns sites to linked worker bodies and their arguments. For a callback loaded from a job slot, it compares the live function pointer with compatible stored targets, including player motion, bot controls and sweep ordering. The Linux recording host starts the compiled worker on a platform thread, retains its argument and SSA definitions, and records the join against its return.
 
+Query `intgine_runtime_version`, `intgine_runtime_max_entities` and
+`intgine_runtime_input_byte_count` before opening a live match. They
+describe the standalone runtime (version 5, 1,984 entity slots, seven
+bytes per input). A network world takes its own capacity at preparation.
+The live, recovery and network adapters stamp the current version onto
+their copy of the start data. Raw `MatchStart` reads and writes preserve
+the supplied version. A replay with a nonzero, incompatible recorded
+version still fails validation.
+
+Use `intgine_runtime_get_delay` to read the remote input delivery delay
+in frames without joining a scheduled tick. The default is one frame.
+`intgine_runtime_set_delay` accepts 0 through 194 inclusive. A rejected
+value leaves the previous delay in place.
+
 For an authored level, pass a `RecoverySceneInput` from `runtime_input_format`
 to `intgine_runtime_open_scene` or `intgine_recovery_open_scene`. Set `level` to
 the level index and supply the version 8 manifest as a byte span. Opening the

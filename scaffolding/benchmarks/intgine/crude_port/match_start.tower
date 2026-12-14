@@ -1,5 +1,6 @@
 import tower;
 import metadata;
+import ...library.intgine.simulation_limits;
 import abstractions;
 
 struct BotSettings {
@@ -62,6 +63,14 @@ struct MatchStart {
     squads: PlayerSlots(i32);
     bots: PlayerSlots(BotSettings);
     customizations: CrudeCustomizations;
+}
+
+// The runtime takes start data by value. Raw header I/O and generic
+// simulation callers must preserve a caller-specified version.
+fn runtime_match_start(start: MatchStart*): MatchStart {
+    var owned = *start;
+    owned.version = IntgineSimulationVersion;
+    return owned;
 }
 
 fn assign_all_squads(squads: PlayerSlots(i32)*, squad: i32): void {

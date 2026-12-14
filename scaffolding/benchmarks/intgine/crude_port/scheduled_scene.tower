@@ -42,10 +42,12 @@ fn prepare_session(session: GameplayNetworkMatch*, attach: function(bool, void*,
         trap("cannot prepare scheduled scene", 1);
     }
     var status: ClockStatus;
-    if intgine_network_schedule(session, 1000) != ClockStatus.Scheduled ||
+    if start.version != 0 || session.start.version != 5 ||
+        intgine_network_schedule(session, 1000) != ClockStatus.Scheduled ||
         !intgine_network_poll(session, 1001 + ClockStartGraceMs, &status) || status != ClockStatus.StartedWithoutSync {
         trap("cannot start scheduled scene", 1);
     }
+    if session.simulation.start.version != 5 { trap("lost runtime version during scheduled start", 1); }
 }
 
 struct ScheduledCapture { frames: i32; events: usize; observer: IntgineEventSink; }

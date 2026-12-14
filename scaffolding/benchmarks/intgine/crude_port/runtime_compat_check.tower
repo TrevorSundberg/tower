@@ -20,7 +20,9 @@ var observed: Publications = default;
 fn open_session(): void* { return bits(void*, &observed); }
 fn close_session(session: void*): void { }
 fn record(session: void*, revision: u32, bytes: u8*, length: usize): bool {
-    if revision != 1 || !recovery_stream_header(bytes) { return false; }
+    var start: MatchStart;
+    if revision != 1 || length < sizeof(u32) + sizeof(MatchStart) || !recovery_stream_header(bytes) ||
+        !match_start_read(bytes + sizeof(u32), length - sizeof(u32), &start) || start.version != 5 { return false; }
     observed = {length: length, revision: revision, ..default};
     return true;
 }
@@ -83,14 +85,20 @@ fn deliver(context: void*, write: IntgineRuntimeWrite*): bool {
 fn check_capture(): void {
     var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: record,
         splice: capture_splice, accept: accept, next_write: capture_next, read_write: capture_read};
-    var start: MatchStart = {match_mode: 1, ..default};
+    var start: MatchStart = {match_mode: 1, version: 19, ..default};
     var owner = runtime.intgine_runtime_open(&start, &module);
-    if owner == null { fail(); }
+    if owner == null || start.version != 19 { fail(); }
     defer intgine_runtime_dispose(owner);
+    var delay: i32;
+    if !runtime.intgine_runtime_get_delay(owner, &delay) || delay != 1 ||
+        !runtime.intgine_runtime_set_delay(owner, 194) || runtime.intgine_runtime_set_delay(owner, 195) ||
+        runtime.intgine_runtime_set_delay(owner, -1) || !runtime.intgine_runtime_get_delay(owner, &delay) ||
+        delay != 194 || !runtime.intgine_runtime_set_delay(owner, 0) { fail(); }
     var counts: CaptureCounts = default;
     var sink: IntgineEventSink = {context: bits(void*, &counts), begin_frame: begin_frame, add_event: add_event};
     if !runtime.intgine_runtime_set_event_sink(owner, &sink) || !intgine_runtime_schedule_once(owner) ||
-        counts.frames != 0 || runtime.intgine_runtime_set_event_sink(owner, null) ||
+        !runtime.intgine_runtime_get_delay(owner, &delay) || delay != 0 || counts.frames != 0 ||
+        runtime.intgine_runtime_set_event_sink(owner, null) ||
         counts.frames != 1 || counts.events != 1 || raw.status != 0 || !intgine_runtime_tick_once(owner) ||
         !runtime.intgine_runtime_writes(owner, bits(void*, &counts), deliver) || counts.deliveries != 1 || counts.frames != 2 { fail(); }
     var input: IntgineRuntimeInputs = default;
@@ -134,9 +142,20 @@ fn check_replay(): void {
 }
 
 fn check_retention(): void {
-    var start: MatchStart = {match_mode: 1, ..default};
+    var start: MatchStart = {match_mode: 1, version: 19, ..default};
     start.bots.values[1] = default_bot_settings();
     var inputs: stream.MatchInputStream = default;
+    var decoded: MatchStart;
+    if !stream.intgine_input_open(&inputs, &start) ||
+        !match_start_read(inputs.wire.data, inputs.wire.length, &decoded) || decoded.version != 19 { fail(); }
+    stream.intgine_input_close(&inputs);
+    var manifest = "{}";
+    var scene: RecoverySceneInput = {level: 0, manifest: manifest, length: 2};
+    if !stream.intgine_input_open_scene(&inputs, &start, &scene) ||
+        recovery_stream_marker(inputs.wire.data) != RecoverySceneMagic ||
+        !match_start_read(inputs.wire.data + sizeof(u32), inputs.wire.length - sizeof(u32), &decoded) ||
+        decoded.version != 5 || decoded.bots.values[1].index != start.bots.values[1].index || start.version != 19 { fail(); }
+    stream.intgine_input_close(&inputs);
     if !stream.intgine_input_open_recovery(&inputs, &start) { fail(); }
     defer stream.intgine_input_close(&inputs);
     var value: IntgineRuntimeInputs = default;
@@ -157,7 +176,8 @@ fn check_retention(): void {
         inputs.edited_offset != inputs.frames_offset + 4 * sizeof(RecoveryWireFrame) { fail(); }
 }
 
-if IntgineRuntimeInputByteCount != 7 || IntgineRuntimeMaxPlayers != 8 ||
+if runtime.intgine_runtime_version() != 5 || runtime.intgine_runtime_max_entities() != 1984 ||
+    runtime.intgine_runtime_input_byte_count() != 7 || IntgineRuntimeInputByteCount != 7 || IntgineRuntimeMaxPlayers != 8 ||
     IntgineRuntimeMaxRewindFrames != 195 { fail(); }
 if intgine_runtime_is_open(null) || intgine_recovery_is_open(null) { fail(); }
 check_replay();

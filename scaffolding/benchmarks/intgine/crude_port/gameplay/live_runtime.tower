@@ -8,6 +8,8 @@ import ....library.intgine.diagnostics;
 import opcode_match;
 import match_data;
 import .inputs;
+import ....library.intgine.constants;
+import ....library.intgine.simulation_limits;
 import .local_input;
 import .runtime_input_api;
 import .runtime_input_format;
@@ -24,6 +26,12 @@ struct LiveMatchRuntime {
     published: bool;
     failed: bool;
 }
+
+// These describe the standalone runtime. A separately prepared network
+// world can have a different entity capacity.
+export fn intgine_runtime_version(): i32 { return IntgineSimulationVersion; }
+export fn intgine_runtime_max_entities(): i32 { return convert(i32, IntgineMaxEntities); }
+export fn intgine_runtime_input_byte_count(): i32 { return convert(i32, sizeof(SimulationInputs)); }
 
 export fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*): void* {
     return open_live_match(start, module, null);
@@ -133,6 +141,15 @@ export fn intgine_runtime_set_profile(owner: void*, sink: IntgineProfileSink*): 
 export fn intgine_runtime_set_delay(owner: void*, frames: i32): bool {
     var live = bits(LiveMatchRuntime*,owner);
     return intgine_runtime_complete_tick(owner) && intgine_input_delay(&live.inputs,frames);
+}
+// Only the coordinator changes the delay. Reading it does not publish a tick.
+export fn intgine_runtime_get_delay(owner: void*, frames: i32*): bool {
+    if frames == null { return false; }
+    *frames = 0;
+    var live = bits(LiveMatchRuntime*, owner);
+    if live == null || live.failed { return false; }
+    *frames = live.inputs.delay;
+    return true;
 }
 
 // These setters change only the coordinator's next local input. A scheduled

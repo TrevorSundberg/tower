@@ -45,7 +45,8 @@ fn open_input_stream(stream: MatchInputStream*, start: MatchStart*, recovery: bo
         var magic = scene == null ? RecoveryStreamMagic : RecoverySceneMagic;
         copy(state.wire.data, &magic, prefix);
     }
-    if !match_start_write(start, state.wire.data + prefix, sizeof(MatchStart)) { bytes_dispose(&state.wire); return false; }
+    var header_start = recovery ? runtime_match_start(start) : *start;
+    if !match_start_write(&header_start, state.wire.data + prefix, sizeof(MatchStart)) { bytes_dispose(&state.wire); return false; }
     if scene != null {
         var header: RecoverySceneHeader = {level: scene.level, length: convert(u32, scene.length)};
         if !bytes_append(&state.wire, bits(u8*, &header), sizeof(RecoverySceneHeader)) ||

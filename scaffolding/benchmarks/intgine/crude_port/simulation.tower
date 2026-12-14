@@ -1,5 +1,6 @@
 import tower;
 import abstractions;
+import ...library.intgine.constants;
 import ...library.intgine.simulation_entities;
 import event_store;
 import event_payload;
@@ -8,7 +9,7 @@ import metadata;
 import inputs;
 import .fixed_point.fixed_q32;
 
-var DefaultSimulationEntityCapacity: usize = 1984;
+var DefaultSimulationEntityCapacity: usize = convert(usize, IntgineMaxEntities);
 
 fn Simulation(W: type): type {
     struct State {

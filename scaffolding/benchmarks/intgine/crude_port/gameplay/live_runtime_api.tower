@@ -10,12 +10,16 @@ import ....library.intgine.diagnostics;
 
 // One coordinator owns each runtime. Keep the opcode module resident until close.
 // Input and result buffers are borrowed for the duration of their calls.
+extern fn intgine_runtime_version(): i32;
+extern fn intgine_runtime_max_entities(): i32;
+extern fn intgine_runtime_input_byte_count(): i32;
 extern fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*): void*;
 extern fn intgine_runtime_open_scene(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void*;
 extern fn intgine_runtime_close(owner: void*): void;
 extern fn intgine_runtime_set_event_sink(owner: void*, sink: IntgineEventSink*): bool;
 extern fn intgine_runtime_set_profile(owner: void*, sink: IntgineProfileSink*): bool;
 extern fn intgine_runtime_set_delay(owner: void*, frames: i32): bool;
+extern fn intgine_runtime_get_delay(owner: void*, frames: i32*): bool;
 extern fn intgine_runtime_set_shooting(owner: void*, value: bool): bool;
 extern fn intgine_runtime_set_horizontal(owner: void*, value: f32): bool;
 extern fn intgine_runtime_set_vertical(owner: void*, value: f32): bool;

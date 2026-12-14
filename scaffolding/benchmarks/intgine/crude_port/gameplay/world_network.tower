@@ -68,7 +68,7 @@ export fn intgine_network_prepare(owner: GameplayNetworkMatch*, start: MatchStar
         return false;
     }
     intgine_events_open(&owner.events);
-    owner.start = *start;
+    owner.start = runtime_match_start(start);
     return true;
 }
 
