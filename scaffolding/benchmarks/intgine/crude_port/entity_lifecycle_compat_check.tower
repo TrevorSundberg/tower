@@ -46,4 +46,36 @@ if intgine_entity_lifecycle_destroyed_count(&lifecycle) != 1 ||
 
 if !intgine_entity_lifecycle_destroy_immediate(&lifecycle, &entities, &poses, root, 14) ||
     intgine_entity_is_alive(&entities, convert(i32, root.index)) { trap("lifecycle destroy", 1); }
+
+// The parent occupies the lower slot. A slot-order flush would remove its
+// transform before computing the child's world position.
+for (var mode: i32 = 0; mode < 3; ++mode) {
+    root = intgine_entity_ensure_authored(&entities, 0);
+    var child = intgine_entity_ensure_authored(&entities, 1);
+    intgine_entity_lifecycle_clear_reused(&lifecycle, root);
+    intgine_entity_lifecycle_clear_reused(&lifecycle, child);
+    if !intgine_entity_attach(&entities, child, root) { trap("attach lifecycle child", 1); }
+    var pose: CrudeTransform = default;
+    pose.position.x.raw = 80;
+    crude_transform_store_add(&poses, root, pose);
+    pose.position.x.raw = 17;
+    crude_transform_store_add(&poses, child, pose);
+    if mode == 0 {
+        intgine_entity_lifecycle_record_subtree(&lifecycle, &entities, &poses, root, 15);
+        if !intgine_entity_destroy_immediate(&entities, root) { trap("destroy recorded subtree", 1); }
+    } else if mode == 1 {
+        if !intgine_entity_lifecycle_destroy_immediate(&lifecycle, &entities, &poses, root, 15) {
+            trap("destroy lifecycle subtree", 1);
+        }
+    } else {
+        if !intgine_entity_mark_destroy(&entities, root) ||
+            intgine_entity_lifecycle_flush_destroy(&lifecycle, &entities, &poses, 15) != 2 {
+            trap("flush lifecycle subtree", 1);
+        }
+    }
+    if lifecycle.destroyed_count != 2 || lifecycle.destroyed_entities[0] != 1 ||
+        lifecycle.destroyed_entities[1] != 0 || poses.count_including_disabled != 0 ||
+        !intgine_entity_lifecycle_try_destroyed(&lifecycle, 1, child.generation, &destroyed, &destroyed_frame) ||
+        destroyed_frame != 15 || destroyed.position.x.raw != 97 { trap("lost parent during child retirement", 1); }
+}
 print(1);

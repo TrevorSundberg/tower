@@ -224006,3 +224006,49 @@ and local transforms, match data, hill occupants, event bounds and
 health refresh with a mismatched spawn control. The recorded scene
 compiled with --emit object. Running a newly instrumented guest with
 these queries and comparing full matches with C# remain open.
+
+### Generic Intgine simulation updates and prefab lifetimes
+
+The standalone reference at `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+separates the caller's frame number from the simulation update. In
+`Core/Simulation.cs` the generic world updates before pose capture and
+pending destruction. `Core/EntityStore.cs` schedules capture for clones,
+resolves child poses before releasing parents, and invalidates the prior
+generation's history on slot reuse. The Tower compatibility surface
+previously stopped at initialization and start. Its separate lifecycle
+helpers could remove ancestor transforms before reading a child's world
+pose. The first integration draft also queued authored rows for capture.
+The final path queues only clones in worlds opting into transform history.
+
+A simulation borrows a Tower ECS store and owns its identity bindings,
+schema and optional history. The coordinator binds all cloned identities,
+copies registered value components, remaps references and invokes each
+finish hook. The same worker batch dispatcher serves gameplay and generic
+states. The coordinator publishes events after joining disjoint row jobs,
+then captures created poses and retires pending owners through the identity
+store's leaf callback. The generic entry reuses the existing event ring
+and source ordinals. Kinds with custom ownership require their own copy
+path. The extended generic state requires recompilation of direct users.
+
+The first fixture build exposed a collision between the ECS and replay ID
+names. Qualifying the replay identity resolved it. The Linux x64 bootstrap
+compiler with Clang 19 and deterministic numeric semantics built and ran
+`simulation_compat_check`, `entity_lifecycle_compat_check`,
+`simulation_workers_stage_check` and `simulation_workers_check`. The
+outputs were 1, 1, 1025 and 32. The fixture uses two native workers on
+a cloned parent and child. It covers internal and external references,
+enable propagation, joined world positions, event targets and spawn IDs,
+child-first retirement and stale generations. The isolated transform
+fixture covers pose-only removal, immediate destruction and queued flush.
+The native `check-intgine --run-built` runner executed all 124 entries.
+The standalone project driver compiled its source imports, 24 archive
+members and both programs. Full game comparisons remain open.
+
+The recorded scene with the updated bridge reads also linked on Linux x64.
+Using the standalone driver with `INTGINE_EMIT_BITCODE=1`, LLVM 19 and the
+documented native recorder produced a verified guest module. Instrumentation
+took 75.81 seconds, LLVM verification 24.95 seconds, native object emission
+395.15 seconds and the final link 3.63 seconds. The linked host contained
+both reader entry points, the recording and edit APIs, one local guest
+worker entry and one global host worker entry. This is compile and link
+coverage. Recorded match execution and comparison with C# remain open.

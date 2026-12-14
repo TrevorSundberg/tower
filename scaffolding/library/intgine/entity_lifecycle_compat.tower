@@ -1,4 +1,5 @@
 import tower;
+import entity_nodes;
 import ..benchmarks.intgine.crude_port.entity_store as crude;
 import ..benchmarks.intgine.crude_port.transform_store as transforms;
 
@@ -105,10 +106,12 @@ fn intgine_entity_lifecycle_clear_destroyed(value: IntgineEntityLifecycle*, inde
     value.destroyed_parents[index] = SimulationLifecycleInvalidIndex;
 }
 
-// Call this after EnsureEntity or CreateEntity reuses a slot.  The managed
-// store clears stale destroyed history at the same point.
+// A new owner must never answer either pose query for its predecessor.
 fn intgine_entity_lifecycle_clear_reused(value: IntgineEntityLifecycle*, entity: SimulationLifecycleId): void {
-    if lifecycle_valid(value, entity) { intgine_entity_lifecycle_clear_destroyed(value, entity.index); }
+    if !lifecycle_valid(value, entity) { return; }
+    value.created_generations[entity.index] = SimulationLifecycleInvalidIndex;
+    value.created_frames[entity.index] = SimulationLifecycleInvalidIndex;
+    intgine_entity_lifecycle_clear_destroyed(value, entity.index);
 }
 
 fn intgine_entity_lifecycle_mark_created(value: IntgineEntityLifecycle*, entity: SimulationLifecycleId): bool {
@@ -183,19 +186,24 @@ fn intgine_entity_lifecycle_try_created(value: IntgineEntityLifecycle*, index: i
 }
 
 fn intgine_entity_lifecycle_record_destroyed(value: IntgineEntityLifecycle*, entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*, entity: SimulationLifecycleId, frame: i32): bool {
-    if value == null || entities == null || poses == null || !crude.crude_entity_store_is_valid(entities, entity) { return false; }
+    if !lifecycle_valid(value, entity) || entities == null || poses == null ||
+        !crude.crude_entity_store_is_valid(entities, entity) { return false; }
     var index = entity.index;
-    intgine_entity_lifecycle_clear_destroyed(value, index);
-    if !transforms.crude_transform_store_has(poses, entity) { return false; }
+    if !transforms.crude_transform_store_has(poses, entity) {
+        intgine_entity_lifecycle_clear_destroyed(value, index);
+        return false;
+    }
     value.destroyed_generations[index] = entity.generation;
     value.destroyed_frames[index] = frame;
     value.destroyed_values[index] = transforms.crude_transform_store_world(poses, entities, entity);
     value.destroyed_clone_roots[index] = entities.clone_roots[index];
     value.destroyed_sources[index] = entities.sources[index];
     value.destroyed_parents[index] = entities.parents[index];
-    value.destroyed_entities[value.destroyed_count] = convert(i32, index);
-    value.destroyed_positions[index] = convert(i32, value.destroyed_count);
-    ++value.destroyed_count;
+    if value.destroyed_positions[index] == SimulationLifecycleInvalidIndex {
+        value.destroyed_entities[value.destroyed_count] = convert(i32, index);
+        value.destroyed_positions[index] = convert(i32, value.destroyed_count);
+        ++value.destroyed_count;
+    }
     return true;
 }
 
@@ -237,29 +245,50 @@ fn intgine_entity_lifecycle_try_destroyed_index(value: IntgineEntityLifecycle*, 
 fn intgine_entity_lifecycle_record_subtree(value: IntgineEntityLifecycle*, entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*, root: SimulationLifecycleId, frame: i32): void {
     if value == null || entities == null || poses == null || !crude.crude_entity_store_is_valid(entities, root) { return; }
     var root_index = convert(i32, root.index);
-    for (var slot = root_index; slot >= 0; slot = crude.next_subtree_slot(entities, root_index, slot, true)) {
-        var index = convert(usize, slot);
-        var id: SimulationLifecycleId = {index: index, generation: entities.generations[index]};
-        intgine_entity_lifecycle_record_destroyed(value, entities, poses, id, frame);
-        transforms.crude_transform_store_remove(poses, id);
+    // Walk leaves first without unlinking. A child's world pose still
+    // depends on every ancestor's local transform.
+    var slot = root_index;
+    while true {
+        while entities.first_children[slot] >= 0 { slot = entities.first_children[slot]; }
+        while true {
+            var index = convert(usize, slot);
+            var id: SimulationLifecycleId = {index: index, generation: entities.generations[index]};
+            intgine_entity_lifecycle_record_destroyed(value, entities, poses, id, frame);
+            transforms.crude_transform_store_remove(poses, id);
+            if slot == root_index { return; }
+            if entities.next_siblings[slot] >= 0 { slot = entities.next_siblings[slot]; break; }
+            slot = entities.parents[slot];
+        }
     }
+}
+
+// Shared retirement callback for an isolated transform store or a complete
+// ECS owner. The identity store calls this before unlinking each leaf.
+struct IntgineRetirement {
+    history: IntgineEntityLifecycle*;
+    entities: SimulationLifecycleStore*;
+    poses: transforms.CrudeTransformStore*;
+    nodes: SimulationNodes*;
+    frame: i32;
+}
+
+fn intgine_retire_owner(context: IntgineRetirement*, id: SimulationLifecycleId): void {
+    if context.poses != null {
+        intgine_entity_lifecycle_record_destroyed(context.history, context.entities, context.poses, id, context.frame);
+        if context.nodes == null { transforms.crude_transform_store_remove(context.poses, id); }
+    }
+    if context.nodes != null { retire_simulation_node(context.nodes, id); }
 }
 
 fn intgine_entity_lifecycle_destroy_immediate(value: IntgineEntityLifecycle*, entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*, entity: SimulationLifecycleId, frame: i32): bool {
     if value == null || entities == null || !crude.crude_entity_store_is_valid(entities, entity) { return false; }
-    intgine_entity_lifecycle_record_subtree(value, entities, poses, entity, frame);
-    crude.crude_entity_store_destroy(entities, entity);
+    var context: IntgineRetirement = {history: value, entities: entities, poses: poses, frame: frame, ..default};
+    crude.crude_entity_store_destroy_with(entities, entity, &context, intgine_retire_owner);
     return true;
 }
 
 fn intgine_entity_lifecycle_flush_destroy(value: IntgineEntityLifecycle*, entities: SimulationLifecycleStore*, poses: transforms.CrudeTransformStore*, frame: i32): usize {
     if value == null || entities == null { return 0; }
-    for (var index: usize = 0; index < entities.capacity; ++index) {
-        if entities.alive[index] && entities.pending_destroy[index] {
-            var id: SimulationLifecycleId = {index: index, generation: entities.generations[index]};
-            intgine_entity_lifecycle_record_destroyed(value, entities, poses, id, frame);
-            if poses != null { transforms.crude_transform_store_remove(poses, id); }
-        }
-    }
-    return crude.crude_entity_store_flush_destroy(entities);
+    var context: IntgineRetirement = {history: value, entities: entities, poses: poses, frame: frame, ..default};
+    return crude.crude_entity_store_flush_destroy_with(entities, &context, intgine_retire_owner);
 }

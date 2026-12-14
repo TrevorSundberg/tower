@@ -21,7 +21,7 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | `library.intgine.component_reference_remapper` | Registered-offset `ComponentReferenceRemapper<T>` for ECS prefab clones. It preserves invalid and external references, remaps only in-subtree `ObjectReference` fields, and exposes stable metadata count/offset accessors. |
 | `library.intgine.component_schema_types` | Dependency-free shared lifecycle operation and callback types used by the ECS component array and metadata schema. |
 | `library.intgine.immutable_asset_compat` | Typed `ImmutableArray<T>`, `ImmutableAsset<T>` and explicit lease records with checked root/array reads over the standalone asset store. Array descriptors retain packed signed offsets and lengths. |
-| `library.intgine.simulation_compat` | Typed `Simulation<TWorld>` state with the managed input, event, entity, fixed-delta, timeline-owner, navigation, animation, start-data, allocator and lifecycle fields. Initialization and start validation are idempotent and deterministic. An optional Tower ECS store can be attached while the legacy identity columns are migrated. |
+| `library.intgine.simulation_compat` | Generic simulation updates, threaded ECS jobs, prefab cloning, pose history, deferred retirement and event emission. Initialization is idempotent. A second start fails. |
 | `library.intgine.transform_compat` | Managed `Transform` local/world reads and writes, parent changes that preserve world pose, enabled-prefix packing, generation-checked membership and removal over the ECS-bound transform rows. |
 | `library.intgine.world_operations_compat` | ECS-native clear, enable/disable, and component-wise clone operations with explicit reference-remap and Awake hooks, replacing the managed reflection loop at the world boundary. |
 | `library.intgine.layout_compat` | Packed unmanaged-layout primitive checks and non-mutating contiguous-field validation for the standalone `LayoutEnforcer` and `TypeUtility` contracts. |
@@ -42,6 +42,40 @@ frame. `intgine_entity_lifecycle_flush_destroy` records pending rows before
 retiring them, while `intgine_entity_lifecycle_clear_reused` removes history
 when a slot is authored again. This mirrors the C# transform lifecycle without
 putting transform arrays in worlds that do not use presentation data.
+
+## Updating a generic ECS world
+
+`simulation_compat_check.tower` is a standalone example. Start with a zeroed
+`IntgineSimulation(W)`. The first start or update initializes it. Call
+`intgine_simulation_initialize` first to select a smaller entity capacity.
+Attach a borrowed store with `intgine_simulation_attach_ecs`. If the world
+uses transform history, call `intgine_simulation_enable_transforms` before
+binding owners. Keep the simulation and its store alive until all workers
+have joined. Dispose the simulation before disposing the store.
+
+Use `intgine_simulation_bind_entity` to associate each authored identity with
+an ECS owner. Register plain value components with
+`intgine_simulation_register_value`. Supply byte offsets of signed 16-bit
+object references and an optional initialization function. Registration
+copies the offsets. Owned resources need their own copy and disposal hooks.
+Switchable kinds use `include_prefab_switchable` and `include_entity_enable`
+on the simulation's two schemas. Transform registration does both.
+
+`intgine_simulation_clone` binds the entire subtree before copying registered
+rows. It remaps internal references before calling each component's finish
+function. External references keep their original indices. The caller owns
+the frame number. Inside `intgine_simulation_update`, assign disjoint ECS
+rows to `IntgineSimulationWorkItem(W)` descriptors. The call to
+`intgine_simulation_run_workers` joins them before returning. Publish events
+in simulation order on the coordinator with `intgine_simulation_add_event`
+or `intgine_simulation_add_event_to`. The former defaults to predictive
+delivery without a target.
+
+After the update returns, the simulation captures the new clones' world
+poses and flushes pending destruction in child-first order. Use
+`intgine_simulation_set_enabled` and `intgine_simulation_destroy_immediate`
+for structural changes to bound owners. The lower-level identity store alone
+cannot release ECS rows.
 
 ## Compile the standalone library and driver
 

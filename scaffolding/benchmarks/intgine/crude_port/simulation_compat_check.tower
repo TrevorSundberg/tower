@@ -4,14 +4,88 @@ import ...library.intgine.fixed_array;
 import ...library.intgine.inputs_compat;
 import ...library.intgine.mode_compat;
 import ...library.intgine.entity_store_compat;
+import ...library.intgine.entity_identity as identity;
+import ...library.intgine.entity_lifecycle_compat;
+import ...library.intgine.entity_nodes;
+import ...library.intgine.components;
+import ...library.intgine.simulation_entities as storage;
+import ...library.intgine.events_compat;
 import ...library.entity_api;
 import ...library.entities;
 import ...host.memory;
-import ...host.work_portable;
+import ...host.work_linux;
+import ...host.work_dispatch;
+import simulation_workers;
+import event_payload;
+import event_store;
+import transform_store;
 
-struct CompatWorld { marker: i32; }
+struct ChildReference { slot: i16; external: i16; awake_frame: i32; }
+
+struct CompatWorld {
+    workers: SimulationWorkers(CompatWorld);
+    link: ComponentKind(ChildReference);
+    owner: SimulationEntityId;
+    child: SimulationEntityId;
+}
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
+
+fn dispatch(raw: void*): void {
+    var job = bits(IntgineSimulationWorkItem(CompatWorld)*, raw);
+    job.update(job.world, job.simulation, job.index, job.payload);
+}
+
+fn move_row(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*, index: usize, raw: void*): void {
+    var pose = bits(CrudeTransform*, raw);
+    pose.position.x.raw = convert(i64, sim.current_frame) + convert(i64, index);
+}
+
+fn finish_link(bytes: u8*, map: storage.SubtreeCloneMap, frame: i32): void {
+    var link = bits(ChildReference*, bytes);
+    if convert(i32, link.slot) != map.destination_by_source[1] || link.external != 17 {
+        trap("prefab references were not resolved before awake", 1);
+    }
+    link.awake_frame = frame;
+}
+
+fn advance(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*): void {
+    var root = intgine_entity_create(&sim.entities, 0, 0, true);
+    var leaf = intgine_entity_create(&sim.entities, 0, 1, true);
+    var original = intgine_simulation_bind_entity(sim, root);
+    if !intgine_entity_attach(&sim.entities, leaf, root) || original == null ||
+        intgine_simulation_bind_entity(sim, leaf) == null { trap("cannot attach ECS hierarchy", 1); }
+    var poses = &sim.rows.transforms;
+    crude_transform_store_add(poses, root, default);
+    crude_transform_store_add(poses, leaf, default);
+    add_sim_component(original, world.link, {slot: convert(i16, leaf.index), external: 17, ..default});
+    world.owner = intgine_simulation_clone(sim, root, default);
+    var clone = simulation_node(&sim.rows.nodes, world.owner);
+    var link = sim_component(clone, world.link);
+    world.child = intgine_entity_id(&sim.entities, convert(i32, link.slot));
+    if link.awake_frame != sim.current_frame || world.child.index == leaf.index ||
+        sim.entities.parents[world.child.index] != convert(i32, world.owner.index) ||
+        sim_component(original, world.link).awake_frame != 0 || sim.rows.history.pending_created_count != 2 {
+        trap("clone did not remap the child before update", 1);
+    }
+    if !intgine_simulation_set_enabled(sim, world.owner, false) ||
+        crude_transform_store_enabled(poses, world.child) || !crude_transform_store_enabled(poses, leaf) ||
+        !intgine_simulation_set_enabled(sim, world.owner, true) ||
+        !crude_transform_store_enabled(poses, world.child) { trap("clone membership crossed owners", 1); }
+    var jobs: IntgineSimulationWorkItem(CompatWorld)[2] = {
+        {payload: bits(void*, local_transform_row(poses, world.owner, true)), update: move_row, ..default},
+        {payload: bits(void*, local_transform_row(poses, world.child, true)), update: move_row, ..default}};
+    if !intgine_entity_mark_destroy(&sim.entities, world.owner) ||
+        !intgine_simulation_run_workers(sim, &world.workers, &jobs[0], countof(jobs)) {
+        trap("cannot update pending ECS hierarchy", 1);
+    }
+    var source = intgine_simulation_event_source(sim, convert(i32, world.owner.index));
+    var target = intgine_simulation_event_source(sim, convert(i32, world.child.index));
+    var data: HealthData = {current: 7, maximum: 10};
+    intgine_simulation_add_event(sim, IntgineEvents.HealthUpdated, source, data);
+    intgine_simulation_add_event_to(sim, IntgineEvents.HealthUpdated, source, data, target,
+        EventDeliveryMode.AuthoritativeOnly);
+}
 
 var sim: IntgineSimulation(CompatWorld) = default;
 if intgine_simulation_is_initialized(&sim) || intgine_simulation_has_started(&sim) {
@@ -20,7 +94,8 @@ if intgine_simulation_is_initialized(&sim) || intgine_simulation_has_started(&si
 if !intgine_simulation_initialize(CompatWorld, &sim, 32) {
     trap("simulation did not initialize", 1);
 }
-if !intgine_simulation_is_initialized(&sim) || intgine_simulation_has_started(&sim) ||
+if !intgine_simulation_initialize_default(&sim) ||
+    !intgine_simulation_is_initialized(&sim) || intgine_simulation_has_started(&sim) ||
     sim.entities.capacity != 32 || sim.fixed_delta_time.raw != 95443718 {
     trap("simulation initialization contract changed", 1);
 }
@@ -45,8 +120,55 @@ if !intgine_simulation_set_frame(CompatWorld, &sim, 45) || sim.current_frame != 
     !intgine_simulation_set_external_timeline_owner(CompatWorld, &sim, 7) ||
     sim.external_timeline_owner_id != 7 { trap("simulation scalar setters changed", 1); }
 
+sim.world.link = register_component(ChildReference, ecs);
+var offsets: usize[2] = {offsetof(ChildReference, slot), offsetof(ChildReference, slot)};
+if intgine_simulation_register_value(sim.rows, sim.world.link, &offsets[0], 2, finish_link) {
+    trap("duplicate reference registration", 1);
+}
+offsets[1] = offsetof(ChildReference, external);
+if !intgine_simulation_register_value(sim.rows, sim.world.link, &offsets[0], 2, finish_link) {
+    trap("cannot register prefab references", 1);
+}
+offsets[0] = sizeof(ChildReference);
+if !intgine_simulation_enable_transforms(&sim) ||
+    !simulation_workers_open(CompatWorld, &sim.world.workers, 2, dispatch) || !sim.world.workers.pool.threaded ||
+    !intgine_simulation_update(&sim, advance) { trap("threaded simulation update failed", 1); }
+simulation_workers_close(CompatWorld, &sim.world.workers);
+var child = sim.world.child;
+var slot = convert(i32, child.index);
+var pose: CrudeTransform = default;
+var frame: i32 = -1;
+if sim.current_frame != 45 || intgine_entity_is_alive(&sim.entities, slot) ||
+    simulation_node(&sim.rows.nodes, child) != null || sim.rows.history.destroyed_count != 2 ||
+    !intgine_entity_lifecycle_try_created(&sim.rows.history, slot, child.generation, &pose, &frame) ||
+    frame != 45 || pose.position.x.raw != 91 ||
+    !intgine_entity_lifecycle_try_destroyed(&sim.rows.history, slot, child.generation, &pose, &frame) ||
+    frame != 45 || pose.position.x.raw != 91 { trap("capture and retirement order changed", 1); }
+var event: IntgineEvent = default;
+var spawned = identity.spawn_id_spawn(identity.spawn_id(0, 1), 45, 0);
+if sim.events.count != 2 || !crude_event_store_try_get(&sim.events, 0, &event) ||
+    event.frame != 45 || event.source_ordinal != 0 || event.delivery_mode != EventDeliveryMode.Predictive ||
+    event.target_entity.index != -1 || identity.spawn_id_valid(event.target_spawn_id) ||
+    !crude_event_store_try_get(&sim.events, 1, &event) || event.source_ordinal != 1 ||
+    event.delivery_mode != EventDeliveryMode.AuthoritativeOnly || event.target_entity.generation != child.generation ||
+    !identity.spawn_id_equals(event.source_spawn_id, spawned) ||
+    !identity.spawn_id_equals(event.target_spawn_id, identity.spawn_id_child(spawned, 1)) {
+    trap("generic simulation lost a targeted event", 1);
+}
+var replacement = intgine_entity_ensure_authored(&sim.entities, slot);
+if replacement.generation == child.generation || intgine_simulation_bind_entity(&sim, child) != null ||
+    intgine_simulation_bind_entity(&sim, replacement) == null ||
+    intgine_entity_lifecycle_try_created(&sim.rows.history, slot, child.generation, &pose, &frame) ||
+    intgine_entity_lifecycle_try_destroyed(&sim.rows.history, slot, child.generation, &pose, &frame) ||
+    !intgine_simulation_destroy_immediate(&sim, replacement) ||
+    intgine_simulation_destroy_immediate(&sim, replacement) ||
+    simulation_node(&sim.rows.nodes, replacement) != null { trap("stale ECS generation survived reuse", 1); }
+entity_release(sim.world.link.entity);
 intgine_simulation_dispose(CompatWorld, &sim);
 if intgine_simulation_is_initialized(&sim) || ecs != null && !entity_store_dispose(ecs) {
     trap("simulation disposal retained state", 1);
 }
+if !intgine_simulation_start(&sim, start) || !intgine_simulation_is_initialized(&sim) ||
+    !intgine_simulation_has_started(&sim) { trap("start did not initialize a fresh simulation", 1); }
+intgine_simulation_dispose(&sim);
 print(1);

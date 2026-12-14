@@ -6,16 +6,18 @@ import ...library.work_pool;
 // A simulation batch is a set of disjoint ECS jobs that share one borrowed
 // world view. Jobs are indexed before dispatch and are consumed by index after
 // the join, so worker completion order never becomes simulation order.
-fn SimulationWorkItem(W: type): type {
+fn SimulationBatchItem(W: type, S: type): type {
     struct State {
         world: W*;
-        simulation: Simulation(W)*;
+        simulation: S*;
         index: usize;
         payload: void*;
-        update: function(void, W*, Simulation(W)*, usize, void*);
+        update: function(void, W*, S*, usize, void*);
     }
     return State;
 }
+
+fn SimulationWorkItem(W: type): type { return SimulationBatchItem(W, Simulation(W)); }
 
 fn SimulationWorkers(W: type): type {
     struct State { pool: WorkPool; lanes: usize; }
@@ -46,7 +48,7 @@ fn simulation_workers_open(W: type, workers: SimulationWorkers(W)*, lanes: usize
     return workers.lanes != 0;
 }
 
-fn valid_simulation_items(W: type, items: SimulationWorkItem(W)*, count: usize): bool {
+fn valid_simulation_items(W: type, S: type, items: SimulationBatchItem(W, S)*, count: usize): bool {
     if count > WorkPoolMaximumCapacity || (count != 0 && items == null) { return false; }
     for (var i: usize = 0; i < count; ++i) {
         if items[i].update == null || items[i].payload == null { return false; }
@@ -55,8 +57,8 @@ fn valid_simulation_items(W: type, items: SimulationWorkItem(W)*, count: usize):
 }
 
 // The caller owns disjoint rows and freezes their descriptors through the join.
-fn dispatch_simulation_items(W: type, workers: SimulationWorkers(W)*, sim: Simulation(W)*,
-    items: SimulationWorkItem(W)*, count: usize): bool {
+fn dispatch_simulation_items(W: type, S: type, workers: SimulationWorkers(W)*, sim: S*,
+    items: SimulationBatchItem(W, S)*, count: usize): bool {
     if count == 0 { return true; }
     var jobs: void*[WorkPoolMaximumCapacity];
     for (var i: usize = 0; i < count; ++i) {
@@ -68,12 +70,17 @@ fn dispatch_simulation_items(W: type, workers: SimulationWorkers(W)*, sim: Simul
     return work_pool_batch(&workers.pool, &jobs[0], count, 0, count - 1);
 }
 
-fn simulation_workers_run(W: type, workers: SimulationWorkers(W)*, sim: Simulation(W)*,
-    items: SimulationWorkItem(W)*, count: usize): bool {
+fn run_simulation_batch(W: type, S: type, workers: SimulationWorkers(W)*, sim: S*,
+    items: SimulationBatchItem(W, S)*, count: usize): bool {
     if count == 0 { return true; }
     if sim == null || workers == null || workers.lanes == 0 || workers.pool.running != 0 ||
-        !valid_simulation_items(W, items, count) { return false; }
-    return dispatch_simulation_items(W, workers, sim, items, count);
+        !valid_simulation_items(W, S, items, count) { return false; }
+    return dispatch_simulation_items(W, S, workers, sim, items, count);
+}
+
+fn simulation_workers_run(W: type, workers: SimulationWorkers(W)*, sim: Simulation(W)*,
+    items: SimulationWorkItem(W)*, count: usize): bool {
+    return run_simulation_batch(W, Simulation(W), workers, sim, items, count);
 }
 
 // Reject malformed schedules before any callback can mutate the world. Callers
@@ -86,12 +93,12 @@ fn simulation_update_worker_stages(W: type, sim: Simulation(W)*,
         (stages == null && count != 0) { return false; }
     for (var i: usize = 0; i < count; ++i) {
         if (stages[i].count != 0 && workers.lanes == 0) ||
-            !valid_simulation_items(W, stages[i].items, stages[i].count) { return false; }
+            !valid_simulation_items(W, Simulation(W), stages[i].items, stages[i].count) { return false; }
     }
     simulation_initialize(sim, DefaultSimulationEntityCapacity);
     for (var i: usize = 0; i < count; ++i) {
         if stages[i].update != null { stages[i].update(&sim.world, sim); }
-        if !dispatch_simulation_items(W, workers, sim, stages[i].items, stages[i].count) {
+        if !dispatch_simulation_items(W, Simulation(W), workers, sim, stages[i].items, stages[i].count) {
             trap("worker dispatch failed during simulation tick", 1);
         }
     }

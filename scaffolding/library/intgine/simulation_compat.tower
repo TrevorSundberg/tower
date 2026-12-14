@@ -5,6 +5,19 @@ import inputs_compat;
 import events_compat;
 import animation_compat;
 import entity_store_compat;
+import entity_identity as identity;
+import entity_nodes;
+import components;
+import prefab_components;
+import .vector;
+import entity_lifecycle_compat;
+import simulation_entities as storage;
+import ..benchmarks.intgine.crude_port.simulation as tick;
+import ..benchmarks.intgine.crude_port.simulation_workers as jobs;
+import ..benchmarks.intgine.crude_port.switchable_components as kinds;
+import ..benchmarks.intgine.crude_port.prefab_rows as prefabs;
+import ..benchmarks.intgine.crude_port.transform_store as poses;
+import ..benchmarks.intgine.crude_port.event_payload as payloads;
 import ..benchmarks.intgine.crude_port.event_store as event_impl;
 import ..benchmarks.intgine.crude_port.match_start as start_impl;
 import ..benchmarks.intgine.fixed_point.fixed_q32;
@@ -16,10 +29,17 @@ import ..library.entity_api;
 
 var MatchStart: type = start_impl.MatchStart;
 
-// Standalone-compatible state for Intgine.Core.Simulation<TWorld>. The
-// identity store remains available during the migration, while ecs_world is
-// the owning Tower ECS store used by new component schemas. Keeping both
-// handles in one value lets old worlds compile before their columns move.
+// Borrow the caller's ECS store. Keep the node index at a stable address
+// because the transform view points into it. Pose history is opt-in.
+struct IntgineSimulationRows {
+    nodes: SimulationNodes;
+    schema: ComponentKind(prefabs.PrefabRowLayout);
+    enable_schema: ComponentKind(kinds.EntityEnableLayout);
+    references: vector(usize);
+    transforms: poses.CrudeTransformStore;
+    history: IntgineEntityLifecycle;
+}
+
 enum IntgineSimulationFlags: u8 {
     None = 0,
     Initialized = 1,
@@ -36,6 +56,7 @@ fn IntgineSimulation(W: type): type {
         events: EventStore;
         entities: SimulationEntityStore;
         ecs_world: EntityStore*;
+        rows: IntgineSimulationRows*;
         fixed_delta_time: Fixed64;
         current_frame: i32;
         external_timeline_owner_id: i32;
@@ -75,8 +96,9 @@ fn intgine_simulation_has_started(W: type, value: IntgineSimulation(W)*): bool {
 // capacity is explicit here so a world can migrate to dynamic ECS storage
 // without hard-coding the historical one-megabyte limit into every instance.
 fn intgine_simulation_initialize(W: type, value: IntgineSimulation(W)*, capacity: usize): bool {
-    if value == null || intgine_simulation_is_initialized(value) || capacity == 0 ||
-        capacity > convert(usize, 2147483647) { return false; }
+    if value == null { return false; }
+    if intgine_simulation_is_initialized(value) { return true; }
+    if capacity == 0 || capacity > convert(usize, 2147483647) { return false; }
     intgine_entity_store_init(&value.entities, capacity);
     event_impl.crude_event_store_init(&value.events);
     value.fixed_delta_time = intgine_simulation_default_delta_time();
@@ -94,11 +116,11 @@ fn intgine_simulation_initialize_default(W: type, value: IntgineSimulation(W)*):
 // single-format and player-count checks as the managed source. A failed start
 // leaves the initialized state untouched and does not publish a partial start.
 fn intgine_simulation_start(W: type, value: IntgineSimulation(W)*, start: MatchStart): bool {
-    if value == null || !intgine_simulation_is_initialized(value) ||
-        intgine_simulation_has_started(value) { return false; }
+    if value == null || intgine_simulation_has_started(value) { return false; }
     if start.game_mode != GameMode.None && !game_mode_info_require_single(start.game_mode) { return false; }
     var players = match_mode_get_player_count(start.match_mode);
-    if players <= 0 || players > IntgineSimulationMaxPlayers { return false; }
+    if players <= 0 || players > IntgineSimulationMaxPlayers ||
+        !intgine_simulation_initialize_default(value) { return false; }
     value.start_data = start;
     value.flags |= IntgineSimulationFlagStarted;
     return true;
@@ -106,9 +128,179 @@ fn intgine_simulation_start(W: type, value: IntgineSimulation(W)*, start: MatchS
 
 fn intgine_simulation_attach_ecs(W: type, value: IntgineSimulation(W)*, store: EntityStore*): bool {
     if value == null || store == null || !intgine_simulation_is_initialized(value) { return false; }
-    if value.ecs_world != null && value.ecs_world != store { return false; }
+    if value.ecs_world != null { return value.ecs_world == store; }
+    var rows = alloc(IntgineSimulationRows, 1);
+    if rows == null { return false; }
+    *rows = {nodes: open_simulation_nodes(store), schema: register_component(prefabs.PrefabRowLayout, store),
+        enable_schema: register_component(kinds.EntityEnableLayout, store), ..default};
+    value.rows = rows;
     value.ecs_world = store;
     return true;
+}
+
+// Register the optional transform kind before binding the first owner.
+fn intgine_simulation_enable_transforms(W: type, value: IntgineSimulation(W)*): bool {
+    if value == null || value.rows == null { return false; }
+    var rows = value.rows;
+    if rows.history.capacity != 0 { return true; }
+    if rows.nodes.slots.length != 0 { return false; }
+    var capacity = value.entities.capacity;
+    var kind = kinds.register_limited_switchable(poses.CrudeTransform, value.ecs_world, null, capacity, capacity);
+    prefabs.include_prefab_switchable(rows.schema, kind, null);
+    kinds.include_entity_enable(rows.enable_schema, kind);
+    poses.crude_transform_store_init(&rows.transforms, capacity);
+    rows.transforms.rows = {nodes: &rows.nodes, kind: kind.row,
+        layout: kinds.entity_enable_layout(kind), maximum: capacity};
+    intgine_entity_lifecycle_init(&rows.history, capacity);
+    return true;
+}
+
+fn intgine_simulation_bind_entity(W: type, value: IntgineSimulation(W)*, id: SimulationEntityId): Entity* {
+    if value == null || value.rows == null || !intgine_entity_validate_id(&value.entities, id) { return null; }
+    var rows = value.rows;
+    var existing = simulation_node(&rows.nodes, id);
+    if existing != null { return existing; }
+    if rows.history.capacity != 0 {
+        intgine_entity_lifecycle_clear_reused(&rows.history, id);
+    }
+    return bind_simulation_node(&rows.nodes, &value.entities, id);
+}
+
+fn intgine_change_membership(rows: IntgineSimulationRows*, id: SimulationEntityId, enabled: bool): void {
+    if rows == null { return; }
+    var node = simulation_node(&rows.nodes, id);
+    if node != null { kinds.set_entity_enabled_components(node, rows.enable_schema, enabled); }
+}
+
+fn intgine_simulation_set_enabled(W: type, value: IntgineSimulation(W)*, id: SimulationEntityId, enabled: bool): bool {
+    if value == null || !intgine_entity_validate_id(&value.entities, id) { return false; }
+    storage.crude_entity_store_set_enabled_with(&value.entities, id, enabled, value.rows, intgine_change_membership);
+    return true;
+}
+
+// Copy offsets during registration. Clone callbacks borrow only the current
+// subtree map, so neither the caller's offsets nor map pointers escape.
+fn intgine_simulation_register_value(T: type, rows: IntgineSimulationRows*, kind: ComponentKind(T),
+    offsets: usize*, count: usize, finish: function(void, u8*, storage.SubtreeCloneMap, i32)): bool {
+    if rows == null || rows.schema.entity == null || kind.entity == null ||
+        kind.entity.store != rows.schema.entity.store || !kind.entity.registered ||
+        kind.entity.enabled_prefix || kind.entity.layout.lifecycle != 0 || kind.entity.layout.data_size != sizeof(T) ||
+        find_sim_component(kind.entity, rows.schema) != null || (count != 0 && offsets == null) ||
+        count > sizeof(T) / sizeof(i16) { return false; }
+    var first = rows.references.length;
+    for (var i: usize = 0; i < count; ++i) {
+        if offsets[i] > sizeof(T) - sizeof(i16) || offsets[i] % sizeof(i16) != 0 { return false; }
+        for (var previous: usize = 0; previous < i; ++previous) {
+            if offsets[i] == offsets[previous] { return false; }
+        }
+    }
+    if count > ~convert(usize, 0) - first || !vector_reserve(&rows.references, first + count) { return false; }
+    for (var i: usize = 0; i < count; ++i) { rows.references.data[first + i] = offsets[i]; }
+    if try_add_sim_component(kind.entity, rows.schema, {size: sizeof(T), first_reference: first,
+        reference_count: count, finish: finish, ..default}) == null { return false; }
+    rows.references.length = first + count;
+    return true;
+}
+
+struct IntginePrefab {
+    rows: IntgineSimulationRows*;
+    frame: i32;
+}
+
+fn intgine_bind_clone(prefab: IntginePrefab*, entities: SimulationEntityStore*, id: SimulationEntityId): void {
+    bind_simulation_node(&prefab.rows.nodes, entities, id);
+    intgine_entity_lifecycle_clear_reused(&prefab.rows.history, id);
+}
+
+// Resolve registered object references before the component's finish hook.
+// Only value components belong in this schema.
+fn intgine_copy_rows(prefab: IntginePrefab*, entities: SimulationEntityStore*, map: storage.SubtreeCloneMap): void {
+    var rows = prefab.rows;
+    for (var i: usize = 0; i < map.count; ++i) {
+        var src = convert(usize, map.sources[i]);
+        var dst = convert(usize, map.destination_by_source[src]);
+        var from = simulation_node(&rows.nodes, {index: src, generation: entities.generations[src]});
+        var to = simulation_node(&rows.nodes, {index: dst, generation: entities.generations[dst]});
+        if from == null || to == null { trap("unbound prefab identity", 1); }
+        prefabs.clone_registered_prefab_rows(rows.schema, from, to, entities.enabled[dst],
+            map, prefab.frame, rows.references.data, prefab, null);
+    }
+}
+
+fn intgine_copy_prefab(prefab: IntginePrefab*, entities: SimulationEntityStore*, map: storage.SubtreeCloneMap): void {
+    var steps: PrefabSchema(IntginePrefab, 1) = {steps: {intgine_copy_rows}};
+    clone_prefab_components(prefab, entities, map, &steps, intgine_bind_clone);
+    if prefab.rows.history.capacity == 0 { return; }
+    for (var i: usize = 0; i < map.count; ++i) {
+        var dst = convert(usize, map.destination_by_source[map.sources[i]]);
+        if !intgine_entity_lifecycle_mark_created(&prefab.rows.history, {index: dst, generation: entities.generations[dst]}) {
+            trap("cannot queue created prefab transform", 1);
+        }
+    }
+}
+
+fn intgine_simulation_clone(W: type, value: IntgineSimulation(W)*, source: SimulationEntityId,
+    creator: SimulationEntityId): SimulationEntityId {
+    if value == null || value.rows == null { trap("attach an ECS store before cloning", 1); }
+    var prefab: IntginePrefab = {rows: value.rows, frame: value.current_frame};
+    return storage.clone_prefab(&value.entities, source, creator, value.current_frame, &prefab, intgine_copy_prefab);
+}
+
+fn intgine_simulation_retirement(W: type, value: IntgineSimulation(W)*): IntgineRetirement {
+    var rows = value.rows;
+    var context: IntgineRetirement = {entities: &value.entities, frame: value.current_frame, ..default};
+    if rows != null { context.nodes = &rows.nodes; }
+    if rows != null && rows.history.capacity != 0 {
+        context.history = &rows.history;
+        context.poses = &rows.transforms;
+    }
+    return context;
+}
+
+fn intgine_simulation_destroy_immediate(W: type, value: IntgineSimulation(W)*, id: SimulationEntityId): bool {
+    if value == null || !intgine_entity_validate_id(&value.entities, id) { return false; }
+    var context = intgine_simulation_retirement(value);
+    storage.crude_entity_store_destroy_with(&value.entities, id, &context, intgine_retire_owner);
+    return true;
+}
+
+// The caller owns the frame number. All jobs launched by update must join
+// before its return. Capture creation while pending owners still resolve.
+fn intgine_simulation_update(W: type, value: IntgineSimulation(W)*,
+    update: function(void, W*, IntgineSimulation(W)*)): bool {
+    if update == null || !intgine_simulation_initialize_default(value) { return false; }
+    update(&value.world, value);
+    var context = intgine_simulation_retirement(value);
+    if context.history != null {
+        intgine_entity_lifecycle_capture_created(context.history, context.entities, context.poses, context.frame);
+    }
+    storage.crude_entity_store_flush_destroy_with(&value.entities, &context, intgine_retire_owner);
+    return true;
+}
+
+fn IntgineSimulationWorkItem(W: type): type { return jobs.SimulationBatchItem(W, IntgineSimulation(W)); }
+
+fn intgine_simulation_run_workers(W: type, value: IntgineSimulation(W)*, workers: jobs.SimulationWorkers(W)*,
+    items: IntgineSimulationWorkItem(W)*, count: usize): bool {
+    return jobs.run_simulation_batch(W, IntgineSimulation(W), workers, value, items, count);
+}
+
+fn intgine_simulation_add_event_to(W: type, T: type, value: IntgineSimulation(W)*,
+    kind: IntgineEvents, source: identity.EntityId, data: T, target: identity.EntityId, delivery: EventDeliveryMode): void {
+    tick.simulation_emit_payload(&value.events, &value.entities, value.current_frame, kind, source, target,
+        delivery, bits(u8*, &data), sizeof(T), payloads.supports_payload(T, kind));
+}
+
+fn intgine_simulation_add_event(W: type, T: type, value: IntgineSimulation(W)*,
+    kind: IntgineEvents, source: identity.EntityId, data: T): void {
+    intgine_simulation_add_event_to(value, kind, source, data, identity.entity_id(-1, -1), EventDeliveryMode.Predictive);
+}
+
+fn intgine_simulation_event_source(W: type, value: IntgineSimulation(W)*, index: i32): identity.EntityId {
+    if value == null || index < 0 || convert(usize, index) >= value.entities.capacity || index > 32767 {
+        trap("invalid event source index", 1);
+    }
+    return identity.entity_id(index, value.entities.generations[convert(usize, index)]);
 }
 
 fn intgine_simulation_set_frame(W: type, value: IntgineSimulation(W)*, frame: i32): bool {
@@ -126,6 +318,19 @@ fn intgine_simulation_set_external_timeline_owner(W: type, value: IntgineSimulat
 
 fn intgine_simulation_dispose(W: type, value: IntgineSimulation(W)*): void {
     if value == null { return; }
+    var rows = value.rows;
+    if rows != null {
+        close_simulation_nodes(&rows.nodes);
+        entity_release(rows.schema.entity);
+        entity_release(rows.enable_schema.entity);
+        vector_dispose(&rows.references);
+        if rows.history.capacity != 0 {
+            intgine_entity_lifecycle_dispose(&rows.history);
+            entity_release(rows.transforms.rows.kind.entity);
+            poses.crude_transform_store_dispose(&rows.transforms);
+        }
+        free(rows);
+    }
     event_impl.crude_event_store_dispose(&value.events);
     intgine_entity_store_dispose(&value.entities);
     *value = default;
