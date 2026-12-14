@@ -8,6 +8,7 @@ import physics.colliders;
 import gameplay.collision_layers;
 import physics.point_queries;
 import physics.sweep_world;
+import ...library.intgine.diagnostics;
 import ...library.intgine.physics.collision_world;
 import ...library.intgine.physics.sweep_broadphase;
 import ...library.intgine.physics.sweep_workers;
@@ -157,6 +158,7 @@ close_sweep_world(&parallel);
 // Run both persistent ECS worlds from the same inputs. Neither world's
 // contacts or transforms can be used as the other world's starting state.
 begin_separation(&baseline); begin_separation(&candidate);
+var diagnostics: CollisionCapture = {enabled: true, ..default};
 for (var frame: usize = 0; frame < 16; ++frame) {
     apply_frame_input(&baseline, frame);
     apply_frame_input(&candidate, frame);
@@ -180,6 +182,23 @@ for (var frame: usize = 0; frame < 16; ++frame) {
     }
     if !update_collision_world_with_order(i32, i32, &parallel, candidate.kinds, candidate.points, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms,
         &context, null, point_policy, null, &parallel_totals, ordering) { trap("parallel collision tick failed", 1); }
+    capture_collision_step(&diagnostics, &parallel_totals);
+    var last = &diagnostics.last;
+    // The extra ball and wall remain enabled. One tied obstacle alternates.
+    var original_count = convert(i64, size);
+    var expected_static = original_count + (frame % 2 == 0 ? 1 : 0);
+    if last.update_count != 1 || last.circle_count != original_count + 1 || last.circle_static_count != expected_static ||
+        last.rectangle_count != original_count || last.rectangle_static_count != original_count ||
+        last.circle_static_queries != convert(i64, serial_totals.swept.static_circles) ||
+        last.rectangle_static_queries != convert(i64, serial_totals.swept.static_rectangles) ||
+        last.circle_dynamic_iterations != convert(i64, serial_totals.pairs[0].pairs) ||
+        last.circle_static_hits != convert(i64, serial_totals.pairs[1].hits) ||
+        last.rectangle_dynamic_iterations != convert(i64, serial_totals.pairs[2].pairs) ||
+        last.rectangle_static_iterations != convert(i64, serial_totals.pairs[3].pairs) ||
+        last.swept_point_narrowphase != convert(i64, serial_totals.swept.narrow_tests) ||
+        last.swept_point_hits != 1 || diagnostics.accumulated.swept_point_hits != convert(i64, frame + 1) {
+        trap("worker totals did not reach the collision diagnostics", 1);
+    }
     var ball = crude_transform_store_world(&candidate.scene.sim.world.transforms, &candidate.scene.sim.entities, candidate.ball.id);
     var original = crude_transform_store_world(&baseline.scene.sim.world.transforms, &baseline.scene.sim.entities, baseline.ball.id);
     var actual = &candidate.ball_shape.hits.items[0];

@@ -18,6 +18,9 @@ import ....library.intgine.navigation_source_types;
 extern fn intgine_network_set_event_sink(owner: GameplayNetworkMatch*, sink: IntgineEventSink*): bool;
 extern fn intgine_network_set_log(owner: GameplayNetworkMatch*, sink: IntgineLogSink*): bool;
 extern fn intgine_network_set_profile(owner: GameplayNetworkMatch*, sink: IntgineProfileSink*): bool;
+extern fn intgine_network_capture_collisions(owner: GameplayNetworkMatch*, enabled: bool): bool;
+extern fn intgine_network_reset_collision_diagnostics(owner: GameplayNetworkMatch*): bool;
+extern fn intgine_network_collision_diagnostics(owner: GameplayNetworkMatch*, out: CollisionCapture*): bool;
 extern fn intgine_network_prepare(owner: GameplayNetworkMatch*, start: MatchStart*, capacity: usize, lanes: usize,
     records: GameplaySceneEntity*, count: usize, controller_slot: i32, context: void*,
     attach: function(bool, void*, Simulation(GameplayWorld)*)): bool;

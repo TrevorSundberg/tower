@@ -68,6 +68,32 @@ export fn intgine_world_set_profile(world: GameplayWorld*, sink: IntgineProfileS
     return world != null && install_intgine_profile(&world.profile, sink);
 }
 
+// Keep the two counter rows out of worlds which never request diagnostics.
+// Disabling retains both rows until reset or world teardown.
+export fn intgine_world_capture_collisions(world: GameplayWorld*, enabled: bool): bool {
+    if world == null || world.store == null { return false; }
+    if world.collisions == null {
+        if !enabled { return true; }
+        world.collisions = alloc(CollisionCapture, 1);
+        if world.collisions == null { return false; }
+        *world.collisions = default;
+    }
+    world.collisions.enabled = enabled;
+    return true;
+}
+export fn intgine_world_reset_collision_diagnostics(world: GameplayWorld*): bool {
+    if world == null || world.store == null { return false; }
+    if world.collisions != null { collision_diagnostics_reset(world.collisions); }
+    return true;
+}
+export fn intgine_world_collision_diagnostics(world: GameplayWorld*, out: CollisionCapture*): bool {
+    if out == null { return false; }
+    if world == null || world.store == null { *out = default; return false; }
+    if world.collisions == null { *out = default; }
+    else { *out = *world.collisions; }
+    return true;
+}
+
 export fn intgine_world_open(sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize): bool {
     var assets = intgine_immutable_open();
     if assets == null { return false; }

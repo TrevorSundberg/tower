@@ -25,9 +25,8 @@ struct IntgineProfileSink {
 }
 struct IntgineProfileScope { sink: IntgineProfileSink*; marker: IntgineProfileMarker; start: i64; }
 
-// Per-world collision counters mirror the standalone diagnostic value. Worker
-// jobs accumulate their own row and the coordinator combines rows after the
-// ordered contact pass, so no counter is shared during broadphase work.
+// Per-world collision counters mirror the standalone diagnostic value.
+// Only the owner of the ordered contact pass publishes completed totals.
 struct CollisionDiagnostics {
     update_count: i32;
     circle_count: i64;
@@ -53,6 +52,17 @@ struct CollisionDiagnostics {
     swept_point_iterations: i64;
     swept_point_narrowphase: i64;
     swept_point_hits: i64;
+}
+
+struct CollisionCapture {
+    enabled: bool;
+    last: CollisionDiagnostics;
+    accumulated: CollisionDiagnostics;
+}
+
+fn collision_diagnostics_reset(capture: CollisionCapture*): void {
+    capture.last = default;
+    capture.accumulated = default;
 }
 
 fn collision_diagnostics_add(total: CollisionDiagnostics*, row: CollisionDiagnostics): void {

@@ -89,8 +89,10 @@ export fn intgine_physics_collide(sim: Simulation(GameplayWorld)*): bool {
     var points = world.contacts.pickups.ghosts.points;
     world.sweeps.profile = &world.profile;
     var totals: CollisionStepTotals;
-    return update_collision_world_with_order(&world.sweeps, world.shapes, points, &sim.entities, &world.transforms, sim,
-        circle_gameplay_mask, prepare_gameplay_sweep, reject_friendly_sweep, &totals, sweep_worker_order(&world.sweep_workers));
+    if !update_collision_world_with_order(&world.sweeps, world.shapes, points, &sim.entities, &world.transforms, sim,
+        circle_gameplay_mask, prepare_gameplay_sweep, reject_friendly_sweep, &totals, sweep_worker_order(&world.sweep_workers)) { return false; }
+    if world.collisions != null { capture_collision_step(world.collisions, &totals); }
+    return true;
 }
 
 export fn intgine_physics_score_hill(sim: Simulation(GameplayWorld)*, source: CrudeEntityId*, session: MatchSession*): bool {
@@ -110,6 +112,7 @@ export fn intgine_physics_hill_occupants(sim: Simulation(GameplayWorld)*, out: T
 }
 export fn intgine_physics_close(world: GameplayWorld*): void {
     close_sweep_workers(&world.sweep_workers);
+    if world.collisions != null { free(world.collisions); world.collisions = null; }
     dispose_sweep_world(&world.sweeps);
     vector_dispose(&world.hill_points);
     release_switchable(&world.projectiles);

@@ -38,6 +38,20 @@ export fn intgine_network_set_profile(owner: GameplayNetworkMatch*, sink: Intgin
     return true;
 }
 
+// Like other bridge reads, diagnostics observe a completed tick. In particular
+// a change of capture mode applies to the next tick, never to one in flight.
+export fn intgine_network_capture_collisions(owner: GameplayNetworkMatch*, enabled: bool): bool {
+    return intgine_network_complete_tick(owner) && intgine_world_capture_collisions(&owner.simulation.world, enabled);
+}
+export fn intgine_network_reset_collision_diagnostics(owner: GameplayNetworkMatch*): bool {
+    return intgine_network_complete_tick(owner) && intgine_world_reset_collision_diagnostics(&owner.simulation.world);
+}
+export fn intgine_network_collision_diagnostics(owner: GameplayNetworkMatch*, out: CollisionCapture*): bool {
+    if out == null { return false; }
+    if !intgine_network_complete_tick(owner) { *out = default; return false; }
+    return intgine_world_collision_diagnostics(&owner.simulation.world, out);
+}
+
 // The next request ID is positive in a live clock, including across resets.
 fn network_clock(owner: GameplayNetworkMatch*): SyncClock* {
     if owner.clock.next_id == 0 { owner.clock = sync_clock_open(); }

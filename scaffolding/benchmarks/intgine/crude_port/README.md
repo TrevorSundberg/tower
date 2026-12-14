@@ -530,6 +530,18 @@ match and comparing corrected values with C# remain open.
 
 ## Standalone diagnostics
 
+Enable collision counters on a prepared match with
+`intgine_network_capture_collisions`. Read a `CollisionCapture` through
+`intgine_network_collision_diagnostics`. Its `last` and `accumulated`
+rows count completed collision passes. Static query counts reflect the
+groups that overlapped the broadphase bounds. Hit counts can exceed the
+number of contacts that fit in a receiver. Disabling capture preserves
+both rows. `intgine_network_reset_collision_diagnostics` clears both
+and retains the capture setting. All three operations join a scheduled
+tick first. Each world owns its counters from first enable until close.
+Direct world owners can use the corresponding `intgine_world_` calls
+between updates. Rebuild callers that embed `GameplayWorld`.
+
 A native host can install `IntgineLogSink` and `IntgineProfileSink` through `intgine_network_set_log` and `intgine_network_set_profile`. The network match joins any pending tick before replacing its callbacks. A log callback receives a level and borrows the UTF-8 message bytes for the duration of the call. The default console sink writes ordinary messages to stdout and warnings and errors to stderr.
 
 Profiling is optional. Supply begin and end callbacks and leave the clock fields zero to measure in monotonic nanoseconds on Linux. A host clock supplies both `now` and `ticks_per_second`. Profiling callbacks run on the thread that performs the work. Pass a null profile sink to detach it. A recovery worker inherits its borrowed world's profiler, can temporarily override it, and restores it when closed. Keep callback contexts alive until the owner joins the work using them.

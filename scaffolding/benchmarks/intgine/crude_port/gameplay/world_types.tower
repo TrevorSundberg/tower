@@ -67,6 +67,7 @@ struct GameplayWorld {
     sweeps: SweepWorld;
     sweep_workers: SweepOrderWorkers;
     hill_points: vector(PointQuery);
+    collisions: CollisionCapture*;
 }
 
 fn gameplay_lookup_clip(world: GameplayWorld*, key: i64, out: AnimationClipView*): bool {

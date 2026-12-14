@@ -224207,3 +224207,27 @@ libintgine.a and libm after renaming a duplicate debug draw local. Both
 runs matched the count and rolling CRC of direct and subscribed deliveries
 at authority frames -1, 1 and 2. These checks cover Tower delivery paths.
 The full reference workload and instrumented recorded match remain open.
+
+### Standalone collision counters after threaded ECS preparation
+
+At `5dee413fc366e7fd30d2958c08d57198a05d19e8` the reference exposes
+a capture switch, the last collision update, accumulated diagnostics
+and a reset that retains the switch. The Tower physics pass already
+computes the four shape counts, queried static groups, ordered pair
+counts, separations and swept point totals. The gameplay caller had
+discarded them. Copy the successful pass into the diagnostic row after
+the sort workers join and the contact walk finishes. Keep the two
+rows local to an opted-in world so matches can run independently.
+Disabling retains the last capture. Physics teardown frees it. Scheduled
+reads, resets and mode changes first complete the outstanding tick.
+
+The Linux x64 standalone project built both programs and all 24 archive
+members with clang-19 in 95.54 seconds. llvm-nm-19 confirmed the six
+world and network exports. Native deterministic and bootstrap builds
+of scheduled_scene linked against that archive and both completed the
+toggle, read and reset sequence. In the existing 16-frame worker fixture
+the first expectation counted a disabled obstacle on odd frames. Corrected
+the expectation to follow the input edits. The check-intgine target then
+ran all 126 fixtures with --run-built. The worker fixture covers four
+sorted ECS groups, a saturated receiver and one swept impact per frame.
+A full comparison against reference diagnostic rows is still pending.

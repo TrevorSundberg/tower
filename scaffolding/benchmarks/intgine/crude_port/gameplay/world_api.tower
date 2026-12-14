@@ -10,6 +10,9 @@ import ....library.intgine.simulation_entities;
 
 extern fn intgine_world_set_log(world: GameplayWorld*, sink: IntgineLogSink*): bool;
 extern fn intgine_world_set_profile(world: GameplayWorld*, sink: IntgineProfileSink*): bool;
+extern fn intgine_world_capture_collisions(world: GameplayWorld*, enabled: bool): bool;
+extern fn intgine_world_reset_collision_diagnostics(world: GameplayWorld*): bool;
+extern fn intgine_world_collision_diagnostics(world: GameplayWorld*, out: CollisionCapture*): bool;
 extern fn intgine_world_open(sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize): bool;
 extern fn intgine_world_open_with_assets(sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize, assets: ImmutableAssetStore*): bool;
 extern fn intgine_world_create(sim: Simulation(GameplayWorld)*, pose: CrudeTransform*, out: CrudeEntityHandle*): void;

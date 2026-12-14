@@ -28,6 +28,7 @@ import ...library.intgine.runtime_bridge_compat;
 import ...library.intgine.replay_recovery_compat;
 import ...library.intgine.runtime_compat;
 import ...library.intgine.clock_sync;
+import ...library.intgine.diagnostics;
 import ...host.work_linux;
 
 fn attach_stock(context: void*, sim: Simulation(GameplayWorld)*): bool {
@@ -132,6 +133,10 @@ fn scheduled_scene(): void {
     var current: i32;
     var wrong: u8 = 12;
     var state_row: IntgineEntityState;
+    var collisions: CollisionCapture;
+    if !intgine_network_collision_diagnostics(&session, &collisions) || collisions.enabled ||
+        !intgine_network_reset_collision_diagnostics(&session) || session.simulation.world.collisions != null ||
+        !intgine_network_capture_collisions(&session, true) { trap("cannot enable collision capture", 1); }
     // Disabled prefabs still have readable component data.
     if !intgine_network_schedule_tick(&session, &inputs) || capture.frames != 0 ||
         !intgine_bridge_entity_state(reader, 1, &state_row) || state_row.generation != player.generation ||
@@ -172,6 +177,21 @@ fn scheduled_scene(): void {
     if network_entity_data(&session, player, &health) || health.current != 0 {
         trap("stale identity returned data", 1);
     }
+    if !intgine_network_schedule_tick(&session, &inputs) ||
+        !intgine_network_collision_diagnostics(&session, &collisions) || capture.frames != 4 ||
+        !collisions.enabled || collisions.last.update_count != 1 || collisions.accumulated.update_count != 4 ||
+        !intgine_network_schedule_tick(&session, &inputs) || !intgine_network_capture_collisions(&session, false) ||
+        capture.frames != 5 || !intgine_network_tick(&session, &inputs) ||
+        !intgine_network_collision_diagnostics(&session, &collisions) || collisions.enabled ||
+        collisions.last.update_count != 1 || collisions.accumulated.update_count != 5 {
+        trap("diagnostics lost a scheduled frame or counted a disabled frame", 1);
+    }
+    if !intgine_network_capture_collisions(&session, true) || !intgine_network_schedule_tick(&session, &inputs) ||
+        !intgine_network_reset_collision_diagnostics(&session) || capture.frames != 7 ||
+        !intgine_network_collision_diagnostics(&session, &collisions) || !collisions.enabled ||
+        collisions.last.update_count != 0 || collisions.accumulated.update_count != 0 ||
+        !intgine_network_tick(&session, &inputs) || !intgine_network_collision_diagnostics(&session, &collisions) ||
+        collisions.accumulated.update_count != 1 { trap("collision reset changed capture mode", 1); }
 }
 
 fn attach_recovery(context: void*, sim: Simulation(GameplayWorld)*): bool {

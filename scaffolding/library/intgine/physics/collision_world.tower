@@ -23,6 +23,43 @@ struct CollisionStepTotals {
 }
 var RectangleDoor: i32 = 1;
 
+// Match the four gather_sweep_group calls in prepare_sweep_world_with_order.
+// A group's enabled size and the number of static shapes queried can differ.
+fn capture_collision_step(capture: CollisionCapture*, totals: CollisionStepTotals*): void {
+    if !capture.enabled { return; }
+    var circles = &totals.pairs[0];
+    var obstacles = &totals.pairs[1];
+    var rectangles = &totals.pairs[2];
+    var walls = &totals.pairs[3];
+    capture.last = {
+        update_count: 1,
+        circle_count: convert(i64, totals.shape_counts[0]),
+        circle_static_count: convert(i64, totals.shape_counts[1]),
+        rectangle_count: convert(i64, totals.shape_counts[2]),
+        rectangle_static_count: convert(i64, totals.shape_counts[3]),
+        circle_static_queries: convert(i64, totals.swept.static_circles),
+        rectangle_static_queries: convert(i64, totals.swept.static_rectangles),
+        circle_dynamic_iterations: convert(i64, circles.pairs),
+        circle_dynamic_narrowphase: convert(i64, circles.narrow_tests),
+        circle_dynamic_hits: convert(i64, circles.hits),
+        circle_static_iterations: convert(i64, obstacles.pairs),
+        circle_static_narrowphase: convert(i64, obstacles.narrow_tests),
+        circle_static_hits: convert(i64, obstacles.hits),
+        rectangle_dynamic_iterations: convert(i64, rectangles.pairs),
+        rectangle_dynamic_narrowphase: convert(i64, rectangles.narrow_tests),
+        rectangle_dynamic_hits: convert(i64, rectangles.hits),
+        rectangle_static_iterations: convert(i64, walls.pairs),
+        rectangle_static_narrowphase: convert(i64, walls.narrow_tests),
+        rectangle_static_hits: convert(i64, walls.hits),
+        rectangle_static_separations: convert(i64, totals.static_rectangle_separations),
+        swept_point_count: convert(i64, totals.swept.points),
+        swept_point_iterations: convert(i64, totals.swept.pairs),
+        swept_point_narrowphase: convert(i64, totals.swept.narrow_tests),
+        swept_point_hits: convert(i64, totals.swept.hits)
+    };
+    collision_diagnostics_add(&capture.accumulated, capture.last);
+}
+
 fn discrete_contact(group: SweepGroup*, right: i32, circle: FixedCircle, door: bool, hit: FixedContact*): bool {
     var center: FixedVec2 = {x: group.x[right], y: group.y[right]};
     if group.half_width == null {
