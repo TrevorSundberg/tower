@@ -16,13 +16,17 @@ parse AttributeArguments = $previous:AttributeArguments ',' $argument:AttributeA
 parse AttributeArgument = $name:Identifier | $string:String | $integer:AttributeInteger;
 parse GrammarDeclaration = $attributes:Attributes 'parse' $name:Identifier $op:GrammarAssignment $alternatives:GrammarAlternatives $replacement:GrammarReplacement ';';
 parse GrammarTemplate = '{' GrammarTemplateItems '}';
+parse GrammarTemplateBlock = '{' GrammarTemplateItems '}';
 parse GrammarTemplateItems = GrammarTemplateItems GrammarTemplateItem | ;
-parse GrammarTemplateItem = GrammarTemplate | [^'{' '}'] | GrammarCharacter;
+parse GrammarTemplateItem = GrammarTemplateBlock | [^'{' '}'] | GrammarCharacter;
 parse GrammarTokenDeclaration = $attributes:Attributes 'token' $name:Identifier '=' $pattern:GrammarPattern $mode:GrammarTokenMode $style:GrammarStyle ';';
 parse GrammarSkipDeclaration = $attributes:Attributes 'skip' $name:Identifier '=' $pattern:GrammarPattern $mode:GrammarTokenMode $style:GrammarStyle ';';
 parse GrammarTokenMode = | 'when' 'expected';
 parse GrammarAssignment = '=' | '|=';
-parse GrammarReplacement = | '=>' 'replace' $body:GrammarTemplate;
+[contextual][keyword] token GrammarCheckKeyword = /check/;
+parse GrammarCheck = | GrammarCheckKeyword $body:GrammarTemplate;
+parse GrammarReplacement = | '=>' 'replace' $body:GrammarTemplate $check:GrammarCheck
+                           | '=>' $kind:GrammarCheckKeyword $body:GrammarTemplate;
 parse GrammarAlternatives = $previous:GrammarAlternatives '|' $sequence:GrammarSequence
                            | $sequence:GrammarSequence;
 parse GrammarSequence = $previous:GrammarSequence $term:GrammarTerm | ;

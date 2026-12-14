@@ -1,6 +1,7 @@
 import tower;
 import semantic_context_types;
 import semantic_attributes;
+import semantic_check_builtins;
 import semantic_syntax_values;
 import semantic_integer_literal;
 import semantic_shader_call;
@@ -171,9 +172,13 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
     if !sem_shape(c, n, "base") || !sem_shape(c, n, "field") {
         return n;
     }
+    var step59 = sem_member(n, "base");
+    var step65 = sem_member(n, "field");
+    if !sem_is(n, "TowerNullAccess") && sem_checked_info_call(c, step59) {
+        return sem_checked_info(c, n, step59, step65);
+    }
     var value: FoundationNode* = sem_node_result(c, n, KField);
     if value == null { return default; }
-    var step59 = sem_member(n, "base");
     var step60 = depth + 1;
     var step61: void* = null;
     if sem_is(n, "TowerNullAccess") {
@@ -188,7 +193,6 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
     }
     var step64 = sem_get(value.left);
     var parent: FoundationType* = &step64.type;
-    var step65 = sem_member(n, "field");
     if sem_editor_capture(c, step65, 3, parent) {
         return n;
     }
@@ -897,6 +901,9 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
         if sem_ok(c) && sem_get(step14).type.pointers == 0 && sem_get(step14).type.scalar == SType {
             sem_fail(c, step14, "Type values have opaque identity and cannot be printed as numbers");
         }
+        if sem_ok(c) && sem_get(step14).type.pointers == 0 && sem_get(step14).type.scalar == SChecked {
+            sem_fail(c, step14, "Checked node values have opaque identity and cannot be printed as numbers");
+        }
     } else {
         if kind == KFree || kind == KCopy || kind == KFill {
             var step21 = sem_operand(c, args.data[0], null);
@@ -978,6 +985,10 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
                     }
                     if value.type.pointers == 0 && value.type.scalar == SType || source.pointers == 0 && source.scalar == SType {
                         sem_fail(c, n, "Type values cannot be converted or reinterpreted as numeric representations");
+                        return n;
+                    }
+                    if value.type.pointers == 0 && value.type.scalar == SChecked || source.pointers == 0 && source.scalar == SChecked {
+                        sem_fail(c, n, "Checked node values cannot be converted or reinterpreted as numeric representations");
                         return n;
                     }
                     if semantic_aggregate(source) || semantic_aggregate(&value.type) || value.type.pointers == 0 && value.type.scalar == SVoid {
@@ -1246,6 +1257,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
     if value == null { return default; }
     value.binding = sem_resolve_binding(c, c.functions, step3, name, sem_owner(c, step3), &value.script_call);
     if value.binding == null {
+        if sem_checked_call(c, n, name, args) { return n; }
         var step51 = sem_cat(c, "Unknown function '", name);
         if !sem_ok(c) { return default; }
         var step52 = sem_cat(c, step51, sem_cat(c, "'", sem_suggest_callable(c, step3, name)));

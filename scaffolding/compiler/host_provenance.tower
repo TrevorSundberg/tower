@@ -51,3 +51,15 @@ export fn syntax_expansion_origin(trace: SyntaxExpansion*, node: Entity*, source
 export fn syntax_expansion_origin_result(trace: SyntaxExpansion*, node: Entity*, source: Entity*, generated: bool): WorkBudgetError {
     return syntax_origin_mark_result(compiler_node_world(node), trace, node, source, generated);
 }
+
+export fn syntax_check_mark_definition(node: Entity*, check_body: Entity*, alternative: Entity*): WorkBudgetError {
+    return syntax_check_mark_definition_result(compiler_node_world(node), node, check_body, alternative);
+}
+
+export fn syntax_check_attach(node: Entity*, check_body: Entity*, alternative: Entity*, captures: void**, count: usize, site: usize, replaced: bool): WorkBudgetError {
+    return syntax_check_attach_result(compiler_node_world(node), node, check_body, alternative, captures, count, site, replaced);
+}
+
+export fn syntax_check_transfer(source: Entity*, destination: Entity*): WorkBudgetError {
+    return syntax_check_transfer_result(compiler_node_world(source), source, destination);
+}

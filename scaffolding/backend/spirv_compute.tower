@@ -3,7 +3,7 @@ import shader_interface;
 import .library.graphics.compute_bindings;
 import .library.graphics.word_grid;
 import .library.graphics.flat_location;
-import .library.graphics.compute_parameters;
+import .library.graphics.compute_parameters_types;
 import compiler.compiled_symbol;
 import compiler.foundation_tags;
 import compiler.foundation_types;

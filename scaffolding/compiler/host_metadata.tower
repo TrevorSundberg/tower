@@ -169,7 +169,9 @@ fn compiler_node_copy_metadata_owned_result(source: Entity*, destination: Entity
         target.length = span.length;
         target.rule = span.rule;
     }
-    return syntax_origin_copy_owned_result(world, source, destination, owner);
+    var error = syntax_origin_copy_owned_result(world, source, destination, owner);
+    if error != WorkBudgetError.None { return error; }
+    return syntax_check_copy_owned_result(world, source, destination, owner);
 }
 
 
@@ -196,5 +198,7 @@ export fn compiler_node_copy_metadata_staged_result(source: Entity*, destination
         target.length = span.length;
         target.rule = span.rule;
     }
-    return syntax_origin_copy_staged_result(world, source, destination, stage);
+    var error = syntax_origin_copy_staged_result(world, source, destination, stage);
+    if error != WorkBudgetError.None { return error; }
+    return syntax_check_copy_staged_result(world, source, destination, stage);
 }

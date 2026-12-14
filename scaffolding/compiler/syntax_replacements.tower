@@ -394,6 +394,25 @@ fn replacement_prepare_one(state: ReplacementPlanState*, index: usize, alternati
     }
 }
 
+fn replacement_prepare_check(state: ReplacementPlanState*, index: usize, alternative: usize): bool {
+    var rule = &state.plan.rules[index];
+    var source = rule.alternatives[alternative];
+    var sequence = replacement_node(state, source);
+    var body = replacement_node(state, sequence.check);
+    syntax_replacement_begin(state.plan.host, rule.name, source, body.start, body.end);
+    foreach(var entity in &sequence.items) {
+        var term = replacement_node(state, entity);
+        if term.capture.length != 0 {
+            syntax_replacement_capture(state.plan.host, node_text_get(&term.capture), entity);
+        }
+    }
+    state.plan.resource_error = syntax_replacement_resource_error(state.plan.host);
+    if state.plan.resource_error != WorkBudgetError.None { return false; }
+    syntax_replacement_commit(state.plan.host, alternative);
+    state.plan.resource_error = syntax_replacement_resource_error(state.plan.host);
+    return state.plan.resource_error == WorkBudgetError.None;
+}
+
 fn replacement_prepare_all(state: ReplacementPlanState*): bool {
     var any = false;
     var scan: usize = 0;
@@ -410,7 +429,7 @@ fn replacement_prepare_all(state: ReplacementPlanState*): bool {
                 break;
             }
             var sequence = replacement_node(state, rule.alternatives[alternative]);
-            any = sequence.replacement != null;
+            any = sequence.replacement != null || sequence.check != null;
             if any {
                 break;
             }
@@ -451,9 +470,13 @@ fn replacement_prepare_all(state: ReplacementPlanState*): bool {
                     break;
                 }
                 var sequence = replacement_node(state, rule.alternatives[alternative]);
-                var replacement = sequence.replacement != null;
-                if replacement {
+                if sequence.replacement != null {
                     ok = replacement_prepare_one(state, index, alternative);
+                    if !ok {
+                        return false;
+                    }
+                } else if sequence.check != null {
+                    ok = replacement_prepare_check(state, index, alternative);
                     if !ok {
                         return false;
                     }

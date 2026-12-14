@@ -1,0 +1,77 @@
+import tower;
+
+// Opaque compile-time handle to a checked Foundation node, available inside grammar check hooks.
+var checked_node: type = checked_node_type();
+
+// Checked Foundation node kinds (mirroring foundation_tags.tower).
+enum CheckedKind: u32 {
+    Program = 0,
+    Function = 1,
+    Parameter = 2,
+    Declare = 3,
+    Assign = 4,
+    Operand = 5,
+    Binary = 6,
+    Address = 7,
+    Load = 8,
+    Convert = 9,
+    Bits = 10,
+    Call = 11,
+    Block = 12,
+    If = 13,
+    Loop = 14,
+    Break = 15,
+    Continue = 16,
+    Print = 17,
+    Return = 18,
+    Type = 19,
+    FieldDeclaration = 20,
+    Field = 21,
+    Index = 22,
+    String = 23,
+    SizeOf = 24,
+    AlignOf = 25,
+    Allocate = 26,
+    Reallocate = 27,
+    Free = 28,
+    Copy = 29,
+    Fill = 30,
+    Label = 31,
+    Jump = 32,
+    Trap = 33,
+    FunctionReference = 34,
+    MetadataValue = 35,
+    TypeReference = 36,
+    TypeConstruct = 37,
+    SyntaxProperty = 38
+}
+
+// Checked Foundation binary operator tags.
+enum CheckedOp: u32 {
+    Add = 0,
+    Sub = 1,
+    Mul = 2,
+    Div = 3,
+    Rem = 4,
+    And = 5,
+    Or = 6,
+    Xor = 7,
+    Eq = 8,
+    Ne = 9,
+    Lt = 10,
+    Le = 11,
+    Gt = 12,
+    Ge = 13
+}
+
+fn checked_has_attribute(node: checked_node, attribute_type: type): bool {
+    if !checked_info(node).valid { return false; }
+    var count = checked_info(node).attribute_count;
+    for (var i: usize = 0; i < count; ++i) {
+        var attr = checked_attribute(node, i);
+        if checked_info(attr).valid && checked_info(attr).static_type == attribute_type {
+            return true;
+        }
+    }
+    return false;
+}

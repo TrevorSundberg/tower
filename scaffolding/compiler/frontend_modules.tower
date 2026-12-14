@@ -1616,6 +1616,27 @@ export fn frontend_module_record_grammar(module: FrontendModule*, root: void*, d
     module.body = true;
 }
 
+export fn frontend_module_update_check_grammars(module: FrontendModule*, revision: FrontendRevision*): void {
+    if module == null || revision == null { return; }
+    for (var i: usize = 0; i < module.roots.length && i < module.root_grammars.length; ++i) {
+        var root = module.roots.data[i];
+        var node = entity_child_at(root, 0);
+        if node != null {
+            var span = bits(ParserMatchData*, compiler_node_get(node, CompilerParserMatch));
+            if span != null && module_equal(module_text(&span.label), "Statement") && entity_child_count(node) == 1 {
+                node = entity_child_at(node, 0);
+            }
+        }
+        var check = node == null ? null : bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
+        if check != null && check.is_definition && module.root_grammars.data[i] != revision {
+            var prior = module.root_grammars.data[i];
+            frontend_revision_retain(revision);
+            module.root_grammars.data[i] = revision;
+            frontend_revision_release(prior);
+        }
+    }
+}
+
 export fn frontend_module_seed_only(module: FrontendModule*): bool {
     return module.dependencies.length == 0 && module.declarations.length == 0 && module.roots.length == 0;
 }

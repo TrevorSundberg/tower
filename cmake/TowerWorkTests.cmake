@@ -348,6 +348,7 @@ if(TARGET towerc)
     tower_companion_test(tower-generic-body-copy-types compiler/generic_body_types_test.tower ${workers})
     tower_companion_test(tower-semantic-layout-registry compiler/semantic_layout_test.tower ${workers} --test-suffix _spec.tower)
     tower_companion_test(tower-default-initialization compiler/semantic_expressions_test.tower ${workers})
+    tower_companion_test(tower-check-hooks tests/check_hooks_cases/check_hooks.tower ${workers})
     set(aggregate_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/semantic_aggregates_test.tower")
     add_test(NAME tower-named_initialization_test-${workers}
       COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"

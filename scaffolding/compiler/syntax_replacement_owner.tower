@@ -43,6 +43,8 @@ fn replacement_release(node: void*): void {
 
 fn replacement_dispose(value: SyntaxReplacement*): void {
     replacement_release(value.tree);
+    replacement_release(value.check_body);
+    replacement_release(value.alternative);
     foreach(var & capture in &value.captures) {
         replacement_release(capture.source);
         capture.name.dispose();
@@ -99,6 +101,13 @@ export fn syntax_replacement_begin(context: void*, name: u8*, sequence: void*, s
     value.sequence = sequence;
     if sequence is not null {
         entity_retain(sequence);
+        value.current.alternative = sequence;
+        entity_retain(sequence);
+        var seq_node = bits(SyntaxNode*, entity_component_data(entity_component_get(sequence, value.kind)));
+        if seq_node is not null && seq_node.check is not null {
+            value.current.check_body = seq_node.check;
+            entity_retain(seq_node.check);
+        }
     }
     value.current.start = start;
     value.current.end = end;
@@ -245,11 +254,19 @@ export fn syntax_replacement_commit(context: void*, alternative: usize): void {
         return;
     }
     replacement_release(current.tree);
-    current.tree = value.selected;
-    value.selected = null;
-    current.category.move(&value.category);
-    for(var i: usize = 0; i < current.captures.length; ++i) {
-        current.captures.data[i].uses = value.uses.data[i];
+    if value.selected is not null {
+        current.tree = value.selected;
+        value.selected = null;
+        current.category.move(&value.category);
+        for(var i: usize = 0; i < current.captures.length; ++i) {
+            current.captures.data[i].uses = value.uses.data[i];
+        }
+    } else {
+        current.tree = null;
+        value.failed = !node_text_set(&current.category, node_text_get(&current.rule));
+        if value.failed {
+            return;
+        }
     }
     for(var i = value.entries.length; i > index; --i) {
         copy(&value.entries.data[i], &value.entries.data[i -1], sizeof(SyntaxReplacement));
@@ -308,6 +325,8 @@ export fn syntax_replacement_freeze_result(value: SyntaxReplacementOwner*, error
         rule.end = entry.end;
         rule.count = entry.captures.length;
         rule.captures = rule.count == 0 ? null: &value.captures.data[offset];
+        rule.check_body = entry.check_body;
+        rule.alternative = entry.alternative;
         for(var j: usize = 0; j < rule.count; ++j) {
             var capture = &entry.captures.data[j];
             var view = &value.captures.data[offset++];

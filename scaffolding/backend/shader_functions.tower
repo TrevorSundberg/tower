@@ -15,7 +15,7 @@ extern fn host_json_unsigned(text: ByteBuffer*, value: u64): bool;
 enum ShaderValue: u32 { Invalid, Void, Word, Float, Bool, Pair, Triple, Quad, Size }
 struct ShaderType { value: ShaderValue; pointer: bool; }
 struct ShaderSignature { type_id: usize; function: FoundationNode*; }
-struct ShaderDefinition { function: FoundationNode*; id: usize; complete: bool; }
+struct ShaderDefinition { function: FoundationNode*; id: usize; }
 struct ShaderFunctions {
     wgsl: bool; next: usize; error: u8*; types: ByteBuffer; constants: ByteBuffer; functions: ByteBuffer;
     definitions: vector(ShaderDefinition); signatures: vector(ShaderSignature);
@@ -370,10 +370,10 @@ fn shader_signature(m: ShaderFunctions*, fn_node: FoundationNode*): usize {
 }
 fn shader_fn_definition(m: ShaderFunctions*, callee: FoundationNode*): usize {
     foreach (var &d in &m.definitions) {
-        if d.function == callee { if !d.complete { m.error = "recursive shader helper"; return 0; } return d.id; }
+        if d.function == callee { return d.id; }
     }
-    var id = m.next++; var index = m.definitions.length;
-    if !vector_push(&m.definitions,init(ShaderDefinition){function: callee,id: id,..default}) { return 0; }
+    var id = m.next++;
+    if !vector_push(&m.definitions,init(ShaderDefinition){function: callee,id: id}) { return 0; }
     var f: ShaderFunction = {module: m,..default};
     defer { bytes_dispose(&f.body); bytes_dispose(&f.variables); vector_dispose(&f.bindings); vector_dispose(&f.addressed); }
     var header: ByteBuffer = default; defer bytes_dispose(&header);
@@ -415,7 +415,6 @@ fn shader_fn_definition(m: ShaderFunctions*, callee: FoundationNode*): usize {
     var b = &m.functions;
     if !bytes_append(b,header.data,header.length) || !bytes_append(b,f.variables.data,f.variables.length)
         || !bytes_append(b,f.body.data,f.body.length) || !shader_text(b,m.wgsl ? "}\n" : "OpFunctionEnd\n") { return 0; }
-    m.definitions.data[index].complete = true;
     return id;
 }
 fn shader_fn_call(m: ShaderFunctions*, b: ByteBuffer*, call: FoundationNode*, args: vector(usize)*): usize {

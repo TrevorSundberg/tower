@@ -730,8 +730,12 @@ fn syntax_reader_rule(reader: SyntaxReader*, node: void*): bool {
     }
     syntax_reader_reverse(&rule.items);
     var body = syntax_reader_member(replacement, "body");
-    if body != null {
-        var span = syntax_reader_span(reader, body);
+    var handler_kind = syntax_reader_member(replacement, "kind");
+    var check_tail = syntax_reader_member(replacement, "check");
+    var replace_body = handler_kind != null ? null : body;
+    var check_body = handler_kind != null ? body : syntax_reader_member(check_tail, "body");
+    if replace_body != null {
+        var span = syntax_reader_span(reader, replace_body);
         failed = span == null;
         if failed {
             return false;
@@ -739,7 +743,7 @@ fn syntax_reader_rule(reader: SyntaxReader*, node: void*): bool {
         if span.length < 2 {
             return syntax_reader_fail(reader, "Replacement body must contain opening and closing delimiters");
         }
-        var value = syntax_reader_attach(reader, body, 6);
+        var value = syntax_reader_attach(reader, replace_body, 6);
         failed = value == null;
         if failed {
             return false;
@@ -752,11 +756,33 @@ fn syntax_reader_rule(reader: SyntaxReader*, node: void*): bool {
         if !ok {
             return syntax_reader_ok(reader, false);
         }
-        syntax_node_replacement(rule, body);
+        syntax_node_replacement(rule, replace_body);
         foreach(var & item in &rule.items) {
             var component = entity_component_get(*item, reader.syntax_kind);
             var alternative = bits(SyntaxNode*, entity_component_data(component));
-            syntax_node_replacement(alternative, body);
+            syntax_node_replacement(alternative, replace_body);
+        }
+    }
+    if check_body != null {
+        var span = syntax_reader_span(reader, check_body);
+        if span == null { return false; }
+        if span.length < 2 {
+            return syntax_reader_fail(reader, "Check body must contain opening and closing delimiters");
+        }
+        var value = syntax_reader_attach(reader, check_body, 6);
+        if value == null { return false; }
+        value.start = span.start + 1;
+        var length = span.length - 2;
+        value.end = value.start + length;
+        text = reader.source.text.data + value.start;
+        if !bytes_assign_text(&value.text, text, length) {
+            return syntax_reader_ok(reader, false);
+        }
+        syntax_node_check(rule, check_body);
+        foreach(var & item in &rule.items) {
+            var component = entity_component_get(*item, reader.syntax_kind);
+            var alternative = bits(SyntaxNode*, entity_component_data(component));
+            syntax_node_check(alternative, check_body);
         }
     }
     return true;

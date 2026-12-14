@@ -119,6 +119,12 @@ fn format_bedrock_and_foundation(compiler: u8*, library: u8*): void {
     assert(driver_text(&path, library) && driver_text(&path, "/foundation.tower") && host_text_terminate(&path), "foundation source path");
     assert(driver_format_command(compiler, path.data, "format grammar/foundation.tower", false) == 0, "format Foundation baseline");
     assert(driver_format_command(compiler, "format grammar/foundation.tower", null, true) == 0, "Foundation canonical check");
+    var check_grammar = "import tower;\nparse A = 'a' $x:Identifier => check { var y = checked_output(); };\nparse B = 'b' $x:Identifier => replace { $x } check { var y = checked_output(); };\n";
+    var check_canonical = "import tower;\nparse A = 'a' $x:Identifier\n    => check { var y = checked_output(); };\nparse B = 'b' $x:Identifier\n    => replace { $x }\n    check { var y = checked_output(); };\n";
+    assert(driver_write_file("format grammar/check_clause.tower", check_grammar, strlen(check_grammar)), "write check clause grammar fixture");
+    assert(driver_format_command(compiler, "format grammar/check_clause.tower", "format grammar/check_clause_out.tower", false) == 0, "format check clause grammar");
+    format_expect_bytes("format grammar/check_clause_out.tower", check_canonical, strlen(check_canonical));
+    assert(driver_format_command(compiler, "format grammar/check_clause_out.tower", null, true) == 0, "check clause grammar canonical check");
 }
 
 fn format_test_input(name: u8*): u8* {

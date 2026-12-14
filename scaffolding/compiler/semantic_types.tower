@@ -59,7 +59,8 @@ fn sem_type_binding_header(c: SemanticContext*, n: void*): void {
 fn sem_type_representation_name(name: u8*): bool {
     return name == "integer_type" || name == "float_type"
         || name == "boolean_type" || name == "empty_type" || name == "address_type"
-        || name == "syntax" || name == "pointer_type" || name == "array_type" || name == "type_type";
+        || name == "syntax" || name == "checked_node_type"
+        || name == "pointer_type" || name == "array_type" || name == "type_type";
 }
 
 fn sem_apply_binary_policy(c: SemanticContext*, type: FoundationType*, policy: void*, floating: bool): void {
@@ -80,7 +81,8 @@ fn sem_type_primitive(c: SemanticContext*, n: void*, name: u8*): FoundationType*
     var empty = name == "empty_type";
     var address = name == "address_type";
     var metatype = name == "type_type";
-    if !integer && !floating && !boolean && !empty && !address && !metatype { return null; }
+    var checked = name == "checked_node_type";
+    if !integer && !floating && !boolean && !empty && !address && !metatype && !checked { return null; }
     var arguments = sem_collect(c, sem_member(n, "args"), sem_is(n, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
     if !sem_ok(c) { return default; }
     var arity: usize = integer ? IntegerTypeConstructorArity : floating ? FloatTypeConstructorArity : 0;
@@ -90,7 +92,7 @@ fn sem_type_primitive(c: SemanticContext*, n: void*, name: u8*): FoundationType*
         sem_fail(c, n, "Wrong argument count for primitive type constructor");
         return sem_type_new(c, SI32, 0, null);
     }
-    var scalar = metatype ? SType : boolean ? SBool : empty ? SVoid : SUSize;
+    var scalar = checked ? SChecked : metatype ? SType : boolean ? SBool : empty ? SVoid : SUSize;
     if integer || floating {
         var width = sem_constant_value(c, arguments.data[0], null);
         if !sem_ok(c) { return sem_type_new(c, SI32, 0, null); }

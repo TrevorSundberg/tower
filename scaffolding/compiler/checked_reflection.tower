@@ -1,0 +1,116 @@
+import tower;
+import foundation_tags;
+
+// Checked-tree queries share KSyntaxProperty with op >= CheckedPropertyBase
+// and binding == null, keeping syntax reflection and backend opcodes unchanged.
+var CheckedPropertyBase: u32 = 256;
+
+enum CheckedProperty: u32 {
+    Output = 256,
+    Valid = 257,
+    Kind = 258,
+    Op = 259,
+    StaticType = 260,
+    ElementType = 261,
+    Name = 262,
+    Binding = 263,
+    Left = 264,
+    Right = 265,
+    Third = 266,
+    Value = 267,
+    Target = 268,
+    Body = 269,
+    Otherwise = 270,
+    ItemCount = 271,
+    ParameterCount = 272,
+    LocalCount = 273,
+    AttributeCount = 274,
+    Size = 275,
+    Alignment = 276,
+    Length = 277,
+    ByteOffset = 278,
+    Index = 279,
+    SourceStart = 280,
+    SourceEnd = 281,
+    Bits = 282,
+    Constant = 283,
+    Indirect = 284,
+    External = 285,
+    Exported = 286,
+    Global = 287,
+    Item = 288,
+    Parameter = 289,
+    Local = 290,
+    Attribute = 291,
+    ReportOffset = 292,
+    ReportNode = 293,
+    ReportSyntax = 294,
+    Invalid = 295
+}
+
+fn checked_name_equal(a: u8*, b: u8*): bool {
+    if a == null || b == null { return a == b; }
+    var i: usize = 0;
+    loop {
+        if a[i] != b[i] { return false; }
+        if a[i] == 0 { return true; }
+        i++;
+    }
+}
+
+fn checked_property_lookup(name: u8*): CheckedProperty {
+    if checked_name_equal(name, "valid") { return CheckedProperty.Valid; }
+    if checked_name_equal(name, "kind") { return CheckedProperty.Kind; }
+    if checked_name_equal(name, "op") { return CheckedProperty.Op; }
+    if checked_name_equal(name, "static_type") { return CheckedProperty.StaticType; }
+    if checked_name_equal(name, "element_type") { return CheckedProperty.ElementType; }
+    if checked_name_equal(name, "name") { return CheckedProperty.Name; }
+    if checked_name_equal(name, "binding") { return CheckedProperty.Binding; }
+    if checked_name_equal(name, "left") { return CheckedProperty.Left; }
+    if checked_name_equal(name, "right") { return CheckedProperty.Right; }
+    if checked_name_equal(name, "third") { return CheckedProperty.Third; }
+    if checked_name_equal(name, "value") { return CheckedProperty.Value; }
+    if checked_name_equal(name, "target") { return CheckedProperty.Target; }
+    if checked_name_equal(name, "body") { return CheckedProperty.Body; }
+    if checked_name_equal(name, "otherwise") { return CheckedProperty.Otherwise; }
+    if checked_name_equal(name, "item_count") { return CheckedProperty.ItemCount; }
+    if checked_name_equal(name, "parameter_count") { return CheckedProperty.ParameterCount; }
+    if checked_name_equal(name, "local_count") { return CheckedProperty.LocalCount; }
+    if checked_name_equal(name, "attribute_count") { return CheckedProperty.AttributeCount; }
+    if checked_name_equal(name, "size") { return CheckedProperty.Size; }
+    if checked_name_equal(name, "alignment") { return CheckedProperty.Alignment; }
+    if checked_name_equal(name, "length") { return CheckedProperty.Length; }
+    if checked_name_equal(name, "byte_offset") { return CheckedProperty.ByteOffset; }
+    if checked_name_equal(name, "index") { return CheckedProperty.Index; }
+    if checked_name_equal(name, "source_start") { return CheckedProperty.SourceStart; }
+    if checked_name_equal(name, "source_end") { return CheckedProperty.SourceEnd; }
+    if checked_name_equal(name, "bits") { return CheckedProperty.Bits; }
+    if checked_name_equal(name, "constant") { return CheckedProperty.Constant; }
+    if checked_name_equal(name, "indirect") { return CheckedProperty.Indirect; }
+    if checked_name_equal(name, "external") { return CheckedProperty.External; }
+    if checked_name_equal(name, "exported") { return CheckedProperty.Exported; }
+    if checked_name_equal(name, "global") { return CheckedProperty.Global; }
+    return CheckedProperty.Invalid;
+}
+
+fn checked_property_scalar(prop: CheckedProperty): u32 {
+    if prop == CheckedProperty.Valid || prop == CheckedProperty.Constant || prop == CheckedProperty.Indirect
+        || prop == CheckedProperty.External || prop == CheckedProperty.Exported || prop == CheckedProperty.Global {
+        return SBool;
+    }
+    if prop == CheckedProperty.Kind || prop == CheckedProperty.Op { return SU32; }
+    if prop == CheckedProperty.StaticType || prop == CheckedProperty.ElementType { return SType; }
+    if prop == CheckedProperty.Name { return SU8; }
+    if prop == CheckedProperty.Output || prop == CheckedProperty.Binding || prop == CheckedProperty.Left
+        || prop == CheckedProperty.Right || prop == CheckedProperty.Third || prop == CheckedProperty.Value
+        || prop == CheckedProperty.Target || prop == CheckedProperty.Body || prop == CheckedProperty.Otherwise
+        || prop == CheckedProperty.Item || prop == CheckedProperty.Parameter
+        || prop == CheckedProperty.Local || prop == CheckedProperty.Attribute {
+        return SChecked;
+    }
+    if prop == CheckedProperty.Bits { return SU64; }
+    if prop == CheckedProperty.ReportOffset || prop == CheckedProperty.ReportNode || prop == CheckedProperty.ReportSyntax {
+        return SVoid;
+    }
+    return SUSize;
+}

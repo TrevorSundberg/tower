@@ -6,16 +6,14 @@ extern fn bedrock_token_count(): usize;
 extern fn bedrock_token_name(index: usize): u8*;
 extern fn grammar_token_record(entry: GrammarEntry, index: usize): u8*;
 
-fn word_byte(b: u8): bool {
-    return (b >= *"A" && b <= *"Z") || (b >= *"a" && b <= *"z")
-        || (b >= *"0" && b <= *"9") || b == *"_";
-}
-
 fn check_public_names(source: u8*): void {
     var previous_word = false;
+    var underscore = *"_";
     for (var at = source; *at != 0; at++) {
-        assert(previous_word || !backend_prefix(at, "__"), "Bedrock contains a reserved prefix");
-        previous_word = word_byte(*at);
+        var byte = *at;
+        assert(previous_word || byte != underscore || at[1] != underscore, "Bedrock contains a reserved prefix");
+        previous_word = (byte >= *"A" && byte <= *"Z") || (byte >= *"a" && byte <= *"z")
+            || (byte >= *"0" && byte <= *"9") || byte == underscore;
     }
 }
 

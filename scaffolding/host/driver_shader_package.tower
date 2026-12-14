@@ -2,7 +2,7 @@ import tower;
 
 import driver_spirv;
 import .library.graphics.word_grid;
-import .library.graphics.compute_parameters;
+import .library.graphics.compute_parameters_types;
 import .library.graphics.shader_package;
 import driver_platform;
 import driver_paths;

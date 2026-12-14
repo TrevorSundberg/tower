@@ -69,6 +69,7 @@ struct SyntaxNode {
     attributes: vector(void*);
     // Replacement source keeps the Identifier declaration that read its names.
     template_identifier: void*;
+    check: void*;
 }
 
 // Provenance is metadata on shared entities, retained independently of sessions.
@@ -89,4 +90,19 @@ struct SyntaxOrigin {
     generated: bool;
     expansion: SyntaxExpansion*;
     splices: work_vector(SyntaxExpansion*);
+}
+
+struct SyntaxCheckEntry {
+    check_body: void*;
+    alternative: void*;
+    captures: work_vector(void*);
+    site: usize;
+    replaced: bool;
+}
+
+struct SyntaxCheckData {
+    is_definition: bool;
+    check_body: void*;
+    alternative: void*;
+    entries: work_vector(SyntaxCheckEntry);
 }

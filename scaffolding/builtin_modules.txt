@@ -9,6 +9,7 @@ library/byte_span.tower
 library/bytes.tower
 library/bytes_interface.tower
 library/bytes_types.tower
+library/checked.tower
 library/coff_import_object.tower
 library/compiler_work.tower
 library/compiler_work_types.tower
@@ -45,6 +46,7 @@ library/graphics/d3d12/raw_commands.tower
 library/graphics/draw_arguments.tower
 library/graphics/compute_bindings.tower
 library/graphics/compute_parameters.tower
+library/graphics/compute_parameters_types.tower
 library/graphics/indexed_compute.tower
 library/graphics/flat_location.tower
 library/graphics/fragment_color.tower
@@ -70,6 +72,7 @@ library/graphics/providers/webgpu_native.tower
 library/graphics/indexed_indirect.tower
 library/graphics/stage_artifact.tower
 library/graphics/direct_shader.tower
+library/graphics/shader_checks.tower
 library/graphics/shader_code.tower
 library/graphics/shader_package.tower
 library/graphics/vulkan/command_submission_types.tower

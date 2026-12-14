@@ -4,7 +4,7 @@ import wgsl;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
 import .library.graphics.word_grid;
-import .library.graphics.compute_parameters;
+import .library.graphics.compute_parameters_types;
 import .library.bytes_types;
 
 extern fn driver_emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile,

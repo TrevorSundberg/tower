@@ -1,0 +1,91 @@
+import tower;
+import library.checked;
+import library.graphics.indexed_compute;
+import library.graphics.compute_parameters;
+import alt_stage;
+
+// Verify replace + check with repeated, unused, and keyword-named captures.
+fn check_tagged_value(node: checked_node, label: syntax(Identifier), items: syntax(Identifier*)): void {
+    if !checked_info(node).valid {
+        report(label, "expected valid checked declaration");
+        return;
+    }
+    if checked_info(node).kind != convert(u32, CheckedKind.Declare) {
+        report(node, "expected checked declare node");
+        return;
+    }
+    if syntax_info(items).child_count == 0 {
+        report(label, "expected at least one tagged expression");
+    }
+}
+
+parse TaggedPair = 'tagged_pair' $label:Identifier '=' $first:TowerExpression ',' $else:TowerExpression ':' $extra:Identifier* ';'
+    => replace { var $label: i32 = ($first) + ($first) + ($else); }
+    check {
+        check_tagged_value(checked_output(), label, extra);
+    };
+parse Statement |= TaggedPair;
+
+// Verify check-only rule inspecting checked_info properties.
+fn check_non_empty_fn(node: checked_node): void {
+    if !checked_info(node).valid { return; }
+    if checked_info(node).kind != convert(u32, CheckedKind.Function) { return; }
+    if checked_info(node).parameter_count == 0 {
+        report(node, "checked_fn requires at least one parameter");
+    }
+}
+
+parse CheckedFn = 'checked_fn' $decl:CoreFunction
+    => replace { $decl }
+    check {
+        check_non_empty_fn(checked_output());
+    };
+parse Statement |= CheckedFn;
+
+// Unused recursive CPU helper must still be allowed alongside shader entries.
+fn cpu_factorial(n: i32): i32 {
+    if n <= 1 { return 1; }
+    return n * cpu_factorial(n - 1);
+}
+
+fn shader_add_one(x: u32): u32 {
+    return x + 1;
+}
+
+fn shader_double_inc(x: u32): u32 {
+    return shader_add_one(x) + shader_add_one(x);
+}
+
+struct Frame { width: u32; }
+
+fn frame_layout(): ComputeParameters {
+    return {push_bytes: convert(u32, sizeof(Frame)), uniform_group: 0, uniform_binding: 0,
+        storage_group: 0, storage_binding: 1, storage_offset: 0};
+}
+
+[frame_layout()]
+fn valid_compute_shader(frame: Frame*, output: u32*, at: IndexedInvocation*): void {
+    output[at.workgroup_z] = shader_double_inc(frame.width);
+}
+
+[init(WordStoragePair){first_group: 0, first_binding: 1, second_group: 1, second_binding: 2}]
+fn valid_pair_shader(input: u32*, output: u32*): void {
+    output[0] = shader_double_inc(input[0]);
+}
+
+// Second module with completely different spelling passes non-recursive helpers.
+kernel_entry fn alt_valid_stage(x: u32): u32 {
+    return shader_double_inc(x);
+}
+
+checked_fn fn doubled_param(x: i32): i32 {
+    return x * 2;
+}
+
+fn run_check_hooks_smoke(): i32 {
+    tagged_pair total = 5, 7 : alpha beta;
+    var f = cpu_factorial(5);
+    var a = convert(i32, alt_valid_stage(3));
+    var d = doubled_param(4);
+    return total + f + a + d;
+}

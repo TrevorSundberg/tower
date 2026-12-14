@@ -3,6 +3,7 @@ import .library.work_budget_types;
 import semantic_declaration_types;
 import semantic_context_types;
 import semantic_attributes;
+import semantic_check_builtins;
 import semantic_evaluation_types;
 import compiler_kernel;
 import semantic_context;
@@ -407,6 +408,7 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
             var name = sem_member(node, "name");
             var text = sem_identifier(c, name);
             if !sem_ok(c) { return default; }
+            if sem_checked_builtin_name(text) { return false; }
             var builtin = semantic_builtin_kind(text);
             if builtin == 0 && !sem_type_representation_name(text) {
                 // A type annotation can demand this body while its ordinary

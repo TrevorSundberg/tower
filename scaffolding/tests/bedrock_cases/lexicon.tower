@@ -5,7 +5,8 @@ import library.vector;
 
 fn edit_once(source: u8*, original: u8*, replacement: u8*): u8* {
     var offset: usize = 0;
-    while !backend_prefix(source + offset, original) {
+    var first = original[0];
+    while source[offset] != first || !backend_prefix(source + offset, original) {
         assert(source[offset] != 0, original);
         offset++;
     }

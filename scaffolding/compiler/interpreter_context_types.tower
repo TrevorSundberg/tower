@@ -121,6 +121,16 @@ struct IMContext {
     staged: work_vector(IMStagedCopy);
     staged_index: work_vector(IMEntry);
     literal_states: work_vector(u8);
+    // Checked-tree inspection and diagnostic reporting for grammar check hooks.
+    checked_active: bool;
+    checked_root: u64;
+    checked_site: usize;
+    checked_capture_kind: void*;
+    checked_nodes: work_vector(void*);
+    checked_index: work_vector(IMEntry);
+    check_reported: bool;
+    check_report_offset: usize;
+    check_report_text: work_vector(u8);
 }
 
 // Shared query metadata; the evaluator reads readiness, while only the

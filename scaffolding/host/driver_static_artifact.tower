@@ -22,7 +22,7 @@ import .library.vector;
 import .library.bytes_interface;
 import .library.graphics.shader_package;
 import .library.graphics.shader_code;
-import .library.graphics.compute_parameters;
+import .library.graphics.compute_parameters_types;
 import .library.graphics.graphics_shader_input;
 import .library.graphics.word_grid;
 import .library.target_artifact;

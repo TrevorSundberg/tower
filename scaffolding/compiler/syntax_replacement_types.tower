@@ -15,5 +15,7 @@ struct SyntaxReplacement {
     end: usize;
     error_offset: usize;
     tree: void*;
+    check_body: void*;
+    alternative: void*;
     captures: vector(SyntaxReplacementCapture);
 }

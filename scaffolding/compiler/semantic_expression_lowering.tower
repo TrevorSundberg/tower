@@ -952,6 +952,7 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
         call ||= statement.kind == KFree;
         call ||= statement.kind == KCopy;
         call ||= statement.kind == KFill;
+        call ||= statement.kind == KSyntaxProperty;
         if call {
             sem_lift_value(c, block, n);
             if !sem_ok(c) { return; }

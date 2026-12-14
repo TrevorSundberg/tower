@@ -271,3 +271,241 @@ export fn syntax_origin_mark_result(world: CompilerWorld*, trace: SyntaxExpansio
     origin.template_end = span.start + span.length;
     return WorkBudgetError.None;
 }
+
+export fn syntax_check_dispose(data: SyntaxCheckData*): void {
+    if data.check_body != null { entity_release(bits(Entity*, data.check_body)); data.check_body = null; }
+    if data.alternative != null { entity_release(bits(Entity*, data.alternative)); data.alternative = null; }
+    foreach (var &entry in &data.entries) {
+        if entry.check_body != null { entity_release(bits(Entity*, entry.check_body)); }
+        if entry.alternative != null { entity_release(bits(Entity*, entry.alternative)); }
+        foreach (var cap in &entry.captures) {
+            if cap != null { entity_release(bits(Entity*, cap)); }
+        }
+        entry.captures.dispose();
+    }
+    data.entries.dispose();
+}
+
+export fn syntax_check_get(world: CompilerWorld*, node: Entity*): SyntaxCheckData* {
+    return bits(SyntaxCheckData*, compiler_world_get(world, node, CompilerSyntaxCheck));
+}
+
+export fn syntax_check_mark_definition_result(world: CompilerWorld*, node: Entity*, check_body: Entity*, alternative: Entity*): WorkBudgetError {
+    if world == null || node == null || check_body == null || alternative == null
+        || node.store != world.store || check_body.store != world.store || alternative.store != world.store {
+        return WorkBudgetError.Invalid;
+    }
+    if node.stage != null || world.store.views != 0 { return WorkBudgetError.Busy; }
+    var error = WorkBudgetError.None;
+    var data = bits(SyntaxCheckData*, compiler_world_component_result(world, node, CompilerSyntaxCheck, &error));
+    if data == null { return error; }
+    entity_retain(check_body);
+    entity_retain(alternative);
+    if data.check_body != null { entity_release(bits(Entity*, data.check_body)); }
+    if data.alternative != null { entity_release(bits(Entity*, data.alternative)); }
+    data.is_definition = true;
+    data.check_body = bits(void*, check_body);
+    data.alternative = bits(void*, alternative);
+    return WorkBudgetError.None;
+}
+
+export fn syntax_check_attach_result(world: CompilerWorld*, node: Entity*, check_body: Entity*, alternative: Entity*,
+    captures: void**, count: usize, site: usize, replaced: bool): WorkBudgetError {
+    if world == null || node == null || check_body == null || alternative == null
+        || node.store != world.store || check_body.store != world.store || alternative.store != world.store {
+        return WorkBudgetError.Invalid;
+    }
+    if node.stage != null || world.store.views != 0 { return WorkBudgetError.Busy; }
+    var error = WorkBudgetError.None;
+    var data = bits(SyntaxCheckData*, compiler_world_component_result(world, node, CompilerSyntaxCheck, &error));
+    if data == null { return error; }
+    var copied: work_vector(void*) = default;
+    if count != 0 {
+        error = copied.reserve_result(world.work_budget, count);
+        if error != WorkBudgetError.None { return error; }
+        for (var i = 0 .. count) {
+            var cap = captures[i];
+            if cap != null { entity_retain(bits(Entity*, cap)); }
+            copied.data[i] = cap;
+        }
+        copied.length = count;
+    }
+    error = data.entries.reserve_result(world.work_budget, data.entries.length + 1);
+    if error != WorkBudgetError.None {
+        foreach (var cap in &copied) { if cap != null { entity_release(bits(Entity*, cap)); } }
+        copied.dispose();
+        return error;
+    }
+    entity_retain(check_body);
+    entity_retain(alternative);
+    var slot = &data.entries.data[data.entries.length];
+    *slot = default;
+    slot.check_body = bits(void*, check_body);
+    slot.alternative = bits(void*, alternative);
+    slot.captures.move(&copied);
+    slot.site = site;
+    slot.replaced = replaced;
+    data.entries.length++;
+    return WorkBudgetError.None;
+}
+
+export fn syntax_check_transfer_result(world: CompilerWorld*, source: Entity*, destination: Entity*): WorkBudgetError {
+    if source == null || destination == null || source == destination { return WorkBudgetError.None; }
+    if world == null || source.store != world.store || destination.store != world.store { return WorkBudgetError.Invalid; }
+    if source.stage != null || destination.stage != null || world.store.views != 0 { return WorkBudgetError.Busy; }
+    var prior = syntax_check_get(world, source);
+    if prior == null || prior.entries.length == 0 { return WorkBudgetError.None; }
+    foreach (var &entry in &prior.entries) {
+        var error = syntax_check_attach_result(world, destination, bits(Entity*, entry.check_body),
+            bits(Entity*, entry.alternative), entry.captures.data, entry.captures.length, entry.site, entry.replaced);
+        if error != WorkBudgetError.None { return error; }
+    }
+    return WorkBudgetError.None;
+}
+
+fn syntax_check_cancel_borrowed(context: void*): void {
+    var data = bits(SyntaxCheckData*, context);
+    data.check_body = null;
+    data.alternative = null;
+    foreach (var &entry in &data.entries) {
+        entry.check_body = null;
+        entry.alternative = null;
+        foreach (var &cap in &entry.captures) { *cap = null; }
+    }
+}
+
+fn syntax_check_copy_owned_result(world: CompilerWorld*, source: Entity*, destination: Entity*, owner: EntityStage*): WorkBudgetError {
+    if source == null || destination == null || source.store != destination.store { return WorkBudgetError.Invalid; }
+    if world == null { return compiler_node_world(source) == null ? WorkBudgetError.None : WorkBudgetError.Invalid; }
+    if source.store != world.store { return WorkBudgetError.Invalid; }
+    if source == destination { return WorkBudgetError.None; }
+    if owner != null && (owner.anchor == null || owner.anchor.store != source.store) { return WorkBudgetError.Invalid; }
+    if !syntax_origin_source_readable(source, owner)
+        || destination.stage != null || world.store.views != 0 { return WorkBudgetError.Busy; }
+    var prior = syntax_check_get(world, source);
+    if prior == null { return WorkBudgetError.None; }
+    var error = WorkBudgetError.None;
+    var target = bits(SyntaxCheckData*, compiler_world_component_result(world, destination, CompilerSyntaxCheck, &error));
+    if target == null { return error; }
+    var pending: work_vector(SyntaxCheckEntry) = default;
+    if prior.entries.length != 0 {
+        error = pending.reserve_result(world.work_budget, prior.entries.length);
+        if error != WorkBudgetError.None { return error; }
+        for (var i = 0 .. prior.entries.length) {
+            var src = &prior.entries.data[i];
+            var dst = &pending.data[i];
+            *dst = default;
+            if src.captures.length != 0 {
+                error = dst.captures.reserve_result(world.work_budget, src.captures.length);
+                if error != WorkBudgetError.None {
+                    for (var j = 0 .. i) {
+                        var old = &pending.data[j];
+                        if old.check_body != null { entity_release(bits(Entity*, old.check_body)); }
+                        if old.alternative != null { entity_release(bits(Entity*, old.alternative)); }
+                        foreach (var cap in &old.captures) { if cap != null { entity_release(bits(Entity*, cap)); } }
+                        old.captures.dispose();
+                    }
+                    pending.dispose();
+                    return error;
+                }
+                for (var k = 0 .. src.captures.length) {
+                    var cap = src.captures.data[k];
+                    if cap != null { entity_retain(bits(Entity*, cap)); }
+                    dst.captures.data[k] = cap;
+                }
+                dst.captures.length = src.captures.length;
+            }
+            if src.check_body != null { entity_retain(bits(Entity*, src.check_body)); }
+            if src.alternative != null { entity_retain(bits(Entity*, src.alternative)); }
+            dst.check_body = src.check_body;
+            dst.alternative = src.alternative;
+            dst.site = src.site;
+            dst.replaced = src.replaced;
+            pending.length = i + 1;
+        }
+    }
+    if prior.check_body != null { entity_retain(bits(Entity*, prior.check_body)); }
+    if prior.alternative != null { entity_retain(bits(Entity*, prior.alternative)); }
+    syntax_check_dispose(target);
+    target.is_definition = prior.is_definition;
+    target.check_body = prior.check_body;
+    target.alternative = prior.alternative;
+    target.entries.move(&pending);
+    return WorkBudgetError.None;
+}
+
+fn syntax_check_copy_staged_result(world: CompilerWorld*, source: Entity*, destination: Entity*, stage: EntityStage*): WorkBudgetError {
+    if world == null || source == null || destination == null || stage == null || stage.anchor == null
+        || source.store != world.store || stage.anchor.store != world.store
+        || destination.store != world.store || destination.stage != bits(void*, stage)
+        || destination.id != 0 { return WorkBudgetError.Invalid; }
+    if syntax_check_get(world, destination) != null { return WorkBudgetError.Invalid; }
+    var prior = syntax_check_get(world, source);
+    if prior == null { return WorkBudgetError.None; }
+    var ref_count: usize = (prior.check_body != null ? 1 : 0) + (prior.alternative != null ? 1 : 0);
+    foreach (var &entry in &prior.entries) {
+        if entry.check_body != null { ref_count++; }
+        if entry.alternative != null { ref_count++; }
+        foreach (var cap in &entry.captures) { if cap != null { ref_count++; } }
+    }
+    var pending: work_vector(SyntaxCheckEntry) = default;
+    var references: work_vector(Entity*) = default;
+    defer references.dispose();
+    var error = WorkBudgetError.None;
+    if ref_count != 0 {
+        error = references.reserve_result(world.work_budget, ref_count);
+        if error != WorkBudgetError.None { return error; }
+    }
+    if prior.entries.length != 0 {
+        error = pending.reserve_result(world.work_budget, prior.entries.length);
+        if error != WorkBudgetError.None { return error; }
+        for (var i = 0 .. prior.entries.length) {
+            var src = &prior.entries.data[i];
+            var dst = &pending.data[i];
+            *dst = default;
+            if src.captures.length != 0 {
+                error = dst.captures.reserve_result(world.work_budget, src.captures.length);
+                if error != WorkBudgetError.None {
+                    for (var j = 0 .. i) { pending.data[j].captures.dispose(); }
+                    pending.dispose();
+                    return error;
+                }
+                for (var k = 0 .. src.captures.length) {
+                    var cap = src.captures.data[k];
+                    dst.captures.data[k] = cap;
+                    if cap != null { references.data[references.length++] = bits(Entity*, cap); }
+                }
+                dst.captures.length = src.captures.length;
+            }
+            dst.check_body = src.check_body;
+            dst.alternative = src.alternative;
+            dst.site = src.site;
+            dst.replaced = src.replaced;
+            if src.check_body != null { references.data[references.length++] = bits(Entity*, src.check_body); }
+            if src.alternative != null { references.data[references.length++] = bits(Entity*, src.alternative); }
+            pending.length = i + 1;
+        }
+    }
+    if prior.check_body != null { references.data[references.length++] = bits(Entity*, prior.check_body); }
+    if prior.alternative != null { references.data[references.length++] = bits(Entity*, prior.alternative); }
+    var target = bits(SyntaxCheckData*, compiler_world_component_result(world, destination, CompilerSyntaxCheck, &error));
+    if target == null {
+        foreach (var &entry in &pending) { entry.captures.dispose(); }
+        pending.dispose();
+        return error;
+    }
+    if references.length != 0 {
+        error = entity_stage_references_cancellable_result(stage, references.data, references.length,
+            syntax_check_cancel_borrowed, bits(void*, target));
+        if error != WorkBudgetError.None {
+            foreach (var &entry in &pending) { entry.captures.dispose(); }
+            pending.dispose();
+            return error;
+        }
+    }
+    target.is_definition = prior.is_definition;
+    target.check_body = prior.check_body;
+    target.alternative = prior.alternative;
+    target.entries.move(&pending);
+    return WorkBudgetError.None;
+}

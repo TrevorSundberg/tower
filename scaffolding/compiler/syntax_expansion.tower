@@ -41,6 +41,8 @@ extern fn syntax_expansion_copy_origin(source: void*, destination: void*): bool;
 extern fn syntax_expansion_copy_origin_result(source: void*, destination: void*): WorkBudgetError;
 extern fn syntax_expansion_trace_result(rule: u8*, start: usize, end: usize, invocation: void*, error: WorkBudgetError*): void*;
 extern fn syntax_expansion_origin_result(trace: void*, node: void*, template: void*, generated: bool): WorkBudgetError;
+extern fn syntax_check_attach(node: void*, check_body: void*, alternative: void*, captures: void**, count: usize, site: usize, replaced: bool): WorkBudgetError;
+extern fn syntax_check_transfer(source: void*, destination: void*): WorkBudgetError;
 
 fn expansion_match(state: ExpansionState*, node: void*): ParserMatchData* {
     return lr_tree_match(node, state.input.match_kind);
@@ -225,6 +227,9 @@ export fn expansion_copy_node(state: ExpansionState*, source: void*, copied: boo
             data.length = from.length;
             ok = node_match_set_label(data, node_text_get(&from.label));
             ok &&= expansion_resource(state, syntax_expansion_copy_origin_result(source, node));
+            if copied {
+                ok &&= expansion_resource(state, syntax_check_transfer(source, node));
+            }
         }
         if ok {
             if copied {
@@ -377,7 +382,7 @@ fn expansion_instantiate(state: ExpansionState*, rule: SyntaxExpansionRule*, inv
             return null;
         }
         state.captures.data[index].node = node;
-        state.captures.data[index].remaining = rule.captures[index].uses;
+        state.captures.data[index].remaining = rule.captures[index].uses + (rule.check_body != null ? 1 : 0);
     }
     var error = WorkBudgetError.None;
     var trace = syntax_expansion_trace_result(rule.rule, rule.start, rule.end, invocation, &error);
@@ -496,7 +501,7 @@ fn expansion_run(state: ExpansionState*): bool {
         var rule: SyntaxExpansionRule*;
         loop {
             rule = expansion_rule(state, candidate);
-            var found = rule != null;
+            var found = rule != null && rule.tree != null;
             if found {
                 found = expansion_same(rule.category, category);
                 if found {
@@ -518,8 +523,12 @@ fn expansion_run(state: ExpansionState*): bool {
         }
         if rule == null {
             var deferred = expansion_rule(state, frame.node);
-            var found = deferred != null;
-            if found {
+            if deferred != null && deferred.tree == null && deferred.check_body != null {
+                ok = expansion_resource(state, syntax_check_attach(frame.node, deferred.check_body, deferred.alternative, null, 0, root.start, false));
+                if !ok {
+                    return expansion_memory(state);
+                }
+            } else if deferred != null && deferred.tree != null {
                 var destination = false;
                 var index = top;
                 loop {
@@ -559,11 +568,58 @@ fn expansion_run(state: ExpansionState*): bool {
         if limit {
             return expansion_error(state, "Replacement step limit exceeded (4096)");
         }
+        state.check_captures.length = 0;
+        if rule.check_body != null && rule.count != 0 {
+            if !state.check_captures.reserve(rule.count) {
+                return expansion_memory(state);
+            }
+            for (var i: usize = 0; i < rule.count; ++i) {
+                var member = entity_member_index(candidate, rule.captures[i].name);
+                var cap = entity_child_at(candidate, member);
+                if cap == null {
+                    expansion_error(state, "Missing replacement capture: $");
+                    expansion_append(state, rule.captures[i].name);
+                    return false;
+                }
+                state.check_captures.data[i] = cap;
+            }
+            state.check_captures.length = rule.count;
+        }
         var expanded = expansion_instantiate(state, rule, frame.node, candidate);
         if expanded == null {
             expansion_append(state, " while replacing ");
             expansion_append(state, rule.rule);
             return false;
+        }
+        var transfer = frame.node;
+        loop {
+            ok = expansion_resource(state, syntax_check_transfer(transfer, expanded));
+            if !ok {
+                entity_release(expanded);
+                return expansion_memory(state);
+            }
+            if transfer == frame.node {
+                var outer_check = expansion_rule(state, transfer);
+                if outer_check != null && outer_check.tree == null && outer_check.check_body != null {
+                    ok = expansion_resource(state, syntax_check_attach(expanded, outer_check.check_body, outer_check.alternative, null, 0, root.start, false));
+                    if !ok {
+                        entity_release(expanded);
+                        return expansion_memory(state);
+                    }
+                }
+            }
+            if transfer == candidate {
+                break;
+            }
+            transfer = entity_child_at(transfer, 0);
+        }
+        if rule.check_body != null {
+            ok = expansion_resource(state, syntax_check_attach(expanded, rule.check_body, rule.alternative,
+                state.check_captures.data, state.check_captures.length, root.start, true));
+            if !ok {
+                entity_release(expanded);
+                return expansion_memory(state);
+            }
         }
         if top == 0 {
             entity_release(state.result.root);
@@ -592,6 +648,7 @@ export fn syntax_expand(input: SyntaxExpansionInput*, result: SyntaxExpansionRes
     state.work.dispose();
     state.clones.dispose();
     state.captures.dispose();
+    state.check_captures.dispose();
     state.items.dispose();
     foreach(var & trace in &state.traces) {
         syntax_trace_release(*trace);

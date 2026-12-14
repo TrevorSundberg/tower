@@ -12,6 +12,7 @@ enum FoundationBuiltinIndex: u32 {
 
 export fn semantic_scalar_name(scalar: u32): u8* {
     if scalar == SType { return "type"; }
+    if scalar == SChecked { return "checked_node"; }
     if scalar == SI8 { return "i8"; }
     if scalar == SI16 { return "i16"; }
     if scalar == SU16 { return "u16"; }

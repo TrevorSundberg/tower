@@ -16,6 +16,8 @@ struct SyntaxExpansionRule {
     end: usize;
     captures: SyntaxExpansionCapture*;
     count: usize;
+    check_body: void*;
+    alternative: void*;
 }
 
 struct SyntaxExpansionInput {
@@ -60,6 +62,7 @@ struct ExpansionState {
     work: vector(ExpansionWork);
     clones: vector(ExpansionWork);
     captures: vector(ExpansionCapture);
+    check_captures: vector(void*);
     items: vector(void*);
     traces: vector(void*);
 }

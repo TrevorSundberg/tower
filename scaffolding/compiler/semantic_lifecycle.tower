@@ -2,6 +2,7 @@ import semantic_program_types;
 import semantic_context_types;
 import tower;
 import semantic_attributes;
+import semantic_checks;
 import semantic_syntax_values;
 import semantic_shader_call;
 import foundation_tags;
@@ -233,6 +234,8 @@ export fn semantic_compile_budget(program: SemanticProgram*, roots: void**, base
     sem_staged_storage_publish(c);
     sem_module_initializers(c);
     sem_flows(c);
+    sem_checks_run(c, roots, bases, count);
+    sem_publish_check_queries(c);
     sem_publish_syntax_queries(c);
     sem_observe(c, GrammarPhase.SemanticFinish, false, 0, 0);
 }

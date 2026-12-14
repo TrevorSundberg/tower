@@ -1,0 +1,12 @@
+import tower;
+import library.checked;
+
+parse OffsetCheck = 'reject_here' $val:TowerExpression ';'
+    => replace { var discarded = $val; }
+    check {
+        var start = checked_info(checked_output()).source_start;
+        report(start, "reported by explicit offset");
+    };
+parse Statement |= OffsetCheck;
+
+reject_here 42;

@@ -1,0 +1,11 @@
+import tower;
+import alt_stage;
+
+fn spin(n: u32): u32 {
+    if n == 0 { return 0; }
+    return spin(n - 1) + 1;
+}
+
+kernel_entry fn alt_entry(x: u32): u32 {
+    return spin(x);
+}

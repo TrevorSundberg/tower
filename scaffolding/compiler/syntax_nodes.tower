@@ -94,6 +94,16 @@ export fn syntax_node_replacement(value: SyntaxNode*, replacement: void*): void 
     value.replacement = replacement;
 }
 
+export fn syntax_node_check(value: SyntaxNode*, check_body: void*): void {
+    if check_body != null {
+        entity_retain(check_body);
+    }
+    if value.check != null {
+        entity_release(value.check);
+    }
+    value.check = check_body;
+}
+
 // Copy before growing the list: text may refer to an existing comment.
 // On failure retain all existing entries and dispose the temporary copy.
 export fn syntax_comments_push(comments: vector(vector(u8))*, text: u8*, length: usize): bool {
@@ -144,6 +154,7 @@ export fn syntax_node_dispose(value: SyntaxNode*): void {
     syntax_node_source(value, null);
     syntax_node_pattern(value, null);
     syntax_node_replacement(value, null);
+    syntax_node_check(value, null);
     if value.template_identifier != null { entity_release(value.template_identifier); }
 }
 
@@ -259,6 +270,11 @@ export fn syntax_nodes_equal_result(left: void*, right: void*, kind: void*, loca
             }
         }
         ok &&= syntax_comparison_push(&pending, x.replacement, y.replacement, &storage, budget, error);
+        if locations && x.check != y.check {
+            result = 0;
+            break;
+        }
+        ok &&= syntax_comparison_push(&pending, x.check, y.check, &storage, budget, error);
         if locations && x.template_identifier != y.template_identifier {
             ok &&= syntax_comparison_push(&pending, x.template_identifier, y.template_identifier, &storage, budget, error);
         }

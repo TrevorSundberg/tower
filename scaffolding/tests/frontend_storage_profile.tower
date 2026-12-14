@@ -76,6 +76,7 @@ fn storage_kind_name(world: void*, kind: Entity*): u8* {
     if compiler_world_type_existing(world, CompilerFoundation) == bits(void*, kind) { return "Foundation"; }
     if compiler_world_type_existing(world, CompilerSyntaxOrigin) == bits(void*, kind) { return "SyntaxOrigin"; }
     if compiler_world_type_existing(world, CompilerSyntaxExpansion) == bits(void*, kind) { return "SyntaxExpansion"; }
+    if compiler_world_type_existing(world, CompilerSyntaxCheck) == bits(void*, kind) { return "SyntaxCheck"; }
     return "dynamic";
 }
 fn storage_kind_add(kinds: vector(Entity*)*, kind: Entity*): void {

@@ -1,0 +1,354 @@
+import tower;
+import checked_reflection;
+import component_kinds;
+import foundation_tags;
+import foundation_types;
+import frontend_revision_types;
+import interpreter_context_types;
+import semantic_check_builtins;
+import semantic_context;
+import semantic_context_types;
+import semantic_control;
+import semantic_evaluation;
+import semantic_expression_lowering;
+import semantic_expressions;
+import semantic_modules;
+import semantic_program_types;
+import semantic_support;
+import semantic_syntax_values;
+import semantic_types;
+import syntax_reflection;
+import syntax_types;
+import .library.vector;
+import .library.work_budget_types;
+
+extern fn interpreter_checked_begin(invocation: IMInvocation*, root: void*, site: usize, capture_kind: void*): u64;
+extern fn interpreter_invocation_step(invocation: IMInvocation*, budget: usize): void;
+
+struct SemCheckDefinition {
+    function: void*;
+    check_body: void*;
+    alternative: void*;
+}
+
+fn sem_check_root_is_definition(root: void*): bool {
+    if root == null { return false; }
+    var node = sem_child(root, 0);
+    if node != null && sem_is(node, "Statement") && sem_child_count(node) == 1 {
+        node = sem_child(node, 0);
+    }
+    return sem_check_is_definition(node);
+}
+
+fn sem_check_fail_at(c: SemanticContext*, offset: usize, text: u8*): void {
+    if !sem_ok(c) { return; }
+    c.program.error_offset = offset;
+    var count = sem_length(text);
+    if !c.program.error.reserve(count + 1) {
+        sem_resource_record(c.program, WorkBudgetError.Memory, offset);
+        return;
+    }
+    copy(c.program.error.data, text, count + 1);
+    c.program.error.length = count;
+}
+
+fn sem_check_resolve_output(node: void*): void* {
+    if node == null { return null; }
+    if sem_get(node) != null { return node; }
+    var cur = node;
+    loop {
+        if cur == null { return null; }
+        if sem_get(cur) != null { return cur; }
+        if sem_is(cur, "CoreAttributed") {
+            var wrap = sem_member(cur, "declaration");
+            if wrap != null && sem_child_count(wrap) != 0 {
+                cur = sem_child(wrap, 0);
+                continue;
+            }
+            return null;
+        }
+        if sem_child_count(cur) == 1 {
+            cur = sem_child(cur, 0);
+            continue;
+        }
+        return null;
+    }
+}
+
+fn sem_check_register_capture(c: SemanticContext*, cap_entity: void*, root_base: usize, revision: FrontendRevision*,
+    capture_seq: u64*, registered: vector(CapturedSyntax*)*): u64 {
+    if cap_entity == null || c.program.modules == null { return 0; }
+    var error: WorkBudgetError;
+    var holder = sem_create_result(c.program.root, &error);
+    if holder == null { sem_resource_record(c.program, error, root_base); return 0; }
+    var component = entity_component_add_result(holder, c.program.modules.capture_kind, &error);
+    if component == null { sem_resource_record(c.program, error, root_base); return 0; }
+    var row = bits(CapturedSyntax*, entity_component_data(component));
+    *row = default;
+    (*capture_seq)++;
+    var id = (*capture_seq) << 32;
+    var span = sem_match(cap_entity);
+    row.tree = cap_entity;
+    row.identity = id;
+    row.start = root_base + (span == null ? convert(usize, 0) : span.start);
+    row.end = row.start + (span == null ? convert(usize, 0) : span.length);
+    row.source = c.source;
+    if revision != null {
+        row.tokens = revision.token_labels.data;
+        row.token_count = revision.token_labels.length;
+    }
+    var checked = sem_get(cap_entity);
+    if checked != null {
+        row.typed = true;
+        row.expression_type = checked.type;
+        row.layout_type = checked.type;
+    }
+    if !registered.push(row) {
+        sem_resource_record(c.program, WorkBudgetError.Memory, root_base);
+        return 0;
+    }
+    return id;
+}
+
+fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usize): void {
+    if !sem_ok(c) { return; }
+    var defs: vector(SemCheckDefinition) = default;
+    defer defs.dispose();
+    foreach (var fn_entity in &c.program.functions) {
+        var data = bits(SyntaxCheckData*, compiler_node_get(fn_entity, CompilerSyntaxCheck));
+        if data != null && data.is_definition {
+            var entry: SemCheckDefinition = {
+                function: fn_entity,
+                check_body: data.check_body,
+                alternative: data.alternative
+            };
+            if !defs.push(entry) {
+                sem_resource_record(c.program, WorkBudgetError.Memory, 0);
+                return;
+            }
+        }
+    }
+    if defs.length == 0 { return; }
+
+    var capture_seq: u64 = convert(u64, count) + 16;
+    var stack: vector(void*) = default;
+    defer stack.dispose();
+    var args: vector(u64) = default;
+    defer args.dispose();
+    var registered: vector(CapturedSyntax*) = default;
+    defer registered.dispose();
+
+    for (var i: usize = 0; i < count && sem_ok(c); ++i) {
+        var root = roots[i];
+        var root_base = bases[i];
+        if sem_check_root_is_definition(root) { continue; }
+        stack.length = 0;
+        if !stack.push(root) {
+            sem_resource_record(c.program, WorkBudgetError.Memory, root_base);
+            return;
+        }
+        var revision = sem_syntax_revision(c, root);
+        while stack.length != 0 && sem_ok(c) {
+            stack.length--;
+            var node = stack.data[stack.length];
+            if node == null { continue; }
+            if sem_is(node, "CoreSyntaxOperand") { continue; }
+            var data = bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
+            if data != null && data.entries.length != 0 {
+                var checked_entity = sem_check_resolve_output(node);
+                foreach (var &entry in &data.entries) {
+                    if !sem_ok(c) { break; }
+                    var def_fn: void* = null;
+                    foreach (var &def in &defs) {
+                        if def.check_body == entry.check_body && def.alternative == entry.alternative {
+                            def_fn = def.function;
+                            break;
+                        }
+                    }
+                    if def_fn == null { continue; }
+                    var fn_node = sem_get(def_fn);
+                    var param_count = fn_node.parameters.length;
+                    args.length = 0;
+                    if !args.reserve(param_count) {
+                        sem_resource_record(c.program, WorkBudgetError.Memory, root_base + entry.site);
+                        return;
+                    }
+                    registered.length = 0;
+                    if param_count != 0 {
+                        args.data[0] = checked_entity != null ? 1 : 0;
+                    }
+                    for (var p: usize = 1; p < param_count && sem_ok(c); ++p) {
+                        var cap_entity: void* = null;
+                        if entry.replaced {
+                            cap_entity = (p - 1 < entry.captures.length) ? entry.captures.data[p - 1] : null;
+                        } else {
+                            var param_name = sem_name(sem_get(fn_node.parameters.data[p]));
+                            var idx = entity_member_index(node, param_name);
+                            cap_entity = idx != maxof(usize) ? entity_child_at(node, idx) : null;
+                        }
+                        args.data[p] = sem_check_register_capture(c, cap_entity, root_base, revision, &capture_seq, &registered);
+                    }
+                    args.length = param_count;
+                    if !sem_ok(c) {
+                        foreach (var row in &registered) { row.projection = true; }
+                        return;
+                    }
+                    var site = root_base + entry.site;
+                    var invocation: IMInvocation = default;
+                    var ready = interpreter_invocation_init(&invocation, def_fn, convert(usize, c.program.pointer_bytes),
+                        args.data, param_count, true, EvaluationFuel);
+                    if ready {
+                        interpreter_checked_begin(&invocation, checked_entity, site,
+                            c.program.modules != null ? c.program.modules.capture_kind : null);
+                        while !invocation.state.done {
+                            interpreter_invocation_step(&invocation, convert(usize, EvaluationFuel));
+                        }
+                    }
+                    foreach (var row in &registered) { row.projection = true; }
+                    if invocation.context.check_reported {
+                        var msg = invocation.context.check_report_text.data ?? "Check failed";
+                        sem_check_fail_at(c, invocation.context.check_report_offset, msg);
+                        interpreter_invocation_dispose(&invocation);
+                        return;
+                    }
+                    if !ready || invocation.state.failed {
+                        if invocation.state.storage_error != WorkBudgetError.None {
+                            sem_resource_record(c.program, invocation.state.storage_error, site);
+                        } else {
+                            var msg = invocation.context.error.length != 0 ? invocation.context.error.data : "Check hook evaluation failed";
+                            var off = invocation.state.error_offset != 0 ? invocation.state.error_offset : site;
+                            sem_check_fail_at(c, off, msg);
+                        }
+                        interpreter_invocation_dispose(&invocation);
+                        return;
+                    }
+                    interpreter_invocation_dispose(&invocation);
+                }
+            }
+            var child_count = entity_child_count(node);
+            if child_count != 0 {
+                if !stack.reserve(stack.length + child_count) {
+                    sem_resource_record(c.program, WorkBudgetError.Memory, root_base);
+                    return;
+                }
+                for (var j = child_count; j > 0; --j) {
+                    stack.data[stack.length++] = entity_child_at(node, j - 1);
+                }
+            }
+        }
+    }
+
+    if !sem_ok(c) { return; }
+    // Remove synthetic check wrapper functions so canonical Foundation and backends never see them.
+    var root_node = sem_get(c.program.root);
+    var kept_items: usize = 0;
+    for (var i: usize = 0; i < root_node.items.length; ++i) {
+        var item = root_node.items.data[i];
+        if !sem_check_is_definition(item) {
+            root_node.items.data[kept_items++] = item;
+        }
+    }
+    root_node.items.length = kept_items;
+
+    var kept_fns: usize = 0;
+    for (var i: usize = 0; i < c.program.functions.length; ++i) {
+        var fn_entity = c.program.functions.data[i];
+        if !sem_check_is_definition(fn_entity) {
+            sem_get(fn_entity).index = kept_fns;
+            c.program.functions.data[kept_fns++] = fn_entity;
+        }
+    }
+    c.program.functions.length = kept_fns;
+}
+
+fn sem_checked_trap_stub(c: SemanticContext*, return_type: FoundationType*, stubs: vector(void*)*): void* {
+    foreach (var existing in stubs) {
+        if semantic_type_equal(&sem_get(existing).type, return_type) {
+            return existing;
+        }
+    }
+    var function = sem_control_node(c, c.program.root, KFunction);
+    if function == null { return null; }
+    var declaration = sem_get(function);
+    if !sem_set_name(c, declaration, sem_control_name(c)) { return null; }
+    declaration.type = *return_type;
+    declaration.index = c.program.functions.length;
+    if !sem_push_checked(c, &c.program.functions, function)
+        || !sem_push_checked(c, &sem_get(c.program.root).items, function) { return null; }
+    var saved = c.current;
+    c.current = function;
+    defer { c.current = saved; }
+    var body = sem_control_node(c, function, KBlock);
+    if body == null { return null; }
+    declaration.body = body;
+    var failure = sem_control_node(c, body, KTrap);
+    var message = sem_control_node(c, failure, KString);
+    if !sem_ok(c) { return null; }
+    sem_get(message).type = sem_type_value(c, SU8, 1, null);
+    if !sem_set_name(c, sem_get(message), "Checked-tree query requires a compile-time check hook") { return null; }
+    sem_get(failure).left = message;
+    sem_get(failure).right = sem_surface_constant(c, failure, sem_type_new(c, SU32, 0, null), 0);
+    sem_lift_append(c, body, failure);
+    if !stubs.push(function) {
+        sem_resource_record(c.program, WorkBudgetError.Memory, 0);
+        return null;
+    }
+    return function;
+}
+
+fn sem_publish_check_queries(c: SemanticContext*): void {
+    if !sem_ok(c) { return; }
+    var stubs: vector(void*) = default;
+    defer stubs.dispose();
+    var pending: vector(void*) = default;
+    defer pending.dispose();
+    var fn_count = c.program.functions.length;
+    for (var i: usize = 0; i < fn_count && sem_ok(c); ++i) {
+        var fn_entity = c.program.functions.data[i];
+        var fn_node = sem_get(fn_entity);
+        if fn_node == null || fn_node.external { continue; }
+        pending.length = 0;
+        if fn_node.kind == KProgram {
+            foreach (var item in &fn_node.items) {
+                var item_node = sem_get(item);
+                if item_node != null && item_node.kind != KFunction && item_node.kind != KType {
+                    if !pending.push(item) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+                }
+            }
+        } else if fn_node.body != null {
+            if !pending.push(fn_node.body) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+        }
+        while pending.length != 0 && sem_ok(c) {
+            pending.length--;
+            var node = pending.data[pending.length];
+            var value = sem_get(node);
+            if value == null { continue; }
+            if value.kind == KSyntaxProperty && value.op >= CheckedPropertyBase {
+                var stub = sem_checked_trap_stub(c, &value.type, &stubs);
+                if stub == null { return; }
+                value.kind = KCall;
+                value.binding = stub;
+                value.value = null;
+                value.left = null;
+                value.right = null;
+                value.items.length = 0;
+                continue;
+            }
+            if value.kind == KLabel || value.kind == KJump || value.kind == KType || value.kind == KMetadataValue {
+                continue;
+            }
+            if value.left != null && !pending.push(value.left) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+            if value.right != null && !pending.push(value.right) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+            if value.third != null && !pending.push(value.third) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+            if value.value != null && !pending.push(value.value) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+            if value.target != null && !pending.push(value.target) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+            if (value.kind == KIf || value.kind == KLoop) && value.body != null
+                && !pending.push(value.body) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+            if value.kind == KIf && value.otherwise != null
+                && !pending.push(value.otherwise) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+            foreach (var item in &value.items) {
+                if !pending.push(item) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+            }
+        }
+    }
+}

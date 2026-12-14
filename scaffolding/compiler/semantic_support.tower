@@ -244,8 +244,8 @@ export fn semantic_size(t: FoundationType*): usize {
     if t.scalar == SI16 || t.scalar == SU16 {
         return convert(usize, IntegerShortWidth / IntegerByteWidth);
     }
-    // A syntax handle's word holds its tree ordinal and its offset in that tree.
-    if t.scalar == SI64 || t.scalar == SU64 || t.scalar == SF64 || t.scalar == SSyntax {
+    // A syntax or checked-node handle's word holds an execution-local opaque identity.
+    if t.scalar == SI64 || t.scalar == SU64 || t.scalar == SF64 || t.scalar == SSyntax || t.scalar == SChecked {
         return 8;
     }
     return 4;
@@ -366,6 +366,11 @@ fn sem_type_name(c: SemanticContext*, t: FoundationType*): u8* {
     var name: u8* = "";
     if t.scalar == SSyntax {
         name = sem_cat(c, "syntax(", sem_cat(c, bits(SyntaxRuleView*, t.record).name, ")"));
+        for (var i: u32 = 0 .. t.pointers) { name = sem_cat(c, name, "*"); }
+        return name;
+    }
+    if t.scalar == SChecked {
+        name = "checked_node";
         for (var i: u32 = 0 .. t.pointers) { name = sem_cat(c, name, "*"); }
         return name;
     }

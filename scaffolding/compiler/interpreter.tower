@@ -7,6 +7,7 @@ import interpreter_abi;
 import interpreter_storage;
 import interpreter_trace;
 import syntax_reflection;
+import checked_reflection;
 import interpreter_opcodes;
 import temporal_opcodes;
 import temporal_opcode_types;
@@ -831,6 +832,165 @@ fn ix_stage_syntax_label(m: IMExecution*, located: SyntaxCaptureEntity*, propert
     return ix_stage_literal(m, key, &text, offset);
 }
 
+fn ix_checked_intern(m: IMExecution*, entity: void*, offset: usize): u64 {
+    if entity == null || sem_get(entity) == null { return 0; }
+    var key = convert(u64, bits(usize, entity));
+    var found = false;
+    var existing = im_map_get(&m.context.checked_index, key, &found);
+    if found { return existing; }
+    var handle = convert(u64, m.context.checked_nodes.length + 1);
+    var res = m.context.checked_nodes.push_result(m.state.budget, entity);
+    if res != WorkBudgetError.None || !im_map_set(m.state, &m.context.checked_index, key, handle) {
+        if m.state.storage_error == WorkBudgetError.None && res != WorkBudgetError.None { m.state.storage_error = res; }
+        ix_fail(m, "Cannot record checked node for this evaluation", offset);
+        return 0;
+    }
+    return handle;
+}
+
+fn ix_checked_resolve(m: IMExecution*, handle: u64): void* {
+    if m.context == null || !m.context.checked_active || handle == 0 { return null; }
+    var index = convert(usize, handle - 1);
+    if index >= m.context.checked_nodes.length { return null; }
+    return m.context.checked_nodes.data[index];
+}
+
+fn ix_stage_checked_name(m: IMExecution*, text: vector(u8)*, offset: usize): u64 {
+    if !ix_strict(m) {
+        ix_fail(m, "Checked node name is unavailable", offset);
+        return 0;
+    }
+    var empty = text == null || text.length == 0 || text.data == null;
+    var empty_text: vector(u8) = { data: "", length: 0, ..default };
+    var key = empty ? bits(void*, "") : bits(void*, text.data);
+    var found = false;
+    var cached = im_strings_get(m.state, im_key(key), &found);
+    if found { return cached; }
+    return ix_stage_literal(m, key, empty ? &empty_text : text, offset);
+}
+
+fn ix_checked_report(m: IMExecution*, site_offset: usize, message: u64, offset: usize): void {
+    var bytes = ix_bytes(m, message, 1, offset);
+    if bytes == null { return; }
+    var available = ix_strict(m) && message >= convert(u64, InterpreterStackBytes)
+        ? ix_stage_remaining(m, message) : im_memory_size(m.state) - convert(usize, message);
+    var i: usize = 0;
+    loop {
+        if i == available {
+            ix_fail(m, "Unterminated report message", offset);
+            return;
+        }
+        if ix_strict(m) && !ix_initialized(m, message + convert(u64, i), 1, false, offset) { return; }
+        if bytes[i] == 0 { break; }
+        i++;
+    }
+    if m.context.check_reported { return; }
+    var res = m.context.check_report_text.reserve_result(m.state.budget, i + 1);
+    if res != WorkBudgetError.None {
+        if m.state.storage_error == WorkBudgetError.None { m.state.storage_error = res; }
+        ix_fail(m, "Cannot allocate check diagnostic message", offset);
+        return;
+    }
+    if i != 0 { copy(m.context.check_report_text.data, bytes, i); }
+    m.context.check_report_text.data[i] = 0;
+    m.context.check_report_text.length = i;
+    m.context.check_report_offset = site_offset;
+    m.context.check_reported = true;
+}
+
+fn ix_checked_property(m: IMExecution*, n: FoundationNode*, offset: usize): u64 {
+    if m.context == null || !m.context.checked_active {
+        ix_fail(m, "Checked-tree query requires an active check hook", offset);
+        return 0;
+    }
+    var prop = convert(CheckedProperty, n.op);
+    if prop == CheckedProperty.Output {
+        return m.context.checked_root;
+    }
+    if prop == CheckedProperty.ReportOffset || prop == CheckedProperty.ReportNode || prop == CheckedProperty.ReportSyntax {
+        var site_val = ix_read(m, n.value, offset);
+        var msg_addr = ix_read(m, n.right, offset);
+        if !ix_ok(m) { return 0; }
+        var report_offset = m.context.checked_site;
+        if prop == CheckedProperty.ReportOffset {
+            report_offset = convert(usize, site_val);
+        } else if prop == CheckedProperty.ReportNode {
+            var ent = ix_checked_resolve(m, site_val);
+            if ent != null && sem_get(ent) != null { report_offset = sem_get(ent).start; }
+        } else {
+            var located: SyntaxCaptureEntity = default;
+            var start: usize = m.context.checked_site;
+            var end: usize = 0;
+            if ix_syntax_locate(m, m.context.checked_capture_kind, site_val, &located) {
+                syntax_entity_span(&located, &start, &end);
+            }
+            report_offset = start;
+        }
+        ix_checked_report(m, report_offset, msg_addr, offset);
+        return 0;
+    }
+    var handle = ix_read(m, n.value, offset);
+    if !ix_ok(m) { return 0; }
+    var entity = ix_checked_resolve(m, handle);
+    if prop == CheckedProperty.Valid {
+        return entity != null ? 1 : 0;
+    }
+    if entity == null {
+        ix_fail(m, "Checked-tree query requires a valid checked_node", offset);
+        return 0;
+    }
+    var node = sem_get(entity);
+    if prop == CheckedProperty.Kind { return convert(u64, node.kind); }
+    if prop == CheckedProperty.Op { return convert(u64, node.op); }
+    if prop == CheckedProperty.StaticType { return ix_type_reference(m, &node.type, offset); }
+    if prop == CheckedProperty.ElementType { return ix_type_reference(m, &node.element, offset); }
+    if prop == CheckedProperty.Name { return ix_stage_checked_name(m, &node.name, offset); }
+    if prop == CheckedProperty.Binding { return ix_checked_intern(m, node.binding, offset); }
+    if prop == CheckedProperty.Left { return ix_checked_intern(m, node.left, offset); }
+    if prop == CheckedProperty.Right { return ix_checked_intern(m, node.right, offset); }
+    if prop == CheckedProperty.Third { return ix_checked_intern(m, node.third, offset); }
+    if prop == CheckedProperty.Value { return ix_checked_intern(m, node.value, offset); }
+    if prop == CheckedProperty.Target { return ix_checked_intern(m, node.target, offset); }
+    if prop == CheckedProperty.Body { return ix_checked_intern(m, node.body, offset); }
+    if prop == CheckedProperty.Otherwise { return ix_checked_intern(m, node.otherwise, offset); }
+    if prop == CheckedProperty.ItemCount { return convert(u64, node.items.length); }
+    if prop == CheckedProperty.ParameterCount { return convert(u64, node.parameters.length); }
+    if prop == CheckedProperty.LocalCount { return convert(u64, node.locals.length); }
+    if prop == CheckedProperty.AttributeCount { return convert(u64, node.attributes.length); }
+    if prop == CheckedProperty.Size { return convert(u64, node.size); }
+    if prop == CheckedProperty.Alignment { return convert(u64, node.alignment); }
+    if prop == CheckedProperty.Length { return convert(u64, node.length); }
+    if prop == CheckedProperty.ByteOffset { return convert(u64, node.byte_offset); }
+    if prop == CheckedProperty.Index { return convert(u64, node.index); }
+    if prop == CheckedProperty.SourceStart { return convert(u64, node.start); }
+    if prop == CheckedProperty.SourceEnd {
+        var span = sem_match(entity);
+        return convert(u64, node.start + (span != null ? span.length : 0));
+    }
+    if prop == CheckedProperty.Bits { return node.bits; }
+    if prop == CheckedProperty.Constant { return node.constant ? 1 : 0; }
+    if prop == CheckedProperty.Indirect { return node.indirect ? 1 : 0; }
+    if prop == CheckedProperty.External { return node.external ? 1 : 0; }
+    if prop == CheckedProperty.Exported { return node.exported ? 1 : 0; }
+    if prop == CheckedProperty.Global { return node.global ? 1 : 0; }
+    if prop == CheckedProperty.Item || prop == CheckedProperty.Parameter
+        || prop == CheckedProperty.Local || prop == CheckedProperty.Attribute {
+        var index = convert(usize, ix_read(m, n.right, offset));
+        if !ix_ok(m) { return 0; }
+        var list = prop == CheckedProperty.Item ? &node.items
+            : prop == CheckedProperty.Parameter ? &node.parameters
+            : prop == CheckedProperty.Local ? &node.locals
+            : &node.attributes;
+        if index >= list.length {
+            ix_fail(m, "Checked node child index is out of range", offset);
+            return 0;
+        }
+        return ix_checked_intern(m, list.data[index], offset);
+    }
+    ix_fail(m, "Unsupported checked-tree property", offset);
+    return 0;
+}
+
 fn ix_read(m: IMExecution*, node: void*, offset: usize): u64 {
     var found = false;
     var cached: u64 = 0;
@@ -1112,6 +1272,9 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
         return ix_type_reference(m, &n.element, offset);
     }
     if n.kind == KSyntaxProperty {
+        if n.op >= CheckedPropertyBase {
+            return ix_checked_property(m, n, offset);
+        }
         var id = ix_read(m, n.value, offset);
         var property = convert(SyntaxProperty, n.op);
         var capture = syntax_capture_find(n.binding, id);
@@ -1719,6 +1882,8 @@ fn ix_needs(m: IMExecution*, node: void*, offset: usize): bool {
     result = im_or(result, test);
     test = n.kind == KReallocate;
     result = im_or(result, test);
+    test = n.kind == KSyntaxProperty && n.op >= CheckedPropertyBase;
+    result = im_or(result, test);
     result = im_or(result, ix_needs(m, n.left, offset));
     result = im_or(result, ix_needs(m, n.right, offset));
     result = im_or(result, ix_needs(m, n.value, offset));
@@ -2094,7 +2259,7 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
     if n.kind == KCall {
         return;
     }
-    var expression = n.kind == KAllocate || n.kind == KTypeConstruct;
+    var expression = n.kind == KAllocate || n.kind == KTypeConstruct || n.kind == KSyntaxProperty;
     test = n.kind == KReallocate;
     expression = im_or(expression, test);
     test = n.kind == KSizeOf;
@@ -2347,7 +2512,20 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     invocation.context.staged.dispose();
     invocation.context.staged_index.dispose();
     invocation.context.literal_states.dispose();
+    invocation.context.checked_nodes.dispose();
+    invocation.context.checked_index.dispose();
+    invocation.context.check_report_text.dispose();
     *invocation = default;
+}
+
+export fn interpreter_checked_begin(invocation: IMInvocation*, root: void*, site: usize, capture_kind: void*): u64 {
+    if invocation == null { return 0; }
+    var execution: IMExecution = { state: &invocation.state, context: &invocation.context };
+    invocation.context.checked_active = true;
+    invocation.context.checked_site = site;
+    invocation.context.checked_capture_kind = capture_kind;
+    invocation.context.checked_root = ix_checked_intern(&execution, root, site);
+    return invocation.context.checked_root;
 }
 
 // Validate staged relocation through the ordinary function-reference table and

@@ -2,6 +2,7 @@ import tower;
 import semantic_context_types;
 import semantic_declaration_types;
 import semantic_attributes;
+import semantic_check_builtins;
 import semantic_shader_call;
 import semantic_control;
 import semantic_defer;
@@ -55,32 +56,37 @@ fn sem_function_declare(c: SemanticContext*, n: void*, name: u8*): void {
     if published {
         if !sem_set_name(c, function_node, name) { return; }
     } else if !sem_set_name(c, function_node, sem_output_name(c, n, name)) { return; }
-    var step26 = name[0] == 0;
-    if !step26 {
-        var step28 = sem_owned(c.functions, sem_owner(c, n), name);
-        var step29 = step28 != null;
-        step26 = step29;
-    }
-    if !step26 {
-        var step31 = sem_owned(c.templates, sem_owner(c, n), name);
-        var step32 = step31 != null;
-        step26 = step32;
-    }
-    if !step26 {
-        var step34 = sem_owned(c.type_functions, sem_owner(c, n), name);
-        var step35 = step34 != null;
-        step26 = step35;
-    }
-    if step26 {
-        var step36 = sem_cat(c, "Missing or duplicate function '", name);
-        if !sem_ok(c) { return; }
-        var step37 = sem_cat(c, step36, "'");
-        if !sem_ok(c) { return; }
-        sem_fail(c, n, step37);
-        return;
+    var is_check_def = sem_check_is_definition(n);
+    if !is_check_def {
+        var step26 = name[0] == 0;
+        if !step26 {
+            var step28 = sem_owned(c.functions, sem_owner(c, n), name);
+            var step29 = step28 != null;
+            step26 = step29;
+        }
+        if !step26 {
+            var step31 = sem_owned(c.templates, sem_owner(c, n), name);
+            var step32 = step31 != null;
+            step26 = step32;
+        }
+        if !step26 {
+            var step34 = sem_owned(c.type_functions, sem_owner(c, n), name);
+            var step35 = step34 != null;
+            step26 = step35;
+        }
+        if step26 {
+            var step36 = sem_cat(c, "Missing or duplicate function '", name);
+            if !sem_ok(c) { return; }
+            var step37 = sem_cat(c, step36, "'");
+            if !sem_ok(c) { return; }
+            sem_fail(c, n, step37);
+            return;
+        }
     }
     function_node.index = c.program.functions.length;
-    sem_define(c, c.functions, n, name);
+    if !is_check_def {
+        sem_define(c, c.functions, n, name);
+    }
     if !sem_push_checked(c, &c.program.functions, n) { return; }
     function_node.external = external;
     function_node.exported = sem_is(n, "CoreExport");
@@ -156,8 +162,10 @@ fn sem_header(c: SemanticContext*, n: void*, name: u8*, definition: void*): void
             sem_fail(c, p, "Array parameters require a pointer; wrap an array in a struct for value passing");
             break;
         }
-        if (sem_get(p).type.scalar == SType || sem_get(p).type.scalar == SSyntax) && (external || function_node.exported) {
-            sem_fail(c, p, sem_get(p).type.scalar == SSyntax ? "Syntax values cannot cross a foreign or exported ABI" : "Type values cannot cross a foreign or exported ABI");
+        if (sem_get(p).type.scalar == SType || sem_get(p).type.scalar == SSyntax || sem_get(p).type.scalar == SChecked) && (external || function_node.exported) {
+            sem_fail(c, p, sem_get(p).type.scalar == SChecked ? "Checked node values cannot cross a foreign or exported ABI"
+                : sem_get(p).type.scalar == SSyntax ? "Syntax values cannot cross a foreign or exported ABI"
+                : "Type values cannot cross a foreign or exported ABI");
             break;
         }
         if semantic_aggregate(&sem_get(p).type) {
@@ -171,8 +179,10 @@ fn sem_header(c: SemanticContext*, n: void*, name: u8*, definition: void*): void
     }
     if sem_ok(c) {
         sem_set_type(&function_node.type, sem_type(c, sem_member(n, "type")));
-        if (function_node.type.scalar == SType || function_node.type.scalar == SSyntax) && (external || function_node.exported) {
-            sem_fail(c, n, function_node.type.scalar == SSyntax ? "Syntax values cannot cross a foreign or exported ABI" : "Type values cannot cross a foreign or exported ABI");
+        if (function_node.type.scalar == SType || function_node.type.scalar == SSyntax || function_node.type.scalar == SChecked) && (external || function_node.exported) {
+            sem_fail(c, n, function_node.type.scalar == SChecked ? "Checked node values cannot cross a foreign or exported ABI"
+                : function_node.type.scalar == SSyntax ? "Syntax values cannot cross a foreign or exported ABI"
+                : "Type values cannot cross a foreign or exported ABI");
         }
         name = sem_name(function_node);
         if semantic_builtin_kind(name) != 0 {

@@ -1,0 +1,82 @@
+import tower;
+import .checked;
+import .vector;
+
+fn shader_check_contains(list: vector(checked_node)*, target: checked_node): bool {
+    for (var i: usize = 0; i < list.length; ++i) {
+        if list.data[i] == target { return true; }
+    }
+    return false;
+}
+
+// Depth-first cycle check over direct calls reachable from a shader entry or helper.
+// Reports "recursive shader helper" at the first call edge closing a cycle.
+fn shader_check_walk_calls(node: checked_node, active: vector(checked_node)*, completed: vector(checked_node)*): bool {
+    if !checked_info(node).valid { return true; }
+    var kind = checked_info(node).kind;
+    if kind == convert(u32, CheckedKind.Call) {
+        var callee = checked_info(node).binding;
+        if checked_info(callee).valid
+            && checked_info(callee).kind == convert(u32, CheckedKind.Function)
+            && !checked_info(callee).external {
+            if shader_check_contains(active, callee) {
+                report(node, "recursive shader helper");
+                return false;
+            }
+            if !shader_check_contains(completed, callee) {
+                if !active.push(callee) {
+                    report(node, "Cannot allocate shader call graph");
+                    return false;
+                }
+                var body = checked_info(callee).body;
+                var ok = shader_check_walk_calls(body, active, completed);
+                active.length--;
+                if !ok { return false; }
+                if !completed.push(callee) {
+                    report(node, "Cannot allocate shader call graph");
+                    return false;
+                }
+            }
+        }
+    }
+    if kind == convert(u32, CheckedKind.Label) || kind == convert(u32, CheckedKind.Jump)
+        || kind == convert(u32, CheckedKind.Type) || kind == convert(u32, CheckedKind.MetadataValue) {
+        return true;
+    }
+    var left = checked_info(node).left;
+    if checked_info(left).valid && !shader_check_walk_calls(left, active, completed) { return false; }
+    var right = checked_info(node).right;
+    if checked_info(right).valid && !shader_check_walk_calls(right, active, completed) { return false; }
+    var third = checked_info(node).third;
+    if checked_info(third).valid && !shader_check_walk_calls(third, active, completed) { return false; }
+    var val = checked_info(node).value;
+    if checked_info(val).valid && !shader_check_walk_calls(val, active, completed) { return false; }
+    var target = checked_info(node).target;
+    if checked_info(target).valid && !shader_check_walk_calls(target, active, completed) { return false; }
+    if kind == convert(u32, CheckedKind.If) || kind == convert(u32, CheckedKind.Loop) {
+        var body = checked_info(node).body;
+        if checked_info(body).valid && !shader_check_walk_calls(body, active, completed) { return false; }
+    }
+    if kind == convert(u32, CheckedKind.If) {
+        var otherwise = checked_info(node).otherwise;
+        if checked_info(otherwise).valid && !shader_check_walk_calls(otherwise, active, completed) { return false; }
+    }
+    var count = checked_info(node).item_count;
+    for (var i: usize = 0; i < count; ++i) {
+        var item = checked_item(node, i);
+        if checked_info(item).valid && !shader_check_walk_calls(item, active, completed) { return false; }
+    }
+    return true;
+}
+
+fn check_shader_no_recursion(entry: checked_node): void {
+    if !checked_info(entry).valid { return; }
+    if checked_info(entry).kind != convert(u32, CheckedKind.Function) { return; }
+    if checked_info(entry).external { return; }
+    var active: vector(checked_node) = default;
+    var completed: vector(checked_node) = default;
+    defer active.dispose();
+    defer completed.dispose();
+    if !active.push(entry) { report(entry, "Cannot allocate shader call graph"); return; }
+    shader_check_walk_calls(checked_info(entry).body, &active, &completed);
+}

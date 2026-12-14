@@ -10,6 +10,7 @@ extern fn parser_match_get_type(): void*;
 extern fn entity_member_index(node: void*, name: u8*): usize;
 extern fn entity_child_at(node: void*, index: usize): void*;
 extern fn entity_create_related_result(owner: void*, error: WorkBudgetError*): void*;
+extern fn entity_attach_result(node: void*, parent: void*, name: u8*): WorkBudgetError;
 extern fn entity_retain(node: void*): usize;
 extern fn entity_release(node: void*): usize;
 extern fn tower_test_buffer_fail_after(count: usize): void;
@@ -50,6 +51,22 @@ fn parser_trace_owner_tests(leak_negative: bool): void {
     defer utility_check(parser_set_debug_trace(enabled), "Restore caller parser trace configuration");
     utility_check(parser_set_debug_trace(false) && parser_set_debug_trace(true)
         && parser_set_debug_trace(false), "Parser trace configuration warmup");
+    var initial = parser_trace_owners(owner);
+    defer utility_check(parser_trace_clean(owner, &initial), "Release fixture-owned trace page pins");
+    // Empty pages retire immediately. If the registry fills the previous
+    // descriptor or name page exactly (notably on wasm32), a warmup alone
+    // cannot leave a spare slot. Hold a neighbour of each class while the
+    // real marker is live, then release the marker's slots for the retry.
+    utility_check(parser_set_debug_trace(true), "Prepare occupied trace slots");
+    var error = WorkBudgetError.None;
+    var pin = entity_create_related_result(bits(void*, owner), &error);
+    utility_check(pin != null, "Create trace page pin");
+    defer entity_release(pin);
+    var neighbour = entity_create_related_result(pin, &error);
+    utility_check(neighbour != null && entity_attach_result(neighbour, pin, "parser.trace") == WorkBudgetError.None,
+        "Hold trace descriptor and name slots");
+    entity_release(neighbour);
+    utility_check(parser_set_debug_trace(false), "Free warm trace slots");
     var before = parser_trace_owners(owner);
     var started = tower_test_buffer_allocations();
     tower_test_buffer_fail_after(0);

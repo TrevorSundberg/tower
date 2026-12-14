@@ -209,6 +209,11 @@ export fn compiler_world_type_result(world: CompilerWorld*, kind: u32, error: Wo
         alignment = alignof(SyntaxExpansion);
         lifecycle = compiler_expansion_lifecycle();
     }
+    if kind == CompilerSyntaxCheck {
+        size = sizeof(SyntaxCheckData);
+        alignment = alignof(SyntaxCheckData);
+        lifecycle = compiler_check_lifecycle();
+    }
     type = entity_create_result(world.store, error);
     if type == null {
         return null;
@@ -282,6 +287,9 @@ export fn compiler_world_component_result(world: CompilerWorld*, owner: Entity*,
     }
     if kind == CompilerSyntaxExpansion {
         fill(data, 0, sizeof(SyntaxExpansion));
+    }
+    if kind == CompilerSyntaxCheck {
+        fill(data, 0, sizeof(SyntaxCheckData));
     }
     return data;
 }

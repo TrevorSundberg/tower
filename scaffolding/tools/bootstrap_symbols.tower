@@ -142,7 +142,7 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
             || bootstrap_symbol_in("syntax_replacement_begin syntax_replacement_capture syntax_replacement_attempt syntax_replacement_attempt_reusing syntax_replacement_diagnostic", symbol, length)
             || bootstrap_symbol_in("syntax_replacement_offset syntax_replacement_select syntax_replacement_commit entity_id entity_replace_child", symbol, length)
             || bootstrap_symbol_in("entity_take_last_child entity_child_name syntax_expansion_history syntax_expansion_previous syntax_expansion_trace", symbol, length)
-            || bootstrap_symbol_in("syntax_expansion_origin syntax_expansion_copy_origin syntax_expansion_origin_result syntax_expansion_copy_origin_result syntax_expansion_trace_result tower_utf8_decode tower_allocate compiler_grammar_root", symbol, length)
+            || bootstrap_symbol_in("syntax_expansion_origin syntax_expansion_copy_origin syntax_expansion_origin_result syntax_expansion_copy_origin_result syntax_expansion_trace_result syntax_check_mark_definition syntax_check_attach syntax_check_transfer tower_utf8_decode tower_allocate compiler_grammar_root", symbol, length)
             || bootstrap_symbol_in("compiler_grammar_rule compiler_grammar_reference compiler_grammar_literal compiler_grammar_range", symbol, length)
             || bootstrap_symbol_in("entity_component_get entity_component_data entity_component_add entity_member_index entity_create_related", symbol, length)
             || bootstrap_symbol_in("entity_attach entity_child_at entity_child_count entity_parent entity_release entity_retain compiler_parse_match", symbol, length)
@@ -238,7 +238,7 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
             || bootstrap_symbol_in("entity_table_query_count entity_table_query_range_count entity_table_query_ranges entity_view_tables frontend_module_cyclic frontend_module_cyclic_result", symbol, length)
             || bootstrap_symbol_in("frontend_module_root_world frontend_modules_bind_world frontend_modules_configure frontend_modules_create frontend_modules_destroy", symbol, length)
             || bootstrap_symbol_in("frontend_world_clear generic_argument generic_argument_count generic_body_complete generic_body_limit generic_body_pending", symbol, length)
-            || bootstrap_symbol_in("generic_specialization generic_type_result_read interpreter_invocation_dispose interpreter_invocation_init interpreter_invocation_step", symbol, length)
+            || bootstrap_symbol_in("generic_specialization generic_type_result_read interpreter_checked_begin interpreter_invocation_dispose interpreter_invocation_init interpreter_invocation_step", symbol, length)
             || bootstrap_symbol_in("syntax_baseline_install syntax_session_open syntax_session_open_result syntax_version_diagnostic_dispose syntax_version_diagnostic_text syntax_world_structures_clear", symbol, length);
     }
     return false;

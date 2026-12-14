@@ -1,6 +1,6 @@
 import tower;
 import word_grid;
-import compute_parameters;
+import compute_parameters_types;
 
 // Vulkan's frame occupies the push range. Only WebGPU binds it as a descriptor.
 fn compute_storage_overlap(a: IndexedWordStorage, b: IndexedWordStorage): bool {

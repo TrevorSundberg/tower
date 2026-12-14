@@ -1,0 +1,20 @@
+import tower;
+import library.graphics.indexed_compute;
+import library.graphics.compute_parameters;
+
+struct Frame { width: u32; }
+
+fn frame_layout(): ComputeParameters {
+    return {push_bytes: convert(u32, sizeof(Frame)), uniform_group: 0, uniform_binding: 0,
+        storage_group: 0, storage_binding: 1, storage_offset: 0};
+}
+
+fn rec_helper(n: u32): u32 {
+    if n == 0 { return 1; }
+    return rec_helper(n - 1) + 1;
+}
+
+[frame_layout()]
+export fn entry(frame: Frame*, output: u32*, at: IndexedInvocation*): void {
+    output[at.workgroup_z] = rec_helper(frame.width);
+}

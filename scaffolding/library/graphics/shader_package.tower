@@ -2,7 +2,7 @@ import tower;
 import compute_bindings;
 import word_grid;
 import shader_code;
-import compute_parameters;
+import compute_parameters_types;
 import library.bytes_interface;
 import library.sha256;
 

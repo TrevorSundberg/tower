@@ -193,6 +193,12 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
     frontend_bedrock_term(&b, b.alternative, "GrammarTemplateItems", "", false);
     frontend_bedrock_term(&b, b.alternative, "}", "", true);
 
+    frontend_bedrock_rule(&b, "GrammarTemplateBlock");
+    frontend_bedrock_alternative(&b);
+    frontend_bedrock_term(&b, b.alternative, "{", "", true);
+    frontend_bedrock_term(&b, b.alternative, "GrammarTemplateItems", "", false);
+    frontend_bedrock_term(&b, b.alternative, "}", "", true);
+
     frontend_bedrock_rule(&b, "GrammarTemplateItems");
     frontend_bedrock_alternative(&b);
     frontend_bedrock_term(&b, b.alternative, "GrammarTemplateItems", "", false);
@@ -201,7 +207,7 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
 
     frontend_bedrock_rule(&b, "GrammarTemplateItem");
     frontend_bedrock_alternative(&b);
-    frontend_bedrock_term(&b, b.alternative, "GrammarTemplate", "", false);
+    frontend_bedrock_term(&b, b.alternative, "GrammarTemplateBlock", "", false);
     frontend_bedrock_alternative(&b);
     var exclusion = frontend_bedrock_term(&b, b.alternative, "", "", false);
     if !b.failed {
@@ -247,11 +253,23 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
     frontend_bedrock_alternative(&b);
     frontend_bedrock_term(&b, b.alternative, "|=", "", true);
 
+    frontend_bedrock_token(&b, 2, "GrammarCheckKeyword", "check", "keyword", true);
+    frontend_bedrock_rule(&b, "GrammarCheck");
+    frontend_bedrock_alternative(&b);
+    frontend_bedrock_alternative(&b);
+    frontend_bedrock_term(&b, b.alternative, "GrammarCheckKeyword", "", false);
+    frontend_bedrock_term(&b, b.alternative, "GrammarTemplate", "body", false);
+
     frontend_bedrock_rule(&b, "GrammarReplacement");
     frontend_bedrock_alternative(&b);
     frontend_bedrock_alternative(&b);
     frontend_bedrock_term(&b, b.alternative, "=>", "", true);
     frontend_bedrock_term(&b, b.alternative, "replace", "", true);
+    frontend_bedrock_term(&b, b.alternative, "GrammarTemplate", "body", false);
+    frontend_bedrock_term(&b, b.alternative, "GrammarCheck", "check", false);
+    frontend_bedrock_alternative(&b);
+    frontend_bedrock_term(&b, b.alternative, "=>", "", true);
+    frontend_bedrock_term(&b, b.alternative, "GrammarCheckKeyword", "kind", false);
     frontend_bedrock_term(&b, b.alternative, "GrammarTemplate", "body", false);
 
     frontend_bedrock_rule(&b, "GrammarAlternatives");

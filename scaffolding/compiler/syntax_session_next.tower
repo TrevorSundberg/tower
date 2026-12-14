@@ -62,6 +62,7 @@ extern fn format_dispose(output: FormatResult*): void;
 extern fn abort(): void;
 extern fn bytes_assign_text(value: vector(u8)*, source: u8*, length: usize): bool;
 extern fn bytes_append(value: vector(u8)*, source: u8*, length: usize): bool;
+extern fn syntax_check_mark_definition(node: void*, check_body: void*, alternative: void*): WorkBudgetError;
 
 fn syntax_session_node(entity: void*): SyntaxNode* {
     return bits(SyntaxNode*, compiler_node_get(entity, CompilerSyntax));
@@ -86,6 +87,10 @@ fn syntax_session_comments(value: SyntaxSession*, declaration: SyntaxNode*, thro
         if !syntax_session_text(row.kind, "comment") || row.start < value.comment_cursor || row.end > through { continue; }
         if declaration.replacement is not null {
             var body = syntax_session_node(declaration.replacement);
+            if row.start >= body.start && row.end <= body.end { continue; }
+        }
+        if declaration.check is not null {
+            var body = syntax_session_node(declaration.check);
             if row.start >= body.start && row.end <= body.end { continue; }
         }
         if !syntax_comments_push(&declaration.comments, &value.source[row.start], row.end - row.start) {
@@ -244,6 +249,268 @@ fn syntax_session_expand(value: SyntaxSession*, root: void**): bool {
     return ready;
 }
 
+fn syntax_session_append_usize(out: vector(u8)*, n: usize): bool {
+    var digits: u8[32];
+    var count: usize = 0;
+    if n == 0 {
+        digits[count++] = b'0';
+    } else {
+        while n != 0 {
+            digits[count++] = convert(u8, b'0' + (n % 10));
+            n /= 10;
+        }
+    }
+    while count != 0 {
+        count--;
+        if !out.push(digits[count]) { return false; }
+    }
+    return true;
+}
+
+fn syntax_session_append_ident(out: vector(u8)*, text: u8*, length: usize): bool {
+    if !out.push(b'`') { return false; }
+    for (var i: usize = 0; i < length; ++i) {
+        var ch = text[i];
+        if ch == b'`' || ch == b'\\' {
+            if !out.push(b'\\') { return false; }
+        }
+        if !out.push(ch) { return false; }
+    }
+    return out.push(b'`');
+}
+
+fn syntax_session_remap_offsets(root: void*, prefix: usize, body_len: usize, dest_start: usize, dest_end: usize): bool {
+    var stack: vector(void*) = default;
+    defer stack.dispose();
+    if !stack.push(root) { return false; }
+    var body_end = prefix + body_len;
+    while stack.length != 0 {
+        stack.length--;
+        var node = stack.data[stack.length];
+        var m = syntax_session_match(node);
+        if m != null {
+            if m.start >= prefix && m.start <= body_end {
+                var rel = m.start - prefix;
+                m.start = dest_start + rel;
+                if m.length > body_len - rel {
+                    m.length = dest_end > m.start ? dest_end - m.start : 0;
+                }
+            } else if m.start < prefix && m.start + m.length > prefix {
+                m.start = dest_start;
+                m.length = dest_end > dest_start ? dest_end - dest_start : 0;
+            } else {
+                m.start = dest_start;
+                m.length = 0;
+            }
+        }
+        var count = entity_child_count(node);
+        for (var i: usize = 0; i < count; ++i) {
+            if !stack.push(entity_child_at(node, i)) { return false; }
+        }
+    }
+    return true;
+}
+
+fn syntax_session_parse_check_alt(value: SyntaxSession*, check_entity: void*, alt_entity: void*, alt_index: usize): bool {
+    var check_node = syntax_session_node(check_entity);
+    var alt_node = syntax_session_node(alt_entity);
+    // Sort captures alphabetically by name so parameter order matches SyntaxExpansionRule.captures.
+    var captures: vector(SyntaxNode*) = default;
+    defer captures.dispose();
+    foreach (var item in &alt_node.items) {
+        var term = syntax_session_node(item);
+        if term.capture.length == 0 { continue; }
+        var pos: usize = 0;
+        for (; pos < captures.length; ++pos) {
+            var prior = captures.data[pos];
+            if bytes_compare(prior.capture.data, prior.capture.length, term.capture.data, term.capture.length) > 0 {
+                break;
+            }
+        }
+        if !captures.reserve(captures.length + 1) {
+            syntax_session_resource_fail(value, WorkBudgetError.Memory);
+            return false;
+        }
+        for (var k = captures.length; k > pos; --k) {
+            captures.data[k] = captures.data[k - 1];
+        }
+        captures.data[pos] = term;
+        captures.length++;
+    }
+    var synthetic: vector(u8) = default;
+    defer synthetic.dispose();
+    var ok = bytes_append(&synthetic, "fn __tower_check_", 17);
+    ok &&= syntax_session_append_usize(&synthetic, check_node.start);
+    ok &&= synthetic.push(b'_');
+    ok &&= syntax_session_append_usize(&synthetic, alt_index);
+    ok &&= bytes_append(&synthetic, "(__checked_output: checked_node_type()", 38);
+    foreach (var term in &captures) {
+        ok &&= bytes_append(&synthetic, ", ", 2);
+        ok &&= syntax_session_append_ident(&synthetic, term.capture.data, term.capture.length);
+        ok &&= bytes_append(&synthetic, ": syntax(", 9);
+        if !term.literal && !term.terminal_set {
+            ok &&= bytes_append(&synthetic, term.text.data, term.text.length);
+            if term.repetition != 0 && term.repetition != b'?' {
+                ok &&= synthetic.push(b'*');
+            }
+        }
+        ok &&= synthetic.push(b')');
+    }
+    ok &&= bytes_append(&synthetic, "): empty_type() {", 17);
+    var body_prefix = synthetic.length;
+    ok &&= bytes_append(&synthetic, check_node.text.data, check_node.text.length);
+    ok &&= bytes_append(&synthetic, "\n}", 2);
+    ok &&= synthetic.push(0);
+    if !ok {
+        syntax_session_resource_fail(value, WorkBudgetError.Memory);
+        return false;
+    }
+    synthetic.length--;
+
+    var child = syntax_session_allocate_result(value.inputs.world, null, &value.resource_error);
+    if child is null {
+        syntax_session_error(value, "Unable to allocate check parser session");
+        return false;
+    }
+    defer syntax_destroy(bits(void*, child));
+    if !syntax_session_inputs_source(&child.inputs, synthetic.data, synthetic.length, "check") {
+        syntax_session_resource_fail(value, WorkBudgetError.Memory);
+        syntax_session_error(value, "Unable to allocate check source text");
+        return false;
+    }
+    syntax_session_progress(child);
+    syntax_session_pin_revision(&child.pins.grammar, value.pins.grammar);
+    syntax_session_pin_revision(&child.pins.bedrock, value.pins.bedrock);
+    syntax_session_pin_version(&child.pins.version, value.pins.version);
+
+    var fn_root: void* = null;
+    defer { if fn_root is not null { entity_release(fn_root); } }
+    loop {
+        syntax_session_skip(child, &child.cursor, &child.highlights);
+        var stream = parser_stream_create(sizeof(SyntaxSession*), ParserInputService.Syntax);
+        if stream is null {
+            syntax_session_resource_fail(value, WorkBudgetError.Memory);
+            value.error_offset = check_node.start;
+            syntax_session_error(value, "Unable to allocate parser input stream");
+            return false;
+        }
+        defer parser_stream_destroy(stream);
+        *bits(SyntaxSession**, parser_stream_get_userdata(stream)) = child;
+        var recognizer = parser_recognizer_create_prefix_result(bits(ParserHostTable*, child.pins.version.table), stream, &child.resource_error);
+        if recognizer is null {
+            syntax_session_resource_fail(value, child.resource_error);
+            value.error_offset = check_node.start;
+            syntax_session_error(value, "Unable to allocate parser control within its memory budget");
+            return false;
+        }
+        defer parser_recognizer_destroy(recognizer);
+        child.recognizer = bits(void*, recognizer);
+        var running = true;
+        while running {
+            var next = parser_recognizer_step(recognizer, &running);
+            if fn_root is not null { entity_release(fn_root); }
+            fn_root = next;
+        }
+        child.recognizer = null;
+        child.resource_error = parser_recognizer_resource_error(recognizer);
+        if fn_root is null && child.operand_built && child.resource_error == WorkBudgetError.None {
+            child.operand_built = false;
+            child.operand_error = false;
+            child.recent_count = 0;
+            child.cursor = 0;
+            child.highlights.items.length = 0;
+            continue;
+        }
+        if child.resource_error != WorkBudgetError.None {
+            syntax_session_resource_fail(value, child.resource_error);
+            value.error_offset = check_node.start;
+            syntax_session_error(value, "Unable to allocate check parser tree within its memory budget");
+            return false;
+        }
+        if fn_root is null && child.operand_error {
+            var off = child.operand_offset;
+            if off >= body_prefix && off <= body_prefix + check_node.text.length {
+                value.error_offset = check_node.start + (off - body_prefix);
+            } else {
+                value.error_offset = check_node.start;
+            }
+            if child.error.length != 0 {
+                syntax_session_error_bytes(value, child.error.data, child.error.length);
+            } else {
+                syntax_session_error(value, "Invalid syntax operand in check block");
+            }
+            return false;
+        }
+        if fn_root is null {
+            var off = child.error_offset;
+            if off >= body_prefix && off <= body_prefix + check_node.text.length {
+                value.error_offset = check_node.start + (off - body_prefix);
+            } else {
+                value.error_offset = check_node.start;
+            }
+            var message: WorkBuffer = default;
+            var err = syntax_session_diagnostic_buffer_result(child, recognizer, true, &message);
+            if err != WorkBudgetError.None {
+                syntax_session_resource_fail(value, err);
+                syntax_session_error_bytes(value, recognizer.error.data, recognizer.error.length);
+            } else {
+                syntax_session_error_bytes(value, message.data, syntax_text_length(message.data));
+                work_buffer_dispose(&message);
+            }
+            return false;
+        }
+        var span = syntax_session_match(fn_root);
+        child.cursor = span.start + span.length;
+        break;
+    }
+    syntax_session_skip(child, &child.cursor, &child.highlights);
+    if child.cursor != child.source_length {
+        var off = child.cursor;
+        if off >= body_prefix && off <= body_prefix + check_node.text.length {
+            value.error_offset = check_node.start + (off - body_prefix);
+        } else {
+            value.error_offset = check_node.start;
+        }
+        syntax_session_error(value, "Unexpected trailing tokens in check block");
+        return false;
+    }
+    if !syntax_session_remap_offsets(fn_root, body_prefix, check_node.text.length, check_node.start, check_node.end) {
+        syntax_session_resource_fail(value, WorkBudgetError.Memory);
+        return false;
+    }
+    if syntax_replacement_count(bits(SyntaxReplacementOwner*, child.pins.version.replacements)) != 0 {
+        if !syntax_session_expand(child, &fn_root) {
+            syntax_session_resource_fail(value, child.resource_error);
+            value.error_offset = child.error_offset;
+            if child.error.length != 0 {
+                syntax_session_error_bytes(value, child.error.data, child.error.length);
+            } else {
+                syntax_session_error(value, "Unable to expand check block");
+            }
+            return false;
+        }
+    }
+    var fn_node = entity_child_at(fn_root, 0);
+    if fn_node != null {
+        var m = syntax_session_match(fn_node);
+        if m != null && syntax_session_text(node_text_get(&m.label), "Statement") && entity_child_count(fn_node) == 1 {
+            fn_node = entity_child_at(fn_node, 0);
+        }
+    }
+    if fn_node == null {
+        value.error_offset = check_node.start;
+        syntax_session_error(value, "Check block must produce a valid function");
+        return false;
+    }
+    var mark_err = syntax_check_mark_definition(fn_node, check_entity, alt_entity);
+    if mark_err != WorkBudgetError.None {
+        syntax_session_resource_fail(value, mark_err);
+        return false;
+    }
+    frontend_module_record_grammar(bits(FrontendModule*, value.inputs.module), fn_root, false, value.pins.grammar);
+    return true;
+}
+
 fn syntax_session_finish(value: SyntaxSession*): void {
     if value.completing {
         syntax_session_completion(value, parser_table_completion_result(bits(ParserHostTable*, value.pins.version.table), &value.resource_error));
@@ -277,6 +544,9 @@ fn syntax_session_finish(value: SyntaxSession*): void {
                 syntax_session_error(value, "Bedrock declarations must begin with literal keywords");
             }
         }
+    }
+    if !value.formatting && !value.bootstrapping && value.inputs.module is not null && value.pins.grammar is not null {
+        frontend_module_update_check_grammars(bits(FrontendModule*, value.inputs.module), value.pins.grammar);
     }
     value.finalized = true;
 }
@@ -437,6 +707,7 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
         var name = syntax_session_match(tower_node_get_child_member(construct, "name"));
         var template_start = lr_none();
         if declaration.replacement is not null { template_start = syntax_session_node(declaration.replacement).start - 1; }
+        else if declaration.check is not null { template_start = syntax_session_node(declaration.check).start - 1; }
         for (var i: usize = 0; i < value.highlights.items.length; ++i) {
             var row = &value.highlights.items.data[i];
             if row.start < start || row.start >= template_start || syntax_session_text(row.kind, "comment") { continue; }
@@ -470,6 +741,16 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
         value.comment_cursor = value.cursor;
     }
     if value.inputs.module is not null && !value.formatting { frontend_module_record_grammar(bits(FrontendModule*, value.inputs.module), root, value.declaration, value.pins.grammar); }
+    if rule && !value.formatting && !value.bootstrapping && value.inputs.module is not null {
+        var declaration = syntax_session_node(construct);
+        if declaration.check is not null {
+            for (var alt_i: usize = 0; alt_i < declaration.items.length; ++alt_i) {
+                if !syntax_session_parse_check_alt(value, declaration.check, declaration.items.data[alt_i], alt_i) {
+                    return null;
+                }
+            }
+        }
+    }
     var result = root;
     root = null;
     return result;

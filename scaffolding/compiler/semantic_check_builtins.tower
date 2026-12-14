@@ -1,0 +1,160 @@
+import tower;
+import checked_reflection;
+import component_kinds;
+import foundation_tags;
+import foundation_types;
+import semantic_context;
+import semantic_context_types;
+import semantic_modules;
+import semantic_support;
+import semantic_types;
+import semantic_values;
+import syntax_types;
+import .library.vector;
+
+fn sem_check_is_definition(node: void*): bool {
+    if node == null { return false; }
+    var data = bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
+    return data != null && data.is_definition;
+}
+
+fn sem_checked_builtin_name(name: u8*): bool {
+    return name == "checked_info" || name == "checked_output" || name == "checked_item"
+        || name == "checked_parameter" || name == "checked_local" || name == "checked_attribute"
+        || name == "report";
+}
+
+fn sem_checked_shadowed(c: SemanticContext*, site: void*, name: u8*): bool {
+    if sem_call_uses_value(c, site) { return true; }
+    var script_call = false;
+    if sem_resolve_binding(c, c.functions, site, name, sem_owner(c, site), &script_call) != null { return true; }
+    if sem_resolve(c, c.templates, site, name) != null { return true; }
+    if sem_resolve(c, c.type_functions, site, name) != null { return true; }
+    return false;
+}
+
+fn sem_checked_info_call(c: SemanticContext*, base: void*): bool {
+    if base == null || !sem_is(base, "CoreCall") { return false; }
+    var callee = sem_member(base, "name");
+    if callee == null || sem_member(callee, "base") != null || sem_member(callee, "field") != null { return false; }
+    var name = sem_identifier(c, callee);
+    if !sem_ok(c) || name != "checked_info" { return false; }
+    return !sem_checked_shadowed(c, callee, name);
+}
+
+fn sem_checked_info(c: SemanticContext*, n: void*, call: void*, field: void*): void* {
+    var args = sem_collect(c, sem_member(call, "args"), "CoreCallArgument");
+    if !sem_ok(c) { return n; }
+    if args.length != 1 {
+        sem_fail(c, call, "checked_info requires one checked_node argument");
+        return n;
+    }
+    var operand = sem_operand(c, args.data[0], sem_type_new(c, SChecked, 0, null));
+    if !sem_ok(c) || operand == null { return n; }
+    var source = &sem_get(operand).type;
+    if source.pointers != 0 || source.scalar != SChecked {
+        sem_fail(c, args.data[0], "checked_info requires a checked_node value");
+        return n;
+    }
+    var property_name = sem_identifier(c, field);
+    if !sem_ok(c) { return n; }
+    var prop = checked_property_lookup(property_name);
+    if prop == CheckedProperty.Invalid {
+        sem_fail(c, field, sem_cat(c, "Unknown checked_info property '", sem_cat(c, property_name, "'")));
+        return n;
+    }
+    var value = sem_node_result(c, n, KSyntaxProperty);
+    if value == null { return n; }
+    value.value = operand;
+    value.op = convert(u32, prop);
+    value.binding = null;
+    value.type = sem_type_value(c, checked_property_scalar(prop), prop == CheckedProperty.Name ? 1 : 0, null);
+    return n;
+}
+
+fn sem_checked_call(c: SemanticContext*, n: void*, name: u8*, args: vector(void*)*): bool {
+    if !sem_checked_builtin_name(name) { return false; }
+    var value = sem_get(n);
+    if value == null { return true; }
+    if name == "checked_info" {
+        sem_fail(c, n, "checked_info requires a property access such as checked_info(node).kind");
+        return true;
+    }
+    if name == "checked_output" {
+        if args.length != 0 {
+            sem_fail(c, n, "checked_output takes no arguments");
+            return true;
+        }
+        value.kind = KSyntaxProperty;
+        value.op = convert(u32, CheckedProperty.Output);
+        value.binding = null;
+        value.type = sem_type_value(c, SChecked, 0, null);
+        return true;
+    }
+    if name == "checked_item" || name == "checked_parameter" || name == "checked_local" || name == "checked_attribute" {
+        if args.length != 2 {
+            sem_fail(c, n, sem_cat(c, name, " requires a checked_node and an index"));
+            return true;
+        }
+        var target = sem_operand(c, args.data[0], sem_type_new(c, SChecked, 0, null));
+        if !sem_ok(c) || target == null { return true; }
+        var target_type = &sem_get(target).type;
+        if target_type.pointers != 0 || target_type.scalar != SChecked {
+            sem_fail(c, args.data[0], sem_cat(c, name, " requires a checked_node first argument"));
+            return true;
+        }
+        var index = sem_operand(c, args.data[1], sem_type_new(c, SUSize, 0, null));
+        if !sem_ok(c) || index == null { return true; }
+        var index_type = &sem_get(index).type;
+        if index_type.pointers != 0 || !semantic_integer(index_type) || semantic_enum(index_type) {
+            sem_fail(c, args.data[1], "Checked child index must be an integer");
+            return true;
+        }
+        var prop = name == "checked_item" ? CheckedProperty.Item
+            : name == "checked_parameter" ? CheckedProperty.Parameter
+            : name == "checked_local" ? CheckedProperty.Local
+            : CheckedProperty.Attribute;
+        value.kind = KSyntaxProperty;
+        value.value = target;
+        value.right = index;
+        value.op = convert(u32, prop);
+        value.binding = null;
+        value.type = sem_type_value(c, SChecked, 0, null);
+        return true;
+    }
+    if name == "report" {
+        if args.length != 2 {
+            sem_fail(c, n, "report requires a site and a message");
+            return true;
+        }
+        var site = sem_operand(c, args.data[0], null);
+        if !sem_ok(c) || site == null { return true; }
+        var text = sem_operand(c, args.data[1], sem_type_new(c, SU8, 1, null));
+        if !sem_ok(c) || text == null { return true; }
+        var text_type = &sem_get(text).type;
+        if text_type.pointers != 1 || text_type.scalar != SU8 {
+            sem_fail(c, args.data[1], "report message must be a u8* string");
+            return true;
+        }
+        var site_type = &sem_get(site).type;
+        var prop = CheckedProperty.Invalid;
+        if site_type.pointers == 0 && site_type.scalar == SChecked {
+            prop = CheckedProperty.ReportNode;
+        } else if site_type.pointers == 0 && site_type.scalar == SSyntax {
+            prop = CheckedProperty.ReportSyntax;
+        } else if site_type.pointers == 0 && semantic_integer(site_type) && !semantic_enum(site_type) {
+            prop = CheckedProperty.ReportOffset;
+        } else {
+            sem_fail(c, args.data[0], "report site must be a checked_node, syntax handle, or integer byte offset");
+            return true;
+        }
+        value.kind = KSyntaxProperty;
+        value.value = site;
+        value.right = text;
+        value.op = convert(u32, prop);
+        value.binding = null;
+        value.type = sem_type_value(c, SVoid, 0, null);
+        return true;
+    }
+    return false;
+}

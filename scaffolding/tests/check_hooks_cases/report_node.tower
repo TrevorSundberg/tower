@@ -1,0 +1,16 @@
+import tower;
+import library.checked;
+
+parse MustHaveParam = 'checked_fn' $decl:CoreFunction
+    => replace { $decl }
+    check {
+        var node = checked_output();
+        if checked_info(node).valid && checked_info(node).parameter_count == 0 {
+            report(node, "checked_fn requires at least one parameter");
+        }
+    };
+parse Statement |= MustHaveParam;
+
+checked_fn fn empty(): i32 {
+    return 0;
+}

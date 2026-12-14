@@ -16,6 +16,7 @@ import semantic_expressions;
 import semantic_values;
 import semantic_types;
 import syntax_reflection;
+import checked_reflection;
 import .library.work_budget_types;
 import semantic_expression_lowering;
 import .library.vector;
@@ -1167,7 +1168,7 @@ fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, c
     for (var i = 0 .. count) {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));
-        if use.kind != KSyntaxProperty || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
+        if use.kind != KSyntaxProperty || use.op >= CheckedPropertyBase || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
         first ??= entity_component_owner(component);
         // Named queries count once per use; a name rarely repeats across many
         // sites. Lookups that can read a table cost at most a threshold's rows.
@@ -1210,7 +1211,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     for (var i: usize = 0; i < count && sem_ok(c); i++) {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));
-        if use.kind != KSyntaxProperty || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
+        if use.kind != KSyntaxProperty || use.op >= CheckedPropertyBase || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
         items ||= use.op == SyntaxProperty.Child;
         walks ||= use.op == SyntaxProperty.Child
             && sem_syntax_list_element(bits(SyntaxRuleView*, sem_get(use.value).type.record)) == null;
@@ -1241,7 +1242,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     for (var i: usize = 0; i < count && sem_ok(c); i++) {
         var component = entity_query_at(kind, i);
         var use = bits(FoundationNode*, entity_component_data(component));
-        if use.kind != KSyntaxProperty || use.binding != registry { continue; }
+        if use.kind != KSyntaxProperty || use.op >= CheckedPropertyBase || use.binding != registry { continue; }
         var node = entity_component_owner(component);
         var reached = sem_syntax_runtime_use(runtime, component);
         var helper = reached ? helpers[use.op] : staged[use.op];

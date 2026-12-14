@@ -1,0 +1,12 @@
+import tower;
+import library.checked;
+import library.graphics.shader_checks;
+
+// Second independent module spelling shader stages with custom syntax
+// instead of [ComputeParameters] attributes, sharing check_shader_no_recursion.
+parse AltShaderEntry = 'kernel_entry' $decl:CoreFunction
+    => replace { $decl }
+    check {
+        check_shader_no_recursion(checked_output());
+    };
+parse Statement |= AltShaderEntry;

@@ -143,17 +143,34 @@ fn format_comments(f: FormatEngine*, n: SyntaxNode*): void {
 }
 
 fn format_replacement(f: FormatEngine*, n: SyntaxNode*): void {
-    if n.replacement == null {
+    if n.replacement == null && n.check == null {
         return;
     }
     format_text(f, "\n");
     f.result.depth++;
     format_indent(f);
     f.result.depth--;
-    format_text(f, "=> replace {");
-    var replacement = format_syntax(f, n.replacement);
-    format_bytes(f, &replacement.text);
-    format_text(f, "}");
+    if n.replacement != null {
+        format_text(f, "=> replace {");
+        var replacement = format_syntax(f, n.replacement);
+        format_bytes(f, &replacement.text);
+        format_text(f, "}");
+        if n.check != null {
+            format_text(f, "\n");
+            f.result.depth++;
+            format_indent(f);
+            f.result.depth--;
+            format_text(f, "check {");
+            var check = format_syntax(f, n.check);
+            format_bytes(f, &check.text);
+            format_text(f, "}");
+        }
+    } else {
+        format_text(f, "=> check {");
+        var check = format_syntax(f, n.check);
+        format_bytes(f, &check.text);
+        format_text(f, "}");
+    }
 }
 
 fn format_grammar(f: FormatEngine*, entity: void*): void {
@@ -278,7 +295,7 @@ fn format_grammar(f: FormatEngine*, entity: void*): void {
         }
         format_precedence(f, n);
         format_replacement(f, n);
-        if n.replacement == null {
+        if n.replacement == null && n.check == null {
             if n.items.length != 0 {
                 var last = n.items.length -1;
                 var alternative = format_syntax(f, n.items.data[last]);
