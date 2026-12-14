@@ -1,5 +1,6 @@
 import tower;
 import ...library.intgine.runtime_compat;
+import ...library.intgine.diagnostics;
 import gameplay.live_runtime as runtime;
 import gameplay.world_event_types;
 import event_abi;
@@ -40,6 +41,7 @@ fn read_write(session: void*, slot: usize, write: IntgineRuntimeWrite*): bool { 
 // A controlled accepted effect sequence exercises the host protocol, including
 // empty frames and an edit that removes the only event of the first frame.
 var raw: EventWire = default;
+var diagnostic: CaptureLog = default;
 var markers: i32[2] = {0, 1};
 fn capture_splice(session: void*, previous: u32, next: u32, offset: usize, removed: usize, bytes: u8*, length: usize): bool {
     if previous != observed.revision || removed + offset != observed.length { return false; }
@@ -53,19 +55,28 @@ fn capture_splice(session: void*, previous: u32, next: u32, offset: usize, remov
     return next <= 5;
 }
 fn capture_next(session: void*, slot: usize): usize {
-    if slot == 1 && observed.revision == 5 { ++slot; }
-    if slot == 3 && observed.revision == 2 { return 0; }
-    return slot < 4 ? slot + 1 : 0;
+    if slot == 2 && observed.revision == 5 { ++slot; }
+    if slot == 4 && observed.revision == 2 { return 0; }
+    return slot < 5 ? slot + 1 : 0;
 }
 fn capture_read(session: void*, slot: usize, write: IntgineRuntimeWrite*): bool {
-    if slot == 0 || slot == 3 {
-        *write = {stream: 2, bytes: bits(u8*, &markers[slot == 0 ? 0 : 1]), size: sizeof(i32), ..default};
+    if slot == 0 {
+        *write = {stream: 2, bytes: bits(u8*, &diagnostic), size: sizeof(CaptureLog), ..default};
+    } else if slot == 1 || slot == 4 {
+        *write = {stream: 2, bytes: bits(u8*, &markers[slot == 1 ? 0 : 1]), size: sizeof(i32), ..default};
     } else {
-        *write = {stream: slot == 1 ? 2 : 1, bytes: bits(u8*, &raw), size: sizeof(EventWire), ..default};
+        *write = {stream: slot == 2 ? 2 : 1, bytes: bits(u8*, &raw), size: sizeof(EventWire), ..default};
     }
     return true;
 }
-struct CaptureCounts { frames: i32; events: i32; deliveries: i32; }
+struct CaptureCounts { frames: i32; events: i32; deliveries: i32; logs: i32; }
+fn capture_log(context: void*, level: IntgineLogType, data: u8*, length: usize): void {
+    var counts = bits(CaptureCounts*, context);
+    if counts.frames != counts.logs * 2 || level != IntgineLogType.Error ||
+        length != 4 || data[0] != 65 || data[3] != 66 { fail(); }
+    ++counts.logs;
+    data[0] = 0;
+}
 fn begin_frame(context: void*, frame: i32): void {
     var counts = bits(CaptureCounts*, context);
     if frame != counts.frames % 2 { fail(); }
@@ -96,8 +107,13 @@ fn check_capture(): void {
         delay != 194 || !runtime.intgine_runtime_set_delay(owner, 0) { fail(); }
     var counts: CaptureCounts = default;
     var sink: IntgineEventSink = {context: bits(void*, &counts), begin_frame: begin_frame, add_event: add_event};
-    if !runtime.intgine_runtime_set_event_sink(owner, &sink) || !intgine_runtime_schedule_once(owner) ||
-        !runtime.intgine_runtime_get_delay(owner, &delay) || delay != 0 || counts.frames != 0 ||
+    diagnostic = {magic: CaptureLogMagic, length: 4, level: IntgineLogType.Error, ..default};
+    diagnostic.data[0] = 65;
+    diagnostic.data[3] = 66;
+    var log: IntgineLogSink = {context: bits(void*, &counts), message: capture_log};
+    if runtime.intgine_runtime_set_log(owner, null) || !runtime.intgine_runtime_set_log(owner, &log) ||
+        !runtime.intgine_runtime_set_event_sink(owner, &sink) || !intgine_runtime_schedule_once(owner) ||
+        !runtime.intgine_runtime_get_delay(owner, &delay) || delay != 0 || counts.frames != 0 || counts.logs != 0 ||
         runtime.intgine_runtime_set_event_sink(owner, null) ||
         counts.frames != 1 || counts.events != 1 || raw.status != 0 || !intgine_runtime_tick_once(owner) ||
         !runtime.intgine_runtime_writes(owner, bits(void*, &counts), deliver) || counts.deliveries != 1 || counts.frames != 2 { fail(); }
@@ -109,7 +125,17 @@ fn check_capture(): void {
     input.horizontal = 11;
     if runtime.intgine_runtime_authoritative_input(owner, 0, 0, bytes, size) != FrameInputWrite.Changed ||
         !intgine_runtime_finish_replay(owner) || !intgine_runtime_finish_replay(owner) ||
-        counts.frames != 4 || counts.events != 1 || observed.revision != 5 { fail(); }
+        counts.frames != 4 || counts.events != 1 || counts.logs != 2 || diagnostic.data[0] != 65 || observed.revision != 5 { fail(); }
+
+    var logging = runtime.intgine_runtime_open(&start, &module);
+    if logging == null { fail(); }
+    defer intgine_runtime_dispose(logging);
+    counts = default;
+    if !runtime.intgine_runtime_set_log(logging, &log) || !runtime.intgine_runtime_set_event_sink(logging, null) ||
+        !intgine_runtime_tick_once(logging) || counts.logs != 1 || !runtime.intgine_runtime_writes(logging,
+        bits(void*, &counts), deliver) || counts.deliveries != 1 { fail(); }
+    diagnostic.length = 385;
+    if intgine_runtime_tick_once(logging) || counts.logs != 1 { fail(); }
 }
 
 // Retain just the accepted wire input. Each frame marker lets the observer

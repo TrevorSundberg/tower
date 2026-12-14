@@ -1,5 +1,6 @@
 import tower;
 import ...library.intgine.replay_recovery_compat;
+import ...library.intgine.diagnostics;
 import gameplay.recovery as background;
 import gameplay.world_event_types;
 import gameplay.world_presentation;
@@ -43,6 +44,7 @@ struct GuestEffects {
     frames: usize;
     markers: i32[2];
     event: EventWire;
+    diagnostic: CaptureLog;
     malformed: bool;
 }
 var effects: GuestEffects = default;
@@ -64,24 +66,35 @@ fn edit_effects(session: void*, previous: u32, next: u32, offset: usize, removed
 fn accept_effects(session: void*, revision: u32): bool {
     effects.revision = revision;
     effects.event.status = convert(u8, revision);
+    effects.diagnostic = {magic: CaptureLogMagic, length: 1, level: IntgineLogType.Warning, ..default};
+    effects.diagnostic.data[0] = effects.event.status;
     return true;
 }
 fn next_effect(session: void*, slot: usize): usize {
     // The second correction removes the first frame's only raw event.
-    if slot == 1 && effects.revision >= 6 { ++slot; }
-    return slot < effects.frames + 2 ? slot + 1 : 0;
+    if slot == 2 && effects.revision >= 6 { ++slot; }
+    return slot < effects.frames + 3 ? slot + 1 : 0;
 }
 fn read_effect(session: void*, slot: usize, out: ReplayRecoveryWrite*): bool {
-    if slot == 0 || slot == 3 {
-        var marker = slot == 0 ? 0 : 1;
-        if effects.malformed && slot == 3 { marker = 0; }
+    if slot == 0 {
+        *out = {stream: 2, bytes: bits(u8*, &effects.diagnostic), size: sizeof(CaptureLog), ..default};
+    } else if slot == 1 || slot == 4 {
+        var marker = slot == 1 ? 0 : 1;
+        if effects.malformed && slot == 4 { marker = 0; }
         *out = {stream: 2, bytes: bits(u8*, &effects.markers[marker]), size: sizeof(i32), ..default};
     } else {
-        *out = {stream: slot == 1 ? 2 : 1, bytes: bits(u8*, &effects.event), size: sizeof(EventWire), ..default};
+        *out = {stream: slot == 2 ? 2 : 1, bytes: bits(u8*, &effects.event), size: sizeof(EventWire), ..default};
     }
     return true;
 }
-struct JoinedBatch { frames: usize; events: usize; delivered: usize; }
+struct JoinedBatch { frames: usize; events: usize; delivered: usize; logs: usize; }
+fn joined_log(context: void*, level: IntgineLogType, data: u8*, length: usize): void {
+    var batch = bits(JoinedBatch*, context);
+    var version = batch.logs == 0 ? 3 : batch.logs == 1 ? 5 : 6;
+    if batch.frames != batch.logs * 2 || length != 1 || level != IntgineLogType.Warning ||
+        data[0] != convert(u8, version) { trap("recovery diagnostic order or ownership", 1); }
+    ++batch.logs;
+}
 fn joined_frame(context: void*, frame: i32): void {
     var batch = bits(JoinedBatch*, context);
     if frame != convert(i32, batch.frames % 2) { trap("wrong recovery suffix order", 1); }
@@ -111,22 +124,25 @@ fn recovered_effects(malformed: bool): void {
     if owner == null { trap("cannot open background recovery effects", 1); }
     defer replay_recovery_close(owner);
     effects.malformed = malformed;
-    if !replay_recovery_set_event_sink(owner, &sink) || !replay_recovery_set_target(owner, 2) ||
-        !replay_recovery_start(owner) || batch.frames != 0 { trap("worker published recovery events before join", 1); }
+    var log: IntgineLogSink = {context: bits(void*, &batch), message: joined_log};
+    if !replay_recovery_set_event_sink(owner, &sink) || !replay_recovery_set_log(owner, &log) ||
+        !replay_recovery_set_target(owner, 2) || !replay_recovery_start(owner) ||
+        batch.frames != 0 || batch.logs != 0 { trap("worker published recovery effects before join", 1); }
     if malformed {
         if replay_recovery_complete(owner, true) || effects.marker != CaptureSceneMagic ||
-            effects.frames != 2 || batch.frames != 0 || batch.events != 0 {
+            effects.frames != 2 || batch.frames != 0 || batch.events != 0 || batch.logs != 0 {
             trap("exposed malformed recovery batch", 1);
         }
         return;
     }
-    if !replay_recovery_complete(owner, true) || batch.frames != 2 || batch.events != 1 ||
+    if !replay_recovery_complete(owner, true) || batch.frames != 2 || batch.events != 1 || batch.logs != 1 ||
         replay_recovery_set_event_sink(owner, null) { trap("lost initial recovery events", 1); }
     var input: SimulationInputs = {horizontal: 7, ..default};
     if !replay_recovery_add_input(owner, 0, 0, &input, false) { trap("cannot enqueue confirmation", 1); }
     input.horizontal = 9;
     if !replay_recovery_add_input(owner, 0, 1, &input, true) || !replay_recovery_start(owner) ||
-        batch.frames != 2 || !replay_recovery_complete(owner, true) || !replay_recovery_complete(owner, true) ||
+        batch.frames != 2 || batch.logs != 1 || !replay_recovery_complete(owner, true) ||
+        !replay_recovery_complete(owner, true) || batch.logs != 3 ||
         batch.frames != 6 || batch.events != 2 || !replay_recovery_writes(owner, bits(void*, &batch), joined_delivery) ||
         batch.delivered != 1 { trap("recovery lost a correction or exposed private writes", 1); }
 }

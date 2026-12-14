@@ -201,11 +201,23 @@ Use `intgine_dispatcher_close` to release the owned queues.
 
 Capture requires a matching guest. The live runtime selects `IGC1` for stock
 or `IGC2` for authored input. Both use the corresponding recovery layout.
-Guest stream 2 records a four-byte frame number followed by one 76-byte
-write per raw event. The coordinator reads accepted effects in order and
-keeps stream 2 private. Normal delivery on stream 1 and existing `IGR1` and
+Guest stream 2 records each tick's diagnostics, a four-byte frame number
+and one 76-byte write per raw event. A diagnostic is a 396-byte `IGL1`
+record containing the frame, byte count, severity, one reserved zero byte
+and up to 384 bytes of message text. The coordinator reads accepted effects
+in order and keeps stream 2 private. Normal delivery on stream 1 and existing `IGR1` and
 `IGR2` inputs are unchanged. Rebuild direct users of `GameplayEventReader`,
 `GameplayNetworkMatch` and `MatchInputStream` for the added fields.
+
+Use `intgine_runtime_set_log` or `intgine_recovery_set_log` with a non-null
+`IntgineLogSink` before ticking a guest. The log and raw event callbacks
+can be used independently. If capture is already active, the coordinator
+can replace the log callback after joining. The callback borrows the
+message for the duration of the call. A corrected frame can produce a
+new message before its replacement events. With only an event callback,
+diagnostics go to the host's default logger. For a direct network world
+install its logger through `intgine_network_set_log` before lending it
+to recovery. Rebuild the instrumented guest together with its host.
 
 The stream entry accepts a match header followed by blocks of eight player inputs. It advances a recorded frame after all human lanes are authoritative. The `runtime_input_stream` module produces this format from local, confirmed and authoritative inputs, including delayed delivery and edits within the 195-frame input window. It retains input records and exposes the edited bytes. Repairing the running world from those bytes still requires temporal execution.
 

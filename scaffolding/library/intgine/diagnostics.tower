@@ -11,6 +11,7 @@ enum IntgineProfileMarker: u8 {
     ReplayStoreRewindSimulation, ReplaySimulationUpdate
 }
 enum IntgineLogType: u8 { Log, Warning, Error, Exception }
+var IntgineLogCapacity: usize = 384;
 struct IntgineLogSink {
     context: void*;
     message: function(void, void*, IntgineLogType, u8*, usize);

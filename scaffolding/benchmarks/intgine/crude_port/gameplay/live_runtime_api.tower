@@ -17,6 +17,7 @@ extern fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*
 extern fn intgine_runtime_open_scene(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void*;
 extern fn intgine_runtime_close(owner: void*): void;
 extern fn intgine_runtime_set_event_sink(owner: void*, sink: IntgineEventSink*): bool;
+extern fn intgine_runtime_set_log(owner: void*, sink: IntgineLogSink*): bool;
 extern fn intgine_runtime_set_profile(owner: void*, sink: IntgineProfileSink*): bool;
 extern fn intgine_runtime_set_delay(owner: void*, frames: i32): bool;
 extern fn intgine_runtime_get_delay(owner: void*, frames: i32*): bool;

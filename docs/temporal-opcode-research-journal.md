@@ -224315,3 +224315,23 @@ the existing owner and phase assertions. The fixture checks publication,
 ownership, correction order and malformed markers using a real worker
 with controlled writes. The recorded_scene entry compiled as an object.
 Execution against an instrumented gameplay guest is still pending.
+
+### 2026-12-14 — Keep Intgine guest diagnostics separate from events
+
+At Tower 6b77a89f4 the instrumented recorded scene linked on Linux x64.
+The standalone reference at 5dee413fc366e7fd30d2958c08d57198a05d19e8
+provides a debug callback. A missing spawn can report a message while
+updating a world. The captured guest previously wrote that text to the
+same stream as its binary frame markers. Give it a separate tracked
+record with a frame and severity. An accepted input edit selects the
+corrected suffix. The recovery worker copies messages before its next
+edit and the coordinator publishes them when joining the batch.
+
+The project.tower driver and clang-19 built both programs and the native
+archive in 85.69 s. llvm-nm-19 found 261 Intgine exports in 24 members.
+Both compatibility fixtures compiled with the native Tower compiler and
+deterministic arithmetic. They printed 1. The check-intgine target ran
+126 entries in 8.71 s with eight jobs. Its controlled writes exercise
+diagnostics alone and mixed with events, callback ownership, repeated
+corrections, invalid lengths and failed worker batches. Full gameplay
+comparison and performance measurement are pending.

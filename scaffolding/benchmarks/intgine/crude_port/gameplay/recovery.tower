@@ -7,6 +7,7 @@ import world_network_api;
 import world_network_types;
 import world_event_types;
 import .event_abi;
+import .debug_log;
 import .inputs;
 import .match_start;
 import .runtime_input_api;
@@ -20,7 +21,8 @@ import ....library.work_pool;
 
 struct RecoveryChange { frame: i32; lane: i32; value: SimulationInputs; authoritative: bool; }
 struct RecoveryFrame { frame: i32; values: PlayerSlots(SimulationInputs); authority: i32; supplied: i32; }
-struct CapturedFrame { frame: i32; end: usize; }
+struct CapturedFrame { frame: i32; end: usize; log_end: usize; }
+struct CapturedLog { level: IntgineLogType; message: IntgineLogMessage; }
 struct Recovery {
     pool: WorkPool;
     gate: void*;
@@ -36,6 +38,7 @@ struct Recovery {
     previous_sink: IntgineEventSink;
     frame_ends: vector(CapturedFrame);
     captured: vector(EventWire);
+    logs: vector(CapturedLog);
     capture_failed: bool;
     guest: OpcodeMatch;
     forward_bytes: usize;
@@ -65,28 +68,43 @@ fn allocate_recovery(start: MatchStart*, human_mask: u8, guest: bool, scene: Rec
 // the frame numbers in publication order, including empty replacements.
 fn queue_capture_frame(context: void*, frame: i32): void {
     var r = bits(Recovery*, context);
-    var entry: CapturedFrame = {frame: frame, end: r.captured.length};
+    var entry: CapturedFrame = {frame: frame, end: r.captured.length, log_end: r.logs.length};
     if !r.capture_failed && !vector_push(&r.frame_ends, entry) { r.capture_failed = true; }
 }
 fn queue_capture_event(context: void*, event: EventWire*): void {
     var r = bits(Recovery*, context);
-    if r.capture_failed { return; }
+    if r.capture_failed || r.previous_sink.add_event == null { return; }
     if r.frame_ends.length == 0 || !vector_push(&r.captured, *event) { r.capture_failed = true; return; }
     r.frame_ends.data[r.frame_ends.length - 1].end = r.captured.length;
 }
 fn recovery_capture_sink(r: Recovery*): IntgineEventSink {
     return {context: bits(void*, r), begin_frame: queue_capture_frame, add_event: queue_capture_event};
 }
+fn queue_capture_log(context: void*, level: IntgineLogType, message: u8*, length: usize): void {
+    var r = bits(Recovery*, context);
+    if r.capture_failed { return; }
+    var entry: CapturedLog = {level: level, ..default};
+    if length > countof(entry.message.data) { r.capture_failed = true; return; }
+    entry.message.length = length;
+    if length != 0 { copy(&entry.message.data[0], message, length); }
+    if !vector_push(&r.logs, entry) { r.capture_failed = true; }
+}
 fn drain_capture(r: Recovery*): void {
     var sink = r.previous_sink;
     var index: usize = 0;
+    var diagnostic: usize = 0;
     foreach (var &entry in &r.frame_ends) {
-        sink.begin_frame(sink.context, entry.frame);
+        while diagnostic < entry.log_end {
+            var item = &r.logs.data[diagnostic++];
+            send_log_message(&r.guest.log, item.level, &item.message);
+        }
+        if sink.begin_frame != null { sink.begin_frame(sink.context, entry.frame); }
         while index < entry.end {
             sink.add_event(sink.context, &r.captured.data[index++]);
         }
     }
     r.captured.length = 0;
+    r.logs.length = 0;
     r.frame_ends.length = 0;
 }
 
@@ -145,7 +163,12 @@ export fn intgine_recovery_set_profile(owner: void*, sink: IntgineProfileSink*):
 export fn intgine_recovery_set_event_sink(owner: void*, sink: IntgineEventSink*): bool {
     var r = bits(Recovery*, owner);
     return r != null && r.world == null && intgine_recovery_complete(owner, true) &&
-        opcode_match_set_capture(&r.inputs, &r.previous_sink, sink);
+        opcode_match_set_capture(&r.guest, &r.inputs, &r.previous_sink, sink);
+}
+export fn intgine_recovery_set_log(owner: void*, sink: IntgineLogSink*): bool {
+    var r = bits(Recovery*, owner);
+    return r != null && r.world == null && intgine_recovery_complete(owner, true) &&
+        opcode_match_set_log(&r.guest, &r.inputs, &r.previous_sink, sink);
 }
 export fn intgine_recovery_target(owner: void*, frame: i32): bool {
     var r = bits(Recovery*, owner);
@@ -208,9 +231,13 @@ fn feed_recovery_frame(r: Recovery*, row: RecoveryFrame*): bool {
     return result != FrameInputWrite.Invalid && result != FrameInputWrite.Conflict;
 }
 
+fn observes_guest(r: Recovery*): bool {
+    return r.guest.session != null && (r.previous_sink.begin_frame != null || r.guest.log.message != null);
+}
 fn capture_recovery_suffix(r: Recovery*, first: i32): bool {
-    if r.previous_sink.begin_frame == null || first >= r.inputs.next_frame { return true; }
-    if !opcode_match_capture(&r.guest, &r.inputs, recovery_capture_sink(r), first) { r.capture_failed = true; }
+    if !observes_guest(r) || first >= r.inputs.next_frame { return true; }
+    var log: IntgineLogSink = {context: bits(void*, r), message: queue_capture_log};
+    if !opcode_match_capture(&r.guest, &r.inputs, recovery_capture_sink(r), log, first) { r.capture_failed = true; }
     return !r.capture_failed;
 }
 fn publish_recovery_repair(owner: void*, first: i32): bool {
@@ -241,7 +268,7 @@ fn run_recovery(r: Recovery*): RecoveryPhase {
     defer vector_dispose(&received);
     var observer: InputRepairSink = {context: bits(void*, r), publish: publish_recovery_repair};
     var repairs: InputRepairSink* = null;
-    if r.guest.session != null && r.previous_sink.begin_frame != null { repairs = &observer; }
+    if observes_guest(r) { repairs = &observer; }
     loop {
         recovery_enter(r);
         var cancelled = r.cancelled;
@@ -350,7 +377,7 @@ export fn intgine_recovery_progress(owner: void*, progress: RecoveryProgress*): 
 export fn intgine_recovery_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
     var r = bits(Recovery*, owner);
     return r != null && intgine_recovery_complete(owner,false) &&
-        opcode_match_writes(&r.guest,context,sink,r.previous_sink.begin_frame != null);
+        opcode_match_writes(&r.guest, context, sink, observes_guest(r));
 }
 
 export fn intgine_recovery_read(owner: void*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {
@@ -379,6 +406,7 @@ export fn intgine_recovery_close(owner: void*): void {
     }
     vector_dispose(&r.frame_ends);
     vector_dispose(&r.captured);
+    vector_dispose(&r.logs);
     opcode_match_close(&r.guest);
     intgine_input_close(&r.inputs);
     vector_dispose(&r.frames);

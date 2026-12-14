@@ -22,7 +22,7 @@ fn intgine_log(log: IntgineLogSink*, level: IntgineLogType, message: u8*, length
     log_write(stream, "\n", 1);
 }
 
-struct IntgineLogMessage { data: u8[384]; length: usize; }
+struct IntgineLogMessage { data: u8[IntgineLogCapacity]; length: usize; }
 fn log_append_text(message: IntgineLogMessage*, text: u8*): void {
     for (var i: usize = 0; text[i] != 0; ++i) {
         if message.length == countof(message.data) { trap("Intgine log message exceeds capacity", 1); }

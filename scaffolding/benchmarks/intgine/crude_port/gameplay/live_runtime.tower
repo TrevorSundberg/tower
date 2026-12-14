@@ -55,10 +55,14 @@ fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: Rec
 
 export fn intgine_runtime_set_event_sink(owner: void*, sink: IntgineEventSink*): bool {
     var live = bits(LiveMatchRuntime*, owner);
-    return intgine_runtime_complete_tick(owner) && opcode_match_set_capture(&live.inputs, &live.sink, sink);
+    return intgine_runtime_complete_tick(owner) && opcode_match_set_capture(&live.guest, &live.inputs, &live.sink, sink);
+}
+export fn intgine_runtime_set_log(owner: void*, sink: IntgineLogSink*): bool {
+    var live = bits(LiveMatchRuntime*, owner);
+    return intgine_runtime_complete_tick(owner) && opcode_match_set_log(&live.guest, &live.inputs, &live.sink, sink);
 }
 fn finish_publication(live: LiveMatchRuntime*, first: i32): bool {
-    return live.published && opcode_match_capture(&live.guest, &live.inputs, live.sink, first);
+    return live.published && opcode_match_capture(&live.guest, &live.inputs, live.sink, live.guest.log, first);
 }
 // Input corrections run on the coordinator, before dispatching a forward
 // tick. A first confirmation can replace raw events even if its input bytes
@@ -201,7 +205,8 @@ export fn intgine_runtime_progress(owner: void*, frame: i32*, authority: i32*, r
 }
 export fn intgine_runtime_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
     var live = bits(LiveMatchRuntime*,owner);
-    return intgine_runtime_complete_tick(owner) && opcode_match_writes(&live.guest,context,sink,live.sink.begin_frame != null);
+    return intgine_runtime_complete_tick(owner) && opcode_match_writes(&live.guest, context, sink,
+        live.sink.begin_frame != null || live.guest.log.message != null);
 }
 
 export fn intgine_runtime_read(owner: void*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {

@@ -27,6 +27,7 @@ import ...host.memory;
 import ...host.work_dispatch;
 import standalone_lifecycle;
 import ...library.platform;
+import ...library.intgine.diagnostics;
 
 extern fn strlen(text: u8*): usize;
 extern fn intgine_replay_start_scene(scene: ReplayScene*, sim: Simulation(GameplayWorld)*,
@@ -41,8 +42,17 @@ fn write_event(context: void*, wire: EventWire*): void {
     }
 }
 
-// One tracked write per record. A frame marker is present even for an empty
-// frame, so a correction can explicitly withdraw every previous event.
+// Keep diagnostics in a single tracked effect, distinct from raw events.
+fn write_diagnostic(context: void*, level: IntgineLogType, message: u8*, length: usize): void {
+    var record: CaptureLog = {magic: CaptureLogMagic, frame: *bits(i32*, context), level: level, ..default};
+    if length > countof(record.data) { trap("diagnostic exceeds capture capacity", 1); }
+    record.length = convert(u16, length);
+    if length != 0 { copy(&record.data[0], message, length); }
+    if platform_write(2, bits(u8*, &record), sizeof(CaptureLog)) != convert(i64, sizeof(CaptureLog)) {
+        trap("cannot write captured diagnostic", 1);
+    }
+}
+// A marker for an empty frame withdraws the previous version's events.
 fn write_frame_marker(context: void*, frame: i32): void {
     if platform_write(2, bits(u8*, &frame), sizeof(i32)) != convert(i64, sizeof(i32)) {
         trap("cannot write simulation frame marker", 1);
@@ -113,6 +123,11 @@ fn run_stock_stream(require_recovery_header: bool): void {
     var sim: Simulation(GameplayWorld) = default;
     if !intgine_world_open(&sim, DefaultSimulationEntityCapacity, 2) { trap("cannot open stream world", 1); }
     defer intgine_world_close(&sim);
+    var capturing = marker == CaptureStreamMagic || marker == CaptureSceneMagic;
+    if capturing {
+        var log: IntgineLogSink = {context: bits(void*, &sim.frame), message: write_diagnostic};
+        if !intgine_world_set_log(&sim.world, &log) { trap("cannot install capture diagnostics", 1); }
+    }
     if authored {
         var info: RecoverySceneHeader;
         if !read_input_record(bits(u8*, &info), sizeof(RecoverySceneHeader)) || info.level < 0 || info.length == 0 {
@@ -134,7 +149,7 @@ fn run_stock_stream(require_recovery_header: bool): void {
     defer intgine_events_close(&reader);
     var sink: GameplayEventSink = {context: null, receive: write_event};
     if require_recovery_header || recovering {
-        if marker == CaptureStreamMagic || marker == CaptureSceneMagic {
+        if capturing {
             var capture: IntgineEventSink = {context: null, begin_frame: write_frame_marker, add_event: write_raw_event};
             if !intgine_events_set_sink(&reader, &capture) { trap("cannot install raw event sink", 1); }
         }
