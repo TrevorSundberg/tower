@@ -1,0 +1,15 @@
+import hygiene_rules;
+
+jump_case label_result { label(done); return 73; }
+
+fn hygienic_result(): i32 {
+    var scratch = 17;
+    var total = 0;
+    private_slot(1);
+    private_slot(2);
+    with_scratch(5, total) { total += scratch; }
+    twice_scoped(total) { total += scratch; }
+    return total + label_result();
+}
+
+print(hygienic_result());

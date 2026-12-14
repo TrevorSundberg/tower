@@ -115,10 +115,12 @@ fn sem_parameters(c: SemanticContext*, n: void*, definition: void*): SemanticSco
         }
         var param = sem_node_result(c, p, KParameter);
         if param == null { return default; }
-        var name = sem_identifier(c, sem_member(p, "name"));
+        var identifier = sem_member(p, "name");
+        var name = sem_identifier(c, identifier);
+        var mark = sem_lexical_mark(identifier);
         if !sem_ok(c) { return default; }
-        if !sem_set_name(c, param, name) { return default; }
-        if name[0] == 0 || !sem_put(c, state.scope.names, name, p) {
+        if !sem_set_name(c, param, mark == null ? name : sem_control_name(c)) { return default; }
+        if name[0] == 0 || !sem_bind_mark(c, state.scope.names, name, mark, p) {
             sem_fail(c, p, "Invalid or duplicate function parameter");
             break;
         }
@@ -255,9 +257,13 @@ fn sem_order_name(c: SemanticContext*, node: void*, value: FoundationNode*): u8*
 }
 
 fn sem_scope_locals(c: SemanticContext*, scope: SemanticScope*, locals: vector(void*)*): void {
+    sem_scope_locals_filtered(c, scope, locals, false, null);
+}
+
+fn sem_scope_locals_filtered(c: SemanticContext*, scope: SemanticScope*, locals: vector(void*)*, lexical: bool, mark: void*): void {
     for (var i = 0 .. scope.names.capacity) {
         var entry = scope.names.entries[i];
-        if entry != null && entry.value != null {
+        if entry != null && entry.value != null && (!lexical || entry.entity == mark) {
             if !sem_push_checked(c, locals, entry.value) { return; }
         }
     }
@@ -306,7 +312,7 @@ fn sem_control_call(c: SemanticContext*, statement: void*, name: u8*): void* {
     return null;
 }
 
-fn sem_label_name(c: SemanticContext*, call: void*): u8* {
+fn sem_label_identifier(c: SemanticContext*, call: void*): void* {
     var arguments = sem_collect(c, sem_member(call, "args"), "CoreCallArgument");
     if !sem_ok(c) { return default; }
     var one = arguments.length == 1;
@@ -322,12 +328,12 @@ fn sem_label_name(c: SemanticContext*, call: void*): u8* {
             var name = sem_tokens(c, identifier);
             if !sem_ok(c) { return default; }
             if sem_equal(whole, name) {
-                return sem_identifier(c, identifier);
+                return identifier;
             }
         }
     }
     sem_fail(c, call, "label/jump require one label identifier");
-    return "";
+    return null;
 }
 
 fn sem_labels(c: SemanticContext*, body: void*): void {
@@ -346,11 +352,14 @@ fn sem_labels(c: SemanticContext*, body: void*): void {
             if call != null {
                 var label = sem_node_result(c, call, KLabel);
                 if label == null { return; }
-                var name = sem_label_name(c, call);
-                if !sem_set_name(c, label, name) { return; }
+                var identifier = sem_label_identifier(c, call);
+                if identifier == null { return; }
+                var name = sem_identifier(c, identifier);
+                var mark = sem_lexical_mark(identifier);
+                if !sem_ok(c) || !sem_set_name(c, label, mark == null ? name : sem_control_name(c)) { return; }
                 label.body = body;
                 label.index = index;
-                if !sem_put(c, c.labels, name, call) {
+                if !sem_bind_mark(c, c.labels, name, mark, call) {
                     sem_fail(c, item, "Duplicate function label");
                 }
             }
@@ -492,14 +501,15 @@ fn sem_declaration_bind(c: SemanticContext*, n: void*): bool {
     if !sem_shape(c, n, "name") { return false; }
     var value = sem_node_result(c, n, KDeclare);
     if value == null { return default; }
-    var name = sem_identifier(c, sem_member(n, "name"));
+    var identifier = sem_member(n, "name");
+    var name = sem_identifier(c, identifier);
     if !sem_ok(c) { return default; }
-    if !value.global { sem_set_name(c, value, name); }
-    if name[0] == 0 || !value.global && sem_lookup_table(c.scope.names, name) != null {
+    var mark = sem_lexical_mark(identifier);
+    if name[0] == 0 || !value.global && !sem_bind_mark(c, c.scope.names, name, mark, n) {
         sem_fail(c, n, sem_cat(c, "Missing or duplicate local '", sem_cat(c, name, "'")));
         return false;
     }
-    if !value.global { sem_put(c, c.scope.names, name, n); }
+    if !value.global { return sem_set_name(c, value, mark == null ? name : sem_control_name(c)); }
     return true;
 }
 
@@ -747,14 +757,15 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
     if jump_call != null {
         var value = sem_node_result(c, jump_call, KJump);
         if value == null { return default; }
-        var name = sem_label_name(c, jump_call);
-        if !sem_set_name(c, value, name) { return default; }
-        var labels = c.labels != null;
-        if labels {
-            value.binding = sem_lookup_table(c.labels, name);
-        }
+        var identifier = sem_label_identifier(c, jump_call);
+        if identifier == null { return FlowStop; }
+        var name = sem_identifier(c, identifier);
+        if !sem_ok(c) { return FlowStop; }
+        value.binding = sem_owned(c.labels, sem_lexical_mark(identifier), name);
         if value.binding == null {
             sem_fail(c, n, "Unknown function label");
+        } else {
+            sem_set_name(c, value, sem_name(sem_get(value.binding)));
         }
         return 0;
     }
@@ -871,7 +882,11 @@ fn sem_function_begin(c: SemanticContext*, n: void*, cursor: SemanticBlockCursor
     c.loops = 0;
     c.flow_dependencies.length = 0;
     foreach(var parameter in &function_node.parameters) {
-        sem_put(c, c.scope.names, sem_name(sem_get(parameter)), parameter);
+        var identifier = sem_member(parameter, "name");
+        var mark = sem_lexical_mark(identifier);
+        var name = mark == null ? sem_name(sem_get(parameter)) : sem_identifier(c, identifier);
+        if !sem_ok(c) { return false; }
+        sem_bind_mark(c, c.scope.names, name, mark, parameter);
     }
     function_node.body = sem_member(n, "body");
     sem_labels(c, function_node.body);

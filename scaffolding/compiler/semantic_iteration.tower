@@ -338,17 +338,20 @@ fn sem_iteration_prepared(c: SemanticContext*, n: void*, depth: u32, cursor: Sem
     var declaration = sem_declaration_state(c, item);
     if declaration == null { return false; }
     declaration.number = 2;
-    var name = sem_identifier(c, sem_member(n, "name"));
+    var identifier = sem_member(n, "name");
+    var name = sem_identifier(c, identifier);
+    var mark = sem_lexical_mark(identifier);
     if !sem_ok(c) { return default; }
     if name[0] == 0 {
         sem_fail(c, n, "foreach requires a nonempty item name");
     }
-    if !sem_set_name(c, sem_get(item), name) { return default; }
+    // sem_control_local already allocated the generated item's unique name.
+    if mark == null && !sem_set_name(c, sem_get(item), name) { return false; }
     var scope = c.scope;
     var nested = sem_scope(c, scope);
     if !sem_ok(c) { return default; }
     c.scope = nested;
-    sem_put(c, c.scope.names, name, item);
+    sem_bind_mark(c, c.scope.names, name, mark, item);
     return true;
 }
 

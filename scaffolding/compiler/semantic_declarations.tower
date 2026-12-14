@@ -459,7 +459,7 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
         var declaration: void* = null;
         if module != null { declaration = sem_owned(c.globals, module, sem_identifier(c, name)); }
         else {
-            declaration = sem_local(c, sem_identifier(c, name));
+            declaration = sem_local(c, name, sem_identifier(c, name));
             if declaration == null { declaration = sem_resolve(c, c.globals, name, sem_identifier(c, name)); }
         }
         var metatype = false;
@@ -855,7 +855,7 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
             } else if base == null {
                 var name = sem_member(node, "name");
                 if name != null {
-                    dependency = sem_local(c, sem_identifier(c, name));
+                    dependency = sem_local(c, name, sem_identifier(c, name));
                     if dependency == null { dependency = sem_resolve(c, c.globals, name, sem_identifier(c, name)); }
                 }
             } else {

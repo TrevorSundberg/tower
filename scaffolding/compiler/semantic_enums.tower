@@ -166,7 +166,7 @@ fn sem_enum_member(c: SemanticContext*, field: void*, type: FoundationNode*, mem
 // All lexical and module visibility decisions go through the ordinary resolver.
 fn sem_enum_name_binding(c: SemanticContext*, base: void*, field: void*, name: u8*, shadow: bool): void* {
     if shadow {
-        var local = sem_local(c, name);
+        var local = sem_local(c, base, name);
         if local != null { return local; }
         return sem_resolve(c, c.globals, base, name);
     }

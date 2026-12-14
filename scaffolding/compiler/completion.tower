@@ -982,14 +982,12 @@ fn completion_table(q: CompletionQuery*, table: SemanticTable*, kind: u8*, categ
     scope.names = table;
     var nodes: vector(void*);
     vector_init(&nodes);
-    sem_scope_locals(&q.context, &scope, &nodes);
+    var local = table != q.context.functions && table != q.context.globals && table != q.context.types;
+    sem_scope_locals_filtered(&q.context, &scope, &nodes, local, local ? sem_lexical_mark(q.editor.node) : null);
     foreach(var candidate in &nodes) {
         if completion_semantic_failed(q) { break; }
-        var lexical = table == q.context.functions;
-        lexical ||= table == q.context.globals;
-        lexical ||= table == q.context.types;
         var visible = true;
-        if lexical {
+        if !local {
             visible = sem_completion_visible(&q.context, &q.editor, table, candidate);
         }
         if visible {

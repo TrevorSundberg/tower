@@ -698,10 +698,14 @@ export fn sem_text_owners(t: SemanticTable*, text: u8*, owners: void**, limit: u
 }
 
 fn sem_entry(c: SemanticContext*, t: SemanticTable*, text: u8*, entity: void*): SemanticEntry* {
+    return sem_entry_at(c, t, text, entity, entity);
+}
+
+fn sem_entry_at(c: SemanticContext*, t: SemanticTable*, text: u8*, key: void*, site: void*): SemanticEntry* {
     if !sem_scratch_prepare(c) { return null; }
     var result: SemanticEntry* = null;
-    var error = sem_entry_arena(&c.scratch.arena, t, text, entity, &result);
-    if error != WorkBudgetError.None { sem_scratch_error(c, entity == null ? c.current : entity, error); }
+    var error = sem_entry_arena(&c.scratch.arena, t, text, key, &result);
+    if error != WorkBudgetError.None { sem_scratch_error(c, site, error); }
     return result;
 }
 // Fallible common-lifetime storage uses the same semantic index and identity

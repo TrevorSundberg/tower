@@ -45,12 +45,8 @@ fn sem_source_place(c: SemanticContext*, node: void*): void* {
         if sem_child_count(node) == 0 {
             var text = sem_identifier(c, node);
             if !sem_ok(c) { return default; }
-            var scope = c.scope;
-            while scope != null {
-                var entry = sem_find(scope.names, text, null);
-                if entry != null { return entry.value; }
-                scope = scope.parent;
-            }
+            var local = sem_local(c, node, text);
+            if local != null { return local; }
             return sem_resolve(c, c.globals, node, text);
         }
         if sem_child_count(node) != 1 { return null; }
@@ -75,7 +71,8 @@ fn sem_source_bind(c: SemanticContext*, node: void*): void {
     if name == null { return; }
     // Ordinary checking retains responsibility for duplicate-name diagnostics.
     // Retain the first lexical identity just as its declaration would bind.
-    sem_put(c, c.scope.names, sem_identifier(c, name), node);
+    var text = sem_identifier(c, name);
+    if sem_ok(c) { sem_bind_mark(c, c.scope.names, text, sem_lexical_mark(name), node); }
 }
 
 fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, depth: usize): void {

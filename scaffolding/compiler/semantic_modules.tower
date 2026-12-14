@@ -18,6 +18,7 @@ import semantic_program_types;
 import frontend_revision_types;
 import test_file_rule;
 import syntax_reflection;
+import syntax_types;
 import component_kinds;
 
 struct SemanticModuleLink {
@@ -344,16 +345,43 @@ fn sem_define(c: SemanticContext*, table: SemanticTable*, node: void*, name: u8*
     return true;
 }
 
-fn sem_local(c: SemanticContext*, name: u8*): void* {
-    var scope = c.scope;
+// A captured name keeps its leaf, including the mark of any earlier expansion.
+// A surrounding generated CoreLocation is not the owner of a spliced Identifier.
+// These marks borrow the immutable origin for the life of the source tree;
+// they are used for equality only and never enter serialized Foundation names.
+fn sem_lexical_mark(site: void*): void* {
+    while site != null {
+        var parsed = sem_match(site);
+        if parsed == null { break; }
+        if parsed.rule == maxof(usize) {
+            var origin = bits(SyntaxOrigin*, compiler_node_get(site, CompilerSyntaxOrigin));
+            return origin != null && origin.generated ? bits(void*, origin.expansion) : null;
+        }
+        site = sem_child_count(site) == 1 ? sem_child(site, 0) : sem_member(site, "name");
+    }
+    return null;
+}
+
+fn sem_bind_mark(c: SemanticContext*, table: SemanticTable*, name: u8*, mark: void*, node: void*): bool {
+    var entry = sem_entry_at(c, table, name, mark, node);
+    if entry == null || entry.value != null { return false; }
+    entry.value = node;
+    return true;
+}
+
+fn sem_scoped_name(scope: SemanticScope*, name: u8*, mark: void*): void* {
     while scope != null {
-        var found = sem_lookup_table(scope.names, name);
+        var found = sem_owned(scope.names, mark, name);
         if found != null {
             return found;
         }
         scope = scope.parent;
     }
     return null;
+}
+
+fn sem_local(c: SemanticContext*, site: void*, name: u8*): void* {
+    return sem_scoped_name(c.scope, name, sem_lexical_mark(site));
 }
 
 fn sem_import_link(c: SemanticContext*, edge: void*): SemanticImportLink* {
@@ -493,14 +521,13 @@ fn sem_suggest_table(c: SemanticContext*, s: SemanticSuggestion*, table: Semanti
     }
 }
 
-// Names in lexical scopes have no owner entity.
-fn sem_suggest_scopes(c: SemanticContext*, s: SemanticSuggestion*): void {
+fn sem_suggest_scopes(c: SemanticContext*, s: SemanticSuggestion*, mark: void*): void {
     for (var scope = c.scope; scope != null; scope = scope.parent) {
         var table = scope.names;
         if table == null { continue; }
         for (var i = 0 .. table.capacity) {
             var entry = table.entries[i];
-            if entry == null || entry.value == null || entry.text == null { continue; }
+            if entry == null || entry.entity != mark || entry.value == null || entry.text == null { continue; }
             var distance = sem_suggestion_closer(s, entry.text);
             if distance <= s.limit { sem_suggestion_take(s, entry.text, distance); }
         }
@@ -607,7 +634,7 @@ fn sem_suggest_callable(c: SemanticContext*, node: void*, name: u8*): u8* {
 
 fn sem_suggest_value(c: SemanticContext*, node: void*, name: u8*): u8* {
     var s = sem_suggestion_begin(name);
-    sem_suggest_scopes(c, &s);
+    sem_suggest_scopes(c, &s, sem_lexical_mark(node));
     var owner = sem_owner(c, node);
     sem_suggest_table(c, &s, c.globals, owner, false);
     var tables: SemanticTable*[1] = {c.globals};
@@ -862,7 +889,7 @@ fn sem_namespace_edge(c: SemanticContext*, node: void*, owner: void*): void* {
     }
     var name = sem_identifier(c, base);
     if !sem_ok(c) { return default; }
-    var shadowed = sem_local(c, name) != null;
+    var shadowed = sem_local(c, base, name) != null;
     if c.generics != null {
         var parameter = generic_lookup(c.generics, base, base);
         if parameter != null {

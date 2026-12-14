@@ -1,20 +1,25 @@
 import library.testing;
 
-// The same assertions have two callers. Discovery executes the test block.
-// The original executables call the named entry with a legacy exit-code slot.
+struct AbiFailure { code: i32; message: u8*; site: u32; }
+
+// Both callers run the same checks. Return the failure from the check that
+// observed it; a separate assertion expansion cannot see the entry's locals.
 parse Statement |= 'abi_entry' '(' $entry:Identifier ')' $head:CoreCall $body:CoreBlock => replace {
     comptime if true {
-        fn $entry(abi_status: i32*): void $body
-        $head {
-            var abi_status: i32* = null;
-            $body
+        fn abi_case_result(): AbiFailure { $body return default; }
+        fn $entry(status: i32*): void {
+            var failure = abi_case_result();
+            if failure.message != null {
+                if status != null { *status = failure.code; return; }
+                trap(failure.message, failure.site);
+            }
         }
+        $head { $entry(null); }
     }
 };
 
 parse Statement |= 'abi_assert' '(' $condition:TowerExpression ',' $code:TowerExpression ',' $message:TowerExpression ')' ';' => replace {
     if !($condition) {
-        if abi_status != null { *abi_status = $code; return; }
-        trap($message, source_offset());
+        return {code: $code, message: $message, site: source_offset()};
     }
 };

@@ -98,23 +98,13 @@ fn generic_info_bind(a: GenericAnalysis*, node: void*, declaration: void*): void
     copy(result, meaning, sizeof(GenericInfo));
 }
 
-fn generic_info_lookup(scope: SemanticScope*, name: u8*): void* {
-    while scope != null {
-        var found = sem_lookup_table(scope.names, name);
-        if found != null {
-            return found;
-        }
-        scope = scope.parent;
-    }
-    return null;
-}
-
 fn generic_info_name(a: GenericAnalysis*, scope: SemanticScope*, node: void*): void {
     var name = sem_member(node, "name");
     if name != null {
         // Duplicate/invalid unused bodies remain for ordinary instantiation to
         // diagnose. Never make a failed speculative check a document error.
-        sem_put(a.context, scope.names, sem_identifier(a.context, name), node);
+        var text = sem_identifier(a.context, name);
+        if sem_ok(a.context) { sem_bind_mark(a.context, scope.names, text, sem_lexical_mark(name), node); }
     }
 }
 
@@ -308,11 +298,12 @@ fn generic_info_walk(a: GenericAnalysis*, node: void*, values: SemanticScope*, t
         var text = sem_identifier(c, reference);
         if !sem_ok(a.context) { return; }
         var binding: void* = null;
+        var mark = sem_lexical_mark(reference);
         if type_name {
-            binding = generic_info_lookup(types, text);
+            binding = sem_scoped_name(types, text, mark);
             // A type application's argument can name a compile-time integer.
             if binding == null {
-                var value = generic_info_lookup(values, text);
+                var value = sem_scoped_name(values, text, mark);
                 var meaning = generic_info(value, a.component);
                 var constant = meaning != null;
                 constant &&= meaning.kind == GenericInfoKind.ConstantParameter;
@@ -322,9 +313,9 @@ fn generic_info_walk(a: GenericAnalysis*, node: void*, values: SemanticScope*, t
             }
         }
         else {
-            binding = generic_info_lookup(values, text);
+            binding = sem_scoped_name(values, text, mark);
             if binding == null {
-                binding = generic_info_lookup(types, text);
+                binding = sem_scoped_name(types, text, mark);
             }
         }
         if binding != null {

@@ -280,7 +280,7 @@ if(TARGET towerc)
   set_tests_properties(tower-semantic-iteration-companions PROPERTIES
     FAIL_REGULAR_EXPRESSION "0 tests selected")
   set(output_cases generation-layout-frontier generic-cast-inference generic-pointer-alias type-return-dependencies
-    type_numeric_composition nominal_wrapper_known numeric_wrapper_minimal numeric_wrapper_known token_text)
+    type_numeric_composition nominal_wrapper_known numeric_wrapper_minimal numeric_wrapper_known token_text hygiene)
   foreach(workers IN ITEMS 1 4)
     tower_companion_test(tower-fixture-diagnostics tests/fixture_diagnostics.tower ${workers})
     tower_companion_test(tower-borrowed-foreach tests/iteration_parallel_unit.tower ${workers})

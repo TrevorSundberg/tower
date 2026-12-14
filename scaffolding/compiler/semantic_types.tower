@@ -994,12 +994,8 @@ fn sem_value_binding_named(c: SemanticContext*, n: void*, name: u8*): void* {
     var module = sem_namespace(c, n);
     if module != null { return sem_owned(c.globals, module, sem_identifier(c, sem_member(n, "field"))); }
     if sem_member(n, "base") != null { return null; }
-    var scope = c.scope;
-    while scope != null {
-        var found = sem_lookup_table(scope.names, name);
-        if found != null { return found; }
-        scope = scope.parent;
-    }
+    var local = sem_local(c, n, name);
+    if local != null { return local; }
     return sem_resolve(c, c.globals, n, name);
 }
 
@@ -1087,21 +1083,8 @@ fn sem_lookup(c: SemanticContext*, n: void*): void* {
     }
     var name: u8* = sem_identifier(c, n);
     if !sem_ok(c) { return default; }
-    var scope: SemanticScope* = c.scope;
-    loop {
-        if scope == null {
-            break;
-        }
-        var found: void* = sem_lookup_table(scope.names, name);
-        if found != null {
-            if sem_declaration_type(c, found) {
-                return found;
-            }
-            return null;
-        }
-        scope = scope.parent;
-    }
-    var found: void* = sem_resolve(c, c.globals, n, name);
+    var found = sem_local(c, n, name);
+    if found == null { found = sem_resolve(c, c.globals, n, name); }
     if found != null {
         if sem_declaration_type(c, found) {
             return found;

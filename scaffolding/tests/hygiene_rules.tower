@@ -1,0 +1,15 @@
+import tower;
+
+// The input and body belong to the caller. Both uses of scratch written in
+// this template belong to this expansion, even when the caller also has one.
+parse Statement |= 'with_scratch' '(' $input:CoreValue ',' $out:Identifier ')' $body:CoreBlock
+    => replace { { var scratch = $input; $body $out += scratch; } };
+
+parse Statement |= 'twice_scoped' '(' $out:Identifier ')' $body:CoreBlock
+    => replace { { var scratch = 3; with_scratch(scratch, $out) { $body $out += scratch; } } };
+
+parse Statement |= 'private_slot' '(' $value:CoreValue ')' ';'
+    => replace { var slot = $value; };
+
+parse Statement |= 'jump_case' $name:Identifier '{' $middle:Statement* '}'
+    => replace { fn $name(): i32 { jump(done); $middle label(done); return 9; } };
