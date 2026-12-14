@@ -1,10 +1,12 @@
 import tower;
 import component_metadata_compat;
+import layout_compat;
+import .vector;
 
 // The managed ComponentReferenceRemapper<T> discovers ObjectReference fields
 // once and keeps their byte offsets in native metadata. Tower has no runtime
-// reflection in a deterministic simulation, so schema registration supplies
-// the same offsets at compile time. The registered map is owned by the ECS
+// reflection in a deterministic simulation, so registration walks a borrowed
+// record descriptor once. The registered map is owned by the ECS
 // schema and may be reused by every clone of that component type.
 fn IntgineComponentReferenceRemapper(T: type): type {
     struct Remapper {
@@ -15,14 +17,25 @@ fn IntgineComponentReferenceRemapper(T: type): type {
     return Remapper;
 }
 
+// Packed i16 fields may begin on odd addresses. Both remappers use byte
+// copies. Reject intersecting spans so a destination cannot be remapped twice.
+fn intgine_reference_spans(Index: type, size: usize, offsets: Index*, count: usize): bool {
+    if (count != 0 && offsets == null) || count > size / sizeof(i16) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        if offsets[i] < 0 { return false; }
+        var offset = convert(usize, offsets[i]);
+        if offset > size - sizeof(i16) { return false; }
+        for (var j: usize = 0; j < i; ++j) {
+            var prior = convert(usize, offsets[j]);
+            if offset < prior + sizeof(i16) && prior < offset + sizeof(i16) { return false; }
+        }
+    }
+    return true;
+}
+
 fn intgine_component_reference_remapper_init(T: type,
     value: IntgineComponentReferenceRemapper(T)*, offsets: i32*, count: usize): bool {
-    if value == null || value.initialized || (count != 0 && offsets == null) ||
-        count > sizeof(T) / sizeof(IntgineObjectReference()) { return false; }
-    for (var i: usize = 0; i < count; ++i) {
-        if offsets[i] < 0 || convert(usize, offsets[i]) > sizeof(T) - sizeof(IntgineObjectReference()) ||
-            convert(usize, offsets[i]) % sizeof(i16) != 0 { return false; }
-    }
+    if value == null || value.initialized || !intgine_reference_spans(sizeof(T), offsets, count) { return false; }
     var copied_offsets: i32* = null;
     if count != 0 {
         copied_offsets = alloc(i32, count);
@@ -31,6 +44,30 @@ fn intgine_component_reference_remapper_init(T: type,
     }
     *value = {offsets: copied_offsets, count: count, initialized: true};
     return true;
+}
+
+// The caller validates the complete inline layout before descending.
+// Keep declaration order even if the fields were supplied out of byte order.
+fn intgine_collect_references(Index: type, layout: IntgineAssetLayout*, base: usize,
+    offsets: vector(Index)*): bool {
+    if layout.identity == type_value(IntgineObjectReference()) {
+        return vector_push(offsets, convert(Index, base));
+    }
+    for (var i: usize = 0; i < layout.count; ++i) {
+        var field = &layout.fields[i];
+        if field.transient || field.fixed_count != 0 { continue; }
+        if !intgine_collect_references(field.value, base + field.offset, offsets) { return false; }
+    }
+    return true;
+}
+
+fn intgine_component_reference_remapper_register(T: type, value: IntgineComponentReferenceRemapper(T)*,
+    layout: IntgineAssetLayout*): bool {
+    if value == null || value.initialized || !intgine_layout_validate_record(T, layout) { return false; }
+    var offsets: vector(i32) = default;
+    defer vector_dispose(&offsets);
+    return intgine_collect_references(layout, 0, &offsets) &&
+        intgine_component_reference_remapper_init(T, value, offsets.data, offsets.length);
 }
 
 fn intgine_component_reference_remapper_dispose(T: type,

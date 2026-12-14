@@ -170,12 +170,23 @@ fn authored_reference(f: AuthoredField, dest: i16*): void {
     capture_asset_member(f, bits(u8*, dest), sizeof(i16), AssetValueKind.Int32, "Intgine.Core.ObjectReference", AssetSemantic.ObjectReference, false);
 }
 
-// Only the three integer element types used by managed fixed buffers are
-// serializable. The extent comes from the inline Tower array itself.
+// A packed field can start at any byte. Visit an aligned local and
+// publish only a successful load, including for inline array elements.
+fn authored_packed(T: type, f: AuthoredField, address: u8*, visit: function(void, AuthoredField, T*)): void {
+    var value: T;
+    copy(bits(u8*, &value), address, sizeof(T));
+    visit(f, &value);
+    if f.json != null && *f.valid { copy(address, bits(u8*, &value), sizeof(T)); }
+}
+
 fn authored_fixed_buffer(A: type, f: AuthoredField, values: A*): void {
-    if !*f.valid || f.inspector != null { return; }
     var T: type = decltype((*values)[0]);
-    var length = countof(*values);
+    authored_fixed_items(f, bits(u8*, values), countof(*values), type_value(T));
+}
+
+// The extent comes from the inline Tower array or a validated field table.
+fn authored_fixed_items(f: AuthoredField, values: u8*, length: usize, id: type_type()): void {
+    if !*f.valid || f.inspector != null { return; }
     if f.json != null {
         if json_kind(f.json, f.index) != 91 { return; }
         var end = f.json.tokens.data[f.index].next;
@@ -186,15 +197,14 @@ fn authored_fixed_buffer(A: type, f: AuthoredField, values: A*): void {
         }
         if count != length { *f.valid = false; return; }
     }
-    if T != i16 && T != i32 && T != u8 { *f.valid = false; return; }
+    if id != type_value(i16) && id != type_value(i32) && id != type_value(u8) { *f.valid = false; return; }
     if f.output != null { asset_append(f, "["); }
     for (var i: usize = 0; i < length && *f.valid; ++i) {
         if f.output != null && i != 0 { asset_append(f, ","); }
         if f.json != null && !authored_present(f) { *f.valid = false; return; }
-        var item = &(*values)[i];
-        if T == i16 { authored_short(f, bits(i16*, item)); }
-        else if T == i32 { authored_int(f, bits(i32*, item)); }
-        else { authored_byte(f, bits(u8*, item)); }
+        if id == type_value(i16) { authored_packed(i16, f, values + i * sizeof(i16), authored_short); }
+        else if id == type_value(i32) { authored_packed(i32, f, values + i * sizeof(i32), authored_int); }
+        else { authored_byte(f, values + i); }
         if f.json != null { f.index = f.json.tokens.data[f.index].next; }
     }
     if f.output != null { asset_append(f, "]"); }

@@ -1,5 +1,7 @@
 import tower;
 import ...library.intgine.serializer_compat;
+import ...library.intgine.layout_compat;
+import .fixed_point.fixed_q32;
 import ...library.intgine.authored_visit;
 import ...library.intgine.authored_catalog_types;
 import ...library.intgine.authored_values;
@@ -89,4 +91,52 @@ if intgine_serialize(SerializerDirection.Load, &result.step, &empty, authored_sh
     bytes_compare(saved.data, saved.length, "19", 2) != 0 {
     trap("standalone scalar root", 1);
 }
+// The input represents an external packed record. Both the short array and
+// the nested reference begin at odd byte offsets.
+struct PackedOwner { bytes: u8[4]; }
+struct PackedSample { bytes: u8[18]; }
+var byte = intgine_asset_layout(u8);
+var short = intgine_asset_layout(i16);
+var state = intgine_asset_enum(State, "State", &short);
+var reference = intgine_asset_layout(ObjectReference);
+var fixed = intgine_asset_layout(FixedQ32);
+var aliases: u8*[1] = {"Previous"};
+var links: IntgineAssetField[2] = {
+    {name: "Owner", value: &reference, aliases: &aliases[0], alias_count: 1, ..default},
+    {name: "State", offset: 2, value: &state, ..default}
+};
+var owner = intgine_asset_record(PackedOwner, "Owner", &links[0], countof(links));
+var fields: IntgineAssetField[5] = {
+    {name: "Link", offset: 5, value: &owner, ..default},
+    {name: "Tag", value: &byte, ..default},
+    {name: "Times", offset: 1, value: &short, fixed_count: 2, ..default},
+    {name: "Private", offset: 17, value: &byte, transient: true, ..default},
+    {name: "Scale", offset: 9, value: &fixed, ..default}
+};
+var layout = intgine_asset_record(PackedSample, "PackedSample", &fields[0], countof(fields));
+var packed: PackedSample = default;
+packed.bytes[17] = 79;
+var input = "{\"Times\":[-1,256],\"Tag\":5,\"Link\":{\"Previous\":9,\"State\":-1},\"Scale\":{\"m_rawValue\":-18},\"Private\":4}";
+var patch: ByteBuffer = {data: input, length: asset_text_length(input), ..default};
+var expected_json = "{\"Tag\":5,\"Times\":[-1,256],\"Link\":{\"Owner\":9,\"State\":-1},\"Scale\":{\"m_rawValue\":-18}}";
+if !intgine_serialize_record(SerializerDirection.Load, &packed, &patch, &layout) ||
+    packed.bytes[1] != 255 || packed.bytes[4] != 1 || packed.bytes[5] != 9 || packed.bytes[17] != 79 ||
+    !intgine_serialize_record(SerializerDirection.Save, &packed, &saved, &layout) ||
+    bytes_compare(saved.data, saved.length, expected_json, asset_text_length(expected_json)) != 0 {
+    trap("packed schema alias, field order or transient field", 1);
+}
+patch.data = "{\"Link\":{\"Owner\":null,\"Previous\":17}}";
+patch.length = asset_text_length(patch.data);
+if !intgine_serialize_record(SerializerDirection.Load, &packed, &patch, &layout) || packed.bytes[5] != 9 ||
+    intgine_layout_validate_record(State, &state) || intgine_layout_validate_record(i16, &short) {
+    trap("record root or canonical field precedence", 1);
+}
+links[1].offset = 1;
+if intgine_serialize_record(SerializerDirection.Save, &packed, &saved, &layout) ||
+    bytes_compare(saved.data, saved.length, expected_json, asset_text_length(expected_json)) != 0 {
+    trap("malformed nested layout replaced valid output", 1);
+}
+links[1].offset = 2;
+fields[2].fixed_count = ~convert(usize, 0);
+if intgine_layout_validate_record(PackedSample, &layout) { trap("fixed buffer overflow", 1); }
 print(1);

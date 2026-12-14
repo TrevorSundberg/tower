@@ -1,5 +1,7 @@
 import tower;
 import ...library.intgine.component_reference_remapper;
+import ...library.intgine.component_metadata_compat;
+import ...library.intgine.layout_compat;
 
 struct NestedReference { target: i16; value: i32; }
 struct RemapComponent { first: i16; padding: u8[2]; nested: NestedReference; untouched: i16; }
@@ -28,5 +30,26 @@ if intgine_component_reference_remapper_remap_bytes(RemapComponent, &references,
 intgine_component_reference_remapper_dispose(RemapComponent, &references);
 if intgine_component_reference_remapper_count(RemapComponent, &references) != 0 || references.offsets != null {
     trap("reference remapper retained metadata after dispose", 1);
+}
+struct Packed { bytes: u8[5]; }
+var raw: Packed = {bytes: {99, 1, 0, 4, 0}};
+var packed: IntgineComponentReferenceRemapper(Packed) = default;
+defer intgine_component_reference_remapper_dispose(Packed, &packed);
+var byte = intgine_asset_layout(u8);
+var target = intgine_asset_layout(IntgineObjectReference());
+var fields: IntgineAssetField[3] = {
+    {name: "Last", offset: 3, value: &target, ..default},
+    {name: "Tag", value: &byte, ..default},
+    {name: "First", offset: 1, value: &target, ..default}
+};
+var layout = intgine_asset_record(Packed, "Packed", &fields[0], countof(fields));
+offsets[0] = 1;
+offsets[1] = 2;
+if intgine_component_reference_remapper_init(Packed, &packed, &offsets[0], 2) ||
+    !intgine_component_reference_remapper_register(Packed, &packed, &layout) ||
+    packed.count != 2 || packed.offsets[0] != 3 || packed.offsets[1] != 1 ||
+    intgine_component_reference_remapper_remap(Packed, &packed, &raw, &remap[0], countof(remap)) != 2 ||
+    raw.bytes[0] != 99 || raw.bytes[1] != 4 || raw.bytes[3] != 7 {
+    trap("packed reference offsets in declaration order", 1);
 }
 print(1);

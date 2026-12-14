@@ -2,6 +2,8 @@ import tower;
 import component_metadata_compat;
 import authored_visit;
 import authored_json;
+import layout_compat;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
 import .bytes;
 import .bytes_types;
 import .vector;
@@ -67,4 +69,57 @@ fn intgine_serialize(T: type, direction: SerializerDirection, value: T*, data: B
 
 fn serializer_reference(f: AuthoredField, value: ObjectReference*): void {
     authored_reference(f, &value.entity_index);
+}
+
+// A single borrowed descriptor drives the generic unmanaged record overload.
+// The visitor overload above also accepts primitive roots and custom formats.
+struct IntgineRecordView { layout: IntgineAssetLayout*; bytes: u8*; }
+
+fn serializer_record_value(f: AuthoredField, layout: IntgineAssetLayout*, address: u8*): void {
+    if layout.underlying != null { layout = layout.underlying; }
+    var id = layout.identity;
+    if id == type_value(i16) || id == type_value(ObjectReference) {
+        authored_packed(i16, f, address, authored_short);
+    } else if id == type_value(i32) { authored_packed(i32, f, address, authored_int); }
+    else if id == type_value(i64) { authored_packed(i64, f, address, authored_long); }
+    else if id == type_value(u8) { authored_byte(f, address); }
+    else if id == type_value(bool) { authored_packed(bool, f, address, authored_bool); }
+    else if id == type_value(u64) { *f.valid = false; }
+    else if authored_object(f) {
+        defer authored_end(f);
+        if id == type_value(FixedQ32) {
+            authored_packed(i64, authored_member(f, "m_rawValue"), address, authored_long);
+            return;
+        }
+        if layout.element != null {
+            authored_packed(i32, authored_member(f, "Offset"), address, authored_int);
+            authored_packed(i32, authored_member(f, "Length"), address + sizeof(i32), authored_int);
+            return;
+        }
+        var offset: usize = 0;
+        for (var step: usize = 0; step < layout.count && *f.valid; ++step) {
+            var field = intgine_layout_at(layout, offset);
+            offset += intgine_layout_width(field);
+            if field.transient { continue; }
+            if !authored_component_name_valid(field.name) { *f.valid = false; return; }
+            var child = authored_alias(f, field.name, field.aliases, field.alias_count);
+            if f.json != null && !authored_present(child) { continue; }
+            if field.fixed_count != 0 {
+                authored_fixed_items(child, address + field.offset, field.fixed_count, field.value.identity);
+            } else {
+                serializer_record_value(child, field.value, address + field.offset);
+            }
+        }
+    }
+}
+
+fn serializer_visit_record(f: AuthoredField, view: IntgineRecordView*): void {
+    serializer_record_value(f, view.layout, view.bytes);
+}
+
+fn intgine_serialize_record(T: type, direction: SerializerDirection, value: T*, data: ByteBuffer*,
+    layout: IntgineAssetLayout*): bool {
+    if value == null || !intgine_layout_validate_record(T, layout) { return false; }
+    var view: IntgineRecordView = {layout: layout, bytes: bits(u8*, value)};
+    return intgine_serialize(direction, &view, data, serializer_visit_record);
 }

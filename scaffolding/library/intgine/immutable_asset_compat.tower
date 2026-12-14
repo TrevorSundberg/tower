@@ -4,6 +4,7 @@ import ..benchmarks.intgine.crude_port.immutable_asset_api as api;
 import ..benchmarks.intgine.crude_port.immutable_asset as impl;
 import ..benchmarks.intgine.crude_port.asset_bytes as payload;
 import immutable_schema;
+import layout_compat;
 import .bytes;
 import .bytes_types;
 import .sha256;

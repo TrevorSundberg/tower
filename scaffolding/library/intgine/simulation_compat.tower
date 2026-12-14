@@ -14,6 +14,8 @@ import components;
 import component_schema_types;
 import diagnostics;
 import authored_visit;
+import layout_compat;
+import component_reference_remapper;
 import prefab_components;
 import .vector;
 import .work_budget_types;
@@ -219,17 +221,11 @@ fn intgine_register_layout(rows: IntgineSimulationRows*, kind: Entity*, layout: 
     if rows == null || rows.schema.entity == null || kind == null || kind.stage != null ||
         kind.store != rows.schema.entity.store || !kind.registered || kind.layout.lifecycle != 0 ||
         kind.enabled_prefix != layout.switchable || layout.size > kind.layout.data_size ||
-        find_sim_component(kind, rows.schema) != null || (count != 0 && offsets == null) ||
-        count > layout.size / sizeof(i16) { return false; }
+        find_sim_component(kind, rows.schema) != null ||
+        !intgine_reference_spans(layout.size, offsets, count) { return false; }
     if layout.switchable && (layout.enable.offset < layout.size || layout.enable.offset >= kind.layout.data_size ||
         layout.enable.offset != bits(EntityEnabledLayout*, kind.layout).flag_offset) { return false; }
     var first = rows.references.length;
-    for (var i: usize = 0; i < count; ++i) {
-        if offsets[i] > layout.size - sizeof(i16) || offsets[i] % sizeof(i16) != 0 { return false; }
-        for (var previous: usize = 0; previous < i; ++previous) {
-            if offsets[i] == offsets[previous] { return false; }
-        }
-    }
     if count > ~convert(usize, 0) - first || !vector_reserve(&rows.references, first + count) { return false; }
     for (var i: usize = 0; i < count; ++i) { rows.references.data[first + i] = offsets[i]; }
     layout.first_reference = first;
@@ -244,6 +240,15 @@ fn intgine_simulation_register_value(T: type, rows: IntgineSimulationRows*, kind
     if kind.entity == null || !kind.entity.registered || kind.entity.enabled_prefix ||
         kind.entity.layout.data_size != sizeof(T) { return false; }
     return intgine_register_layout(rows, kind.entity, {size: sizeof(T), finish: finish, ..default}, offsets, count);
+}
+
+fn intgine_simulation_register_record(T: type, rows: IntgineSimulationRows*, kind: ComponentKind(T),
+    layout: IntgineAssetLayout*, finish: function(void, u8*, storage.SubtreeCloneMap, i32)): bool {
+    if rows == null || !intgine_layout_validate_record(T, layout) { return false; }
+    var offsets: vector(usize) = default;
+    defer vector_dispose(&offsets);
+    return intgine_collect_references(layout, 0, &offsets) &&
+        intgine_simulation_register_value(rows, kind, offsets.data, offsets.length, finish);
 }
 
 // Traverse a zero value once while configuring a world. The same visitor

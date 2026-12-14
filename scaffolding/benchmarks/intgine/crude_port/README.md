@@ -27,7 +27,7 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | `library.intgine.simulation_compat` | Generic simulation updates, threaded ECS jobs, prefab cloning, pose history, deferred retirement and event emission. Initialization is idempotent. A second start fails. |
 | `library.intgine.transform_compat` | Managed `Transform` local/world reads and writes, parent changes that preserve world pose, enabled-prefix packing, generation-checked membership and removal over the ECS-bound transform rows. |
 | `library.intgine.world_operations_compat` | Load, save, clear and clone the declared component arrays of a bound identity. Update enabled rows in disjoint worker ranges. |
-| `library.intgine.layout_compat` | Packed unmanaged-layout primitive checks and non-mutating contiguous-field validation for the standalone `LayoutEnforcer` and `TypeUtility` contracts. |
+| `library.intgine.layout_compat` | Borrowed record descriptors and recursive validation for packed layouts, enum storage, fixed buffers and immutable array handles. |
 | `library.intgine.runtime_compat` | Pure runtime and recovery entry names for the standalone `IIntgineRuntime` lifecycle, typed input and progress records, and opaque-owner join/dispose helpers. Unity synchronization is outside this library. |
 | `library.intgine.runtime_bridge_compat` | Packed Tower records matching the standalone `IntgineRuntime.Bridge.cs` entity, global, transform and presentation state, with conversion helpers over the ECS presentation records. |
 | `animation_curve`, `animation_sampling`, `animation_rotation`, `fixed_trig` | Fixed-point curve baking, step and frame lookup, clamp/loop/ping-pong time, integer and vector interpolation, angle and quaternion interpolation. `animation_compat` now exposes the managed sampler entry names over these routines. |
@@ -48,7 +48,9 @@ putting transform arrays in worlds that do not use presentation data.
 
 ## Building and reading an immutable asset
 
-`immutable_asset_compat_check.tower` builds a recursive tree. Register a
+`immutable_asset_compat_check.tower` builds a recursive tree. Import
+`library.intgine.layout_compat` for the descriptor types and constructors
+and `library.intgine.immutable_schema` for fingerprinting. Register a
 single `IntgineAssetLayout` per type. Supply managed record and field names
 in declaration order and use `offsetof` on the Tower record. Set
 `explicit_size` only for a declared size. Use `intgine_asset_array_layout`
@@ -57,6 +59,12 @@ The schema writer accepts these explicit registrations for packed records,
 primitive values, enums, Fixed64 and nested immutable arrays. It hashes
 the type name on every reference and describes each type's fields once.
 Keep the descriptor graph alive through each call that uses it.
+Call `intgine_layout_validate_record(T, &layout)` to check the root type,
+size, little-endian storage and packed field spans before using a record.
+The caller supplies the field types and offsets. Validation follows inline
+fields and stops at array handles. This allows a tree to contain arrays of
+its own type. The asset writer also checks the array element descriptors.
+Only an explicit record size permits unused tail bytes.
 
 Start a zeroed `IntgineImmutableAssetBuilder(T)` with
 `intgine_immutable_builder_open`. Add the leaves first with
@@ -89,7 +97,12 @@ an ECS owner. Register plain value components with
 `intgine_simulation_register_authored` and their typed field visitor. This
 walks a zero value once to discover serialized object references. Visit
 every serialized field independently of the current value. For explicit
-offsets use `intgine_simulation_register_value`. Both paths copy offsets
+offsets use `intgine_simulation_register_value`. With a record descriptor use
+`intgine_simulation_register_record(rows, kind, &layout, finish)`.
+It collects nested `ObjectReference` offsets in declaration order and skips
+transient fields and fixed buffers. The standalone remapper accepts the
+same descriptor through `intgine_component_reference_remapper_register`.
+The simulation registration paths copy offsets
 and accept an optional initialization function. Owned resources need their
 own copy and disposal hooks.
 Switchable kinds use `include_prefab_switchable` and `include_entity_enable`
@@ -575,6 +588,18 @@ with a default-initialized or owned `ByteBuffer`. Save replaces the buffer
 on success. Load borrows its UTF-8 and updates fields in place. A failed
 load may have applied earlier members. Initialize defaults before loading
 and use a temporary destination if partial updates must be discarded.
+
+With a packed descriptor, call
+`intgine_serialize_record(SerializerDirection.Save, &value, &buffer, &layout)`
+or use `SerializerDirection.Load`. JSON follows byte offsets even when
+declaration order differs. Set `transient` for nonserialized members and
+`aliases` and `alias_count` for former names. Those members still occupy
+storage and contribute to the asset schema under their declared names.
+Use ASCII names without quotes or backslashes. The record overload supports
+signed 16, 32 and 64-bit integers, bytes, booleans, enums with supported
+JSON storage, object references, Fixed64 raw values and nested records.
+It rejects `u64` JSON values. Array handles serialize their offset and
+length. Inline buffers support `i16`, `i32` and `u8` elements.
 
 The typed visitor lists serialized fields in layout order using ASCII
 identifier names. Use `authored_visit` for scalars, enum bits, aliases and

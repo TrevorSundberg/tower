@@ -12,6 +12,7 @@ import ...library.intgine.entity_nodes;
 import ...library.intgine.components;
 import ...library.intgine.authored_visit;
 import ...library.intgine.serializer_compat;
+import ...library.intgine.layout_compat;
 import ...library.intgine.simulation_entities as storage;
 import ...library.intgine.events_compat;
 import ...library.intgine.diagnostics;
@@ -43,6 +44,21 @@ fn receive_row_event(capture: FrameCapture*, event: IntgineEvent): void {
     ++capture.count;
 }
 struct AuthoredLink { indices: i16[2]; child: ObjectReference; ignored: ObjectReference; }
+struct LinkRecord { links: AuthoredLink; }
+
+fn register_links(rows: IntgineSimulationRows*, kind: ComponentKind(LinkRecord)): bool {
+    var short = intgine_asset_layout(i16);
+    var reference = intgine_asset_layout(ObjectReference);
+    var fields: IntgineAssetField[3] = {
+        {name: "Ignored", offset: offsetof(AuthoredLink, ignored), value: &reference, transient: true, ..default},
+        {name: "Indices", offset: offsetof(AuthoredLink, indices), value: &short, fixed_count: 2, ..default},
+        {name: "Child", offset: offsetof(AuthoredLink, child), value: &reference, ..default}
+    };
+    var links = intgine_asset_record(AuthoredLink, "Links", &fields[0], countof(fields));
+    var field: IntgineAssetField = {name: "Links", value: &links, ..default};
+    var record = intgine_asset_record(LinkRecord, "LinkRecord", &field, 1);
+    return intgine_simulation_register_record(rows, kind, &record, null);
+}
 
 fn visit_link(f: AuthoredField, value: AuthoredLink*): void {
     if !authored_object(f) { return; }
@@ -57,6 +73,7 @@ struct CompatWorld {
     updates: usize;
     link: ComponentKind(ChildReference);
     authored: ComponentKind(AuthoredLink);
+    record: ComponentKind(LinkRecord);
     owner: SimulationEntityId;
     child: SimulationEntityId;
 }
@@ -162,10 +179,17 @@ fn advance(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*): void {
     add_sim_component(original, world.link, {slot: convert(i16, leaf.index), external: 17, ..default});
     var reference = object_reference_from_index(convert(i32, leaf.index));
     add_sim_component(original, world.authored, {indices: {reference.entity_index, 0}, child: reference, ignored: reference});
+    add_sim_component(original, world.record, {links: *sim_component(original, world.authored)});
     world.owner = intgine_simulation_clone(sim, root, default);
     var clone = simulation_node(&sim.rows.nodes, world.owner);
     var link = sim_component(clone, world.link);
     var authored = sim_component(clone, world.authored);
+    var discovered = sim_component(clone, world.record);
+    if discovered.links.child.entity_index != link.slot || discovered.links.indices[0] != reference.entity_index ||
+        discovered.links.ignored.entity_index != reference.entity_index ||
+        sim_component(original, world.record).links.child.entity_index != reference.entity_index {
+        trap("nested prefab reference discovery", 1);
+    }
     if authored.child.entity_index != link.slot || authored.indices[0] != reference.entity_index ||
         authored.ignored.entity_index != reference.entity_index { trap("typed prefab reference discovery", 1); }
     world.child = intgine_entity_id(&sim.entities, convert(i32, link.slot));
@@ -279,6 +303,10 @@ if !intgine_simulation_register_authored(sim.rows, sim.world.authored, visit_lin
     intgine_simulation_register_authored(sim.rows, sim.world.authored, visit_link, null) {
     trap("authored schema must register exactly once", 1);
 }
+sim.world.record = register_component(LinkRecord, ecs);
+if !register_links(sim.rows, sim.world.record) || sim.rows.references.length != 4 {
+    trap("record schema must retain only the serialized reference", 1);
+}
 var profile: Profile = {simulation: &sim, ..default};
 var sink: IntgineProfileSink = {context: bits(void*, &profile), now: stamp, ticks_per_second: 1,
     begin: begin_scope, end: end_scope};
@@ -343,6 +371,7 @@ if replacement.generation == child.generation || intgine_simulation_bind_entity(
     intgine_simulation_destroy_immediate(&sim, replacement) ||
     simulation_node(&sim.rows.nodes, replacement) != null { trap("stale ECS generation survived reuse", 1); }
 entity_release(sim.world.link.entity);
+entity_release(sim.world.record.entity);
 entity_release(sim.world.authored.entity);
 var peer: IntgineSimulation(CompatWorld) = default;
 if !intgine_simulation_initialize(&peer, 2) ||

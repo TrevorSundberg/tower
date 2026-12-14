@@ -227322,3 +227322,29 @@ The first qualification was superseded at 327.96 seconds after
 `f166725c5` changed the compiler and browser suite. The 79 native tests
 had passed. All 411 Intgine sources retained their checksums after
 integration. Restarted the full recipe on the new base.
+
+### 2026-12-14 — Intgine packed record layouts
+
+The preceding component declaration change passed the full local recipe in
+796.09 seconds on retry. Jenkins tower 648 built `b798f8814` in 1013.348
+seconds after 2 ms in queue. Verified the published manifest and archive
+digest against the deployment artifact.
+
+Continued the standalone port at read-only reference
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. A borrowed layout now drives
+record JSON, immutable asset schemas and ECS prefab reference discovery.
+The serializer visits byte offsets. The asset writer and reference
+collector preserve declaration order. An immutable array can describe a
+tree of the parent type, while an inline cycle fails layout validation.
+Reference slots can begin at odd offsets and must be disjoint. Registration
+copies only the offsets. A clone needs no descriptor lifetime or reflection.
+
+The bootstrap compiled the affected fixtures individually to objects.
+With the native compiler, Clang 19 and Ninja `-k0 -j9`, all 127 standalone
+fixture targets built in 55.64 seconds. Checked every marker and binary
+checksum. Extended existing fixtures for packed fields, nested aliases,
+fixed buffers, invalid layouts, recursive arrays and threaded ECS prefab
+cloning. No tests removed. Execution belongs to the full release recipe.
+The descriptor API still needs caller-supplied field declarations. There is
+no unsigned 64-bit JSON scalar case in the standalone serializer, so this
+path rejects that value. Full match comparisons remain open.

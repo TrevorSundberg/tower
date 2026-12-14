@@ -1,12 +1,13 @@
 import tower;
-import math.fixed64_compat;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import component_metadata_compat;
 
 // The standalone C# LayoutEnforcer accepts these primitive members in packed
 // unmanaged records. Tower's type checker owns recursive field declarations,
 // while this descriptor API validates the byte contract at the ABI boundary.
 fn intgine_layout_is_supported_primitive(T: type): bool {
     return T == i32 || T == i16 || T == u8 || T == i64 || T == u64 ||
-        T == Fixed64 || T == bool;
+        T == FixedQ32 || T == bool;
 }
 
 fn intgine_layout_primitive_size(T: type): usize {
@@ -46,4 +47,146 @@ fn intgine_layout_is_contiguous(fields: IntgineLayoutField*, count: usize,
 
 fn intgine_layout_validate(T: type, fields: IntgineLayoutField*, count: usize): bool {
     return intgine_layout_is_contiguous(fields, count, sizeof(T));
+}
+
+// Registration uses the managed names and declaration order, with native
+// sizeof/offsetof for storage. Keep one descriptor per distinct closed type.
+// All links are borrowed only for the duration of schema construction.
+struct IntgineAssetField {
+    name: u8*;
+    offset: usize;
+    value: IntgineAssetLayout*;
+    fixed_count: usize;
+    aliases: u8**;
+    alias_count: usize;
+    transient: bool;
+}
+
+struct IntgineAssetLayout {
+    identity: type_type();
+    size: usize;
+    name: u8*;
+    fields: IntgineAssetField*;
+    count: usize;
+    explicit_size: usize;
+    underlying: IntgineAssetLayout*;
+    element: IntgineAssetLayout*;
+}
+
+fn intgine_asset_primitive_name(identity: type_type()): u8* {
+    if identity == type_value(i32) { return "System.Int32"; }
+    if identity == type_value(i16) { return "System.Int16"; }
+    if identity == type_value(u8) { return "System.Byte"; }
+    if identity == type_value(i64) { return "System.Int64"; }
+    if identity == type_value(u64) { return "System.UInt64"; }
+    if identity == type_value(bool) { return "System.Boolean"; }
+    return null;
+}
+
+fn intgine_asset_layout(T: type): IntgineAssetLayout {
+    var layout: IntgineAssetLayout = default;
+    layout.identity = type_value(T);
+    layout.size = sizeof(T);
+    layout.name = intgine_asset_primitive_name(layout.identity);
+    if T == FixedQ32 { layout.name = "FixedMathSharp.Fixed64"; }
+    if T == IntgineObjectReference() { layout.name = "Intgine.Core.ObjectReference"; }
+    return layout;
+}
+
+fn intgine_asset_enum(T: type, name: u8*, underlying: IntgineAssetLayout*): IntgineAssetLayout {
+    var layout = intgine_asset_layout(T);
+    layout.name = name;
+    layout.underlying = underlying;
+    return layout;
+}
+
+fn intgine_asset_record(T: type, name: u8*, fields: IntgineAssetField*, count: usize): IntgineAssetLayout {
+    var layout = intgine_asset_layout(T);
+    layout.name = name;
+    layout.fields = fields;
+    layout.count = count;
+    return layout;
+}
+
+// A packed record can be declared in a different order from its wire
+// representation. Keep the borrowed field table in declaration order.
+fn intgine_layout_at(layout: IntgineAssetLayout*, offset: usize): IntgineAssetField* {
+    for (var i: usize = 0; i < layout.count; ++i) {
+        if layout.fields[i].offset == offset { return &layout.fields[i]; }
+    }
+    return null;
+}
+
+fn intgine_layout_width(field: IntgineAssetField*): usize {
+    return field.fixed_count == 0 ? field.value.size : field.value.size * field.fixed_count;
+}
+
+fn intgine_layout_scalar_size(id: type_type()): usize {
+    if id == type_value(u8) { return sizeof(u8); }
+    if id == type_value(i16) { return sizeof(i16); }
+    if id == type_value(i32) { return sizeof(i32); }
+    if id == type_value(i64) || id == type_value(u64) { return sizeof(i64); }
+    if id == type_value(bool) { return sizeof(bool); }
+    if id == type_value(FixedQ32) { return sizeof(FixedQ32); }
+    if id == type_value(IntgineObjectReference()) { return sizeof(i16); }
+    return 0;
+}
+
+struct IntgineLayoutPath {
+    layout: IntgineAssetLayout*;
+    parent: IntgineLayoutPath*;
+}
+
+// Only inline fields consume bytes here. Immutable arrays are an offset
+// and length. Their elements are checked separately by the schema writer,
+// so an array of descendants may point back to its containing node type.
+fn intgine_layout_inline(layout: IntgineAssetLayout*, parent: IntgineLayoutPath*): bool {
+    if layout == null || layout.size == 0 || layout.size > 2147483647 { return false; }
+    var id = layout.identity;
+    var scalar = intgine_layout_scalar_size(id);
+    var leaf = layout.fields == null && layout.count == 0 && layout.explicit_size == 0;
+    if scalar != 0 {
+        return leaf && layout.element == null && layout.underlying == null && layout.size == scalar;
+    }
+    if id == type_value(f32) || id == type_value(f64) || id == type_value(i8) ||
+        id == type_value(u16) || id == type_value(u32) { return false; }
+    if layout.element != null {
+        return leaf && layout.underlying == null && layout.size == 2 * sizeof(i32);
+    }
+    var base = layout.underlying;
+    if base != null {
+        return leaf && base.size == layout.size && base.identity != type_value(bool) &&
+            intgine_asset_primitive_name(base.identity) != null && intgine_layout_inline(base, parent);
+    }
+    if layout.fields == null || layout.count == 0 || layout.count > layout.size ||
+        (layout.explicit_size != 0 && layout.explicit_size != layout.size) { return false; }
+    for (var ancestor = parent; ancestor != null; ancestor = ancestor.parent) {
+        if ancestor.layout.identity == id { return false; }
+    }
+    var path: IntgineLayoutPath = {layout: layout, parent: parent};
+    var offset: usize = 0;
+    for (var step: usize = 0; step < layout.count; ++step) {
+        var field = intgine_layout_at(layout, offset);
+        if field == null || field.name == null || field.name[0] == 0 ||
+            (field.alias_count != 0 && field.aliases == null) || !intgine_layout_inline(field.value, &path) ||
+            field.value.size > layout.size - offset { return false; }
+        for (var i: usize = 0; i < field.alias_count; ++i) {
+            if field.aliases[i] == null || field.aliases[i][0] == 0 { return false; }
+        }
+        if field.fixed_count != 0 && (intgine_asset_primitive_name(field.value.identity) == null ||
+            field.fixed_count > (layout.size - offset) / field.value.size) { return false; }
+        offset += intgine_layout_width(field);
+    }
+    return offset == layout.size || layout.explicit_size != 0;
+}
+
+fn intgine_layout_little_endian(): bool {
+    var first: u16 = 1;
+    return bits(u8*, &first)[0] == 1;
+}
+
+fn intgine_layout_validate_record(T: type, layout: IntgineAssetLayout*): bool {
+    return layout != null && layout.identity == type_value(T) && layout.size == sizeof(T) &&
+        layout.underlying == null && intgine_asset_primitive_name(layout.identity) == null &&
+        intgine_layout_little_endian() && intgine_layout_inline(layout, null);
 }

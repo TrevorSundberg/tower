@@ -1,6 +1,7 @@
 import tower;
 import ...library.intgine.immutable_asset_compat;
 import ...library.intgine.immutable_schema;
+import ...library.intgine.layout_compat;
 import ...library.bytes;
 import ...library.bytes_types;
 import ...library.sha256;
@@ -14,8 +15,8 @@ fn check_tree(store: IntgineImmutableAssetStore*): void {
     var node = intgine_asset_layout(Branch);
     var children = intgine_asset_array_layout(Branch, &node);
     var fields: IntgineAssetField[2] = {
-        {name: "Key", offset: offsetof(Branch, key), value: &integer, fixed_count: 0},
-        {name: "Children", offset: offsetof(Branch, children), value: &children, fixed_count: 0}
+        {name: "Key", offset: offsetof(Branch, key), value: &integer, ..default},
+        {name: "Children", offset: offsetof(Branch, children), value: &children, ..default}
     };
     node = intgine_asset_record(Branch, "Fixture.Branch", &fields[0], countof(fields));
     var builder: IntgineImmutableAssetBuilder(Branch) = default;
@@ -27,6 +28,16 @@ fn check_tree(store: IntgineImmutableAssetStore*): void {
     if !intgine_immutable_builder_open(Branch, &builder, &node) { trap("cannot open tree builder", 1); }
     var schema = &builder.schema.bytes[0];
     var explicit_hash: Sha256Digest = default;
+    var reversed: IntgineAssetField[2] = {fields[1], fields[0]};
+    node.fields = &reversed[0];
+    if !intgine_immutable_schema(Branch, &node, &explicit_hash) ||
+        bytes_compare(schema, 32, &explicit_hash.bytes[0], 32) == 0 { trap("lost declaration order", 1); }
+    var recursive: IntgineAssetField = {name: "Self", value: &node, ..default};
+    node.fields = &recursive;
+    node.count = 1;
+    if intgine_immutable_schema(Branch, &node, &explicit_hash) { trap("recursive inline layout", 1); }
+    node.fields = &fields[0];
+    node.count = countof(fields);
     node.explicit_size = sizeof(Branch);
     if !intgine_immutable_schema(Branch, &node, &explicit_hash) ||
         bytes_compare(schema, 32, &explicit_hash.bytes[0], 32) == 0 { trap("lost explicit record size", 1); }

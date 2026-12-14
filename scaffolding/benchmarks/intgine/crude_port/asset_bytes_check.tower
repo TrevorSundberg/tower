@@ -4,6 +4,7 @@ import ...library.bytes;
 import ...library.bytes_types;
 import ...library.sha256;
 import ...library.intgine.immutable_schema;
+import ...library.intgine.layout_compat;
 
 fn require(ok: bool, msg: u8*): void { if !ok { trap(msg, 1); } }
 // Original ImmutableAssetBuilder<int> output for this synthetic payload.
