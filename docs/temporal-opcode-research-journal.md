@@ -224627,3 +224627,50 @@ changed. Nothing was committed.
 Next step from the proposal's roadmap: a `check` hook that moves the shader
 recursion rule out of backend/shader_functions.tower with unchanged
 diagnostics.
+
+### 2026-12-14 — Keep offline navigation baking outside the recorded Intgine update
+
+With Tower edc04c504 and reference 5dee413fc366e7fd30d2958c08d57198a05d19e8,
+the native executable linked but instrument_recovery rejected a call to
+cos after 115.79 s. Comparing undefined symbols in intgine-recovery.bc
+with the earlier registered-scene build also showed sin, floor and ceil.
+The incremental preview reached the offline contour builder through
+the navigation bake query. These imports are outside the recorded profile.
+
+Use the same ordered ECS capture as the direct world. A new preview
+tag carries a count and fixed-width source records without host addresses
+or struct padding. Preserve the old tag as reserved so mismatched builds
+cannot mistake mesh bytes for input geometry. Discard the preview before
+calling the existing Tower baker on the coordinator. Only installation
+adds mesh data to the recorded inputs. The guest import list now matches
+the earlier build. The Temporal backend and numeric settings are unchanged.
+
+The isolated recovery fixture initially lacked the baker symbol. It now
+traps on unexpected baking. The live fixture checks ordered geometry,
+an empty scene, a truncated record, discard before the call, binary
+zeros in the result and retention of the previous buffer on failure.
+On Linux x64 with Clang 19, cmake --build with --target check-intgine
+--parallel 8 passed the same 127 cases in 63.73 s. The project.tower
+driver with INTGINE_EMIT_BITCODE=1 took 195.03 s. llvm-nm-19 confirmed
+the 290 existing Intgine exports plus intgine_world_navigation_sources.
+The scheduled and prefab examples linked in 3.64 s and 2.62 s.
+
+The recorded-scene instructions on Linux x64 now reach the final link.
+instrument-recovery took 169.18 s and opt-19 verification took 65.97 s.
+The first llc-19 -O0 run was killed at 41,354,088 KiB RSS after 327.45 s.
+The libmemtier startup probe also failed. Reused the verified guest.bc
+(SHA-256 8fab9c05c3f502e7b72c1177cbd1da382c18a7153e48036c9111183f9da8258d).
+After a documentation-only upstream update to ed4da77a8, used the
+compiler-local disk-backed allocation settings in the example README.
+The same LLVM command finished in 2,396.07 s at 41,021,804 KiB peak RSS.
+The host needed a direct bytes import for mesh disposal. Recompiled
+the host with the unchanged guest and archive. The 4.70 s link produced
+an ELF64 executable with separate local guest and global host worker
+entries, the native splice, accept and write bindings and both navigation
+entry points. Its SHA-256 is
+9758a9cadb1be4fd5a81107eb2077dcfac3367037b80f173b5f3fdaffa1f459a.
+
+This supplemental build is separate from the timed Jenkins recipe.
+The example has yet to run. Check the installed mesh and accepted effects
+against the original during the comparison phase. Full match parity,
+worker determinism and runtime performance remain open.

@@ -16,6 +16,7 @@ import ....library.intgine.entity_nodes;
 import ....library.intgine.navigation_settings;
 import ....library.intgine.navigation_source;
 import ....library.intgine.navigation_source_types;
+import navigation_preview;
 import ....library.intgine.simulation_entities;
 import ....library.vector;
 
@@ -88,6 +89,12 @@ export fn intgine_world_navigation_hash(sim: Simulation(GameplayWorld)*, setting
     defer vector_dispose(&rows);
     return valid_navigation_settings(settings) && output != null && capture_navigation_world(sim, &rows) &&
         navigation_source_hash(settings, &rows, output);
+}
+export fn intgine_world_navigation_sources(sim: Simulation(GameplayWorld)*, settings: NavigationSettings*, output: ByteBuffer*): bool {
+    var rows: vector(NavigationSourceRow) = default;
+    defer vector_dispose(&rows);
+    return valid_navigation_settings(settings) && output != null && capture_navigation_world(sim, &rows) &&
+        encode_navigation_sources(&rows, output);
 }
 export fn intgine_world_set_navigation(sim: Simulation(GameplayWorld)*, data: u8*, size: usize): bool {
     if sim == null || !sim.started || sim.frame != 0 || sim.world.navigation.root != null { return false; }

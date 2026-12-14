@@ -1,0 +1,61 @@
+import tower;
+import ....library.bytes;
+import ....library.bytes_types;
+import ....library.intgine.navigation_source_types;
+import ....library.vector;
+
+// Both sides use the same native guest format. Store the count even for an
+// empty world. Only fixed-width fields cross the preview, in capture order.
+struct NavigationSourceRecord {
+    x: i64; y: i64;
+    destination_x: i64; destination_y: i64;
+    world_angle: i64; collider_angle: i64;
+    half_width: i64; half_height: i64; radius: i64;
+    layer: i32; collides: i32;
+    kind: u32; occludes: u32;
+}
+
+fn encode_navigation_sources(rows: vector(NavigationSourceRow)*, output: ByteBuffer*): bool {
+    var count = convert(u64, rows.length);
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    if !bytes_append(&bytes, bits(u8*, &count), sizeof(u64)) { return false; }
+    for (var i: usize = 0; i < rows.length; ++i) {
+        var row = &rows.data[i];
+        var record: NavigationSourceRecord = {
+            x: row.position.x.raw, y: row.position.y.raw,
+            destination_x: row.destination.x.raw, destination_y: row.destination.y.raw,
+            world_angle: row.world_angle.raw, collider_angle: row.collider_angle.raw,
+            half_width: row.half_width.raw, half_height: row.half_height.raw, radius: row.radius.raw,
+            layer: row.layer, collides: row.collides, kind: convert(u32, row.kind), occludes: row.occludes ? 1 : 0};
+        if !bytes_append(&bytes, bits(u8*, &record), sizeof(NavigationSourceRecord)) { return false; }
+    }
+    bytes_dispose(output);
+    *output = bytes;
+    bytes = default;
+    return true;
+}
+
+fn decode_navigation_sources(bytes: ByteBuffer*, rows: vector(NavigationSourceRow)*): bool {
+    if bytes.length < sizeof(u64) { return false; }
+    var count: u64;
+    copy(&count, bytes.data, sizeof(u64));
+    var length = bytes.length - sizeof(u64);
+    var stride = sizeof(NavigationSourceRecord);
+    if length % stride != 0 || count != convert(u64, length / stride) ||
+        !vector_reserve(rows, length / stride) { return false; }
+    for (var i: usize = 0; i < length / stride; ++i) {
+        var record: NavigationSourceRecord;
+        copy(&record, bytes.data + sizeof(u64) + i * stride, stride);
+        if record.kind > convert(u32, NavigationSourceKind.Portal) || record.occludes > 1 { return false; }
+        rows.data[i] = {
+            position: {x: {raw: record.x}, y: {raw: record.y}},
+            destination: {x: {raw: record.destination_x}, y: {raw: record.destination_y}},
+            world_angle: {raw: record.world_angle}, collider_angle: {raw: record.collider_angle},
+            half_width: {raw: record.half_width}, half_height: {raw: record.half_height}, radius: {raw: record.radius},
+            layer: record.layer, collides: record.collides, kind: convert(NavigationSourceKind, record.kind),
+            occludes: record.occludes != 0};
+    }
+    rows.length = length / stride;
+    return true;
+}

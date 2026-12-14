@@ -94,14 +94,14 @@ fn write_navigation_result(sim: Simulation(GameplayWorld)*, query: NavigationQue
             return;
         }
     } else {
-        var bundle: ByteBuffer = default;
-        defer bytes_dispose(&bundle);
-        if intgine_world_bake_navigation(sim, &query.settings, &bundle) {
-            write_buffer_reply(query, bundle.data, bundle.length);
+        var sources: ByteBuffer = default;
+        defer bytes_dispose(&sources);
+        if intgine_world_navigation_sources(sim, &query.settings, &sources) {
+            write_buffer_reply(query, sources.data, sources.length);
             return;
         }
     }
-    // A header alone reports a rejected bake or invalid settings.
+    // A header alone reports a rejected capture or invalid settings.
     write_buffer_reply(query, null, 0);
 }
 

@@ -11,6 +11,8 @@ import ....library.intgine.diagnostics;
 import opcode_match;
 import .debug_draw;
 import match_data;
+import navigation_preview;
+import ....library.vector;
 import presentation_types;
 import ....library.bytes_types;
 import .inputs;
@@ -142,12 +144,20 @@ export fn intgine_runtime_navigation_hash(owner: void*, preview: RecoveryPreview
     copy(&output.text[0], result.data, result.length);
     return true;
 }
+extern fn intgine_navigation_bake_scene(settings: NavigationSettings*, rows: vector(NavigationSourceRow)*, output: ByteBuffer*): bool;
 export fn intgine_runtime_bake_navigation(owner: void*, preview: RecoveryPreview*, settings: NavigationSettings*,
     output: ByteBuffer*): bool {
     if settings == null || output == null || !intgine_runtime_complete_tick(owner) { return false; }
     var live = bits(LiveMatchRuntime*, owner);
-    var query: NavigationQuery = {query: reflection_query(MatchField.NavigationBake, -1, 0), settings: *settings};
-    return opcode_buffer_preview(&live.guest, preview, &query, output);
+    var query: NavigationQuery = {query: reflection_query(MatchField.NavigationSources, -1, 0), settings: *settings};
+    var sources: ByteBuffer = default;
+    defer bytes_dispose(&sources);
+    var rows: vector(NavigationSourceRow) = default;
+    defer vector_dispose(&rows);
+    // Only the ECS read belongs to the preview. Run the offline contour
+    // builder on the coordinator after the candidate has been discarded.
+    return opcode_buffer_preview(&live.guest, preview, &query, &sources) &&
+        decode_navigation_sources(&sources, &rows) && intgine_navigation_bake_scene(&query.settings, &rows, output);
 }
 
 export fn intgine_runtime_set_event_sink(owner: void*, sink: IntgineEventSink*): bool {

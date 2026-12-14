@@ -23,6 +23,7 @@ import gameplay.world_reflection_api;
 import ...library.intgine.authored_catalog_types;
 import ...library.intgine.navigation_settings;
 import ...library.intgine.navigation_source_types;
+import ...library.bytes;
 import ...library.bytes_types;
 import ...library.intgine.runtime_bridge_compat;
 import ...host.memory;
@@ -225,9 +226,12 @@ fn read_setup(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recove
     var pose: IntgineTransform = {position_x: 3.0, ..default};
     var settings = navigation_default_settings();
     var hash: NavigationSourceHash;
+    var mesh: ByteBuffer = default;
+    defer bytes_dispose(&mesh);
     if !intgine_runtime_register_entity(owner, &row) || !intgine_bridge_entity_state(reader, 8, &state) ||
         !state.is_enabled || !intgine_bridge_write_pose(reader, 8, false, pose) ||
         !intgine_runtime_navigation_hash(owner, preview, &settings, &hash) || hash.text[0] == 0 ||
+        !intgine_runtime_bake_navigation(owner, preview, &settings, &mesh) || mesh.length == 0 ||
         !intgine_runtime_set_start(owner, start) { trap("cannot start authored scene", 1); }
     var history = "{\"components\":[{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":-1,\"State\":2}}]}";
     row = {slot: 11, parent: -1, root: 11, source: 11, enabled: true,

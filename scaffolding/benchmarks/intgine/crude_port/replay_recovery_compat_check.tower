@@ -1,6 +1,9 @@
 import tower;
 import ...library.intgine.replay_recovery_compat;
 import ...library.intgine.diagnostics;
+import ...library.intgine.navigation_settings;
+import ...library.intgine.navigation_source_types;
+import ...library.vector;
 import gameplay.recovery as background;
 import gameplay.live_runtime as live;
 import gameplay.match_drawing;
@@ -42,6 +45,10 @@ export fn intgine_reflection_query(sim: Simulation(GameplayWorld)*, query: Match
 }
 export fn intgine_reflection_save_entity(sim: Simulation(GameplayWorld)*, slot: i32, output: ByteBuffer*): bool {
     trap("opcode recovery saved a direct entity", 1);
+}
+export fn intgine_navigation_bake_scene(settings: NavigationSettings*, rows: vector(NavigationSourceRow)*,
+    output: ByteBuffer*): bool {
+    trap("opcode recovery ran the offline navigation baker", 1);
 }
 export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
     trap("opcode recovery finalized a direct entity", 1);

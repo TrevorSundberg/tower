@@ -3,6 +3,8 @@ import ...library.intgine.runtime_compat;
 import ...library.intgine.diagnostics;
 import ...library.intgine.navigation_settings;
 import ...library.intgine.navigation_source_types;
+import ...library.vector;
+import gameplay.navigation_preview;
 import gameplay.live_runtime as runtime;
 import gameplay.match_data;
 import gameplay.presentation_types;
@@ -331,6 +333,23 @@ var pose_reply: MatchReply = default;
 var nav_request: NavigationQuery = default;
 var pose_ticket: u32 = 0;
 var pose_reject: bool = true;
+// The controlled preview supplies source geometry. Check the offline baker
+// is called after the ticket is discarded and receives rows in ECS order.
+var bake_calls: i32 = 0;
+export fn intgine_navigation_bake_scene(settings: NavigationSettings*, rows: vector(NavigationSourceRow)*,
+    output: ByteBuffer*): bool {
+    if pose_ticket != 0 || settings.clearance_raw == 0 { fail(); }
+    if settings.portal_cost_raw == 17 {
+        if rows.length != 2 || rows.data[0].kind != NavigationSourceKind.Rectangle ||
+            rows.data[0].position.x.raw != -51 || rows.data[0].collider_angle.raw != 65 ||
+            rows.data[0].half_height.raw != 22 || rows.data[0].collides != -1 || !rows.data[0].occludes ||
+            rows.data[1].kind != NavigationSourceKind.Portal || rows.data[1].destination.y.raw != -19 { fail(); }
+    } else if settings.portal_cost_raw != 18 || rows.length != 0 { fail(); }
+    ++bake_calls;
+    var result: u8[3] = {1, 0, 2};
+    bytes_dispose(output);
+    return bytes_append(output, &result[0], countof(result));
+}
 fn pose_range(owner: void*, index: usize): RecoveryChangeRange* {
     if index == 0 && pose_ticket != 0 { return &pose_change; }
     return null;
@@ -344,9 +363,21 @@ fn pose_read(owner: void*, ticket: u32, index: usize, dest: u8*, size: usize): b
             fill(data, 65, 44);
             data[44] = 0;
         } else {
-            data[0] = 1;
-            data[1] = 0;
-            data[2] = 2;
+            var sample: NavigationSourceRow[2] = default;
+            sample[0].kind = NavigationSourceKind.Rectangle;
+            sample[0].position.x.raw = -51;
+            sample[0].collider_angle.raw = 65;
+            sample[0].half_height.raw = 22;
+            sample[0].collides = -1;
+            sample[0].occludes = true;
+            sample[1].kind = NavigationSourceKind.Portal;
+            sample[1].destination.y.raw = -19;
+            var rows: vector(NavigationSourceRow) = {data: &sample[0], length: 2, capacity: 2};
+            if nav_request.settings.portal_cost_raw == 18 { rows.length = 0; }
+            var bytes: ByteBuffer = default;
+            defer bytes_dispose(&bytes);
+            if !encode_navigation_sources(&rows, &bytes) || size - sizeof(NavigationQuery) > bytes.length { fail(); }
+            copy(data, bytes.data, size - sizeof(NavigationQuery));
         }
         return true;
     }
@@ -376,9 +407,11 @@ fn pose_splice(owner: void*, previous: u32, next: u32, offset: usize, removed: u
             copy(&nav_request, data, size);
             pose_reply.query = nav_request.query;
             if size >= sizeof(RecoveryWireFrame) || !navigation_query(nav_request.query.field) ||
-                nav_request.query.slot != -1 || nav_request.settings.portal_cost_raw != 17 { fail(); }
+                nav_request.query.slot != -1 { fail(); }
             var hash = nav_request.query.field == MatchField.NavigationHash;
-            pose_change.new_length = size + (hash ? sizeof(NavigationSourceHash) : 3);
+            pose_change.new_length = size + (hash ? sizeof(NavigationSourceHash) : sizeof(u64) + 2 * sizeof(NavigationSourceRecord));
+            if nav_request.settings.portal_cost_raw == 18 { pose_change.new_length = size + sizeof(u64); }
+            if nav_request.settings.portal_cost_raw == 19 { --pose_change.new_length; }
             if nav_request.settings.clearance_raw == 0 { pose_change.new_length = size; }
             pose_ticket = next;
             return true;
@@ -448,6 +481,11 @@ fn check_pose_commands(): void {
         hash.text[43] != 65 || hash.text[44] != 0 ||
         !runtime.intgine_runtime_bake_navigation(owner, &preview, &settings, &saved) ||
         saved.length != 3 || saved.data[0] != 1 || saved.data[1] != 0 || saved.data[2] != 2 { fail(); }
+    settings.portal_cost_raw = 18;
+    if !runtime.intgine_runtime_bake_navigation(owner, &preview, &settings, &saved) || bake_calls != 2 { fail(); }
+    settings.portal_cost_raw = 19;
+    if runtime.intgine_runtime_bake_navigation(owner, &preview, &settings, &saved) ||
+        saved.length != 3 || saved.data[2] != 2 || pose_ticket != 0 || bake_calls != 2 { fail(); }
     settings.clearance_raw = 0;
     if runtime.intgine_runtime_bake_navigation(owner, &preview, &settings, &saved) ||
         saved.length != 3 || saved.data[2] != 2 || pose_ticket != 0 || observed.revision != 13 ||

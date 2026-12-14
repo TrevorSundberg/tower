@@ -216,8 +216,11 @@ output to `intgine_runtime_navigation_hash` or `intgine_runtime_bake_navigation`
 Each call joins pending work and discards the preview. The hash includes
 the terminating zero. For a bake, pass an initialized `ByteBuffer` and
 release it with `bytes_dispose`. A failed bake leaves the buffer intact.
-Use its length because mesh bytes can contain zeros. See
-`recorded_scene.tower` for a read before start and a late registration.
+Use its length because mesh bytes can contain zeros. The preview reads
+the ECS geometry at the accepted frame. After discarding the preview,
+the coordinator runs the same offline contour and mesh builder as the
+network world. Installation still requires `intgine_runtime_set_navigation`.
+See `recorded_scene.tower` for a bake before start and a late registration.
 
 ### Raw frame events
 
@@ -653,7 +656,12 @@ range retained positions return false without mutating the destination.
 
 A recorded read appends a 16-byte `IGQ1` header at the accepted input
 length in a temporary splice. Navigation requests also append 32 bytes
-of settings. Only the recovery guest recognizes this
+of settings. `NavigationSources` returns a u64 count followed by
+88-byte source records in ECS capture order. Each record contains nine
+raw Q32.32 lanes, two signed collision masks, the shape kind and a
+zero or one occlusion flag. A zero count describes a valid empty scene.
+An absent payload means capture failed. The old `NavigationBake` tag
+is reserved. Rebuild both sides together. Only the recovery guest recognizes this
 short final record. It reads the selected ECS data without ticking.
 The coordinator copies the pending reply and discards the splice.
 The accepted input, events and revision stay in place. Subsequent
@@ -716,8 +724,22 @@ llvm-objcopy-19 --wildcard '--keep-global-symbol=tw_native_*' '--keep-global-sym
 
 Localizing the guest's `work_thread_entry` keeps its recorded jobs
 separate from the host worker pool, which resolves its entry dynamically.
-The full guest object can take several minutes and about 30 GiB of RAM
-to compile. This example has compile and link coverage. Executing the
+Allow extra memory for the full guest. On a Linux x64 machine limited
+to 42.5 GiB, the ordinary guest `llc-19` process ran out of memory.
+With Debian's `libtcmalloc-minimal4` 2.10, the same step completed in
+about 40 minutes using a private, disk-backed allocation file. For that
+configuration, give only the `llc-19` invocation for `guest.bc` these
+environment variables. Point the prefix at a private directory on a
+local disk with at least 96 GiB free.
+
+| Variable | Value |
+| --- | --- |
+| `LD_PRELOAD` | `/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4` |
+| `TCMALLOC_MEMFS_MALLOC_PATH` | Absolute file prefix inside the scratch directory |
+| `TCMALLOC_MEMFS_LIMIT_MB` | `98304` |
+
+The allocator releases the backing file when the compiler exits.
+This separate build covers compilation and linking. Executing the
 match and comparing corrected values with C# remain open.
 
 ## Standalone diagnostics

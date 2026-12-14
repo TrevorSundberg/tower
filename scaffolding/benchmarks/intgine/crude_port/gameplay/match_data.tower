@@ -17,14 +17,16 @@ var MatchQueryMagic: u32 = 827410249;
 enum MatchField: u32 { Health, Ammo, Weapon, Pickups, Entity, Pose, Match, Hill,
     Event, EventCount, Destroyed, DestroyedCount, DestroyedSlot, Presentation, Transform, LocalTransform,
     Drawing, HasComponent, Enabled, MemberByte, MemberInt32, MemberInt64, MemberBool, EntityJson,
-    NavigationHash, NavigationBake }
+    NavigationHash, NavigationBake, NavigationSources }
 struct MatchQuery { magic: u32; field: MatchField; slot: i32; generation: i32; }
 struct NavigationQuery { query: MatchQuery; settings: NavigationSettings; }
 fn navigation_query(field: MatchField): bool {
-    return field == MatchField.NavigationHash || field == MatchField.NavigationBake;
+    return field == MatchField.NavigationHash || field == MatchField.NavigationSources;
 }
 fn uses_match_reply(field: MatchField): bool {
-    return field != MatchField.Drawing && field != MatchField.EntityJson && !navigation_query(field);
+    // Reserve the old in-guest bake tag. Its reply was a mesh, not source rows.
+    return field != MatchField.Drawing && field != MatchField.EntityJson && field != MatchField.NavigationBake &&
+        !navigation_query(field);
 }
 struct MatchReply {
     query: MatchQuery;
