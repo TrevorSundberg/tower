@@ -19,6 +19,7 @@ import .library.temporal_source_diff;
 import .library.vector;
 import .library.work_vector;
 import .library.work_vector_types;
+import .library.work_buffer;
 
 extern fn interpreter_value_producer(machine: IMState*, node: void*): usize;
 extern fn checked_flow_close(index: CheckedFlowIndex*): void;
@@ -629,6 +630,15 @@ fn graph_copy_index(from: TemporalOpcodeHistory*, to: TemporalOpcodeHistory*): b
     to.order_wide = from.order_wide;
     to.children.enabled = from.children.enabled;
     to.children.free_span = from.children.free_span;
+    if from.value_bytes != 0 {
+        // Copy the live span rather than the source buffer's growth capacity.
+        // Candidate histories may have a tighter budget than the accepted run,
+        // and retaining spare capacity here would make an otherwise valid
+        // repair fail before it can grow the overlay on demand.
+        if work_buffer_resize(&to.values,b,from.value_bytes,0) != WorkBudgetError.None { return false; }
+        copy(to.values.data,from.values.data,from.value_bytes);
+        to.value_bytes = from.value_bytes;
+    }
     foreach (var &range in &from.lifetimes) {
         if !work_vector_push(&to.lifetimes,b,init(TemporalLifetimeRange){
             start:range.start,size:range.size,prefix_end:range.prefix_end,..default}) { return false; }

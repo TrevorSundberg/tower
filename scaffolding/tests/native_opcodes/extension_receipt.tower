@@ -229,6 +229,29 @@ fn check_bulk_hash(owner: NativeGuestSession*): void {
         check(tw_native_accept(owner,++revision),"Cannot publish bulk hash");
         compare_bytes(owner,input,length);
     }
+    // The browser regression appends one byte while preserving the trailing
+    // newline. This reaches one more compiled loop visit after the last
+    // accepted iteration and must retain the old output write's identity.
+    var grown = tw_native_open();
+    check(grown != null,"Cannot open growing bulk hash");
+    defer tw_native_close(grown);
+    var original = "8geernjnjnjn2jnjjjjjjjjnjknknmooo\n";
+    var extended = "8geernjnjnjn2jnjjjjjjjjnjknknmooxx\n";
+    check(tw_native_record(grown,1,original,strlen(original)),"Cannot record growing bulk hash");
+    compare(grown,original);
+    var grown_initial: NativeGuestWrite;
+    check(tw_native_write(grown,0,&grown_initial) && grown_initial.size == 4,
+        "Missing initial growing bulk hash write");
+    check(tw_native_image(grown,1,2,extended,strlen(extended)),tw_native_problem(grown) ?? "Cannot append to bulk hash");
+    var growth_metrics: NativeGuestMetrics;
+    check(tw_native_metrics(grown,&growth_metrics),"Missing growing bulk hash metrics");
+    var growth_change = tw_native_change(grown,0);
+    check(growth_metrics.executed != 0 && growth_metrics.changes == 1 && growth_change != null
+        && growth_change.occurrence == grown_initial.occurrence && growth_change.old_start == 1
+        && growth_change.new_start == 1 && growth_change.old_length == 2 && growth_change.new_length == 2,
+        "Wrong growing bulk hash output range");
+    check(tw_native_accept(grown,2),"Cannot publish growing bulk hash");
+    compare(grown,extended);
     var regrow = tw_native_open();
     check(regrow != null,"Cannot open repeated digest");
     defer tw_native_close(regrow);

@@ -14,6 +14,7 @@ import ..library.work_vector;
 import ..host.memory;
 
 extern fn tower_native_record_v1(session: NativeOpcodeSession*): void;
+extern fn tower_native_operand_bytes_v1(session: NativeOpcodeSession*, site: u64, raw: u64, bytes: u64): u64;
 extern fn tower_native_sources_v1(): u32*;
 extern fn printf(fmt: u8*, a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64): i32;
 extern fn puts(text: u8*): i32;
@@ -242,6 +243,63 @@ fn check_select_bindings(s: NativeOpcodeSession*): void {
     require(selects != 0,"Expected a compiled select in the checked module");
 }
 
+// Exercise the host boundary with a 12-byte result and a real select
+// occurrence. The guest matrix below checks the generated entry separately.
+struct Triple { x: u32; y: u32; z: u32; }
+fn select_triple(site: u32, slots: void**, batch: NativeRepairBatch*, capacity: usize, written: usize*): void {
+    if batch != null || capacity != sizeof(Triple) { *written = 0; return; }
+    var input = *bits(u8*,slots[1]) != 0 ? slots[2] : slots[3];
+    copy(slots[0],input,sizeof(Triple));
+    *written = sizeof(Triple);
+}
+
+fn check_aggregate_operand_storage(): void {
+    var s: NativeOpcodeSession = default; defer native_close(&s);
+    var input: u32[4] = {1,2,3,4};
+    require(native_record(&s,tower_native_record_v1,bits(u8*,&input[0]),sizeof(input)),
+        s.problem ?? "Cannot prepare aggregate operand storage check");
+    var bytes: u8[12] = {17,34,51,68,85,102,119,136,153,170,187,204};
+    var site = NativeLiteralSite | convert(u64,s.sites.length+1);
+    var id = tower_native_operand_bytes_v1(&s,site,convert(u64,bits(usize,bits(u8*,&bytes[0]))),sizeof(bytes));
+    require(id != 0 && id <= convert(u64,s.history.rows.length),"Aggregate operand did not create a history row");
+    var row = &s.history.rows.data[convert(usize,id)-1];
+    require(row.kind == TemporalOpcode.Constant && row.value_length == sizeof(bytes)
+        && memcmp(s.history.values.data+row.value_offset,&bytes[0],sizeof(bytes)) == 0
+        && row.operation == NativeFixedValue,"Aggregate operand lost its exact byte representation");
+    var again = tower_native_operand_bytes_v1(&s,site,convert(u64,bits(usize,bits(u8*,&bytes[0]))),sizeof(bytes));
+    require(again == id,"Aggregate operand site did not reuse its retained row");
+    var other = bytes;
+    other[sizeof(other)-1] ^= 1;
+    var alternate = tower_native_operand_bytes_v1(&s,site+1,convert(u64,bits(usize,&other[0])),sizeof(other));
+    var condition = opcode_row(&s.history,TemporalOpcode.StdinObservation,null,0,0);
+    var target = site+2 & ~NativeLiteralSite;
+    var entry: function(void,u32,void**,NativeRepairBatch*,usize,usize*) = select_triple;
+    native_step_locked(&s,target,NativeOpcode.Select,NativeAggregateWidthFlag | convert(u64,sizeof(bytes)),
+        bits(void*,entry),convert(u64,bits(usize,&bytes[0])),convert(u64,condition),alternate,id);
+    var selected = s.sites.data[convert(usize,target)-1];
+    require(s.problem == null && selected != 0 && tower_native_operand_bytes_v1(&s,target,
+        convert(u64,bits(usize,&bytes[0])),sizeof(bytes)) == convert(u64,selected),"Missing dynamic aggregate binding");
+    var retained = s.history.value_bytes;
+    var c: NativeCandidate = default; defer native_candidate_close(&c);
+    for (var i: usize = 0; i < 17; i++) {
+        require(native_recycle(&s,&c) && native_begin_candidate(&s,&c),"Cannot stage aggregate revision");
+        var flip = i == 0 || i%2 == 1;
+        opcode_change(&s.history,&c.repair,condition,convert(u64,flip));
+        require(native_repair_ready(&s,&c) && c.repair.dispatched.length == 1
+            && c.repair.dispatched.data[0] == selected,"Aggregate select did not dispatch exactly once");
+        var wanted = flip ? &other[0] : &bytes[0];
+        require(memcmp(opcode_candidate_bytes(&s.history,&c.repair,selected),wanted,sizeof(bytes)) == 0
+            && memcmp(opcode_stored_bytes(&s.history,selected),wanted,sizeof(bytes)) != 0,
+            "Aggregate overlay truncated the last byte or leaked before acceptance");
+        if i == 0 { continue; } // Cancel the first candidate.
+        require(native_accept(&s,&c) && s.history.value_bytes == retained
+            && memcmp(opcode_stored_bytes(&s.history,selected),wanted,sizeof(bytes)) == 0,
+            "Aggregate publication lost a byte or retained obsolete history");
+    }
+    require(tower_native_operand_bytes_v1(&s,target+1,convert(u64,bits(usize,&bytes[0])),sizeof(bytes)) == 0
+        && s.problem != null,"Missing dynamic aggregate producer became a literal");
+}
+
 fn check_typed_blocks(): void {
     var s: NativeOpcodeSession = default; defer native_close(&s);
     var c: NativeCandidate = default; defer native_candidate_close(&c);
@@ -262,6 +320,12 @@ fn check_typed_blocks(): void {
         distinct_sites ||= row.detail != first_site;
     }
     require(distinct_sites,"Expected different compiled scalar sites in the typed fixture");
+    var sentinel: u8 = 91;
+    var zero: u64 = 0;
+    var inputs: void*[3] = {bits(void*,&zero),bits(void*,&zero),bits(void*,&zero)};
+    var empty: NativeRepairValue = {data:&sentinel,length:0};
+    require(native_repair_value(entry,first_site,&inputs[0],empty) == 0 && sentinel == 91,
+        "Generated repair wrote through an undersized result view");
     var x_write = s.effects.data[0].occurrence;
     var y_write = s.effects.data[1].occurrence;
     var tag_write = s.effects.data[2].occurrence;
@@ -708,7 +772,7 @@ export fn main(argc:i32,argv:u8**): i32 {
     }
     if argc == 2 {
         defer bytes_dispose(&oracle_stdout); defer bytes_dispose(&oracle_stderr);
-        if strcmp(argv[1],"typed") == 0 { check_typed_blocks(); return 0; }
+        if strcmp(argv[1],"typed") == 0 { check_aggregate_operand_storage(); check_typed_blocks(); return 0; }
         if strcmp(argv[1],"streams") == 0 { check_selected_streams(); return 0; }
         if strcmp(argv[1],"select") == 0 { check_selected_streams(); check_native_select(); return 0; }
         if strcmp(argv[1],"heap") == 0 { check_heap_moves(); return 0; }

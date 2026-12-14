@@ -242,6 +242,42 @@ test('a top-level return retires and restores the printed digest', {tag:'@deskto
   }
 });
 
+test('bulk digest with a trailing newline repairs every temporal backend', {tag:'@desktop-only'}, async ({page},info) => {
+  test.setTimeout(90000);
+  await blank(page,bulkHash);
+  const original = '8geernjnjnjn2jnjjjjjjjjnjknknmooo\n';
+  const extended = '8geernjnjnjn2jnjjjjjjjjnjknknmooxx\n';
+  const first = await edit(page,info,original,'153\n');
+  await expectBackendReceipts(page);
+  expect(first.stream.executionMode).toBe('fresh');
+  await checked(page,first);
+
+  for (const [input,output,mark] of [
+    [original.slice(0,-1),'143\n','4'],
+    [original,'153\n','5'],
+    [extended,'122\n','22'],
+    [extended,'122\n',''],
+  ]) {
+    const reply = await edit(page,info,input,output);
+    await expectBackendReceipts(page);
+    await checked(page,reply);
+    if (mark) {
+      expect(reply.stream).toMatchObject({executionMode:'repair',retained:true});
+      expect(reply.stream.outputChanges.map(({outputStart,outputEnd}) => [outputStart,outputEnd]))
+        .toEqual([[1,1+mark.length]]);
+    } else {
+      expect(reply.stream).toMatchObject({executionMode:'noop',newSteps:0,outputChanges:[]});
+      expect(reply.trace.rows).toHaveLength(0);
+    }
+    for (const id of ['execution-output','fast-output','llvm-output']) {
+      const pane = page.locator('#'+id);
+      await expect(pane).toHaveJSProperty('textContent',output);
+      await expect(pane.locator('mark.stdout-change')).toHaveText(mark ? [mark] : []);
+      await expect(page.locator('#'+id+' ~ .stdout-removal')).toHaveCount(0);
+    }
+  }
+});
+
 test('blank editor repairs only the affected bulk expression subtree', {tag:'@desktop-only'}, async ({page},info) => {
   test.setTimeout(90000);
   await page.addInitScript(() => {

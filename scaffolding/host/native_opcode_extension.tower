@@ -675,7 +675,8 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
                 if d.inputs[0]==0 {next=convert(usize,d.width);}
                 else {
                     if !(d.callback!=null) { c.problem="Missing switch target function"; return false; }
-                    value=native_repair_one(d.callback,pc,&args[0]); next=convert(usize,value);
+                    if !native_repair_one(d.callback,pc,&args[0],&value) { c.problem = "Invalid compiled switch result"; return false; }
+                    next=convert(usize,value);
                 }
             } else { if kind==NativeOpcode.Read || kind==NativeOpcode.Write {
                 var stream=convert(usize,args[0]); var ptr=convert(usize,args[1]); var size=convert(usize,args[2]);
@@ -711,7 +712,8 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
                     if c.problem!=null { return false; }
                     for (var j:usize=0;j<size;j++) {args[1] |= convert(u64,load_byte(s,c,run,ptr+j,allocation))<<convert(u64,j*8); if c.problem!=null { return false; }}
                 }
-                if !(d.callback!=null) { c.problem="Missing compiled callback"; return false; } value=native_repair_one(d.callback,pc,&args[0]);
+                if !(d.callback!=null) { c.problem="Missing compiled callback"; return false; }
+                if !native_repair_one(d.callback,pc,&args[0],&value) { c.problem = "Invalid compiled scalar result"; return false; }
                 if kind==NativeOpcode.Store {
                     var ptr=convert(usize,args[1]); var size=convert(usize,d.width/8);
                     address=ptr;

@@ -157,6 +157,8 @@ fn opcode_history_close(h: TemporalOpcodeHistory*): void {
     h.reads.dispose();
     h.input.dispose();
     h.input_users.dispose();
+    work_buffer_dispose(&h.values);
+    h.value_bytes = 0;
     h.extra_words = 0;
     opcode_trim_input_pages(h);
     h.calls.dispose();
@@ -180,6 +182,37 @@ fn opcode_stored_slot(h: TemporalOpcodeHistory*, id: usize): u64* {
 
 fn opcode_stored_value(h: TemporalOpcodeHistory*, id: usize): u64 {
     return *opcode_stored_slot(h,id);
+}
+
+// Append an exact target representation to the history-owned value store.
+// Scalar callers continue using TemporalOccurrence.value. This path is for
+// aggregate values and target layouts whose byte count is not a machine word.
+fn opcode_store_value_bytes(h: TemporalOpcodeHistory*, id: usize, data: u8*, length: usize): bool {
+    if id == 0 || id > h.rows.length || length > ~convert(usize,0)-h.value_bytes { return false; }
+    if length == 0 {
+        h.rows.data[id-1].value_offset = 0;
+        h.rows.data[id-1].value_length = 0;
+        return true;
+    }
+    var needed = h.value_bytes+length;
+    if needed > h.values.capacity {
+        var capacity = h.values.capacity*2;
+        if capacity < h.values.capacity || capacity < 64 { capacity = 64; }
+        if capacity < needed { capacity = needed; }
+        if work_buffer_resize(&h.values,h.budget,capacity,h.value_bytes) != WorkBudgetError.None { return false; }
+    }
+    var offset = h.value_bytes;
+    copy(h.values.data+offset,data,length);
+    h.value_bytes = needed;
+    h.rows.data[id-1].value_offset = offset;
+    h.rows.data[id-1].value_length = length;
+    return true;
+}
+
+fn opcode_row_bytes(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, data: u8*, length: usize, detail: usize): usize {
+    var id = opcode_row(h,kind,node,0,detail);
+    if id != 0 && !opcode_store_value_bytes(h,id,data,length) { h.failed = true; return 0; }
+    return id;
 }
 
 fn opcode_input_page_count(words: usize): usize {
@@ -254,6 +287,7 @@ fn opcode_index_bytes(h: TemporalOpcodeHistory*): usize {
         + (h.call_order.capacity+h.input_users.capacity+h.order.capacity+h.positions.capacity)*sizeof(u32)
         + h.input_pages.capacity + h.input_page_count*OpcodeInputPageWords*sizeof(TemporalExtraWord)
         + h.rows.capacity*sizeof(TemporalOccurrence) + h.initial_words.capacity*sizeof(u64)
+        + h.values.capacity
         + h.initial_births.capacity*sizeof(usize) + h.initial_users.capacity*sizeof(u32)
         + h.edges.capacity*sizeof(TemporalUse) + h.edge_blocks.capacity*sizeof(u32)
         + h.memory.capacity*sizeof(TemporalByteVersion) + h.live.capacity*sizeof(TemporalAllocation)

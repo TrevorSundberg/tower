@@ -17,3 +17,17 @@ fn digest(input: u8*, length: usize): u8 {
 }
 
 print(digest(&buffer[0], convert(usize, length)));
+
+// Keep the blank-project reproduction's unused replay sketches in the
+// compiled module. The optimizer still sees their loop shapes, which is part
+// of the reported LLVM regression.
+fn replay_hash(input: u8*, length: usize, first: usize, hash: u8): u8 {
+    for (var i = first; i < length; i++) {
+        hash = hash * 33 + input[i];
+    }
+    return hash;
+}
+
+fn replay_finish(input: u8*, hash: u8): u8 {
+    return hash ^ input[0];
+}

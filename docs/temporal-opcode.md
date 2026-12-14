@@ -21,11 +21,32 @@ does not determine the type of the guest expression. Ordered effects
 such as printing need separate write records. In Graph, only the address
 operand of a load needs a pointer-width conversion when recording a value.
 
-The recorder currently retains scalar results in word-sized slots. It can
-repair independently observed scalar fields of a struct. Supporting a
-larger aggregate as one result requires storage sized and aligned to its
-target layout, with ownership across revisions and dependencies on the
-bytes each consumer observes.
+A generated block loads its live-ins through slot addresses. Slot zero
+points at a caller-owned destination. Before storing the result the block
+checks the capacity and reports its exact target size through a `usize*`.
+Zero signals rejection. On Wasm32 the capacity and the size each use 32 bits.
+The scalar adapter uses one word on the stack for the whole linked run.
+Every admitted scalar fits that word, so binding an occurrence takes time
+proportional to its operand count regardless of the size of the history.
+
+### Generic retained value storage
+
+A whole aggregate has a target-sized span in the history. An edit compares
+the complete result, stages changed bytes in a private buffer and wakes its
+whole-value consumers. Publication copies into the existing span after the
+coordinator validates the ticket. Closing a candidate frees its overlay.
+Graph history copies include the live bytes. The target type of a recorded
+SSA site fixes its length throughout the session.
+
+The native recorder can represent an aggregate `select` with a scalar
+predicate, previously recorded arms, zero constants and constant data
+vectors. Only the selected arm and predicate have active use edges. A
+predicate flip rebinds the active edge even when the bytes converge.
+Unresolved dynamic operands fail recording. The host boundary test uses
+a 12-byte Tower result and a hand-written callback. The generated entry
+tests exercise scalar fields of returned structs and an undersized result
+view. End-to-end LLVM aggregate production, aggregate loads and stores,
+phi transfers, deferred arms and partial consumers still need coverage.
 
 ### Restart and rejoin in a generated helper
 

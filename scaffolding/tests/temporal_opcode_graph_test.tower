@@ -2219,6 +2219,42 @@ fn opcode_test_trim_recording(): void {
     execution_check(budget.used_bytes == 0 && work_budget_dispose(&budget),"all history reservations retire");
 }
 
+fn opcode_test_generic_value_storage(): void {
+    var h: TemporalOpcodeHistory = {limit:64,..default}; defer opcode_history_close(&h);
+    var clone: TemporalOpcodeHistory = default; defer opcode_history_close(&clone);
+    var r: TemporalOpcodeRepair = default; defer opcode_repair_close(&r);
+    var before: u8[12] = {1,2,3,4,5,6,7,8,9,10,11,12};
+    var after: u8[12] = {1,2,30,4,5,6,7,8,9,10,11,12};
+    var scalar = opcode_row(&h,TemporalOpcode.Constant,null,73,19);
+    var producer = opcode_row_bytes(&h,TemporalOpcode.BackendScalar,null,&before[0],sizeof(before),17);
+    var consumer = opcode_row(&h,TemporalOpcode.Forward,null,0,0);
+    opcode_edge(&h,consumer,opcode_word(producer));
+    opcode_repair_open(&h,&r);
+    execution_check(producer != 0 && consumer != 0 && h.rows.data[producer-1].value_length == sizeof(before)
+        && bytes_compare(h.values.data+h.rows.data[producer-1].value_offset,sizeof(before),&before[0],sizeof(before)) == 0,
+        "record an exact aggregate value in history-owned bytes");
+    execution_check(opcode_candidate_address(&h,&r,producer)
+        == bits(void*,h.values.data+h.rows.data[producer-1].value_offset),
+        "bind an unchanged aggregate through its owned byte span");
+    execution_check(opcode_candidate_address(&h,&r,scalar) == bits(void*,opcode_candidate_slot(&h,&r,scalar)),
+        "bind a scalar through its compact word slot");
+    opcode_change_bytes(&h,&r,producer,&after[0],sizeof(after));
+    execution_check(r.pending == 1 && opcode_candidate_bytes_length(&h,&r,producer) == sizeof(after)
+        && bytes_compare(opcode_candidate_bytes(&h,&r,producer),sizeof(after),&after[0],sizeof(after)) == 0,
+        "overlay a changed aggregate and wake its dependent occurrence");
+    execution_check(opcode_candidate_address(&h,&r,producer) == bits(void*,opcode_candidate_bytes(&h,&r,producer)),
+        "bind a changed aggregate through its provisional byte span");
+    execution_check(opcode_next_ready(&h,&r) == consumer,"schedule the aggregate consumer through the shared graph");
+    opcode_publish_value_bytes(&h,&r,producer);
+    execution_check(h.value_bytes == sizeof(after)
+        && bytes_compare(opcode_stored_bytes(&h,producer),sizeof(after),&after[0],sizeof(after)) == 0,
+        "publish the accepted aggregate span without truncating it to a word");
+    execution_check(graph_copy_index(&h,&clone)
+        && clone.value_bytes == h.value_bytes
+        && bytes_compare(clone.values.data+clone.rows.data[producer-1].value_offset,sizeof(after),&after[0],sizeof(after)) == 0,
+        "stage the generic value store with a Graph history candidate");
+}
+
 fn opcode_test_frame_parameters(): void {
     var h: TemporalOpcodeHistory = {limit:32, ..default}; defer opcode_history_close(&h);
     var r: TemporalOpcodeRepair = default; defer opcode_repair_close(&r);
@@ -2483,6 +2519,7 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     opcode_history_close(&full);
     opcode_test_writer_sample_ranges();
     opcode_test_sampled_writer_move();
+    opcode_test_generic_value_storage();
     opcode_test_next_birth();
     opcode_test_displaced_order();
     opcode_test_displaced_writers(1,false);

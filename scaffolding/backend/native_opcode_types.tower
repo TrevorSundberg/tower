@@ -21,6 +21,13 @@ fn compiled_phi_input(step: CompiledEntryStep*, predecessor: usize): u32 {
 // ABI between the post-optimization LLVM pass and a retained native session.
 enum NativeOpcode: u64 { Scalar, Load, Store, Branch, Return, Read, Write, Print, Select, Phi, Allocate, Reallocate, Free, Move, Conditional, JoinPhi, Fill, Abort, DeferredStore, DeferredBranch, IndirectCall, DeferredLoad, DeferredScalar, DeferredWrite, Trap, DeferredPrint, DeferredFill, DeferredCheck, DeferredSelect, IncomingPhi, StackBegin, StackEnd, GateOpen, GateEnter, GateLeave, GateClose, ThreadCapacity, SignalOpen, SignalPost, SignalWait, SignalTry, SignalClose, ThreadJoin, WorkerTarget, WorkerArgument, ThreadStart }
 
+// Scalar widths continue to use bits. Aggregate values use a tagged byte
+// width so the recorder can copy their target representation without trying
+// to encode a struct or vector in a machine word.
+var NativeAggregateWidthFlag: u64 = convert(u64,1) << 62;
+fn native_width_is_aggregate(width: u64): bool { return (width & NativeAggregateWidthFlag) != 0; }
+fn native_width_bytes(width: u64): usize { return convert(usize,width & ~NativeAggregateWidthFlag); }
+
 // Native gate handles are opaque to the guest. The recording host calls the
 // same four functions that an ordinary application links from its platform.
 struct NativeGateProvider {

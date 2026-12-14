@@ -44,6 +44,11 @@ fn opcode_unpack_operand(packed: usize): TemporalOperand {
 struct TemporalUse { packed_operand: usize; consumer: usize; next: u32; previous: u32; }
 struct TemporalOccurrence {
     value: u64;
+    // Scalar values keep the compact word above. Aggregate or target-sized
+    // values own an explicit byte span in TemporalOpcodeHistory.values. The
+    // offset is stable for the lifetime of this history revision.
+    value_offset: usize;
+    value_length: usize;
     kind: TemporalOpcode;
     dormant: bool;
     taken_arm: bool;
@@ -96,7 +101,15 @@ struct TemporalControlRanges {
     recent_group: usize;
     enabled: bool;
 }
-struct TemporalEditRow { id: usize; value: u64; changed: bool; flags: u8; memory_offset: u32; }
+struct TemporalEditRow {
+    id: usize;
+    value: u64;
+    value_offset: usize;
+    value_length: usize;
+    changed: bool;
+    flags: u8;
+    memory_offset: u32;
+}
 struct TemporalEditRows {
     entries: work_vector(TemporalEditRow);
     buckets: work_vector(usize);
@@ -124,6 +137,11 @@ struct TemporalOpcodeHistory {
     initial_births: work_vector(usize);
     initial_words: work_vector(u64);
     initial_users: work_vector(u32);
+    // Retained values larger than the scalar adapter's word are copied here.
+    // The byte store is owned by the history and is copied with an index when
+    // a Graph candidate is staged.
+    values: WorkBuffer;
+    value_bytes: usize;
     // Row IDs and positions outside the displaced interval have identity order.
     order_prefix: usize;
     // Both maps use one u32 per ID until an insertion needs a wider ID.

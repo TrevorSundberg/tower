@@ -10,6 +10,8 @@ import foundation_tags;
 import .library.work_vector;
 import .library.vector;
 import .library.work_vector_types;
+import .library.work_buffer;
+import .library.bytes_interface;
 import .library.temporal_stdin;
 
 extern fn sem_get(node: void*): FoundationNode*;
@@ -39,6 +41,11 @@ struct TemporalOpcodeRepair {
     heap_length: usize;
     queue_failed: bool;
     edits: TemporalEditRows;
+    // Candidate aggregate values live here until the repair is accepted or
+    // discarded. This keeps a changed value independent of the prior history
+    // allocation and gives every consumer one coherent byte revision.
+    values: WorkBuffer;
+    value_bytes: usize;
     dispatched: work_vector(usize);
     previous_effects: TemporalEditRows;
     last_effect: usize;
@@ -75,6 +82,8 @@ fn opcode_repair_close(r: TemporalOpcodeRepair*): void {
     r.ready.dispose();
     r.edits.entries.dispose();
     r.edits.buckets.dispose();
+    work_buffer_dispose(&r.values);
+    r.value_bytes = 0;
     r.dispatched.dispose();
     r.previous_effects.entries.dispose();
     r.previous_effects.buckets.dispose();
@@ -133,6 +142,90 @@ fn opcode_candidate_slot(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id
 
 fn opcode_candidate_value(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u64 {
     return *opcode_candidate_slot(h,r,id);
+}
+
+// Generated typed blocks consume an address for each live-in. A scalar
+// occurrence keeps its compact word address, while an aggregate occurrence
+// must expose the history-owned byte span, including a repair overlay when
+// the producer changed. Keeping this choice here prevents callers from
+// reintroducing a u64 assumption at the native or Wasm boundary.
+fn opcode_candidate_address(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): void* {
+    var length = opcode_candidate_bytes_length(h,r,id);
+    if length != 0 { return bits(void*,opcode_candidate_bytes(h,r,id)); }
+    return bits(void*,opcode_candidate_slot(h,r,id));
+}
+
+fn opcode_stored_bytes(h: TemporalOpcodeHistory*, id: usize): u8* {
+    if id == 0 || id > h.rows.length { return null; }
+    var row = &h.rows.data[id-1];
+    return row.value_length == 0 ? null : h.values.data+row.value_offset;
+}
+
+fn opcode_candidate_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u8* {
+    var edit = opcode_edit_find(&r.edits,id);
+    if edit != null && edit.changed && edit.value_length != 0 {
+        return r.values.data+edit.value_offset;
+    }
+    return opcode_stored_bytes(h,id);
+}
+
+fn opcode_candidate_bytes_length(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): usize {
+    var edit = opcode_edit_find(&r.edits,id);
+    if edit != null && edit.changed { return edit.value_length; }
+    return id == 0 || id > h.rows.length ? 0 : h.rows.data[id-1].value_length;
+}
+
+fn opcode_repair_reserve_bytes(r: TemporalOpcodeRepair*, h: TemporalOpcodeHistory*, needed: usize): bool {
+    if needed <= r.values.capacity { return true; }
+    var capacity = r.values.capacity*2;
+    if capacity < r.values.capacity || capacity < 64 { capacity = 64; }
+    if capacity < needed { capacity = needed; }
+    return work_buffer_resize(&r.values,h.budget,capacity,r.value_bytes) == WorkBudgetError.None;
+}
+
+fn opcode_wake_value_uses(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, next: usize): void {
+    while next != 0 {
+        var edge = &h.edges.data[next-1];
+        r.edges_checked++;
+        var consumer = &h.rows.data[edge.consumer-1];
+        opcode_queue(r,edge.consumer);
+        if r.track_write_bytes && consumer.kind == TemporalOpcode.Write
+            && next-1 >= convert(usize,consumer.first)+3
+            && !work_vector_push(&r.write_edges,h.budget,convert(u32,next-1)) { r.queue_failed = true; return; }
+        next = convert(usize,edge.next);
+    }
+}
+
+// Replace one aggregate result in the candidate overlay. Consumers observe
+// a whole value edge, so any changed byte wakes the same downstream set. The
+// old span remains owned until repair close, which keeps queued occurrences
+// stable while a later edit revises this row again.
+fn opcode_change_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, data: u8*, length: usize): void {
+    if id == 0 || id > h.rows.length || data == null || length == 0 || h.rows.data[id-1].value_length != length {
+        r.edits.failed = true; return;
+    }
+    var old = opcode_candidate_bytes(h,r,id);
+    if bytes_compare(old,length,data,length) == 0 { return; }
+    var edit = opcode_edit_touch(&r.edits,id);
+    if edit == null { return; }
+    if length > ~convert(usize,0)-r.value_bytes { r.edits.failed = true; return; }
+    var offset = r.value_bytes;
+    var needed = offset+length;
+    if !opcode_repair_reserve_bytes(r,h,needed) { r.edits.failed = true; return; }
+    copy(r.values.data+offset,data,length);
+    r.value_bytes = needed;
+    edit.value_offset = offset;
+    edit.value_length = length;
+    edit.changed = true;
+    edit.value = 0;
+    opcode_wake_value_uses(h,r,convert(usize,h.rows.data[id-1].users));
+}
+
+// A recorded SSA value has a fixed target layout. opcode_change_bytes
+// validates it before publication so acceptance cannot allocate or fail.
+fn opcode_publish_value_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): void {
+    var row = &h.rows.data[id-1];
+    copy(h.values.data+row.value_offset,opcode_candidate_bytes(h,r,id),row.value_length);
 }
 
 fn opcode_queue(r: TemporalOpcodeRepair*, id: usize): void {

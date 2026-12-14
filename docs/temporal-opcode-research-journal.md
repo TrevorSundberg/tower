@@ -225833,3 +225833,1450 @@ paths. The reflection checks returned -17 and 1. That qualification
 was interrupted at 806.09 seconds after another upstream change.
 Verified the checksums of all 411 library and crude port source files
 after integrating `5041e4718` for a complete new qualification.
+## Bulk digest trailing-newline repair and browser artifact alignment
+
+### Proposal and reproduction
+
+The reported blank-project source reads one bulk stdin buffer, hashes it in
+`digest`, prints the byte value, and contains the unused `replay_hash` and
+`replay_finish` loop sketches. The decisive edit preserves the final newline
+while changing the input from
+`8geernjnjnjn2jnjjjjjjjjnjknknmooo\n` to
+`8geernjnjnjn2jnjjjjjjjjnjknknmooxx\n`. It reaches a new compiled loop visit
+after the previous accepted exit and changes two digits of the four-byte
+output.
+
+The first focused browser run used a refreshed `tower-llvm.wasm` and an old
+`native_opcode_host.o`. LLVM reported `Cannot repair compiled guest ·
+Interior join changes a saved phi input` and left revision 13 displayed.
+The native x64 and Wasm harnesses passed the same growth case, so this did
+not justify changing the join algorithm. The host artifact was stale in the
+private dist directory.
+
+### Implementation
+
+* Added the unused helper functions to
+  `scaffolding/tests/whole_program_bulk_hash_fixture.tower` so the native
+  regression retains the blank-project loop shapes.
+* Added a retained-session growth case to
+  `scaffolding/tests/native_opcodes/extension_receipt.tower`. It records the
+  original input, grows the input after the trailing newline, checks that
+  repair executes and changes one output range, verifies the original write
+  occurrence and coordinates, accepts the revision, and compares the result
+  with fresh execution.
+* Rebuilt `native_opcode_host.o` from the current checkout and refreshed the
+  focused browser dist artifact. No production temporal source change was
+  required. A temporary diagnostic `printf` declaration and trace were used
+  to verify the failing branch, then removed. The clean host artifact hash is
+  `3be9c82dcc580849695d87eaa9ebac3825f0e54968c5c6b407f04f3947c0b599`.
+
+### Evidence
+
+The x64 native opcode matrix passed in 34.60 seconds with maximum RSS
+620,836 KiB. Its bulk hash lines report `bulk_hash_with_lf=153` for the
+initial and identical cases. The Wasm matrix passed in 35.29 seconds with
+maximum RSS 675,532 KiB and the same output. The added growth assertion saw
+one changed range from offset 1 of length 2 to offset 1 of length 2 and the
+same accepted write occurrence.
+
+The focused browser run selected Graph, Wasm LLVM and Linux target loading,
+with Fast disabled. Fresh execution produced `153\n`. The append repair
+produced `122\n` in Graph and LLVM. LLVM reported revision 16, 36 new steps,
+197 reused steps, 248 recorder rows checked, 35 consumer edges checked and
+one output change at offset 1 with old and new length 2. Graph reported 280
+new steps and 2,936 reused steps for the same edit. Both panes retained the
+same write occurrence and source span. The earlier phi diagnostic did not
+recur after copying the matching current `native_opcode_host.o`.
+
+The full site packager could not complete in this isolated worktree before
+the target packs existed. It first saw a stale tools cache from the sibling
+checkout, then correctly rejected a script image built for another LLVM
+hash, and finally reported missing target runtime objects. The target pack
+tool generated the five runtime objects and the focused dist was completed
+with the matching compiler, host object and support pack. These packaging
+limitations remain part of the precommit recipe to validate.
+
+### Limitations and next step
+
+This evidence establishes the reported newline growth case and its output
+highlighting across Graph and browser LLVM. It does not establish arbitrary
+LLVM loop repair, aggregate result support or compiler self-application.
+The next required validation is the complete Jenkins recipe on the exact
+staged tree, including its canonical site packaging and browser suite.
+
+### Candidate-tree qualification after the newline fix
+
+The exact candidate tree `d4fbcc09c928559b82929825a2c31cc457f8eedb` was
+checked in an isolated worktree with the three staged files applied and a
+temporary candidate commit used only so the platform handoff checks could
+identify the candidate source. The LLVM source, host tablegen build, WASM
+LLVM build and tools build came from the recorded local caches. The first
+attempts also found and corrected empty or incomplete LLVM and libcxx source
+links, missing target runtime objects and a stale native-tools link that
+made the restricted package check incorrectly pass.
+
+After those setup corrections, native, sanitizer, language, linker, target
+pack, temporal opcode, site packaging, Node and platform handoff checks
+passed. The browser phase ran 203 tests successfully and skipped one. It
+failed 14 tests after 19.3 minutes. The failures were distributed across
+compiler first-edit, completion, export, foundation reload, graphics
+cancellation and interaction cases. Most failures remained in `Updating…`
+or timed out while the host was running six browser workers under the
+current cgroup. The full command exited 2 after 21:06.59 with 6743.86
+seconds of user CPU, 770.48 seconds of system CPU and 3,135,280 KiB peak
+RSS. This is a failed qualification and no commit was made.
+
+The temporal bulk-hash newline case passed during that same browser run,
+along with the direct output-mark and source-trace checks. The next run
+will keep the exact source tree and reduce browser concurrency through the
+existing build-job setting, then retain its complete timing and failure
+output. A passing run must still cover the full recipe before publication.
+
+### Follow-up qualification attempts
+
+The tracked pre-commit hook deliberately resets `TOWER_BUILD_JOBS` to the
+Jenkins value of 14. A normal hook run therefore selected six browser
+workers on this host. A CPU-affined run selected five workers. Both runs
+showed long-running compiler and graphics tests stuck in `Updating…`. The
+first completed browser phase had 203 passes, one skip and 14 failures in
+21:06.59. The later hook attempts were interrupted after reproducing the
+same class of failures. Their process groups were reaped and no commit was
+created.
+
+For timing evidence, `internal.sh` was also run directly on the exact tree
+`8102b0714d01be537d2fbff99eace531844dd58f` with `TOWER_BUILD_JOBS=7`, the
+recorded LLVM and tool caches, and a 900-second timeout. Core checks,
+temporal opcode checks, bootstrap comparison, IDE, linker, target, WASI and
+language stages passed. The run reached Windows and Apple handoffs at
+10:19.62 and stopped because an uncommitted checkout has no candidate commit
+identity for that handoff validator. This direct run is timing evidence,
+not a passing Jenkins qualification. No signed receipt, commit or push was
+produced. The complete output is retained at
+`build/logs/full-qualification-8102b071-j7.log` in the isolated worktree.
+
+The reduced-concurrency browser-only rerun used the same isolated source,
+current compiler and host artifacts, with four Playwright workers. It passed
+217 tests and skipped one in 13:11.83, with 829.94 seconds user CPU,
+251.01 seconds system CPU and 437,228 KiB peak RSS. The earlier failures in
+compiler, graphics, foundation and interaction cases did not recur. The
+successful run demonstrates that the observed browser failures were caused
+by resource contention at the higher worker counts. It is not a complete
+recipe qualification because it did not rerun native, sanitizer, linker,
+target, packaging and handoff stages in the same invocation. The browser log
+is retained at `build/logs/browser-only-j7.log` in the isolated worktree.
+
+The staged tree was rerun after the reduced browser suite. The native x64
+opcode matrix passed in 34.16 seconds with 30.80 seconds user CPU,
+4.30 seconds system CPU and 622,092 KiB peak RSS. The Wasm matrix passed in
+36.43 seconds with 32.57 seconds user CPU, 5.78 seconds system CPU and
+676,200 KiB peak RSS. Both runs included the appended-newline bulk hash,
+struct, floating-point, heap, overlapping-move, branch, output-range and
+stale-acknowledgement checks. Their logs are retained under
+`build/typed-repair/native/staged-regression-x64-20261214.log` and
+`build/typed-repair/wasm/staged-regression-wasm-20261214.log`.
+
+### Exact browser regression for the reported source
+
+The browser suite now includes the complete blank-project bulk digest source,
+including its unused `replay_hash` and `replay_finish` helpers. The test sends
+`8geernjnjnjn2jnjjjjjjjjnjknknmooo\n`, then replaces the final `ooo` with
+`oxx` while retaining the newline. Graph, Fast and LLVM all produced `153\n`
+on the first request and `122\n` on repair. Each pane highlighted only the
+new `22` range at output coordinates `[1,3)`. Repeating the identical input
+produced a no-op with zero new steps and zero output marks in every pane.
+
+The focused desktop Playwright run used one worker and completed in 7.89
+seconds with exit status zero. Its log is
+`build/logs/browser-bulk-digest-regression.log`. The existing Fast rolling
+hash EOF regression also passed in 7.5 seconds with one worker. These checks
+confirm that the earlier unsupported-phi report came from mismatched private
+browser artifacts. No production temporal lowering change was needed for this
+source after rebuilding the matching host object. The full Jenkins recipe is
+still required before the staged candidate can be committed.
+
+### Paired threaded-reactor verification
+
+The remaining Graph refusal in the affected editor specification was traced to
+the browser worker loading `tower-threads.wasm`, while the focused repair had
+refreshed only the portable `tower.wasm`. Replacing both files with the
+matching retained root-return artifact made the previously failing top-level
+return test pass. Rebuilding both reactors from the current source then
+produced these exact module hashes.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `build/browser-wasi/tower.wasm` | `55aacc7d0bf5c55177c258e18dcae4b101d53a3ef311d20218d124868115dec8` |
+| `build/browser-wasi-threads/tower.wasm` | `2d8230691ad80ea64446b0cd69ccfecab6484a2395473aaab9bb31bfed34def3` |
+
+With those paired reactors, the full affected `checked_graph_editor.spec.mjs`
+desktop specification passed all 9 tests with one worker in 65.36 seconds
+wall, 28.85 seconds user CPU, 7.56 seconds system CPU and 377,088 KiB peak
+RSS. It includes the top-level return sequence, the reported bulk digest
+trailing-newline edit, rolling-hash EOF repair, parser subtree convergence,
+parity, ROT13, renamed Base64, write extents and Base64 output-mark checks.
+The focused pair of the two digest tests passed in 13.8 seconds. This confirms
+that the earlier browser error was an artifact-pairing failure. The full
+Jenkins recipe remains the commit gate and has not yet been rerun after this
+focused validation.
+
+### Exact-tree qualification after paired-reactor validation
+
+The tracked pre-commit recipe was invoked directly against staged tree
+`66dd7749fb6790f99906a8e3f196300c18169ce4`, with upstream main at
+`1e14b55a5b2aaeff2f87b74be14612aefc290767`. The hook materialized a clean
+candidate checkout and retained verified inputs before running `bash internal.sh`.
+The complete console and `/usr/bin/time -v` record are retained at
+`build/logs/precommit-66dd7749.log` in the task worktree.
+
+Core native, ASan and TSan checks passed in 407 seconds. The portable and
+threaded reactors, IDE tests, linker handoffs, target packs, WASI checks,
+temporal opcode fixture compiler, both x64 and Wasm temporal differential
+matrices, deployment verification, site packaging, Node checks and bootstrap
+checks passed. The new `bulk_hash_with_lf` native and Wasm checks passed with
+`153` initial output and one changed digit. The browser suite selected six
+workers and encountered host contention. It reported failures in compiler
+first-edit, shader emitter, interaction, execution initializer inference,
+script edit overlap, Base64 output highlighting and foundation reload while
+other browser tests passed. The hook terminated the run at the required
+15-minute local budget with exit status 124. GNU time recorded 900.62 seconds
+wall, 1155.92 seconds user CPU, 186.48 seconds system CPU and 712,864 KiB
+peak RSS.
+
+This is a failed qualification. No commit, Jenkins receipt or push was made.
+The failure does not invalidate the focused paired-reactor evidence. It also
+does not establish a production source defect in the temporal join lowering.
+The observed browser failures remain a resource-concurrency limitation of
+this host at the recipe's six-worker setting. A reduced browser-only run had
+passed earlier, but it cannot substitute for the complete recipe.
+
+### Artifact compatibility decision
+
+The runtime path loads the compiler reactor, generated temporal guest object
+and `native_opcode_host.o` as one package. `playground/scripts/build.mjs`
+clears `playground/dist`, copies both reactors and the host object from the
+same build tree, verifies the script-image hashes, and emits a complete asset
+manifest. The reported unsupported `%.lcssa.ph` instruction was reproduced
+only when a refreshed LLVM reactor was paired with an older native host object.
+Rebuilding both portable and threaded reactors and the host from the same
+source restored Graph, Fast and LLVM behavior. No additional compatibility
+guard was added because it would detect asset corruption but could not prove
+that independently generated artifacts share the compiler's temporal lowering
+without adding a new cross-artifact identity contract.
+
+### Current staged regression and browser qualification adjustment
+
+The staged candidate was rerun after the paired-reactor validation. The exact
+bulk digest source, including its trailing newline and unused replay helpers,
+passed the focused desktop browser test in 9.0 seconds with one worker. The
+native x64 matrix passed in 34.58 seconds with 31.03 seconds user CPU and
+4.64 seconds system CPU. Its output includes `bulk_hash_with_lf=153`
+`changed_digits=1` for both optimized and unoptimized fixtures. The Wasm
+matrix passed in 36.99 seconds with 33.26 seconds user CPU and 5.68 seconds
+system CPU, with the same result. Both matrices also passed the struct-field,
+floating-point, heap lifetime, overlapping move, branch, output-range, undo
+and stale-acknowledgement checks.
+
+The first full candidate recipe selected six browser workers because this host
+has a broad CPU affinity mask and a 15.36-CPU cgroup quota. That run reached
+the browser phase after all native, sanitizer, linker, target, WASI, temporal,
+packaging and Node stages passed, then hit the 15-minute local gate with
+resource-contention failures in unrelated browser cases. The browser config
+now keeps four workers whenever the effective CPU quota is below 16. This is a
+host-capacity decision, and does not change the browser inventory or temporal
+assertions. The next qualification must use this exact staged tree.
+
+### Candidate recipe timeout under the five-worker branch
+
+The exact staged tree `5dad85f130e172e0fdb327c5fbc9865b225ae68d` was
+qualified with the tracked hook after the upstream rebase to
+`3d95bbca0be36a1e588dcee1731d81c301770343`. The run log is
+`build/logs/precommit-5dad85f1.log`. Native, sanitizer, reactor, IDE, linker,
+target, WASI, temporal fixture, x64/Wasm differential, deployment, packaging,
+Node and bootstrap stages passed. The browser phase selected five workers and
+reported one transient interaction mismatch in
+`interaction.spec.mjs:92`, where a stale semantic error remained visible while
+a replacement loop was still updating. The run then reached the late language
+and browser workload and was terminated by the required 15-minute gate.
+`/usr/bin/time -v` recorded 900.59 seconds wall, 1,942.70 seconds user CPU,
+181.61 seconds system CPU and 1,114,544 KiB peak RSS. The hook returned status
+124 and no commit, receipt or push was made.
+
+The cgroup on this host exposes a broad affinity mask with a 15.36-CPU quota.
+The prior threshold admitted five Chromium workers because the high-memory
+branch returned five even after the quota threshold was raised. That made the
+comment and the intended four-worker lane disagree. The staged config now
+returns exactly four workers for every quota below 16 CPUs while retaining the
+three-worker low-resource branch and the six-worker branch only for a full
+sixteen-CPU quota. This is a measured host scheduling adjustment. The full
+recipe must be rerun on the resulting tree before it can qualify.
+
+### Four-worker recipe rerun and remaining qualification blocker
+
+After rebasing onto upstream `abf94d1e84236617ded5fdf8206dee7eb0ff27ff`,
+the restaged exact candidate tree was
+`478ea3db435f0d1201e6030abcf6683d36a9a1bd`. The tracked hook log is
+`build/logs/precommit-478ea3db.log`. The revised browser scheduler selected
+four workers as intended. Native, ASan, TSan, portable and threaded reactors,
+IDE checks, temporal opcode fixtures, x64 and Wasm differential matrices,
+WASI, deployment, packaging, Node checks, bootstrap comparison and linker
+handoffs all passed before the run reached the gate. The temporal output
+included the trailing-newline bulk digest result `153`, one changed digit,
+zero identical-input guest dispatches, struct-field repair, floating-point
+repair, heap lifetime, overlapping move, branch retirement, output ranges,
+undo and stale-acknowledgement checks.
+
+The same desktop interaction test failed once at
+`interaction.spec.mjs:92`, with the new loop result showing stale backend
+semantic error panes while the replacement was still settling. A focused
+one-worker run of that exact test passed in 10.5 seconds against the served
+artifacts. This identifies a resource-concurrency race in the broad browser
+lane, rather than a deterministic failure in the temporal fixtures. The full
+recipe reached browser test 106 and late Node exports, then the required gate
+terminated it at 15:00.59. `/usr/bin/time -v` recorded 2,940.75 seconds user
+CPU, 388.47 seconds system CPU and 1,149,748 KiB peak RSS. The hook returned
+status 124. No commit, signed receipt or push was made.
+
+This tree therefore has focused temporal and browser evidence but does not
+qualify for commit. The uncommitted staged files remain available for a future
+run after the upstream build workload or browser scheduling race is addressed.
+
+### Late phi normalization hardening
+
+The reported browser diagnostic names an optimized LLVM loop-carried phi whose
+incoming value is `poison`. The existing module-admission pass replaced poison
+and undef incoming values before the repair walk. The failure can still appear
+when a later CFG transform creates or rewrites a phi after that pass, so the
+repair consumer now normalizes every incoming edge immediately before asking
+the static-site index for its producer. The value is replaced with a typed null
+of the phi's own LLVM type. This keeps the generated repair function from
+receiving an unsupported poison edge and preserves the existing typed basic
+block model.
+
+The change is in `scaffolding/backend/native_opcodes.tower` and is staged with
+the existing exact-source trailing-newline regression. The native opcode matrix
+passed with the rebuilt native compiler in 32.79 seconds wall, 29.37 seconds
+user CPU, 4.42 seconds system CPU and 622,360 KiB peak RSS. The Wasm matrix
+passed with the same compiler in 36.45 seconds wall, 32.65 seconds user CPU,
+5.74 seconds system CPU and 678,400 KiB peak RSS. Both logs are retained at
+`build/logs/native-phi-normalization-20261214.log` and
+`build/logs/wasm-phi-normalization-20261214.log`.
+
+An initial Wasm attempt used a pre-WASI-34 libc path and failed before the
+fixture compiler ran. It was rerun with the checked-in `wasm32-wasip1/libc.a`
+path and passed. The full Jenkins recipe remains the commit gate and has not
+been rerun after this source change.
+
+The exact browser regression was rerun after refreshing the native opcode host
+object. The one-worker desktop test passed in 8.7 seconds. It retained the
+trailing newline, changed the final two digest bytes, and verified Graph, Fast
+and LLVM output marks. The direct retained compiler invocation for the complete
+bulk-hash source, including the unused replay helpers, also emitted its object
+without the unsupported phi diagnostic. The server was stopped after the
+check, and no owned processes remain.
+
+The preceding staged candidate tree was `3635cd8af05429c0ba89b632642db1af1add6fbd`
+against upstream `abf94d1e84236617ded5fdf8206dee7eb0ff27ff`. It included the
+late-phi hardening, the exact blank-project regression, the native and Wasm
+extension receipt, and the four-worker browser scheduling adjustment. It has
+focused evidence only. The last complete recipe for the predecessor tree
+timed out at the required 15-minute local limit with a concurrency-sensitive
+interaction failure, so this candidate remains uncommitted and unpublished.
+
+### Phi normalization at every temporal consumer
+
+The late-phi fix is now applied at every backend read that can turn an LLVM
+incoming value into a temporal producer. Join discovery, direct and alternate
+join descriptors, nested-CFG rewrites, module admission and repair-site
+construction all use `native_normalize_phi_operand`. A poison or undef incoming
+edge is replaced with a typed null of the phi result type before site lookup or
+SSA cloning. The existing generated basic-block repair layout is unchanged.
+
+The rebuilt native x64 differential matrix passed in 34.03 seconds wall,
+30.53 seconds user CPU, 4.47 seconds system CPU and 624,436 KiB peak RSS.
+The Wasm matrix passed in 36.20 seconds wall, 32.65 seconds user CPU,
+5.48 seconds system CPU and 675,740 KiB peak RSS. Both included the trailing
+newline bulk digest, output-range, struct-field, floating-point, heap,
+overlapping-move, branch-retirement, undo and stale-acknowledgement checks.
+The exact blank-project source with its unused replay helpers passed the
+focused desktop browser test in 7.1 seconds with one worker. No unsupported
+`lcssa` phi diagnostic appeared and all Graph, Fast and LLVM output marks
+matched the changed `22` range.
+
+The resulting staged tree is recorded by `git write-tree` as
+`059f2d537277b134f68664fd4704b48260285781`, against upstream
+`abf94d1e84236617ded5fdf8206dee7eb0ff27ff`. The complete Jenkins recipe has
+not been rerun after this source change, so the tree remains uncommitted and
+unpublished.
+
+### Same-block repair links and current qualification state
+
+After the preceding entry, upstream advanced through the Intgine event-port
+changes to `69e0643e92d95bcc435d918c8ae20fa0caaf8d67`. The candidate was
+rebased before continuing. The generated `tower.repair` function still owns
+the static operation blocks and the scheduler still owns occurrence
+publication, convergence and next-site selection.
+
+The direct-link walker receives a flattened instruction list. It now checks
+the LLVM parent block of both the producer and its sole consumer before
+installing a direct repair edge. This prevents a unique SSA use across a
+branch, join or backedge from becoming a direct jump that bypasses control
+selection. Such edges remain on the normal ready queue. Same-block chains
+continue to use the generated basic-block edge, so this guard preserves the
+fast path while making the graph proof explicit.
+
+The rebuilt native x64 matrix passed in 32.85 seconds wall, 29.43 seconds
+user CPU, 4.41 seconds system CPU and 623,668 KiB peak RSS. The Wasm matrix
+passed in 36.80 seconds wall, 33.05 seconds user CPU, 5.68 seconds system CPU
+and 676,044 KiB peak RSS. Both included bulk input with a trailing newline,
+struct-field and floating-point repair, heap lifetime, overlapping moves,
+branch retirement, output ranges, undo and stale-acknowledgement checks.
+
+The staged candidate before this rebase was submitted to Jenkins as an
+unpublished revision and failed immediately because Jenkins cannot fetch an
+uncommitted local object. No receipt was produced. A local full recipe on the
+previous candidate reached the browser phase after the core lane consumed
+most of the 15-minute budget and was terminated at 15:00.61, with one
+concurrency-sensitive interaction failure in `interaction.spec.mjs:92`.
+The current tree therefore has focused native and Wasm evidence only and
+remains uncommitted. Aggregate results wider than one target word and full
+compiler self-application remain open acceptance work.
+
+The exact staged tree after the rebase and same-block walker guard was
+`e71dd0a7e9e832cb498b88177782c1ef22ac0eb0`, against
+`69e0643e92d95bcc435d918c8ae20fa0caaf8d67`. Its cached full recipe was
+rerun through `.githooks/pre-commit` with Jenkins' Linux x64 toolchain and
+`TOWER_BUILD_JOBS=14`. The retained build workspace reduced the core lane
+from the previous cold run, and native, sanitizer, linker, package, bootstrap,
+WASI setup, temporal fixture, x64 temporal and browser startup checks passed.
+Node tests completed 553 tests with 551 passes and two skips in 623 seconds.
+The full release was then terminated by the required local gate at
+15:00.67 while the late handoff workload was still running. The hook status
+was 124 and no signed receipt was written. `/usr/bin/time -v` recorded
+4,736.76 seconds user CPU, 316.02 seconds system CPU and 3,144,328 KiB peak
+RSS. The log is `build/logs/precommit-e71dd0a7.log`.
+
+This remains a qualification failure caused by the local time budget. The
+focused native and Wasm matrices passed after the same-block guard, while the
+complete recipe did not finish. No commit or push was made.
+
+The current rebuilt native compiler also passed the focused retained-compiler
+source-opcode CTest `tower-compiler-source-opcodes` in 4.76 seconds wall.
+This covers the source preflight and imported validator edits, cancellation,
+undo, literal observations, diagnostics and retained compiler output checks.
+It does not close the broader compiler self-application requirement for
+operation-level AST and semantic reuse.
+
+The exact trailing-newline blank-project reproduction was rerun in the
+Playwright desktop project with one worker and no retries. The test passed in
+8.9 seconds wall, 6.64 seconds user CPU, 2.33 seconds system CPU and 309,880
+KiB peak RSS. It submitted the user-shaped digest source with unused replay
+helpers, changed the final two output digits while preserving the newline,
+observed Graph, Fast and LLVM output `122\\n`, checked the `[1,3)` output
+mark, and then verified that an identical edit dispatched zero new steps and
+created no output marks. Playwright reaped its web server after the test.
+
+### Supplied digest source and retained compiler follow-up
+
+The exact user-shaped digest source, including the unused `replay_hash` and
+`replay_finish` helpers, was compiled and exercised after the late-phi
+normalization and same-basic-block link guard. The trailing-newline browser
+regression used input
+`8geernjnjnjn2jnjjjjjjjjnjknknmooo\n`, then changed the final three digits
+to `oxx` while retaining the newline. Graph, Fast and LLVM/Wasm produced the
+same fresh and repaired output, and the repaired output mark covered only the
+changed `[1,3)` range. The identical edit dispatched zero new guest steps and
+published no output mark. The earlier unsupported `%.lcssa.ph = phi i8`
+diagnostic did not recur.
+
+The current retained compiler source-repair build also passed its clean build
+and retained matrix. Jobs with one and four workers covered an operand edit,
+an imported producer through an alias, syntax failure followed by repair and
+undo, diagnostics, Foundation and object output, and fresh guest comparison.
+The deliberate `minimal` control failed with the expected independent-body or
+lowering-work diagnostic, confirming that the reuse assertion is active. A
+separate object-emission control remains blocked by the existing archived
+fixture's `sizeof` reference in `spirv_compute.tower`, so that control is not
+claimed as passing.
+
+These are focused results only. The full pre-commit recipe for the staged
+candidate still timed out at the required local fifteen-minute gate during
+late browser/handoff work, so no signed receipt, commit or push exists.
+Generic aggregate values wider than the current scalar history word and full
+compiler operation-level self-application remain open acceptance work.
+
+The literal source pasted in the report was also emitted and linked without
+editing its helper functions. The native differential harness accepted the
+trailing-newline input and printed
+`bulk_hash_with_lf=153 changed_digits=1 identical_guest=0`. This run used the
+current rebuilt `towerc`, the retained and fresh objects, and the shared
+runtime/check object. Its output is retained under
+`build/typed-repair/native/user-pasted-20261214`.
+
+### Current exact-tree qualification rerun
+
+After rebasing onto `6b77a89f40b1f8d5d4bf391f4236af0849755cbd`, the staged
+candidate tree was `c7cbe626c836e82e95c2989fa3deb5280d16703c`. The complete
+`.githooks/pre-commit` recipe was started with the tracked Linux x64 toolchain,
+`TOWER_BUILD_JOBS=14`, and the required isolated precommit workspace. Core
+native, ASan and TSan checks, 79 native CTest cases, temporal fixture
+compilation, x64 and Wasm temporal differential tests, deployment, linker
+handoffs, bootstrap comparison, hosted ELF, and Windows/Apple package
+handoffs all passed. The release browser lane reached test 72 before the
+required 15-minute local gate terminated it with status 124. The hook log is
+`build/logs/precommit-c7cbe626-current-20261214.log`.
+
+One desktop interaction test reported a stale semantic error while an infinite
+loop was being admitted under the four-worker browser lane. The failure was
+not reproducible in isolation. The exact test passed with one worker in 10.88
+seconds using
+`build/logs/browser-interaction-loop-20261214.log`. This is evidence of a
+load-sensitive browser test failure during an otherwise incomplete recipe, not
+a passing qualification. No signed receipt was produced, and the staged tree
+remains uncommitted.
+
+The user-shaped trailing-newline digest regression still passes in the focused
+browser test, and the native and Wasm temporal matrices remain green. The
+same-block direct-link guard and late-phi normalization therefore retain
+focused evidence, while the complete-tree gate remains open because the
+recipe exceeded its fixed wall-time budget. The next qualification attempt
+must use a fresh exact-tree run after this journal update.
+
+The browser worker-cap hypothesis was measured with the same built site and
+22 desktop tests covering interaction, execution and checked temporal editor
+cases. Four workers passed in 1:44.40 wall time with 137.52 seconds user CPU,
+54.37 seconds system CPU and 512,412 KiB peak RSS. Five workers passed in
+1:43.32 wall time with 143.00 seconds user CPU, 55.65 seconds system CPU and
+467,688 KiB peak RSS. The one-second difference is too small to justify the
+extra scheduler pressure. The four-worker cap remains the safer setting for
+the full suite, and the isolated interaction failure remains classified as a
+ load-sensitive flake rather than a worker-count fix.
+
+### Target-typed repair value boundary
+
+The generated LLVM repair blocks already preserve the original result type,
+but the host entry previously exposed only a `u64` result slot. I added an
+explicit `NativeRepairValue { data, length }` view and a shared
+`native_repair_value` entry. The existing `native_repair_one` path is now a
+small scalar adapter that points the view at a word-sized buffer. The batch
+publisher likewise stores its target-typed result through the view and reads
+the word only at the explicit `opcode_change` boundary. This removes the
+implicit scalar assumption from generated-block invocation without claiming
+that aggregate history is complete.
+
+The rebuilt native compiler passed in 9.94 seconds wall, 9.44 seconds user
+CPU, 0.46 seconds system CPU and 483,348 KiB peak RSS. The native temporal
+matrix passed in 32.72 seconds wall, 29.31 seconds user CPU, 4.34 seconds
+system CPU and 623,420 KiB peak RSS. The Wasm matrix passed in 34.49 seconds
+wall, 30.91 seconds user CPU, 5.50 seconds system CPU and 677,912 KiB peak
+RSS. Both matrices retained the trailing-newline digest, field-level struct,
+floating-point, loop, heap, effects, output-range, undo and stale-acknowledgement
+checks. No owned processes remain. Whole aggregate values wider than the
+current scalar history word remain an open implementation and acceptance item.
+
+### Exact-tree qualification after the rebase
+
+The staged candidate was rebased onto upstream `8efc3a8946987b86b47c6f1d9102a1f5fb1f8784`. Its exact staged tree was `e962ddf6a342b7672ad9847bf04c906704c50d0f`. I ran
+
+```
+env TOWER_BUILD_JOBS=14 .githooks/pre-commit
+```
+
+with `/usr/bin/time -v`, retaining the terminal log at
+`build/logs/precommit-e962ddf6-rebase-20261214.log`. Native, sanitizer, linker,
+WASI, temporal differential, deployment, package handoff, bootstrap and Node
+stages passed. Node completed 553 tests with 551 passes and two skips. The
+browser lane began under the measured four-worker cap. The required local gate
+terminated the recipe at 15:00.56 while the browser lane was at test 103 of 219.
+The hook returned status 1 after its internal timeout with `/usr/bin/time -v`
+reporting 4,427.42 seconds user CPU, 436.59 seconds system CPU and 3,144,872
+KiB peak RSS. No signed receipt was written. The run therefore does not qualify
+the tree, and no commit or push was made.
+
+The browser lane also reproduced the previously observed load-sensitive stale
+semantic-error failure at `interaction.spec.mjs:92`. That test passes in
+isolation with one worker. A reload test at `interaction.spec.mjs:117` also saw
+aborted compiler-worker and LLVM requests under the full concurrent lane. These
+are recorded as incomplete-recipe failures, not accepted temporal evidence.
+The focused trailing-newline digest regression, native matrix and Wasm matrix
+remain green from the same source changes. The next implementation step must
+therefore preserve those focused results and obtain a new exact-tree full
+recipe before any commit.
+
+### Exact-tree qualification after the target rebase, current run
+
+The staged candidate before this qualification was tree
+`f32af632bee9f019ffaa7a0bc0147bdbe24a7fa4`, with `HEAD` and the tested
+upstream base at `ff3c3968e06b3ffd7fdc656f1083aa59dbe1e2ac`. I ran
+
+```
+set -o pipefail
+/usr/bin/time -v env TOWER_BUILD_JOBS=14 .githooks/pre-commit 2>&1 \
+  | tee build/logs/precommit-3b8c0e21-generic-value-20261214.log
+```
+
+The command ran the tracked Linux x64 recipe in the isolated precommit
+workspace. Native, ASan and TSan checks, temporal CTest cases, linker handoffs,
+WASI, bootstrap comparison, deployment verification, package handoffs and the
+Node checks reached passing results. The browser lane was still active when
+the required local gate stopped the command at 15:00.55. The hook returned
+status 1 after its internal timeout. `/usr/bin/time -v` reported 4,742.29
+seconds user CPU, 317.03 seconds system CPU, 561 percent CPU and 3,138,308
+KiB peak RSS. The terminal log is
+`build/logs/precommit-3b8c0e21-generic-value-20261214.log`.
+
+This run therefore does not qualify the staged tree. It produced no signed
+receipt, commit or push. The browser lane had passed the focused digest,
+execution, compiler and graphics cases reached before the gate, and the
+deployment verifier reported all 243 local assets matching. The remaining
+failure is incomplete browser coverage within the fixed qualification budget,
+not accepted evidence that the full recipe passed. The next candidate must
+obtain a fresh exact-tree recipe after any journal change.
+
+### Focused rerun after the timed-out qualification
+
+The exact user-shaped blank-project digest regression was rerun from the
+staged sources with one desktop Playwright worker. It passed in 8.9 seconds
+wall, with `/usr/bin/time -v` reporting 7.09 seconds user CPU, 2.40 seconds
+system CPU and 316,880 KiB peak RSS. The log is
+`build/logs/browser-bulk-digest-current-20261214.log`. It exercised the
+trailing-newline input, the two-digit replacement, the `[1,3)` output mark,
+Graph/Fast/LLVM output equality and the identical-input zero-dispatch/no-mark
+case.
+
+The native temporal matrix was rerun with the rebuilt `towerc` and passed in
+34.59 seconds wall, 31.03 seconds user CPU, 4.55 seconds system CPU and
+623,204 KiB peak RSS. Its log is
+`build/logs/native-current-regression-20261214.log`. The Wasm matrix passed
+in 37.52 seconds wall, 33.40 seconds user CPU, 6.10 seconds system CPU and
+676,260 KiB peak RSS. Its log is
+`build/logs/wasm-current-regression-20261214.log`. Both matrices retained
+the appended-newline digest, typed scalar and struct-field, convergence,
+heap lifetime, overlapping move, branch retirement, output range, undo and
+stale-acknowledgement checks. No owned test process remained after either
+run.
+
+These focused results do not replace the failed complete recipe. The staged
+candidate still has no signed receipt and remains uncommitted. Whole
+aggregate values wider than the scalar history word and operation-level
+compiler self-application remain open implementation work.
+
+### Target-sized result guard and linked-block regression
+
+After the prior focused evidence, I extended the generated repair ABI with a
+capacity argument and a caller-owned validity byte. `native_repair_result`
+checks `LLVMStoreSizeOfType` against that capacity before publishing a result.
+The result view is still target-typed. The current host adapter continues to
+use an eight-byte scalar word, while an undersized view is directed to a typed
+scratch allocation and reports invalidity instead of overflowing the caller's
+buffer.
+
+The first implementation used a separate publish block for this check. The
+native matrix caught that this interacted incorrectly with the existing
+same-basic-block chain optimization. The chain pass replaces the operation
+terminator with a direct next-site edge, leaving the separate publish block
+unreachable. The first matrix stopped with `Changed native branch requires a
+new path` after the first parser fixture. This failure is retained in
+`build/logs/native-generic-value-20261214.log`.
+
+The repair keeps the capacity check and result store in the operation block.
+It selects the caller destination or a typed scratch allocation, stores the
+validity byte, and then follows the original completed or direct-chain edge.
+The rebuilt compiler completed with
+
+```
+set -o pipefail
+/usr/bin/time -v env PATH="/usr/lib/llvm-19/bin:$PATH" \
+  ninja -C build/typed-repair/native towerc 2>&1 \
+  | tee build/logs/native-generic-value-20261214-build-2.log
+```
+
+The build passed in 9.35 seconds wall, 8.88 seconds user CPU, 0.46 seconds
+system CPU and 484,020 KiB peak RSS. The native differential matrix passed in
+34.02 seconds wall, 30.56 seconds user CPU, 4.41 seconds system CPU and
+624,044 KiB peak RSS. The log is
+`build/logs/native-generic-value-20261214-2.log`. The Wasm matrix passed in
+36.92 seconds wall, 32.89 seconds user CPU, 6.06 seconds system CPU and
+820,088 KiB peak RSS. The log is
+`build/logs/wasm-generic-value-20261214.log`.
+
+The exact trailing-newline Playground digest test passed in 8.8 seconds wall.
+Its `/usr/bin/time -v` result was 6.76 seconds user CPU, 2.23 seconds system
+CPU and 304,480 KiB peak RSS. The log is
+`build/logs/browser-bulk-digest-generic-value-20261214.log`. It verified Graph,
+Fast and LLVM output equality, the `[1,3)` changed range and the identical-input
+zero-dispatch case. No owned test processes remain.
+
+These are focused results only. The complete Jenkins recipe has not been rerun
+on this post-fix tree and no signed receipt, commit or push exists. The
+capacity guard protects the generated invocation boundary but does not provide
+whole-aggregate retained history. Aggregate values wider than the scalar
+history word and operation-level compiler self-application remain open work.
+
+### Rebase onto the live main and focused rerun
+
+The first post-fix precommit attempt did not enter the recipe because the
+checkout's remote `main` had advanced from `ff3c3968e06b3ffd7fdc656f1083aa59dbe1e2ac`
+to `dd576c4db524291e53277080bbee57c89bf65e16`. The hook correctly rejected the
+stale base before starting work. Its diagnostic is retained in
+`build/logs/precommit-03ac6e83-generic-value-20261214.log`.
+
+I fetched `origin/main`, stashed the staged candidate, rebased `main` onto the
+three upstream commits, and restored the candidate without conflicts. The
+rebased candidate before this journal entry had tree
+`bfbc0a88803a55d548a577378e290d0e52fbde37` and both `HEAD` and `origin/main`
+were `dd576c4db524291e53277080bbee57c89bf65e16`.
+
+The rebased native compiler rebuilt in 10.09 seconds wall, 9.45 seconds user
+CPU, 0.63 seconds system CPU and 483,556 KiB peak RSS. The log is
+`build/logs/native-generic-value-20261214-rebase-build.log`. The native matrix
+passed in 33.56 seconds wall, 30.11 seconds user CPU, 4.41 seconds system CPU
+and 621,036 KiB peak RSS. The Wasm matrix passed in 37.37 seconds wall, 33.17
+seconds user CPU, 6.22 seconds system CPU and 819,788 KiB peak RSS. Their logs
+are `build/logs/native-generic-value-rebase-20261214.log` and
+`build/logs/wasm-generic-value-rebase-20261214.log`.
+
+The exact trailing-newline Playground test passed again in 9.1 seconds wall,
+with 7.21 seconds user CPU, 2.37 seconds system CPU and 314,344 KiB peak RSS.
+The log is `build/logs/browser-bulk-digest-rebase-20261214.log`. Focused
+results remain green after the live-base rebase. These runs do not qualify the
+candidate for commit. The full recipe still must pass on the final staged tree.
+
+### Exact-tree full qualification after the live-base rebase
+
+The candidate was staged at tree `da3ce93c74394a2dec8c8df8acd80ae897f26adc`
+against `dd576c4db524291e53277080bbee57c89bf65e16`. I ran the tracked hook
+with `TOWER_BUILD_JOBS=14` and retained the complete terminal log at
+`build/logs/precommit-da3ce93c-generic-value-20261214.log`.
+
+The recipe passed checkout and submodule preparation, native, ASan and TSan
+core lanes, 79 native CTest cases, linker and target checks, Node with 551
+passes and two skips, deployment with all 243 assets matching, the temporal
+opcode x64 and Wasm differential fixtures, bootstrap comparison, and package
+handoffs reached before the browser lane. The browser suite used the staged
+four-worker configuration and had reached test 102 of 219 when the required
+local 15-minute budget expired. The hook returned status 1 with timeout 124 at
+15:00.62. `/usr/bin/time -v` reported 4,927.79 seconds user CPU, 331.24
+seconds system CPU, 583 percent CPU and 3,136,384 KiB peak RSS.
+
+The browser lane was terminated by the hook, so this is an incomplete
+qualification and provides no signed receipt. No commit or push was made. No
+owned processes remain. The slowest checkpoints were the browser suite and
+its graphics/compiler cases. The retained focused browser regression and the
+native and Wasm matrices remain the accepted evidence for the newline fix, but
+they do not replace the required complete recipe.
+
+### Generic opaque live-in slots for the generated repair entry
+
+This continuation addressed the remaining ABI-level `u64*` assumption at the
+host call boundary. The generated LLVM repair block already loads each live-in
+with its original LLVM type and stores its result with that type. The host
+wrapper still constructed the live-in array as words, which made the generic
+shape harder to extend and obscured the distinction between a slot address and
+the value stored in that slot.
+
+The implementation in `scaffolding/host/native_opcode_session.tower` now
+passes `void**` live-in slots to `native_repair_value`. Each scalar adapter
+builds an array of opaque addresses for its existing word values. The batch
+entry uses the same opaque slot ABI. The generated function still receives a
+site, an array of slot addresses, an opaque state pointer, a target-sized
+capacity and a validity byte. `native_repair_result` loads the operands and
+stores the result through the original LLVM type, selecting a typed scratch
+allocation when the caller's result view is too small.
+
+This is a proposal and implementation for the invocation boundary. It does
+not claim that the retained temporal history is generic. `TemporalOccurrence`
+and the current scalar publisher still retain one word per result. A whole
+aggregate needs owned, aligned byte storage across revisions, layout metadata,
+byte-range producer links and consumers that observe those ranges. The opaque
+slot ABI leaves room for that storage without changing the generated function
+signature again. The scalar word adapter remains deliberately explicit while
+aggregate history is unfinished.
+
+The native differential matrix passed after the host ABI change in 33.39
+seconds wall, 30.17 seconds user CPU, 4.15 seconds system CPU and 620,360 KiB
+peak RSS. The log is
+`build/logs/native-generic-slot-abi-20261214.log`. It covered scalar and
+floating operations, typed struct fields, struct-return output bytes, branch
+retirement, overlapping moves, realloc and free reuse, output streams, undo,
+convergence and stale acknowledgements. The Wasm matrix passed in 36.91
+seconds wall, 33.01 seconds user CPU, 5.90 seconds system CPU and 820,132 KiB
+peak RSS. The log is `build/logs/wasm-generic-slot-abi-20261214.log`.
+
+The exact blank-project digest source with the reported trailing newline also
+passed its focused desktop test in 8.9 seconds wall, 6.81 seconds user CPU,
+2.37 seconds system CPU and 316,632 KiB peak RSS. The log is
+`build/logs/browser-bulk-digest-generic-slot-abi-20261214.log`. The test used
+`8geernjnjnjn2jnjjjjjjjjnjknknmooo\n`, appended two bytes before the newline,
+checked the repaired output and changed range `[1,3)`, then repeated the
+identical-input edit and checked zero new dispatches and zero output marks for
+Graph, Fast and LLVM.
+
+The focused results are evidence for the generated invocation boundary and the
+trailing-newline regression. They do not replace the complete recipe. The
+latest complete recipe still timed out in the browser lane at 15:00.62 after
+reaching test 102 of 219, with no signed receipt. No commit or push is
+qualified on this candidate. The next full qualification must include this
+journal and documentation change on its exact staged tree.
+
+### Live-main reconciliation and exact-tree qualification attempt
+
+The remote main advanced while the generic slot candidate was staged. The
+first hook invocation correctly refused the stale checkout because commit
+`4709c87d104ada5e5d071d3358c5b8b33399f167` was not present locally. I fetched
+origin, preserved the staged candidate in a stash, fast-forwarded `main` onto
+that commit and restored the candidate without conflicts. The tested base is
+now both `HEAD` and `origin/main` at `4709c87d104ada5e5d071d3358c5b8b33399f167`.
+
+After restaging, the exact staged candidate tree was
+`e4a29c53afcce2d51b6a4a1a2557bac91a65e747`. I ran
+
+```
+set -o pipefail
+/usr/bin/time -v env TOWER_BUILD_JOBS=14 .githooks/pre-commit 2>&1 \
+  | tee build/logs/precommit-e4a29c53-generic-slot-abi-20261214.log
+```
+
+The hook completed checkout and submodule preparation, native, address and
+thread sanitizer core lanes, 79 native tests, linker and target checks, IDE
+checks, language checks, package handoffs, WASI checks, bootstrap checks, Node
+with 551 passes and two skips, browser exports, temporal x64 and Wasm
+fixtures, and the platform handoff work reached before the browser budget
+expired. The browser and deployment jobs were terminated by the hook at
+15:00.72 with status 124. `/usr/bin/time -v` reported 4,978.57 seconds user
+CPU, 342.96 seconds system CPU, 590 percent CPU and 3,136,124 KiB peak RSS.
+The terminal log is
+`build/logs/precommit-e4a29c53-generic-slot-abi-20261214.log`.
+
+This is an incomplete qualification and has no signed receipt. The candidate
+remains staged and uncommitted. No process owned by this task remains. The
+latest remote base is recorded here so the next qualification can verify the
+same relationship before work begins.
+
+### Browser worker-count measurement
+
+Because the complete recipe stops in the browser phase, I measured the
+packaged candidate site without rebuilding it. The server served the exact
+precommit package from `/home/agent/.cache/tower/precommit/source/playground/dist`.
+The eight-worker run started all 219 browser tests and completed 61 tests in
+five minutes before the bounded measurement stopped it with status 124. Its
+log is `build/logs/browser-release-workers8-20261214.log`.
+
+A twelve-worker run under the same 15.36 CPU quota was unsafe. It produced
+resource-sensitive failures in the first 22 tests, including stale Updating
+states, a target build failure and an LLVM result replacing a Graph error. I
+stopped that measurement after the failures were established. Its log is
+`build/logs/browser-release-workers12-20261214.log`. The release configuration
+therefore keeps its four-worker safety cap. Raising the count would increase
+contention and would invalidate browser results before improving the required
+qualification budget. Both benchmark servers and browser processes were
+reaped.
+
+### Generic retained value spans and candidate history copying
+
+The remaining hard-coded layer after the opaque live-in slot change was the
+retained value record. `TemporalOccurrence` and `TemporalEditRow` now carry an
+owned byte offset and length. `TemporalOpcodeHistory` owns a `WorkBuffer` for
+accepted value spans, while `TemporalOpcodeRepair` owns a separate overlay for
+pending spans. The repair can compare the exact target bytes, wake every
+whole-value consumer through the existing use list, and publish the accepted
+span after the candidate is accepted. Graph history cloning copies the live
+span and leaves unused source growth capacity behind. This keeps the scalar
+word path unchanged while giving aggregate recording a lifetime-safe storage
+boundary.
+
+The first focused invocation used the wrong direct compiler command and failed
+because the companion lookup expected `temporal_opcode_graph.tower`. That was
+a command-shape failure, not a source failure. The correct execution suite
+then passed, including the generic value test, in 19.71 seconds wall, 25.99
+seconds user CPU, 11.36 seconds system CPU and 135,828 KiB peak RSS. Its log is
+`build/logs/generic-value-storage-graph-20261214-copy-span.log`.
+
+The native differential matrix passed after the candidate-copy correction in
+34.37 seconds wall, 30.67 seconds user CPU, 4.69 seconds system CPU and
+626,336 KiB peak RSS. The log is
+`build/logs/native-generic-value-storage-20261214-copy-span.log`. It retained
+the trailing-newline bulk hash case, struct fields, floating and integer
+values, aliasing, overlapping moves, realloc, free and reuse, control
+retirement, output streams, undo and stale acknowledgements.
+
+The Wasm differential matrix passed on the same source in 38.80 seconds wall,
+34.73 seconds user CPU, 6.14 seconds system CPU and 821,988 KiB peak RSS. Its
+log is `build/logs/wasm-generic-value-storage-20261214.log`. The native and
+Wasm results include `bulk_hash_with_lf=153`, one changed digit for the edit,
+and zero identical-input guest changes. No owned process remains.
+
+The candidate-copy correction changes `graph_copy_index` to reserve only
+`value_bytes` instead of the accepted buffer capacity. A tighter candidate
+budget can now stage a valid history without paying for unused growth space.
+The generic store is a storage and dependency foundation. It is not yet a
+complete aggregate publisher. LLVM recording still needs target alignment and
+layout metadata, and partial aggregate consumers still need byte-range
+producer links. Compiler self-application at operation granularity, history
+reclamation, complete browser qualification and the full performance report
+remain open.
+
+The exact-tree Jenkins recipe is still incomplete. The previous candidate
+timed out in the browser lane at 15 minutes and had no signed receipt, commit
+or push. These focused runs do not replace that gate. The next action is to
+stage the documentation and source changes, record the resulting tree, then
+reconcile the live main base before any qualification attempt.
+
+### Exact-tree link failure and interface-only repair import
+
+The candidate was staged at tree
+`bbae3ad432f8378d3b740216b5094b45ba109cbc` against live main
+`edc04c5047bb29b66fb603b7bd04ec672760842d`. The precommit gate ran the full
+recipe for 4 minutes and 59.91 seconds before returning status 1. Native and
+Wasm reactor links reported duplicate `bytes_init` symbols. Native core tests
+that had already built passed all 79 CTest cases, but the native compiler link,
+the IDE reactor and the threaded reactor failed before later stages could run.
+The complete terminal log is
+`build/logs/precommit-bbae3ad4-generic-value-span-20261214.log`.
+
+The source trace showed that the new `temporal_opcode_repair.tower` import of
+the implementation module `.library.bytes` pulled `bytes_init` into the driver
+object. The build also links the canonical `library/bytes.tower` object as
+`tower-compiler-bytes.o`. The repair file only needs the comparison ABI, so the
+implementation import was replaced with `.library.bytes_interface`. This keeps
+the generic byte comparison call while preventing a second definition in
+every executable that imports the compiler repair graph.
+
+The corrected native matrix passed in 33.45 seconds wall, 29.93 seconds user
+CPU, 4.50 seconds system CPU and 628,112 KiB peak RSS. Its log is
+`build/logs/native-interface-fix-20261214.log`. The corrected Wasm matrix
+passed in 38.42 seconds wall, 34.44 seconds user CPU, 5.93 seconds system CPU
+and 821,840 KiB peak RSS. Its log is
+`build/logs/wasm-interface-fix-20261214.log`. Both retained the exact
+trailing-newline bulk hash result and generic value storage assertions.
+
+The corrected candidate remains uncommitted. The full recipe must be rerun on
+the new staged tree to establish whether the link fix clears the gate. No
+signed receipt exists yet.
+
+### Corrected exact-tree qualification and browser budget
+
+After the interface-only import fix, the staged candidate tree was
+`289739d699aa40739cd0d093889981354b6bed89` against
+`edc04c5047bb29b66fb603b7bd04ec672760842d`. The full tracked precommit recipe
+ran with `TOWER_BUILD_JOBS=14` from a clean executor workspace. It passed
+checkout and submodule preparation, native, ASan and TSan core lanes, all 79
+native CTest cases, IDE and threaded reactors, portable and LLVM reactors,
+native and target link checks, Windows and Apple handoffs, bootstrap
+comparison, deployment verification, Node with 551 passes and two skips,
+browser exports and the temporal x64 differential matrix. The log is
+`build/logs/precommit-289739d6-generic-value-span-20261214.log`.
+
+The browser suite started with four workers and reached test 68 of 219. The
+required local budget ended the hook at 15:00.63 with status 124 while the
+Wasm temporal differential lane and platform handoff work were still draining.
+The timed command reported 4,742.95 seconds user CPU, 318.65 seconds system
+CPU, 562 percent CPU and 3,136,728 KiB peak RSS. This is an incomplete
+qualification with no signed receipt. The gate terminated its children and no
+owned build, browser or server process remains.
+
+The previous same-tree attempt failed at 4:59.91 with duplicate `bytes_init`
+symbols because the repair implementation imported `library.bytes` directly.
+Replacing that dependency with `library.bytes_interface` cleared the native
+and Wasm link failures. The focused matrices after the correction passed in
+33.45 and 38.42 seconds. The candidate remains staged and uncommitted. A
+future commit still requires a complete recipe within the local budget and a
+fresh base check.
+
+### Shared capacity for heterogeneous generated repair chains
+
+The focused native matrix exposed a bug in the new target-typed result view.
+`typed_blocks` contains a generated direct chain whose first operation stores a
+one-byte result and whose later operation stores an eight-byte result. The host
+allocated a buffer large enough for the selected first occurrence and passed
+that size as the capacity for the whole generated function invocation. The
+later site correctly reported eight bytes, but saw the first site's one-byte
+capacity and marked the result invalid. GDB confirmed that the generated entry
+was entered with capacity `1` for the chain and that its `result_size` pointer
+contained `8` after the failing site. This was a host/generated-entry contract
+error, not a target type or LLVM predicate error.
+
+The implementation in `scaffolding/host/native_opcode_session.tower` now
+computes the maximum conservative target capacity across all
+`BackendScalar` occurrences sharing the generated function pointer. The exact
+size remains written by each generated operation, and the publisher still
+uses that exact size for byte storage or the scalar word adapter. This keeps
+heterogeneous sites in one generated basic-block chain and avoids adding a
+host call between every site. The retry path remains available when a later
+target exceeds the conservative scan, and the output buffer pointer is
+refreshed after growth.
+
+Evidence from the corrected source
+
+- The native differential matrix passed all 17 fixtures in 34.31 seconds wall,
+  30.50 seconds user CPU, 4.77 seconds system CPU and 632,724 KiB peak RSS.
+  The log is `build/logs/native-adapter-bytes-v7-20261214.log`.
+- The Wasm differential matrix passed the same 17 fixtures in 38.17 seconds
+  wall, 33.69 seconds user CPU, 6.49 seconds system CPU and 865,232 KiB peak
+  RSS. The log is `build/logs/wasm-adapter-bytes-v7-20261214.log`.
+- Both matrices exercised typed struct returns, floating and integer values,
+  branch retirement, overlapping moves, realloc and free/reuse, loop growth,
+  output streams, undo, trailing-newline bulk input and stale acknowledgements.
+  `typed_blocks` now passes through the heterogeneous chain that previously
+  failed.
+
+The complete Jenkins recipe has not been rerun for this source change. The
+candidate remains uncommitted and unqualified. Aggregate recording still has
+the documented layout, alignment and partial-byte consumer limitations.
+
+### Exact-tree qualification after the heterogeneous-chain fix
+
+After fetching `origin/main` at
+`0e4783491cc9a4c2d4efe28fa8b4a559bf166347`, the staged candidate tree was
+`5447cfb96adb202ed4adb3672e86834a3f513c61`. The tracked pre-commit hook ran
+the complete recipe with `TOWER_BUILD_JOBS=14` from a clean executor checkout.
+It passed checkout and submodule preparation, native, ASan and TSan core
+lanes, all 79 native CTest cases, linker and target checks, IDE and threaded
+reactors, portable and LLVM reactors, Windows and Apple handoffs, bootstrap
+comparison, deployment verification, Node with 551 passes and two skips,
+browser exports, and the temporal x64 differential matrix. The Wasm temporal
+matrix had started and the browser suite had reached test 68 of 219.
+
+The local gate terminated the run at its required 15:00.66 limit while the
+browser/deployment work was still active. The command returned status 1 with
+the underlying recipe timeout status 124. The log is
+`build/logs/precommit-5447cfb9-heterogeneous-chain-20261214.log`. `/usr/bin/time`
+reported 4,762.17 seconds user CPU, 315.12 seconds system CPU, 563 percent
+CPU and 3,129,312 KiB peak RSS. The hook reaped its children and no owned
+process remains. This is an incomplete qualification with no signed receipt,
+so the candidate remains staged and uncommitted. The focused native and Wasm
+matrices remain the valid evidence for the repair change, but they do not
+replace the complete recipe.
+
+### Generic byte-backed live-in binding
+
+The typed repair entry already accepted a target-sized result buffer, but its
+live-in binder still converted every producer through `u64*`. That preserved
+scalar behavior while silently discarding the generic byte-storage boundary for
+an aggregate producer. I added `opcode_candidate_address` beside the shared
+candidate value accessors. It returns the history-owned byte span for a
+byte-backed occurrence and returns the compact word slot for a scalar
+occurrence. A provisional repair span is selected while the producer is
+changed. `native_bind_block` now uses this one accessor for every live-in.
+
+The graph test now checks both choices. It compares an unchanged and a changed
+12-byte producer against their owned history and repair-overlay addresses, and
+checks that a scalar still receives its word slot. The rebuilt graph CTest passed
+in 1.28 seconds wall. The native temporal differential matrix passed all 17
+fixtures in 35.38 seconds wall with 630,464 KiB peak RSS. The Wasm32 matrix
+passed all 17 fixtures in 36.89 seconds wall with 865,184 KiB peak RSS. Both
+matrices retained the trailing-newline digest and typed return checks.
+
+The implementation still does not claim full aggregate admission in the LLVM
+lowerer. `native_value_width` and the phi path continue to reject aggregate
+instructions until target alignment, layout metadata and byte-range consumer
+links are available. This change removes the host-side scalar assumption for
+aggregate producers that already have a retained byte span. It does not make
+an unsupported aggregate operation appear supported.
+
+The candidate tree before this entry was `11ac9ade7083141ed80ac8fa92b9e795fe1dfdb3`.
+No commit, push or signed qualification receipt exists. The earlier exact-tree
+full recipe remains incomplete because its 15-minute local gate terminated in
+the browser lane. The new focused checks do not replace that required gate.
+
+### Aggregate byte boundary for generated repair values
+
+The generic live-in address fix exposed byte-backed producers to generated
+repair blocks, but the native recorder still had no way to capture an
+aggregate operand or result. A second experiment added a tagged width
+encoding. Scalar widths remain bit counts. Aggregate widths carry an explicit
+byte count under a separate tag and are transported through
+`tower_native_operand_bytes_v1` as an address plus exact length. The host
+copies the temporary target representation into `TemporalOpcodeHistory.values`
+immediately, so an alloca from the recording module never becomes retained
+history. Aggregate result rows use the same owned store and candidate overlay
+that Graph already uses for wider values.
+
+Generated repair continues to be one target-typed entry with basic-block
+sites. Its live-in binder selects a word slot for scalar producers and an
+owned byte span for aggregate producers. The native host repair path handles a
+byte-backed `Select` by resolving the condition, true arm and false arm in
+their original order, executing the generated block, and waking the whole
+value dependency when the exact byte span changes. Aggregate memory and phi
+operations remain refused. Aggregate constant arms in the deferred branch
+path also remain refused because their literal byte materialization needs a
+separate layout-aware table.
+
+The host boundary has a focused check in
+`scaffolding/tests/native_opcodes/check.tower`. It records a 12-byte operand,
+checks its history-owned offset and exact bytes, and calls the same static site
+again to verify row reuse. The native differential matrix passed all 17
+fixtures in 35.26 seconds wall, 31.77 seconds user CPU, 4.45 seconds system
+CPU and 631,912 KiB peak RSS. The Wasm32 matrix passed all 17 fixtures in
+39.09 seconds wall, 34.67 seconds user CPU, 6.50 seconds system CPU and
+864,964 KiB peak RSS. Logs are
+`build/logs/native-aggregate-storage-v1-20261214.log` and
+`build/logs/wasm-aggregate-storage-v2-20261214.log`. Both retained the
+trailing-newline digest result and all existing output, retirement, heap and
+undo checks.
+
+Two failures were corrected during the experiment. The first native repair
+matrix exposed an out-of-scope `flip` reference in the aggregate dispatch
+path. The implementation now derives the current arm from the row and
+condition at the dispatch site. The first Wasm compile exposed a test-only
+pointer cast that used unequal-width `bits`. The check now converts a
+`usize` pointer explicitly to the u64 ABI value. Those failed attempts are
+preserved in the terminal logs only and did not alter the accepted history.
+
+This is a proposal and focused implementation, not a full aggregate claim.
+The typed LLVM path is not yet proven by a source fixture that emits a
+first-class aggregate `select`, and struct-valued control flow currently
+lowers through branches. Alignment metadata, aggregate memory operations,
+aggregate phi values and partial-byte consumer links remain open. The exact
+tree is still uncommitted, and the full Jenkins recipe has not been rerun
+after this change. No signed receipt or push exists.
+
+### Exact-tree gate found a test assertion error
+
+The first exact-tree gate after rebasing onto `fb6645ece18c97af3526a17ab6cd52151741dbbd`
+used staged tree `e93e76cc38760dbd4feae0761edb1e9cacc8c1a0`. Native, ASan,
+TSan, link, reactor, Node and packaging work reached the temporal CTest lane.
+CTest test 304 failed only at `bind an unchanged aggregate through its owned
+byte span`. The implementation returned the history-owned address as designed.
+The assertion compared it with the temporary `before` array that supplied the
+recording call. That temporary address must not become retained history.
+
+The assertion now compares against `h.values.data + value_offset`, which is
+the session-owned span exposed by `opcode_candidate_address`. The gate ended
+at 7:07 with status 1 because the failed CTest caused `internal.sh` to return
+status 2. Its log is
+`build/logs/precommit-e93e76cc-aggregate-20261214.log`. The timed command
+reported 3,393.99 seconds user CPU, 240.57 seconds system CPU, 850 percent
+CPU and 3,144,708 KiB peak RSS. No receipt was produced and no commit or push
+is allowed. The focused graph test must pass before the complete recipe is
+retried.
+
+### Exact-tree gate timed out in the browser phase
+
+After correcting the aggregate-address assertion, the exact staged tree was
+`4e3f090129555fb791cdb3b910226c3a55127b3f` on base
+`fb6645ece18c97af3526a17ab6cd52151741dbbd`. The native, sanitizer, linker,
+reactor, compiler, Node, packaging, deployment and temporal differential lanes
+passed. The gate then entered the 219-test Playwright suite with four workers
+and reached test 65 when the required 15-minute local limit interrupted it.
+The timed command returned status 1 through the hook's timeout status 124.
+Its log is `build/logs/precommit-4e3f0901-aggregate-fix-20261214.log`.
+`/usr/bin/time` reported 4,799.43 seconds user CPU, 319.35 seconds system CPU,
+568 percent CPU and 3,134,096 KiB peak RSS over 15:00.64. The hook reaped its
+children and no owned process remains. No signed receipt was produced, so the
+candidate remains staged and uncommitted.
+
+The staged worker-policy experiment was the measured cause of the browser
+regression. Jenkins build 637 for the unchanged main tree completed 217 browser
+tests and one skip in 12.9 minutes, with a 778-second Playwright phase and a
+943,111-millisecond total build. The original config selects six workers when
+this executor has at least twelve available CPUs and eight build jobs. I am
+restoring that policy and will rerun the exact candidate recipe. The browser
+suite remains complete, with no coverage removed.
+
+The restored six-worker retry used the exact tree
+`00795cab6b9bab3a44fcc9a0d61e6f9e9b63136b` and the same base. Core temporal
+tests passed again, including native and Wasm differential fixtures. The gate
+timed out at 15:00.65 with status 1 after the browser suite had reached test
+100 of 219. The log is
+`build/logs/precommit-00795cab-worker-policy-restored-20261214.log`.
+The timed command reported 1,671.71 seconds user CPU, 261.91 seconds system
+CPU, 214 percent CPU and 790,016 KiB peak RSS. Browser progress improved over
+the four-worker retry, but the concurrent handoff, language and differential
+phases consumed the remaining budget. Four browser cases also exceeded their
+individual deadlines while those phases were active. No receipt, commit or
+push exists.
+
+The phase log records 487 seconds for Windows and Apple handoffs, 139 seconds
+for the x86 temporal differential lane, 147 seconds for the Wasm lane, 479
+seconds for language checks, and 198 seconds for deployment verification.
+These phases are concurrent with Playwright. I will measure the browser suite
+against the already-built release site without those competing jobs before
+choosing a concurrency change.
+
+### Isolated browser concurrency measurement
+
+The packaged candidate at the precommit source checkout was tested without
+the compiler, linker, language or handoff jobs running beside it. The complete
+219-test Playwright command used eight workers and the fixed shuffle seed. It
+passed 218 tests with one expected mobile skip in 12:36.25 wall seconds,
+967.05 user CPU seconds, 279.11 system CPU seconds and 359,708 KiB peak RSS.
+The log is `build/logs/browser-full-w8-isolated-20261214.log`. The four cases
+that had timed out during the concurrent six-worker gate passed in their
+isolated runs, and the trailing-newline bulk digest passed in 7.1 seconds.
+Eight workers therefore improves the complete browser phase on this machine,
+but it still needs an exact full-recipe gate because package and language
+workers share the same CPU quota.
+
+### Rebased focused matrices and the next exact-tree gate
+
+The candidate was rebased onto `f466a8ca3dafba4c29d2907a82c467bbff91795e`.
+The exact staged tree before the gate was
+`18006932effef9ab603d38e111b6c3aac7a478f7`. The tracked pre-commit hook ran
+with `TOWER_BUILD_JOBS=14` and the eight-worker browser experiment. Native,
+sanitizer, linker, reactor, compiler, Node, packaging and temporal work made
+progress, but the gate reached its 15:00.86 local limit during the concurrent
+Playwright and platform-handoff phases. The hook returned status 1 through
+timeout status 124. Its log is
+`build/logs/precommit-18006932-workers8-rebased-20261214.log`, and its metadata
+is `build/logs/precommit-18006932-workers8-rebased-20261214.meta`.
+
+The browser phase reported contention failures in unrelated interaction,
+completion, graphics, project, and retained-compiler cases while the core
+language and platform handoff jobs were still active. The native thread lane
+was also interrupted by the same budget. `/usr/bin/time` reported 2,032.02
+seconds user CPU, 190.28 seconds system CPU, 246 percent CPU and 1,115,404
+KiB peak RSS. No signed receipt, commit or push exists. The worker-count
+change is therefore removed from the candidate and the original six-worker
+policy is restored before the next exact-tree run.
+
+After the rebase, the native differential matrix was rerun against the current
+candidate with all 17 fixtures, including the bulk digest with a trailing
+newline, aggregate select storage, heap lifetime edits, output retirement and
+undo. It passed in 35.74 seconds wall, 32.08 seconds user CPU, 4.65 seconds
+system CPU and 633,528 KiB peak RSS. The log is
+`build/logs/native-current-rebased-20261214.log`. The Wasm32 matrix passed the
+same 17 fixtures in 38.87 seconds wall, 34.18 seconds user CPU, 6.75 seconds
+system CPU and 864,488 KiB peak RSS. The log is
+`build/logs/wasm-current-rebased-20261214.log`.
+
+The user-shaped digest source with a trailing input newline was also compiled
+through the current retained LLVM profile. The optimized IR contains concrete
+zero incoming values for the loop-exit `i8` lcssa phis, and the compile exited
+successfully. This confirms the late poison normalization is present in the
+rebased candidate. The direct probe artifacts were kept under `/tmp` only and
+are not repository evidence. A browser test exercises the same source and
+input through Graph, Fast and LLVM and remains the stronger end-to-end check.
+
+### Current exact-tree gate timed out after upstream rebase
+
+The candidate was reconciled onto `a044622882001569c24da1e45991fe5dcf8b1d1e`, with the remote target and `origin/main` equal before qualification. The staged tree was
+`406a137e3e49f67d8fa093c696a8828fdb082a03`. The tracked pre-commit hook ran with
+`TOWER_BUILD_JOBS=14` and the restored six-worker Playwright policy.
+
+Native, sanitizer, linker, reactor, compiler, Node, packaging and deployment work reached the final concurrent stages. The temporal CTest cases passed, including `tower-graph-temporal`, `tower-temporal-opcodes`, heap lifetime cases and `tower-compiler-source-opcodes`. The full browser phase started with 219 tests and six workers. The hook's 15-minute local budget terminated `node-exports` at 15:00.64 while the Playwright and remaining export work were still active. The hook returned status 1 through timeout status 124. The exact log is
+`build/logs/precommit-406a137e-workers6-final-rebased-20261214.log`, and the metadata is
+`build/logs/precommit-406a137e-workers6-final-rebased-20261214.meta`.
+
+The timed command reported 2,049.50 seconds user CPU, 190.66 seconds system CPU,
+248 percent CPU and 1,136,660 KiB peak RSS. The core thread lane also reported an
+interrupted timeout during the same budget. No signed receipt was produced, so this
+candidate remains staged and uncommitted. A clean process check after termination
+found no owned build, browser or compiler process.
+
+The focused current-tree browser regression passed after the gate. The source-shaped
+bulk digest with a trailing newline repaired Graph, Fast and LLVM and preserved the
+output and source/output marks in 7.81 seconds wall, 4.63 seconds user CPU,
+1.15 seconds system CPU and 188,004 KiB peak RSS. Its log is
+`build/logs/browser-bulk-digest-current-tree-20261214.log`.
+
+This result confirms the reported late `i8` lcssa poison case is fixed for the tested
+user-shaped digest source. It does not replace the required complete recipe. The
+candidate still has partial aggregate admission. Dynamic aggregate `select` values
+use the generic byte-backed history path, while aggregate memory operations, phi
+values and aggregate constant arms remain refused until their target layout and
+byte-range dependencies are implemented.
+
+The current-tree focused browser matrix also passed the three temporal regressions in one worker. It covered top-level return retirement and restoration, the trailing-newline digest across Graph/Fast/LLVM, and affected-subtree dispatch for the bulk parser. All three passed in 23.49 seconds wall, 12.06 seconds user CPU, 2.88 seconds system CPU and 240,812 KiB peak RSS. The log is
+`build/logs/browser-temporal-focused-current-tree-20261214.log`.
+
+### Target advanced before the next qualification attempt
+
+A target check for the next scheduling run observed `origin/main` advance from
+`a044622882001569c24da1e45991fe5dcf8b1d1e` to
+`6ec7a7785efe3a7e972e58d952d57d2dc5b6380c`. No recipe work started against the
+stale base. The candidate was stashed, fetched, rebased onto the new target and
+restored without conflicts. The restored files were restaged and passed
+`git diff --cached --check`. The current staged tree is
+`1846e6de038474cafdebc24cc4074d5546931ff7`, with both `HEAD` and `origin/main`
+pointing to `6ec7a7785efe3a7e972e58d952d57d2dc5b6380c` before the next gate.
+The prior full-gate result belongs to the older base and cannot qualify this
+candidate. Focused browser and differential checks must be rerun on this tree.
+
+After the rebase onto `6ec7a7785efe3a7e972e58d952d57d2dc5b6380c`, the focused browser matrix was rerun. The three tests for top-level return retirement, the user-shaped trailing-newline digest across Graph/Fast/LLVM, and affected bulk-expression subtree dispatch all passed in one worker. The run took 22.69 seconds wall, 11.97 seconds user CPU, 3.06 seconds system CPU and 238,752 KiB peak RSS. The log is
+`build/logs/browser-temporal-focused-rebased-6ec7-20261214.log`.
+
+### Exact-tree retry with fifteen build slots also exceeded the local budget
+
+After rebasing onto `6ec7a7785efe3a7e972e58d952d57d2dc5b6380c`, the next staged
+candidate tree was `f9f88a9bbe50442648a585c3882684513002187d`. The target check
+matched `HEAD`, `origin/main` and the remote before the run. The tracked hook
+was run with `TOWER_BUILD_JOBS=15` and six Playwright workers to use all 15
+reported execution slots. The hook still terminated `internal.sh` at 15:00.66
+with status 124. The log is
+`build/logs/precommit-f9f88a9b-workers6-jobs15-20261214.log`, and its metadata is
+`build/logs/precommit-f9f88a9b-workers6-jobs15-20261214.meta`.
+
+The temporal CTest cases passed, including the six heap/checkpoint cases and
+`tower-compiler-source-opcodes`. The native language lane passed all 79 tests.
+The browser suite reached the compiler and graphics cases while concurrent
+platform and Node work continued. Contention produced failures in the reload,
+dot completion and shader emitter cases. The core thread lane again exceeded
+its internal 595-second budget, and `node-exports` was interrupted by the
+outer 15-minute hook budget. The timed command reported 2,046.39 seconds user
+CPU, 192.67 seconds system CPU, 248 percent CPU and 1,137,192 KiB peak RSS.
+No receipt, commit or push exists. This scheduling experiment did not change
+source or test coverage.
+
+The candidate remains staged on the current target. Focused temporal browser
+checks pass, but the complete Jenkins recipe is still unqualified because the
+required local time budget is exceeded by concurrent unchanged platform,
+compiler and browser lanes.
+
+### 2026-12-14 — Typed repair publication and bulk digest evidence correction
+
+The earlier runs labelled current-tree in the focused browser notes used
+the checkout's older dist/tower.wasm (SHA-256 starts 55aacc7d).
+The exact f9f88a9b isolated package used e6e43643 instead. Running the
+checked_graph_editor.spec.mjs suite against that isolated package passed
+10/10 with --workers=1 on Chromium (84.69 s wall, 42.18 user, 10.90
+system, peak 383624 KiB). See build/logs/verified-f9f88a9b.log. This is
+evidence for that earlier package only. The latest browser check additionally
+removes and restores the LF and checks all three panes for spurious removal
+marks and the empty Graph trace on identical stdin. The original incoming
+poison issue was addressed in f52648fb5. The CFG transforms run before the
+normalization pass, so this revision keeps that pass and removes the
+unnecessary repeated mutation at individual phi consumers.
+
+The host had been scanning the entire occurrence table on each scalar
+binding to size scratch storage. BackendScalar links already have a proven
+maximum width from native_value_width. A stack destination handles every
+such link. Each generated block checks capacity and enters a separate
+publication block before advancing to a linked consumer. The rejection
+path writes a zero size and returns without a store through the output
+view. In particular this avoids both a loop-local alloca and a 64-bit
+size write through a Wasm32 usize pointer. Verified in typed_blocks.cells.ll
+that the entry has i32 capacity on Wasm and i64 on Linux x64. A zero-capacity
+call to a real generated site checks its destination sentinel.
+
+The pending byte overlay was previously visible to consumers but missing
+from native_accept. Publication now copies into the accepted span after
+ticket validation. Missing dynamic arms are rejected. Deferred arm
+descriptors remain scalar. The 12-byte host test changes only the last
+byte, cancels the first candidate, then checks 16 accepted alternations
+through native_repair_ready and native_accept with a fixed value store.
+It uses a Tower callback to isolate the host boundary. Generated scalar
+fields of structs are exercised separately. An initial check used the
+reserved spelling expected and failed parsing in 3.48 seconds. Renamed
+the local to wanted and reran both matrices.
+
+On the idle Linux x64 worker with LLVM 19 first in PATH, the release
+build/typed-repair/native build of towerc and tower-execution-tests with
+taskset -c 16-30 and cmake --build -j 14 took 47.14 s wall, 180.15 user,
+11.00 system, peak 1007796 KiB. CTest -R '^tower-temporal-opcodes$'
+passed in 19.57 s. Running bash scaffolding/tests/native_opcodes/run.sh
+with that towerc, output build/typed-repair/publish-TARGET and the named
+target passed all 17 fixtures each. The x86_64-pc-linux-gnu matrix took
+36.17 s wall, 32.36 user, 4.61 system, peak 633704 KiB. With WASI SDK
+34 libc.a the wasm32-unknown-unknown matrix took 37.84 s wall, 33.54 user,
+5.99 system, peak 921128 KiB. See build/logs/typed-publish-* and
+build/logs/publish-TARGET.log. Both optimized and unoptimized guest traces
+reported 153 with LF, one changed digit for LF removal, zero identical work.
+
+For a single-process comparison pinned to CPU 31, bulk_hash revisions
+received 50 repeats of four 1024-byte images (A, B, A, AX each padded
+on the right with ASCII zero). A fresh run checks every revision. The
+prior current-rebased-20261214 binary took 1.56 s wall, 1.46 user, 0.10
+system, peak 3144 KiB. The new native binary took 0.03 s wall, 0.02 user,
+0.00 system, peak 3188 KiB. Both logs in build/logs/hash-200-* match
+byte-for-byte including the 199 repairs, 4 sparse and 2309 broad dispatches
+per edit, and 1047176 retained bytes. The bulk_expression parser 41 83
+2000 command took 1.35 s wall, 0.41 user, 0.93 system, peak 2076 KiB
+before and 1.05 s wall, 0.29 user, 0.75 system, peak 2016 KiB after.
+These are single samples against the unpublished scanning candidate on
+da912bb7a, with no worker overlap. No comparison to checkpoint replay
+or compiler self-application is implied.
+
+The hook strips TOWER_BUILD_JOBS overrides and sets 14. The prior 15-slot
+attempt therefore still used 14. Jenkins 641 took 1013.496 s with 849 s
+of browser checks and 569 s of Node tests. This worker has 15.36 CPU of
+quota. Bind qualification to CPUs 16–30 to limit concurrent runnable work
+as in the earlier passing graph run. Keep all checks and the 900 s local
+limit. Full qualification records live under build/logs/typed-qual-* with
+the base and staged tree recorded outside the tree. Reconciled Intgine
+changes at e33f75337 without changing the tested temporal code.
+
+Cold qualification of cac730ec0548dbdd0f2cb845093d3f439abd265b against
+e33f75337fb6634d4c2483d83eb80097265e3335 hit the 889 s pre-commit
+cutoff (status 124, local queue 0). The staged tree remained uncommitted.
+The inner process group ended under its own deadline and no owned workers
+or Chromium processes remained. See build/logs/typed-qual-cac730ec05-185842
+with .meta, .log, .time, .checkpoints, .slowest and .sha256 suffixes.
+The outer time log excludes the detached child group. The native language,
+address and thread lanes passed in 304, 224 and 381 seconds respectively.
+The Node tests took 634 s, Windows and Apple handoffs 608 s, and the
+native and Wasm temporal matrices 60 and 59 s. There were 180 browser
+passes with no reported failures at cutoff. Browser, deployment and
+platform checks remained incomplete. The shader emitter (8 min), desktop
+comment (6.1 min) and mobile operation edit (3.6 min) exercise distinct
+compiler paths. Keep them. The LF removal, restore, growth and identical
+edit use one shared browser setup. The separate empty-input test requires
+a different first execution. No test was removed.
+
+I reran the LF case against the isolated cac730ec05 package after the
+full job exited. The one-worker checked_graph_editor.spec.mjs test passed
+in 8.31 seconds including wrapper startup (5.04 user, 1.31 system, peak
+188188 KiB). The Graph, Fast and LLVM panes matched 153, 143, 153, 122,
+122 with only 4, 5, 22 and then no digits marked on the respective edits.
+See build/logs/typed-digest-cac730ec05.log. Main advanced to 30c358617
+during that build. Reconciled the separate Intgine and journal changes.
+The next full recipe can retain verified compiler intermediates through
+the repository hook. This does not reuse any partial test result.
+
+Tree 83e8ec209130bd86dfdfa5b87dd0b50928908c0a on
+30c35861735f60aac4f3fe13bebc4eab4c00b242 passed the full recipe with
+the tracked hooks. The 885417 ms receipt covered the local recipe and
+archive verification. The git commit command took 887.67 s, then the
+pre-push base check refused the push in 2.83 s because main advanced to
+f6f6bbb41 between fetch and push. Local queue 0. The package SHA-256 was
+c646034e96945c9b5499ed01b8e12b444118ea2677236b12e28ddd556b88979a.
+Playwright took 763 s and passed 218 cases with the existing mobile
+successor-build skip. Native and Wasm differential checks took 81 s and
+84 s. The shader emitter took 8.2 min. The Node suite took 619 s, the
+Windows and Apple handoffs 611 s and bootstrap comparison 495 s. Logs,
+partial and complete checkpoints, tool versions, hashes and the rejected
+push are in build/logs/typed-qual-83e8ec2091-191441.*. Preserved the
+unpublished commit 16d05c68b on a local branch. Reconciled the new
+bootstrap and compiler and retained both journal additions. No other
+files overlapped. The next run uses physical CPUs 3,5,...,31 on NUMA
+node 1 and must qualify the complete new tree from scratch.
+
+The cold run of f494ade89efeb860ce03b2e57ff06ddf9e4c8e9b on
+f6f6bbb41d03bf12bf536b93155450b0e9e9ef82 hit the same 889 s deadline.
+Local queue 0. See build/logs/typed-qual-f494ade89e-193037.* for partial
+checkpoints. On a single socket the native language, address and thread
+lanes took 327, 260 and 445 s, WASI 364 s and bootstrap comparison 578 s.
+The shader emitter took 9.2 min. Playwright had 137 passes without a
+reported failure when interrupted. The native differential and packaging
+checks remained incomplete. The job drained. Upstream 5041e4718 changed
+compiler inputs again. Only the journal overlapped. The next run returns
+to CPUs 16–30 with the same recipe and stages.
+
+Tree 8e6aa93367ad3e6ba86c1cf8f47d472e8ab96ce8 on
+5041e4718330f3eb8bf168b7c1e1f8044f8263c9 timed out cold with 172 browser
+passes. The retry with verified unchanged inputs passed the full recipe
+in 862905 ms including archive verification. Local queue 0. The 863.88 s
+commit command then failed its remote check. The target advanced to
+74db53010 during the final browser cases. Reconciled the Intgine and
+journal changes. All 14 other files match the passing tree. See
+build/logs/typed-qual-8e6aa93367-194617.* and -200129.* for partial and
+full checkpoint times. The passing archive SHA-256 was
+92f84f3b6fcde9d1dd12b660fa0689b49cf2896d2f559d3f0eac7e45fab6a66e.
+Playwright took 731 s with 218 passes and one configured skip. The digest
+in the blank editor passed in 8.3 s. Node took 596 s with 551 passes and
+two configured skips. Both typed matrices passed (88 s native, 82 s Wasm).
+The -200129.traces directory records checksums for 34 traces and four
+generated IR files. The bulk parser reran the left addition at site 41
+and product at 85 with no subtraction at 83, then no opcodes on identical
+input. The right edit ran 83 and 85 without 41. Both targets dispatched
+13, 0 and 11 operations on those revisions respectively.
+
+Against 74db5301067ccabc5281a98081d46662434c3d00 the first complete
+attempt on dbfb0a71204a5c9258ac80468738b5ad3003b62b failed the window
+package download. curl returned 22 after three HTTP 504 responses.
+The log does not identify the specific URL. The four pinned fetch_inputs
+URLs each returned 200 on subsequent HEAD requests. Local queue 0.
+The Windows and Metal inputs verified, both differential matrices passed
+(78 s and 88 s), Playwright passed 218 cases with one configured skip in
+753 s, and Node passed 551 with two configured skips in 622 s. See
+build/logs/typed-qual-dbfb0a7120-201621.*. All processes exited before
+retry. Keep the original package checks and rerun the entire recipe.
