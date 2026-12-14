@@ -2,6 +2,8 @@ import tower;
 import fixed_array;
 import fixed_allocator;
 import inputs_compat;
+import external_timeline_compat;
+import timeline;
 import events_compat;
 import event_data_compat;
 import animation_compat;
@@ -67,6 +69,7 @@ fn IntgineSimulation(W: type): type {
         fixed_delta_time: Fixed64;
         current_frame: i32;
         external_timeline_owner_id: i32;
+        external_timelines: ExternalTimelineRegistry*;
         navigation: IntgineImmutableAsset(NavigationMesh);
         animations: IntgineImmutableAsset(AnimationLibrary);
         start_data: MatchStart;
@@ -111,6 +114,7 @@ fn intgine_simulation_initialize(W: type, value: IntgineSimulation(W)*, capacity
     value.fixed_delta_time = intgine_simulation_default_delta_time();
     value.current_frame = 0;
     value.external_timeline_owner_id = 0;
+    value.external_timelines = null;
     value.flags = IntgineSimulationFlagInitialized;
     return true;
 }
@@ -393,6 +397,10 @@ fn intgine_simulation_run_workers(W: type, value: IntgineSimulation(W)*, workers
         if view == null { return false; }
     }
     defer { if view != null { entity_view_close(view); } }
+    var timelines: ExternalTimelineRegistry* = null;
+    if value != null && count != 0 { timelines = value.external_timelines; }
+    if timelines != null { ++timelines.readers; }
+    defer { if timelines != null { --timelines.readers; } }
     return jobs.run_simulation_batch(W, IntgineSimulation(W), workers, value, items, count);
 }
 
@@ -438,12 +446,60 @@ fn intgine_simulation_set_frame(W: type, value: IntgineSimulation(W)*, frame: i3
 fn intgine_simulation_set_external_timeline_owner(W: type, value: IntgineSimulation(W)*,
     owner_id: i32): bool {
     if value == null || !intgine_simulation_is_initialized(value) { return false; }
+    if value.external_timelines != null { return owner_id == value.external_timeline_owner_id; }
     value.external_timeline_owner_id = owner_id;
+    return true;
+}
+
+// Bind the registry on first use. A handle received from another
+// simulation can be checked without taking over the original owner's streams.
+fn intgine_simulation_ensure_timeline(T: type, W: type, value: IntgineSimulation(W)*,
+    registry: ExternalTimelineRegistry*, handle: ExternalTimelineHandle*, lanes: i32): bool {
+    if !intgine_simulation_is_initialized(value) || registry == null || handle == null ||
+        (value.external_timelines != null && value.external_timelines != registry) ||
+        (value.ecs_world != null && value.ecs_world.views != 0) || registry.readers != 0 { return false; }
+    var owner: i32 = 0;
+    if value.external_timelines != null { owner = value.external_timeline_owner_id; }
+    if !external_timeline_register(T, registry, &owner, handle, lanes) { return false; }
+    if value.external_timelines == null { ++registry.bindings; }
+    value.external_timelines = registry;
+    value.external_timeline_owner_id = owner;
+    return true;
+}
+
+fn intgine_simulation_create_timeline(T: type, W: type, value: IntgineSimulation(W)*,
+    registry: ExternalTimelineRegistry*, lanes: i32): ExternalTimelineHandle {
+    var handle: ExternalTimelineHandle = default;
+    if !intgine_simulation_ensure_timeline(T, W, value, registry, &handle, lanes) {
+        trap("cannot create simulation timeline", 1);
+    }
+    return handle;
+}
+
+fn intgine_simulation_record_inputs(W: type, value: IntgineSimulation(W)*,
+    registry: ExternalTimelineRegistry*, handle: ExternalTimelineHandle*): bool {
+    if value == null || value.current_frame < 0 ||
+        !intgine_simulation_ensure_timeline(Inputs, W, value, registry, handle, IntgineSimulationMaxPlayers) {
+        return false;
+    }
+    var stream = external_timeline_lookup(Inputs, registry, *handle);
+    return timeline_set_frame(stream, value.current_frame, &value.external_inputs.values[0],
+        countof(value.external_inputs.values));
+}
+
+fn intgine_simulation_release_timelines(W: type, value: IntgineSimulation(W)*): bool {
+    if value == null || value.external_timelines == null { return true; }
+    if value.external_timelines.readers != 0 || (value.ecs_world != null && value.ecs_world.views != 0) ||
+        !external_timeline_registry_release(value.external_timelines, value.external_timeline_owner_id) { return false; }
+    --value.external_timelines.bindings;
+    value.external_timelines = null;
+    value.external_timeline_owner_id = 0;
     return true;
 }
 
 fn intgine_simulation_dispose(W: type, value: IntgineSimulation(W)*): void {
     if value == null { return; }
+    if !intgine_simulation_release_timelines(value) { trap("simulation timelines are still borrowed", 1); }
     var rows = value.rows;
     if rows != null {
         close_simulation_nodes(&rows.nodes);
@@ -459,6 +515,7 @@ fn intgine_simulation_dispose(W: type, value: IntgineSimulation(W)*): void {
     }
     event_impl.crude_event_store_dispose(&value.events);
     intgine_event_schemas_dispose(&value.event_schemas);
+    intgine_fixed_allocator_dispose(&value.allocator);
     intgine_entity_store_dispose(&value.entities);
     *value = default;
 }

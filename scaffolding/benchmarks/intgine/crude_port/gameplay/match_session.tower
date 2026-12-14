@@ -41,13 +41,8 @@ fn register_matches(store: EntityStore*): SwitchableKind(MatchSession) {
 fn record_match_inputs(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*): bool {
     var session = enabled_singleton(matches);
     if session == null || !ensure_timeline(&history.inputs, &session.input_key, CrudeMaxPlayers) { return false; }
-    if sim.frame < 0 { return false; }
     var stream = owned_timeline(&history.inputs, session.input_key);
-    for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
-        var change = timeline_try_write(stream, sim.frame, lane, sim.inputs.values[lane], TimelineWriteMode.SetLatest);
-        if change.status == TimelineWriteStatus.OutOfStorage { return false; }
-    }
-    return true;
+    return timeline_set_frame(stream, sim.frame, &sim.inputs.values[0], countof(sim.inputs.values));
 }
 fn try_match_player_input(W: type, sim: Simulation(W)*, matches: SwitchableKind(MatchSession), history: MatchHistory*,
     lane: i32, result: SimulationInputs*): bool {

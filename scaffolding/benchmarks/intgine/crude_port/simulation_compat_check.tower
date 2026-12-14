@@ -1,6 +1,8 @@
 import tower;
 import ...library.intgine.simulation_compat;
+import ...library.intgine.external_timeline_compat;
 import ...library.intgine.fixed_array;
+import ...library.intgine.fixed_allocator;
 import ...library.intgine.inputs_compat;
 import ...library.intgine.mode_compat;
 import ...library.intgine.entity_store_compat;
@@ -51,7 +53,8 @@ fn visit_link(f: AuthoredField, value: AuthoredLink*): void {
 
 struct CompatWorld {
     workers: SimulationWorkers(CompatWorld);
-    updates: IntgineEvent[2];
+    motion: ExternalTimelineHandle;
+    updates: usize;
     link: ComponentKind(ChildReference);
     authored: ComponentKind(AuthoredLink);
     owner: SimulationEntityId;
@@ -78,9 +81,15 @@ fn plain_update(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*): void
 
 fn move_row(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*, index: usize, raw: void*): void {
     if sim.ecs_world.views == 0 { trap("worker received unguarded ECS rows", 1); }
-    var event = &world.updates[index];
+    var event = intgine_fixed_allocator_index_type(IntgineEvent, &sim.allocator, world.updates, index);
     event.kind = convert(IntgineEvents, 30000);
-    var data: RowEvent = {frame: sim.current_frame, row: convert(i32, index)};
+    if sim.external_timelines == null || sim.external_timelines.readers == 0 {
+        trap("worker received an unguarded simulation timeline", 1);
+    }
+    var input = external_timeline_registry_read(Inputs, sim.external_timelines, world.motion,
+        sim.current_frame, convert(i32, index));
+    if intgine_simulation_release_timelines(sim) { trap("released a worker's timeline", 1); }
+    var data: RowEvent = {frame: sim.current_frame, row: convert(i32, input.horizontal)};
     event_set_registered_data(event, data, &sim.event_schemas);
     var copy: RowEvent = default;
     if !intgine_simulation_try_event_data(sim, event, &copy) { trap("worker event contract", 1); }
@@ -172,6 +181,8 @@ fn advance(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*): void {
     var jobs: IntgineSimulationWorkItem(CompatWorld)[2] = {
         {payload: bits(void*, local_transform_row(poses, world.owner, true)), update: move_row, ..default},
         {payload: bits(void*, local_transform_row(poses, world.child, true)), update: move_row, ..default}};
+    if sim.allocator.memory != null { trap("empty simulation allocated compatibility storage", 1); }
+    world.updates = intgine_fixed_allocator_allocate_array(IntgineEvent, &sim.allocator, countof(jobs));
     if !intgine_entity_mark_destroy(&sim.entities, world.owner) ||
         !intgine_simulation_run_workers(sim, &world.workers, &jobs[0], countof(jobs)) {
         trap("cannot update pending ECS hierarchy", 1);
@@ -183,10 +194,11 @@ fn advance(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*): void {
     intgine_simulation_add_event_to(sim, IntgineEvents.HealthUpdated, source, data, target,
         EventDeliveryMode.AuthoritativeOnly);
     // Workers own disjoint slots. Publish in row order after the join.
-    for (var i: usize = 0; i < countof(world.updates); ++i) {
+    for (var i: usize = 0; i < countof(jobs); ++i) {
+        var event = intgine_fixed_allocator_index_type(IntgineEvent, &sim.allocator, world.updates, i);
         var update: RowEvent;
-        if !intgine_simulation_try_event_data(sim, &world.updates[i], &update) { trap("lost worker payload", 1); }
-        intgine_simulation_add_event(sim, world.updates[i].kind, source, update);
+        if !intgine_simulation_try_event_data(sim, event, &update) { trap("lost worker payload", 1); }
+        intgine_simulation_add_event(sim, event.kind, source, update);
     }
 }
 
@@ -232,6 +244,25 @@ if !intgine_simulation_set_frame(CompatWorld, &sim, 45) || sim.current_frame != 
     !intgine_simulation_set_external_timeline_owner(CompatWorld, &sim, 7) ||
     sim.external_timeline_owner_id != 7 { trap("simulation scalar setters changed", 1); }
 
+var timelines: ExternalTimelineRegistry = default;
+var first = intgine_simulation_create_timeline(Inputs, CompatWorld, &sim, &timelines, 8);
+sim.external_inputs.values[0].horizontal = 99;
+sim.external_inputs.values[7].horizontal = 75;
+if !intgine_simulation_record_inputs(&sim, &timelines, &first) ||
+    sim.external_timeline_owner_id != 1 || timelines.active != 1 || timelines.bindings != 1 ||
+    intgine_simulation_set_external_timeline_owner(&sim, 7) ||
+    intgine_simulation_ensure_timeline(Inputs, CompatWorld, &sim, &timelines, &first, 1) {
+    trap("simulation timeline binding or type mismatch", 1);
+}
+if !intgine_simulation_record_inputs(&sim, &timelines, &sim.world.motion) { trap("first input frame", 1); }
+sim.external_inputs.values[0].horizontal = 0;
+sim.external_inputs.values[1].horizontal = 1;
+if !intgine_simulation_record_inputs(&sim, &timelines, &sim.world.motion) ||
+    external_timeline_registry_read(Inputs, &timelines, first, 45, 0).horizontal != 99 ||
+    external_timeline_registry_read(Inputs, &timelines, sim.world.motion, 45, 7).horizontal != 75 {
+    trap("same-type simulation streams were not independent", 1);
+}
+
 sim.world.link = register_component(ChildReference, ecs);
 var offsets: usize[2] = {offsetof(ChildReference, slot), offsetof(ChildReference, slot)};
 if intgine_simulation_register_value(sim.rows, sim.world.link, &offsets[0], 2, finish_link) {
@@ -257,6 +288,9 @@ if !intgine_simulation_enable_transforms(&sim) ||
     trap("threaded simulation update failed", 1);
 }
 simulation_workers_close(CompatWorld, &sim.world.workers);
+if timelines.readers != 0 || external_timeline_registry_dispose(&timelines) {
+    trap("invalid simulation timeline borrow lifetime", 1);
+}
 var child = sim.world.child;
 var slot = convert(i32, child.index);
 var pose: CrudeTransform = default;
@@ -310,8 +344,23 @@ if replacement.generation == child.generation || intgine_simulation_bind_entity(
     simulation_node(&sim.rows.nodes, replacement) != null { trap("stale ECS generation survived reuse", 1); }
 entity_release(sim.world.link.entity);
 entity_release(sim.world.authored.entity);
+var peer: IntgineSimulation(CompatWorld) = default;
+if !intgine_simulation_initialize(&peer, 2) ||
+    !intgine_simulation_ensure_timeline(Inputs, CompatWorld, &peer, &timelines, &first, 8) ||
+    peer.external_timeline_owner_id != 0 || timelines.bindings != 2 {
+    trap("borrowed external handle transferred ownership", 1);
+}
+var peer_handle = intgine_simulation_create_timeline(i32, CompatWorld, &peer, &timelines, 1);
+external_timeline_registry_write(&timelines, peer_handle, 7, 0, 32, ExternalTimelineWriteMode.SetLatest);
 intgine_simulation_dispose(CompatWorld, &sim);
-if intgine_simulation_is_initialized(&sim) || sim.event_schemas.entries.data != null ||
+if external_timeline_lookup(Inputs, &timelines, first) != null || timelines.active != 1 ||
+    external_timeline_registry_read(i32, peer.external_timelines, peer_handle, 7, 0) != 32 ||
+    !intgine_simulation_release_timelines(&peer) || !external_timeline_registry_dispose(&timelines) ||
+    intgine_simulation_record_inputs(&peer, &timelines, &peer.world.motion) {
+    trap("simulation retained external timelines", 1);
+}
+intgine_simulation_dispose(&peer);
+if intgine_simulation_is_initialized(&sim) || sim.event_schemas.entries.data != null || sim.allocator.memory != null ||
     ecs != null && !entity_store_dispose(ecs) {
     trap("simulation disposal retained state", 1);
 }

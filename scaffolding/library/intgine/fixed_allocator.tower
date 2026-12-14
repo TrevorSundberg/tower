@@ -13,8 +13,21 @@ fn intgine_fixed_allocator_alignment(): usize { return 4; }
 
 fn intgine_fixed_allocator_init(value: IntgineFixedAllocator*): void {
     if value == null { trap("null fixed allocator", 1); }
-    value.memory = alloc(u8, intgine_fixed_allocator_capacity());
-    value.allocation_head = 0;
+    *value = default;
+    if !intgine_fixed_allocator_open(value) { trap("fixed allocator backing allocation failed", 1); }
+}
+
+// Zero-initialized simulations acquire the fixed buffer on the first
+// allocation. ECS-only simulations do not reserve the compatibility arena.
+fn intgine_fixed_allocator_open(value: IntgineFixedAllocator*): bool {
+    if value == null { return false; }
+    if value.memory != null { return true; }
+    if value.allocation_head != 0 { return false; }
+    var storage = alloc(u8, intgine_fixed_allocator_capacity());
+    if storage == null { return false; }
+    fill(storage, 0, intgine_fixed_allocator_capacity());
+    value.memory = storage;
+    return true;
 }
 
 fn intgine_fixed_allocator_dispose(value: IntgineFixedAllocator*): void {
@@ -23,28 +36,52 @@ fn intgine_fixed_allocator_dispose(value: IntgineFixedAllocator*): void {
     *value = default;
 }
 
+// Offset zero is reserved. Leave the head and all live addresses unchanged
+// on failure, including requests whose multiplication would overflow.
+fn intgine_fixed_allocator_try_allocate_bytes(value: IntgineFixedAllocator*, count: usize,
+    element_size: usize): usize {
+    var alignment = intgine_fixed_allocator_alignment();
+    if value == null || element_size == 0 || element_size % alignment != 0 { return 0; }
+    var base = value.allocation_head == 0 ? alignment : value.allocation_head;
+    var limit = intgine_fixed_allocator_capacity();
+    if base >= limit || base % alignment != 0 || count > (limit - base - 1) / element_size ||
+        !intgine_fixed_allocator_open(value) { return 0; }
+    value.allocation_head = base + count * element_size;
+    return base;
+}
+
 fn intgine_fixed_allocator_allocate_bytes(value: IntgineFixedAllocator*, count: usize,
     element_size: usize): usize {
-    if value == null || value.memory == null || element_size == 0 ||
-        count > (~convert(usize, 0) / element_size) { trap("invalid fixed allocation size", 1); }
-    if value.allocation_head == 0 { value.allocation_head = intgine_fixed_allocator_alignment(); }
-    var size = count * element_size;
-    if size >= intgine_fixed_allocator_capacity() - value.allocation_head {
-        trap("fixed allocator exhausted", 1);
+    var base = intgine_fixed_allocator_try_allocate_bytes(value, count, element_size);
+    if base == 0 { trap("invalid or exhausted fixed allocation", 1); }
+    return base;
+}
+
+fn intgine_fixed_allocator_allocate_array(T: type, value: IntgineFixedAllocator*, count: usize): usize {
+    return intgine_fixed_allocator_allocate_bytes(value, count, sizeof(T));
+}
+
+// IndexType also permits byte offsets inside an allocated record for
+// animated members. Only the allocation base must be four-byte aligned.
+fn intgine_fixed_allocator_try_index(T: type, value: IntgineFixedAllocator*, base_pointer: usize,
+    index: usize): T* {
+    if value == null || value.memory == null || base_pointer == 0 ||
+        base_pointer % intgine_fixed_allocator_alignment() != 0 || value.allocation_head > intgine_fixed_allocator_capacity() ||
+        base_pointer >= value.allocation_head || index >= (value.allocation_head - base_pointer) / sizeof(T) {
+        return null;
     }
-    var pointer = value.allocation_head;
-    value.allocation_head += size;
-    if value.allocation_head % intgine_fixed_allocator_alignment() != 0 {
-        trap("fixed allocation lost alignment", 1);
-    }
-    return pointer;
+    return bits(T*, value.memory + base_pointer) + index;
+}
+
+fn intgine_fixed_allocator_index_type(T: type, value: IntgineFixedAllocator*, base_pointer: usize,
+    index: usize): T* {
+    var entry = intgine_fixed_allocator_try_index(T, value, base_pointer, index);
+    if entry == null { trap("invalid fixed allocator index", 1); }
+    return entry;
 }
 
 fn intgine_fixed_allocator_index_i32(value: IntgineFixedAllocator*, base_pointer: usize,
     index: usize, count: usize): i32* {
-    if value == null || value.memory == null || base_pointer == 0 ||
-        base_pointer % intgine_fixed_allocator_alignment() != 0 || index >= count {
-        trap("invalid fixed allocator index", 1);
-    }
-    return bits(i32*, value.memory + base_pointer) + index;
+    if index >= count { trap("fixed array index outside count", 1); }
+    return intgine_fixed_allocator_index_type(i32, value, base_pointer, index);
 }

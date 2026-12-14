@@ -77,6 +77,8 @@ fn external_timeline_mode(mode: ExternalTimelineWriteMode): TimelineWriteMode {
 }
 
 fn external_timeline_write_result(write: TimelineWrite): ExternalTimelineWriteResult {
+    if write.status == TimelineWriteStatus.Conflict { trap("conflicting external timeline observation", 1); }
+    if write.status == TimelineWriteStatus.OutOfStorage { trap("external timeline capacity exceeded", 1); }
     var changed = write.status == TimelineWriteStatus.Created || write.status == TimelineWriteStatus.Updated;
     return {changed: changed, created: write.status == TimelineWriteStatus.Created,
         frame: write.frame, lane: write.lane};
@@ -131,7 +133,8 @@ fn external_timeline_write(T: type, owner: TimelineOwner(T)*,
 fn external_timeline_try_read(T: type, owner: TimelineOwner(T)*,
     handle: ExternalTimelineHandle, frame: i32, lane: i32, output: T*): bool {
     var stream = external_timeline_resolve(owner, handle);
-    if stream == null || output == null { return false; }
+    if output == null { return false; }
+    if stream == null { *output = default; return false; }
     return timeline_try_read(stream, frame, lane, output);
 }
 
@@ -145,4 +148,110 @@ fn external_timeline_read(T: type, owner: TimelineOwner(T)*,
 fn external_timeline_release_owner(T: type, owner: TimelineOwner(T)*): void {
     if owner == null { return; }
     close_timelines(owner);
+}
+
+// A host shares one stable registry across simulations. Stream addresses
+// survive table growth. Slot zero and owner zero are reserved. Each owner
+// links its own slots, so retirement does not walk other simulations' streams.
+struct ExternalTimelineSlot {
+    element: type_type();
+    stream: void*;
+    chunks: vector(void*)*;
+    ids: vector(i32)*;
+    previous: usize;
+}
+struct ExternalTimelineRegistry {
+    heads: vector(usize);
+    slots: vector(ExternalTimelineSlot);
+    active: usize;
+    bindings: usize;
+    readers: usize;
+    disposed: bool;
+}
+
+fn external_timeline_lookup(T: type, registry: ExternalTimelineRegistry*,
+    handle: ExternalTimelineHandle): Timeline(T)* {
+    var index = external_timeline_handle_slot(handle);
+    if registry == null || index == 0 || index > registry.slots.length ||
+        external_timeline_handle_generation(handle) != 1 { return null; }
+    var slot = &registry.slots.data[index - 1];
+    if slot.stream == null || slot.element != type_value(T) { return null; }
+    return bits(Timeline(T)*, slot.stream);
+}
+
+fn external_timeline_register(T: type, registry: ExternalTimelineRegistry*, owner: i32*,
+    handle: ExternalTimelineHandle*, lanes: i32): bool {
+    if registry == null || registry.disposed || owner == null || handle == null || lanes <= 0 { return false; }
+    if handle.value != 0 {
+        var existing = external_timeline_lookup(T, registry, *handle);
+        return existing != null && existing.lanes == convert(usize, lanes);
+    }
+    if registry.readers != 0 || registry.slots.length >= convert(usize, ExternalTimelineHandleIndexMask) {
+        return false;
+    }
+    var index = registry.slots.length + 1;
+    if !vector_reserve(&registry.slots, index) { return false; }
+    var stream = alloc(Timeline(T), 1);
+    if stream == null { return false; }
+    *stream = timeline_open(T, lanes);
+    if *owner <= 0 || convert(usize, *owner) > registry.heads.length ||
+        registry.heads.data[convert(usize, *owner) - 1] == 0 {
+        if !vector_push(&registry.heads, convert(usize, 0)) { free(stream); return false; }
+        *owner = convert(i32, registry.heads.length);
+        ++registry.active;
+    }
+    var head = &registry.heads.data[convert(usize, *owner) - 1];
+    registry.slots.data[index - 1] = {element: type_value(T), stream: bits(void*, stream),
+        chunks: &stream.chunks, ids: &stream.ids, previous: *head};
+    registry.slots.length = index;
+    *head = index;
+    *handle = external_timeline_make_handle(index, 1);
+    return true;
+}
+
+fn external_timeline_registry_write(T: type, registry: ExternalTimelineRegistry*,
+    handle: ExternalTimelineHandle, frame: i32, lane: i32, value: T,
+    mode: ExternalTimelineWriteMode): ExternalTimelineWriteResult {
+    var stream = external_timeline_lookup(T, registry, handle);
+    if stream == null || registry.readers != 0 { trap("invalid or borrowed external timeline", 1); }
+    return external_timeline_write_result(timeline_try_write(stream, frame, lane, value, external_timeline_mode(mode)));
+}
+
+fn external_timeline_registry_try_read(T: type, registry: ExternalTimelineRegistry*,
+    handle: ExternalTimelineHandle, frame: i32, lane: i32, output: T*): bool {
+    if output == null { return false; }
+    var stream = external_timeline_lookup(T, registry, handle);
+    if stream == null { *output = default; return false; }
+    return timeline_try_read(stream, frame, lane, output);
+}
+
+fn external_timeline_registry_read(T: type, registry: ExternalTimelineRegistry*,
+    handle: ExternalTimelineHandle, frame: i32, lane: i32): T {
+    var stream = external_timeline_lookup(T, registry, handle);
+    if stream == null { trap("external timeline handle is stale or has a different type", 1); }
+    return timeline_read(stream, frame, lane);
+}
+
+fn external_timeline_registry_release(registry: ExternalTimelineRegistry*, owner: i32): bool {
+    if registry == null || owner <= 0 || convert(usize, owner) > registry.heads.length { return true; }
+    var head = &registry.heads.data[convert(usize, owner) - 1];
+    if *head == 0 { return true; }
+    if registry.readers != 0 { return false; }
+    while *head != 0 {
+        var slot = &registry.slots.data[*head - 1];
+        *head = slot.previous;
+        timeline_release_storage(slot.chunks, slot.ids);
+        free(slot.stream);
+        *slot = default;
+    }
+    --registry.active;
+    return true;
+}
+
+fn external_timeline_registry_dispose(registry: ExternalTimelineRegistry*): bool {
+    if registry == null || registry.active != 0 || registry.bindings != 0 || registry.readers != 0 { return false; }
+    vector_dispose(&registry.slots);
+    vector_dispose(&registry.heads);
+    registry.disposed = true;
+    return true;
 }

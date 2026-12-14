@@ -224961,3 +224961,48 @@ affected targets in 5.09 seconds. All 127 names and output checksums
 were verified. The project archive timings and recovery checksum above
 describe the draft before these two changes. Kept the compiler limit
 and every fixture, then restarted full qualification.
+
+### 2026-12-14 — Standalone simulation timelines and typed arena offsets
+
+The standalone reference at `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+assigns an owner on first stream creation. A simulation may allocate
+several streams of the same or different types. Source review covered
+the core simulation, external timelines, fixed allocator, runtime
+release, game input recording and the two combined timeline cases.
+Kept the private checkout read only.
+
+The Tower generic simulation previously held only a scalar owner ID.
+A host can now share an explicit `ExternalTimelineRegistry` across
+simulations in a compiled module. Handles use append-only slots with
+generation one. Ensure checks the type and exact lane count. A borrowed
+handle leaves ownership with its creator. Retiring a simulation releases
+its streams through its slot chain. A joined ECS batch borrows the
+registry, then returns it before event publication. A conflicting
+`SameOrThrow` write now fails instead of looking like an unchanged value.
+The status-returning primitive remains available for callers that handle
+the conflict themselves.
+
+The registry is local to a compiled module because Tower type identities
+are module-local. Separately compiled gameplay retains its typed keys.
+Both paths now use `timeline_set_frame` to record all eight input lanes,
+including inactive players. A repeat write replaces an existing
+observation in place. No replay strategy or Temporal policy changed.
+
+The simulation also owns its compatibility arena. Allocate lazily on
+first use so ECS-only worlds avoid the 580,000-byte backing store.
+Typed allocations preserve the reserved zero offset, four-byte alignment
+and exclusive upper limit. Byte addressing inside a record supports
+packed members. Checked indexing rejects offsets beyond the occupied
+arena. Callers retain per-array element counts. The threaded simulation
+fixture uses separate event rows and reads corrected input through
+the shared registry. Related cases extend existing fixtures without
+removing a test.
+
+On Linux x64 at `e33f75337`, configured the Intgine CMake project
+with Ninja, the locally built native Tower compiler, Clang 19 and the
+deterministic numeric profile. Building all 127 fixture targets with
+`ninja -k0 -j9` took 96.79 seconds while the prior standalone archive
+was building. Verified all 127 marker names and output checksums. This
+is compile evidence only. Complete local qualification uses the tracked
+hooks, including `bash ./internal.sh`, packaging and browser tests.
+Full recorded match parity and performance remain open.

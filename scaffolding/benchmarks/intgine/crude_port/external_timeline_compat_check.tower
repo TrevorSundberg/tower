@@ -30,10 +30,62 @@ require(updated.changed && !updated.created, "timeline overwrite");
 require(external_timeline_ensure(SimulationInputs, &owner, &handle, 2), "timeline ensure existing");
 var stale = handle;
 external_timeline_release_owner(SimulationInputs, &owner);
+readback.horizontal = 9;
 require(!external_timeline_try_read(SimulationInputs, &owner, stale, 3, 1, &readback), "stale timeline read");
+require(readback.horizontal == 0, "stale typed observation survived");
 require(!external_timeline_handle_valid(external_timeline_handle_from_key(SimulationInputs, key)), "stale timeline handle");
 var replacement: ExternalTimelineHandle = default;
 require(external_timeline_ensure(SimulationInputs, &owner, &replacement, 1), "timeline replacement");
 require(external_timeline_handle_generation(replacement) == 2, "timeline generation reuse");
 external_timeline_release_owner(SimulationInputs, &owner);
+
+// A shared registry keeps a single handle namespace across types and owners.
+var registry: ExternalTimelineRegistry = default;
+var a: i32 = 0;
+var b: i32 = 0;
+var left: ExternalTimelineHandle = default;
+var right: ExternalTimelineHandle = default;
+var flag: ExternalTimelineHandle = default;
+require(!external_timeline_register(i32, &registry, &a, &left, 0) && a == 0 && left.value == 0,
+    "invalid stream allocated a slot");
+require(external_timeline_register(i32, &registry, &a, &left, 2) &&
+    external_timeline_register(i32, &registry, &b, &right, 2) &&
+    external_timeline_register(u32, &registry, &a, &flag, 1) && a == 1 && b == 2,
+    "interleaved stream allocation");
+require(external_timeline_register(i32, &registry, &b, &left, 2) && registry.slots.length == 3 &&
+    !external_timeline_register(u32, &registry, &a, &right, 2) &&
+    external_timeline_lookup(i32, &registry, external_timeline_make_handle(1, 2)) == null,
+    "ensure changed type, owner or generation");
+var created = external_timeline_registry_write(&registry, left, 10, 1, 1, ExternalTimelineWriteMode.SameOrThrow);
+var original = external_timeline_lookup(i32, &registry, left);
+var cell = timeline_record(original, 1);
+external_timeline_registry_write(&registry, right, 10, 1, -5, ExternalTimelineWriteMode.SetLatest);
+external_timeline_registry_write(&registry, flag, 10, 0, convert(u32, 17), ExternalTimelineWriteMode.SetLatest);
+var same_value = external_timeline_registry_write(&registry, left, 10, 1, 1, ExternalTimelineWriteMode.SameOrThrow);
+require(created.created && created.changed && !same_value.changed && !same_value.created &&
+    created.frame == 10 && created.lane == 1 &&
+    timeline_try_write(original, 10, 1, -1, TimelineWriteMode.SameOrThrow).status == TimelineWriteStatus.Conflict &&
+    *cell == 1, "conflicting write changed observation");
+for (var i: i32 = 0; i < 16; ++i) {
+    var extra: ExternalTimelineHandle = default;
+    require(external_timeline_register(i32, &registry, &b, &extra, 1), "registry growth");
+    var update = external_timeline_registry_write(&registry, left, 10, 1, -i, ExternalTimelineWriteMode.SetLatest);
+    require(update.changed && !update.created && *cell == -i, "correction moved observation");
+}
+require(external_timeline_lookup(i32, &registry, left) == original && original.records == 1 &&
+    external_timeline_registry_read(u32, &registry, flag, 10, 0) == 17, "growth moved a stream");
+registry.readers = 1;
+require(!external_timeline_registry_release(&registry, a), "retired borrowed streams");
+registry.readers = 0;
+require(external_timeline_registry_release(&registry, a) && external_timeline_registry_release(&registry, a) &&
+    external_timeline_lookup(u32, &registry, flag) == null &&
+    external_timeline_registry_read(i32, &registry, right, 10, 1) == -5, "retired wrong streams");
+var next: ExternalTimelineHandle = default;
+var missing: i32 = 77;
+require(external_timeline_register(i32, &registry, &a, &next, 2) && a == 3 && next.value != left.value &&
+    !external_timeline_registry_try_read(&registry, left, 10, 1, &missing) && missing == 0 &&
+    !external_timeline_register(i32, &registry, &a, &left, 2), "reused stale stream");
+require(external_timeline_registry_release(&registry, b) && external_timeline_registry_release(&registry, a) &&
+    external_timeline_registry_dispose(&registry) && registry.slots.data == null && registry.heads.data == null,
+    "mixed timeline release");
 print(external_timeline_handle_slot(replacement));

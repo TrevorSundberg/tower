@@ -16,7 +16,7 @@ fn Timeline(T: type): type {
     struct Storage {
         lanes: usize;
         ids: vector(i32);
-        chunks: vector(T*);
+        chunks: vector(void*);
         records: usize;
     }
     return Storage;
@@ -27,10 +27,16 @@ fn timeline_open(T: type, lanes: i32): Timeline(T) {
     return {lanes: convert(usize, lanes), ..default};
 }
 
+// The coordinator can retire a mixed collection of streams without knowing
+// the element types. Only timeline_record interprets the allocated elements.
+fn timeline_release_storage(chunks: vector(void*)*, ids: vector(i32)*): void {
+    for (var i: usize = 0; i < chunks.length; ++i) { free(chunks.data[i]); }
+    vector_dispose(chunks);
+    vector_dispose(ids);
+}
+
 fn timeline_close(T: type, timeline: Timeline(T)*): void {
-    for (var i: usize = 0; i < timeline.chunks.length; ++i) { free(timeline.chunks.data[i]); }
-    vector_dispose(&timeline.chunks);
-    vector_dispose(&timeline.ids);
+    timeline_release_storage(&timeline.chunks, &timeline.ids);
     *timeline = default;
 }
 
@@ -43,7 +49,8 @@ fn timeline_slot(T: type, timeline: Timeline(T)*, frame: i32, lane: i32): usize 
 
 fn timeline_record(T: type, timeline: Timeline(T)*, id: i32): T* {
     var offset = convert(usize, id - 1);
-    return &timeline.chunks.data[offset / TimelineRecordsPerChunk][offset % TimelineRecordsPerChunk];
+    var chunk = bits(T*, timeline.chunks.data[offset / TimelineRecordsPerChunk]);
+    return chunk + (offset % TimelineRecordsPerChunk);
 }
 
 fn timeline_try_read(T: type, timeline: Timeline(T)*, frame: i32, lane: i32, output: T*): bool {
@@ -90,11 +97,11 @@ fn timeline_try_write(T: type, timeline: Timeline(T)*, frame: i32, lane: i32, va
     if offset == 0 {
         var chunk = alloc(T, TimelineRecordsPerChunk);
         if chunk == null { return result; }
-        if !vector_push(&timeline.chunks, chunk) { free(chunk); return result; }
+        if !vector_push(&timeline.chunks, bits(void*, chunk)) { free(chunk); return result; }
     }
-    timeline.chunks.data[timeline.records / TimelineRecordsPerChunk][offset] = value;
     timeline.records++;
     timeline.ids.data[slot] = convert(i32, timeline.records);
+    *timeline_record(timeline, timeline.ids.data[slot]) = value;
     result.status = TimelineWriteStatus.Created;
     return result;
 }
@@ -104,4 +111,15 @@ fn timeline_write(T: type, timeline: Timeline(T)*, frame: i32, lane: i32, value:
     if result.status == TimelineWriteStatus.Conflict { trap("timeline observation conflicts with existing value", 1); }
     if result.status == TimelineWriteStatus.OutOfStorage { trap("timeline capacity exceeded", 1); }
     return result;
+}
+
+// Record every input lane, including inactive players. An earlier frame can
+// be corrected in place. A failed allocation can leave a written prefix.
+fn timeline_set_frame(T: type, timeline: Timeline(T)*, frame: i32, values: T*, count: usize): bool {
+    if timeline == null || values == null || frame < 0 || count == 0 || count != timeline.lanes { return false; }
+    for (var lane: usize = 0; lane < count; ++lane) {
+        var change = timeline_try_write(timeline, frame, convert(i32, lane), values[lane], TimelineWriteMode.SetLatest);
+        if change.status == TimelineWriteStatus.OutOfStorage { return false; }
+    }
+    return true;
 }

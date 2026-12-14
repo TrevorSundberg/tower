@@ -1,6 +1,8 @@
 import tower;
 import ...library.intgine.fixed_allocator;
 
+struct FixedRow { x: i32; y: i32; }
+
 var arena: IntgineFixedAllocator;
 intgine_fixed_allocator_init(&arena);
 if arena.memory == null || arena.allocation_head != 0 { trap("allocator init", 1); }
@@ -14,4 +16,29 @@ var b = intgine_fixed_allocator_index_i32(&arena, second, 0, 2);
 if *a != 41 || *b != 73 { trap("allocator indexing", 1); }
 intgine_fixed_allocator_dispose(&arena);
 if arena.memory != null || arena.allocation_head != 0 { trap("allocator dispose", 1); }
+if intgine_fixed_allocator_try_allocate_bytes(&arena, 2, 2) != 0 ||
+    intgine_fixed_allocator_try_allocate_bytes(&arena, ~convert(usize, 0), 8) != 0 ||
+    intgine_fixed_allocator_try_allocate_bytes(&arena, 1, intgine_fixed_allocator_capacity() - 4) != 0 ||
+    arena.memory != null || arena.allocation_head != 0 { trap("invalid arena request reserved storage", 1); }
+var base = intgine_fixed_allocator_allocate_array(FixedRow, &arena, 3);
+var row = intgine_fixed_allocator_index_type(FixedRow, &arena, base, 2);
+if base != 4 || row.x != 0 || row.y != 0 || arena.allocation_head != 28 { trap("typed row initialization", 1); }
+row.x = 42;
+*intgine_fixed_allocator_index_type(u8, &arena, base, 21) = 1;
+if row.x != 42 || row.y != 256 ||
+    intgine_fixed_allocator_try_index(FixedRow, &arena, base, 3) != null ||
+    intgine_fixed_allocator_try_index(u8, &arena, base, 24) != null ||
+    intgine_fixed_allocator_try_index(i32, &arena, base + 1, 0) != null ||
+    intgine_fixed_allocator_try_index(i32, &arena, 0, 0) != null ||
+    intgine_fixed_allocator_try_index(u8, &arena, base, ~convert(usize, 0)) != null {
+    trap("typed fixed row and byte indexing", 1);
+}
+var final_count = (intgine_fixed_allocator_capacity() - arena.allocation_head - 4) / sizeof(i32);
+var last = intgine_fixed_allocator_allocate_array(i32, &arena, final_count);
+if last != 28 || intgine_fixed_allocator_try_allocate_bytes(&arena, 1, 4) != 0 ||
+    arena.allocation_head != intgine_fixed_allocator_capacity() - 4 || row.x != 42 {
+    trap("fixed allocator capacity boundary", 1);
+}
+intgine_fixed_allocator_dispose(&arena);
+if intgine_fixed_allocator_try_index(i32, &arena, base, 0) != null { trap("disposed arena remained live", 1); }
 print(1);

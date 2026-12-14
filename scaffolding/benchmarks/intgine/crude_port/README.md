@@ -33,7 +33,7 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | `animation_curve`, `animation_sampling`, `animation_rotation`, `fixed_trig` | Fixed-point curve baking, step and frame lookup, clamp/loop/ping-pong time, integer and vector interpolation, angle and quaternion interpolation. `animation_compat` now exposes the managed sampler entry names over these routines. |
 | `asset_bytes` | Standalone immutable-asset envelope, SHA-256 validation, root bytes and checked relative array ranges. The caller supplies the expected schema fingerprint. |
 | `immutable_asset_api` | `intgine_immutable_load` acquires a four-byte asset ID after checking the envelope. `intgine_immutable_copy` copies a checked payload range. Release each acquisition once. |
-| `external_timeline_compat` | Standalone external rewind timeline handles, write modes and write results, including the C# 20-bit slot plus generation encoding, owner-local create/ensure, read/write and stale-handle rejection over the ECS world's generic timeline storage. |
+| `external_timeline_compat` | Simulation-owned external streams with 20-bit slot handles, heterogeneous storage, input correction, and release of all streams for one owner. Typed owners remain available for a single element type. |
 | `transform_store`, `component_metadata` | Local and world transforms, optional lifecycle callbacks and component reference remapping after subtree identity allocation. Transform rows grow with component count. The generation-checked index grows separately with the highest transformed slot. Enabled rows form the dense prefix. |
 | `event_payload`, `event_store`, `event_dispatch`, `event_abi` | Built-in and registered payloads, bounded event retention, ordered prediction and authority delivery, and the packed 76-byte bridge output on little-endian Linux x64. |
 
@@ -119,6 +119,51 @@ links alone. Direct worker batches hold an ECS view until the join.
 Make hierarchy and membership changes on the coordinator after the join.
 `intgine_simulation_update_profiled` takes an optional caller-owned sink
 for the entire update, the world callback and pending destruction.
+
+### Fixed allocator offsets
+
+The simulation owns a zeroed `IntgineFixedAllocator`. The first call to
+`intgine_fixed_allocator_allocate_array(T, &sim.allocator, count)` acquires
+the 580,000-byte backing store and returns a byte offset. ECS storage uses
+its own pages. Offset zero stays reserved. Elements must be a multiple of
+four bytes and the final head must remain strictly below capacity.
+
+Use `intgine_fixed_allocator_index_type(T, &sim.allocator, base, index)`
+to borrow a row. Pass `u8` and a byte index for a member inside the array.
+The caller keeps the array length and element type. Bounds checks cover
+the occupied arena as a whole. Allocate on the coordinator, give workers
+disjoint indices, and join them before disposing the simulation. For a
+standalone allocator call `intgine_fixed_allocator_dispose` explicitly.
+
+### Recording external inputs
+
+Keep a zeroed `ExternalTimelineRegistry` at a stable address for the lifetime
+of the simulations that share it. A handle is valid only in its issuing
+registry. Keep the registry and its type values in one compiled module.
+Pass ordinary data across the native boundary. The linked gameplay modules
+use explicitly typed keys and share the same frame writer.
+
+Call `intgine_simulation_record_inputs(&sim, &registry, &handle)` on the
+coordinator with a zeroed handle the first time. It records all eight lanes
+from `sim.external_inputs` at `sim.current_frame`. Recording the same frame
+again updates those observations in place. The caller controls the frame.
+On allocation failure a prefix of lanes may already have been written.
+These are input observations. Rewind repair belongs to Temporal.
+
+Use `intgine_simulation_create_timeline` for a fresh stream of another type
+or `intgine_simulation_ensure_timeline` to create or validate a handle.
+An existing handle keeps its original owner. Values must be plain data
+with initialized bytes. `SameOrThrow` traps on a conflicting observation.
+`SetLatest` replaces it. A failed `external_timeline_registry_try_read`
+clears its output for a missing observation or stale handle.
+
+Run writes and owner changes between joined batches. Workers can read
+the shared stream via `sim.external_timelines` until the batch returns.
+Disposing the simulation releases its streams. To detach earlier, call
+`intgine_simulation_release_timelines`. Retired slots stay invalid.
+Dispose the registry with `external_timeline_registry_dispose` after
+detaching every simulation, including those borrowing another owner's
+handle. The disposed registry cannot issue new handles.
 
 ### Loading a generic world
 
