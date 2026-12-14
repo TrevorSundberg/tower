@@ -2,16 +2,76 @@ import tower;
 import event_payload;
 import event_store;
 import ...library.intgine.events_compat;
+import ...library.intgine.event_data_compat as records;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+struct Custom { value: i32; }
+struct Observations {
+    schemas: records.IntgineEventSchemas*;
+    status: EventStatus[3];
+    values: i32[3];
+    count: usize;
+}
+fn record(log: Observations*, current: IntgineEvent): void {
+    require(log.count < countof(log.values), "unexpected repeated event");
+    log.values[log.count] = intgine_event_get_data(Custom, log.schemas, &current).value;
+    log.status[log.count] = current.status;
+    ++log.count;
+}
 
 var payload: HealthData = {current: 3, maximum: 9};
 var event: IntgineEvent = event_header(4, IntgineEvents.HealthUpdated, default, 0, default, default, default,
     EventDeliveryMode.AuthoritativeOnly);
 event_set_data(HealthData, &event, payload);
+var maximum = intgine_event_create_with_delivery(null, 5, IntgineEventMaxHealthUpdated, default, 1,
+    payload, EventDeliveryMode.AuthoritativeOnly);
+require(maximum.delivery_mode == EventDeliveryMode.AuthoritativeOnly && maximum.target_entity.index == -1 &&
+    maximum.target_entity.generation == -1 && intgine_event_payload_equals(maximum, event) &&
+    intgine_event_payload_hash(maximum) == intgine_event_payload_hash(event), "untargeted state event payload");
 var readback: HealthData = default;
 require(event_try_data(HealthData, &event, &readback), "health event payload");
 require(readback.current == 3 && readback.maximum == 9, "health event values");
 require(event.kind == EventKind.GameStart || event.kind == IntgineEvents.HealthUpdated, "event enum alias");
 require(IntgineEventData == CrudeEventData, "event payload alias");
+var ammo: AmmoData = {remaining: 1};
+var changed = intgine_event_create(null, 12, IntgineEventAmmoUpdated, default, 2, ammo);
+require(changed.frame == 12 && changed.source_ordinal == 2 && changed.target_entity.index == -1 &&
+    changed.target_entity.generation == -1 && changed.delivery_mode == EventDeliveryMode.Predictive &&
+    changed.status == EventStatus.Predicted, "untargeted predictive event");
+var round: RoundData = {round: 1};
+require(!intgine_event_try_get_data(null, &changed, &round) && round.round == 0 &&
+    intgine_event_get_data(AmmoData, null, &changed).remaining == 1, "same width with different contracts");
+var schemas: records.IntgineEventSchemas = default;
+var ids: i32[2] = {30003, 30004};
+require(intgine_event_register_payload(Custom, &schemas, 4, &ids[0], 2), "declare custom event");
+records.intgine_event_schemas_seal(&schemas);
+var custom: Custom = {value: 42};
+var targeted = intgine_event_create_to(&schemas, 21, ids[1], default, 3, custom,
+    {index: 4, generation: 7}, {high: 5, low: 6}, {high: 7, low: 8}, EventDeliveryMode.PredictiveWithRejection);
+require(targeted.target_entity.index == 4 && targeted.target_entity.generation == 7 &&
+    targeted.source_spawn_id.high == 5 && targeted.target_spawn_id.low == 8 &&
+    targeted.delivery_mode == EventDeliveryMode.PredictiveWithRejection &&
+    !intgine_event_try_get_data(null, &targeted, &custom) && custom.value == 0 &&
+    intgine_event_get_data(Custom, &schemas, &targeted).value == 42, "custom event targeted delivery");
+var observer: IntgineEventDispatcher;
+intgine_dispatcher_open(&observer);
+var log: Observations = {schemas: &schemas, ..default};
+intgine_dispatcher_begin_frame(&observer, 21);
+intgine_dispatcher_add_event(&observer, targeted);
+require(intgine_dispatcher_dispatch(&observer, 20, &log, record) && log.count == 1 &&
+    log.status[0] == EventStatus.Predicted && log.values[0] == 42, "custom event prediction");
+custom.value = -3;
+var prior = targeted;
+intgine_event_set_data(&schemas, &targeted, custom);
+require(!intgine_event_payload_equals(prior, targeted) &&
+    intgine_event_get_data(Custom, &schemas, &targeted).value == -3, "custom event replacement");
+intgine_dispatcher_begin_frame(&observer, 21);
+intgine_dispatcher_add_event(&observer, targeted);
+require(intgine_dispatcher_dispatch(&observer, 21, &log, record) &&
+    intgine_dispatcher_dispatch(&observer, 21, &log, record) && log.count == 3 &&
+    log.status[1] == EventStatus.PredictionRejected && log.values[1] == 42 &&
+    log.status[2] == EventStatus.Authoritative && log.values[2] == -3, "custom event correction order");
+intgine_dispatcher_close(&observer);
+records.intgine_event_schemas_dispose(&schemas);
 print(1);

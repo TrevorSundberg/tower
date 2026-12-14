@@ -12,7 +12,7 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | `library.intgine.event_store_compat`, `events_compat`, `standalone_surface_compat` | Generic ECS-library event history plus the managed `EventStore`, `FixedAllocator`, `ComponentMetadata`, lifecycle, collision, ghost-state, sudden-death and simulation-limit names over the existing ECS records. The event ring grows to the fixed C# capacity, then preserves logical order while evicting the oldest frame. |
 | `library.intgine.replay_recovery_compat` | Pure Tower names for the managed `ReplayRecovery` owner, progress, phase, opcode, preview, write and input contracts. The ECS-backed worker and Temporal splice behavior remain in the gameplay recovery implementation; this façade keeps the public owner opaque and requires completion before recovered-state reads. |
 | `protocols_compat` | Pure Tower protocol, authenticator, relay, server-layout and Seq limits from the standalone abstractions, with immutable command and environment names. |
-| `native_metadata_compat` | Caller-owned arrays and slots with generation-checked handles. Keep the registry at a stable address until every job and handle finishes. Allocate and release on the coordinator with readers drained. |
+| `native_metadata_compat` | Typed metadata slots keyed by value and context, and arrays with generation-checked handles. Keep the registry at a stable address until every job and handle finishes. Allocate and release on the coordinator with readers drained. |
 | `random`, `bot_axis`, `bot_controller` | Seeded input decisions, held targets, spring response, button hysteresis and changes in behavior during a match. |
 | `library.intgine.fixed_allocator`, `library.intgine.dynamic_array`, `allocator`, `containers`, `entity_store`, `library.intgine.entity_store_compat`, `library.intgine.entity_lifecycle_compat` | Arena and bounded-array operations, generation-checked entity handles, parent and sibling links, authored-enable state, subtree clone with creator/frame identity, immediate and deferred destruction, and enable restoration. The fixed allocator now lives in the reusable library with an explicit caller-owned arena. The generic inline `DynamicArray6<T>` now owns the former crude fixture facade and matches the managed `FixedArray6<T>` layout. The entity store uses a fixed capacity and one writer. The compatibility facade exposes the standalone C# `EntityStore` operations over the same ECS-backed generation store, including retained spawn identities for destroyed slots. Optional lifecycle rows now provide generation-checked created and destroyed transforms, retired entity state, dense destroyed-index lookup, subtree capture and lifecycle-aware destruction. Worlds without transform history do not allocate these rows. |
 | `library.intgine.component_array_compat` | ECS-backed `ComponentArray<T>` compatibility with sparse membership, enabled dense-prefix indexing, capacity checks, default/awake/destroy lifecycle callbacks, raw clone remapping, load-time insertion, get-or-add, dense-index access, snapshot iteration and removal. Component payloads stay in ECS-owned allocations while type queries provide the C# dense ordering. |
@@ -35,7 +35,7 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | `immutable_asset_api` | `intgine_immutable_load` acquires a four-byte asset ID after checking the envelope. `intgine_immutable_copy` copies a checked payload range. Release each acquisition once. |
 | `external_timeline_compat` | Standalone external rewind timeline handles, write modes and write results, including the C# 20-bit slot plus generation encoding, owner-local create/ensure, read/write and stale-handle rejection over the ECS world's generic timeline storage. |
 | `transform_store`, `component_metadata` | Local and world transforms, optional lifecycle callbacks and component reference remapping after subtree identity allocation. Transform rows grow with component count. The generation-checked index grows separately with the highest transformed slot. Enabled rows form the dense prefix. |
-| `event_payload`, `event_store`, `event_dispatch`, `event_abi` | Built-in typed payloads, bounded event retention, ordered prediction and authority delivery, and the packed 76-byte bridge output on little-endian Linux x64. |
+| `event_payload`, `event_store`, `event_dispatch`, `event_abi` | Built-in and registered payloads, bounded event retention, ordered prediction and authority delivery, and the packed 76-byte bridge output on little-endian Linux x64. |
 
 `entity_lifecycle_compat` is an optional companion to the identity store. Call
 `intgine_entity_lifecycle_mark_created_subtree` after a prefab allocation and
@@ -289,7 +289,35 @@ bits alone leave raw events untouched. Each changed remote prediction for
 a past lane then publishes in frame and player order. Observers can see
 several replacements for the same frame before the next forward tick.
 
-To deliver effects with an independent authority boundary, import
+For direct Tower delivery, import `library.intgine.events_compat` and open
+an `IntgineEventDispatcher`. After the ECS workers join, call
+`intgine_dispatcher_capture_frame(&observer, &sim.events, frame)` once
+per completed frame, including empty frames. For a runtime that publishes
+wire records, install `intgine_dispatcher_sink(&observer)` before the
+first tick. Keep the observer at a stable address until the last callback.
+If supplying individual events yourself, call `intgine_dispatcher_begin_frame`
+and submit the ordered events with `intgine_dispatcher_add_event`.
+Dispatch with the highest contiguous authoritative frame, a borrowed
+context and a callback taking the context pointer and an `IntgineEvent`.
+Begin a revised frame even if it has no events. Once that frame becomes
+authoritative, the dispatcher can reject an outstanding prediction.
+Close the dispatcher after the last callback. See
+`event_data_compat_check.tower` for a custom payload correction.
+
+`intgine_event_create` defaults to predictive delivery. Use
+`intgine_event_create_with_delivery` to choose another mode without a
+target, or `intgine_event_create_to` to include the target and spawn IDs.
+Payload equality and hashing cover the length and all sixteen data bytes.
+The dispatcher also uses the frame, event ID, source ordinal, delivery
+mode and both identities to match a prediction.
+
+To inspect a retained event through `library.intgine.runtime_bridge_compat`,
+call `intgine_bridge_try_get_event` with a reader, index and output pointer.
+Use `intgine_bridge_try_prepare_event_for_dispatch` on the delivery copy to
+refresh health, ammo or weapon state. If its source has disappeared or
+the spawn has changed, the call returns false and leaves the copy intact.
+
+To receive the same effects from the packed gameplay bridge, import
 `gameplay.event_observer`. Open an `IntgineEventDispatcher` with
 `intgine_dispatcher_open` and install the value returned by
 `intgine_dispatcher_sink` on the source. The dispatcher must stay at a
@@ -408,12 +436,44 @@ sampling, track, property, clip, and library names available to source
 importers. It forwards sampling to the existing fixed-point animation code and
 leaves decoded assets and animated ECS rows owned by the gameplay library.
 
-The `library.intgine.events_compat` module supplies the remaining standalone
-event payload aliases, team-hill occupancy payload, and stable serialized event
-IDs. `library.intgine.event_data_compat` adds the packed sixteen-byte typed
-payload storage, size checks, equality, hashing, and typed reads used by
-`IntgineEventData`. Runtime delivery and sink interfaces remain in the separate
-native bridge layer.
+The `library.intgine.events_compat` module provides event constructors,
+typed reads, writes and dispatch. Pass a null registry for built-in events.
+For a custom packed record, initialize the simulation and call
+`intgine_simulation_register_payload(Payload, World, &sim, width, &ids[0], countof(ids))`
+before starting or updating it. The simulation owns the registration,
+seals it on start or first update and frees it on disposal. Its workers
+can read that registry and fill disjoint event slots. Publish those slots
+in order after joining, as in `simulation_compat_check.tower`.
+
+Outside a simulation, start with a zeroed `IntgineEventSchemas` from
+`library.intgine.event_data_compat`, register types with
+`intgine_event_register_payload`, then call `intgine_event_schemas_seal`
+before use and `intgine_event_schemas_dispose` after the last reader.
+Every ID must be positive. The simulation reserves the twenty built-in
+IDs and rejects an entire registration if any ID belongs to another type.
+The supplied packed width must equal `sizeof(Payload)` and fit in sixteen
+bytes. Supply a concrete unmanaged record without pointers or padding.
+Tower checks the declared width and type identity. It cannot infer all
+managed marker, generic or packing restrictions from a type alone.
+Each receiver needs the same declaration. Only the event ID, length and
+payload bytes describe the payload on the wire.
+
+To share declarations between simulations, call
+`native_metadata_get(NativeMetadataArray(i32), Payload, &owner)` during
+setup. Copy the supported IDs into the returned slot with
+`native_metadata_copy`. Register them with
+`intgine_event_register_metadata(Payload, &schemas, width, &owner)`.
+This copies the declaration into the receiving registry. The registry
+then owns its IDs independently of the metadata. Use
+`native_metadata_find` for a lookup that never allocates.
+Typed copies remain valid until `native_metadata_release_all` even if the
+slot receives another copy. Release after readers have joined.
+See `native_metadata_compat_check.tower` for a complete example.
+
+The simulation and standalone store use the same `IntgineEventStore(T)`.
+Records supply a `frame` field. The checked store refuses to evict an
+event from the incoming frame. The release initializer permits that
+eviction and retains the newest 2,048 events.
 
 The `library.intgine.filter_definition` module owns the two serialized filter
 masks and their zero-selection matching rule. Match-mode-to-format resolution
@@ -554,7 +614,7 @@ The fixed-point trigonometry and quaternion code follows FixedMathSharp as distr
 
 The [session clock](../../../library/intgine/clock_sync.tower) takes monotonic timestamps from the host. Its request result identifies a timed-out request, and its status distinguishes stale replies, errors, scheduled starts and unsynchronized starts. The clock checker covers 10,304 transitions and compares its output with the pinned C# clock driven by the same counter readings. Set `INTGINE_CLOCK_SYNC_INPUTS=1` to emit the requests or `INTGINE_CLOCK_SYNC_TRACE=1` to emit the return values and clock state.
 
-The event dispatch checker covers the four delivery modes, repeated dispatch, and a frame correction that changes the source entity slot while preserving spawn identity. With `INTGINE_EVENT_TRACE=1` it writes the six packed deliveries to stdout. The matched managed output has SHA-256 `ebf9e30ace75f6a3e4d224be9d1086bf658beb701997f3c1252449547c62b43b`. Custom event schemas and full simulation integration remain open.
+The event dispatch checker covers the four delivery modes, repeated dispatch, and a frame correction that changes the source entity slot while preserving spawn identity. With `INTGINE_EVENT_TRACE=1` it writes the six packed deliveries to stdout. The historical matched managed output has SHA-256 `ebf9e30ace75f6a3e4d224be9d1086bf658beb701997f3c1252449547c62b43b`. That trace covers built-in events. A managed comparison of custom schemas and full simulation delivery remains open.
 
 The generic simulation fixture compares 1,025 original standalone updates on generated input with the Tower world callback, including entity generation reuse and 3,075 ordered events. The health fixture invokes the shipping gameplay health setters, and the clone and timeline fixtures compare the original subtree identities and lane observations. Set `INTGINE_WORLD_TRACE`, `INTGINE_HEALTH_TRACE`, `INTGINE_CLONE_TRACE` or `INTGINE_TIMELINE_TRACE` respectively to emit their binary observations. These checks leave whole-game tick equivalence and performance open.
 

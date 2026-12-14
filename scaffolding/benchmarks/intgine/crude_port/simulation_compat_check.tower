@@ -21,9 +21,25 @@ import ...host.work_dispatch;
 import simulation_workers;
 import event_payload;
 import event_store;
+import event_abi;
 import transform_store;
 
 struct ChildReference { slot: i16; external: i16; awake_frame: i32; }
+struct RowEvent { frame: i32; row: i32; }
+struct FrameCapture { sim: IntgineSimulation(CompatWorld)*; count: i32; }
+
+fn receive_row_event(capture: FrameCapture*, event: IntgineEvent): void {
+    if event.frame != 45 || event.status != EventStatus.Authoritative { trap("wrong frame publication", 1); }
+    if capture.count < 2 {
+        if event.kind != IntgineEvents.HealthUpdated { trap("missing health event", 1); }
+    } else {
+        var row: RowEvent;
+        if !intgine_simulation_try_event_data(capture.sim, &event, &row) || row.row != capture.count - 2 {
+            trap("dispatcher reordered ECS events", 1);
+        }
+    }
+    ++capture.count;
+}
 struct AuthoredLink { indices: i16[2]; child: ObjectReference; ignored: ObjectReference; }
 
 fn visit_link(f: AuthoredField, value: AuthoredLink*): void {
@@ -35,6 +51,7 @@ fn visit_link(f: AuthoredField, value: AuthoredLink*): void {
 
 struct CompatWorld {
     workers: SimulationWorkers(CompatWorld);
+    updates: IntgineEvent[2];
     link: ComponentKind(ChildReference);
     authored: ComponentKind(AuthoredLink);
     owner: SimulationEntityId;
@@ -61,8 +78,14 @@ fn plain_update(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*): void
 
 fn move_row(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*, index: usize, raw: void*): void {
     if sim.ecs_world.views == 0 { trap("worker received unguarded ECS rows", 1); }
+    var event = &world.updates[index];
+    event.kind = convert(IntgineEvents, 30000);
+    var data: RowEvent = {frame: sim.current_frame, row: convert(i32, index)};
+    event_set_registered_data(event, data, &sim.event_schemas);
+    var copy: RowEvent = default;
+    if !intgine_simulation_try_event_data(sim, event, &copy) { trap("worker event contract", 1); }
     var pose = bits(CrudeTransform*, raw);
-    pose.position.x.raw = convert(i64, sim.current_frame) + convert(i64, index);
+    pose.position.x.raw = convert(i64, copy.frame) + convert(i64, copy.row);
 }
 
 struct Profile {
@@ -159,6 +182,12 @@ fn advance(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*): void {
     intgine_simulation_add_event(sim, IntgineEvents.HealthUpdated, source, data);
     intgine_simulation_add_event_to(sim, IntgineEvents.HealthUpdated, source, data, target,
         EventDeliveryMode.AuthoritativeOnly);
+    // Workers own disjoint slots. Publish in row order after the join.
+    for (var i: usize = 0; i < countof(world.updates); ++i) {
+        var update: RowEvent;
+        if !intgine_simulation_try_event_data(sim, &world.updates[i], &update) { trap("lost worker payload", 1); }
+        intgine_simulation_add_event(sim, world.updates[i].kind, source, update);
+    }
 }
 
 var sim: IntgineSimulation(CompatWorld) = default;
@@ -180,12 +209,21 @@ if ecs == null || !intgine_simulation_attach_ecs(CompatWorld, &sim, ecs) ||
     trap("simulation did not attach its ECS world", 1);
 }
 
+var ids: i32[2] = {30000, IntgineEventHealthUpdated};
+if intgine_simulation_register_payload(RowEvent, CompatWorld, &sim, 8, &ids[0], 2) ||
+    intgine_simulation_register_payload(HealthData, CompatWorld, &sim, 8, &ids[0], 1) ||
+    !intgine_simulation_register_payload(RowEvent, CompatWorld, &sim, 8, &ids[0], 1) {
+    trap("custom event registration collided with a built-in", 1);
+}
 var start: MatchStart = default;
 start.match_mode = match_mode_create(MatchFormat.Format2v2, false);
 start.game_mode = GameMode.DeathMatch;
 if !intgine_simulation_start(CompatWorld, &sim, start) ||
     !intgine_simulation_has_started(&sim) || sim.start_data.match_mode != start.match_mode {
     trap("simulation start contract changed", 1);
+}
+if intgine_simulation_register_payload(RowEvent, CompatWorld, &sim, 8, &ids[0], 1) {
+    trap("simulation allowed event schema changes after start", 1);
 }
 if intgine_simulation_start(CompatWorld, &sim, start) {
     trap("simulation accepted a second start", 1);
@@ -231,7 +269,7 @@ if sim.current_frame != 45 || intgine_entity_is_alive(&sim.entities, slot) ||
     frame != 45 || pose.position.x.raw != 91 { trap("capture and retirement order changed", 1); }
 var event: IntgineEvent = default;
 var spawned = identity.spawn_id_spawn(identity.spawn_id(0, 1), 45, 0);
-if sim.events.count != 2 || !crude_event_store_try_get(&sim.events, 0, &event) ||
+if sim.events.count != 4 || !crude_event_store_try_get(&sim.events, 0, &event) ||
     event.frame != 45 || event.source_ordinal != 0 || event.delivery_mode != EventDeliveryMode.Predictive ||
     event.target_entity.index != -1 || identity.spawn_id_valid(event.target_spawn_id) ||
     !crude_event_store_try_get(&sim.events, 1, &event) || event.source_ordinal != 1 ||
@@ -240,6 +278,27 @@ if sim.events.count != 2 || !crude_event_store_try_get(&sim.events, 0, &event) |
     !identity.spawn_id_equals(event.target_spawn_id, identity.spawn_id_child(spawned, 1)) {
     trap("generic simulation lost a targeted event", 1);
 }
+for (var i: usize = 0; i < 2; ++i) {
+    var update: RowEvent;
+    var wrong: HealthData = {current: 1, maximum: 1};
+    if !crude_event_store_try_get(&sim.events, 2 + i, &event) { trap("missing custom event", 1); }
+    var wire = event_wire(&event);
+    if !event_from_wire(&wire, &event) || convert(i32, event.kind) != ids[0] || event.source_ordinal != convert(i32, i) ||
+        !identity.spawn_id_equals(event.source_spawn_id, spawned) ||
+        !intgine_simulation_try_event_data(&sim, &event, &update) || update.frame != 45 || update.row != convert(i32, i) ||
+        intgine_simulation_try_event_data(&sim, &event, &wrong) || wrong.current != 0 || wrong.maximum != 0 {
+        trap("custom event order or contract changed", 1);
+    }
+}
+var observer: IntgineEventDispatcher;
+intgine_dispatcher_open(&observer);
+var captured: FrameCapture = {sim: &sim, count: 0};
+if !intgine_dispatcher_capture_frame(&observer, &sim.events, 45) ||
+    !intgine_dispatcher_capture_frame(&observer, &sim.events, 46) ||
+    !intgine_dispatcher_dispatch(&observer, 46, &captured, receive_row_event) || captured.count != 4 {
+    trap("incomplete ECS frame delivery", 1);
+}
+intgine_dispatcher_close(&observer);
 var replacement = intgine_entity_ensure_authored(&sim.entities, slot);
 if replacement.generation == child.generation || intgine_simulation_bind_entity(&sim, child) != null ||
     intgine_simulation_bind_entity(&sim, replacement) == null ||
@@ -252,7 +311,8 @@ if replacement.generation == child.generation || intgine_simulation_bind_entity(
 entity_release(sim.world.link.entity);
 entity_release(sim.world.authored.entity);
 intgine_simulation_dispose(CompatWorld, &sim);
-if intgine_simulation_is_initialized(&sim) || ecs != null && !entity_store_dispose(ecs) {
+if intgine_simulation_is_initialized(&sim) || sim.event_schemas.entries.data != null ||
+    ecs != null && !entity_store_dispose(ecs) {
     trap("simulation disposal retained state", 1);
 }
 if !intgine_simulation_start(&sim, start) || !intgine_simulation_is_initialized(&sim) ||

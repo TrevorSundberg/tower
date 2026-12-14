@@ -3,6 +3,7 @@ import fixed_array;
 import fixed_allocator;
 import inputs_compat;
 import events_compat;
+import event_data_compat;
 import animation_compat;
 import entity_store_compat;
 import entity_identity as identity;
@@ -59,6 +60,7 @@ fn IntgineSimulation(W: type): type {
         world: W;
         external_inputs: FixedArray(Inputs, convert(usize, IntgineSimulationMaxPlayers));
         events: EventStore;
+        event_schemas: IntgineEventSchemas;
         entities: SimulationEntityStore;
         ecs_world: EntityStore*;
         rows: IntgineSimulationRows*;
@@ -127,6 +129,7 @@ fn intgine_simulation_start(W: type, value: IntgineSimulation(W)*, start: MatchS
     if players <= 0 || players > IntgineSimulationMaxPlayers ||
         !intgine_simulation_initialize_default(value) { return false; }
     value.start_data = start;
+    intgine_event_schemas_seal(&value.event_schemas);
     value.flags |= IntgineSimulationFlagStarted;
     return true;
 }
@@ -358,6 +361,7 @@ fn intgine_simulation_update_profiled(W: type, value: IntgineSimulation(W)*,
     update: function(void, W*, IntgineSimulation(W)*), sink: IntgineProfileSink*): bool {
     if update == null || !valid_profile_sink(sink) || !intgine_simulation_initialize_default(value) ||
         (value.ecs_world != null && value.ecs_world.views != 0) { return false; }
+    if !value.event_schemas.sealed { intgine_event_schemas_seal(&value.event_schemas); }
     var tick_scope = intgine_profile_begin(sink, IntgineProfileMarker.SimulationUpdate);
     defer intgine_profile_end(tick_scope);
     {
@@ -392,10 +396,25 @@ fn intgine_simulation_run_workers(W: type, value: IntgineSimulation(W)*, workers
     return jobs.run_simulation_batch(W, IntgineSimulation(W), workers, value, items, count);
 }
 
+fn intgine_simulation_register_payload(T: type, W: type, value: IntgineSimulation(W)*,
+    packed_size: usize, ids: i32*, count: usize): bool {
+    if !intgine_simulation_is_initialized(value) || intgine_simulation_has_started(value) ||
+        (value.ecs_world != null && value.ecs_world.views != 0) { return false; }
+    return intgine_event_register_payload(T, &value.event_schemas, packed_size, ids, count);
+}
+
+fn intgine_simulation_try_event_data(W: type, T: type, value: IntgineSimulation(W)*, event: IntgineEvent*, data: T*): bool {
+    if value == null {
+        if data != null { *data = default; }
+        return false;
+    }
+    return intgine_event_try_get_data(&value.event_schemas, event, data);
+}
+
 fn intgine_simulation_add_event_to(W: type, T: type, value: IntgineSimulation(W)*,
     kind: IntgineEvents, source: identity.EntityId, data: T, target: identity.EntityId, delivery: EventDeliveryMode): void {
     tick.simulation_emit_payload(&value.events, &value.entities, value.current_frame, kind, source, target,
-        delivery, bits(u8*, &data), sizeof(T), payloads.supports_payload(T, kind));
+        delivery, intgine_event_data_from(convert(i32, kind), data, payloads.event_contract(kind, &value.event_schemas)));
 }
 
 fn intgine_simulation_add_event(W: type, T: type, value: IntgineSimulation(W)*,
@@ -439,6 +458,7 @@ fn intgine_simulation_dispose(W: type, value: IntgineSimulation(W)*): void {
         free(rows);
     }
     event_impl.crude_event_store_dispose(&value.events);
+    intgine_event_schemas_dispose(&value.event_schemas);
     intgine_entity_store_dispose(&value.entities);
     *value = default;
 }

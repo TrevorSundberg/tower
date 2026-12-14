@@ -8,7 +8,7 @@ import abstractions;
 import event_payload;
 import event_store;
 import event_abi;
-import ...library.intgine.event_data_compat;
+import ...library.intgine.events_compat as events;
 import inputs;
 import match_start;
 import simulation;
@@ -257,14 +257,24 @@ fn recovered_scene(): void {
     var event: EventWire;
     if intgine_bridge_event(reader, count, &event) ||
         (count > 0 && !intgine_bridge_event(reader, 0, &event)) { trap("invalid recovered event range", 1); }
+    var stored: events.IntgineEvent = {frame: -1, ..default};
+    if intgine_bridge_try_get_event(reader, count, &stored) || stored.frame != 0 ||
+        (count > 0 && (!intgine_bridge_try_get_event(reader, 0, &stored) ||
+            !crude_event_data_equals(stored.payload, event.payload))) { trap("invalid recovered typed event", 1); }
     var changed: CrudeEvent = {kind: EventKind.HealthUpdated, source_entity: crude_entity_id(1, state.generation),
         source_spawn_id: state.spawn_id, ..default};
     var update = event_wire(&changed);
     var health: HealthData;
     if !intgine_bridge_prepare_event(reader, &update) ||
-        !intgine_event_data_try_read(convert(i32, changed.kind), update.payload, true, &health) ||
+        !intgine_bridge_try_prepare_event_for_dispatch(reader, &changed) ||
+        !crude_event_data_equals(changed.payload, update.payload) ||
+        !events.intgine_event_try_get_data(null, &changed, &health) ||
         health.current != 5 { trap("missing state event refresh", 1); }
     changed.source_spawn_id.high = 1234;
+    var before = changed;
+    if intgine_bridge_try_prepare_event_for_dispatch(reader, &changed) ||
+        !events.intgine_event_payload_equals(before, changed) { trap("replaced stale event payload", 1); }
+    changed.payload = default;
     update = event_wire(&changed);
     if intgine_bridge_prepare_event(reader, &update) || update.payload.size != 0 {
         trap("state event accepted a different spawn", 1);

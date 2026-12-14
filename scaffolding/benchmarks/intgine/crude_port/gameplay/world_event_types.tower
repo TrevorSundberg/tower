@@ -5,13 +5,7 @@ import .event_store;
 
 // Observers own their pending effects. Multiple receivers can choose different
 // authority frames while reading the same simulation.
-// Capture runs on the coordinator. The context outlives the reader. A wire
-// record is borrowed only for its callback. Do not reenter the owner.
-struct IntgineEventSink {
-    context: void*;
-    begin_frame: function(void, void*, i32);
-    add_event: function(void, void*, EventWire*);
-}
+var IntgineEventSink: type = EventWireSink;
 fn install_event_sink(target: IntgineEventSink*, sink: IntgineEventSink*): bool {
     if sink == null { *target = default; return true; }
     if sink.begin_frame == null || sink.add_event == null { return false; }

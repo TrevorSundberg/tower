@@ -115,10 +115,14 @@ fn global_query(T: type): MatchQuery {
     return query;
 }
 
+fn match_reply_bytes(reply: MatchReply*, bytes: u8*, size: usize): void {
+    if size > sizeof(reply.data) { trap("Intgine data exceeds reply capacity", 1); }
+    copy(&reply.data[0], bytes, size);
+    reply.length = convert(u32, size);
+}
+
 fn match_reply_value(T: type, reply: MatchReply*, value: T*): void {
-    if sizeof(T) > sizeof(reply.data) { trap("Intgine data exceeds reply capacity", 1); }
-    copy(&reply.data[0], bits(u8*, value), sizeof(T));
-    reply.length = convert(u32, sizeof(T));
+    match_reply_bytes(reply, bits(u8*, value), sizeof(T));
 }
 
 fn match_entity_reply(T: type, sim: Simulation(GameplayWorld)*, id: CrudeEntityId, reply: MatchReply*): void {
@@ -146,13 +150,7 @@ fn match_destroyed_reply(sim: Simulation(GameplayWorld)*, id: CrudeEntityId, rep
 
 fn match_global_reply(T: type, sim: Simulation(GameplayWorld)*, reply: MatchReply*): void {
     var value: T = default;
-    if T == EventCountData {
-        var count: EventCountData = {count: convert(i32, sim.events.count)};
-        match_reply_value(reply, &count);
-    } else if T == DestroyedCountData {
-        var count: DestroyedCountData = {count: convert(i32, sim.world.presentation.destroyed.length)};
-        match_reply_value(reply, &count);
-    } else if gameplay_global_data(sim, &value) { match_reply_value(reply, &value); }
+    if gameplay_global_data(sim, &value) { match_reply_value(reply, &value); }
 }
 
 extern fn intgine_reflection_query(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: MatchReply*): bool;
@@ -167,8 +165,13 @@ fn match_reply(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: Match
         if query.slot != -1 || query.generation != 0 { return false; }
         if query.field == MatchField.Match { match_global_reply(PresentedMatch, sim, reply); }
         else if query.field == MatchField.Hill { match_global_reply(TeamHillOccupantsData, sim, reply); }
-        else if query.field == MatchField.EventCount { match_global_reply(EventCountData, sim, reply); }
-        else { match_global_reply(DestroyedCountData, sim, reply); }
+        else if query.field == MatchField.EventCount {
+            var count: EventCountData = {count: convert(i32, sim.events.count)};
+            match_reply_value(reply, &count);
+        } else {
+            var count: DestroyedCountData = {count: convert(i32, sim.world.presentation.destroyed.length)};
+            match_reply_value(reply, &count);
+        }
         return true;
     }
     if query.slot < 0 || query.slot > 32767 { return true; }

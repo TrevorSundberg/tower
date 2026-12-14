@@ -1,11 +1,16 @@
 import tower;
 import ..benchmarks.intgine.crude_port.event_payload;
 import ..benchmarks.intgine.crude_port.event_store;
+import ..benchmarks.intgine.crude_port.event_abi;
+import ..benchmarks.intgine.crude_port.event_dispatch as dispatch;
 import ..benchmarks.intgine.crude_port.gameplay.team_scores;
 import event_data_compat;
+import entity_identity as identity;
+import native_metadata_compat;
 
 // Managed event payload names over the packed ECS event records.
 var EventStore: type = CrudeEventStore;
+var IntgineEventSink: type = EventWireSink;
 var IntgineEvent: type = CrudeEvent;
 var EventDeliveryMode: type = CrudeEventDeliveryMode;
 var EventStatus: type = CrudeEventStatus;
@@ -35,3 +40,114 @@ var IntgineEventScoredHillPoint: i32 = 17;
 var IntgineEventCapturedFlag: i32 = 18;
 var IntgineEventDropFlag: i32 = 19;
 var IntgineEventCapturedPylon: i32 = 20;
+
+// A null registry selects the built-in contracts. For custom records pass
+// the sealed registry belonging to the producer or receiving simulation.
+fn intgine_event_register_payload(T: type, schemas: IntgineEventSchemas*, packed_size: usize, ids: i32*, count: usize): bool {
+    return register_event_payload(T, schemas, packed_size, ids, count);
+}
+
+// Native metadata is shared by all worlds using these declarations. The
+// receiving registry copies the IDs and retains no pointer to the owner.
+fn intgine_event_register_metadata(T: type, schemas: IntgineEventSchemas*, packed_size: usize,
+    metadata: NativeMetadataAllocationState*): bool {
+    var ids = native_metadata_find(NativeMetadataArray(i32), T, metadata);
+    if ids == null || ids.length <= 0 || ids.memory.owner != metadata { return false; }
+    return intgine_event_register_payload(T, schemas, packed_size, native_metadata_at(i32, ids, 0),
+        convert(usize, ids.length));
+}
+
+fn intgine_event_create_to(T: type, schemas: IntgineEventSchemas*, frame: i32, event_id: i32,
+    source: identity.EntityId, ordinal: i32, data: T, target: identity.EntityId,
+    source_spawn: identity.EntitySpawnId, target_spawn: identity.EntitySpawnId, delivery: EventDeliveryMode): IntgineEvent {
+    var result = event_header(frame, convert(EventKind, event_id), source, ordinal, target, source_spawn, target_spawn, delivery);
+    event_set_registered_data(&result, data, schemas);
+    return result;
+}
+
+fn intgine_event_create_with_delivery(T: type, schemas: IntgineEventSchemas*, frame: i32, event_id: i32,
+    source: identity.EntityId, ordinal: i32, data: T, delivery: EventDeliveryMode): IntgineEvent {
+    return intgine_event_create_to(schemas, frame, event_id, source, ordinal, data,
+        identity.entity_id(-1, -1), default, default, delivery);
+}
+
+fn intgine_event_create(T: type, schemas: IntgineEventSchemas*, frame: i32, event_id: i32,
+    source: identity.EntityId, ordinal: i32, data: T): IntgineEvent {
+    return intgine_event_create_with_delivery(schemas, frame, event_id, source, ordinal, data, EventDeliveryMode.Predictive);
+}
+
+// Payload equality ignores the envelope, including the event ID and frame.
+fn intgine_event_payload_equals(left: IntgineEvent, right: IntgineEvent): bool {
+    return intgine_event_data_equals(left.payload, right.payload);
+}
+
+fn intgine_event_payload_hash(event: IntgineEvent): i32 {
+    return intgine_event_data_hash(event.payload);
+}
+
+fn intgine_event_set_data(T: type, schemas: IntgineEventSchemas*, event: IntgineEvent*, data: T): void {
+    event_set_registered_data(event, data, schemas);
+}
+
+fn intgine_event_try_get_data(T: type, schemas: IntgineEventSchemas*, event: IntgineEvent*, result: T*): bool {
+    if event == null {
+        if result != null { *result = default; }
+        return false;
+    }
+    return event_try_registered_data(event, result, schemas);
+}
+
+fn intgine_event_get_data(T: type, schemas: IntgineEventSchemas*, event: IntgineEvent*): T {
+    var result: T;
+    if !intgine_event_try_get_data(schemas, event, &result) { trap("event ID or payload size mismatch", 1); }
+    return result;
+}
+
+// A standalone observer owns its history and authority boundary. The
+// gameplay adapter uses the same history when translating packed events.
+struct IntgineEventDispatcher { history: dispatch.EventDispatch; }
+
+fn intgine_dispatcher_open(observer: IntgineEventDispatcher*): void {
+    dispatch.event_dispatch_init(&observer.history);
+}
+fn intgine_dispatcher_close(observer: IntgineEventDispatcher*): void {
+    dispatch.event_dispatch_dispose(&observer.history);
+}
+fn intgine_dispatcher_skip_history(observer: IntgineEventDispatcher*): void {
+    dispatch.event_dispatch_skip_history(&observer.history);
+}
+fn intgine_dispatcher_clear(observer: IntgineEventDispatcher*): void {
+    dispatch.event_dispatch_clear(&observer.history);
+}
+fn intgine_dispatcher_begin_frame(observer: IntgineEventDispatcher*, frame: i32): void {
+    dispatch.event_dispatch_begin(&observer.history, frame);
+}
+fn intgine_dispatcher_add_event(observer: IntgineEventDispatcher*, event: IntgineEvent): void {
+    dispatch.event_dispatch_add(&observer.history, event);
+}
+fn intgine_dispatcher_capture_frame(observer: IntgineEventDispatcher*, store: EventStore*, frame: i32): bool {
+    return observer != null && dispatch.event_dispatch_capture(&observer.history, store, frame, default);
+}
+
+fn observer_begin_frame(context: void*, frame: i32): void {
+    intgine_dispatcher_begin_frame(bits(IntgineEventDispatcher*, context), frame);
+}
+fn observer_add_event(context: void*, wire: EventWire*): void {
+    var observer = bits(IntgineEventDispatcher*, context);
+    var event: IntgineEvent;
+    if !event_from_wire(wire, &event) || event.frame != observer.history.latest_frame {
+        trap("invalid Intgine event or frame", 1);
+    }
+    intgine_dispatcher_add_event(observer, event);
+}
+fn intgine_dispatcher_sink(observer: IntgineEventDispatcher*): IntgineEventSink {
+    if observer == null { return default; }
+    return {context: bits(void*, observer), begin_frame: observer_begin_frame, add_event: observer_add_event};
+}
+
+fn intgine_dispatcher_dispatch(Context: type, observer: IntgineEventDispatcher*, authority: i32, context: Context*,
+    deliver: function(void, Context*, IntgineEvent)): bool {
+    if observer == null || deliver == null { return false; }
+    dispatch.event_dispatch(&observer.history, authority, context, deliver);
+    return true;
+}

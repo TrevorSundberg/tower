@@ -224871,3 +224871,93 @@ The next full run passed the browser suite (217 passed, one configured skip). Tw
 Step 1 passed the complete local recipe and reached main at `a04462288`. The first Step 2 change binds template-introduced names by spelling and expansion identity and forwards caller identifiers through splices. An independently imported nested macro and a caller label with the same spelling now print `54` on direct execution and after canonical Foundation reparse, at both 1 and 4 workers. The old compiler rejected the duplicate label. The [proposal progress log](research/stronghold-proofs-proposal.md#roadmap-step-2--lexical-hygiene-and-computed-rewrites-open) records the frozen-fixture hashes comparison, timings, and why the proposed static `while` template is not byte-equivalent for a nonconstant condition. Step 2 remains open.
 
 The hygienic local/label checkpoint reached main at `6ec7a7785`. The next checkpoint forwards an existing syntax handle through a whole `$name` or `$(expression)` operand. It preserves the original parser entity and coordinates through imported syntax rules, including after canonical Foundation reparse. The general typed-template parser and immutable-input rendering tests use the real ECS snapshot. Source-level compound interpolation, `run`, and the control-rule migration still need their own evidence. See the progress log above for the commands, diagnostics and timing comparison.
+
+### 2026-12-14 — Standalone Intgine event declarations and completed frames
+
+The private reference remains at `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+Reviewed its event declarations, metadata, simulation event creation,
+ring, dispatcher, runtime bridge and delivery cases. The earlier Tower
+interface took a caller-provided support flag. Two records of the same
+size could be confused if a caller supplied that flag incorrectly.
+
+The generic event module now binds each declared ID to a Tower type.
+A simulation accepts packed declarations during setup, checks every ID
+before publishing any of them and seals its registry at start or first
+update. It frees the registry with the simulation. The built-in twenty
+IDs still map to their twelve payload types. A custom record can serve
+several other IDs. Only the event envelope and payload bytes go on the
+wire. Both peers must register matching declarations. Tower checks type
+identity and the declared width up to sixteen bytes. The caller still
+has to supply a concrete unmanaged layout free of pointers and padding.
+Registration is owner-local. It does not discover managed attributes.
+
+Native metadata slots use both the value and context type. Copies check
+the signed length and byte count. Published arrays survive registry
+growth and later copies until release. Importing an ID list copies it
+into the simulation, so it need not retain a metadata pointer. Setup
+and release stay on the coordinator with workers drained.
+
+The standalone and gameplay paths share the checked and release event
+ring, completed-frame capture and prediction history. A frame that
+becomes empty still replaces the earlier prediction. Typed runtime
+reads decode the packed event and refresh the delivery copy only after
+the source and spawn checks. A caller can specify delivery without a
+target. Equality and hashing of the payload exclude the envelope.
+No new gameplay filtering or rewind strategy was added.
+
+Extended the existing library, metadata, delivery, generic simulation
+and scheduled scene fixtures. The ECS fixture has two workers write
+disjoint row events, joins them and publishes from the coordinator in
+row order. It checks the packed form and obtains four deliveries from
+two health events and the two row events. The correction fixture sends
+a prediction, replaces the same frame and checks rejection followed by
+authority. The receiver also exercises a wrong record of equal size.
+
+Built with `bootstrap/linux-x64/towerc`, Clang 19 and the Linux x64
+target. An early pointer-type expression needed `type_value(void*)`.
+The first direct scheduled scene link lacked the asset registration
+symbol. Linking the project archive and system libm resolved it. The
+final direct compiles of event data, dispatcher, simulation and
+scheduled scene took 1.19, 1.32, 4.23 and 3.82 seconds respectively.
+
+Built `crude_port/project.tower` against `a04462288`, then ran the
+driver with `TOWERC` set to the bootstrap, `INTGINE_EMIT_BITCODE=1`
+and `INTGINE_OUTPUT` in isolated storage. The driver completed in
+174.09 s and the scheduled scene linked against the new archive in
+3.72 s. The archive member list (24) and public Intgine symbols (293)
+matched `f466a8ca3` using LLVM 19 ar and nm. Verified the five output
+checksums. The recovery bitcode SHA-256 is
+`dc21b5c44bef780ce7def83198f20cfdbd624574a0020a2a9ca8755c5a694230`.
+These are build results. Full match parity, instrumented correction
+of a recorded session and comparative performance remain open.
+
+For the preceding `f466a8ca3` increment only, Jenkins 638 succeeded
+in 987.929 seconds with a separate 1 ms queue wait. Its published
+archive matched the live receipt. The separate instrumented recording
+build for that revision used LLVM 19 llc with PIC and no optimization
+for 41 min 28.99 s. Localizing the guest worker entry allowed linking
+`recorded_scene.tower` against the guest, runtime, project archive and
+libm in 5.13 s. Verified the ELF and resolved Intgine and Temporal
+symbols. No private recording was played.
+
+The first local event qualification on `a04462288` was retired when
+the target advanced to `6ec7a7785` during the run. It last logged
+171.73 seconds. The compiler changed upstream. Kept the partial
+checkpoints and restarted the complete recipe on the integrated tree.
+No tests were removed.
+
+On `6ec7a7785` the initial hook reached the language fixtures but
+`capture_round_check` exceeded the 65,536 generic node budget at
+507.99 seconds. Reproduced with the hook's native compiler and the
+deterministic numeric profile. Replaced generic constructors for the
+built-in contracts with type values and shared the payload packing
+body. The same fixture compiled in 3.61 seconds.
+
+A compile-only pass over all 127 Intgine targets identified the same
+limit in `replay_recovery_compat_check`. Moved the two concrete counts
+out of generic global reply handling and shared the bounded byte copy.
+The recovery fixture compiled in 4.75 seconds and the remaining
+affected targets in 5.09 seconds. All 127 names and output checksums
+were verified. The project archive timings and recovery checksum above
+describe the draft before these two changes. Kept the compiler limit
+and every fixture, then restarted full qualification.

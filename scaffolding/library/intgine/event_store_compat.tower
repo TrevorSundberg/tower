@@ -1,8 +1,8 @@
 import tower;
 
 // Fixed-capacity event history with caller-owned event records. The storage
-// grows geometrically until the Intgine ring is full, then evicts the oldest
-// frame in place. The event type stays a generic ECS/library boundary.
+// grows geometrically until the ring is full, then evicts one record at a
+// time. T supplies a frame field for the checked same-frame overflow rule.
 var IntgineEventStoreCapacity: usize = 2048;
 var IntgineEventStoreFirstAllocation: usize = 8;
 
@@ -39,6 +39,7 @@ fn intgine_event_store_try_add(T: type, value: IntgineEventStore(T)*, event_data
     if value == null || !value.initialized { return false; }
     var write_index: usize;
     if value.count < IntgineEventStoreCapacity {
+        // Before the first eviction the live prefix is contiguous.
         if value.count == value.allocated {
             var capacity = value.allocated == 0 ? IntgineEventStoreFirstAllocation : value.allocated * 2;
             if capacity > IntgineEventStoreCapacity { capacity = IntgineEventStoreCapacity; }
@@ -51,6 +52,7 @@ fn intgine_event_store_try_add(T: type, value: IntgineEventStore(T)*, event_data
         ++value.count;
     } else {
         write_index = value.start_index;
+        if !value.allow_same_frame_eviction && value.events[write_index].frame == event_data.frame { return false; }
         value.start_index = (value.start_index + 1) % IntgineEventStoreCapacity;
     }
     value.events[write_index] = event_data;

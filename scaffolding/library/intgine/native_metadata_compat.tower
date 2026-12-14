@@ -7,6 +7,9 @@ import .vector;
 struct NativeMetadataEntry {
     pointer: u8*;
     generation: usize;
+    value_type: type_type();
+    context_type: type_type();
+    keyed: bool;
 }
 struct NativeMetadataAllocationState {
     entries: vector(NativeMetadataEntry);
@@ -28,7 +31,7 @@ fn native_metadata_pointer(handle: NativeMetadataHandle): u8* {
 }
 
 fn native_metadata_allocate(owner: NativeMetadataAllocationState*, bytes: usize, handle: NativeMetadataHandle*): bool {
-    if owner.generation == ~convert(usize, 0) { return false; }
+    if owner == null || handle == null || bytes == 0 || owner.generation == ~convert(usize, 0) { return false; }
     var storage = alloc(u8, bytes);
     if storage == null { return false; }
     var index: usize = 0;
@@ -39,7 +42,7 @@ fn native_metadata_allocate(owner: NativeMetadataAllocationState*, bytes: usize,
     }
     ++owner.generation;
     ++owner.count;
-    owner.entries.data[index] = {pointer: storage, generation: owner.generation};
+    owner.entries.data[index] = {pointer: storage, generation: owner.generation, ..default};
     *handle = {owner: owner, index: index, generation: owner.generation};
     return true;
 }
@@ -114,4 +117,60 @@ fn native_metadata_slot_release(owner: NativeMetadataAllocationState*, slot: Nat
     if slot == null || slot.memory.owner != owner { return; }
     native_metadata_free(slot.memory);
     *slot = default;
+}
+
+// The owner represents one standalone metadata lifetime. Resolve keys by
+// both closed types. A worker only looks up slots published during setup.
+fn native_metadata_find(T: type, Context: type, owner: NativeMetadataAllocationState*): T* {
+    if owner == null { return null; }
+    for (var i: usize = 0; i < owner.entries.length; ++i) {
+        var entry = &owner.entries.data[i];
+        if entry.keyed && entry.value_type == type_value(T) && entry.context_type == type_value(Context) {
+            return bits(T*, entry.pointer);
+        }
+    }
+    return null;
+}
+
+fn native_metadata_get(T: type, Context: type, owner: NativeMetadataAllocationState*): T* {
+    var slot = native_metadata_find(T, Context, owner);
+    if slot != null { return slot; }
+    var handle: NativeMetadataHandle;
+    if !native_metadata_allocate(owner, sizeof(T), &handle) { return null; }
+    var entry = &owner.entries.data[handle.index];
+    fill(entry.pointer, 0, sizeof(T));
+    entry.value_type = type_value(T);
+    entry.context_type = type_value(Context);
+    entry.keyed = true;
+    return bits(T*, entry.pointer);
+}
+
+fn NativeMetadataArray(T: type): type {
+    struct Array {
+        memory: NativeMetadataHandle;
+        length: i32;
+    }
+    return Array;
+}
+
+// Preserve the signed length and checked signed byte count of Copy<T>.
+// Handles survive registry growth and stop resolving when the owner releases.
+fn native_metadata_copy(T: type, owner: NativeMetadataAllocationState*, values: T*, length: i32,
+    result: NativeMetadataArray(T)*): bool {
+    if owner == null || result == null || length < 0 || (values == null && length != 0) ||
+        (result.memory.owner != null && result.memory.owner != owner) ||
+        (length > 0 && sizeof(T) > 2147483647 / convert(usize, length)) { return false; }
+    // Replacing the output does not invalidate a copy borrowed elsewhere.
+    // All typed copies live until native_metadata_release_all.
+    var next: NativeMetadataArrayCompat = default;
+    if !native_metadata_array_copy(owner, bits(u8*, values), convert(usize, length), sizeof(T), &next) { return false; }
+    *result = {memory: next.memory, length: length};
+    return true;
+}
+
+fn native_metadata_at(T: type, array: NativeMetadataArray(T)*, index: i32): T* {
+    if array == null || index < 0 || index >= array.length { return null; }
+    var data = native_metadata_pointer(array.memory);
+    if data == null { return null; }
+    return bits(T*, data) + convert(usize, index);
 }

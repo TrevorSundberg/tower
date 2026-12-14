@@ -3,14 +3,13 @@ import abstractions;
 import event_payload;
 import ...library.intgine.event_store_compat;
 import ...library.intgine.event_data_compat;
-import ...library.byte_span;
 
 // IntgineEventData is a fixed 16-byte payload with an explicit size. The
 // event id owns the payload schema, so callers cannot reinterpret a payload
 // as a different event type by accident.
-var CrudeEventPayloadCapacity: usize = 16;
-var CrudeEventStoreCapacity: usize = 2048;
-var CrudeEventFirstAllocation: usize = 8;
+var CrudeEventPayloadCapacity: usize = IntgineEventDataCapacity;
+var CrudeEventStoreCapacity: usize = IntgineEventStoreCapacity;
+var CrudeEventFirstAllocation: usize = IntgineEventStoreFirstAllocation;
 
 // Keep one payload implementation for standalone callers and the ECS event
 // ring. The library record is the exact packed sixteen-byte storage.
@@ -43,92 +42,51 @@ struct CrudeEvent {
     status: CrudeEventStatus;
 }
 
-struct CrudeEventStore {
-    events: CrudeEvent*;
-    start_index: usize;
-    count: usize;
-    allocated: usize;
-    initialized: bool;
-    allow_same_frame_eviction: bool;
-}
+var CrudeEventStore: type = IntgineEventStore(CrudeEvent);
 
 fn crude_event_data_equals(left: CrudeEventData, right: CrudeEventData): bool {
     return intgine_event_data_equals(left, right);
 }
 
 fn crude_event_store_init(value: CrudeEventStore*): void {
-    if value.initialized { trap("event store already initialized", 1); }
-    *value = {initialized: true, ..default};
+    intgine_event_store_init(CrudeEvent, value);
 }
 
 // Release omits the original engine's assertion on eviction within one frame.
 fn crude_event_store_init_release(value: CrudeEventStore*): void {
-    crude_event_store_init(value);
-    value.allow_same_frame_eviction = true;
+    intgine_event_store_init_release(CrudeEvent, value);
 }
 
 fn crude_event_store_dispose(value: CrudeEventStore*): void {
-    if value.events != null { free(value.events); }
-    *value = default;
+    intgine_event_store_dispose(CrudeEvent, value);
 }
 
 fn crude_event_store_try_add(value: CrudeEventStore*, event_data: CrudeEvent): bool {
-    if !value.initialized { return false; }
-    var write_index: usize;
-    if value.count < CrudeEventStoreCapacity {
-        // No record can be evicted until the logical ring is full. Its live
-        // prefix is contiguous through every allocation and can grow in place.
-        if value.count == value.allocated {
-            var capacity = value.allocated == 0 ? CrudeEventFirstAllocation : value.allocated * 2;
-            if capacity > CrudeEventStoreCapacity { capacity = CrudeEventStoreCapacity; }
-            var next = realloc(CrudeEvent, value.events, capacity);
-            if next == null { return false; }
-            value.events = next;
-            value.allocated = capacity;
-        }
-        write_index = value.count;
-        ++value.count;
-    } else {
-        write_index = value.start_index;
-        if !value.allow_same_frame_eviction && value.events[write_index].frame == event_data.frame { return false; }
-        value.start_index = (value.start_index + 1) % CrudeEventStoreCapacity;
-    }
-    value.events[write_index] = event_data;
-    return true;
+    return intgine_event_store_try_add(CrudeEvent, value, event_data);
 }
 
 fn crude_event_store_add(value: CrudeEventStore*, event_data: CrudeEvent): void {
-    if crude_event_store_try_add(value, event_data) { return; }
-    if !value.initialized { trap("event store is not initialized", 1); }
-    if value.count < CrudeEventStoreCapacity { trap("event store allocation failed", 1); }
-    trap("one simulation frame exceeded event capacity", 1);
+    intgine_event_store_add(CrudeEvent, value, event_data);
 }
 
 fn crude_event_store_try_get(value: CrudeEventStore*, index: usize, result: CrudeEvent*): bool {
-    if result == null { return false; }
-    if index >= value.count { *result = default; return false; }
-    var read_index = (value.start_index + index) % CrudeEventStoreCapacity;
-    *result = value.events[read_index];
-    return true;
+    return intgine_event_store_try_get(CrudeEvent, value, index, result);
 }
 
 fn event_set_data(T: type, event: CrudeEvent*, data: T): void {
-    event_store_payload(event, bits(u8*, &data), sizeof(T), supports_payload(T, event.kind));
+    event_set_registered_data(event, data, null);
 }
 
-fn event_store_payload(event: CrudeEvent*, data: u8*, size: usize, supported: bool): void {
-    if !supported || size > CrudeEventPayloadCapacity {
-        trap("payload type does not support this event", 1);
-    }
-    var payload: CrudeEventData = default;
-    if size != 0 { copy(&payload.bytes[0], data, size); }
-    payload.size = convert(u8, size);
-    event.payload = payload;
+fn event_set_registered_data(T: type, event: CrudeEvent*, data: T, extra: IntgineEventSchemas*): void {
+    event.payload = intgine_event_data_from(convert(i32, event.kind), data, event_contract(event.kind, extra));
 }
 
 fn event_try_data(T: type, event: CrudeEvent*, data: T*): bool {
-    return intgine_event_data_try_read(T, convert(i32, event.kind), event.payload,
-        supports_payload(T, event.kind), data);
+    return event_try_registered_data(event, data, null);
+}
+
+fn event_try_registered_data(T: type, event: CrudeEvent*, data: T*, extra: IntgineEventSchemas*): bool {
+    return intgine_event_data_try_read(convert(i32, event.kind), event.payload, event_contract(event.kind, extra), data);
 }
 
 fn event_header(frame: i32, kind: EventKind, source: CrudeEntityId, ordinal: i32,
@@ -148,9 +106,5 @@ fn event_create(T: type, frame: i32, kind: EventKind, source: CrudeEntityId, ord
 }
 
 fn event_data_hash(payload: CrudeEventData): i32 {
-    var hash = convert(u32, payload.size);
-    for (var i: usize = 0; i < sizeof(decltype(payload.bytes)); ++i) {
-        hash = hash * 397 ^ convert(u32, payload.bytes[i]);
-    }
-    return bits(i32, hash);
+    return intgine_event_data_hash(payload);
 }

@@ -13,6 +13,7 @@ import ..benchmarks.intgine.crude_port.gameplay.recovery_types;
 import ..benchmarks.intgine.crude_port.gameplay.world_presentation_api;
 import ..benchmarks.intgine.crude_port.event_abi;
 import ..benchmarks.intgine.crude_port.event_payload;
+import events_compat as events;
 import event_data_compat;
 
 // The native bridge records are kept as ordinary Tower values.  Tower's
@@ -214,6 +215,13 @@ fn intgine_bridge_event(reader: IntgineRuntimeReader, index: i32, out: EventWire
     return bridge_value(reader, data.event_query(index), out);
 }
 
+fn intgine_bridge_try_get_event(reader: IntgineRuntimeReader, index: i32, out: events.IntgineEvent*): bool {
+    if out == null { return false; }
+    *out = default;
+    var wire: EventWire;
+    return intgine_bridge_event(reader, index, &wire) && event_from_wire(&wire, out);
+}
+
 fn bridge_refresh_payload(T: type, reader: IntgineRuntimeReader, kind: EventKind, wire: EventWire*): bool {
     var source: identity.EntityId = default;
     copy(&source.index, &wire.source.index[0], sizeof(source.index));
@@ -227,7 +235,7 @@ fn bridge_refresh_payload(T: type, reader: IntgineRuntimeReader, kind: EventKind
         if !intgine_bridge_entity_state(reader, convert(i32, source.index), &state) ||
             !identity.spawn_id_equals(state.spawn_id, spawn) { return false; }
     }
-    wire.payload = intgine_event_data_from(convert(i32, kind), value, supports_payload(T, kind));
+    wire.payload = intgine_event_data_from(convert(i32, kind), value, event_contract(kind, null));
     return true;
 }
 
@@ -244,6 +252,15 @@ fn intgine_bridge_prepare_event(reader: IntgineRuntimeReader, wire: EventWire*):
     if kind == EventKind.PickupWeapon { return bridge_refresh_payload(WeaponData, reader, kind, wire); }
     return true;
 }
+
+fn intgine_bridge_try_prepare_event_for_dispatch(reader: IntgineRuntimeReader, event: events.IntgineEvent*): bool {
+    if event == null { return false; }
+    var wire = event_wire(event);
+    if !intgine_bridge_prepare_event(reader, &wire) { return false; }
+    event.payload = wire.payload;
+    return true;
+}
+
 fn intgine_bridge_event_count(reader: IntgineRuntimeReader, out: i32*): bool {
     if out == null { return false; }
     *out = 0;

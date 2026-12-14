@@ -1,9 +1,8 @@
 import tower;
+import .vector;
 
-// The standalone IntgineEventData is a packed sixteen-byte payload plus an
-// explicit size byte.  Tower has no managed reflection table, so event
-// schemas are supplied by the caller as a checked `supported` bit.  The
-// storage and typed copy semantics stay in this reusable library module.
+// A contract belongs to the running program. Only the bytes, their size
+// and the enclosing event ID travel over the wire.
 var IntgineEventDataCapacity: usize = 16;
 
 struct IntgineEventData {
@@ -11,19 +10,95 @@ struct IntgineEventData {
     size: u8;
 }
 
-fn intgine_event_data_from(T: type, event_id: i32, value: T, supported: bool): IntgineEventData {
-    if event_id <= 0 || !supported { trap("event payload does not support this event", 1); }
-    if sizeof(T) > IntgineEventDataCapacity { trap("event payload exceeds capacity", 1); }
+struct IntgineEventContract {
+    event_id: i32;
+    payload: type_type();
+}
+
+struct IntgineEventSchemas {
+    entries: vector(IntgineEventContract);
+    sealed: bool;
+}
+
+fn event_schema_find(schemas: IntgineEventSchemas*, event_id: i32): IntgineEventContract {
+    if schemas != null && event_id > 0 {
+        for (var i: usize = 0; i < schemas.entries.length; ++i) {
+            if schemas.entries.data[i].event_id == event_id { return schemas.entries.data[i]; }
+        }
+    }
+    return default;
+}
+
+// Setup is single-owner. Declare the packed wire width explicitly so that
+// a native record containing padding cannot silently acquire a larger width.
+// Validate the entire declaration before assigning any of its IDs.
+fn intgine_event_schemas_register(T: type, schemas: IntgineEventSchemas*, packed_size: usize,
+    ids: i32*, count: usize): bool {
+    if schemas == null || schemas.sealed || ids == null || count == 0 ||
+        count > ~convert(usize, 0) / sizeof(IntgineEventContract) - schemas.entries.length ||
+        packed_size == 0 || packed_size != sizeof(T) || packed_size > IntgineEventDataCapacity {
+        return false;
+    }
+    if T == bool || T == i8 || T == i16 || T == i32 || T == i64 || T == u8 || T == u16 ||
+        T == u32 || T == u64 || T == usize || T == f32 || T == f64 || T == type_value(void*) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        if ids[i] <= 0 { return false; }
+        var previous = event_schema_find(schemas, ids[i]);
+        if previous.event_id != 0 && previous.payload != type_value(T) { return false; }
+    }
+    if !vector_reserve(&schemas.entries, schemas.entries.length + count) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        if event_schema_find(schemas, ids[i]).event_id == 0 {
+            schemas.entries.data[schemas.entries.length] = {event_id: ids[i], payload: type_value(T)};
+            ++schemas.entries.length;
+        }
+    }
+    return true;
+}
+
+// Publish before scheduling readers. The owner disposes after their join.
+fn intgine_event_schemas_seal(schemas: IntgineEventSchemas*): void {
+    schemas.sealed = true;
+}
+
+fn intgine_event_schemas_dispose(schemas: IntgineEventSchemas*): void {
+    if schemas == null { return; }
+    vector_dispose(&schemas.entries);
+    *schemas = default;
+}
+
+fn intgine_event_schemas_lookup(schemas: IntgineEventSchemas*, event_id: i32): IntgineEventContract {
+    if schemas == null || !schemas.sealed { return default; }
+    return event_schema_find(schemas, event_id);
+}
+
+fn event_payload_matches(event_id: i32, contract: IntgineEventContract, payload: type_type(), size: usize): bool {
+    return event_id > 0 && contract.event_id == event_id && contract.payload == payload && size <= IntgineEventDataCapacity;
+}
+
+fn intgine_event_data_supports(T: type, event_id: i32, contract: IntgineEventContract): bool {
+    return event_payload_matches(event_id, contract, type_value(T), sizeof(T));
+}
+
+// Keep the validation and byte copy in one body for all payload types.
+fn event_payload_pack(event_id: i32, contract: IntgineEventContract, payload: type_type(),
+    bytes: u8*, size: usize): IntgineEventData {
+    if size > IntgineEventDataCapacity { trap("event payload exceeds capacity", 1); }
+    if !event_payload_matches(event_id, contract, payload, size) { trap("event payload does not support this event", 1); }
     var result: IntgineEventData = default;
-    result.size = convert(u8, sizeof(T));
-    if sizeof(T) != 0 { copy(&result.bytes[0], bits(u8*, &value), sizeof(T)); }
+    result.size = convert(u8, size);
+    if size != 0 { copy(&result.bytes[0], bytes, size); }
     return result;
 }
 
-fn intgine_event_data_try_read(T: type, event_id: i32, value: IntgineEventData, supported: bool, result: T*): bool {
+fn intgine_event_data_from(T: type, event_id: i32, value: T, contract: IntgineEventContract): IntgineEventData {
+    return event_payload_pack(event_id, contract, type_value(T), bits(u8*, &value), sizeof(T));
+}
+
+fn intgine_event_data_try_read(T: type, event_id: i32, value: IntgineEventData, contract: IntgineEventContract, result: T*): bool {
     if result == null { return false; }
     *result = default;
-    if event_id <= 0 || !supported || convert(usize, value.size) != sizeof(T) || sizeof(T) > IntgineEventDataCapacity {
+    if convert(usize, value.size) != sizeof(T) || !intgine_event_data_supports(T, event_id, contract) {
         return false;
     }
     if sizeof(T) != 0 { copy(bits(u8*, result), &value.bytes[0], sizeof(T)); }

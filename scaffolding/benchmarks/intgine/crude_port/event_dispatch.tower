@@ -2,6 +2,7 @@ import tower;
 import ...library.vector;
 import abstractions;
 import event_store;
+import event_abi;
 
 struct EventDispatch {
     events: vector(CrudeEvent);
@@ -42,6 +43,36 @@ fn event_dispatch_begin(state: EventDispatch*, frame: i32): void {
 
 fn event_dispatch_add(state: EventDispatch*, event: CrudeEvent): void {
     if event.frame > state.completed_frame && !vector_push(&state.events, event) { trap("cannot append event", 1); }
+}
+
+// After the tick joins, read the logical order of the ring. An empty
+// replacement frame still withdraws its previous speculative events.
+fn event_dispatch_capture(state: EventDispatch*, store: CrudeEventStore*, frame: i32, sink: EventWireSink): bool {
+    if state == null || store == null || !store.initialized || frame < 0 { return false; }
+    var through = store.count;
+    var event: CrudeEvent;
+    while through > 0 {
+        if !crude_event_store_try_get(store, through - 1, &event) { return false; }
+        if event.frame <= frame { break; }
+        --through;
+    }
+    var first = through;
+    while first > 0 {
+        if !crude_event_store_try_get(store, first - 1, &event) { return false; }
+        if event.frame != frame { break; }
+        --first;
+    }
+    event_dispatch_begin(state, frame);
+    if sink.begin_frame != null { sink.begin_frame(sink.context, frame); }
+    for (var i = first; i < through; ++i) {
+        if !crude_event_store_try_get(store, i, &event) { return false; }
+        if sink.add_event != null {
+            var wire = event_wire(&event);
+            sink.add_event(sink.context, &wire);
+        }
+        event_dispatch_add(state, event);
+    }
+    return true;
 }
 
 fn event_identity(spawn: CrudeEntitySpawnId, entity: CrudeEntityId): CrudeEntitySpawnId {

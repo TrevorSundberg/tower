@@ -1,5 +1,6 @@
 import tower;
 import abstractions;
+import ...library.intgine.event_data_compat;
 
 enum EventKind: i32 {
     WeaponFired = 1, RoundStart = 2, RoundEnd = 3, GameStart = 4, GameEnd = 5,
@@ -28,19 +29,40 @@ struct WeaponFiredData { reserved: u8; }
 struct ItemPickupData { reserved: u8; }
 struct WallImpactData { reserved: u8; }
 
+// Built-ins need no per-world allocation. An extension cannot replace one
+// of these IDs or change which IDs a built-in record supports.
+fn event_contract(kind: EventKind, extra: IntgineEventSchemas*): IntgineEventContract {
+    var id = convert(i32, kind);
+    if kind == EventKind.HealthUpdated || kind == EventKind.MaxHealthUpdated { return {event_id: id, payload: type_value(HealthData)}; }
+    if kind == EventKind.AmmoUpdated { return {event_id: id, payload: type_value(AmmoData)}; }
+    if kind == EventKind.PickupWeapon { return {event_id: id, payload: type_value(WeaponData)}; }
+    if kind == EventKind.KilledEnemyPlayer || kind == EventKind.DamagedEnemyGenerator ||
+        kind == EventKind.ScoredHillPoint || kind == EventKind.CapturedFlag || kind == EventKind.CapturedPylon {
+        return {event_id: id, payload: type_value(PlayerStatData)};
+    }
+    if kind == EventKind.RoundStart || kind == EventKind.RoundEnd { return {event_id: id, payload: type_value(RoundData)}; }
+    if kind == EventKind.GameStart { return {event_id: id, payload: type_value(GameStartData)}; }
+    if kind == EventKind.GameEnd { return {event_id: id, payload: type_value(GameEndData)}; }
+    if kind == EventKind.HitEnemyPlayer || kind == EventKind.HitEnemyGenerator { return {event_id: id, payload: type_value(HitData)}; }
+    if kind == EventKind.KilledByPlayer { return {event_id: id, payload: type_value(KilledByPlayerData)}; }
+    if kind == EventKind.WeaponFired { return {event_id: id, payload: type_value(WeaponFiredData)}; }
+    if kind == EventKind.PickupItem || kind == EventKind.DropFlag { return {event_id: id, payload: type_value(ItemPickupData)}; }
+    if kind == EventKind.ProjectileImpactWall { return {event_id: id, payload: type_value(WallImpactData)}; }
+    return intgine_event_schemas_lookup(extra, id);
+}
+
 fn supports_payload(T: type, kind: EventKind): bool {
-    if T == HealthData { return kind == EventKind.HealthUpdated || kind == EventKind.MaxHealthUpdated; }
-    if T == AmmoData { return kind == EventKind.AmmoUpdated; }
-    if T == WeaponData { return kind == EventKind.PickupWeapon; }
-    if T == PlayerStatData { return kind == EventKind.KilledEnemyPlayer || kind == EventKind.DamagedEnemyGenerator ||
-        kind == EventKind.ScoredHillPoint || kind == EventKind.CapturedFlag || kind == EventKind.CapturedPylon; }
-    if T == RoundData { return kind == EventKind.RoundStart || kind == EventKind.RoundEnd; }
-    if T == GameStartData { return kind == EventKind.GameStart; }
-    if T == GameEndData { return kind == EventKind.GameEnd; }
-    if T == HitData { return kind == EventKind.HitEnemyPlayer || kind == EventKind.HitEnemyGenerator; }
-    if T == KilledByPlayerData { return kind == EventKind.KilledByPlayer; }
-    if T == WeaponFiredData { return kind == EventKind.WeaponFired; }
-    if T == ItemPickupData { return kind == EventKind.PickupItem || kind == EventKind.DropFlag; }
-    if T == WallImpactData { return kind == EventKind.ProjectileImpactWall; }
-    return false;
+    return intgine_event_data_supports(T, convert(i32, kind), event_contract(kind, null));
+}
+
+fn register_event_payload(T: type, extra: IntgineEventSchemas*, packed_size: usize, ids: i32*, count: usize): bool {
+    if extra == null || extra.sealed || ids == null || count == 0 || T == CrudeEntityId ||
+        count > ~convert(usize, 0) / sizeof(IntgineEventContract) - extra.entries.length { return false; }
+    for (var id: i32 = 1; id <= convert(i32, EventKind.CapturedPylon); ++id) {
+        if supports_payload(T, convert(EventKind, id)) { return false; }
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        if event_contract(convert(EventKind, ids[i]), null).event_id != 0 { return false; }
+    }
+    return intgine_event_schemas_register(T, extra, packed_size, ids, count);
 }

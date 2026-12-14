@@ -1,5 +1,10 @@
 import tower;
 import ...library.intgine.native_metadata_compat;
+import ...library.intgine.event_data_compat;
+import ...library.intgine.events_compat;
+
+struct FirstPayload { count: i32; }
+struct SecondPayload { count: i32; }
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 
@@ -39,4 +44,39 @@ var foreign: NativeMetadataAllocationState = default;
 native_metadata_slot_release(&foreign, &slot);
 require(allocations.count == 1 && native_metadata_slot_get(&slot, 8) != null, "only the owner can release live storage");
 native_metadata_slot_release(&allocations, &slot);
+var ids = native_metadata_get(NativeMetadataArray(i32), FirstPayload, &allocations);
+var other = native_metadata_get(NativeMetadataArray(i32), SecondPayload, &allocations);
+var measure = native_metadata_get(i32, FirstPayload, &allocations);
+require(ids != null && other != null && ids != other && measure != null && *measure == 0 &&
+    ids.length == 0 && other.length == 0, "metadata context and value type");
+*measure = 11;
+require(native_metadata_copy(i32, &allocations, &source[0], 3, ids), "typed metadata copy");
+var borrowed = *ids;
+source[0] = 40;
+require(native_metadata_copy(i32, &allocations, &source[0], 1, ids) && *native_metadata_at(i32, ids, 0) == 40 &&
+    *native_metadata_at(i32, &borrowed, 0) == 7 && native_metadata_at(i32, ids, -1) == null &&
+    native_metadata_at(i32, ids, 1) == null, "typed metadata lifetime and signed bounds");
+require(!native_metadata_copy(i32, &allocations, &source[0], -1, ids) &&
+    !native_metadata_copy(i32, &allocations, &source[0], 536870912, ids) &&
+    !native_metadata_copy(i32, &foreign, &source[0], 1, ids) &&
+    *native_metadata_at(i32, ids, 0) == 40, "typed metadata rejected copy changed storage");
+var schemas: IntgineEventSchemas = default;
+require(!intgine_event_register_metadata(SecondPayload, &schemas, 4, &allocations) &&
+    intgine_event_register_metadata(FirstPayload, &schemas, 4, &allocations), "event metadata context selection");
+intgine_event_schemas_seal(&schemas);
+require(native_metadata_copy(i32, &allocations, null, 0, ids) && ids.length == 0 &&
+    native_metadata_at(i32, ids, 0) == null && native_metadata_find(i32, FirstPayload, &allocations) == measure &&
+    native_metadata_get(NativeMetadataArray(i32), FirstPayload, &allocations) == ids &&
+    native_metadata_find(i32, SecondPayload, &allocations) == null &&
+    native_metadata_find(i32, FirstPayload, &foreign) == null && *measure == 11, "metadata key changed after growth");
+native_metadata_release_all(&allocations);
+require(native_metadata_at(i32, &borrowed, 0) == null && native_metadata_find(i32, FirstPayload, &allocations) == null,
+    "cleared metadata registry retained keys");
+var notice: FirstPayload = {count: 41};
+var event = intgine_event_create(&schemas, 2, 40, default, 0, notice);
+var mismatch: SecondPayload = {count: 12};
+require(intgine_event_get_data(FirstPayload, &schemas, &event).count == 41 &&
+    !intgine_event_try_get_data(&schemas, &event, &mismatch) && mismatch.count == 0,
+    "event schema borrowed freed metadata");
+intgine_event_schemas_dispose(&schemas);
 print(41);

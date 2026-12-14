@@ -12,6 +12,14 @@ struct EventWire {
     delivery: u8; status: u8; padding: u8;
 }
 
+// The coordinator borrows the context through the last completed frame.
+// Each wire copy is valid only for its callback. Do not reenter the owner.
+struct EventWireSink {
+    context: void*;
+    begin_frame: function(void, void*, i32);
+    add_event: function(void, void*, EventWire*);
+}
+
 fn event_wire(event: CrudeEvent*): EventWire {
     var record: EventWire = default;
     copy(&record.frame[0], bits(u8*, &event.frame), sizeof(decltype(record.frame)));

@@ -4,6 +4,7 @@ import ...library.intgine.constants;
 import ...library.intgine.simulation_entities;
 import event_store;
 import event_payload;
+import ...library.intgine.event_data_compat;
 import match_start;
 import metadata;
 import inputs;
@@ -73,14 +74,14 @@ fn simulation_event_header(events: CrudeEventStore*, entities: CrudeEntityStore*
 fn simulation_emit(W: type, T: type, sim: Simulation(W)*, kind: EventKind, source: CrudeEntityId,
     target: CrudeEntityId, data: T, delivery: CrudeEventDeliveryMode): void {
     simulation_emit_payload(&sim.events, &sim.entities, sim.frame, kind, source, target, delivery,
-        bits(u8*, &data), sizeof(T), supports_payload(T, kind));
+        intgine_event_data_from(convert(i32, kind), data, event_contract(kind, null)));
 }
 
 fn simulation_emit_payload(events: CrudeEventStore*, entities: CrudeEntityStore*, frame: i32,
     kind: EventKind, source: CrudeEntityId, target: CrudeEntityId, delivery: CrudeEventDeliveryMode,
-    data: u8*, size: usize, supported: bool): void {
+    data: IntgineEventData): void {
     var event = simulation_event_header(events, entities, frame, kind, source, target, delivery);
-    event_store_payload(&event, data, size, supported);
+    event.payload = data;
     crude_event_store_add(events, event);
 }
 

@@ -2,17 +2,53 @@ import tower;
 import ...library.intgine.event_data_compat;
 
 struct Payload { first: i32; second: i32; }
+struct Other { first: i32; second: i32; }
+struct Full { words: u64[2]; }
+struct Oversized { bytes: u8[17]; }
+struct Padded { tag: u8; count: u32; }
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 
+var schemas: IntgineEventSchemas = default;
+var ids: i32[3] = {30000, 30001, 30000};
+var conflict: i32[2] = {30002, 30001};
+var invalid: i32[2] = {30003, 0};
+require(!intgine_event_schemas_register(Payload, &schemas, 8, &ids[0], 0) &&
+    !intgine_event_schemas_register(i32, &schemas, 4, &ids[0], 1) &&
+    !intgine_event_schemas_register(Payload, &schemas, 8, &invalid[0], 2) &&
+    !intgine_event_schemas_register(Padded, &schemas, 5, &ids[0], 1) &&
+    !intgine_event_schemas_register(Oversized, &schemas, 17, &ids[0], 1), "invalid event schema");
+require(intgine_event_schemas_register(Payload, &schemas, 8, &ids[0], countof(ids)) &&
+    intgine_event_schemas_register(Payload, &schemas, 8, &ids[0], 1) && schemas.entries.length == 2 &&
+    !intgine_event_schemas_register(Other, &schemas, 8, &conflict[0], 2) &&
+    intgine_event_schemas_register(Full, &schemas, 16, &conflict[0], 1), "event contract conflict");
+require(intgine_event_schemas_lookup(&schemas, 30000).event_id == 0, "published during setup");
+intgine_event_schemas_seal(&schemas);
+require(!intgine_event_schemas_register(Other, &schemas, 8, &invalid[0], 1) &&
+    intgine_event_schemas_lookup(&schemas, 30003).event_id == 0, "late or partial registration");
+var contract = intgine_event_schemas_lookup(&schemas, 30000);
 var first: Payload = {first: 17, second: -4};
-var packed = intgine_event_data_from(Payload, 6, first, true);
+var packed = intgine_event_data_from(Payload, 30000, first, contract);
 var second: Payload = default;
-require(intgine_event_data_try_read(Payload, 6, packed, true, &second), "typed payload read");
+require(intgine_event_data_try_read(Payload, 30000, packed, contract, &second), "typed payload read");
 require(second.first == first.first && second.second == first.second, "typed payload value");
+var other: Other = {first: 1, second: 2};
+require(!intgine_event_data_try_read(30000, packed, contract, &other) && other.first == 0 && other.second == 0 &&
+    !intgine_event_data_try_read(30001, packed, contract, &second) && second.first == 0 &&
+    intgine_event_data_try_read(30001, packed, intgine_event_schemas_lookup(&schemas, 30001), &second),
+    "same bytes with a different event contract");
+var full: Full = default;
+full.words[1] = ~convert(u64, 0);
+var wide = intgine_event_schemas_lookup(&schemas, 30002);
+var complete = intgine_event_data_from(30002, full, wide);
+full = default;
+require(complete.size == 16 && intgine_event_data_try_read(30002, complete, wide, &full) &&
+    full.words[1] == ~convert(u64, 0), "full event payload");
 require(intgine_event_data_equals(packed, packed), "typed payload equality");
 var hash = intgine_event_data_hash(packed);
 require(hash != 0, "typed payload hash");
 intgine_event_data_clear(&packed);
 require(packed.size == 0, "typed payload clear");
+intgine_event_schemas_dispose(&schemas);
+require(schemas.entries.data == null && !schemas.sealed, "custom event storage release");
 print(1);

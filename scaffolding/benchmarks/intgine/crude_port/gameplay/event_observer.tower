@@ -1,42 +1,26 @@
 import tower;
-import .event_abi;
-import .event_store;
-import .event_dispatch;
+import ....library.intgine.events_compat as events;
 import world_event_types;
 
 // Each observer has its own prediction history and authority boundary.
 // Keep it at a stable address through the last callback and close once.
-struct IntgineEventDispatcher { history: EventDispatch; }
+var IntgineEventDispatcher: type = events.IntgineEventDispatcher;
 fn intgine_dispatcher_open(observer: IntgineEventDispatcher*): void {
-    event_dispatch_init(&observer.history);
+    events.intgine_dispatcher_open(observer);
 }
 fn intgine_dispatcher_close(observer: IntgineEventDispatcher*): void {
-    event_dispatch_dispose(&observer.history);
+    events.intgine_dispatcher_close(observer);
 }
 fn intgine_dispatcher_skip_history(observer: IntgineEventDispatcher*): void {
-    event_dispatch_skip_history(&observer.history);
+    events.intgine_dispatcher_skip_history(observer);
 }
 fn intgine_dispatcher_clear(observer: IntgineEventDispatcher*): void {
-    event_dispatch_clear(&observer.history);
-}
-fn observer_begin_frame(context: void*, frame: i32): void {
-    var observer = bits(IntgineEventDispatcher*, context);
-    event_dispatch_begin(&observer.history, frame);
-}
-fn observer_add_event(context: void*, wire: EventWire*): void {
-    var observer = bits(IntgineEventDispatcher*, context);
-    var event: CrudeEvent;
-    if !event_from_wire(wire, &event) || event.frame != observer.history.latest_frame {
-        trap("invalid Intgine event or frame", 1);
-    }
-    event_dispatch_add(&observer.history, event);
+    events.intgine_dispatcher_clear(observer);
 }
 fn intgine_dispatcher_sink(observer: IntgineEventDispatcher*): IntgineEventSink {
-    if observer == null { return default; }
-    return {context: bits(void*, observer), begin_frame: observer_begin_frame, add_event: observer_add_event};
+    return events.intgine_dispatcher_sink(observer);
 }
 fn intgine_dispatcher_dispatch(observer: IntgineEventDispatcher*, authority: i32, sink: GameplayEventSink*): bool {
     if observer == null || sink == null || sink.receive == null { return false; }
-    event_dispatch(&observer.history, authority, sink, deliver_gameplay_wire);
-    return true;
+    return events.intgine_dispatcher_dispatch(observer, authority, sink, deliver_gameplay_wire);
 }
