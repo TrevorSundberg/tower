@@ -18,7 +18,7 @@ extern fn entity_retain(node: void*): usize;
 
 fn inspection_annotation(owner: Entity*, id: usize): Entity* {
     for(var i: usize = 0; i < owner.component_count; i++) {
-        var kind = owner.components[i].type;
+        var kind = entity_component_details(owner.components[i]).type;
         if kind.id == id { return kind; }
     }
     return null;
@@ -72,7 +72,7 @@ fn checked_inspection_trial(world: void*, environment: void*, source: u8*, expec
         // The preceding successful kind supplies live, stable source owners.
         // Never dereference a failed kind through an address saved before rollback.
         for(var i: usize = 0; i < previous.instance_count; i++) {
-            var pending = inspection_annotation(previous.instances[i].owner, private_id);
+            var pending = inspection_annotation(entity_component_details(previous.layout.instances[i]).owner, private_id);
             if pending != null {
                 puts("Denied inspection: allowed, private kind ID, live annotations, references, attached parent");
                 generic_clone_number(allowed); generic_clone_number(pending.id); generic_clone_number(pending.instance_count);

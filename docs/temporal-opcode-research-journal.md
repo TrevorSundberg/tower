@@ -224783,6 +224783,780 @@ private recording directory was unavailable. No claim about playback
 of a real match, per-segment wall observations, parity or speed follows
 from these build and input checks.
 
+
+
+
+
+
+
+
+## 2026-12-13 — Burst packing and x64 loop width
+
+On `452379f75` the ordinary release compiler and Burst 2.0.0 ran 13 kernels at 0, 17, 1,025, 16,385 and 65,537 rows in Unity 6000.6.8f1 with Entities 6.6.0. Four fresh Windows Editors ran seven alternating pairs per case with seed `851d63c78f4a219b` and affinity mask 1 on a Core Ultra 9 285K. The full output, both guards and all 65 hashes matched the retained reference. Tower won eight of the 13 large-row comparisons. Packing had the largest large-row time difference at 254.10 µs versus 159.35 µs. Replay encoding had the largest large-row ratio at 183.75 µs versus 100.00 µs. The package lock SHA-256 was `c932da67339030e7727f8edbfebfeb8fc27aaf45e537c415076c693078b602d7`.
+
+Changing only the instruction set during final LLVM code generation isolated part of the packing gap. Four balanced pairs of fresh Editors compared the complete generic and AVX2 DLLs built with LLVM 19 from identical optimized Tower IR. At 65,537 rows the medians were 254.05 and 239.70 µs, with Burst at 159.60 µs. Every nonempty size improved in all four pairs. The world-aim decoder and population count slowed at the largest size. Both DLLs retained API and output checks. This experiment used LLVM directly and supplies no basis for requiring AVX2 in portable binaries.
+
+The linked packing paths contained 302 reachable instructions for generic x64 and 270 for AVX2. Both advance the input by 80 bytes, two rows per main-loop iteration. The archived Burst native listing for the same harness advances by 160 bytes. A trace of the ordinary compiler reproduced the uninstrumented object SHA-256 `a90deef06c2c729777dce3ce02aa5e83064ed9e7846ca36c8439ae8605c1cc47`. Before O2 the loop passes pointers to a row helper and its latch branches unconditionally to the header. The existing width pass only examines conditional branches and scans forward in block layout. It omitted the carrying edge and annotated branches outside loops. At the next checkpoint O2 had already selected two rows.
+
+The experiment folder on the Burst host is `%LOCALAPPDATA%/KinmenWorker/evidence/burst-parity-452379f75`. It holds `emit-commands.txt`, `isa-commands.txt`, `paired-editor-commands.txt`, `inspect-commands.txt` and `verify-commands.txt`, the raw samples, distributions, hashes and linked disassembly. ARM64 assembly is cross-compiled. All reported timings above are native Windows x64 wall times. The previous local full release recipe failed its browser stage. The live site receipt independently lists revision `452379f75` and archive SHA-256 `3b94373211d6c9f77e7c406ed837da6d63b36cb77f12514709a6b66e565a62f0`.
+
+### Ordinary compiler and packing results on `24f5ba414`
+
+The new main reproduced the stock Windows DLL byte for byte. The compiler change recognizes one-block loops and simple header/body loops using phi incoming blocks and the branch that returns to the header. It can see float work in a directly called straight-line helper. It leaves existing loop metadata intact. The regression test checks an unconditional back-edge, unrelated forward branches and a repeated pass. The previous pass fails that test.
+
+Four balanced pairs of fresh Editors compared the ordinary release compilers. At 65,537 rows the control took 254.35 µs for motor packing. The candidate took 153.10 µs and Burst in the same Editors took 159.65 µs. All four pairs improved at every nonempty size. The linked generic x64 loop advances 320 bytes (eight rows), up from 80 bytes. Across all sizes, both arms reproduced 65 reference output hashes across 1,820 paired samples per arm. The 13-mode memory oracle also passed 2,990 overlap and tail cases plus three invalid-argument checks per target on native Linux x64, QEMU Nehalem and QEMU ARM64. The Windows ARM64 object was byte-identical with both compilers. Native ARM64 performance was unmeasured.
+
+| Rows | Tower control µs | Tower candidate µs | Burst in candidate Editor µs |
+| ---: | ---: | ---: | ---: |
+| 17 | 0.0663 | 0.0408 | 0.0436 |
+| 1,025 | 4.005 | 2.398 | 2.498 |
+| 16,385 | 63.78 | 38.22 | 39.80 |
+| 65,537 | 254.35 | 153.10 | 159.65 |
+
+The calendar encoder improved from 116.95 to 105.10 µs at the largest size. Quaternion rotation moved from 180.90 to 182.20 µs. Nine of thirteen large-row medians were at least as fast as Burst. The largest remaining gap was replay encoding (185.55 µs Tower, 112.45 µs Burst). The empty packing invocation was below five nanoseconds in both Tower arms. These are serial Windows x64 timings.
+
+A separate pre-link diagnostic simplified the magnitude of provably finite, non-negative-zero scaled integers, removing five packed maximum instructions from this x64 path. It improved large-row packing from 254.50 to 240.10 µs relative to its own control; it was evaluated separately from the loop change. The sign, special-value and underflow oracle passed on x64 and QEMU ARM64 and rejected a weakened scale-sign guard.
+
+From the Burst evidence folder, the stock and candidate invocations are in `loop-control/emit-commands.txt` and `loop-width/build-commands.txt`. Run `loop-editor-commands.txt` with PowerShell against the pinned Editor project, then `bash verify-commands.txt loop-control loop-width`. The per-cell timings are in `loop-width/{matrix,paired,distributions}.csv`, the linked instructions in `loop-width/packing.s`, and the independent memory check in `loop-width/suite-arena-commands.txt`. The candidate DLL SHA-256 was `a184d9bf2c8f6f5edd7fc1276c3b4c5bde0fdbbc9a4c7e637fd89ae9b7167d45`.
+
+### Release qualification and replay field reconstruction
+
+Main advanced to `e8c349a3e` before qualification. The reconciled package reproduced both measured objects and the motor-packing DLL byte for byte. The 151-member bootstrap successors matched. The full local Jenkins recipe on tree `e9a51c75c20876cec25e999926d7710a20811a9e` ran for 489.88 seconds with zero queue wait. The browser suite took 6.6 minutes and reported 188 passed, 28 failed and one skipped. The failures covered 25 graphics-project cases, two compute cases and one archived graphics case. Other recorded stages included 256 seconds for Windows and Apple package handoffs, 191 seconds for bootstrap comparison and 180 seconds for Node tests. Core native, address and thread lanes passed. The checkpoint log is `loop-width/reconciled-e8c349a3e/gate/observed-checkpoints.tsv` under the Burst evidence folder.
+
+WSL Vulkan enumerated the RTX 5090 and integrated GPU using a Wayland-enabled Dozen build. Pinned Linux Chromium failed EGL ES 3.0 context creation and the application reported an unavailable WebGPU adapter. On the same packaged site, the unmodified desktop and mobile canvas test also failed with Windows Headless Shell. Switching the Windows diagnostic to full Chromium and its WebGPU developer-features flag passed the same assertions in both profiles (29.0 seconds). The local Linux release gate remains failed. No test was removed.
+
+The next gap in this matrix was replay encoding. Its scalar OR chain shifted two slices of a 16-bit field to the same destination offset. A target-independent pass rejoins the full-width value only when both slices have the same source, the destination positions agree and their masks cover every source bit. The x64 linked replay path went from 112 to 105 reachable instructions. The standalone transform passed all 65,536 input values in four layouts on x64 and emulated ARM64, and the oracle rejected three mutations that omitted each guard. Focused backend tests also exercise 8- and 32-bit source widths.
+
+With the transform applied to unchanged optimized IR in an isolated diagnostic, four pairs of Editors measured 183.70 to 165.00 µs for 65,537 records. Burst took 102.45 µs in the candidate Editors. All seven sample pairs per cell and 65 output hashes per Editor passed. The command transcript, full distributions, object hashes and assembly are under `replay-slices/`. Native measurements were Windows x64. ARM64 correctness used emulation.
+
+Four further pairs of fresh Windows Editors measured the ordinary compilers on `e8c349a3e`, using the loop-width change in both arms. At 65,537 rows replay encoding fell from 185.85 to 165.10 µs. Burst took 114.30 µs in the candidate Editors. The median paired reduction was 10.74%, and every nonempty size improved in all four comparisons. Motor packing measured 152.95 µs against 159.40 µs. The animation ping-pong medians were close (63.85 and 63.65 µs). All 65 output hashes matched, and the combined ordinary compiler passed the 2,990-case overlap and tail oracle on x64 and emulated targets. The complete DLL SHA-256 was `89085fa813a376254b0769eed5763631fdd19bb1e4d671ea0ef1ae7fe9473ded`. Raw samples and distributions are under `replay-slices/integration`. Run `bash verify-commands.txt replay-slices/integration-control replay-slices/integration` in the evidence folder to reproduce the tables. Main then advanced to `f72fc172f`. The combined compiler on that revision reproduced the complete measured DLL and both target objects byte for byte.
+
+### 2026-12-13 | Clamps after rounded signed division
+
+An overflowing biased division by a power of two can produce two adjacent negative quotients depending on whether the wrapped sum is divided toward zero or shifted arithmetically. The ordinary compiler now walks up to two signed min/max selections. If both possible quotients reach the same bound and all intermediate uses belong to those selections, it omits the redundant positive correction. It keeps the negative correction and preserves the positive one if separate users observe the quotient or the comparison. Focused LLVM tests cover both select directions, a distinguishing endpoint, unsigned comparisons and escaping uses.
+
+Four balanced pairs of fresh Windows Unity 6000.6.8f1 Editors ran the same 13-kernel suite, fixed seed and seven timed pairs per cell. At 65,537 records the replay encoder measured 164.15 µs before the change, 148.70 µs with it, and 117.95 µs for Burst in the candidate Editors. The median paired reduction was 9.53%. All four pairs improved at each of the four nonempty sizes. Animation clamp at 65,537 records increased from 55.10 to 56.20 µs. Each arm matched all 65 historical hashes and checked 60,397,792 rows following timed calls. A separate 2,990-case overlap and boundary fixture and three invalid inputs passed on native x86-64, emulated Nehalem and emulated ARM64. ARM64 was cross-compiled. Both targets removed the two positive comparisons and retained the two negative ones.
+
+Machine evidence is in the Burst role's evidence/burst-parity-452379f75/round-clamp directory. The checkout, build, emit, memory, focused and editor command transcripts identify the inputs, flags and paired invocation. The paired.csv, per-Editor samples and output hashes, target assembly, codegen.csv and artifacts.sha256 record the outputs. The preceding two-change tree's local Jenkins-equivalent run ended in 492.98 seconds with 188 browser passes, 28 hardware WebGPU failures under WSL and one skip. Those same 28 cases passed with native Windows full Chromium against the identical packaged app.
+
+## 2026-12-13 — Bounded packed floating-point conversions on x86-64
+
+Ordinary optimized native code can narrow a fixed vector of signed f64-to-i64 conversions if the finite-magnitude proof establishes that every lane fits in i32. The compiler emits a packed conversion to i32 and sign-extends the result to the original i64 type. Unknown inputs, any escaping lane and other targets keep the original instruction.
+
+Four balanced pairs of fresh Unity 6000.6.8f1 Editors compared the control and candidate on Windows x86-64, with Burst 2.0.0 and Entities 6.6.0. All 65 output hashes matched the reference at 0, 17, 1,025, 16,385 and 65,537 rows. At 65,537 rows the quaternion kernel took 181.55 µs before the change, 151.50 µs with it, and 148.50 µs for Burst in the candidate Editors. Each nonempty size improved in all four Editor pairs. At this size the candidate had a 151.1–169.3 µs p10–p90 over 28 timed calls, compared with 148.2–156.6 µs for Burst. No managed bytes were allocated in those timed batches. Both ARM64 Windows objects matched exactly. The linked x86-64 disassembly shows three packed cvttpd2dq instructions in the two-row loop. The scalar tail retains its three cvttsd2si instructions. The Burst inspector dump uses six scalar conversions for the two-row loop. The remaining large-row gap was 3.00 µs by independent medians.
+
+The experiment under %LOCALAPPDATA%/KinmenWorker/evidence/burst-parity-452379f75/vector-conversion retains source and launch invocations, raw and optimized IR, vectorization diagnostics, linked disassembly, all Editor receipts, distribution summaries and hashes. analyze-commands.txt checks every timed output against the reference before reporting timing. The reference overlap and guard fixture passed 2,990 cases and three invalid argument checks on each of native x86-64, emulated Nehalem and emulated ARM64. ARM64 Windows assembly was cross-compiled. Only Windows x86-64 timings are reported.
+
+### Signed saturating sums in ordinary release code
+
+Tower now recognizes a wrapping signed sum guarded by both overflow directions and exact integer endpoints. On Windows x86-64 the two scalar checks in the world-aim loop become LLVM signed saturating additions and lower to adds and conditional moves. The two ARM64 Windows objects are byte-identical. ARM64 correctness was also checked under emulation. The native Windows x86-64 measurements use Unity 6000.6.8f1 with the pinned Burst 2.0.0 and Entities 6.6.0 packages.
+
+Four balanced pairs of fresh Editors compared the same workload at five sizes. The control compiler reproduced the previous DLL byte for byte. All 65 hashes across 13 kernels matched in each Editor. At 1,025 rows, control, candidate and Burst world-aim medians were 1.061, 0.682 and 0.766 microseconds. At 16,385 rows they were 18.55, 10.70 and 12.33 microseconds. At 65,537 rows they were 83.05, 67.65 and 55.75 microseconds. The candidate improved all four nonempty sizes in every Editor pair. Direct LLVM regression tests check the call operands and reject independent sign guards, unsigned comparisons and incorrect endpoints. Separate native x86-64 and emulated AArch64 Tower programs checked all 65,536 signed byte pairs, 131,072 independent guard cases and 3,328 wide endpoint and observable-sum cases per architecture.
+
+The large replay encoder remains the largest absolute gap in this 13-kernel screen. In the portable candidate it took 151.55 microseconds versus 100.20 for Burst. An AVX2-only diagnostic using the preceding compiler reduced its median to 91.75 microseconds, with regressions in other loops. The generic x64 target still uses its original ISA baseline.
+
+## Runtime selection for packed integer stores on x86-64
+
+The ordinary release optimizer versions single-entry integer loops whose stored fields have disjoint bit masks. It preserves the original scalar loop and uses an AVX2 helper only after LLVM produces a vector store for the extracted computation. The helper receives the live-in values and preserves LLVM's memory-dependence checks. Effectful calls, volatile or atomic accesses, external uses of in-loop results, explicit loop policies and unsupported metadata preclude the rewrite. CPUID and XGETBV guard the new instruction set. The compiler enables the pass only when its configured LLVM includes the x86 assembler parser.
+
+In four balanced pairs of fresh Unity 6000.6.8f1 Editors, the 65,537-row replay kernel took 149.35 microseconds with the ordinary control, 91.1 microseconds with versioning, and 100 microseconds in the paired Burst runs. At 17 rows the times were 42.676, 28.516 and 29.199 nanoseconds respectively. All 65 output hashes matched across the 13 kernels. Each arm checked 60,397,792 rows following timed calls. The change builds on the separate sign-projection rewrite, which reduces the dependence chain for a sign test across signed nonwrapping products by positive values and sign-preserving clamps.
+
+Native x86-64 and emulated Nehalem and ARM64 each passed 2,990 overlap, boundary and guard cases plus three invalid inputs. The Windows ARM64 object is byte-identical to the sign-projection control. Independent field, volatile-access, live-out and loop-metadata tests and the configured target registry test passed. The x64 fast loop contains 78 instructions using YMM registers. The feature probe and original dispatched function contain zero. The machine evidence in burst-parity-452379f75/ordinary-packed-version records source, target flags, object hashes, both compiler assemblies, invocation transcripts, all raw timing samples and distributions.
+
+## Versioning integer loops that read strided fields
+
+The portable x86-64 compiler can also specialize an already-vectorized loop that reads strided fields from a wide integer load. In the AVX2 helper, the optimizer reads only the selected lanes at the original memory access. The original loop, memory-dependence checks and scalar tail remain available. A live result outside the loop, an additional consumer of the full load, volatile or atomic access, and unsupported loop metadata keep the original code. The focused tests include contiguous and irregular reads, a volatile load, a live-out, a separate user of the wide load and an explicit loop policy.
+
+For calendar-to-ticks at 65,537 rows, the control took 104.95 microseconds, ordinary Tower took 59.9 microseconds and Burst took 85.7 microseconds across four balanced pairs of fresh Windows x64 Unity Editors. The candidate improved against the control in all four pairs. Each arm validated all 65 output hashes and 60,397,792 rows after timed calls. The cross-compiled Windows ARM64 object matches the previous compiler. Native x64, Nehalem emulation and ARM64 emulation each passed 2,990 boundary and overlapping-memory cases plus three invalid inputs. Raw data, disassembly, compiler flags, binary hashes and command transcripts are retained under burst-parity-452379f75/calendar-load-shapes/ordinary.
+
+Replay encode at 65,537 rows took 91.10 microseconds with the control and 115.60 microseconds with the candidate. Burst also rose from a four-Editor center of 100.05 to 118.90 microseconds. The optimized LLVM IR for the replay dispatcher, its AVX2 loop and the feature query was identical in both Tower binaries. The separate effect of code layout, memory placement and run-to-run variation has not been isolated. Replay took 22.50 microseconds in both groups at 16,385 rows. One of four candidate Editors was slightly slower than Burst on the largest replay batch. World-aim decoding and quaternion rotation also remain slower than Burst at 65,537 rows.
+
+## Four-lane integer saturation on portable x86-64
+
+The ordinary backend now tries a four-lane AVX2 helper when an integer loop stores multiple distinct signed 64-bit saturating sums. The original loop handles CPUs without AVX2. In the helper, LLVM retains the overlap check and scalar tail. A single sum, a repeated store of the same sum, a mixed store, 32-bit sums, an atomic store, an escaping result, an explicit loop policy or an effectful call prevents this specialization. The independent fixtures use different input and output arrays and scalar constants.
+
+On a Core Ultra 9 285K, four balanced pairs of Unity 6000.6.8f1 Editors with Burst 2.0.0 and Entities 6.6.0 ran the 13-kernel suite. The world-aim decoder used one row per iteration before the change. The new x64 code and the Burst AVX2 Inspector loop advance the input by 160 bytes and the output by 64 bytes per group. At 65,537 rows the median dropped from 68.30 to 57.05 microseconds, with Burst at 59.65. Tower improved relative to the control in every pair at all four nonempty sizes. The largest batch was 0.6 microseconds slower than Burst in one of the four candidate Editors. At 17, 1,025 and 16,385 rows the candidate took 0.01426, 0.6484 and 10.6333 microseconds respectively. All 65 output hashes matched, including 737d69731090ec39 for the largest world-aim input. Each arm verified 60,397,792 rows after timing.
+
+Native x64, emulated Nehalem and emulated ARM64 each passed 2,990 boundary and overlapping-memory cases plus three invalid inputs. The Windows ARM64 object is byte-identical to the control. The AVX2 helper has 33 instructions referencing YMM registers. Both portable dispatchers and the CPU query have zero. Raw samples, checksums, command transcripts, flags and disassembly are retained under burst-parity-452379f75/sat-lanes-1951285a7/ordinary. The isolated width comparison is in world-aim-vector-width. Quaternion rotation was the one remaining deficit at 65,537 rows. At 1,025 rows the largest absolute shortfall was ticks-to-calendar.
+
+## Vector sign choices with bounded conversions
+
+The x86-64 backend folds a vector comparison of a single masked bit against zero when the two floating-point choices differ only in sign in every lane. It shifts that bit to the sign position and XORs it into the constant selected for a clear bit. All other bits survive, including those of signed zero. The first ordering hid the constants from the proof that narrows bounded double-to-integer conversions. The backend now proves bounds across the whole function before folding signs. A regression test with the cast in a successor block failed with the original ordering and passes with both rewrites. Other cases exercise both comparison senses, mixed magnitudes, different masks, a poison lane and the unchanged ARM64 path.
+
+The ordinary Windows x64 quaternion loop fell from 109 to 95 instructions per two rows. All four packed comparisons disappeared. The three packed conversions, 18 packed multiplications and 12 packed additions or subtractions remain. The Windows ARM64 control and candidate objects are identical. Native x64, emulated Nehalem and emulated ARM64 each passed 2,990 memory cases and three invalid inputs.
+
+With the pinned Unity project and hardware above, four balanced pairs of fresh Editors compared this change against the compiler with four-lane saturation. All 65 checksums matched. Each arm verified 60,397,792 rows after timing. At 65,537 rows quaternion rotation took 151.70 microseconds before, 136.50 after and 148.75 with Burst. The hash was 1795de9d1a14da6d. Tower beat Burst in all four large Editors. At 17, 1,025 and 16,385 rows the candidate measured 0.03730, 2.14365 and 34.21667 microseconds respectively, against 0.04131, 2.32381 and 37.08333 with Burst.
+
+Across the suite the candidate won 13 of 13 paired medians at both 16,385 and 65,537 rows, 12 at 1,025, seven at 17 and eight at zero. The 65,537-row world-aim result was close at 56.20 versus 56.25 microseconds. Ping-pong rose from 62.45 to 63.45 across the two Tower builds and lost to the control in all four blocks. The 1,025-row ticks-to-calendar result varied between Editors, with paired ratios of 0.78 to 1.13. Turbulence still trailed at 1,025 rows with 10.00 versus 7.63 microseconds. Windows disk inventories overlapped some Editor runs. Treat small changes as provisional. In-place compression started after the final timed samples.
+
+The evidence directory burst-parity-452379f75/sat-lanes-1951285a7/sign-choice/ordered contains the build, emit, memory, Editor and analysis command transcripts, source patch, raw and optimized IR, object disassembly, samples, coverage and digests. The control is in the adjacent control directory. The rejected ordering and its verification are in ordinary. Reproduce with the same fixture and pinned packages as the saturation run. The measured compiler source tree was 9e794e677cb4efac090385c0a70c3245e8cc1e94 on 1951285a7. Compare the emitted objects and DLL again after integration.
+
+## Signed input bounds and checked floating conversions
+
+For a signed integer of width w, converting to a double cannot exceed 2^(w-1) in magnitude when that endpoint is representable. The same bound applies after rounding. A check against the endpoint itself must stay. In particular, the largest i64 can round to 2^63. A test covers that case, positive and negative bounds, an unknown scale, and extraction from a signed vector.
+
+On the pinned Unity project, the change eliminated four redundant guards from the turbulence code. The final conversion remains checked. The Windows x64 loop went from 182 to 165 instructions and the ARM64 loop from 90 to 69. The Burst AVX2 Inspector export uses four scalar conversions in its noise helper and one in its caller. Native x64, emulated Nehalem and emulated ARM64 each passed the 2,990 memory cases and three invalid inputs. The isolated screens also checked the full 16-bit input range before timing.
+
+Four balanced pairs of fresh Editors matched all 65 output hashes and verified 60,397,792 rows per compiler version. At 17, 1,025, 16,385 and 65,537 rows, the old compiler took 0.16396, 10.041, 351.10 and 1471.30 microseconds. The new one took 0.15752, 9.598, 337.75 and 1438.50. Burst took 0.12549, 7.986, 525.30 and 2126.80. The candidate beat the control in all four pairs at each nonempty size. The hashes at 1,025 and 65,537 rows were 77ebb7074c37c069 and 1b7c3005ab7bd514.
+
+The motor threshold loop regressed in all four large pairs, from 383.65 to 417.10 microseconds at 65,537 rows against Burst at 406.05. The 179 instructions matched after normalizing the displacement to the common return block. The loop moved from offset 0 to 48 modulo 64. Bit counting also rose from 57.45 to 59.45 microseconds. The experiment is under burst-parity-452379f75/sat-lanes-1951285a7/signed-bounds/ordinary, including source tree 4e8f3aa370cfcdeedfded3eefde61501e99bdf9c, flags, hashes, paired runs and assembly. As in the earlier measurements, only Windows x64 wall timings are native.
+
+## Layout of long short-circuit loops
+
+The compiler requests 32-byte alignment on x86-64 loops with at least eight consecutive conditional branches to a common latch and one incoming edge for each intermediate block. Existing loop metadata takes precedence. The tests cover seven and eight branches, prior metadata, a second invocation of the pass and an ARM64 target. Eight is a heuristic. The motivating scan has 31 shortcuts.
+
+Four symbol-renamed copies of a single ordinary Windows x64 object used 179 identical instructions for the scan. At offsets 48, 32, 16 and 0 modulo 64 the 65,537-row times were 416.275, 385.0125, 392.95 and 381.75 microseconds. All five trial centers at offset 48 were slower than every center at offset 0. The production change added 16 bytes of padding and moved the branch destination from 0xfb0 to 0xfc0 in the x64 object. The cross-compiled ARM64 object was identical. As before, native x64, emulated Nehalem and emulated ARM64 each passed 2,990 memory cases and three invalid inputs.
+
+Four paired fresh-Editor trials with the pinned Unity and DOTS versions verified 60,397,792 rows in each arm. All 65 output hashes matched. At 65,537 rows, motor scanning improved from 415.60 to 382.70 microseconds, beating Burst at 403.20 in all four Editors. The output hash was 560d83d2d19c86cd. The pooled p10, median and p90 were 378.00, 382.65 and 397.40 for Tower, versus 391.90, 403.65 and 431.90 for Burst. At 16,385 rows the control took 98.47, the candidate 89.65 and Burst 90.63 microseconds. At 1,025 and 17 rows the candidate took 2.671 and 0.05244 versus 2.855 and 0.05723 for Burst.
+
+At 65,537 rows twelve workloads favored Tower and world-aim decoding was close. The latter split the four Editors, had zero median paired excess and separate medians of 56.85 for Tower and 55.80 for Burst. The 16,385-row paired ratios were below one for all 13 kernels, including a close 0.9991 for motor scanning. Six nonempty 17-row cases and two 1,025-row cases trailed. Turbulence at 1,025 rows remained the largest paired deficit at 9.61 versus 7.63 microseconds. The initial compiler tree was e886a902da9d798b96f5a5585eefd512af6d742d on 1951285a7. See burst-parity-452379f75/sat-lanes-1951285a7/threshold-layout/exact for the placement experiment, and ordinary for the two-target compilation, checksums, readback, paired Editor commands, logs and distributions.
+
+## Packing small floating-point choices
+
+The ordinary native x86-64 optimizer exposes independent double expressions to LLVM's SLP vectorizer. It moves arithmetic out of two straight-line arms feeding one floating result and selects their values at the branch. Both arms must have one incoming edge, a common destination and at most four simple floating operations in total. The pass excludes memory access, calls, divisions and constrained operations. The finite magnitude proof uses integer masks, constants and bounded integer addition or subtraction to determine when the vector conversions fit in signed 32 bits. The general checked conversion remains when a bound is unknown. Tests cover reversed phi inputs, unsupported arms, size limits, the rounded boundary, mixed-width bounds, repeated invocation and the ARM64 exclusion.
+
+An isolated diagnostic first changed LLVM's threshold for folding two-way branches. The production implementation leaves that global setting alone. At 65,537 rows the isolated baseline took 1389.91 microseconds, folding alone took 586.40 and narrowing the resulting packed conversions took 494.225. The ordinary x64 loop went from 165 instructions to 111. The first four scalar conversions became two packed conversions. The final checked conversion stayed scalar. Burst's AVX2 Inspector export shows four scalar conversions in the helper plus one in its caller. The ARM64 object stayed byte-identical. A native comparison linked both real compiled objects and tested all 65,536 low-bit values twice with different upper bits and an odd tail. All 131,073 rows and output guards agreed. The native and two emulated memory runs each passed 2,990 cases plus three invalid inputs.
+
+Four balanced pairs of fresh Unity Editors matched all 65 hashes. The candidate beat its control for turbulence in all four pairs at every nonempty size. At 17, 1,025, 16,385 and 65,537 rows the control took 0.15742, 9.535, 339.08 and 1445.30 microseconds. Tower took 0.12705, 7.642, 124.73 and 493.65, with Burst at 0.12549, 7.757, 527.73 and 2129.25. The 65,537-row hash was 1b7c3005ab7bd514 and pooled p10/p50/p90 in microseconds were 485.2/493.8/520.3 for Tower and 2109.1/2133.95/2225.5 for Burst. Median thread cycles were 1,801,532.5 and 7,782,989. Process CPU median quantized to zero. No timed managed allocation was recorded. The peak Editor working set was 648,556,544 bytes. See the machine files for retention. These timings cover a single pinned Windows x64 thread.
+
+All 39 paired ratios for the three largest sizes fell below one. Several margins were small. The 1,025-row turbulence result split the four paired Editors. At 16,385 rows the motor scan paired ratio was 0.99927 but separate medians favored Burst at 91.17 versus 91.73 microseconds. At 65,537 rows replay rose from 90.90 to 98.95 and motor scanning rose from 384.55 to 389.05. Both remained faster than Burst on those inputs. Six 17-row cases and five empty cases still trailed in paired comparisons. Ping-pong at 17 rows had the largest nonempty deficit of about 3 ns per call.
+
+The measured compiler source tree was cabc5d324aba3f8e7626aaa526b74efec1489f66 on 1951285a7. The external evidence directory burst-parity-452379f75/sat-lanes-1951285a7/signed-bounds/branch-cost/local/ordinary contains build.txt, emit-commands.txt, exhaustive.txt, memory.txt, qualify-editor.txt, timed-editors.txt and analyze.txt along with the exact patch, target and Inspector assembly, IR, diagnostics, digests, distributions and output hashes. Use the pinned fixture and method above. The isolated experiment is two directories above. Each compiler arm verified 60,397,792 rows after the timed calls.
+
+## Win64 forwarding paths
+
+The Windows x64 entry split is a late ordinary-backend change for a large external definition with a single integer comparison, up to four unchanged register parameters, and a direct tail call returning its result. Keep the branch and call at the original entry and move the other body to a private function with the same signature. An ordinary shared return needs a new phi in the private function that excludes the forwarded result. Reject changed arguments, side effects in the entry, indirect calls, multiple incoming edges, unsupported ABI attributes, adjusted results and conditions also needed by the other body. The rule uses no workload identifiers. Direct and shared returns, reversed branch order, refusals, repeated execution and target exclusions are covered by backend_forwarding_entry_tests.tower.
+
+For the 13-kernel replay, x64 originally saved eight general and ten vector registers before checking the selector. The split compiled to a comparison and two jumps. The original secondary entry had identical disassembly before and after. The ARM64 object did not change. The separate two-translation-unit Tower diagnostic in small-forward recorded 1.42 to 1.75 ns saved on empty calls over five processes. Its driver uses the existing secondary entry only to isolate the cost of forwarding.
+
+Four balanced pairs of fresh Unity 6000.6.8f1 Editors, Burst 2.0.0 and Entities 6.6.0 on the Windows Core Ultra 9 285K matched all 65 output hashes. Each compiler arm verified 60,397,792 rows following 1,820 paired measurements. Individual empty calls to the five forwarded modes fell from 5.57–5.66 ns to 4.00–4.49 ns, ahead of Burst at 5.08–5.18 ns. At 17 rows animation loop went from 8.984 to 7.031 ns, with Burst at 8.008 ns and hash 6a4b51271775c7d9. Ping-pong improved from 12.402 to 10.938 ns but still trailed 9.473. Clamp worsened from 12.402 to 14.063 ns with two faster pairs and two slower pairs. The paired win count went from 52 to 58 of 65. At 65,537 rows the motor scan slowed from 386.85 to 416.35 microseconds in all four pairs, behind Burst at 396.90. The split changed the allocation of registers in the long branch sequence even though the loop still had a 32-byte aligned branch target.
+
+Reproduction uses the pinned project and commands described above under burst-parity-452379f75/sat-lanes-1951285a7/win-forward/ordinary on the Burst host. The control DLL is the prior small floating-point choices result. The compiler source before adding the focused tests was 1a339becb5db17b3394cc2eb9d3dd7b3ce8a8364 on 1951285a7. Source plus tests was d89760dca64a1e59582f469f2394f3f3d9177289. See build.txt, emit-commands.txt, focused.txt, memory.txt, qualify-editor.txt, timed-editors.txt and analyze.txt. The three native and emulated memory runs each passed 2,990 cases and three invalid inputs. Aggregate comparisons use medians of within-Editor ratios, so separate time medians can differ in ordering. The Windows timings are single-threaded. The ARM64 assembly is cross-compiled.
+
+## Combining bounded integer field tests
+
+After the forwarding split, the largest absolute regression was the scan of an unsigned threshold across masked fields. Generated code branched to a common exit up to 31 times. The new x64 rule handles at least three adjacent fields of the same i32 or i64 word when every later block contains only a logical shift, mask, unsigned comparison and branch. Every comparison must use the same bound. The exit and each phi input on failure must agree. A new load, call, store, different word, differing bound or extra predecessor ends the group. This preserves short-circuit memory access even for unaligned words.
+
+For a lane with high bit H and a masked field x below H, adding H minus the smaller of the unsigned threshold and H sets the high bit exactly when x meets or exceeds the threshold. Each sum is at most 2H−1, so the result is independent of neighboring lanes. The addend is replicated in the tested fields, including incomplete groups. The rule currently covers nibble, byte and 16-bit lanes. Eight conditional exits remained in the actual Windows scan. The optimized ARM64 object was byte-identical.
+
+The first isolated native comparison linked four object copies. At 65,537 rows the original, entry split alone and two placements of the packed check took 382.15, 429.26, 336.53 and 361.29 microseconds over five fresh processes. Every row was compared to the original. Placement still matters. A separate Tower oracle ran actual folded code through 524,288 byte and limit comparisons and 5,242,880 seeded comparisons against a scalar reference, including 64-bit words, sparse upper lanes and thresholds above the representable field. The focused backend tests include different bounds, words, offsets, phi results, effects, signed comparisons and target exclusions.
+
+
+The Burst Inspector AVX2 listing for this scan also uses 31 threshold branches in a helper, followed by a vector zero test. Eight more fresh Editors in balanced pairs used the same pinned versions and hardware as the forwarding experiment. Both builds matched all 65 output hashes and each verified 60,397,792 rows after 1,820 paired samples. The scan improved in every pair at each nonempty size. Median times across Editors in microseconds follow.
+
+| Rows | Forwarding only | With combined tests | Burst | Output hash |
+| ---: | ---: | ---: | ---: | --- |
+| 0 | 0.004688 | 0.004590 | 0.005078 | cbf29ce484222325 |
+| 17 | 0.052539 | 0.030371 | 0.056934 | cd9fce62f290c20c |
+| 1,025 | 2.802381 | 1.434127 | 2.823810 | 4ba46362bdf66a1c |
+| 16,385 | 96.600 | 75.617 | 94.867 | 1887fd3987043c0d |
+| 65,537 | 416.700 | 353.600 | 411.050 | 560d83d2d19c86cd |
+
+Across individual samples at 65,537 rows, wall time p10, median and p90 were 349.7, 354.95 and 390.4 microseconds for Tower versus 406.1, 411.6 and 419.0 for Burst. Median thread cycles were 1,301,158 and 1,511,628. Both had zero managed bytes per timed batch, process CPU medians below timer resolution and a shared Editor peak of 649,936,896 bytes. ARM64 is a cross-compile only. Native Linux x64, Nehalem emulation and ARM64 emulation also passed the separate memory checks.
+
+Tower led on 59 of 65 paired ratios, including every 65,537-row case. Burst led at 17 rows on clamp, ping-pong, calendar, countbits and turbulence, and at 1,025 rows on calendar. Calendar at 1,025 rows moved from 35.208 to 38.287 microseconds against Burst at 34.275. Two of four pairs improved. Ping-pong at 1,025 rows also slowed by about 3% and still led Burst. These changes outside the intended scan warrant repeated measurement.
+
+Local reproduction records under burst-parity-452379f75/sat-lanes-1951285a7/win-forward/lane-compare/ordinary include reproduce.txt, build.txt, emit-commands.txt, focused.txt, oracle.txt, memory.txt, qualify-editor.txt, timed-editors.txt, analyze.txt, assembly-sources.csv, per-run output hashes and the paired and distribution CSVs. The source and tests tree was 970fef5ddfde531506211263a8d0a6eb09bf5c48 on 1951285a7. The Unity project, packages and Inspector exports remain outside Tower.
+
+## Constant division in bounded midpoint searches
+
+Both optimized Windows x64 listings for the search loop included a sign adjustment for halving the sum of its two endpoints. There were additional corrections when forming signed quotients of the midpoint minus one. All four divisions are present in the source. The Burst Inspector listing was exported with AVX2. The listing is separate from the JIT timing evidence.
+
+The new ordinary optimization recognizes two same-block integer phis, each seeded with a nonnegative constant. Each back edge can retain its endpoint or select the new midpoint. Starting with the smallest and largest seeds as limits, every sum must fit even if both endpoints become the larger seed. The floor of half the sum stays between the two limits. This proof works even when the two endpoint decisions are independent. An unknown initial value, any other update, a possible signed sum overflow or an exact divide prevents the rewrite.
+
+This bound also applies to a constant offset from the midpoint if the adjusted interval stays nonnegative and representable. For a divisor of magnitude d and nonnegative dividend x, choose m as the ceiling of 2^s/d. If the maximum possible x times m fits in the unsigned width, and x times (m*d minus 2^s) stays strictly below 2^s for the entire range, the approximation adds less than 1/d to x/d. That cannot cross the next integer. Shift the product right by s and negate the result for a negative divisor. If there is no such multiplier and shift, retain the original division.
+
+For this search the compiler reused one multiply by 5,243 and shifted the product right by 19 and 21 for division by 100 and 400. Both powers of two became simple shifts. The rule contains no application names, source-level constants from the benchmark or tables of divisors. It currently handles integer widths from 3 to 32 bits. The original x64 and ARM64 unoptimized IR was unchanged for the fixture.
+
+Fifteen positive and negative fixtures verify the recurrence and the independent dividend bound. In a separate differential test, compiled optimized code for five searches was compared to a widened reference over 1,048,579 consecutive and 1,048,576 seeded keys per search. These included a negative divisor, the most negative 32-bit divisor and an offset that could cross zero. Each of native x64, Nehalem emulation and ARM64 emulation passed 2,990 memory cases and three invalid arguments. The Windows ARM64 object is cross-compiled only.
+
+For the Windows x64 code from adding the endpoints through the decision branch, the original Tower and Burst AVX2 listings both used 27 instructions. Tower now uses 14. The ARM64 listing from endpoint addition through the loop back edge changed from 24 instructions to 14. The measured compiler was built from tree 63acaf27bda64d1a354fb8ee64696e9073fb670d on 1951285a7. The tree with the corresponding tests was d8dae5fc83e1816b0b29a5f6b9b54379ec423560.
+
+Four balanced pairs of fresh Unity Editors using the preceding suite, lock and CPU validated all 65 hashes, 1,820 paired samples and 60,397,792 rows per arm. The compiler with midpoint folding won all four pairs against the control at every nonempty search size. Times below are medians across Editors in microseconds.
+
+| Rows | Control | Midpoint folding | Burst | Output hash |
+| ---: | ---: | ---: | ---: | --- |
+| 0 | 0.004688 | 0.005078 | 0.005078 | cbf29ce484222325 |
+| 17 | 0.392480 | 0.219336 | 0.391113 | bdbc571866356fb0 |
+| 1,025 | 35.780159 | 25.065873 | 35.408730 | 09c4975cdd488679 |
+| 16,385 | 808.000 | 633.800 | 816.616667 | 8ec5e4962dbb74c8 |
+| 65,537 | 3220.500 | 2550.300 | 3329.000 | ac2d74271be14fcc |
+
+At 65,537 rows individual wall samples had p10, median and p90 of 2493.7, 2560.6 and 2830.7 microseconds for Tower versus 3257.5, 3319.3 and 3445.0 for Burst. Median thread cycles were 9,248,175 versus 12,094,135. At 1,025 rows the corresponding wall figures were 19.16, 25.28 and 29.62 versus 31.85, 35.83 and 41.00 microseconds. Both sizes showed zero managed bytes per timed batch and median process CPU below timer resolution. Peak shared Editor working set was 651,395,072 bytes.
+
+The paired ratios favored Tower for 61 of the 65 cases. All four losses were at 17 rows, on clamp, ping-pong, countbits and turbulence. Clamp rose from 10.742 to 12.012 ns in the control comparison and was slower in all four blocks. Ping-pong rose from 11.035 to 11.914 ns, with two blocks faster. Some empty-call medians rose by up to 0.59 ns. Unrelated work on this shared machine can affect individual samples. A background disk inventory and NTFS compression of archived build output overlapped the start of the first control Editor. The improvement in the actual search also held in the three subsequent blocks.
+
+Reproduction records in burst-parity-452379f75/sat-lanes-1951285a7/win-forward/lane-compare/midpoint/ordinary include reproduce.txt, build.txt, emit-commands.txt, focused.txt, oracle.txt, memory.txt, qualify-editor.txt, timed-editors.txt, analyze.txt, assembly-sources.csv and assembly-arm.csv. Per-run receipts include CPU, wall, memory, row hashes, flags and source identities. No Unity source or packages are part of this repository.
+
+## Versioning packed population counts
+
+The portable Windows x64 loop had already combined independent counts into one llvm.ctpop on two 64-bit integers. Its SSE2 lowering used a series of shifts, masks and byte adds. In the Burst Inspector AVX2 tail the corresponding sequence used two byte shuffles, a byte sum and a sum of absolute differences against zero. A separate LLVM instruction-selection check on identical IR reproduced this sequence with AVX2 even when scalar POPCNT was disabled. Enabling POPCNT alone left the vector expansion intact.
+
+The existing x64 runtime dispatch now also considers a loop whose stores all write vector population counts of values loaded inside the loop. It retains the baseline loop, uses the same cached CPU and OS feature check, and clones the original memory order. Each vector must cover 128 or 256 bits with 8-, 16-, 32- or 64-bit elements. A volatile or atomic access, unsupported call, explicit loop policy, escaping result or unrelated store prevents this specialization. The AVX2 path counts the low and high nibbles with two shuffles. On the two-word example it uses the same packed sum as the Burst tail. The ARM64 object and the unoptimized IR on both targets were byte-identical to the preceding compiler.
+
+Eight additional structural fixtures include two accepted vector shapes and six exclusions. A standalone Tower reference compared every byte of a guarded array after running the actual cloned word and byte loops for six lengths, 32 source alignments and 67 destination positions, including in-place, partial overlap in both directions and disjoint writes. All 25,728 cases passed on each of native x64, emulated Nehalem and emulated x64 with POPCNT disabled. The separate memory suite passed 2,990 cases plus three invalid inputs on native x64, emulated Nehalem and emulated ARM64. These emulated runs provide correctness evidence only.
+
+The Windows x64 replay used the same pinned project, seed 851d63c78f4a219b and CPU as the midpoint comparison. Four pairs of fresh Editors in balanced order reproduced all 65 hashes. Each arm verified 60,397,792 rows after 1,820 paired samples. Median times across Editors in microseconds follow.
+
+| Rows | Control | Packed counts | Burst | Output hash |
+| ---: | ---: | ---: | ---: | --- |
+| 0 | 0.004590 | 0.004590 | 0.005078 | cbf29ce484222325 |
+| 17 | 0.012695 | 0.009961 | 0.010547 | 963f005e544505b9 |
+| 1,025 | 0.658730 | 0.422222 | 0.676190 | a986247b25eadc23 |
+| 16,385 | 10.500 | 7.000 | 20.116667 | f38c7c8bfa94c02e |
+| 65,537 | 57.550 | 58.350 | 72.050 | d9442bfaa7f9942b |
+
+The three smaller nonempty sets improved in every pair. At 65,537 the change lost to the control in three of four pairs, a 1.39% paired slowdown. It still beat Burst. Calendar at 16,385 also rose in all four pairs from 628.43 to 651.20 microseconds against Burst at 822.12. Some empty-call measurements moved by about 0.2 ns. Tower led in 62 of 65 paired ratios. The remaining gaps were at 17 rows on clamp (11.816 versus 9.473 ns), ping-pong (11.035 versus 9.473 ns) and turbulence (127.344 versus 125.391 ns).
+
+At 17 rows individual wall samples had p10, median and p90 of 9.766, 9.961 and 11.328 ns for Tower versus 10.352, 10.547 and 11.133 for Burst, with median thread cycles of 37.436 and 39.596. The distributions overlap. At 65,537 rows the corresponding wall figures were 57.9, 58.55 and 70.9 versus 71.2, 72.1 and 72.8 microseconds. Median cycles were 217,474 versus 267,603. Both sizes had zero managed bytes per timed batch and median process CPU below timer resolution. Retained shared Editor working sets ranged from 645,775,360 to 649,932,800 bytes. These measurements used one logical CPU.
+
+The measured compiler and tests tree was 0e4e90ccdf9f5429206b21295f06aa0d539c7163 on 1951285a7. Local evidence under burst-parity-452379f75/sat-lanes-1951285a7/win-forward/lane-compare/midpoint/countbits/ordinary includes reproduce.txt, build.txt, emit-commands.txt, focused.txt, oracle.txt, memory.txt, qualify-editor.txt, timed-editors.txt, analyze.txt, assembly-sources.csv, paired.csv, distributions.csv and all per-run hashes. The adjacent diagnostic.txt is for assembly comparison only.
+
+## Clamping adjacent signed words to a half-width range
+
+For the largest remaining relative gap, x64 loaded and clamped each 64-bit input with separate comparisons and conditional moves. The Burst Inspector AVX2 export uses packed comparisons. The portable x64 optimization recognizes neighboring signed 64-bit values clamped between zero and either the largest unsigned 32-bit integer or its successor. These two caps cover narrowing saturation and an inclusive fixed-point unit range. No source names enter the decision.
+
+Each high half decides the result. Negative gives zero, positive gives the common cap, and zero leaves the original word intact. Two neighboring values share a shuffle of the high halves, a pair of 32-bit comparisons, masks and an OR. Freezing the inputs together prevents an undefined high bit from varying between tests and payload. The pass leaves the original memory operations in the IR. Both loads must precede the first store. The same-block checks exclude volatile and atomic memory, mixed limits and any intervening effect. In particular, when the first write might change the second load, no paired calculation is introduced.
+
+The structural fixtures exercise both accepted bounds, refusal of other caps and predicates, nonadjacent output, swapped input, nonzero floor, intervening effects, late load, volatile access, idempotence and ARM64 exclusion. The actual transformed LLVM code was linked to a separate Tower oracle. Each bound passed 76,032 edge and overlap cases and 1,048,576 seeded disjoint input pairs on native x64 and Nehalem emulation. The general 13-kernel memory suite also passed on those two configurations and ARM64 emulation. Neither the unoptimized IR nor the ARM64 object changed. ARM64 observations are not native timings.
+
+An exploratory screen used two placements of each object with 16 rotated samples per placement and size in each of five processes. It used a prototype without the final freeze, while other builds were running. It produced a single vector load. The ordinary compiler instead emitted two loads and an unpack, so only the subsequent Editor comparison is used for the performance claim.
+
+The release compiler on tree b7f07e3dcd1f05b79822732d4c183730ea35c9a2 produced the Windows x64 DLL. Source and tests tree 46f6393a161791029d0a622cfaccd9157c13c34d on 1951285a7. Four balanced pairs of pinned Unity Editors reproduced all 65 hashes and verified 60,397,792 rows after 1,820 paired samples in each arm. Median times across Editors in microseconds follow.
+
+| Rows | Control | Paired clamp | Burst | Output hash |
+| ---: | ---: | ---: | ---: | --- |
+| 0 | 0.004102 | 0.004492 | 0.005176 | cbf29ce484222325 |
+| 17 | 0.010938 | 0.008887 | 0.009180 | e5c6861db4695819 |
+| 1,025 | 0.490476 | 0.418254 | 0.628571 | dc3ed795c527fbef |
+| 16,385 | 7.633333 | 7.166667 | 15.266667 | 17e8264c8daf4018 |
+| 65,537 | 55.350 | 59.300 | 62.400 | bcec582f14fc2f23 |
+
+At 17 rows Tower led Burst in all four Editors. Across samples p10, median and p90 were 8.789, 8.984 and 9.766 ns for Tower and 9.180, 9.180 and 9.375 ns for Burst. Median thread cycles were 33.836 and 35.275. At 65,537 the wall figures were 58.50, 59.30 and 63.50 microseconds versus 61.40, 62.85 and 65.30. Median thread cycles were 220,423 and 232,771. Median process CPU was below timer resolution and maximum managed allocation in a timed batch was zero. Retained Editor working sets ranged from 639,995,904 to 669,569,024 bytes.
+
+All three smaller nonempty sizes improved against the control in each pair. The 65,537-row case slowed by 7.25% on paired ratios, with all four blocks slower than the control and faster than Burst. The larger scan of masked fields also slowed in all four blocks (331.95 to 344.85 microseconds versus 411.45 for Burst). Calendar conversion at 1,025 rows moved from 25.65 to 27.67 microseconds with two blocks faster. The final matrix favored Tower in 63 of 65 cases. The two gaps were animation ping-pong (11.035 versus 9.375 ns) and turbulence (126.660 versus 125.488 ns), both at 17 rows.
+
+Local commands, digests, CPU and memory data are in burst-parity-452379f75/sat-lanes-1951285a7/win-forward/lane-compare/midpoint/countbits/paired-clamp/ordinary. See reproduce.txt, build.txt, emit-commands.txt, focused.txt, oracle.txt, memory.txt, qualify-editor.txt, timed-editors.txt, analyze.txt, assembly-sources.csv, the matrix and distributions, and each run's machine, samples and output hashes.
+
+## Vectorizing distance to a power-of-two multiple
+
+The largest relative gap in the previous run came from folding two adjacent unsigned residues around the halfway point. The original code masked each word, compared it with half the period and chose between the residue and its complement. Burst's Inspector AVX2 export uses packed masks, comparisons, subtractions and blends. The first Tower store preceded the second load. Moving that load up unconditionally would change the result when the buffers overlap.
+
+For period 2^k, the signed low k bits of the input are the displacement from the nearest multiple. Moving their sign to the top of the word, taking the absolute value and shifting back logically gives the distance. At exactly half a period the shifted value is the most negative signed integer. LLVM's abs intrinsic receives false for the poison flag so that the value keeps its bits. Both strict and inclusive unsigned comparisons at the midpoint are valid.
+
+The x64 compiler tries this only on a copy of a small eligible integer loop with multiple matching stores. LLVM checks memory dependencies and can emit a scalar fallback before combining neighboring operations within one iteration. The compiler discards a candidate without a vector store. The resulting baseline x64 path uses movdqu, psllq, pshufd, psrad, pxor, psubq, psrlq and movdqu. It requires no AVX2 query. In the overlapping case the scalar path retains load, store, load, store order. Unoptimized IR for both targets and the cross-compiled ARM64 object were byte-identical to the control.
+
+The focused tests cover strict and inclusive comparisons, an unrelated period and stride, the highest representable power of two, narrow inputs, inconsistent masks and bounds, reversed and signed comparisons, a different residue, volatile and atomic memory, observers, escaping values, explicit loop policy, a lone store and target exclusion. An independent Tower reference executed the reads and writes in sequence. The transformed functions matched all 1,024 bytes of each of 86,880 buffers per platform on native x64 and Nehalem emulation. This includes unaligned inputs, disjoint buffers and overlapping writes that can affect the next read. The existing 2,990 cases and three invalid inputs passed on both configurations and emulated ARM64.
+
+An exploratory four-way comparison in five Windows processes put the control at 9.186 ns for 17 rows, the scalar identity alone at 9.082 ns, loop versioning and packing alone at 10.275 ns and their combination at 7.217 ns. These are isolated prototype timings. The comparison below uses the ordinary compiler pipeline and the real Editor.
+
+On the Intel Core Ultra 9 285K, four fresh Editors per compiler used Unity 6000.6.8f1, Burst 2.0.0, Entities 6.6.0, affinity mask 1 and seed 851d63c78f4a219b. Each Editor warmed up before seven timed pairs per cell, alternating order, in balanced compiler blocks. No workers ran in parallel within a call. All 65 hashes matched the saved reference for both compilers. Each compiler arm checked 60,397,792 output rows after timed calls.
+
+| Rows | Tower control | Tower candidate | Burst with candidate | Output hash |
+|---:|---:|---:|---:|---|
+| 0 | 3.711 ns | 3.711 ns | 5.078 ns | cbf29ce484222325 |
+| 17 | 10.840 ns | 8.398 ns | 9.180 ns | d649bc9e719397b5 |
+| 1,025 | 581.746 ns | 382.540 ns | 659.524 ns | dd1f8be1c3f00713 |
+| 16,385 | 9.500 us | 6.517 us | 18.367 us | cc2aff3bf6e5a7b7 |
+| 65,537 | 63.100 us | 57.850 us | 63.800 us | ee82dc39bb4958bf |
+
+Each nonempty size improved in all four blocks. The table gives the centers across Editors. Pooled 10th, 50th and 90th percentiles at 65,537 rows were 54.4, 57.9 and 68.5 microseconds for Tower versus 63.0, 64.0 and 68.9 for Burst. Median thread cycles were 215,078 versus 237,747. Median process CPU was below timer resolution. Maximum managed allocation in a timed batch was zero for this kernel, peak Editor working set was 660,492,288 bytes and retained working sets ranged from 637,558,784 to 656,773,120 bytes.
+
+The full matrix still favored Tower in 63 of 65 cells. Turbulence at 17 rows was 127.344 versus 125.684 ns, behind in all four Editors. World aim decode at 65,537 rows was 55.95 versus 55.35 microseconds, with paired Tower/Burst ratios from 0.995 to 1.016. This new gap coincided with slightly lower Tower time than the control in three of four blocks. The largest nonempty increase in paired ratios relative to the previous compiler was 3.67% on mode 9 at 1,025 rows, with two blocks faster.
+
+Local evidence under burst-parity-452379f75/sat-lanes-1951285a7/win-forward/lane-compare/midpoint/countbits/paired-clamp/folded-distance/ordinary includes compiler.tree, source.tree, source.patch, reproduce.txt, build.txt, emit-commands.txt, focused.txt, oracle.txt, memory.txt, qualify-editor.txt, timed-editors.txt, analyze.txt, assembly-sources.csv, artifacts.sha256, measurements.sha256 and the run folders with machine, sample and output files. The parent folder contains the exploratory comparison and its assembly. Only Windows x64 provided hardware timings.
+
+## Masking a conditional vector adjustment
+
+The previous paired runs showed a small reproducible 17-row gap for the turbulence calculation. In the AVX2 Inspector export each scalar rounding correction converts an integer back to double, compares, masks one and subtracts. Tower already converted two lanes at once. It computed the adjusted vector and blended it with the unadjusted vector using a copy, two masks and an OR.
+
+The x64 native float optimization recognizes a vector select between a converted integer and a single-use addition or subtraction from that same base. It selects between the adjustment and positive zero first. This is safe because a signed or unsigned integer of up to 64 bits converted to float or double is finite and cannot produce negative zero. Adding positive zero to a general floating-point input can change the sign of zero. The pass therefore requires the conversion. A reversed subtraction, scalar predicate, unknown base, other result, very wide integer or separately observed adjustment is left alone. The original operand order for subtraction is preserved. Both condition polarities and commuted addition are covered. This rule runs only under ordinary native x64 lowering.
+
+In the new x64 assembly each pair of lanes uses cmpltpd, andpd and addpd. The addition uses a masked negative unit in this case. No rounding mode changes or reassociation are needed. The two unoptimized IR files and the ARM64 object matched the control byte for byte.
+
+Ten structural examples exercise x64, ARM64 exclusion and a second pass. The four accepted examples were also compiled before and after the transformation. All result bits matched for each example on 2,304 boundary combinations and 1,048,576 seeded input sets, both natively on x64 and in Nehalem emulation. These include all lane masks, signed zeros, the largest finite double, infinities, NaNs, subnormals and integers near precision limits. The 13-kernel memory suite passed 2,990 cases and three invalid inputs on both configurations and emulated ARM64. No ARM64 timing is inferred.
+
+An exploratory Windows test during a concurrent build compared two placements per compiler in five processes with rotated order. Control medians for 17 rows were 125.885 and 126.825 ns. The updated compiler gave 121.404 and 121.521 ns. All rows were compared with the control. The Unity measurements used a separate quiet window.
+
+Four fresh Editors per compiler used the same Windows machine, logical processor 0, Unity 6000.6.8f1, Burst 2.0.0, Entities 6.6.0, package lock and seed 851d63c78f4a219b. The warmup, seven timed pairs and order reversal were unchanged. All 65 hashes matched in all eight Editors. There were 1,820 paired samples and 60,397,792 rows checked after timing per compiler. The 13 kernels are single-threaded. Only the x64 Windows runs measure hardware time.
+
+| Turbulence rows | Control | Tower | Burst with candidate | Output hash |
+|---:|---:|---:|---:|---|
+| 0 | 4.785 ns | 4.590 ns | 5.078 ns | cbf29ce484222325 |
+| 17 | 127.441 ns | 122.070 ns | 125.391 ns | 42bbd127598c9e61 |
+| 1,025 | 7.677 us | 7.329 us | 7.651 us | 77ebb7074c37c069 |
+| 16,385 | 123.317 us | 119.133 us | 528.717 us | 8df9a2f1bbe9edbf |
+| 65,537 | 496.000 us | 477.350 us | 2,130.750 us | 1b7c3005ab7bd514 |
+
+At all four nonempty sizes the candidate improved against the control in all four blocks. The table gives centers across Editors. Pooled 10th, 50th and 90th percentiles for 17 rows were 121.680, 122.070 and 125.195 ns for Tower and 125.195, 125.391 and 128.516 ns for Burst. At 65,537 rows they were 467.8, 478.3 and 501.1 microseconds for Tower and 2,112.1, 2,135.5 and 2,169.5 for Burst. Median thread cycles at that size were 1,742,556 and 7,787,966. Process CPU medians were below timer resolution. Maximum managed allocation per timed batch was zero for this kernel. Peak Editor working set was 647,553,024 bytes and retained working sets ranged from 644,739,072 to 647,151,616 bytes.
+
+The candidate beat Burst in all 65 aggregate comparisons and 259 of 260 Editor-level comparisons. Each comparison uses the paired ratios, which can differ from the ratio of independently computed centers. World aim decode at 65,537 rows was the closest, with an aggregate paired ratio of 0.9841 and one Editor at 1.0018. It crossed the other way in the previous series. Against the previous Tower compiler, ticks to calendar at 1,025 rows slowed from 26.156 to 29.338 microseconds, with a paired ratio increase of 17.85% and one block faster. Burst took 33.343 microseconds. At 17 rows bitfield extract/set slowed in all four blocks from 15.918 to 16.699 ns against Burst at 46.094 ns. Zero-row modes 3 and 4 also slowed in all four blocks. No cause is inferred for changes outside the transformed arithmetic.
+
+Local commands and outputs are in burst-parity-452379f75/sat-lanes-1951285a7/win-forward/lane-compare/midpoint/countbits/paired-clamp/folded-distance/offset/ordinary. See compiler.tree, source.tree, source.patch, reproduce.txt, build.txt, emit-commands.txt, focused.txt, oracle.txt, memory.txt, qualify-editor.txt, timed-editors.txt, analyze.txt, assembly-sources.csv, artifacts.sha256, oracle.sha256, measurements.sha256 and the per-Editor logs, sample and hash files. The screening harness and both compiler placements are under ../screen.
+
+## 2026-12-13 — ECS payload runs across reordered tables
+
+The original integer ECS iteration reads the descriptor address, the
+payload address and the value on every pass. A pinned view gives us stable
+addresses until the batch joins. Only addresses may be reused. Worker
+writes to positions and reads from ID and velocity still happen on every
+pass. The benchmark calls the library through entity_table_query_range.
+The public consecutive span keeps its original contract. The internal
+prefix finder bounds a signed displacement to one live page for each
+column and validates every descriptor, including interior swaps. Store
+the first run inline, grow a budgeted buffer for several runs and fall
+back to row addresses when run metadata would exceed the row table.
+Do not infer independence or lifetime from a payload pointer.
+
+Tests in entity_tables.tower compare individual addresses with the table
+oracle. They include a transposition between regular endpoints, reverse
+writes, an odd-sized slice, standalone payloads, duplicate query rejection,
+the empty case, publication, teardown, capacity denial on first allocation
+and denial during growth. A first test overconstrained a swap to use an
+address table. A short reverse run is valid there. The revised oracle
+checks all addresses and requires a split. Alternating jumps force the
+row-table branch. The optimized storage matrix and an AddressSanitizer
+replay each returned 0/0/0. The earlier forward-only control returned
+0/9/0 on the signed test. No earlier failure mode was dropped.
+
+On Windows x64, Core Ultra 9 285K, Unity Editor 6000.6.8f1, Burst 2.0.0
+with forced checks and Entities 6.6.0, repeated measurements covered 44
+sizes from 0 through 65,537. All inputs were original and the Unity project
+remained outside Tower. See the benchmark README for origin and licenses.
+Each sample checked every ID and the independent checksum. The comparison
+requires the median of eleven paired wall ratios below one in both fresh
+Editors for that configuration. Changing only Tower's insertion order
+exercises its layout costs. Unity retained its original layout.
+The release compiler was held fixed in each study. Only x64 was timed.
+ARM64 object code was cross-compiled. Burst JIT cache symbols and bytes
+matched the earlier checked loop. No per-sample instruction attribution.
+
+A first address plan beat Burst at 220/220 dense settings against 218/220
+for the grouped collector. It lost 37 of 4,840 individual pairs and had
+27 settings slower twice than the collector. A signed plan against a
+forward-only control moved four-worker reverse traversal from 105 to
+129 wins in 132 settings. At 65,537 on 3C, checksum 34423429379, the
+control took 2.6576/2.9762 ms for 32 updates, signed traversal took
+1.3216/1.3672 and Burst took 1.6517/1.6676. The x64 and ARM64 row
+loops increment the three addresses. A descending stream uses a signed
+byte displacement in the same loop.
+
+With every third slot writable, adjacent physical positions belong to
+different logical jobs. A diagnostic counted 1,028 of 1,034 touched
+64-byte lines shared across jobs at 4,097 rows. Assigning each run by
+its first component rank reduced that to 41. Both counts model writer
+sets and do not measure hardware traffic. On C03 this took the two Tower medians from
+0.3699/0.3913 to 0.1334/0.1490 ms against Burst 0.1853/0.1750 ms,
+checksum 141142801. Score changes were 111 to 123 on three-slot data,
+120 to 127 on two-slot data and 132 to 131 on dense data. Keep routing
+opt-in because outliers, imbalance and regressions remain. All lanes
+prepare their own plans before the first barrier. Subsequent independent
+updates read immutable plans and apply each run exactly once. The first
+round trace does not measure routing on later rounds.
+
+A second trial assigns the page midpoint's component rank when every
+occupied slot is live. The explicit free-slot test leaves a hole at the
+midpoint and checks routing from a different live descriptor. This variant
+beat Burst in 128/132 settings in each of the two layout studies. The
+first-rank controls recorded 125 and 127 respectively. On two-slot data
+it was slower than the first-rank control twice at 38 settings and faster
+twice at 29. A disk scan overlapped the first two-slot run. All twelve
+processes were relaunched with identical inputs and that earlier set was
+excluded. This is an optional policy for repeated independent writes.
+
+In the integrated fixture use G for the logical partitions and W for
+page ownership. The two modes share one x64 program, SHA-256
+f440baae497bf2a387c825c7c26fecd98dca73e080780f40c991be8d3cc7f2bf.
+The measured executable was emitted using the previous packaged compiler
+and the new library sources. The package replay checks both targets'
+LLVM IR and object files and the linked x64 executable. The original
+five-size and optional 44-size driver passed 62 standalone invocations.
+The extended oracle reproduced all 44 checksums. See the entity_iteration
+README and writes CSVs for invocations, medians, counterexamples and
+limitations. All 11,616 pairs from 24 fresh Editors matched. W led on
+both paired medians for 125/132 every-third and 127/132 every-second
+settings. These tests leave kernel-wide parity open.
+
+On the Burst machine the receipts are under burst-parity-452379f75.
+For the pilot runs see payload-plans-ba2ba40f1/{results,layouts,workers}.md.
+For the integrated runs see ecs-payloads-ba2ba40f1/checks/compile.txt,
+standalone.sha256, layout-{3,2}/{analyze.txt,measurements.sha256} and
+the stage, package and gate logs. Keep the Unity project, full Editor
+logs, third-party code and JIT cache outside the repository.
+
+The first package trial on e594a0e71 produced identical compiler
+successors. After 96.798 s it stopped at the extra member check.
+The development package draws library files from builtin_modules.txt,
+and the first trial omitted the new module there. Added the inventory
+entry so both a relocated compiler and the source checkout can resolve
+the module. No release check changed. The failed trial and partial times
+are in ecs-payloads-e594a0e71 and the fresh qualification receipts are
+in ecs-installed-e594a0e71 alongside the measurement directory.
+
+## 2026-12-13 — Windows work rounds and ordinary PE linking
+
+The Windows barrier uses a generation bit and a flag for parked readers.
+The last arrival publishes the group’s writes and wakes any waiters.
+An acquire load after each wait tolerates spurious returns. Split 2,000
+polls across the possible waiting peers. Keep a fixed group unless idle
+time exceeds the sum of callback times. Test ties, zero durations and
+overflow boundaries separately from time measurements.
+
+Ordinary x64 and AArch64 programs can opt into aligned u32 atomics with
+explicit external declarations. Tests check acquire, release and
+acquire-release operations and the target's wait hint in verified LLVM
+IR, then emit an object for each target. Host timing is Windows x64 only.
+
+The Microsoft SDK uses NUL padding in some odd-sized COFF library members.
+Accept that byte in COFF mode and keep the required pad and ordinary ar
+rules. The reader regression failed on the previous implementation. The
+entity iteration launcher now uses the packaged compiler's PE linker with
+the three SDK import libraries. Its separate object emission supplies
+symbols for disassembly.
+
+The local receipts under burst-parity-452379f75/native-workers-1e14b55a5
+include the reader regression, SDK import inspection, backend checks and
+qualification logs. The earlier shared polling experiment has its own
+receipts under atomic-words-ff7b04647/idle-cost/shared-spins. Its timing
+uses an external linker and remains separate from the integrated run.
+
+## 2026-12-13 — Native word compare-exchange and worker signals
+
+The ordinary Win64 worker batch in tree 690c9c12d calls
+WaitForSingleObject and ReleaseSemaphore to claim each ready job.
+At 15 contiguous rows, four workers took 0.47425 ms for 32 direct
+updates against 0.05800 ms in paired Burst launches. An experimental
+condition variable with a count under an exclusive lock reduced that
+to 0.07020 ms. Direct assignment of one job per participating lane
+gave no consistent benefit with the Linux semaphore host. Keep the
+shared queue and the existing worker admission, drain and lifetime rules.
+
+Added a strong compare-exchange to the ordinary native word operations.
+A match replaces an aligned u32 with acquire-release ordering. A mismatch
+acquires the observed word. Both cases return that word, including on
+an indirect call. The earlier compiler could not link the new symbol.
+The successor passed the x64 and ARM64 backend checks and the optimized
+and unoptimized Linux executable checks for both outcomes, null and
+misaligned pointers, wrong types, arity and a same-named local function.
+The first declaration used a reserved parameter name. The first concurrent
+test drivers contended for the Git index. The serialized retry passed.
+
+A Windows host experiment uses the low 31 bits for outstanding permits
+and the high bit to mark possible sleepers. The gate protects waiter
+registration and the condition wait. A post observes registration or
+the registering reader sees the posted permit when it rechecks the word.
+The exclusive lock drops out of the polling path. All workers join before
+the pool releases signal storage. A separate four-worker ring checks
+the payload seen by every receiver and the final unconsumed permit.
+
+Receipts are under burst-parity-452379f75 on the Burst machine. See
+native-workers-1e14b55a5/results.md, address-cost-690c9c12d/results.md,
+one-job-per-lane-690c9c12d/results.md and compare-exchange-690c9c12d
+for the source tree, bootstrap2.txt, backend.txt, words2.txt, windows.txt,
+inspection, native tests and paired Editor results. ARM64 is cross-compiled.
+
+The paired worker experiment finished 64 fresh Editors and matched all
+30,976 sample pairs across 44 lengths, two placements and four workers.
+The direct path led Burst in 301 of 352 launch medians, up from 16.
+Prepared ranges led in 320 of 352 and grouped ranges in all 352. The
+grouped path still lost individual samples and slowed at two settings.
+Keep the direct iteration losses visible. The revised entity_iteration
+README includes those cases, executable hashes and the six CSV tables.
+
+The ordinary Windows gate and pool tests passed for both transports.
+The new four-worker ring checked 512 payload handoffs per invocation.
+The first runner incorrectly required the pool's zero to follow its
+buffered order message. The repeat required both lines independently.
+The sleep diagnostic initially used a hex literal ending in e, which
+the front end rejected. The decimal spelling passed 24 spurious wake
+cycles and rejected a post past the maximum count.
+
+For the atomic operation a separate Linux pthread test used four
+writers, 65,536 reservations per ledger and eight ledgers per build.
+Native, ASan and TSan passed. The first ASan link compiled an already
+instrumented IR module with instrumentation enabled again. The crash
+at a shadow-of-shadow address is in ledger/attempt-2. The corrected
+command in sanitize.txt compiles each instrumented module once and
+supplies sanitizer flags when linking machine objects. This exercises
+the atomic word on Linux. Windows signal code has native runtime
+checks without thread sanitizer coverage.
+
+## 2026-12-13 Burst, derive payload addresses from stable component handles
+
+The Windows worker control at tree 53afb15fb used three descriptor-to-data
+loads per row. Two guarded iterations, a 512-byte prefetch and a 1,024-byte
+prefetch all lost every large direct launch against Burst. Separate-linkage
+tests covered pointer rebinding, early exit, overlap and negative shapes.
+Those passes stayed experimental. Splitting infrequently read fields improved
+65,536-row time from 5.8358 to 2.9788 ms but left one load per component.
+With the same public accessor in all four arms, the one-word prefix reached
+1.73685 ms against 2.17090 ms for Burst with checksum 34453445325.
+
+The integrated storage keeps the prefix inside the existing per-slot stride.
+Owners, kinds, indices and page pointers occupy the details array or the
+first field of a standalone receipt. Prepared traversal checks each interior
+address after bounding by the first slot's page. The public handle and data
+accessors round-trip a live slot. Internal direct field users must migrate.
+The [four layouts and commands](../scaffolding/benchmarks/intgine/entity_iteration/measurements/handles.md)
+record real Editor results, including the direct losses around 16,384
+fragmented rows, the grouped regressions and the two remaining nullable
+conditional moves. Test those operations independently before attributing
+the gap. The external evidence folder compact-components-53afb15fb records
+the commands, clocks, memory, assembly, LLVM IR and original logs.
+
+The integration build also exposed duplicate backend exports through
+execution_functions in the focused frontend. Removing one foreign import
+alone only changed the duplicate. The index now borrows the graphics roots
+and diagnostic cursor and reports an invalid temporal signature to lowering.
+The lifecycle observer had counted unrelated staged expressions. It now
+identifies the capture by operand and still requires exactly one target and
+the same Busy result, offsets, retry behavior and teardown. Ninja with the
+LLVM 19 release configuration and CTest selected 13 entity and eight
+frontend tests. All passed in 90.85 seconds. The backend suite, 32/64-bit
+lifecycle 40 and 41, Intgine project and prefab check, Linux ASan storage
+matrix and 64 Windows checks passed. The component layout fixture also
+checks neighboring empty payloads during reuse.
+
+With the same Linux compiler and inputs, run tower-frontend-storage-profile
+with arguments scaffolding 128 WORKERS plain, one warmup and six alternating
+fresh processes per build. Every run returned canonical hash
+6867945165563417871, 98,669 bytes and zero live grants. GNU time reported
+the following wall and CPU medians, maximum RSS and peak charged bytes.
+
+| Workers | Storage | Wall s | CPU s | Max KiB | Ledger bytes |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Previous | 0.34 | 0.33 | 87,208 | 30,973,620 |
+| 1 | Compact | 0.33 | 0.33 | 86,760 | 30,518,053 |
+| 4 | Previous | 0.51 | 0.58 | 101,320 | 40,716,426 |
+| 4 | Compact | 0.51 | 0.57 | 101,308 | 40,463,332 |
+
+Wall times ranged from 0.33 to 0.34 s with one worker. With four, the
+control ranged from 0.50 to 0.52 s and compact storage from 0.50 to 0.94 s.
+The medians do not establish a frontend speedup.
+
+## 2026-12-13 Burst, separate writes before the first dispatch
+
+The Windows work pool's finite batch ticket removed a second trip through
+the claim signal. Direct traversal still lost twelve launch medians at
+16,383 through 16,385 fragmented rows. With three interleaved runs the
+original equal row ranges shared at least 4,110 out of 4,134 destination
+regions at 16,384 rows. A generic plan for independent updates assigns
+each writable page to a single group. The same four-worker executable
+went from 0.59935 to 0.37480 ms at that size against 0.53585 ms for Burst.
+The [method and complete comparisons](../scaffolding/benchmarks/intgine/entity_iteration/measurements/slices.md)
+include fallback costs and the three launch losses in 704 observations.
+All 19,360 pairs matched. This path requires explicit independent writes.
+
+The page property fixture exercises a budgeted store where at most 64
+slots fit per page. The 280-byte stride class now fits 52 slots in
+16 KiB with 32 bytes of metadata per slot. It previously fit 51 with
+40 bytes. Before teardown, each of the three seeds retains three pages
+of 64 and two pages of the larger class. This saves 3 × 64 × 8 plus
+2 × (51 × 320 − 52 × 312) = 1,728 bytes. The separate flat model and
+all other charges are unchanged. The x64 oracle keeps all 30 fields,
+including operations, finalizer counts, live grants and charged peak.
+
+## 2026-12-13 Burst, finish finite batches after all jobs have owners
+
+The coordinator can consume a worker's pending start token after the
+claim loop has exhausted a batch. The dispatch fixture holds one real
+start token and leaves one pending. It checks job identity, completion,
+repeated withdrawal and slot reuse. The [worker comparison](../scaffolding/benchmarks/intgine/entity_iteration/measurements/worker-starts.md)
+retains regressions on the two fixed processor masks and all 44 lengths.
+
+The parser now depends on the exact host symbol work_signal_ticket.
+The comparison tests check accepted target spellings, missing suffixes,
+extra suffixes and other compilation units. No wildcard was added.
+The exported dense table range API previously instantiated the shared
+prefix scanner as a template even when a client used no signed strides.
+The capture-round fixture at the cumulative 65,536-node limit exposed
+the cost. A concrete scanner now accepts either dense output or signed
+stream output. The public span stride stays pointer-sized, including on
+Wasm32, and the stream stride remains signed 64-bit. The compiler limit
+and gameplay source remain unchanged.
+
+## 2026-12-13 Burst, create same-signature entities together
+
+An individually constructed entity visited partial tables before reaching
+its final signature. Reserve indices and the destination table for the whole
+request. Fill private handles, using a page cursor only for the same type
+and an unused tail, and publish after the last fallible operation. Reenter
+normal page selection on a hole, a full page or a different layout.
+The shared entity-store tests cover publication, rejection, pinned views
+and lifetime accounting. Separate allocation failure tests covered
+145 failure points, each followed by a retry.
+
+The [creation comparison](../scaffolding/benchmarks/intgine/entity_iteration/measurements/batch.md)
+uses both paths in one executable. Across 352 observations, total setup and
+query time fell 37.33% and summed update medians increased 1.45%. All 7,744
+pairs agreed with the reference. The batch path lost nine individual
+update pairs and beat Burst at every paired median. This finding applies
+to creating a common signature, with initialization before the first read.
+Keep measuring mixed signatures and the shared-cache tails separately.
+
+## 2026-12-13 Burst, direct loads through a selected pointer
+
+The native backend can discard a null arm when an unconditional ordinary
+integer load from the exact selected address proves the arm invalid. A
+guarded load or an offset from the selected pointer provides no such proof.
+Keep valid-null functions, alternate address spaces, linear memory and
+volatile or atomic witnesses out of this transform. The backend fixture
+checks both arm orders, refusal cases and idempotence.
+[The paired run](../scaffolding/benchmarks/intgine/entity_iteration/measurements/loaded.md)
+kept initialization and workload identical. The x64 loop fell from 77 to
+56 bytes. The total of update medians improved 1.77% across two cycles
+with a small regression in the second cycle. All 352 update medians were
+faster than the corresponding Burst measurements. Eleven individual samples
+lost. Keep the shared-cache boundary and small cases as regression controls.
+
+## 2026-12-14 Burst, worker count and pointer load cost
+
+[Two more locked Editor runs](../scaffolding/benchmarks/intgine/entity_iteration/measurements/loaded-workers.md)
+used 16 fresh Editors and the same two executables on mask 3C. With one
+worker, the shorter loop reduced summed update medians by 5.07%. Reversing
+the compiler launch order with four workers increased them by 4.80%.
+Together the two four-worker 3C trials regressed 1.65%. Keep both 4,096
+and 65,535 as controls. The shorter loop still won all 352 new medians
+against Burst. Twelve individual pairs lost, all with four workers.
+
+## 2026-12-14 Burst, independent pointer loads in loops
+
+[Seven paired experiments](../scaffolding/benchmarks/intgine/entity_iteration/measurements/indirect-reads.md)
+matched 27,104 timed checksums across 56 fresh Editors. Running the same
+callback on a single worker reproduced a 5.73% slowdown after simplifying
+nullable choices. Issuing independent pointer loads earlier on x64 reduced
+that callback cost by 2.40% and reduced four-worker time by 4.19% on 3C
+and 1.73% on F. The scheduled compiler won 880 of 880 paired medians
+against Burst across five experiments. The two-worker total still exceeded
+the original compiler by 1.27%. At 65,536 rows all four matched comparisons
+in that experiment lost to the original. Keep this case and both smaller
+four-worker regressions in the suite.
+
+## Relative component records in direct queries
+
+[Five paired runs](../scaffolding/benchmarks/intgine/entity_iteration/measurements/relative.md)
+kept the same release compiler and replaced the absolute metadata pointer
+in a component handle with a four-byte distance inside its allocation.
+Direct reads still need one constant offset. All 19,360 paired checksums
+matched. Summed update medians fell by 7.67% to 25.78% across serial,
+two-worker and four-worker configurations, including interleaved positions.
+Tower won 880 of 880 launch medians and lost one sample to Burst at 64 rows.
+Keep the regressions against the previous layout at 7, 513 and 1,025 rows.
+
+[Coordinator descriptor and index pages](../scaffolding/benchmarks/intgine/entity_iteration/measurements/dense.md)
+now grow with live count in unbudgeted stores. Forty fresh Unity Editors
+matched all 19,360 pairs. Bulk setup plus query fell 8.24% and 8.77%
+against fixed pages. Bulk warm updates cost 5.39% and 3.62% more in
+the same groups. All 880 trial update medians beat Burst with one loss
+among individual samples. The x64 and cross-compiled ARM64 update loops
+kept identical bytes. Individual creation still needs work on startup.
+
+## Repeated additions to the same component signature
+
+The [paired Windows runs](../scaffolding/benchmarks/intgine/entity_iteration/measurements/addition.md)
+tested a single remembered table transition. The coordinator reuses the
+known inserted column and transfers the remaining cells before removing
+the source row. Pruning either table invalidates both borrowed pointers.
+The store now costs 32 more bytes on x64. The regression case covers
+both retirement orders, private rollback, duplicates, reservations and
+the swap of another row into the old slot. Five injected faults failed.
+Native, ASan and both interpreter modes at 32 and 64 bits passed.
+
+Across 32 fresh Unity Editors all 15,488 paired sums matched. Setup
+plus query dropped 9.01% to 10.51% for individual adds. Batch setup
+rose 1.91% and warm interleaved updates rose 1.30%. All 704 candidate
+update medians beat Burst, with three individual losses. Including
+setup and one update left 67 losses against Unity bulk creation in the
+528 individual-add comparisons. The largest deficit remains at 65,537
+interleaved rows. Keep that order and the bulk control in follow-ups.
+
+### 2026-12-14 — Capacity during component migration
+
+[Repeated moves](../scaffolding/benchmarks/intgine/entity_iteration/measurements/migration.md)
+between two published signatures now use their combined size when the
+destination must grow, subject to a fourfold bound and ordinary retry.
+Budgeted stores retain ordinary growth. Tests retain the ten-row case and
+add both sides of the boundary with 16 and 17 rows. Simulated rejection
+of every speculative request succeeded via the ordinary allocation.
+Four independent mutations failed as expected.
+
+All 15,488 checksums matched in 32 new Unity Editors. The trial won all
+704 update medians, losing five individual samples. Setup plus query
+fell 4.58% to 6.92% on the three individual-add layouts. Warm sequential
+updates rose 5.16% in this cohort. Including setup and one update, 66
+of 528 individual-add cases still lost to Unity bulk creation. The
+largest deficit was 4.4234 ms on 65,537 sequential rows. Next isolate
+the initial entity and ID insertion loop and repeat sequential updates.
+
+### 2026-12-14 — Common arguments across direct calls
+
+[Win64 specialization](../scaffolding/benchmarks/intgine/entity_iteration/measurements/arguments.md)
+reduced setup by 3.96% to 9.33% across four creation orders with no
+kernel or data layout changes. The trial won all 704 median updates
+and 7,740 of 7,744 samples. All 15,488 checksums matched. Object text
+grew by 1,684 bytes. Setup plus one batch still lost 48 of 528 cases
+when adding components individually against Unity bulk creation.
+The largest deficit was 3.507 ms at 65,537 interleaved rows.
+Next separate the remaining registration and allocation work from
+the cost of moving between signatures. Check code size and warm
+updates before extending this optimization.
+
+### 2026-12-14 — Bound specialization using static costs
+
+A [size check](../scaffolding/benchmarks/intgine/entity_iteration/measurements/arguments.md)
+now considers eliminated stack arguments and binary operands made constant.
+The first attempt blocked code growth but also lost profitable arithmetic
+on a standalone rolling checksum. The revised pass keeps that fast path
+and avoids copying the same large loop when only its initialization uses
+constants. In the latter case object text stays at 710 bytes instead of
+1,072. This trades under one percent of measured median time for size.
+It preserves the measured ECS executable, the 13-kernel DLL and the
+unoptimized controls. All 20 focused cases and the native backend suite
+under AddressSanitizer passed. The preceding release run on 4709c87d1
+failed 28 Linux WebGPU browser checks and passed those locations on
+Windows. The new tree still needs full qualification before publication.
+
+## Burst · Windows x64 component allocation and the cost of first use
+
+The [component page measurements](../scaffolding/benchmarks/intgine/entity_iteration/measurements/page-tail.md)
+cover four creation orders, 44 sizes and 32 fresh Editors. The generic
+allocator can take the unused tail of the most recent typed page when
+the ordinary bucket search would select it. Setup improved by 4.11%
+interleaved, 7.65% sequentially and 5.49% deferred. Bulk setup was flat.
+The original and new update loops matched on x64 and cross-compiled
+ARM64. The Win64 specialization budget now adds caller stack savings
+to the separate benefit of constant binary operands in the shared
+body. The measured compiler control still produced the same executable.
+
+All 15,488 paired checksums matched. The trial won 704 of 704 update
+medians and 7,742 of 7,744 individual updates. Estimated wins including
+setup and one batch rose from 658 to 679. The largest remaining loss
+was 2.7768 ms at 65,537 interleaved rows. Investigate allocation and
+index growth for distant owners next. Larger inline indexes increased
+private and budgeted storage, so those experiments remain outside the
+change. The page property oracle accounts for the earlier 20-byte
+reduction in five page prefixes and the 32-byte store hint.
+
+### 2026-12-14 — Inline component references and kind-owned indexes
+
+The [kind index study](../scaffolding/benchmarks/intgine/entity_iteration/measurements/kind-index.md)
+separated creation from ID insertion. In six native interleaved runs at
+65,537 rows, the split owner loop averaged 4.058 ms. In a separate build
+that retained insertion order, the additions that grew instance buffers
+took 3.021 ms combined, including any table growth in those calls.
+Moving the buffer pointer and capacity to registration freed two owner
+slots. Reordering fields alone had little effect. LLVM partial inlining
+grew x64 text by 7,231 bytes with no consistent application gain.
+Keep ordinary doubling when the current live population is outside the
+bounded range. A larger speculative growth policy would move the next
+allocation boundary without evidence for its extra capacity.
+
+All 15,488 checksums matched. Tower won 704 of 704 warmed update medians.
+Setup and one batch won 697 cases against 677 in the paired control.
+Interleaved setup fell 10.85%, while its measured warm update total rose
+3.43%. The largest deficit remains 1.7090 ms at 65,537 interleaved rows.
+Next examine migration and table growth during first insertion. Keep
+the four launch orders and the budgeted and staged rollback checks.
 ### 2026-12-14 — Standalone Intgine typed assets and ECS update ownership
 
 Audited the standalone Core immutable builder and layout rules, simulation

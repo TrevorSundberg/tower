@@ -1,0 +1,269 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.bounded_float;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+fn check_conversion(triple: u8*, mask: u8*, unknown: bool, narrow: bool, offset: bool): bool {
+    var pieces: u8*[5] = {
+        "define <2 x i64> @convert_lanes(<2 x i64> %bits, <2 x double> %other) {\n%m = and <2 x i64> %bits, ",
+        mask, offset ? "\n%biased = add <2 x i64> %m, <i64 -4, i64 -32768>\n%d = sitofp <2 x i64> %biased to <2 x double>\n%diff = fsub <2 x double> %d, " : "\n%d = uitofp <2 x i64> %m to <2 x double>\n%diff = fsub <2 x double> %d, ",
+        unknown ? "%other" : "<double 1.5, double 3.5>",
+        "\n%q = fptosi <2 x double> %diff to <2 x i64>\nret <2 x i64> %q\n}\n"
+    };
+    var source: vector(u8) = default;
+    defer vector_dispose(&source);
+    for (var i: usize = 0; i < countof(pieces); ++i) {
+        if !backend_text(&source, pieces[i]) { return false; }
+    }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(source.data, source.length, "vector conversion");
+    var module: void* = null;
+    var diagnostic: u8* = null;
+    if LLVMParseIRInContext(context, buffer, &module, &diagnostic) != 0 {
+        puts(diagnostic); LLVMDisposeMessage(diagnostic); return false;
+    }
+    defer LLVMDisposeModule(module);
+    LLVMSetTarget(module, triple);
+    var ret = LLVMGetBasicBlockTerminator(LLVMGetFirstBasicBlock(LLVMGetNamedFunction(module, "convert_lanes")));
+    var original = LLVMGetOperand(ret, 0);
+    simplify_x64_float_vectors(context, module);
+    var result = LLVMGetOperand(ret, 0);
+    if !narrow { return result == original; }
+    if LLVMGetInstructionOpcode(result) != 32 { return false; }
+    var inner = LLVMGetOperand(result, 0);
+    if LLVMGetInstructionOpcode(inner) != 34 || LLVMGetIntTypeWidth(LLVMGetElementType(LLVMTypeOf(inner))) != 32 { return false; }
+    simplify_x64_float_vectors(context, module);
+    return LLVMGetOperand(ret, 0) == result;
+}
+
+fn check_sign_choices(triple: u8*, enabled: bool): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var names: u8*[7] = {"clear", "set", "different_size", "multi_bit", "different_lane", "nonzero", "undefined_lane"};
+    var masks: u8*[7] = {"8", "8", "8", "9", "4", "8", "8"};
+    for (var j: usize = 0; j < countof(names); ++j) {
+        if !backend_text(&ir, "define <2 x float> @") || !backend_text(&ir, names[j])
+            || !backend_text(&ir, "(<2 x i32> %bits) {\n%bits1 = and <2 x i32> %bits, <i32 8, i32 ")
+            || !backend_text(&ir, masks[j]) || !backend_text(&ir, ">\n%flag = icmp ")
+            || !backend_text(&ir, j == 1 ? "ne" : "eq") || !backend_text(&ir, " <2 x i32> %bits1, ")
+            || !backend_text(&ir, j == 5 ? "<i32 8, i32 8>" : "zeroinitializer")
+            || !backend_text(&ir, "\n%result = select <2 x i1> %flag, <2 x float> <float -0.0, float 2.0>, <2 x float> <float 0.0, float ")
+            || !backend_text(&ir, j == 2 ? "-3.0" : j == 6 ? "poison" : "-2.0")
+            || !backend_text(&ir, ">\nret <2 x float> %result\n}\n") { return false; }
+    }
+    if !backend_text(&ir, "define <2 x double> @high(<2 x i64> %bits) {\n%m = and <2 x i64> %bits, <i64 4294967296, i64 4294967296>\n%c = icmp eq <2 x i64> %m, zeroinitializer\n%v = select <2 x i1> %c, <2 x double> <double 7.0, double -1.0>, <2 x double> <double -7.0, double 1.0>\nret <2 x double> %v\n}\n") { return false; }
+    if !backend_text(&ir, "define <2 x i64> @convert_choice(<2 x i64> %bits) {\n%m = and <2 x i64> %bits, <i64 8, i64 8>\n%c = icmp eq <2 x i64> %m, zeroinitializer\n%v = select <2 x i1> %c, <2 x double> <double 7.0, double -1.0>, <2 x double> <double -7.0, double 1.0>\nbr label %cast\ncast:\n%i = fptosi <2 x double> %v to <2 x i64>\nret <2 x i64> %i\n}\n") { return false; }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "vector signs");
+    var module: void* = null;
+    var error: u8* = null;
+    if LLVMParseIRInContext(context, buffer, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    LLVMSetTarget(module, triple);
+    simplify_x64_float_vectors(context, module);
+    simplify_x64_float_vectors(context, module);
+    var cast_block = LLVMGetNextBasicBlock(LLVMGetFirstBasicBlock(LLVMGetNamedFunction(module, "convert_choice")));
+    var converted = LLVMGetOperand(LLVMGetBasicBlockTerminator(cast_block), 0);
+    if LLVMGetInstructionOpcode(converted) != (enabled ? 32 : 34) {
+        puts("sign choice must preserve narrowing across blocks"); return false;
+    }
+    if enabled {
+        var packed = LLVMGetOperand(converted, 0);
+        if LLVMGetInstructionOpcode(packed) != 34 || LLVMGetInstructionOpcode(LLVMGetOperand(packed, 0)) != 41 {
+            puts("expected packed conversion of folded sign choice"); return false;
+        }
+    }
+    for (var j: usize = 0; j <= countof(names); ++j) {
+        var wide = j == countof(names);
+        var name = wide ? "high" : names[j];
+        var block = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(module, name));
+        var result = LLVMGetOperand(LLVMGetBasicBlockTerminator(block), 0);
+        if !enabled || (!wide && j >= 2) {
+            if LLVMGetInstructionOpcode(result) != 46 { puts(name); return false; }
+            continue;
+        }
+        if LLVMGetInstructionOpcode(result) != 41 { puts(name); return false; }
+        var toggle = LLVMGetOperand(result, 0);
+        if LLVMGetInstructionOpcode(toggle) != 25 { return false; }
+        var shift = LLVMGetOperand(toggle, 0);
+        if LLVMGetInstructionOpcode(shift) != 20 || LLVMGetOperand(shift, 0) != LLVMGetFirstInstruction(block) { return false; }
+        for (var lane: u32 = 0; lane < 2; ++lane) {
+            var amount = LLVMGetAggregateElement(LLVMGetOperand(shift, 1), lane);
+            if LLVMConstIntGetZExtValue(amount) != (wide ? 31 : 28) { return false; }
+        }
+        if !wide {
+            var base = LLVMGetOperand(toggle, 1);
+            if LLVMConstIntGetZExtValue(LLVMGetAggregateElement(base, 0)) != (j == 1 ? 0 : 2147483648)
+                || LLVMConstIntGetZExtValue(LLVMGetAggregateElement(base, 1)) != (j == 1 ? 3221225472 : 1073741824) { return false; }
+        }
+    }
+    var invalid = LLVMVerifyModule(module, 2, &error) != 0;
+    if invalid { puts(error); }
+    LLVMDisposeMessage(error);
+    return !invalid;
+}
+
+fn check_signed_limits(): bool {
+    // A signed i64 can round up to 2^63 when converted to double. The
+    // unscaled endpoint must keep its check, unlike the half-scale case.
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir, "define i1 @scaled(i64 %n) {\n%x = sitofp i64 %n to double\n%y = fmul double %x, 0.5\n%test = fcmp olt double %y, 0x43E0000000000000\nret i1 %test\n}\n")
+        || !backend_text(&ir, "define i1 @endpoint(i64 %n) {\n%x = sitofp i64 %n to double\n%test = fcmp olt double %x, 0x43E0000000000000\nret i1 %test\n}\n")
+        || !backend_text(&ir, "define i1 @negative(i32 %n) {\n%x = sitofp i32 %n to double\n%test = fcmp ole double %x, 0xC1F0000000000000\nret i1 %test\n}\n")
+        || !backend_text(&ir, "define i1 @variable(i16 %n, double %m) {\n%x = sitofp i16 %n to double\n%y = fmul double %x, %m\n%test = fcmp olt double %y, 0x43E0000000000000\nret i1 %test\n}\n")
+        || !backend_text(&ir, "define i1 @lanes(<2 x i16> %n) {\n%x = sitofp <2 x i16> %n to <2 x double>\n%y = extractelement <2 x double> %x, i32 1\n%test = fcmp olt double %y, 65536.0\nret i1 %test\n}\n") { return false; }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "signed limits");
+    var module: void* = null;
+    var error: u8* = null;
+    if LLVMParseIRInContext(context, buffer, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    if !fold_bounded_float(context, module) || fold_bounded_float(context, module) {
+        puts("signed float bounds should simplify once"); return false;
+    }
+    var names: u8*[5] = {"scaled", "endpoint", "negative", "variable", "lanes"};
+    for (var i: usize = 0; i < countof(names); ++i) {
+        var block = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(module, names[i]));
+        var value = LLVMGetOperand(LLVMGetBasicBlockTerminator(block), 0);
+        if i == 1 || i == 3 {
+            if magnitude_opcode(value) != convert(u32, MagnitudeOp.Compare) { puts(names[i]); return false; }
+        } else if LLVMIsAConstantInt(value) == null || LLVMConstIntGetZExtValue(value) != (i == 2 ? 0 : 1) {
+            puts(names[i]); return false;
+        }
+    }
+    return true;
+}
+
+fn check_float_choices(triple: u8*, enabled: bool): bool {
+    var names: u8*[5] = {"fold", "division", "memory", "call", "too_large"};
+    var arms: u8*[5] = {"%a = fsub double 3.0, %x", "%a = fdiv double 3.0, %x",
+        "%a = load double, ptr %p", "%a = call double @effect()", "%t = fmul double %x, %x\n%a = fadd double %t, %x"};
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir, "declare double @effect()\n") { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        if !backend_text(&ir, "define double @") || !backend_text(&ir, names[i])
+            || !backend_text(&ir, "(double %x, ptr %p) {\nentry:\n%test = fcmp ogt double %x, 4.0\nbr i1 %test, label %yes, label %no\nyes:\n")
+            || !backend_text(&ir, arms[i])
+            || !backend_text(&ir, "\nbr label %done\nno:\n%b = fcmp olt double %x, -3.0\n%c = fadd double %x, 9.0\n%d = select i1 %b, double %c, double %x\nbr label %done\ndone:\n")
+            || !backend_text(&ir, "%result = phi double [%d, %no], [%a, %yes]\nret double %result\n}\n") { return false; }
+    }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var module: void* = null;
+    var error: u8* = null;
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "small choices");
+    if LLVMParseIRInContext(context, buffer, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    LLVMSetTarget(module, triple);
+    if expose_float_choices(context, module) != enabled || expose_float_choices(context, module) { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        var entry = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(module, names[i]));
+        var yes = LLVMGetNextBasicBlock(entry);
+        var done = LLVMGetNextBasicBlock(LLVMGetNextBasicBlock(yes));
+        var result = LLVMGetOperand(LLVMGetBasicBlockTerminator(done), 0);
+        if enabled && i == 0 {
+            if magnitude_opcode(result) != convert(u32, MagnitudeOp.Select)
+                || LLVMGetOperand(result, 0) != LLVMGetFirstInstruction(entry)
+                || magnitude_opcode(LLVMGetOperand(result, 1)) != convert(u32, MagnitudeOp.Sub)
+                || magnitude_opcode(LLVMGetOperand(result, 2)) != convert(u32, MagnitudeOp.Select) { return false; }
+        } else if magnitude_opcode(result) != convert(u32, MagnitudeOp.Phi) { puts(names[i]); return false; }
+    }
+    var invalid = LLVMVerifyModule(module, 2, &error) != 0;
+    if invalid { puts(error); }
+    LLVMDisposeMessage(error);
+    return !invalid;
+}
+
+enum AdjustmentCase: u32 { Add, SubInverse, Swapped, Unknown, ReversedSub, Other, Scalar, Observed, Wide, Float }
+
+fn adjustment_fixture(ir: vector(u8)*, name: u8*, kind: AdjustmentCase): bool {
+    var small = kind == AdjustmentCase.Float;
+    var fp = small ? "<4 x float>" : "<2 x double>";
+    var it = small ? "<4 x i32>" : kind == AdjustmentCase.Wide ? "<2 x i128>" : "<2 x i64>";
+    var mask = small ? "<4 x i1>" : "<2 x i1>";
+    var inv = kind == AdjustmentCase.SubInverse;
+    if !backend_text(ir,"define void @") || !backend_text(ir,name) || !backend_text(ir,"(ptr %in,ptr %delta,ptr %flags,ptr %out) {\n")
+        || !backend_text(ir,"%x = load ") || !backend_text(ir,it) || !backend_text(ir,",ptr %in,align 1\n%f = load ")
+        || !backend_text(ir,it) || !backend_text(ir,",ptr %flags,align 1\n%m = trunc ") || !backend_text(ir,it)
+        || !backend_text(ir," %f to ") || !backend_text(ir,mask) || !backend_text(ir,"\n%d = load ") || !backend_text(ir,fp)
+        || !backend_text(ir,",ptr %delta,align 1\n%base = ") || !backend_text(ir,small ? "uitofp " : "sitofp ")
+        || !backend_text(ir,it) || !backend_text(ir," %x to ") || !backend_text(ir,fp)
+        || !backend_text(ir,inv || kind == AdjustmentCase.ReversedSub ? "\n%a = fsub " : "\n%a = fadd ") || !backend_text(ir,fp)
+        || !backend_text(ir,kind == AdjustmentCase.Swapped || kind == AdjustmentCase.ReversedSub ? " %d,%base\n" : kind == AdjustmentCase.Unknown ? " %d,%d\n" : " %base,%d\n")
+        || (kind == AdjustmentCase.Observed && !backend_text(ir,"store volatile <2 x double> %a,ptr %flags,align 1\n")) { return false; }
+    return backend_text(ir,"%r = select ") && backend_text(ir,kind == AdjustmentCase.Scalar ? "i1 true," : small ? "<4 x i1> %m," : "<2 x i1> %m,")
+        && backend_text(ir,fp) && backend_text(ir,inv ? " %base," : " %a,") && backend_text(ir,fp)
+        && backend_text(ir,inv ? " %a" : kind == AdjustmentCase.Other || kind == AdjustmentCase.Unknown ? " %d" : " %base")
+        && backend_text(ir,"\nstore ") && backend_text(ir,fp) && backend_text(ir," %r,ptr %out,align 1\nret void\n}\n");
+}
+
+fn check_adjustments(): bool {
+    var names: u8*[10] = {"plus","inverse","swapped","negative_zero","reverse","other","scalar","observed","wide","narrow"};
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    for (var j: usize = 0; j < countof(names); ++j) {
+        if !adjustment_fixture(&ir,names[j],convert(AdjustmentCase,j)) { return false; }
+    }
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m: void* = null;
+    var err: u8* = null;
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"adjustments");
+    if LLVMParseIRInContext(c,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    for (var step: usize = 0; step < 3; ++step) {
+        LLVMSetTarget(m,step == 0 ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc");
+        simplify_x64_float_vectors(c,m);
+        for (var j: usize = 0; j < countof(names); ++j) {
+            var bb = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(m,names[j]));
+            var store: void* = null;
+            for (var i = LLVMGetFirstInstruction(bb); i != null; i = LLVMGetNextInstruction(i)) {
+                if LLVMGetInstructionOpcode(i) == 28 { store = i; }
+            }
+            var v = LLVMGetOperand(store,0);
+            if step != 0 && (j < 3 || j == 9) {
+                var sub = j == 1;
+                if magnitude_opcode(v) != convert(u32,sub ? MagnitudeOp.Sub : MagnitudeOp.Add) { puts(names[j]); return false; }
+                var masked = LLVMGetOperand(v,1);
+                if magnitude_opcode(masked) != convert(u32,MagnitudeOp.Select) || LLVMIsNull(LLVMGetOperand(masked,sub ? 1 : 2)) == 0 { return false; }
+            } else if magnitude_opcode(v) != convert(u32,MagnitudeOp.Select) { puts(names[j]); return false; }
+        }
+    }
+    var invalid = LLVMVerifyModule(m,2,&err) != 0;
+    if invalid { puts(err); }
+    LLVMDisposeMessage(err);
+    return !invalid;
+}
+
+fn backend_vector_conversion_tests(): bool {
+    var x64 = "x86_64-pc-windows-msvc";
+    var small = "<i64 255, i64 65535>";
+    return check_adjustments() && check_float_choices(x64, true) && check_float_choices("aarch64-pc-windows-msvc", false)
+        && check_signed_limits()
+        && check_sign_choices(x64, true)
+        && check_sign_choices("aarch64-pc-windows-msvc", false)
+        && check_conversion(x64, small, false, true, false)
+        && check_conversion(x64, small, false, true, true)
+        && check_conversion(x64, "<i64 255, i64 4294967295>", false, false, true)
+        && check_conversion(x64, "<i64 255, i64 4294967295>", false, false, false)
+        && check_conversion(x64, "<i64 -1, i64 255>", false, false, false)
+        && check_conversion(x64, small, true, false, false)
+        && check_conversion("aarch64-pc-windows-msvc", small, false, false, false);
+}

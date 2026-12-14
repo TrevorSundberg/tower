@@ -1,0 +1,126 @@
+import tower;
+import work_pool;
+import work_budget_types;
+
+extern fn work_barrier_open(participants: usize): void*;
+extern fn work_barrier_wait(barrier: void*): void;
+extern fn work_barrier_close(barrier: void*): void;
+
+extern fn work_round_tick(): i64;
+
+struct WorkRoundLane {
+    barrier: void*;
+    execute: function(void, void*);
+    job: void*;
+    rounds: usize;
+    group: WorkRoundLane*;
+    count: usize;
+    previous: i64;
+    begin: i64;
+    end: i64;
+}
+
+// The phase may include a one-time wake delay after setup. Drop the
+// group only when even the lower bound on idle time (elapsed minus
+// the sum of the callback intervals) exceeds all useful work. This
+// requires a clear serial advantage before abandoning the workers.
+fn work_round_caller_only(lanes: WorkRoundLane*, count: usize): bool {
+    var boundary: i64 = 0;
+    var last: i64 = 0;
+    for (var i: usize = 0; i < count; ++i) {
+        var item = &lanes[i];
+        if item.previous <= 0 || item.begin < item.previous || item.end < item.begin { return false; }
+        if item.previous > boundary { boundary = item.previous; }
+        if item.end > last { last = item.end; }
+    }
+    // Work < ceil(elapsed / 2) is equivalent to twice the work being
+    // strictly below elapsed. Count down to avoid overflow in both sums.
+    var elapsed = last - boundary;
+    var available = elapsed / 2 + elapsed % 2;
+    for (var i: usize = 0; i < count; ++i) {
+        var item = &lanes[i];
+        if item.begin < boundary { return false; }
+        var work = item.end - item.begin;
+        if work >= available { return false; }
+        available -= work;
+    }
+    return available > 0;
+}
+
+
+fn work_round_lane(payload: void*): void {
+    var lane = bits(WorkRoundLane*, payload);
+    var left = lane.rounds;
+    if left > 2 {
+        // The first call may contain setup. Observe the following round.
+        // The second barrier publishes these immutable samples before any
+        // participant reads its peers. All lanes evaluate the same decision.
+        lane.execute(lane.job);
+        lane.previous = work_round_tick();
+        work_barrier_wait(lane.barrier);
+        lane.begin = work_round_tick();
+        lane.execute(lane.job);
+        lane.end = work_round_tick();
+        work_barrier_wait(lane.barrier);
+        left -= 2;
+        if work_round_caller_only(lane.group, lane.count) {
+            if lane == &lane.group[lane.count - 1] {
+                while left != 0 {
+                    for (var i: usize = 0; i < lane.count; ++i) {
+                        lane.execute(lane.group[i].job);
+                    }
+                    --left;
+                }
+            }
+            return;
+        }
+    }
+    loop {
+        lane.execute(lane.job);
+        --left;
+        if left == 0 { return; }
+        work_barrier_wait(lane.barrier);
+    }
+}
+
+// Repeat the same independent batch. All writes from a round must be visible
+// before any callback starts the next one. The coordinator owns an idle pool,
+// and the job list, payloads and permissions remain leased through final join.
+// The observer path must retain the original per-round boundary callbacks.
+fn work_pool_repeat(pool: WorkPool*, jobs: void**, count: usize, rounds: usize, extra_lanes: usize): bool {
+    if count == 0 || rounds == 0 { return true; }
+    if pool == null || pool.running != 0 || pool.count == 0 || pool.execute == null || jobs == null { return false; }
+    if count > 1 && count - 1 <= pool.count && count - 1 <= extra_lanes
+        && pool.threaded && !pool.custom_entry && pool.observe == null {
+        // Verify every slot before waking any participant. A partially
+        // admitted group could never reach its first barrier.
+        for (var i: usize = 0; i < count - 1; ++i) {
+            if pool.slots[i].busy { return false; }
+        }
+        var barrier = work_barrier_open(count);
+        if barrier != null {
+            defer work_barrier_close(barrier);
+            var lanes = alloc(WorkRoundLane, count);
+            if lanes != null {
+                defer free(lanes);
+                pool.resource_error = WorkBudgetError.None;
+                for (var i: usize = 0; i < count; ++i) {
+                    lanes[i] = { barrier: barrier, execute: pool.execute, job: jobs[i], rounds: rounds,
+                        group: lanes, count: count, ..default };
+                }
+                for (var i: usize = 0; i < count - 1; ++i) {
+                    work_pool_start_slot(pool, &pool.slots[i], &lanes[i], work_round_lane);
+                }
+                work_round_lane(&lanes[count - 1]);
+                while pool.running != 0 { work_pool_receive(pool, true); }
+                return true;
+            }
+        }
+    }
+    // No callback has run if preparation failed. The ordinary queue can
+    // still complete every round in this case.
+    for (var i: usize = 0; i < rounds; ++i) {
+        if !work_pool_batch(pool, jobs, count, 0, extra_lanes) { return false; }
+    }
+    return true;
+}

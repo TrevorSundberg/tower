@@ -12,7 +12,7 @@ import .host.work_dispatch;
 import .compiler.compiler_kernel;
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
-    var state = bits(StageState*, entity_context(component.owner));
+    var state = bits(StageState*, entity_context(entity_component_owner(component)));
     assert(lifecycle == StageReferenceLifecycle && entity_component_data(component) == data
         && state != null && pthread_self() == state.coordinator, "Only the coordinator finalizes a stage reference");
     var value = bits(StageReference*, data);
@@ -56,7 +56,7 @@ export fn work_kernel_execute(payload: void*): void {
     job.success = job.outcome != StageOutcome.WorkerFailure || job.ordinal != 0;
 }
 
-fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome): void {
+fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome, grow_index: bool): void {
     var budget: WorkBudget = default;
     assert(work_budget_init(&budget, lanes + 1, 0, 1));
     var outer: WorkReservation = default;
@@ -80,6 +80,16 @@ fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome): void {
     assert(work_pool_open(&pool, workers.lanes) && pool.threaded && pool.count == lanes);
     var graph: WorkGraph;
     work_init(&graph, 17, 29);
+    // Alternate empty owners with full small indexes on the same page. Each
+    // admitted worker appends one component, forcing a private replacement.
+    var tags: Entity*[4];
+    var page = entity_owned_page(null);
+    if grow_index {
+        for(var j: usize = 0; j < countof(tags); j++) {
+            tags[j] = entity_create(store);
+            assert(tags[j] != null && entity_register(tags[j], 0, 1, 0));
+        }
+    }
     var jobs: StageJob[StageMaximumLanes];
     var before = state.finalized;
     for(var i: usize = 0; i < lanes; i++) {
@@ -88,6 +98,15 @@ fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome): void {
         job.owner = entity_create(store);
         assert(job.owner != null && entity_attach(job.owner, root, null));
         entity_release(job.owner);
+        if grow_index {
+            for(var j: usize = 0; j < countof(tags); j++) {
+                assert(entity_component_add(job.owner, tags[j]) != null);
+            }
+            assert(job.owner.pooled_components && job.owner.component_capacity == countof(tags));
+            var slot_page = entity_owned_page(bits(u8*, job.owner.components));
+            if i == 0 { page = slot_page; }
+            assert(page != null && slot_page == page);
+        }
         job.stable = entity_create(store);
         assert(job.stable != null && entity_attach(job.stable, root, null));
         entity_release(job.stable);
@@ -113,6 +132,7 @@ fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome): void {
     }
     var view = entity_view_open(root);
     assert(view != null && entity_release(target) == 0);
+    var live = grow_index ? page.live : convert(usize, 0);
     var admitted = outcome == StageOutcome.PartialAdmission ? lanes - 1 : lanes;
     for(var i: usize = 0; i < admitted; i++) { assert(work_pool_submit(&pool, bits(void*, &jobs[i]))); }
     for(var i: usize = 0; i < admitted; i++) { work_signal_wait(entered); }
@@ -124,6 +144,7 @@ fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome): void {
     for(var i: usize = 0; i < admitted; i++) { work_signal_post(release); }
     for(var i: usize = 0; i < admitted; i++) { assert(work_pool_receive(&pool, true) != null); }
     assert(pool.running == 0 && entity_references(target) == 0 && state.finalized == before);
+    if grow_index { assert(page.live == live, "Workers must not return shared index slots"); }
     var holds: usize = 0;
     for(var i: usize = 0; i < lanes; i++) {
         var job = &jobs[i];
@@ -152,6 +173,12 @@ fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome): void {
         if !success { entity_stage_discard(job.stage); }
         job.stage = null;
         assert(job.owner.stage == null && job.owner.storage == null);
+        if grow_index {
+            assert(job.owner.pooled_components == (i >= admitted));
+            for(var j: usize = 0; j < countof(tags); j++) {
+                assert(entity_component_get(job.owner, tags[j]) != null);
+            }
+        }
         // Discard releases the lease; it does not roll back writes to existing
         // payloads. Membership and pointer identity are stable in every outcome.
         assert(job.stable.stage == null && job.stable.storage == null
@@ -183,6 +210,9 @@ fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome): void {
     work_dispose(&graph);
     entity_release(root);
     entity_release(type);
+    if grow_index {
+        for(var j: usize = 0; j < countof(tags); j++) { entity_release(tags[j]); }
+    }
     entity_release(plain);
     assert(state.finalized - before == holds && entity_store_count(store) == 0
         && entity_store_component_count(store) == 0 && entity_store_dispose(store));
@@ -274,7 +304,7 @@ fn stage_worker_trials(): usize {
     for(var round: usize = 0; round < 16; round++) {
         for(var lanes: usize = 2; lanes <= capacity && lanes <= StageMaximumLanes; lanes *= 2) {
             for(var mode = convert(u32, StageOutcome.Publish); mode <= convert(u32, StageOutcome.PartialAdmission); mode++) {
-                stage_trial(&state, lanes, convert(StageOutcome, mode));
+                stage_trial(&state, lanes, convert(StageOutcome, mode), round % 2 != 0);
             }
         }
     }

@@ -23,6 +23,7 @@ extern fn work_signal_close(signal: void*): void;
 extern fn work_signal_post(signal: void*): void;
 extern fn work_signal_wait(signal: void*): void;
 extern fn work_signal_try(signal: void*): bool;
+extern fn work_signal_ticket(address: u32*): u32;
 extern fn work_kernel_execute(job: void*): void;
 
 struct WorkSlot {
@@ -57,7 +58,8 @@ struct WorkPool {
 
 // A finite batch is only a transport view of already-ready, pre-leased jobs.
 // The owner freezes the pointer array and payload layout through the final join.
-// Only next is shared mutable state; the claim semaphore protects it.
+// Workers increment either ticket atomically or next under the claim
+// semaphore. A batch uses the same transport until every lane joins.
 struct WorkBatch {
     jobs: void**;
     count: usize;
@@ -68,6 +70,7 @@ struct WorkBatch {
     observation: void*;
     observe: function(void, void*, void*, usize, usize, bool);
     lanes: usize;
+    ticket: u32;
 }
 
 var WorkPoolMaximumCapacity: usize = 256;
@@ -192,6 +195,20 @@ fn work_pool_admit(pool: WorkPool*, job: void*): bool {
     return work_pool_admit_execute(pool, job, pool.execute);
 }
 
+// Only the coordinator starts a verified idle slot with a valid callback.
+fn work_pool_start_slot(pool: WorkPool*, slot: WorkSlot*, job: void*, execute: function(void, void*)): void {
+    slot.job = job;
+    slot.execute = execute;
+    slot.busy = true;
+    pool.running++;
+    if pool.running > pool.peak {
+        pool.peak = pool.running;
+    }
+    if pool.threaded {
+        work_signal_post(slot.start);
+    }
+}
+
 // Only ordinary entries read slot.execute. Named entries retain their own
 // payload protocol and cannot accept a different per-admission callback.
 fn work_pool_admit_execute(pool: WorkPool*, job: void*, execute: function(void, void*)): bool {
@@ -203,16 +220,7 @@ fn work_pool_admit_execute(pool: WorkPool*, job: void*, execute: function(void, 
     while index < pool.count {
         var slot = &pool.slots[index];
         if !slot.busy {
-            slot.job = job;
-            slot.execute = execute;
-            slot.busy = true;
-            pool.running++;
-            if pool.running > pool.peak {
-                pool.peak = pool.running;
-            }
-            if pool.threaded {
-                work_signal_post(slot.start);
-            }
+            work_pool_start_slot(pool, slot, job, execute);
             return true;
         }
         index++;
@@ -233,17 +241,51 @@ fn work_batch_run(batch: WorkBatch*, index: usize): void {
     if batch.observe != null { batch.observe(batch.observation, job, index, batch.lanes, false); }
 }
 
+// On hosts with atomic tickets, the last successful claimant returns
+// without taking another ticket. Each of the other lanes can overshoot
+// by at most one. Leave room for all lanes, including a failed claim,
+// so UINT32_MAX remains reserved for transports without that primitive.
+fn work_batch_tickets_fit(count: usize, lanes: usize): bool {
+    var limit = convert(usize, ~convert(u32, 0));
+    return lanes <= limit && count <= limit - lanes;
+}
+
+fn work_batch_claim(batch: WorkBatch*): usize {
+    if work_batch_tickets_fit(batch.count, batch.lanes) {
+        var ticket = work_signal_ticket(&batch.ticket);
+        if ticket != ~convert(u32, 0) { return convert(usize, ticket); }
+    }
+    work_signal_wait(batch.claim);
+    var next = batch.next;
+    if next < batch.count { batch.next++; }
+    work_signal_post(batch.claim);
+    return next;
+}
+
 fn work_batch_execute(payload: void*): void {
     var batch = bits(WorkBatch*, payload);
     loop {
-        work_signal_wait(batch.claim);
-        var next = batch.next;
-        if next < batch.count { batch.next++; }
-        work_signal_post(batch.claim);
-        if next == batch.count { return; }
+        var next = work_batch_claim(batch);
+        if next >= batch.count { return; }
         work_batch_run(batch, next);
         // The last successful claim exhausted this frozen batch.
         if next + 1 == batch.count { return; }
+    }
+}
+
+// The coordinator has exhausted the finite batch. An unconsumed start
+// can only wake a worker to find an empty queue. Taking the token here
+// excludes that worker from reading the descriptor. If a worker already
+// owns the start, only the normal completion path can release the slot.
+// Admission to a drained pool fills the first admitted slots in order.
+fn work_batch_withdraw_unused(pool: WorkPool*, batch: WorkBatch*, admitted: usize): void {
+    for (var i: usize = 0; i < admitted; ++i) {
+        var slot = &pool.slots[i];
+        if slot.busy && slot.job == bits(void*, batch) && work_signal_try(slot.start) {
+            slot.job = null;
+            slot.busy = false;
+            --pool.running;
+        }
     }
 }
 
@@ -271,7 +313,7 @@ fn work_pool_batch_result(pool: WorkPool*, jobs: void**, count: usize, offset: u
     if extra != 0 && pool.custom_entry { return WorkBudgetError.Invalid; }
     pool.resource_error = WorkBudgetError.None;
     var batch = init(WorkBatch) {
-        jobs: jobs, count: count, next: 0, offset: offset,
+        jobs: jobs, count: count, next: 0, ticket: 0, offset: offset,
         claim: pool.claim, execute: pool.execute,
         observation: pool.observation, observe: pool.observe, lanes: extra + 1
     };
@@ -300,6 +342,7 @@ fn work_pool_batch_result(pool: WorkPool*, jobs: void**, count: usize, offset: u
         }
     }
     work_batch_execute(bits(void*, &batch));
+    work_batch_withdraw_unused(pool, &batch, extra);
     return WorkBudgetError.None;
 }
 

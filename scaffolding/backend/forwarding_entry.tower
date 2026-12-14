@@ -1,0 +1,171 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMCountBasicBlocks(function: void*): u32;
+extern fn LLVMGetLinkage(value: void*): u32;
+extern fn LLVMHasPersonalityFn(function: void*): i32;
+extern fn LLVMGetSubprogram(function: void*): void*;
+extern fn LLVMGetSection(value: void*): u8*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+extern fn LLVMGetTailCallKind(call: void*): u32;
+extern fn LLVMGetNumOperandBundles(call: void*): u32;
+extern fn LLVMGetInstructionCallConv(call: void*): u32;
+extern fn LLVMGetCallSiteAttributeCount(call: void*, index: u32): u32;
+extern fn LLVMSetTailCall(call: void*, tail: i32): void;
+extern fn LLVMSetOperand(value: void*, index: u32, operand: void*): void;
+extern fn LLVMSetSuccessor(branch: void*, index: u32, block: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+extern fn LLVMRemoveBasicBlockFromParent(block: void*): void;
+extern fn LLVMAppendExistingBasicBlock(function: void*, block: void*): void;
+extern fn LLVMReplaceAllUsesWith(value: void*, replacement: void*): void;
+extern fn LLVMBuildPhi(builder: void*, type: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+
+enum ForwardOp: u32 { Ret = 1, Branch = 2, Compare = 42, Phi = 44 }
+
+fn forward_only_user(value: void*, user: void*): bool {
+    var use = LLVMGetFirstUse(value);
+    return use != null && LLVMGetUser(use) == user && LLVMGetNextUse(use) == null;
+}
+
+fn forward_register(type: void*): bool {
+    var kind = LLVMGetTypeKind(type);
+    if kind == 12 { return true; } // pointer
+    return kind == 8 && (LLVMGetIntTypeWidth(type) == 32 || LLVMGetIntTypeWidth(type) == 64);
+}
+
+// The short arm must return the call's exact result. O2 often merges the
+// return with other exits, leaving the result on one edge of a single phi.
+fn forward_result(block: void*, call: void*, shared: void**): bool {
+    var end = LLVMGetNextInstruction(call);
+    if end != LLVMGetBasicBlockTerminator(block) { return false; }
+    var op = bits(ForwardOp, LLVMGetInstructionOpcode(end));
+    if op == ForwardOp.Ret { return forward_only_user(call,end); }
+    if op != ForwardOp.Branch || LLVMGetNumSuccessors(end) != 1 { return false; }
+    var join = LLVMGetSuccessor(end,0);
+    var phi = LLVMGetFirstInstruction(join);
+    var exit = LLVMGetBasicBlockTerminator(join);
+    if LLVMGetInstructionOpcode(phi) != convert(u32,ForwardOp.Phi) || LLVMCountIncoming(phi) < 2
+        || LLVMGetNextInstruction(phi) != exit || LLVMGetInstructionOpcode(exit) != convert(u32,ForwardOp.Ret)
+        || !forward_only_user(phi,exit) || !forward_only_user(call,phi) { return false; }
+    for (var i: u32 = 0; i < LLVMCountIncoming(phi); ++i) {
+        if LLVMGetIncomingBlock(phi,i) == block && LLVMGetIncomingValue(phi,i) == call {
+            *shared = phi;
+            return true;
+        }
+    }
+    return false;
+}
+
+fn forward_detach_return(builder: void*, block: void*, call: void*, phi: void*): void {
+    LLVMPositionBuilderBefore(builder,phi);
+    var rest = LLVMBuildPhi(builder,LLVMTypeOf(phi),"");
+    for (var i: u32 = 0; i < LLVMCountIncoming(phi); ++i) {
+        var from = LLVMGetIncomingBlock(phi,i);
+        if from == block { continue; }
+        var value = LLVMGetIncomingValue(phi,i);
+        LLVMAddIncoming(rest,&value,&from,1);
+    }
+    LLVMReplaceAllUsesWith(phi,rest);
+    LLVMInstructionEraseFromParent(phi);
+    LLVMInstructionEraseFromParent(LLVMGetBasicBlockTerminator(block));
+    LLVMPositionBuilderAtEnd(builder,block);
+    LLVMBuildRet(builder,call);
+}
+
+// Win64 saves nonvolatile integer and SIMD registers before the first
+// branch. Keep a one-compare forwarding path outside a large body's frame.
+// Leave small bodies alone: the other edge must pay for one more jump.
+fn split_forwarding_entry(context: void*, module: void*, function: void*): bool {
+    var argc = LLVMCountParams(function);
+    if argc == 0 || argc > 4 || LLVMGetLinkage(function) != 0 || LLVMCountBasicBlocks(function) < 16
+        || LLVMGetFunctionCallConv(function) != 0 || LLVMHasPersonalityFn(function) != 0
+        || LLVMGetSubprogram(function) != null || backend_length(LLVMGetSection(function)) != 0
+        || LLVMGetAttributeCountAtIndex(function,BackendFunctionAttributeIndex) != 0 { return false; }
+    var type = LLVMGlobalGetValueType(function);
+    if LLVMIsFunctionVarArg(type) != 0 || !forward_register(LLVMGetReturnType(type)) { return false; }
+    var entry = LLVMGetFirstBasicBlock(function);
+    var cmp = LLVMGetFirstInstruction(entry);
+    var branch = LLVMGetBasicBlockTerminator(entry);
+    if LLVMGetInstructionOpcode(cmp) != convert(u32,ForwardOp.Compare) || LLVMGetNextInstruction(cmp) != branch
+        || LLVMGetInstructionOpcode(branch) != convert(u32,ForwardOp.Branch) || LLVMGetNumSuccessors(branch) != 2
+        || !forward_only_user(cmp,branch) || LLVMIsAConstantInt(LLVMGetOperand(cmp,1)) == null { return false; }
+    var key = LLVMGetOperand(cmp,0);
+    var args: void*[4];
+    var found = false;
+    for (var i: u32 = 0; i < argc; ++i) {
+        args[i] = LLVMGetParam(function,i);
+        if !forward_register(LLVMTypeOf(args[i])) || LLVMGetAttributeCountAtIndex(function,i+1) != 0 { return false; }
+        if args[i] == key { found = true; }
+    }
+    if !found { return false; }
+    var side: u32 = 0;
+    if LLVMIsACallInst(LLVMGetFirstInstruction(LLVMGetSuccessor(branch,0))) == null { side = 1; }
+    var arm = LLVMGetSuccessor(branch,side);
+    var body = LLVMGetSuccessor(branch,1-side);
+    var call = LLVMGetFirstInstruction(arm);
+    if LLVMIsACallInst(call) == null || LLVMGetTailCallKind(call) != 1 || LLVMGetInstructionCallConv(call) != 0
+        || LLVMGetCalledFunctionType(call) != type || LLVMGetNumOperandBundles(call) != 0
+        || !forward_only_user(LLVMBasicBlockAsValue(arm),branch) || !forward_only_user(LLVMBasicBlockAsValue(body),branch)
+        || LLVMGetInstructionOpcode(LLVMGetFirstInstruction(body)) == convert(u32,ForwardOp.Phi) { return false; }
+    var target = LLVMGetCalledValue(call);
+    if LLVMIsAFunction(target) == null || target == function || LLVMGlobalGetValueType(target) != type
+        || LLVMGetFunctionCallConv(target) != 0 { return false; }
+    for (var i: u32 = 0; i < argc; ++i) {
+        if LLVMGetOperand(call,i) != args[i] || LLVMGetCallSiteAttributeCount(call,i+1) != 0
+            || LLVMGetAttributeCountAtIndex(target,i+1) != 0 { return false; }
+    }
+    var shared: void* = null;
+    if !forward_result(arm,call,&shared) { return false; }
+    // An address taken from a block would still name the original function.
+    for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(block)); use != null; use = LLVMGetNextUse(use)) {
+            if LLVMIsAInstruction(LLVMGetUser(use)) == null { return false; }
+        }
+    }
+
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    if shared != null { forward_detach_return(builder,arm,call,shared); }
+    var helper = LLVMAddFunction(module,"tower.forward.body",type);
+    LLVMSetLinkage(helper,8);
+    // The only parameter uses left outside the body are the compare and
+    // the forwarding call. Restore them after remapping the body en bloc.
+    for (var i: u32 = 0; i < argc; ++i) {
+        LLVMReplaceAllUsesWith(args[i],LLVMGetParam(helper,i));
+        LLVMSetOperand(call,i,args[i]);
+    }
+    LLVMSetOperand(cmp,0,key);
+    var jump = LLVMAppendBasicBlockInContext(context,function,"body");
+    LLVMSetSuccessor(branch,1-side,jump);
+    LLVMPositionBuilderAtEnd(builder,jump);
+    var invoke = LLVMBuildCall2(builder,type,helper,&args[0],argc,"");
+    LLVMSetTailCall(invoke,1);
+    LLVMBuildRet(builder,invoke);
+    LLVMRemoveBasicBlockFromParent(body);
+    LLVMAppendExistingBasicBlock(helper,body);
+    var block = LLVMGetNextBasicBlock(entry);
+    while block != jump {
+        var next = LLVMGetNextBasicBlock(block);
+        if block != arm {
+            LLVMRemoveBasicBlockFromParent(block);
+            LLVMAppendExistingBasicBlock(helper,block);
+        }
+        block = next;
+    }
+    return true;
+}
+
+fn split_forwarding_entries(context: void*, module: void*): bool {
+    if !backend_equal(LLVMGetTarget(module),"x86_64-pc-windows-msvc") { return false; }
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        if split_forwarding_entry(context,module,f) { changed = true; }
+    }
+    return changed;
+}

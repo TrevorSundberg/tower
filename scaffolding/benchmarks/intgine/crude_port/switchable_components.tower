@@ -87,9 +87,9 @@ fn set_entity_enabled_components(node: Entity*, schema: ComponentKind(EntityEnab
         for (var i: usize = 0; i < count; ++i) {
             var cell = entity_component_at(node, i);
             var kind = entity_component_type(cell);
-            if !kind.enabled_prefix || cell.type_index == ~convert(usize, 0) || entity_component_get(kind, schema.entity) == null { continue; }
+            if !kind.enabled_prefix || entity_component_details(cell).type_index == ~convert(usize, 0) || entity_component_get(kind, schema.entity) == null { continue; }
             var prefix = bits(EntityEnabledLayout*, kind.layout);
-            if *bits(bool*, cell.data + prefix.flag_offset) != enabled { trap("ordered component rows are borrowed", 1); }
+            if *bits(bool*, entity_component_data(cell) + prefix.flag_offset) != enabled { trap("ordered component rows are borrowed", 1); }
         }
     }
     for (var i: usize = 0; i < count; ++i) {

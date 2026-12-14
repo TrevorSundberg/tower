@@ -1,0 +1,117 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+extern fn LLVMSetOperand(value: void*, index: u32, operand: void*): void;
+extern fn LLVMBuildFreeze(builder: void*, value: void*, name: u8*): void*;
+
+enum LaneOp: u32 { Branch = 2, Shift = 21, Mask = 23, Compare = 42, Phi = 44 }
+
+fn lane_op(value: void*, op: LaneOp): bool {
+    return LLVMIsAInstruction(value) != null && LLVMGetInstructionOpcode(value) == convert(u32,op);
+}
+
+// On failure it must be immaterial which comparison took the exit.
+fn equivalent_exits(exit: void*, first: void*, next: void*): bool {
+    for (var phi = LLVMGetFirstInstruction(exit); lane_op(phi,LaneOp.Phi); phi = LLVMGetNextInstruction(phi)) {
+        var a: void* = null;
+        var b: void* = null;
+        if LLVMCountIncoming(phi) > 128 { return false; }
+        for (var i: u32 = 0; i < LLVMCountIncoming(phi); ++i) {
+            var block = LLVMGetIncomingBlock(phi,i);
+            if block == first { a = LLVMGetIncomingValue(phi,i); }
+            if block == next { b = LLVMGetIncomingValue(phi,i); }
+        }
+        if a == null || a != b { return false; }
+    }
+    return true;
+}
+
+fn lane_compare(branch: void*): void* {
+    if !lane_op(branch,LaneOp.Branch) || LLVMGetNumSuccessors(branch) != 2
+        || LLVMGetSuccessor(branch,0) == LLVMGetSuccessor(branch,1) { return null; }
+    var cmp = LLVMGetCondition(branch);
+    if !lane_op(cmp,LaneOp.Compare) || LLVMGetICmpPredicate(cmp) != 36 { return null; } // unsigned <
+    return cmp;
+}
+
+// Match consecutive fields of one word. Each later block must consist
+// solely of the shift, mask, unsigned test and branch. In particular, never
+// hoist a load across a guard, even if it addresses the next adjacent word.
+fn combine_lane_tests(builder: void*, start: void*): bool {
+    var branch = LLVMGetBasicBlockTerminator(start);
+    var cmp = lane_compare(branch);
+    if cmp == null { return false; }
+    var test = LLVMGetOperand(cmp,0);
+    var type = LLVMTypeOf(test);
+    if !lane_op(test,LaneOp.Mask) || LLVMGetTypeKind(type) != 8 { return false; }
+    var width = LLVMGetIntTypeWidth(type);
+    var mask = LLVMGetOperand(test,1);
+    if (width != 32 && width != 64) || LLVMIsAConstantInt(mask) == null { return false; }
+    var low = LLVMConstIntGetZExtValue(mask);
+    var stride: u32 = low == 7 ? 4 : low == 127 ? 8 : low == 32767 ? 16 : 0;
+    if stride == 0 { return false; }
+    var word = LLVMGetOperand(test,0);
+    var limit = LLVMGetOperand(cmp,1);
+    var exit = LLVMGetSuccessor(branch,1);
+    var guards: void*[16];
+    guards[0] = branch;
+    var n: u32 = 1;
+    var units: u64 = 1;
+    while n*stride < width {
+        var prior = guards[n-1];
+        var block = LLVMGetSuccessor(prior,0);
+        var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(block));
+        if use == null || LLVMGetUser(use) != prior || LLVMGetNextUse(use) != null { break; }
+        var shift = LLVMGetFirstInstruction(block);
+        if !lane_op(shift,LaneOp.Shift) || LLVMGetOperand(shift,0) != word { break; }
+        var offset = LLVMGetOperand(shift,1);
+        if LLVMIsAConstantInt(offset) == null || LLVMConstIntGetZExtValue(offset) != convert(u64,n*stride) { break; }
+        var field = LLVMGetNextInstruction(shift);
+        if !lane_op(field,LaneOp.Mask) || LLVMGetOperand(field,0) != shift || LLVMGetOperand(field,1) != mask { break; }
+        var end = LLVMGetBasicBlockTerminator(block);
+        var check = lane_compare(end);
+        if check == null || LLVMGetNextInstruction(field) != check || LLVMGetNextInstruction(check) != end
+            || LLVMGetOperand(check,0) != field || LLVMGetOperand(check,1) != limit || LLVMGetSuccessor(end,1) != exit
+            || !equivalent_exits(exit,start,block) { break; }
+        units |= convert(u64,1) << convert(u64,n*stride);
+        guards[n++] = end;
+    }
+    if n < 3 { return false; }
+
+    // Let H be the high bit of a lane. Adding H-min(limit,H) to a
+    // field in [0,H) sets that bit exactly when the field >= limit.
+    // The sum is at most 2H-1, so it cannot carry into a neighbor.
+    LLVMPositionBuilderBefore(builder,branch);
+    var high = LLVMConstInt(type,low+1,0);
+    var stable = LLVMBuildFreeze(builder,limit,"");
+    var below = LLVMBuildICmp(builder,36,stable,high,"");
+    var bias = LLVMBuildSub(builder,high,LLVMBuildSelect(builder,below,stable,high,""),"");
+    var repeated = LLVMBuildMul(builder,bias,LLVMConstInt(type,units,0),"");
+    var fields = LLVMBuildAnd(builder,word,LLVMConstInt(type,units*low,0),"");
+    var sum = LLVMBuildAdd(builder,fields,repeated,"");
+    var flags = LLVMBuildAnd(builder,sum,LLVMConstInt(type,units*(low+1),0),"");
+    var all = LLVMBuildICmp(builder,32,flags,LLVMConstInt(type,0,0),"");
+    LLVMSetOperand(branch,0,all);
+    var yes = LLVMConstInt(LLVMTypeOf(cmp),1,0);
+    for (var i: u32 = 1; i < n; ++i) { LLVMSetOperand(guards[i],0,yes); }
+    return true;
+}
+
+fn fold_lane_tests(context: void*, module: void*): bool {
+    if !backend_prefix(LLVMGetTarget(module),"x86_64-") { return false; }
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            if combine_lane_tests(builder,block) { changed = true; }
+        }
+    }
+    return changed;
+}

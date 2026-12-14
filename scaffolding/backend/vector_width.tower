@@ -9,11 +9,13 @@ extern fn LLVMGetMDKindIDInContext(context: void*, name: u8*, length: u32): u32;
 extern fn LLVMGetTarget(module: void*): u8*;
 extern fn LLVMMDNodeInContext2(context: void*, values: void**, count: usize): void*;
 
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+
 // Generic native x86-64 loops carrying floating-point values benefit from a
 // wider fixed vector width. The marker is attached before LLVM's O2 loop
 // passes, and LLVM still rejects it when aliasing or control flow make
 // vectorization unsafe.
-enum VectorWidthOp: u32 { Branch = 2 }
+enum VectorWidthOp: u32 { Branch = 2, Phi = 44, Call = 45 }
 
 fn vector_width_kind(type: void*): u32 {
     var kind = LLVMGetTypeKind(type);
@@ -34,22 +36,44 @@ fn vector_width_float(value: void*): bool {
     return false;
 }
 
-fn vector_width_body_float(first: void*, last: void*): bool {
-    var block = first;
-    while block != null {
-        for (var instruction = LLVMGetFirstInstruction(block); instruction != null; instruction = LLVMGetNextInstruction(instruction)) {
-            if vector_width_float(instruction) { return true; }
+fn vector_width_block_float(block: void*, inspect_calls: bool): bool {
+    for (var instruction = LLVMGetFirstInstruction(block); instruction != null; instruction = LLVMGetNextInstruction(instruction)) {
+        if vector_width_float(instruction) { return true; }
+        // Before inlining, the loop may only pass pointers to a row operation.
+        if inspect_calls && LLVMGetInstructionOpcode(instruction) == convert(u32, VectorWidthOp.Call) {
+            var callee = LLVMGetCalledValue(instruction);
+            if LLVMIsAFunction(callee) != null {
+                var body = LLVMGetFirstBasicBlock(callee);
+                if body != null && LLVMGetNextBasicBlock(body) == null && vector_width_block_float(body, false) { return true; }
+            }
         }
-        if block == last { break; }
-        block = LLVMGetNextBasicBlock(block);
     }
     return false;
 }
 
-fn vector_width_option_metadata(context: void*, width: u32): void* {
+// Accept a loop carried by one block or a header with a single straight-line body.
+// The phi distinguishes a back-edge from an ordinary edge into a merge block.
+fn vector_width_loop(header: void*, latch: void*): bool {
+    var phi = LLVMGetFirstInstruction(header);
+    if phi == null || LLVMGetInstructionOpcode(phi) != convert(u32, VectorWidthOp.Phi)
+        || LLVMCountIncoming(phi) != 2 { return false; }
+    var first = LLVMGetIncomingBlock(phi, 0);
+    var second = LLVMGetIncomingBlock(phi, 1);
+    if first == second || (first != latch && second != latch) { return false; }
+    if header == latch { return true; }
+    var test = LLVMGetBasicBlockTerminator(header);
+    if LLVMGetInstructionOpcode(test) != convert(u32, VectorWidthOp.Branch) || LLVMGetNumSuccessors(test) != 2
+        || (LLVMGetSuccessor(test, 0) != latch && LLVMGetSuccessor(test, 1) != latch) { return false; }
+    for (var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(latch)); use != null; use = LLVMGetNextUse(use)) {
+        if LLVMGetUser(use) != test { return false; }
+    }
+    return true;
+}
+
+fn loop_integer_option(context: void*, key: u8*, width: u32): void* {
     var width_type = LLVMIntTypeInContext(context, 32);
     var width_value = LLVMValueAsMetadata(LLVMConstInt(width_type, convert(u64, width), 0));
-    var name = LLVMMDStringInContext2(context, "llvm.loop.vectorize.width", 25);
+    var name = LLVMMDStringInContext2(context, key, backend_length(key));
     var option_values: void*[2] = { name, width_value };
     var option = LLVMMDNodeInContext2(context, &option_values[0], 2);
     var metadata_values: void*[2] = { null, option };
@@ -59,26 +83,77 @@ fn vector_width_option_metadata(context: void*, width: u32): void* {
     return metadata_value;
 }
 
-fn vector_width_replace_option(branch: void*, loop_kind: u32, option: void*): bool {
-    LLVMSetMetadata(branch, loop_kind, option);
-    return true;
+fn vector_width_option_metadata(context: void*, width: u32): void* {
+    return loop_integer_option(context, "llvm.loop.vectorize.width", width);
 }
 
 export fn tune_float_loop_width(context: void*, module: void*): bool {
     if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return false; }
     var loop_kind = LLVMGetMDKindIDInContext(context, "llvm.loop", 9);
-    var option = vector_width_option_metadata(context, 8);
     var changed = false;
     for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
         for (var latch = LLVMGetFirstBasicBlock(function); latch != null; latch = LLVMGetNextBasicBlock(latch)) {
             var branch = LLVMGetBasicBlockTerminator(latch);
             if branch == null || LLVMGetInstructionOpcode(branch) != convert(u32, VectorWidthOp.Branch)
-                || LLVMGetNumSuccessors(branch) != 2 || LLVMGetMetadata(branch, loop_kind) != null { continue; }
-            for (var edge: u32 = 0; edge < 2; ++edge) {
+                || LLVMGetMetadata(branch, loop_kind) != null { continue; }
+            var count = LLVMGetNumSuccessors(branch);
+            for (var edge: u32 = 0; edge < count; ++edge) {
                 var header = LLVMGetSuccessor(branch, edge);
-                if header == latch { continue; }
-                if vector_width_body_float(header, latch) {
-                    if vector_width_replace_option(branch, loop_kind, option) { changed = true; }
+                if !vector_width_loop(header, latch) { continue; }
+                if vector_width_block_float(latch, true) || (header != latch && vector_width_block_float(header, true)) {
+                    LLVMSetMetadata(branch, loop_kind, vector_width_option_metadata(context, 8));
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    }
+    return changed;
+}
+
+// A long chain of conditional branches to the same latch can be sensitive
+// to its position within a fetch block. Limit padding to these loops.
+fn short_circuit_latch(header: void*, latch: void*): bool {
+    if header == latch { return false; }
+    var phi = LLVMGetFirstInstruction(header);
+    if phi == null || LLVMGetInstructionOpcode(phi) != convert(u32, VectorWidthOp.Phi)
+        || LLVMCountIncoming(phi) != 2 { return false; }
+    var first = LLVMGetIncomingBlock(phi, 0);
+    var second = LLVMGetIncomingBlock(phi, 1);
+    if first == second || (first != latch && second != latch) { return false; }
+    var block = header;
+    var shortcuts: usize = 0;
+    while true {
+        var test = LLVMGetBasicBlockTerminator(block);
+        if LLVMGetInstructionOpcode(test) != convert(u32, VectorWidthOp.Branch) { return false; }
+        if LLVMGetNumSuccessors(test) == 1 {
+            return shortcuts >= 8 && LLVMGetSuccessor(test, 0) == latch;
+        }
+        var left = LLVMGetSuccessor(test, 0);
+        var right = LLVMGetSuccessor(test, 1);
+        if left == right || (left != latch && right != latch) { return false; }
+        block = left == latch ? right : left;
+        // A single incoming edge excludes joins and revisiting a block.
+        var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(block));
+        if use == null || LLVMGetUser(use) != test || LLVMGetNextUse(use) != null { return false; }
+        ++shortcuts;
+    }
+}
+
+fn align_short_circuit_loops(context: void*, module: void*): bool {
+    if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return false; }
+    var loop_kind = LLVMGetMDKindIDInContext(context, "llvm.loop", 9);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var latch = LLVMGetFirstBasicBlock(f); latch != null; latch = LLVMGetNextBasicBlock(latch)) {
+            var branch = LLVMGetBasicBlockTerminator(latch);
+            if LLVMGetInstructionOpcode(branch) != convert(u32, VectorWidthOp.Branch)
+                || LLVMGetMetadata(branch, loop_kind) != null { continue; }
+            var edges = LLVMGetNumSuccessors(branch);
+            for (var edge: u32 = 0; edge < edges; ++edge) {
+                if short_circuit_latch(LLVMGetSuccessor(branch, edge), latch) {
+                    LLVMSetMetadata(branch, loop_kind, loop_integer_option(context, "llvm.loop.align", 32));
+                    changed = true;
                     break;
                 }
             }

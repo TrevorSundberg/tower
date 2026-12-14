@@ -31,7 +31,7 @@ fn accounting_label(text: u8*): void {
 }
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
     accounting_check(lifecycle == AccountingLifecycle, "Unexpected accounting lifecycle");
-    var state = bits(AccountingState*, entity_context(component.owner));
+    var state = bits(AccountingState*, entity_context(entity_component_details(component).owner));
     state.finalized++;
     var value = bits(AccountingValue*, data);
     if value.borrowed != null { entity_release(value.borrowed); }
@@ -53,15 +53,15 @@ fn accounting_node(sample: AccountingSample*, node: Entity*): void {
     if node == null { return; }
     sample.buffers += accounting_owned(node)
         + (node.children == &node.inline_children[0] ? 0 : accounting_buffer(node.children))
-        + accounting_buffer(node.instances);
+        + (node.layout == null ? 0 : accounting_buffer(node.layout.instances));
     if node.components != &node.inline_components[0] {
         sample.buffers += accounting_buffer(node.components);
         sample.indexes += node.component_capacity * sizeof(EntityComponent*);
     }
     for(var i: usize = 0; i < node.component_count; i++) {
         var component = node.components[i];
-        if component.page == null {
-            sample.buffers += compiler_buffer_allocation_size(bits(EntityComponentAllocation*, component).allocation.capacity);
+        if entity_component_details(component).page == null {
+            sample.buffers += compiler_buffer_allocation_size(bits(EntityComponentAllocation*, entity_component_details(component)).allocation.capacity);
         }
     }
     sample.nodes += sizeof(Entity);
@@ -72,7 +72,7 @@ fn accounting_node(sample: AccountingSample*, node: Entity*): void {
             sample.buffers += accounting_owned(node.children[i].name);
         }
     }
-    sample.indexes += node.instance_capacity * sizeof(EntityComponent*);
+    if node.layout != null { sample.indexes += node.layout.instance_capacity * sizeof(EntityComponent*); }
 }
 fn accounting_pages(pool: EntityComponentPool*): usize {
     var bytes: usize = 0;
@@ -162,7 +162,7 @@ fn accounting_query(root: Entity*, kind: Entity*, count: usize, wanted: u64): En
     for(var range: usize = 0; range < entity_table_query_ranges(query); range++) {
         var column = entity_table_query_column(query, range, 0);
         for(var row: usize = 0; row < entity_table_query_range_count(query, range); row++) {
-            sum += bits(AccountingValue*, column[row].data).value;
+            sum += bits(AccountingValue*, entity_component_data(column[row])).value;
         }
     }
     accounting_check(sum == wanted, "Accounting canonical payload mismatch");
@@ -191,7 +191,7 @@ fn accounting_profile(): void {
         var component = entity_component_add(nodes[i], kind);
         accounting_check(component != null, "Accounting component failed");
         var value = convert(u64, i) + 1;
-        *bits(AccountingValue*, component.data) = init(AccountingValue) {value: value, borrowed: null};
+        *bits(AccountingValue*, entity_component_data(component)) = init(AccountingValue) {value: value, borrowed: null};
         wanted += value;
     }
     var view = accounting_query(root, kind, count, wanted);
@@ -205,7 +205,7 @@ fn accounting_profile(): void {
         accounting_check(entity_attach(nodes[i], root, null), "Accounting reattach failed");
         var component = entity_component_add(nodes[i], kind);
         accounting_check(component != null, "Accounting reuse failed");
-        *bits(AccountingValue*, component.data) = init(AccountingValue) {value: convert(u64, i) + 1, borrowed: null};
+        *bits(AccountingValue*, entity_component_data(component)) = init(AccountingValue) {value: convert(u64, i) + 1, borrowed: null};
     }
     view = accounting_query(root, kind, count, wanted);
     accounting_sample("reused_query", store, root, kind, &nodes[0], count, null, view, &peaks);
@@ -219,7 +219,7 @@ fn accounting_profile(): void {
         accounting_check(staged[i] != null, "Accounting staged node failed");
         var component = entity_component_add(staged[i], kind);
         accounting_check(component != null, "Accounting staged component failed");
-        var value = bits(AccountingValue*, component.data);
+        var value = bits(AccountingValue*, entity_component_data(component));
         *value = default;
         if i == 0 {
             var references: Entity*[1]; references[0] = root;
@@ -360,7 +360,7 @@ fn accounting_denials(): void {
         child.component_count) == WorkBudgetError.None, "Warm component pointer index");
     accounting_stop(&budget, &grant);
     accounting_check(entity_component_add_result(child, kind, &error) == null && error == WorkBudgetError.Capacity
-        && child.component_count == 0 && kind.instances == null && kind.instance_count == 0, "Instance index rollback");
+        && child.component_count == 0 && kind.layout.instances == null && kind.instance_count == 0, "Instance index rollback");
     accounting_check(entity_table_prepare_result(child, kind, null) == WorkBudgetError.Capacity
         && child.pending_table == null && child.table == null, "Archetype admission rollback");
     accounting_check(work_budget_release(&budget, &grant), "Release index cap");
@@ -385,7 +385,7 @@ fn accounting_denials(): void {
     accounting_check(staged != null, "Retry private node");
     var component = entity_component_add(staged, kind);
     accounting_check(component != null, "Retry private component");
-    var value = bits(AccountingValue*, component.data);
+    var value = bits(AccountingValue*, entity_component_data(component));
     *value = default;
     accounting_check(entity_stage_references_cancellable_result(stage, &references[0],
         sizeof(decltype(references)) / sizeof(Entity*), accounting_cancel, bits(void*, value)) == WorkBudgetError.None,
@@ -404,7 +404,7 @@ fn accounting_denials(): void {
     accounting_check(work_budget_release(&budget, &grant), "Release publication cap");
     component = entity_component_add(child, kind);
     accounting_check(component != null, "Published component retry");
-    *bits(AccountingValue*, component.data) = default;
+    *bits(AccountingValue*, entity_component_data(component)) = default;
     var other_kind = entity_create(store);
     accounting_check(other_kind != null && entity_register(other_kind, sizeof(usize), alignof(usize), 0)
         && entity_component_add(child, other_kind) != null, "Removal destination setup");

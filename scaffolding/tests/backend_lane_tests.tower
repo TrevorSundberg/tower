@@ -1,0 +1,96 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.lane_tests;
+
+extern fn LLVMBuildBinOp(builder: void*, op: u32, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildPhi(builder: void*, type: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+
+enum LaneCase: u32 { Same, OtherLimit, OtherWord, OtherShift, OtherResult, Effect, Signed }
+
+fn make_lane_fixture(c: void*, module: void*, name: u8*, width: u32, stride: u32, count: u32, variant: LaneCase): void* {
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+    var word = LLVMIntTypeInContext(c,width);
+    var args: void*[2] = {word,word};
+    var f = LLVMAddFunction(module,name,LLVMFunctionType(word,&args[0],2,0));
+    var x = LLVMGetParam(f,0);
+    var bound = LLVMGetParam(f,1);
+    var block = LLVMAppendBasicBlockInContext(c,f,"entry");
+    var fail = LLVMAppendBasicBlockInContext(c,f,"fail");
+    LLVMPositionBuilderAtEnd(builder,fail);
+    var phi = LLVMBuildPhi(builder,word,"");
+    LLVMBuildRet(builder,phi);
+    var mask = LLVMConstInt(word,(convert(u64,1) << convert(u64,stride-1))-1,0);
+    for (var i: u32 = 0; i < count; ++i) {
+        LLVMPositionBuilderAtEnd(builder,block);
+        var value = x;
+        if i != 0 {
+            var offset = i*stride;
+            if i == 1 && variant == LaneCase.OtherShift { ++offset; }
+            value = LLVMBuildBinOp(builder,21,i == 1 && variant == LaneCase.OtherWord ? bound : x,LLVMConstInt(word,offset,0),"");
+        }
+        if i == 1 && variant == LaneCase.Effect {
+            var type = LLVMFunctionType(LLVMVoidTypeInContext(c),null,0,0);
+            LLVMBuildCall2(builder,type,LLVMAddFunction(module,"observe",type),null,0,"");
+        }
+        var field = LLVMBuildAnd(builder,value,mask,"");
+        var limit = i == 1 && variant == LaneCase.OtherLimit ? x : bound;
+        var test = LLVMBuildICmp(builder,variant == LaneCase.Signed ? 40 : 36,field,limit,"");
+        var next = LLVMAppendBasicBlockInContext(c,f,"next");
+        LLVMBuildCondBr(builder,test,next,fail);
+        var result = LLVMConstInt(word,i == 1 && variant == LaneCase.OtherResult ? 2 : 1,0);
+        LLVMAddIncoming(phi,&result,&block,1);
+        block = next;
+    }
+    LLVMPositionBuilderAtEnd(builder,block);
+    LLVMBuildRet(builder,LLVMConstInt(word,0,0));
+    return f;
+}
+
+fn check_lane_case(c: void*, triple: u8*, width: u32, stride: u32, count: u32, variant: LaneCase, enabled: bool): bool {
+    var module = LLVMModuleCreateWithNameInContext("fields",c);
+    defer LLVMDisposeModule(module);
+    LLVMSetTarget(module,triple);
+    var f = make_lane_fixture(c,module,"test",width,stride,count,variant);
+    var entry = LLVMGetBasicBlockTerminator(LLVMGetFirstBasicBlock(f));
+    var condition = LLVMGetCondition(entry);
+    if fold_lane_tests(c,module) != enabled || fold_lane_tests(c,module) { return false; }
+    var error: u8* = null;
+    var invalid = LLVMVerifyModule(module,2,&error) != 0;
+    LLVMDisposeMessage(error);
+    if invalid { return false; }
+    if !enabled { return LLVMGetCondition(entry) == condition; }
+    var combined = LLVMGetCondition(entry);
+    if combined == condition || LLVMGetICmpPredicate(combined) != 32 { return false; }
+    var test = LLVMGetOperand(combined,0);
+    if LLVMGetInstructionOpcode(test) != 23 { return false; }
+    var flags: u64 = 0;
+    for (var i: u32 = 1; i <= count; ++i) { flags |= convert(u64,1) << convert(u64,i*stride-1); }
+    if LLVMGetOperand(test,1) != LLVMConstInt(LLVMTypeOf(test),flags,0) { return false; }
+    var branch = entry;
+    for (var i: u32 = 1; i < count; ++i) {
+        branch = LLVMGetBasicBlockTerminator(LLVMGetSuccessor(branch,0));
+        if LLVMGetCondition(branch) != LLVMConstInt(LLVMTypeOf(condition),1,0) { return false; }
+    }
+    return true;
+}
+
+fn backend_lane_tests(): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var triple = "x86_64-unknown-linux-gnu";
+    return check_lane_case(c,triple,32,4,8,LaneCase.Same,true)
+        && check_lane_case(c,triple,32,8,3,LaneCase.Same,true)
+        && check_lane_case(c,triple,64,16,4,LaneCase.Same,true)
+        && check_lane_case(c,triple,64,4,16,LaneCase.Same,true)
+        && check_lane_case(c,triple,32,8,2,LaneCase.Same,false)
+        && check_lane_case(c,triple,32,8,4,LaneCase.OtherLimit,false)
+        && check_lane_case(c,triple,32,8,4,LaneCase.OtherWord,false)
+        && check_lane_case(c,triple,32,8,4,LaneCase.OtherShift,false)
+        && check_lane_case(c,triple,32,8,4,LaneCase.OtherResult,false)
+        && check_lane_case(c,triple,32,8,4,LaneCase.Effect,false)
+        && check_lane_case(c,triple,32,8,4,LaneCase.Signed,false)
+        && check_lane_case(c,"aarch64-pc-windows-msvc",32,8,4,LaneCase.Same,false);
+}

@@ -9,6 +9,7 @@ import frontend_world;
 import frontend_format;
 import frontend_syntax_preview;
 
+extern fn tower_test_buffer_fail_requests(after: usize, count: usize): void;
 extern fn syntax_emit(input: SyntaxEmissionInput*): void*;
 
 extern fn syntax_emit_inherit(input: SyntaxEmissionInput*, parent: void*): void*;
@@ -219,7 +220,9 @@ fn frontend_emission_tests(): void {
     for(; budget < probe_allocations; budget++) {
         input.root = entity_create(store);
         var actual = tower_test_buffer_allocations();
-        tower_test_buffer_fail_after(budget);
+        // Cover the same allocation positions and deny the optional smaller
+        // page request too. A single failed growth may recover successfully.
+        tower_test_buffer_fail_requests(budget, 2);
         probe = syntax_emit_inherit(&input, revision);
         actual = tower_test_buffer_allocations() - actual;
         tower_test_buffer_fail_after(frontend_world_unlimited());

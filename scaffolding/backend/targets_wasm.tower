@@ -12,6 +12,8 @@ extern fn LLVMInitializeWebAssemblyAsmPrinter(): void;
 
 extern fn LLVMInitializeWebAssemblyDisassembler(): void;
 
+export fn backend_has_x86_asm_parser(): bool { return false; }
+
 export fn backend_register_targets(): void {
     LLVMInitializeWebAssemblyTargetInfo();
     LLVMInitializeWebAssemblyTarget();

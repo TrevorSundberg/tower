@@ -17,6 +17,7 @@ import .library.work_vector_types;
 import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_pool;
+import .library.entity_api as ecs;
 
 // Read existing joined owners only. These physical categories overlap logical
 // payload counts below; they must not be added to the ledger a second time.
@@ -37,7 +38,7 @@ fn reconstruction_storage(probe: ReconstructionProbe*, store: EntityStore*): voi
                 if node.children != &node.inline_children[0] {
                     children += reconstruction_buffer(bits(u8*, node.children));
                 }
-                instances += reconstruction_buffer(bits(u8*, node.instances));
+                if node.layout != null { instances += reconstruction_buffer(bits(u8*, node.layout.instances)); }
                 if node.component_count == 1 { single++; single_bytes += bytes; }
             }
             table = table.next;
@@ -89,8 +90,8 @@ fn reconstruction_census(probe: ReconstructionProbe*, parsed: bool): void {
     // Parser IDs include sparse/sentinel values. Size this private diagnostic
     // by groups actually present, never by the numeric high-water ID.
     for(var i: usize = 0; i < kind.instance_count; i++) {
-        var component = kind.instances[i];
-        var item = bits(ParserMatchData*, component.data);
+        var component = kind.layout.instances[i];
+        var item = bits(ParserMatchData*, ecs.entity_component_data(component));
         if convert(usize, item.id) > maximum { maximum = convert(usize, item.id); }
         var index: usize = 0;
         while index < rules.length && rules.data[index].id != item.id { index++; }
@@ -101,9 +102,9 @@ fn reconstruction_census(probe: ReconstructionProbe*, parsed: bool): void {
         }
         var row = &rules.data[index];
         row.label = item.label.data; row.count++; row.bytes += item.label.capacity;
-        if component.owner.child_count == 0 { row.leaves++; }
-        if component.owner.child_count == 1 {
-            var role = component.owner.children[0].name;
+        if ecs.entity_component_owner(component).child_count == 0 { row.leaves++; }
+        if ecs.entity_component_owner(component).child_count == 1 {
+            var role = ecs.entity_component_owner(component).children[0].name;
             if role == null || role[0] == 0 { row.wrappers++; }
         }
     }

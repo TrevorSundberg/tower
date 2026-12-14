@@ -137,6 +137,12 @@ public static class EntityIteration
         }
     }
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetProcessAffinityMask(IntPtr process, out IntPtr mask, out IntPtr systemMask);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetProcessAffinityMask(IntPtr process, IntPtr mask);
+
     public static void RunPaired()
     {
         Process tower = null;
@@ -147,7 +153,8 @@ public static class EntityIteration
             BurstCompiler.Options.ForceEnableBurstSafetyChecks = true;
             using var editor = Process.GetCurrentProcess();
             long mask = Convert.ToInt64(Environment.GetEnvironmentVariable("ECS_CORE_MASK"), 16);
-            editor.ProcessorAffinity = new IntPtr(mask);
+            if (!SetProcessAffinityMask(editor.Handle, new IntPtr(mask)))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
             int workers = int.Parse(Environment.GetEnvironmentVariable("TOWER_ECS_WORKERS"));
             int repeat = int.Parse(Environment.GetEnvironmentVariable("ECS_REPEAT"));
             if (JobsUtility.JobWorkerCount != workers)
@@ -158,11 +165,17 @@ public static class EntityIteration
                 CreateNoWindow = true
             };
             tower = Process.Start(info);
-            tower.ProcessorAffinity = new IntPtr(mask);
+            if (!SetProcessAffinityMask(tower.Handle, new IntPtr(mask)))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
             tower.StandardInput.AutoFlush = true;
             if (Read(tower) != Stopwatch.Frequency)
                 throw new InvalidOperationException("Timer frequency mismatch");
-            Debug.Log($"ECS_PAIR workers={workers} repeat={repeat} mask={mask:X} timer_hz={Stopwatch.Frequency} safety=forced");
+            if (!GetProcessAffinityMask(editor.Handle, out var editorMask, out _) ||
+                !GetProcessAffinityMask(tower.Handle, out var towerMask, out _))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            if (editorMask.ToInt64() != mask || towerMask.ToInt64() != mask)
+                throw new InvalidOperationException("Windows did not apply the requested affinity to both processes");
+            Debug.Log($"ECS_PAIR workers={workers} repeat={repeat} mask={mask:X} timer_hz={Stopwatch.Frequency} safety=forced editor_mask={editorMask.ToInt64():X} tower_mask={towerMask.ToInt64():X}");
             int[] sizes = { 0, 1, 17, 1025, 65537 };
             long[] expected = { 0, -193, 21790, 9167285, 34423429379 };
             for (int i = 0; i < sizes.Length; i++)

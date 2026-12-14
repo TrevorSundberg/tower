@@ -61,7 +61,7 @@ fn update_settings(world: World*, sim: IntgineSimulation(World)*, index: usize, 
     var query = bits(EntityQuery*, payload);
     if sim.ecs_world.views == 0 || query.length != 2 - index { trap("invalid borrowed range", 1); }
     for (var i: usize = 0; i < query.length; ++i) {
-        var value = bits(Settings*, query.data[i].data);
+        var value = bits(Settings*, entity_component_data(query.data[i]));
         value.speed += 1 + convert(i32, index);
     }
 }

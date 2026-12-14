@@ -1,0 +1,87 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, value: void*): void;
+extern fn LLVMInstructionEraseFromParent(value: void*): void;
+extern fn LLVMBuildBinOp(builder: void*, op: u32, left: void*, right: void*, name: u8*): void*;
+
+// Reassemble a zero-extended integer when adjacent OR terms place all of
+// its bits at the same destination offset. Other bits in the OR are preserved.
+enum SliceOp: u32 { ShiftLeft = 20, Mask = 23, Union = 24, ZeroExtend = 31 }
+
+fn slice_has_op(value: void*, operation: SliceOp): bool {
+    return LLVMIsAInstruction(value) != null && LLVMGetInstructionOpcode(value) == convert(u32, operation);
+}
+fn slice_constant(value: void*, result: u64*): bool {
+    if LLVMIsAConstantInt(value) == null || LLVMGetIntTypeWidth(LLVMTypeOf(value)) > 64 { return false; }
+    *result = LLVMConstIntGetZExtValue(value);
+    return true;
+}
+
+struct Slice { source: void*; mask: u64; shift: u64; all: u64; }
+
+fn extract_slice(term: void*, slice: Slice*): bool {
+    if !slice_has_op(term, SliceOp.ShiftLeft) || LLVMGetTypeKind(LLVMTypeOf(term)) != 8 { return false; }
+    var dest_bits = LLVMGetIntTypeWidth(LLVMTypeOf(term));
+    var outer: u64 = 0;
+    if dest_bits > 64 || !slice_constant(LLVMGetOperand(term, 1), &outer) || outer >= dest_bits { return false; }
+    var ext = LLVMGetOperand(term, 0);
+    if !slice_has_op(ext, SliceOp.ZeroExtend) { return false; }
+    var fragment = LLVMGetOperand(ext, 0);
+    var width = LLVMGetIntTypeWidth(LLVMTypeOf(fragment));
+    var mask: u64 = (convert(u64, 1) << width) - 1;
+    var k: u64 = 0;
+    if !slice_has_op(fragment, SliceOp.ShiftLeft) && !slice_has_op(fragment, SliceOp.Mask) { return false; }
+    if !slice_constant(LLVMGetOperand(fragment, 1), &k) { return false; }
+    var kept = k;
+    if slice_has_op(fragment, SliceOp.ShiftLeft) {
+        if k >= width { return false; }
+        kept = mask >> k;
+        outer += k;
+    }
+    if outer + width > dest_bits || kept == 0 { return false; }
+    *slice = {source: LLVMGetOperand(fragment, 0), mask: kept, shift: outer, all: mask};
+    return true;
+}
+
+fn fold_join(builder: void*, value: void*): bool {
+    if !slice_has_op(value, SliceOp.Union) { return false; }
+    for (var index: u32 = 0; index < 2; ++index) {
+        var group = LLVMGetOperand(value, index);
+        if !slice_has_op(group, SliceOp.Union) { continue; }
+        var a: Slice; var b: Slice;
+        if !extract_slice(LLVMGetOperand(value, 1 - index), &a) { continue; }
+        for (var j: u32 = 0; j < 2; ++j) {
+            if !extract_slice(LLVMGetOperand(group, j), &b) { continue; }
+            if a.source != b.source || a.shift != b.shift || (a.mask | b.mask) != a.all { continue; }
+            LLVMPositionBuilderBefore(builder, value);
+            var dest = LLVMTypeOf(value);
+            var whole = LLVMBuildZExt(builder, a.source, dest, "");
+            var bits = LLVMBuildBinOp(builder, convert(u32, SliceOp.ShiftLeft), whole, LLVMConstInt(dest, a.shift, 0), "");
+            var result = LLVMBuildBinOp(builder, convert(u32, SliceOp.Union), LLVMGetOperand(group, 1 - j), bits, "");
+            LLVMReplaceAllUsesWith(value, result);
+            LLVMInstructionEraseFromParent(value);
+            return true;
+        }
+    }
+    return false;
+}
+export fn fold_integer_slices(context: void*, module: void*): bool {
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var instruction = LLVMGetFirstInstruction(block);
+            while instruction != null {
+                var next = LLVMGetNextInstruction(instruction);
+                if fold_join(builder, instruction) { changed = true; }
+                instruction = next;
+            }
+        }
+    }
+    return changed;
+}

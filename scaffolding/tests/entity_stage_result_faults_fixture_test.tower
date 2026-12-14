@@ -15,7 +15,7 @@ struct StageFaultState { finalized: usize; }
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
     assert(lifecycle == StageFaultLifecycle, "Finalize only the registered stage payload");
-    bits(StageFaultState*, entity_context(component.owner)).finalized++;
+    bits(StageFaultState*, entity_context(entity_component_details(component).owner)).finalized++;
     var payload = bits(StageFaultPayload*, data);
     if payload.target != null { entity_release(payload.target); }
 }
@@ -61,7 +61,7 @@ fn stage_fault_lease(failure: usize, allocations: usize*): bool {
 fn stage_fault_payload(stage: EntityStage*, node: Entity*, type: Entity*, target: Entity*): EntityComponent* {
     var component = entity_component_add(node, type);
     assert(component != null, "Attach the lifecycle payload");
-    var payload = bits(StageFaultPayload*, component.data);
+    var payload = bits(StageFaultPayload*, entity_component_data(component));
     *payload = default;
     payload.value = 4567;
     assert(entity_stage_references(stage, &target, 1), "Queue the payload target reference");
@@ -91,7 +91,7 @@ fn stage_fault_publish(failure: usize, allocations: usize*): bool {
     entity_release(existing);
     var stable = entity_component_add(existing, first_type);
     assert(stable != null, "Install the original component");
-    *bits(usize*, stable.data) = 9876;
+    *bits(usize*, entity_component_data(stable)) = 9876;
     var table = existing.table;
     var error = WorkBudgetError.None;
     var stage = entity_stage_open_result(root, &error);
@@ -102,7 +102,7 @@ fn stage_fault_publish(failure: usize, allocations: usize*): bool {
     var fresh_component = stage_fault_payload(stage, fresh, type, target);
     var leased_component = stage_fault_payload(stage, existing, type, target);
     var expected_finalizers = stage.nodes.length + stage.leases.length;
-    var address = leased_component.data;
+    var address = entity_component_data(leased_component);
     var roots: Entity*[4]; roots[0] = root; roots[1] = first_type; roots[2] = type; roots[3] = target;
     var root_count = sizeof(decltype(roots)) / sizeof(Entity*);
     entity_fault_census(store, &roots[0], root_count, stage);
@@ -122,7 +122,7 @@ fn stage_fault_publish(failure: usize, allocations: usize*): bool {
             && existing.table == table && existing.pending_table == null && fresh.pending_table == null
             && existing.stage == bits(void*, stage) && fresh.stage == bits(void*, stage)
             && fresh.components[0] == fresh_component && existing.components[0] == stable
-            && leased_component.data == address && *bits(usize*, stable.data) == 9876
+            && entity_component_data(leased_component) == address && *bits(usize*, entity_component_data(stable)) == 9876
             && bits(StageFaultPayload*, address).value == 4567 && state.finalized == 0,
             "Refused publication preserves both payloads, leases, references and membership");
         // Preparation retains checked index capacity but publishes no members,
@@ -137,7 +137,7 @@ fn stage_fault_publish(failure: usize, allocations: usize*): bool {
     assert(result == WorkBudgetError.None && fresh.components[0] == fresh_component
         && existing.stage == null && fresh.stage == null && root.child_count == 2
         && type.instance_count == expected_finalizers && target.references == 1 + expected_finalizers
-        && leased_component.data == address && *bits(usize*, stable.data) == 9876
+        && entity_component_data(leased_component) == address && *bits(usize*, entity_component_data(stable)) == 9876
         && bits(StageFaultPayload*, address).value == 4567 && state.finalized == 0,
         "Publication transfers both payloads and their target references");
     // Publication transfers private pages/names and frees stage vectors and its

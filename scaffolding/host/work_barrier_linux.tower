@@ -1,0 +1,38 @@
+import tower;
+
+// LP64 glibc pthread_barrier_t is opaque. Provide aligned storage for
+// the native Linux hosts and let libc own its initialization and state.
+extern fn pthread_barrier_init(barrier: void*, attributes: void*, participants: u32): i32;
+extern fn pthread_barrier_wait(barrier: void*): i32;
+extern fn pthread_barrier_destroy(barrier: void*): i32;
+
+export fn work_barrier_open(participants: usize): void* {
+    if participants < 2 || participants > 2147483647 { return null; }
+    var storage = alloc(u64, 8);
+    if storage == null { return null; }
+    if pthread_barrier_init(storage, null, convert(u32, participants)) != 0 {
+        free(storage);
+        return null;
+    }
+    return bits(void*, storage);
+}
+
+export fn work_barrier_wait(barrier: void*): void {
+    var result = pthread_barrier_wait(barrier);
+    // glibc PTHREAD_BARRIER_SERIAL_THREAD is -1 for one participant.
+    if result != 0 && result != -1 { trap("Cannot join work round", 0); }
+}
+
+export fn work_barrier_close(barrier: void*): void {
+    if pthread_barrier_destroy(barrier) != 0 { trap("Cannot release work barrier", 0); }
+    free(barrier);
+}
+
+struct RoundTimestamp { seconds: i64; nanos: i64; }
+extern fn clock_gettime(clock: i32, value: RoundTimestamp*): i32;
+
+export fn work_round_tick(): i64 {
+    var tick: RoundTimestamp;
+    if clock_gettime(1, &tick) != 0 { return 0; }
+    return tick.seconds * 1000000000 + tick.nanos;
+}

@@ -1,0 +1,68 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.loaded_choice;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+enum LoadCase: u32 { Left, Right, Permitted, Offset, Guarded, Effect, Volatile, Atomic, Other, Space, Escapes }
+
+fn load_fixture(ir: vector(u8)*, name: u8*, kind: LoadCase): bool {
+    var ty = kind == LoadCase.Space ? "ptr addrspace(1)" : "ptr";
+    if !backend_text(ir,"define i32 @") || !backend_text(ir,name)
+        || !backend_text(ir,"(i1 %cond, ") || !backend_text(ir,ty) || !backend_text(ir," %p, ptr %q) ")
+        || (kind == LoadCase.Permitted && !backend_text(ir,"null_pointer_is_valid "))
+        || !backend_text(ir,"{\n%s = select i1 %cond, ") || !backend_text(ir,ty)
+        || !backend_text(ir,kind == LoadCase.Left ? " null, " : " %p, ")
+        || !backend_text(ir,ty) || !backend_text(ir,kind == LoadCase.Left ? " %p\n" : kind == LoadCase.Other ? " %q\n" : " null\n") {
+        return false;
+    }
+    if kind == LoadCase.Guarded && !backend_text(ir,"br i1 %cond, label %take, label %skip\nskip:\nret i32 0\ntake:\n") { return false; }
+    if kind == LoadCase.Effect && !backend_text(ir,"call void @effect()\n") { return false; }
+    if kind == LoadCase.Offset && !backend_text(ir,"%next = getelementptr i8, ptr %s, i64 1\n") { return false; }
+    if kind == LoadCase.Right && !backend_text(ir,"%next = getelementptr i8, ptr %s, i64 1\n%other = load i8, ptr %q\n") { return false; }
+    if kind == LoadCase.Escapes { return backend_text(ir,"store ptr %s, ptr %q\nret i32 0\n}\n"); }
+    if !backend_text(ir,"%value = load ") || !backend_text(ir,kind == LoadCase.Volatile ? "volatile " : kind == LoadCase.Atomic ? "atomic " : "")
+        || !backend_text(ir,"i32, ") || !backend_text(ir,ty)
+        || !backend_text(ir,kind == LoadCase.Offset ? " %next" : " %s")
+        || !backend_text(ir,kind == LoadCase.Atomic ? " acquire, align 4\n" : ", align 1\n") { return false; }
+    if kind == LoadCase.Right && !backend_text(ir,"store i32 %value, ptr %next, align 1\n") { return false; }
+    return backend_text(ir,"ret i32 %value\n}\n");
+}
+
+fn backend_loaded_choice_tests(): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var names: u8*[11] = {"left","right","valid","offset","guarded","effect_before","observable","shared","both","space","escapes"};
+    if !backend_text(&ir,"declare void @effect()\n") { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        if !load_fixture(&ir,names[i],convert(LoadCase,i)) { return false; }
+    }
+    var targets: u8*[2] = {"x86_64-pc-windows-msvc","aarch64-unknown-linux-gnu"};
+    for (var t: usize = 0; t < countof(targets); ++t) {
+        var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"loaded-choice");
+        var m: void* = null;
+        var err: u8* = null;
+        if LLVMParseIRInContext(c,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+        defer LLVMDisposeModule(m);
+        LLVMSetTarget(m,"wasm32-unknown-unknown");
+        if fold_loaded_choices(c,m) { return false; }
+        LLVMSetTarget(m,targets[t]);
+        if !fold_loaded_choices(c,m) || fold_loaded_choices(c,m) { return false; }
+        for (var i: usize = 0; i < countof(names); ++i) {
+            var choice = LLVMGetFirstInstruction(LLVMGetFirstBasicBlock(LLVMGetNamedFunction(m,names[i])));
+            if (LLVMGetFirstUse(choice) == null) != (i < 2) { puts(names[i]); return false; }
+        }
+        var invalid = LLVMVerifyModule(m,2,&err) != 0;
+        if invalid { puts(err); }
+        LLVMDisposeMessage(err);
+        if invalid { return false; }
+    }
+    return true;
+}

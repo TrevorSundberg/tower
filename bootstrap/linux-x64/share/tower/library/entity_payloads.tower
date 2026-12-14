@@ -1,0 +1,219 @@
+import tower;
+import entity_types;
+import entities;
+import work_buffer_types;
+import work_buffer;
+import work_budget_types;
+
+fn EntityPayloadRun(arity: usize): type {
+    struct Run { columns: EntityPayloadStream[arity]; length: usize; lane: usize; }
+    return Run;
+}
+
+fn EntityPayloadRow(arity: usize): type {
+    struct Row { columns: u8*[arity]; }
+    return Row;
+}
+
+// A single owner prepares one range from an open view. Keep the view and
+// access permissions live until all readers finish, then close the plan.
+// Only addresses are borrowed. Never copy a plan with an active reservation.
+fn EntityPayloadPlan(arity: usize): type {
+    struct Plan {
+        first: EntityPayloadRun(arity);
+        runs: EntityPayloadRun(arity)*;
+        rows: EntityPayloadRow(arity)*;
+        count: usize;
+        active: bool;
+        partitioned: bool;
+        storage: WorkBuffer;
+    }
+    return Plan;
+}
+
+fn entity_payload_close(Plan: type, plan: Plan*): void {
+    work_buffer_dispose(&plan.storage);
+    *plan = default;
+}
+
+// On success there are count runs, or count rows if rows is non-null.
+// A single run lives inline. Form its address on demand so an enclosing
+// job can move before it is handed to a worker.
+fn entity_payload_runs(Plan: type, plan: Plan*): decltype(plan.runs) {
+    if plan.count == 1 && plan.rows == null { return &plan.first; }
+    return plan.runs;
+}
+
+// Input is an unmodified entity_table_query_range result. An empty range
+// is valid. On failure the zero-initialized output can be retried. A worker
+// can prepare a private range if its store has no budget or a gated budget.
+fn entity_payload_prepare(Plan: type, plan: Plan*, range: EntityTableRange*): WorkBudgetError {
+    if plan == null || plan.active || range == null || range.table == null || range.columns == null
+        || range.arity == 0 || range.arity != countof(plan.first.columns)
+        || range.first > range.table.length || range.length > range.table.length - range.first
+        || range.length > ~convert(usize, 0) / sizeof(decltype(*plan.rows)) {
+        return WorkBudgetError.Invalid;
+    }
+    if range.length == 0 { plan.active = true; return WorkBudgetError.None; }
+
+    var first: decltype(plan.first);
+    first.length = entity_table_range_prefix(range, 0, countof(first.columns), null, &first.columns[0]);
+    if first.length == 0 { return WorkBudgetError.Invalid; }
+    if first.length == range.length {
+        plan.first = first;
+        plan.count = 1;
+        plan.active = true;
+        return WorkBudgetError.None;
+    }
+
+    var budget = range.table.store.budget;
+    var storage: WorkBuffer = default;
+    defer work_buffer_dispose(&storage);
+    var row_bytes = range.length * sizeof(decltype(*plan.rows));
+    var run_bytes = sizeof(decltype(plan.first));
+    var limit = row_bytes / run_bytes;
+    var used: usize = 1;
+    var start = first.length;
+    while start < range.length {
+        if used >= limit {
+            // Fragmented order can cost more to describe than the underlying
+            // addresses. Release accumulated runs before reserving the rows.
+            work_buffer_dispose(&storage);
+            var result = work_buffer_resize(&storage, budget, row_bytes, 0);
+            if result != WorkBudgetError.None { return result; }
+            var rows = bits(decltype(plan.rows), storage.data);
+            var columns: EntityComponent**[countof(first.columns)];
+            for (var term: usize = 0; term < countof(columns); ++term) {
+                columns[term] = entity_table_range_column(range, term);
+            }
+            for (var row: usize = 0; row < range.length; ++row) {
+                for (var term: usize = 0; term < countof(columns); ++term) {
+                    rows[row].columns[term] = entity_component_data(columns[term][row]);
+                }
+            }
+            plan.rows = rows;
+            plan.count = range.length;
+            plan.active = true;
+            work_buffer_move(&plan.storage, &storage);
+            return WorkBudgetError.None;
+        }
+        if storage.capacity / run_bytes <= used {
+            var capacity = used * 2;
+            if capacity < WorkBufferInitialElements { capacity = WorkBufferInitialElements; }
+            if capacity > limit { capacity = limit; }
+            var preserve = storage.data == null ? convert(usize, 0) : used * run_bytes;
+            var result = work_buffer_resize(&storage, budget, capacity * run_bytes, preserve);
+            if result != WorkBudgetError.None { return result; }
+            if preserve == 0 { *bits(decltype(plan.runs), storage.data) = first; }
+        }
+        var runs = bits(decltype(plan.runs), storage.data);
+        var run = &runs[used];
+        var n = entity_table_range_prefix(range, start, countof(run.columns), null, &run.columns[0]);
+        if n == 0 || n > range.length - start { return WorkBudgetError.Invalid; }
+        run.length = n;
+        ++used;
+        start += n;
+    }
+    plan.runs = bits(decltype(plan.runs), storage.data);
+    plan.count = used;
+    plan.active = true;
+    work_buffer_move(&plan.storage, &storage);
+    return WorkBudgetError.None;
+}
+// Only valid for a pass whose rows are independent and whose only
+// writes affect one component in this range. Tag each run before a
+// barrier. After publication all lanes can borrow the immutable tags.
+// A dense column retains its logical partition. A spaced column can
+// instead keep neighboring physical writes together by component rank.
+fn entity_payload_partition(Plan: type, plan: Plan*, term: usize, total: usize, lanes: usize): void {
+    if !plan.active || plan.rows != null || plan.count == 0 || lanes < 2
+        || total == 0 || term >= countof(plan.first.columns) { return; }
+    var runs = entity_payload_runs(plan);
+    var kind = entity_component_details(entity_component_from_data(runs[0].columns[term].data)).type;
+    if kind.instance_count != total { return; }
+    var width = 1 + (total - 1) / lanes;
+    var spaced = false;
+    for (var i: usize = 0; i < plan.count; ++i) {
+        var run = &runs[i];
+        var column = run.columns[term];
+        var head = entity_component_details(entity_component_from_data(column.data));
+        if run.length > 1 {
+            var unit = convert(i64, head.page.stride);
+            if column.stride > unit || column.stride < -unit { spaced = true; }
+        }
+        // Select a common owner for every run touching a packed page.
+        // Its live midpoint avoids favoring the first lane on a boundary.
+        // Free descriptors contain free-list links rather than type ranks.
+        var page = head.page;
+        var anchor = head;
+        if page != null && page.live == page.used && page.used != 0 {
+            anchor = &page.components[page.used / 2];
+        }
+        run.lane = anchor.type_index / width;
+    }
+    plan.partitioned = spaced;
+}
+
+// Plan a pass over independent rows with one writable query term. The
+// caller holds the open view and the exclusive write grant through join.
+// References to other data must not alias that column. The ordinary row
+// partition is still required for ordered, dependent or multi-write work.
+struct EntityWriteSlice { first: usize; length: usize; next: EntityWriteSlice*; }
+struct EntityWriteGroup { first: EntityWriteSlice*; last: EntityWriteSlice*; length: usize; }
+
+// The range is a complete table from entity_table_query_range. Groups and
+// slices are disjoint caller scratch, immutable after success through join.
+// False leaves scratch unspecified. No jobs have run, so the caller can
+// always retain the original ranges. No table or component is moved.
+fn entity_table_write_groups(range: EntityTableRange*, term: usize, groups: EntityWriteGroup*, lanes: usize,
+    slices: EntityWriteSlice*, capacity: usize): bool {
+    if range == null || range.table == null || range.columns == null || term >= range.arity
+        || range.first != 0 || range.length != range.table.length || groups == null || slices == null
+        || lanes < 2 || lanes > range.length || capacity < lanes { return false; }
+    var column = entity_table_range_column(range, term);
+    var head = entity_component_details(column[0]);
+    var page = head.page;
+    if page == null || head.type.instance_count != range.length || entity_component_details(column[1]).page != page { return false; }
+
+    // Look for interleaving before scanning the column. This is just
+    // a profitability test. Every run below must stay in a single page.
+    var a = bits(usize, column[0]);
+    var b = bits(usize, column[1]);
+    if (a < b ? b - a : a - b) <= page.stride { return false; }
+    var width = 1 + (range.length - 1) / lanes;
+    var writer = *range;
+    writer.arity = 1;
+    writer.columns = &range.columns[term];
+    for (var i: usize = 0; i < lanes; ++i) { groups[i] = default; }
+    var used: usize = 0;
+    var first: usize = 0;
+    while first < writer.length {
+        var span: EntityPayloadStream;
+        var length = entity_table_range_prefix(&writer, first, 1, null, &span);
+        if length == 0 { return false; }
+        page = entity_component_details(column[first]).page;
+        if page == null || page.used == 0 || page.live != page.used { return false; }
+        // A full page has a live midpoint. Use its rank for every run
+        // on the page even when interior rows have been permuted.
+        var lane = page.components[page.used / 2].type_index / width;
+        if lane >= lanes { return false; }
+        var group = &groups[lane];
+        if group.last != null && group.last.first + group.last.length == first {
+            group.last.length += length;
+        } else {
+            if used == capacity { return false; }
+            var part = &slices[used];
+            ++used;
+            *part = { first: first, length: length, next: null };
+            if group.last == null { group.first = part; }
+            else { group.last.next = part; }
+            group.last = part;
+        }
+        group.length += length;
+        first += length;
+    }
+    for (var lane: usize = 0; lane < lanes; ++lane) {
+        if groups[lane].length == 0 { return false; }
+    }
+    return true;
+}

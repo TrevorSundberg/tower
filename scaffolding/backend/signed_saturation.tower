@@ -1,0 +1,140 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMLookupIntrinsicID(name: u8*, length: usize): u32;
+extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
+extern fn LLVMGlobalGetValueType(global: void*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+
+enum SaturationOp: u32 { Add = 8, Shl = 20, LShr = 21, AShr = 22, And = 23, Trunc = 30, SExt = 32, ICmp = 42, Select = 46 }
+
+fn saturation_op(value: void*): u32 {
+    return LLVMIsAInstruction(value) == null ? 0 : LLVMGetInstructionOpcode(value);
+}
+
+// Trace one sign bit through lossless bit copies. Stop at values which compute
+// new bits, including freeze, so independently frozen values stay distinct.
+struct BitOrigin { value: void*; bit: u32; }
+fn saturation_sign_origin(value: void*): BitOrigin {
+    var origin: BitOrigin = {value: value, bit: LLVMGetIntTypeWidth(LLVMTypeOf(value)) - 1};
+    for (var depth: u32 = 0; depth < 8; ++depth) {
+        var op = saturation_op(origin.value);
+        if op == convert(u32, SaturationOp.Trunc) || op == convert(u32, SaturationOp.SExt) {
+            origin.value = LLVMGetOperand(origin.value, 0);
+            var top = LLVMGetIntTypeWidth(LLVMTypeOf(origin.value)) - 1;
+            if origin.bit > top { origin.bit = top; }
+        } else if op == convert(u32, SaturationOp.Shl) || op == convert(u32, SaturationOp.AShr) || op == convert(u32, SaturationOp.LShr) {
+            var count = LLVMGetOperand(origin.value, 1);
+            if LLVMIsAConstantInt(count) == null { break; }
+            var width = LLVMGetIntTypeWidth(LLVMTypeOf(count));
+            if width > 64 { break; }
+            var shift = LLVMConstIntGetZExtValue(count);
+            if shift >= width { break; }
+            var by = convert(u32, shift);
+            if op == convert(u32, SaturationOp.Shl) {
+                if origin.bit < by { break; }
+                origin.bit -= by;
+            } else {
+                if op == convert(u32, SaturationOp.LShr) && origin.bit + by >= width { break; }
+                origin.bit += by;
+                if origin.bit >= width { origin.bit = width - 1; }
+            }
+            origin.value = LLVMGetOperand(origin.value, 0);
+        } else { break; }
+    }
+    return origin;
+}
+
+fn saturation_sign_guard(cmp: void*, addend: void*, negative: bool): bool {
+    if saturation_op(cmp) != convert(u32, SaturationOp.ICmp) { return false; }
+    var input = LLVMGetOperand(cmp, 0);
+    var type = LLVMTypeOf(input);
+    if LLVMGetTypeKind(type) != 8 { return false; }
+    var limit = LLVMGetOperand(cmp, 1);
+    var predicate = LLVMGetICmpPredicate(cmp);
+    var zero = LLVMConstNull(type);
+    var minus_one = LLVMConstInt(type, ~convert(u64, 0), 1);
+    var matches = negative ? ((predicate == 40 && limit == zero) || (predicate == 41 && limit == minus_one))
+        : ((predicate == 39 && limit == zero) || (predicate == 38 && limit == minus_one));
+    if !matches { return false; }
+    var a = saturation_sign_origin(input);
+    var b = saturation_sign_origin(addend);
+    return a.value == b.value && a.bit == b.bit;
+}
+
+fn saturation_wrap_guard(cmp: void*, sum: void*, base: void*, underflow: bool): bool {
+    if saturation_op(cmp) != convert(u32, SaturationOp.ICmp) { return false; }
+    var left = LLVMGetOperand(cmp, 0);
+    var right = LLVMGetOperand(cmp, 1);
+    var predicate = LLVMGetICmpPredicate(cmp);
+    return (left == sum && right == base && predicate == (underflow ? 38 : 40))
+        || (left == base && right == sum && predicate == (underflow ? 40 : 38));
+}
+
+fn saturation_guard(test: void*, sum: void*, underflow: bool): bool {
+    var op = saturation_op(test);
+    var is_select = op == convert(u32, SaturationOp.Select);
+    if !is_select && op != convert(u32, SaturationOp.And) { return false; }
+    if is_select && LLVMGetOperand(test, 2) != LLVMConstNull(LLVMTypeOf(test)) { return false; }
+    for (var i: u32 = 0; i < 2; ++i) {
+        var base = LLVMGetOperand(sum, i);
+        var addend = LLVMGetOperand(sum, 1 - i);
+        for (var j: u32 = 0; j < 2; ++j) {
+            if saturation_sign_guard(LLVMGetOperand(test, j), addend, underflow)
+                && saturation_wrap_guard(LLVMGetOperand(test, 1 - j), sum, base, underflow) { return true; }
+        }
+    }
+    return false;
+}
+
+// A negative addend wraps upwards on signed underflow. A nonnegative addend
+// wraps downwards on overflow. Both directional checks and endpoints must match.
+fn fold_saturation(builder: void*, module: void*, intrinsic: u32, value: void*): bool {
+    if saturation_op(value) != convert(u32, SaturationOp.Select) { return false; }
+    var type = LLVMTypeOf(value);
+    if LLVMGetTypeKind(type) != 8 { return false; }
+    var width = LLVMGetIntTypeWidth(type);
+    if width < 2 || width > 64 { return false; }
+    var inner = LLVMGetOperand(value, 2);
+    if saturation_op(inner) != convert(u32, SaturationOp.Select) { return false; }
+    var sum = LLVMGetOperand(inner, 2);
+    if saturation_op(sum) != convert(u32, SaturationOp.Add) { return false; }
+    var sign = convert(u64, 1) << (width - 1);
+    var minimum = LLVMConstInt(type, sign, 0);
+    var maximum = LLVMConstInt(type, sign - 1, 0);
+    var low_first = LLVMGetOperand(value, 1) == minimum;
+    if LLVMGetOperand(value, 1) != (low_first ? minimum : maximum)
+        || LLVMGetOperand(inner, 1) != (low_first ? maximum : minimum)
+        || !saturation_guard(LLVMGetOperand(value, 0), sum, low_first)
+        || !saturation_guard(LLVMGetOperand(inner, 0), sum, !low_first) { return false; }
+    var declaration = LLVMGetIntrinsicDeclaration(module, intrinsic, &type, 1);
+    var args: void*[2] = {LLVMGetOperand(sum, 0), LLVMGetOperand(sum, 1)};
+    LLVMPositionBuilderBefore(builder, value);
+    var call = LLVMBuildCall2(builder, LLVMGlobalGetValueType(declaration), declaration, &args[0], 2, "");
+    LLVMReplaceAllUsesWith(value, call);
+    LLVMInstructionEraseFromParent(value);
+    return true;
+}
+
+fn fold_signed_saturating_adds(context: void*, module: void*): bool {
+    var id = LLVMLookupIntrinsicID("llvm.sadd.sat", 13);
+    if id == 0 { return false; }
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            var i = LLVMGetFirstInstruction(b);
+            while i != null {
+                var next = LLVMGetNextInstruction(i);
+                if fold_saturation(builder, module, id, i) { changed = true; }
+                i = next;
+            }
+        }
+    }
+    return changed;
+}

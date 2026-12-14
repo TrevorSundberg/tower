@@ -1,6 +1,7 @@
 import tower;
 import entity_fault_accounting_test;
 import .library.entities;
+import .library.entity_types;
 import .library.entity_stage;
 import .library.work_budget;
 import .library.work_buffer_types;
@@ -45,12 +46,12 @@ fn entity_fault_node(sample: EntityFaultCensus*, node: Entity*): void {
     entity_fault_owned(sample, budget, node);
     entity_fault_owned(sample, budget, node.layout);
     if node.children != &node.inline_children[0] { entity_fault_index(sample, budget, node.children); }
-    entity_fault_index(sample, budget, node.instances);
+    if node.layout != null { entity_fault_index(sample, budget, node.layout.instances); }
     if node.components != &node.inline_components[0] { entity_fault_index(sample, budget, node.components); }
     for(var i: usize = 0; i < node.component_count; i++) {
         var component = node.components[i];
-        if component.page == null {
-            entity_fault_buffer(sample, budget, &bits(EntityComponentAllocation*, component).allocation);
+        if entity_component_details(component).page == null {
+            entity_fault_buffer(sample, budget, &bits(EntityComponentAllocation*, entity_component_details(component)).allocation);
         }
     }
     for(var i: usize = 0; i < node.child_count; i++) {

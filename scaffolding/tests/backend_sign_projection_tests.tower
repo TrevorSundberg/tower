@@ -1,0 +1,52 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.sign_projection;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+fn backend_sign_projection_tests(): bool {
+    var chunks: u8*[5] = {
+        "declare i16 @llvm.smin.i16(i16, i16)\ndeclare i16 @llvm.smax.i16(i16, i16)\n",
+        "define void @project(i16 %x, i16 %n) {\n%a = call i16 @llvm.smin.i16(i16 0, i16 %x)\n%b = call i16 @llvm.smax.i16(i16 %a, i16 -1)\n%c = mul nsw i16 3, %b\n%d = shl nsw i16 %c, %n\n%mask = ashr i16 %d, 15\n%bit = lshr i16 %d, 15\n%negative = icmp slt i16 %d, 0\n%nonnegative = icmp sge i16 %d, 0\n%positive_side = icmp sgt i16 %d, -1\n%negative_side = icmp sle i16 %d, -1\nret void\n}\n",
+        "define void @retain(i16 %x, i16 %n) {\n%wrap = mul i16 %x, 3\n%invert = mul nsw i16 %x, -1\n%zero = mul nsw i16 %x, 0\n%variable = mul nsw i16 %x, %n\n%logical = shl i16 %x, 1\n%upper = call i16 @llvm.smin.i16(i16 %x, i16 -1)\n%lower = call i16 @llvm.smax.i16(i16 0, i16 %x)\n%rw = lshr i16 %wrap, 15\n%ri = lshr i16 %invert, 15\n%rz = lshr i16 %zero, 15\n%rv = lshr i16 %variable, 15\n%rs = lshr i16 %logical, 15\n%ru = lshr i16 %upper, 15\n%rl = lshr i16 %lower, 15\nret void\n}\n",
+        "define void @boundaries(i64 %x) {\n%a = mul nsw i64 %x, 5\n%frozen = freeze i64 %a\n%b = mul nsw i64 %frozen, 7\n%keep_freeze = lshr i64 %b, 63\n%middle = ashr i64 %a, 62\n%exact = lshr exact i64 %a, 63\n%unsigned = icmp ult i64 %a, 1\n%other = icmp sgt i64 %a, 0\nret void\n}\n",
+        "define i8 @short(i8 %x) {\n%a = mul nsw i8 %x, 3\n%r = ashr i8 %a, 7\nret i8 %r\n}\n"};
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    for (var i: usize = 0; i < countof(chunks); ++i) {
+        if !backend_text(&ir, chunks[i]) { return false; }
+    }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "sign-projection");
+    var module: void* = null;
+    var error: u8* = null;
+    if LLVMParseIRInContext(context, buffer, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    if !fold_sign_projections(module) || fold_sign_projections(module) { return false; }
+    var text = LLVMPrintModuleToString(module);
+    defer LLVMDisposeMessage(text);
+    var patterns: u8*[19] = {
+        "%mask = ashr i16 %x, 15", "%bit = lshr i16 %x, 15", "%negative = icmp slt i16 %x, 0",
+        "%nonnegative = icmp sge i16 %x, 0", "%positive_side = icmp sgt i16 %x, -1",
+        "%negative_side = icmp sle i16 %x, -1", "%rw = lshr i16 %wrap, 15",
+        "%ri = lshr i16 %invert, 15", "%rz = lshr i16 %zero, 15", "%rv = lshr i16 %variable, 15",
+        "%rs = lshr i16 %logical, 15", "%ru = lshr i16 %upper, 15", "%rl = lshr i16 %lower, 15",
+        "%keep_freeze = lshr i64 %frozen, 63", "%middle = ashr i64 %a, 62",
+        "%exact = lshr exact i64 %a, 63", "%unsigned = icmp ult i64 %a, 1",
+        "%other = icmp sgt i64 %a, 0", "%r = ashr i8 %x, 7"};
+    for (var i: usize = 0; i < countof(patterns); ++i) {
+        if !backend_contains(text, patterns[i]) { puts(patterns[i]); return false; }
+    }
+    var failed = LLVMVerifyModule(module, 2, &error) != 0;
+    if failed { puts(error); }
+    LLVMDisposeMessage(error);
+    return !failed;
+}

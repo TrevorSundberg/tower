@@ -54,14 +54,32 @@ fn llvm_registry_list(input: ByteBuffer*, kind: LlvmTargetList,
     return true;
 }
 
+
+fn llvm_registry_has_x86_parser(parsers: ByteBuffer*): bool {
+    var record = "LLVM_ASM_PARSER(X86)";
+    var size = strlen(record);
+    var pos: usize = 0;
+    while pos < parsers.length {
+        var end = pos;
+        while end < parsers.length && parsers.data[end] != *"\n" { end++; }
+        var matched = end - pos >= size;
+        for (var j: usize = 0; matched && j < size; ++j) { matched = parsers.data[pos+j] == record[j]; }
+        if matched { return true; }
+        pos = end + 1;
+    }
+    return false;
+}
+
 // Inputs are borrowed; publish the complete source only after all lists succeed.
-fn llvm_registry_source(targets: ByteBuffer*, printers: ByteBuffer*, disassemblers: ByteBuffer*, out: ByteBuffer*): bool {
+fn llvm_registry_source(targets: ByteBuffer*, printers: ByteBuffer*, disassemblers: ByteBuffer*, x86_parser: bool, out: ByteBuffer*): bool {
     var source: ByteBuffer = default; var calls: ByteBuffer = default;
     defer bytes_dispose(&source); defer bytes_dispose(&calls);
     if !llvm_registry_text(&source, "import tower;\n// Generated Tower declarations from upstream configured target lists.\n")
         || !llvm_registry_list(targets, LlvmTargetList.Targets, &source, &calls)
         || !llvm_registry_list(printers, LlvmTargetList.Printers, &source, &calls)
         || !llvm_registry_list(disassemblers, LlvmTargetList.Disassemblers, &source, &calls)
+        || (x86_parser && (!llvm_registry_text(&source, "extern fn LLVMInitializeX86AsmParser(): void;\n\n") || !llvm_registry_text(&calls, "    LLVMInitializeX86AsmParser();\n")))
+        || !llvm_registry_text(&source,x86_parser ? "export fn backend_has_x86_asm_parser(): bool { return true; }\n" : "export fn backend_has_x86_asm_parser(): bool { return false; }\n")
         || !llvm_registry_text(&source, "export fn backend_register_targets(): void {\n")
         || !bytes_append(&source, calls.data, calls.length) || !llvm_registry_text(&source, "}\n") { return false; }
     bytes_dispose(out); *out = source; source = default; return true;

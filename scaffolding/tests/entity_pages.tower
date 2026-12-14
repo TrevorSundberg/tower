@@ -3,10 +3,139 @@ import .host.memory;
 import .library.entities;
 import .library.entity_types;
 import .library.entity_stage;
+import .library.work_budget;
+import .library.work_budget_types;
 import entity_storage_finalizer as lifecycle;
 
 var failures:i32=0;
 fn check(ok:bool):void { if !ok { failures++; } }
+
+// Use small pages and synthetic owner IDs to distinguish open streams without
+// allocating a large world. The same requests under admission share one page.
+fn place_component(pool: EntityComponentPool*, budget: WorkBudget*, owner: Entity*, rows: usize): EntityComponent* {
+    var error: WorkBudgetError;
+    var component: EntityComponent* = null;
+    var data = entity_storage_reserve(pool, budget, 11, sizeof(u64), alignof(u64), rows,
+        1024, &component, owner, &error);
+    check(error == WorkBudgetError.None && data != null && data == entity_component_data(component));
+    entity_component_details(component).owner = owner;
+    return component;
+}
+
+// Supply a live count directly to exercise page sizing without building a
+// large world. Releasing the only component must release the physical page.
+fn check_capacity(budget: WorkBudget*, staged: bool, size: usize, rows: usize, target_capacity: usize): void {
+    var pool: EntityComponentPool = default;
+    var owner: Entity = default;
+    if staged { owner.stage = bits(void*, &pool); }
+    var error: WorkBudgetError;
+    var component: EntityComponent* = null;
+    var data = entity_storage_reserve(&pool, budget, 17, size, alignof(u64), rows,
+        EntityComponentPageBytes, &component, &owner, &error);
+    check(error == WorkBudgetError.None && data != null && component != null);
+    check(entity_component_details(component).page.capacity == target_capacity);
+    entity_component_free(component);
+    check(pool.owned == null);
+}
+
+fn page_growth(budget: WorkBudget*): void {
+    // A 32-bit component header needs padding before an aligned u64.
+    var bytes = sizeof(EntityComponent) + sizeof(u64);
+    var stride = (bytes + alignof(u64) - 1) / alignof(u64) * alignof(u64);
+    var normal = EntityComponentPageBytes / (sizeof(EntityDetails) + stride);
+    check_capacity(null, false, sizeof(u64), (normal + 1) * 8 - 1, normal);
+    check_capacity(null, false, sizeof(u64), (normal + 1) * 8, normal + 1);
+    check_capacity(null, false, sizeof(u64), ~convert(usize, 0), normal * 4);
+    check_capacity(budget, false, sizeof(u64), normal * 64, normal);
+    check_capacity(null, true, sizeof(u64), normal * 64, normal);
+    check_capacity(null, false, 64 - sizeof(EntityComponent), normal * 64,
+        EntityComponentPageBytes / (sizeof(EntityDetails) + 64));
+}
+
+fn interleaved_pages(budget: WorkBudget*): void {
+    var pool: EntityComponentPool = default;
+    var owners: Entity[6];
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        owners[i] = default;
+        owners[i].id = (i + 1) * 4096;
+    }
+    var first = place_component(&pool, budget, &owners[0], 4096);
+    var other = place_component(&pool, budget, &owners[1], 4096);
+    check((entity_component_details(first).page == entity_component_details(other).page) == (budget != null));
+    var neighbor: Entity = default;
+    neighbor.id = owners[0].id + 1;
+    var adjacent = place_component(&pool, budget, &neighbor, 4096);
+    check(entity_component_details(adjacent).page == entity_component_details(first).page);
+    var third = place_component(&pool, budget, &owners[2], 4096);
+    var fourth = place_component(&pool, budget, &owners[3], 4096);
+    if budget == null {
+        check(entity_component_details(third).page != entity_component_details(first).page && entity_component_details(third).page != entity_component_details(other).page);
+        check(entity_component_details(fourth).page != entity_component_details(first).page && entity_component_details(fourth).page != entity_component_details(other).page
+            && entity_component_details(fourth).page != entity_component_details(third).page);
+    }
+    var distant = place_component(&pool, budget, &owners[4], 4096);
+    check(entity_component_details(distant).page == entity_component_details(fourth).page);
+    entity_component_free(distant);
+    var reused = place_component(&pool, budget, &owners[5], 4096);
+    check(reused == distant);
+    entity_component_free(first);
+    entity_component_free(other);
+    entity_component_free(adjacent);
+    entity_component_free(third);
+    entity_component_free(fourth);
+    entity_component_free(reused);
+    check(pool.owned == null);
+
+    first = place_component(&pool, budget, &owners[0], 8);
+    other = place_component(&pool, budget, &owners[1], 8);
+    check(entity_component_details(first).page == entity_component_details(other).page);
+    entity_component_free(first);
+    entity_component_free(other);
+    check(pool.owned == null);
+}
+
+// Check the same published kind with and without physical byte admission.
+fn published_pages(budget: WorkBudget*): void {
+    var store: EntityStore* = null;
+    check(entity_store_create_result(budget, &store) == WorkBudgetError.None);
+    var kind = entity_create(store);
+    check(entity_register(kind, sizeof(u64), alignof(u64), 0));
+    var owners: Entity*[8 * EntityComponentPageRows + 1];
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        owners[i] = entity_create(store);
+        var component = entity_component_add(owners[i], kind);
+        var page = entity_component_details(component).page;
+        check(page != null && page.owner == &store.storage);
+        var limit = EntityComponentPageBytes / (sizeof(EntityDetails) + page.stride);
+        check(page.capacity <= limit);
+        if budget != null || i < 2 * EntityComponentPageRows {
+            check(page.capacity == EntityComponentPageRows);
+        } else if i == 2 * EntityComponentPageRows {
+            check(page.capacity == 2 * EntityComponentPageRows);
+        } else if i + 1 == countof(owners) {
+            check(page.capacity == limit);
+        }
+        *bits(u64*, entity_component_data(component)) = convert(u64, i);
+    }
+
+    // A dense published kind must not change a fresh private page's policy.
+    var stage = entity_stage_open(kind);
+    var pending = entity_component_add(entity_stage_create(stage, kind), kind);
+    check(pending != null && entity_component_details(pending).page.capacity == EntityComponentPageRows);
+    entity_stage_discard(stage);
+
+    // Reuse a slot within a full page without moving a survivor or its prefix.
+    var index = 2 * EntityComponentPageRows;
+    var removed = entity_component_get(owners[index], kind);
+    var saved = entity_component_data(entity_component_get(owners[index + 1], kind));
+    check(entity_component_remove(owners[index], kind));
+    check(entity_component_add(owners[index], kind) == removed);
+    check(entity_component_from_data(saved) == entity_component_get(owners[index + 1], kind));
+    check(*bits(u64*, saved) == convert(u64, index + 1));
+    for (var i: usize = 0; i < countof(owners); ++i) { entity_release(owners[i]); }
+    entity_release(kind);
+    check(store.storage.owned == null && entity_store_dispose(store));
+}
 
 fn pages():void {
     var store=entity_store_create();
@@ -22,13 +151,13 @@ fn pages():void {
         check(entity_attach(owners[i],root,null));
         entity_release(owners[i]);
         var component=entity_component_add(owners[i],type);
-        check(component!=null && component.page!=null);
+        check(component!=null && entity_component_details(component).page!=null);
         payloads[i]=bits(u64*,entity_component_data(component));
         *payloads[i]=1000+convert(u64,i);
         check(bits(usize,payloads[i])%64==0);
         check(entity_component_from_data(bits(u8*,payloads[i]))==component);
-        if component.page!=last { allocations++; last=component.page; }
-        else { check(bits(usize,payloads[i])-bits(usize,payloads[i-1])==component.page.stride); }
+        if entity_component_details(component).page!=last { allocations++; last=entity_component_details(component).page; }
+        else { check(bits(usize,payloads[i])-bits(usize,payloads[i-1])==entity_component_details(component).page.stride); }
     }
     check(allocations>1 && allocations<10);
     for(var i:usize=0;i<150;i+=3) { check(entity_component_remove(owners[i],type)); }
@@ -38,14 +167,14 @@ fn pages():void {
             check(*payloads[i]==1000+convert(u64,i));
         } else {
             var component=entity_component_add(owners[i],type);
-            *bits(u64*,component.data)=2000+convert(u64,i);
+            *bits(u64*,entity_component_data(component))=2000+convert(u64,i);
         }
     }
     check(entity_query_count(type)==150);
     var large=entity_create(store);
     check(entity_register(large,32768,256,0));
     var sparse=entity_component_add(root,large);
-    check(sparse!=null && sparse.page==null && bits(usize,sparse.data)%256==0);
+    check(sparse!=null && entity_component_details(sparse).page==null && bits(usize,entity_component_data(sparse))%256==0);
     var huge=entity_create(store);
     check(entity_register(huge,~convert(usize,0),64,0));
     check(entity_component_add(root,huge)==null);
@@ -74,27 +203,27 @@ fn stages():void {
     for(var i:usize=0;i<80;i++) {
         a[i]=entity_component_add(entity_stage_create(first,root),type);
         b[i]=entity_component_add(entity_stage_create(second,root),type);
-        check(a[i]!=null && b[i]!=null && a[i].page!=b[i].page);
-        *bits(u64*,a[i].data)=convert(u64,i);
-        *bits(u64*,b[i].data)=1000+convert(u64,i);
+        check(a[i]!=null && b[i]!=null && entity_component_details(a[i]).page!=entity_component_details(b[i]).page);
+        *bits(u64*,entity_component_data(a[i]))=convert(u64,i);
+        *bits(u64*,entity_component_data(b[i]))=1000+convert(u64,i);
     }
     var leased=entity_component_add(existing,type);
-    *bits(u64*,leased.data)=3000;
-    check(leased.page!=null && store.storage.owned==null);
+    *bits(u64*,entity_component_data(leased))=3000;
+    check(entity_component_details(leased).page!=null && store.storage.owned==null);
     check(entity_query_count(type)==0 && entity_store_component_count(store)==0);
     check(!entity_stage_publish(first) && !entity_stage_publish(second));
     entity_view_close(view);
     check(entity_stage_publish(second));
-    check(entity_query_count(type)==80 && b[79].page.pool==&store.storage);
+    check(entity_query_count(type)==80 && entity_component_details(b[79]).page.pool==&store.storage);
     check(entity_stage_publish(first));
-    check(entity_query_count(type)==161 && a[79].page.pool==&store.storage && existing.storage==null);
+    check(entity_query_count(type)==161 && entity_component_details(a[79]).page.pool==&store.storage && existing.storage==null);
     for(var i:usize=0;i<80;i++) {
         check(entity_query_at(type,i)==b[i]);
         check(entity_query_at(type,i+80)==a[i]);
-        check(*bits(u64*,a[i].data)==convert(u64,i));
-        check(*bits(u64*,b[i].data)==1000+convert(u64,i));
+        check(*bits(u64*,entity_component_data(a[i]))==convert(u64,i));
+        check(*bits(u64*,entity_component_data(b[i]))==1000+convert(u64,i));
     }
-    check(entity_query_at(type,160)==leased && *bits(u64*,leased.data)==3000);
+    check(entity_query_at(type,160)==leased && *bits(u64*,entity_component_data(leased))==3000);
     var discarded=entity_stage_open(root);
     var other=entity_create(store);
     check(entity_register(other,sizeof(u32),alignof(u32),0));
@@ -151,6 +280,14 @@ fn owned_layout():void {
 
 var initial_lifecycle_failures = lifecycle.failures;
 var initial_finalized = lifecycle.finalized;
+interleaved_pages(null);
+published_pages(null);
+var budget: WorkBudget = default;
+check(work_budget_init(&budget, 1, 1048576, 1));
+page_growth(&budget);
+interleaved_pages(&budget);
+published_pages(&budget);
+check(budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(&budget));
 owned_layout();
 pages();
 check(lifecycle.finalized-initial_finalized==200);

@@ -1,0 +1,70 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMGetNSW(instruction: void*): i32;
+extern fn LLVMGetExact(instruction: void*): i32;
+extern fn LLVMSetOperand(instruction: void*, index: u32, value: void*): void;
+extern fn LLVMGetIntrinsicID(callee: void*): u32;
+extern fn LLVMLookupIntrinsicID(name: u8*, size: usize): u32;
+extern fn LLVMConstIntGetSExtValue(value: void*): i64;
+
+enum SignOp: u32 { Multiply = 12, ShiftLeft = 20, LogicalRight = 21, ArithmeticRight = 22, Compare = 42 }
+
+// Follow only operations which preserve the high bit on every defined result.
+fn sign_source(value: void*, minimum: u32, maximum: u32): void* {
+    var v = value;
+    while LLVMIsAInstruction(v) != null {
+        var opcode = LLVMGetInstructionOpcode(v);
+        if LLVMGetNumOperands(v) == 0 { break; }
+        var arg = LLVMGetOperand(v, 0);
+        if opcode == convert(u32, SignOp.Multiply) && LLVMGetNSW(v) != 0 {
+            var factor = LLVMGetOperand(v, 1);
+            if LLVMIsAConstantInt(factor) == null { factor = arg; arg = LLVMGetOperand(v, 1); }
+            if LLVMIsAConstantInt(factor) == null || LLVMConstIntGetSExtValue(factor) <= 0 { break; }
+        } else if opcode == convert(u32, SignOp.ShiftLeft) && LLVMGetNSW(v) != 0 {
+            // A defined signed left shift by k multiplies by positive 2^k.
+        } else if LLVMIsACallInst(v) != null {
+            var f = LLVMGetCalledValue(v);
+            if LLVMIsAFunction(f) == null { break; }
+            var id = LLVMGetIntrinsicID(f);
+            if id != minimum && id != maximum { break; }
+            var bound = LLVMGetOperand(v, 1);
+            if LLVMIsAConstantInt(bound) == null { bound = arg; arg = LLVMGetOperand(v, 1); }
+            if LLVMIsAConstantInt(bound) == null { break; }
+            var limit = LLVMConstIntGetSExtValue(bound);
+            if (id == minimum && limit < 0) || (id == maximum && limit >= 0) { break; }
+        } else { break; }
+        v = arg;
+    }
+    return v;
+}
+
+fn fold_sign_projections(module: void*): bool {
+    var minimum = LLVMLookupIntrinsicID("llvm.smin",9);
+    var maximum = LLVMLookupIntrinsicID("llvm.smax",9);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            for (var i = LLVMGetFirstInstruction(b); i != null; i = LLVMGetNextInstruction(i)) {
+                var op = LLVMGetInstructionOpcode(i);
+                if op != convert(u32,SignOp.LogicalRight) && op != convert(u32,SignOp.ArithmeticRight) && op != convert(u32,SignOp.Compare) { continue; }
+                var value = LLVMGetOperand(i,0);
+                var constant = LLVMGetOperand(i,1);
+                if LLVMGetTypeKind(LLVMTypeOf(value)) != 8 || LLVMIsAConstantInt(constant) == null { continue; }
+                var width = LLVMGetIntTypeWidth(LLVMTypeOf(value));
+                if width < 2 || width > 64 { continue; }
+                if op == convert(u32,SignOp.Compare) {
+                    var p = LLVMGetICmpPredicate(i);
+                    var k = LLVMConstIntGetSExtValue(constant);
+                    if !((k == 0 && (p == 39 || p == 40)) || (k == -1 && (p == 38 || p == 41))) { continue; }
+                } else if LLVMGetExact(i) != 0 || LLVMConstIntGetZExtValue(constant) != width - 1 { continue; }
+                var source = sign_source(value, minimum, maximum);
+                if source != value { LLVMSetOperand(i,0,source); changed = true; }
+            }
+        }
+    }
+    return changed;
+}

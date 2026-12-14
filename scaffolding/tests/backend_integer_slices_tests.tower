@@ -1,0 +1,50 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.integer_slices;
+
+fn check_integer_slices(width: u32, same_source: bool, same_shift: bool, complete: bool): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var module = LLVMModuleCreateWithNameInContext("fields", c);
+    defer LLVMDisposeModule(module);
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+    var word = LLVMIntTypeInContext(c, width);
+    var dest = LLVMIntTypeInContext(c, 64);
+    var params: void*[3] = {word, word, dest};
+    var f = LLVMAddFunction(module, "join", LLVMFunctionType(dest, &params[0], 3, 0));
+    LLVMPositionBuilderAtEnd(builder, LLVMAppendBasicBlockInContext(c, f, "entry"));
+
+    var x = LLVMGetParam(f, 0);
+    var y = same_source ? x : LLVMGetParam(f, 1);
+    var rest = LLVMGetParam(f, 2);
+    var half = width / 2;
+    var mask: u64 = ~convert(u64, 0) << (complete ? half : half + 1);
+    var low = LLVMBuildBinOp(builder, 20, x, LLVMConstInt(word, half, 0), "");
+    low = LLVMBuildZExt(builder, low, dest, "");
+    low = LLVMBuildBinOp(builder, 20, low, LLVMConstInt(dest, 20 - half, 0), "");
+    var high = LLVMBuildAnd(builder, y, LLVMConstInt(word, mask, 0), "");
+    high = LLVMBuildZExt(builder, high, dest, "");
+    high = LLVMBuildBinOp(builder, 20, high, LLVMConstInt(dest, same_shift ? 20 : 21, 0), "");
+    var joined = LLVMBuildOr(builder, LLVMBuildOr(builder, rest, low, ""), high, "");
+    var ret = LLVMBuildRet(builder, joined);
+    var should_fold = same_source && same_shift && complete;
+    if fold_integer_slices(c, module) != should_fold || fold_integer_slices(c, module) { return false; }
+    var result = LLVMGetOperand(ret, 0);
+    if !should_fold { return result == joined; }
+    if LLVMGetInstructionOpcode(result) != 24 || LLVMGetOperand(result, 0) != rest { return false; }
+    var shift = LLVMGetOperand(result, 1);
+    if LLVMGetInstructionOpcode(shift) != 20 || LLVMGetOperand(shift, 1) != LLVMConstInt(dest, 20, 0) { return false; }
+    var extended = LLVMGetOperand(shift, 0);
+    return LLVMGetInstructionOpcode(extended) == 31 && LLVMGetOperand(extended, 0) == x;
+}
+
+fn backend_integer_slices_tests(): bool {
+    return check_integer_slices(8, true, true, true)
+        && check_integer_slices(16, true, true, true)
+        && check_integer_slices(32, true, true, true)
+        && check_integer_slices(16, false, true, true)
+        && check_integer_slices(16, true, false, true)
+        && check_integer_slices(16, true, true, false);
+}

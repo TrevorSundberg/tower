@@ -8,6 +8,6 @@ extern fn compiler_node_label(node: void*, name: u8*): bool;
 extern fn sem_member(node: void*, name: u8*): void*;
 extern fn frontend_units_error_offset(batch: void*): usize;
 
-struct LifecycleEvaluationPin { matches: void*; subject: Entity*; view: void*; refused: bool; }
+struct LifecycleEvaluationPin { matches: void*; name: u8*; subject: Entity*; view: void*; refused: bool; }
 
 enum SemanticLifecycleCase: u32 { RootCall, RootFailure, SignatureOnly, Initializer, Mismatch, Nominal, TypeOperand, Untaken, RecursiveNominal, NominalDefault, NominalCycle, CapturedAlias, ShadowedAlias, LocalStageType, NestedStage, UntakenForward, EarlyRead, CaptureReuse, EarlyCapture, MutableCapture, EscapedCapture, ParameterCapture, UntakenMutable, StagedArray, ModuleCapture, ModuleWrite, ModuleEscape, ComplexCapture, CaptureAddress, CaptureComparison, LocalCaptureAddress, UntakenCaptureAddress, UntakenCaptureComparison, CaptureFunction, CaptureType, ExplicitAddresses, CaptureEffect, ExecutedCaptureAddress, UntakenCaptureEffect, ExecutedCaptureEffect, AggregateCapture, LocalAggregateCapture }

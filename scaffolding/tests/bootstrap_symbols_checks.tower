@@ -263,6 +263,8 @@ export fn main(): i32 {
     symbol_case(BootstrapUnit.Entities, false, " U work_signal_wait\n", null);
     symbol_case(BootstrapUnit.Entities, false, " U work_signal_open\n", "work_signal_open");
     symbol_case(BootstrapUnit.ParserNodes, false, " U work_signal_open\n U parser_table_finish\n", null);
+    symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "work_signal_ticket", "work_signal_ticket_extra");
+    symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.Host, "work_signal_ticket", "work_signal_ticket_extra");
     symbol_case(BootstrapUnit.ParserNodes, false, " U work_unknown\n", "work_unknown");
     symbol_case(BootstrapUnit.ParserNodes, false, " U LLVMContextCreate\n", "LLVMContextCreate");
     symbol_case(BootstrapUnit.ParserNodes, false, " U entity_view_open_result\n", null);

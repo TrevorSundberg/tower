@@ -172,14 +172,15 @@ export fn runtime_test_state(context: void*, module: void*): bool {
     if function == null {
         return false;
     }
-    var values: void*[3];
+    var values: void*[4];
     values[0] = LLVMConstNull(integer);
     values[1] = values[0];
     values[2] = LLVMConstAllOnes(integer);
-    var global = LLVMAddGlobal(module, LLVMArrayType2(integer, 3), "tower.runtime.compiler.test");
+    values[3] = values[0];
+    var global = LLVMAddGlobal(module, LLVMArrayType2(integer, 4), "tower.runtime.compiler.test");
     LLVMSetLinkage(global, RuntimePrivateLinkage);
     LLVMSetAlignment(global, width);
-    LLVMSetInitializer(global, LLVMConstArray2(integer, &values[0], 3));
+    LLVMSetInitializer(global, LLVMConstArray2(integer, &values[0], 4));
     runtime_platform_return(context, function, global);
     return true;
 }

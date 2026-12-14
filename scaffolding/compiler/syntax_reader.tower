@@ -110,8 +110,13 @@ fn syntax_reader_required(reader: SyntaxReader*, node: void*, name: u8*): void* 
 }
 
 fn syntax_reader_span(reader: SyntaxReader*, node: void*): ParserMatchData* {
-    var component = entity_component_get(node, reader.match_kind);
-    var span = bits(ParserMatchData*, entity_component_data(component));
+    // A required capture can be absent in an edited grammar. Keep the
+    // first diagnostic and never ask the entity store about a missing node.
+    var span: ParserMatchData* = null;
+    if node != null {
+        var component = entity_component_get(node, reader.match_kind);
+        span = bits(ParserMatchData*, entity_component_data(component));
+    }
     if span == null {
         syntax_reader_fail(reader, "Malformed bedrock tree: missing source span");
         return null;

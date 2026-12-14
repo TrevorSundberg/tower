@@ -1,0 +1,113 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMGetExact(value: void*): i32;
+extern fn LLVMConstIntGetSExtValue(value: void*): i64;
+extern fn LLVMBuildLShr(builder: void*, value: void*, count: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(value: void*, replacement: void*): void;
+
+enum MidOp: u32 { Add = 8, SignedDivide = 15, Phi = 44, Select = 46 }
+
+fn mid_op(v: void*, op: MidOp): bool {
+    return LLVMIsAInstruction(v) != null && LLVMGetInstructionOpcode(v) == convert(u32,op);
+}
+
+// Each back edge can only retain the old endpoint or take this midpoint.
+// The two decisions need not be complementary and the endpoints may cross.
+fn midpoint_seed(phi: void*, mid: void*): i64 {
+    var block = LLVMGetInstructionParent(mid);
+    if !mid_op(phi,MidOp.Phi) || LLVMGetInstructionParent(phi) != block || LLVMCountIncoming(phi) != 2 { return -1; }
+    var k: u32 = LLVMGetIncomingBlock(phi,0) == block ? 0 : 1;
+    if LLVMGetIncomingBlock(phi,k) != block || LLVMGetIncomingBlock(phi,1-k) == block { return -1; }
+    var seed = LLVMGetIncomingValue(phi,1-k);
+    if LLVMIsAConstantInt(seed) == null { return -1; }
+    var next = LLVMGetIncomingValue(phi,k);
+    if next != mid {
+        if !mid_op(next,MidOp.Select) { return -1; }
+        var a = LLVMGetOperand(next,1);
+        var b = LLVMGetOperand(next,2);
+        if !((a == phi && b == mid) || (b == phi && a == mid)) { return -1; }
+    }
+    return LLVMConstIntGetSExtValue(seed);
+}
+
+// For x in [0,high] use m = ceil(2^s / d). The fractional error of
+// x*m/2^s must be strictly below 1/d, the minimum distance to the
+// next integer. Both the product and shift must fit in the source type.
+fn reduce_bounded_divides(builder: void*, x: void*, high: u64, width: u32): void {
+    var type = LLVMTypeOf(x);
+    var size = convert(u64,1) << width;
+    for (var use = LLVMGetFirstUse(x); use != null; use = LLVMGetNextUse(use)) {
+        var div = LLVMGetUser(use);
+        if !mid_op(div,MidOp.SignedDivide) || LLVMGetOperand(div,0) != x
+            || LLVMGetFirstUse(div) == null || LLVMGetExact(div) != 0 { continue; }
+        var divisor = LLVMGetOperand(div,1);
+        if LLVMIsAConstantInt(divisor) == null { continue; }
+        var signed = LLVMConstIntGetSExtValue(divisor);
+        var d = convert(u64,signed < 0 ? -signed : signed);
+        if d < 2 { continue; }
+        for (var s: u32 = 1; s < width; ++s) {
+            var scale = convert(u64,1) << s;
+            if scale < d { continue; }
+            var m = (scale+d-1)/d;
+            if m*high >= size { break; }
+            if high*(m*d-scale) >= scale { continue; }
+            LLVMPositionBuilderBefore(builder,div);
+            var product = m == 1 ? x : LLVMBuildMul(builder,x,LLVMConstInt(type,m,0),"");
+            var q = LLVMBuildLShr(builder,product,LLVMConstInt(type,s,0),"");
+            if signed < 0 { q = LLVMBuildSub(builder,LLVMConstNull(type),q,""); }
+            LLVMReplaceAllUsesWith(div,q);
+            break;
+        }
+    }
+}
+
+fn reduce_midpoint(builder: void*, mid: void*): bool {
+    if !mid_op(mid,MidOp.SignedDivide) || LLVMGetFirstUse(mid) == null || LLVMGetExact(mid) != 0 { return false; }
+    var type = LLVMTypeOf(mid);
+    if LLVMGetTypeKind(type) != 8 { return false; }
+    var width = LLVMGetIntTypeWidth(type);
+    if width < 3 || width > 32 || LLVMGetOperand(mid,1) != LLVMConstInt(type,2,0) { return false; }
+    var sum = LLVMGetOperand(mid,0);
+    if !mid_op(sum,MidOp.Add) { return false; }
+    var a = midpoint_seed(LLVMGetOperand(sum,0),mid);
+    var b = midpoint_seed(LLVMGetOperand(sum,1),mid);
+    var low = a < b ? a : b;
+    var high = a > b ? a : b;
+    var sign = convert(i64,1) << (width-1);
+    // Induction: both endpoints stay in [low,high], so their sum fits
+    // even if both endpoints are high. Rounding down stays in the interval.
+    if low < 0 || high*2 >= sign { return false; }
+    reduce_bounded_divides(builder,mid,convert(u64,high),width);
+    for (var use = LLVMGetFirstUse(mid); use != null; use = LLVMGetNextUse(use)) {
+        var add = LLVMGetUser(use);
+        if !mid_op(add,MidOp.Add) || LLVMGetOperand(add,0) != mid { continue; }
+        var offset = LLVMGetOperand(add,1);
+        if LLVMIsAConstantInt(offset) == null { continue; }
+        var delta = LLVMConstIntGetSExtValue(offset);
+        if low+delta >= 0 && high+delta < sign {
+            reduce_bounded_divides(builder,add,convert(u64,high+delta),width);
+        }
+    }
+    LLVMPositionBuilderBefore(builder,mid);
+    LLVMReplaceAllUsesWith(mid,LLVMBuildLShr(builder,sum,LLVMConstInt(type,1,0),""));
+    return true;
+}
+
+fn fold_midpoint_divisions(context: void*, module: void*): bool {
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+                if reduce_midpoint(builder,i) { changed = true; }
+            }
+        }
+    }
+    return changed;
+}

@@ -51,8 +51,8 @@ fn constructor_limits(): void {
     var probe = compiler_work_create(1, 1, 1, 9);
     assert(probe != null);
     var component = entity_component_get(compiler_work_subject(probe, 1), probe.kind);
-    assert(component != null && component.page != null);
-    var page_bytes = compiler_buffer_allocation_size(component.page.allocation.capacity);
+    assert(component != null && entity_component_details(component).page != null);
+    var page_bytes = compiler_buffer_allocation_size(entity_component_details(component).page.allocation.capacity);
     var index_bytes = compiler_buffer_allocation_size(probe.graph.storage.task_index.capacity);
     compiler_work_close(probe);
     constructor_limit(1, WorkBudgetError.Capacity);

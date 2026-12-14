@@ -1,0 +1,97 @@
+import tower;
+import bindings;
+import context;
+import text;
+import codegen_types;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+
+extern fn LLVMSetOrdering(value: void*, order: u32): void;
+extern fn LLVMBuildAtomicRMW(builder: void*, op: u32, address: void*, value: void*, order: u32, single_thread: i32): void*;
+extern fn LLVMBuildAtomicCmpXchg(builder: void*, address: void*, prior: void*, desired: void*,
+    success: u32, failure: u32, single_thread: i32): void*;
+extern fn LLVMBuildExtractValue(builder: void*, value: void*, index: u32, name: u8*): void*;
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMLookupIntrinsicID(name: u8*, size: usize): u32;
+extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
+
+// Native scheduling primitives for ordinary programs. Only explicit external
+// declarations opt in. Give each declaration a private LLVM body so indirect
+// calls and unoptimized programs have the same contract as inlined calls.
+enum AtomicWord: u32 { None, Load, Store, Add, Or, Exchange, CompareExchange, Relax }
+
+fn atomic_word_operation(name: u8*): AtomicWord {
+    if !backend_prefix(name, "tower_atomic_") { return AtomicWord.None; }
+    if backend_equal(name, "tower_atomic_load_acquire_u32") { return AtomicWord.Load; }
+    if backend_equal(name, "tower_atomic_store_release_u32") { return AtomicWord.Store; }
+    if backend_equal(name, "tower_atomic_fetch_add_acq_rel_u32") { return AtomicWord.Add; }
+    if backend_equal(name, "tower_atomic_fetch_or_acq_rel_u32") { return AtomicWord.Or; }
+    if backend_equal(name, "tower_atomic_exchange_acq_rel_u32") { return AtomicWord.Exchange; }
+    if backend_equal(name, "tower_atomic_compare_exchange_acq_rel_u32") { return AtomicWord.CompareExchange; }
+    if backend_equal(name, "tower_atomic_relax") { return AtomicWord.Relax; }
+    return AtomicWord.None;
+}
+
+fn atomic_word_arity(op: AtomicWord): u32 {
+    if op == AtomicWord.Relax { return 0; }
+    if op == AtomicWord.Load { return 1; }
+    return op == AtomicWord.CompareExchange ? 3 : 2;
+}
+
+fn atomic_word_abi(n: FoundationNode*, op: AtomicWord): bool {
+    if n.type.pointers != 0 || semantic_aggregate(&n.type) { return false; }
+    if n.parameters.length != atomic_word_arity(op) { return false; }
+    if op == AtomicWord.Relax { return n.type.scalar == SVoid; }
+    if n.type.scalar != (op == AtomicWord.Store ? SVoid : SU32) { return false; }
+    var address = &sem_get(n.parameters.data[0]).type;
+    if address.scalar != SU32 || address.pointers != 1 { return false; }
+    for (var i: usize = 1; i < n.parameters.length; ++i) {
+        var operand = &sem_get(n.parameters.data[i]).type;
+        if operand.scalar != SU32 || operand.pointers != 0 || semantic_aggregate(operand) { return false; }
+    }
+    return true;
+}
+
+// LLVM 19 C API. These operations synchronize across threads. A fetch
+// operation returns the old value, even for an unsigned wrapping addition.
+fn atomic_word_body(b: Backend*, f: void*, op: AtomicWord, x86: bool): void {
+    if op == AtomicWord.Relax {
+        var name = x86 ? "llvm.x86.sse2.pause" : "llvm.aarch64.hint";
+        var id = LLVMLookupIntrinsicID(name, backend_length(name));
+        var intrinsic = LLVMGetIntrinsicDeclaration(b.module, id, null, 0);
+        var yield_hint = LLVMConstInt(b.i32, 1, 0);
+        LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(intrinsic), intrinsic, &yield_hint, x86 ? 0 : 1, "");
+        LLVMBuildRetVoid(b.builder);
+        return;
+    }
+    var address = LLVMGetParam(f, 0);
+    if op == AtomicWord.Load {
+        var load = LLVMBuildLoad2(b.builder, b.i32, address, "");
+        LLVMSetAlignment(load, 4);
+        LLVMSetOrdering(load, 4); // acquire
+        LLVMBuildRet(b.builder, load);
+        return;
+    }
+    var operand = LLVMGetParam(f, 1);
+    if op == AtomicWord.Store {
+        var store = LLVMBuildStore(b.builder, operand, address);
+        LLVMSetAlignment(store, 4);
+        LLVMSetOrdering(store, 5); // release
+        LLVMBuildRetVoid(b.builder);
+        return;
+    }
+    if op == AtomicWord.CompareExchange {
+        // Strong cmpxchg returns the observed word. Equality with the
+        // expected word means the replacement was stored. A failed
+        // comparison still acquires the state used by a retry.
+        var pair = LLVMBuildAtomicCmpXchg(b.builder, address, operand, LLVMGetParam(f, 2), 6, 4, 0);
+        LLVMSetAlignment(pair, 4);
+        LLVMBuildRet(b.builder, LLVMBuildExtractValue(b.builder, pair, 0, ""));
+        return;
+    }
+    // LLVMAtomicRMWBinOpXchg, Add and Or.
+    var code: u32 = op == AtomicWord.Exchange ? 0 : (op == AtomicWord.Add ? 1 : 5);
+    var value = LLVMBuildAtomicRMW(b.builder, code, address, operand, 6, 0);
+    LLVMSetAlignment(value, 4);
+    LLVMBuildRet(b.builder, value);
+}

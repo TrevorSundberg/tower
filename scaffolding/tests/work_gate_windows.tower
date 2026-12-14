@@ -80,10 +80,57 @@ fn windows_gate_counter(parallel: bool, cancel: bool): void {
     }
 }
 
+// One message circulates across all workers. Each payload has one
+// writer and a different reader. The signal is the only publication
+// edge between them. The last send leaves exactly one permit to drain.
+struct WindowsMailbox { signal: void*; value: usize; }
+struct WindowsHop {
+    inbox: WindowsMailbox*; outbox: WindowsMailbox*;
+    index: usize; count: usize; rounds: usize;
+}
+
+fn windows_signal_hop(payload: void*): void {
+    var hop = bits(WindowsHop*, payload);
+    for (var i: usize = 0; i < hop.rounds; ++i) {
+        work_signal_wait(hop.inbox.signal);
+        var value = hop.inbox.value;
+        if value != i * hop.count + hop.index { trap("Stale signal payload", 0); }
+        hop.outbox.value = value + 1;
+        work_signal_post(hop.outbox.signal);
+    }
+}
+
+fn windows_signal_ring(): void {
+    var boxes: WindowsMailbox[4] = default;
+    var hops: WindowsHop[4];
+    var count = countof(boxes);
+    var rounds: usize = 128;
+    var pool: WorkPool = default;
+    if !work_pool_open_kernel(&pool, count, windows_signal_hop)
+        || !pool.threaded || pool.count != count { trap("Signal ring admission", 0); }
+    defer { for (var i: usize = 0; i < count; ++i) { work_signal_close(boxes[i].signal); } }
+    defer work_pool_close(&pool);
+    for (var i: usize = 0; i < count; ++i) {
+        boxes[i].signal = work_signal_open();
+        if boxes[i].signal == null { trap("Signal ring allocation", 0); }
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        hops[i] = { inbox: &boxes[i], outbox: &boxes[(i + 1) % count], index: i, count: count, rounds: rounds };
+        if !work_pool_submit(&pool, bits(void*, &hops[i])) { trap("Signal ring submit", 0); }
+    }
+    work_signal_post(boxes[0].signal);
+    while pool.running != 0 { work_pool_receive(&pool, true); }
+    if !work_signal_try(boxes[0].signal) || boxes[0].value != count * rounds { trap("Incomplete signal ring", 0); }
+    for (var i: usize = 0; i < count; ++i) {
+        if work_signal_try(boxes[i].signal) { trap("Extra signal permit", 0); }
+    }
+}
+
 var mode: u8[2] = default;
 var length = GetEnvironmentVariableA("TOWER_GATE_WORKERS", &mode[0], convert(u32, sizeof(decltype(mode))));
 if length != 1 || (mode[0] != 49 && mode[0] != 52) { trap("Set TOWER_GATE_WORKERS to 1 or 4", 0); }
 var parallel = mode[0] == 52;
+if parallel { windows_signal_ring(); }
 for(var cycle: usize = 0; cycle < WindowsGateCycles; cycle++) {
     windows_gate_counter(parallel, false);
     if parallel { budget_shared(); windows_gate_counter(true, true); }

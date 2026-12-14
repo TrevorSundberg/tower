@@ -9,16 +9,16 @@ import .host.memory;
 
 fn reuse_check(ok: bool): void { if !ok { trap("Stable stage page reuse regression", 0); } }
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
-    var state = bits(ReuseState*, entity_context(component.owner));
+    var state = bits(ReuseState*, entity_context(entity_component_details(component).owner));
     var value = bits(ReuseValue*, data);
-    reuse_check(lifecycle == ReuseLifecycle && value.target != null && value.value == component.owner.id);
+    reuse_check(lifecycle == ReuseLifecycle && value.target != null && value.value == entity_component_details(component).owner.id);
     state.finalized++;
     entity_release(value.target);
 }
 fn reuse_add(owner: Entity*, kind: Entity*, target: Entity*, stage: EntityStage*): EntityComponent* {
     var component = entity_component_add(owner, kind);
-    reuse_check(component != null && component.page != null);
-    *bits(ReuseValue*, component.data) = init(ReuseValue) {target: target, value: owner.id};
+    reuse_check(component != null && entity_component_details(component).page != null);
+    *bits(ReuseValue*, entity_component_data(component)) = init(ReuseValue) {target: target, value: owner.id};
     if stage == null { entity_retain(target); }
     else { reuse_check(entity_stage_references(stage, &target, 1)); }
     return component;
@@ -46,23 +46,23 @@ fn reuse_trial(stage_rows: u8): void {
         && kind.stage_page_rows == stage_rows
         && entity_register_stage_result(kind, sizeof(ReuseValue), alignof(ReuseValue),
             ReuseLifecycle, stage_rows == 0 ? convert(u8, 4) : convert(u8, 0)) == WorkBudgetError.Busy);
-    var original_data = original.data;
+    var original_data = entity_component_data(original);
     var first = entity_stage_open(root);
     var second = entity_stage_open(root);
     reuse_check(first != null && second != null && entity_stage_lease(first, stable));
     var attached = entity_component_add(stable, extra);
     reuse_check(attached != null);
-    *bits(usize*, attached.data) = 456;
+    *bits(usize*, entity_component_data(attached)) = 456;
     var a = reuse_add(entity_stage_create(first, root), kind, target, first);
     var b = reuse_add(entity_stage_create(second, root), kind, target, second);
-    var count = a.page.capacity + 1;
-    reuse_check(b.page.capacity == a.page.capacity);
-    if stage_rows != 0 { reuse_check(a.page.capacity == convert(usize, stage_rows) && original.page.capacity > a.page.capacity); }
+    var count = entity_component_details(a).page.capacity + 1;
+    reuse_check(entity_component_details(b).page.capacity == entity_component_details(a).page.capacity);
+    if stage_rows != 0 { reuse_check(entity_component_details(a).page.capacity == convert(usize, stage_rows) && entity_component_details(original).page.capacity > entity_component_details(a).page.capacity); }
     var nodes = alloc(Entity*, count);
     var components = alloc(EntityComponent*, count);
     reuse_check(nodes != null && components != null);
     defer free(nodes); defer free(components);
-    nodes[0] = a.owner;
+    nodes[0] = entity_component_details(a).owner;
     components[0] = a;
     var last_b = b;
     for(var i: usize = 1; i < count; i++) {
@@ -70,47 +70,47 @@ fn reuse_trial(stage_rows: u8): void {
         components[i] = reuse_add(nodes[i], kind, target, first);
         last_b = reuse_add(entity_stage_create(second, root), kind, target, second);
     }
-    var private_bytes = compiler_buffer_allocation_size(b.page.allocation.capacity)
-        + compiler_buffer_allocation_size(last_b.page.allocation.capacity);
+    var private_bytes = compiler_buffer_allocation_size(entity_component_details(b).page.allocation.capacity)
+        + compiler_buffer_allocation_size(entity_component_details(last_b).page.allocation.capacity);
     var view = entity_view_open(root);
     reuse_check(view != null && kind.instance_count == 1);
     entity_stage_hold(first);
     entity_stage_hold(second);
     entity_view_close(view);
     reuse_check(entity_stage_publish(first) && stable.stage == null && stable.storage == null
-        && entity_component_get(stable, kind) == original && original.data == original_data
-        && *bits(usize*, entity_component_get(stable, extra).data) == 456
-        && a.page.pool == null && components[count - 1].page.pool == &store.storage
-        && b.page.pool == null && last_b.page.pool == &second.storage);
+        && entity_component_get(stable, kind) == original && entity_component_data(original) == original_data
+        && *bits(usize*, entity_component_data(entity_component_get(stable, extra))) == 456
+        && entity_component_details(a).page.pool == null && entity_component_details(components[count - 1]).page.pool == &store.storage
+        && entity_component_details(b).page.pool == null && entity_component_details(last_b).page.pool == &second.storage);
     // Publication assigns identities; payloads remain at their original addresses.
     for(var i: usize = 0; i < count; i++) {
         reuse_check(entity_component_get(nodes[i], kind) == components[i]);
-        bits(ReuseValue*, components[i].data).value = nodes[i].id;
+        bits(ReuseValue*, entity_component_data(components[i])).value = nodes[i].id;
     }
     var probe = entity_create(store);
     reuse_check(probe != null);
     // Admit independently owned indexes first; the following check isolates
     // payload-slot reuse and must still acquire no new physical page/grant.
     reuse_check(entity_reserve_components(store.budget, &probe.components, &probe.component_capacity, 0) == WorkBudgetError.None
-        && entity_reserve_components(store.budget, &kind.instances, &kind.instance_capacity, kind.instance_count) == WorkBudgetError.None
+        && entity_reserve_components(store.budget, &kind.layout.instances, &kind.layout.instance_capacity, kind.instance_count) == WorkBudgetError.None
         && entity_table_reserve(nodes[count - 1].table, nodes[count - 1].table.length + 1) == WorkBudgetError.None);
     var generation = budget.generation;
     var live_bytes = budget.used_bytes;
     var reused = reuse_add(probe, kind, target, null);
-    reuse_check(reused.page == components[count - 1].page && budget.generation == generation
-        && budget.used_bytes == live_bytes && last_b.page.pool == &second.storage);
-    var address = a.data;
+    reuse_check(entity_component_details(reused).page == entity_component_details(components[count - 1]).page && budget.generation == generation
+        && budget.used_bytes == live_bytes && entity_component_details(last_b).page.pool == &second.storage);
+    var address = entity_component_data(a);
     reuse_check(entity_component_remove(nodes[0], kind));
     var replacement = reuse_add(nodes[0], kind, target, null);
-    reuse_check(replacement == a && replacement.data == address && budget.generation == generation
-        && budget.used_bytes == live_bytes && components[1].owner == nodes[1]);
+    reuse_check(replacement == a && entity_component_data(replacement) == address && budget.generation == generation
+        && budget.used_bytes == live_bytes && entity_component_details(components[1]).owner == nodes[1]);
     // The other stage still owns its own full and partial pages. Discard must
     // release those grants without touching published survivors or pool links.
     entity_stage_discard(second);
     // Descriptor/index/vector owners now retire too, beyond these two payload pages.
     reuse_check(budget.used_bytes <= live_bytes - private_bytes && state.finalized == count + 1
-        && kind.instance_count == count + 2 && original.data == original_data
-        && components[count - 1].page.pool == &store.storage);
+        && kind.instance_count == count + 2 && entity_component_data(original) == original_data
+        && entity_component_details(components[count - 1]).page.pool == &store.storage);
     entity_release(probe);
     entity_release(root);
     reuse_check(state.finalized == count * 2 + 3 && target.references == 1);
@@ -127,8 +127,8 @@ fn reuse_index_allocate(pool: EntityComponentPool*, budget: WorkBudget*, id: usi
     var error: WorkBudgetError;
     var result = entity_storage_allocate(pool, budget, id, sizeof(u64), alignof(u64),
         ReuseIndexRows, EntityComponentPageBytes, &error);
-    reuse_check(result != null && error == WorkBudgetError.None && result.page != null);
-    *bits(u64*, result.data) = convert(u64, id);
+    reuse_check(result != null && error == WorkBudgetError.None && entity_component_details(result).page != null);
+    *bits(u64*, entity_component_data(result)) = convert(u64, id);
     return result;
 }
 fn reuse_index_links(pool: EntityComponentPool*): void {
@@ -163,7 +163,7 @@ fn reuse_index_trial(): void {
     for(var i: usize = 0; i < sizeof(decltype(first)) / sizeof(EntityComponent*); i++) {
         first[i] = reuse_index_allocate(&source, &budget, class_id);
     }
-    var full = first[0].page;
+    var full = entity_component_details(first[0]).page;
     reuse_check(full.pool == null && full.live == full.capacity);
     var second = reuse_index_allocate(&source, &budget, class_id);
     var bucket = entity_component_pool_bucket(&source, class_id, full.stride);
@@ -192,23 +192,23 @@ fn reuse_index_trial(): void {
     reuse_index_links(&source);
     reuse_check(work_budget_release(&budget, &pressure));
     var admitted = reuse_index_allocate(&source, &budget, missing);
-    reuse_check(admitted.page != other.page && admitted.page.type_id == missing && other.page.type_id == collision);
+    reuse_check(entity_component_details(admitted).page != entity_component_details(other).page && entity_component_details(admitted).page.type_id == missing && entity_component_details(other).page.type_id == collision);
     var older = reuse_index_allocate(&target, &budget, class_id);
     entity_component_free(first[0]);
     entity_component_pool_transfer(&source, &target);
-    reuse_check(source.owned == null && full.owner == &target && second.page.owner == &target);
+    reuse_check(source.owned == null && full.owner == &target && entity_component_details(second).page.owner == &target);
     reuse_index_links(&source); reuse_index_links(&target);
     first[0] = reuse_index_allocate(&target, &budget, class_id);
     reuse_check(first[0] == reused && full.pool == null);
     var next = reuse_index_allocate(&target, &budget, class_id);
-    reuse_check(next.page == second.page && next.page != older.page);
+    reuse_check(entity_component_details(next).page == entity_component_details(second).page && entity_component_details(next).page != entity_component_details(older).page);
     reuse_index_links(&target);
     for(var i: usize = 0; i < sizeof(decltype(first)) / sizeof(EntityComponent*); i++) {
-        reuse_check(*bits(u64*, first[i].data) == convert(u64, class_id));
+        reuse_check(*bits(u64*, entity_component_data(first[i])) == convert(u64, class_id));
         entity_component_free(first[i]);
     }
-    reuse_check(*bits(u64*, other.data) == convert(u64, collision)
-        && *bits(u64*, separate.data) == convert(u64, independent));
+    reuse_check(*bits(u64*, entity_component_data(other)) == convert(u64, collision)
+        && *bits(u64*, entity_component_data(separate)) == convert(u64, independent));
     entity_component_free(next); entity_component_free(second); entity_component_free(older);
     entity_component_free(other); entity_component_free(separate); entity_component_free(admitted);
     reuse_index_links(&target);
@@ -250,8 +250,8 @@ fn reuse_raw_trial(): void {
         && bits(usize, raw) % compiler_buffer_alignment() == 0);
     // Same id/stride in one pool must not confuse raw pages with components.
     var component = reuse_index_allocate(&pool, &budget, 0);
-    reuse_check(component.page != page && component.page.stride == page.stride
-        && entity_component_from_data(component.data) == component);
+    reuse_check(entity_component_details(component).page != page && entity_component_details(component).page.stride == page.stride
+        && entity_component_from_data(entity_component_data(component)) == component);
     var blocks = alloc(u64*, page.capacity);
     defer free(blocks);
     reuse_check(blocks != null);
@@ -357,6 +357,60 @@ fn reuse_descriptor_growth(): void {
 }
 
 
+// A spare never-used slot can bypass the bucket walk only if the page
+// would win that walk. Exercise both indexes as older pages reopen.
+fn reuse_recent_component(): void {
+    var store = entity_store_create();
+    reuse_check(store != null);
+    var kind = entity_create(store);
+    var other = entity_create(store);
+    var first = entity_create(store);
+    reuse_check(first != null && entity_register(kind, sizeof(u64), alignof(u64), 0)
+        && entity_register(other, sizeof(u64), alignof(u64), 0));
+    var initial = entity_component_add(first, kind);
+    reuse_check(initial != null);
+    var page = entity_component_details(initial).page;
+    var pool = &store.storage;
+    reuse_check(page != null && page == pool.owned && page.used == 1 && page.capacity > 2);
+    var count = page.capacity;
+    var owners = alloc(Entity*, count + 2);
+    reuse_check(owners != null);
+    defer free(owners);
+    owners[0] = first;
+    for(var i: usize = 1; i < count + 2; i++) {
+        owners[i] = entity_create(store);
+        reuse_check(owners[i] != null && owners[i].id == first.id + i);
+    }
+    reuse_check(entity_recent_component(pool, owners[1], other) == null
+        && entity_recent_component(pool, owners[count + 1], kind) == null
+        && page.used == 1 && page.live == 1);
+    // Reserve exactly at the distance boundary, then roll the reservation
+    // back before publication. The next add must reclaim that hole first.
+    var pending = entity_recent_component(pool, owners[count], kind);
+    reuse_check(pending != null && entity_component_details(pending) == &page.components[1]
+        && entity_component_details(pending).owner == owners[count]
+        && entity_component_details(pending).type == kind && page.live == 2);
+    entity_component_free(pending);
+    reuse_check(entity_recent_component(pool, owners[1], kind) == null && page.free_slot == 2
+        && entity_component_add(owners[1], kind) == pending && page.used == 2);
+    for(var i: usize = 2; i < count; i++) {
+        var item = entity_component_add(owners[i], kind);
+        reuse_check(item != null && entity_component_details(item) == &page.components[i]);
+    }
+    reuse_check(page.pool == null && entity_recent_component(pool, owners[count], kind) == null);
+    var next = entity_component_add(owners[count], kind);
+    reuse_check(next != null && pool.owned != page && entity_component_details(next).page == pool.owned);
+    reuse_check(entity_component_remove(first, kind) && pool.owned.previous == page
+        && entity_recent_component(pool, owners[count + 1], kind) == null
+        && entity_component_add(owners[count + 1], kind) == initial && pool.owned.used == 1);
+    reuse_index_links(pool);
+    for(var i: usize = 0; i < count + 2; i++) { entity_release(owners[i]); }
+    entity_release(kind);
+    entity_release(other);
+    reuse_check(store.component_count == 0 && pool.owned == null && entity_store_dispose(store));
+}
+
+test() { reuse_recent_component(); }
 test() { reuse_descriptor_growth(); }
 test() { reuse_raw_trial(); }
 test() { reuse_index_trial(); }

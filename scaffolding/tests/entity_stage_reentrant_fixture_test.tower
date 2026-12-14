@@ -7,12 +7,12 @@ import .library.work_budget_types;
 import .host.memory;
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
-    var state = bits(ReentrantState*, entity_context(component.owner));
+    var state = bits(ReentrantState*, entity_context(entity_component_details(component).owner));
     assert(lifecycle == ReentrantLifecycle && state != null
-        && component.owner.references == 0 && component.owner.store.reclaiming != 0,
+        && entity_component_details(component).owner.references == 0 && entity_component_details(component).owner.store.reclaiming != 0,
         "Finalize the registered component while its owner is reclaiming");
-    assert(entity_stage_lease_result(state.lease, component.owner) == WorkBudgetError.Busy
-        && component.owner.stage == null);
+    assert(entity_stage_lease_result(state.lease, entity_component_details(component).owner) == WorkBudgetError.Busy
+        && entity_component_details(component).owner.stage == null);
     // These stages, parents and types were acquired before reclamation. None
     // borrows the dying entity as a parent or leases its changing membership.
     assert(entity_stage_publish_result(state.publish) == WorkBudgetError.None
@@ -21,7 +21,7 @@ export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, d
     assert(entity_stage_lease(state.lease, state.survivor));
     var added = entity_component_add(state.survivor, state.kind);
     assert(added != null);
-    *bits(usize*, added.data) = 456;
+    *bits(usize*, entity_component_data(added)) = 456;
     assert(entity_stage_publish_result(state.lease) == WorkBudgetError.None
         && state.survivor.stage == null);
     state.lease = null;
@@ -45,7 +45,7 @@ fn stage_reentrant_trial(): void {
         && entity_register(finalizer, sizeof(usize), alignof(usize), ReentrantLifecycle));
     var dying = entity_component_add(victim, finalizer);
     assert(dying != null);
-    *bits(usize*, dying.data) = 123;
+    *bits(usize*, entity_component_data(dying)) = 123;
     state.publish = entity_stage_open(state.root);
     state.lease = entity_stage_open(state.root);
     state.discard = entity_stage_open(state.root);
@@ -55,13 +55,13 @@ fn stage_reentrant_trial(): void {
     assert(state.child != null && discarded != null);
     var added = entity_component_add(state.child, state.kind);
     assert(added != null);
-    *bits(usize*, added.data) = 789;
+    *bits(usize*, entity_component_data(added)) = 789;
     assert(entity_release(victim) == 0 && state.finalized == 1
         && store.reclaiming == 0 && state.root.references == 1
         && state.publish == null && state.lease == null && state.discard == null
         && state.root.children[0].entity == state.child
-        && *bits(usize*, entity_component_get(state.child, state.kind).data) == 789
-        && *bits(usize*, entity_component_get(state.survivor, state.kind).data) == 456,
+        && *bits(usize*, entity_component_data(entity_component_get(state.child, state.kind))) == 789
+        && *bits(usize*, entity_component_data(entity_component_get(state.survivor, state.kind))) == 456,
         "Finalization publishes the child and survivor and discards the third stage");
     entity_release(state.survivor);
     entity_release(state.root);

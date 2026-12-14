@@ -1,0 +1,167 @@
+diff --git b/cmake/TowerWorkTests.cmake a/cmake/TowerWorkTests.cmake
+index 176399e15..98ced7e58 100644
+--- b/cmake/TowerWorkTests.cmake
++++ a/cmake/TowerWorkTests.cmake
+@@ -219 +219 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+-    tower_work_native_selections(entity-page-reuse entity_page_reuse "11 tests" "6 tests" ${work_guest_args})
++    tower_work_native_selections(entity-page-reuse entity_page_reuse "10 tests" "5 tests" ${work_guest_args})
+diff --git b/scaffolding/library/entities.tower a/scaffolding/library/entities.tower
+index f2202b29f..a03328d81 100644
+--- b/scaffolding/library/entities.tower
++++ a/scaffolding/library/entities.tower
+@@ -647,37 +646,0 @@ fn entity_storage_allocate(pool: EntityComponentPool*, budget: WorkBudget*, id:
+-// Claim a never-used slot of a page selected by its caller. A page
+-// with dead slots stays on the ordinary free-list path.
+-fn entity_page_tail(page: EntityComponentPage*): u8* {
+-    if page == null || page.free_slot != 0 || page.used == page.capacity { return null; }
+-    var data = page.data + page.used * page.stride;
+-    ++page.used;
+-    ++page.live;
+-    if page.live == page.capacity { entity_component_page_detach(page); }
+-    return data;
+-}
+-
+-fn entity_component_tail(page: EntityComponentPage*, owner: Entity*, kind: Entity*): EntityComponent* {
+-    var data = entity_page_tail(page);
+-    if data == null { return null; }
+-    var component = bits(EntityComponent*, data) - 1;
+-    var info = &page.components[page.used - 1];
+-    entity_component_bind(component, info);
+-    info.page = page;
+-    info.owner = owner;
+-    info.type = kind;
+-    return component;
+-}
+-
+-// The most recently allocated page is a candidate only when it is
+-// still first in its bucket. A registered kind has an immutable layout.
+-// Fall back for distant owners so page selection retains its locality.
+-fn entity_recent_component(pool: EntityComponentPool*, owner: Entity*, kind: Entity*): EntityComponent* {
+-    var page = pool.owned;
+-    if page == null || page.pool != pool || page.previous != null || page.type_id != kind.id
+-        || page.components == null || page.free_slot != 0 || page.used == 0 { return null; }
+-    var last = page.components[page.used - 1].owner;
+-    if last == null { return null; }
+-    var distance = owner.id >= last.id ? owner.id - last.id : last.id - owner.id;
+-    if distance > page.capacity { return null; }
+-    return entity_component_tail(page, owner, kind);
+-}
+-
+@@ -688,4 +650,0 @@ fn entity_component_allocate(owner: Entity*, type: Entity*, prepared: usize, err
+-    if owner.stage == null && owner.store.budget == null {
+-        var recent = entity_recent_component(pool, owner, type);
+-        if recent != null { *error = WorkBudgetError.None; return recent; }
+-    }
+diff --git b/scaffolding/library/entity_batch.tower a/scaffolding/library/entity_batch.tower
+index b61337d19..4096d53e0 100755
+--- b/scaffolding/library/entity_batch.tower
++++ a/scaffolding/library/entity_batch.tower
+@@ -16,0 +17,9 @@ struct EntityBatchColumn {
++fn entity_batch_tail(page: EntityComponentPage*): u8* {
++    if page == null || page.free_slot != 0 || page.used == page.capacity { return null; }
++    var data = page.data + page.used * page.stride;
++    ++page.used;
++    ++page.live;
++    if page.live == page.capacity { entity_component_page_detach(page); }
++    return data;
++}
++
+@@ -20 +29 @@ fn entity_batch_owned(T: type, store: EntityStore*, capacity: usize, prepared: u
+-    var data = entity_page_tail(*cursor);
++    var data = entity_batch_tail(*cursor);
+@@ -33,4 +42,13 @@ fn entity_batch_allocate(column: EntityBatchColumn*, owner: Entity*, kind: Entit
+-    var component = entity_component_tail(column.page, owner, kind);
+-    if component != null { return component; }
+-    component = entity_component_allocate(owner, kind, row, error);
+-    if component != null { column.page = entity_component_details(component).page; }
++    var page = column.page;
++    var data = entity_batch_tail(page);
++    if data == null {
++        var component = entity_component_allocate(owner, kind, row, error);
++        if component != null { column.page = entity_component_details(component).page; }
++        return component;
++    }
++    var component = bits(EntityComponent*, data) - 1;
++    var info = &page.components[page.used - 1];
++    entity_component_bind(component, info);
++    info.page = page;
++    info.owner = owner;
++    info.type = kind;
+diff --git b/scaffolding/tests/entity_page_property_x86_64.expected a/scaffolding/tests/entity_page_property_x86_64.expected
+index 3e76cd26b..55a97f77b 100644
+--- b/scaffolding/tests/entity_page_property_x86_64.expected
++++ a/scaffolding/tests/entity_page_property_x86_64.expected
+@@ -8 +8 @@
+-114903
++114891
+@@ -18 +18 @@
+-115063
++115051
+@@ -28 +28 @@
+-114999
++114987
+diff --git b/scaffolding/tests/entity_page_reuse_main.tower a/scaffolding/tests/entity_page_reuse_main.tower
+index ef5f5c2da..afe67ea26 100644
+--- b/scaffolding/tests/entity_page_reuse_main.tower
++++ a/scaffolding/tests/entity_page_reuse_main.tower
+@@ -5 +4,0 @@ export fn main(argc: i32, argv: u8**): i32 {
+-    reuse_recent_component();
+diff --git b/scaffolding/tests/entity_page_reuse_test.tower a/scaffolding/tests/entity_page_reuse_test.tower
+index bf9758de7..d2cf5903d 100644
+--- b/scaffolding/tests/entity_page_reuse_test.tower
++++ a/scaffolding/tests/entity_page_reuse_test.tower
+@@ -360,54 +359,0 @@ fn reuse_descriptor_growth(): void {
+-// A spare never-used slot can bypass the bucket walk only if the page
+-// would win that walk. Exercise both indexes as older pages reopen.
+-fn reuse_recent_component(): void {
+-    var store = entity_store_create();
+-    reuse_check(store != null);
+-    var kind = entity_create(store);
+-    var other = entity_create(store);
+-    var first = entity_create(store);
+-    reuse_check(first != null && entity_register(kind, sizeof(u64), alignof(u64), 0)
+-        && entity_register(other, sizeof(u64), alignof(u64), 0));
+-    var initial = entity_component_add(first, kind);
+-    reuse_check(initial != null);
+-    var page = entity_component_details(initial).page;
+-    var pool = &store.storage;
+-    reuse_check(page != null && page == pool.owned && page.used == 1 && page.capacity > 2);
+-    var count = page.capacity;
+-    var owners = alloc(Entity*, count + 2);
+-    reuse_check(owners != null);
+-    defer free(owners);
+-    owners[0] = first;
+-    for(var i: usize = 1; i < count + 2; i++) {
+-        owners[i] = entity_create(store);
+-        reuse_check(owners[i] != null && owners[i].id == first.id + i);
+-    }
+-    reuse_check(entity_recent_component(pool, owners[1], other) == null
+-        && entity_recent_component(pool, owners[count + 1], kind) == null
+-        && page.used == 1 && page.live == 1);
+-    // Reserve exactly at the distance boundary, then roll the reservation
+-    // back before publication. The next add must reclaim that hole first.
+-    var pending = entity_recent_component(pool, owners[count], kind);
+-    reuse_check(pending != null && entity_component_details(pending) == &page.components[1]
+-        && entity_component_details(pending).owner == owners[count]
+-        && entity_component_details(pending).type == kind && page.live == 2);
+-    entity_component_free(pending);
+-    reuse_check(entity_recent_component(pool, owners[1], kind) == null && page.free_slot == 2
+-        && entity_component_add(owners[1], kind) == pending && page.used == 2);
+-    for(var i: usize = 2; i < count; i++) {
+-        var item = entity_component_add(owners[i], kind);
+-        reuse_check(item != null && entity_component_details(item) == &page.components[i]);
+-    }
+-    reuse_check(page.pool == null && entity_recent_component(pool, owners[count], kind) == null);
+-    var next = entity_component_add(owners[count], kind);
+-    reuse_check(next != null && pool.owned != page && entity_component_details(next).page == pool.owned);
+-    reuse_check(entity_component_remove(first, kind) && pool.owned.previous == page
+-        && entity_recent_component(pool, owners[count + 1], kind) == null
+-        && entity_component_add(owners[count + 1], kind) == initial && pool.owned.used == 1);
+-    reuse_index_links(pool);
+-    for(var i: usize = 0; i < count + 2; i++) { entity_release(owners[i]); }
+-    entity_release(kind);
+-    entity_release(other);
+-    reuse_check(store.component_count == 0 && pool.owned == null && entity_store_dispose(store));
+-}
+-
+-test() { reuse_recent_component(); }

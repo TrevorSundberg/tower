@@ -1,0 +1,71 @@
+import tower;
+extern fn tower_atomic_load_acquire_u32(address: u32*): u32;
+extern fn tower_atomic_store_release_u32(address: u32*, value: u32): void;
+extern fn tower_atomic_fetch_add_acq_rel_u32(address: u32*, amount: u32): u32;
+extern fn tower_atomic_fetch_or_acq_rel_u32(address: u32*, mask: u32): u32;
+extern fn tower_atomic_exchange_acq_rel_u32(address: u32*, value: u32): u32;
+extern fn tower_atomic_relax(): void;
+
+extern fn WaitOnAddress(address: u32*, compare: u32*, size: usize, timeout: u32): i32;
+extern fn WakeByAddressAll(address: u32*): void;
+
+// Fixed membership through the final join. No participant can enter a
+// second subsequent round while a peer is still waiting in this one.
+struct WindowsBarrier {
+    participants: u32;
+    arrivals: u32;
+    phase: u32;
+    spins: u32;
+}
+
+export fn work_barrier_open(participants: usize): void* {
+    if participants < 2 || participants > 2147483647 { return null; }
+    var gate = alloc(WindowsBarrier, 1);
+    if gate == null { return null; }
+    // At most count - 1 arrivals can wait in a generation. Split the
+    // original single-peer spin budget among them. This bounds total
+    // polling even when several peers have yet to start on a busy CPU.
+    var count = convert(u32, participants);
+    *gate = { participants: count, spins: 2000 / (count - 1), ..default };
+    return bits(void*, gate);
+}
+
+export fn work_barrier_wait(barrier: void*): void {
+    var gate = bits(WindowsBarrier*, barrier);
+    // Phase bit 0 is the generation. Bit 1 announces a possible sleeper.
+    var generation = tower_atomic_load_acquire_u32(&gate.phase) & 1;
+    // Each arrival takes the writes of its predecessors and publishes
+    // them along with its own. The last arrival releases the whole chain.
+    var prior = tower_atomic_fetch_add_acq_rel_u32(&gate.arrivals, 1);
+    if prior + 1 == gate.participants {
+        tower_atomic_store_release_u32(&gate.arrivals, 0);
+        var old = tower_atomic_exchange_acq_rel_u32(&gate.phase, generation ^ 1);
+        if (old & 2) != 0 { WakeByAddressAll(&gate.phase); }
+        return;
+    }
+    var spins = gate.spins;
+    for (var i: u32 = 0; i < spins; ++i) {
+        if (tower_atomic_load_acquire_u32(&gate.phase) & 1) != generation { return; }
+        tower_atomic_relax();
+    }
+    // The final exchange either sees this bit or has already advanced
+    // the generation. In the latter case the next wake may be redundant.
+    // Reload after every wait, including a spurious or failed return.
+    tower_atomic_fetch_or_acq_rel_u32(&gate.phase, 2);
+    var waiting = generation | 2;
+    while tower_atomic_load_acquire_u32(&gate.phase) == waiting {
+        WaitOnAddress(&gate.phase, &waiting, sizeof(u32), 0xffffffff);
+    }
+}
+
+export fn work_barrier_close(barrier: void*): void {
+    free(barrier);
+}
+
+extern fn QueryPerformanceCounter(value: i64*): i32;
+
+export fn work_round_tick(): i64 {
+    var tick: i64;
+    if QueryPerformanceCounter(&tick) == 0 { return 0; }
+    return tick;
+}

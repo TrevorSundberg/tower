@@ -1,0 +1,122 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.common_arguments;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(message: u8*): i32;
+
+enum ArgumentCase: u32 {
+    First, Middle, Last, Uniform, Split, Two, Sparse, Exported, Indirect, Attributed, Bundle, Few, Constant,
+    AtLimit, OverLimit, MoreSites, EightUses, NineUses
+}
+
+// Each ordinary call has a different final constant. The shared arguments
+// are visible only across calls. No function names participate in matching.
+fn check_arguments(context: void*, triple: u8*, scenario: ArgumentCase, enable: bool): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var arithmetic = scenario == ArgumentCase.EightUses || scenario == ArgumentCase.NineUses;
+    var sized = arithmetic || scenario == ArgumentCase.AtLimit || scenario == ArgumentCase.OverLimit || scenario == ArgumentCase.MoreSites;
+    if sized && !backend_text(&ir,"declare void @step()\n") { return false; }
+    if scenario == ArgumentCase.Indirect && !backend_text(&ir,"@address = global ptr @sum\n") { return false; }
+    if !backend_text(&ir,scenario == ArgumentCase.Exported ? "define " : "define internal ")
+        || !backend_text(&ir,"i64 @sum(i64 %a, i64 %b, i64 %c, i64 %d, ptr %p, i64 %f) ")
+        || (scenario == ArgumentCase.Attributed && !backend_text(&ir,"noinline "))
+        || !backend_text(&ir,"{\nentry:\n%x = add i64 %a, %b\n%y = add i64 %x, %c\n%z = add i64 %y, %d\n") { return false; }
+    if sized {
+        // Six arguments shrink to three. Two stack slots at four sites
+        // plus the two binary operands above allow 40 instructions.
+        // Count four adds, a branch and a return as well as the calls.
+        var steps: u32 = arithmetic ? 52 : (scenario == ArgumentCase.AtLimit ? 34 : 35);
+        for (var i: u32 = 0; i < steps; ++i) {
+            if !backend_text(&ir,"call void @step()\n") { return false; }
+        }
+        // At 65 instructions, eight stack slots and eight arithmetic
+        // operands fall one short. A ninth operand covers the last one.
+        if arithmetic {
+            if !backend_text(&ir,"%r1 = mul i64 %z, %b\n%r2 = xor i64 %r1, %d\n%r3 = mul i64 %r2, %b\n")
+                || !backend_text(&ir,"%r4 = xor i64 %r3, %d\n%r5 = mul i64 %r4, %b\n%r6 = xor i64 %r5, %d\n")
+                || !backend_text(&ir,scenario == ArgumentCase.NineUses ? "%r7 = mul i64 %r6, %b\n" : "%r7 = mul i64 %r6, %a\n") { return false; }
+        }
+        if !backend_text(&ir,"br label %join\njoin:\n%v = phi i64 [ ")
+            || !backend_text(&ir,arithmetic ? "%r7" : "%z")
+            || !backend_text(&ir,", %entry ]\n") { return false; }
+    }
+    if !backend_text(&ir,sized ? "%r = add i64 %v, %f\n" : "%r = add i64 %z, %f\n")
+        || !backend_text(&ir,"ret i64 %r\n}\n")
+        || !backend_text(&ir,"define i64 @sequence(i64 %n, ptr %p) {\n") { return false; }
+    var values: u8*[6] = {"1","2","3","4","5","6"};
+    var exceptional: u32 = (scenario == ArgumentCase.First || scenario == ArgumentCase.Few) ? 0 : (scenario == ArgumentCase.Middle ? 2 : 4);
+    var count: u32 = scenario == ArgumentCase.Few ? 4 : (scenario == ArgumentCase.MoreSites ? 6 : 5);
+    for (var i: u32 = 0; i < count; ++i) {
+        var other = (i == exceptional && scenario != ArgumentCase.Uniform) || (i == 3 && scenario == ArgumentCase.Two);
+        var constant = scenario == ArgumentCase.Constant;
+        if !backend_text(&ir,"call i64 @sum(i64 ")
+            || !backend_text(&ir,constant ? "12" : "%n")
+            || !backend_text(&ir,other ? ", i64 11, i64 " : ", i64 7, i64 ")
+            || !backend_text(&ir,constant ? "13" : "%n")
+            || !backend_text(&ir,scenario == ArgumentCase.Sparse ? ", i64 %n, ptr " : ", i64 9, ptr ")
+            || !backend_text(&ir,scenario == ArgumentCase.Split && i == 1 ? "%p" : "null")
+            || !backend_text(&ir,", i64 ") || !backend_text(&ir,constant ? "17" : values[i])
+            || !backend_text(&ir,scenario == ArgumentCase.Bundle && i == 0 ? ") [ \"deopt\"(i64 0) ]\n" : ")\n") { return false; }
+    }
+    if !backend_text(&ir,"ret i64 %n\n}\n") { return false; }
+    var module: void* = null;
+    var error: u8* = null;
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"arguments");
+    if LLVMParseIRInContext(context,buffer,&module,&error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    LLVMSetTarget(module,triple);
+    if LLVMVerifyModule(module,2,&error) != 0 { puts(error); LLVMDisposeMessage(error); return false; }
+    LLVMDisposeMessage(error);
+    if share_common_arguments(context,module) != enable || share_common_arguments(context,module) {
+        puts("Unexpected common argument decision"); return false;
+    }
+    if LLVMVerifyModule(module,2,&error) != 0 { puts(error); LLVMDisposeMessage(error); return false; }
+    LLVMDisposeMessage(error);
+    var wrapper = LLVMGetNamedFunction(module,"tower.shared.arguments");
+    if !enable { return wrapper == null; }
+    if wrapper == null { return false; }
+    var original = LLVMGetNamedFunction(module,"sum");
+    var caller = LLVMGetNamedFunction(module,"sequence");
+    var call = LLVMGetFirstInstruction(LLVMGetFirstBasicBlock(caller));
+    for (var i: u32 = 0; i < count; ++i) {
+        if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != (i == exceptional ? original : wrapper) { return false; }
+        call = LLVMGetNextInstruction(call);
+    }
+    var printed = LLVMPrintModuleToString(module);
+    defer LLVMDisposeMessage(printed);
+    return backend_contains(printed,"call i64 @sum(i64 %0, i64 7, i64 %2, i64 9, ptr null, i64 %5)");
+}
+
+fn backend_common_argument_tests(): bool {
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var win = "x86_64-pc-windows-msvc";
+    return check_arguments(context,win,ArgumentCase.First,true)
+        && check_arguments(context,win,ArgumentCase.Middle,true)
+        && check_arguments(context,win,ArgumentCase.Last,true)
+        && check_arguments(context,win,ArgumentCase.Uniform,false)
+        && check_arguments(context,win,ArgumentCase.Split,false)
+        && check_arguments(context,win,ArgumentCase.Two,false)
+        && check_arguments(context,win,ArgumentCase.Sparse,false)
+        && check_arguments(context,win,ArgumentCase.Exported,false)
+        && check_arguments(context,win,ArgumentCase.Indirect,false)
+        && check_arguments(context,win,ArgumentCase.Attributed,false)
+        && check_arguments(context,win,ArgumentCase.Bundle,false)
+        && check_arguments(context,win,ArgumentCase.Few,false)
+        && check_arguments(context,win,ArgumentCase.Constant,false)
+        && check_arguments(context,win,ArgumentCase.AtLimit,true)
+        && check_arguments(context,win,ArgumentCase.OverLimit,false)
+        && check_arguments(context,win,ArgumentCase.MoreSites,true)
+        && check_arguments(context,win,ArgumentCase.EightUses,false)
+        && check_arguments(context,win,ArgumentCase.NineUses,true)
+        && check_arguments(context,"aarch64-pc-windows-msvc",ArgumentCase.Middle,false)
+        && check_arguments(context,"x86_64-unknown-linux-gnu",ArgumentCase.Middle,false);
+}

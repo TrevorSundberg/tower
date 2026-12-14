@@ -22,7 +22,7 @@ fn page_check(ok: bool): void {
 }
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
-    var state = bits(PageState*, entity_context(component.owner));
+    var state = bits(PageState*, entity_context(entity_component_details(component).owner));
     page_check(lifecycle == 1 && state != null && pthread_self() == state.coordinator
         && entity_component_from_data(data) == component);
     var value = bits(PagePayload*, data);
@@ -59,20 +59,20 @@ fn page_serial(): void {
         && root.component_count == 0 && type.instance_count == 0 && store.storage.owned == null);
     page_check(work_budget_release(&budget, &block) && budget.used_bytes == owner_bytes);
     var first = entity_component_add_result(root, type, &error);
-    page_check(first != null && error == WorkBudgetError.None && first.page != null
-        && bits(usize, first.data) % 64 == 0 && entity_component_from_data(first.data) == first);
-    *bits(u64*, first.data) = 12345;
-    var page_bytes = compiler_buffer_allocation_size(first.page.allocation.capacity);
-    var generation = first.page.allocation.reservation.generation;
+    page_check(first != null && error == WorkBudgetError.None && entity_component_details(first).page != null
+        && bits(usize, entity_component_data(first)) % 64 == 0 && entity_component_from_data(entity_component_data(first)) == first);
+    *bits(u64*, entity_component_data(first)) = 12345;
+    var page_bytes = compiler_buffer_allocation_size(entity_component_details(first).page.allocation.capacity);
+    var generation = entity_component_details(first).page.allocation.reservation.generation;
     // The complete owner census lives in entity_accounting. This fixture checks
     // exact payload grants independently of the newly charged nodes/indexes.
-    page_check(first.page.allocation.reservation.bytes == page_bytes
+    page_check(entity_component_details(first).page.allocation.reservation.bytes == page_bytes
         && budget.used_bytes >= store_bytes + page_bytes
-        && work_budget_validate_result(&budget, &first.page.allocation.reservation) == WorkBudgetError.None);
+        && work_budget_validate_result(&budget, &entity_component_details(first).page.allocation.reservation) == WorkBudgetError.None);
     var second = entity_component_add_result(other, type, &error);
-    page_check(second != null && second.page == first.page && error == WorkBudgetError.None
-        && first.page.allocation.reservation.generation == generation
-        && budget.used_bytes >= store_bytes + page_bytes && *bits(u64*, first.data) == 12345);
+    page_check(second != null && entity_component_details(second).page == entity_component_details(first).page && error == WorkBudgetError.None
+        && entity_component_details(first).page.allocation.reservation.generation == generation
+        && budget.used_bytes >= store_bytes + page_bytes && *bits(u64*, entity_component_data(first)) == 12345);
     view = entity_view_open(root);
     page_check(view != null && entity_component_add_result(root, type, &error) == first
         && error == WorkBudgetError.None);
@@ -82,15 +82,15 @@ fn page_serial(): void {
         && error == WorkBudgetError.Capacity && root.component_count == 1);
     page_check(work_budget_release(&budget, &block));
     var large = entity_component_add_result(root, large_type, &error);
-    page_check(large != null && large.page == null && error == WorkBudgetError.None
-        && bits(usize, large.data) % 4096 == 0 && entity_component_from_data(large.data) == large);
-    fill(large.data, 73, PageLargeBytes);
-    var large_bytes = compiler_buffer_allocation_size(bits(EntityComponentAllocation*, large).allocation.capacity);
-    page_check(bits(EntityComponentAllocation*, large).allocation.reservation.bytes == large_bytes
+    page_check(large != null && entity_component_details(large).page == null && error == WorkBudgetError.None
+        && bits(usize, entity_component_data(large)) % 4096 == 0 && entity_component_from_data(entity_component_data(large)) == large);
+    fill(entity_component_data(large), 73, PageLargeBytes);
+    var large_bytes = compiler_buffer_allocation_size(bits(EntityComponentAllocation*, entity_component_details(large)).allocation.capacity);
+    page_check(bits(EntityComponentAllocation*, entity_component_details(large)).allocation.reservation.bytes == large_bytes
         && budget.used_bytes >= store_bytes + page_bytes + large_bytes);
     page_check(entity_component_remove(root, type) && type.instance_count == 1);
     page_check(entity_component_remove(other, type) && store.storage.owned == null);
-    page_check(large.data[PageLargeBytes - 1] == 73 && entity_component_remove(root, large_type)
+    page_check(entity_component_data(large)[PageLargeBytes - 1] == 73 && entity_component_remove(root, large_type)
         && store.storage.owned == null && store.resource_error == WorkBudgetError.Stale);
     entity_release(root); entity_release(other); entity_release(type); entity_release(large_type);
     page_check(store.entity_count == 0 && store.component_count == 0 && entity_store_dispose(store));
@@ -100,7 +100,7 @@ fn page_serial(): void {
 fn page_job_component(job: PageJob*, node: Entity*, type: Entity*, ordinal: usize): EntityComponent* {
     var component = entity_component_add_result(node, type, &job.error);
     if component == null { return null; }
-    var value = bits(PagePayload*, component.data);
+    var value = bits(PagePayload*, entity_component_data(component));
     *value = default;
     value.ordinal = ordinal;
     page_check(entity_stage_references(job.stage, &job.target, 1));
@@ -122,7 +122,7 @@ export fn work_kernel_execute(payload: void*): void {
     work_signal_post(job.entered);
     work_signal_wait(job.release);
     if job.cancelled { return; }
-    var wanted = job.first.page.capacity + 1;
+    var wanted = entity_component_details(job.first).page.capacity + 1;
     for(var i: usize = 1; i < wanted; i++) {
         var node = entity_stage_create_result(job.stage, job.parent, &job.error);
         if node == null { return; }
@@ -132,8 +132,8 @@ export fn work_kernel_execute(payload: void*): void {
         job.rows++;
     }
     job.large = page_job_component(job, first_node, job.large_type, wanted);
-    page_check(job.large != null && job.large.page == null);
-    job.large.data[PageLargeBytes - 1] = 91;
+    page_check(job.large != null && entity_component_details(job.large).page == null);
+    entity_component_data(job.large)[PageLargeBytes - 1] = 91;
 }
 
 fn page_parallel(lanes: usize, disposition: PageDisposition): void {
@@ -191,9 +191,9 @@ fn page_parallel(lanes: usize, disposition: PageDisposition): void {
         page_check(work_budget_reserve(&budget, 0, 0, snapshot.bytes - snapshot.used_bytes - 1, &block));
     }
     for(var i: usize = 0; i < lanes; i++) {
-        page_check(jobs[i].thread != pthread_self() && jobs[i].first.page != null);
+        page_check(jobs[i].thread != pthread_self() && entity_component_details(jobs[i].first).page != null);
         for(var j: usize = 0; j < i; j++) {
-            page_check(jobs[i].thread != jobs[j].thread && jobs[i].first.page != jobs[j].first.page);
+            page_check(jobs[i].thread != jobs[j].thread && entity_component_details(jobs[i].first).page != entity_component_details(jobs[j].first).page);
         }
         jobs[i].cancelled = disposition == PageDisposition.Cancel;
     }
@@ -209,23 +209,23 @@ fn page_parallel(lanes: usize, disposition: PageDisposition): void {
     for(var i: usize = 0; i < lanes; i++) {
         var job = &jobs[i];
         page_check(job.error == (disposition == PageDisposition.Deny ? WorkBudgetError.Capacity : WorkBudgetError.None));
-        var wanted = disposition == PageDisposition.Cancel ? 1 : job.first.page.capacity + 1;
+        var wanted = disposition == PageDisposition.Cancel ? 1 : entity_component_details(job.first).page.capacity + 1;
         if disposition == PageDisposition.Deny {
             // Any newly physical node/index/queue/page owner can be the first
             // denial. Already charged slots may still be reused without growth.
             page_check(job.rows != 0 && job.rows < wanted);
             wanted = job.rows;
         }
-        if job.rows != wanted || bits(PagePayload*, job.first.data).ordinal != 0 {
+        if job.rows != wanted || bits(PagePayload*, entity_component_data(job.first)).ordinal != 0 {
             print(lanes); print(convert(u32, disposition)); print(i);
-            print(job.rows); print(wanted); print(bits(PagePayload*, job.first.data).ordinal);
+            print(job.rows); print(wanted); print(bits(PagePayload*, entity_component_data(job.first)).ordinal);
         }
-        page_check(job.rows == wanted && bits(PagePayload*, job.first.data).ordinal == 0);
-        retained += compiler_buffer_allocation_size(job.first.page.allocation.capacity);
-        if job.last.page != job.first.page { retained += compiler_buffer_allocation_size(job.last.page.allocation.capacity); }
+        page_check(job.rows == wanted && bits(PagePayload*, entity_component_data(job.first)).ordinal == 0);
+        retained += compiler_buffer_allocation_size(entity_component_details(job.first).page.allocation.capacity);
+        if entity_component_details(job.last).page != entity_component_details(job.first).page { retained += compiler_buffer_allocation_size(entity_component_details(job.last).page.allocation.capacity); }
         if job.large != null {
-            page_check(job.large.data[PageLargeBytes - 1] == 91);
-            retained += compiler_buffer_allocation_size(bits(EntityComponentAllocation*, job.large).allocation.capacity);
+            page_check(entity_component_data(job.large)[PageLargeBytes - 1] == 91);
+            retained += compiler_buffer_allocation_size(bits(EntityComponentAllocation*, entity_component_details(job.large)).allocation.capacity);
         }
         holds += job.holds;
         entity_stage_hold(job.stage);
@@ -236,9 +236,9 @@ fn page_parallel(lanes: usize, disposition: PageDisposition): void {
     for(var i: usize = 0; i < lanes; i++) {
         var job = &jobs[i];
         if disposition == PageDisposition.Publish {
-            var address = job.first.data;
-            page_check(entity_stage_publish(job.stage) && job.first.data == address
-                && job.first.page.pool == null && job.last.page.pool == &store.storage);
+            var address = entity_component_data(job.first);
+            page_check(entity_stage_publish(job.stage) && entity_component_data(job.first) == address
+                && entity_component_details(job.first).page.pool == null && entity_component_details(job.last).page.pool == &store.storage);
         } else { entity_stage_discard(job.stage); }
         job.stage = null;
     }

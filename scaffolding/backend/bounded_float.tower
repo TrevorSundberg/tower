@@ -2,7 +2,10 @@ import tower;
 import bindings;
 import import_bindings;
 import scalar_lanes;
+import text;
 import .library.vector;
+extern fn LLVMBuildFAdd(builder: void*, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildFSub(builder: void*, left: void*, right: void*, name: u8*): void*;
 extern fn LLVMIsAInstruction(value: void*): void*;
 extern fn LLVMIsAConstantFP(value: void*): void*;
 extern fn LLVMIsAConstantInt(value: void*): void*;
@@ -13,8 +16,8 @@ extern fn LLVMGetVectorSize(type: void*): u32;
 extern fn LLVMGetInstructionParent(instruction: void*): void*;
 extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
 extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
-enum MagnitudeOp: u32 { Add = 9, Sub = 11, Multiply = 13, And = 23, ToUnsigned = 33, ToSigned = 34, UnsignedToFloat = 35,
-    Compare = 43, Select = 46, Extract = 50, Insert = 51, Shuffle = 52, Negate = 66 }
+enum MagnitudeOp: u32 { Branch = 2, Phi = 44, IntAdd = 8, IntSub = 10, Add = 9, Sub = 11, Multiply = 13, And = 23, ToUnsigned = 33, ToSigned = 34, UnsignedToFloat = 35, SignedToFloat = 36,
+    IntegerCompare = 42, Compare = 43, Select = 46, Extract = 50, Insert = 51, Shuffle = 52, Negate = 66 }
 struct MagnitudeProof { word: void*; fuel: u32; blocks: vector(void*); }
 
 fn magnitude_opcode(value: void*): u32 {
@@ -47,6 +50,39 @@ fn unsigned_exponent(value: void*, lane: u32, exponent: i32*): bool {
     }
     return true;
 }
+// Improve the signed type bound for small integer expressions. Masking
+// truncates leading bits, and adding two bounded terms grows by at most
+// one bit. Signed wrapping cannot exceed the type bound.
+fn signed_input_exponent(proof: MagnitudeProof*, input: void*, lane: u32, width: u32): i32 {
+    var fallback = convert(i32, width) - 1;
+    if width > 64 || proof.fuel == 0 { return fallback; }
+    --proof.fuel;
+    var op = magnitude_opcode(input);
+    if op == convert(u32, MagnitudeOp.And) {
+        var scale: i32 = 0;
+        if unsigned_exponent(input, lane, &scale) && scale < fallback { return scale; }
+    }
+    if op == convert(u32, MagnitudeOp.IntAdd) || op == convert(u32, MagnitudeOp.IntSub) {
+        var x = signed_input_exponent(proof, LLVMGetOperand(input, 0), lane, width);
+        if x >= fallback { return fallback; }
+        var y = signed_input_exponent(proof, LLVMGetOperand(input, 1), lane, width);
+        return y >= fallback ? fallback : (x > y ? x : y) + 1;
+    }
+    if op == 0 {
+        var k = magnitude_constant_lane(input, lane);
+        if k != null && LLVMIsAConstantInt(k) != null {
+            var n = LLVMConstIntGetZExtValue(k);
+            var sign = convert(u64,1) << (width - 1);
+            if (n & sign) != 0 { n = ((~n) & (sign - 1)) + 1; }
+            if n != 0 { --n; }
+            var scale: i32 = 0;
+            while n != 0 { n >>= 1; ++scale; }
+            return scale;
+        }
+    }
+    return fallback;
+}
+
 // On success every defined result in this lane is finite with |x| <= 2^exponent.
 // Representable endpoints keep the bounds valid under all hardware rounding modes.
 fn finite_magnitude(a: MagnitudeProof*, value: void*, lane: u32, exponent: i32*): bool {
@@ -70,6 +106,14 @@ fn finite_magnitude(a: MagnitudeProof*, value: void*, lane: u32, exponent: i32*)
     }
     if LLVMGetNumOperands(value) == 0 { return false; }
     var x = LLVMGetOperand(value, 0);
+    if op == convert(u32, MagnitudeOp.SignedToFloat) {
+        // Both signs fit the magnitude of the most negative integer.
+        // That power of two is exactly representable even after rounding.
+        var source = LLVMTypeOf(x);
+        if LLVMGetTypeKind(source) == 13 { source = LLVMGetElementType(source); }
+        *exponent = signed_input_exponent(a, x, lane, LLVMGetIntTypeWidth(source));
+        return *exponent <= 1023;
+    }
     if op == convert(u32, MagnitudeOp.UnsignedToFloat) { return unsigned_exponent(x, lane, exponent); }
     if op == convert(u32, MagnitudeOp.Negate) { return finite_magnitude(a, x, lane, exponent); }
     var index: u32 = 0;
@@ -153,6 +197,223 @@ fn fold_bounded_float(context: void*, module: void*): bool {
         var index_type = LLVMIntTypeInContext(context, 32);
         for (var i: usize = 0; i < proof.blocks.length; ++i) {
             expose_scalar_lanes(builder, index_type, proof.blocks.data[i]);
+        }
+    }
+    return changed;
+}
+
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMGetTarget(module: void*): u8*;
+
+// Baseline x86-64 has packed f64-to-i32 conversion. It otherwise converts
+// packed f64 to i64 one scalar at a time. Every lane must fit before narrowing.
+fn narrow_bounded_vector_cast(proof: MagnitudeProof*, builder: void*, word32: void*, instruction: void*): void {
+    if magnitude_opcode(instruction) != convert(u32, MagnitudeOp.ToSigned) { return; }
+    var result = LLVMTypeOf(instruction);
+    if LLVMGetTypeKind(result) != 13 || LLVMGetElementType(result) != proof.word { return; }
+    var lanes = LLVMGetVectorSize(result);
+    var input = LLVMGetOperand(instruction, 0);
+    proof.fuel = 256;
+    for (var lane: u32 = 0; lane < lanes; ++lane) {
+        var exponent: i32 = 0;
+        if !finite_magnitude(proof, input, lane, &exponent) || exponent >= 31 { return; }
+    }
+    LLVMPositionBuilderBefore(builder, instruction);
+    var small = LLVMBuildFPToSI(builder, input, LLVMVectorType(word32, lanes), "");
+    var extended = LLVMBuildIntCast2(builder, small, result, 1, "");
+    LLVMReplaceAllUsesWith(instruction, extended);
+    LLVMInstructionEraseFromParent(instruction);
+}
+
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+extern fn LLVMBuildShl(builder: void*, left: void*, right: void*, name: u8*): void*;
+
+// For a one-bit test choosing opposite floating constants, move the tested
+// bit into the sign position. The payload and the sign of zero are exact.
+// A vector mask can zero an adjustment in one AND instead of blending
+// the adjusted and unadjusted values. Require a converted integer base:
+// it is finite and cannot be negative zero, so adding or subtracting
+// positive zero preserves every unselected lane exactly.
+fn fold_vector_adjustment(builder: void*, inst: void*): bool {
+    if magnitude_opcode(inst) != convert(u32,MagnitudeOp.Select) { return false; }
+    var type = LLVMTypeOf(inst);
+    var cond = LLVMGetOperand(inst,0);
+    if LLVMGetTypeKind(type) != 13 || LLVMGetTypeKind(LLVMTypeOf(cond)) != 13 { return false; }
+    var kind = LLVMGetTypeKind(LLVMGetElementType(type));
+    if kind != 2 && kind != 3 { return false; }
+    var base = LLVMGetOperand(inst,2);
+    var change = LLVMGetOperand(inst,1);
+    var inverted = magnitude_opcode(base) == convert(u32,MagnitudeOp.Add) || magnitude_opcode(base) == convert(u32,MagnitudeOp.Sub);
+    if inverted { base = change; change = LLVMGetOperand(inst,2); }
+    var op = magnitude_opcode(change);
+    if op != convert(u32,MagnitudeOp.Add) && op != convert(u32,MagnitudeOp.Sub) { return false; }
+    if LLVMGetInstructionParent(change) != LLVMGetInstructionParent(inst) || LLVMGetNextUse(LLVMGetFirstUse(change)) != null { return false; }
+    var cast = magnitude_opcode(base);
+    if cast != convert(u32,MagnitudeOp.SignedToFloat) && cast != convert(u32,MagnitudeOp.UnsignedToFloat) { return false; }
+    if LLVMGetIntTypeWidth(LLVMGetElementType(LLVMTypeOf(LLVMGetOperand(base,0)))) > 64 { return false; }
+    var operand = LLVMGetOperand(change,1);
+    if LLVMGetOperand(change,0) != base {
+        if op != convert(u32,MagnitudeOp.Add) || operand != base { return false; }
+        operand = LLVMGetOperand(change,0);
+    }
+    var zero = LLVMConstNull(type);
+    LLVMPositionBuilderBefore(builder,inst);
+    var delta = LLVMBuildSelect(builder,cond,inverted ? zero : operand,inverted ? operand : zero,"");
+    var value = op == convert(u32,MagnitudeOp.Add) ? LLVMBuildFAdd(builder,base,delta,"") : LLVMBuildFSub(builder,base,delta,"");
+    LLVMReplaceAllUsesWith(inst,value);
+    LLVMInstructionEraseFromParent(inst);
+    LLVMInstructionEraseFromParent(change);
+    return true;
+}
+
+fn fold_vector_sign_choice(builder: void*, inst: void*): void {
+    if magnitude_opcode(inst) != convert(u32, MagnitudeOp.Select) { return; }
+    var type = LLVMTypeOf(inst);
+    if LLVMGetTypeKind(type) != 13 { return; }
+    var kind = LLVMGetTypeKind(LLVMGetElementType(type));
+    if kind != 2 && kind != 3 { return; }
+    var cmp = LLVMGetOperand(inst, 0);
+    if magnitude_opcode(cmp) != convert(u32, MagnitudeOp.IntegerCompare) { return; }
+    var pred = LLVMGetICmpPredicate(cmp);
+    if (pred != 32 && pred != 33) || LLVMIsNull(LLVMGetOperand(cmp, 1)) == 0 { return; }
+    var masked = LLVMGetOperand(cmp, 0);
+    if magnitude_opcode(masked) != convert(u32, MagnitudeOp.And) { return; }
+    var bits_type = LLVMTypeOf(masked);
+    if LLVMGetTypeKind(bits_type) != 13 { return; }
+    var word = LLVMGetElementType(bits_type);
+    var width: u32 = kind == 2 ? 32 : 64;
+    if LLVMGetIntTypeWidth(word) != width { return; }
+    var flag = LLVMGetOperand(masked, 1);
+    var yes = LLVMGetOperand(inst, 1);
+    var no = LLVMGetOperand(inst, 2);
+    if LLVMIsConstant(flag) == 0 || LLVMIsConstant(yes) == 0 || LLVMIsConstant(no) == 0 { return; }
+    var lanes = LLVMGetVectorSize(type);
+    var shifts: void*[16];
+    if convert(usize, lanes) > countof(shifts) { return; }
+    var sign = convert(u64, 1) << (width - 1);
+    var mask = LLVMGetAggregateElement(flag, 0);
+    if mask == null || LLVMIsAConstantInt(mask) == null { return; }
+    var bit = LLVMConstIntGetZExtValue(mask);
+    if bit == 0 || (bit & (bit - 1)) != 0 { return; }
+    var distance: u64 = 0;
+    while bit != sign { bit <<= 1; ++distance; }
+    var shift = LLVMConstInt(word, distance, 0);
+    for (var lane: u32 = 0; lane < lanes; ++lane) {
+        if LLVMGetAggregateElement(flag, lane) != mask { return; }
+        var a = LLVMGetAggregateElement(yes, lane);
+        var b = LLVMGetAggregateElement(no, lane);
+        if a == null || b == null || LLVMIsAConstantFP(a) == null || LLVMIsAConstantFP(b) == null { return; }
+        if (LLVMConstIntGetZExtValue(LLVMConstBitCast(a, word)) ^ LLVMConstIntGetZExtValue(LLVMConstBitCast(b, word))) != sign { return; }
+        shifts[lane] = shift;
+    }
+    LLVMPositionBuilderBefore(builder, inst);
+    var sign_bits = LLVMBuildShl(builder, masked, LLVMConstVector(&shifts[0], lanes), "");
+    var base = LLVMConstBitCast(pred == 32 ? yes : no, bits_type);
+    var combined = LLVMBuildXor(builder, sign_bits, base, "");
+    LLVMReplaceAllUsesWith(inst, LLVMBuildBitCast(builder, combined, type, ""));
+    LLVMInstructionEraseFromParent(inst);
+    if LLVMGetFirstUse(cmp) == null { LLVMInstructionEraseFromParent(cmp); }
+}
+
+fn simplify_x64_float_vectors(context: void*, module: void*): void {
+    if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return; }
+    var proof: MagnitudeProof = default;
+    proof.word = LLVMIntTypeInContext(context, 64);
+    var word32 = LLVMIntTypeInContext(context, 32);
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            var i = LLVMGetFirstInstruction(b);
+            while i != null {
+                var next = LLVMGetNextInstruction(i);
+                narrow_bounded_vector_cast(&proof, builder, word32, i);
+                i = next;
+            }
+        }
+        // Prove bounds while both constants are visible, even when the cast
+        // is in another block. Folding the select hides them behind a bitcast.
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            var i = LLVMGetFirstInstruction(b);
+            while i != null {
+                var next = LLVMGetNextInstruction(i);
+                if !fold_vector_adjustment(builder,i) { fold_vector_sign_choice(builder, i); }
+                i = next;
+            }
+        }
+    }
+}
+
+extern fn LLVMInstructionRemoveFromParent(inst: void*): void;
+extern fn LLVMInsertIntoBuilder(builder: void*, inst: void*): void;
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+
+// Only consider straight-line arms that unconditionally rejoin. The single
+// incoming edge makes every operand available in the predecessor. Avoid
+// speculative memory access, conversions, divisions and constrained calls.
+fn simple_float_arm(block: void*, branch: void*, budget: u32*): void* {
+    var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(block));
+    if use == null || LLVMGetUser(use) != branch || LLVMGetNextUse(use) != null { return null; }
+    var end = LLVMGetBasicBlockTerminator(block);
+    if LLVMGetInstructionOpcode(end) != convert(u32, MagnitudeOp.Branch) || LLVMGetNumSuccessors(end) != 1 { return null; }
+    var first = LLVMGetFirstInstruction(block);
+    if first == end { return null; }
+    for (var i = first; i != end; i = LLVMGetNextInstruction(i)) {
+        if *budget == 0 { return null; }
+        --*budget;
+        var op = LLVMGetInstructionOpcode(i);
+        if op != convert(u32, MagnitudeOp.Add) && op != convert(u32, MagnitudeOp.Sub)
+            && op != convert(u32, MagnitudeOp.Multiply) && op != convert(u32, MagnitudeOp.Compare)
+            && op != convert(u32, MagnitudeOp.Select) && op != convert(u32, MagnitudeOp.Negate) { return null; }
+        var type = op == convert(u32, MagnitudeOp.Compare) ? LLVMTypeOf(LLVMGetOperand(i, 0)) : LLVMTypeOf(i);
+        if LLVMGetTypeKind(type) != 3 { return null; }
+    }
+    return LLVMGetSuccessor(end, 0);
+}
+
+fn hoist_float_arm(builder: void*, block: void*): void {
+    var end = LLVMGetBasicBlockTerminator(block);
+    var i = LLVMGetFirstInstruction(block);
+    while i != end {
+        var next = LLVMGetNextInstruction(i);
+        LLVMInstructionRemoveFromParent(i);
+        LLVMInsertIntoBuilder(builder, i);
+        i = next;
+    }
+}
+
+// Bring adjacent double expressions into one block for SLP. Leave both
+// edges intact for SimplifyCFG so block references stay valid during the walk.
+fn expose_float_choices(context: void*, module: void*): bool {
+    if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return false; }
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var branch = LLVMGetBasicBlockTerminator(block);
+            if LLVMGetInstructionOpcode(branch) != convert(u32, MagnitudeOp.Branch) || LLVMGetNumSuccessors(branch) != 2 { continue; }
+            if magnitude_opcode(LLVMGetCondition(branch)) != convert(u32, MagnitudeOp.Compare) { continue; }
+            var yes = LLVMGetSuccessor(branch,0);
+            var no = LLVMGetSuccessor(branch,1);
+            if yes == no || yes == block || no == block { continue; }
+            var budget: u32 = 4;
+            var join = simple_float_arm(yes, branch, &budget);
+            if join == null || join == block || simple_float_arm(no, branch, &budget) != join { continue; }
+            var phi = LLVMGetFirstInstruction(join);
+            if LLVMGetInstructionOpcode(phi) != convert(u32, MagnitudeOp.Phi) || LLVMCountIncoming(phi) != 2
+                || LLVMGetTypeKind(LLVMTypeOf(phi)) != 3 || LLVMGetInstructionOpcode(LLVMGetNextInstruction(phi)) == convert(u32, MagnitudeOp.Phi) { continue; }
+            var y: u32 = LLVMGetIncomingBlock(phi,0) == yes ? 0 : 1;
+            var a = LLVMGetIncomingValue(phi,y);
+            var b = LLVMGetIncomingValue(phi,1-y);
+            if LLVMIsAInstruction(a) == null || LLVMIsAInstruction(b) == null
+                || LLVMGetInstructionParent(a) != yes || LLVMGetInstructionParent(b) != no { continue; }
+            LLVMPositionBuilderBefore(builder,branch);
+            hoist_float_arm(builder,yes);
+            hoist_float_arm(builder,no);
+            LLVMReplaceAllUsesWith(phi,LLVMBuildSelect(builder,LLVMGetCondition(branch),a,b,""));
+            LLVMInstructionEraseFromParent(phi);
+            changed = true;
         }
     }
     return changed;

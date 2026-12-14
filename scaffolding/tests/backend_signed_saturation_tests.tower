@@ -1,0 +1,71 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.signed_saturation;
+
+extern fn LLVMBuildTrunc(builder: void*, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMBuildBinOp(builder: void*, opcode: u32, a: void*, b: void*, name: u8*): void*;
+
+enum SaturationCase: u32 { Direct, Shifted, DifferentSignBit, DifferentBase, WrongEndpoint, UnsignedWrapTest, NonzeroElse }
+
+fn check_saturation(width: u32, scenario: SaturationCase, reverse: bool): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m = LLVMModuleCreateWithNameInContext("saturation", c);
+    defer LLVMDisposeModule(m);
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+    var word = LLVMIntTypeInContext(c, width);
+    var bit = LLVMIntTypeInContext(c, 1);
+    var params: void*[3] = {word, word, word};
+    var f = LLVMAddFunction(m, "limited_add", LLVMFunctionType(word, &params[0], 3, 0));
+    LLVMPositionBuilderAtEnd(builder, LLVMAppendBasicBlockInContext(c, f, "entry"));
+
+    var x = LLVMGetParam(f, 0);
+    var y = LLVMGetParam(f, 1);
+    var sign_input = y;
+    if scenario == SaturationCase.Shifted || scenario == SaturationCase.DifferentSignBit {
+        var narrow = LLVMIntTypeInContext(c, 8);
+        sign_input = LLVMBuildTrunc(builder, y, narrow, "");
+        var high = LLVMBuildBinOp(builder, 20, y, LLVMConstInt(word, width - 8, 0), "");
+        y = LLVMBuildBinOp(builder, 22, high, LLVMConstInt(word, width - 10, 0), "");
+        if scenario == SaturationCase.DifferentSignBit {
+            sign_input = LLVMBuildTrunc(builder, LLVMGetParam(f, 1), LLVMIntTypeInContext(c, 7), "");
+        }
+    }
+    var sum = LLVMBuildBinOp(builder, 8, x, y, "");
+    var base = scenario == SaturationCase.DifferentBase ? LLVMGetParam(f, 2) : x;
+    var went_up = LLVMBuildICmp(builder, 38, sum, base, "");
+    var went_down = LLVMBuildICmp(builder, scenario == SaturationCase.UnsignedWrapTest ? 34 : 38, base, sum, "");
+    var zero = LLVMConstNull(LLVMTypeOf(sign_input));
+    var negative = LLVMBuildICmp(builder, 40, sign_input, zero, "");
+    var nonnegative = LLVMBuildICmp(builder, 39, sign_input, zero, "");
+    var underflow = LLVMBuildBinOp(builder, 23, went_up, negative, "");
+    var overflow = LLVMBuildSelect(builder, nonnegative, went_down, LLVMConstInt(bit, scenario == SaturationCase.NonzeroElse ? 1 : 0, 0), "");
+    var sign = convert(u64, 1) << (width - 1);
+    var low = LLVMConstInt(word, sign, 0);
+    var high = LLVMConstInt(word, sign - (scenario == SaturationCase.WrongEndpoint ? 2 : 1), 0);
+    var inner = LLVMBuildSelect(builder, reverse ? overflow : underflow, reverse ? high : low, sum, "");
+    var result = LLVMBuildSelect(builder, reverse ? underflow : overflow, reverse ? low : high, inner, "");
+    var ret = LLVMBuildRet(builder, result);
+    var wanted = scenario == SaturationCase.Direct || scenario == SaturationCase.Shifted;
+    if fold_signed_saturating_adds(c, m) != wanted { return false; }
+    var replacement = LLVMGetOperand(ret, 0);
+    if !wanted { return replacement == result; }
+    var decl = LLVMGetNamedFunction(m, width == 8 ? "llvm.sadd.sat.i8" : width == 16 ? "llvm.sadd.sat.i16" : width == 32 ? "llvm.sadd.sat.i32" : "llvm.sadd.sat.i64");
+    return decl != null && LLVMGetCalledValue(replacement) == decl
+        && LLVMGetOperand(replacement, 0) == x && LLVMGetOperand(replacement, 1) == y
+        && !fold_signed_saturating_adds(c, m);
+}
+
+fn backend_signed_saturation_tests(): bool {
+    return check_saturation(8, SaturationCase.Direct, false)
+        && check_saturation(16, SaturationCase.Direct, true)
+        && check_saturation(32, SaturationCase.Shifted, false)
+        && check_saturation(64, SaturationCase.Shifted, true)
+        && check_saturation(32, SaturationCase.DifferentSignBit, false)
+        && check_saturation(16, SaturationCase.DifferentBase, true)
+        && check_saturation(32, SaturationCase.WrongEndpoint, false)
+        && check_saturation(64, SaturationCase.UnsignedWrapTest, true)
+        && check_saturation(8, SaturationCase.NonzeroElse, false);
+}

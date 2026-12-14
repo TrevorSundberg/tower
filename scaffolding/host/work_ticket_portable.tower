@@ -1,0 +1,7 @@
+import tower;
+
+// Keep the ordinary semaphore transport when native atomic words
+// are unavailable. This result leaves the counter untouched.
+export fn work_signal_ticket(address: u32*): u32 {
+    return ~convert(u32, 0);
+}

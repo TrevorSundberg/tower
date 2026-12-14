@@ -90,7 +90,7 @@ fn sem_generic_body_work(c: SemanticContext*, subject: void*): SemanticGenericBo
     result.kernel.kind = CompilerKernelKind.GenericBody;
     result.kernel.payload = bits(void*, &result.request);
     result.request.context = sem_generic_body_context(c);
-    result.request.node = bits(EntityComponent*, component).owner;
+    result.request.node = bits(Entity*, subject);
     result.request.budget = compiler_world_work_budget(compiler_node_world(c.program.root));
     return result;
 }

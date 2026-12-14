@@ -19,6 +19,7 @@ extern fn LLVMInitializeX86Target(): void;
 extern fn LLVMInitializeX86TargetMC(): void;
 
 extern fn LLVMInitializeX86AsmPrinter(): void;
+extern fn LLVMInitializeX86AsmParser(): void;
 
 extern fn LLVMInitializeX86Disassembler(): void;
 
@@ -32,6 +33,8 @@ extern fn LLVMInitializeAArch64AsmPrinter(): void;
 
 extern fn LLVMInitializeAArch64Disassembler(): void;
 
+export fn backend_has_x86_asm_parser(): bool { return true; }
+
 export fn backend_register_targets(): void {
     LLVMInitializeWebAssemblyTargetInfo();
     LLVMInitializeWebAssemblyTarget();
@@ -42,6 +45,7 @@ export fn backend_register_targets(): void {
     LLVMInitializeX86Target();
     LLVMInitializeX86TargetMC();
     LLVMInitializeX86AsmPrinter();
+    LLVMInitializeX86AsmParser();
     LLVMInitializeX86Disassembler();
     LLVMInitializeAArch64TargetInfo();
     LLVMInitializeAArch64Target();

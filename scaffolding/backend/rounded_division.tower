@@ -29,6 +29,51 @@ fn rounded_bias(value: void*, bias: void*, half: u64): bool {
         && LLVMGetOperand(bias, negative ? 1 : 2) == LLVMConstInt(type, 0 - half, 0);
 }
 
+extern fn LLVMConstIntGetSExtValue(value: void*): i64;
+
+// A min or max can make two adjacent quotients equal. Follow the two bounds
+// only while every use of each intermediate belongs to that clamp.
+fn rounding_clamps_merge(input: void*, first: i64, second: i64): bool {
+    var value = input;
+    var a = first;
+    var b = second;
+    for (var depth: u32 = 0; depth < 2; ++depth) {
+        var one = LLVMGetFirstUse(value);
+        if one == null { return false; }
+        var two = LLVMGetNextUse(one);
+        if two == null || LLVMGetNextUse(two) != null { return false; }
+        var cmp = LLVMGetUser(one);
+        var choice = LLVMGetUser(two);
+        if rounded_op(choice, RoundOp.Compare) {
+            cmp = LLVMGetUser(two);
+            choice = LLVMGetUser(one);
+        }
+        if !rounded_op(cmp, RoundOp.Compare) || !rounded_op(choice, RoundOp.Select)
+            || LLVMGetOperand(cmp, 0) != value || LLVMGetOperand(choice, 0) != cmp { return false; }
+        var compare_use = LLVMGetFirstUse(cmp);
+        if LLVMGetNextUse(compare_use) != null { return false; }
+        var bound = LLVMGetOperand(cmp, 1);
+        if LLVMIsAConstantInt(bound) == null { return false; }
+        var yes = LLVMGetOperand(choice, 1);
+        var no = LLVMGetOperand(choice, 2);
+        if !((yes == bound && no == value) || (no == bound && yes == value)) { return false; }
+        var pred = LLVMGetICmpPredicate(cmp);
+        if pred < 38 || pred > 41 { return false; }
+        var limit = LLVMConstIntGetSExtValue(bound);
+        var upper = (pred == 38 || pred == 39) == (yes == bound);
+        if upper {
+            if a > limit { a = limit; }
+            if b > limit { b = limit; }
+        } else {
+            if a < limit { a = limit; }
+            if b < limit { b = limit; }
+        }
+        if a == b { return true; }
+        value = choice;
+    }
+    return false;
+}
+
 fn fold_rounded_division(builder: void*, div: void*): void {
     if !rounded_op(div, RoundOp.SignedDivide) || LLVMGetExact(div) != 0 { return; }
     var type = LLVMTypeOf(div);
@@ -61,7 +106,8 @@ fn fold_rounded_division(builder: void*, div: void*): void {
     quotient = LLVMBuildSelect(builder, underflow, LLVMConstInt(type, (sign - 1) / scale, 0), quotient, "");
     // At MAX - half + 1 the wrapped sum is exactly MIN. Above it a negative
     // non-integral quotient truncates one step closer to zero than the shift.
-    if half > 1 {
+    var lowest = 0 - convert(i64, sign / scale);
+    if half > 1 && !rounding_clamps_merge(div, lowest, lowest + 1) {
         var overflow = LLVMBuildICmp(builder, 38, x, LLVMConstInt(type, sign - half, 0), "");
         var wrapped = LLVMConstInt(type, 1 - sign / scale, 0);
         quotient = LLVMBuildSelect(builder, overflow, wrapped, quotient, "");

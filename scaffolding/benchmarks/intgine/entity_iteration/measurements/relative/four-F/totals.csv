@@ -1,0 +1,3 @@
+workers,cycle,base_update,trial_update,control_burst,trial_burst,base_wins,trial_wins,faster,slower,base_setup,trial_setup,base_query,trial_query
+4,1,98656,91124,201142,201883,88,88,55,27,911143,909395,1289,966
+4,2,99376,91721,200370,202054,88,88,47,37,910802,896766,1076,993

@@ -1,10 +1,14 @@
 import tower;
 import payload_rows;
+import ...library.entity_payloads;
 import library.platform;
 import ...library.entities;
+import ...library.entity_batch;
 import ...host.memory;
 import ...library.entity_types;
 import ...library.work_pool;
+import ...library.work_rounds;
+import ...host.work_barrier_windows;
 import ...library.work_budget_types;
 import ...host.work_windows;
 import ...host.work_dispatch;
@@ -65,9 +69,9 @@ fn advance(query: EntityTableQuery*): void {
         var velocities = entity_table_query_column(query, range, 2);
         var count = entity_table_query_range_count(query, range);
         for (var row: usize = 0; row < count; row++) {
-            var id = *bits(i32*, ids[row].data);
-            var pos = bits(Pair*, positions[row].data);
-            var vel = bits(Pair*, velocities[row].data);
+            var id = *bits(i32*, entity_component_data(ids[row]));
+            var pos = bits(Pair*, entity_component_data(positions[row]));
+            var vel = bits(Pair*, entity_component_data(velocities[row]));
             pos.x += vel.x + (id & 1);
             pos.y += vel.y;
         }
@@ -81,7 +85,116 @@ struct ReadColumns { ids: EntityComponent**; velocities: EntityComponent**; }
 struct WriteColumn { positions: EntityComponent**; }
 struct RowJob {
     reads: ReadColumns; writes: WriteColumn; count: usize; first: usize;
+    group: RowJob*; lanes: usize; lane: usize;
+    range: EntityTableRange; spans: EntityPayloadPlan(3); strided: bool;
+    slices: EntityWriteSlice*;
     observe: bool; thread: u32; start: i64; end: i64;
+}
+
+fn advance_spans(plan: EntityPayloadPlan(3)*, filter: bool, lane: usize): void {
+    if plan.rows != null {
+        for (var row: usize = 0; row < plan.count; ++row) {
+            var id = *bits(i32*, plan.rows[row].columns[0]);
+            var pos = bits(Pair*, plan.rows[row].columns[1]);
+            var vel = bits(Pair*, plan.rows[row].columns[2]);
+            pos.x += vel.x + (id & 1);
+            pos.y += vel.y;
+        }
+        return;
+    }
+    var runs = entity_payload_runs(plan);
+    for (var i: usize = 0; i < plan.count; ++i) {
+        var span = &runs[i];
+        if filter && span.lane != lane { continue; }
+        var ids = span.columns[0];
+        var positions = span.columns[1];
+        var velocities = span.columns[2];
+        var count = span.length;
+        for (var row: usize = 0; row < count; ++row) {
+            var id = *bits(i32*, &ids.data[convert(i64, row) * ids.stride]);
+            var pos = bits(Pair*, &positions.data[convert(i64, row) * positions.stride]);
+            var vel = bits(Pair*, &velocities.data[convert(i64, row) * velocities.stride]);
+            pos.x += vel.x + (id & 1);
+            pos.y += vel.y;
+        }
+    }
+}
+
+fn span_steps(pool: WorkPool*, jobs: void**, ranges: RowJob*, lanes: usize, workers: usize, steps: i32, repeat: bool,
+    whole: RowJob*): bool {
+    // The range is a natural unit of work when no column crosses a
+    // storage boundary. Check the layout inside every timed batch. Keep
+    // the regular partitions if even one column is fragmented.
+    var single: void*;
+    if whole != null && lanes > 1 {
+        var scratch: EntityPayloadSpan[3];
+        if entity_table_range_span(&whole.range, 0, &scratch[0], countof(scratch)) == whole.count {
+            single = bits(void*, whole);
+            jobs = &single;
+            ranges = whole;
+            lanes = 1;
+        }
+    }
+    defer {
+        for (var lane: usize = 0; lane < lanes; ++lane) { entity_payload_close(&ranges[lane].spans); }
+    }
+    if repeat && workers > 1 {
+        return work_pool_repeat(pool, jobs, lanes, convert(usize, steps), workers - 1);
+    }
+    for (var step: i32 = 0; step < steps; ++step) {
+        if workers == 1 {
+            if lanes != 0 { advance_range(jobs[0]); }
+        } else if !work_pool_batch(pool, jobs, lanes, 0, workers - 1) { return false; }
+    }
+    return true;
+}
+
+// Only the position term is written. Rows are independent and the open
+// view pins the three disjoint columns. Traversal still loads each handle.
+fn advance_slices(job: RowJob*): void {
+    var source = &job.group[0];
+    var part = job.slices;
+    while part != null {
+        var ids = source.reads.ids + part.first;
+        var positions = source.writes.positions + part.first;
+        var velocities = source.reads.velocities + part.first;
+        for (var row: usize = 0; row < part.length; ++row) {
+            var id = *bits(i32*, entity_component_data(ids[row]));
+            var pos = bits(Pair*, entity_component_data(positions[row]));
+            var vel = bits(Pair*, entity_component_data(velocities[row]));
+            pos.x += vel.x + (id & 1);
+            pos.y += vel.y;
+        }
+        part = part.next;
+    }
+}
+
+// Planning and all dispatches are inside the sample. The same executor,
+// worker count and join apply for every update, including the first one.
+fn slice_steps(pool: WorkPool*, jobs: void**, ranges: RowJob*, lanes: usize, workers: usize,
+    steps: i32, table: EntityTableRange*): void {
+    var groups: EntityWriteGroup[4];
+    var slices: EntityWriteSlice[64];
+    var planned = lanes > 1 && entity_table_write_groups(table, 1, &groups[0], lanes, &slices[0], countof(slices));
+    if planned {
+        for (var i: usize = 0; i < lanes; ++i) { ranges[i].slices = groups[i].first; }
+    }
+    for (var step: i32 = 0; step < steps; ++step) {
+        check(work_pool_batch(pool, jobs, lanes, 0, workers - 1));
+    }
+    if planned {
+        var offset: usize = 0;
+        for (var i: usize = 0; i < lanes; ++i) {
+            ranges[i].slices = null;
+            if ranges[i].observe {
+                // Trace ordinals are in dispatch order. Each callback
+                // reports exactly the number of rows it updated.
+                ranges[i].first = offset;
+                ranges[i].count = groups[i].length;
+                offset += groups[i].length;
+            }
+        }
+    }
 }
 
 fn advance_range(payload: void*): void {
@@ -90,12 +203,34 @@ fn advance_range(payload: void*): void {
         job.thread = GetCurrentThreadId();
         check(QueryPerformanceCounter(&job.start) != 0);
     }
-    for (var row: usize = 0; row < job.count; row++) {
-        var id = *bits(i32*, job.reads.ids[row].data);
-        var pos = bits(Pair*, job.writes.positions[row].data);
-        var vel = bits(Pair*, job.reads.velocities[row].data);
-        pos.x += vel.x + (id & 1);
-        pos.y += vel.y;
+    if job.slices != null { advance_slices(job); }
+    else if job.strided {
+        if !job.spans.active {
+            check(entity_payload_prepare(&job.spans, &job.range) == WorkBudgetError.None);
+            // The first pass uses the caller's logical slice. Publish
+            // its write destinations with the first round barrier.
+            entity_payload_partition(&job.spans, 1, job.range.table.length, job.lanes);
+            advance_spans(&job.spans, false, job.lane);
+        } else if job.lanes < 2 {
+            advance_spans(&job.spans, false, job.lane);
+        } else {
+            // No lane changes another plan. Only the designated lane
+            // updates a tagged run, including in serial fallback rounds.
+            for (var i: usize = 0; i < job.lanes; ++i) {
+                var plan = &job.group[i].spans;
+                if plan.partitioned || job.lane == i {
+                    advance_spans(plan, plan.partitioned, job.lane);
+                }
+            }
+        }
+    } else {
+        for (var row: usize = 0; row < job.count; row++) {
+            var id = *bits(i32*, entity_component_data(job.reads.ids[row]));
+            var pos = bits(Pair*, entity_component_data(job.writes.positions[row]));
+            var vel = bits(Pair*, entity_component_data(job.reads.velocities[row]));
+            pos.x += vel.x + (id & 1);
+            pos.y += vel.y;
+        }
     }
     if job.observe { check(QueryPerformanceCounter(&job.end) != 0); }
 }
@@ -110,7 +245,7 @@ fn await_pair(): void {
     check(platform_read(0, &command, 1) == 1 && command == 120);
 }
 
-fn measure(count: usize, reference: i64, workers: usize, prepared: bool): void {
+fn measure(count: usize, reference: i64, workers: usize, prepared: bool, strided: bool, repeat: bool, group: bool, partition: bool, sliced: bool): void {
     if workers != 0 { await_pair(); }
     var setup_start: i64; var query_start: i64; var setup_end: i64;
     check(QueryPerformanceCounter(&setup_start) != 0);
@@ -127,17 +262,60 @@ fn measure(count: usize, reference: i64, workers: usize, prepared: bool): void {
     var owners = alloc(Entity*, count + 1);
     check(owners != null);
     defer free(owners);
-    for (var index: usize = 0; index < count; index++) {
-        var owner = entity_create(store);
-        check(owner != null);
-        owners[index] = owner;
-        var id = entity_component_add(owner, kinds[0]);
-        var pos = entity_component_add(owner, kinds[1]);
-        var vel = entity_component_add(owner, kinds[2]);
-        check(id != null && pos != null && vel != null);
-        *bits(i32*, id.data) = convert(i32, index);
-        *bits(Pair*, pos.data) = position(convert(i32, index));
-        *bits(Pair*, vel.data) = velocity(convert(i32, index));
+    // Change only the physical order of one column. The last add
+    // publishes rows in logical ID order. All setup is outside samples.
+    var layout: u8[2];
+    var size = GetEnvironmentVariableA("TOWER_ECS_LAYOUT", &layout[0], 2);
+    check(size <= 1);
+    if size == 0 { layout[0] = 49; }
+    var bulk = layout[0] == 66;
+    var deferred = layout[0] == 67;
+    if bulk || deferred { layout[0] = 49; }
+    check(layout[0] == 49 || layout[0] == 50 || layout[0] == 51 || layout[0] == 82);
+    if bulk {
+        check(entity_create_batch_result(store, &kinds[0], 3, owners, count) == WorkBudgetError.None);
+        for (var index: usize = 0; index < count; ++index) {
+            var id = entity_component_get(owners[index], kinds[0]);
+            var vel = entity_component_get(owners[index], kinds[2]);
+            check(id != null && vel != null);
+            *bits(i32*, entity_component_data(id)) = convert(i32, index);
+            *bits(Pair*, entity_component_data(vel)) = velocity(convert(i32, index));
+        }
+    } else {
+        var reverse = layout[0] == 82;
+        var spacing = reverse ? convert(usize, 1) : convert(usize, layout[0] - 48);
+        for (var index: usize = 0; index < count; index++) {
+            var owner = entity_create(store);
+            check(owner != null);
+            owners[index] = owner;
+            var id = entity_component_add(owner, kinds[0]);
+            check(id != null);
+            *bits(i32*, entity_component_data(id)) = convert(i32, index);
+            if size == 0 {
+                var pos = entity_component_add(owner, kinds[1]);
+                var vel = entity_component_add(owner, kinds[2]);
+                check(pos != null && vel != null);
+                if !deferred { *bits(Pair*, entity_component_data(pos)) = position(convert(i32, index)); }
+                *bits(Pair*, entity_component_data(vel)) = velocity(convert(i32, index));
+            }
+        }
+        if size != 0 {
+            for (var slot: usize = 0; slot < count; ++slot) {
+                var bucket = slot % spacing;
+                var extra = count % spacing;
+                var offset = bucket * (count / spacing) + (bucket < extra ? bucket : extra);
+                var index = reverse ? count - 1 - slot : offset + slot / spacing;
+                check(index < count);
+                var pos = entity_component_add(owners[index], kinds[1]);
+                check(pos != null);
+                if !deferred { *bits(Pair*, entity_component_data(pos)) = position(convert(i32, index)); }
+            }
+            for (var index: usize = 0; index < count; ++index) {
+                var vel = entity_component_add(owners[index], kinds[2]);
+                check(vel != null);
+                *bits(Pair*, entity_component_data(vel)) = velocity(convert(i32, index));
+            }
+        }
     }
     check(QueryPerformanceCounter(&query_start) != 0);
     var view = entity_view_open(kinds[0]);
@@ -150,11 +328,17 @@ fn measure(count: usize, reference: i64, workers: usize, prepared: bool): void {
         check(work_pool_open_kernel(&pool, workers, advance_range));
         check(pool.threaded && pool.count == workers);
     }
+    var whole: RowJob = default;
     var ranges: RowJob[4];
     var jobs: void*[4];
     var lanes = workers < count ? workers : count;
     if workers != 0 && lanes != 0 {
         check(entity_table_query_ranges(query) == 1);
+        if (group || sliced) && lanes > 1 {
+            whole.strided = true;
+            whole.count = count;
+            check(entity_table_query_range(query, 0, 0, count, &whole.range));
+        }
         for (var lane: usize = 0; lane < lanes; lane++) {
             var first = lane * count / lanes;
             var last = (lane + 1) * count / lanes;
@@ -166,7 +350,8 @@ fn measure(count: usize, reference: i64, workers: usize, prepared: bool): void {
                     velocities: entity_table_range_column(&range, 2)
                 },
                 writes: init(WriteColumn) { positions: entity_table_range_column(&range, 1) },
-                count: last - first, first: first, ..default
+                group: &ranges[0], lanes: partition ? lanes : 0, lane: lane,
+                count: last - first, first: first, range: range, strided: strided, ..default
             };
             jobs[lane] = bits(void*, &ranges[lane]);
         }
@@ -176,14 +361,18 @@ fn measure(count: usize, reference: i64, workers: usize, prepared: bool): void {
     for (var sample: i32 = -1; sample < samples; sample++) {
         if workers != 0 { await_pair(); }
         for (var index: usize = 0; index < count; index++) {
-            *bits(Pair*, entity_component_get(owners[index], kinds[1]).data) = position(convert(i32, index));
+            *bits(Pair*, entity_component_data(entity_component_get(owners[index], kinds[1]))) = position(convert(i32, index));
         }
         var steps = Steps;
         if sample < 0 { steps = 4; }
         var cpu = cpu_ticks();
         var start: i64; var end: i64;
         check(QueryPerformanceCounter(&start) != 0);
-        if prepared {
+        if sliced && workers > 1 {
+            slice_steps(&pool, &jobs[0], &ranges[0], lanes, workers, steps, &whole.range);
+        } else if strided {
+            check(span_steps(&pool, &jobs[0], &ranges[0], lanes, workers, steps, repeat, group ? &whole : null));
+        } else if prepared {
             check(advance_with_addresses(query,steps));
         } else {
             for (var step: i32 = 0; step < steps; step++) {
@@ -199,8 +388,8 @@ fn measure(count: usize, reference: i64, workers: usize, prepared: bool): void {
         }
         var checksum: i64 = 0;
         for (var index: usize = 0; index < count; index++) {
-            var id = *bits(i32*, entity_component_get(owners[index], kinds[0]).data);
-            var pos = *bits(Pair*, entity_component_get(owners[index], kinds[1]).data);
+            var id = *bits(i32*, entity_component_data(entity_component_get(owners[index], kinds[0])));
+            var pos = *bits(Pair*, entity_component_data(entity_component_get(owners[index], kinds[1])));
             var initial = position(id);
             var vel = velocity(id);
             check(id == convert(i32, index) && pos.x == initial.x + Steps * (vel.x + (id & 1))
@@ -214,7 +403,15 @@ fn measure(count: usize, reference: i64, workers: usize, prepared: bool): void {
         await_pair();
         // Observe a real update separately from timing. One-worker mode keeps
         // the original serial traversal, with an interval around that callback.
-        if workers == 1 && lanes != 0 {
+        if sliced && workers > 1 {
+            for (var lane: usize = 0; lane < lanes; ++lane) { ranges[lane].observe = true; }
+            slice_steps(&pool, &jobs[0], &ranges[0], lanes, workers, 1, &whole.range);
+        } else if strided {
+            for (var lane: usize = 0; lane < lanes; ++lane) { ranges[lane].observe = true; }
+            whole.observe = true;
+            check(span_steps(&pool, &jobs[0], &ranges[0], lanes, workers, 1, repeat, group ? &whole : null));
+            if whole.thread != 0 { ranges[0] = whole; lanes = 1; }
+        } else if workers == 1 && lanes != 0 {
             ranges[0].thread = GetCurrentThreadId();
             check(QueryPerformanceCounter(&ranges[0].start) != 0);
             if prepared { check(advance_with_addresses(query,1)); }
@@ -248,13 +445,46 @@ if GetEnvironmentVariableA("TOWER_ECS_WORKERS", &mode[0], 2) != 0 {
     workers = convert(usize, mode[0] - 48);
 }
 var address_mode: u8[2];
-check(GetEnvironmentVariableA("TOWER_ECS_ADDRESS_MODE",&address_mode[0],2) == 1);
-check(address_mode[0] == 68 || address_mode[0] == 80);
+var mode_size = GetEnvironmentVariableA("TOWER_ECS_ADDRESS_MODE", &address_mode[0], 2);
+if mode_size == 0 { address_mode[0] = 68; }
+var sliced = address_mode[0] == 76;
+check(!sliced || workers != 0);
+var partition = address_mode[0] == 87;
+var group = address_mode[0] == 71 || partition;
+check(mode_size <= 1 && (address_mode[0] == 68 || address_mode[0] == 80 || address_mode[0] == 83 || address_mode[0] == 82 || group || sliced));
+var repeat = address_mode[0] == 82 || group;
+var strided = address_mode[0] == 83 || repeat;
+check(!strided || workers != 0);
 var prepared = address_mode[0] == 80;
 check(!prepared || workers == 1);
-measure(0, 0, workers, prepared);
-measure(1, -193, workers, prepared);
-measure(17, 21790, workers, prepared);
-measure(1025, 9167285, workers, prepared);
-measure(65537, 34423429379, workers, prepared);
+var expanded: u8[2];
+var expand_size = GetEnvironmentVariableA("TOWER_ECS_BOUNDARIES", &expanded[0], 2);
+if expand_size == 0 {
+    measure(0, 0, workers, prepared, strided, repeat, group, partition, sliced);
+    measure(1, -193, workers, prepared, strided, repeat, group, partition, sliced);
+    measure(17, 21790, workers, prepared, strided, repeat, group, partition, sliced);
+    measure(1025, 9167285, workers, prepared, strided, repeat, group, partition, sliced);
+    measure(65537, 34423429379, workers, prepared, strided, repeat, group, partition, sliced);
+} else {
+    check(expand_size == 1 && expanded[0] == 49);
+    var cases: usize[44] = {
+        0, 1, 2, 3, 4, 7, 8, 9,
+        15, 16, 17, 31, 32, 33, 63, 64,
+        65, 127, 128, 129, 255, 256, 257, 511,
+        512, 513, 803, 804, 805, 1023, 1024, 1025,
+        2047, 2048, 2049, 4095, 4096, 4097, 16383, 16384,
+        16385, 65535, 65536, 65537
+    };
+    var checksums: i64[44] = {
+        0, -193, -3235, -1414, -4298, 9828, 16860, 5142,
+        15098, 7306, 21790, -13992, 3864, 630, 45191, 36487,
+        118127, 65152, 193536, 143355, 358512, 687728, 660486, 2242751,
+        1651903, 1642156, 4504983, 4168911, 4952981, 8994105, 7990585, 9167285,
+        33210817, 33315265, 30567556, 130008842, 136918794, 141142801, 2156383667, 2147159475,
+        2160742640, 34440469197, 34453445325, 34423429379
+    };
+    for (var sample: usize = 0; sample < countof(cases); ++sample) {
+        measure(cases[sample], checksums[sample], workers, prepared, strided, repeat, group, partition, sliced);
+    }
+}
 print(0);

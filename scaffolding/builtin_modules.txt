@@ -19,6 +19,8 @@ library/decimal_text.tower
 library/deflate.tower
 library/entities.tower
 library/entity_api.tower
+library/entity_batch.tower
+library/entity_payloads.tower
 library/entity_stage.tower
 library/entity_stage_types.tower
 library/entity_types.tower

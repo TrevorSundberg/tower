@@ -1,4 +1,5 @@
 import tower;
+import work_ticket_portable;
 
 // Linux glibc x86_64/AArch64 sem_t occupies 32 bytes, aligned to eight.
 extern fn sem_init(signal: void*, shared: i32, value: u32): i32;

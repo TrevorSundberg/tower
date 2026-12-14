@@ -1,0 +1,190 @@
+import tower;
+import entity_types;
+import entities;
+import work_budget_types;
+
+// A replacement instance index stays private until all allocations succeed.
+// Otherwise only the unused tail of the existing index serves as scratch.
+struct EntityBatchColumn {
+    data: EntityComponent**;
+    capacity: usize;
+    page: EntityComponentPage*;
+}
+
+// During a batch, no allocation moves a live page or frees any old row.
+// A page remembers stride and alignment. A typed cursor is only reused
+// for the same registered kind or a fixed-size descriptor allocation.
+fn entity_batch_owned(T: type, store: EntityStore*, capacity: usize, prepared: usize,
+    cursor: EntityComponentPage**,
+    error: WorkBudgetError*): T* {
+    var data = entity_page_tail(*cursor);
+    if data != null {
+        *(bits(EntityComponentPage**, data) - 1) = *cursor;
+        return bits(T*, data);
+    }
+    var value = entity_owned_allocate_rows_result(T, &store.buffers, store.budget, capacity,
+        entity_dense_rows(store, prepared), error);
+    *cursor = entity_owned_page(bits(u8*, value));
+    return value;
+}
+
+fn entity_batch_allocate(column: EntityBatchColumn*, owner: Entity*, kind: Entity*, row: usize,
+    error: WorkBudgetError*): EntityComponent* {
+    var component = entity_component_tail(column.page, owner, kind);
+    if component != null { return component; }
+    component = entity_component_allocate(owner, kind, row, error);
+    if component != null { column.page = entity_component_details(component).page; }
+    return component;
+}
+
+fn entity_batch_release(owners: Entity**, count: usize): void {
+    while count != 0 {
+        var owner = owners[--count];
+        for (var i: usize = 0; i < owner.component_count; ++i) {
+            entity_component_free(owner.components[i]);
+        }
+        entity_components_free(owner);
+        entity_owned_free(owner);
+    }
+}
+
+// Coordinator only. All kinds belong to this store and must be distinct.
+// Output is caller-owned space for count handles, disjoint from the inputs
+// and store. Success transfers one reference per row to the caller, in ID
+// order. Initialize payloads before use, just as for entity_component_add.
+// On error no output, live membership, references or IDs are published.
+fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize,
+    output: Entity**, count: usize): WorkBudgetError {
+    if store == null || kinds == null || arity == 0 || (count != 0 && output == null) {
+        return WorkBudgetError.Invalid;
+    }
+    if store.views != 0 { return WorkBudgetError.Busy; }
+    var maximum = ~convert(usize, 0);
+    if arity > maximum / sizeof(EntityBatchColumn) || count > maximum / sizeof(Entity*)
+        || count > (maximum - store.component_count) / arity { return WorkBudgetError.Invalid; }
+    if count > maximum - store.next_id { return WorkBudgetError.Exhausted; }
+    if count != 0 {
+        var dst = bits(usize, output);
+        var src = bits(usize, kinds);
+        if dst >= src ? dst - src < arity * sizeof(Entity*) : src - dst < count * sizeof(Entity*) {
+            return WorkBudgetError.Invalid;
+        }
+    }
+    for (var i: usize = 0; i < arity; ++i) {
+        var kind = kinds[i];
+        if kind == null || kind.store != store || !kind.registered { return WorkBudgetError.Invalid; }
+        if kind.stage != null { return WorkBudgetError.Busy; }
+        if kind.references > maximum - count { return WorkBudgetError.Exhausted; }
+        for (var j: usize = 0; j < i; ++j) {
+            if kinds[j] == kind { return WorkBudgetError.Invalid; }
+        }
+    }
+    if count == 0 { return WorkBudgetError.None; }
+
+    var error: WorkBudgetError;
+    var columns = entity_buffer_resize_result(EntityBatchColumn, store.budget, null, arity, 0, &error);
+    if columns == null { return error; }
+    var prepared: usize = 0;
+    defer {
+        for (var i: usize = 0; i < prepared; ++i) {
+            if columns[i].data != kinds[i].layout.instances { entity_buffer_free(columns[i].data); }
+        }
+        entity_buffer_free(columns);
+    }
+    for (var i: usize = 0; i < arity; ++i) {
+        var kind = kinds[i];
+        var required = kind.instance_count + count;
+        var data = kind.layout.instances;
+        var capacity = kind.layout.instance_capacity;
+        if required > capacity {
+            // Repeated small batches must keep amortized index growth.
+            if capacity <= maximum / (2 * sizeof(EntityComponent*)) { capacity *= 2; }
+            if capacity < EntityComponentIndexMinimum { capacity = EntityComponentIndexMinimum; }
+            if capacity < required { capacity = required; }
+            data = entity_buffer_resize_result(EntityComponent*, store.budget, null, capacity, 0, &error);
+            if data == null { return error; }
+            if kind.instance_count != 0 { copy(data, kind.layout.instances, kind.instance_count * sizeof(EntityComponent*)); }
+        }
+        columns[i].data = data;
+        columns[i].capacity = capacity;
+        columns[i].page = null;
+        ++prepared;
+    }
+
+    var owners = entity_buffer_resize_result(Entity*, store.budget, null, count, 0, &error);
+    if owners == null { return error; }
+    var descriptors: EntityComponentPage* = null;
+    var indexes: EntityComponentPage* = null;
+    var allocated: usize = 0;
+    defer {
+        entity_batch_release(owners, allocated);
+        entity_buffer_free(owners);
+    }
+    for (var row: usize = 0; row < count; ++row) {
+        var owner = entity_batch_owned(Entity, store, 1, row, &descriptors, &error);
+        if owner == null { return error; }
+        *owner = default;
+        owners[allocated++] = owner;
+        owner.store = store;
+        owner.id = store.next_id + row;
+        owner.references = 1;
+        owner.component_capacity = countof(owner.inline_components);
+        owner.components = &owner.inline_components[0];
+        if arity > owner.component_capacity {
+            var capacity = arity < EntityComponentIndexMinimum ? EntityComponentIndexMinimum : arity;
+            if store.budget == null {
+                owner.components = entity_batch_owned(EntityComponent*, store, capacity, row, &indexes, &error);
+                owner.pooled_components = true;
+            } else {
+                owner.components = entity_buffer_resize_result(EntityComponent*, store.budget, null, capacity, 0, &error);
+            }
+            if owner.components == null { return error; }
+            owner.component_capacity = capacity;
+        }
+        for (var i: usize = 0; i < arity; ++i) {
+            var kind = kinds[i];
+            var component = entity_batch_allocate(&columns[i], owner, kind, row, &error);
+            if component == null { return error; }
+            if kind.enabled_prefix {
+                *bits(bool*, entity_component_data(component) + bits(EntityEnabledLayout*, kind.layout).flag_offset) = false;
+            }
+            owner.components[owner.component_count++] = component;
+            var index = kind.instance_count + row;
+            entity_component_details(component).type_index = index;
+            columns[i].data[index] = component;
+        }
+    }
+
+    // Reserve once for the complete signature, preserving the original type
+    // order in each owner and the canonical sorted order in the table.
+    error = entity_table_prepare_rows_result(owners[0], null, null, count);
+    if error != WorkBudgetError.None { return error; }
+    var table = owners[0].pending_table;
+    owners[0].pending_table = null;
+    table.pending--;
+    for (var i: usize = 0; i < arity; ++i) {
+        var kind = kinds[i];
+        if kind.layout.instances != columns[i].data {
+            entity_buffer_free(kind.layout.instances);
+            kind.layout.instances = columns[i].data;
+            kind.layout.instance_capacity = columns[i].capacity;
+        }
+        var column = entity_table_column(table, kind.id);
+        copy(table.columns + column * table.capacity + table.length,
+            kind.layout.instances + kind.instance_count, count * sizeof(EntityComponent*));
+        kind.instance_count += count;
+        kind.references += count;
+    }
+    for (var row: usize = 0; row < count; ++row) {
+        owners[row].table = table;
+        owners[row].table_row = table.length + row;
+    }
+    copy(table.rows + table.length, owners, count * sizeof(Entity*));
+    table.length += count;
+    store.next_id += count;
+    store.entity_count += count;
+    store.component_count += arity * count;
+    copy(output, owners, count * sizeof(Entity*));
+    allocated = 0;
+    return WorkBudgetError.None;
+}

@@ -1,0 +1,99 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.context;
+import .backend.target;
+import .backend.packed_loop_version;
+import .backend.periodic_distance;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn LLVMPrintValueToString(v: void*): u8*;
+extern fn puts(text: u8*): i32;
+
+enum DistanceCase: u32 {
+    Strict, Inclusive, Wide, WrongMask, WrongHalf, WrongBase, Signed, OtherResidue,
+    Volatile, Atomic, Escape, Observer, Policy, Single, FullMask, Reversed
+}
+
+// Store the first result before reading the second. Combining these loads
+// requires either disjoint buffers or a fallback with the original order.
+fn distance_fixture(ir: vector(u8)*, name: u8*, kind: DistanceCase): bool {
+    var wide = kind == DistanceCase.Wide;
+    var mask = wide ? "9223372036854775807" : kind == DistanceCase.FullMask ? "-1" : "2047";
+    var base = wide ? "9223372036854775808" : "2048";
+    var half = wide ? "4611686018427387904" : "1024";
+    var pred = kind == DistanceCase.Inclusive ? "uge" : "ugt";
+    if !backend_text(ir,"define i64 @") || !backend_text(ir,name)
+        || !backend_text(ir,"(ptr %in, ptr %out, i32 %n) {\nentry:\n%len = zext i32 %n to i64\nbr label %loop\n")
+        || !backend_text(ir,"loop:\n%i = phi i64 [0,%entry], [%next,%loop]\n%a = mul i64 %i,24\n%b = shl i64 %i,4\n")
+        || !backend_text(ir,"%src = getelementptr i8, ptr %in, i64 %a\n%dst = getelementptr i8, ptr %out, i64 %b\n")
+        || !backend_text(ir,"%x = load i64, ptr %src, align 1\n%r = and i64 %x, ") || !backend_text(ir,mask)
+        || !backend_text(ir,"\n%hi = icmp ") || !backend_text(ir,pred) || !backend_text(ir," i64 %r, ") || !backend_text(ir,half)
+        || !backend_text(ir,"\n%back = sub i64 ") || !backend_text(ir,base) || !backend_text(ir,", %r\n")
+        || !backend_text(ir,"%v = select i1 %hi, i64 %back, i64 %r\nstore i64 %v, ptr %dst, align 1\n")
+        || (kind == DistanceCase.Observer && !backend_text(ir,"call void @observe()\n"))
+        || !backend_text(ir,"%src2 = getelementptr i8,ptr %src,i64 8\n%dst2 = getelementptr i8,ptr %dst,i64 8\n")
+        || !backend_text(ir,kind == DistanceCase.Atomic ? "%y = load atomic i64,ptr %src2 monotonic,align 1\n" : "%y = load i64,ptr %src2,align 1\n")
+        || !backend_text(ir,"%s = and i64 %y, ") || !backend_text(ir,kind == DistanceCase.WrongMask ? "2046" : mask)
+        || !backend_text(ir,"\n%high = icmp ") || !backend_text(ir,kind == DistanceCase.Signed ? "sgt" : kind == DistanceCase.Reversed ? "ult" : pred)
+        || !backend_text(ir," i64 %s, ") || !backend_text(ir,kind == DistanceCase.WrongHalf ? "1025" : half)
+        || !backend_text(ir,"\n%other = sub i64 ") || !backend_text(ir,kind == DistanceCase.WrongBase ? "2049" : base)
+        || !backend_text(ir,kind == DistanceCase.OtherResidue ? ", %r\n" : ", %s\n")
+        || !backend_text(ir,"%w = select i1 %high, i64 %other, i64 %s\n") { return false; }
+    if kind != DistanceCase.Single && (!backend_text(ir,kind == DistanceCase.Volatile ? "store volatile " : "store ")
+        || !backend_text(ir,"i64 %w,ptr %dst2,align 1\n")) { return false; }
+    return backend_text(ir,"%next = add nuw i64 %i,1\n%done = icmp eq i64 %next,%len\nbr i1 %done, label %exit,label %loop")
+        && (kind != DistanceCase.Policy || backend_text(ir,", !llvm.loop !0"))
+        && backend_text(ir,"\nexit:\nret i64 ") && backend_text(ir,kind == DistanceCase.Escape ? "%next\n}\n" : "0\n}\n");
+}
+
+fn backend_distance_tests(): bool {
+    var b = backend_open("x86_64-pc-windows-msvc");
+    defer backend_close(b);
+    if b.machine == null || !backend_has_x86_asm_parser() { return true; }
+    var names: u8*[16] = {"strict","inclusive","wide","mask","halfway","base","signed_test","different",
+        "volatile_readback","atomic_read","live_out","observer","policy","single","full","reversed"};
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir,"target datalayout = \"e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\ndeclare void @observe()\n") { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        if !distance_fixture(&ir,names[i],convert(DistanceCase,i)) { return false; }
+    }
+    if !backend_text(&ir,"!0 = distinct !{!0,!1}\n!1 = !{!\"llvm.loop.vectorize.enable\",i1 false}\n") { return false; }
+    if !backend_text(&ir,"define i16 @narrow(i16 %x) {\n%r = and i16 %x, 1\n%test = icmp ugt i16 %r, 1\n%back = sub i16 2, %r\n")
+        || !backend_text(&ir,"%v = select i1 %test,i16 %back,i16 %r\nret i16 %v\n}\n")
+        || !backend_text(&ir,"define i32 @top(i32 %x) {\n%r = and i32 %x, 2147483647\n%test = icmp uge i32 %r, 1073741824\n")
+        || !backend_text(&ir,"%back = sub i32 2147483648, %r\n%v = select i1 %test,i32 %back,i32 %r\nret i32 %v\n}\n")
+        || !backend_text(&ir,"define i16 @oversized(i16 %x) {\n%r = and i16 %x, -1\n%test = icmp uge i16 %r, 32768\n")
+        || !backend_text(&ir,"%back = sub i16 0, %r\n%v = select i1 %test,i16 %back,i16 %r\nret i16 %v\n}\n") { return false; }
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"periodic-distance");
+    var m: void* = null;
+    var err: u8* = null;
+    if LLVMParseIRInContext(b.context,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    var widths: u8*[3] = {"narrow","top","oversized"};
+    var periods: u64[3] = {2,2147483648,0};
+    for (var i: usize = 0; i < countof(widths); ++i) {
+        var entry = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(m,widths[i]));
+        if distance_period(LLVMGetOperand(LLVMGetBasicBlockTerminator(entry),0)) != periods[i] { return false; }
+    }
+    LLVMSetTarget(m,"aarch64-pc-windows-msvc");
+    if !version_packed_integer_loops(m,b.machine) || LLVMGetNamedFunction(m,"llvm.abs.v2i64") != null { return false; }
+    LLVMSetTarget(m,"x86_64-pc-windows-msvc");
+    if !version_packed_integer_loops(m,b.machine) || !version_packed_integer_loops(m,b.machine)
+        || LLVMGetNamedFunction(m,"tower_runtime_has_avx2") != null { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        var body = LLVMPrintValueToString(LLVMGetNamedFunction(m,names[i]));
+        var packed = backend_contains(body,"@llvm.abs.v2i64") && backend_contains(body,"store <2 x i64>");
+        var fallback = backend_contains(body,"@llvm.abs.i64") && backend_contains(body,"i1 false)");
+        LLVMDisposeMessage(body);
+        if packed != (i < 3) || fallback != (i < 3) { puts(names[i]); return false; }
+    }
+    var invalid = LLVMVerifyModule(m,2,&err) != 0;
+    if invalid { puts(err); }
+    LLVMDisposeMessage(err);
+    return !invalid;
+}

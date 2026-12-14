@@ -1,0 +1,91 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.midpoint_division;
+
+extern fn LLVMBuildBinOp(builder: void*, op: u32, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildPhi(builder: void*, type: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+extern fn LLVMSetExact(value: void*, exact: i32): void;
+
+enum SearchCase: u32 { Normal, UnknownSeed, OtherStep, Exact, ExactResult }
+
+// Return a scaled bucket index from the last search step. The divisor and
+// offset are independent of the decision that controls the recurrence.
+fn make_search(c: void*, module: void*, name: u8*, width: u32, start: i64, end: i64,
+               offset: i64, scale: i64, variant: SearchCase): void* {
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+    var type = LLVMIntTypeInContext(c,width);
+    var f = LLVMAddFunction(module,name,LLVMFunctionType(type,&type,1,0));
+    var key = LLVMGetParam(f,0);
+    var entry = LLVMAppendBasicBlockInContext(c,f,"entry");
+    var body = LLVMAppendBasicBlockInContext(c,f,"step");
+    var exit = LLVMAppendBasicBlockInContext(c,f,"exit");
+    LLVMPositionBuilderAtEnd(builder,entry);
+    LLVMBuildBr(builder,body);
+    LLVMPositionBuilderAtEnd(builder,body);
+    var a = LLVMBuildPhi(builder,type,"a");
+    var b = LLVMBuildPhi(builder,type,"b");
+    var sum = LLVMBuildAdd(builder,a,b,"");
+    var mid = LLVMBuildBinOp(builder,15,sum,LLVMConstInt(type,2,0),"mid");
+    if variant == SearchCase.Exact { LLVMSetExact(mid,1); }
+    var take = LLVMBuildICmp(builder,41,mid,key,"");
+    var left = LLVMBuildSelect(builder,take,mid,a,"");
+    var right = LLVMBuildSelect(builder,take,b,variant == SearchCase.OtherStep ? key : mid,"");
+    var x = variant == SearchCase.UnknownSeed ? key : LLVMConstInt(type,bits(u64,start),0);
+    var y = LLVMConstInt(type,bits(u64,end),0);
+    LLVMAddIncoming(a,&x,&entry,1);
+    LLVMAddIncoming(a,&left,&body,1);
+    LLVMAddIncoming(b,&right,&body,1);
+    LLVMAddIncoming(b,&y,&entry,1);
+    var gap = LLVMBuildSub(builder,right,left,"");
+    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,38,gap,LLVMConstInt(type,1,0),""),body,exit);
+    LLVMPositionBuilderAtEnd(builder,exit);
+    var adjusted = offset == 0 ? mid : LLVMBuildAdd(builder,mid,LLVMConstInt(type,bits(u64,offset),0),"");
+    var q = LLVMBuildBinOp(builder,15,adjusted,LLVMConstInt(type,bits(u64,scale),0),"q");
+    if variant == SearchCase.ExactResult { LLVMSetExact(q,1); }
+    return LLVMBuildRet(builder,q);
+}
+
+fn check_search(c: void*, width: u32, start: i64, end: i64, offset: i64, scale: i64,
+                variant: SearchCase, shifted: bool, reduced: bool): bool {
+    var module = LLVMModuleCreateWithNameInContext("search",c);
+    defer LLVMDisposeModule(module);
+    var ret = make_search(c,module,"bucket",width,start,end,offset,scale,variant);
+    var old = LLVMGetOperand(ret,0);
+    if fold_midpoint_divisions(c,module) != shifted || fold_midpoint_divisions(c,module) { return false; }
+    var error: u8* = null;
+    var invalid = LLVMVerifyModule(module,2,&error) != 0;
+    LLVMDisposeMessage(error);
+    if invalid { return false; }
+    var result = LLVMGetOperand(ret,0);
+    if !reduced { return result == old; }
+    if result == old { return false; }
+    if scale < 0 {
+        if LLVMGetInstructionOpcode(result) != 10 { return false; }
+        result = LLVMGetOperand(result,1);
+    }
+    return LLVMGetInstructionOpcode(result) == 21;
+}
+
+fn backend_midpoint_tests(): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var regular = SearchCase.Normal;
+    return check_search(c,8,0,63,0,4,regular,true,true)
+        && check_search(c,16,12,200,-12,-7,regular,true,true)
+        && check_search(c,32,8,16000,9,37,regular,true,true)
+        && check_search(c,32,17000,2,-2,128,regular,true,true)
+        && check_search(c,32,-1,20,0,4,regular,false,false)
+        && check_search(c,8,0,64,0,4,regular,false,false)
+        && check_search(c,32,0,1073741824,0,4,regular,false,false)
+        && check_search(c,16,1,200,-2,8,regular,true,false)
+        && check_search(c,8,1,50,80,4,regular,true,false)
+        && check_search(c,8,1,63,0,3,regular,true,false)
+        && check_search(c,32,2,200,0,8,SearchCase.UnknownSeed,false,false)
+        && check_search(c,32,2,200,0,8,SearchCase.OtherStep,false,false)
+        && check_search(c,32,2,200,0,8,SearchCase.Exact,false,false)
+        && check_search(c,32,2,200,0,8,SearchCase.ExactResult,true,false)
+        && check_search(c,64,2,200,0,8,regular,false,false);
+}

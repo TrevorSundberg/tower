@@ -7,8 +7,6 @@ export fn work_thread_pool_capacity(): usize { return work_thread_capacity(); }
 extern fn GetModuleHandleW(name: u8*): void*;
 extern fn GetProcAddress(module: void*, name: u8*): void*;
 extern fn CreateThread(attributes: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void*;
-extern fn CreateSemaphoreW(attributes: void*, initial: i32, maximum: i32, name: u8*): void*;
-extern fn ReleaseSemaphore(signal: void*, count: i32, previous: i32*): i32;
 extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
 extern fn CloseHandle(handle: void*): i32;
 extern fn work_thread_entry(argument: void*): void*;
@@ -51,19 +49,94 @@ export fn work_thread_close(thread: void*): void {
     if WaitForSingleObject(thread, ~convert(u32, 0)) != 0 { trap("Cannot join compiler worker", 0); }
     if CloseHandle(thread) == 0 { trap("Cannot release compiler worker", 0); }
 }
-export fn work_signal_open(): void* { return CreateSemaphoreW(null, 0, 2147483647, null); }
+// The low 31 bits count available signals. The high bit is set while
+// there are slow waiters. Change both in the same modification order so
+// a post either sees the marker or is visible at registration.
+var SignalSleeping: u32 = 0x80000000;
+var SignalLimit: u32 = 0x7fffffff;
+extern fn InitializeConditionVariable(condition: void*): void;
+extern fn WakeConditionVariable(condition: void*): void;
+extern fn SleepConditionVariableSRW(condition: void*, gate: void*, milliseconds: u32, flags: u32): i32;
+extern fn tower_atomic_load_acquire_u32(address: u32*): u32;
+extern fn tower_atomic_compare_exchange_acq_rel_u32(address: u32*, prior: u32, desired: u32): u32;
+extern fn tower_atomic_fetch_or_acq_rel_u32(address: u32*, mask: u32): u32;
+extern fn tower_atomic_fetch_add_acq_rel_u32(address: u32*, amount: u32): u32;
+extern fn tower_atomic_relax(): void;
+
+// A fresh, aligned counter stays alive until the coordinator joins
+// all claimants. The pool bounds the number of tickets before use.
+export fn work_signal_ticket(address: u32*): u32 {
+    return tower_atomic_fetch_add_acq_rel_u32(address, 1);
+}
+
+struct WindowsSignal {
+    gate: usize;
+    condition: usize;
+    state: u32;
+    waiters: u32;
+}
+
+export fn work_signal_open(): void* {
+    var slot = alloc(WindowsSignal, 1);
+    if slot == null { return null; }
+    *slot = default;
+    InitializeSRWLock(&slot.gate);
+    InitializeConditionVariable(&slot.condition);
+    return bits(void*, slot);
+}
+
 export fn work_signal_close(signal: void*): void {
-    if signal != null && CloseHandle(signal) == 0 { trap("Cannot release compiler semaphore", 0); }
+    if signal != null { free(signal); }
 }
+
 export fn work_signal_post(signal: void*): void {
-    if ReleaseSemaphore(signal, 1, null) == 0 { trap("Cannot publish compiler work", 0); }
+    var slot = bits(WindowsSignal*, signal);
+    var state = tower_atomic_load_acquire_u32(&slot.state);
+    loop {
+        if (state & SignalLimit) == SignalLimit { trap("Cannot publish compiler work", 0); }
+        var seen = tower_atomic_compare_exchange_acq_rel_u32(&slot.state, state, state + 1);
+        if seen == state { break; }
+        state = seen;
+    }
+    if (state & SignalSleeping) != 0 {
+        // Pair with SleepConditionVariableSRW's atomic release and sleep.
+        // A polling reader may already have taken this particular token.
+        AcquireSRWLockExclusive(&slot.gate);
+        WakeConditionVariable(&slot.condition);
+        ReleaseSRWLockExclusive(&slot.gate);
+    }
 }
-export fn work_signal_wait(signal: void*): void {
-    if WaitForSingleObject(signal, ~convert(u32, 0)) != 0 { trap("Cannot wait for compiler work", 0); }
-}
+
 export fn work_signal_try(signal: void*): bool {
-    var status = WaitForSingleObject(signal, 0);
-    if status == 0 { return true; }
-    if status != 258 { trap("Cannot inspect compiler work", 0); }
+    var slot = bits(WindowsSignal*, signal);
+    var state = tower_atomic_load_acquire_u32(&slot.state);
+    while (state & SignalLimit) != 0 {
+        var seen = tower_atomic_compare_exchange_acq_rel_u32(&slot.state, state, state - 1);
+        if seen == state { return true; }
+        state = seen;
+    }
     return false;
+}
+
+export fn work_signal_wait(signal: void*): void {
+    for (var i: u32 = 0; i < 2000; ++i) {
+        if work_signal_try(signal) { return; }
+        tower_atomic_relax();
+    }
+    var slot = bits(WindowsSignal*, signal);
+    AcquireSRWLockExclusive(&slot.gate);
+    if slot.waiters == 0 { tower_atomic_fetch_or_acq_rel_u32(&slot.state, SignalSleeping); }
+    ++slot.waiters;
+    while !work_signal_try(signal) {
+        if SleepConditionVariableSRW(&slot.condition, &slot.gate, 0xffffffff, 0) == 0 {
+            trap("Cannot wait for compiler work", 0);
+        }
+    }
+    --slot.waiters;
+    if slot.waiters == 0 {
+        // Only the gate owner changes the marker. Adding the high bit
+        // modulo 2^32 clears it without disturbing concurrent posts.
+        tower_atomic_fetch_add_acq_rel_u32(&slot.state, SignalSleeping);
+    }
+    ReleaseSRWLockExclusive(&slot.gate);
 }

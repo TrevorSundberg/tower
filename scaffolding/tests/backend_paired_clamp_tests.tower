@@ -1,0 +1,64 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.paired_clamp;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn LLVMPrintValueToString(v: void*): u8*;
+extern fn puts(text: u8*): i32;
+
+enum BoundCase: u32 { Unit, Mask, Unequal, Other, Separated, LateLoad, Negative, Volatile, Effect, Nonzero, DifferentInput }
+
+fn bound_fixture(ir: vector(u8)*, name: u8*, kind: BoundCase): bool {
+    var limit = kind == BoundCase.Mask ? "4294967295" : kind == BoundCase.Other ? "4294967297" : "4294967296";
+    if !backend_text(ir,"define void @") || !backend_text(ir,name)
+        || !backend_text(ir,"(ptr %in,ptr %out) {\n%a = load i64, ptr %in, align 1\n%q = getelementptr i8, ptr %in, i64 8\n")
+        || (kind != BoundCase.LateLoad && !backend_text(ir,"%b = load i64, ptr %q, align 1\n"))
+        || !backend_text(ir,"%neg = icmp slt i64 %a, 0\n%cap = call i64 @llvm.umin.i64(i64 %a, i64 ")
+        || !backend_text(ir,limit) || !backend_text(ir,")\n%first = select i1 %neg, i64 0, i64 %cap\nstore i64 %first, ptr %out, align 1\n")
+        || (kind == BoundCase.LateLoad && !backend_text(ir,"%b = load i64, ptr %q, align 1\n"))
+        || (kind == BoundCase.Effect && !backend_text(ir,"call void @observe()\n"))
+        || !backend_text(ir,"%next = getelementptr i8, ptr %out, i64 ")
+        || !backend_text(ir,kind == BoundCase.Separated ? "16" : "8")
+        || !backend_text(ir,"\n%cmp = icmp ") || !backend_text(ir,kind == BoundCase.Negative ? "sgt" : "slt")
+        || !backend_text(ir," i64 %b, 0\n%upper = call i64 @llvm.umin.i64(i64 ")
+        || !backend_text(ir,kind == BoundCase.DifferentInput ? "%a" : "%b")
+        || !backend_text(ir,", i64 ") || !backend_text(ir,kind == BoundCase.Unequal ? "4294967295" : limit)
+        || !backend_text(ir,")\n%second = select i1 %cmp, i64 ") || !backend_text(ir,kind == BoundCase.Nonzero ? "1" : "0")
+        || !backend_text(ir,", i64 %upper\nstore ") || (kind == BoundCase.Volatile && !backend_text(ir,"volatile ")) { return false; }
+    return backend_text(ir,"i64 %second, ptr %next, align 1\nret void\n}\n");
+}
+
+fn backend_paired_clamp_tests(): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var names: u8*[11] = {"unit_pair","mask_pair","mixed_pair","other_cap","spaced","after_store","wrong_sign","volatile_store","effect","different_floor","other_input"};
+    if !backend_text(&ir,"declare i64 @llvm.umin.i64(i64,i64)\ndeclare void @observe()\n") { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        if !bound_fixture(&ir,names[i],convert(BoundCase,i)) { return false; }
+    }
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"packed-bounds");
+    var m: void* = null;
+    var err: u8* = null;
+    if LLVMParseIRInContext(c,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    LLVMSetTarget(m,"aarch64-pc-windows-msvc");
+    if fold_paired_clamps(c,m) { return false; }
+    LLVMSetTarget(m,"x86_64-pc-windows-msvc");
+    if !fold_paired_clamps(c,m) || fold_paired_clamps(c,m) { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        var body = LLVMPrintValueToString(LLVMGetNamedFunction(m,names[i]));
+        var packed = backend_contains(body,"shufflevector <4 x i32>") && backend_contains(body,"freeze <2 x i64>");
+        LLVMDisposeMessage(body);
+        if packed != (i < 2) { puts(names[i]); return false; }
+    }
+    var invalid = LLVMVerifyModule(m,2,&err) != 0;
+    if invalid { puts(err); }
+    LLVMDisposeMessage(err);
+    return !invalid;
+}

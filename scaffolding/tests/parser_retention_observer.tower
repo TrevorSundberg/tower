@@ -41,15 +41,15 @@ fn parser_retention_observe(world: void*, session: SyntaxSession*, out: ParserRe
                 var node = table.rows[row];
                 for(var index: usize = 0; index < node.component_count; index++) {
                     var component = node.components[index];
-                    var page = component.page;
+                    var page = entity_component_details(component).page;
                     if page == null { continue; } // Large individual allocations.
-                    if page.type_id != component.type.id || page.capacity < 2 || page.live == 0 || page.live > page.used
+                    if page.type_id != entity_component_details(component).type.id || page.capacity < 2 || page.live == 0 || page.live > page.used
                         || page.used > page.capacity { return false; }
                     pooled++;
                     var found = false;
                     foreach(var & existing in &pages) { if existing.page == page { found = true; break; } }
                     if !found {
-                        var entry: ParserRetentionPage = { page: page, type: component.type };
+                        var entry: ParserRetentionPage = { page: page, type: entity_component_details(component).type };
                         if !vector_push(&pages, entry) { return false; }
                     }
                 }
@@ -66,8 +66,8 @@ fn parser_retention_observe(world: void*, session: SyntaxSession*, out: ParserRe
         var maximum = ~convert(usize, 0);
         if entry.type.layout.data_size > maximum - pointer_size - mask { return false; }
         var stride = (entry.type.layout.data_size + pointer_size + mask) & ~mask;
-        if stride != page.stride || stride > maximum - sizeof(EntityComponent) { return false; }
-        var slot = stride + sizeof(EntityComponent);
+        if stride != page.stride || stride > maximum - sizeof(EntityDetails) { return false; }
+        var slot = stride + sizeof(EntityDetails);
         var overhead = sizeof(EntityComponentPage) + pointer_size + mask;
         if page.capacity > (maximum - overhead) / slot { return false; }
         var requested = overhead + page.capacity * slot;

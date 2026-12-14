@@ -13,6 +13,8 @@ import .compiler.grammar_types;
 import .library.entity_types;
 import semantic_lifecycle_checks;
 
+extern fn compiler_name_is(node: void*, name: u8*): bool;
+
 fn lifecycle_pin_evaluation(payload: void*, phase: GrammarPhase, entering: bool, count: usize, lanes: usize): void {
     if phase != GrammarPhase.FrontendParse && phase != GrammarPhase.SemanticStages { return; }
     var pin = bits(LifecycleEvaluationPin*, payload);
@@ -20,7 +22,11 @@ fn lifecycle_pin_evaluation(payload: void*, phase: GrammarPhase, entering: bool,
         if entering { return; }
         for(var i: usize = 0; i < entity_query_count(pin.matches); i++) {
             var node = entity_component_owner(entity_query_at(pin.matches, i));
-            if compiler_node_label(node, "CoreRequiredValue") && sem_member(node, "value") != null {
+            // The grammar also contains staged replacement templates. Count
+            // only the expression that captures this fixture's aggregate.
+            if !compiler_node_label(node, "CoreRequiredValue") { continue; }
+            var operand = sem_member(node, "value");
+            if operand != null && compiler_name_is(operand, pin.name) {
                 assert(pin.subject == null, "Aggregate fixture has one staged expression");
                 pin.subject = bits(Entity*, node);
             }
@@ -219,7 +225,8 @@ fn lifecycle_trial(mode: SemanticLifecycleCase, budget: usize, width: u32, root:
     assert(frontend_units_source(batch, 1, "semantic_lifecycle.tower", source, strlen(source)), "Lifecycle source snapshot");
     if denied_offset != null {
         var world = frontend_modules_world(frontend_units_environment(batch, 1));
-        var pin: LifecycleEvaluationPin = {matches: compiler_world_type(world, CompilerParserMatch), ..default};
+        var pin: LifecycleEvaluationPin = {matches: compiler_world_type(world, CompilerParserMatch),
+            name: mode == SemanticLifecycleCase.AggregateCapture ? "Value" : "local", ..default};
         var grammar = compiler_world_grammar(world);
         grammar.observer = {context: bits(void*, &pin), event: lifecycle_pin_evaluation};
         while !frontend_units_step(batch, true) {}

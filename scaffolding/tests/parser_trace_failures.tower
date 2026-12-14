@@ -14,6 +14,7 @@ extern fn entity_attach_result(node: void*, parent: void*, name: u8*): WorkBudge
 extern fn entity_retain(node: void*): usize;
 extern fn entity_release(node: void*): usize;
 extern fn tower_test_buffer_fail_after(count: usize): void;
+extern fn tower_test_buffer_fail_requests(after: usize, count: usize): void;
 extern fn tower_test_buffer_count(): usize;
 extern fn tower_test_buffer_allocations(): usize;
 
@@ -120,7 +121,9 @@ fn parser_trace_owner_tests(leak_negative: bool): void {
         defer work_buffer_dispose(&held);
         var nodes = bits(Entity**, held.data);
         var count: usize = 0; var cause = WorkBudgetError.None;
-        tower_test_buffer_fail_after(0);
+        // Growing a page can retry at the ordinary size. Deny both requests.
+        started = tower_test_buffer_allocations();
+        tower_test_buffer_fail_requests(0, 2);
         while count <= available {
             var node = bits(Entity*, entity_create_related_result(bits(void*, owner), &cause));
             if node == null { break; }
@@ -129,8 +132,22 @@ fn parser_trace_owner_tests(leak_negative: bool): void {
         tower_test_buffer_fail_after(ParserNoIndex());
         utility_check(cause == WorkBudgetError.Memory && count <= available, "Real descriptor page exhaustion reports Memory");
         var occupied = parser_trace_owners(owner);
+        var requests = tower_test_buffer_allocations() - started;
+        utility_check(requests == 1 || requests == 2, "Only the ordinary page retry is allowed");
+        if requests == 2 {
+            // One transient failure must leave room for the smaller request.
+            started = tower_test_buffer_allocations();
+            tower_test_buffer_fail_after(0);
+            var retry_error = WorkBudgetError.Invalid;
+            var recovered = entity_create_related_result(bits(void*, owner), &retry_error);
+            tower_test_buffer_fail_after(ParserNoIndex());
+            utility_check(recovered != null && retry_error == WorkBudgetError.None
+                && tower_test_buffer_allocations() - started == 2, "Descriptor retries with an ordinary page");
+            entity_release(recovered);
+            utility_check(parser_trace_clean(owner, &occupied), "Last release retires the fallback page");
+        }
         started = tower_test_buffer_allocations();
-        tower_test_buffer_fail_after(0);
+        tower_test_buffer_fail_requests(0, 2);
         var denied = parser_set_debug_trace(true);
         tower_test_buffer_fail_after(ParserNoIndex());
         var attempts = tower_test_buffer_allocations() - started;

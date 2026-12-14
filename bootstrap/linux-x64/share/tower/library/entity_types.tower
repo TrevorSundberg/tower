@@ -25,6 +25,14 @@ struct EntityStore {
     // entering component/type indexes. Workers have a private stage pool.
     buffers: EntityComponentPool;
     tables: EntityTable*[256];
+    // One coordinator-only hint. Both tables are borrowed until either is pruned.
+    last_addition: EntityTableAddition;
+}
+struct EntityTableAddition {
+    source: EntityTable*;
+    destination: EntityTable*;
+    type_id: usize;
+    column: usize;
 }
 
 // Allocation indexes only. Canonical component identity/payloads stay on entities.
@@ -52,7 +60,7 @@ struct EntityComponentPage {
     stride: usize;
     // Null for raw descriptor/name/query pages: no semantic component metadata.
     // Their retired payload slot stores the free link; live payloads stay stable.
-    components: EntityComponent*;
+    components: EntityDetails*;
     data: u8*;
 }
 
@@ -61,13 +69,15 @@ struct EntityChild {
     name: u8*;
 }
 
-// Immutable registration data. The canonical kind is still its Entity; this
-// stable, non-component block is owned by that kind in its store's buffer pool.
-// Reserved before publishing registration, never constructed by a worker.
+// The first three fields are immutable registration data. Only registered
+// kinds need an instance buffer. The coordinator can replace that buffer
+// after readers join. The layout block itself stays at a stable address.
 struct EntityLayout {
     data_size: usize;
     data_alignment: usize;
     lifecycle: usize;
+    instances: EntityComponent**;
+    instance_capacity: usize;
 }
 // Only kinds registered with an enabled prefix allocate this extended layout.
 // Payloads stay in their original slots. The type index orders their pointers.
@@ -84,9 +94,7 @@ struct Entity {
     components: EntityComponent**;
     component_count: usize;
     component_capacity: usize;
-    instances: EntityComponent**;
     instance_count: usize;
-    instance_capacity: usize;
     registered: bool;
     queued: bool;
     // Immutable after kind registration. Zero selects the default; otherwise
@@ -95,6 +103,8 @@ struct Entity {
     stage_page_rows: u8;
     enabled_prefix: bool;
     reclaiming_components: bool;
+    // The first promoted index can belong to the coordinator's raw page pool.
+    pooled_components: bool;
     layout: EntityLayout*;
     // While queued, links the view's deferred owners. After dequeue and the
     // last release, links the suspended owner during depth-first reclamation.
@@ -107,9 +117,9 @@ struct Entity {
     table: EntityTable*;
     table_row: usize;
     pending_table: EntityTable*;
-    // Stable descriptor-owned storage for the first component index entry.
-    // Promoted indexes use the ordinary budgeted replaceable array.
-    inline_components: EntityComponent*[1];
+    // Two words formerly used for the kind index now hold component
+    // references. This keeps the size of the owner descriptor unchanged.
+    inline_components: EntityComponent*[3];
     // Stable first ordered/named child edge; larger indexes remain replaceable.
     inline_children: EntityChild[1];
     reclaim_index: usize;
@@ -129,10 +139,24 @@ struct EntityQuery {
     length: usize;
 }
 
-struct EntityComponent {
+// The handle is the four bytes immediately before a live payload. Its
+// metadata always precedes it in the same allocation. Moving the allocation
+// is forbidden while any handle is live. A retired slot may be reused.
+struct EntityComponent { distance: u32; }
+
+fn entity_component_details(component: EntityComponent*): EntityDetails* {
+    return bits(EntityDetails*, bits(u8*, component) - convert(usize, component.distance));
+}
+
+fn entity_component_bind(component: EntityComponent*, info: EntityDetails*): void {
+    component.distance = convert(u32, bits(usize, component) - bits(usize, info));
+}
+
+// Less frequently read fields stay in page order or in the header
+// of a standalone payload. The free list borrows type_index in dead slots.
+struct EntityDetails {
     owner: Entity*;
     type: Entity*;
-    data: u8*;
     type_index: usize;
     page: EntityComponentPage*;
 }
@@ -140,10 +164,8 @@ struct EntityComponent {
 // Oversized stable payloads own one physical allocation, like pooled pages.
 // Copy the receipt out before freeing the allocation that contains this header.
 struct EntityComponentAllocation {
-    // Standalone components are the first member of their physical owner.
-    // Pooled components use page instead; neither path needs a duplicate
-    // allocation pointer in every stable slot.
-    component: EntityComponent;
+    // Keep this first so release can recover the physical allocation.
+    details: EntityDetails;
     allocation: WorkBuffer;
 }
 
@@ -187,3 +209,14 @@ struct EntityTableRange {
     first: usize;
     length: usize;
 }
+
+// Borrowed for the lifetime of the open view. Row i is at data + i * stride.
+// A standalone allocation forms a span of one row and has zero stride.
+struct EntityPayloadSpan {
+    data: u8*;
+    stride: usize;
+}
+
+// Byte displacement in query order. A descending column starts at
+// its logical first element and stays within one allocation.
+struct EntityPayloadStream { data: u8*; stride: i64; }

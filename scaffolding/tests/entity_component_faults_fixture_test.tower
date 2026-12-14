@@ -7,6 +7,8 @@ import .library.work_budget_types;
 import entity_component_faults_fixture;
 import entity_fault_accounting;
 
+extern fn tower_test_buffer_fail_requests(after: usize, count: usize): void;
+
 var ComponentFaultBudgetBytes: usize = 1048576;
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
@@ -39,7 +41,7 @@ fn component_fault_trial(failure: usize, staged: bool, large: bool, allocations:
     var error = WorkBudgetError.None;
     var stable = entity_component_add_result(node, first_type, &error);
     assert(stable != null && error == WorkBudgetError.None, "Install the first payload");
-    var address = stable.data;
+    var address = entity_component_data(stable);
     *bits(u64*, address) = 8765;
     var table = node.table;
     var index = node.components;
@@ -65,33 +67,33 @@ fn component_fault_trial(failure: usize, staged: bool, large: bool, allocations:
     if !succeeded {
         // Published type-instance capacity may grow before payload admission.
         // Its exact retained allocation remains owned; semantic membership and
-        // the failed owner's inline promotion must remain unchanged.
+        // the failed owner's inline entries must remain unchanged.
         var retained: EntityFaultCensus = default;
-        entity_fault_index(&retained, &budget, next_type.instances);
+        entity_fault_index(&retained, &budget, next_type.layout.instances);
         assert(error == WorkBudgetError.Memory && node.component_count == 1
             && next_type.instance_count == 0 && entity_component_get(node, next_type) == null
             && node.table == table && node.pending_table == null
             && node.components == index && node.component_capacity == capacity
             && store.entity_count == entities && store.component_count == components && store.next_id == identity
             && budget.used_bytes == before + retained.bytes && budget.live == live + retained.receipts
-            && stable.data == address && *bits(u64*, address) == 8765,
+            && entity_component_data(stable) == address && *bits(u64*, address) == 8765,
             "Refusal preserves the original index, payload, membership and charges");
         component = entity_component_add_result(node, next_type, &error);
     }
     assert(component != null && error == WorkBudgetError.None
-        && node.component_count == 2 && stable.data == address && *bits(u64*, address) == 8765,
+        && node.component_count == 2 && entity_component_data(stable) == address && *bits(u64*, address) == 8765,
         "The second payload leaves the first address and value intact");
     if staged {
         var retained = budget.used_bytes;
-        var component_address = component.data;
+        var component_address = entity_component_data(component);
         tower_test_buffer_fail_after(0);
         var published = entity_stage_publish_result(stage);
         tower_test_buffer_fail_after(~convert(usize, 0));
         assert(published == WorkBudgetError.Memory && first_type.instance_count == 0 && next_type.instance_count == 0
-            && budget.used_bytes == retained && component.data == component_address && node.stage == bits(void*, stage),
+            && budget.used_bytes == retained && entity_component_data(component) == component_address && node.stage == bits(void*, stage),
             "Refused publication preserves both private payloads and their charges");
         entity_fault_census(store, &roots[0], root_count, stage);
-        assert(entity_stage_publish_result(stage) == WorkBudgetError.None && component.data == component_address
+        assert(entity_stage_publish_result(stage) == WorkBudgetError.None && entity_component_data(component) == component_address
             && node.stage == null && node.storage == null,
             "Retry publishes the same payload address and releases the stage");
         stage = null;
@@ -118,7 +120,7 @@ fn component_inline_fault(failure: usize, allocations: usize*): bool {
     var store: EntityStore* = null;
     assert(entity_store_create_result(&budget, &store) == WorkBudgetError.None, "Create the inline store");
     var root = entity_create(store);
-    var kinds: Entity*[2];
+    var kinds: Entity*[4];
     var count = sizeof(decltype(kinds)) / sizeof(Entity*);
     for(var i: usize = 0; i < count; i++) {
         kinds[i] = entity_create(store);
@@ -138,28 +140,32 @@ fn component_inline_fault(failure: usize, allocations: usize*): bool {
         && peer.components == &peer.inline_components[0]
         && tower_test_buffer_allocations() == first_calls && budget.live == first_receipts,
         "A peer reuses the page without another allocation");
-    *bits(u64*, first.data) = 9876;
-    var address = first.data;
+    assert(count == countof(node.inline_components) + 1);
+    for (var i: usize = 1; i < count - 1; ++i) {
+        assert(entity_component_add(node, kinds[i]) != null && node.components == &node.inline_components[0]);
+    }
+    *bits(u64*, entity_component_data(first)) = 9876;
+    var address = entity_component_data(first);
     var bytes = budget.used_bytes; var receipts = budget.live;
     var initial = tower_test_buffer_allocations();
     var error = WorkBudgetError.None;
     tower_test_buffer_fail_after(failure);
-    var second = entity_component_add_result(node, kinds[1], &error);
+    var spill = entity_component_add_result(node, kinds[count - 1], &error);
     tower_test_buffer_fail_after(~convert(usize, 0));
     *allocations = tower_test_buffer_allocations() - initial;
-    var succeeded = second != null;
+    var succeeded = spill != null;
     if !succeeded {
-        assert(error == WorkBudgetError.Memory && node.component_count == 1
+        assert(error == WorkBudgetError.Memory && node.component_count == count - 1
             && node.components == &node.inline_components[0] && node.components[0] == first
             && node.component_capacity == sizeof(decltype(node.inline_components)) / sizeof(EntityComponent*)
             && budget.used_bytes == bytes && budget.live == receipts
-            && first.data == address && *bits(u64*, address) == 9876,
+            && entity_component_data(first) == address && *bits(u64*, address) == 9876,
             "Refused promotion preserves the inline index, first payload and receipts");
-        second = entity_component_add_result(node, kinds[1], &error);
+        spill = entity_component_add_result(node, kinds[count - 1], &error);
     }
-    assert(second != null && error == WorkBudgetError.None && node.component_count == count
+    assert(spill != null && error == WorkBudgetError.None && node.component_count == count
         && node.components != &node.inline_components[0] && node.components[0] == first
-        && first.data == address && *bits(u64*, address) == 9876
+        && entity_component_data(first) == address && *bits(u64*, address) == 9876
         && entity_stage_discard_result(stage) == WorkBudgetError.None,
         "Discard releases the promoted index with the first payload intact");
     entity_release(root);
@@ -214,8 +220,8 @@ fn component_layout_admission(capacity: bool): void {
     var component = entity_component_add_result(kind, kind, &error);
     assert(component != null && error == WorkBudgetError.None && kind.layout == layout,
         "Self-kind payload uses the original layout");
-    *bits(u64*, component.data) = 42;
-    assert(entity_query_at(kind, 0) == component && *bits(u64*, component.data) == 42
+    *bits(u64*, entity_component_data(component)) = 42;
+    assert(entity_query_at(kind, 0) == component && *bits(u64*, entity_component_data(component)) == 42
         && entity_component_remove(kind, kind) && kind.instance_count == 0,
         "Self-kind removal clears the instance index");
     entity_release(kind);
@@ -224,7 +230,65 @@ fn component_layout_admission(capacity: bool): void {
         "Layout teardown releases all receipts and buffers");
 }
 
+// Four instances fill the first index. Count the kind in the population.
+// Only the instance buffer is replaced, even when the store also has
+// unregistered owners and the destination table grows at the same time.
+fn instance_growth_trial(population: usize, budgeted: bool, refusals: usize, wanted: usize): void {
+    var baseline = tower_test_buffer_count();
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, ComponentFaultBudgetBytes, 1));
+    var store: EntityStore* = null;
+    assert(entity_store_create_result(budgeted ? &budget : null, &store) == WorkBudgetError.None);
+    var kind = entity_create(store);
+    assert(entity_register(kind, sizeof(u64), alignof(u64), 0));
+    var layout = kind.layout;
+    var rows: Entity*[16];
+    assert(population <= countof(rows) + 1 && population >= 6);
+    for (var i: usize = 0; i < population - 1; ++i) {
+        rows[i] = entity_create(store);
+        assert(rows[i] != null && rows[i].layout == null);
+    }
+    var saved: EntityComponent*[4];
+    for (var i: usize = 0; i < countof(saved); ++i) {
+        saved[i] = entity_component_add(rows[i], kind);
+        assert(saved[i] != null);
+        *bits(u64*, entity_component_data(saved[i])) = convert(u64, 31 + i);
+    }
+    var before = layout.instances;
+    var candidate = rows[countof(saved)];
+    assert(kind.instance_count == countof(saved) && layout.instance_capacity == countof(saved));
+    var error = WorkBudgetError.Invalid;
+    tower_test_buffer_fail_requests(0, refusals);
+    var added = entity_component_add_result(candidate, kind, &error);
+    tower_test_buffer_fail_after(~convert(usize, 0));
+    if refusals == 2 {
+        assert(added == null && error == WorkBudgetError.Memory && layout.instances == before
+            && layout.instance_capacity == countof(saved) && kind.instance_count == countof(saved)
+            && candidate.component_count == 0 && candidate.table == null && candidate.pending_table == null);
+        added = entity_component_add_result(candidate, kind, &error);
+    }
+    assert(added != null && error == WorkBudgetError.None && kind.layout == layout
+        && layout.instance_capacity == wanted && kind.instance_count == countof(saved) + 1
+        && entity_query_at(kind, countof(saved)) == added && candidate.pending_table == null
+        && candidate.table.pending == 0);
+    for (var i: usize = 0; i < countof(saved); ++i) {
+        assert(entity_query_at(kind, i) == saved[i] && entity_component_owner(saved[i]) == rows[i]
+            && *bits(u64*, entity_component_data(saved[i])) == convert(u64, 31 + i));
+    }
+    for (var i: usize = 0; i < population - 1; ++i) { entity_release(rows[i]); }
+    assert(kind.instance_count == 0 && entity_query_at(kind, 0) == null);
+    entity_release(kind);
+    assert(entity_store_dispose(store) && work_budget_dispose(&budget) && tower_test_buffer_count() == baseline);
+}
+
 fn component_inline_sweep(): void {
+    instance_growth_trial(8, false, 0, 8);
+    instance_growth_trial(9, false, 0, 9);
+    instance_growth_trial(16, false, 0, 16);
+    instance_growth_trial(17, false, 0, 8);
+    instance_growth_trial(16, true, 0, 8);
+    instance_growth_trial(16, false, 1, 8);
+    instance_growth_trial(16, false, 2, 16);
     var allocations: usize = 0;
     assert(component_inline_fault(~convert(usize, 0), &allocations) && allocations != 0,
         "Measure inline promotion allocations");

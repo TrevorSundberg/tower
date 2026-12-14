@@ -220,6 +220,29 @@ fn reader_test_replacement(): void {
 }
 
 fn reader_test_tokens(): void {
+    // An edited Attribute production may still match a token but put
+    // the identifier under a different capture. Report the missing name.
+    var session = syntax_create("[contextual] token Sample = /a/;", null);
+    defer syntax_destroy(session);
+    var root = syntax_next(session);
+    assert(root != null, "Read attributed token");
+    defer tower_node_release_ref(root);
+    var declaration = tower_node_get_child(root, 0);
+    var broken = reader_test_clone(declaration);
+    defer tower_node_release_ref(broken);
+    var attributes = tower_node_get_child_member(broken, "attributes");
+    var list = tower_node_get_child_member(attributes, "list");
+    var item = tower_node_get_child_member(list, "attribute");
+    var name = tower_node_get_child_member(item, "name");
+    assert(name != null, "Token attribute has a name");
+    tower_node_attach_member(name, item, "other");
+    var error: ByteBuffer = default;
+    defer bytes_dispose(&error);
+    var resource = WorkBudgetError.None;
+    assert(!reader_test_read_result(broken, syntax_get(declaration).source, SyntaxKind.Token, &error, &resource)
+        && resource == WorkBudgetError.None
+        && reader_test_message(&error, "Malformed bedrock tree: missing capture 'name'"),
+        "Missing attribute name keeps the first diagnostic");
     reader_test_fixture("token Example = /[a-z]+/ when expected as string;", SyntaxKind.Token, true, false);
     reader_test_fixture("token Example = /[a-z]+/;", SyntaxKind.Token, false, false);
 }

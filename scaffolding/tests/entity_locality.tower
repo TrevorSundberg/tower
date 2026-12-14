@@ -45,7 +45,7 @@ fn locality_scan(kind: Entity*, owners: Entity**, count: usize, reference: u64):
     // A read-only derived snapshot, not another authoritative entity payload.
     // Its construction cost is outside traversal timing and reported separately.
     var start = locality_time();
-    for(var i: usize = 0; i < count; i++) { packed[i] = *bits(LocalityValue*, query.data[i].data); }
+    for(var i: usize = 0; i < count; i++) { packed[i] = *bits(LocalityValue*, entity_component_data(query.data[i])); }
     print(locality_time() - start);
     var rounds: usize = 4194304 / count;
     for(var mode: usize = 0; mode < 4; mode++) {
@@ -57,12 +57,12 @@ fn locality_scan(kind: Entity*, owners: Entity**, count: usize, reference: u64):
             var sum: u64 = 0;
             if mode == 0 {
                 for(var i: usize = 0; i < count; i++) {
-                    sum += locality_value(bits(LocalityValue*, entity_component_get(owners[i], kind).data));
+                    sum += locality_value(bits(LocalityValue*, entity_component_data(entity_component_get(owners[i], kind))));
                 }
             }
             if mode == 1 {
                 for(var i: usize = 0; i < count; i++) {
-                    sum += locality_value(bits(LocalityValue*, query.data[i].data));
+                    sum += locality_value(bits(LocalityValue*, entity_component_data(query.data[i])));
                 }
             }
             if mode == 2 {
@@ -70,7 +70,7 @@ fn locality_scan(kind: Entity*, owners: Entity**, count: usize, reference: u64):
                     var column = entity_table_query_column(table, range, 0);
                     var length = entity_table_query_range_count(table, range);
                     for(var row: usize = 0; row < length; row++) {
-                        sum += locality_value(bits(LocalityValue*, column[row].data));
+                        sum += locality_value(bits(LocalityValue*, entity_component_data(column[row])));
                     }
                 }
             }
@@ -110,14 +110,14 @@ fn locality_case(count: usize): void {
         owners[i] = entity_create(store);
         locality_check(owners[i] != null);
         var component = entity_component_add(owners[i], kind);
-        locality_check(component != null && component.page != null);
-        addresses[i] = bits(LocalityValue*, component.data);
+        locality_check(component != null && entity_component_details(component).page != null);
+        addresses[i] = bits(LocalityValue*, entity_component_data(component));
         var value = convert(u64, i);
         *addresses[i] = init(LocalityValue) {a: value, b: value * 3 + 1, c: value * 5 + 2, d: value * 7 + 3};
         reference += value * 16 + 6;
-        if page_count == 0 || pages[page_count - 1] != component.page {
-            pages[page_count++] = component.page;
-            page_bytes += locality_page_bytes(component.page, kind);
+        if page_count == 0 || pages[page_count - 1] != entity_component_details(component).page {
+            pages[page_count++] = entity_component_details(component).page;
+            page_bytes += locality_page_bytes(entity_component_details(component).page, kind);
         }
     }
     print(count); print(locality_time() - start); print(page_count); print(page_bytes);
@@ -131,7 +131,7 @@ fn locality_case(count: usize): void {
     start = locality_time();
     for(var i: usize = 0; i < count; i++) {
         var component = entity_component_get(owners[i], kind);
-        var page = component.page;
+        var page = entity_component_details(component).page;
         if page != last {
             live[survivors++] = owners[i];
             reference += convert(u64, i) * 16 + 6;
@@ -141,7 +141,7 @@ fn locality_case(count: usize): void {
     locality_check(survivors == page_count);
     for(var i: usize = 0; i < count; i++) {
         var component = entity_component_get(owners[i], kind);
-        if component != null { locality_check(component.data == bits(u8*, addresses[i])); }
+        if component != null { locality_check(entity_component_data(component) == bits(u8*, addresses[i])); }
     }
     var retained: usize = 0;
     for(var i: usize = 0; i < page_count; i++) {
@@ -177,9 +177,9 @@ fn layout_elapsed(label: u8*, start: i64, before: i64*): void {
     layout_label(label); print(elapsed); print(layout_cpu(before, &after[0])); print(after[4]);
 }
 fn layout_fill(component: EntityComponent*, index: usize): void {
-    locality_check(component != null && component.page != null);
+    locality_check(component != null && entity_component_details(component).page != null);
     var value = convert(u64, index);
-    *bits(LocalityValue*, component.data) = init(LocalityValue) {
+    *bits(LocalityValue*, entity_component_data(component)) = init(LocalityValue) {
         a: value, b: value * 3 + 1, c: value * 5 + 2, d: value * 7 + 3};
 }
 fn layout_component(owner: Entity*, kind: Entity*): EntityComponent* {
@@ -207,17 +207,20 @@ fn layout_buffer(T: type, sample: LayoutStorage*, data: T*): void {
 fn layout_node(sample: LayoutStorage*, node: Entity*): void {
     // This workload has no child names/relationships or private stages.
     locality_check(node.child_capacity == 0 && node.stage == null);
-    sample.bytes += sizeof(Entity) + node.instance_capacity * sizeof(EntityComponent*);
+    sample.bytes += sizeof(Entity);
     layout_owned(sample, node);
     if node.components != &node.inline_components[0] {
         sample.bytes += node.component_capacity * sizeof(EntityComponent*);
         layout_buffer(sample, node.components);
     }
-    layout_buffer(sample, node.instances);
+    if node.layout != null {
+        sample.bytes += node.layout.instance_capacity * sizeof(EntityComponent*);
+        layout_buffer(sample, node.layout.instances);
+    }
 }
 fn layout_storage(store: EntityStore*, kinds: Entity**, kind_count: usize,
     owners: Entity**, count: usize, view: EntityView*): usize {
-    // Full pages are detached from the availability buckets. Census live component.page
+    // Full pages are detached from the availability buckets. Census live component pages
     // pointers instead; the scratch index is derived, private and untimed.
     var scratch: WorkBuffer = default;
     locality_check(work_buffer_resize(&scratch, null,
@@ -232,7 +235,7 @@ fn layout_storage(store: EntityStore*, kinds: Entity**, kind_count: usize,
         layout_node(&raw, kinds[k]);
         payload += kinds[k].instance_count * kinds[k].layout.data_size;
         for(var i: usize = 0; i < kinds[k].instance_count; i++) {
-            var page = kinds[k].instances[i].page;
+            var page = entity_component_details(kinds[k].layout.instances[i]).page;
             locality_check(page != null);
             var found: usize = 0;
             while found < page_count && pages[found] != page { found++; }
@@ -299,13 +302,13 @@ fn layout_sum(owners: Entity**, count: usize, kind: Entity*, query: EntityTableQ
             var column = entity_table_query_column(query, range, 0);
             var length = entity_table_query_range_count(query, range);
             for(var row: usize = 0; row < length; row++) {
-                sum += locality_value(bits(LocalityValue*, column[row].data));
+                sum += locality_value(bits(LocalityValue*, entity_component_data(column[row])));
             }
         }
     } else {
         for(var i: usize = 0; i < count; i++) {
             var component = entity_component_get(owners[i], kind);
-            if component != null { sum += locality_value(bits(LocalityValue*, component.data)); }
+            if component != null { sum += locality_value(bits(LocalityValue*, entity_component_data(component))); }
         }
     }
     return sum;
@@ -376,7 +379,7 @@ fn layout_case(mixed: bool, columns_first: bool): void {
         }
         locality_check(owners[i] != null);
         var component = layout_component(owners[i], kinds[0]);
-        layout_fill(component, i); addresses[i] = component.data;
+        layout_fill(component, i); addresses[i] = entity_component_data(component);
         reference += convert(u64, i) * 16 + 6;
         if mixed && i % LayoutDensePeriod == 0 { layout_fill(layout_component(owners[i], kinds[1]), i); }
         if mixed && i % LayoutSparsePeriod == 0 { layout_fill(layout_component(owners[i], kinds[2]), i); }
@@ -391,8 +394,8 @@ fn layout_case(mixed: bool, columns_first: bool): void {
     start = locality_time();
     for(var i: usize = 0; i < count; i++) {
         var component = entity_component_get(owners[i], kinds[0]);
-        if component.page != last {
-            last = component.page;
+        if entity_component_details(component).page != last {
+            last = entity_component_details(component).page;
             sparse_reference += convert(u64, i) * 16 + 6;
         } else { locality_check(entity_component_remove(owners[i], kinds[0])); }
     }
@@ -405,7 +408,7 @@ fn layout_case(mixed: bool, columns_first: bool): void {
     start = locality_time();
     for(var i: usize = 0; i < count; i++) {
         var component = entity_component_get(owners[i], kinds[0]);
-        if component != null { locality_check(component.data == addresses[i]); }
+        if component != null { locality_check(entity_component_data(component) == addresses[i]); }
         else { layout_fill(layout_component(owners[i], kinds[0]), i); }
     }
     layout_elapsed("refill: wall_ns,cpu_us,process_peak_rss_kib", start, &before[0]);

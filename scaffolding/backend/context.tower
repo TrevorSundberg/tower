@@ -146,11 +146,6 @@ fn backend_name(n: FoundationNode*): u8* {
     return n.name.data;
 }
 
-fn backend_has_pointer(values: vector(void*)*, value: void*): bool {
-    foreach (var member in values) { if member == value { return true; } }
-    return false;
-}
-
 fn backend_associate(values: vector(BackendAssociation)*, entity: void*, value: void*): bool {
     var needed = values.length + 1;
     var ok = vector_reserve(values, needed);

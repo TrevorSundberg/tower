@@ -1,0 +1,34 @@
+diff --git b/scaffolding/library/entities.tower a/scaffolding/library/entities.tower
+index a03328d81..e0015e52e 100644
+--- b/scaffolding/library/entities.tower
++++ a/scaffolding/library/entities.tower
+@@ -1281,4 +1280,0 @@ fn entity_table_reserve(table: EntityTable*, count: usize): WorkBudgetError {
+-    return entity_table_reserve_migration(table, count, null);
+-}
+-
+-fn entity_table_reserve_migration(table: EntityTable*, count: usize, source: EntityTable*): WorkBudgetError {
+@@ -1299,9 +1294,0 @@ fn entity_table_reserve_migration(table: EntityTable*, count: usize, source: Ent
+-    // While a run of additions is moving rows between the same two
+-    // signatures, the combined live count can cover the rest of the run.
+-    // Limit speculative capacity and retry ordinary growth on failure.
+-    var ordinary = capacity;
+-    if source != null && table.store.budget == null && table.length >= 4
+-        && source.length > table.length && source.length <= table.length * 3
+-        && source.length <= maximum / stride - table.length {
+-        capacity = table.length + source.length;
+-    }
+@@ -1310,4 +1296,0 @@ fn entity_table_reserve_migration(table: EntityTable*, count: usize, source: Ent
+-    if memory == null && capacity != ordinary {
+-        capacity = ordinary;
+-        memory = entity_buffer_resize_result(u8, null, null, capacity * stride, 0, &error);
+-    }
+@@ -1408,8 +1391 @@ fn entity_table_prepare_rows_result(owner: Entity*, added: Entity*, removed: Ent
+-    var source: EntityTable* = null;
+-    if table.length == table.capacity && table.pending == 0 && rows == 1 && owner.stage == null
+-        && added != null && removed == null && store.reclaiming == 0 && store.views == 0
+-        && store.last_addition.destination == table && store.last_addition.source == owner.table
+-        && store.last_addition.type_id == added.id {
+-        source = owner.table;
+-    }
+-    var result = entity_table_reserve_migration(table, table.length + table.pending + rows, source);
++    var result = entity_table_reserve(table, table.length + table.pending + rows);

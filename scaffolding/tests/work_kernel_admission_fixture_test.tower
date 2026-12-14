@@ -5,6 +5,8 @@ import .library.work_pool;
 import .library.work_budget;
 import .library.work_budget_types;
 import .host.work_linux;
+import .host.work_barrier_linux;
+import work_rounds_fixture;
 import .host.work_dispatch;
 
 import work_kernel_admission_fixture;
@@ -113,6 +115,7 @@ fn admitted_case(pool: WorkPool*, lanes: usize, preferred: usize, count: usize, 
 }
 
 fn admission_tests(): void {
+    assert(check_rounds(), "Repeated batches must join every round and retain observer boundaries");
     var pool: WorkPool = default;
     var lanes = work_thread_capacity();
     if lanes > 8 { lanes = 8; }

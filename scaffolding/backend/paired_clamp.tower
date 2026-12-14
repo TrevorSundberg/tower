@@ -1,0 +1,111 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(m: void*): u8*;
+extern fn LLVMBuildFreeze(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMBuildShuffleVector(builder: void*, x: void*, y: void*, mask: void*, name: u8*): void*;
+extern fn LLVMBuildInsertElement(b: void*, vec: void*, lane: void*, index: void*, name: u8*): void*;
+extern fn LLVMBuildExtractElement(b: void*, vector_value: void*, index: void*, name: u8*): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMGetPreviousInstruction(i: void*): void*;
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMIsAInstruction(i: void*): void*;
+extern fn LLVMSetOperand(i: void*, n: u32, value: void*): void;
+
+enum PairOp: u32 { Load = 27, Store = 28, Address = 29, Compare = 42, Call = 45, Select = 46 }
+
+fn pair_op(v: void*, op: PairOp): bool {
+    return v != null && LLVMIsAInstruction(v) != null && LLVMGetInstructionOpcode(v) == convert(u32,op);
+}
+
+// This address test is a profitability constraint. We leave the accesses
+// in IR, so merging the memory operations is up to instruction selection.
+fn adjacent(c: void*, a: void*, b: void*): bool {
+    return pair_op(b,PairOp.Address) && LLVMGetNumOperands(b) == 2 && LLVMGetOperand(b,0) == a
+        && LLVMGetGEPSourceElementType(b) == LLVMIntTypeInContext(c,8)
+        && LLVMGetOperand(b,1) == LLVMConstInt(LLVMIntTypeInContext(c,64),8,0);
+}
+
+fn bounded_load(c: void*, store: void*, minimum: void*, upper: void**): void* {
+    if !pair_op(store,PairOp.Store) || LLVMGetVolatile(store) != 0 || LLVMGetOrdering(store) != 0 { return null; }
+    var choice = LLVMGetOperand(store,0);
+    var word = LLVMIntTypeInContext(c,64);
+    if !pair_op(choice,PairOp.Select) || LLVMTypeOf(choice) != word || LLVMGetOperand(choice,1) != LLVMConstNull(word) { return null; }
+    var cmp = LLVMGetOperand(choice,0);
+    var cap = LLVMGetOperand(choice,2);
+    if !pair_op(cmp,PairOp.Compare) || LLVMGetICmpPredicate(cmp) != 40 || LLVMGetOperand(cmp,1) != LLVMConstNull(word)
+        || !pair_op(cap,PairOp.Call) || LLVMGetCalledValue(cap) != minimum || LLVMGetNumOperands(cap) != 3 { return null; }
+    var limit = LLVMGetOperand(cap,1);
+    if limit != LLVMConstInt(word,4294967296,0) && limit != LLVMConstInt(word,4294967295,0) { return null; }
+    *upper = limit;
+    var x = LLVMGetOperand(cmp,0);
+    if x != LLVMGetOperand(cap,0) || !pair_op(x,PairOp.Load) || LLVMGetVolatile(x) != 0 || LLVMGetOrdering(x) != 0 { return null; }
+    if LLVMGetInstructionParent(x) != LLVMGetInstructionParent(store) { return null; }
+    return x;
+}
+
+fn pack_clamp(c: void*, b: void*, first: void*, minimum: void*): bool {
+    var left: void* = null;
+    var right: void* = null;
+    var a = bounded_load(c,first,minimum,&left);
+    if a == null { return false; }
+    var second = LLVMGetNextInstruction(first);
+    for (var i = 0; i < 12 && !pair_op(second,PairOp.Store); ++i) {
+        if !pair_op(second,PairOp.Address) && !pair_op(second,PairOp.Compare) && !pair_op(second,PairOp.Select)
+            && !(pair_op(second,PairOp.Call) && LLVMGetCalledValue(second) == minimum) { return false; }
+        second = LLVMGetNextInstruction(second);
+    }
+    var x = bounded_load(c,second,minimum,&right);
+    if x == null || left != right || !adjacent(c,LLVMGetOperand(first,1),LLVMGetOperand(second,1))
+        || !adjacent(c,LLVMGetOperand(a,0),LLVMGetOperand(x,0)) { return false; }
+    // Both inputs must already be available at the first store.
+    var prev = first;
+    for (var i = 0; i < 16 && prev != x && prev != null; ++i) { prev = LLVMGetPreviousInstruction(prev); }
+    if prev != x { return false; }
+
+    // Classify each signed high half. Negative gives zero and positive
+    // gives the cap. A zero high half fits both supported bounds. Freeze
+    // once so an undefined bit cannot vary between the tests and payload.
+    LLVMPositionBuilderBefore(b,first);
+    var half = LLVMIntTypeInContext(c,32);
+    var word = LLVMTypeOf(x);
+    var pair = LLVMVectorType(word,2);
+    var lanes = LLVMVectorType(half,4);
+    var zero = LLVMConstNull(half);
+    var one = LLVMConstInt(half,1,0);
+    var three = LLVMConstInt(half,3,0);
+    var raw = LLVMBuildInsertElement(b,LLVMGetUndef(pair),a,zero,"");
+    raw = LLVMBuildInsertElement(b,raw,x,one,"");
+    var v = LLVMBuildBitCast(b,LLVMBuildFreeze(b,raw,""),lanes,"");
+    var pick: void*[4] = {one,one,three,three};
+    var high = LLVMBuildShuffleVector(b,v,LLVMGetUndef(lanes),LLVMConstVector(&pick[0],4),"");
+    var fits = LLVMBuildICmp(b,32,high,LLVMConstNull(lanes),"");
+    var positive = LLVMBuildICmp(b,38,high,LLVMConstNull(lanes),"");
+    var caps: void*[2] = {left,left};
+    var low = LLVMBuildSelect(b,fits,v,LLVMConstNull(lanes),"");
+    var top = LLVMBuildSelect(b,positive,LLVMBuildBitCast(b,LLVMConstVector(&caps[0],2),lanes,""),LLVMConstNull(lanes),"");
+    var value = LLVMBuildBitCast(b,LLVMBuildOr(b,low,top,""),pair,"");
+    LLVMSetOperand(first,0,LLVMBuildExtractElement(b,value,zero,""));
+    LLVMSetOperand(second,0,LLVMBuildExtractElement(b,value,one,""));
+    return true;
+}
+
+fn fold_paired_clamps(c: void*, m: void*): bool {
+    if !backend_prefix(LLVMGetTarget(m),"x86_64-") { return false; }
+    var minimum = LLVMGetNamedFunction(m,"llvm.umin.i64");
+    if minimum == null { return false; }
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+                if pack_clamp(c,b,i,minimum) { changed = true; }
+            }
+        }
+    }
+    return changed;
+}

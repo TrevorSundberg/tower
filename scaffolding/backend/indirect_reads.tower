@@ -1,0 +1,78 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMInstructionRemoveFromParent(instruction: void*): void;
+extern fn LLVMInsertIntoBuilder(builder: void*, instruction: void*): void;
+
+enum ReadOp: u32 { Load = 27, Address = 29 }
+enum ReadType: u32 { Integer = 8, Pointer = 12 }
+
+fn ordinary_read(at: void*): bool {
+    return LLVMGetInstructionOpcode(at) == convert(u32, ReadOp.Load)
+        && LLVMGetVolatile(at) == 0 && LLVMGetOrdering(at) == 0;
+}
+
+// In a short chain, issue independent pointer chases before consuming the
+// first scalar. Each chase reloads a base, indexes it, then loads a pointer.
+// All moved reads stay in the same iteration. No alias promise is needed,
+// since we only cross ordinary reads and address calculations.
+fn defer_scalar_read(builder: void*, value: void*): bool {
+    if !ordinary_read(value) { return false; }
+    var base: void* = null;
+    var address: void* = null;
+    var chains: u32 = 0;
+    var at = LLVMGetNextInstruction(value);
+    for (var n: u32 = 0; n < 12 && at != null; ++n) {
+        if LLVMGetInstructionOpcode(at) == convert(u32, ReadOp.Address) {
+            for (var i: i32 = 0; i < LLVMGetNumOperands(at); ++i) {
+                if LLVMGetOperand(at, convert(u32, i)) == value { return false; }
+            }
+            address = base != null && LLVMGetOperand(at, 0) == base ? at : null;
+        } else if ordinary_read(at) {
+            if LLVMGetOperand(at, 0) == value { return false; }
+            var kind = LLVMGetTypeKind(LLVMTypeOf(at));
+            if kind == convert(u32, ReadType.Integer) {
+                if chains < 2 { return false; }
+                LLVMPositionBuilderBefore(builder, at);
+                LLVMInstructionRemoveFromParent(value);
+                LLVMInsertIntoBuilder(builder, value);
+                return true;
+            }
+            if kind != convert(u32, ReadType.Pointer) { return false; }
+            if address != null && LLVMGetOperand(at, 0) == address { ++chains; }
+            base = at;
+            address = null;
+        } else {
+            return false;
+        }
+        at = LLVMGetNextInstruction(at);
+    }
+    return false;
+}
+
+fn schedule_indirect_reads(c: void*, module: void*): bool {
+    if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return false; }
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            var end = LLVMGetBasicBlockTerminator(b);
+            if end == null || LLVMGetNumSuccessors(end) != 2
+                || (LLVMGetSuccessor(end, 0) != b && LLVMGetSuccessor(end, 1) != b) { continue; }
+            // Moving the first integer read up to the next integer read
+            // preserves their order, so the schedule is stable on re-entry.
+            for (var i = LLVMGetFirstInstruction(b); i != null; i = LLVMGetNextInstruction(i)) {
+                if LLVMGetInstructionOpcode(i) == convert(u32, ReadOp.Load)
+                    && LLVMGetTypeKind(LLVMTypeOf(i)) == convert(u32, ReadType.Integer) {
+                    if defer_scalar_read(builder, i) { changed = true; }
+                    break;
+                }
+            }
+        }
+    }
+    return changed;
+}

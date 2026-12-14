@@ -130,7 +130,8 @@ function(tower_backend_integrate)
       add_custom_command(OUTPUT "${targets}"
         COMMAND "${foreign_tool}" --llvm-targets "${backend_llvm_config}" "${targets}"
         DEPENDS "${foreign_tool}" "${backend_llvm_config}/Targets.def"
-          "${backend_llvm_config}/AsmPrinters.def" "${backend_llvm_config}/Disassemblers.def" VERBATIM)
+          "${backend_llvm_config}/AsmPrinters.def" "${backend_llvm_config}/Disassemblers.def"
+          "${backend_llvm_config}/AsmParsers.def" VERBATIM)
       string(APPEND source "import tower_backend_native_targets;\n")
     else()
       string(APPEND source "import backend.targets_${flavor};\n")

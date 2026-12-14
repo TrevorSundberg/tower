@@ -8,6 +8,7 @@ import .host.memory_types;
 // Functional host tests execute Tower implementations on the test host target.
 extern fn tower_test_buffer_count(): usize;
 
+extern fn tower_test_buffer_fail_requests(after: usize, count: usize): void;
 extern fn tower_test_buffer_fail_next(): void;
 extern fn tower_test_buffer_fail_after(count: usize): void;
 
@@ -73,6 +74,24 @@ export fn host_runtime_tests(): i32 {
     if owned is not null { return 713; }
     if tower_test_buffer_count() != initial_buffers { return 714; }
     tower_test_buffer_fail_after(maximum);
+    // Fail exactly two consecutive requests after the initial success.
+    // Resetting a longer run must not change the next one-shot failure.
+    tower_test_buffer_fail_requests(1, 2);
+    owned = compiler_buffer_allocate(17);
+    if owned == null { return 715; }
+    compiler_buffer_free(owned);
+    if compiler_buffer_allocate(17) != null || compiler_buffer_allocate(17) != null { return 716; }
+    owned = compiler_buffer_allocate(17);
+    if owned == null { return 717; }
+    compiler_buffer_free(owned);
+    tower_test_buffer_fail_requests(0, 3);
+    if compiler_buffer_allocate(17) != null { return 718; }
+    tower_test_buffer_fail_after(0);
+    if compiler_buffer_allocate(17) != null { return 719; }
+    owned = compiler_buffer_allocate(17);
+    if owned == null { return 720; }
+    compiler_buffer_free(owned);
+    if tower_test_buffer_count() != initial_buffers { return 721; }
     var state: CompilerMemoryState;
     state.live_buffers = 0;
     state.allocation_calls = 0;

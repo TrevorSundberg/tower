@@ -1,0 +1,87 @@
+diff --git b/scaffolding/library/entities.tower a/scaffolding/library/entities.tower
+index e0015e52e..159e18c16 100644
+--- b/scaffolding/library/entities.tower
++++ a/scaffolding/library/entities.tower
+@@ -770,0 +771,5 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
++    var present = entity_component_get(owner, type);
++    if present != null {
++        *error = WorkBudgetError.None;
++        return present;
++    }
+@@ -773,15 +777,0 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
+-    // A previous successful addition proves absence in the identical published
+-    // signature. Private, pinned and detached owners keep the full lookup.
+-    var prior: EntityTable* = null;
+-    if !staged && !pinned && owner.store == type.store && owner.store.reclaiming == 0
+-        && (owner.table != null || owner.component_count == 0) {
+-        var hint = &owner.store.last_addition;
+-        if hint.source == owner.table && hint.type_id == type.id { prior = hint.destination; }
+-    }
+-    if prior == null {
+-        var present = entity_component_get(owner, type);
+-        if present != null {
+-            *error = WorkBudgetError.None;
+-            return present;
+-        }
+-    }
+@@ -842,7 +832 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
+-    if prior != null && prior.pending == 0 && prior.length < prior.capacity {
+-        prior.pending++;
+-        owner.pending_table = prior;
+-    } else if !staged {
+-        prior = null;
+-        *error = entity_table_prepare_result(owner, type, null);
+-    }
++    if !staged { *error = entity_table_prepare_result(owner, type, null); }
+@@ -871,12 +855 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
+-        if prior != null {
+-            entity_table_append_known(owner, component, prior, owner.store.last_addition.column);
+-        } else {
+-            if owner.store.reclaiming == 0 && (owner.table != null || owner.component_count == 1) {
+-                var hint = &owner.store.last_addition;
+-                hint.source = owner.table;
+-                hint.destination = owner.pending_table;
+-                hint.type_id = type.id;
+-                hint.column = entity_table_column(hint.destination, type.id);
+-            }
+-            entity_table_publish(owner);
+-        }
++        entity_table_publish(owner);
+@@ -1269,2 +1241,0 @@ fn entity_table_prune(table: EntityTable*): void {
+-    var hint = &store.last_addition;
+-    if hint.source == table || hint.destination == table { *hint = default; }
+@@ -1426,21 +1396,0 @@ fn entity_table_remove_row(owner: Entity*): void {
+-// Table types are immutable and sorted. Transfer pointers before removing
+-// the source row, which can swap in another owner or free the whole table.
+-fn entity_table_append_known(owner: Entity*, added: EntityComponent*, table: EntityTable*, column: usize): void {
+-    var source = owner.table;
+-    var destination = table.columns + table.length;
+-    if source != null {
+-        var cells = source.columns + owner.table_row;
+-        for (var i: usize = 0; i < source.arity; ++i) {
+-            var target = i < column ? i : i + 1;
+-            destination[target * table.capacity] = cells[i * source.capacity];
+-        }
+-    }
+-    destination[column * table.capacity] = added;
+-    entity_table_remove_row(owner);
+-    owner.pending_table = null;
+-    table.pending--;
+-    owner.table = table;
+-    owner.table_row = table.length;
+-    table.rows[table.length++] = owner;
+-}
+-
+diff --git b/scaffolding/library/entity_types.tower a/scaffolding/library/entity_types.tower
+index 53e65b25b..ea19393a0 100644
+--- b/scaffolding/library/entity_types.tower
++++ a/scaffolding/library/entity_types.tower
+@@ -28,8 +27,0 @@ struct EntityStore {
+-    // One coordinator-only hint. Both tables are borrowed until either is pruned.
+-    last_addition: EntityTableAddition;
+-}
+-struct EntityTableAddition {
+-    source: EntityTable*;
+-    destination: EntityTable*;
+-    type_id: usize;
+-    column: usize;

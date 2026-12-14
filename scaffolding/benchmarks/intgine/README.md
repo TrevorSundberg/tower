@@ -17,7 +17,7 @@ and [prefab hierarchy](prefab/README.md).
 The [Q16.16 spring dispatch comparison](physics/README.md) checks two Tower scheduling strategies against the same native Burst job and records every wall sample at seven sizes.
 
 The fixtures checked their outputs before timing on an Intel Core Ultra 9
-285K. Times below are median wall times for the whole sample.
+285K. The table records median wall times for each original comparison.
 
 | Workload | Optimized Tower | Unity Burst |
 | --- | ---: | ---: |
@@ -28,8 +28,16 @@ The fixtures checked their outputs before timing on an Intel Core Ultra 9
 
 The ECS pair ran natively on Windows. Unity Burst 2.0.0 with Entities 6.6.0
 included scheduling and completion. Tower traversed an open ECS view.
-Unity took 1.647 ms with four workers configured. Actual worker overlap and
-a threaded Tower run of that query remain unmeasured. [ECS samples](entity_iteration/README.md)
+Unity took 1.647 ms with four workers configured in the [original ECS run](entity_iteration/README.md).
+
+A [later paired comparison](entity_iteration/measurements/relative.md)
+used batch creation, direct ECS queries and four-byte component handles.
+At 65,537 rows and 32 updates on mask 3C, serial Tower took 2.02450 ms
+and Burst took 5.82345 ms. With four workers requested, Tower took
+0.95915 ms and Burst took 1.92900 ms. These are medians of four launch
+medians with checksum 34423429379. The separate Tower traces showed
+two or more overlapping workers in all twelve large four-worker cases
+on this placement, with a maximum of three. Setup is measured separately.
 
 The codec paired native Windows Burst 1.8.25 with Linux Tower under WSL2.
 Unity forced per-access safety checks. Tower checked available lengths and

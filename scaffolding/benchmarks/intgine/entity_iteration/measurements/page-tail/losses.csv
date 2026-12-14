@@ -1,0 +1,3 @@
+layout,mask,workers,cycle,repeat,rows,checksum,sample,first,tower_ticks,burst_ticks,paired_ppm,excess_ticks
+bulk,3C,4,1,1,65535,34440469197,10,burst,18566,18296,1014757,270
+sequential,3C,4,2,0,31,-13992,4,tower,620,613,1011419,7

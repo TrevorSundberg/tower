@@ -1,6 +1,8 @@
 import library.testing;
 import .host.memory;
 import .host.work_linux;
+import .host.work_linux_signal;
+import .host.work_linux_threads;
 
 
 // Observer control for the actual POSIX semaphore boundary. This deliberately

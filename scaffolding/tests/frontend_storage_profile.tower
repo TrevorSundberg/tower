@@ -126,7 +126,7 @@ fn storage_observe(world: void*, phase: u8*, enabled: bool): void {
             rows += table.length;
             if table.length != 0 {
                 for(var column: usize = 0; column < table.arity; column++) {
-                    storage_kind_add(&kinds, table.columns[column * table.capacity].type);
+                    storage_kind_add(&kinds, entity_component_details(table.columns[column * table.capacity]).type);
                 }
             }
             table = table.next;
@@ -152,7 +152,7 @@ fn storage_observe(world: void*, phase: u8*, enabled: bool): void {
         var sample: StorageSample = default;
         sample.count = kind.instance_count;
         sample.payload = sample.count * kind.layout.data_size;
-        sample.index_bytes = storage_buffer(bits(u8*, kind.instances));
+        sample.index_bytes = storage_buffer(bits(u8*, kind.layout.instances));
         var page = store.storage.owned;
         while page != null {
             if page.type_id == kind.id {
@@ -166,13 +166,13 @@ fn storage_observe(world: void*, phase: u8*, enabled: bool): void {
             page = page.owned_next;
         }
         for(var index: usize = 0; index < kind.instance_count; index++) {
-            var component = kind.instances[index];
-            units_check(component.type == kind && component.type_index == index
-                && component.owner.stage == null, "storage published component index");
-            if component.page == null {
+            var component = kind.layout.instances[index];
+            units_check(entity_component_details(component).type == kind && entity_component_details(component).type_index == index
+                && entity_component_details(component).owner.stage == null, "storage published component index");
+            if entity_component_details(component).page == null {
                 sample.individuals++;
                 sample.individual_bytes += compiler_buffer_allocation_size(
-                    bits(EntityComponentAllocation*, component).allocation.capacity);
+                    bits(EntityComponentAllocation*, entity_component_details(component)).allocation.capacity);
             }
         }
         units_check(sample.page_live + sample.individuals == sample.count, "storage kind physical/live census");

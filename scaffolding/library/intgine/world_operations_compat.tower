@@ -46,7 +46,7 @@ fn intgine_world_set_ecs_entity_enabled(owner: Entity*, enabled: bool): bool {
     for (var index: usize = 0; index < owner.component_count; ++index) {
         var component = entity_component_at(owner, index);
         if component == null { return false; }
-        if component.type.enabled_prefix && !entity_set_component_enabled(component, enabled) { return false; }
+        if entity_component_type(component).enabled_prefix && !entity_set_component_enabled(component, enabled) { return false; }
     }
     return true;
 }
@@ -59,8 +59,9 @@ fn intgine_world_clone_ecs_entity(source: Entity*, destination: Entity*, hooks: 
     var source_count = source.component_count;
     for (var index: usize = 0; index < source_count; ++index) {
         var original = entity_component_at(source, index);
-        if original == null || original.type.layout == null { return false; }
-        var kind = original.type;
+        if original == null { return false; }
+        var kind = entity_component_type(original);
+        if kind.layout == null { return false; }
         var cloned_component = entity_component_add(destination, kind);
         // A clone is one transaction at the world boundary.  Component
         // allocation can fail after earlier columns have been published, for
@@ -258,7 +259,7 @@ fn intgine_world_save_entity(W: type, sim: IntgineSimulation(W)*, id: Simulation
         asset_append(f, "{\"type\":\"");
         asset_append(f, field.name);
         asset_append(f, "\",\"value\":");
-        field.visit(f, cell.data);
+        field.visit(f, entity_component_data(cell));
         asset_append(f, "}");
     }
     asset_append(f, "]");
@@ -281,20 +282,20 @@ fn intgine_world_load_field(rows: IntgineSimulationRows*, field: IntgineWorldFie
         (enabled && entity_query_enabled_count(field.kind) >= layout.enable.maximum_enabled) { return false; }
     var cell = entity_component_add(owner, field.kind);
     if cell == null { return false; }
-    fill(cell.data, 0, field.kind.layout.data_size);
+    fill(entity_component_data(cell), 0, field.kind.layout.data_size);
     if layout.lifecycle != null {
-        layout.lifecycle(bits(void*, cell.data), layout.context, IntgineComponentOperation.SetDefaults);
+        layout.lifecycle(bits(void*, entity_component_data(cell)), layout.context, IntgineComponentOperation.SetDefaults);
     }
     if enabled && !entity_set_component_enabled(cell, true) { return false; }
     // AddComponentForLoad sets defaults before publishing enabled membership.
     // WorldReflection then sets them again immediately before reading fields.
     if layout.lifecycle != null {
-        layout.lifecycle(bits(void*, cell.data), layout.context, IntgineComponentOperation.SetDefaults);
+        layout.lifecycle(bits(void*, entity_component_data(cell)), layout.context, IntgineComponentOperation.SetDefaults);
     }
-    field.visit(input, cell.data);
+    field.visit(input, entity_component_data(cell));
     if !*input.valid { return false; }
     if awake && layout.lifecycle != null {
-        layout.lifecycle(bits(void*, cell.data), layout.context, IntgineComponentOperation.Awake);
+        layout.lifecycle(bits(void*, entity_component_data(cell)), layout.context, IntgineComponentOperation.Awake);
     }
     return true;
 }

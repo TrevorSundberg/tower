@@ -1,0 +1,52 @@
+diff --git b/scaffolding/library/entities.tower a/scaffolding/library/entities.tower
+index 159e18c16..b6dcb87b8 100644
+--- b/scaffolding/library/entities.tower
++++ a/scaffolding/library/entities.tower
+@@ -85,2 +85 @@ export fn entity_create_result(store: EntityStore*, error: WorkBudgetError*): En
+-    var entity = entity_owned_allocate_rows_result(Entity, &store.buffers, store.budget, 1,
+-        entity_dense_rows(store, 0), error);
++    var entity = entity_owned_allocate_result(Entity, &store.buffers, store.budget, 1, error);
+@@ -536,8 +534,0 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
+-    // The coordinator can supply a larger descriptor or index row limit
+-    // after the store grows. Bound slot bytes by sixteen ordinary pages,
+-    // and retain the original size for the allocation retry below.
+-    if output == null && page_bytes == EntityOwnedPageBytes && budget == null
+-        && capacity >= 2 && rows > EntityOwnedPageRows {
+-        if ordinary > EntityOwnedPageRows { ordinary = EntityOwnedPageRows; }
+-        capacity = rows < ordinary * 16 ? rows : ordinary * 16;
+-    }
+@@ -560 +551 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
+-            // Metadata, alignment and the header are outside the slot budget.
++            // Growth is bounded by four times the fixed component byte limit.
+@@ -672,9 +662,0 @@ fn entity_component_allocate(owner: Entity*, type: Entity*, prepared: usize, err
+-// Share raw storage across dense coordinator-owned entities and their
+-// first index spills. Keep private stage limits and budget grants intact.
+-// Batch admission already checked the remaining entity ID range.
+-fn entity_dense_rows(store: EntityStore*, prepared: usize): usize {
+-    if store.budget != null { return EntityOwnedPageRows; }
+-    var rows = (store.entity_count + prepared) / 8;
+-    return rows > EntityOwnedPageRows ? rows : EntityOwnedPageRows;
+-}
+-
+@@ -814,2 +796 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
+-                pending = entity_owned_allocate_rows_result(EntityComponent*, &owner.store.buffers, null, capacity,
+-                    entity_dense_rows(owner.store, 0), error);
++                pending = entity_owned_allocate_result(EntityComponent*, &owner.store.buffers, null, capacity, error);
+diff --git b/scaffolding/library/entity_batch.tower a/scaffolding/library/entity_batch.tower
+index 4096d53e0..961af339d 100755
+--- b/scaffolding/library/entity_batch.tower
++++ a/scaffolding/library/entity_batch.tower
+@@ -26,2 +26 @@ fn entity_batch_tail(page: EntityComponentPage*): u8* {
+-fn entity_batch_owned(T: type, store: EntityStore*, capacity: usize, prepared: usize,
+-    cursor: EntityComponentPage**,
++fn entity_batch_owned(T: type, store: EntityStore*, capacity: usize, cursor: EntityComponentPage**,
+@@ -34,2 +33 @@ fn entity_batch_owned(T: type, store: EntityStore*, capacity: usize, prepared: u
+-    var value = entity_owned_allocate_rows_result(T, &store.buffers, store.budget, capacity,
+-        entity_dense_rows(store, prepared), error);
++    var value = entity_owned_allocate_result(T, &store.buffers, store.budget, capacity, error);
+@@ -142 +140 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
+-        var owner = entity_batch_owned(Entity, store, 1, row, &descriptors, &error);
++        var owner = entity_batch_owned(Entity, store, 1, &descriptors, &error);
+@@ -154 +152 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
+-                owner.components = entity_batch_owned(EntityComponent*, store, capacity, row, &indexes, &error);
++                owner.components = entity_batch_owned(EntityComponent*, store, capacity, &indexes, &error);

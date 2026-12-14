@@ -1,0 +1,63 @@
+import tower;
+
+extern fn LLVMGetFirstInstruction(block: void*): void*;
+extern fn LLVMGetNextInstruction(inst: void*): void*;
+extern fn LLVMTypeOf(value: void*): void*;
+extern fn LLVMGetTypeKind(type: void*): u32;
+extern fn LLVMGetIntTypeWidth(type: void*): u32;
+extern fn LLVMGetInstructionOpcode(inst: void*): u32;
+extern fn LLVMGetIsDisjoint(inst: void*): i32;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMConstIntGetZExtValue(value: void*): u64;
+extern fn LLVMGetOperand(inst: void*, index: u32): void*;
+
+enum BitsOp: u32 { Shl = 20, LShr = 21, And = 23, Or = 24, Store = 28, ZExt = 31 }
+
+fn operation(value: void*): u32 {
+    return LLVMIsAInstruction(value) == null ? 0 : LLVMGetInstructionOpcode(value);
+}
+
+// Overestimate the possible one bits. Unknown operations may set every bit.
+fn possible(value: void*, depth: u32): u64 {
+    var width = LLVMGetIntTypeWidth(LLVMTypeOf(value));
+    var all = width == 64 ? ~convert(u64, 0) : (convert(u64, 1) << width) - 1;
+    if LLVMIsAConstantInt(value) != null { return LLVMConstIntGetZExtValue(value); }
+    if depth == 0 { return all; }
+    var op = operation(value);
+    if op == convert(u32, BitsOp.ZExt) { return possible(LLVMGetOperand(value, 0), depth - 1); }
+    if op == convert(u32, BitsOp.And) || op == convert(u32, BitsOp.Or) {
+        var a = possible(LLVMGetOperand(value, 0), depth - 1);
+        var b = possible(LLVMGetOperand(value, 1), depth - 1);
+        return op == convert(u32, BitsOp.And) ? a & b : a | b;
+    }
+    if op == convert(u32, BitsOp.Shl) || op == convert(u32, BitsOp.LShr) {
+        var amount = LLVMGetOperand(value, 1);
+        if LLVMIsAConstantInt(amount) == null { return all; }
+        var count = LLVMConstIntGetZExtValue(amount);
+        if count >= width { return all; }
+        var a = possible(LLVMGetOperand(value, 0), depth - 1);
+        return op == convert(u32, BitsOp.Shl) ? (a << count) & all : a >> count;
+    }
+    return all;
+}
+
+fn stores_fields(block: void*): bool {
+    for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+        if operation(inst) != convert(u32, BitsOp.Store) { continue; }
+        var value = LLVMGetOperand(inst, 0);
+        if LLVMGetTypeKind(LLVMTypeOf(value)) != 8 || LLVMGetIntTypeWidth(LLVMTypeOf(value)) > 64
+            || operation(value) != convert(u32, BitsOp.Or) { continue; }
+        var left = LLVMGetOperand(value, 0);
+        var right = LLVMGetOperand(value, 1);
+        if operation(left) == 0 || operation(right) == 0 { continue; }
+        // LLVM's disjoint flag is a proof that the two operands have no
+        // overlapping one bits. Keep this fast path generic when earlier
+        // range analysis cannot see through selects or other producers.
+        if LLVMGetIsDisjoint(value) != 0 { return true; }
+        var a = possible(left, 12);
+        var b = possible(right, 12);
+        if a != 0 && b != 0 && (a & b) == 0 { return true; }
+    }
+    return false;
+}

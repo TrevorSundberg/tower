@@ -36,6 +36,69 @@ fn check_vector_width_module(float_loop: bool): bool {
     return changed == float_loop && !repeated && marked == float_loop;
 }
 
+// The carrying edge is an unconditional branch after a straight-line row
+// operation. The entry can also reach a float-using exit without entering it.
+fn check_vector_width_edges(): bool {
+    var text = "target triple = \"x86_64-pc-windows-msvc\"\ndefine internal void @scale(ptr %p) {\nentry:\n%x = load float, ptr %p\n%y = fmul float %x, 1.25\nstore float %y, ptr %p\nret void\n}\ndefine float @map(ptr %src, i64 %n, i1 %skip) {\nentry:\nbr i1 %skip, label %exit, label %header\nheader:\n%i = phi i64 [0, %entry], [%j, %body]\n%more = icmp ult i64 %i, %n\nbr i1 %more, label %body, label %exit\nbody:\n%p = getelementptr float, ptr %src, i64 %i\ncall void @scale(ptr %p)\n%j = add i64 %i, 1\nbr label %header\nexit:\nret float 1.0\n}\n";
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var module: void* = null;
+    var error: u8* = null;
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(text, backend_length(text), "loop-edges");
+    if LLVMParseIRInContext(context, buffer, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    var entry = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(module, "map"));
+    var header = LLVMGetNextBasicBlock(entry);
+    var body = LLVMGetNextBasicBlock(header);
+    var kind = LLVMGetMDKindIDInContext(context, "llvm.loop", 9);
+    return tune_float_loop_width(context, module)
+        && LLVMGetMetadata(LLVMGetBasicBlockTerminator(body), kind) != null
+        && LLVMGetMetadata(LLVMGetBasicBlockTerminator(entry), kind) == null
+        && LLVMGetMetadata(LLVMGetBasicBlockTerminator(header), kind) == null
+        && !tune_float_loop_width(context, module);
+}
+
+fn check_short_circuit_alignment(triple: u8*, extra: bool, existing: bool, enabled: bool): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir, "define void @visit(i1 %p, i1 %q, i32 %n) {\nentry:\nbr label %head\nhead:\n%i = phi i32 [0,%entry],[%j,%join]\nbr i1 %p, label %join, label %a\n")
+        || !backend_text(&ir, "a:\nbr i1 %q, label %b, label %join\nb:\nbr i1 %p, label %join, label %c\nc:\nbr i1 %q, label %d, label %join\n")
+        || !backend_text(&ir, "d:\nbr i1 %p, label %join, label %e\ne:\nbr i1 %q, label %f, label %join\nf:\nbr i1 %p, label %join, label %g\ng:\n")
+        || (extra && !backend_text(&ir, "br i1 %q, label %last, label %join\nlast:\n"))
+        || !backend_text(&ir, "br label %join\njoin:\n%j = add i32 %i, 1\n%more = icmp ult i32 %j, %n\nbr i1 %more, label %head, label %exit")
+        || (existing && !backend_text(&ir, ", !llvm.loop !0"))
+        || !backend_text(&ir, "\nexit:\nret void\n}\n")
+        || (existing && !backend_text(&ir, "!0 = distinct !{!0,!1}\n!1 = !{!\"llvm.loop.unroll.disable\"}\n")) { return false; }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var module: void* = null;
+    var error: u8* = null;
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "shared latch");
+    if LLVMParseIRInContext(context, buffer, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    LLVMSetTarget(module, triple);
+    if align_short_circuit_loops(context, module) != enabled || align_short_circuit_loops(context, module) {
+        puts("unexpected shared-latch layout choice"); return false;
+    }
+    var printed = LLVMPrintModuleToString(module);
+    var aligned = backend_contains(printed, "!\"llvm.loop.align\", i32 32");
+    var retained = backend_contains(printed, "llvm.loop.unroll.disable");
+    LLVMDisposeMessage(printed);
+    var invalid = LLVMVerifyModule(module, 2, &error) != 0;
+    if invalid { puts(error); }
+    LLVMDisposeMessage(error);
+    return !invalid && aligned == enabled && retained == existing;
+}
+
 fn backend_vector_width_tests(): bool {
-    return check_vector_width_module(true) && check_vector_width_module(false);
+    var x64 = "x86_64-pc-windows-msvc";
+    return check_short_circuit_alignment(x64, true, false, true)
+        && check_short_circuit_alignment(x64, false, false, false)
+        && check_short_circuit_alignment(x64, true, true, false)
+        && check_short_circuit_alignment("aarch64-pc-windows-msvc", true, false, false)
+        && check_vector_width_module(true) && check_vector_width_module(false) && check_vector_width_edges();
 }

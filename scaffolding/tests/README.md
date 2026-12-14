@@ -1364,6 +1364,15 @@ before gate release. An invalid mode must exit1 with its diagnostic. No Wine or
 object-only result is Windows runtime evidence; see the
 [actual Windows receipt](../../docs/windows_budget_gate_cabc2062.md).
 
+The Windows gate test also passes one message through a ring of four
+workers for 128 laps. Every reader checks the value sent by its peer.
+After all workers return, there must be one permit left for the caller.
+The counted signal holds a 31-bit permit count, shares one state word
+with the waiter marker and uses an exclusive lock only for sleep and wake.
+Use the current packaged compiler when building the Windows host. The
+native atomic compare-exchange takes an aligned u32 pointer and two u32
+values and returns the old value. A failed comparison acquires that value.
+
 The gate/pool entries do not allocate Entity components. For native component
 layout adoption, compile `entity_component_layout_windows.tower` with the same
 target/resource options into `layout.obj`, then link it with that runtime and
@@ -1379,6 +1388,11 @@ entry both call the same fixture main, including its pooled and standalone
 allocation checks and target-size output. The adjacent
 `entity_component_layout_test.tower` selects four original cases covering the child index,
 inline component index, stage policy and pooled versus dedicated allocations.
+The storage case checks a four-byte component handle on both pointer widths,
+a record distance above 65,535, twelve-byte slots for pairs aligned to four,
+slot reuse, receipt recovery for over-aligned payloads and budget return.
+The shared batch case checks bounded coordinator page growth, fixed pages
+under a budget and slot reuse across batch and single creation.
 Owner selection also runs the
 five work-budget tests. Run all five registrations with
 `ctest --test-dir "$TOWER_NATIVE_BUILD" -R "^tower-entity-component-layout-" -V`.

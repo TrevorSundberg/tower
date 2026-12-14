@@ -1,0 +1,157 @@
+import tower;
+import .library.work_pool;
+import .library.work_rounds;
+import .library.work_budget_types;
+
+struct RoundCheck {
+    gate: void*;
+    calls: usize[5];
+    count: usize;
+    early: bool;
+    opened: usize;
+    closed: usize;
+    entered: usize;
+    left: usize;
+}
+
+struct RoundItem { check: RoundCheck*; ordinal: usize; }
+
+fn round_counter(payload: void*): void {
+    var task = bits(RoundItem*, payload);
+    var state = task.check;
+    work_signal_wait(state.gate);
+    // Protect even a failed implementation's reads and writes. Every other
+    // job must have completed its previous round before this call.
+    var previous = state.calls[task.ordinal];
+    for (var i: usize = 0; i < state.count; ++i) {
+        if state.calls[i] < previous { state.early = true; }
+    }
+    state.calls[task.ordinal]++;
+    work_signal_post(state.gate);
+}
+
+fn round_observe(context: void*, job: void*, index: usize, lanes: usize, entering: bool): void {
+    var state = bits(RoundCheck*, context);
+    work_signal_wait(state.gate);
+    if job == null {
+        if entering { ++state.opened; } else { ++state.closed; }
+    } else {
+        if bits(RoundItem*, job).ordinal != index { state.early = true; }
+        if entering { ++state.entered; } else { ++state.left; }
+    }
+    work_signal_post(state.gate);
+}
+
+fn cost_windows(): bool {
+    var items: WorkRoundLane[2] = default;
+    var p = &items[0];
+    if work_round_caller_only(p, 2) { return false; }
+    // Each measured callback occupies 3 ticks of an 11-tick phase.
+    items[0].previous = 100; items[1].previous = 101;
+    items[0].begin = 108; items[0].end = 111;
+    items[1].begin = 109; items[1].end = 112;
+    // Six ticks fit in eleven, yet there are only five idle ticks.
+    if work_round_caller_only(p, 2) { return false; }
+    items[1].begin = 110; // Five ticks of work, six ticks idle.
+    if !work_round_caller_only(p, 2) { return false; }
+    items[1].end = 113; // Six work, six idle. Preserve the group.
+    if work_round_caller_only(p, 2) { return false; }
+    items[1].begin = 111;
+    if !work_round_caller_only(p, 2) { return false; }
+    items[1].end = 112;
+    items[1].begin = 104; // Exactly tied.
+    if work_round_caller_only(p, 2) { return false; }
+    items[1].begin = 103; // Parallel wins.
+    if work_round_caller_only(p, 2) { return false; }
+    items[1].begin = 113; // Backwards.
+    if work_round_caller_only(p, 2) { return false; }
+    items[1].begin = 110;
+    items[0].begin = 100; items[0].end = 101; // Prior join is at 101.
+    if work_round_caller_only(p, 2) { return false; }
+    items[0].begin = 106; items[0].end = 106;
+    items[1].previous = 0;
+    if work_round_caller_only(p, 2) { return false; }
+    items[0].previous = 1; items[1].previous = 1;
+    items[0].begin = 2; items[1].begin = 2;
+    items[0].end = 9223372036854775807; items[1].end = 9223372036854775807;
+    return !work_round_caller_only(p, 2);
+}
+
+// Independent enumeration includes zero-length callbacks and ties.
+// The last timestamp forces exactly the requested elapsed interval.
+fn check_cost_boundary(): bool {
+    var lanes: WorkRoundLane[3] = default;
+    var p = &lanes[0];
+    for (var span: i64 = 0; span <= 13; ++span) {
+        for (var a: i64 = 0; a <= span; ++a) {
+            for (var b: i64 = 0; b <= span; ++b) {
+                for (var c: i64 = 0; c <= span; ++c) {
+                    var finish: i64 = 9223372036854775807;
+                    lanes[0].previous = finish - span - 1;
+                    lanes[1].previous = finish - span;
+                    lanes[2].previous = finish - span - 2;
+                    lanes[0].begin = finish - a; lanes[0].end = finish;
+                    lanes[1].begin = finish - b; lanes[1].end = finish;
+                    lanes[2].begin = finish - c; lanes[2].end = finish;
+                    var work = a + b + c;
+                    if work_round_caller_only(p, 3) != (span - work > work) { return false; }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+fn check_rounds(): bool {
+    if !cost_windows() || !check_cost_boundary() { return false; }
+    var pool: WorkPool = default;
+    if !work_pool_open_kernel(&pool, 3, round_counter) { return false; }
+    defer work_pool_close(&pool);
+    if pool.count != 3 || !pool.threaded { return false; }
+    var gate = work_signal_open();
+    if gate == null { return false; }
+    defer work_signal_close(gate);
+    work_signal_post(gate);
+    var state: RoundCheck = default;
+    var items: RoundItem[5];
+    var jobs: void*[5];
+    for (var i: usize = 0; i < countof(items); ++i) {
+        items[i] = { check: &state, ordinal: i };
+        jobs[i] = bits(void*, &items[i]);
+    }
+    if !work_pool_repeat(null, null, 0, 3, 2) || !work_pool_repeat(null, null, 4, 0, 3)
+        || work_pool_repeat(&pool, null, 2, 2, 1) { return false; }
+    state.gate = gate;
+    state.count = 1;
+    if !work_pool_admit(&pool, jobs[0]) { return false; }
+    var busy = work_pool_repeat(&pool, &jobs[0], 4, 3, 3);
+    if busy || pool.running != 1 || work_pool_receive(&pool, true) != jobs[0] || state.calls[0] != 1 { return false; }
+
+    // A late unavailable slot must prevent *all* barrier admissions.
+    pool.slots[2].busy = true;
+    var invalid = work_pool_repeat(&pool, &jobs[0], 4, 3, 3);
+    pool.slots[2].busy = false;
+    if invalid || pool.running != 0 || state.calls[0] != 1 { return false; }
+    for (var test_case: usize = 0; test_case < 11; ++test_case) {
+        var count: usize = test_case == 0 ? 4 : (test_case == 1 ? 2 : (test_case == 2 ? 5 : 3));
+        var extra: usize = test_case == 3 ? 0 : 3;
+        var rounds: usize = test_case == 5 ? 1 : (test_case >= 7 ? test_case - 5 : 127);
+        state = { gate: gate, count: count, ..default };
+        if test_case == 4 {
+            pool.observe = round_observe;
+            pool.observation = &state;
+        }
+        if !work_pool_repeat(&pool, &jobs[0], count, rounds, extra) || pool.running != 0 || state.early { return false; }
+        if test_case < 2 && pool.claim != null { return false; }
+        for (var i: usize = 0; i < countof(jobs); ++i) {
+            if state.calls[i] != (i < count ? rounds : 0) { return false; }
+        }
+        if test_case == 4 {
+            if state.entered != count * rounds || state.left != state.entered
+                || state.opened != rounds || state.closed != rounds { return false; }
+            pool.observe = null;
+            pool.observation = null;
+        }
+    }
+    return true;
+}

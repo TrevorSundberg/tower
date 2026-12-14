@@ -33,4 +33,7 @@ struct EntityStageNode {
 struct EntityStageLease {
     node: Entity*;
     components: usize;
+    // The worker can replace this index but only the coordinator can return
+    // its old slot to the store. Keep it live across failed prepare retries.
+    pooled_index: EntityComponent**;
 }

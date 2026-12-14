@@ -2,6 +2,10 @@ import library.testing;
 import .host.memory;
 import .library.entities;
 import .library.entity_types;
+import .library.entity_batch;
+import .library.entity_stage;
+import .library.work_budget;
+import .library.work_budget_types;
 
 extern fn puts(text: u8*): i32;
 extern fn tower_test_buffer_count(): usize;
@@ -9,6 +13,7 @@ extern fn strcmp(left: u8*, right: u8*): i32;
 
 var TestEntityByteLifecycle: usize = 1;
 var TestEntityCountLifecycle: usize = 2;
+var TestEntityBatchLifecycle: usize = 3;
 
 // Ordinary Tower dispatch for this test-owned store. The compiler's lifecycle
 // bridge is not linked here and no native callback wrapper is required.
@@ -16,7 +21,9 @@ export fn tower_entity_finalize(kind: usize, component: EntityComponent*, data: 
     assert(entity_component_data(component) == data, "Entity finalizer payload identity");
     assert(entity_component_from_data(data) == component, "Entity finalizer reverse identity");
     assert(entity_component_owner(component) is not null && entity_component_type(component) is not null, "Entity finalizer owner/type lifetime");
-    if kind == TestEntityByteLifecycle {
+    if kind == TestEntityBatchLifecycle {
+        ++*bits(usize*, entity_context(entity_component_owner(component)));
+    } else if kind == TestEntityByteLifecycle {
         assert(data[0] == 123, "Entity finalizer payload value");
     } else {
         assert(kind == TestEntityCountLifecycle, "Entity finalizer lifecycle identity");
@@ -37,8 +44,202 @@ fn entity_test_parent_name(child: Entity*): u8* {
     return entity_child_name(parent, entity_child_index(parent, child));
 }
 
+// The coordinator grows only the live descriptor and component-index
+// pools. Check both creation paths across a page boundary, then let an
+// ordinary create reuse a freed batch slot while the large tail is live.
+fn entity_dense_pages(store: EntityStore*, kinds: Entity**, budgeted: bool): void {
+    var types: Entity*[4] = {kinds[3], kinds[4], kinds[2], kinds[0]};
+    var rows: Entity*[640];
+    var batch: usize = 384;
+    assert(entity_create_batch_result(store, &types[0], countof(types), &rows[0], batch) == WorkBudgetError.None);
+    for (var i: usize = batch; i < countof(rows); ++i) {
+        rows[i] = entity_create(store);
+        assert(rows[i] != null);
+        for (var j: usize = 0; j < countof(types); ++j) {
+            assert(entity_component_add(rows[i], types[j]) != null);
+            assert((rows[i].components == &rows[i].inline_components[0]) == (j < countof(rows[i].inline_components)));
+        }
+    }
+    var first = entity_owned_page(bits(u8*, rows[0]));
+    assert(first != null && first.capacity <= EntityOwnedPageRows);
+    for (var i: usize = batch - 1; i < countof(rows); i += countof(rows) - batch) {
+        var item = rows[i];
+        var page = entity_owned_page(bits(u8*, item));
+        assert(page != null && page != first);
+        if budgeted {
+            assert(page.capacity == first.capacity && !item.pooled_components);
+        } else {
+            assert(item.pooled_components);
+            var indexes = entity_owned_page(bits(u8*, item.components));
+            assert(page.capacity > EntityOwnedPageRows && page.capacity <= first.capacity * 16);
+            assert(indexes != null && indexes.capacity > EntityOwnedPageRows
+                && indexes.capacity <= EntityOwnedPageRows * 16);
+        }
+    }
+    // Exercise the cap independently of the number of live entities.
+    // Large descriptors hit the byte limit and small slots hit the row limit.
+    if !budgeted {
+        var pool: EntityComponentPool = default;
+        var error = WorkBudgetError.None;
+        var limit = EntityOwnedPageRows * 64;
+        var descriptor = entity_owned_allocate_rows_result(Entity, &pool, null, 1, limit, &error);
+        assert(error == WorkBudgetError.None && descriptor != null);
+        var block = entity_owned_page(bits(u8*, descriptor));
+        assert(block != null && block.capacity == first.capacity * 16);
+        entity_owned_free(Entity, descriptor);
+        var small = entity_owned_allocate_rows_result(u8, &pool, null, 1, limit, &error);
+        assert(error == WorkBudgetError.None && small != null);
+        block = entity_owned_page(small);
+        assert(block != null && block.capacity == EntityOwnedPageRows * 16);
+        entity_owned_free(u8, small);
+    }
+    var address = rows[0];
+    var last = entity_component_get(rows[countof(rows) - 1], types[1]);
+    entity_release(address);
+    rows[0] = entity_create(store);
+    assert(rows[0] == address && entity_owned_page(bits(u8*, rows[0])) == first);
+    assert(entity_component_get(rows[countof(rows) - 1], types[1]) == last && last != null);
+    for (var i: usize = 0; i < countof(rows); ++i) { entity_release(rows[i]); }
+}
+
+// A repeated addition can move between the same two published signatures.
+// Insert in the middle of their sorted order while the owner order is reversed.
+fn entity_repeated_add(store: EntityStore*, low: Entity*, mid: Entity*, high: Entity*, count: usize): void {
+    var order: Entity*[2] = {high, low};
+    var rows: Entity*[17];
+    assert(count == 10 || count == 16 || count == countof(rows));
+    assert(entity_create_batch_result(store, &order[0], 2, &rows[0], count) == WorkBudgetError.None);
+    var from = rows[0].table;
+    var first = entity_component_add(rows[0], mid);
+    var to = rows[0].table;
+    assert(first != null && from != to && store.last_addition.source == from
+        && store.last_addition.destination == to && store.last_addition.column == 1);
+    var error: WorkBudgetError;
+    var view = entity_view_open(rows[0]);
+    assert(view != null && entity_component_add(rows[0], mid) == first);
+    assert(entity_component_add_result(rows[1], mid, &error) == null && error == WorkBudgetError.Busy);
+    entity_view_close(view);
+    var stage = entity_stage_open(rows[0]);
+    assert(entity_stage_lease(stage, rows[1]));
+    var local = entity_component_add(rows[1], mid);
+    assert(local != null && entity_component_add(rows[1], mid) == local
+        && entity_component_published(rows[1], mid) == null && to.length == 1 && to.pending == 0);
+    entity_stage_discard(stage);
+    assert(entity_component_get(rows[1], mid) == null && rows[1].table == from);
+    // Even a matching transition cannot bypass an existing reservation.
+    to.pending = ~convert(usize, 0);
+    assert(entity_component_add_result(rows[1], mid, &error) == null && error == WorkBudgetError.Invalid);
+    to.pending = 0;
+    assert(rows[1].component_count == 2 && rows[1].pending_table == null && to.length == 1);
+    for (var i: usize = 1; i < count; ++i) {
+        var owner = rows[i];
+        var a = entity_component_get(owner, low);
+        var b = entity_component_get(owner, high);
+        var c = entity_component_add(owner, mid);
+        assert(c != null && owner.table == to && owner.table_row == i && to.length == i + 1);
+        // Sixteen owners reach the upper limit on the fifth move.
+        // One more owner must keep ordinary growth until the ninth move.
+        if i == 4 {
+            assert(to.capacity == (count <= 16 && store.budget == null ? count : 8));
+        }
+        if i == 8 {
+            assert(to.capacity == (store.budget == null ? count : 16));
+        }
+        assert(entity_component_at(owner, 0) == b && entity_component_at(owner, 1) == a
+            && entity_component_at(owner, 2) == c && entity_component_get(owner, mid) == c);
+        assert(entity_component_get(owner, low) == a && entity_component_get(owner, high) == b
+            && entity_component_owner(a) == owner && entity_component_owner(b) == owner);
+    }
+    // The last move retired the source. Now retire a destination first.
+    assert(store.last_addition.destination == null);
+    assert(entity_component_remove(rows[0], mid) && entity_component_remove(rows[1], mid));
+    assert(entity_component_add(rows[1], mid) != null && store.last_addition.destination == to);
+    for (var i: usize = 1; i < count; ++i) { entity_release(rows[i]); }
+    assert(store.last_addition.destination == null && entity_component_get(rows[0], mid) == null);
+    assert(entity_component_add(rows[0], mid) != null);
+    entity_release(rows[0]);
+}
+
+// A failed batch must not expose a prefix or finalize uninitialized data.
+// Keep a real row alive to exercise index replacement, retry and hole reuse.
+fn entity_batch_rows(budgeted: bool): usize {
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, 4194304, 1));
+    var store: EntityStore* = null;
+    assert(entity_store_create_result(budgeted ? &budget : null, &store) == WorkBudgetError.None);
+    var finalized: usize = 0;
+    assert(entity_store_set_context(store, bits(void*, &finalized)));
+    var kinds: Entity*[5];
+    for (var i: usize = 0; i < countof(kinds); ++i) {
+        kinds[i] = entity_create(store);
+        if i == 0 { assert(entity_register_enabled(kinds[i], 16, 8, 0, 8)); }
+        else { assert(entity_register(kinds[i], 8, 8, i == 1 ? TestEntityBatchLifecycle : 0)); }
+    }
+    var order: Entity*[3] = {kinds[2], kinds[0], kinds[1]};
+    var rows: Entity*[69];
+    var first = store.next_id;
+    assert(entity_create_batch_result(store, &order[0], 3, null, 0) == WorkBudgetError.None);
+    assert(entity_create_batch_result(store, &order[0], 3, &order[1], 1) == WorkBudgetError.Invalid);
+    assert(entity_create_batch_result(store, &order[0], 3, &rows[0], 1) == WorkBudgetError.None);
+    var anchor = rows[0];
+    var original = entity_component_get(anchor, kinds[0]);
+    assert(original != null && entity_set_component_enabled(original, true));
+    rows[1] = anchor;
+    var view = entity_view_open(anchor);
+    assert(entity_create_batch_result(store, &order[0], 3, &rows[1], 1) == WorkBudgetError.Busy);
+    entity_view_close(view);
+    order[2] = kinds[0];
+    assert(entity_create_batch_result(store, &order[0], 3, &rows[1], 1) == WorkBudgetError.Invalid);
+    order[2] = kinds[1];
+
+    var live = budget.live;
+    var charge = budget.used_bytes;
+    var instances = kinds[0].layout.instances;
+    var table = anchor.table;
+    table.pending = ~convert(usize, 0) - 2;
+    assert(entity_create_batch_result(store, &kinds[0], 3, &rows[1], 68) == WorkBudgetError.Invalid);
+    table.pending = 0;
+    assert(finalized == 0 && budget.live == live && budget.used_bytes == charge);
+    assert(rows[1] == anchor && store.next_id == first + 1 && store.component_count == 3);
+    assert(anchor.table == table && table.length == 1 && kinds[0].layout.instances == instances);
+    assert(entity_component_get(anchor, kinds[0]) == original && kinds[0].references == 2);
+    assert(entity_create_batch_result(store, &kinds[0], 3, &rows[1], 68) == WorkBudgetError.None);
+    assert(entity_query_enabled_count(kinds[0]) == 1 && entity_query_at(kinds[0], 0) == original);
+    view = entity_view_open(anchor);
+    var query = entity_view_tables(view, &order[0], 3);
+    assert(query != null && query.length == countof(rows) && query.count == 1);
+    for (var i: usize = 0; i < countof(rows); ++i) {
+        assert(rows[i].id == first + i && rows[i].table == table && rows[i].table_row == i);
+        for (var j: usize = 0; j < countof(order); ++j) {
+            var component = entity_table_query_component(query, i, j);
+            assert(component == entity_query_at(order[j], i) && entity_component_details(component).owner == rows[i]);
+            assert(entity_component_details(component).type == order[j] && entity_component_details(component).type_index == i);
+        }
+    }
+    entity_view_close(view);
+    entity_release(rows[1]);
+    assert(entity_create_batch_result(store, &order[0], 3, &rows[1], 1) == WorkBudgetError.None);
+    assert(entity_component_get(anchor, kinds[0]) == original);
+    var stage = entity_stage_open(anchor);
+    assert(entity_stage_lease(stage, rows[1]));
+    assert(entity_component_add(rows[1], kinds[3]) != null && entity_component_add(rows[1], kinds[4]) != null);
+    assert(entity_stage_publish(stage) && rows[1].table.arity == 5);
+    for (var i: usize = 0; i < countof(rows); ++i) { entity_release(rows[i]); }
+    assert(finalized == 70 && entity_query_enabled_count(kinds[0]) == 0);
+    entity_repeated_add(store, kinds[2], kinds[3], kinds[4], 10);
+    entity_repeated_add(store, kinds[2], kinds[3], kinds[4], 16);
+    entity_repeated_add(store, kinds[2], kinds[3], kinds[4], 17);
+    entity_dense_pages(store, &kinds[0], budgeted);
+    for (var i: usize = 0; i < countof(kinds); ++i) { entity_release(kinds[i]); }
+    assert(entity_store_dispose(store) && work_budget_dispose(&budget));
+    return finalized;
+}
+
 fn entity_store_native_checks(): void {
     var initial = tower_test_buffer_count();
+    entity_batch_rows(false);
+    entity_batch_rows(true);
+    assert(tower_test_buffer_count() == initial, "Batch retry and teardown release every allocation");
     var store = entity_store_create();
     assert(store is not null, "Entity store create");
     var baseline = tower_test_buffer_count();

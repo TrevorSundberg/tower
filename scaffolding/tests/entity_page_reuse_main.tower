@@ -2,6 +2,7 @@ import tower;
 import entity_page_reuse_test;
 
 export fn main(argc: i32, argv: u8**): i32 {
+    reuse_recent_component();
     reuse_descriptor_growth();
     reuse_raw_trial();
     reuse_index_trial();

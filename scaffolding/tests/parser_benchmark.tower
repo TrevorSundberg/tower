@@ -103,16 +103,16 @@ fn benchmark_retention(world: void*, session: SyntaxSession*, result: BenchmarkR
                 var node = table.rows[row];
                 for(var index: usize = 0; index < node.component_count; index++) {
                     var component = node.components[index];
-                    var type = component.type;
-                    benchmark_check(component.owner == node && type.store == store, "Component owner/world mismatch");
+                    var type = entity_component_details(component).type;
+                    benchmark_check(entity_component_details(component).owner == node && type.store == store, "Component owner/world mismatch");
                     components++;
                     result.live_bytes += type.layout.data_size;
-                    var page = component.page;
+                    var page = entity_component_details(component).page;
                     if page == null {
                         var alignment = type.layout.data_alignment;
                         if alignment < sizeof(EntityComponent*) { alignment = sizeof(EntityComponent*); }
                         result.individual++;
-                        result.individual_bytes += sizeof(EntityComponent) + type.layout.data_size
+                        result.individual_bytes += sizeof(EntityComponentAllocation) + type.layout.data_size
                             + sizeof(EntityComponent*) + alignment - 1;
                         continue;
                     }
@@ -137,7 +137,7 @@ fn benchmark_retention(world: void*, session: SyntaxSession*, result: BenchmarkR
         if alignment < pointer_bytes { alignment = pointer_bytes; }
         var mask = alignment - 1;
         var stride = (entry.type.layout.data_size + pointer_bytes + mask) & ~mask;
-        var slot = stride + sizeof(EntityComponent);
+        var slot = stride + sizeof(EntityDetails);
         var capacity = BenchmarkPageBytes / slot;
         if capacity > BenchmarkPageRows { capacity = BenchmarkPageRows; }
         benchmark_check(capacity >= 2 && page.capacity == capacity && page.stride == stride

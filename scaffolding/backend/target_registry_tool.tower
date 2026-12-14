@@ -19,12 +19,15 @@ fn llvm_registry_read(directory: u8*, name: u8*, out: ByteBuffer*): bool {
 // output is opened; write/close failures propagate through the normal CLI status.
 fn llvm_registry_command(directory: u8*, output: u8*): bool {
     var targets: ByteBuffer = default; var printers: ByteBuffer = default;
+    var parsers: ByteBuffer = default;
+    defer bytes_dispose(&parsers);
     var disassemblers: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&targets); defer bytes_dispose(&printers);
     defer bytes_dispose(&disassemblers); defer bytes_dispose(&source);
     return llvm_registry_read(directory, "Targets.def", &targets)
         && llvm_registry_read(directory, "AsmPrinters.def", &printers)
         && llvm_registry_read(directory, "Disassemblers.def", &disassemblers)
-        && llvm_registry_source(&targets, &printers, &disassemblers, &source)
+        && llvm_registry_read(directory, "AsmParsers.def", &parsers)
+        && llvm_registry_source(&targets, &printers, &disassemblers, llvm_registry_has_x86_parser(&parsers), &source)
         && driver_write_file(output, source.data, source.length);
 }

@@ -15,7 +15,7 @@ export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, d
         return;
     }
     if lifecycle == StageHoldLifecycle {
-        var state = bits(StageHoldState*, entity_context(component.owner));
+        var state = bits(StageHoldState*, entity_context(entity_component_details(component).owner));
         var payload = bits(StageHoldPayload*, data);
         if payload.target != null { entity_release(payload.target); }
         if payload.alias != null { entity_release(payload.alias); }
@@ -23,9 +23,9 @@ export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, d
         state.finalized++;
         return;
     }
-    var state = bits(StageResultState*, entity_context(component.owner));
+    var state = bits(StageResultState*, entity_context(entity_component_details(component).owner));
     assert(lifecycle == StageResultLifecycle && state != null);
-    if component.owner.stage == null {
+    if entity_component_details(component).owner.stage == null {
         var error = WorkBudgetError.None;
         assert(entity_view_open_result(state.anchor, &error) == null
             && error == WorkBudgetError.Busy);
@@ -51,7 +51,7 @@ fn stage_result_borrow(stage: EntityStage*, type: Entity*, target: Entity*, alia
     var owner = entity_stage_create(stage, stage.anchor);
     var component = entity_component_add(owner, type);
     assert(owner != null && component != null);
-    var payload = bits(StageHoldPayload*, component.data);
+    var payload = bits(StageHoldPayload*, entity_component_data(component));
     *payload = default;
     var references: Entity*[2];
     references[0] = target; references[1] = alias;
@@ -108,7 +108,7 @@ fn stage_result_holds(): void {
     first = stage_result_borrow(stage, type, target, target);
     var owner = entity_stage_create(stage, root);
     var component = entity_component_add(owner, type);
-    repeated = bits(StageHoldPayload*, component.data);
+    repeated = bits(StageHoldPayload*, entity_component_data(component));
     *repeated = default;
     assert(entity_stage_references_cancellable_result(stage, stage.references.data, stage.references.length,
         stage_result_cancel, bits(void*, repeated)) == WorkBudgetError.None);
@@ -127,7 +127,7 @@ fn stage_result_holds(): void {
     stage = entity_stage_open(root);
     owner = entity_stage_create(stage, root);
     component = entity_component_add(owner, type);
-    repeated = bits(StageHoldPayload*, component.data);
+    repeated = bits(StageHoldPayload*, entity_component_data(component));
     *repeated = default;
     assert(entity_stage_references(stage, &target, 1));
     repeated.target = target;
@@ -277,7 +277,7 @@ fn stage_result_publication(): void {
     assert(entity_view_open_result(child, &other_error) == null && other_error == WorkBudgetError.Invalid);
     var component = entity_component_add(child, type);
     assert(component != null);
-    var payload = bits(StageResultPayload*, component.data);
+    var payload = bits(StageResultPayload*, entity_component_data(component));
     *payload = default;
     payload.value = 3456;
     assert(entity_stage_references(stage, &target, 1));

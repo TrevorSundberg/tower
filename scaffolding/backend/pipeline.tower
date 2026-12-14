@@ -13,7 +13,18 @@ import exact_products;
 import bounded_float;
 import exact_float_width;
 import vector_width;
+import integer_slices;
+import signed_saturation;
+import sign_projection;
+import packed_loop_version;
 import successful_call;
+import forwarding_entry;
+import common_arguments;
+import lane_tests;
+import midpoint_division;
+import paired_clamp;
+import loaded_choice;
+import indirect_reads;
 import observation_types;
 
 // Pass-by-pass verification is a debugging policy. Production still verifies
@@ -101,7 +112,44 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             && fold_exact_float_width(b.context, b.module) {
             error = LLVMRunPasses(b.module, "function(early-cse,instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
         }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && b.float_lowering == FloatLowering.Native
+            && expose_float_choices(b.context, b.module) {
+            error = LLVMRunPasses(b.module, "function(simplifycfg,slp-vectorizer)", b.machine, options);
+        }
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary { preserve_clamp_selects(b.context, b.module); }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary {
+            var saturated = fold_signed_saturating_adds(b.context, b.module);
+            var sliced = fold_integer_slices(b.context, b.module);
+            var signs = fold_sign_projections(b.module);
+            var loaded = fold_loaded_choices(b.context, b.module);
+            if saturated || sliced || signs || loaded {
+                error = LLVMRunPasses(b.module, "function(dce)", b.machine, options);
+            }
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && b.float_lowering == FloatLowering.Native {
+            simplify_x64_float_vectors(b.context, b.module);
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary {
+            var lanes = fold_lane_tests(b.context,b.module);
+            var midpoints = fold_midpoint_divisions(b.context,b.module);
+            var clamps = fold_paired_clamps(b.context,b.module);
+            if lanes || midpoints || clamps {
+                error = LLVMRunPasses(b.module, "function(early-cse,simplifycfg,dce)", b.machine, options);
+            }
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && !version_packed_integer_loops(b.module,b.machine) {
+            LLVMDisposePassBuilderOptions(options);
+            backend_fail(b,"Packed integer loop vectorization failed");
+            return false;
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary {
+            schedule_indirect_reads(b.context, b.module);
+            align_short_circuit_loops(b.context, b.module);
+            split_forwarding_entries(b.context, b.module);
+            if share_common_arguments(b.context,b.module) {
+                error = LLVMRunPasses(b.module, "cgscc(inline),function(sroa,instcombine<no-verify-fixpoint>,simplifycfg),ipsccp<no-func-spec>,deadargelim,globaldce", b.machine, options);
+            }
+        }
         LLVMDisposePassBuilderOptions(options);
         failed = error != null;
         if failed {

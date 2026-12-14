@@ -16,7 +16,7 @@ struct ChurnRow { owner: Entity*; original: EntityComponent*; id: usize; survivo
 struct ChurnState { finalized: usize; }
 fn churn_check(ok: bool): void { if !ok { trap("Stable page churn reference mismatch", 0); } }
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
-    var state = bits(ChurnState*, entity_context(component.owner));
+    var state = bits(ChurnState*, entity_context(entity_component_details(component).owner));
     var value = bits(ChurnValue*, data);
     churn_check(lifecycle == ChurnLifecycle && state != null && value.target != null
         && value.check == value.value + convert(u64, value.index));
@@ -30,9 +30,9 @@ fn churn_time(): i64 {
 }
 fn churn_add(owner: Entity*, kind: Entity*, target: Entity*, index: usize): EntityComponent* {
     var component = entity_component_add(owner, kind);
-    churn_check(component != null && component.page != null);
+    churn_check(component != null && entity_component_details(component).page != null);
     var value = convert(u64, index) * 17 + 3;
-    *bits(ChurnValue*, component.data) = init(ChurnValue) {
+    *bits(ChurnValue*, entity_component_data(component)) = init(ChurnValue) {
         target: target, index: index, value: value, check: value + convert(u64, index)};
     entity_retain(target);
     return component;
@@ -59,11 +59,11 @@ fn churn_case(count: usize): void {
         var owner = entity_create(store);
         churn_check(owner != null);
         var component = churn_add(owner, kind, target, i);
-        var survivor = page_count == 0 || pages[page_count - 1] != component.page;
+        var survivor = page_count == 0 || pages[page_count - 1] != entity_component_details(component).page;
         rows[i] = init(ChurnRow) {owner: owner, original: component, id: owner.id, survivor: survivor};
         if survivor {
-            pages[page_count++] = component.page;
-            page_bytes += compiler_buffer_allocation_size(component.page.allocation.capacity);
+            pages[page_count++] = entity_component_details(component).page;
+            page_bytes += compiler_buffer_allocation_size(entity_component_details(component).page.allocation.capacity);
         }
     }
     churn_check(budget.used_bytes == store_bytes + page_bytes && target.references == count + 1);
@@ -87,7 +87,7 @@ fn churn_case(count: usize): void {
             var component = entity_component_get(row.owner, kind);
             if row.survivor { churn_check(component == row.original); }
             else { churn_check(component == null); component = churn_add(row.owner, kind, target, i); }
-            var value = bits(ChurnValue*, component.data);
+            var value = bits(ChurnValue*, entity_component_data(component));
             churn_check(row.owner.id == row.id && row.owner.references == 1
                 && value.index == i && value.value == convert(u64, i) * 17 + 3);
         }

@@ -1,0 +1,85 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.forwarding_entry;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(message: u8*): i32;
+
+enum ForwardCase: u32 { Shared, Direct, Small, Store, Changed, Indirect, Adjusted, Reused, Attributed, ExtraPredecessor }
+
+fn check_forwarding(context: void*, triple: u8*, scenario: ForwardCase, enabled: bool): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir,"declare i64 @other(ptr, i64)\ndefine i64 @route(ptr %p, i64 %n) ")
+        || (scenario == ForwardCase.Attributed && !backend_text(&ir,"noinline "))
+        || !backend_text(&ir,"{\nentry:\n")
+        || (scenario == ForwardCase.Store && !backend_text(&ir,"store i64 %n, ptr %p\n"))
+        || !backend_text(&ir,"%cmp = icmp ult i64 %n, 8\n")
+        || !backend_text(&ir,scenario == ForwardCase.Direct ? "br i1 %cmp, label %work, label %fast\n" : "br i1 %cmp, label %fast, label %work\n")
+        || !backend_text(&ir,"fast:\n%out = tail call i64 ")
+        || !backend_text(&ir,scenario == ForwardCase.Indirect ? "%p" : "@other")
+        || !backend_text(&ir,scenario == ForwardCase.Changed ? "(ptr %p, i64 9)\n" : "(ptr %p, i64 %n)\n") { return false; }
+    if scenario == ForwardCase.Direct {
+        if !backend_text(&ir,"ret i64 %out\n") { return false; }
+    } else {
+        if (scenario == ForwardCase.Adjusted && !backend_text(&ir,"%extra = add i64 %out, 2\n"))
+            || !backend_text(&ir,"br label %exit\nexit:\n%result = phi i64 [ %n, %last ], [ ")
+            || !backend_text(&ir,scenario == ForwardCase.Adjusted ? "%extra" : "%out")
+            || !backend_text(&ir,", %fast ]\nret i64 %result\n") { return false; }
+    }
+    if !backend_text(&ir,"work:\n%take = icmp eq i64 %n, 42\n")
+        || !backend_text(&ir,scenario == ForwardCase.ExtraPredecessor ? "br i1 %take, label %fast, label %b0\n" : "br label %b0\n") { return false; }
+    var length: u64 = scenario == ForwardCase.Small ? 2 : 12;
+    for (var i: u64 = 0; i < length; ++i) {
+        if !backend_text(&ir,"b") || !backend_decimal(&ir,i) || !backend_text(&ir,":\n")
+            || !backend_text(&ir,scenario == ForwardCase.Reused ? "br i1 %cmp, label %last, label %b" : "br i1 %take, label %last, label %b")
+            || !backend_decimal(&ir,i+1) || !backend_text(&ir,"\n") { return false; }
+    }
+    if !backend_text(&ir,"b") || !backend_decimal(&ir,length) || !backend_text(&ir,":\nbr label %last\nlast:\n")
+        || !backend_text(&ir,scenario == ForwardCase.Direct ? "ret i64 %n\n}\n" : "br label %exit\n}\n") { return false; }
+
+    var module: void* = null;
+    var error: u8* = null;
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"forwarding");
+    if LLVMParseIRInContext(context,input,&module,&error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    LLVMSetTarget(module,triple);
+    if LLVMVerifyModule(module,2,&error) != 0 { puts(error); LLVMDisposeMessage(error); return false; }
+    LLVMDisposeMessage(error);
+    if split_forwarding_entries(context,module) != enabled || split_forwarding_entries(context,module) {
+        puts("unexpected forwarding entry decision"); return false;
+    }
+    if LLVMVerifyModule(module,2,&error) != 0 { puts(error); LLVMDisposeMessage(error); return false; }
+    LLVMDisposeMessage(error);
+    var printed = LLVMPrintModuleToString(module);
+    defer LLVMDisposeMessage(printed);
+    if !enabled { return !backend_contains(printed,"@tower.forward.body"); }
+    var route = LLVMGetNamedFunction(module,"route");
+    return LLVMCountBasicBlocks(route) == 3 && backend_contains(printed,"tail call i64 @other(ptr %p, i64 %n)")
+        && backend_contains(printed,"ret i64 %out") && backend_contains(printed,"tail call i64 @tower.forward.body(ptr %p, i64 %n)")
+        && backend_contains(printed,"define internal i64 @tower.forward.body(");
+}
+
+fn backend_forwarding_entry_tests(): bool {
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var win = "x86_64-pc-windows-msvc";
+    return check_forwarding(context,win,ForwardCase.Shared,true)
+        && check_forwarding(context,win,ForwardCase.Direct,true)
+        && check_forwarding(context,win,ForwardCase.Small,false)
+        && check_forwarding(context,win,ForwardCase.Store,false)
+        && check_forwarding(context,win,ForwardCase.Changed,false)
+        && check_forwarding(context,win,ForwardCase.Indirect,false)
+        && check_forwarding(context,win,ForwardCase.Adjusted,false)
+        && check_forwarding(context,win,ForwardCase.Reused,false)
+        && check_forwarding(context,win,ForwardCase.Attributed,false)
+        && check_forwarding(context,win,ForwardCase.ExtraPredecessor,false)
+        && check_forwarding(context,"aarch64-pc-windows-msvc",ForwardCase.Shared,false)
+        && check_forwarding(context,"x86_64-unknown-linux-gnu",ForwardCase.Shared,false);
+}

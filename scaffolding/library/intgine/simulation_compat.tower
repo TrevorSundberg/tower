@@ -308,7 +308,7 @@ fn intgine_remove_row(node: Entity*, kind: Entity*, layout: prefabs.PrefabRowLay
     var cell = entity_component_get(node, kind);
     if cell == null { return true; }
     if layout.lifecycle != null {
-        layout.lifecycle(bits(void*, cell.data), layout.context, IntgineComponentOperation.Destroy);
+        layout.lifecycle(bits(void*, entity_component_data(cell)), layout.context, IntgineComponentOperation.Destroy);
     }
     return entity_component_remove_result(node, kind) == WorkBudgetError.None;
 }

@@ -1,0 +1,52 @@
+import tower;
+import .backend.atomic_words;
+import .backend.bindings;
+import .backend.context;
+import .backend.pipeline;
+import .backend.target;
+import .backend.text;
+
+fn check_word_body(b: Backend*, name: u8*, op: AtomicWord, x86: bool): bool {
+    if atomic_word_operation(name) != op { return false; }
+    var args: void*[3] = { b.pointer_type, b.i32, b.i32 };
+    var count = atomic_word_arity(op);
+    var result = op == AtomicWord.Store || op == AtomicWord.Relax ? LLVMVoidTypeInContext(b.context) : b.i32;
+    var f = LLVMAddFunction(b.module, name, LLVMFunctionType(result, &args[0], count, 0));
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, f, "entry"));
+    atomic_word_body(b, f, op, x86);
+    return true;
+}
+
+fn check_word_target(triple: u8*, x86: bool): bool {
+    var b = backend_open(triple);
+    if b == null { return false; }
+    defer backend_close(b);
+    if b.error.length != 0
+        || !check_word_body(b, "tower_atomic_load_acquire_u32", AtomicWord.Load, x86)
+        || !check_word_body(b, "tower_atomic_store_release_u32", AtomicWord.Store, x86)
+        || !check_word_body(b, "tower_atomic_fetch_add_acq_rel_u32", AtomicWord.Add, x86)
+        || !check_word_body(b, "tower_atomic_fetch_or_acq_rel_u32", AtomicWord.Or, x86)
+        || !check_word_body(b, "tower_atomic_exchange_acq_rel_u32", AtomicWord.Exchange, x86)
+        || !check_word_body(b, "tower_atomic_compare_exchange_acq_rel_u32", AtomicWord.CompareExchange, x86)
+        || !check_word_body(b, "tower_atomic_relax", AtomicWord.Relax, x86)
+        || !backend_verify(b) { return false; }
+    var ir = LLVMPrintModuleToString(b.module);
+    defer LLVMDisposeMessage(ir);
+    return backend_contains(ir, "load atomic i32, ptr %0 acquire, align 4")
+        && backend_contains(ir, "store atomic i32 %1, ptr %0 release, align 4")
+        && backend_contains(ir, "atomicrmw add ptr %0, i32 %1 acq_rel, align 4")
+        && backend_contains(ir, "atomicrmw or ptr %0, i32 %1 acq_rel, align 4")
+        && backend_contains(ir, "atomicrmw xchg ptr %0, i32 %1 acq_rel, align 4")
+        && backend_contains(ir, "cmpxchg ptr %0, i32 %1, i32 %2 acq_rel acquire, align 4")
+        && backend_contains(ir, "extractvalue { i32, i1 }")
+        && backend_contains(ir, x86 ? "call void @llvm.x86.sse2.pause()" : "call void @llvm.aarch64.hint(i32 1)")
+        && backend_emit(b) && backend_size(b) != 0;
+}
+
+fn backend_atomic_word_tests(): bool {
+    return atomic_word_operation("tower_atomic_load_acquire_u64") == AtomicWord.None
+        && atomic_word_operation("tower_atomic_compare_exchange_acq_rel_u64") == AtomicWord.None
+        && atomic_word_operation("tower_atomic_relaxed") == AtomicWord.None
+        && check_word_target("x86_64-pc-windows-msvc", true)
+        && check_word_target("aarch64-pc-windows-msvc", false);
+}

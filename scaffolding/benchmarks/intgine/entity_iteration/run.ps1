@@ -23,22 +23,19 @@ function Invoke-Checked([string]$Program, [string[]]$Arguments) {
 
 Push-Location $root
 try {
-    $out = (Invoke-Checked wsl.exe @('wslpath', '-a', $run.Replace('\', '/'))).Trim()
-    $common = @('--jobs', '4', '--target', $target, '--cc', 'clang-19',
-        '--bedrock', 'scaffolding/bedrock.tower', '--foundation', 'scaffolding/foundation.tower')
-    Invoke-Checked wsl.exe (@('--', 'bootstrap/linux-x64/towerc', $source,
-        '--emit', 'object', '--raw-ir', "$out/tower.raw.ll", '--optimized-ir', "$out/tower.opt.ll",
-        '-o', "$out/tower.obj") + $common)
-    Invoke-Checked "$Llvm/clang.exe" @("--target=$target", '-Xclang', '-triple', '-Xclang',
-        $target, '-O2', '-c', 'bootstrap/linux-x64/share/tower/runtime-windows-x64.ll',
-        '-o', "$run/runtime.obj")
-    Invoke-Checked "$Llvm/lld-link.exe" @('/machine:x64', '/subsystem:console',
-        '/entry:mainCRTStartup', '/nodefaultlib', '/export:work_windows_entry', "/out:$run/tower.exe",
-        "$run/tower.obj", "$run/runtime.obj", "$Sdk/um/x64/kernel32.lib", "$Sdk/ucrt/x64/ucrt.lib")
+    $out = (Invoke-Checked wsl.exe @('--exec', 'wslpath', '-a', $run.Replace('\', '/'))).Trim()
+    $kit = (Invoke-Checked wsl.exe @('--exec', 'wslpath', '-a', $Sdk.Replace('\', '/'))).Trim()
+    $common = @('--exec', 'bootstrap/linux-x64/towerc', $source, '--jobs', '4', '--target', $target,
+        '--cc', 'clang-19', '--bedrock', 'scaffolding/bedrock.tower', '--foundation', 'scaffolding/foundation.tower')
+    Invoke-Checked wsl.exe ($common + @('--emit', 'exe', '--raw-ir', "$out/tower.raw.ll",
+        '--optimized-ir', "$out/tower.opt.ll", '-o', "$out/tower.exe",
+        '--link', "$kit/um/x64/kernel32.Lib", '--link', "$kit/ucrt/x64/ucrt.lib",
+        '--link', "$kit/um/x64/synchronization.lib"))
+    Invoke-Checked wsl.exe ($common + @('--emit', 'object', '-o', "$out/tower.obj"))
     Invoke-Checked "$Llvm/llvm-objdump.exe" @('-d', "$run/tower.obj") | Set-Content "$run/tower.x64.asm"
-    Invoke-Checked git.exe @('rev-parse', 'HEAD') | Set-Content "$run/revision.txt"
-    Invoke-Checked wsl.exe @('--', 'bootstrap/linux-x64/towerc', '--version') | Set-Content "$run/tower-version.txt"
-    Invoke-Checked "$Llvm/clang.exe" @('--version') | Set-Content "$run/clang-version.txt"
+    Invoke-Checked wsl.exe @('--exec', 'git', 'rev-parse', 'HEAD') | Set-Content "$run/revision.txt"
+    Invoke-Checked wsl.exe @('--exec', 'bootstrap/linux-x64/towerc', '--version') | Set-Content "$run/tower-version.txt"
+    Invoke-Checked wsl.exe @('--exec', 'clang-19', '--version') | Set-Content "$run/clang-version.txt"
 } finally {
     Pop-Location
 }
@@ -90,7 +87,9 @@ for ($case = 0; $case -lt $sizes.Count; $case++) {
     }
     "$($sizes[$case]) $($checksums[$case])"
 }
-Get-FileHash "$run/tower.exe", "$run/tower.obj", "$run/runtime.obj", "$run/tower.raw.ll",
+Get-FileHash "$run/tower.exe", "$run/tower.obj", "$run/tower.raw.ll",
+    "$root/bootstrap/linux-x64/share/tower/runtime-windows-x64.ll", "$Sdk/um/x64/kernel32.Lib",
+    "$Sdk/ucrt/x64/ucrt.lib", "$Sdk/um/x64/synchronization.lib",
     "$run/tower.opt.ll", "$run/tower.x64.asm", "$project/Packages/packages-lock.json" |
     Select-Object Hash, Path | ConvertTo-Json | Set-Content "$run/hashes.json"
 "Paired ECS acceptance passed. Artifacts: $run"

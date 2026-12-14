@@ -1,0 +1,94 @@
+import tower;
+
+extern fn LLVMCreateBuilderInContext(c: void*): void*;
+extern fn LLVMDisposeBuilder(b: void*): void;
+extern fn LLVMInt8TypeInContext(c: void*): void*;
+extern fn LLVMInt32TypeInContext(c: void*): void*;
+extern fn LLVMStructTypeInContext(c: void*, members: void**, count: u32, packed: i32): void*;
+extern fn LLVMFunctionType(ret: void*, args: void**, n: u32, va: i32): void*;
+extern fn LLVMAddFunction(m: void*, name: u8*, ty: void*): void*;
+extern fn LLVMAddGlobal(m: void*, ty: void*, name: u8*): void*;
+extern fn LLVMSetLinkage(value: void*, linkage: u32): void;
+extern fn LLVMSetInitializer(value: void*, initializer: void*): void;
+extern fn LLVMSetAlignment(value: void*, align: u32): void;
+extern fn LLVMSetOrdering(inst: void*, ordering: u32): void;
+extern fn LLVMAppendBasicBlockInContext(c: void*, f: void*, name: u8*): void*;
+extern fn LLVMPositionBuilderAtEnd(b: void*, block: void*): void;
+extern fn LLVMConstInt(ty: void*, x: u64, extend: i32): void*;
+extern fn LLVMGetInlineAsm(ty: void*, asm_text: u8*, len: usize, constraints: u8*, length: usize, effects: i32, align_stack: i32, dialect: u32, throws: i32): void*;
+extern fn LLVMBuildCall2(b: void*, ty: void*, f: void*, args: void**, n: u32, name: u8*): void*;
+extern fn LLVMBuildExtractValue(b: void*, value: void*, i: u32, name: u8*): void*;
+extern fn LLVMBuildICmp(b: void*, p: u32, a: void*, v: void*, name: u8*): void*;
+extern fn LLVMBuildCondBr(b: void*, pred: void*, yes: void*, no: void*): void*;
+extern fn LLVMBuildAnd(b: void*, a: void*, d: void*, name: u8*): void*;
+extern fn LLVMBuildLoad2(b: void*, ty: void*, ptr: void*, name: u8*): void*;
+extern fn LLVMBuildStore(b: void*, value: void*, ptr: void*): void*;
+extern fn LLVMBuildZExt(b: void*, value: void*, ty: void*, name: u8*): void*;
+extern fn LLVMBuildRet(b: void*, value: void*): void*;
+extern fn strlen(s: u8*): usize;
+
+fn read_cpuid(b: void*, sig: void*, instruction: void*, word: void*, leaf: u32, index: u32): void* {
+    var args: void*[2] = {LLVMConstInt(word,leaf,0), LLVMConstInt(word,0,0)};
+    var registers = LLVMBuildCall2(b,sig,instruction,&args[0],2,"");
+    return LLVMBuildExtractValue(b,registers,index,"");
+}
+
+fn emit_x86_avx2_query(c: void*, m: void*): void* {
+    var byte = LLVMInt8TypeInContext(c);
+    var word = LLVMInt32TypeInContext(c);
+    var cache = LLVMAddGlobal(m,byte,"cached_avx2");
+    LLVMSetLinkage(cache,9); // private
+    LLVMSetInitializer(cache,LLVMConstInt(byte,0,0));
+    LLVMSetAlignment(cache,1);
+    var f = LLVMAddFunction(m,"tower_runtime_has_avx2",LLVMFunctionType(word,null,0,0));
+    LLVMSetLinkage(f,8);
+    var entry = LLVMAppendBasicBlockInContext(c,f,"entry");
+    var cached = LLVMAppendBasicBlockInContext(c,f,"cached");
+    var leaves = LLVMAppendBasicBlockInContext(c,f,"leaves");
+    var features = LLVMAppendBasicBlockInContext(c,f,"features");
+    var state = LLVMAppendBasicBlockInContext(c,f,"state");
+    var extended = LLVMAppendBasicBlockInContext(c,f,"extended");
+    var yes = LLVMAppendBasicBlockInContext(c,f,"available");
+    var no = LLVMAppendBasicBlockInContext(c,f,"unavailable");
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    LLVMPositionBuilderAtEnd(b,entry);
+    var prior = LLVMBuildLoad2(b,byte,cache,"");
+    LLVMSetOrdering(prior,2); // monotonic, simultaneous initial queries publish the same value
+    LLVMSetAlignment(prior,1);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,33,prior,LLVMConstInt(byte,0,0),""),cached,leaves);
+    LLVMPositionBuilderAtEnd(b,cached);
+    LLVMBuildRet(b,LLVMBuildZExt(b,LLVMBuildICmp(b,32,prior,LLVMConstInt(byte,2,0),""),word,""));
+    LLVMPositionBuilderAtEnd(b,leaves);
+    var regs: void*[4] = {word,word,word,word};
+    var tuple = LLVMStructTypeInContext(c,&regs[0],4,0);
+    var sig = LLVMFunctionType(tuple,&regs[0],2,0);
+    var operands = "={ax},={bx},={cx},={dx},{ax},{cx}";
+    var cpuid = LLVMGetInlineAsm(sig,"cpuid",5,operands,strlen(operands),1,0,0,0);
+    var max_leaf = read_cpuid(b,sig,cpuid,word,0,0);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,35,max_leaf,LLVMConstInt(word,7,0),""),features,no);
+    LLVMPositionBuilderAtEnd(b,features);
+    var ecx = read_cpuid(b,sig,cpuid,word,1,2);
+    var needed = LLVMConstInt(word,0x1c000000,0); // XSAVE, OSXSAVE and AVX
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,32,LLVMBuildAnd(b,ecx,needed,""),needed,""),state,no);
+    LLVMPositionBuilderAtEnd(b,state);
+    var xcr_sig = LLVMFunctionType(word,&word,1,0);
+    var xcr_constraints = "={ax},{cx},~{dx}";
+    var xgetbv = LLVMGetInlineAsm(xcr_sig,"xgetbv",6,xcr_constraints,strlen(xcr_constraints),1,0,0,0);
+    var zero = LLVMConstInt(word,0,0);
+    var xcr = LLVMBuildCall2(b,xcr_sig,xgetbv,&zero,1,"");
+    var xmm_ymm = LLVMConstInt(word,6,0);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,32,LLVMBuildAnd(b,xcr,xmm_ymm,""),xmm_ymm,""),extended,no);
+    LLVMPositionBuilderAtEnd(b,extended);
+    var ebx = read_cpuid(b,sig,cpuid,word,7,1);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,33,LLVMBuildAnd(b,ebx,LLVMConstInt(word,32,0),""),zero,""),yes,no);
+    LLVMPositionBuilderAtEnd(b,yes);
+    var remember = LLVMBuildStore(b,LLVMConstInt(byte,2,0),cache);
+    LLVMSetOrdering(remember,2); LLVMSetAlignment(remember,1);
+    LLVMBuildRet(b,LLVMConstInt(word,1,0));
+    LLVMPositionBuilderAtEnd(b,no);
+    remember = LLVMBuildStore(b,LLVMConstInt(byte,1,0),cache);
+    LLVMSetOrdering(remember,2); LLVMSetAlignment(remember,1);
+    LLVMBuildRet(b,zero);
+    return f;
+}

@@ -180,7 +180,50 @@ fn dispatch_named(): void {
         "Caller-only dispatch executes both named-pool jobs exactly once");
 }
 
+// Drive both sides of the start handoff deterministically using the
+// real signals. The busy worker has acquired its start but is paused
+// before completion. No other thread races this fixture.
+fn dispatch_unused_starts(): void {
+    var slots: WorkSlot[2] = default;
+    var pool: WorkPool = default;
+    pool.slots = &slots[0];
+    pool.threaded = true;
+    pool.count = countof(slots);
+    pool.completion = work_signal_open();
+    assert(pool.completion != null, "Create the completion signal");
+    defer work_pool_close(&pool);
+    for (var i: usize = 0; i < pool.count; ++i) {
+        slots[i].start = work_signal_open();
+        slots[i].finished = work_signal_open();
+        slots[i].completion = pool.completion;
+        assert(slots[i].start != null && slots[i].finished != null, "Create both slot signals");
+    }
+    var batch: WorkBatch = default;
+    var other: WorkBatch = default;
+    var job = bits(void*, &batch);
+    for (var active: usize = 0; active < pool.count; ++active) {
+        var unused = 1 - active;
+        for (var i: usize = 0; i < pool.count; ++i) {
+            work_pool_start_slot(&pool, &slots[i], job, work_batch_execute);
+        }
+        assert(work_pool_wait(&slots[active]) == job, "The active worker borrows the batch");
+        work_batch_withdraw_unused(&pool, &other, pool.count);
+        assert(pool.running == 2 && slots[unused].busy, "Leave another batch's request alone");
+        work_batch_withdraw_unused(&pool, &batch, pool.count);
+        assert(pool.running == 1 && slots[active].busy && slots[active].job == job,
+            "Wait for a worker that owns its start");
+        assert(!slots[unused].busy && slots[unused].job == null && !work_signal_try(slots[unused].start)
+            && !work_signal_try(slots[unused].finished) && !work_signal_try(pool.completion),
+            "An unused start leaves no payload or signal");
+        work_pool_complete(&slots[active]);
+        work_batch_withdraw_unused(&pool, &batch, pool.count);
+        assert(pool.running == 1 && work_pool_receive(&pool, false) == job && pool.running == 0,
+            "A completed worker still joins exactly once before reuse");
+    }
+}
+
 fn dispatch_rounds(): void {
+    dispatch_unused_starts();
     for(var round: usize = 0; round < 16; round++) {
         dispatch_failure(round);
         dispatch_busy();

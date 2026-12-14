@@ -1,0 +1,197 @@
+diff --git b/scaffolding/library/entities.tower a/scaffolding/library/entities.tower
+index b6dcb87b8..1412e970b 100644
+--- b/scaffolding/library/entities.tower
++++ a/scaffolding/library/entities.tower
+@@ -343 +343 @@ export fn entity_component_get(owner: Entity*, type: Entity*): EntityComponent*
+-        if entity_component_details(component).type == type {
++        if component.details.type == type {
+@@ -515,2 +515 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
+-    var prefix_size = output == null ? pointer_size : sizeof(EntityComponent);
+-    if alignment < prefix_size { alignment = prefix_size; }
++    if alignment < pointer_size { alignment = pointer_size; }
+@@ -518,0 +518 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
++    var prefix_size = output == null ? pointer_size : sizeof(EntityComponent);
+@@ -526,4 +526 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
+-    // The distance back to any page record is bounded by the bytes of
+-    // all slots plus one alignment gap. Two slots must fit in a page.
+-    var limit = output != null && page_bytes > 2147483647 ? 2147483647 : page_bytes;
+-    var capacity = limit / slot;
++    var capacity = page_bytes / slot;
+@@ -595,9 +592,2 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
+-        // Place the standalone receipt directly before the handle, even
+-        // when a very large alignment leaves a gap at the front.
+-        var header = sizeof(WorkBuffer);
+-        if output != null {
+-            var boundary = alignof(EntityComponentAllocation);
+-            if alignment < boundary { mask = boundary - 1; }
+-            header = sizeof(EntityComponentAllocation) + boundary - prefix_size;
+-        }
+-        if bytes > maximum - mask || bytes + mask > maximum - header { return null; }
++        var header = output == null ? sizeof(WorkBuffer) : sizeof(EntityComponentAllocation);
++        if bytes + mask > maximum - header { return null; }
+@@ -614 +604 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
+-            var owned = bits(EntityComponentAllocation*, data - prefix_size - header);
++            var owned = bits(EntityComponentAllocation*, allocation.data);
+@@ -622 +612 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
+-        entity_component_bind(component, info);
++        component.details = info;
+@@ -653 +643 @@ fn entity_component_allocate(owner: Entity*, type: Entity*, prepared: usize, err
+-    if component != null { entity_component_details(component).owner = owner; entity_component_details(component).type = type; }
++    if component != null { component.details.owner = owner; component.details.type = type; }
+@@ -712 +702 @@ fn entity_component_free(component: EntityComponent*): void {
+-    var info = entity_component_details(component);
++    var info = component.details;
+@@ -826,2 +816,2 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
+-    entity_component_details(component).type_index = type.instance_count;
+-    if staged { entity_component_details(component).type_index = ~convert(usize, 0); }
++    component.details.type_index = type.instance_count;
++    if staged { component.details.type_index = ~convert(usize, 0); }
+@@ -842,3 +832,3 @@ fn entity_swap_instances(first: EntityComponent*, second: EntityComponent*): voi
+-    var a = entity_component_details(first).type_index;
+-    var b = entity_component_details(second).type_index;
+-    var items = entity_component_details(first).type.instances;
++    var a = first.details.type_index;
++    var b = second.details.type_index;
++    var items = first.details.type.instances;
+@@ -846 +836 @@ fn entity_swap_instances(first: EntityComponent*, second: EntityComponent*): voi
+-    entity_component_details(second).type_index = a; entity_component_details(first).type_index = b;
++    second.details.type_index = a; first.details.type_index = b;
+@@ -850 +840 @@ fn entity_update_enabled_prefix(component: EntityComponent*, enabled: bool): voi
+-    var type = entity_component_details(component).type;
++    var type = component.details.type;
+@@ -852 +842 @@ fn entity_update_enabled_prefix(component: EntityComponent*, enabled: bool): voi
+-    if (entity_component_details(component).type_index < prefix.enabled) == enabled { return; }
++    if (component.details.type_index < prefix.enabled) == enabled { return; }
+@@ -863,2 +853,2 @@ export fn entity_set_component_enabled(component: EntityComponent*, enabled: boo
+-    if component == null || !entity_component_details(component).type.enabled_prefix { return false; }
+-    var prefix = bits(EntityEnabledLayout*, entity_component_details(component).type.layout);
++    if component == null || !component.details.type.enabled_prefix { return false; }
++    var prefix = bits(EntityEnabledLayout*, component.details.type.layout);
+@@ -867,2 +857,2 @@ export fn entity_set_component_enabled(component: EntityComponent*, enabled: boo
+-    if entity_component_details(component).type_index != ~convert(usize, 0) {
+-        if entity_component_details(component).owner.stage != null || entity_component_details(component).type.store.views != 0 { return false; }
++    if component.details.type_index != ~convert(usize, 0) {
++        if component.details.owner.stage != null || component.details.type.store.views != 0 { return false; }
+@@ -877 +867 @@ fn entity_component_dispose(component: EntityComponent*): Entity* {
+-    var type = entity_component_details(component).type;
++    var type = component.details.type;
+@@ -881,2 +871,2 @@ fn entity_component_dispose(component: EntityComponent*): Entity* {
+-    type.instances[entity_component_details(component).type_index] = last;
+-    entity_component_details(last).type_index = entity_component_details(component).type_index;
++    type.instances[component.details.type_index] = last;
++    last.details.type_index = component.details.type_index;
+@@ -909 +899 @@ export fn entity_component_remove_result(owner: Entity*, type: Entity*): WorkBud
+-        if entity_component_details(component).type == type {
++        if component.details.type == type {
+@@ -1183 +1173 @@ export fn entity_component_owner(component: EntityComponent*): Entity* {
+-    return entity_component_details(component).owner;
++    return component.details.owner;
+@@ -1187 +1177 @@ export fn entity_component_type(component: EntityComponent*): Entity* {
+-    return entity_component_details(component).type;
++    return component.details.type;
+@@ -1269 +1259 @@ fn entity_table_matches(table: EntityTable*, owner: Entity*, added: Entity*, rem
+-        var type = entity_component_details(owner.components[i]).type;
++        var type = owner.components[i].details.type;
+@@ -1300 +1290 @@ fn entity_table_prepare_rows_result(owner: Entity*, added: Entity*, removed: Ent
+-        var type = entity_component_details(owner.components[i]).type;
++        var type = owner.components[i].details.type;
+@@ -1323 +1313 @@ fn entity_table_prepare_rows_result(owner: Entity*, added: Entity*, removed: Ent
+-            var type = entity_component_details(owner.components[i]).type;
++            var type = owner.components[i].details.type;
+@@ -1392 +1382 @@ fn entity_table_publish(owner: Entity*): void {
+-        var column = entity_table_column(table, entity_component_details(component).type.id);
++        var column = entity_table_column(table, component.details.type.id);
+@@ -1538 +1528 @@ fn entity_table_range_prefix(range: EntityTableRange*, first: usize, capacity: u
+-        var page = entity_component_details(head).page;
++        var page = head.details.page;
+@@ -1550 +1540 @@ fn entity_table_range_prefix(range: EntityTableRange*, first: usize, capacity: u
+-        var index = (bits(usize, entity_component_details(head)) - bits(usize, page.components)) / sizeof(EntityDetails);
++        var index = (bits(usize, head.details) - bits(usize, page.components)) / sizeof(EntityDetails);
+@@ -1556,2 +1546,2 @@ fn entity_table_range_prefix(range: EntityTableRange*, first: usize, capacity: u
+-            var next = entity_component_details(column[1]);
+-            if next.page != page || next == entity_component_details(head) { length = 1; continue; }
++            var next = column[1].details;
++            if next.page != page || next == head.details { length = 1; continue; }
+diff --git b/scaffolding/library/entity_batch.tower a/scaffolding/library/entity_batch.tower
+index 961af339d..371d5b44a 100755
+--- b/scaffolding/library/entity_batch.tower
++++ a/scaffolding/library/entity_batch.tower
+@@ -44 +44 @@ fn entity_batch_allocate(column: EntityBatchColumn*, owner: Entity*, kind: Entit
+-        if component != null { column.page = entity_component_details(component).page; }
++        if component != null { column.page = component.details.page; }
+@@ -49 +49 @@ fn entity_batch_allocate(column: EntityBatchColumn*, owner: Entity*, kind: Entit
+-    entity_component_bind(component, info);
++    component.details = info;
+@@ -169 +169 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
+-            entity_component_details(component).type_index = index;
++            component.details.type_index = index;
+diff --git b/scaffolding/library/entity_payloads.tower a/scaffolding/library/entity_payloads.tower
+index 55bbae69d..96ec46a96 100644
+--- b/scaffolding/library/entity_payloads.tower
++++ a/scaffolding/library/entity_payloads.tower
+@@ -132 +132 @@ fn entity_payload_partition(Plan: type, plan: Plan*, term: usize, total: usize,
+-    var kind = entity_component_details(entity_component_from_data(runs[0].columns[term].data)).type;
++    var kind = entity_component_from_data(runs[0].columns[term].data).details.type;
+@@ -139 +139 @@ fn entity_payload_partition(Plan: type, plan: Plan*, term: usize, total: usize,
+-        var head = entity_component_details(entity_component_from_data(column.data));
++        var head = entity_component_from_data(column.data).details;
+@@ -174 +174 @@ fn entity_table_write_groups(range: EntityTableRange*, term: usize, groups: Enti
+-    var head = entity_component_details(column[0]);
++    var head = column[0].details;
+@@ -176 +176 @@ fn entity_table_write_groups(range: EntityTableRange*, term: usize, groups: Enti
+-    if page == null || head.type.instance_count != range.length || entity_component_details(column[1]).page != page { return false; }
++    if page == null || head.type.instance_count != range.length || column[1].details.page != page { return false; }
+@@ -194 +194 @@ fn entity_table_write_groups(range: EntityTableRange*, term: usize, groups: Enti
+-        page = entity_component_details(column[first]).page;
++        page = column[first].details.page;
+diff --git b/scaffolding/library/entity_stage.tower a/scaffolding/library/entity_stage.tower
+index 189b0b07c..7bf621e6a 100644
+--- b/scaffolding/library/entity_stage.tower
++++ a/scaffolding/library/entity_stage.tower
+@@ -186 +186 @@ fn entity_stage_prepare_result(stage: EntityStage*): WorkBudgetError {
+-            entity_stage_count(&counts, entity_component_details(node.components[j]).type).instances++;
++            entity_stage_count(&counts, node.components[j].details.type).instances++;
+@@ -192 +192 @@ fn entity_stage_prepare_result(stage: EntityStage*): WorkBudgetError {
+-            entity_stage_count(&counts, entity_component_details(lease.node.components[j]).type).instances++;
++            entity_stage_count(&counts, lease.node.components[j].details.type).instances++;
+@@ -261,2 +261,2 @@ fn entity_stage_components(node: Entity*, first: usize): void {
+-        var type = entity_component_details(component).type;
+-        entity_component_details(component).type_index = type.instance_count;
++        var type = component.details.type;
++        component.details.type_index = type.instance_count;
+@@ -357,2 +357,2 @@ export fn entity_stage_discard_result(stage: EntityStage*): WorkBudgetError {
+-            if entity_component_details(component).type.layout.lifecycle != 0 {
+-                tower_entity_finalize(entity_component_details(component).type.layout.lifecycle, component, entity_component_data(component));
++            if component.details.type.layout.lifecycle != 0 {
++                tower_entity_finalize(component.details.type.layout.lifecycle, component, entity_component_data(component));
+@@ -373,2 +373,2 @@ export fn entity_stage_discard_result(stage: EntityStage*): WorkBudgetError {
+-            if entity_component_details(component).type.layout.lifecycle != 0 {
+-                tower_entity_finalize(entity_component_details(component).type.layout.lifecycle, component, entity_component_data(component));
++            if component.details.type.layout.lifecycle != 0 {
++                tower_entity_finalize(component.details.type.layout.lifecycle, component, entity_component_data(component));
+diff --git b/scaffolding/library/entity_types.tower a/scaffolding/library/entity_types.tower
+index ea19393a0..49b2330fa 100644
+--- b/scaffolding/library/entity_types.tower
++++ a/scaffolding/library/entity_types.tower
+@@ -134,4 +134,4 @@ struct EntityQuery {
+-// The handle is the four bytes immediately before a live payload. Its
+-// metadata always precedes it in the same allocation. Moving the allocation
+-// is forbidden while any handle is live. A retired slot may be reused.
+-struct EntityComponent { distance: u32; }
++// The stable component handle occupies the word immediately before its
++// aligned payload. The two addresses round-trip without reading metadata.
++// Only live components may be used. A page can reuse the slot after removal.
++struct EntityComponent { details: EntityDetails*; }
+@@ -139,10 +139,2 @@ struct EntityComponent { distance: u32; }
+-fn entity_component_details(component: EntityComponent*): EntityDetails* {
+-    return bits(EntityDetails*, bits(u8*, component) - convert(usize, component.distance));
+-}
+-
+-fn entity_component_bind(component: EntityComponent*, info: EntityDetails*): void {
+-    component.distance = convert(u32, bits(usize, component) - bits(usize, info));
+-}
+-
+-// Less frequently read fields stay in page order or in the header
+-// of a standalone payload. The free list borrows type_index in dead slots.
++// Less frequently read fields stay in page order, or at the start of a
++// standalone allocation. The free list borrows type_index in dead slots.

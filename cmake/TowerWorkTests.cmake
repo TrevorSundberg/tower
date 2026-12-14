@@ -216,7 +216,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_work_native_selections(entity-stage-reentrant entity_stage_reentrant_fixture "6 tests" "1 test" ${work_guest_args})
     tower_work_native_selections(entity-stage-result entity_stage_result_fixture "10 tests" "5 tests" ${work_guest_args})
     # Each guest compiles its own finalizer. Both owners also discover five budget tests.
-    tower_work_native_selections(entity-page-reuse entity_page_reuse "10 tests" "5 tests" ${work_guest_args})
+    tower_work_native_selections(entity-page-reuse entity_page_reuse "11 tests" "6 tests" ${work_guest_args})
     tower_work_native_selections(entity-page-property entity_page_property "8 tests" "3 tests"
       --test-oracle "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/entity_page_property_x86_64.expected" ${work_guest_args})
     tower_work_native_selections(work-buffer work_buffer "8 tests" "3 tests" ${work_guest_args})

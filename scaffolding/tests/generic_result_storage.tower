@@ -320,7 +320,7 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
         if operation == SemanticAdmissionOperation.Expression {
             var kind_entity = bits(Entity*, context.evaluation_results);
             utility_check(kind_entity.instance_count != 0, "Warm evaluation component exists");
-            var page = kind_entity.instances[0].page;
+            var page = entity_component_details(kind_entity.layout.instances[0]).page;
             while page != null && (page.used < page.capacity || page.free_slot != 0) {
                 var filler = sem_create_result(root, &error);
                 utility_check(filler != null && entity_component_add(filler, context.evaluation_results) != null,
@@ -871,8 +871,8 @@ fn semantic_node_reuse(context: SemanticContext*, operation: NodeAdmissionOperat
     utility_check(result != null && result.parent == parent && result.references == 1
         && parent.children == &parent.inline_children[0] && parent.child_count == parent.child_capacity
         && parent.children[0].entity == result && result.components == &result.inline_components[0]
-        && result.component_count == 1 && result.components[0].owner == result
-        && result.components[0].data == bits(u8*, sem_get(bits(void*, result)))
+        && result.component_count == 1 && entity_component_details(result.components[0]).owner == result
+        && entity_component_data(result.components[0]) == bits(u8*, sem_get(bits(void*, result)))
         && parent.store.entity_count == nodes + 1 && parent.store.component_count == components + 1,
         "Pooled admission publishes one parent-owned child and its Foundation payload");
     utility_check(tower_test_buffer_allocations() == allocations && tower_test_buffer_count() == buffers
@@ -973,7 +973,7 @@ fn semantic_node_storage_trial(operation: NodeAdmissionOperation, allowed: usize
         if first != null {
             utility_check(entity_child_count(subject) == previous_children && entity_store_count(store) == previous_nodes
                 && entity_store_component_count(store) == previous_components && context.count == previous_count
-                && owner.children[0].entity == first && first.references == 1 && first.components[0].owner == first,
+                && owner.children[0].entity == first && first.references == 1 && entity_component_details(first.components[0]).owner == first,
                 "Refused synthetic admission retains the earlier pair and retires its private owner");
         }
         utility_check(sem_get(subject) == null || sem_get(subject).items.length == previous_items,

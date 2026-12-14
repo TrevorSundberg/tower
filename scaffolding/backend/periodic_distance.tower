@@ -1,0 +1,84 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
+extern fn LLVMLookupIntrinsicID(name: u8*, size: usize): u32;
+extern fn LLVMGlobalGetValueType(f: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMBuildLShr(b: void*, value: void*, amount: void*, name: u8*): void*;
+extern fn LLVMBuildShl(b: void*, value: void*, amount: void*, name: u8*): void*;
+extern fn LLVMSetOperand(inst: void*, n: u32, value: void*): void;
+
+enum DistanceOp: u32 { Sub = 10, Mask = 23, Store = 28, Compare = 42, Select = 46 }
+
+fn distance_op(v: void*, op: DistanceOp): bool {
+    return LLVMIsAInstruction(v) != null && LLVMGetInstructionOpcode(v) == convert(u32,op);
+}
+
+// Recognize min(r, period-r) where r is an unsigned power-of-two
+// residue. Both outcomes agree at the halfway point.
+fn distance_period(value: void*): u64 {
+    if !distance_op(value,DistanceOp.Select) { return 0; }
+    var type = LLVMTypeOf(value);
+    if LLVMGetTypeKind(type) != 8 { return 0; }
+    var width = LLVMGetIntTypeWidth(type);
+    if width != 16 && width != 32 && width != 64 { return 0; }
+    var cmp = LLVMGetOperand(value,0);
+    var back = LLVMGetOperand(value,1);
+    var r = LLVMGetOperand(value,2);
+    if !distance_op(r,DistanceOp.Mask) || !distance_op(cmp,DistanceOp.Compare)
+        || !distance_op(back,DistanceOp.Sub) || LLVMGetOperand(cmp,0) != r || LLVMGetOperand(back,1) != r { return 0; }
+    var pred = LLVMGetICmpPredicate(cmp);
+    if pred != 34 && pred != 35 { return 0; } // unsigned > or >=
+    var mask = LLVMGetOperand(r,1);
+    if LLVMIsAConstantInt(mask) == null { return 0; }
+    var period = LLVMConstIntGetZExtValue(mask)+1;
+    if period < 2 || (period & (period-1)) != 0 || (width < 64 && (period >> width) != 0)
+        || LLVMGetOperand(back,0) != LLVMConstInt(type,period,0)
+        || LLVMGetOperand(cmp,1) != LLVMConstInt(type,period/2,0) { return 0; }
+    return period;
+}
+
+fn distance_stores(block: void*): bool {
+    var first: u64 = 0;
+    var count: u32 = 0;
+    for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+        if !distance_op(i,DistanceOp.Store) { continue; }
+        var v = LLVMGetOperand(i,0);
+        var period = distance_period(v);
+        if period == 0 || (first != 0 && first != period) || LLVMGetInstructionParent(v) != block { return false; }
+        first = period;
+        ++count;
+    }
+    return count >= 2;
+}
+
+// The signed low k bits of x give the displacement from the nearest
+// multiple of 2^k. Move their sign to the top before taking the magnitude.
+// At exactly half a period the shifted value is INT_MIN. The intrinsic
+// must return that bit pattern unchanged, then shift it back logically.
+fn lower_distances(c: void*, m: void*, f: void*): void {
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+    for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+            if !distance_op(i,DistanceOp.Store) { continue; }
+            var v = LLVMGetOperand(i,0);
+            var period = distance_period(v);
+            if period == 0 { continue; }
+            var type = LLVMTypeOf(v);
+            var shift = LLVMGetIntTypeWidth(type);
+            while period > 1 { --shift; period >>= 1; }
+            var n = LLVMConstInt(type,shift,0);
+            var x = LLVMGetOperand(LLVMGetOperand(v,2),0);
+            LLVMPositionBuilderBefore(builder,i);
+            var args: void*[2] = {LLVMBuildShl(builder,x,n,""),LLVMConstNull(LLVMIntTypeInContext(c,1))};
+            var abs_fn = LLVMGetIntrinsicDeclaration(m,LLVMLookupIntrinsicID("llvm.abs",8),&type,1);
+            var magnitude = LLVMBuildCall2(builder,LLVMGlobalGetValueType(abs_fn),abs_fn,&args[0],2,"");
+            LLVMSetOperand(i,0,LLVMBuildLShr(builder,magnitude,n,""));
+        }
+    }
+}

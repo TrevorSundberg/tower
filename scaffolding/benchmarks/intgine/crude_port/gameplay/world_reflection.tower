@@ -203,10 +203,10 @@ export fn intgine_reflection_add_component(sim: Simulation(GameplayWorld)*, slot
     if cell == null { return false; }
     // AddComponentForLoad creates a zeroed row; the JSON/default constructors
     // explicitly invoke the separate SetDefaults operation when appropriate.
-    fill(cell.data, 0, row.size);
+    fill(entity_component_data(cell), 0, row.size);
     if row.enable.offset != 0 {
         if row.kind.enabled_prefix { return entity_set_component_enabled(cell, enabled); }
-        *bits(bool*, cell.data + row.enable.offset) = enabled;
+        *bits(bool*, entity_component_data(cell) + row.enable.offset) = enabled;
     }
     return true;
 }
@@ -223,7 +223,7 @@ fn reflection_field(sim: Simulation(GameplayWorld)*, slot: i32, info: AssetMembe
     if node == null { return null; }
     var component = &sim.world.asset_catalog.components.data[info.component];
     var cell = entity_component_get(node, component.kind);
-    return cell == null ? null : cell.data + info.offset;
+    return cell == null ? null : entity_component_data(cell) + info.offset;
 }
 
 export fn intgine_reflection_get_byte(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, result: u8*): bool {
@@ -339,7 +339,7 @@ export fn intgine_reflection_save_entity(sim: Simulation(GameplayWorld)*, slot: 
             var row = &entity.rows[i];
             var cell = entity_component_get(node, row.kind);
             if cell == null { continue; }
-            if (count != 0 && !asset_text(&out, ",")) || !write_component_json(row, cell.data, &out) { return false; }
+            if (count != 0 && !asset_text(&out, ",")) || !write_component_json(row, entity_component_data(cell), &out) { return false; }
             ++count;
         }
     }

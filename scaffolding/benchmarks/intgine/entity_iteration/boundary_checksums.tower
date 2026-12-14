@@ -1,0 +1,32 @@
+import tower;
+
+// Generate the expected column without using the benchmark's per-ID formulas.
+// The four seed streams advance once per entity. Accumulate all 32 updates.
+var sizes: i64[44] = { 0, 1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257, 511, 512, 513, 803, 804, 805, 1023, 1024, 1025, 2047, 2048, 2049, 4095, 4096, 4097, 16383, 16384, 16385, 65535, 65536, 65537 };
+var count: i64 = 0;
+var total: i64 = 0;
+var px: i64 = 42;
+var py: i64 = 42;
+var vx: i64 = 42 % 23;
+var vy: i64 = 42 % 29;
+for (var sample: usize = 0; sample < countof(sizes); ++sample) {
+    while count < sizes[sample] {
+        var x = px - 128;
+        var y = py - 131;
+        for (var step: usize = 0; step < 32; ++step) {
+            x += vx - 11 + count % 2;
+            y += vy - 14;
+        }
+        ++count;
+        total += count * (x + 3 * y);
+        px += 19;
+        py += 31;
+        vx += 13;
+        vy += 17;
+        if px >= 257 { px -= 257; }
+        if py >= 263 { py -= 263; }
+        if vx >= 23 { vx -= 23; }
+        if vy >= 29 { vy -= 29; }
+    }
+    print(total);
+}

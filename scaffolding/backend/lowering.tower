@@ -1,5 +1,6 @@
 import tower;
 import bindings;
+import atomic_words;
 import context;
 import execution_functions;
 import foreign_api;
@@ -1096,12 +1097,13 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
     var retained: vector(u8) = default;
     defer vector_dispose(&retained);
     var framed = b.execution_profile == BackendExecutionProfile.TemporalFrameV1;
-    if framed && implementation == null && !backend_execution_partition(root, functions, count, &retained, b, bindings, null, true, null) {
-        backend_fail(b, "Cannot discover checked temporal script imports");
+    var selection: ExecutionSelection = { graphics: &b.graphics_entries, source_offset: &b.source_offset, error: null };
+    if framed && implementation == null && !backend_execution_partition(root, functions, count, &retained, &selection, bindings, null, true, null) {
+        backend_fail(b, selection.error ?? "Cannot discover checked temporal script imports");
         return false;
     }
     if (!framed || bindings.length != 0)
-        && !backend_execution_partition(root, functions, count, &retained, b, framed ? bindings : null, implementation, false, selected) {
+        && !backend_execution_partition(root, functions, count, &retained, &selection, framed ? bindings : null, implementation, false, selected) {
         backend_fail(b, "Cannot index executable Foundation functions: allocation or function identity failure");
         return false;
     }
@@ -1233,6 +1235,37 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 var length = LLVMGetArrayLength2(LLVMGlobalGetValueType(bytes));
                 LLVMBuildStore(b.builder, LLVMConstInt(b.size_type, length, 0), LLVMGetParam(function, 0));
                 LLVMBuildRet(b.builder, bytes);
+                symbol.external = false;
+            }
+        }
+        if n.external && !imported && symbol.external {
+            var op = atomic_word_operation(backend_name(n));
+            if op != AtomicWord.None {
+                var target = LLVMGetTarget(b.module);
+                var x86 = backend_prefix(target, "x86_64");
+                var saved_offset = b.source_offset;
+                b.source_offset = n.start;
+                if b.execution_profile != BackendExecutionProfile.Ordinary || b.wasm
+                    || (!x86 && !backend_prefix(target, "aarch64")) || !atomic_word_abi(n, op) {
+                    backend_fail(b, "Atomic word declaration requires the native u32 ABI on ordinary x64 or ARM64");
+                    vector_dispose(&name);
+                    return false;
+                }
+                var saved_function = b.current;
+                b.current = function;
+                LLVMSetLinkage(function, 8);
+                LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, function, "entry"));
+                if op != AtomicWord.Relax {
+                    var address = LLVMGetParam(function, 0);
+                    var bits_value = LLVMBuildPtrToInt(b.builder, address, b.size_type, "");
+                    var low_bits = LLVMBuildAnd(b.builder, bits_value, backend_size_value(b, 3), "");
+                    var aligned = LLVMBuildICmp(b.builder, 32, low_bits, backend_size_value(b, 0), "");
+                    var present = LLVMBuildICmp(b.builder, 33, address, LLVMConstNull(b.pointer_type), "");
+                    backend_guard(b, LLVMBuildAnd(b.builder, present, aligned, ""), "Atomic word requires a non-null aligned address");
+                }
+                atomic_word_body(b, function, op, x86);
+                b.current = saved_function;
+                b.source_offset = saved_offset;
                 symbol.external = false;
             }
         }

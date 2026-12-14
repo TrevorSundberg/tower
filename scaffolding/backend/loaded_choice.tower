@@ -1,0 +1,56 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(m: void*): u8*;
+extern fn LLVMGetEnumAttributeAtIndex(function: void*, index: u32, kind: u32): void*;
+extern fn LLVMReplaceAllUsesWith(value: void*, replacement: void*): void;
+
+enum AddressOp: u32 { Load = 27, Address = 29, Compare = 42, Select = 46 }
+
+// A direct, ordinary integer load through this exact pointer makes the null
+// arm undefined on every execution reaching the select. A load through an
+// offset pointer does not prove this. Stop at control flow, calls, stores
+// or any other instruction outside this short, straight-line window.
+fn immediately_loaded(choice: void*): bool {
+    var at = LLVMGetNextInstruction(choice);
+    for (var n: u32 = 0; n < 12 && at != null; ++n) {
+        var op = LLVMGetInstructionOpcode(at);
+        if op == convert(u32, AddressOp.Load) {
+            if LLVMGetVolatile(at) != 0 || LLVMGetOrdering(at) != 0 { return false; }
+            if LLVMGetOperand(at, 0) == choice {
+                return LLVMGetTypeKind(LLVMTypeOf(at)) == 8; // LLVMIntegerTypeKind
+            }
+        } else if op != convert(u32, AddressOp.Address) && op != convert(u32, AddressOp.Compare)
+            && op != convert(u32, AddressOp.Select) { return false; }
+        at = LLVMGetNextInstruction(at);
+    }
+    return false;
+}
+
+// LLVM's default address space only. Keep linear memory and functions
+// that opt into valid address zero out of this native simplification.
+fn fold_loaded_choices(c: void*, module: void*): bool {
+    var triple = LLVMGetTarget(module);
+    if !backend_prefix(triple, "x86_64-") && !backend_prefix(triple, "aarch64-") { return false; }
+    var valid = LLVMGetEnumAttributeKindForName("null_pointer_is_valid", 21);
+    if valid == 0 { return false; }
+    var pointer = LLVMPointerTypeInContext(c, 0);
+    var zero = LLVMConstNull(pointer);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetEnumAttributeAtIndex(f, 0xffffffff, valid) != null { continue; }
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+                if LLVMGetInstructionOpcode(i) != convert(u32, AddressOp.Select) || LLVMTypeOf(i) != pointer { continue; }
+                var yes = LLVMGetOperand(i, 1);
+                var no = LLVMGetOperand(i, 2);
+                if (yes == zero) == (no == zero) || !immediately_loaded(i) { continue; }
+                LLVMReplaceAllUsesWith(i, yes == zero ? no : yes);
+                changed = true;
+            }
+        }
+    }
+    return changed;
+}

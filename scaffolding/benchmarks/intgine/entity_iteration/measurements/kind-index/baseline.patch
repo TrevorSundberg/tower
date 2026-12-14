@@ -1,0 +1,395 @@
+diff --git b/scaffolding/library/entities.tower a/scaffolding/library/entities.tower
+index 1afb2017b..f2202b29f 100644
+--- b/scaffolding/library/entities.tower
++++ a/scaffolding/library/entities.tower
+@@ -166 +166 @@ fn entity_reclaim(root: Entity*): void {
+-                if entity.layout != null { entity_buffer_free(entity.layout.instances); }
++                entity_buffer_free(entity.instances);
+@@ -255 +255 @@ export fn entity_view_query(view: EntityView*, type: Entity*, first: usize, coun
+-        data = type.layout.instances + first;
++        data = type.instances + first;
+@@ -313 +313 @@ fn entity_register_layout_result(type: Entity*, size: usize, alignment: usize,
+-    *layout = { data_size: size, data_alignment: alignment, lifecycle: lifecycle, instances: null, instance_capacity: 0 };
++    *layout = { data_size: size, data_alignment: alignment, lifecycle: lifecycle };
+@@ -430,19 +429,0 @@ fn entity_reserve_components(budget: WorkBudget*, data: EntityComponent***, capa
+-// A kind has at most one instance per owner. If the active store would
+-// just outgrow an ordinary doubling, one reservation can cover it all.
+-// Bound that extra space and preserve the old admission path on failure.
+-fn entity_grow_instances(kind: Entity*): WorkBudgetError {
+-    var count = kind.instance_count;
+-    var store = kind.store;
+-    if store.budget == null && count == kind.layout.instance_capacity && count >= EntityComponentIndexMinimum
+-        && count <= ~convert(usize, 0) / 4 && store.entity_count > 2 * count && store.entity_count <= 4 * count {
+-        var error: WorkBudgetError;
+-        var data = entity_buffer_resize_result(null, kind.layout.instances, store.entity_count, count, &error);
+-        if data != null {
+-            kind.layout.instances = data;
+-            kind.layout.instance_capacity = store.entity_count;
+-            return WorkBudgetError.None;
+-        }
+-    }
+-    return entity_reserve_components(store.budget, &kind.layout.instances, &kind.layout.instance_capacity, count);
+-}
+-
+@@ -896,2 +877,2 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
+-    if *error == WorkBudgetError.None && !staged && type.instance_count >= type.layout.instance_capacity {
+-        *error = entity_grow_instances(type);
++    if *error == WorkBudgetError.None && !staged {
++        *error = entity_reserve_components(owner.store.budget, &type.instances, &type.instance_capacity, type.instance_count);
+@@ -902,2 +883,4 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
+-    // A known, already available row can be appended synchronously.
+-    if !staged && (prior == null || prior.pending != 0 || prior.length >= prior.capacity) {
++    if prior != null && prior.pending == 0 && prior.length < prior.capacity {
++        prior.pending++;
++        owner.pending_table = prior;
++    } else if !staged {
+@@ -925 +908 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
+-        type.layout.instances[type.instance_count] = component;
++        type.instances[type.instance_count] = component;
+@@ -948 +931 @@ fn entity_swap_instances(first: EntityComponent*, second: EntityComponent*): voi
+-    var items = entity_component_details(first).type.layout.instances;
++    var items = entity_component_details(first).type.instances;
+@@ -958 +941 @@ fn entity_update_enabled_prefix(component: EntityComponent*, enabled: bool): voi
+-        entity_swap_instances(component, type.layout.instances[prefix.enabled]);
++        entity_swap_instances(component, type.instances[prefix.enabled]);
+@@ -962 +945 @@ fn entity_update_enabled_prefix(component: EntityComponent*, enabled: bool): voi
+-        entity_swap_instances(component, type.layout.instances[prefix.enabled]);
++        entity_swap_instances(component, type.instances[prefix.enabled]);
+@@ -984,2 +967,2 @@ fn entity_component_dispose(component: EntityComponent*): Entity* {
+-    var last = type.layout.instances[type.instance_count];
+-    type.layout.instances[entity_component_details(component).type_index] = last;
++    var last = type.instances[type.instance_count];
++    type.instances[entity_component_details(component).type_index] = last;
+@@ -1056 +1039 @@ export fn entity_query_at(type: Entity*, index: usize): EntityComponent* {
+-    return type.layout.instances[index];
++    return type.instances[index];
+@@ -1505 +1488 @@ fn entity_table_remove_row(owner: Entity*): void {
+-    if table.length == 0 { entity_table_prune(table); }
++    entity_table_prune(table);
+@@ -1521,0 +1505,2 @@ fn entity_table_append_known(owner: Entity*, added: EntityComponent*, table: Ent
++    owner.pending_table = null;
++    table.pending--;
+diff --git b/scaffolding/library/entity_batch.tower a/scaffolding/library/entity_batch.tower
+index ebdd2f7ae..b61337d19 100755
+--- b/scaffolding/library/entity_batch.tower
++++ a/scaffolding/library/entity_batch.tower
+@@ -90 +90 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
+-            if columns[i].data != kinds[i].layout.instances { entity_buffer_free(columns[i].data); }
++            if columns[i].data != kinds[i].instances { entity_buffer_free(columns[i].data); }
+@@ -97,2 +97,2 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
+-        var data = kind.layout.instances;
+-        var capacity = kind.layout.instance_capacity;
++        var data = kind.instances;
++        var capacity = kind.instance_capacity;
+@@ -106 +106 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
+-            if kind.instance_count != 0 { copy(data, kind.layout.instances, kind.instance_count * sizeof(EntityComponent*)); }
++            if kind.instance_count != 0 { copy(data, kind.instances, kind.instance_count * sizeof(EntityComponent*)); }
+@@ -167,4 +167,4 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
+-        if kind.layout.instances != columns[i].data {
+-            entity_buffer_free(kind.layout.instances);
+-            kind.layout.instances = columns[i].data;
+-            kind.layout.instance_capacity = columns[i].capacity;
++        if kind.instances != columns[i].data {
++            entity_buffer_free(kind.instances);
++            kind.instances = columns[i].data;
++            kind.instance_capacity = columns[i].capacity;
+@@ -174 +174 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
+-            kind.layout.instances + kind.instance_count, count * sizeof(EntityComponent*));
++            kind.instances + kind.instance_count, count * sizeof(EntityComponent*));
+diff --git b/scaffolding/library/entity_stage.tower a/scaffolding/library/entity_stage.tower
+index f538d537f..189b0b07c 100644
+--- b/scaffolding/library/entity_stage.tower
++++ a/scaffolding/library/entity_stage.tower
+@@ -211,3 +211,2 @@ fn entity_stage_prepare_result(stage: EntityStage*): WorkBudgetError {
+-        // A parent can acquire children without being a registered kind.
+-        if entry.instances != 0 && instances > node.layout.instance_capacity {
+-            var memory = entity_buffer_resize_result(store.budget, node.layout.instances, instances, node.instance_count, &result);
++        if instances > node.instance_capacity {
++            var memory = entity_buffer_resize_result(store.budget, node.instances, instances, node.instance_count, &result);
+@@ -215,2 +214,2 @@ fn entity_stage_prepare_result(stage: EntityStage*): WorkBudgetError {
+-            node.layout.instances = memory;
+-            node.layout.instance_capacity = instances;
++            node.instances = memory;
++            node.instance_capacity = instances;
+@@ -264 +263 @@ fn entity_stage_components(node: Entity*, first: usize): void {
+-        type.layout.instances[type.instance_count] = component;
++        type.instances[type.instance_count] = component;
+@@ -365 +364 @@ export fn entity_stage_discard_result(stage: EntityStage*): WorkBudgetError {
+-        if node.layout != null { entity_buffer_free(node.layout.instances); }
++        entity_buffer_free(node.instances);
+diff --git b/scaffolding/library/entity_types.tower a/scaffolding/library/entity_types.tower
+index a011f6795..53e65b25b 100644
+--- b/scaffolding/library/entity_types.tower
++++ a/scaffolding/library/entity_types.tower
+@@ -72,3 +72,3 @@ struct EntityChild {
+-// The first three fields are immutable registration data. Only registered
+-// kinds need an instance buffer. The coordinator can replace that buffer
+-// after readers join. The layout block itself stays at a stable address.
++// Immutable registration data. The canonical kind is still its Entity; this
++// stable, non-component block is owned by that kind in its store's buffer pool.
++// Reserved before publishing registration, never constructed by a worker.
+@@ -79,2 +78,0 @@ struct EntityLayout {
+-    instances: EntityComponent**;
+-    instance_capacity: usize;
+@@ -96,0 +95 @@ struct Entity {
++    instances: EntityComponent**;
+@@ -97,0 +97 @@ struct Entity {
++    instance_capacity: usize;
+@@ -120,3 +120,3 @@ struct Entity {
+-    // Two words formerly used for the kind index now hold component
+-    // references. This keeps the size of the owner descriptor unchanged.
+-    inline_components: EntityComponent*[3];
++    // Stable descriptor-owned storage for the first component index entry.
++    // Budgeted promotions and larger indexes use replaceable arrays.
++    inline_components: EntityComponent*[1];
+diff --git b/scaffolding/tests/backend_source_native_test.tower a/scaffolding/tests/backend_source_native_test.tower
+index 9e4723fb4..2d91586d4 100644
+--- b/scaffolding/tests/backend_source_native_test.tower
++++ a/scaffolding/tests/backend_source_native_test.tower
+@@ -41 +41 @@ fn reconstruction_storage(probe: ReconstructionProbe*, store: EntityStore*): voi
+-                if node.layout != null { instances += reconstruction_buffer(bits(u8*, node.layout.instances)); }
++                instances += reconstruction_buffer(bits(u8*, node.instances));
+@@ -93 +93 @@ fn reconstruction_census(probe: ReconstructionProbe*, parsed: bool): void {
+-        var component = kind.layout.instances[i];
++        var component = kind.instances[i];
+diff --git b/scaffolding/tests/backend_units.tower a/scaffolding/tests/backend_units.tower
+index ad4d5fe1c..413e3ddb8 100644
+--- b/scaffolding/tests/backend_units.tower
++++ a/scaffolding/tests/backend_units.tower
+@@ -375,2 +375,2 @@ fn backend_units_component_storage(anchor: Entity*, budget: WorkBudget*): WorkBu
+-            if entity_component_details(component).type.layout.instances != null {
+-                var allocation = bits(u8*, entity_component_details(component).type.layout.instances) - sizeof(EntityBufferAllocation);
++            if entity_component_details(component).type.instances != null {
++                var allocation = bits(u8*, entity_component_details(component).type.instances) - sizeof(EntityBufferAllocation);
+diff --git b/scaffolding/tests/checked_inspection_storage.tower a/scaffolding/tests/checked_inspection_storage.tower
+index 8b1f94fc5..592dafe29 100644
+--- b/scaffolding/tests/checked_inspection_storage.tower
++++ a/scaffolding/tests/checked_inspection_storage.tower
+@@ -75 +75 @@ fn checked_inspection_trial(world: void*, environment: void*, source: u8*, expec
+-            var pending = inspection_annotation(entity_component_details(previous.layout.instances[i]).owner, private_id);
++            var pending = inspection_annotation(entity_component_details(previous.instances[i]).owner, private_id);
+diff --git b/scaffolding/tests/entity_accounting.tower a/scaffolding/tests/entity_accounting.tower
+index db2d81a43..1b80ff66d 100644
+--- b/scaffolding/tests/entity_accounting.tower
++++ a/scaffolding/tests/entity_accounting.tower
+@@ -56 +56 @@ fn accounting_node(sample: AccountingSample*, node: Entity*): void {
+-        + (node.layout == null ? 0 : accounting_buffer(node.layout.instances));
++        + accounting_buffer(node.instances);
+@@ -75 +75 @@ fn accounting_node(sample: AccountingSample*, node: Entity*): void {
+-    if node.layout != null { sample.indexes += node.layout.instance_capacity * sizeof(EntityComponent*); }
++    sample.indexes += node.instance_capacity * sizeof(EntityComponent*);
+@@ -363 +363 @@ fn accounting_denials(): void {
+-        && child.component_count == 0 && kind.layout.instances == null && kind.instance_count == 0, "Instance index rollback");
++        && child.component_count == 0 && kind.instances == null && kind.instance_count == 0, "Instance index rollback");
+diff --git b/scaffolding/tests/entity_component_faults_fixture_test.tower a/scaffolding/tests/entity_component_faults_fixture_test.tower
+index 31a386b7f..cf85ec84a 100644
+--- b/scaffolding/tests/entity_component_faults_fixture_test.tower
++++ a/scaffolding/tests/entity_component_faults_fixture_test.tower
+@@ -10,2 +9,0 @@ import entity_fault_accounting;
+-extern fn tower_test_buffer_fail_requests(after: usize, count: usize): void;
+-
+@@ -70 +68 @@ fn component_fault_trial(failure: usize, staged: bool, large: bool, allocations:
+-        // the failed owner's inline entries must remain unchanged.
++        // the failed owner's inline promotion must remain unchanged.
+@@ -72 +70 @@ fn component_fault_trial(failure: usize, staged: bool, large: bool, allocations:
+-        entity_fault_index(&retained, &budget, next_type.layout.instances);
++        entity_fault_index(&retained, &budget, next_type.instances);
+@@ -123 +121 @@ fn component_inline_fault(failure: usize, allocations: usize*): bool {
+-    var kinds: Entity*[4];
++    var kinds: Entity*[2];
+@@ -143,4 +140,0 @@ fn component_inline_fault(failure: usize, allocations: usize*): bool {
+-    assert(count == countof(node.inline_components) + 1);
+-    for (var i: usize = 1; i < count - 1; ++i) {
+-        assert(entity_component_add(node, kinds[i]) != null && node.components == &node.inline_components[0]);
+-    }
+@@ -153 +147 @@ fn component_inline_fault(failure: usize, allocations: usize*): bool {
+-    var spill = entity_component_add_result(node, kinds[count - 1], &error);
++    var second = entity_component_add_result(node, kinds[1], &error);
+@@ -156 +150 @@ fn component_inline_fault(failure: usize, allocations: usize*): bool {
+-    var succeeded = spill != null;
++    var succeeded = second != null;
+@@ -158 +152 @@ fn component_inline_fault(failure: usize, allocations: usize*): bool {
+-        assert(error == WorkBudgetError.Memory && node.component_count == count - 1
++        assert(error == WorkBudgetError.Memory && node.component_count == 1
+@@ -164 +158 @@ fn component_inline_fault(failure: usize, allocations: usize*): bool {
+-        spill = entity_component_add_result(node, kinds[count - 1], &error);
++        second = entity_component_add_result(node, kinds[1], &error);
+@@ -166 +160 @@ fn component_inline_fault(failure: usize, allocations: usize*): bool {
+-    assert(spill != null && error == WorkBudgetError.None && node.component_count == count
++    assert(second != null && error == WorkBudgetError.None && node.component_count == count
+@@ -233,51 +226,0 @@ fn component_layout_admission(capacity: bool): void {
+-// Four instances fill the first index. Count the kind in the population.
+-// Only the instance buffer is replaced, even when the store also has
+-// unregistered owners and the destination table grows at the same time.
+-fn instance_growth_trial(population: usize, budgeted: bool, refusals: usize, wanted: usize): void {
+-    var baseline = tower_test_buffer_count();
+-    var budget: WorkBudget = default;
+-    assert(work_budget_init(&budget, 1, ComponentFaultBudgetBytes, 1));
+-    var store: EntityStore* = null;
+-    assert(entity_store_create_result(budgeted ? &budget : null, &store) == WorkBudgetError.None);
+-    var kind = entity_create(store);
+-    assert(entity_register(kind, sizeof(u64), alignof(u64), 0));
+-    var layout = kind.layout;
+-    var rows: Entity*[16];
+-    assert(population <= countof(rows) + 1 && population >= 6);
+-    for (var i: usize = 0; i < population - 1; ++i) {
+-        rows[i] = entity_create(store);
+-        assert(rows[i] != null && rows[i].layout == null);
+-    }
+-    var saved: EntityComponent*[4];
+-    for (var i: usize = 0; i < countof(saved); ++i) {
+-        saved[i] = entity_component_add(rows[i], kind);
+-        assert(saved[i] != null);
+-        *bits(u64*, entity_component_data(saved[i])) = convert(u64, 31 + i);
+-    }
+-    var before = layout.instances;
+-    var candidate = rows[countof(saved)];
+-    assert(kind.instance_count == countof(saved) && layout.instance_capacity == countof(saved));
+-    var error = WorkBudgetError.Invalid;
+-    tower_test_buffer_fail_requests(0, refusals);
+-    var added = entity_component_add_result(candidate, kind, &error);
+-    tower_test_buffer_fail_after(~convert(usize, 0));
+-    if refusals == 2 {
+-        assert(added == null && error == WorkBudgetError.Memory && layout.instances == before
+-            && layout.instance_capacity == countof(saved) && kind.instance_count == countof(saved)
+-            && candidate.component_count == 0 && candidate.table == null && candidate.pending_table == null);
+-        added = entity_component_add_result(candidate, kind, &error);
+-    }
+-    assert(added != null && error == WorkBudgetError.None && kind.layout == layout
+-        && layout.instance_capacity == wanted && kind.instance_count == countof(saved) + 1
+-        && entity_query_at(kind, countof(saved)) == added && candidate.pending_table == null
+-        && candidate.table.pending == 0);
+-    for (var i: usize = 0; i < countof(saved); ++i) {
+-        assert(entity_query_at(kind, i) == saved[i] && entity_component_owner(saved[i]) == rows[i]
+-            && *bits(u64*, entity_component_data(saved[i])) == convert(u64, 31 + i));
+-    }
+-    for (var i: usize = 0; i < population - 1; ++i) { entity_release(rows[i]); }
+-    assert(kind.instance_count == 0 && entity_query_at(kind, 0) == null);
+-    entity_release(kind);
+-    assert(entity_store_dispose(store) && work_budget_dispose(&budget) && tower_test_buffer_count() == baseline);
+-}
+-
+@@ -285,7 +227,0 @@ fn component_inline_sweep(): void {
+-    instance_growth_trial(8, false, 0, 8);
+-    instance_growth_trial(9, false, 0, 9);
+-    instance_growth_trial(16, false, 0, 16);
+-    instance_growth_trial(17, false, 0, 8);
+-    instance_growth_trial(16, true, 0, 8);
+-    instance_growth_trial(16, false, 1, 8);
+-    instance_growth_trial(16, false, 2, 16);
+diff --git b/scaffolding/tests/entity_component_layout_test.tower a/scaffolding/tests/entity_component_layout_test.tower
+index 2a9becb1a..af0fbed6c 100644
+--- b/scaffolding/tests/entity_component_layout_test.tower
++++ a/scaffolding/tests/entity_component_layout_test.tower
+@@ -153 +153 @@ fn component_inline_index(): void {
+-    var kinds: Entity*[5]; // Inline slots, first promotion, then growth.
++    var kinds: Entity*[5]; // First, second and fifth index transitions.
+@@ -193,2 +193 @@ fn component_inline_index(): void {
+-            && (node.components == &node.inline_components[0]) == (i < countof(node.inline_components))
+-            && node.components[0] == first);
++            && node.components != &node.inline_components[0] && node.components[0] == first);
+@@ -218,6 +217,2 @@ fn component_inline_index(): void {
+-    assert(view != null);
+-    for (var i: usize = 1; i <= countof(single.inline_components); ++i) {
+-        assert(entity_component_add(single, kinds[i]) != null
+-            && (single.components == &single.inline_components[0]) == (i < countof(single.inline_components))
+-            && single.components[0] == component && entity_component_published(single, kinds[i]) == null);
+-    }
++    assert(view != null && entity_component_add(single, kinds[1]) != null
++        && single.components != &single.inline_components[0] && single.components[0] == component);
+@@ -229,3 +223,0 @@ fn component_inline_index(): void {
+-    for (var i: usize = 1; i <= countof(single.inline_components); ++i) {
+-        assert(entity_component_get(single, kinds[i]) == null);
+-    }
+diff --git b/scaffolding/tests/entity_fault_accounting.tower a/scaffolding/tests/entity_fault_accounting.tower
+index 2de55bbb4..ae585a8d8 100644
+--- b/scaffolding/tests/entity_fault_accounting.tower
++++ a/scaffolding/tests/entity_fault_accounting.tower
+@@ -49 +49 @@ fn entity_fault_node(sample: EntityFaultCensus*, node: Entity*): void {
+-    if node.layout != null { entity_fault_index(sample, budget, node.layout.instances); }
++    entity_fault_index(sample, budget, node.instances);
+diff --git b/scaffolding/tests/entity_locality.tower a/scaffolding/tests/entity_locality.tower
+index b3754a9bd..22c99c10e 100644
+--- b/scaffolding/tests/entity_locality.tower
++++ a/scaffolding/tests/entity_locality.tower
+@@ -210 +210 @@ fn layout_node(sample: LayoutStorage*, node: Entity*): void {
+-    sample.bytes += sizeof(Entity);
++    sample.bytes += sizeof(Entity) + node.instance_capacity * sizeof(EntityComponent*);
+@@ -216,4 +216 @@ fn layout_node(sample: LayoutStorage*, node: Entity*): void {
+-    if node.layout != null {
+-        sample.bytes += node.layout.instance_capacity * sizeof(EntityComponent*);
+-        layout_buffer(sample, node.layout.instances);
+-    }
++    layout_buffer(sample, node.instances);
+@@ -238 +235 @@ fn layout_storage(store: EntityStore*, kinds: Entity**, kind_count: usize,
+-            var page = entity_component_details(kinds[k].layout.instances[i]).page;
++            var page = entity_component_details(kinds[k].instances[i]).page;
+diff --git b/scaffolding/tests/entity_page_reuse_test.tower a/scaffolding/tests/entity_page_reuse_test.tower
+index f6e812906..bf9758de7 100644
+--- b/scaffolding/tests/entity_page_reuse_test.tower
++++ a/scaffolding/tests/entity_page_reuse_test.tower
+@@ -95 +95 @@ fn reuse_trial(stage_rows: u8): void {
+-        && entity_reserve_components(store.budget, &kind.layout.instances, &kind.layout.instance_capacity, kind.instance_count) == WorkBudgetError.None
++        && entity_reserve_components(store.budget, &kind.instances, &kind.instance_capacity, kind.instance_count) == WorkBudgetError.None
+diff --git b/scaffolding/tests/entity_store_cases_test.tower a/scaffolding/tests/entity_store_cases_test.tower
+index 8704c2eea..a60dc405d 100644
+--- b/scaffolding/tests/entity_store_cases_test.tower
++++ a/scaffolding/tests/entity_store_cases_test.tower
+@@ -50,2 +50,2 @@ fn entity_test_parent_name(child: Entity*): u8* {
+-fn entity_dense_pages(store: EntityStore*, kinds: Entity**, budgeted: bool): void {
+-    var types: Entity*[4] = {kinds[3], kinds[4], kinds[2], kinds[0]};
++fn entity_dense_pages(store: EntityStore*, a: Entity*, b: Entity*, budgeted: bool): void {
++    var types: Entity*[2] = {a, b};
+@@ -54 +54 @@ fn entity_dense_pages(store: EntityStore*, kinds: Entity**, budgeted: bool): voi
+-    assert(entity_create_batch_result(store, &types[0], countof(types), &rows[0], batch) == WorkBudgetError.None);
++    assert(entity_create_batch_result(store, &types[0], 2, &rows[0], batch) == WorkBudgetError.None);
+@@ -57,5 +57,2 @@ fn entity_dense_pages(store: EntityStore*, kinds: Entity**, budgeted: bool): voi
+-        assert(rows[i] != null);
+-        for (var j: usize = 0; j < countof(types); ++j) {
+-            assert(entity_component_add(rows[i], types[j]) != null);
+-            assert((rows[i].components == &rows[i].inline_components[0]) == (j < countof(rows[i].inline_components)));
+-        }
++        assert(rows[i] != null && entity_component_add(rows[i], a) != null
++            && entity_component_add(rows[i], b) != null);
+@@ -97 +94 @@ fn entity_dense_pages(store: EntityStore*, kinds: Entity**, budgeted: bool): voi
+-    var last = entity_component_get(rows[countof(rows) - 1], types[1]);
++    var last = entity_component_get(rows[countof(rows) - 1], b);
+@@ -101 +98 @@ fn entity_dense_pages(store: EntityStore*, kinds: Entity**, budgeted: bool): voi
+-    assert(entity_component_get(rows[countof(rows) - 1], types[1]) == last && last != null);
++    assert(entity_component_get(rows[countof(rows) - 1], b) == last && last != null);
+@@ -197 +194 @@ fn entity_batch_rows(budgeted: bool): usize {
+-    var instances = kinds[0].layout.instances;
++    var instances = kinds[0].instances;
+@@ -204 +201 @@ fn entity_batch_rows(budgeted: bool): usize {
+-    assert(anchor.table == table && table.length == 1 && kinds[0].layout.instances == instances);
++    assert(anchor.table == table && table.length == 1 && kinds[0].instances == instances);
+@@ -232 +229 @@ fn entity_batch_rows(budgeted: bool): usize {
+-    entity_dense_pages(store, &kinds[0], budgeted);
++    entity_dense_pages(store, kinds[3], kinds[4], budgeted);
+diff --git b/scaffolding/tests/entity_tables.tower a/scaffolding/tests/entity_tables.tower
+index b7118d033..97f6916a7 100644
+--- b/scaffolding/tests/entity_tables.tower
++++ a/scaffolding/tests/entity_tables.tower
+@@ -675 +675 @@ fn pooled_component_indexes(): void {
+-        if i == countof(owner.inline_components) || i == 4 {
++        if i == 1 || i == 4 {
+@@ -679 +679 @@ fn pooled_component_indexes(): void {
+-            if i == countof(owner.inline_components) {
++            if i == 1 {
+diff --git b/scaffolding/tests/frontend_storage_profile.tower a/scaffolding/tests/frontend_storage_profile.tower
+index d86b6e3bb..5e79ad0cf 100644
+--- b/scaffolding/tests/frontend_storage_profile.tower
++++ a/scaffolding/tests/frontend_storage_profile.tower
+@@ -154 +154 @@ fn storage_observe(world: void*, phase: u8*, enabled: bool): void {
+-        sample.index_bytes = storage_buffer(bits(u8*, kind.layout.instances));
++        sample.index_bytes = storage_buffer(bits(u8*, kind.instances));
+@@ -168 +168 @@ fn storage_observe(world: void*, phase: u8*, enabled: bool): void {
+-            var component = kind.layout.instances[index];
++            var component = kind.instances[index];
+diff --git b/scaffolding/tests/generic_result_storage.tower a/scaffolding/tests/generic_result_storage.tower
+index 766fde54b..1db781681 100644
+--- b/scaffolding/tests/generic_result_storage.tower
++++ a/scaffolding/tests/generic_result_storage.tower
+@@ -323 +323 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
+-            var page = entity_component_details(kind_entity.layout.instances[0]).page;
++            var page = entity_component_details(kind_entity.instances[0]).page;

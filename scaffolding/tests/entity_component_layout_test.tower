@@ -113,12 +113,12 @@ fn component_stage_policy(): void {
     var first: EntityComponent* = null;
     for(var i: usize = 0; i + 1 < count; i++) {
         var component = entity_component_add(owners[i], kind);
-        assert(component != null && component.page.capacity == convert(usize, kind.stage_page_rows));
+        assert(component != null && entity_component_details(component).page.capacity == convert(usize, kind.stage_page_rows));
         if first == null { first = component; }
-        assert(component.page == first.page);
-        *bits(u64*, component.data) = convert(u64, i);
+        assert(entity_component_details(component).page == entity_component_details(first).page);
+        *bits(u64*, entity_component_data(component)) = convert(u64, i);
     }
-    var address = first.data;
+    var address = entity_component_data(first);
     var identity = store.next_id;
     var block: WorkReservation = default;
     assert(work_budget_reserve(&budget, 0, 0, budget.bytes - budget.used_bytes, &block));
@@ -127,16 +127,16 @@ fn component_stage_policy(): void {
     assert(entity_component_add_result(owners[count - 1], kind, &error) == null
         && error == WorkBudgetError.Capacity && store.resource_error == WorkBudgetError.Stale
         && owners[count - 1].component_count == 0 && kind.instance_count == 0
-        && store.next_id == identity && first.data == address && first.page.live == count - 1);
+        && store.next_id == identity && entity_component_data(first) == address && entity_component_details(first).page.live == count - 1);
     assert(work_budget_release(&budget, &block));
     var last = entity_component_add_result(owners[count - 1], kind, &error);
-    assert(last != null && error == WorkBudgetError.None && last.page != first.page
+    assert(last != null && error == WorkBudgetError.None && entity_component_details(last).page != entity_component_details(first).page
         && entity_stage_hold_result(stage) == WorkBudgetError.None);
     entity_view_close(view);
     assert(entity_stage_publish_result(stage) == WorkBudgetError.None
-        && first.data == address && first.page.owner == &store.storage && kind.instance_count == count);
+        && entity_component_data(first) == address && entity_component_details(first).page.owner == &store.storage && kind.instance_count == count);
     for(var i: usize = 0; i + 1 < count; i++) {
-        assert(*bits(u64*, entity_component_get(owners[i], kind).data) == convert(u64, i));
+        assert(*bits(u64*, entity_component_data(entity_component_get(owners[i], kind))) == convert(u64, i));
     }
     entity_release(root); entity_release(kind); entity_release(pending);
     assert(store.entity_count == 0 && store.component_count == 0
@@ -150,7 +150,7 @@ fn component_inline_index(): void {
     var store: EntityStore* = null;
     assert(entity_store_create_result(&budget, &store) == WorkBudgetError.None);
     var root = entity_create(store);
-    var kinds: Entity*[5]; // First, second and fifth index transitions.
+    var kinds: Entity*[5]; // Inline slots, first promotion, then growth.
     var count = sizeof(decltype(kinds)) / sizeof(Entity*);
     for(var i: usize = 0; i < count; i++) {
         kinds[i] = entity_create(store);
@@ -162,8 +162,8 @@ fn component_inline_index(): void {
     var first = entity_component_add(node, kinds[0]);
     assert(first != null && node.components == &node.inline_components[0]
         && node.component_capacity == sizeof(decltype(node.inline_components)) / sizeof(EntityComponent*));
-    *bits(u64*, first.data) = 7654;
-    var address = first.data;
+    *bits(u64*, entity_component_data(first)) = 7654;
+    var address = entity_component_data(first);
     var index = node.components;
     for(var i: usize = 1; i < count; i++) {
         if node.component_count == node.component_capacity {
@@ -186,15 +186,16 @@ fn component_inline_index(): void {
                 && error == WorkBudgetError.Capacity && node.components == index
                 && node.component_capacity == capacity && node.component_count == i
                 && budget.used_bytes == charged && budget.live == receipts
-                && node.components[0] == first && first.data == address && *bits(u64*, address) == 7654);
+                && node.components[0] == first && entity_component_data(first) == address && *bits(u64*, address) == 7654);
             assert(work_budget_release(&budget, &block));
         }
         assert(entity_component_add(node, kinds[i]) != null
-            && node.components != &node.inline_components[0] && node.components[0] == first);
+            && (node.components == &node.inline_components[0]) == (i < countof(node.inline_components))
+            && node.components[0] == first);
         index = node.components;
     }
     assert(entity_stage_publish_result(stage) == WorkBudgetError.None
-        && node.components == index && first.data == address);
+        && node.components == index && entity_component_data(first) == address);
     assert(entity_component_remove(node, kinds[0]) && node.component_count == count - 1
         && entity_component_add(node, kinds[0]) != null && node.components == index);
 
@@ -208,19 +209,26 @@ fn component_inline_index(): void {
     assert(entity_component_remove(single, kinds[0]) && single.component_count == 0
         && entity_component_add(single, kinds[0]) != null && single.components == &single.inline_components[0]);
     component = single.components[0];
-    *bits(u64*, component.data) = 4321;
+    *bits(u64*, entity_component_data(component)) = 4321;
     stage = entity_stage_open(root);
     var other = entity_stage_open(root);
     assert(entity_stage_lease_result(stage, single) == WorkBudgetError.None
         && entity_stage_lease_result(other, single) == WorkBudgetError.Busy);
     var view = entity_view_open(root);
-    assert(view != null && entity_component_add(single, kinds[1]) != null
-        && single.components != &single.inline_components[0] && single.components[0] == component);
+    assert(view != null);
+    for (var i: usize = 1; i <= countof(single.inline_components); ++i) {
+        assert(entity_component_add(single, kinds[i]) != null
+            && (single.components == &single.inline_components[0]) == (i < countof(single.inline_components))
+            && single.components[0] == component && entity_component_published(single, kinds[i]) == null);
+    }
     entity_view_close(view);
     assert(entity_stage_discard_result(stage) == WorkBudgetError.None
         && single.stage == null && single.component_count == 1 && single.components[0] == component
-        && *bits(u64*, component.data) == 4321 && entity_component_get(single, kinds[1]) == null
+        && *bits(u64*, entity_component_data(component)) == 4321 && entity_component_get(single, kinds[1]) == null
         && entity_stage_discard_result(other) == WorkBudgetError.None);
+    for (var i: usize = 1; i <= countof(single.inline_components); ++i) {
+        assert(entity_component_get(single, kinds[i]) == null);
+    }
     entity_release(root);
     for(var i: usize = 0; i < count; i++) { entity_release(kinds[i]); }
     assert(store.entity_count == 0 && entity_store_dispose(store)
@@ -230,11 +238,38 @@ fn component_inline_index(): void {
 var ComponentLayoutLargeBytes: usize = 32768;
 var ComponentLayoutAlignment: usize = 4096;
 
+// Keep the first two payloads dense and their ownership records separate.
+// A single large page tests the distance past 16 bits on both pointer widths.
+fn component_record_distance(budget: WorkBudget*): void {
+    var before = budget.used_bytes;
+    var live = budget.live;
+    var error = WorkBudgetError.Invalid;
+    var pool: EntityComponentPool = default;
+    var a = entity_storage_allocate(&pool, budget, 1, 8, 4, 4096, 262144, &error);
+    assert(a != null && error == WorkBudgetError.None);
+    var b = entity_storage_allocate(&pool, budget, 1, 8, 4, 4096, 262144, &error);
+    assert(b != null && error == WorkBudgetError.None);
+    var page = pool.owned;
+    assert(page != null && page.used == 2 && page.live == 2 && page.stride == 12);
+    assert(a.distance > 65535 && entity_component_details(a) == &page.components[0]
+        && entity_component_details(b) == &page.components[1]
+        && entity_component_data(b) == entity_component_data(a) + page.stride);
+    *bits(u32*, entity_component_data(b)) = 73;
+    entity_component_free(a);
+    var reused = entity_storage_allocate(&pool, budget, 1, 8, 4, 4096, 262144, &error);
+    assert(reused == a && error == WorkBudgetError.None && entity_component_details(reused) == &page.components[0]
+        && *bits(u32*, entity_component_data(b)) == 73);
+    entity_component_free(b);
+    entity_component_free(reused);
+    assert(pool.owned == null && budget.used_bytes == before && budget.live == live);
+}
+
 // Run unchanged on native and wasm32. All receipts and offsets use this
 // target's actual types; no x64 header size is embedded in the reference.
 fn component_allocation_layout(report_layout: bool): void {
     var budget: WorkBudget = default;
     assert(work_budget_init(&budget, 1, ComponentLayoutBudgetBytes, 1));
+    component_record_distance(&budget);
     var store: EntityStore* = null;
     assert(entity_store_create_result(&budget, &store) == WorkBudgetError.None);
     var store_bytes = budget.used_bytes;
@@ -247,19 +282,20 @@ fn component_allocation_layout(report_layout: bool): void {
         && entity_register(large_type, ComponentLayoutLargeBytes, ComponentLayoutAlignment, 0));
     var error = WorkBudgetError.Invalid;
     var first = entity_component_add_result(owner, type, &error);
-    assert(first != null && error == WorkBudgetError.None && first.page != null);
-    *bits(u64*, first.data) = 1234567;
+    assert(first != null && error == WorkBudgetError.None && entity_component_details(first).page != null);
+    *bits(u64*, entity_component_data(first)) = 1234567;
     var second = entity_component_add_result(other, type, &error);
     assert(second != null && error == WorkBudgetError.None
-        && second.page == first.page && first.page.live == 2
-        && second.data == first.data + first.page.stride
-        && bits(usize, first.data) % alignof(u64) == 0
-        && entity_component_from_data(first.data) == first
-        && entity_component_from_data(second.data) == second);
-    var page_bytes = compiler_buffer_allocation_size(first.page.allocation.capacity);
+        && entity_component_details(second).page == entity_component_details(first).page && entity_component_details(first).page.live == 2
+        && entity_component_data(second) == entity_component_data(first) + entity_component_details(first).page.stride
+        && bits(usize, entity_component_data(first)) % alignof(u64) == 0
+        && entity_component_from_data(entity_component_data(first)) == first
+        && entity_component_from_data(entity_component_data(second)) == second);
+    assert(bits(u8*, first + 1) == entity_component_data(first) && sizeof(EntityComponent) == sizeof(u32));
+    var page_bytes = compiler_buffer_allocation_size(entity_component_details(first).page.allocation.capacity);
     // Non-owning receipt snapshots test this payload's exact grant/lifetime.
     // Descriptor/index grants are separate; entity_accounting checks their census.
-    var page_receipt = first.page.allocation.reservation;
+    var page_receipt = entity_component_details(first).page.allocation.reservation;
     assert(page_receipt.bytes == page_bytes
         && work_budget_validate_result(&budget, &page_receipt) == WorkBudgetError.None
         && budget.used_bytes > store_bytes + page_bytes);
@@ -269,18 +305,23 @@ fn component_allocation_layout(report_layout: bool): void {
         && error == WorkBudgetError.Capacity && owner.component_count == 1);
     assert(work_budget_release(&budget, &block));
     var large = entity_component_add_result(owner, large_type, &error);
-    assert(large != null && error == WorkBudgetError.None && large.page == null
-        && bits(usize, large.data) % large_type.layout.data_alignment == 0
-        && entity_component_from_data(large.data) == large);
-    fill(large.data, 91, large_type.layout.data_size);
-    var allocation = bits(EntityComponentAllocation*, large);
+    assert(large != null && error == WorkBudgetError.None && entity_component_details(large).page == null
+        && bits(usize, entity_component_data(large)) % large_type.layout.data_alignment == 0
+        && entity_component_from_data(entity_component_data(large)) == large);
+    fill(entity_component_data(large), 91, large_type.layout.data_size);
+    var allocation = bits(EntityComponentAllocation*, entity_component_details(large));
     var large_bytes = compiler_buffer_allocation_size(allocation.allocation.capacity);
     var large_receipt = allocation.allocation.reservation;
-    assert(&allocation.component == large
-        && allocation.allocation.data == bits(u8*, large) && large_receipt.bytes == large_bytes
+    assert(&allocation.details == entity_component_details(large)
+        && bits(usize, allocation) % alignof(EntityComponentAllocation) == 0
+        && bits(usize, allocation) >= bits(usize, allocation.allocation.data)
+        && bits(u8*, allocation + 1) + alignof(EntityComponentAllocation) == entity_component_data(large)
+        && bits(usize, entity_component_data(large)) + ComponentLayoutLargeBytes
+            <= bits(usize, allocation.allocation.data) + allocation.allocation.capacity
+        && large_receipt.bytes == large_bytes
         && work_budget_validate_result(&budget, &large_receipt) == WorkBudgetError.None
         && work_budget_validate_result(&budget, &page_receipt) == WorkBudgetError.None
-        && large.data[large_type.layout.data_size - 1] == 91 && *bits(u64*, first.data) == 1234567);
+        && entity_component_data(large)[large_type.layout.data_size - 1] == 91 && *bits(u64*, entity_component_data(first)) == 1234567);
     var view = entity_view_open(owner);
     assert(view != null && entity_component_add_result(owner, type, &error) == first
         && error == WorkBudgetError.None);
@@ -299,6 +340,20 @@ fn component_allocation_layout(report_layout: bool): void {
     assert(entity_component_remove(owner, large_type)
         && work_budget_validate_result(&budget, &large_receipt) == WorkBudgetError.Stale
         && store.storage.owned == null && budget.used_bytes > store_bytes);
+    // A zero-sized payload can end exactly where the next handle starts.
+    // Its address still identifies the right owner across reuse of a neighbor.
+    var tag = entity_create(store);
+    assert(tag != null && entity_register(tag, 0, 1, 0));
+    var a = entity_component_add(owner, tag);
+    var b = entity_component_add(other, tag);
+    assert(a != null && b != null && a != b && entity_component_details(a).page == entity_component_details(b).page);
+    var saved = entity_component_data(a);
+    assert(entity_component_from_data(saved) == a && entity_component_from_data(entity_component_data(b)) == b
+        && entity_component_owner(a) == owner && entity_component_type(b) == tag);
+    assert(entity_component_remove(other, tag) && entity_component_add(other, tag) == b);
+    assert(entity_component_from_data(saved) == a && entity_component_owner(a) == owner
+        && entity_component_owner(b) == other && entity_component_type(b) == tag);
+    entity_release(tag);
     entity_release(owner); entity_release(other); entity_release(type); entity_release(large_type);
     assert(store.entity_count == 0 && store.component_count == 0
         && entity_store_dispose(store) && budget.used_bytes == 0 && budget.live == 0

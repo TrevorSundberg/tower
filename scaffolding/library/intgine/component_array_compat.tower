@@ -67,10 +67,12 @@ fn intgine_component_array_try_dense(T: type, value: IntgineComponentArray(T)*,
     owner: Entity*, dense: i32*): bool {
     if dense == null { return false; }
     *dense = -1;
-    if !intgine_component_array_has(value, owner) { return false; }
+    if value == null || !value.initialized || owner == null { return false; }
     var cell = entity_component_get(owner, value.kind);
-    if cell.type_index == ~convert(usize, 0) || cell.type_index > convert(usize, 2147483647) { return false; }
-    *dense = convert(i32, cell.type_index);
+    if cell == null { return false; }
+    var index = entity_component_details(cell).type_index;
+    if index > convert(usize, 2147483647) { return false; }
+    *dense = convert(i32, index);
     return true;
 }
 

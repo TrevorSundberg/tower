@@ -59,7 +59,7 @@ fn room_for_authored_row(row: AuthoredRow*, previous: Entity*, enabled: bool): b
     var count = entity_query_count(row.kind);
     if row.maximum != 0 && old == null && count >= row.maximum { return false; }
     if !enabled || row.enable.maximum_enabled == 0 ||
-        (old != null && *bits(bool*, old.data + row.enable.offset)) { return true; }
+        (old != null && *bits(bool*, entity_component_data(old) + row.enable.offset)) { return true; }
     return can_enable_layout(row.kind, row.enable, count);
 }
 
@@ -83,16 +83,16 @@ fn publish_authored_entity(sim: Simulation(GameplayWorld)*, entity: AuthoredEnti
     defer { if !published { entity_release(node); } }
     var identity = entity_component_add(node, nodes.identity.entity);
     if identity == null { return false; }
-    *bits(CrudeEntityHandle*, identity.data) = id;
+    *bits(CrudeEntityHandle*, entity_component_data(identity)) = id;
     for (var i: usize = 0; i < entity.count; ++i) {
         var row = &entity.rows[entity.order[i]];
         var cell = entity_component_add(node, row.kind);
         if cell == null { return false; }
-        copy(cell.data, row.payload, row.size);
+        copy(entity_component_data(cell), row.payload, row.size);
         if row.enable.offset != 0 {
             if row.kind.enabled_prefix {
                 if !entity_set_component_enabled(cell, enabled) { return false; }
-            } else { *bits(bool*, cell.data + row.enable.offset) = enabled; }
+            } else { *bits(bool*, entity_component_data(cell) + row.enable.offset) = enabled; }
         }
     }
     // SetStartData and scene registration can arrive in either order.

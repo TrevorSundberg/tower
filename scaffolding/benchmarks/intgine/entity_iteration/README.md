@@ -1,5 +1,13 @@
 # Integer ECS entity iteration
 
+See [component indexes](measurements/kind-index.md) for the latest
+bulk and single-add comparisons, including time to first update.
+[Component page reuse](measurements/page-tail.md),
+[common call arguments on Win64](measurements/arguments.md),
+[table growth during repeated additions](measurements/migration.md), the
+[last-addition study](measurements/addition.md) and
+[page growth measurements](measurements/dense.md) document the earlier builds.
+
 Run from a Windows PowerShell at the Tower root:
 
 ```powershell
@@ -13,6 +21,14 @@ public fixture there, invokes the real Editor in batch mode, checks the lock
 and pairs all samples against the known checksums. It leaves the temporary
 project and logs in place for inspection. The published inputs contain no
 assets or code from Intgine or Tachyon Tactics.
+
+The Windows launcher passes the SDK's kernel, CRT and synchronization import
+libraries to the packaged Tower compiler in WSL. Tower emits the executable
+through its built-in PE linker. The raw and optimized IR come from that build.
+A separate object emission with the same target and optimization settings
+provides symbols for the x64 disassembly. Both launchers share this build step.
+The executable uses the ordinary Windows worker entry and requires a Windows
+version supporting address waits.
 
 ## Workload and provenance
 
@@ -135,7 +151,7 @@ reset outside timing and validate all stable IDs, positions and the accepted
 checksum after each sample. World creation and query construction have
 separate QPC intervals. Reset, checksum, IPC, observer and pool construction
 are outside the reported traversal intervals. Unity's interval includes
-handle lookup, job scheduling and completion per update. Tower's single
+handle lookup, job scheduling and completion per update. In the default mode, Tower's single
 worker keeps the direct table loop. The multi-worker path includes an
 ordinary live WorkPool dispatch and drain per update over disjoint ranges.
 The Unity worker count is its configured Job System workers, with possible
@@ -161,7 +177,372 @@ Process working set and peak include the Editor on its side. Caller GC
 deltas and Unity allocated/reserved bytes are distinct from those figures.
 
 
-### Windows x64 results
+### Component addresses and repeated batches
+
+For independent rows with one writable column, mode `L` groups logical
+slices by the page containing the output. It checks the plan inside the
+timer and uses the original ranges on fallback. Dispatch and join still
+occur for each update. See [write grouping and both CPU masks](measurements/slices.md)
+for the constraints, reproduction steps and measured losses.
+
+The worker launcher inherits `TOWER_ECS_ADDRESS_MODE`. Leave it unset or
+select `D` for the original direct descriptor loop. To measure contiguous
+payloads with the ordinary queue, set `S`. To repeat a stable batch with a
+barrier between steps, set `R`. For example, from the Tower root in a fresh
+PowerShell session, run
+
+```powershell
+$env:TOWER_ECS_ADDRESS_MODE = 'R'
+powershell -NoProfile -ExecutionPolicy Bypass -File scaffolding/benchmarks/intgine/entity_iteration/run-workers.ps1 -CoreMask F
+```
+
+The additional `G` mode uses R and keeps a range in one job when **every**
+column fits one contiguous span. It tests this inside the timed batch. A
+page boundary or an out-of-order descriptor in any column leaves the
+ordinary partitions in place. The coordinator still participates in the
+pool and every round still completes before the following update.
+
+The prepared path builds an address plan for an open table view. A worker
+can borrow the initial payload and signed byte displacement for each
+column of a regular run. It verifies every descriptor, including interior
+rows, and stops at the first mismatch or page boundary. The public
+`entity_table_range_span` function still requires consecutive slots. A
+single run lives inline. Fragmented tables switch to explicit addresses
+when another record would cost more than a table of row addresses.
+The batch includes preparation, buffer growth and disposal in its timer.
+Callers retain the view and disjoint permissions through the final join.
+A plan owns its storage and must be closed before the view. Concurrent
+preparation requires a gated budget or a store with no budget.
+
+Mode `W` opts into a further experiment for independent rows with one
+writable term. The first update uses the original jobs. At the first
+barrier each worker publishes its immutable assignments for spaced runs.
+On subsequent updates exactly one logical lane visits each run. The
+position column is the only writer here. Preserve the original order
+when a callback has side effects, emits ordered results, reads other rows,
+or writes more than one column. The separate one-update worker trace
+observes the first update. It cannot establish later worker overlap.
+
+Leave `TOWER_ECS_LAYOUT` unset for the original insertion order. With
+`1`, `2`, `3` or `R`, construct the same IDs and assign positions in
+physical order, in two or three interleaved groups, or in reverse order.
+Publish rows by adding velocity in ID order. The Unity input stays fixed.
+These additional experiments vary Tower storage only. Compare G and W
+with the same layout and masks. They use identical arithmetic, checksums,
+setup boundaries and barriers. The earlier G results below predate this
+shared library and used the benchmark's consecutive-only collector.
+
+Use the same four logical CPUs for both arms and all modes in a comparison.
+The Windows Editor calls SetProcessAffinityMask for itself and the Tower
+child. Before sending the first request, it calls GetProcessAffinityMask
+for both. A failure or disagreement aborts the run. Check the `editor_mask`
+and `tower_mask` readbacks on the `ECS_PAIR` line when reviewing a log.
+An older log with only `mask` establishes which CPUs were requested.
+The earlier prepared-pointer control `P` is only valid when launching the
+paired fixture directly with `TOWER_ECS_WORKERS=1`. The multi-worker launcher
+runs all three worker counts. The original serial `run.ps1` uses `D`.
+
+In `S` and `R`, each job discovers spans on its first update. A span ends
+when any column reaches a page boundary or the next descriptor is out of
+order. Standalone allocations form one-row spans. No component values are
+copied. Each update reads IDs and velocities and updates the live positions.
+The interval includes address discovery, scratch allocation and release,
+all 32 updates and every join. A retained view protects addresses until
+the final join. The caller partitions writes by row and must still exclude
+structural changes and overlapping writers. Forced Burst safety checks and
+Tower's pointer lifetime contract provide different runtime checks.
+
+In `R` an idle threaded pool can keep one job per participant, including the
+caller. All participants finish each round before the next starts. Observed
+or oversubscribed batches use the ordinary pool. A single worker follows
+the same path as `S`. Compare each mode separately, including slower cases.
+Do not select a mode from the observed timing of an individual size.
+
+### Verified CPU affinity on 13 December 2026
+
+The Core Ultra 9 285K Windows host has 24 logical CPUs. The previous
+Editor code assigned `Process.ProcessorAffinity` and logged the requested
+value. In a diagnostic run requesting `F`, the native Windows API returned
+`FFFFFF` for **both** processes. That difference also appeared in callback
+processor numbers. With direct Windows bindings, both processes reported
+`F` in the two repeats on CPUs 0 through 3. A separate trace of all 32
+steps observed the start and end CPU of 11,264 callbacks at 1,025 and
+65,537 entities. Every observed endpoint was inside that mask. Tracing
+is excluded from the scores below.
+
+Run the worker command with each mode and mask `F`. The fixture uses the
+pinned packages above and normal optimized x64 compilation. The native
+link here used Clang and LLD 19 under WSL, the Windows SDK, a runtime
+object restricted to required symbols and a reproducible link. Use the
+supplied launcher for a normal build. Binary hashes can change with linker
+and compiler version. ARM64 assembly was cross-compiled only.
+
+The [direct](measurements/descriptor.csv), [span](measurements/spans.csv)
+and [repeated batch](measurements/rounds.csv) tables use one executable
+(SHA-256 `0736d4118e65449d98052dba7bee7e069cdcc38b3797270e39116a4ec24aa3b0`)
+and the corrected Windows binding. It was built before the additional
+grouping mode. The three tables include 990 timed pairs. Each row gives
+a distribution over 11 observations for one process, repeat, worker
+count and size. The CSV files use 10 MHz wall ticks and median paired
+ratios in parts per million. CPU time is quantized. RSS is process-wide.
+The allocation counter measures the Unity caller only. The empty case
+approaches the timer resolution. All modes checked every component and
+the expected checksums above.
+
+At 65,537 entities the two wall medians in milliseconds per 32 updates
+were as follows. The Burst column comes from the Editors paired with R.
+Each CSV records that mode's own Burst comparison.
+
+| Workers | D | S | R | Burst paired with R |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 8.4639 / 8.6923 | 3.4919 / 3.4936 | 3.5233 / 3.2310 | 5.4005 / 5.2703 |
+| 2 | 4.7459 / 4.7223 | 1.7101 / 1.7162 | 1.5105 / 1.5349 | 2.0892 / 2.1162 |
+| 4 | 3.8723 / 3.7070 | 1.5573 / 1.3260 | 1.5188 / 1.4991 | 1.6558 / 1.6360 |
+
+D beat Burst in both repeats in 8 of 15 settings, S in 11 and R in 14.
+The remaining R loss was 17 rows with four workers. Tower ran four
+callbacks, each with only a few rows, in 104.3 / 161.4 microseconds.
+Burst ran one chunk in 79.0 / 67.8 microseconds.
+
+Two additional verified four-worker comparisons use uniform CPU classes
+on this host. Mask `C03` selects CPUs 0, 1, 10 and 11. Mask `3C` selects
+CPUs 2 through 5. The values are hardware dependent. See [C03 spans](measurements/spans-c03.csv),
+[C03 rounds](measurements/rounds-c03.csv), [3C spans](measurements/spans-3c.csv)
+and [3C rounds](measurements/rounds-3c.csv). R lost at 17 and 1,025 rows
+on C03 and at 65,537 on 3C. These results remain separate from the
+original four CPU comparison.
+
+### One-span grouping
+
+The [G results](measurements/grouped.csv) and [R control](measurements/group-control.csv)
+come from the same executable with the grouping option available
+(SHA-256 `7d8cb3e126ecf2617a2d2b15f24dd49a8a4eb8eb65752fa88d3800c837d809c9`).
+These are separate repeats from the previous table. All 1,100 timed
+pairs across the three masks reproduced the expected outputs. The table
+shows microseconds for 32 updates with four workers on mask `F`.
+
+| Rows | R | G | Burst paired with G |
+| ---: | ---: | ---: | ---: |
+| 17 | 64.1 / 83.3 | 0.8 / 0.8 | 66.3 / 66.0 |
+| 1,025 | 200.8 / 86.5 | 123.7 / 203.4 | 115.5 / 110.8 |
+| 65,537 | 1,574.4 / 1,599.0 | 1,581.9 / 1,532.6 | 1,665.5 / 1,667.4 |
+
+G emitted one callback for 17 entities. It still issued four callbacks
+for each larger size. G led both repeats for 14 of 15 settings with
+mask F. Its four-worker 1,025 case trailed in both repeats. The R control
+changed direction between repeats there. Do not combine wins across
+builds, modes or repeats into a single parity claim.
+
+On C03 the [grouped run](measurements/grouped-c03.csv) lost at 1,025,
+and on 3C the [grouped run](measurements/grouped-3c.csv) lost at 65,537.
+See the matching [C03 control](measurements/group-control-c03.csv) and
+[3C control](measurements/group-control-3c.csv). Each mask's worker,
+memory and trace fields come from that mask's own processes.
+
+### Published component pages
+
+For a dense component kind in an unbudgeted store, the coordinator can
+allocate a new page with up to the current number of live instances. The
+initial 64-row policy remains in effect while the live count is at most
+64. The existing 16 KiB limit on slots still applies. This affects only
+new pages. Partial pages keep their addresses and capacity. Budgeted
+stores and private stages keep their existing limits.
+
+In this fixture each x64 slot uses a 40-byte descriptor and a 16-byte
+stride including the link back to the descriptor. A 65,537-row column
+therefore goes from 1,025 pages of up to 64 rows to two pages of 64,
+one of 128, one of 256 and 223 of 292, including the final partial page.
+An independent native layout check found 3,877,575 and 3,720,341
+requested page bytes per column respectively, including page headers.
+At 129 rows the larger third page increased the request from 11,349 to
+14,933 bytes per column. The three columns still have separate allocations. The check for every
+interior descriptor remains in the timed region.
+
+To repeat the measurements, set `$env:TOWER_ECS_ADDRESS_MODE = 'G'` and
+run the worker command above once per mask with `-CoreMask F`,
+`-CoreMask C03` and `-CoreMask 3C`. Check the CPU classes on the local
+machine first. We scored 1, 2 and 4 workers on F and only 4 on C03 and 3C.
+Each table includes both processes and both repeats. A win requires a
+median paired Tower/Burst wall-time ratio below one in each repeat.
+A repeat has 11 pairs at each size after four warmups. The setup and
+query times are separate.
+
+| Mask | Original page limit | Growing pages |
+| --- | --- | --- |
+| F | [Control](measurements/fixed-f.csv) | [Candidate](measurements/live-f.csv) |
+| C03 | [Control](measurements/fixed-c03.csv) | [Candidate](measurements/live-c03.csv) |
+| 3C | [Control](measurements/fixed-3c.csv) | [Candidate](measurements/live-3c.csv) |
+
+All 1,100 pairs matched their checksums. Using one G executable
+(`0620c2acf2f7ef6ccda422094bb331e326a4533733524736bccd13c081373982`),
+Tower led in 24 of 25 settings. On 3C at 65,537 rows the original G
+executable took 2.1181 / 2.0425 ms for 32 updates. Growing pages took
+1.3150 / 1.3670 ms against 1.7265 / 1.6456 ms for its paired Burst runs.
+The remaining loss was at 1,025 rows on C03. Growth took 81.7 / 208.1
+microseconds against 105.1 / 102.1. The second repeat missed the target.
+
+The x64 object code for the 568-byte Tower callback through its trap
+was identical, excluding alignment padding. The inner loop advances
+three pointers by their byte strides and updates both position fields
+with scalar adds. Burst's 595-byte x64 JIT function uses scalar indexed
+addressing with strides of 4 and 8 bytes. Both cached JIT copies had
+the same body. The timings isolate a change to storage policy. Hardware
+cache and TLB counters were unavailable. The ARM64 Tower disassembly
+was cross-compiled and has no native times.
+
+### Choosing how to finish a repeated batch
+
+We repeated the G measurements above with the same new pages and a
+different dispatch rule. The coordinator and its workers complete two
+rounds in parallel when an unobserved, threaded batch with several jobs
+has at least three rounds. The first call can include setup. The second
+measures each callback using the system monotonic clock. After the
+barrier all participants compare the sum of those durations with elapsed
+time from the previous round's last finish to this round's last finish.
+When the work takes strictly less time than that interval, the caller
+performs every remaining job in each round. A tie, invalid reading or
+unavailable clock keeps the parallel path. The decision uses neither the
+entity count nor CPU identity. Job order within a round is independent.
+Every round still finishes before the next one starts.
+
+| Mask | Growing pages only | Growing pages with scheduling |
+| --- | --- | --- |
+| F | [Control](measurements/rounds-live-f.csv) | [Candidate](measurements/scheduled-f.csv) |
+| C03 | [Control](measurements/rounds-live-c03.csv) | [Candidate](measurements/scheduled-c03.csv) |
+| 3C | [Control](measurements/rounds-live-3c.csv) | [Candidate](measurements/scheduled-3c.csv) |
+
+The combined G executable
+(`20a23a99da4b1a9969c5bb6dd6290c6a1d02de6ab5fcd10482fb037995267991`)
+led both repeats in all 25 settings in this run. All 1,100 pairs,
+including the fresh controls, reproduced the five expected checksums.
+The callback bytes matched the previous build. The table shows wall
+medians in microseconds per 32 steps, with four workers. Each Burst
+entry is from the session paired with the combined executable.
+
+| Mask | Rows | Pages only | Combined | Burst |
+| --- | ---: | ---: | ---: | ---: |
+| F | 1,025 | 80.9 / 173.9 | 39.6 / 43.7 | 118.6 / 113.9 |
+| F | 65,537 | 1,351.0 / 1,275.2 | 1,316.3 / 1,338.9 | 1,653.7 / 1,627.9 |
+| C03 | 1,025 | 82.6 / 219.8 | 40.7 / 41.5 | 96.1 / 107.9 |
+| C03 | 65,537 | 971.1 / 961.7 | 1,140.0 / 964.6 | 1,517.4 / 1,517.3 |
+| 3C | 1,025 | 40.3 / 41.1 | 33.1 / 34.1 | 88.8 / 96.5 |
+| 3C | 65,537 | 1,239.4 / 1,337.0 | 1,537.2 / 1,275.8 | 1,735.9 / 1,602.5 |
+
+The scheduling change helped the small multi-page batches. Compared
+with pages alone it slowed both large C03 medians, and the direction
+varied across repeats for F and 3C. The separate one-round callback
+trace checks the initial partition and overlap. It cannot say how
+often a measured batch switched to the caller. These results apply to
+G on this Windows host. The direct D control has separate costs.
+
+### Page and worker boundaries
+
+The [44 inputs](measurements/boundary-cases.csv) include the original five,
+the first page boundary, later pages, uneven partitions and vector tails.
+The [independent checksum program](boundary_checksums.tower) advances four
+seed streams and applies 32 updates per row. It can be checked separately
+from Unity. From the repository root on Linux x64 with Clang 19, run
+
+```sh
+bench=scaffolding/benchmarks/intgine/entity_iteration
+mkdir -p build
+bootstrap/linux-x64/towerc "$bench/boundary_checksums.tower" --emit exe --cc clang-19 --jobs 1 --target x86_64-unknown-linux-gnu --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower -o build/boundary_checksums
+build/boundary_checksums > build/boundary_results.txt
+tail -n +2 "$bench/measurements/boundary-cases.csv" | cut -d, -f2 | diff -u - build/boundary_results.txt
+```
+
+Use a private copy of the locked project. In `RunPaired`, replace the
+numeric contents of `sizes` and `expected` with the rows and checksum
+columns of boundary-cases.csv in order. Set `TOWER_ECS_BOUNDARIES=1`
+for the matching 44-size Tower driver. Leave this variable unset for
+the original five-size launcher. Compile and link with the same release
+settings as the worker comparison. Launch each Editor directly with
+`-batchmode -nographics -projectPath PROJECT -executeMethod EntityIteration.RunPaired -job-worker-count WORKERS -logFile LOG`.
+Set `ECS_TOWER_EXE` to the executable, `ECS_CORE_MASK` to the mask below,
+`TOWER_ECS_WORKERS` to WORKERS, `TOWER_ECS_ADDRESS_MODE` to D or G and
+`ECS_REPEAT` to 0 or 1. The five-size launcher's checks still apply to the
+original inputs. Require the two affinity readbacks, 484 sample pairs,
+88 trace completions, ECS_PAIRED_PASS and a clean exit per Editor.
+
+| CPU mask | Workers | D wins | G wins |
+| --- | --- | ---: | ---: |
+| [F](measurements/boundary-f.csv) | 1, 2, 4 | 45/132 | 132/132 |
+| [C03](measurements/boundary-c03.csv) | 4 | 2/44 | 44/44 |
+| [3C](measurements/boundary-3c.csv) | 4 | 2/44 | 44/44 |
+
+This Windows x64 run used the same machine and pinned packages as the
+verified affinity run. Repeat 0 ran D then G on F with four workers,
+G then D on F with two, D then G on F with one, G then D on C03 and D
+then G on 3C. Repeat 1 reversed the order. A win requires the median of
+11 paired Tower/Burst ratios below one in **both** fresh Editors. The
+tables give D as control and G as candidate, 100 ns median wall ticks
+per 32 updates, Burst medians paired with G, and the median ratios in
+parts per million using each version's own paired Burst samples. All
+9,680 pairs matched. The empty case approaches timer resolution.
+
+The expanded executable had SHA-256
+`10f8ac8dc762a0f3e2218d42c14d442f9db4ca1c31e64372dba2cecc17b535cb`.
+The 568-byte x64 update body matched the five-size build. The two cached
+595-byte Burst Execute bodies also matched the earlier workload.
+The exact same expanded G executable then served as control in three
+further experiments. With those controls included, 219/220 settings
+won every repeat. One C03 repeat at 16,383 rows reached a paired median
+ratio of 1.111085. Across 15,488 G pairs, 135 lost, including 83 within
+one row of 16,384. These are measurements of one ECS kernel. The separate
+trace observes a single step and does not identify which schedule ran
+during every timed batch.
+
+### Spaced writes in a single executable
+
+Use the 44-size procedure above. Keep the private Editor project and
+both processes on the same mask. With `TOWER_ECS_BOUNDARIES=1`, set
+`TOWER_ECS_LAYOUT` to `3`, then `2`. Compare `TOWER_ECS_ADDRESS_MODE` G
+and W in the same release executable. Start fresh Editors in the order
+below for each layout. The letter gives the mode, followed by the CPU
+mask and repeat. Set both worker counts to four.
+
+```text
+W C03 0    G C03 0    G 3C 0    W 3C 0    W F 0    G F 0
+G F   1    W F   1    W 3C 1    G 3C 1    G C03 1  W C03 1
+```
+
+[The measurement tables](measurements) named `writes-LAYOUT-MASK.csv`
+record the checksum, medians and counts. Control denotes G, candidate
+denotes W and the Burst ticks are paired with W. One tick is 100 ns.
+A win requires a paired median ratio below 1,000,000 parts per million
+on both repeats. Each of 24 fresh Editors checked every ID and 484
+paired samples. This is a storage stress test on Tower. The Unity input
+and physical arrangement were held fixed.
+
+| Layout | G wins / 132 | W wins / 132 | W pairs ahead / 2,904 | W p90 ahead / 264 | W faster twice than G | W slower twice than G |
+|---|---:|---:|---:|---:|---:|---:|
+| Every third slot | 110 | 125 | 2,775 | 235 | 50 | 32 |
+| Every second slot | 119 | 127 | 2,777 | 238 | 37 | 54 |
+
+At [4,096 rows on C03](measurements/writes-3-c03.csv), checksum
+136918794, G took 0.3418 / 0.3489 ms for 32 updates. W took
+0.1374 / 0.1248 ms against Burst at 0.1816 / 0.1876 ms. The W
+p10 / p50 / p90 wall ticks were 1,239 / 1,374 / 1,947 and
+1,200 / 1,248 / 1,637. Both Tower traces observed four workers and
+two overlapping callbacks on the first update. The Tower processes
+peaked at 11,702,272 and 11,796,480 bytes, with working sets after
+teardown of 8,970,240 and 9,113,600. Caller GC deltas were zero for
+Burst. The median CPU deltas were below clock resolution. The process
+figures include the runtime. No exact allocator counts were collected.
+At this spacing W still missed on F at 16,383 and 65,535 through 65,537,
+and on C03 at 16,383 through 16,385. With every second slot, the misses
+were at 16,383 through 16,385 on F and 16,384 through 16,385 on C03.
+Across both layouts W was faster than G twice at 87 settings and slower
+twice at 86. Keep W opt-in.
+
+The x64 code tests one lane tag per run and increments three addresses in
+the scalar loop. ARM64 assembly was cross-compiled only. Unity runs use
+the existing forced checks. Tower relies on the caller to keep the view
+live and grant exclusive write access. The measurements apply only to
+this independent update. See the project journal for the controls,
+including the reverse-order and dense regressions.
+
+### Historical Windows x64 results
 
 The fixture at `82084d9f334c4d635c9642883ffb4bf35fcd4e5d` was byte-identical
 to the fixture at the clean build base `827c9400d5bea8d6955255be1a61550efb087ce7`.
@@ -171,7 +552,10 @@ per-ID check. The original Tower serial protocol passed independently.
 No Tachyon data or source was used.
 
 The Core Ultra 9 285K Windows x64 host ran under the no-boost power plan,
-with both processes restricted to logical CPUs 0?3 before the measurement.
+with both processes requesting logical CPUs 0 through 3. This older run
+recorded the requested mask only. Windows readback later showed that the
+managed setter could leave all 24 CPUs available. Treat affinity in this
+historical table as unknown.
 Prelaunch system CPU samples were 0?8.10%, with one transient 21.12%
 sample before repeat 0 at four workers. No other benchmark was launched
 concurrently. The runs used the original Editor 6000.6.8f1, Burst 2.0.0 and
@@ -197,8 +581,8 @@ The timings do not isolate those costs from changes in traversal.
 
 At 65,537 rows the peak callback overlap was 1/2/4 for Tower and 1/3/5 for
 Burst across the configured 1/2/4-worker runs, in both repeats. Unity can
-include the calling thread. Five intersecting callbacks on a four-CPU
-mask describe scheduling lifetimes. At 1,025 rows the Tower peaks were
+include the calling thread. Five intersecting callbacks describe
+scheduling lifetimes. At 1,025 rows the Tower peaks were
 1/2/2 and 1/1/2, while the Burst peaks were 1/1/3 and 1/2/2. At 17 rows
 neither arm exhibited overlap between distinct threads. Every one-row
 case had one callback and every empty case had zero. Some short Tower
@@ -258,3 +642,120 @@ instrumentation or thread-sanitizer coverage.
 [Raw paired samples, timestamps, summary and x64 excerpts](evidence/windows-x64-workers.zip).
 The full builds, JIT cache and Inspector artifacts remain in
 `%TEMP%/tower-ecs-final-b16ac692aa2d4ab3a12e8f53f52dd34f`.
+
+### Native worker handoff on Windows
+
+Use the 44-size [boundary procedure](#page-and-worker-boundaries) and
+the same forced safety settings. Build with `run.ps1 -BuildOnly` into
+an empty external artifacts folder. Keep optimization enabled. Run
+`EntityIteration.RunPaired` with four workers. Use layout 1 on mask
+3C and layout 3 on mask F. Each CPU mask applies to both processes.
+The layout changes the Tower table placement. Do not attribute the
+difference between layouts solely to memory or CPU placement.
+
+* D follows three component descriptors on each row and submits each step.
+* S prepares addresses within the batch and also submits each step.
+* W can group an unbroken span and keep workers across repeated steps.
+
+The worker signal now uses a strong atomic compare-exchange on a u32.
+Only the slow path registers a sleeper under the exclusive Windows lock.
+For the semaphore control, use the same compiler with just
+`scaffolding/host/work_windows.tower` from 1e14b55a5. Both use the same
+[query](entity_iteration.tower). Timed work includes preparing any temporary plan,
+executing all 32 updates and joining the workers. It excludes constructing
+the query, tracing callbacks and checking the completed positions.
+
+In the [direct 3C](measurements/signals-ND-3C.csv) and
+[direct F](measurements/signals-ND-F.csv) tables the control uses a
+semaphore and the trial uses compare-exchange. The
+[grouped 3C](measurements/signals-NW-3C.csv) and
+[grouped F](measurements/signals-NW-F.csv) tables use that same change.
+The [prepared 3C](measurements/signals-XS-3C.csv) and
+[prepared F](measurements/signals-XS-F.csv) tables compare S with W on
+the same new executable. Each version has a paired Burst column. The
+control and trial columns count 50 ns units so that the median of four
+launch medians can retain half of a 10 MHz timer tick. A launch win
+requires a median of eleven paired Tower/Burst time ratios below one.
+Divide the last two columns by 2,000,000 for the median of the four
+launch ratios. Equal times count separately from wins.
+
+To repeat the main comparisons, use N for the semaphore host and X
+for the new host, followed by the address mode. The full experiment
+also included an intermediate counted-lock host C to check the cost
+of an exclusive lock around every permit transfer. The public tables
+compare N and X, or two modes of X. Use fresh Editors and a new log
+per invocation. For the first cycle on 3C run ND, XD, XS, XW and NW
+with repeat 0, then reverse the order with repeat 1. On F begin with
+the reverse order. In the second cycle run F first and reverse the
+starting order at each placement. Keep the number of workers at four
+and group results by placement, program, address mode and length.
+
+The x64 SHA-256 digests are
+`39aded06a9becaf29d4481315267bc438254025abf97e4a2c9f0dfce3e53c2ff`
+for N and
+`68dc5453fc48ed392194c7462dd4f253270155ea88bbaca9ef024236b8171252`
+for X. The direct and prepared row loops have identical machine code
+between N and X up to their error paths. The new signal publishes a
+permit with a locked compare-exchange on x64. The ARM64 cross-compiled
+object uses LDAXR and STLXR. Timings are Windows x64 only. The Burst
+loop inspected in the JIT cache uses scalar integer adds with scaled
+array indices. The cache does not identify the instruction address
+executed during each individual timing.
+
+The paired runs on the Intel Core Ultra 9 285K used Unity 6000.6.8f1,
+Burst 2.0.0, Entities 6.6.0 and seed 42. The 64 Editors included a
+third signal implementation C. The full order on 3C was ND, XD, CD,
+CS, XS, CW, XW, NW followed by the reverse. The same reversals apply
+across layouts and cycles. Every one of the 30,976 checksum pairs
+matched. There were 5,632 separate trace groups. Each large Tower
+trace for X showed at least two simultaneous callbacks. The 100 ns
+process CPU counter had many zero deltas, so use it only in aggregate.
+
+| Four-worker query | Median wins on 3C / 176 | Median wins on F / 176 | Individual wins / 3,872 |
+| --- | ---: | ---: | ---: |
+| N direct | 8 | 8 | 176 |
+| X direct | 164 | 137 | 3,143 |
+| X prepared | 176 | 144 | 3,393 |
+| N grouped | 176 | 176 | 3,823 |
+| X grouped | 176 | 176 | 3,792 |
+
+At 15 contiguous rows (checksum 15098) direct time fell from 0.47015
+to 0.03650 ms against 0.05850 ms for Burst paired with X. At 65,535
+(checksum 34440469197) direct X took 5.82620 ms against 2.12000 ms.
+Prepared X took 0.95140 ms against 2.04140 ms. The direct path still
+traverses three descriptor arrays. Prepared ranges also lost all four
+launches for every third row at lengths 2,048, 4,095, 4,096 and
+16,383–16,385.
+
+Grouped X lost 79 individual comparisons and tied one. It was slower
+than grouped N on all four launches at 803 rows on F (0.06880 versus
+0.03730 ms) and 65,536 rows on 3C (1.34995 versus 1.23780 ms).
+The grouped path also decides whether to finish the batch on the
+caller from its first observed round. These measurements do not
+distinguish a different decision from a change in wake latency.
+
+### Stable component handles
+
+[Direct and grouped traversal with compact component handles](measurements/handles.md)
+compares the storage layouts with the same worker handoff.
+
+### Unused worker starts
+
+[Finishing finite batches](measurements/worker-starts.md) compares the same jobs
+with and without withdrawing pending starts after the last claim.
+
+### Creating entities together
+
+[Batch creation](measurements/batch.md) measures the cost of constructing a
+common signature and running the first 32 updates on the same rows.
+
+[Loads through nullable pointers](measurements/loaded.md) compares the same
+batch kernel before and after native pointer simplification.
+
+[Scheduling independent loads](measurements/indirect-reads.md) examines
+the worker callback on its own and inside scheduled queries.
+
+[Relative component records](measurements/relative.md) compares four-byte
+and pointer-sized handles at 44 sizes with serial and threaded execution,
+two processor placements and an interleaved position column. It includes
+the setup costs, per-size distributions and worker overlap traces.

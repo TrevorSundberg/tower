@@ -423,6 +423,35 @@ fn wasm_test_archives(): void {
     utility_check(!wasm_archive_read(&archive, init(WasmBytes) { data: data.data, length: data.length })
         && archive.error == WasmReadError.Truncated, "archive member range validated");
     wasm_archive_dispose(&archive);
+
+    // Odd-sized COFF members may be padded with zero. The pad is
+    // outside the payload and the following member remains aligned.
+    data.length = magic.length;
+    wasm_test_archive_header(&data, "odd", 1);
+    wasm_test_byte(&data, 42);
+    var pad = data.length;
+    wasm_test_byte(&data, 0);
+    wasm_test_archive_header(&data, "next", 0);
+    var input: WasmBytes = { data: data.data, length: data.length };
+    utility_check(wasm_archive_read_coff(&archive, input) && archive.members.length == 2
+        && archive.members.data[0].bytes.length == 1 && archive.members.data[0].bytes.data[0] == 42
+        && archive.members.data[1].header_offset == pad + 1
+        && wasm_bytes_text(archive.members.data[1].name, "next"), "COFF zero pad preserves next member");
+    wasm_archive_dispose(&archive);
+    utility_check(!wasm_archive_read(&archive, input) && archive.error == WasmReadError.Encoding,
+        "ordinary ar rejects COFF zero pad");
+    wasm_archive_dispose(&archive);
+    input.data[pad] = 10;
+    utility_check(wasm_archive_read_coff(&archive, input), "COFF accepts newline pad");
+    wasm_archive_dispose(&archive);
+    input.data[pad] = 1;
+    utility_check(!wasm_archive_read_coff(&archive, input) && archive.error == WasmReadError.Encoding,
+        "COFF rejects garbage pad");
+    wasm_archive_dispose(&archive);
+    input.length = pad;
+    utility_check(!wasm_archive_read_coff(&archive, input) && archive.error == WasmReadError.Truncated
+        && archive.error_offset == pad, "COFF requires padding even at end");
+    wasm_archive_dispose(&archive);
 }
 
 fn wasm_test_archive_header(output: ByteBuffer*, name: u8*, size: usize): void {

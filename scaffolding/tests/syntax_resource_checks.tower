@@ -101,7 +101,7 @@ fn syntax_reset_resource_trial(components: bool): void {
     syntax_source_retain(source);
     entity_retain(document);
     var data = components ? compiler_world_component(world, document, CompilerSyntax) : document;
-    var page = components ? entity_component_from_data(bits(u8*, data)).page : entity_owned_page(bits(u8*, data));
+    var page = components ? entity_component_details(entity_component_from_data(bits(u8*, data))).page : entity_owned_page(bits(u8*, data));
     utility_check(page != null, "Reset has a physical page");
     var held: vector(void*) = default;
     syntax_resource_fill(world, page, CompilerSyntax, components, &held);
@@ -179,7 +179,7 @@ fn syntax_expansion_resource_trial(mode: ExpansionResourceCase): void {
     if mode == ExpansionResourceCase.Descriptor || mode == ExpansionResourceCase.Component {
         var components = mode == ExpansionResourceCase.Component;
         var data = components ? entity_component_data(entity_component_get(f.result.root, input.match_kind)) : f.result.root;
-        var page = components ? entity_component_from_data(bits(u8*, data)).page : entity_owned_page(bits(u8*, data));
+        var page = components ? entity_component_details(entity_component_from_data(bits(u8*, data))).page : entity_owned_page(bits(u8*, data));
         utility_check(page != null, "Expansion descriptor page");
         syntax_resource_fill(world, page, CompilerParserMatch, components, &held);
         if components {

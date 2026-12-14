@@ -1,0 +1,49 @@
+four-workers
+SD, ECS_TOWER samples 1936 wall 2878268 cpu 4218750 nonzero 18
+SD, ECS_SAMPLE samples 1936 wall 5061948 cpu 5625000 nonzero 23
+QD, ECS_TOWER samples 1936 wall 2215452 cpu 1875000 nonzero 12
+QD, ECS_SAMPLE samples 1936 wall 4742538 cpu 7343750 nonzero 21
+SD tower 65535+ 2+ overlap 12/12 4 overlap 0 maxthreads 3 GC 0 RSS 42352640 peak 42352640 retained 11042816
+SD burst 65535+ 2+ overlap 12/12 4 overlap 12 maxthreads 4 GC 0 RSS 667774976 peak 667774976 retained 0
+QD tower 65535+ 2+ overlap 12/12 4 overlap 0 maxthreads 3 GC 0 RSS 41279488 peak 41279488 retained 11227136
+QD burst 65535+ 2+ overlap 12/12 4 overlap 8 maxthreads 4 GC 0 RSS 669036544 peak 669036544 retained 0
+
+two-workers
+SD, ECS_TOWER samples 1936 wall 3710676 cpu 3593750 nonzero 18
+SD, ECS_SAMPLE samples 1936 wall 5775288 cpu 8281250 nonzero 28
+QD, ECS_TOWER samples 1936 wall 3121920 cpu 2031250 nonzero 13
+QD, ECS_SAMPLE samples 1936 wall 5708825 cpu 9531250 nonzero 29
+SD tower 65535+ 2+ overlap 12/12 4 overlap 0 maxthreads 2 GC 0 RSS 42528768 peak 42528768 retained 10792960
+SD burst 65535+ 2+ overlap 12/12 4 overlap 0 maxthreads 3 GC 0 RSS 660656128 peak 660656128 retained 0
+QD tower 65535+ 2+ overlap 9/12 4 overlap 0 maxthreads 2 GC 0 RSS 41234432 peak 41234432 retained 10629120
+QD burst 65535+ 2+ overlap 12/12 4 overlap 0 maxthreads 3 GC 0 RSS 661991424 peak 661991424 retained 0
+
+four-F
+SD, ECS_TOWER samples 1936 wall 2236740 cpu 1406250 nonzero 9
+SD, ECS_SAMPLE samples 1936 wall 4535082 cpu 6406250 nonzero 31
+QD, ECS_TOWER samples 1936 wall 2052465 cpu 625000 nonzero 4
+QD, ECS_SAMPLE samples 1936 wall 4540429 cpu 6562500 nonzero 23
+SD tower 65535+ 2+ overlap 12/12 4 overlap 0 maxthreads 3 GC 0 RSS 42377216 peak 42377216 retained 10674176
+SD burst 65535+ 2+ overlap 12/12 4 overlap 5 maxthreads 4 GC 0 RSS 668295168 peak 668295168 retained 0
+QD tower 65535+ 2+ overlap 11/12 4 overlap 0 maxthreads 2 GC 0 RSS 41291776 peak 41291776 retained 11083776
+QD burst 65535+ 2+ overlap 12/12 4 overlap 7 maxthreads 4 GC 0 RSS 667615232 peak 667615232 retained 0
+
+serial
+SD, ECS_TOWER samples 1936 wall 4445911 cpu 1875000 nonzero 12
+SD, ECS_SAMPLE samples 1936 wall 11544906 cpu 10937500 nonzero 68
+QD, ECS_TOWER samples 1936 wall 3624929 cpu 2031250 nonzero 13
+QD, ECS_SAMPLE samples 1936 wall 11523213 cpu 10156250 nonzero 64
+SD tower 65535+ 2+ overlap 0/12 4 overlap 0 maxthreads 1 GC 0 RSS 42418176 peak 42418176 retained 10444800
+SD burst 65535+ 2+ overlap 0/12 4 overlap 0 maxthreads 1 GC 0 RSS 657080320 peak 657092608 retained 0
+QD tower 65535+ 2+ overlap 0/12 4 overlap 0 maxthreads 1 GC 0 RSS 41111552 peak 41111552 retained 10563584
+QD burst 65535+ 2+ overlap 0/12 4 overlap 0 maxthreads 1 GC 0 RSS 656224256 peak 656228352 retained 0
+
+fragmented
+SD, ECS_TOWER samples 1936 wall 2895092 cpu 3750000 nonzero 15
+SD, ECS_SAMPLE samples 1936 wall 4996088 cpu 4531250 nonzero 14
+QD, ECS_TOWER samples 1936 wall 2383429 cpu 2656250 nonzero 10
+QD, ECS_SAMPLE samples 1936 wall 4883727 cpu 10312500 nonzero 23
+SD tower 65535+ 2+ overlap 12/12 4 overlap 1 maxthreads 4 GC 0 RSS 42926080 peak 46546944 retained 10780672
+SD burst 65535+ 2+ overlap 12/12 4 overlap 12 maxthreads 4 GC 0 RSS 666591232 peak 666595328 retained 0
+QD tower 65535+ 2+ overlap 12/12 4 overlap 0 maxthreads 3 GC 0 RSS 41852928 peak 45469696 retained 10502144
+QD burst 65535+ 2+ overlap 12/12 4 overlap 10 maxthreads 4 GC 0 RSS 666836992 peak 666836992 retained 0

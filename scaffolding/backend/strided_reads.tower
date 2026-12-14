@@ -1,0 +1,140 @@
+import tower;
+import bindings;
+import import_bindings;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+
+extern fn LLVMGetNumMaskElements(s: void*): u32;
+extern fn LLVMGetMaskValue(s: void*, index: u32): i32;
+extern fn LLVMGetVectorSize(t: void*): u32;
+extern fn LLVMGetElementType(t: void*): void*;
+extern fn LLVMGetVolatile(i: void*): i32;
+extern fn LLVMGetOrdering(i: void*): u32;
+extern fn LLVMHasMetadata(i: void*): i32;
+extern fn LLVMCreateBuilderInContext(c: void*): void*;
+extern fn LLVMDisposeBuilder(b: void*): void;
+extern fn LLVMPositionBuilderBefore(b: void*, i: void*): void;
+extern fn LLVMInt32TypeInContext(c: void*): void*;
+extern fn LLVMConstInt(t: void*, i: u64, signed_value: i32): void*;
+extern fn LLVMGetPoison(t: void*): void*;
+extern fn LLVMBuildGEP2(b: void*, t: void*, p: void*, indices: void**, count: u32, name: u8*): void*;
+extern fn LLVMBuildLoad2(b: void*, t: void*, p: void*, name: u8*): void*;
+extern fn LLVMSetAlignment(v: void*, a: u32): void;
+extern fn LLVMBuildInsertElement(b: void*, vec: void*, lane: void*, index: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+
+
+
+// Insert each read at the original wide load,
+// including when the result is shuffled after an intervening store.
+fn strided_integer_read(shuffle: void*): bool {
+    if LLVMGetInstructionOpcode(shuffle) != 52 { return false; }
+    var load = LLVMGetOperand(shuffle,0);
+    if LLVMIsAInstruction(load) == null || LLVMGetInstructionOpcode(load) != 27
+        || LLVMGetVolatile(load) != 0 || LLVMGetOrdering(load) != 0 || LLVMHasMetadata(load) != 0 { return false; }
+    var t = LLVMTypeOf(load);
+    if LLVMGetTypeKind(t) != 13 || LLVMGetTypeKind(LLVMTypeOf(shuffle)) != 13 { return false; }
+    var element = LLVMGetElementType(t);
+    if LLVMGetTypeKind(element) != 8 { return false; }
+    var width = LLVMGetIntTypeWidth(element);
+    if width != 8 && width != 16 && width != 32 && width != 64 { return false; }
+    var size = LLVMGetVectorSize(t);
+    var count = LLVMGetNumMaskElements(shuffle);
+    if count < 2 || count > 16 || size > 256 { return false; }
+    var start = LLVMGetMaskValue(shuffle,0);
+    var step = LLVMGetMaskValue(shuffle,1) - start;
+    if start < 0 || step < 3 { return false; }
+    for (var lane: u32 = 0; lane < count; ++lane) {
+        var id = LLVMGetMaskValue(shuffle,lane);
+        if id < 0 || convert(u32,id) >= size || id != start + convert(i32,lane)*step { return false; }
+    }
+    return count * width >= 256;
+}
+
+extern fn LLVMGetFirstUse(v: void*): void*;
+extern fn LLVMGetNextUse(use: void*): void*;
+extern fn LLVMGetUser(use: void*): void*;
+
+fn only_strided_readers(shuffle: void*): bool {
+    if !strided_integer_read(shuffle) { return false; }
+    var load = LLVMGetOperand(shuffle,0);
+    for (var use = LLVMGetFirstUse(load); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if LLVMIsAInstruction(user) == null || !strided_integer_read(user) || LLVMGetOperand(user,0) != load { return false; }
+    }
+    return true;
+}
+
+fn expand_strided_read(shuffle: void*, builder: void*, index_type: void*): void {
+    var load = LLVMGetOperand(shuffle,0);
+    var element = LLVMGetElementType(LLVMTypeOf(load));
+    var count = LLVMGetNumMaskElements(shuffle);
+    var p = LLVMGetOperand(load,0);
+    LLVMPositionBuilderBefore(builder,load);
+    var result = LLVMGetPoison(LLVMTypeOf(shuffle));
+    for (var lane: u32 = 0; lane < count; ++lane) {
+        var index = LLVMConstInt(index_type,convert(u64,LLVMGetMaskValue(shuffle,lane)),0);
+        var address = LLVMBuildGEP2(builder,element,p,&index,1,"");
+        var scalar = LLVMBuildLoad2(builder,element,address,"");
+        LLVMSetAlignment(scalar,1);
+        result = LLVMBuildInsertElement(builder,result,scalar,LLVMConstInt(index_type,lane,0),"");
+    }
+    LLVMReplaceAllUsesWith(shuffle,result);
+}
+
+fn expand_strided_loop_reads(f: void*, c: void*): void {
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+    for (var bb = LLVMGetFirstBasicBlock(f); bb != null; bb = LLVMGetNextBasicBlock(bb)) {
+        for (var i = LLVMGetFirstInstruction(bb); i != null; i = LLVMGetNextInstruction(i)) {
+            if only_strided_readers(i) { expand_strided_read(i,builder,LLVMInt32TypeInContext(c)); }
+        }
+    }
+}
+
+// Accept only loop metadata created by the vectorizer with no additional policies.
+extern fn LLVMGetMDNodeNumOperands(m: void*): u32;
+extern fn LLVMGetMDNodeOperands(m: void*, values: void**): void;
+extern fn LLVMIsAMDNode(v: void*): void*;
+extern fn LLVMIsAMDString(v: void*): void*;
+extern fn LLVMGetMDString(v: void*, size: u32*): u8*;
+extern fn strncmp(a: u8*, b: u8*, n: usize): i32;
+
+fn auto_vector_loop(md: void*): bool {
+    if md == null || LLVMIsAMDNode(md) == null { return false; }
+    var count = LLVMGetMDNodeNumOperands(md);
+    if count < 2 || count > 3 { return false; }
+    var tags: void*[3]; LLVMGetMDNodeOperands(md,&tags[0]);
+    if tags[0] != md { return false; }
+    var vectorized = false;
+    for (var j: u32 = 1; j < count; ++j) {
+        if tags[j] == null || LLVMIsAMDNode(tags[j]) == null { return false; }
+        var n = LLVMGetMDNodeNumOperands(tags[j]);
+        if n != 1 && n != 2 { return false; }
+        var values: void*[2]; LLVMGetMDNodeOperands(tags[j],&values[0]);
+        if values[0] == null || LLVMIsAMDString(values[0]) == null { return false; }
+        var len: u32; var key = LLVMGetMDString(values[0],&len);
+        if n == 1 && len == 32 && strncmp(key,"llvm.loop.unroll.runtime.disable",len) == 0 { continue; }
+        if n != 2 || len != 22 || strncmp(key,"llvm.loop.isvectorized",len) != 0
+            || values[1] == null || LLVMIsAConstantInt(values[1]) == null
+            || LLVMGetIntTypeWidth(LLVMTypeOf(values[1])) != 32 || LLVMConstIntGetZExtValue(values[1]) != 1 { return false; }
+        vectorized = true;
+    }
+    return vectorized;
+}
+
+fn has_strided_integer_read(bb: void*): bool {
+    for (var i = LLVMGetFirstInstruction(bb); i != null; i = LLVMGetNextInstruction(i)) {
+        if only_strided_readers(i) { return true; }
+    }
+    return false;
+}
+
+extern fn LLVMIsAConstantDataVector(v: void*): void*;
+extern fn LLVMIsAConstantAggregateZero(v: void*): void*;
+
+fn integer_vector_constant(v: void*): bool {
+    var ty = LLVMTypeOf(v);
+    if LLVMGetTypeKind(ty) != 13 || LLVMGetTypeKind(LLVMGetElementType(ty)) != 8 { return false; }
+    return LLVMIsAConstantDataVector(v) != null || LLVMIsAConstantAggregateZero(v) != null || LLVMIsPoison(v) != 0;
+}

@@ -9,6 +9,20 @@ import backend_rounded_division_tests;
 import backend_ordered_bounds_tests;
 import backend_successful_call_tests;
 import backend_vector_width_tests;
+import backend_forwarding_entry_tests;
+import backend_common_argument_tests;
+import backend_lane_tests;
+import backend_midpoint_tests;
+import backend_distance_tests;
+import backend_paired_clamp_tests;
+import backend_loaded_choice_tests;
+import backend_indirect_read_tests;
+import backend_integer_slices_tests;
+import backend_vector_conversion_tests;
+import backend_signed_saturation_tests;
+import backend_sign_projection_tests;
+import backend_packed_loop_tests;
+import backend_atomic_word_tests;
 import .backend.bindings;
 import .backend.context;
 import .backend.disassembly;
@@ -128,7 +142,21 @@ export fn backend_tests(): i32 {
     if !backend_ordered_bounds_tests() { puts("Ordered floating-point range checks failed"); return 1; }
     if !backend_rounded_division_tests() { puts("Rounded division checks failed"); return 97; }
     if !backend_successful_call_tests() { puts("Successful-call reuse checks failed"); return 96; }
+    if !backend_paired_clamp_tests() { puts("Paired clamp checks failed"); return 114; }
+    if !backend_loaded_choice_tests() { puts("Loaded pointer choice checks failed"); return 117; }
+    if !backend_indirect_read_tests() { puts("Indirect load scheduling checks failed"); return 118; }
+    if !backend_distance_tests() { puts("Periodic distance checks failed"); return 115; }
+    if !backend_midpoint_tests() { puts("Bounded midpoint division checks failed"); return 113; }
+    if !backend_lane_tests() { puts("Packed lane range checks failed"); return 112; }
+    if !backend_common_argument_tests() { puts("Win64 common argument checks failed"); return 119; }
+    if !backend_forwarding_entry_tests() { puts("Win64 forwarding entry checks failed"); return 111; }
     if !backend_vector_width_tests() { puts("Native float loop width checks failed"); return 105; }
+    if !backend_integer_slices_tests() { puts("Integer field slice checks failed"); return 106; }
+    if !backend_vector_conversion_tests() { puts("Bounded vector conversion checks failed"); return 107; }
+    if !backend_signed_saturation_tests() { puts("Signed saturation checks failed"); return 108; }
+    if !backend_sign_projection_tests() { puts("Sign projection checks failed"); return 109; }
+    if !backend_packed_loop_tests() { puts("Packed loop checks failed"); return 110; }
+    if !backend_atomic_word_tests() { puts("Atomic word checks failed"); return 116; }
     var policy_failure: i32 = 93;
     if !backend_test_codegen("x86_64-unknown-linux-gnu", 8, false)
         || !backend_test_codegen("x86_64-unknown-linux-gnu", 8, true)

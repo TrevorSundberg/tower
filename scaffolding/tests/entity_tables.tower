@@ -3,10 +3,324 @@ import .host.memory;
 import .library.entities;
 import .library.entity_types;
 import .library.entity_stage;
+import .library.entity_payloads;
+import .library.work_buffer;
+import .library.work_budget;
+import .library.work_budget_types;
 import entity_storage_finalizer as lifecycle;
 
 var failures:i32=0;
 fn check(ok:bool):void { if !ok { failures++; } }
+
+
+// Two terms in query order. Exercise all layouts through the same
+// descriptor oracle, including sliced ranges and stage publication.
+fn verify_payloads(range: EntityTableRange*): void {
+    var plan: EntityPayloadPlan(2) = default;
+    if entity_payload_prepare(&plan, range) != WorkBudgetError.None { check(false); return; }
+    check(entity_payload_prepare(&plan, range) == WorkBudgetError.Invalid);
+    check(plan.active && plan.storage.capacity <= range.length * sizeof(decltype(*plan.rows)));
+    var seen: usize = 0;
+    if plan.rows != null {
+        check(entity_payload_runs(&plan) == null && plan.count == range.length);
+        for (var row: usize = 0; row < plan.count; ++row) {
+            for (var term: usize = 0; term < range.arity; ++term) {
+                check(plan.rows[row].columns[term] == entity_component_data(entity_table_range_column(range, term)[row]));
+            }
+            ++seen;
+        }
+    } else {
+        var runs = entity_payload_runs(&plan);
+        if plan.count == 1 { check(runs == &plan.first && plan.storage.data == null); }
+        for (var i: usize = 0; i < plan.count; ++i) {
+            var run = &runs[i];
+            check(run.length != 0 && run.length <= range.length - seen);
+            for (var term: usize = 0; term < range.arity; ++term) {
+                var column = entity_table_range_column(range, term);
+                var span = run.columns[term];
+                for (var j: usize = 0; j < run.length; ++j) {
+                    check(&span.data[convert(i64, j) * span.stride] == entity_component_data(column[seen + j]));
+                }
+            }
+            seen += run.length;
+        }
+    }
+    check(seen == range.length);
+    entity_payload_close(&plan);
+    check(!plan.active && plan.storage.data == null && plan.count == 0);
+}
+
+// The first eight rows use every third slot of a and every slot of b.
+// The next eight have a transposition hidden between regular endpoints.
+// The last eight descend in a. Never infer an unsigned forward step there.
+fn spaced_payloads(): void {
+    var store = entity_store_create();
+    var a = entity_create(store);
+    var b = entity_create(store);
+    check(entity_register(a, sizeof(u64), 8, 0));
+    check(entity_register(b, sizeof(u32), 4, 0));
+    var owners: Entity*[24];
+    for (var i: usize = 0; i < countof(owners); ++i) { owners[i] = entity_create(store); }
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        var index = (i % 3) * 8 + i / 3;
+        if index == 10 { index = 11; }
+        else if index == 11 { index = 10; }
+        else if index >= 16 { index = 23 - i / 3; }
+        var component = entity_component_add(owners[index], a);
+        *bits(u64*, entity_component_data(component)) = convert(u64, index);
+    }
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        check(entity_component_add(owners[i], b) != null);
+    }
+    var view = entity_view_open(a);
+    var terms: Entity*[2] = { b, a };
+    var query = entity_view_tables(view, &terms[0], 2);
+    var range: EntityTableRange;
+    var spans: EntityPayloadSpan[2];
+    var plan: EntityPayloadPlan(2) = default;
+    var groups: EntityWriteGroup[2];
+    var slices: EntityWriteSlice[8];
+    check(entity_table_query_range(query, 0, 0, countof(owners), &range));
+    // All writes share one page, so assigning a full page per job
+    // would leave a participant with no work.
+    check(!entity_table_write_groups(&range, 1, &groups[0], 2, &slices[0], countof(slices)));
+    for (var first: usize = 0; first < countof(owners); first += 8) {
+        check(entity_table_query_range(query, 0, first, 8, &range));
+        check(entity_table_range_span(&range, 0, &spans[0], 2) == 1);
+        verify_payloads(&range);
+        check(entity_payload_prepare(&plan, &range) == WorkBudgetError.None);
+        if first != 8 {
+            check(plan.count == 1 && plan.rows == null && plan.first.length == 8);
+            if plan.count == 1 {
+                entity_payload_partition(&plan, 1, 8, 4);
+                check(!plan.partitioned);
+                entity_payload_partition(&plan, 2, countof(owners), 4);
+                check(!plan.partitioned);
+                entity_payload_partition(&plan, 1, countof(owners), 4);
+                check(plan.partitioned);
+                // All runs use the rank of the middle live slot.
+                check(plan.first.lane == 2);
+                check(plan.first.columns[0].stride == convert(i64, spans[0].stride));
+                var stride = 3 * convert(i64, spans[1].stride);
+                check(plan.first.columns[1].stride == (first == 0 ? stride : -stride));
+                var col = plan.first.columns[1];
+                for (var j: usize = 0; j < 8; ++j) {
+                    *bits(u64*, &col.data[convert(i64, j) * col.stride]) += 97;
+                }
+            }
+        } else {
+            // A transposition can itself yield a short descending run.
+            // The address oracle above checks either valid representation.
+            check(plan.count > 1);
+        }
+        entity_payload_close(&plan);
+    }
+    check(entity_table_query_range(query, 0, 1, countof(owners) - 2, &range));
+    verify_payloads(&range);
+    entity_view_close(view);
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        var component = entity_component_get(owners[i], a);
+        if i >= 8 && i < 16 { check(*bits(u64*, entity_component_data(component)) == convert(u64, i)); }
+        else { check(*bits(u64*, entity_component_data(component)) == convert(u64, i + 97)); }
+    }
+
+    // Slot 12 belongs to logical owner 4. After its removal the former
+    // midpoint is part of the free list. Use the live first slot of this
+    // descending slice instead, at type rank 20 in a 23-component column.
+    check(entity_component_remove(owners[4], a));
+    view = entity_view_open(a);
+    query = entity_view_tables(view, &terms[0], 2);
+    check(entity_table_query_range(query, 0, 17, 3, &range));
+    verify_payloads(&range);
+    check(entity_payload_prepare(&plan, &range) == WorkBudgetError.None);
+    entity_payload_partition(&plan, 1, 23, 4);
+    check(plan.count == 1 && plan.partitioned && plan.first.lane == 3);
+    entity_payload_close(&plan);
+    entity_view_close(view);
+    for (var i: usize = 0; i < countof(owners); ++i) { entity_release(owners[i]); }
+    entity_release(a);
+    entity_release(b);
+    check(entity_store_dispose(store));
+}
+
+// Strictly alternating slot jumps. No three logical rows form a run.
+// Deny the second reservation while the first one is still live.
+// Five interleaved sequences, an uneven tail, descending slots and a
+// transposition crossing pages. Assignment must visit every row once and
+// keep a single owner for all runs on a page, including the swapped rows.
+fn write_groups(): void {
+    var store = entity_store_create();
+    var a = entity_create(store);
+    var b = entity_create(store);
+    check(entity_register(a, 64, 8, 0));
+    check(entity_register(b, sizeof(u32), 4, 0));
+    var owners: Entity*[2053];
+    var total = countof(owners);
+    for (var i: usize = 0; i < total; ++i) { owners[i] = entity_create(store); }
+    for (var i: usize = 0; i < total; ++i) {
+        var bucket = i % 5;
+        var extra = total % 5;
+        var length = total / 5;
+        var first = bucket * length + (bucket < extra ? bucket : extra);
+        if bucket < extra { ++length; }
+        var offset = i / 5;
+        var index = first + (bucket % 2 == 0 ? offset : length - 1 - offset);
+        if index == 37 { index = 372; }
+        else if index == 372 { index = 37; }
+        var component = entity_component_add(owners[index], a);
+        *bits(usize*, entity_component_data(component)) = index;
+    }
+    for (var i: usize = 0; i < total; ++i) { check(entity_component_add(owners[i], b) != null); }
+    var groups: EntityWriteGroup[4];
+    var slices: EntityWriteSlice[64];
+    var view = entity_view_open(a);
+    var terms: Entity*[2] = { b, a };
+    var query = entity_view_tables(view, &terms[0], 2);
+    var range: EntityTableRange;
+    check(entity_table_query_range(query, 0, 0, total, &range));
+    var column = entity_table_range_column(&range, 1);
+    check(!entity_table_write_groups(&range, 2, &groups[0], 4, &slices[0], countof(slices)));
+    check(!entity_table_write_groups(&range, 1, &groups[0], 1, &slices[0], countof(slices)));
+    check(!entity_table_write_groups(&range, 0, &groups[0], 4, &slices[0], countof(slices)));
+    slices[4].length = 718;
+    check(!entity_table_write_groups(&range, 1, &groups[0], 4, &slices[0], 4));
+    check(slices[4].length == 718);
+    for (var lanes: usize = 2; lanes <= countof(groups); ++lanes) {
+        var ready = entity_table_write_groups(&range, 1, &groups[0], lanes, &slices[0], countof(slices));
+        check(ready);
+        if !ready { continue; }
+        var seen: bool[countof(owners)] = default;
+        var visited: usize = 0;
+        var width = 1 + (total - 1) / lanes;
+        for (var lane: usize = 0; lane < lanes; ++lane) {
+            var group = &groups[lane];
+            var part = group.first;
+            var rows: usize = 0;
+            var end: usize = 0;
+            while part != null {
+                check(part.length > 0 && part.first >= end && part.first < total && part.length <= total - part.first);
+                if part.length == 0 || part.first < end || part.first >= total || part.length > total - part.first { break; }
+                end = part.first + part.length;
+                for (var row = part.first; row < end; ++row) {
+                    var page = entity_component_details(column[row]).page;
+                    check(!seen[row] && page.components[page.used / 2].type_index / width == lane);
+                    check(*bits(usize*, entity_component_data(column[row])) == row);
+                    seen[row] = true;
+                    ++rows;
+                }
+                if part.next == null { check(part == group.last); }
+                part = part.next;
+            }
+            check(rows != 0 && rows == group.length);
+            visited += rows;
+        }
+        check(visited == total);
+    }
+    check(entity_table_query_range(query, 0, 1, total - 1, &range));
+    check(!entity_table_write_groups(&range, 1, &groups[0], 4, &slices[0], countof(slices)));
+    entity_view_close(view);
+    // Do not use the type index of a free slot as a live page anchor.
+    check(entity_component_remove(owners[191], a));
+    view = entity_view_open(a);
+    query = entity_view_tables(view, &terms[0], 2);
+    check(entity_table_query_range(query, 0, 0, total - 1, &range));
+    check(!entity_table_write_groups(&range, 1, &groups[0], 4, &slices[0], countof(slices)));
+    entity_view_close(view);
+    for (var i: usize = 0; i < total; ++i) { entity_release(owners[i]); }
+    entity_release(a); entity_release(b);
+    check(entity_store_dispose(store));
+}
+
+fn fragmented_payloads(): void {
+    var budget: WorkBudget = default;
+    check(work_budget_init(&budget, 1, 1048576, 1));
+    var store: EntityStore* = null;
+    check(entity_store_create_result(&budget, &store) == WorkBudgetError.None);
+    var a = entity_create(store);
+    var b = entity_create(store);
+    check(entity_register(a, sizeof(u64), 8, 0));
+    check(entity_register(b, sizeof(u32), 4, 0));
+    var owners: Entity*[64];
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        owners[i] = entity_create(store);
+        check(entity_component_add(owners[i], a) != null);
+    }
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        check(entity_component_add(owners[i ^ 1], b) != null);
+    }
+    var view = entity_view_open(a);
+    var terms: Entity*[2] = { a, a };
+    check(entity_view_tables(view, &terms[0], 2) == null);
+    terms[1] = b;
+    var query = entity_view_tables(view, &terms[0], 2);
+    var range: EntityTableRange;
+    check(entity_table_query_range(query, 0, 0, countof(owners), &range));
+    var plan: EntityPayloadPlan(2) = default;
+    var usage = budget.used_bytes;
+    var blocked: WorkReservation = default;
+    var allowed = compiler_buffer_allocation_size(WorkBufferInitialElements * sizeof(decltype(plan.first)));
+    check(work_budget_reserve(&budget, 0, 0, budget.bytes - usage - allowed, &blocked));
+    var live = budget.live;
+    check(entity_payload_prepare(&plan, &range) == WorkBudgetError.Capacity);
+    check(!plan.active && plan.storage.data == null && plan.count == 0);
+    check(budget.used_bytes == budget.bytes - allowed && budget.peak_bytes == budget.bytes && budget.live == live);
+    check(work_budget_release_result(&budget, &blocked) == WorkBudgetError.None);
+    check(entity_payload_prepare(&plan, &range) == WorkBudgetError.None);
+    check(plan.count == range.length && plan.rows != null);
+    entity_payload_close(&plan);
+    verify_payloads(&range);
+    check(budget.used_bytes == usage);
+    entity_view_close(view);
+    for (var i: usize = 0; i < countof(owners); ++i) { entity_release(owners[i]); }
+    entity_release(a);
+    entity_release(b);
+    check(entity_store_dispose(store));
+    check(budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(&budget));
+}
+
+fn payload_budget(): void {
+    var budget: WorkBudget = default;
+    check(work_budget_init(&budget, 1, 1048576, 1));
+    var store: EntityStore* = null;
+    check(entity_store_create_result(&budget, &store) == WorkBudgetError.None);
+    var kind = entity_create(store);
+    check(entity_register(kind, sizeof(u64), 8, 0));
+    var owners: Entity*[2 * EntityComponentPageRows + 1];
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        owners[i] = entity_create(store);
+        check(entity_component_add(owners[i], kind) != null);
+    }
+    var view = entity_view_open(kind);
+    var query = entity_view_tables(view, &kind, 1);
+    var range: EntityTableRange;
+    check(entity_table_query_range(query, 0, 0, countof(owners), &range));
+    var one: EntityPayloadPlan(1) = default;
+    var wrong: EntityPayloadPlan(2) = default;
+    check(entity_payload_prepare(&wrong, &range) == WorkBudgetError.Invalid);
+    var usage = budget.used_bytes;
+    var blocked: WorkReservation = default;
+    check(work_budget_reserve(&budget, 0, 0, budget.bytes - usage, &blocked));
+    check(entity_payload_prepare(&one, &range) == WorkBudgetError.Capacity);
+    check(!one.active && one.storage.data == null && one.count == 0);
+    check(work_budget_release_result(&budget, &blocked) == WorkBudgetError.None);
+    check(entity_payload_prepare(&one, &range) == WorkBudgetError.None);
+    check(budget.used_bytes > usage && one.count == 3 && one.runs != null && one.rows == null);
+    var runs = entity_payload_runs(&one);
+    var address = runs[2].columns[0].data;
+    var last = entity_component_get(owners[countof(owners) - 1], kind);
+    check(entity_component_data(last) == address);
+    *bits(u64*, address) = 397;
+    check(*bits(u64*, entity_component_data(last)) == 397);
+    *bits(u64*, entity_component_data(last)) = 801;
+    check(*bits(u64*, address) == 801);
+    entity_payload_close(&one);
+    check(budget.used_bytes == usage && one.runs == null);
+    entity_view_close(view);
+    for (var i: usize = 0; i < countof(owners); ++i) { entity_release(owners[i]); }
+    entity_release(kind);
+    check(entity_store_dispose(store));
+    check(budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(&budget));
+}
 
 fn table_rows(query:EntityTableQuery*,a:Entity*,b:Entity*):usize {
     var total:usize=0;
@@ -18,13 +332,27 @@ fn table_rows(query:EntityTableQuery*,a:Entity*,b:Entity*):usize {
             var count=length-first;
             if count>7 { count=7; }
             check(entity_table_query_range(query,index,first,count,&range));
+            verify_payloads(&range);
             var owners=entity_table_range_rows(&range);
             var left=entity_table_range_column(&range,0);
             var right=entity_table_range_column(&range,1);
             check(entity_table_range_column(&range,2)==null);
+            // Check the borrowed addresses across table moves, removals
+            // and publication using the same seven-row partitions.
+            var spans:EntityPayloadSpan[2];
+            var offset:usize=0;
+            while offset<count {
+                var n=entity_table_range_span(&range,offset,&spans[0],2);
+                if n==0 || n>count-offset { check(false); break; }
+                for(var j:usize=0;j<n;j++) {
+                    check(spans[0].data+j*spans[0].stride==entity_component_data(left[offset+j]));
+                    check(spans[1].data+j*spans[1].stride==entity_component_data(right[offset+j]));
+                }
+                offset+=n;
+            }
             for(var row:usize=0;row<count;row++) {
-                check(left[row].owner==owners[row] && right[row].owner==owners[row]);
-                check(left[row].type==a && right[row].type==b);
+                check(entity_component_details(left[row]).owner==owners[row] && entity_component_details(right[row]).owner==owners[row]);
+                check(entity_component_details(left[row]).type==a && entity_component_details(right[row]).type==b);
                 check(left[row]==entity_component_get(owners[row],a));
                 total++;
             }
@@ -239,8 +567,183 @@ fn unchanged_tables(): void {
     }
 }
 
+// Spans borrow payloads from the same open view as descriptor columns.
+// The first column is sequential. The second swaps two interior slots even
+// though its first and last slots agree with the final table order.
+fn payload_spans(): void {
+    var store = entity_store_create();
+    var a = entity_create(store);
+    var b = entity_create(store);
+    var large = entity_create(store);
+    check(entity_register(a, sizeof(u64), 64, 0));
+    check(entity_register(b, sizeof(u32), 4, 0));
+    check(entity_register(large, 16385, 8, 0));
+    var owners: Entity*[67];
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        owners[i] = entity_create(store);
+        var component = entity_component_add(owners[i], a);
+        *bits(u64*, entity_component_data(component)) = convert(u64, i);
+    }
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        var slot = i == 1 ? 2 : (i == 2 ? 1 : i);
+        check(entity_component_add(owners[slot], b) != null);
+    }
+    var view = entity_view_open(a);
+    var terms: Entity*[2] = { b, a };
+    var query = entity_view_tables(view, &terms[0], 2);
+    var range: EntityTableRange;
+    var spans: EntityPayloadSpan[2] = default;
+    check(entity_table_query_range(query, 0, 0, countof(owners), &range));
+    verify_payloads(&range);
+    spans[0].stride = 739;
+    check(entity_table_range_span(null, 0, &spans[0], 2) == 0);
+    check(entity_table_range_span(&range, 0, null, 2) == 0);
+    check(entity_table_range_span(&range, 0, &spans[0], 1) == 0);
+    check(entity_table_range_span(&range, range.length, &spans[0], 2) == 0);
+    check(entity_table_range_span(&range, ~convert(usize, 0), &spans[0], 2) == 0);
+    check(spans[0].stride == 739 && spans[0].data == null && spans[1].data == null);
+    check(entity_table_range_span(&range, 0, &spans[0], 2) == 1);
+    var first: usize = 0;
+    var seen_long = false;
+    while first < range.length {
+        var n = entity_table_range_span(&range, first, &spans[0], 2);
+        if n == 0 || n > range.length - first { check(false); break; }
+        if n > 1 {
+            seen_long = true;
+            check(spans[0].stride != spans[1].stride);
+        }
+        for (var term: usize = 0; term < 2; ++term) {
+            var column = entity_table_range_column(&range, term);
+            for (var i: usize = 0; i < n; ++i) {
+                var component = column[first + i];
+                var data = spans[term].data + i * spans[term].stride;
+                check(entity_component_details(component).page == entity_component_details(column[first]).page && entity_component_data(component) == data);
+                if term == 0 { *bits(u32*, data) = convert(u32, first + i); }
+            }
+        }
+        first += n;
+    }
+    check(seen_long && first == countof(owners));
+    check(entity_table_query_range(query, 0, 60, 6, &range));
+    verify_payloads(&range);
+    check(entity_table_range_span(&range, 1, &spans[0], 2) == 3);
+    check(entity_table_range_span(&range, 4, &spans[0], 2) == 2);
+    check(entity_table_query_range(query, 0, countof(owners), 0, &range));
+    verify_payloads(&range);
+    check(entity_table_range_span(&range, 0, &spans[0], 2) == 0);
+    entity_view_close(view);
+    for (var i: usize = 0; i < countof(owners); ++i) {
+        var slot = i == 1 ? 2 : (i == 2 ? 1 : i);
+        check(*bits(u32*, entity_component_data(entity_component_get(owners[slot], b))) == convert(u32, i));
+        check(*bits(u64*, entity_component_data(entity_component_get(owners[i], a))) == convert(u64, i));
+    }
+
+    // A standalone component has no adjacent slot, even on consecutive rows.
+    check(entity_component_add(owners[0], large) != null && entity_component_add(owners[1], large) != null);
+    view = entity_view_open(large);
+    terms[1] = large;
+    query = entity_view_tables(view, &terms[0], 2);
+    check(entity_table_query_range(query, 0, 0, 2, &range));
+    var groups: EntityWriteGroup[2];
+    var slices: EntityWriteSlice[2];
+    check(!entity_table_write_groups(&range, 1, &groups[0], 2, &slices[0], countof(slices)));
+    verify_payloads(&range);
+    for (var i: usize = 0; i < 2; ++i) {
+        check(entity_table_range_span(&range, i, &spans[0], 2) == 1);
+        check(spans[1].stride == 0 && spans[1].data == entity_component_data(entity_table_query_component(query, i, 1)));
+    }
+    entity_view_close(view);
+    for (var i: usize = 0; i < countof(owners); ++i) { entity_release(owners[i]); }
+    entity_release(a); entity_release(b); entity_release(large);
+    check(entity_store_dispose(store));
+}
+
+// Check both transitions with the old index still live when a destination
+// cannot accept another row. Failure must also return any tentative page slot.
+fn pooled_component_indexes(): void {
+    var store = entity_store_create();
+    var root = entity_create(store);
+    var kinds: Entity*[9];
+    for (var i: usize = 0; i < countof(kinds); ++i) {
+        kinds[i] = entity_create(store);
+        check(entity_register(kinds[i], sizeof(u64), alignof(u64), 0));
+    }
+    var anchor = entity_create(store);
+    var owner = entity_create(store);
+    for (var i: usize = 0; i < 5; ++i) {
+        check(entity_component_add(anchor, kinds[i]) != null);
+        if i == countof(owner.inline_components) || i == 4 {
+            var previous = owner.components;
+            var destination = anchor.table;
+            var page: EntityComponentPage*;
+            if i == countof(owner.inline_components) {
+                check(anchor.pooled_components && !owner.pooled_components);
+                page = entity_owned_page(bits(u8*, anchor.components));
+            } else {
+                check(!anchor.pooled_components && owner.pooled_components);
+                page = entity_owned_page(bits(u8*, previous));
+            }
+            var live = page.live;
+            destination.pending = ~convert(usize, 0);
+            var error = WorkBudgetError.None;
+            var rejected = entity_component_add_result(owner, kinds[i], &error);
+            destination.pending = 0;
+            check(rejected == null && error == WorkBudgetError.Invalid && owner.components == previous
+                && owner.component_count == i && owner.pooled_components == (i == 4)
+                && page.live == live && owner.pending_table == null && entity_component_get(owner, kinds[i]) == null);
+        }
+        var component = entity_component_add(owner, kinds[i]);
+        check(component != null && entity_component_add(owner, kinds[i]) == component);
+        *bits(u64*, entity_component_data(component)) = convert(u64, i + 11);
+    }
+    check(!owner.pooled_components && owner.component_capacity == 8);
+    for (var i: usize = 0; i < 5; ++i) {
+        var component = entity_component_get(owner, kinds[i]);
+        check(component == owner.components[i] && *bits(u64*, entity_component_data(component)) == convert(u64, i + 11));
+    }
+
+    // A lease can leave its index untouched, grow twice and publish, or
+    // discard after a pinned retry. No worker can return the original slot.
+    for (var trial: usize = 0; trial < 3; ++trial) {
+        var node = entity_create(store);
+        for (var i: usize = 0; i < 4; ++i) { check(entity_component_add(node, kinds[i]) != null); }
+        check(node.pooled_components);
+        var index = node.components;
+        var page = entity_owned_page(bits(u8*, index));
+        var stage = entity_stage_open(root);
+        check(entity_stage_lease(stage, node));
+        var view = entity_view_open(root);
+        var live = page.live;
+        if trial != 0 {
+            for (var i: usize = 4; i < countof(kinds); ++i) { check(entity_component_add(node, kinds[i]) != null); }
+            check(!node.pooled_components && node.component_capacity == 16 && node.components != index);
+        }
+        check(page.live == live && entity_stage_publish_result(stage) == WorkBudgetError.Busy && page.live == live);
+        entity_view_close(view);
+        if trial == 2 { check(entity_stage_discard_result(stage) == WorkBudgetError.None); }
+        else { check(entity_stage_publish_result(stage) == WorkBudgetError.None); }
+        check(node.stage == null && node.pooled_components == (trial == 0)
+            && node.component_count == (trial == 1 ? countof(kinds) : convert(usize, 4)));
+        for (var i: usize = 0; i < countof(kinds); ++i) {
+            check((entity_component_get(node, kinds[i]) != null) == (trial == 1 || i < 4));
+        }
+        entity_release(node);
+    }
+    entity_release(owner);
+    entity_release(anchor);
+    entity_release(root);
+    for (var i: usize = 0; i < countof(kinds); ++i) { entity_release(kinds[i]); }
+    check(entity_store_dispose(store));
+}
+
 var initial_lifecycle_failures = lifecycle.failures;
+pooled_component_indexes();
 tables();
+payload_spans();
+payload_budget();
+spaced_payloads();
+write_groups();
+fragmented_payloads();
 reserved_tables();
 unchanged_tables();
 print(failures + (lifecycle.failures - initial_lifecycle_failures));

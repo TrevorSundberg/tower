@@ -33,6 +33,35 @@ fn rounded_division_case(predicate: u8*, biases: u8*, divide: u8*, applies: bool
     return (LLVMGetOperand(ret, 0) != original) == applies;
 }
 
+fn rounded_clamp_case(lower: u8*, extra: u8*, keep: bool): bool {
+    var pieces: u8*[5] = {
+        "declare void @observe(i32)\ndefine i32 @round(i32 %x) {\n%p = icmp slt i32 %x, 0\n%b = select i1 %p, i32 -8, i32 8\n%a = add i32 %x, %b\n%q = sdiv i32 %a, 16\n%upper = icmp sgt i32 %q, 37\n%u = select i1 %upper, i32 37, i32 %q\n",
+        lower, "\n", extra, "\nret i32 %v\n}\n"
+    };
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    for (var i: usize = 0; i < countof(pieces); ++i) {
+        if !backend_text(&ir, pieces[i]) { return false; }
+    }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "clamped rounding");
+    var module: void* = null;
+    var diagnostic: u8* = null;
+    if LLVMParseIRInContext(context, input, &module, &diagnostic) != 0 {
+        puts(diagnostic); LLVMDisposeMessage(diagnostic); return false;
+    }
+    defer LLVMDisposeModule(module);
+    fold_rounded_divisions(context, module);
+    var block = LLVMGetFirstBasicBlock(LLVMGetNamedFunction(module, "round"));
+    var limit = LLVMConstInt(LLVMIntTypeInContext(context, 32), 2147483640, 0);
+    for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+        if LLVMGetInstructionOpcode(i) == 42 && LLVMGetICmpPredicate(i) == 38
+            && LLVMGetOperand(i, 1) == limit { return keep; }
+    }
+    return !keep;
+}
+
 fn backend_rounded_division_tests(): bool {
     return rounded_division_case("sge i32 %x, 0", "i32 8, i32 -8", "sdiv i32 %a, 16", true)
         && rounded_division_case("slt i32 %x, 0", "i32 -8, i32 8", "sdiv i32 %a, 16", true)
@@ -41,5 +70,10 @@ fn backend_rounded_division_tests(): bool {
         && rounded_division_case("sge i32 %x, 0", "i32 7, i32 -8", "sdiv i32 %a, 16", false)
         && rounded_division_case("sge i32 %x, 0", "i32 6, i32 -6", "sdiv i32 %a, 12", false)
         && rounded_division_case("sge i32 %x, 0", "i32 8, i32 -8", "sdiv exact i32 %a, 16", false)
-        && rounded_division_case("sge i32 %x, 0", "i32 8, i32 -8", "udiv i32 %a, 16", false);
+        && rounded_division_case("sge i32 %x, 0", "i32 8, i32 -8", "udiv i32 %a, 16", false)
+        && rounded_clamp_case("%l = icmp sge i32 %u, -40\n%v = select i1 %l, i32 %u, i32 -40", "", false)
+        && rounded_clamp_case("%l = icmp slt i32 %u, -134217728\n%v = select i1 %l, i32 -134217728, i32 %u", "", true)
+        && rounded_clamp_case("%l = icmp slt i32 %u, -40\n%v = select i1 %l, i32 -40, i32 %u", "call void @observe(i32 %q)", true)
+        && rounded_clamp_case("%l = icmp ult i32 %u, 40\n%v = select i1 %l, i32 40, i32 %u", "", true)
+        && rounded_clamp_case("%l = icmp slt i32 %u, -40\n%v = select i1 %l, i32 -40, i32 %u", "%flag = zext i1 %l to i32\ncall void @observe(i32 %flag)", true);
 }

@@ -5,7 +5,14 @@ extern fn compiler_memory_reallocate(state: CompilerMemoryState*, pointer: void*
 
 extern fn compiler_memory_deallocate(state: CompilerMemoryState*, pointer: void*): void;
 
-extern fn compiler_test_state(): CompilerMemoryState*;
+// The private runtime_test_state storage is four pointer-sized words.
+// Keep retry injection out of the allocator used by ordinary programs.
+struct TestAllocationState {
+    memory: CompilerMemoryState;
+    extra_failures: usize;
+}
+
+extern fn compiler_test_state(): TestAllocationState*;
 
 // Fault-injection suites count a deterministic, single-owner allocation stream.
 // Their link recipe selects host.work_portable directly; production and
@@ -15,32 +22,55 @@ extern fn compiler_test_state(): CompilerMemoryState*;
 // runtime artifact builder; production compiler worlds never select this mode.
 export fn tower_test_buffer_count(): usize {
     var state = compiler_test_state();
-    return state.live_buffers;
+    return state.memory.live_buffers;
 }
 
 export fn tower_test_buffer_allocations(): usize {
     var state = compiler_test_state();
-    return state.allocation_calls;
+    return state.memory.allocation_calls;
 }
 
 export fn tower_test_buffer_fail_next(): void {
     var state = compiler_test_state();
-    state.fail_after = 0;
+    state.memory.fail_after = 0;
+    state.extra_failures = 0;
 }
 
 export fn tower_test_buffer_fail_after(count: usize): void {
     var state = compiler_test_state();
-    state.fail_after = count;
+    state.memory.fail_after = count;
+    state.extra_failures = 0;
+}
+
+// Deny a bounded run of physical requests, including allocator retries.
+// The ordinary one-shot selectors also cancel an unfinished run.
+export fn tower_test_buffer_fail_requests(after: usize, count: usize): void {
+    var state = compiler_test_state();
+    state.memory.fail_after = count == 0 ? ~convert(usize, 0) : after;
+    state.extra_failures = count == 0 || after == ~convert(usize, 0) ? 0 : count - 1;
+}
+
+fn instrumented_reallocate(pointer: void*, count: usize, size: usize): void* {
+    var state = compiler_test_state();
+    var result = compiler_memory_reallocate(&state.memory, pointer, count, size);
+    // Only a consumed injection resets the countdown. Size overflow does
+    // not reach the allocator and leaves a pending failure untouched.
+    if state.extra_failures != 0 && state.memory.fail_after == ~convert(usize, 0) {
+        state.extra_failures--;
+        state.memory.fail_after = 0;
+    }
+    return result;
 }
 
 export fn compiler_runtime_allocate(count: usize, size: usize): void* {
-    return compiler_memory_reallocate(compiler_test_state(), null, count, size);
+    return instrumented_reallocate(null, count, size);
 }
 
 export fn compiler_runtime_reallocate(pointer: void*, count: usize, size: usize): void* {
-    return compiler_memory_reallocate(compiler_test_state(), pointer, count, size);
+    return instrumented_reallocate(pointer, count, size);
 }
 
 export fn compiler_runtime_deallocate(pointer: void*): void {
-    compiler_memory_deallocate(compiler_test_state(), pointer);
+    var state = compiler_test_state();
+    compiler_memory_deallocate(&state.memory, pointer);
 }

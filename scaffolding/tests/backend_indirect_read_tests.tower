@@ -1,0 +1,89 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.indirect_reads;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(c: void*, buffer: void*, m: void**, error: u8**): i32;
+extern fn puts(s: u8*): i32;
+
+enum ReadCase: u32 {
+    Normal, UsesIndex, OneChain, ReadsBase, Write, Call, Volatile, Atomic,
+    ScalarVolatile, Straight, Guard, Fence, Distant
+}
+
+fn indirect_fixture(ir: vector(u8)*, name: u8*, kind: ReadCase): bool {
+    if !backend_text(ir, "define i64 @") || !backend_text(ir, name)
+        || !backend_text(ir, "(ptr %p, ptr %q, ptr %r, i64 %k, i1 %go) {\nentry:\nbr label %loop\nloop:\n")
+        || !backend_text(ir, kind == ReadCase.ScalarVolatile ? "%a = load volatile i64, ptr %p\n" : "%a = load i64, ptr %p\n")
+        || !backend_text(ir, kind == ReadCase.Volatile ? "%b = load volatile ptr, ptr %q\n"
+            : kind == ReadCase.Atomic ? "%b = load atomic ptr, ptr %q acquire, align 8\n" : "%b = load ptr, ptr %q\n")
+        || !backend_text(ir, kind == ReadCase.UsesIndex ? "%b1 = getelementptr ptr, ptr %b, i64 %a\n"
+            : "%b1 = getelementptr ptr, ptr %b, i64 %k\n")
+        || !backend_text(ir, "%first = load ptr, ptr %b1\n") { return false; }
+    if kind == ReadCase.Write && !backend_text(ir, "store i64 9, ptr %p\n") { return false; }
+    if kind == ReadCase.Call && !backend_text(ir, "call void @effect()\n") { return false; }
+    if kind == ReadCase.Fence && !backend_text(ir, "fence seq_cst\n") { return false; }
+    if kind == ReadCase.Guard && !backend_text(ir, "br i1 %go, label %loop, label %rest\nrest:\n") { return false; }
+    if kind == ReadCase.Distant {
+        for (var n: u32 = 0; n < 8; ++n) {
+            if !backend_text(ir, "getelementptr i8, ptr %q, i64 1\n") { return false; }
+        }
+    }
+    if kind != ReadCase.OneChain {
+        if !backend_text(ir, "%c = load ptr, ptr %r\n%c1 = getelementptr ptr, ptr %c, i64 %k\n")
+            || !backend_text(ir, kind == ReadCase.ReadsBase ? "%second = load ptr, ptr %r\n"
+                : "%second = load ptr, ptr %c1\n") { return false; }
+    }
+    if !backend_text(ir, "%v = load i64, ptr %first\n%s = add i64 %a, %v\n") { return false; }
+    if kind == ReadCase.Straight || kind == ReadCase.Guard {
+        return backend_text(ir, "ret i64 %s\n}\n");
+    }
+    return backend_text(ir, "br i1 %go, label %loop, label %exit\nexit:\nret i64 %s\n}\n");
+}
+
+fn backend_indirect_read_tests(): bool {
+    var names: u8*[13] = {"normal","index","single","base","write","effect_before","observable","atomic_ptr",
+        "scalar","straight","guard","fence_before","distant"};
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir, "declare void @effect()\n") { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        if !indirect_fixture(&ir, names[i], convert(ReadCase, i)) { return false; }
+    }
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m: void* = null;
+    var err: u8* = null;
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "indirect-reads");
+    if LLVMParseIRInContext(c, buf, &m, &err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    var blocks: void*[13];
+    var first: void*[13];
+    for (var i: usize = 0; i < countof(names); ++i) {
+        blocks[i] = LLVMGetNextBasicBlock(LLVMGetFirstBasicBlock(LLVMGetNamedFunction(m, names[i])));
+        first[i] = LLVMGetFirstInstruction(blocks[i]);
+    }
+    LLVMSetTarget(m, "aarch64-pc-windows-msvc");
+    if schedule_indirect_reads(c, m) { return false; }
+    LLVMSetTarget(m, "wasm32-unknown-unknown");
+    if schedule_indirect_reads(c, m) { return false; }
+    LLVMSetTarget(m, "x86_64-pc-windows-msvc");
+    if !schedule_indirect_reads(c, m) || schedule_indirect_reads(c, m) { return false; }
+    for (var i: usize = 1; i < countof(names); ++i) {
+        if LLVMGetFirstInstruction(blocks[i]) != first[i] { puts(names[i]); return false; }
+    }
+    // Both three-instruction pointer chains now precede the first scalar.
+    var cursor = LLVMGetFirstInstruction(blocks[0]);
+    for (var i: u32 = 0; i < 6; ++i) {
+        if cursor == null { return false; }
+        cursor = LLVMGetNextInstruction(cursor);
+    }
+    if cursor != first[0] || LLVMGetInstructionOpcode(LLVMGetNextInstruction(cursor)) != 27 { return false; }
+    var invalid = LLVMVerifyModule(m, 2, &err) != 0;
+    if invalid { puts(err); }
+    LLVMDisposeMessage(err);
+    return !invalid;
+}

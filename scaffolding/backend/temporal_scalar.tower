@@ -1,6 +1,7 @@
 import tower;
 import codegen_types;
 import context;
+import execution_functions as execution;
 import bindings;
 import text;
 import .library.vector;
@@ -475,7 +476,7 @@ fn temporal_instruction(t: TemporalLowering*, instruction: void*): void {
             temporal_finish_hook(t, call, instruction);
             return;
         }
-        if t.frame != null && backend_has_pointer(&b.script_symbols, callee) && LLVMGetOperand(instruction, 1) == t.frame { return; }
+        if t.frame != null && execution.backend_has_pointer(&b.script_symbols, callee) && LLVMGetOperand(instruction, 1) == t.frame { return; }
         if LLVMIsAFunction(callee) == null {
             backend_fail(b, "Temporal scalar profile cannot trace an indirect call");
         } else { if LLVMIsDeclaration(callee) != 0 || LLVMGetLinkage(callee) != TemporalInternalLinkage {
