@@ -7,6 +7,7 @@ import ...library.intgine.component_schema_compat;
 import ...library.intgine.entity_store_compat;
 import ...library.intgine.entity_nodes;
 import ...library.intgine.authored_visit;
+import ...library.intgine.authored_catalog_types;
 import ...library.intgine.entity_json_surface;
 import ...library.intgine.serializer_compat;
 import ...library.intgine.layout_compat;
@@ -116,7 +117,7 @@ var aliases: u8*[1] = {"Rate"};
 var members: IntgineAssetField[3] = {
     {name: "Owner", offset: offsetof(Settings, owner), value: &reference, ..default},
     {name: "Speed", offset: offsetof(Settings, speed), value: &integer, aliases: &aliases[0], alias_count: 1, ..default},
-    {name: "Spare", offset: offsetof(Settings, spare), value: &short, ..default}
+    {name: "Spare", offset: offsetof(Settings, spare), value: &short, read_only: true, ..default}
 };
 var settings = intgine_asset_record(Settings, "Settings", &members[0], countof(members));
 var nested: IntgineAssetField = {name: "Settings", value: &settings, ..default};
@@ -146,6 +147,19 @@ var fields: IntgineWorldField[3] = {intgine_world_transform(sim.rows),
 if fields[1].kind == null || fields[2].kind == null || array.capacity != 4 || array.enabled_capacity != 3 {
     trap("ECS world lost component declaration", 1);
 }
+var reflection: IntgineWorldSchema = default;
+if !intgine_world_build_schema(sim.rows, &fields[0], countof(fields), &reflection) ||
+    reflection.catalog.components.length != 3 || reflection.catalog.members.length != 9 ||
+    reflection.catalog.members.data[1].composite != AssetComposite.Vector2d ||
+    reflection.catalog.members.data[1].lane != 1 || reflection.catalog.components.data[2].first != 6 ||
+    reflection.catalog.members.data[7].semantic != AssetSemantic.ObjectReference ||
+    bytes_compare(reflection.catalog.names.data + reflection.catalog.members.data[6].name, 15, "Settings.Speed", 15) != 0 {
+    trap("registered member order, path or semantic", 1);
+}
+var duplicate: IntgineWorldField[2] = {fields[1], fields[1]};
+if intgine_world_build_schema(sim.rows, &duplicate[0], 2, &reflection) || reflection.catalog.members.length != 9 {
+    trap("invalid schema replaced the catalog", 1);
+}
 var src = intgine_entity_ensure_authored(&sim.entities, 9);
 var dst = intgine_entity_ensure_authored(&sim.entities, 11);
 var a = intgine_simulation_bind_entity(&sim, src);
@@ -156,6 +170,23 @@ if !intgine_world_load_entity(&sim, src, &fields[0], countof(fields), input, ass
     intgine_component_array_is_enabled(array, a) || crude_transform_store_enabled(&sim.rows.transforms, src) {
     trap("defaults and disabled component initialization", 1);
 }
+var number: i32;
+var raw: i64;
+if !intgine_world_read_member(&sim, &reflection, src, 2, &raw) || raw != -31 ||
+    !intgine_world_read_member(&sim, &reflection, src, 7, &number) || number != 9 ||
+    intgine_world_read_member(&sim, &reflection, src, 7, &raw) || raw != 0 ||
+    intgine_world_write_member(&sim, &reflection, src, 8, convert(i32, 42)) ||
+    intgine_world_write_member(&sim, &reflection, src, 7, convert(i32, 32768)) ||
+    !intgine_world_write_member(&sim, &reflection, src, 7, convert(i32, -1)) ||
+    !intgine_world_read_member(&sim, &reflection, src, 7, &number) || number != -1 ||
+    !intgine_world_write_member(&sim, &reflection, src, 7, convert(i32, 9)) {
+    trap("typed member access on a disabled row", 1);
+}
+var view = entity_view_open(array.kind);
+if view == null || intgine_world_write_member(&sim, &reflection, src, 3, convert(i32, 1)) {
+    trap("member edit during ECS query", 1);
+}
+entity_view_close(view);
 var encoded: ByteBuffer = default;
 defer bytes_dispose(&encoded);
 if !intgine_world_save_entity(&sim, src, &fields[0], countof(fields), &encoded) ||
@@ -216,6 +247,11 @@ if !simulation_workers_open(World, &pool, 2, dispatch) || !pool.pool.threaded ||
     trap("cannot run reflected world on two lanes", 1);
 }
 simulation_workers_close(World, &pool);
+if !intgine_world_read_member(&sim, &reflection, right, 6, &number) || number != 16 ||
+    !intgine_world_read_member(&sim, &reflection, dst, 7, &number) || number != 11 ||
+    intgine_world_read_member(&sim, &reflection, clone, 6, &number) || number != 0 {
+    trap("reflected worker results, remapping or retired generation", 1);
+}
 if store.views != 0 || intgine_component_array_enabled_count(array) != 3 ||
     intgine_component_array_enabled_count(bindings) != 3 || intgine_component_array_is_enabled(bindings, b) ||
     intgine_component_array_get_required(bindings, a).settings.speed != 15 ||
@@ -235,6 +271,7 @@ if !intgine_world_clear_entity(&sim, dst, &fields[0], countof(fields)) || sim.wo
     intgine_world_load_entity(&sim, src, &fields[0], countof(fields), input, asset_text_length(input), true) {
     trap("world clear and stale identity", 1);
 }
+intgine_world_schema_dispose(&reflection);
 intgine_component_array_dispose(array);
 intgine_component_array_dispose(bindings);
 intgine_simulation_dispose(&sim);

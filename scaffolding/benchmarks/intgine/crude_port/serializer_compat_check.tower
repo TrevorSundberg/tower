@@ -115,6 +115,23 @@ var fields: IntgineAssetField[5] = {
 };
 var layout = intgine_asset_record(PackedSample, "PackedSample", &fields[0], countof(fields));
 var packed: PackedSample = default;
+var catalog: AssetCatalog = default;
+defer asset_catalog_dispose(&catalog);
+var inspector: AssetInspector = {catalog: &catalog, base: &packed.bytes[0], ..default};
+defer bytes_dispose(&inspector.path);
+var valid = true;
+state.flags = true;
+fields[0].read_only = true;
+serializer_record_value({valid: &valid, inspector: &inspector, ..default}, &layout, inspector.base);
+if !valid || catalog.members.length != 4 || catalog.members.data[0].offset != 0 ||
+    catalog.members.data[1].offset != 5 || !catalog.members.data[1].read_only ||
+    catalog.members.data[1].semantic != AssetSemantic.ObjectReference ||
+    catalog.members.data[2].offset != 7 || !catalog.members.data[2].flags || !catalog.members.data[2].read_only ||
+    catalog.members.data[2].semantic != AssetSemantic.Enumeration ||
+    catalog.members.data[3].offset != 9 || catalog.members.data[3].read_only ||
+    catalog.members.data[3].semantic != AssetSemantic.FixedRaw {
+    trap("packed schema member offsets or declared semantics", 1);
+}
 packed.bytes[17] = 79;
 var input = "{\"Times\":[-1,256],\"Tag\":5,\"Link\":{\"Previous\":9,\"State\":-1},\"Scale\":{\"m_rawValue\":-18},\"Private\":4}";
 var patch: ByteBuffer = {data: input, length: asset_text_length(input), ..default};

@@ -1,9 +1,13 @@
 import tower;
 import component_metadata_compat;
 import authored_visit;
+import authored_catalog_types;
 import authored_json;
 import layout_compat;
+import math.quaternion_interpolation;
 import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import ..benchmarks.intgine.fixed_point.fixed_vec3;
 import .bytes;
 import .bytes_types;
 import .vector;
@@ -76,6 +80,9 @@ fn serializer_reference(f: AuthoredField, value: ObjectReference*): void {
 struct IntgineRecordView { layout: IntgineAssetLayout*; bytes: u8*; }
 
 fn serializer_record_value(f: AuthoredField, layout: IntgineAssetLayout*, address: u8*): void {
+    // Inspection needs the packed address, declared type and reference
+    // semantics before JSON conversion moves the scalar to aligned storage.
+    if f.inspector != null && serializer_inspect_leaf(f, layout, address) { return; }
     if layout.underlying != null { layout = layout.underlying; }
     var id = layout.identity;
     if id == type_value(i16) || id == type_value(ObjectReference) {
@@ -92,9 +99,17 @@ fn serializer_record_value(f: AuthoredField, layout: IntgineAssetLayout*, addres
             return;
         }
         if layout.element != null {
-            authored_packed(i32, authored_member(f, "Offset"), address, authored_int);
-            authored_packed(i32, authored_member(f, "Length"), address + sizeof(i32), authored_int);
+            var integer = intgine_asset_layout(i32);
+            f.read_only = true;
+            serializer_record_value(authored_member(f, "Offset"), &integer, address);
+            serializer_record_value(authored_member(f, "Length"), &integer, address + sizeof(i32));
             return;
+        }
+        if f.inspector != null {
+            if id == type_value(FixedVec2) { f.composite = AssetComposite.Vector2d; }
+            else if id == type_value(FixedVec3) { f.composite = AssetComposite.Vector3d; }
+            else if id == type_value(FixedQuaternion) { f.composite = AssetComposite.Quaternion; }
+            if f.composite != AssetComposite.None { f.composite_bytes = f.depth_bytes; }
         }
         var offset: usize = 0;
         for (var step: usize = 0; step < layout.count && *f.valid; ++step) {
@@ -103,6 +118,12 @@ fn serializer_record_value(f: AuthoredField, layout: IntgineAssetLayout*, addres
             if field.transient { continue; }
             if !authored_component_name_valid(field.name) { *f.valid = false; return; }
             var child = authored_alias(f, field.name, field.aliases, field.alias_count);
+            child.read_only = f.read_only || field.read_only;
+            if f.composite != AssetComposite.None && field.name[1] == 0 {
+                if field.name[0] == 121 { child.lane = 1; } // y
+                else if field.name[0] == 122 { child.lane = 2; } // z
+                else if field.name[0] == 119 { child.lane = 3; } // w
+            }
             if f.json != null && !authored_present(child) { continue; }
             if field.fixed_count != 0 {
                 authored_fixed_items(child, address + field.offset, field.fixed_count, field.value.identity);
@@ -111,6 +132,27 @@ fn serializer_record_value(f: AuthoredField, layout: IntgineAssetLayout*, addres
             }
         }
     }
+}
+
+fn serializer_inspect_leaf(f: AuthoredField, layout: IntgineAssetLayout*, address: u8*): bool {
+    var id = layout.underlying == null ? layout.identity : layout.underlying.identity;
+    var semantic = layout.underlying == null ? AssetSemantic.None : AssetSemantic.Enumeration;
+    var kind: AssetValueKind;
+    if id == type_value(i16) || id == type_value(i32) { kind = AssetValueKind.Int32; }
+    else if id == type_value(i64) { kind = AssetValueKind.Int64; }
+    else if id == type_value(u8) { kind = AssetValueKind.Byte; }
+    else if id == type_value(bool) { kind = AssetValueKind.Bool; }
+    else if id == type_value(ObjectReference) {
+        kind = AssetValueKind.Int32;
+        semantic = AssetSemantic.ObjectReference;
+    } else if id == type_value(FixedQ32) {
+        kind = AssetValueKind.Int64;
+        semantic = AssetSemantic.FixedRaw;
+    } else { return false; }
+    if layout.name == null || layout.name[0] == 0 { *f.valid = false; return true; }
+    capture_asset_member(f, address, layout.size, kind, layout.name, semantic,
+        layout.underlying != null && layout.flags);
+    return true;
 }
 
 fn serializer_visit_record(f: AuthoredField, view: IntgineRecordView*): void {

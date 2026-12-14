@@ -2,5 +2,8 @@ import tower;
 import stock_stream;
 import ...host.work_linux_thread_policy;
 import ...host.work_linked_thread;
+// The recorder supplies the semaphore calls. Keep Linux's ticket fallback
+// inside the guest so batch claims use those same recorded calls.
+import ...host.work_ticket_portable;
 
 run_stock_stream(true);

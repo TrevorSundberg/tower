@@ -206,6 +206,24 @@ cloning. The field table borrows the descriptor graph for loading and saving.
 Keep that graph alive and unchanged while using the table. Both kinds of
 field share lifecycle callbacks, enable handling and the worker pool.
 
+Build a member catalog with
+`intgine_world_build_schema(sim.rows, &fields[0], countof(fields), &reflection)`.
+Start with a zeroed `IntgineWorldSchema`. The catalog borrows kind handles
+and declared names, and owns the member paths. Release it with
+`intgine_world_schema_dispose(&reflection)` before releasing the kinds.
+Component IDs follow the field table. Each component's `first` and `count`
+select its members in `reflection.catalog.members`. Packed records use
+increasing byte offset. JSON aliases do not add IDs.
+
+Use `intgine_world_read_member(&sim, &reflection, id, member, &value)` and
+`intgine_world_write_member(&sim, &reflection, id, member, value)` on the
+coordinator after joining workers. These calls accept `u8`, `i32`, `i64`
+and `bool`. A signed short or object reference uses `i32` and rejects
+out-of-range writes. Raw fixed-point values use `i64`. A field marked
+`read_only` protects its entire subtree from member edits. Set `flags` on
+the enum layout for a flags descriptor. Disabled rows remain accessible.
+A missing row, expired generation or active ECS view rejects access.
+
 The same descriptor works before opening a world. Use
 `intgine_create_default_record_json("Binding", lifecycle, &layout, &json)`
 for defaults and `intgine_entity_json_read_record(&doc, "Binding", &value, &layout)`
@@ -1001,6 +1019,13 @@ Build the standalone archive with `INTGINE_EMIT_BITCODE=1`. Use the
 `share/tower` resources from a native build of the matching compiler.
 `instrument_recovery.tower` runs the same TemporalOpcodesV1 backend
 on the linked module so it can see calls across compilation units.
+
+The recorded entry imports `work_ticket_portable` alongside the linked
+worker. This keeps batch ticket claims in the guest and lets the recorder
+handle the underlying semaphore calls. When inspecting undefined symbols
+with `llvm-nm-19 --undefined-only --just-symbol-name "$out/intgine-recovery.bc"`,
+expect `work_signal_try` and `work_signal_wait`. An unresolved
+`work_signal_ticket` prevents instrumentation.
 
 From the repository root, set `kit` to that resource directory and
 `out` to the directory containing `intgine-recovery.bc` and

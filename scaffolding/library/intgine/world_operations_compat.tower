@@ -5,6 +5,7 @@ import .entity_api;
 import .entity_types;
 import .vector;
 import .work_pool;
+import authored_catalog_types;
 import authored_json;
 import authored_visit;
 import authored_values;
@@ -265,6 +266,103 @@ fn intgine_world_clone_entity(W: type, sim: IntgineSimulation(W)*, source: Simul
 fn intgine_world_visit_value(field: IntgineWorldField*, f: AuthoredField, bytes: u8*): void {
     if field.record != null { serializer_record_value(f, field.record, bytes); }
     else { field.visit(f, bytes); }
+}
+
+// Build before binding any entities. Member IDs index the whole catalog in
+// component order. Only the catalog's vectors and paths are owned here.
+struct IntgineWorldSchema {
+    rows: IntgineSimulationRows*;
+    catalog: AssetCatalog;
+}
+
+fn intgine_world_schema_dispose(schema: IntgineWorldSchema*): void {
+    asset_catalog_dispose(&schema.catalog);
+    *schema = default;
+}
+
+fn intgine_world_build_schema(rows: IntgineSimulationRows*, fields: IntgineWorldField*, count: usize,
+    output: IntgineWorldSchema*): bool {
+    if rows == null || output == null || count > 2147483647 ||
+        !intgine_world_fields_valid(rows, rows.nodes.identity.entity, fields, count) { return false; }
+    var catalog: AssetCatalog = default;
+    defer asset_catalog_dispose(&catalog);
+    if !vector_reserve(&catalog.components, count) { return false; }
+    var cursor: AssetInspector = {catalog: &catalog, ..default};
+    defer bytes_dispose(&cursor.path);
+    var valid = true;
+    for (var i: usize = 0; i < count; ++i) {
+        var field = &fields[i];
+        var size = sim_component(field.kind, rows.schema).size;
+        var sample = alloc(u8, size);
+        if sample == null { return false; }
+        defer free(sample);
+        fill(sample, 0, size);
+        cursor.base = sample;
+        cursor.component = convert(i32, i);
+        cursor.path.length = 0;
+        var first = catalog.members.length;
+        intgine_world_visit_value(field, {valid: &valid, inspector: &cursor, ..default}, sample);
+        if !valid || catalog.members.length > 2147483647 { return false; }
+        for (var j = first; j < catalog.members.length; ++j) {
+            var member = &catalog.members.data[j];
+            if member.offset >= size || member.width > size - member.offset { return false; }
+        }
+        catalog.components.data[catalog.components.length++] = {name: field.name, kind: field.kind,
+            first: first, count: catalog.members.length - first};
+    }
+    intgine_world_schema_dispose(output);
+    *output = {rows: rows, catalog: catalog};
+    catalog = default;
+    return true;
+}
+
+// A member ID survives movement in the dense prefix. Resolve the current
+// generation and component on every access, after worker queries have joined.
+fn intgine_world_member(W: type, T: type, sim: IntgineSimulation(W)*, schema: IntgineWorldSchema*,
+    id: SimulationEntityId, index: i32, value: T*, write: bool): bool {
+    if value == null || sim == null || sim.rows == null || schema == null || schema.rows != sim.rows ||
+        sim.ecs_world.views != 0 || index < 0 || convert(usize, index) >= schema.catalog.members.length ||
+        !intgine_entity_validate_id(&sim.entities, id) { return false; }
+    var member = &schema.catalog.members.data[index];
+    if (write && member.read_only) ||
+        !((T == u8 && member.kind == AssetValueKind.Byte) || (T == i32 && member.kind == AssetValueKind.Int32) ||
+          (T == i64 && member.kind == AssetValueKind.Int64) || (T == bool && member.kind == AssetValueKind.Bool)) {
+        return false;
+    }
+    var node = simulation_node(&sim.rows.nodes, id);
+    if node == null { return false; }
+    var cell = entity_component_get(node, schema.catalog.components.data[member.component].kind);
+    if cell == null { return false; }
+    var data = entity_component_data(cell) + member.offset;
+    if T == i32 && member.width == sizeof(i16) {
+        var narrow: i16;
+        var wide = bits(i32*, value);
+        if write {
+            if *wide < -32768 || *wide > 32767 { return false; }
+            narrow = convert(i16, *wide);
+            copy(data, bits(u8*, &narrow), sizeof(i16));
+        } else {
+            copy(bits(u8*, &narrow), data, sizeof(i16));
+            *wide = convert(i32, narrow);
+        }
+        return true;
+    }
+    if member.width != sizeof(T) { return false; }
+    if write { copy(data, bits(u8*, value), sizeof(T)); }
+    else { copy(bits(u8*, value), data, sizeof(T)); }
+    return true;
+}
+
+fn intgine_world_read_member(W: type, T: type, sim: IntgineSimulation(W)*, schema: IntgineWorldSchema*,
+    id: SimulationEntityId, index: i32, value: T*): bool {
+    if value == null { return false; }
+    *value = default;
+    return intgine_world_member(sim, schema, id, index, value, false);
+}
+
+fn intgine_world_write_member(W: type, T: type, sim: IntgineSimulation(W)*, schema: IntgineWorldSchema*,
+    id: SimulationEntityId, index: i32, value: T): bool {
+    return intgine_world_member(sim, schema, id, index, &value, true);
 }
 
 fn intgine_world_save_entity(W: type, sim: IntgineSimulation(W)*, id: SimulationEntityId,

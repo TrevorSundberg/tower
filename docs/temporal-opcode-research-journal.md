@@ -227445,3 +227445,48 @@ to 44/38/44/0. One-job emission samples were 0.60 → 0.58 s native and
 0.54 → 0.55 s Wasm. This measures the typed fixture only. General
 aggregate phis, memory operations and new aggregate select arms remain
 open, as do whole-loop fusion and independent compiler body reuse.
+
+### 2026-12-14 — Intgine linked recovery worker tickets
+
+Tower `2ebe5b661` passed the local release recipe in 851.80 seconds and
+Jenkins #650 in 1001.815 seconds with 127 Intgine cases. The supplementary
+build covered all 490 tracked Tower sources in the Intgine library and
+benchmarks, including the two Windows object builds. These checks did
+not exercise full recovery instrumentation. The read-only reference
+remains pinned to `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+Running the Linux x64 recorded example from the crude port README failed
+after 131.55 seconds at an external `work_signal_ticket` call. The linked
+worker guest misses the ordinary Linux host's portable ticket import.
+Include it at the recovery entry so the recorder sees the existing
+semaphore operations. This leaves scheduling and claim order unchanged.
+
+Rebuilt with `INTGINE_EMIT_BITCODE=1` in 163.91 seconds. Compared the two
+executables, regular bitcode and archive byte for byte with the parent.
+Only recovery bitcode changed. Its SHA-256 is
+`440386010909422edb04b436bdbe74c21f5dca2d19fb458e00a0cd26c8d41e7b`.
+`llvm-nm-19` showed that only the ticket left the undefined symbol set.
+`instrument-recovery intgine-recovery.bc guest.bc` succeeded in 189.55
+seconds and `opt-19 -passes=verify -disable-output guest.bc` in 74.19.
+Native linking is a separate check. Tick parity and speed remain open.
+
+### 2026-12-14 — Reflection for registered Intgine worlds
+
+Audited the same pinned standalone runtime's schema and typed accessors.
+Gameplay already had a member catalog. Generic worlds now build one from
+their registered visitor and record fields, including the transform kind.
+Inspect a packed leaf at its original byte offset before the serializer
+copies it into aligned storage. Keep the declared type, enum flags, raw
+fixed values, object references and inherited read-only state. Borrow
+kinds and names until disposal. Resolve the generation and ECS cell after
+workers join, so a dense-prefix swap cannot leave a stale row pointer.
+
+The target advanced to `b893c2897` during local qualification. Stopped
+the superseded run at 582.27 seconds and integrated its opcode changes.
+The recording measurements above used the earlier backend. Rebuild the
+recorder with the new compiler kit before linking. Reused existing packed
+serialization and two-worker world fixtures for new assertions. Removed
+no checks. Compiled 127 native deterministic targets in 65.08 seconds via
+the Intgine CMake project, Clang 19 and Ninja `-k0 -j9`. Verified the
+target list, ready markers and checksums. Execution belongs to the full
+release recipe. Recorded match comparisons and performance remain open.

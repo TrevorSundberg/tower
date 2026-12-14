@@ -60,6 +60,7 @@ struct IntgineAssetField {
     aliases: u8**;
     alias_count: usize;
     transient: bool;
+    read_only: bool;
 }
 
 struct IntgineAssetLayout {
@@ -71,6 +72,7 @@ struct IntgineAssetLayout {
     explicit_size: usize;
     underlying: IntgineAssetLayout*;
     element: IntgineAssetLayout*;
+    flags: bool;
 }
 
 fn intgine_asset_primitive_name(identity: type_type()): u8* {
