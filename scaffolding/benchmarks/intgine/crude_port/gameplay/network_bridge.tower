@@ -35,6 +35,23 @@ fn network_replace_entity(owner: GameplayNetworkMatch*, slot: i32, json: u8*, le
         intgine_assets_replace_entity(sim, slot, json, length, enabled);
 }
 
+fn network_register_prefab(owner: GameplayNetworkMatch*, name: u8*, slot: i32, json: u8*, length: usize,
+    default_enabled: bool, parent: i32, root: i32): bool {
+    var sim = completed_gameplay_world(owner);
+    if sim == null || (json == null && length != 0) ||
+        !intgine_assets_register_prefab(sim, name, slot, json, length, default_enabled, parent, root) { return false; }
+    if sim.started { owner.controller = sim.world.controller; }
+    return true;
+}
+fn network_register_scene_entity(owner: GameplayNetworkMatch*, slot: i32, json: u8*, length: usize,
+    enabled: bool, root: i32, source: i32, parent: i32): bool {
+    var sim = completed_gameplay_world(owner);
+    if sim == null || (json == null && length != 0) ||
+        !intgine_assets_register_scene_entity(sim, slot, json, length, enabled, root, source, parent) { return false; }
+    if sim.started { owner.controller = sim.world.controller; }
+    return true;
+}
+
 // The debug observer owns its callbacks and borrows the network match.
 // Callbacks run after the worker has published the completed frame.
 struct NetworkDebugDraw {

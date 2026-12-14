@@ -273,5 +273,48 @@ fn recovered_scene(): void {
     }
 }
 
+// Standalone callers can set start data between registering the level
+// entities and registering the controller that records player inputs.
+fn standalone_scene(with_controller: bool): void {
+    var owner: GameplayNetworkMatch = default;
+    if !intgine_network_open_standalone(&owner, 16, 2) { trap("cannot open standalone owner", 1); }
+    defer intgine_network_close(&owner);
+    var reader = intgine_network_reader(&owner);
+    var inputs: PlayerSlots(SimulationInputs) = default;
+    var player = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Owner\",\"value\":{\"PlayerIndex\":0}},{\"type\":\"Player\"},{\"type\":\"CircleCollider\"},{\"type\":\"Health\"}]}";
+    if with_controller && !network_register_scene_entity(&owner, 1, player, strlen(player), true, 1, 1, -1) {
+        trap("cannot prepare standalone player", 1);
+    }
+    var start: MatchStart = {match_mode: 1, game_mode: CrudeGameMode.DeathMatch, round_seconds: 30, ..default};
+    if intgine_network_schedule_tick(&owner, &inputs) || !intgine_network_set_start(&owner, &start) ||
+        intgine_network_set_start(&owner, &start) || owner.simulation.start.version != 5 || start.version != 0 ||
+        network_replace_entity(&owner, 1, null, 0, true) { trap("standalone start data lifetime", 1); }
+    if with_controller {
+        var history = "{\"components\":[{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":-1,\"State\":2}}]}";
+        if !network_register_prefab(&owner, "empty", 3, null, 0, true, -1, 3) ||
+            !network_register_scene_entity(&owner, 2, history, strlen(history), true, 2, 2, -1) ||
+            owner.simulation.world.controller.index != 2 { trap("late controller setup", 1); }
+        inputs.values[0].horizontal = 127;
+    } else {
+        var incomplete = "{\"components\":[{\"type\":\"GameSystem\"}]}";
+        if network_register_scene_entity(&owner, 2, incomplete, strlen(incomplete), true, 2, 2, -1) ||
+            owner.simulation.world.history.inputs.streams.length != 0 ||
+            owner.simulation.world.history.positions.streams.length != 0 ||
+            owner.simulation.entities.alive[2] { trap("failed startup published controller state", 1); }
+    }
+    if !intgine_network_schedule_tick(&owner, &inputs) ||
+        network_register_scene_entity(&owner, 4, null, 0, true, 4, 4, -1) ||
+        network_register_prefab(&owner, "late", 5, null, 0, true, -1, 5) ||
+        owner.simulation.frame != 1 || !intgine_network_tick(&owner, &inputs) || owner.simulation.frame != 2 {
+        trap("standalone frame boundary", 1);
+    }
+    var pose: IntgineTransform;
+    if with_controller && (!intgine_bridge_read_pose(reader, 1, false, &pose) || pose.position_x <= 0.0) {
+        trap("authored player did not consume input", 1);
+    }
+}
+
+standalone_scene(false);
+standalone_scene(true);
 scheduled_scene();
 recovered_scene();

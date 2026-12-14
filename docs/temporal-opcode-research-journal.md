@@ -224380,3 +224380,21 @@ edit, logger replacement, drawing after transfer, signed coordinates and
 rejection of a malformed final command before any callback. The eight-job
 check-intgine target ran 126 entries in 42.94 s. The recorded example
 compiled to an object. End-to-end reference parity is still open.
+
+### 2026-12-14 — Start a standalone ECS world before the level is complete
+
+The bridge at 5dee413fc366e7fd30d2958c08d57198a05d19e8 accepts level
+registration on either side of SetStartData until the first tick.
+A direct standalone owner now opens the scheduled world without a server
+clock. Start data initializes the existing controller if present. A later
+controller initializes against the same data before publication. Failed
+initialization releases only its newly opened timelines. An empty scene
+can tick without a controller. Player input history requires one.
+
+On eebb0a066 with this change, project.tower and clang-19 built both programs
+and the 24-member archive in 86.17 s. llvm-nm-19 found all 266 previous
+exports and the two new startup calls. Both scheduled_scene and prefab_scene
+linked against that archive. The former includes a late controller and
+a rejected registration. The eight-job check-intgine target passed all
+126 entries in 14.40 s. The linked examples were compile checks only.
+Temporal input edits remain on the guest path.

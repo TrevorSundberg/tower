@@ -16,6 +16,7 @@ extern fn intgine_world_collision_diagnostics(world: GameplayWorld*, out: Collis
 extern fn intgine_world_open(sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize): bool;
 extern fn intgine_world_open_with_assets(sim: Simulation(GameplayWorld)*, capacity: usize, lanes: usize, assets: ImmutableAssetStore*): bool;
 extern fn intgine_world_create(sim: Simulation(GameplayWorld)*, pose: CrudeTransform*, out: CrudeEntityHandle*): void;
+// Pass a null controller only for a standalone scene with no active GameSystem.
 extern fn intgine_world_start(sim: Simulation(GameplayWorld)*, start: MatchStart*, controller: CrudeEntityHandle*): bool;
 extern fn intgine_world_update(sim: Simulation(GameplayWorld)*): bool;
 extern fn intgine_world_tick(sim: Simulation(GameplayWorld)*, inputs: PlayerSlots(SimulationInputs)*): bool;

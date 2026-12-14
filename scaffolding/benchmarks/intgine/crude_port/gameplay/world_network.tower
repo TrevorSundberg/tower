@@ -12,6 +12,10 @@ import world_network_types;
 import world_navigation_api;
 import world_animation_api;
 import animation_types;
+import .abstractions;
+import ....library.entity_api;
+import ....library.intgine.components;
+import ....library.intgine.simulation_entities;
 import .match_start;
 import .inputs;
 import .simulation;
@@ -56,6 +60,36 @@ export fn intgine_network_collision_diagnostics(owner: GameplayNetworkMatch*, ou
 fn network_clock(owner: GameplayNetworkMatch*): SyncClock* {
     if owner.clock.next_id == 0 { owner.clock = sync_clock_open(); }
     return &owner.clock;
+}
+
+// A standalone owner has the same workers, events and ECS as a network
+// match, with no server clock or requirement for an initial controller.
+export fn intgine_network_open_standalone(owner: GameplayNetworkMatch*, capacity: usize, lanes: usize): bool {
+    if owner == null || owner.simulation.world.store != null { return false; }
+    owner.simulation.world.profile = owner.profile;
+    owner.simulation.world.log = owner.log;
+    if !intgine_world_open(&owner.simulation, capacity, lanes) { return false; }
+    intgine_events_open(&owner.events);
+    return true;
+}
+export fn intgine_network_set_start(owner: GameplayNetworkMatch*, start: MatchStart*): bool {
+    if !intgine_network_complete_tick(owner) || start == null || owner.start.match_mode != 0 { return false; }
+    var sim = &owner.simulation;
+    var format: CrudeMatchFormat;
+    if sim.world.store == null || sim.started || !crude_match_mode_try_format(start.match_mode, &format) ||
+        (start.game_mode != CrudeGameMode.None && !crude_game_mode_is_single(start.game_mode)) { return false; }
+    var data = runtime_match_start(start);
+    var matches = sim.world.contacts.pickups.matches.row.entity;
+    var controller: CrudeEntityHandle* = null;
+    if entity_query_enabled_count(matches) != 0 {
+        var node = entity_component_owner(entity_query_at(matches, 0));
+        controller = find_sim_component(node, sim.world.nodes.identity);
+        if controller == null { return false; }
+    }
+    if !intgine_world_start(sim, &data, controller) { return false; }
+    owner.start = data;
+    owner.controller = sim.world.controller;
+    return true;
 }
 
 export fn intgine_network_prepare(owner: GameplayNetworkMatch*, start: MatchStart*, capacity: usize, lanes: usize,

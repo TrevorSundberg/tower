@@ -95,6 +95,24 @@ fn publish_authored_entity(sim: Simulation(GameplayWorld)*, entity: AuthoredEnti
             } else { *bits(bool*, cell.data + row.enable.offset) = enabled; }
         }
     }
+    // SetStartData and scene registration can arrive in either order.
+    // Wake a late controller on its unpublished node so invalid settings
+    // cannot replace an already prepared entity or its controller handle.
+    if sim.started {
+        var matches = world.contacts.pickups.matches;
+        var session = enabled_component(node, matches);
+        var prior = enabled_component(previous, matches);
+        if session != null {
+            if prior != null {
+                session.input_key = prior.input_key;
+                session.position_key = prior.position_key;
+            }
+            if !prepare_match(session, &world.history, &sim.start, world.players) { return false; }
+            world.controller = id;
+        } else if prior != null {
+            world.controller = default;
+        }
+    }
     ensure_sim_entity(entities, slot, root, source, default_enabled);
     forget_authored_pose(world, id);
     crude_entity_store_set_enabled(entities, id, enabled);
@@ -115,7 +133,8 @@ enum AuthoredLoadMode: u8 { Entity, Prefab, Scene, Replacement }
 
 fn load_authored_json(sim: Simulation(GameplayWorld)*, slot: i32, root: i32, source: i32, parent: i32,
     default_enabled: bool, mode: AuthoredLoadMode, bytes: u8*, length: usize): bool {
-    if sim == null || sim.world.store == null || sim.started || sim.world.store.views != 0 ||
+    var registration = mode == AuthoredLoadMode.Scene || mode == AuthoredLoadMode.Prefab;
+    if sim == null || sim.world.store == null || (registration ? sim.frame != 0 : sim.started) || sim.world.store.views != 0 ||
         slot < 0 || convert(usize, slot) >= sim.entities.capacity ||
         parent < -1 || (parent >= 0 && convert(usize, parent) >= sim.entities.capacity) { return false; }
     var ancestor = parent;

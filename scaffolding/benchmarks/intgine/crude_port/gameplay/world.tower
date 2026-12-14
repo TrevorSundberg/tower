@@ -155,14 +155,21 @@ fn gameplay_source(world: GameplayWorld*): CrudeEntityId {
 }
 
 export fn intgine_world_start(sim: Simulation(GameplayWorld)*, start: MatchStart*, controller: CrudeEntityHandle*): bool {
+    if sim == null || sim.world.store == null || sim.started || start == null { return false; }
     var world = &sim.world;
+    if controller == null {
+        // The standalone runtime can receive start data before its level.
+        if entity_query_enabled_count(world.contacts.pickups.matches.row.entity) != 0 { return false; }
+        simulation_start(sim, *start);
+        return true;
+    }
     var node = simulation_node(&world.nodes, *controller);
-    if sim.started || node == null { return false; }
+    if node == null { return false; }
     var session = enabled_component(node, world.contacts.pickups.matches);
-    if session == null { return false; }
+    if session == null || !prepare_match(session, &world.history, start, world.players) { return false; }
     simulation_start(sim, *start);
     world.controller = *controller;
-    return awaken_match(session, &world.history, &sim.start, world.players) == MatchAwakeResult.Ready;
+    return true;
 }
 
 fn gameplay_enter_round(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool {
@@ -229,9 +236,9 @@ fn gameplay_pickup_history_full(world: GameplayWorld*): void {
 fn gameplay_resolve(world: GameplayWorld*, id: CrudeEntityHandle): Entity* { return simulation_node(&world.nodes, id); }
 
 export fn intgine_world_tick(sim: Simulation(GameplayWorld)*, inputs: PlayerSlots(SimulationInputs)*): bool {
-    if sim == null || !sim.started || inputs == null { return false; }
+    if sim == null || !sim.started || sim.world.store == null || inputs == null { return false; }
     var session = enabled_singleton(sim.world.contacts.pickups.matches);
-    if session == null { return false; }
+    if session == null && sim.world.controller.generation != 0 { return false; }
     sim.inputs = *inputs;
     if !update_gameplay_world(sim, session) { return false; }
     ++sim.frame;

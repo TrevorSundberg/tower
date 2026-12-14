@@ -21,6 +21,8 @@ extern fn intgine_network_set_profile(owner: GameplayNetworkMatch*, sink: Intgin
 extern fn intgine_network_capture_collisions(owner: GameplayNetworkMatch*, enabled: bool): bool;
 extern fn intgine_network_reset_collision_diagnostics(owner: GameplayNetworkMatch*): bool;
 extern fn intgine_network_collision_diagnostics(owner: GameplayNetworkMatch*, out: CollisionCapture*): bool;
+extern fn intgine_network_open_standalone(owner: GameplayNetworkMatch*, capacity: usize, lanes: usize): bool;
+extern fn intgine_network_set_start(owner: GameplayNetworkMatch*, start: MatchStart*): bool;
 extern fn intgine_network_prepare(owner: GameplayNetworkMatch*, start: MatchStart*, capacity: usize, lanes: usize,
     records: GameplaySceneEntity*, count: usize, controller_slot: i32, context: void*,
     attach: function(bool, void*, Simulation(GameplayWorld)*)): bool;

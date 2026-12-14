@@ -105,6 +105,27 @@ fn close_match_history(history: MatchHistory*): void {
     close_timelines(&history.inputs);
     close_timelines(&history.positions);
 }
+// A controller can fail validation after opening its timelines. Drop
+// only the new entries. Existing keys and their owners stay in place.
+fn discard_match_timelines(T: type, owner: TimelineOwner(T)*, retained: usize): void {
+    while owner.streams.length > retained {
+        var stream = owner.streams.data[--owner.streams.length];
+        timeline_close(stream);
+        free(stream);
+    }
+}
+fn prepare_match(T: type, session: MatchSession*, history: MatchHistory*, start: MatchStart*, players: SwitchableKind(T)): bool {
+    var inputs = history.inputs.streams.length;
+    var positions = history.positions.streams.length;
+    var value = *session;
+    if awaken_match(&value, history, start, players) != MatchAwakeResult.Ready {
+        discard_match_timelines(&history.inputs, inputs);
+        discard_match_timelines(&history.positions, positions);
+        return false;
+    }
+    *session = value;
+    return true;
+}
 enum MatchAwakeResult: i32 { Ready, InvalidRoster, InvalidSettings, HistoryUnavailable, MissingPlayer, InvalidDuration, InvalidSoloSpawn, CannotAttach }
 
 fn attach_match(T: type, node: Entity*, matches: SwitchableKind(MatchSession), initial: MatchSession,

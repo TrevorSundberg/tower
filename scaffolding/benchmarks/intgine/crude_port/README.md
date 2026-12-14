@@ -421,6 +421,23 @@ no controller. A player still needs the match data used by its systems.
 For a started match, `intgine_world_tick(&sim, &inputs)` supplies the inputs
 and increments the frame after the same update succeeds.
 
+For a standalone session with its own scheduled worker, zero-initialize a
+`GameplayNetworkMatch` and call `intgine_network_open_standalone` with
+the desired entity capacity and worker count. No clock messages are needed.
+Use `network_register_scene_entity` and `network_register_prefab` from
+`gameplay.network_bridge`. Both operations join pending work and accept
+registration until the first tick. Use `intgine_network_set_start` once.
+It installs a versioned copy of the start data and initializes any enabled
+controller. A controller registered later uses that same start data.
+`network_replace_entity` remains a pre-start operation.
+
+The first tick can run without a controller in a physics-only scene.
+A player needs a controller to record its input history. Use
+`intgine_network_tick` or `intgine_network_schedule_tick` plus
+`intgine_network_complete_tick`, then `intgine_network_close` when done.
+The direct session consumes forward inputs. Use the Temporal guest API for
+corrections to past frames.
+
 The standalone example first advances a controllerless scene. In a second
 world it creates a disabled prefab and a child, clones both, then toggles
 the clone. Build it after the archive from the repository root.
