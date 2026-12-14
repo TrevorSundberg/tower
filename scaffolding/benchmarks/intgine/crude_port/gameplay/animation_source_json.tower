@@ -1,7 +1,7 @@
 import tower;
 import animation_types;
 import animation_value_types;
-import .authored_json;
+import ....library.intgine.authored_json;
 import .replay_json;
 import ....compiler.utf8;
 import ....library.bytes;

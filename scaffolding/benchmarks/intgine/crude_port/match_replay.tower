@@ -4,7 +4,7 @@ import match_replay_types;
 import replay_manifest;
 import replay_animation;
 import replay_json;
-import authored_json;
+import ...library.intgine.authored_json;
 import match_start;
 import runtime_input_format;
 import metadata;

@@ -1,6 +1,6 @@
 import tower;
 import authored_components;
-import authored_visit;
+import ....library.intgine.authored_visit;
 import projectile;
 import presentation_history;
 import animation_runner;

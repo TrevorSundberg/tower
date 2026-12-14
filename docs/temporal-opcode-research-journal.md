@@ -224052,3 +224052,44 @@ took 75.81 seconds, LLVM verification 24.95 seconds, native object emission
 both reader entry points, the recording and edit APIs, one local guest
 worker entry and one global host worker entry. This is compile and link
 coverage. Recorded match execution and comparison with C# remain open.
+
+### Standalone Intgine serialization and prefab registration
+
+Compared Core/Serializer.cs, ComponentReferenceRemapper.cs,
+IntgineRuntime.Schema.cs and the standalone primitive fixtures at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. The Tower compatibility
+module had only direction and reference helpers. Gameplay already
+visited named fields for JSON, member descriptors and clone metadata.
+Moved the shared parser, catalog and visitor into `library.intgine`.
+Callers importing those former benchmark modules need the new paths.
+The gameplay schema still declares its own component kinds.
+
+`intgine_serialize` uses a typed visitor with an owned save buffer and
+borrowed load input. An explicit null suppresses alias fallback. Load
+checks array length before visiting the elements and rejects null elements,
+fractions and integers outside their storage range. Invalid input reports
+false and may leave preceding fields applied. Object visitors must supply
+ASCII identifiers in layout order and omit nonserialized fields. A
+fixed buffer is an inline Tower array whose type provides its length.
+`intgine_entity_json_read` reuses a parsed document across components.
+Initialize the document to default and dispose its tokens on every exit.
+
+The generic simulation can register a plain value component with the same
+visitor. The registration walk collects only serialized object references,
+copies validated offsets into the world and releases its temporary vector.
+The two-worker prefab fixture retains explicit-offset registration and now
+also checks automatic registration, duplicate rejection and clone remapping
+beside an excluded reference and an inline integer array.
+
+On Linux x64, the bootstrap compiler with Clang 19 and deterministic
+numeric semantics compiled the serializer example. The standalone Tower
+project driver produced both executables and all 24 archive members. The
+first native fixture log reported 125 entries and a zero runner status,
+although the enclosing shell returned 1 during reporting. After adding
+the generic registration path, `cmake --build` with the `check-intgine`
+target and eight jobs rebuilt the changed entry and executed all 125
+binaries via `--run-built` with exit status zero. Both the serialization
+and simulation examples returned 1 as their success output. These checks
+cover explicit schemas, with fixed arrays excluded from reference
+discovery. Generic whole-world loading, managed tick comparisons and
+performance measurements remain separate work.

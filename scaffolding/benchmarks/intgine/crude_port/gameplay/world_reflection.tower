@@ -1,7 +1,7 @@
 import tower;
-import authored_catalog_types;
+import ....library.intgine.authored_catalog_types;
 import authored_components;
-import authored_visit;
+import ....library.intgine.authored_visit;
 import presentation_history;
 import world_types;
 import .simulation;

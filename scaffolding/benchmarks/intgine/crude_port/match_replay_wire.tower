@@ -1,6 +1,6 @@
 import tower;
 import match_replay_types;
-import authored_json;
+import ...library.intgine.authored_json;
 import replay_json;
 import roster_api;
 import ...compiler.utf8;

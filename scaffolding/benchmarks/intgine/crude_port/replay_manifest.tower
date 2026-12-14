@@ -1,12 +1,12 @@
 import tower;
 import match_replay_types;
 import roster_text;
-import authored_json;
+import ...library.intgine.authored_json;
 import replay_json;
 import abstractions;
 import selection;
 import gameplay.world_types;
-import gameplay.authored_catalog_types;
+import ...library.intgine.authored_catalog_types;
 import gameplay.world_reflection_api;
 import simulation;
 import ...library.intgine.gameplay.entity_flags;

@@ -1,5 +1,5 @@
 import tower;
-import authored_json;
+import ...library.intgine.authored_json;
 import replay_manifest;
 import replay_json;
 import gameplay.animation_types;

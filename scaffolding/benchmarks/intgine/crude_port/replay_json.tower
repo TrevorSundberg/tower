@@ -1,5 +1,5 @@
 import tower;
-import authored_json;
+import ...library.intgine.authored_json;
 import ...compiler.utf8;
 import ...library.base64;
 import ...library.bytes;

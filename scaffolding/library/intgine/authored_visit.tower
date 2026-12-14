@@ -1,10 +1,10 @@
 import tower;
 import authored_catalog_types;
-import .authored_json;
-import ....library.bytes;
-import ....library.bytes_types;
-import ....library.decimal_text;
-import ....library.vector;
+import authored_json;
+import .bytes;
+import .bytes_types;
+import .decimal_text;
+import .vector;
 
 struct AssetInspector {
     catalog: AssetCatalog*; path: ByteBuffer; component: i32; base: u8*;
@@ -13,7 +13,7 @@ struct AssetInspector {
 struct AuthoredField {
     json: AuthoredJson*; index: usize; valid: bool*;
     output: ByteBuffer*; inspector: AssetInspector*; depth_bytes: usize;
-    composite_bytes: usize; lane: u8; read_only: bool;
+    composite_bytes: usize; composite: AssetComposite; lane: u8; read_only: bool;
 }
 fn asset_text_length(text: u8*): usize {
     var n: usize = 0;
@@ -44,6 +44,17 @@ fn authored_member(parent: AuthoredField, name: u8*): AuthoredField {
     }
     return parent;
 }
+// Canonical names win even when explicitly null. Only a missing key
+// consults the ordered alias list. Save and inspection use the current name.
+fn authored_alias(parent: AuthoredField, name: u8*, aliases: u8**, count: usize): AuthoredField {
+    var child = authored_member(parent, name);
+    if parent.json != null {
+        for (var i: usize = 0; i < count && child.index == parent.json.tokens.length; ++i) {
+            child.index = json_field(parent.json, parent.index, aliases[i]);
+        }
+    }
+    return child;
+}
 fn authored_object(f: AuthoredField): bool {
     if !*f.valid { return false; }
     if f.output != null { asset_append(f, "{"); }
@@ -51,7 +62,11 @@ fn authored_object(f: AuthoredField): bool {
 }
 fn authored_end(f: AuthoredField): void { if f.output != null { asset_append(f, "}"); } }
 fn authored_present(f: AuthoredField): bool {
+    if !*f.valid { return false; }
     var kind = json_kind(f.json, f.index);
+    // Null fields preserve their defaults. A scalar root has no containing
+    // field and must pass its type check, including when the token is null.
+    if f.index == 0 { return true; }
     return kind != 0 && kind != 110;
 }
 fn asset_catalog_dispose(catalog: AssetCatalog*): void {
@@ -80,8 +95,8 @@ fn capture_asset_member(f: AuthoredField, ptr: u8*, width: usize, kind: AssetVal
         return;
     }
     if f.composite_bytes != 0 {
-        desc.composite = AssetComposite.Vector2d;
-        desc.lanes = 2;
+        desc.composite = f.composite;
+        desc.lanes = f.composite == AssetComposite.Vector2d ? 2 : (f.composite == AssetComposite.Vector3d ? 3 : 4);
         desc.lane = f.lane;
         desc.composite_name = catalog.names.length;
         if !bytes_append(&catalog.names, cursor.path.data, f.composite_bytes) || !bytes_append(&catalog.names, "", 1) {
@@ -128,6 +143,36 @@ fn authored_long(f: AuthoredField, dest: i64*): void {
 fn authored_reference(f: AuthoredField, dest: i16*): void {
     if f.inspector == null { authored_short(f, dest); return; }
     capture_asset_member(f, bits(u8*, dest), sizeof(i16), AssetValueKind.Int32, "Intgine.Core.ObjectReference", AssetSemantic.ObjectReference, false);
+}
+
+// Only the three integer element types used by managed fixed buffers are
+// serializable. The extent comes from the inline Tower array itself.
+fn authored_fixed_buffer(A: type, f: AuthoredField, values: A*): void {
+    if !*f.valid || f.inspector != null { return; }
+    var T: type = decltype((*values)[0]);
+    var length = countof(*values);
+    if f.json != null {
+        if json_kind(f.json, f.index) != 91 { return; }
+        var end = f.json.tokens.data[f.index].next;
+        ++f.index;
+        var count: usize = 0;
+        for (var pos = f.index; pos < end; pos = f.json.tokens.data[pos].next) {
+            ++count;
+        }
+        if count != length { *f.valid = false; return; }
+    }
+    if T != i16 && T != i32 && T != u8 { *f.valid = false; return; }
+    if f.output != null { asset_append(f, "["); }
+    for (var i: usize = 0; i < length && *f.valid; ++i) {
+        if f.output != null && i != 0 { asset_append(f, ","); }
+        if f.json != null && !authored_present(f) { *f.valid = false; return; }
+        var item = &(*values)[i];
+        if T == i16 { authored_short(f, bits(i16*, item)); }
+        else if T == i32 { authored_int(f, bits(i32*, item)); }
+        else { authored_byte(f, bits(u8*, item)); }
+        if f.json != null { f.index = f.json.tokens.data[f.index].next; }
+    }
+    if f.output != null { asset_append(f, "]"); }
 }
 fn authored_bits8(T: type, f: AuthoredField, dest: T*, declared: u8*, flags: bool, semantic: AssetSemantic): void {
     if f.inspector != null {

@@ -1,6 +1,6 @@
 import tower;
 import ....library.intgine.diagnostics;
-import authored_catalog_types;
+import ....library.intgine.authored_catalog_types;
 import presentation_types;
 import match_session;
 import match_spawn_points;

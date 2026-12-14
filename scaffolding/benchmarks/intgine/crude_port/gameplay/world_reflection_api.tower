@@ -1,5 +1,5 @@
 import tower;
-import authored_catalog_types;
+import ....library.intgine.authored_catalog_types;
 import world_types;
 import .simulation;
 import ....library.bytes_types;

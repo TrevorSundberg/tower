@@ -2,7 +2,7 @@ import tower;
 import animation_property;
 import animation_types as layout;
 import animation_value_types;
-import authored_catalog_types;
+import ....library.intgine.authored_catalog_types;
 import world_types;
 import .component_metadata;
 import animation_source_json;

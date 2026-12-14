@@ -1,7 +1,7 @@
 import tower;
 import authored_components;
 import presentation_history;
-import authored_visit;
+import ....library.intgine.authored_visit;
 import animation_runner;
 import bot;
 import health;
@@ -13,7 +13,7 @@ import player_equipment;
 import portal;
 import projectile;
 import world_types;
-import .authored_json;
+import ....library.intgine.authored_json;
 import .physics.colliders;
 import .simulation;
 import .switchable_components;

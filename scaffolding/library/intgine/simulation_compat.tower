@@ -8,6 +8,7 @@ import entity_store_compat;
 import entity_identity as identity;
 import entity_nodes;
 import components;
+import authored_visit;
 import prefab_components;
 import .vector;
 import entity_lifecycle_compat;
@@ -200,6 +201,20 @@ fn intgine_simulation_register_value(T: type, rows: IntgineSimulationRows*, kind
         reference_count: count, finish: finish, ..default}) == null { return false; }
     rows.references.length = first + count;
     return true;
+}
+
+// Traverse a zero value once while configuring a world. The same visitor
+// controls serialization and which references are eligible for remapping.
+fn intgine_simulation_register_authored(T: type, rows: IntgineSimulationRows*, kind: ComponentKind(T),
+    visit: function(void, AuthoredField, T*), finish: function(void, u8*, storage.SubtreeCloneMap, i32)): bool {
+    if rows == null || visit == null { return false; }
+    var sample: T = default;
+    var offsets: vector(usize) = default;
+    defer vector_dispose(&offsets);
+    var cursor: AssetInspector = {base: bits(u8*, &sample), references: &offsets, ..default};
+    var valid = true;
+    visit({valid: &valid, inspector: &cursor, ..default}, &sample);
+    return valid && intgine_simulation_register_value(rows, kind, offsets.data, offsets.length, finish);
 }
 
 struct IntginePrefab {

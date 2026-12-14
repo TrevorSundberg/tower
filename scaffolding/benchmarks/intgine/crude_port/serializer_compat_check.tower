@@ -1,0 +1,92 @@
+import tower;
+import ...library.intgine.serializer_compat;
+import ...library.intgine.authored_visit;
+import ...library.intgine.authored_catalog_types;
+import ...library.intgine.authored_values;
+import ...library.intgine.authored_json;
+import ...library.intgine.entity_json_surface;
+import ...library.intgine.math.quaternion_interpolation;
+import .fixed_point.fixed_vec3;
+import transform_store;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+import ...host.memory;
+
+enum State: i16 { Waiting = -1, Ready = 1 }
+struct Sample {
+    step: i16;
+    state: State;
+    owner: ObjectReference;
+    times: i16[3];
+    offsets: i32[2];
+    tags: u8[2];
+    pose: CrudeTransform;
+    axis: FixedVec3;
+    orientation: FixedQuaternion;
+    enabled: bool;
+    transient: i32;
+}
+
+fn visit_sample(f: AuthoredField, dest: Sample*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    var aliases: u8*[2] = {"Step", "Frame"};
+    authored_short(authored_alias(f, "Tick", &aliases[0], countof(aliases)), &dest.step);
+    authored_bits16(authored_member(f, "State"), &dest.state, "State", false, AssetSemantic.Enumeration);
+    serializer_reference(authored_member(f, "Owner"), &dest.owner);
+    authored_fixed_buffer(authored_member(f, "Times"), &dest.times);
+    authored_fixed_buffer(authored_member(f, "Offsets"), &dest.offsets);
+    authored_fixed_buffer(authored_member(f, "Tags"), &dest.tags);
+    authored_pose(authored_member(f, "Transform"), &dest.pose);
+    authored_vec3(authored_member(f, "Axis"), &dest.axis);
+    authored_quaternion(authored_member(f, "Orientation"), &dest.orientation);
+    authored_bool(authored_member(f, "Enabled"), &dest.enabled);
+}
+
+fn load_sample(dest: Sample*, text: u8*): bool {
+    var json: ByteBuffer = {data: text, length: asset_text_length(text), ..default};
+    return intgine_serialize(SerializerDirection.Load, dest, &json, visit_sample);
+}
+
+var source: Sample = {step: -14, state: State.Waiting, owner: object_reference_invalid(),
+    times: {-32768, 0, 32767}, offsets: {-2147483648, 2147483647}, tags: {0, 255},
+    pose: {position: {x: {raw: -9223372036854775808}, y: {raw: 9223372036854775807}}, rotation: {raw: -5}},
+    axis: {z: {raw: 123456}, ..default}, orientation: quaternion_identity(), enabled: true, transient: 45};
+var saved: ByteBuffer = default;
+defer bytes_dispose(&saved);
+var result: Sample = {transient: 7, ..default};
+if !intgine_serialize(SerializerDirection.Save, &source, &saved, visit_sample) ||
+    !intgine_serialize(SerializerDirection.Load, &result, &saved, visit_sample) ||
+    result.step != -14 || result.state != State.Waiting || object_reference_is_valid(result.owner) ||
+    result.times[0] != -32768 || result.times[1] != 0 || result.times[2] != 32767 ||
+    result.offsets[0] != -2147483648 || result.offsets[1] != 2147483647 ||
+    result.tags[0] != 0 || result.tags[1] != 255 || result.transient != 7 || !result.enabled ||
+    result.pose.position.x.raw != source.pose.position.x.raw || result.pose.position.y.raw != source.pose.position.y.raw ||
+    result.pose.rotation.raw != -5 || result.axis.z.raw != 123456 || result.orientation.w.raw != 4294967296 {
+    trap("standalone scalar and fixed buffer round trip", 1);
+}
+if !load_sample(&result, "{\"Frame\":2,\"Step\":3}") || result.step != 3 ||
+    !load_sample(&result, "{\"Tick\":null,\"Step\":8,\"Times\":false}") || result.step != 3 ||
+    load_sample(&result, "{\"Times\":[4,5]}") || result.times[0] != -32768 ||
+    load_sample(&result, "{\"State\":32768}") || load_sample(&result, "{\"Tick\":-32769}") ||
+    load_sample(&result, "{\"Times\":[0,32768,7]}") || load_sample(&result, "{\"Tags\":[0,null]}") ||
+    load_sample(&result, "{\"Offsets\":[0,1.5]}") {
+    trap("standalone alias priority or fixed buffer validation", 1);
+}
+var text = "{\"components\":[{\"type\":\"Sample\",\"value\":{\"Frame\":19,\"Owner\":2,\"Enabled\":false}}]}";
+var document: AuthoredJson = default;
+defer vector_dispose(&document.tokens);
+if !entity_json_open(text, asset_text_length(text), &document) ||
+    !intgine_entity_json_read(&document, "Sample", &result, visit_sample) ||
+    result.step != 19 || result.owner.entity_index != 2 || result.enabled || result.pose.rotation.raw != -5 ||
+    intgine_entity_json_read(&document, "Other", &result, visit_sample) {
+    trap("standalone component lookup and partial load", 1);
+}
+var empty: ByteBuffer = {data: "null", length: 4, ..default};
+if intgine_serialize(SerializerDirection.Load, &result.step, &empty, authored_short) ||
+    !intgine_serialize(SerializerDirection.Save, &result.step, &saved, authored_short) ||
+    bytes_compare(saved.data, saved.length, "19", 2) != 0 {
+    trap("standalone scalar root", 1);
+}
+print(1);

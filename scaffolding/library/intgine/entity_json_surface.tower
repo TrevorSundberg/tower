@@ -1,20 +1,20 @@
 import tower;
-import ..benchmarks.intgine.crude_port.authored_json;
-import ..library.vector;
+import authored_json;
+import authored_visit;
+import .vector;
 
-// Read-only, allocation-free entry points for the standalone authoring JSON
-// surface. The caller owns the UTF-8 bytes. ECS construction still belongs to
-// world_assets, so this module does not create a second component store.
+// The parser borrows UTF-8 and owns a temporary token index. Initialize the
+// document to default and dispose its tokens even when parsing fails.
 fn intgine_empty_entity_json(): u8* { return "{\"components\":[]}"; }
 
 fn entity_json_open(data: u8*, length: usize, json: AuthoredJson*): bool {
     if json == null || data == null || length == 0 { return false; }
-    *json = default;
     return json_document(json, data, length) && json_kind(json, 0) == 123;
 }
 
 fn entity_json_component_value(json: AuthoredJson*, component: u8*): usize {
-    if json == null || component == null || json_kind(json, 0) != 123 { return json.tokens.length; }
+    if json == null { return 0; }
+    if component == null || json_kind(json, 0) != 123 { return json.tokens.length; }
     var list = json_field(json, 0, "components");
     if json_kind(json, list) != 91 { return json.tokens.length; }
     var item = list + 1;
@@ -27,19 +27,33 @@ fn entity_json_component_value(json: AuthoredJson*, component: u8*): usize {
 }
 
 fn entity_json_member(json: AuthoredJson*, component: u8*, member: u8*): usize {
+    if json == null { return 0; }
+    if member == null { return json.tokens.length; }
     var value = entity_json_component_value(json, component);
     return value == json.tokens.length ? value : json_field_folded(json, value, member);
 }
 
+// Read one typed row from a parsed entity without a second JSON parse.
+// Defaults are supplied by the caller. This does not insert or awaken a row.
+fn intgine_entity_json_read(T: type, json: AuthoredJson*, name: u8*, dest: T*,
+    visit: function(void, AuthoredField, T*)): bool {
+    if json == null || dest == null || visit == null { return false; }
+    var index = entity_json_component_value(json, name);
+    if index == json.tokens.length { return false; }
+    var valid = true;
+    visit({json: json, index: index, valid: &valid, ..default}, dest);
+    return valid;
+}
+
 fn intgine_entity_json_has_component(data: u8*, length: usize, component: u8*): bool {
-    var json: AuthoredJson;
+    var json: AuthoredJson = default;
     defer vector_dispose(&json.tokens);
     return entity_json_open(data, length, &json) && entity_json_component_value(&json, component) != json.tokens.length;
 }
 
 fn intgine_entity_json_get_flags(data: u8*, length: usize, flags: u8*): bool {
     if flags == null { return false; }
-    var json: AuthoredJson;
+    var json: AuthoredJson = default;
     defer vector_dispose(&json.tokens);
     if !entity_json_open(data, length, &json) { return false; }
     var value: i32;
@@ -50,7 +64,7 @@ fn intgine_entity_json_get_flags(data: u8*, length: usize, flags: u8*): bool {
 
 fn intgine_entity_json_try_get_int32(data: u8*, length: usize, component: u8*, member: u8*, value: i32*): bool {
     if value == null { return false; }
-    var json: AuthoredJson;
+    var json: AuthoredJson = default;
     defer vector_dispose(&json.tokens);
     if !entity_json_open(data, length, &json) { return false; }
     var node_index = entity_json_member(&json, component, member);
@@ -62,7 +76,7 @@ fn intgine_entity_json_try_get_int32(data: u8*, length: usize, component: u8*, m
 
 fn intgine_entity_json_try_get_int64(data: u8*, length: usize, component: u8*, member: u8*, value: i64*): bool {
     if value == null { return false; }
-    var json: AuthoredJson;
+    var json: AuthoredJson = default;
     defer vector_dispose(&json.tokens);
     if !entity_json_open(data, length, &json) { return false; }
     var node_index = entity_json_member(&json, component, member);
@@ -71,7 +85,7 @@ fn intgine_entity_json_try_get_int64(data: u8*, length: usize, component: u8*, m
 
 fn intgine_entity_json_try_get_bool(data: u8*, length: usize, component: u8*, member: u8*, value: bool*): bool {
     if value == null { return false; }
-    var json: AuthoredJson;
+    var json: AuthoredJson = default;
     defer vector_dispose(&json.tokens);
     if !entity_json_open(data, length, &json) { return false; }
     var node_index = entity_json_member(&json, component, member);

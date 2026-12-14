@@ -1,5 +1,6 @@
 import tower;
-import authored_visit;
+import ....library.intgine.authored_visit;
+import ....library.intgine.authored_values;
 import authored_fields;
 import animation_runner;
 import bot;

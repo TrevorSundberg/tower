@@ -4,7 +4,7 @@ import .profile_install;
 import ....library.intgine.diagnostics;
 import .immutable_asset_api;
 import .immutable_asset_types;
-import authored_visit;
+import ....library.intgine.authored_visit;
 import presentation_history;
 import presentation_types;
 import collision_layers;

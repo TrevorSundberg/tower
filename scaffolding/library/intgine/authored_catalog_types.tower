@@ -1,7 +1,7 @@
 import tower;
-import ....library.bytes_types;
-import ....library.entity_types;
-import ....library.vector;
+import .bytes_types;
+import .entity_types;
+import .vector;
 
 enum AssetValueKind: u8 { Byte, Int32, Int64, Bool }
 enum AssetSemantic: u8 { None, FixedRaw, Enumeration, ObjectReference }

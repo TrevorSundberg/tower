@@ -1,15 +1,12 @@
 import tower;
-import authored_visit;
-import authored_catalog_types;
-import .abstractions;
+import ....library.intgine.authored_visit;
+import ....library.intgine.authored_catalog_types;
+import ....library.intgine.authored_values;
 import .bot_axis;
 import .bot_controller;
 import .component_metadata;
 import .random;
-import .transform_store;
 import .physics.colliders;
-import ..fixed_point.fixed_q32;
-import ..fixed_point.fixed_vec2;
 import ....library.intgine.navigation_path;
 import animation_runner;
 import bot;
@@ -22,41 +19,6 @@ import player;
 import player_equipment;
 import portal;
 import projectile;
-
-fn authored_fixed(f: AuthoredField, dest: FixedQ32*): void {
-    if f.inspector != null {
-        capture_asset_member(f, bits(u8*, &dest.raw), sizeof(i64), AssetValueKind.Int64, "FixedMathSharp.Fixed64", AssetSemantic.FixedRaw, false);
-        return;
-    }
-    if !authored_object(f) { return; }
-    defer authored_end(f);
-    authored_long(authored_member(f, "m_rawValue"), &dest.raw);
-}
-
-fn authored_vec(f: AuthoredField, dest: FixedVec2*): void {
-    if !authored_object(f) { return; }
-    defer authored_end(f);
-    f.composite_bytes = f.depth_bytes;
-    f.lane = 0;
-    authored_fixed(authored_member(f, "x"), &dest.x);
-    f.lane = 1;
-    authored_fixed(authored_member(f, "y"), &dest.y);
-}
-
-fn authored_identity(f: AuthoredField, dest: CrudeEntityId*): void {
-    f.read_only = true;
-    if !authored_object(f) { return; }
-    defer authored_end(f);
-    authored_short(authored_member(f, "Index"), &dest.index);
-    authored_int(authored_member(f, "Generation"), &dest.generation);
-}
-
-fn authored_pose(f: AuthoredField, dest: CrudeTransform*): void {
-    if !authored_object(f) { return; }
-    defer authored_end(f);
-    authored_vec(authored_member(f, "Position"), &dest.position);
-    authored_fixed(authored_member(f, "Rotation"), &dest.rotation);
-}
 
 fn authored_owner(f: AuthoredField, dest: MapOwner*): void {
     if !authored_object(f) { return; }

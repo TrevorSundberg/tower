@@ -1,0 +1,73 @@
+import tower;
+import authored_catalog_types;
+import authored_visit;
+import entity_identity;
+import math.quaternion_interpolation;
+import ..benchmarks.intgine.crude_port.transform_store;
+import ..benchmarks.intgine.fixed_point.fixed_q32;
+import ..benchmarks.intgine.fixed_point.fixed_vec2;
+import ..benchmarks.intgine.fixed_point.fixed_vec3;
+
+fn authored_fixed(f: AuthoredField, dest: FixedQ32*): void {
+    if f.inspector != null {
+        capture_asset_member(f, bits(u8*, &dest.raw), sizeof(i64), AssetValueKind.Int64, "FixedMathSharp.Fixed64", AssetSemantic.FixedRaw, false);
+        return;
+    }
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_long(authored_member(f, "m_rawValue"), &dest.raw);
+}
+
+fn authored_vec(f: AuthoredField, dest: FixedVec2*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    f.composite_bytes = f.depth_bytes;
+    f.composite = AssetComposite.Vector2d;
+    f.lane = 0;
+    authored_fixed(authored_member(f, "x"), &dest.x);
+    f.lane = 1;
+    authored_fixed(authored_member(f, "y"), &dest.y);
+}
+
+fn authored_identity(f: AuthoredField, dest: EntityId*): void {
+    f.read_only = true;
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_short(authored_member(f, "Index"), &dest.index);
+    authored_int(authored_member(f, "Generation"), &dest.generation);
+}
+
+fn authored_pose(f: AuthoredField, dest: CrudeTransform*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_vec(authored_member(f, "Position"), &dest.position);
+    authored_fixed(authored_member(f, "Rotation"), &dest.rotation);
+}
+
+fn authored_vec3(f: AuthoredField, dest: FixedVec3*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    f.composite_bytes = f.depth_bytes;
+    f.composite = AssetComposite.Vector3d;
+    f.lane = 0;
+    authored_fixed(authored_member(f, "x"), &dest.x);
+    f.lane = 1;
+    authored_fixed(authored_member(f, "y"), &dest.y);
+    f.lane = 2;
+    authored_fixed(authored_member(f, "z"), &dest.z);
+}
+
+fn authored_quaternion(f: AuthoredField, dest: FixedQuaternion*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    f.composite_bytes = f.depth_bytes;
+    f.composite = AssetComposite.Quaternion;
+    f.lane = 0;
+    authored_fixed(authored_member(f, "x"), &dest.x);
+    f.lane = 1;
+    authored_fixed(authored_member(f, "y"), &dest.y);
+    f.lane = 2;
+    authored_fixed(authored_member(f, "z"), &dest.z);
+    f.lane = 3;
+    authored_fixed(authored_member(f, "w"), &dest.w);
+}

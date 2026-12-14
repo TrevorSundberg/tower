@@ -1,5 +1,5 @@
 import tower;
-import ...library.vector;
+import .vector;
 
 // A flat index over a borrowed UTF-8 document. The next index after each value
 // skips its complete subtree; lookup and typed readers never own source bytes.

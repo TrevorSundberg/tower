@@ -55,9 +55,12 @@ have joined. Dispose the simulation before disposing the store.
 
 Use `intgine_simulation_bind_entity` to associate each authored identity with
 an ECS owner. Register plain value components with
-`intgine_simulation_register_value`. Supply byte offsets of signed 16-bit
-object references and an optional initialization function. Registration
-copies the offsets. Owned resources need their own copy and disposal hooks.
+`intgine_simulation_register_authored` and their typed field visitor. This
+walks a zero value once to discover serialized object references. Visit
+every serialized field independently of the current value. For explicit
+offsets use `intgine_simulation_register_value`. Both paths copy offsets
+and accept an optional initialization function. Owned resources need their
+own copy and disposal hooks.
 Switchable kinds use `include_prefab_switchable` and `include_entity_enable`
 on the simulation's two schemas. Transform registration does both.
 
@@ -175,11 +178,22 @@ The `library.intgine.selection_compat` module exposes the managed
 `FilterDefinition` and `LevelModes` records and forwards level-mode selection
 to the existing deterministic selection implementation.
 
-The `library.intgine.serializer_compat` module exposes the managed
-`SerializerDirection` and `ObjectReference` names over the schema-driven
-authored JSON and ECS clone paths. The reference type remains a two-byte
-entity index, with invalid and valid constructors represented by explicit
-Tower helpers.
+Use `library.intgine.serializer_compat` for standalone values. Call
+`intgine_serialize(SerializerDirection.Save, &value, &buffer, visit_sample)`
+with a default-initialized or owned `ByteBuffer`. Save replaces the buffer
+on success. Load borrows its UTF-8 and updates fields in place. A failed
+load may have applied earlier members. Initialize defaults before loading
+and use a temporary destination if partial updates must be discarded.
+
+The typed visitor lists serialized fields in layout order using ASCII
+identifier names. Use `authored_visit` for scalars, enum bits, aliases and
+inline `i16`, `i32` or `u8` arrays. `authored_values` shares the ECS transform,
+identity and fixed-point vector visitors with gameplay. `serializer_reference`
+reads and writes the signed two-byte entity index. Missing or null members
+preserve defaults. An alias applies only when the current key is absent.
+To read several components from one document, call `entity_json_open` once
+on a default `AuthoredJson`, then use `intgine_entity_json_read` for each
+component and dispose the token vector. See `serializer_compat_check.tower`.
 
 The `library.intgine.navigation_compat` module exposes the managed navigation
 mesh, polygon, link, occluder, corner, path, view, bundle, and query names over

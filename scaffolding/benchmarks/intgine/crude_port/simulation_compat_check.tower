@@ -8,6 +8,8 @@ import ...library.intgine.entity_identity as identity;
 import ...library.intgine.entity_lifecycle_compat;
 import ...library.intgine.entity_nodes;
 import ...library.intgine.components;
+import ...library.intgine.authored_visit;
+import ...library.intgine.serializer_compat;
 import ...library.intgine.simulation_entities as storage;
 import ...library.intgine.events_compat;
 import ...library.entity_api;
@@ -21,10 +23,19 @@ import event_store;
 import transform_store;
 
 struct ChildReference { slot: i16; external: i16; awake_frame: i32; }
+struct AuthoredLink { indices: i16[2]; child: ObjectReference; ignored: ObjectReference; }
+
+fn visit_link(f: AuthoredField, value: AuthoredLink*): void {
+    if !authored_object(f) { return; }
+    defer authored_end(f);
+    authored_fixed_buffer(authored_member(f, "Indices"), &value.indices);
+    serializer_reference(authored_member(f, "Child"), &value.child);
+}
 
 struct CompatWorld {
     workers: SimulationWorkers(CompatWorld);
     link: ComponentKind(ChildReference);
+    authored: ComponentKind(AuthoredLink);
     owner: SimulationEntityId;
     child: SimulationEntityId;
 }
@@ -59,9 +70,14 @@ fn advance(world: CompatWorld*, sim: IntgineSimulation(CompatWorld)*): void {
     crude_transform_store_add(poses, root, default);
     crude_transform_store_add(poses, leaf, default);
     add_sim_component(original, world.link, {slot: convert(i16, leaf.index), external: 17, ..default});
+    var reference = object_reference_from_index(convert(i32, leaf.index));
+    add_sim_component(original, world.authored, {indices: {reference.entity_index, 0}, child: reference, ignored: reference});
     world.owner = intgine_simulation_clone(sim, root, default);
     var clone = simulation_node(&sim.rows.nodes, world.owner);
     var link = sim_component(clone, world.link);
+    var authored = sim_component(clone, world.authored);
+    if authored.child.entity_index != link.slot || authored.indices[0] != reference.entity_index ||
+        authored.ignored.entity_index != reference.entity_index { trap("typed prefab reference discovery", 1); }
     world.child = intgine_entity_id(&sim.entities, convert(i32, link.slot));
     if link.awake_frame != sim.current_frame || world.child.index == leaf.index ||
         sim.entities.parents[world.child.index] != convert(i32, world.owner.index) ||
@@ -130,6 +146,12 @@ if !intgine_simulation_register_value(sim.rows, sim.world.link, &offsets[0], 2, 
     trap("cannot register prefab references", 1);
 }
 offsets[0] = sizeof(ChildReference);
+sim.world.authored = register_component(AuthoredLink, ecs);
+if !intgine_simulation_register_authored(sim.rows, sim.world.authored, visit_link, null) ||
+    sim.rows.references.length != 3 ||
+    intgine_simulation_register_authored(sim.rows, sim.world.authored, visit_link, null) {
+    trap("authored schema must register exactly once", 1);
+}
 if !intgine_simulation_enable_transforms(&sim) ||
     !simulation_workers_open(CompatWorld, &sim.world.workers, 2, dispatch) || !sim.world.workers.pool.threaded ||
     !intgine_simulation_update(&sim, advance) { trap("threaded simulation update failed", 1); }
@@ -164,6 +186,7 @@ if replacement.generation == child.generation || intgine_simulation_bind_entity(
     intgine_simulation_destroy_immediate(&sim, replacement) ||
     simulation_node(&sim.rows.nodes, replacement) != null { trap("stale ECS generation survived reuse", 1); }
 entity_release(sim.world.link.entity);
+entity_release(sim.world.authored.entity);
 intgine_simulation_dispose(CompatWorld, &sim);
 if intgine_simulation_is_initialized(&sim) || ecs != null && !entity_store_dispose(ecs) {
     trap("simulation disposal retained state", 1);
