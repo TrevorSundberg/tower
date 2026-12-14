@@ -160,6 +160,23 @@ an unsigned 32-bit byte count and that many manifest bytes. Both formats
 end in the same frame records. Input edits use offsets from the first frame
 so the scene remains part of the original Temporal recording.
 
+To supply individual registrations, use `intgine_runtime_open_registered`
+or `intgine_recovery_open_registered`. Pass a `RegisteredScene` with rows
+in call order. Give a prefab a terminated name and leave `prefab_name`
+null for a scene entity. Use the original slot, parent, clone root, source,
+enabled flag and JSON span. Set `parent` to -1 for a root. A prefab uses its
+own slot as the source. Set `start_after` to the number of rows registered
+before start data. Zero starts an empty ECS world first. Setting it to
+`count` starts after the last row. Opening copies the rows and asset bytes,
+so caller storage can be released when the call returns.
+
+The `IGR3` guest installs optional animation sources first, applies the
+registrations and start data, then binds the optional navigation bundle.
+Slot numbers are preserved. Only the original setup inputs and subsequent
+frame records enter Temporal. A correction edits the affected input bytes
+after the setup block. See `recorded_scene.tower` for a player registered
+before start and a controller registered afterward.
+
 ### Raw frame events
 
 Use `IntgineEventSink` from `gameplay.world_event_types` to observe simulation
@@ -199,8 +216,9 @@ another slot. An empty replacement frame can reject an earlier prediction.
 captured frame on rejoin. `intgine_dispatcher_clear` starts a new timeline.
 Use `intgine_dispatcher_close` to release the owned queues.
 
-Capture requires a matching guest. The live runtime selects `IGC1` for stock
-or `IGC2` for authored input. Both use the corresponding recovery layout.
+Capture requires a matching guest. The live runtime selects `IGC1` for stock,
+`IGC2` for manifests or `IGC3` for registrations. Each uses the corresponding
+recovery layout.
 Guest stream 2 records each tick's diagnostics, a four-byte frame number
 and one 76-byte write per raw event. A diagnostic is a 396-byte `IGL1`
 record containing the frame, byte count, severity, one reserved zero byte

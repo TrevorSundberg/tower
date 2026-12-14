@@ -24,20 +24,28 @@ export fn intgine_runtime_max_entities(): i32 { return convert(i32, IntgineMaxEn
 export fn intgine_runtime_input_byte_count(): i32 { return convert(i32, sizeof(SimulationInputs)); }
 
 export fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*): void* {
-    return open_live_match(start, module, null);
+    return open_live_match(start, module, null, null);
 }
 
 export fn intgine_runtime_open_scene(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void* {
     if scene == null { return null; }
-    return open_live_match(start, module, scene);
+    return open_live_match(start, module, scene, null);
 }
 
-fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void* {
+export fn intgine_runtime_open_registered(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RegisteredScene*): void* {
+    if scene == null { return null; }
+    return open_live_match(start, module, null, scene);
+}
+
+fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*, registrations: RegisteredScene*): void* {
     if start == null || module == null { return null; }
     var live = alloc(LiveMatchRuntime,1);
     if live == null { return null; }
     *live = default;
-    var ready = scene == null ? intgine_input_open_recovery(&live.inputs, start) : intgine_input_open_scene(&live.inputs, start, scene);
+    var ready: bool;
+    if registrations != null { ready = intgine_input_open_registered(&live.inputs, start, registrations); }
+    else if scene != null { ready = intgine_input_open_scene(&live.inputs, start, scene); }
+    else { ready = intgine_input_open_recovery(&live.inputs, start); }
     if !ready || !opcode_match_open(&live.guest,&live.inputs,module) {
         intgine_input_close(&live.inputs); free(live); return null;
     }

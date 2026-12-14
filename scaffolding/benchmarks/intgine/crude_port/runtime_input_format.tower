@@ -1,14 +1,17 @@
 import tower;
 import inputs;
 import match_start;
+import gameplay.animation_types;
 import ...library.intgine.diagnostics;
 
 struct RecoveryWireFrame { lanes: PlayerSlots(SimulationInputs); authority: u8; }
 var RecoveryStreamMagic: u32 = 827475785; // Little-endian "IGR1".
 var RecoverySceneMagic: u32 = 844253001; // Little-endian "IGR2".
+var RecoveryRegisteredMagic: u32 = 861030217; // "IGR3".
 // The IGC variants request raw frame effects on the guest's second stream.
 var CaptureStreamMagic: u32 = 826492745; // "IGC1".
 var CaptureSceneMagic: u32 = 843269961; // "IGC2".
+var CaptureRegisteredMagic: u32 = 860047177; // "IGC3".
 
 // Capture shares stderr with diagnostics. One tracked write holds the whole
 // message, including its level and the tick about to publish its marker.
@@ -27,6 +30,28 @@ struct CaptureLog {
 struct RecoverySceneInput { level: i32; manifest: u8*; length: usize; }
 struct RecoverySceneHeader { level: i32; length: u32; }
 
+// Borrow these spans only while opening a guest. A null prefab name
+// selects a scene entity. start_after counts rows preceding SetStartData.
+struct RegisteredEntity {
+    slot: i32; parent: i32; root: i32; source: i32; enabled: bool;
+    prefab_name: u8*; json: u8*; length: usize;
+}
+struct RegisteredScene {
+    rows: RegisteredEntity*; count: usize; start_after: usize;
+    animations: AnimationSourceDocument*; animation_count: usize;
+    navigation: u8*; navigation_length: usize;
+}
+// Fixed-width fields only. Each row is followed by a terminated prefab
+// name (zero bytes for a scene entity) and its JSON without a terminator.
+struct RegisteredHeader {
+    count: u32; start_after: u32; animation_count: u32; navigation_length: u32;
+    length: u32;
+}
+struct RegisteredRow {
+    slot: i32; parent: i32; root: i32; source: i32;
+    enabled: u32; name_length: u32; length: u32;
+}
+
 fn recovery_stream_marker(data: u8*): u32 {
     var marker: u32;
     copy(&marker, data, sizeof(u32));
@@ -36,5 +61,6 @@ fn recovery_stream_marker(data: u8*): u32 {
 fn recovery_stream_header(data: u8*): bool {
     var marker = recovery_stream_marker(data);
     return marker == RecoveryStreamMagic || marker == RecoverySceneMagic ||
-        marker == CaptureStreamMagic || marker == CaptureSceneMagic;
+        marker == CaptureStreamMagic || marker == CaptureSceneMagic ||
+        marker == RecoveryRegisteredMagic || marker == CaptureRegisteredMagic;
 }

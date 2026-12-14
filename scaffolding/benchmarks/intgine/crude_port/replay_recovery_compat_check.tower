@@ -79,6 +79,10 @@ fn record_effects(session: void*, revision: u32, bytes: u8*, length: usize): boo
     var original = recovery_stream_marker(bytes);
     effects = {header: length, length: length, revision: revision, markers: {0, 1, 2, 3},
         marker: original == RecoverySceneMagic ? CaptureSceneMagic : CaptureStreamMagic, ..default};
+    if original == RecoveryRegisteredMagic {
+        effects.marker = CaptureRegisteredMagic;
+        return length == sizeof(u32) + sizeof(MatchStart) + sizeof(RegisteredHeader) + sizeof(RegisteredRow);
+    }
     return original == RecoveryStreamMagic || original == RecoverySceneMagic;
 }
 fn edit_effects(session: void*, previous: u32, next: u32, offset: usize, removed: usize, bytes: u8*, length: usize): bool {
@@ -149,14 +153,17 @@ fn joined_delivery(context: void*, write: ReplayRecoveryWrite*): bool {
     ++batch.delivered;
     return write.stream == 1 && write.size == sizeof(EventWire);
 }
-fn recovered_effects(malformed: bool): void {
+fn recovered_effects(malformed: bool, registered: bool): void {
     var start: MatchStart = {match_mode: 1, ..default};
     var module: ReplayRecoveryOpcodeModule = {open: open_effects, close: close_effects, record: record_effects,
         splice: edit_effects, accept: accept_effects, next_write: next_effect, read_write: read_effect};
     var batch: JoinedBatch = default;
     var sink: IntgineEventSink = {context: bits(void*, &batch), begin_frame: joined_frame, add_event: joined_event};
     var scene: ReplayRecoverySceneInput = {level: 0, manifest: "{}", length: 2};
-    var owner = malformed ? replay_recovery_open_scene(&start, 3, &module, &scene) :
+    var row: ReplayRecoveryRegisteredEntity = {slot: 7, parent: -1, root: 7, source: 7, enabled: true, ..default};
+    var rows: ReplayRecoveryRegisteredScene = {rows: &row, count: 1, ..default};
+    var owner = registered ? replay_recovery_open_registered(&start, 3, &module, &rows) :
+        malformed ? replay_recovery_open_scene(&start, 3, &module, &scene) :
         replay_recovery_open_guest(&start, 3, &module);
     if owner == null { trap("cannot open background recovery effects", 1); }
     defer { if owner != null { replay_recovery_close(owner); } }
@@ -176,6 +183,9 @@ fn recovered_effects(malformed: bool): void {
     }
     if !replay_recovery_complete(owner, true) || batch.frames != 2 || batch.events != 1 || batch.logs != 1 ||
         replay_recovery_set_event_sink(owner, null) { trap("lost initial recovery events", 1); }
+    if registered && (effects.marker != CaptureRegisteredMagic || effects.frames != 2) {
+        trap("lost registered scene on capture", 1);
+    }
     var input: SimulationInputs = {horizontal: 7, ..default};
     if !replay_recovery_add_input(owner, 0, 0, &input, false) { trap("cannot enqueue confirmation", 1); }
     input.horizontal = 9;
@@ -190,6 +200,7 @@ fn recovered_effects(malformed: bool): void {
     var preview: ReplayRecoveryPreview = {change: preview_change, read: preview_read, discard: preview_discard};
     var received: MatchDrawing = default;
     var output = drawing_recorder(&received);
+    drawing = default;
     var source = drawing_recorder(&drawing);
     source.line(source.context, -1, 2, 3, -4, DebugColor.DynamicCollider);
     source.circle(source.context, 14, 9, 4294967297, DebugColor.StaticCollider);
@@ -244,6 +255,7 @@ if progress.target_frame != 9 || progress.phase != RecoveryPhase.Idle || progres
     fail();
 }
 
-recovered_effects(false);
-recovered_effects(true);
+recovered_effects(false, false);
+recovered_effects(true, false);
+recovered_effects(false, true);
 print(1);

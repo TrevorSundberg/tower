@@ -18,6 +18,8 @@ var ReplayRecovery: type = void*;
 var ReplayRecoveryProgress: type = RecoveryProgress;
 var ReplayRecoveryPhase: type = RecoveryPhase;
 var ReplayRecoverySceneInput: type = RecoverySceneInput;
+var ReplayRecoveryRegisteredScene: type = RegisteredScene;
+var ReplayRecoveryRegisteredEntity: type = RegisteredEntity;
 var ReplayRecoveryOpcodeModule: type = RecoveryOpcodeModule;
 var ReplayRecoveryPreview: type = RecoveryPreview;
 var ReplayRecoveryWrite: type = RecoveryWrite;
@@ -41,6 +43,10 @@ fn replay_recovery_open_guest(start: ReplayRecoveryMatchStart*, human_mask: u8,
 fn replay_recovery_open_scene(start: ReplayRecoveryMatchStart*, human_mask: u8,
     module: ReplayRecoveryOpcodeModule*, scene: ReplayRecoverySceneInput*): ReplayRecovery {
     return intgine_recovery_open_scene(start, human_mask, module, scene);
+}
+fn replay_recovery_open_registered(start: ReplayRecoveryMatchStart*, human_mask: u8,
+    module: ReplayRecoveryOpcodeModule*, scene: ReplayRecoveryRegisteredScene*): ReplayRecovery {
+    return intgine_recovery_open_registered(start, human_mask, module, scene);
 }
 
 fn replay_recovery_add_input(owner: ReplayRecovery, frame: i32, lane: i32,

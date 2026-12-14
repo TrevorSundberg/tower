@@ -12,6 +12,9 @@ import runtime_input_types as layout;
 import ...library.bytes;
 import ...library.bytes_types;
 import ...library.vector;
+import ...library.intgine.constants;
+
+extern fn strlen(text: u8*): usize;
 
 var MatchInputStream: type = layout.MatchInputStream;
 var BufferedMatchFrame: type = layout.BufferedMatchFrame;
@@ -58,6 +61,55 @@ fn open_input_stream(stream: MatchInputStream*, start: MatchStart*, recovery: bo
     }
     state.frames_offset = state.wire.length;
     *stream = state;
+    return true;
+}
+// The guest reconstructs its own ECS from these original inputs. Frame
+// offsets begin after the entire registration block, including assets.
+fn append_registrations(wire: ByteBuffer*, scene: RegisteredScene*): bool {
+    var limit: usize = 4294967295;
+    if scene.start_after > scene.count || scene.count > limit / sizeof(RegisteredRow) ||
+        scene.animation_count > limit / (sizeof(i64) + sizeof(u32)) || scene.navigation_length > limit ||
+        (scene.count != 0 && scene.rows == null) || (scene.animation_count != 0 && scene.animations == null) ||
+        (scene.navigation_length != 0 && scene.navigation == null) { return false; }
+    var offset = wire.length;
+    var header: RegisteredHeader = {count: convert(u32, scene.count), start_after: convert(u32, scene.start_after),
+        animation_count: convert(u32, scene.animation_count), navigation_length: convert(u32, scene.navigation_length), length: 0};
+    if !bytes_append(wire, bits(u8*, &header), sizeof(RegisteredHeader)) { return false; }
+    var body = wire.length;
+    for (var i: usize = 0; i < scene.animation_count; ++i) {
+        var clip = &scene.animations[i];
+        if clip.key == 0 || clip.data == null || clip.length == 0 || clip.length > limit { return false; }
+        var size = convert(u32, clip.length);
+        if !bytes_append(wire, bits(u8*, &clip.key), sizeof(i64)) || !bytes_append(wire, bits(u8*, &size), sizeof(u32)) ||
+            !bytes_append(wire, clip.data, clip.length) { return false; }
+    }
+    var capacity = convert(i32, IntgineMaxEntities);
+    for (var i: usize = 0; i < scene.count; ++i) {
+        var row = &scene.rows[i];
+        if row.slot < 0 || row.slot >= capacity || row.parent < -1 || row.parent >= capacity ||
+            row.parent == row.slot || row.length > limit || (row.length != 0 && row.json == null) { return false; }
+        var name: usize = 0;
+        if row.prefab_name != null {
+            name = strlen(row.prefab_name);
+            if name == 0 || name >= limit { return false; }
+            ++name;
+        }
+        var record: RegisteredRow = {slot: row.slot, parent: row.parent, root: row.root, source: row.source,
+            enabled: row.enabled ? 1 : 0, name_length: convert(u32, name), length: convert(u32, row.length)};
+        if !bytes_append(wire, bits(u8*, &record), sizeof(RegisteredRow)) ||
+            !bytes_append(wire, row.prefab_name, name) || !bytes_append(wire, row.json, row.length) { return false; }
+    }
+    if !bytes_append(wire, scene.navigation, scene.navigation_length) || wire.length - body > limit { return false; }
+    header.length = convert(u32, wire.length - body);
+    copy(wire.data + offset, &header, sizeof(RegisteredHeader));
+    var magic = RecoveryRegisteredMagic;
+    copy(wire.data, &magic, sizeof(u32));
+    return true;
+}
+export fn intgine_input_open_registered(stream: MatchInputStream*, start: MatchStart*, scene: RegisteredScene*): bool {
+    if scene == null || !intgine_input_open_recovery(stream, start) { return false; }
+    if !append_registrations(&stream.wire, scene) { intgine_input_close(stream); return false; }
+    stream.frames_offset = stream.wire.length;
     return true;
 }
 export fn intgine_input_set_profile(stream: MatchInputStream*, sink: IntgineProfileSink*): bool {

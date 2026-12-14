@@ -15,6 +15,7 @@ import .inputs;
 extern fn intgine_recovery_open_world(world: GameplayNetworkMatch*, human_mask: u8): void*;
 extern fn intgine_recovery_open_guest(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*): void*;
 extern fn intgine_recovery_open_scene(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void*;
+extern fn intgine_recovery_open_registered(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*, scene: RegisteredScene*): void*;
 extern fn intgine_recovery_input(owner: void*, frame: i32, lane: i32, input: SimulationInputs*, authoritative: bool): bool;
 extern fn intgine_recovery_set_profile(owner: void*, sink: IntgineProfileSink*): bool;
 extern fn intgine_recovery_set_event_sink(owner: void*, sink: IntgineEventSink*): bool;

@@ -16,6 +16,7 @@ extern fn intgine_runtime_max_entities(): i32;
 extern fn intgine_runtime_input_byte_count(): i32;
 extern fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*): void*;
 extern fn intgine_runtime_open_scene(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void*;
+extern fn intgine_runtime_open_registered(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RegisteredScene*): void*;
 extern fn intgine_runtime_close(owner: void*): void;
 extern fn intgine_runtime_set_event_sink(owner: void*, sink: IntgineEventSink*): bool;
 extern fn intgine_runtime_set_log(owner: void*, sink: IntgineLogSink*): bool;

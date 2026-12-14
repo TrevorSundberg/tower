@@ -224398,3 +224398,24 @@ linked against that archive. The former includes a late controller and
 a rejected registration. The eight-job check-intgine target passed all
 126 entries in 14.40 s. The linked examples were compile checks only.
 Temporal input edits remain on the guest path.
+
+### 2026-12-14 — Register standalone Intgine levels in the opcode guest
+
+At reference 5dee413fc366e7fd30d2958c08d57198a05d19e8 callers can
+register individual rows around SetStartData and correct past input.
+The new IGR3 recording keeps the order and slot numbers supplied by the
+caller, including the start boundary. It carries the names, JSON spans
+and optional animation and navigation inputs by value. The guest calls
+the direct world's ECS registration and startup functions. IGC3 selects
+capture for this layout. Frame edits start after the variable-length
+setup block. No world state is serialized for corrections.
+
+On a09fa7682 with these changes, project.tower and clang-19 linked both
+programs and the 24-member archive in 86.14 s. llvm-nm-19 found all 268
+previous exports and three new registration entry points. scheduled_scene
+and prefab_scene linked. The recorded example compiled to an object.
+The eight-job check-intgine target ran all 126 entries in 4.93 s after
+making the slot limit conversion explicit and resetting the fixture's
+drawing buffer between runs. The stream check covers owned bytes and
+the first corrected lane offset. Controlled effects cover capture,
+transfer and later corrections. Full match execution remains open.

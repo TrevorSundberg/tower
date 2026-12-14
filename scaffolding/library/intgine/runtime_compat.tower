@@ -12,6 +12,8 @@ import ..benchmarks.intgine.crude_port.metadata;
 // Unity-facing synchronization remains outside this module.
 var IntgineRuntimeOpcodeModule: type = RecoveryOpcodeModule;
 var IntgineRuntimeSceneInput: type = RecoverySceneInput;
+var IntgineRuntimeRegisteredScene: type = RegisteredScene;
+var IntgineRuntimeRegisteredEntity: type = RegisteredEntity;
 var IntgineRuntimePreview: type = RecoveryPreview;
 var IntgineRuntimeWrite: type = RecoveryWrite;
 var IntgineRuntimeProgress: type = RecoveryProgress;

@@ -7,6 +7,7 @@ import event_payload;
 import inputs;
 import match_start;
 import runtime_inputs;
+import runtime_input_format;
 import gameplay.match_data;
 import event_abi;
 import debug_draw;
@@ -22,6 +23,8 @@ import ...library.intgine.runtime_bridge_compat;
 import ...host.memory;
 import ...host.work_dispatch;
 import ...host.work_linux;
+
+extern fn strlen(text: u8*): usize;
 
 fn begin_live_frame(context: void*, frame: i32): void {
     if frame != 0 { trap("expected original or repaired first frame", 1); }
@@ -145,8 +148,36 @@ fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Rec
         frames != 2 || !runtime_global_data(runtime, preview, &state) { trap("cannot advance recovered match", 1); }
 }
 
+// Keep the supplied slot numbers. This scene is registered directly
+// around SetStartData and has no manifest or stock level.
+fn read_registered(start: MatchStart*, module: RecoveryOpcodeModule*, preview: RecoveryPreview*): void {
+    var player = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Owner\",\"value\":{\"PlayerIndex\":0}},{\"type\":\"Player\"},{\"type\":\"CircleCollider\"},{\"type\":\"Health\"}]}";
+    var history = "{\"components\":[{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":-1,\"State\":2}}]}";
+    var rows: RegisteredEntity[2] = {
+        {slot: 7, parent: -1, root: 7, source: 7, enabled: true, json: player, length: strlen(player), ..default},
+        {slot: 11, parent: -1, root: 11, source: 11, enabled: true, json: history, length: strlen(history), ..default}
+    };
+    var scene: RegisteredScene = {rows: &rows[0], count: countof(rows), start_after: 1, ..default};
+    var owner = intgine_runtime_open_registered(start, module, &scene);
+    if owner == null { trap("cannot register guest level", 1); }
+    defer intgine_runtime_close(owner);
+    var reader = intgine_live_reader(owner, preview);
+    var before: IntgineTransform;
+    var after: IntgineTransform;
+    if !intgine_runtime_schedule_tick(owner) || !intgine_bridge_read_pose(reader, 7, false, &before) {
+        trap("cannot observe registered player", 1);
+    }
+    var move: SimulationInputs = {horizontal: 127, ..default};
+    var result = intgine_runtime_authoritative_input(owner, 0, 0, bits(u8*, &move), sizeof(SimulationInputs));
+    if result != FrameInputWrite.Changed || !intgine_runtime_complete_replay(owner) ||
+        !intgine_bridge_read_pose(reader, 7, false, &after) || after.position_x <= before.position_x {
+        trap("cannot correct registered player", 1);
+    }
+}
+
 var start: MatchStart = {match_mode: 1, game_mode: CrudeGameMode.DeathMatch, round_seconds: 30, ..default};
 var module = recovery_native_opcodes();
 var preview = recovery_native_preview();
 read_live(&start, &module, &preview);
 read_recovery(&start, &module, &preview);
+read_registered(&start, &module, &preview);

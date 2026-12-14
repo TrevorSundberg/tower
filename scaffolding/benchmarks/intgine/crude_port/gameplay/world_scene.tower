@@ -4,6 +4,8 @@ import world_types;
 import world_api;
 import match_session;
 import .match_start;
+import .abstractions;
+import ....library.entity_api;
 import .simulation;
 import .switchable_components;
 import ....library.entity_types;
@@ -24,6 +26,22 @@ struct GameplaySceneEntity {
     pose: CrudeTransform*;
 }
 struct SceneParent { record: GameplaySceneEntity*; color: u8; }
+
+// Discover the controller at the same point in both startup paths.
+fn start_registered_scene(sim: Simulation(GameplayWorld)*, start: MatchStart*): bool {
+    var format: CrudeMatchFormat;
+    if sim.world.store == null || sim.started || !crude_match_mode_try_format(start.match_mode, &format) ||
+        (start.game_mode != CrudeGameMode.None && !crude_game_mode_is_single(start.game_mode)) { return false; }
+    var data = runtime_match_start(start);
+    var matches = sim.world.contacts.pickups.matches.row.entity;
+    var controller: CrudeEntityHandle* = null;
+    if entity_query_enabled_count(matches) != 0 {
+        var node = entity_component_owner(entity_query_at(matches, 0));
+        controller = find_sim_component(node, sim.world.nodes.identity);
+        if controller == null { return false; }
+    }
+    return intgine_world_start(sim, &data, controller);
+}
 
 // The original loader can revisit a live slot after installing components.
 // Ensuring that slot updates only its provenance and prefab enable default.

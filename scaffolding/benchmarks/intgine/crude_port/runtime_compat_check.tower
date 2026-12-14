@@ -6,6 +6,7 @@ import gameplay.world_event_types;
 import event_abi;
 import runtime_input_stream as stream;
 import runtime_input_format;
+import gameplay.animation_types;
 import runtime_inputs;
 import match_start;
 import profile_clock_linux;
@@ -316,6 +317,40 @@ fn check_replay(): void {
     if intgine_runtime_tick_replay(owner) || observed.revision != 3 { fail(); }
 }
 
+fn check_registered_inputs(): void {
+    var start: MatchStart = {match_mode: 1, ..default};
+    var rows: RegisteredEntity[2] = {
+        {slot: 5, parent: -1, root: 5, prefab_name: "ab", enabled: true, ..default},
+        {slot: 13, parent: -1, root: 13, source: 5, json: "{}", length: 2, ..default}
+    };
+    var clip: AnimationSourceDocument = {key: 17, data: "abc", length: 3};
+    var nav: u8[2] = {8, 9};
+    var scene: RegisteredScene = {rows: &rows[0], count: 2, start_after: 3, animations: &clip, animation_count: 1,
+        navigation: &nav[0], navigation_length: 2};
+    var inputs: stream.MatchInputStream = default;
+    defer stream.intgine_input_close(&inputs);
+    if stream.intgine_input_open_registered(&inputs, &start, &scene) || inputs.wire.data != null { fail(); }
+    scene.start_after = 1;
+    if !stream.intgine_input_open_registered(&inputs, &start, &scene) { fail(); }
+    nav[0] = 99;
+    var header: RegisteredHeader;
+    var prefix = sizeof(u32) + sizeof(MatchStart);
+    var offset = prefix + sizeof(RegisteredHeader);
+    var body = sizeof(i64) + sizeof(u32) + 3 + sizeof(RegisteredRow) * 2 + 3 + 2 + 2;
+    if inputs.frames_offset != offset + body || inputs.wire.length != inputs.frames_offset ||
+        recovery_stream_marker(inputs.wire.data) != RecoveryRegisteredMagic { fail(); }
+    copy(&header, inputs.wire.data + prefix, sizeof(RegisteredHeader));
+    var row: RegisteredRow;
+    copy(&row, inputs.wire.data + offset + sizeof(i64) + sizeof(u32) + 3 + sizeof(RegisteredRow) + 3, sizeof(RegisteredRow));
+    if header.count != 2 || header.start_after != 1 || header.animation_count != 1 || header.navigation_length != 2 ||
+        header.length != convert(u32, body) || row.slot != 13 || row.source != 5 || row.enabled != 0 || row.name_length != 0 ||
+        inputs.wire.data[inputs.frames_offset - 2] != 8 || !stream.intgine_input_advance(&inputs) ||
+        inputs.wire.length != inputs.frames_offset + sizeof(RecoveryWireFrame) { fail(); }
+    var move: IntgineRuntimeInputs = {horizontal: 9, ..default};
+    if stream.intgine_input_authoritative(&inputs, 0, 1, &move) != FrameInputWrite.Changed ||
+        inputs.edited_offset != inputs.frames_offset + sizeof(IntgineRuntimeInputs) { fail(); }
+}
+
 fn check_retention(): void {
     var start: MatchStart = {match_mode: 1, version: 19, ..default};
     start.bots.values[1] = default_bot_settings();
@@ -359,5 +394,6 @@ check_replay();
 check_capture();
 check_repairs();
 check_remote_prediction();
+check_registered_inputs();
 check_retention();
 print(1);

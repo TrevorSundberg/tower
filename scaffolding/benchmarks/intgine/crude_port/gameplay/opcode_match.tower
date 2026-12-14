@@ -121,6 +121,9 @@ fn select_capture(guest: OpcodeMatch*, inputs: MatchInputStream*, enabled: bool)
     var scene = marker == RecoverySceneMagic || marker == CaptureSceneMagic;
     var wanted = scene ? RecoverySceneMagic : RecoveryStreamMagic;
     if enabled { wanted = scene ? CaptureSceneMagic : CaptureStreamMagic; }
+    if marker == RecoveryRegisteredMagic || marker == CaptureRegisteredMagic {
+        wanted = enabled ? CaptureRegisteredMagic : RecoveryRegisteredMagic;
+    }
     if marker == wanted { return true; }
     if inputs.next_frame == 0 {
         inputs.edited_offset = 0;
