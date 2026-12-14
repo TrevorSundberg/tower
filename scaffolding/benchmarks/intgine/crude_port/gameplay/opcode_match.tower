@@ -22,8 +22,15 @@ fn opcode_match_open(guest: OpcodeMatch*, inputs: MatchInputStream*, module: Rec
     return true;
 }
 fn opcode_match_publish(guest: OpcodeMatch*, inputs: MatchInputStream*): bool {
+    return opcode_match_publish_from(guest, inputs, 0);
+}
+// A later confirmation can be published while an earlier authority edit
+// still awaits propagation. Keep that prefix dirty for the next flush.
+fn opcode_match_publish_from(guest: OpcodeMatch*, inputs: MatchInputStream*, first_byte: usize): bool {
     var length = inputs.wire.length;
     var offset = inputs.edited_offset < guest.accepted_bytes ? inputs.edited_offset : guest.accepted_bytes;
+    if first_byte > guest.accepted_bytes { return false; }
+    if offset < first_byte { offset = first_byte; }
     if offset == length { return true; }
     if guest.latest == ~convert(u32,0) { return false; }
     var scope: IntgineProfileScope = default;
@@ -34,7 +41,7 @@ fn opcode_match_publish(guest: OpcodeMatch*, inputs: MatchInputStream*): bool {
         !guest.module.accept(guest.session,next) { return false; }
     guest.revision = next;
     guest.accepted_bytes = length;
-    inputs.edited_offset = ~convert(usize,0);
+    if inputs.edited_offset >= first_byte { inputs.edited_offset = ~convert(usize,0); }
     return true;
 }
 

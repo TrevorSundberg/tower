@@ -15,6 +15,7 @@ import ...library.vector;
 
 var MatchInputStream: type = layout.MatchInputStream;
 var BufferedMatchFrame: type = layout.BufferedMatchFrame;
+var InputRepairSink: type = layout.InputRepairSink;
 var RuntimeRetainedInputFrames: i32 = layout.RuntimeRetainedInputFrames;
 
 // Only input observations are retained here. The execution engine owns the
@@ -168,7 +169,12 @@ export fn intgine_input_authoritative(stream: MatchInputStream*, frame: i32, lan
     return absent && result == FrameInputWrite.Unchanged ? FrameInputWrite.Changed : result;
 }
 export fn intgine_input_submit(stream: MatchInputStream*, frame: i32, inputs: PlayerSlots(SimulationInputs)*, mask: i32): FrameInputWrite {
-    if stream == null || stream.wire.data == null || inputs == null || frame < oldest_input(stream) { return FrameInputWrite.Invalid; }
+    return intgine_input_submit_with_repairs(stream, frame, inputs, mask, null);
+}
+export fn intgine_input_submit_with_repairs(stream: MatchInputStream*, frame: i32, inputs: PlayerSlots(SimulationInputs)*,
+    mask: i32, repairs: InputRepairSink*): FrameInputWrite {
+    if stream == null || stream.wire.data == null || inputs == null || frame < oldest_input(stream) ||
+        (repairs != null && repairs.publish == null) { return FrameInputWrite.Invalid; }
     var local_lane = stream.local_lane;
     var delayed: i32 = 0;
     var future = buffered_input(stream, frame, false);
@@ -192,15 +198,23 @@ export fn intgine_input_submit(stream: MatchInputStream*, frame: i32, inputs: Pl
     }
     stream.local_lane = local_lane;
     var result = FrameInputWrite.Unchanged;
+    var confirmed = false;
     for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
         var bit = 1 << lane;
         if (mask & bit) == 0 { continue; }
         var value = player_slot(inputs, lane);
         var written = (delayed & bit) != 0 ? write_frame_input(future, lane, value, FrameInputSource.Confirmed)
             : apply_input(stream, frame, lane, value, FrameInputSource.Confirmed);
-        if written == FrameInputWrite.Changed { result = written; }
+        if written == FrameInputWrite.Changed {
+            result = written;
+            if (delayed & bit) == 0 { confirmed = true; }
+        }
     }
+    if confirmed && !publish_repair(stream, repairs, frame) { return FrameInputWrite.Invalid; }
     return result;
+}
+fn publish_repair(stream: MatchInputStream*, repairs: InputRepairSink*, frame: i32): bool {
+    return repairs == null || frame >= stream.next_frame || repairs.publish(repairs.context, frame);
 }
 export fn intgine_input_flush_authority(stream: MatchInputStream*): void {
     if stream == null || stream.wire.data == null { return; }
@@ -212,7 +226,12 @@ export fn intgine_input_flush_authority(stream: MatchInputStream*): void {
     stream.earliest_authority_edit = 2147483647;
     stream.edited_lanes = 0;
 }
-fn release_due_inputs(stream: MatchInputStream*): bool {
+fn flush_pending_inputs(stream: MatchInputStream*, repairs: InputRepairSink*): bool {
+    var first = stream.earliest_authority_edit;
+    intgine_input_flush_authority(stream);
+    return publish_repair(stream, repairs, first);
+}
+fn release_due_inputs(stream: MatchInputStream*, repairs: InputRepairSink*): bool {
     var due: usize = 0;
     var through = stream.next_frame - stream.delay;
     while due < stream.future.length && stream.future.data[due].frame <= through {
@@ -229,12 +248,17 @@ fn release_due_inputs(stream: MatchInputStream*): bool {
     }
     for (var i: usize = 0; i < due; ++i) {
         var pending = &stream.future.data[i];
+        var confirmed = false;
         for (var lane: i32 = 0; lane < CrudeMaxPlayers; ++lane) {
             var bit = 1 << lane;
             if (pending.inputs.confirmed & bit) == 0 { continue; }
             var source = (pending.inputs.authoritative & bit) != 0 ? FrameInputSource.Authoritative : FrameInputSource.Confirmed;
-            apply_input(stream, pending.frame, lane, player_slot(&pending.inputs.lanes, lane), source);
+            var result = apply_input(stream, pending.frame, lane, player_slot(&pending.inputs.lanes, lane), source);
+            if result == FrameInputWrite.Changed && source == FrameInputSource.Confirmed { confirmed = true; }
         }
+        // Confirmations for one packet share a single correction. Authority
+        // propagation waits until every due packet has been applied.
+        if confirmed && !publish_repair(stream, repairs, pending.frame) { return false; }
     }
     if due != 0 {
         for (var i = due; i < stream.future.length; ++i) { stream.future.data[i - due] = stream.future.data[i]; }
@@ -242,8 +266,8 @@ fn release_due_inputs(stream: MatchInputStream*): bool {
     }
     return true;
 }
-fn predict_delayed_lanes(stream: MatchInputStream*): void {
-    if stream.local_lane < 0 || stream.delay == 0 { return; }
+fn predict_delayed_lanes(stream: MatchInputStream*, repairs: InputRepairSink*): bool {
+    if stream.local_lane < 0 || stream.delay == 0 { return true; }
     var first = stream.next_frame - stream.delay + 1;
     if first < oldest_input(stream) { first = oldest_input(stream); }
     for (var frame = first; frame <= stream.next_frame; ++frame) {
@@ -258,20 +282,24 @@ fn predict_delayed_lanes(stream: MatchInputStream*): void {
                 value.horizontal = 0;
                 value.vertical = 0;
             }
-            apply_input(stream, frame, lane, &value, FrameInputSource.Predicted);
+            var result = apply_input(stream, frame, lane, &value, FrameInputSource.Predicted);
+            if result == FrameInputWrite.Changed && !publish_repair(stream, repairs, frame) { return false; }
         }
     }
+    return true;
 }
 
 export fn intgine_input_advance(stream: MatchInputStream*): bool {
-    return advance_input_stream(stream, true);
+    return intgine_input_advance_with_repairs(stream, false, null);
 }
 export fn intgine_input_advance_replay(stream: MatchInputStream*): bool {
-    // Check before releasing buffered inputs. Only already authoritative frames qualify.
-    return layout.runtime_can_tick_replay(stream) && advance_input_stream(stream, false);
+    return intgine_input_advance_with_repairs(stream, true, null);
 }
-fn advance_input_stream(stream: MatchInputStream*, retain: bool): bool {
+export fn intgine_input_advance_with_repairs(stream: MatchInputStream*, replay: bool, repairs: InputRepairSink*): bool {
     if stream == null || stream.wire.data == null || stream.next_frame == 2147483647 { return false; }
+    // Check before releasing buffered inputs. Only already authoritative frames qualify.
+    if (replay && !layout.runtime_can_tick_replay(stream)) || (repairs != null && repairs.publish == null) { return false; }
+    var retain = !replay;
     var block = stream.recovery_wire ? sizeof(RecoveryWireFrame) : sizeof(PlayerSlots(SimulationInputs));
     if ~convert(usize, 0) - stream.wire.length < block || !bytes_reserve(&stream.wire, stream.wire.length + block) { return false; }
     if retain && stream.retained.length < convert(usize, RuntimeRetainedInputFrames) &&
@@ -279,14 +307,13 @@ fn advance_input_stream(stream: MatchInputStream*, retain: bool): bool {
     {
         var scope = intgine_profile_begin(&stream.profile, IntgineProfileMarker.RuntimeApplyBufferedInputs);
         defer intgine_profile_end(scope);
-        intgine_input_flush_authority(stream);
-        if !release_due_inputs(stream) { return false; }
-        intgine_input_flush_authority(stream);
+        if !flush_pending_inputs(stream, repairs) || !release_due_inputs(stream, repairs) ||
+            !flush_pending_inputs(stream, repairs) { return false; }
     }
     {
         var scope = intgine_profile_begin(&stream.profile, IntgineProfileMarker.RuntimeApplyLiveRemoteInputPredictions);
         defer intgine_profile_end(scope);
-        predict_delayed_lanes(stream);
+        if !predict_delayed_lanes(stream, repairs) { return false; }
     }
     // Drain authority before evicting the oldest input slot and again after admitting this frame.
     while stream.authority + 1 < stream.next_frame && stream.authority + 1 >= oldest_input(stream) &&

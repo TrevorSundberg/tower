@@ -172,10 +172,19 @@ until close and avoid reentering the owner from a callback.
 
 The coordinator calls `begin_frame(context, frame)` once per captured frame,
 even when empty. Replace that frame's previous entries. Each `add_event`
-receives a borrowed copy of one packed `EventWire` in store order. Scheduled
-ticks publish these callbacks on join. A changed past input publishes the
-accepted suffix from the earliest changed frame through the last simulated
-frame. A change to authority bits alone leaves that list untouched.
+receives a borrowed copy of one packed `EventWire` in store order. A scheduled
+forward frame publishes on join. The live coordinator publishes corrections
+to previous frames before it schedules that forward frame. Each correction
+replaces all frames from its starting frame through the last simulated frame.
+
+A packet that first confirms one or more past lanes causes one replacement,
+even if the predicted values match. Duplicate confirmations are silent.
+At tick start the runtime flushes pending authority edits, releases due
+packets in frame order, then flushes any new authority edits from the batch.
+Each flush starts at the earliest changed authoritative value. Authority
+bits alone leave raw events untouched. Each changed remote prediction for
+a past lane then publishes in frame and player order. Observers can see
+several replacements for the same frame before the next forward tick.
 
 To deliver effects with an independent authority boundary, import
 `gameplay.event_observer`. Open an `IntgineEventDispatcher` with

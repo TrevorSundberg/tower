@@ -224254,3 +224254,33 @@ values on either side. Both scheduled_scene builds linked against the
 archive and exited 0. The eight-job check-intgine target executed 126
 fixtures with --run-built in 36.31 seconds. These are compilation and
 focused protocol checks. The recorded end-to-end comparison remains open.
+
+### Standalone Intgine delayed input and observation order
+
+Read the tick, bridge packet, authority flush and remote prediction paths
+at `5dee413fc366e7fd30d2958c08d57198a05d19e8`. The live Tower runtime
+previously published one final suffix on join. This hid intermediate
+corrections from the event sink and could flush pending authority when
+a remote packet was only buffered.
+
+The stream can now borrow a callback for each correction. The coordinator
+publishes each due confirmation once per packet, flushes changed authority
+on either side of the batch and then publishes corrections to predicted
+lanes. An immediate confirmation can leave a dirty prefix for a later
+authority flush. Each publication uses input edits and accepted opcode
+writes. A matching first confirmation can reuse the accepted writes.
+The scheduled worker still handles the new frame and join publishes it.
+A rejected edit fails the live owner before the next frame can run.
+
+The Linux x64 project.tower driver with clang-19 built both programs and
+the archive in 86.63 s. llvm-ar-19 and llvm-nm-19 reported 24 members and
+258 intgine_ exports, including both new input functions. Bootstrap linked
+scheduled_scene against the archive in 3.57 s. In runtime_compat_check a
+calculated byte array bound in the fixture produced too little storage
+and a native struct introduced padding after the marker. The fixture now
+skips the packed header explicitly and retains only four fixed-size input
+rows. Native deterministic compilation took 3.10 s and the fixture printed
+1. The existing check-intgine target with --parallel 8 executed 126 entries
+via --run-built in 3.84 s. This checks coordinator and worker boundaries
+with a controlled opcode session. Recorded gameplay and comparison with
+managed frame traces remain open.

@@ -20,7 +20,6 @@ struct LiveMatchRuntime {
     inputs: MatchInputStream;
     guest: OpcodeMatch;
     sink: IntgineEventSink;
-    capture_from: i32;
     worker: WorkPool;
     pending: bool;
     published: bool;
@@ -100,14 +99,22 @@ fn capture_effect(context: void*, effect: RecoveryWrite*): bool {
     }
     return true;
 }
-fn finish_publication(live: LiveMatchRuntime*): bool {
+fn finish_publication(live: LiveMatchRuntime*, first: i32): bool {
     if !live.published { return false; }
-    var first = live.capture_from;
-    if live.inputs.first_changed_frame < first { first = live.inputs.first_changed_frame; }
-    live.inputs.first_changed_frame = 2147483647;
+    if live.inputs.first_changed_frame >= first { live.inputs.first_changed_frame = 2147483647; }
     if live.sink.begin_frame == null || first == live.inputs.next_frame { return true; }
     var capture: FrameCapture = {first: first, end: live.inputs.next_frame, next: 0, sink: live.sink};
     return opcode_match_writes(&live.guest, bits(void*, &capture), capture_effect, false) && capture.next == capture.end;
+}
+// Input corrections run on the coordinator, before dispatching a forward
+// tick. A first confirmation can replace raw events even if its input bytes
+// already match the prediction. In that case reuse the accepted effects.
+fn publish_live_repair(owner: void*, first: i32): bool {
+    var live = bits(LiveMatchRuntime*, owner);
+    var offset = live.inputs.frames_offset + convert(usize, first) * sizeof(RecoveryWireFrame);
+    live.published = opcode_match_publish_from(&live.guest, &live.inputs, offset);
+    live.failed = !finish_publication(live, first);
+    return !live.failed;
 }
 fn live_publish_frame(owner: void*): void {
     var live = bits(LiveMatchRuntime*,owner);
@@ -121,7 +128,7 @@ export fn intgine_runtime_complete_tick(owner: void*): bool {
     if live.pending {
         if work_pool_receive(&live.worker,true) != owner { trap("scheduled Intgine frame lost its worker",1); }
         live.pending = false;
-        live.failed = !finish_publication(live);
+        live.failed = !finish_publication(live, live.inputs.next_frame - 1);
     }
     return !live.failed;
 }
@@ -189,10 +196,11 @@ export fn intgine_runtime_copy_input_bytes(owner: void*, destination: u8*, capac
 export fn intgine_runtime_complete_replay(owner: void*): bool {
     var live = bits(LiveMatchRuntime*,owner);
     if !intgine_runtime_complete_tick(owner) { return false; }
+    var first = live.inputs.earliest_authority_edit;
     intgine_input_flush_authority(&live.inputs);
-    live.capture_from = live.inputs.next_frame;
+    if first > live.inputs.next_frame { first = live.inputs.next_frame; }
     live.published = opcode_match_publish(&live.guest,&live.inputs);
-    live.failed = !finish_publication(live);
+    live.failed = !finish_publication(live, first);
     return !live.failed;
 }
 export fn intgine_runtime_player_input_frame(owner: void*, frame: i32, source: u8*, length: usize, mask: u8): FrameInputWrite {
@@ -200,11 +208,8 @@ export fn intgine_runtime_player_input_frame(owner: void*, frame: i32, source: u
     var lanes: PlayerSlots(SimulationInputs);
     if !intgine_runtime_complete_tick(owner) || source == null || length < sizeof(decltype(lanes)) { return FrameInputWrite.Invalid; }
     copy(bits(u8*,&lanes),source,sizeof(decltype(lanes)));
-    var written = intgine_input_submit(&live.inputs,frame,&lanes,convert(i32,mask));
-    if written == FrameInputWrite.Changed && frame < live.inputs.next_frame && !intgine_runtime_complete_replay(owner) {
-        return FrameInputWrite.Invalid;
-    }
-    return written;
+    var repairs: InputRepairSink = {context: owner, publish: publish_live_repair};
+    return intgine_input_submit_with_repairs(&live.inputs, frame, &lanes, convert(i32, mask), &repairs);
 }
 export fn intgine_runtime_authoritative_input(owner: void*, frame: i32, lane: i32, source: u8*, length: usize): FrameInputWrite {
     var live = bits(LiveMatchRuntime*,owner);
@@ -219,15 +224,15 @@ fn start_live_tick(owner: void*, schedule: bool, replay: bool): bool {
     if schedule && live.worker.count == 0 && !work_pool_open_background(&live.worker,live_publish_frame) { return false; }
     // Missing authority is retryable. A failed publication still closes the runtime to further ticks.
     if replay && !runtime_can_tick_replay(&live.inputs) { return false; }
-    var advanced = replay ? intgine_input_advance_replay(&live.inputs) : intgine_input_advance(&live.inputs);
+    var repairs: InputRepairSink = {context: owner, publish: publish_live_repair};
+    var advanced = intgine_input_advance_with_repairs(&live.inputs, replay, &repairs);
     if !advanced { live.failed = true; return false; }
-    live.capture_from = live.inputs.next_frame - 1;
     if schedule {
         live.pending = work_pool_submit(&live.worker,owner);
         live.failed = !live.pending;
     } else {
         live_publish_frame(owner);
-        live.failed = !finish_publication(live);
+        live.failed = !finish_publication(live, live.inputs.next_frame - 1);
     }
     return !live.failed;
 }

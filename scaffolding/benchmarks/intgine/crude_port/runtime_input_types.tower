@@ -7,6 +7,12 @@ import ...library.bytes_types;
 import ...library.vector;
 
 var RuntimeRetainedInputFrames: i32 = 195;
+// Borrowed only while submitting inputs or preparing a tick. Each call
+// observes the corrected suffix before the next input can change it.
+struct InputRepairSink {
+    context: void*;
+    publish: function(bool, void*, i32);
+}
 struct BufferedMatchFrame { frame: i32; inputs: RuntimeInputFrame; }
 struct MatchInputStream {
     wire: ByteBuffer;
@@ -29,7 +35,8 @@ struct MatchInputStream {
     edited_lanes: i32;
     // Origin of the editable ring. Replay frames stay on the opcode wire only.
     first_retained_frame: i32;
-    // Only changes to past lane bytes cause raw events to be replaced.
+    // Earliest unpublished lane byte change. A first confirmation can also
+    // notify observers when the predicted bytes were already correct.
     first_changed_frame: i32;
 }
 

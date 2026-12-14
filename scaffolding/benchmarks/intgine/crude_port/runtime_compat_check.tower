@@ -112,6 +112,124 @@ fn check_capture(): void {
         counts.frames != 4 || counts.events != 1 || observed.revision != 5 { fail(); }
 }
 
+// Retain just the accepted wire input. Each frame marker lets the observer
+// check both lanes before the next correction overwrites the same frame.
+struct RepairTrace {
+    rows: RecoveryWireFrame[4];
+    frames: usize;
+    seen: i32[16];
+    count: usize;
+    reject: bool;
+}
+var trace: RepairTrace = default;
+var repair_markers: i32[4] = {0, 1, 2, 3};
+fn repair_splice(session: void*, previous: u32, next: u32, offset: usize, removed: usize, bytes: u8*, length: usize): bool {
+    var prefix = sizeof(u32) + sizeof(MatchStart);
+    if trace.reject || previous != observed.revision || offset + removed != observed.length ||
+        offset + length < prefix || offset + length - prefix > sizeof(decltype(trace.rows)) ||
+        (offset + length - prefix) % sizeof(RecoveryWireFrame) != 0 { return false; }
+    if offset == 0 {
+        if recovery_stream_marker(bytes) != CaptureStreamMagic { return false; }
+        bytes += prefix;
+        length -= prefix;
+        offset = prefix;
+    }
+    if offset < prefix { return false; }
+    copy(bits(u8*, &trace.rows[0]) + (offset - prefix), bytes, length);
+    observed.length = offset + length;
+    trace.frames = (observed.length - prefix) / sizeof(RecoveryWireFrame);
+    return true;
+}
+fn repair_next(session: void*, slot: usize): usize { return slot < trace.frames ? slot + 1 : 0; }
+fn repair_read(session: void*, slot: usize, write: IntgineRuntimeWrite*): bool {
+    if slot >= trace.frames { return false; }
+    *write = {stream: 2, bytes: bits(u8*, &repair_markers[slot]), size: sizeof(i32), ..default};
+    return true;
+}
+fn repair_begin(context: void*, frame: i32): void {
+    if trace.count >= countof(trace.seen) || frame < 0 || convert(usize, frame) >= trace.frames { fail(); }
+    var row = &trace.rows[frame];
+    trace.seen[trace.count++] = frame * 10000 + convert(i32, row.lanes.values[0].horizontal) * 100 +
+        convert(i32, row.lanes.values[1].horizontal);
+}
+fn unexpected_event(context: void*, event: EventWire*): void { fail(); }
+fn open_repairs(): void* {
+    trace = default;
+    var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: record,
+        splice: repair_splice, accept: accept, next_write: repair_next, read_write: repair_read};
+    var start: MatchStart = {match_mode: 1, ..default};
+    var owner = runtime.intgine_runtime_open(&start, &module);
+    var sink: IntgineEventSink = {begin_frame: repair_begin, add_event: unexpected_event, ..default};
+    if owner == null || !runtime.intgine_runtime_set_event_sink(owner, &sink) { fail(); }
+    return owner;
+}
+fn check_repairs(): void {
+    var owner = open_repairs();
+    defer intgine_runtime_dispose(owner);
+    var lanes: PlayerSlots(IntgineRuntimeInputs) = default;
+    var bytes = bits(u8*, &lanes);
+    var size = sizeof(decltype(lanes));
+    var single = sizeof(IntgineRuntimeInputs);
+    lanes.values[0].horizontal = 9;
+    lanes.values[1].horizontal = 11;
+    if !runtime.intgine_runtime_set_delay(owner, 3) ||
+        runtime.intgine_runtime_authoritative_input(owner, 1, 0, bytes, single) != FrameInputWrite.Changed ||
+        runtime.intgine_runtime_player_input_frame(owner, 1, bytes, size, 2) != FrameInputWrite.Changed { fail(); }
+    lanes.values[1].horizontal = 22;
+    if runtime.intgine_runtime_player_input_frame(owner, 2, bytes, size, 2) != FrameInputWrite.Changed { fail(); }
+    for (var i: i32 = 0; i < 3; ++i) { if !intgine_runtime_tick_once(owner) { fail(); } }
+    lanes.values[0].horizontal = 7;
+    if trace.count != 3 || observed.revision != 4 ||
+        runtime.intgine_runtime_authoritative_input(owner, 0, 0, bytes, single) != FrameInputWrite.Changed ||
+        !runtime.intgine_runtime_set_delay(owner, 1) || !intgine_runtime_schedule_once(owner) ||
+        trace.count != 11 || !intgine_runtime_join(owner) || trace.count != 12 || observed.revision != 9 { fail(); }
+    // Each entry is frame, lane 0, lane 1 in decimal pairs. Flush authority,
+    // release confirmations 1 and 2, propagate buffered authority, then join.
+    var order: i32[12] = {0, 10000, 20000, 700, 10700, 20700, 10911, 20711, 20722, 10911, 20922, 30922};
+    for (var i: usize = 0; i < countof(order); ++i) {
+        if trace.seen[i] != order[i] { trap("delayed input publication order or lane mismatch", 1); }
+    }
+    // A matching first confirmation reuses accepted effects. A duplicate is silent.
+    if runtime.intgine_runtime_player_input_frame(owner, 3, bytes, size, 2) != FrameInputWrite.Changed ||
+        runtime.intgine_runtime_player_input_frame(owner, 3, bytes, size, 2) != FrameInputWrite.Unchanged ||
+        trace.count != 13 || trace.seen[12] != 30922 || observed.revision != 9 { fail(); }
+    // An immediate correction to frame 3 must leave frame 2 pending.
+    lanes.values[0].horizontal = 5;
+    if runtime.intgine_runtime_authoritative_input(owner, 2, 0, bytes, single) != FrameInputWrite.Changed { fail(); }
+    lanes.values[0].horizontal = 6;
+    if runtime.intgine_runtime_player_input_frame(owner, 3, bytes, size, 1) != FrameInputWrite.Changed ||
+        trace.count != 14 || trace.seen[13] != 30622 || trace.rows[2].lanes.values[0].horizontal != 9 ||
+        !intgine_runtime_finish_replay(owner) || trace.count != 16 || trace.seen[14] != 20522 ||
+        trace.seen[15] != 30622 { trap("pending authority crossed confirmation boundary", 1); }
+}
+fn check_remote_prediction(): void {
+    var owner = open_repairs();
+    defer intgine_runtime_dispose(owner);
+    var lanes: PlayerSlots(IntgineRuntimeInputs) = default;
+    var bytes = bits(u8*, &lanes);
+    var size = sizeof(decltype(lanes));
+    lanes.values[1].horizontal = 17;
+    if runtime.intgine_runtime_player_input_frame(owner, 0, bytes, size, 2) != FrameInputWrite.Changed ||
+        !intgine_runtime_tick_once(owner) || !intgine_runtime_tick_once(owner) ||
+        !runtime.intgine_runtime_set_delay(owner, 2) ||
+        !runtime.intgine_runtime_copy_input_bytes(owner, bytes, sizeof(IntgineRuntimeInputs)) ||
+        runtime.intgine_runtime_player_input_frame(owner, 2, bytes, size, 1) != FrameInputWrite.Changed { fail(); }
+    // Buffer a late packet. The conservative prediction clears movement
+    // before the forward tick. Only the following tick releases the packet.
+    lanes.values[1].horizontal = 33;
+    if runtime.intgine_runtime_player_input_frame(owner, 1, bytes, size, 2) != FrameInputWrite.Changed ||
+        trace.count != 2 || trace.seen[1] != 10017 || !intgine_runtime_schedule_once(owner) ||
+        trace.count != 3 || trace.seen[2] != 10000 || !intgine_runtime_join(owner) ||
+        trace.count != 4 || trace.seen[3] != 20000 || !intgine_runtime_tick_once(owner) ||
+        trace.count != 7 || trace.seen[4] != 10033 || trace.seen[5] != 20033 || trace.seen[6] != 30033 {
+        trap("remote prediction or delayed release mismatch", 1);
+    }
+    trace.reject = true;
+    lanes.values[0].horizontal = 8;
+    if runtime.intgine_runtime_player_input_frame(owner, 0, bytes, size, 1) != FrameInputWrite.Invalid ||
+        intgine_runtime_tick_once(owner) || trace.count != 7 { fail(); }
+}
+
 fn check_replay(): void {
     var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: record,
         splice: splice, accept: accept, next_write: next_write, read_write: read_write};
@@ -182,5 +300,7 @@ if runtime.intgine_runtime_version() != 5 || runtime.intgine_runtime_max_entitie
 if intgine_runtime_is_open(null) || intgine_recovery_is_open(null) { fail(); }
 check_replay();
 check_capture();
+check_repairs();
+check_remote_prediction();
 check_retention();
 print(1);
