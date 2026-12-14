@@ -224335,3 +224335,25 @@ deterministic arithmetic. They printed 1. The check-intgine target ran
 diagnostics alone and mixed with events, callback ownership, repeated
 corrections, invalid lengths and failed worker batches. Full gameplay
 comparison and performance measurement are pending.
+
+### 2026-12-14 — Continue a recovered Intgine match on its live owner
+
+The standalone reference at 5dee413fc366e7fd30d2958c08d57198a05d19e8
+continues ordinary ticks after the recovery worker joins. In Tower the
+guest belonged to recovery until close. A successful take now moves the
+accepted opcode session, input buffers and callbacks under the same gate
+that guards input producers. A producer that queues work first prevents
+transfer. Otherwise new input must use the live handle. Transferring
+neither runs a new record operation nor copies a world.
+
+On 8efc3a894 with the transfer applied, project.tower and clang-19 built
+the two programs and archive in 85.76 s. Both programs matched the earlier
+build byte for byte. llvm-nm-19 showed all 261 earlier exports plus
+intgine_recovery_take_runtime. The native compiler built the recorded
+scene object and the recovery fixture with deterministic arithmetic.
+The fixture printed 1 using a worker with controlled opcode writes.
+The check-intgine target ran 126 entries with eight jobs in 5.42 s.
+The fixture checks refusal with pending inputs, transfer once, cleanup,
+scheduled and synchronous ticks, a future lane and a correction to a
+recovered frame. The next full-match comparison must also exercise the
+instrumented guest and its actual gameplay output.

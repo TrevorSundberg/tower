@@ -604,6 +604,17 @@ A failed batch delivers no partial events. The public write iterator hides
 the private capture stream. A borrowed network world uses the sink installed
 on that world before opening recovery. It regains the sink on close.
 
+To continue normal play on a recovered guest, call
+`intgine_recovery_take_runtime(owner)`. This joins the worker and returns
+null unless it has caught up and no input remains queued. If an input
+arrived after the worker finished, start recovery again before retrying.
+The successful call transfers the existing Temporal session, input history,
+future input queue and callbacks. The old handle reports `Transferred`.
+Stop its producers and close it with `intgine_recovery_close`. The new
+handle accepts the ordinary `intgine_runtime_*` calls, including scheduled
+ticks and late corrections. Keep the module and callback contexts alive
+until `intgine_runtime_close`. A borrowed network world stays with its owner.
+
 `intgine_recovery_open_world` takes an exclusive borrow of a started, frame-zero network world for forward catch-up on complete human authority. `intgine_recovery_open_guest` takes the native opcode module for the matching level. The stock entry accepts the tagged recovery header followed by eight player lanes and their authority mask per frame. Correcting either an input value or its authority edits the accepted stdin of the same guest. `intgine_recovery_writes` visits its accepted effects after the worker finishes. `recovery_native_opcodes` binds to Tower's native recorder, splice, accept and effect APIs. The full instrumented stock-world module compiles and links with the Linux recording host. Tick-by-tick execution and corrections across worker boundaries still need verification.
 
 ## Engine parity audit

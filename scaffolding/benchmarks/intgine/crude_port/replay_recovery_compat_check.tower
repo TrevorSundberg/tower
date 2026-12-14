@@ -2,6 +2,8 @@ import tower;
 import ...library.intgine.replay_recovery_compat;
 import ...library.intgine.diagnostics;
 import gameplay.recovery as background;
+import gameplay.live_runtime as live;
+import runtime_inputs;
 import gameplay.world_event_types;
 import gameplay.world_presentation;
 import gameplay.world_types;
@@ -42,17 +44,19 @@ struct GuestEffects {
     length: usize;
     revision: u32;
     frames: usize;
-    markers: i32[2];
+    markers: i32[4];
+    last: RecoveryWireFrame;
+    closed: i32;
     event: EventWire;
     diagnostic: CaptureLog;
     malformed: bool;
 }
 var effects: GuestEffects = default;
 fn open_effects(): void* { return bits(void*, &effects); }
-fn close_effects(session: void*): void { }
+fn close_effects(session: void*): void { ++effects.closed; }
 fn record_effects(session: void*, revision: u32, bytes: u8*, length: usize): bool {
     var original = recovery_stream_marker(bytes);
-    effects = {header: length, length: length, revision: revision, markers: {0, 1},
+    effects = {header: length, length: length, revision: revision, markers: {0, 1, 2, 3},
         marker: original == RecoverySceneMagic ? CaptureSceneMagic : CaptureStreamMagic, ..default};
     return original == RecoveryStreamMagic || original == RecoverySceneMagic;
 }
@@ -61,7 +65,10 @@ fn edit_effects(session: void*, previous: u32, next: u32, offset: usize, removed
         (offset == 0 && recovery_stream_marker(bytes) != effects.marker) { return false; }
     effects.length = offset + length;
     effects.frames = (effects.length - effects.header) / sizeof(RecoveryWireFrame);
-    return effects.frames <= 2;
+    if effects.frames >= 3 && length >= sizeof(RecoveryWireFrame) {
+        copy(&effects.last, bytes + (length - sizeof(RecoveryWireFrame)), sizeof(RecoveryWireFrame));
+    }
+    return effects.frames <= countof(effects.markers);
 }
 fn accept_effects(session: void*, revision: u32): bool {
     effects.revision = revision;
@@ -78,8 +85,8 @@ fn next_effect(session: void*, slot: usize): usize {
 fn read_effect(session: void*, slot: usize, out: ReplayRecoveryWrite*): bool {
     if slot == 0 {
         *out = {stream: 2, bytes: bits(u8*, &effects.diagnostic), size: sizeof(CaptureLog), ..default};
-    } else if slot == 1 || slot == 4 {
-        var marker = slot == 1 ? 0 : 1;
+    } else if slot == 1 || slot >= 4 {
+        var marker = slot == 1 ? 0 : slot - 3;
         if effects.malformed && slot == 4 { marker = 0; }
         *out = {stream: 2, bytes: bits(u8*, &effects.markers[marker]), size: sizeof(i32), ..default};
     } else {
@@ -97,7 +104,8 @@ fn joined_log(context: void*, level: IntgineLogType, data: u8*, length: usize): 
 }
 fn joined_frame(context: void*, frame: i32): void {
     var batch = bits(JoinedBatch*, context);
-    if frame != convert(i32, batch.frames % 2) { trap("wrong recovery suffix order", 1); }
+    var wanted = batch.frames < 6 ? batch.frames % 2 : batch.frames < 8 ? batch.frames - 4 : batch.frames - 7;
+    if frame != convert(i32, wanted) { trap("wrong recovery suffix order", 1); }
     ++batch.frames;
 }
 fn joined_event(context: void*, event: EventWire*): void {
@@ -122,7 +130,8 @@ fn recovered_effects(malformed: bool): void {
     var owner = malformed ? replay_recovery_open_scene(&start, 3, &module, &scene) :
         replay_recovery_open_guest(&start, 3, &module);
     if owner == null { trap("cannot open background recovery effects", 1); }
-    defer replay_recovery_close(owner);
+    defer { if owner != null { replay_recovery_close(owner); } }
+    if replay_recovery_take_runtime(owner) != null { fail(); }
     effects.malformed = malformed;
     var log: IntgineLogSink = {context: bits(void*, &batch), message: joined_log};
     if !replay_recovery_set_event_sink(owner, &sink) || !replay_recovery_set_log(owner, &log) ||
@@ -130,7 +139,8 @@ fn recovered_effects(malformed: bool): void {
         batch.frames != 0 || batch.logs != 0 { trap("worker published recovery effects before join", 1); }
     if malformed {
         if replay_recovery_complete(owner, true) || effects.marker != CaptureSceneMagic ||
-            effects.frames != 2 || batch.frames != 0 || batch.events != 0 || batch.logs != 0 {
+            effects.frames != 2 || batch.frames != 0 || batch.events != 0 || batch.logs != 0 ||
+            replay_recovery_take_runtime(owner) != null {
             trap("exposed malformed recovery batch", 1);
         }
         return;
@@ -140,11 +150,39 @@ fn recovered_effects(malformed: bool): void {
     var input: SimulationInputs = {horizontal: 7, ..default};
     if !replay_recovery_add_input(owner, 0, 0, &input, false) { trap("cannot enqueue confirmation", 1); }
     input.horizontal = 9;
-    if !replay_recovery_add_input(owner, 0, 1, &input, true) || !replay_recovery_start(owner) ||
+    if !replay_recovery_add_input(owner, 0, 1, &input, true) ||
+        !replay_recovery_add_input(owner, 3, 1, &input, true) || replay_recovery_take_runtime(owner) != null ||
+        !replay_recovery_start(owner) ||
         batch.frames != 2 || batch.logs != 1 || !replay_recovery_complete(owner, true) ||
         !replay_recovery_complete(owner, true) || batch.logs != 3 ||
         batch.frames != 6 || batch.events != 2 || !replay_recovery_writes(owner, bits(void*, &batch), joined_delivery) ||
         batch.delivered != 1 { trap("recovery lost a correction or exposed private writes", 1); }
+
+    var runtime = replay_recovery_take_runtime(owner);
+    var state: ReplayRecoveryProgress;
+    if runtime == null || replay_recovery_take_runtime(owner) != null || replay_recovery_start(owner) ||
+        replay_recovery_add_input(owner, 2, 0, &input, false) || replay_recovery_set_target(owner, 3) ||
+        !replay_recovery_progress(owner, &state) || state.phase != ReplayRecoveryPhase.Transferred { fail(); }
+    replay_recovery_close(owner);
+    owner = null;
+    var frame: i32;
+    var authority: i32;
+    var revision: u32;
+    if effects.closed != 0 || !live.intgine_runtime_progress(runtime, &frame, &authority, &revision) ||
+        frame != 2 || revision != 6 || !live.intgine_runtime_set_delay(runtime, 0) ||
+        !live.intgine_runtime_schedule_tick(runtime) || !live.intgine_runtime_complete_tick(runtime) ||
+        !live.intgine_runtime_tick(runtime) || effects.frames != 4 || effects.last.lanes.values[1].horizontal != 9 ||
+        (effects.last.authority & 2) == 0 || batch.frames != 8 || batch.logs != 3 { fail(); }
+    // A correction to the recovered part of the match must still reach the
+    // current frame. It publishes the suffix starting at frame one.
+    input.horizontal = 21;
+    if live.intgine_runtime_authoritative_input(runtime, 1, 0, bits(u8*, &input), sizeof(SimulationInputs)) !=
+        FrameInputWrite.Changed || !live.intgine_runtime_complete_replay(runtime) ||
+        !live.intgine_runtime_progress(runtime, &frame, &authority, &revision) || frame != 4 || revision != 9 ||
+        effects.last.lanes.values[0].horizontal != 21 || effects.last.lanes.values[1].horizontal != 9 ||
+        batch.frames != 11 || batch.logs != 3 { fail(); }
+    live.intgine_runtime_close(runtime);
+    if effects.closed != 1 { fail(); }
 }
 
 fn fail(): void { trap("ReplayRecovery compatibility contract failed", 1); }

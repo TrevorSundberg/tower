@@ -69,6 +69,9 @@ fn replay_recovery_start(owner: ReplayRecovery): bool {
 fn replay_recovery_complete(owner: ReplayRecovery, wait: bool): bool {
     return intgine_recovery_complete(owner, wait);
 }
+fn replay_recovery_take_runtime(owner: ReplayRecovery): void* {
+    return intgine_recovery_take_runtime(owner);
+}
 
 fn replay_recovery_progress(owner: ReplayRecovery, progress: ReplayRecoveryProgress*): bool {
     return intgine_recovery_progress(owner, progress);

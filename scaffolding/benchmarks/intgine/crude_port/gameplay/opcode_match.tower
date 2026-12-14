@@ -7,6 +7,7 @@ import world_event_types;
 import .event_abi;
 import .debug_log;
 import ....library.intgine.diagnostics;
+import ....library.work_pool;
 
 struct OpcodeMatch {
     module: RecoveryOpcodeModule;
@@ -16,6 +17,18 @@ struct OpcodeMatch {
     latest: u32;
     accepted_bytes: usize;
     log: IntgineLogSink;
+}
+
+// A recovered match keeps its original input buffers, accepted guest and
+// observer. The live worker starts on demand after ownership changes.
+struct LiveMatchRuntime {
+    inputs: MatchInputStream;
+    guest: OpcodeMatch;
+    sink: IntgineEventSink;
+    worker: WorkPool;
+    pending: bool;
+    published: bool;
+    failed: bool;
 }
 fn opcode_match_open(guest: OpcodeMatch*, inputs: MatchInputStream*, module: RecoveryOpcodeModule*): bool {
     if module == null || module.open == null || module.close == null || module.record == null ||

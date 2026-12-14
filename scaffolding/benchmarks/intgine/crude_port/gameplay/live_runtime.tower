@@ -16,16 +16,6 @@ import .runtime_input_format;
 import .runtime_input_types;
 import ....library.work_pool;
 
-struct LiveMatchRuntime {
-    inputs: MatchInputStream;
-    guest: OpcodeMatch;
-    sink: IntgineEventSink;
-    worker: WorkPool;
-    pending: bool;
-    published: bool;
-    failed: bool;
-}
-
 // These describe the standalone runtime. A separately prepared network
 // world can have a different entity capacity.
 export fn intgine_runtime_version(): i32 { return IntgineSimulationVersion; }

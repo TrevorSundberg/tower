@@ -2,7 +2,7 @@ import tower;
 
 // One coordinator starts, joins, reads effects and closes the owner. Input producers
 // may enqueue, set the target or read progress while its worker runs.
-enum RecoveryPhase: u8 { Idle, Running, CaughtUp, WaitingForAuthority, NeedsRestart, NeedsTemporal, Failed, Cancelled }
+enum RecoveryPhase: u8 { Idle, Running, CaughtUp, WaitingForAuthority, NeedsRestart, NeedsTemporal, Failed, Cancelled, Transferred }
 struct RecoveryProgress {
     current_frame: i32;
     target_frame: i32;

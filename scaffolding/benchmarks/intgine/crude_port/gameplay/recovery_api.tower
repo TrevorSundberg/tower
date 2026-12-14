@@ -21,6 +21,8 @@ extern fn intgine_recovery_set_log(owner: void*, sink: IntgineLogSink*): bool;
 extern fn intgine_recovery_target(owner: void*, frame: i32): bool;
 extern fn intgine_recovery_start(owner: void*): bool;
 extern fn intgine_recovery_complete(owner: void*, wait: bool): bool;
+// On success close recovery normally and own the result through live_runtime_api.
+extern fn intgine_recovery_take_runtime(owner: void*): void*;
 extern fn intgine_recovery_progress(owner: void*, progress: RecoveryProgress*): bool;
 extern fn intgine_recovery_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool;
 extern fn intgine_recovery_close(owner: void*): void;

@@ -83,12 +83,22 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
     }
 }
 
+fn begin_recovered_frame(context: void*, frame: i32): void {
+    var count = bits(i32*, context);
+    if frame != *count { trap("expected consecutive recovery frames", 1); }
+    *count = *count + 1;
+}
+fn add_recovered_event(context: void*, wire: EventWire*): void {
+    var frame: i32;
+    copy(&frame, &wire.frame[0], sizeof(i32));
+    if frame != *bits(i32*, context) - 1 { trap("recovered event has no frame", 1); }
+}
 fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: RecoveryPreview*): void {
     var owner = intgine_recovery_open_guest(start, 3, module);
     if owner == null { trap("cannot open recovery guest", 1); }
     defer intgine_recovery_close(owner);
     var frames: i32 = 0;
-    var sink: IntgineEventSink = {context: bits(void*, &frames), begin_frame: begin_live_frame, add_event: add_live_event};
+    var sink: IntgineEventSink = {context: bits(void*, &frames), begin_frame: begin_recovered_frame, add_event: add_recovered_event};
     if !intgine_recovery_set_event_sink(owner, &sink) { trap("cannot capture recovered events", 1); }
     var input: SimulationInputs = default;
     var entity: PresentedEntity;
@@ -111,6 +121,11 @@ fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Rec
         var dead: PresentedEntity;
         if !recovery_destroyed_at_data(owner, preview, 0, &dead) { trap("cannot read recovered destruction", 1); }
     }
+    var runtime = intgine_recovery_take_runtime(owner);
+    if runtime == null { trap("cannot resume recovered match", 1); }
+    defer intgine_runtime_close(runtime);
+    if !intgine_runtime_schedule_tick(runtime) || !intgine_runtime_complete_tick(runtime) ||
+        frames != 2 || !runtime_global_data(runtime, preview, &state) { trap("cannot advance recovered match", 1); }
 }
 
 var start: MatchStart = {match_mode: 1, game_mode: CrudeGameMode.DeathMatch, round_seconds: 30, ..default};

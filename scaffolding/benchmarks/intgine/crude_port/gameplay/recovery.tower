@@ -142,7 +142,7 @@ fn open_recovery_guest(start: MatchStart*, human_mask: u8, module: RecoveryOpcod
 
 fn recovery_terminal(phase: RecoveryPhase): bool {
     return phase == RecoveryPhase.Failed || phase == RecoveryPhase.NeedsRestart ||
-        phase == RecoveryPhase.NeedsTemporal || phase == RecoveryPhase.Cancelled;
+        phase == RecoveryPhase.NeedsTemporal || phase == RecoveryPhase.Cancelled || phase == RecoveryPhase.Transferred;
 }
 export fn intgine_recovery_input(owner: void*, frame: i32, lane: i32, input: SimulationInputs*, authoritative: bool): bool {
     var r = bits(Recovery*, owner);
@@ -162,12 +162,12 @@ export fn intgine_recovery_set_profile(owner: void*, sink: IntgineProfileSink*):
 // Direct worlds already lend their installed sink to the recovery owner.
 export fn intgine_recovery_set_event_sink(owner: void*, sink: IntgineEventSink*): bool {
     var r = bits(Recovery*, owner);
-    return r != null && r.world == null && intgine_recovery_complete(owner, true) &&
+    return r != null && r.guest.session != null && intgine_recovery_complete(owner, true) &&
         opcode_match_set_capture(&r.guest, &r.inputs, &r.previous_sink, sink);
 }
 export fn intgine_recovery_set_log(owner: void*, sink: IntgineLogSink*): bool {
     var r = bits(Recovery*, owner);
-    return r != null && r.world == null && intgine_recovery_complete(owner, true) &&
+    return r != null && r.guest.session != null && intgine_recovery_complete(owner, true) &&
         opcode_match_set_log(&r.guest, &r.inputs, &r.previous_sink, sink);
 }
 export fn intgine_recovery_target(owner: void*, frame: i32): bool {
@@ -342,7 +342,26 @@ export fn intgine_recovery_complete(owner: void*, wait: bool): bool {
     if !r.capture_failed && r.frame_ends.length != 0 { drain_capture(r); }
     recovery_enter(r);
     defer recovery_leave(r);
-    return r.progress.phase != RecoveryPhase.Failed;
+    return r.progress.phase != RecoveryPhase.Failed && r.progress.phase != RecoveryPhase.Transferred;
+}
+
+// Transfer only after pending corrections and future inputs reached the
+// input stream. The gate excludes a producer racing the final queue check.
+export fn intgine_recovery_take_runtime(owner: void*): void* {
+    var r = bits(Recovery*, owner);
+    if r == null || r.world != null || !intgine_recovery_complete(owner, true) { return null; }
+    recovery_enter(r);
+    defer recovery_leave(r);
+    if r.cancelled || r.progress.phase != RecoveryPhase.CaughtUp || r.incoming.length != 0 ||
+        r.progress.current_frame < r.progress.target_frame || r.guest.session == null { return null; }
+    var live = alloc(LiveMatchRuntime, 1);
+    if live == null { return null; }
+    *live = {inputs: r.inputs, guest: r.guest, sink: r.previous_sink, ..default};
+    r.inputs = default;
+    r.guest = default;
+    r.previous_sink = default;
+    r.progress.phase = RecoveryPhase.Transferred;
+    return bits(void*, live);
 }
 
 export fn intgine_recovery_start(owner: void*): bool {
