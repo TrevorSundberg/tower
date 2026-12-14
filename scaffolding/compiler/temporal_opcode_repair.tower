@@ -183,11 +183,20 @@ fn opcode_repair_reserve_bytes(r: TemporalOpcodeRepair*, h: TemporalOpcodeHistor
     return work_buffer_resize(&r.values,h.budget,capacity,r.value_bytes) == WorkBudgetError.None;
 }
 
-fn opcode_wake_value_uses(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, next: usize): void {
+fn opcode_wake_value_uses(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, next: usize, old: u8*, data: u8*, length: usize): void {
     while next != 0 {
         var edge = &h.edges.data[next-1];
         r.edges_checked++;
         var consumer = &h.rows.data[edge.consumer-1];
+        if consumer.kind == TemporalOpcode.Projection {
+            var offset = consumer.address;
+            var size = consumer.extent;
+            if size == 0 || offset > length || size > length-offset { r.edits.failed = true; return; }
+            if bytes_compare(old+offset,size,data+offset,size) == 0 {
+                next = convert(usize,edge.next);
+                continue;
+            }
+        }
         opcode_queue(r,edge.consumer);
         if r.track_write_bytes && consumer.kind == TemporalOpcode.Write
             && next-1 >= convert(usize,consumer.first)+3
@@ -196,33 +205,46 @@ fn opcode_wake_value_uses(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, n
     }
 }
 
-// Replace one aggregate result in the candidate overlay. Consumers observe
-// a whole value edge, so any changed byte wakes the same downstream set. The
-// old span remains owned until repair close, which keeps queued occurrences
-// stable while a later edit revises this row again.
-fn opcode_change_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, data: u8*, length: usize): void {
-    if id == 0 || id > h.rows.length || data == null || length == 0 || h.rows.data[id-1].value_length != length {
-        r.edits.failed = true; return;
+// Reserve before binding any candidate inputs. The store can move, so all
+// retained values use offsets. The tail belongs to the current dispatch
+// until completion and can be reused immediately on convergence.
+fn opcode_result_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, length: usize): u8* {
+    if length == 0 || length > ~convert(usize,0)-r.value_bytes
+        || !opcode_repair_reserve_bytes(r,h,r.value_bytes+length) {
+        r.edits.failed = true; return null;
     }
+    return r.values.data+r.value_bytes;
+}
+
+fn opcode_finish_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, length: usize): void {
+    var offset = r.value_bytes;
+    if id == 0 || id > h.rows.length || length == 0 || h.rows.data[id-1].value_length != length
+        || offset > r.values.capacity || length > r.values.capacity-offset { r.edits.failed = true; return; }
+    var data = r.values.data+offset;
     var old = opcode_candidate_bytes(h,r,id);
     if bytes_compare(old,length,data,length) == 0 { return; }
     var edit = opcode_edit_touch(&r.edits,id);
     if edit == null { return; }
-    if length > ~convert(usize,0)-r.value_bytes { r.edits.failed = true; return; }
-    var offset = r.value_bytes;
-    var needed = offset+length;
-    if !opcode_repair_reserve_bytes(r,h,needed) { r.edits.failed = true; return; }
-    copy(r.values.data+offset,data,length);
-    r.value_bytes = needed;
+    r.value_bytes += length;
     edit.value_offset = offset;
     edit.value_length = length;
     edit.changed = true;
     edit.value = 0;
-    opcode_wake_value_uses(h,r,convert(usize,h.rows.data[id-1].users));
+    opcode_wake_value_uses(h,r,convert(usize,h.rows.data[id-1].users),old,data,length);
 }
 
-// A recorded SSA value has a fixed target layout. opcode_change_bytes
-// validates it before publication so acceptance cannot allocate or fail.
+fn opcode_change_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, data: u8*, length: usize): void {
+    if id == 0 || id > h.rows.length || data == null || h.rows.data[id-1].value_length != length {
+        r.edits.failed = true; return;
+    }
+    var target = opcode_result_bytes(h,r,length);
+    if target == null { return; }
+    copy(target,data,length);
+    opcode_finish_bytes(h,r,id,length);
+}
+
+// A recorded SSA value has a fixed target layout. The dispatch checks it
+// before publication so acceptance cannot allocate or fail.
 fn opcode_publish_value_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): void {
     var row = &h.rows.data[id-1];
     copy(h.values.data+row.value_offset,opcode_candidate_bytes(h,r,id),row.value_length);

@@ -227377,3 +227377,71 @@ and built all 127 deterministic targets with native Tower, Clang 19 and
 Ninja `-k0 -j9` in 53.45 seconds. Verified marker names and checksums.
 The full release hook runs the tests. Caller-authored descriptors and
 gameplay visitors still coexist. Full match parity remains unmeasured.
+
+### 2026-12-14 — Generated multiword results and field dependencies
+
+The owner requested typed generated repair and correct output attribution.
+The previous 12-byte select used a handwritten callback. The returned
+struct example compiled into independent scalar fields. Neither checked
+a generated result larger than a scalar. Both targets optimized an ordinary
+division bound to `llvm.umul.with.overflow.i64`, producing a product and flag.
+Temporal replaced that call with scalar operations. Linking the new test
+to the previous native object exited 1 with "Missing compiled aggregate
+and field projection".
+
+Removed that rewrite. The LLVM module owns the shared repair function,
+sites and continuation descriptors. Integer overflow intrinsics produce
+typed pairs. Scalar extracts use target struct offsets and array strides.
+Each edge retains the producer identity. Check just the consumed field
+before queuing an extract and when rebinding a loop exit. A whole-value
+edge still observes every byte. An undersized destination stays untouched.
+
+The session owns accepted bytes by offset. Reserve the candidate tail
+before binding any operands because growth can move earlier results.
+Convergence leaves the tail available for reuse. Recycling resets the
+used length and retains capacity until candidate close. Each new path
+owns provisional bytes until discard or publication. Reserve space for
+all segments before appending any spans. Dormant visits retain their
+slots for reactivation. A separate test forces the overlay to grow after
+repeated changes and checks when the last field becomes runnable.
+
+Focused checks used the release bootstrap, Clang and LLVM 19, Node
+22.23.5 and WASI SDK 34. The first extended loop check compared a byte
+to a string literal and failed Tower type checking. The corrected test
+checks the numeric threshold. No tests were removed. Raw timings,
+the Tower comparison driver and traces are under
+`build/typed-repair/wide-ops-f166725c5`. Ran
+`cmake --build build/typed-repair/native --target towerc tower-execution-tests -j14`,
+`ctest --test-dir build/typed-repair/native -R '^tower-temporal-opcodes$' --output-on-failure`
+(18.54 s) and
+`bash scaffolding/tests/native_opcodes/run.sh build/typed-repair/native/towerc OUT TARGET`
+with x86_64-pc-linux-gnu (37.68 s) and wasm32-unknown-unknown (42.22 s).
+All 17 examples per target passed. These correctness runs used separate
+CPU sets. Both bulk hash configurations produced 153 with LF. The rolling
+hash starts at EOF, discards two new iterations, publishes them, adds a
+third, removes and restores it and edits its input twice. The original
+two writes stayed reusable. Every accepted stream matched fresh execution.
+
+For high tag words 31 → 73 → 74 → 31 → 31 the four repairs executed
+27/20/27/0 native and 23/16/23/0 Wasm guest operations. Both dispatched
+the product 1/1/1/0 times and the flag read and write each 1/0/1/0 times.
+Only stdout bytes 4 and 5 changed on the first edit and undo. Only stderr
+byte 8 changed on each distinct edit. Tests check occurrences, streams,
+both coordinates, lengths, the flag write source span and all product
+bytes. The final repeat produced zero marks.
+
+Isolated comparison against f166725c5 on Xeon Gold 6130 CPU 31 used
+five alternating process pairs with one serial worker and no overlap.
+The same Tower driver linked both session versions to their respective
+deterministic guest objects and the same fresh oracle. Each ran 50,000
+cycles of the above edits. Every save checked both streams and offsets.
+Median elapsed/CPU milliseconds including fresh checks were 454.44/454.40
+before and 418.54/418.50 after. Peak process RSS maxima were 1,996/1,888
+KiB. Median cold recording took 303/244 microseconds with high first-run
+variance. Retained session bytes stayed at 15,616/15,408 respectively,
+including 16 live value bytes after the change. Per-edit dispatches went
+from 29/23/29/0 to 27/20/27/0 and recorder edge checks from 46/40/46/0
+to 44/38/44/0. One-job emission samples were 0.60 → 0.58 s native and
+0.54 → 0.55 s Wasm. This measures the typed fixture only. General
+aggregate phis, memory operations and new aggregate select arms remain
+open, as do whole-loop fusion and independent compiler body reuse.

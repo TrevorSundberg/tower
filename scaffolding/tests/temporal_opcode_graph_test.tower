@@ -2229,6 +2229,10 @@ fn opcode_test_generic_value_storage(): void {
     var producer = opcode_row_bytes(&h,TemporalOpcode.BackendScalar,null,&before[0],sizeof(before),17);
     var consumer = opcode_row(&h,TemporalOpcode.Forward,null,0,0);
     opcode_edge(&h,consumer,opcode_word(producer));
+    var last = opcode_row(&h,TemporalOpcode.Projection,null,0,0);
+    h.rows.data[last-1].address = sizeof(before)-1;
+    h.rows.data[last-1].extent = 1;
+    opcode_edge(&h,last,opcode_word(producer));
     opcode_repair_open(&h,&r);
     execution_check(producer != 0 && consumer != 0 && h.rows.data[producer-1].value_length == sizeof(before)
         && bytes_compare(h.values.data+h.rows.data[producer-1].value_offset,sizeof(before),&before[0],sizeof(before)) == 0,
@@ -2245,6 +2249,18 @@ fn opcode_test_generic_value_storage(): void {
     execution_check(opcode_candidate_address(&h,&r,producer) == bits(void*,opcode_candidate_bytes(&h,&r,producer)),
         "bind a changed aggregate through its provisional byte span");
     execution_check(opcode_next_ready(&h,&r) == consumer,"schedule the aggregate consumer through the shared graph");
+    // Grow the overlay through multiple results of this occurrence. Keep
+    // the last byte unchanged until the final edit crosses capacity.
+    var capacity = r.values.capacity;
+    while r.value_bytes <= capacity-sizeof(after) {
+        after[0]++;
+        opcode_change_bytes(&h,&r,producer,&after[0],sizeof(after));
+        execution_check(!r.edits.failed && r.ready.length == 0,"unchanged final field stayed reusable");
+    }
+    after[sizeof(after)-1]++;
+    opcode_change_bytes(&h,&r,producer,&after[0],sizeof(after));
+    execution_check(r.values.capacity > capacity && opcode_next_ready(&h,&r) == last,
+        "wake a changed field after candidate storage moves");
     opcode_publish_value_bytes(&h,&r,producer);
     execution_check(h.value_bytes == sizeof(after)
         && bytes_compare(opcode_stored_bytes(&h,producer),sizeof(after),&after[0],sizeof(after)) == 0,

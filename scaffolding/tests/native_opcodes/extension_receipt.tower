@@ -328,10 +328,15 @@ fn check_bulk_hash(owner: NativeGuestSession*): void {
 fn check_rolling(owner: NativeGuestSession*): void {
     check(tw_native_record(owner,1,"",0),"Cannot record the empty hash loop");
     compare(owner,"");
+    var history = &owner.run.history;
+    var empty_bytes = history.value_bytes;
     check(tw_native_image(owner,1,2,"ab",2) && tw_native_discard(owner,2),"Cannot discard new iterations");
+    check(history.value_bytes == empty_bytes,"Discard published a new iteration's values");
     compare(owner,"");
     check(tw_native_image(owner,1,3,"ab",2) && tw_native_accept(owner,3),"Cannot publish first two iterations");
     compare(owner,"ab");
+    var pair_size = (history.value_bytes-empty_bytes)/2;
+    check(pair_size > sizeof(u64),"Loop extension lost its generated aggregate");
     var prefix: usize[2] = default;
     var slot: usize = 0;
     for (var i: usize = 0; i < sizeof(decltype(prefix))/sizeof(usize); i++) {
@@ -364,8 +369,33 @@ fn check_rolling(owner: NativeGuestSession*): void {
             }
         }
         check(tw_native_accept(owner,revision),"Cannot accept hash edit");
+        check(history.value_bytes == empty_bytes+3*pair_size,"Loop undo leaked or lost retained aggregate bytes");
         compare(owner,input);
         base = revision;
+    }
+    // Change only the last input. Both flags are set for 'c' and 'd'.
+    // '!' clears the last flag, so only this edit must read that field.
+    var changed: u8*[2] = {"abd","ab!"};
+    foreach (var input in &changed) {
+        check(tw_native_image(owner,base,base+1,input,strlen(input)),"Cannot edit a newly published hash iteration");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics),"Missing edited iteration metrics");
+        var fields: usize = 0; var pairs: usize = 0;
+        for (var i: usize = 0; i < metrics.executed; i++) {
+            var id = tw_native_dispatch(owner,i);
+            check(id != 0 && id <= history.rows.length && id != prefix[0] && id != prefix[1],"Rebuilt the published prefix");
+            var row = &history.rows.data[id-1];
+            if row.kind == TemporalOpcode.Projection { fields++; }
+            if row.value_length != 0 { pairs++; }
+        }
+        check(pairs == 1 && fields == convert(usize,input[2] < 64),"Wrong projection after loop insertion");
+        var range = tw_native_change(owner,0);
+        check(metrics.changes == 1 && range != null && range.occurrence == tail && range.stream == 1
+            && range.old_start == 2 && range.new_start == 2 && range.old_length == 1 && range.new_length == 1,
+            "Wrong changed byte in a published iteration");
+        check(tw_native_accept(owner,base+1),"Cannot accept edited loop iteration");
+        compare(owner,input);
+        base++;
     }
 }
 
@@ -794,7 +824,7 @@ fn check_extension(argc: i32, argv: u8**): i32 {
     }
     if argc == 2 && strcmp(argv[1],"rolling") == 0 {
         check_rolling(owner);
-        printf("rolling_hash_revisions=7 reused_prefix_writes=2 identical_guest=0\n",0,0,0,0,0,0,0,0);
+        printf("rolling_hash_revisions=9 reused_prefix_writes=2 identical_guest=0\n",0,0,0,0,0,0,0,0);
         return 0;
     }
     check_letter_arms(false);

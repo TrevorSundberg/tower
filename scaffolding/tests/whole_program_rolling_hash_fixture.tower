@@ -6,7 +6,10 @@ fn digest(): void {
     var hash: u8 = 7;
     while platform_read(0, &byte, 1) == 1 {
         hash = (hash ^ byte) + 17;
-        var output = hash;
+        // New iterations also produce and consume a multiword SSA value.
+        var extended = (convert(u64,byte) << 32) | convert(u64,hash);
+        var overflow = (extended >> 12) > ~convert(u64,0) / (extended | 1);
+        var output = hash ^ convert(u8,overflow);
         platform_write(1, &output, 1);
     }
 }

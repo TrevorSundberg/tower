@@ -5,7 +5,6 @@ import .compiler.temporal_opcode_types;
 import .compiler.temporal_opcode_repair;
 import .library.work_vector;
 import .library.work_vector_types;
-import .library.work_buffer;
 import .library.bytes;
 import .library.bytes_types;
 import platform_output;
@@ -1261,6 +1260,16 @@ fn native_deferred_operand(s: NativeOpcodeSession*, site: u64, literal: u64): us
     return 0;
 }
 
+fn native_operation_layout(row: TemporalOccurrence*, width: u64): void {
+    if native_is_projection(width) {
+        row.kind = TemporalOpcode.Projection;
+        row.address = native_field_offset(width);
+        row.extent = native_field_bytes(width);
+    } else {
+        row.extent = native_width_is_aggregate(width) ? native_width_bytes(width) : convert(usize,width);
+    }
+}
+
 fn native_record_deferred(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, width: u64, callback: void*,
     literal: u64, value_site: u64, address_site: u64, address: u64): void {
     var h = &s.history;
@@ -1332,7 +1341,10 @@ fn native_record_deferred(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode
         row.operation = arguments[1];
     }
     if scalar || output || filling {
-        if scalar { row.extent = convert(usize,width); }
+        if scalar {
+            native_operation_layout(row,width);
+            if native_width_is_aggregate(width) && !opcode_store_value_bytes(h,id,null,row.extent) { h.failed = true; return; }
+        }
         if filling { row.operation = convert(usize,NativeOpcode.Fill); }
         foreach (var producer in &arguments) { if producer != 0 { opcode_arg(h,id,producer); } }
     } else { if store || load {
@@ -1440,7 +1452,7 @@ fn native_step_locked(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, wi
             if fixed_value { fixed_value = native_fixed_value(producer); }
         }
     }
-    var aggregate = kind == NativeOpcode.Select && native_width_is_aggregate(width);
+    var aggregate = (kind == NativeOpcode.Select || kind == NativeOpcode.Scalar) && native_width_is_aggregate(width);
     var address: usize = 0;
     var extent = aggregate ? native_width_bytes(width) : convert(usize,width / 8);
     var result = aggregate ? 0 : observed;
@@ -1474,9 +1486,9 @@ fn native_step_locked(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, wi
     if h.failed { return 0; }
     var row = &h.rows.data[id-1];
     if aggregate {
-        if observed == 0 || extent == 0 || second == 0 || third == 0
+        if observed == 0 || extent == 0 || (kind == NativeOpcode.Select && (second == 0 || third == 0
             || h.rows.data[convert(usize,second)-1].value_length != extent
-            || h.rows.data[convert(usize,third)-1].value_length != extent
+            || h.rows.data[convert(usize,third)-1].value_length != extent))
             || !opcode_store_value_bytes(h,id,bits(u8*,convert(usize,observed)),extent) {
             s.problem = "Native aggregate result has no retained byte representation"; return 0;
         }
@@ -1494,7 +1506,8 @@ fn native_step_locked(s: NativeOpcodeSession*, site: u64, kind: NativeOpcode, wi
         row.called = null;
         if native_records_optional_arm(targets.optional_arm, observed != 0) { row.known_arms = 1; }
     }
-    row.extent = kind == NativeOpcode.Scalar || row.kind == TemporalOpcode.Guard ? convert(usize,width) : extent;
+    row.extent = row.kind == TemporalOpcode.Guard ? convert(usize,width) : extent;
+    if kind == NativeOpcode.Scalar { native_operation_layout(row,width); }
     row.allocation = allocation;
     if branch_input != 0 { row.allocation = branch_input; }
     if kind == NativeOpcode.IncomingPhi {
@@ -1811,6 +1824,7 @@ fn native_recycle(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
     if c.owner != s { return false; }
     var edits = c.repair.edits;
     var dispatched = c.repair.dispatched;
+    var values = c.repair.values;
     var ready = c.repair.ready;
     var write_edges = c.repair.write_edges;
     // Rehash inserts in entry order. Removing in reverse order keeps the
@@ -1823,6 +1837,7 @@ fn native_recycle(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
     edits.failed = false;
     c.repair.edits = default;
     c.repair.dispatched = default;
+    c.repair.values = default;
     c.repair.ready = default;
     c.repair.write_edges = default;
     opcode_repair_close(&c.repair);
@@ -1834,6 +1849,7 @@ fn native_recycle(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
     c.repair.ready = ready;
     c.repair.edits = edits;
     c.repair.dispatched = dispatched;
+    c.repair.values = values;
     foreach (var &effect in &c.effects) {
         if c.spare_output.capacity < effect.bytes.capacity {
             var smaller = c.spare_output;
@@ -2365,7 +2381,7 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
         var stack = row.kind == TemporalOpcode.Lifetime && native_paired_stack_event(h,id,first,last)!=0;
         var parent_position = opcode_position(h,row.control);
         if parent_position < first || parent_position >= pos || (row.kind != TemporalOpcode.Print && row.kind != TemporalOpcode.Write
-            && row.kind != TemporalOpcode.ReadCount && row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Select
+            && row.kind != TemporalOpcode.ReadCount && row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Projection && row.kind != TemporalOpcode.Select
             && row.kind != TemporalOpcode.Load && row.kind != TemporalOpcode.Store
             && row.kind != TemporalOpcode.Forward && !stack
             && (row.kind != TemporalOpcode.Guard || row.called != null)) { return false; }
@@ -2576,12 +2592,15 @@ fn native_stage_exit_operand(s: NativeOpcodeSession*, c: NativeCandidate*, id: u
     // The reaching definition precedes this guard and has settled. Publish
     // the new subscription even if it delivers the same word. Memory reads
     // resolve the allocation and byte versions behind their address.
-    if row.kind != TemporalOpcode.Load && row.kind != TemporalOpcode.Write {
+    if row.kind == TemporalOpcode.Projection {
+        c.repair.edges_checked++;
+        if native_same_field(h,&c.repair,row,selected) { return true; }
+    } else { if row.kind != TemporalOpcode.Load && row.kind != TemporalOpcode.Write {
         var physical = row.kind == TemporalOpcode.Select && slot != 0 ? 1 : slot;
         var accepted = native_operand_value(h,null,convert(usize,row.first)+physical);
         c.repair.edges_checked++;
         if accepted == opcode_candidate_value(h,&c.repair,selected) { return true; }
-    }
+    } }
     opcode_queue(&c.repair,id);
     return true;
 }
@@ -2722,7 +2741,7 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
                 && native_exit_has_ancestor(h,c,guard,control) && native_exit_has_ancestor(h,c,last,control);
         }
         if (row.dormant && !revived && control_position <= stop) || (control != 0 && control_position < stop && !outer)
-            || (row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Guard
+            || (row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Projection && row.kind != TemporalOpcode.Guard
                 && row.kind != TemporalOpcode.Forward && row.kind != TemporalOpcode.Result && !memory_or_effect && !select && !input_cell
                 && !native_surviving_stack_end(h,row,first)) { return false; }
         // The pending phi owns its subscription. An exit operand would
@@ -2770,7 +2789,7 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
             continue;
         }
         if (row.kind == TemporalOpcode.ReadCount && row.operation < c.observed_end)
-            || (row.kind != TemporalOpcode.Guard && row.kind != TemporalOpcode.BackendScalar
+            || (row.kind != TemporalOpcode.Guard && row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Projection
                 && row.kind != TemporalOpcode.Forward && row.kind != TemporalOpcode.Select
                 && row.kind != TemporalOpcode.Load && row.kind != TemporalOpcode.Store
                 && row.kind != TemporalOpcode.ReadCount && row.kind != TemporalOpcode.Write && row.kind != TemporalOpcode.Print
@@ -2839,16 +2858,22 @@ fn native_arm_after_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: us
     return true;
 }
 
-fn native_exit_argument(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, slot: usize, alternate: usize): u64 {
+fn native_exit_producer(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, slot: usize, alternate: usize): usize {
     foreach (var &binding in &c.exit_operands) {
-        if binding.occurrence == id && binding.slot == slot { return opcode_candidate_value(&s.history,&c.repair,binding.selected); }
+        if binding.occurrence == id && binding.slot == slot { return binding.selected; }
     }
-    if alternate != 0 { return opcode_candidate_value(&s.history,&c.repair,alternate); }
+    if alternate != 0 { return alternate; }
     if c.restore_exit {
         foreach (var &binding in &s.exit_operands) {
-            if binding.occurrence == id && binding.slot == slot { return opcode_candidate_value(&s.history,&c.repair,binding.original); }
+            if binding.occurrence == id && binding.slot == slot { return binding.original; }
         }
     }
+    return 0;
+}
+
+fn native_exit_argument(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, slot: usize, alternate: usize): u64 {
+    var producer = native_exit_producer(s,c,id,slot,alternate);
+    if producer != 0 { return opcode_candidate_value(&s.history,&c.repair,producer); }
     var row = &s.history.rows.data[id-1];
     if row.kind == TemporalOpcode.Select && slot != 0 {
         if slot != native_selected_slot(row) { return opcode_candidate_value(&s.history,&c.repair,row.operation); }
@@ -2895,8 +2920,25 @@ fn native_repair_one(entry: void*, site: usize, inputs: u64*, result: u64*): boo
 }
 
 
+fn native_field_address(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, producer: usize, offset: usize, size: usize): void* {
+    var length = opcode_candidate_bytes_length(h,r,producer);
+    if size == 0 || offset > length || size > length-offset { return null; }
+    return bits(void*,opcode_candidate_bytes(h,r,producer)+offset);
+}
+
+// A loop exit may rebind an extract to another visit of its producer.
+// Both aggregate rows have a zero scalar slot, even if their fields differ.
+fn native_same_field(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, row: TemporalOccurrence*, producer: usize): bool {
+    var previous = opcode_edge_operand(h,convert(usize,row.first)).producer;
+    var old = &h.rows.data[previous-1];
+    var field = native_field_address(h,r,producer,row.address,row.extent);
+    return field != null && row.address <= old.value_length && row.extent <= old.value_length-row.address
+        && bytes_compare(opcode_stored_bytes(h,previous)+row.address,row.extent,bits(u8*,field),row.extent) == 0;
+}
+
 fn native_batchable(c: NativeCandidate*, row: TemporalOccurrence*): bool {
-    return row.kind == TemporalOpcode.BackendScalar && row.value_length == 0 && row.called != null && !row.dormant
+    return (row.kind == TemporalOpcode.BackendScalar || row.kind == TemporalOpcode.Projection)
+        && row.value_length == 0 && row.called != null && !row.dormant
         && c.exit.guard == 0 && !c.restore_exit && c.repair.retired == 0;
 }
 
@@ -2910,12 +2952,15 @@ fn native_bind_block(batch: NativeRepairBatch*, id: usize): u32 {
     batch.result = 0;
     batch.written = 0;
     batch.slots[0] = bits(void*,&batch.result);
-    // Each scalar SSA edge names a complete result. Byte projections are
-    // assembled at loads, before those loads become producers for this path.
+    // Field projections retain the defining occurrence and bind only the
+    // target field. Memory byte lanes are assembled separately at loads.
     for (var j: u32 = 0; j < row.count; j++) {
         var op = opcode_edge_operand(h,convert(usize,row.first)+convert(usize,j));
         if j >= NativeOpcodeOperands || op.lane != TemporalWholeWord { c.problem = "Invalid typed scalar binding"; return 0; }
-        batch.slots[j+1] = bits(void*,opcode_candidate_slot(h,r,op.producer));
+        if row.kind == TemporalOpcode.Projection {
+            batch.slots[j+1] = native_field_address(h,r,op.producer,row.address,row.extent);
+            if batch.slots[j+1] == null { c.problem = "Invalid compiled field binding"; return 0; }
+        } else { batch.slots[j+1] = bits(void*,opcode_candidate_slot(h,r,op.producer)); }
     }
     return convert(u32,row.detail);
 }
@@ -3078,6 +3123,13 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
         if flip { opcode_set_flags(r,id,opcode_flags(r,id) | NativeSelectRebind); }
     } else {
         var arguments = row.kind == TemporalOpcode.Load ? 1 : convert(usize,NativeOpcodeOperands);
+        if row.kind == TemporalOpcode.Projection {
+            arguments = 0;
+            if remapped && !row.dormant {
+                var producer = native_exit_producer(s,c,id,0,0);
+                if producer != 0 && native_same_field(h,r,row,producer) { return null; }
+            }
+        }
         var alternate = row.kind == TemporalOpcode.Forward && (opcode_flags(r,id) & NativeSelectRebind) != 0 ? row.allocation : 0;
         for (var i: usize = 0; i < convert(usize,row.count) && i < arguments; i++) {
             var edge = convert(usize,row.first)+i;
@@ -3211,38 +3263,48 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
                 if !native_stage_span(s,c,old,next) { return c.problem; }
             }
         }
-        if row.kind == TemporalOpcode.Select && row.value_length != 0 {
-            // Select rows retain two dependency edges, the condition and the
-            // value chosen on the recorded arm. The repair block needs both
-            // value addresses in true/false order, including the dormant arm
-            // that may become selected after a predicate edit.
-            if remapped { return "Aggregate native select crossed a restored exit"; }
-            var select_edge = convert(usize,row.first);
-            var recorded = opcode_edge_operand(h,select_edge+1).producer;
-            var current_slot: usize = args[0] != 0 ? 1 : 2;
-            var changed_arm = current_slot != native_selected_slot(row);
-            var selected = opcode_candidate_address(h,r,changed_arm ? row.operation : recorded);
-            var alternate = opcode_candidate_address(h,r,changed_arm ? recorded : row.operation);
-            var condition = opcode_candidate_address(h,r,opcode_edge_operand(h,select_edge).producer);
-            if condition == null || selected == null || alternate == null { return "Aggregate native select lost a value address"; }
-            var inputs: void*[3] = {condition,null,null};
-            if args[0] != 0 { inputs[1] = selected; inputs[2] = alternate; }
-            else { inputs[1] = alternate; inputs[2] = selected; }
-            var bytes: WorkBuffer = default;
-            if work_buffer_resize(&bytes,h.budget,row.value_length,0) != WorkBudgetError.None {
-                return "Cannot retain aggregate native repair result";
+        if row.kind == TemporalOpcode.Projection {
+            var producer = remapped ? native_exit_producer(s,c,id,0,0) : 0;
+            if producer == 0 { producer = opcode_edge_operand(h,convert(usize,row.first)).producer; }
+            var field = native_field_address(h,r,producer,row.address,row.extent);
+            if field == null { return "Invalid compiled field binding"; }
+            var inputs: void*[3] = {field,null,null};
+            value = 0;
+            var output: NativeRepairValue = {data:bits(u8*,&value),length:sizeof(value)};
+            if native_repair_value(row.called,row.detail,&inputs[0],output) != row.extent { return "Invalid compiled field size"; }
+            r.edges_checked++;
+        } else { if row.value_length != 0 {
+            var bytes = opcode_result_bytes(h,r,row.value_length);
+            if bytes == null { return "Cannot retain aggregate native repair result"; }
+            fill(bytes,0,row.value_length);
+            var inputs: void*[3] = {bits(void*,&args[0]),bits(void*,&args[1]),bits(void*,&args[2])};
+            if row.kind == TemporalOpcode.Select {
+                // Select rows retain two dependency edges, the condition and the
+                // value chosen on the recorded arm. The repair block needs both
+                // value addresses in true/false order, including the dormant arm
+                // that may become selected after a predicate edit.
+                if remapped { return "Aggregate native select crossed a restored exit"; }
+                var select_edge = convert(usize,row.first);
+                var recorded = opcode_edge_operand(h,select_edge+1).producer;
+                var current_slot: usize = args[0] != 0 ? 1 : 2;
+                var changed_arm = current_slot != native_selected_slot(row);
+                var selected = opcode_candidate_address(h,r,changed_arm ? row.operation : recorded);
+                var alternate = opcode_candidate_address(h,r,changed_arm ? recorded : row.operation);
+                var condition = opcode_candidate_address(h,r,opcode_edge_operand(h,select_edge).producer);
+                if condition == null || selected == null || alternate == null { return "Aggregate native select lost a value address"; }
+                inputs[0] = condition;
+                if args[0] != 0 { inputs[1] = selected; inputs[2] = alternate; }
+                else { inputs[1] = alternate; inputs[2] = selected; }
             }
-            defer work_buffer_dispose(&bytes);
-            fill(bytes.data,0,row.value_length);
-            var output: NativeRepairValue = {data:bytes.data,length:row.value_length};
+            var output: NativeRepairValue = {data:bytes,length:row.value_length};
             var size = native_repair_value(row.called,row.detail,&inputs[0],output);
             if size != row.value_length { return "Aggregate native repair changed its target size"; }
-            opcode_change_bytes(h,r,id,bytes.data,size);
+            opcode_finish_bytes(h,r,id,size);
             if r.edits.failed { return "Cannot stage aggregate native repair result"; }
             return null;
         } else {
             if !native_repair_one(row.called,row.detail,&args[0],&value) { return "Invalid compiled scalar repair result"; }
-        }
+        } }
     }
     if row.kind == TemporalOpcode.Print || row.kind == TemporalOpcode.Write {
         var current = &s.effects.data[row.operation-1];

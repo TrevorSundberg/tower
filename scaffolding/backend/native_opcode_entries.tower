@@ -69,6 +69,7 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
     var step = LLVMGetNamedFunction(m,"tower_native_step_v2");
     var stack = LLVMGetNamedFunction(m,"tower_native_stack_v1");
     var operand = LLVMGetNamedFunction(m,"tower_native_operand_v1");
+    var operand_bytes = LLVMGetNamedFunction(m,"tower_native_operand_bytes_v1");
     var thread = LLVMGetNamedFunction(m,"tower_native_thread_step_v1");
     if record == null || step == null || operand == null { return false; }
     var i32type = LLVMIntTypeInContext(ctx,32);
@@ -105,7 +106,12 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
                 && kind != NativeOpcode.Read && kind != NativeOpcode.Write && kind != NativeOpcode.Print
                 && kind != NativeOpcode.Return { continue; }
             var args: void*[6] = {LLVMConstInt(i32type,convert(u64,kind)+1,0),zero,zero,zero,zero,none};
-            args[1] = LLVMConstInt(i32type,LLVMConstIntGetZExtValue(LLVMGetOperand(i,3)),0);
+            var width = LLVMConstIntGetZExtValue(LLVMGetOperand(i,3));
+            if (kind == NativeOpcode.Scalar || kind == NativeOpcode.Select) && native_width_is_aggregate(width) {
+                if kind == NativeOpcode.Select || (width & ~NativeAggregateWidthFlag) >= convert(u64,NativeEntryAggregate) { continue; }
+                width = (width & ~NativeAggregateWidthFlag) | convert(u64,NativeEntryAggregate);
+            }
+            args[1] = LLVMConstInt(i32type,width,0);
             args[5] = LLVMGetOperand(i,4);
             var supported = true;
             if kind == NativeOpcode.Conditional { args[4] = LLVMConstInt(i32type,native_deferred_end(step,i),0); }
@@ -142,7 +148,10 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
                 if kind == NativeOpcode.Conditional && a != 0 { break; }
                 var v = LLVMGetOperand(i,6+a);
                 if LLVMIsAConstantInt(v) != null && LLVMConstIntGetZExtValue(v) == 0 { continue; }
-                if LLVMIsACallInst(v) == null || LLVMGetCalledValue(v) != operand { supported = false; break; }
+                if LLVMIsACallInst(v) == null || (LLVMGetCalledValue(v) != operand
+                    && !(kind == NativeOpcode.Scalar && native_is_projection(width) && LLVMGetCalledValue(v) == operand_bytes)) {
+                    supported = false; break;
+                }
                 var sid = LLVMGetOperand(v,1);
                 if LLVMIsAConstantInt(sid) == null { supported = false; break; }
                 var source = pack_source(sid);

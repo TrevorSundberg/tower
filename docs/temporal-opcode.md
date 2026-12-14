@@ -43,10 +43,22 @@ predicate, previously recorded arms, zero constants and constant data
 vectors. Only the selected arm and predicate have active use edges. A
 predicate flip rebinds the active edge even when the bytes converge.
 Unresolved dynamic operands fail recording. The host boundary test uses
-a 12-byte Tower result and a hand-written callback. The generated entry
-tests exercise scalar fields of returned structs and an undersized result
-view. End-to-end LLVM aggregate production, aggregate loads and stores,
-phi transfers, deferred arms and partial consumers still need coverage.
+a 12-byte Tower result and a hand-written callback.
+
+Generated LLVM repair blocks retain the pair returned by integer overflow
+intrinsics. A scalar `extractvalue` edge names its producer and the byte
+range computed from the target layout. An edit that changes the low product
+alone leaves the overflow read and its consumers reusable. The coordinator
+reserves the destination before binding operands, since growth may move
+the provisional buffer. Recycling the candidate retains its capacity and
+resets the used length. New loop visits own their provisional bytes until
+discard or publication into the session.
+
+The native and Wasm differential tests cover a generated 16-byte product
+and flag, an undersized destination, cancellation, inserted iterations,
+undo and output attribution. General aggregate loads, stores and phi
+transfers, aggregate selects in new paths and broader deferred arms still
+need coverage.
 
 ### Restart and rejoin in a generated helper
 

@@ -222,6 +222,9 @@ fn native_integer_intrinsic(callee: void*): bool {
     return backend_prefix(name,"llvm.umin.") || backend_prefix(name,"llvm.umax.")
         || backend_prefix(name,"llvm.smin.") || backend_prefix(name,"llvm.smax.")
         || backend_prefix(name,"llvm.fshl.") || backend_prefix(name,"llvm.fshr.")
+        || backend_prefix(name,"llvm.umul.with.overflow.") || backend_prefix(name,"llvm.smul.with.overflow.")
+        || backend_prefix(name,"llvm.uadd.with.overflow.") || backend_prefix(name,"llvm.sadd.with.overflow.")
+        || backend_prefix(name,"llvm.usub.with.overflow.") || backend_prefix(name,"llvm.ssub.with.overflow.")
         || backend_prefix(name,"llvm.abs.");
 }
 
@@ -253,6 +256,34 @@ fn native_value_encoding(b: Backend*, type: void*): u64 {
     return bytes == 0 || bytes >= NativeAggregateWidthFlag ? 0 : NativeAggregateWidthFlag | bytes;
 }
 
+// A scalar extract consumes just one field of the defining occurrence.
+// Use the same target layout as the generated load, including array stride.
+fn native_operation_encoding(b: Backend*, inst: void*): u64 {
+    var type = LLVMTypeOf(inst);
+    if LLVMIsAExtractValueInst(inst) == null {
+        if LLVMIsACallInst(inst) != null { return native_value_encoding(b,type); }
+        return convert(u64,native_value_width(b,type));
+    }
+    var width = native_value_width(b,type);
+    var input = LLVMGetOperand(inst,0);
+    if width == 0 || LLVMIsAInstruction(input) == null { return 0; }
+    var parent = LLVMTypeOf(input);
+    var offset: u64 = 0;
+    for (var i: u32 = 0; i < LLVMGetNumIndices(inst); i++) {
+        var index = LLVMGetIndices(inst)[i];
+        if LLVMGetTypeKind(parent) == NativeStructType {
+            offset += LLVMOffsetOfElement(b.layout,parent,index);
+            parent = LLVMStructGetTypeAtIndex(parent,index);
+        } else {
+            if LLVMGetTypeKind(parent) != NativeArrayType { return 0; }
+            parent = LLVMGetElementType(parent);
+            offset += LLVMABISizeOfType(b.layout,parent)*convert(u64,index);
+        }
+    }
+    if offset >= (NativeProjection >> NativeFieldBits) { return 0; }
+    return NativeProjection | (offset << NativeFieldBits) | convert(u64,width);
+}
+
 // The recording ABI still carries one u64 observed argument. For an aggregate
 // it carries the address of a temporary typed value, which the host copies
 // immediately into history-owned bytes. Repair never keeps this temporary.
@@ -274,7 +305,10 @@ fn native_site_block(t: NativeLowering*, inst: void*, site: void*, kind: NativeO
     var builder = LLVMCreateBuilderInContext(t.b.context); defer LLVMDisposeBuilder(builder);
     native_repair_case(t,builder,site);
     var result: void* = null;
-    if kind == NativeOpcode.Load || kind == NativeOpcode.Store {
+    if LLVMIsAExtractValueInst(inst) != null {
+        // The scheduler binds precisely the field named by the target layout.
+        result = native_repair_input(t,builder,0,LLVMTypeOf(inst));
+    } else { if kind == NativeOpcode.Load || kind == NativeOpcode.Store {
         // The host has resolved the byte writers and checked the guest address.
         // Operate on the candidate image, never the guest's current memory.
         result = kind == NativeOpcode.Load ? native_repair_input(t,builder,1,LLVMTypeOf(inst))
@@ -289,7 +323,7 @@ fn native_site_block(t: NativeLowering*, inst: void*, site: void*, kind: NativeO
             }
         }
         LLVMInsertIntoBuilder(builder,result);
-    }
+    } }
     var publish = native_repair_result(t,builder,result);
     if t.links.length != 0 { t.links.data[convert(usize,LLVMConstIntGetZExtValue(site))-1].publish = publish; }
     if slot != null { *slot = t.repair; }
@@ -481,6 +515,7 @@ fn native_scalar_operands(b: Backend*, inst: void*, op: u32): u32 {
 }
 
 fn native_scalar_opcode(b: Backend*, inst: void*, op: u32): bool {
+    if LLVMIsAExtractValueInst(inst) != null { return true; }
     if op == TemporalCall { return native_integer_intrinsic(LLVMGetCalledValue(inst)) || native_float_arity(b,inst) != 0; }
     return (op >= TemporalAdd && op <= TemporalXor) || op == TemporalGEP || (op >= TemporalTrunc && op <= 38)
         || (op >= 41 && op <= 43) || op == TemporalFNeg || op == NativeLLVMFreeze
@@ -521,7 +556,7 @@ fn native_plan_repair_links(t: NativeLowering*, instructions: vector(void*)*): b
         var producer = instructions.data[i];
         var op = LLVMGetInstructionOpcode(producer);
         if op == TemporalSelect { continue; }
-        if !native_scalar_opcode(t.b,producer,op) { limit = i; continue; }
+        if !native_scalar_opcode(t.b,producer,op) || native_value_width(t.b,LLVMTypeOf(producer)) == 0 { limit = i; continue; }
         if i+1 >= limit { continue; }
         var consumer = native_single_consumer(producer);
         if consumer == null { continue; }
@@ -532,7 +567,8 @@ fn native_plan_repair_links(t: NativeLowering*, instructions: vector(void*)*): b
         // bypass only the scheduler between operations that are already on
         // one straight-line guest path. Joins, forks and backedges must keep
         // their ordinary ready-queue control decision.
-        if LLVMGetInstructionParent(producer) != LLVMGetInstructionParent(consumer) { continue; }
+        if LLVMGetInstructionParent(producer) != LLVMGetInstructionParent(consumer)
+            || native_value_width(t.b,LLVMTypeOf(consumer)) == 0 { continue; }
         var site = native_index_get(&t.sites,consumer);
         if site == null { continue; }
         var destination = convert(usize,LLVMConstIntGetZExtValue(site));
@@ -815,7 +851,8 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
     for (var i: u32 = 0; i < count; i++) {
         var value = op == TemporalBranch ? LLVMGetCondition(inst) : LLVMGetOperand(inst,i);
         var type = LLVMTypeOf(value);
-        var encoding = kind == NativeOpcode.Select && i != 0 ? native_value_encoding(b,type) : convert(u64,native_value_width(b,type));
+        var typed = (kind == NativeOpcode.Select && i != 0) || LLVMIsAExtractValueInst(inst) != null;
+        var encoding = typed ? native_value_encoding(b,type) : convert(u64,native_value_width(b,type));
         if encoding == 0 || LLVMIsUndef(value) != 0 || LLVMIsPoison(value) != 0 {
             return native_refuse(b, inst);
         }
@@ -859,9 +896,8 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
     }
     if kind == NativeOpcode.Scalar || kind == NativeOpcode.Select || kind == NativeOpcode.Load || kind == NativeOpcode.Store {
         if kind == NativeOpcode.Scalar {
-            var type = LLVMTypeOf(inst);
-            if native_value_width(b,type) == 0 { return native_refuse(b,inst); }
-            width = convert(u64,native_value_width(b,type));
+            width = native_operation_encoding(b,inst);
+            if width == 0 { return native_refuse(b,inst); }
         }
         var slot = block.repair_blocks.length == 0 ? null : &block.repair_blocks.data[convert(usize,LLVMConstIntGetZExtValue(site))-1-block.body];
         callback = native_site_block(t,inst,site,kind,count,slot);
@@ -998,8 +1034,7 @@ fn native_arm_body(t: NativeLowering*, arm: void*): bool {
             if count > NativeOpcodeOperands { return false; }
         }
         var type = op == TemporalStore ? LLVMTypeOf(LLVMGetOperand(inst,0)) : LLVMTypeOf(inst);
-        // Deferred arm descriptors currently bind only scalar arguments.
-        var width = native_value_width(b,type);
+        var width = memory ? convert(u64,native_value_width(b,type)) : native_operation_encoding(b,inst);
         if width == 0 || (memory && width != 8 && width != 16 && width != 32 && width != 64) { return false; }
     }
     return true;
@@ -1106,8 +1141,7 @@ fn native_defer_arm(t: NativeLowering*, instructions: vector(void*)*, arm: Nativ
             }
         } else { if op != TemporalBranch {
             var count = native_scalar_operands(b,inst,op);
-            var type = LLVMTypeOf(inst);
-            var width = convert(u64,native_value_width(b,type));
+            var width = native_operation_encoding(b,inst);
             args[2] = LLVMConstInt(b.i64,convert(u64,NativeOpcode.DeferredScalar),0);
             args[3] = LLVMConstInt(b.i64,width,0);
             args[4] = native_site_block(t,inst,LLVMConstInt(b.i32,convert(u64,i+1),0),NativeOpcode.Scalar,count,&arm.repair_blocks.data[i-arm.body]);
@@ -1346,6 +1380,7 @@ fn native_literal_lookup(t: NativeLowering*): void {
     foreach (var &binding in &t.sites.entries) {
         var key = LLVMConstIntGetZExtValue(binding.value);
         if (key & NativeLiteralSite) == 0 { continue; }
+        if native_value_width(b,LLVMTypeOf(binding.entity)) == 0 { continue; }
         var block = LLVMAppendBasicBlockInContext(b.context,lookup,"literal");
         LLVMAddCase(select,binding.value,block);
         LLVMPositionBuilderAtEnd(b.builder,block);
@@ -1408,59 +1443,6 @@ fn native_literal_stores(b: Backend*, entry: void*): void {
             inst = next;
         }
     }
-}
-
-// Each projected word has its own consumers. Lower the optimized size guard
-// before assigning sites so recording and repair execute the same scalar IR.
-fn native_product_words(b: Backend*, entry: void*): bool {
-    var id = LLVMLookupIntrinsicID("llvm.umul.with.overflow",strlen("llvm.umul.with.overflow"));
-    var calls: vector(void*) = default; defer vector_dispose(&calls);
-    for (var block = LLVMGetFirstBasicBlock(entry); block != null; block = LLVMGetNextBasicBlock(block)) {
-        for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
-            if LLVMGetInstructionOpcode(inst) != TemporalCall { continue; }
-            var callee = LLVMGetCalledValue(inst);
-            if LLVMIsAFunction(callee) != null && LLVMGetIntrinsicID(callee) == id && id != 0 && !vector_push(&calls,inst) {
-                backend_resource_fail(b,WorkBudgetError.Memory); return false;
-            }
-        }
-    }
-    var key = temporal_source_key(b);
-    foreach (var call in &calls) {
-        var a = LLVMGetOperand(call,0); var c = LLVMGetOperand(call,1);
-        var type = LLVMTypeOf(a);
-        if !native_integer(type) { return native_refuse(b,call); }
-        var before = LLVMGetPreviousInstruction(call);
-        LLVMPositionBuilderBefore(b.builder,call);
-        var product: void* = null; var overflow: void* = null;
-        while LLVMGetFirstUse(call) != null {
-            var user = LLVMGetUser(LLVMGetFirstUse(call));
-            if LLVMIsAExtractValueInst(user) == null || LLVMGetNumIndices(user) != 1 || LLVMGetIndices(user)[0] > 1 {
-                return native_refuse(b,user);
-            }
-            var flag = LLVMGetIndices(user)[0] == 1;
-            if !flag && product == null { product = LLVMBuildMul(b.builder,a,c,""); }
-            if flag && overflow == null {
-                var zero = LLVMConstNull(type);
-                var one = LLVMConstInt(type,1,0);
-                var maximum = LLVMConstInt(type,~convert(u64,0),0);
-                // Choosing one for a zero divisor gives max/1. No unsigned
-                // multiplicand can exceed that limit, so the flag is false.
-                var nonzero = LLVMBuildICmp(b.builder,33,a,zero,"");
-                var divisor = LLVMBuildSelect(b.builder,nonzero,a,one,"");
-                var limit = LLVMBuildUDiv(b.builder,maximum,divisor,"");
-                overflow = LLVMBuildICmp(b.builder,34,c,limit,"");
-            }
-            LLVMReplaceAllUsesWith(user,flag ? overflow : product);
-            LLVMInstructionEraseFromParent(user);
-        }
-        var span = LLVMGetMetadata(call,key);
-        if span != null {
-            var first = before == null ? LLVMGetFirstInstruction(LLVMGetInstructionParent(call)) : LLVMGetNextInstruction(before);
-            for (var inst = first; inst != call; inst = LLVMGetNextInstruction(inst)) { LLVMSetMetadata(inst,key,span); }
-        }
-        LLVMInstructionEraseFromParent(call);
-    }
-    return true;
 }
 
 // For a callee, funnel returns through one block before inlining so its
@@ -2012,7 +1994,6 @@ fn native_opcode_lower(b: Backend*): bool {
         }
     }
     native_literal_stores(b,entry);
-    if !native_product_words(b,entry) { return false; }
     var instructions: vector(void*) = default;
     defer vector_dispose(&instructions);
     var blocks: vector(NativeControlBlock) = default;

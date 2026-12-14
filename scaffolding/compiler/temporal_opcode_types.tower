@@ -15,7 +15,7 @@ struct CheckedFlowIndex { functions: work_vector(CheckedFunctionFlow); }
 
 enum TemporalOpcode: u8 {
     Constant, InputByte, ReadCount, Address, Load, Store, Convert, Binary,
-    Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation, BackendScalar, ArgumentStore, ReturnJoin, FastRegisterJoin, Select, InputWord, TransferWord
+    Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation, BackendScalar, ArgumentStore, ReturnJoin, FastRegisterJoin, Select, InputWord, TransferWord, Projection
 }
 var OpcodeControlToggle: u8 = 4;
 // On a checked Graph guard the two low bits describe materialized arms.

@@ -308,8 +308,9 @@ fn check_typed_blocks(): void {
     var size = sizeof(decltype(words));
     require(native_record(&s,tower_native_record_v1,input,size),s.problem ?? "Cannot record typed fields");
     check_stream_values(&s,input,size);
-    require(s.effects.length == 4 && oracle_stdout.length == sizeof(f32)+1 && oracle_stderr.length == 12
-        && oracle_stdout.data[sizeof(f32)] == 7,"Invalid typed fixture outputs");
+    var flag_offset = sizeof(f32)+1;
+    require(s.effects.length == 5 && oracle_stdout.length == flag_offset+1 && oracle_stderr.length == 12
+        && oracle_stdout.data[sizeof(f32)] == 7 && oracle_stdout.data[flag_offset] == 0,"Invalid typed fixture outputs");
     var entry: void* = null;
     var first_site: usize = 0;
     var distinct_sites = false;
@@ -320,16 +321,37 @@ fn check_typed_blocks(): void {
         distinct_sites ||= row.detail != first_site;
     }
     require(distinct_sites,"Expected different compiled scalar sites in the typed fixture");
+    var aggregate: usize = 0;
+    var projection: usize = 0;
+    for (var i: usize = 0; i < s.history.rows.length; i++) {
+        var row = &s.history.rows.data[i];
+        if row.kind != TemporalOpcode.Projection { continue; }
+        require(row.called == entry && row.count == 1 && row.address == sizeof(u64) && row.extent == 1,
+            "Wrong generated field binding");
+        projection = i+1;
+        aggregate = opcode_edge_operand(&s.history,convert(usize,row.first)).producer;
+    }
+    require(aggregate != 0,"Missing compiled aggregate and field projection");
+    var pair = &s.history.rows.data[aggregate-1];
+    require(pair.called == entry && pair.value_length > sizeof(u64),"Lost the multiword overflow result");
     var sentinel: u8 = 91;
     var zero: u64 = 0;
     var inputs: void*[3] = {bits(void*,&zero),bits(void*,&zero),bits(void*,&zero)};
     var empty: NativeRepairValue = {data:&sentinel,length:0};
     require(native_repair_value(entry,first_site,&inputs[0],empty) == 0 && sentinel == 91,
         "Generated repair wrote through an undersized result view");
+    var short_result: u64 = 91;
+    var short: NativeRepairValue = {data:bits(u8*,&short_result),length:sizeof(short_result)};
+    require(native_repair_value(entry,pair.detail,&inputs[0],short) == 0 && short_result == 91,
+        "Generated aggregate repair overwrote a scalar slot");
     var x_write = s.effects.data[0].occurrence;
     var y_write = s.effects.data[1].occurrence;
     var tag_write = s.effects.data[2].occurrence;
     var bucket_write = s.effects.data[3].occurrence;
+    var flag_write = s.effects.data[4].occurrence;
+    var span = native_source_at(tower_native_sources_v1(),s.history.rows.data[flag_write-1].detail);
+    require(span != null && convert(usize,span.end-span.start) == strlen("platform_write(1, bits(u8*,&overflow), sizeof(overflow))"),
+        "Missing source range for the overflow write");
     var images: u32[8] = {2147483648,2143294004,2143294004,1069547520,1069547520,0,0,1069547520};
     var wanted: u32[8] = {2147483648,2143289344,2143289344,1077936128,1077936128,0,0,1077936128};
     var add: usize = 0;
@@ -354,7 +376,8 @@ fn check_typed_blocks(): void {
             if id == add { adds++; }
             if id == square { squares++; }
             x ||= id == x_write; y ||= id == y_write;
-            require(id != tag_write && id != bucket_write,"Editing a sibling field dispatched a tag-dependent write");
+            require(id != tag_write && id != bucket_write && id != aggregate && id != projection && id != flag_write,
+                "Editing a sibling field dispatched a tag consumer");
         }
         if i == 4 {
             require(square != 0,"Missing integer chain");
@@ -385,29 +408,69 @@ fn check_typed_blocks(): void {
             && memcmp(oracle_stderr.data,bits(u8*,&integer),4) == 0,"Wrong signed zero, NaN, multiply or wrapping add");
     }
     // Truncation changes the first bucket, then maps 18.25 and 18.5 to 18.
-    var tags: u32[3] = {73,74,31};
+    // The same edits change the low product on every distinct input. Only
+    // the first edit and undo change the flag in the second field.
+    var tags: u32[4] = {73,74,31,31};
     for (var i: usize = 0; i < countof(tags); i++) {
         var changed = words[3]/4 != tags[i]/4;
+        var edited = words[3] != tags[i];
+        var overflow = tags[i] >= 64;
+        var flag_changed = (words[3] >= 64) != overflow;
+        var previous = (convert(u64,words[3]) << 32) | convert(u64,words[2]);
+        var old_product = (previous | 1)*(previous >> 12);
         words[3] = tags[i];
         require(native_prepare_next(&s,&c,input,size),c.problem ?? "Cannot change the returned struct tag");
+        require(memcmp(opcode_stored_bytes(&s.history,aggregate),bits(u8*,&old_product),sizeof(old_product)) == 0,
+            "Preparing an edit overwrote the accepted product");
+        require(native_same_field(&s.history,&c.repair,&s.history.rows.data[projection-1],aggregate) == !flag_changed,
+            "Rebinding the projection compared the scalar placeholder");
         var tag = false; var bucket = false;
+        var products: usize = 0; var fields: usize = 0; var flags: usize = 0;
         foreach (var id in &c.repair.dispatched) {
             require(id != x_write && id != y_write,"Changing the returned tag dispatched a sibling write");
             tag ||= id == tag_write;
             bucket ||= id == bucket_write;
+            if id == aggregate { products++; }
+            if id == projection { fields++; }
+            if id == flag_write { flags++; }
         }
-        require(tag && bucket == changed,"Wrong dispatch through strict numeric conversion");
+        require(tag == edited && bucket == changed,"Wrong dispatch through strict numeric conversion");
+        require(products == convert(usize,edited) && fields == convert(usize,flag_changed) && flags == fields,
+            "Compiled overflow field followed the wrong bytes");
+        if !edited { require(c.repair.dispatched.length == 0 && c.ranges.length == 0,"Repeated aggregate input ran repair"); }
         var marks: usize = 0;
+        var flag_marks: usize = 0; var tag_marks: usize = 0;
         foreach (var &range in &c.ranges) {
-            if range.stream == 2 { continue; }
+            if range.stream == 2 {
+                require(range.occurrence == tag_write && range.old_start == sizeof(u32)*2 && range.new_start == sizeof(u32)*2
+                    && range.old_length == 1 && range.new_length == 1,"Wrong tag byte on stderr");
+                tag_marks++;
+                continue;
+            }
+            if range.occurrence == flag_write {
+                require(range.stream == 1 && range.new_start == flag_offset && range.old_start == flag_offset
+                    && range.new_length == 1 && range.old_length == 1,"Wrong overflow byte mark");
+                flag_marks++;
+                continue;
+            }
             require(range.stream == 1 && range.occurrence == bucket_write
                 && range.new_start == sizeof(f32) && range.old_start == sizeof(f32)
                 && range.new_length == 1 && range.old_length == 1,"Wrong converted byte mark");
             marks++;
         }
         require(marks == convert(usize,changed),"Wrong converted byte range count");
+        require(flag_marks == flags,"Wrong overflow byte range count");
+        require(tag_marks == convert(usize,edited),"Wrong tag range count");
+        printf("tag=%lu products=%lu field_reads=%lu flag_writes=%lu stdout_marks=%lu stderr_marks=%lu guest=%lu retained=%lu\n",
+            convert(u64,tags[i]),convert(u64,products),convert(u64,fields),convert(u64,flags),convert(u64,marks+flag_marks),
+            convert(u64,tag_marks),convert(u64,c.repair.dispatched.length),convert(u64,native_retained_bytes(&s)));
         require(native_accept(&s,&c),"Cannot accept converted byte");
         check_stream_values(&s,input,size);
+        var current = (convert(u64,words[3]) << 32) | convert(u64,words[2]);
+        var product = (current | 1)*(current >> 12);
+        var stored = opcode_stored_bytes(&s.history,aggregate);
+        require(memcmp(stored,bits(u8*,&product),sizeof(product)) == 0 && stored[sizeof(product)] == convert(u8,overflow)
+            && oracle_stdout.data[flag_offset] == convert(u8,overflow),"Wrong retained product or overflow byte");
         require(oracle_stdout.data[sizeof(f32)] == convert(u8,tags[i]/4),"Incorrect converted byte");
         require(memcmp(oracle_stderr.data+sizeof(u32),bits(u8*,&words[2]),sizeof(u64)) == 0,"Lost high bytes of the returned struct");
     }

@@ -184,6 +184,14 @@ fn opcode_stored_value(h: TemporalOpcodeHistory*, id: usize): u64 {
     return *opcode_stored_slot(h,id);
 }
 
+fn opcode_reserve_value_bytes(h: TemporalOpcodeHistory*, needed: usize): bool {
+    if needed <= h.values.capacity { return true; }
+    var capacity = h.values.capacity*2;
+    if capacity < h.values.capacity || capacity < 64 { capacity = 64; }
+    if capacity < needed { capacity = needed; }
+    return work_buffer_resize(&h.values,h.budget,capacity,h.value_bytes) == WorkBudgetError.None;
+}
+
 // Append an exact target representation to the history-owned value store.
 // Scalar callers continue using TemporalOccurrence.value. This path is for
 // aggregate values and target layouts whose byte count is not a machine word.
@@ -195,14 +203,11 @@ fn opcode_store_value_bytes(h: TemporalOpcodeHistory*, id: usize, data: u8*, len
         return true;
     }
     var needed = h.value_bytes+length;
-    if needed > h.values.capacity {
-        var capacity = h.values.capacity*2;
-        if capacity < h.values.capacity || capacity < 64 { capacity = 64; }
-        if capacity < needed { capacity = needed; }
-        if work_buffer_resize(&h.values,h.budget,capacity,h.value_bytes) != WorkBudgetError.None { return false; }
-    }
+    if !opcode_reserve_value_bytes(h,needed) { return false; }
     var offset = h.value_bytes;
-    copy(h.values.data+offset,data,length);
+    // Dormant instructions have a known layout before their first execution.
+    if data == null { fill(h.values.data+offset,0,length); }
+    else { copy(h.values.data+offset,data,length); }
     h.value_bytes = needed;
     h.rows.data[id-1].value_offset = offset;
     h.rows.data[id-1].value_length = length;

@@ -28,6 +28,19 @@ var NativeAggregateWidthFlag: u64 = convert(u64,1) << 62;
 fn native_width_is_aggregate(width: u64): bool { return (width & NativeAggregateWidthFlag) != 0; }
 fn native_width_bytes(width: u64): usize { return convert(usize,width & ~NativeAggregateWidthFlag); }
 
+// The continuation table has a 32-bit width column. Keep the recording
+// ABI for aggregates and pack it only when materializing a pure entry.
+var NativeEntryAggregate: u32 = convert(u32,1) << 31;
+var NativeProjection: u64 = convert(u64,1) << 30;
+var NativeFieldBits: u64 = 7;
+fn native_entry_width(width: u32): u64 {
+    if (width & NativeEntryAggregate) != 0 { return NativeAggregateWidthFlag | convert(u64,width & ~NativeEntryAggregate); }
+    return convert(u64,width);
+}
+fn native_is_projection(width: u64): bool { return !native_width_is_aggregate(width) && (width & NativeProjection) != 0; }
+fn native_field_offset(width: u64): usize { return convert(usize,(width & ~NativeProjection) >> NativeFieldBits); }
+fn native_field_bytes(width: u64): usize { return convert(usize,((width & ((convert(u64,1)<<NativeFieldBits)-1))+7)/8); }
+
 // Native gate handles are opaque to the guest. The recording host calls the
 // same four functions that an ordinary application links from its platform.
 struct NativeGateProvider {

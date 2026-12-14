@@ -13,7 +13,9 @@ import .backend.native_opcode_types;
 
 struct NewDefinition {
     site:usize; value:u64; next_visit:usize; first:usize; count:usize; control:usize;
-    allocation:usize; write_slot:usize; alternate:usize; address:usize; input_start:usize;
+    allocation:usize; write_slot:usize; alternate:usize; address:usize;
+    // Byte offset in stdin for a read or in Continuation.values for a typed result.
+    input_start:usize;
     // A two-way join names its guard occurrence. An incoming phi names its block's first site.
     phi_origin:usize; arm_end:usize; dormant:bool;
 }
@@ -45,6 +47,7 @@ struct Continuation {
     old_output_start: NativeStreamLengths;
     terminal_inputs:usize[3];
     rows:work_vector(NewDefinition);
+    values:work_vector(u8);
     data:work_vector(TemporalOperand);
     deliveries:work_vector(usize);
     memory:work_vector(WrittenByte);
@@ -67,6 +70,7 @@ fn native_segment_close(run: Continuation*): void {
     work_vector_dispose(&run.writes);
     work_vector_dispose(&run.visits);
     work_vector_dispose(&run.rows);
+    work_vector_dispose(&run.values);
     work_vector_dispose(&run.data);
     work_vector_dispose(&run.deliveries);
     work_vector_dispose(&run.memory);
@@ -402,7 +406,7 @@ fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuatio
                 if site == 0 { break; }
             } else {
                 var eof = landing.kind == TemporalOpcode.ReadCount && landing.extent == 0;
-                if !eof && landing.kind != TemporalOpcode.BackendScalar && landing.kind != TemporalOpcode.Load
+                if !eof && landing.kind != TemporalOpcode.BackendScalar && landing.kind != TemporalOpcode.Projection && landing.kind != TemporalOpcode.Load
                     && landing.kind != TemporalOpcode.Store && landing.kind != TemporalOpcode.Select { break; }
                 site++;
             }
@@ -464,6 +468,31 @@ fn native_straight_entry(steps:CompiledEntryStep*,begin:u32,end:u32,direct:u32):
 
 // Dormant rows retain static operands, with no value subscriptions or
 // memory access until their guard first activates them.
+fn native_segment_result(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*, size: usize): bool {
+    var start = run.values.length;
+    if size == 0 || size > ~convert(usize,0)-start || !work_vector_reserve(&run.values,s.history.budget,start+size) {
+        c.problem = "Cannot retain a compiled aggregate on the new path"; return false;
+    }
+    fill(run.values.data+start,0,size);
+    run.values.length += size;
+    return true;
+}
+
+fn native_segment_field(s: NativeOpcodeSession*, c: NativeCandidate*, part: Continuation*, id: usize, width: u64): void* {
+    var offset = native_field_offset(width);
+    var size = native_field_bytes(width);
+    if id <= s.history.rows.length { return native_field_address(&s.history,&c.repair,id,offset,size); }
+    while part != null && id <= part.base { part = part.previous; }
+    if part == null || id-part.base > part.rows.length { return null; }
+    var op = &part.rows.data[id-part.base-1];
+    var step = &tower_native_entries_v1()[op.site];
+    var layout = native_entry_width(step.width);
+    if step.tag != convert(u32,NativeOpcode.Scalar)+1 || !native_width_is_aggregate(layout) { return null; }
+    var length = native_width_bytes(layout);
+    if offset > length || size > length-offset { return null; }
+    return bits(void*,part.values.data+op.input_start+offset);
+}
+
 fn stage_dormant_arm(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, guard:usize,
     steps:CompiledEntryStep*, first_site:usize, last_site:usize, limit:usize):bool {
     for (var site=first_site;site<=last_site;site++) {
@@ -477,8 +506,12 @@ fn stage_dormant_arm(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuatio
             if kind==NativeOpcode.Select && i==1 { alternate=source; continue; }
             if !work_vector_push(&run.data,s.history.budget,opcode_word(source)) { c.problem="Cannot retain dormant operand"; return false; }
         }
+        var start = run.values.length;
+        var layout = native_entry_width(step.width);
+        if kind == NativeOpcode.Scalar && native_width_is_aggregate(layout)
+            && !native_segment_result(s,c,run,native_width_bytes(layout)) { return false; }
         if run.rows.length>=limit || !work_vector_push(&run.rows,s.history.budget,init(NewDefinition){
-            site:site,first:first,count:run.data.length-first,control:guard,alternate:alternate,dormant:true,..default}) {
+            site:site,first:first,count:run.data.length-first,control:guard,alternate:alternate,input_start:start,dormant:true,..default}) {
             c.problem="Cannot retain dormant compiled arm"; return false;
         }
     }
@@ -713,7 +746,25 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
                     for (var j:usize=0;j<size;j++) {args[1] |= convert(u64,load_byte(s,c,run,ptr+j,allocation))<<convert(u64,j*8); if c.problem!=null { return false; }}
                 }
                 if !(d.callback!=null) { c.problem="Missing compiled callback"; return false; }
-                if !native_repair_one(d.callback,pc,&args[0],&value) { c.problem = "Invalid compiled scalar result"; return false; }
+                var layout = native_entry_width(d.width);
+                if kind == NativeOpcode.Scalar && native_width_is_aggregate(layout) {
+                    input_start = run.values.length;
+                    var size = native_width_bytes(layout);
+                    if !native_segment_result(s,c,run,size) { return false; }
+                    var inputs: void*[3] = {bits(void*,&args[0]),bits(void*,&args[1]),bits(void*,&args[2])};
+                    var output: NativeRepairValue = {data:run.values.data+input_start,length:size};
+                    if native_repair_value(d.callback,pc,&inputs[0],output) != size { c.problem = "Invalid compiled aggregate result"; return false; }
+                } else { if kind == NativeOpcode.Scalar && native_is_projection(layout) {
+                    var field = native_segment_field(s,c,run,run.data.data[first].producer,layout);
+                    if field == null { c.problem = "Missing compiled field on the new path"; return false; }
+                    var inputs: void*[3] = {field,null,null};
+                    var output: NativeRepairValue = {data:bits(u8*,&value),length:sizeof(value)};
+                    if native_repair_value(d.callback,pc,&inputs[0],output) != native_field_bytes(layout) {
+                        c.problem = "Invalid compiled field result"; return false;
+                    }
+                } else {
+                    if !native_repair_one(d.callback,pc,&args[0],&value) { c.problem = "Invalid compiled scalar result"; return false; }
+                } }
                 if kind==NativeOpcode.Store {
                     var ptr=convert(usize,args[1]); var size=convert(usize,d.width/8);
                     address=ptr;
@@ -1167,6 +1218,7 @@ fn native_reserve_segments(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
     var h = &s.history;
     var base = h.rows.length;
     var row_count: usize = 0;
+    var value_bytes = h.value_bytes;
     var edges: usize = 0;
     var spans: usize = 0;
     var reads: usize = 0;
@@ -1176,6 +1228,8 @@ fn native_reserve_segments(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
     defer work_vector_dispose(&stack_events);
     for (var part = first; part != null; part = part.next) {
         row_count += part.rows.length;
+        if part.values.length > ~convert(usize,0)-value_bytes { c.problem = "Compiled result storage overflow"; return false; }
+        value_bytes += part.values.length;
         edges += part.data.length;
         spans += part.added_spans;
         reads += part.added_reads;
@@ -1224,6 +1278,7 @@ fn native_reserve_segments(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
     }
     if !((s.workers == null || work_vector_reserve(&s.lane_ranges,h.budget,s.lane_ranges.length+segments))
         && opcode_reserve_order(h,base,opcode_position(h,first.guard),row_count)
+        && opcode_reserve_value_bytes(h,value_bytes)
         && work_vector_reserve(&h.lifetimes,h.budget,h.lifetimes.length+first.new_ranges.length)
         && work_vector_reserve(&h.rows,h.budget,base+row_count)
         && native_reserve_bindings(s,c,edges)
@@ -1315,6 +1370,14 @@ fn native_publish_segment(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
             row.called=desc.callback;
         }
         row.extent=convert(usize,desc.width);
+        if kind == NativeOpcode.Scalar {
+            var layout = native_entry_width(desc.width);
+            native_operation_layout(row,layout);
+            if native_width_is_aggregate(layout) {
+                native_extension_invariant(opcode_store_value_bytes(h,id,run.values.data+op.input_start,row.extent),
+                    "Missing reserved aggregate result storage");
+            }
+        }
         if kind==NativeOpcode.Load || kind==NativeOpcode.Store { row.extent/=8; }
         if kind==NativeOpcode.Load {row.operation=op.count;}
         if kind==NativeOpcode.Select {

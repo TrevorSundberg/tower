@@ -21,3 +21,7 @@ var high = convert(u8,result.tag >> 32);
 var quarter = convert(f32,high) * convert(f32,0.25);
 var bucket = convert(u8,convert(f64,quarter));
 platform_write(1,&bucket,sizeof(bucket));
+
+var divisor = result.tag | 1;
+var overflow = (result.tag >> 12) > ~convert(u64,0) / divisor;
+platform_write(1, bits(u8*,&overflow), sizeof(overflow));
