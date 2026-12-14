@@ -1,0 +1,42 @@
+import tower;
+import inputs;
+import match_replay_types;
+import metadata;
+import runtime_inputs;
+import runtime_input_types;
+import gameplay.live_runtime_api;
+
+// The runtime's next frame is the recording cursor. This also joins the
+// previous publication if the caller scheduled it on the background worker.
+struct RecordedProgress { next_frame: i32; authority: i32; revision: u32; }
+
+fn recorded_tick_count(record: MatchReplay*, delay: i32): i32 {
+    if record == null || delay < 0 || delay > RuntimeRetainedInputFrames ||
+        record.input_size != CrudeInputByteCount || record.frames < 0 ||
+        record.frames > 2147483647 - delay { return -1; }
+    return record.frames + delay;
+}
+
+// Supply the whole due frame before the next forward tick. The runtime
+// batches changes to retained lanes into its ordinary Temporal input edit.
+// Never substitute a confirmed replay tick, even for zero delay.
+fn recorded_tick(owner: void*, record: MatchReplay*, delay: i32, progress: RecordedProgress*): bool {
+    var count = recorded_tick_count(record, delay);
+    var tick: i32;
+    var authority: i32;
+    var revision: u32;
+    if progress == null || count < 0 || !intgine_runtime_progress(owner, &tick, &authority, &revision) || tick >= count { return false; }
+    var due = tick - delay;
+    if due >= 0 {
+        for (var i: usize = 0; i < record.players.length; ++i) {
+            var player = &record.players.data[i];
+            var value = replay_player_input(player, due);
+            var write = intgine_runtime_authoritative_input(owner, due, player.slot, bits(u8*, &value), sizeof(SimulationInputs));
+            if write != FrameInputWrite.Changed && write != FrameInputWrite.Unchanged { return false; }
+        }
+    }
+    // Reading progress joins the scheduled tick and delivers any corrected events.
+    return intgine_runtime_schedule_tick(owner) &&
+        intgine_runtime_progress(owner, &progress.next_frame, &progress.authority, &progress.revision) &&
+        progress.next_frame == tick + 1;
+}

@@ -114,13 +114,10 @@ fn replay_winner_reason(mode: CrudeGameMode): u8* {
 fn replay_tick(record: MatchReplay*, playback: GameplayPlayback*, recorded: bool): bool {
     var inputs: PlayerSlots(SimulationInputs) = default;
     if recorded {
-        var offset = convert(usize,playback.next_frame) * sizeof(SimulationInputs);
         for (var i: usize = 0; i < record.players.length; ++i) {
             var p = &record.players.data[i];
             if p.slot < 0 || p.slot >= CrudeMaxPlayers { continue; }
-            var lane = &inputs.values[p.slot];
-            if p.null_inputs || offset > p.inputs.length || p.inputs.length-offset < sizeof(SimulationInputs) { *lane = default; }
-            else { copy(bits(u8*,lane),p.inputs.data+offset,sizeof(SimulationInputs)); }
+            inputs.values[p.slot] = replay_player_input(p, playback.next_frame);
         }
     }
     var write = intgine_playback_submit(playback,playback.next_frame,&inputs,(1 << CrudeMaxPlayers)-1,FrameInputSource.Authoritative);
@@ -158,6 +155,21 @@ fn select_replay_level(scene: ReplayScene*, manifest: u8*, length: usize, level:
     digits[size] = 0;
     scene.level = json_field_folded(j,json_field_folded(j,0,"levels"),&digits[0]);
     return json_kind(j,scene.level) == 123 ? SceneSelection.Selected : SceneSelection.MissingLevel;
+}
+
+// Resolve the recorded roster and level settings before opening a live guest.
+// The temporary JSON view does not escape into the returned start data.
+export fn intgine_replay_prepare(record: MatchReplay*, manifest: u8*, length: usize, start: MatchStart*): bool {
+    if record == null || record.level < 0 || start == null ||
+        (record.version != 0 && record.version != IntgineSimulationVersion) || record.input_size != CrudeInputByteCount { return false; }
+    var scene: ReplayScene = default;
+    defer clear_replay_scene(&scene);
+    var format: CrudeMatchFormat;
+    var next: MatchStart;
+    if select_replay_level(&scene, manifest, length, record.level) != SceneSelection.Selected ||
+        !load_level_settings(&scene) || !replay_match_start(record, &scene.settings, &next, &format) { return false; }
+    *start = next;
+    return true;
 }
 
 // The guest owns the manifest and scene through world close. The live start

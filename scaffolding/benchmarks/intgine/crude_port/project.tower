@@ -99,7 +99,9 @@ fn compile_port_source(compiler: u8*, cc: u8*, target: u8*, source: u8*, object:
 // These modules provide ordinary Tower imports. Compiling them also emits
 // their dependencies' exports, which have separate owners in the native ABI.
 fn compile_source_modules(compiler: u8*, cc: u8*, target: u8*, stage: u8*): bool {
-    var sources: u8*[39] = {
+    var sources: u8*[41] = {
+        "scaffolding/benchmarks/intgine/crude_port/recorded_inputs.tower",
+        "scaffolding/benchmarks/intgine/crude_port/recorded_match.tower",
         "scaffolding/library/intgine/math/fixed64_text.tower",
         "scaffolding/library/intgine/fixed_array.tower",
         "scaffolding/library/intgine/fixed_allocator.tower",

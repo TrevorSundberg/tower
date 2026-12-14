@@ -100,8 +100,8 @@ fn replay_decode_base64(data: u8*, size: usize, out: ByteBuffer*): bool {
             count = 0;
             if quad[0] == 64 || quad[1] == 64 || (quad[2] == 64 && quad[3] != 64) { return false; }
             if !bytes_push(out, convert(u8, (quad[0]<<2) | (quad[1]>>4))) ||
-                (quad[2] != 64 && !bytes_push(out, convert(u8, (quad[1]<<4) | (quad[2]>>2)))) ||
-                (quad[3] != 64 && !bytes_push(out, convert(u8, (quad[2]<<6) | quad[3]))) { return false; }
+                (quad[2] != 64 && !bytes_push(out, convert(u8, ((quad[1]&15)<<4) | (quad[2]>>2)))) ||
+                (quad[3] != 64 && !bytes_push(out, convert(u8, ((quad[2]&3)<<6) | quad[3]))) { return false; }
             ended = quad[3] == 64;
         }
     }

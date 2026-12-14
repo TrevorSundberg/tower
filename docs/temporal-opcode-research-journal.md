@@ -224739,3 +224739,46 @@ byte. Compared all 24 archive members with `llvm-ar-19 p` and verified
 the same 291 external Intgine names with `llvm-nm-19`. The sole difference
 in `llvm-objdump-19 -dr` for the changed member, fixed64_compat.o, was the
 location argument passed to tower_trap in fixed_q32_pow2.
+
+### 2026-12-14 — Feed standalone directory recordings to the live Intgine guest
+
+The combined recorded-map caller at the read-only reference revision
+5dee413fc366e7fd30d2958c08d57198a05d19e8 supplies each player's authority
+after 0, 7 or 120 ticks. Forward playback previously supplied all lanes
+together and stopped when the game ended. Keep that contract for embedded
+replays. The new directory reader obtains squads, bots, seed, settings and
+customizations from metadata and the selected manifest level. It reads
+the binary files in roster order and keeps slot numbers. A missing file
+fails the load. A short final sample supplies a whole neutral input.
+
+Use the runtime's next frame as the cursor. Supply each due slot before
+scheduling one live tick and join by reading progress. Advance through
+the delay so that the last samples reach the same guest. Changes to
+earlier frames go through its ordinary Temporal edits. No extra world
+or stored state is needed for repair.
+
+The first compiles found a reserved parameter name and extra parentheses
+in the fixture. An older local compiler kit rejected a widening conversion
+in replay output and an optimized allocation in instrumentation. Rebuilt
+the runner with the current native kit following check-language-ci.sh.
+The runtime fixture then trapped on a checked conversion in the embedded
+Base64 decoder. The second and third output bytes included bits already
+consumed in the preceding byte. Masked those bits and covered high bytes,
+padding, duplicate slots, delayed delivery and a partial final sample in
+the existing fixture. No checks were removed. The first current build
+stopped after 57.41 s. The incremental rerun of all 127 cases passed in
+4.79 s with cmake --build on the check-intgine target and eight jobs.
+
+On Linux x64, bootstrap/linux-x64/towerc with Clang 19 built project.tower.
+Running its driver with INTGINE_EMIT_BITCODE=1 took 167.49 s after the
+decoder fix. LLVM 19 verified both linked modules. The recovery input
+SHA-256 is 469aaedbad3568e935912a3a3e62a7baf724251eaef97a18ba2fc81c91f7b32a.
+The archive retained the 291 prior Intgine symbols and added two replay
+entry points. A relocatable link of the host, native opcode runtime and
+archive resolved all intgine and tw_native calls. The final executable
+also needs the five guest bindings from the instrumented module.
+
+The fixture observes input edits with controlled opcode callbacks. A
+private recording directory was unavailable. No claim about playback
+of a real match, per-segment wall observations, parity or speed follows
+from these build and input checks.

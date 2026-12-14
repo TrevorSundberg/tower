@@ -455,6 +455,43 @@ The live input interface is in `gameplay.live_runtime_api`. It takes a retained 
 
 The project also builds a sibling `-replay` executable. Set `INTGINE_REPLAY_MANIFEST` to the exported scene manifest and pass one recorded match as JSON on standard input. The executable writes its match result as JSON on standard output. The library exposes the same forward playback through `match_replay_api.tower`, with a caller-selected ECS worker count and optional diagnostic sink. The port currently has compile and link evidence for this path. Comparison with original recordings is pending.
 
+### Play a directory recording through Temporal
+
+Build [the recorded example](#linking-the-recorded-example-on-linux-x64).
+Set `TT_PROJECTILE_AUDIT_DIR` to a private directory containing
+`replay.json`, `intgine-scene-manifest.json` and a binary `player-N.tt` for
+each listed slot, including bots. Each file contains consecutive seven-byte
+inputs. An empty file is valid. Missing files fail the load. A short final
+sample gives a neutral input for that frame. The directory reader ignores
+embedded input strings.
+
+```sh
+TT_PROJECTILE_AUDIT_DIR="$directory" "$out/recorded-scene"
+TT_PROJECTILE_AUDIT_DIR="$directory" INTGINE_AUTHORITY_DELAY=7 "$out/recorded-scene"
+```
+
+The first command opens independent live sessions with delays of 0, 7 and
+120 ticks. The second runs one delay within the retained input window.
+At tick `t`, the host submits the samples for `t - delay` when due, schedules
+one forward tick and joins it. It runs exactly `frameCount + delay` ticks.
+The delay controls delivery of authority. It leaves the runtime's remote
+prediction setting alone. Unset `TT_PROJECTILE_AUDIT_DIR` to run the
+original examples.
+
+Tower hosts can import `recorded_match` and `recorded_inputs`. Start with
+a zero-initialized `RecordedMatch`, call `load_recorded_match` and open
+each session with `open_recorded_match`. The caller can install event
+and profile sinks before the first `recorded_tick` and read ECS data
+after each successful tick. Keep the recording, delay and opcode module
+fixed until `intgine_runtime_close`, then release the recording with
+`clear_recorded_match` after the last session.
+
+The example reports the next frame, last authoritative frame, accepted
+revision and number of edits to previously published input. Those counts
+do not measure projectile segments, wall hits or gameplay equivalence.
+The runtime fixture uses generated input and observes the opcode boundary.
+Comparison against a complete private recording is pending.
+
 ## Run the checks
 
 From the repository root on Linux x64 with Clang 19, compile each checker as an ordinary program. The compiler follows its imports.

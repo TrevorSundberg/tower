@@ -1,5 +1,6 @@
 import tower;
 import match_replay_types;
+import metadata;
 import ...library.intgine.authored_json;
 import replay_json;
 import roster_api;
@@ -28,10 +29,12 @@ fn replay_optional_text(j: AuthoredJson*, field: usize, out: ByteBuffer*, is_nul
     *is_null = json_kind(j, field) == 110;
     return *is_null || field == j.tokens.length || replay_string(j, field, out);
 }
-fn read_replay_player(j: AuthoredJson*, i: usize, replay: MatchReplay*): bool {
+fn read_replay_player(j: AuthoredJson*, i: usize, replay: MatchReplay*, separate_files: bool): bool {
     var p: ReplayPlayer = default;
     defer clear_replay_player(&p);
     p.null_player = json_kind(j, i) == 110;
+    if separate_files && (p.null_player || json_field(j, i, "slot") == j.tokens.length ||
+        json_field(j, i, "team") == j.tokens.length || json_field(j, i, "playerInfo") == j.tokens.length) { return false; }
     if !p.null_player {
         if json_kind(j, i) != 123 || !replay_integer(j, i, "slot", 0, &p.slot) || !replay_integer(j, i, "team", 0, &p.team) { return false; }
         var info = json_field(j, i, "playerInfo");
@@ -39,9 +42,16 @@ fn read_replay_player(j: AuthoredJson*, i: usize, replay: MatchReplay*): bool {
             var raw = j.tokens.data[info];
             if !intgine_roster_player_read(j.bytes + raw.start, raw.end-raw.start, &p.profile) { return false; }
         }
-        var input = json_field(j, i, "inputs");
-        p.null_inputs = json_kind(j, input) == 110;
-        if input != j.tokens.length && !p.null_inputs && !replay_blob(j, input, &p.inputs) { return false; }
+        if separate_files {
+            if p.slot < 0 || p.slot >= CrudeMaxPlayers { return false; }
+            for (var k: usize = 0; k < replay.players.length; ++k) {
+                if replay.players.data[k].slot == p.slot { return false; }
+            }
+        } else {
+            var input = json_field(j, i, "inputs");
+            p.null_inputs = json_kind(j, input) == 110;
+            if input != j.tokens.length && !p.null_inputs && !replay_blob(j, input, &p.inputs) { return false; }
+        }
     }
     if !vector_push(&replay.players, p) { return false; }
     p = default;
@@ -52,6 +62,12 @@ fn replay_document(j: AuthoredJson*, data: u8*, length: usize): bool {
         json_document(j, data, length) && json_kind(j, 0) == 123;
 }
 export fn intgine_replay_read(data: u8*, length: usize, replay: MatchReplay*): bool {
+    return read_match_replay(data, length, replay, false);
+}
+export fn intgine_replay_read_metadata(data: u8*, length: usize, replay: MatchReplay*): bool {
+    return read_match_replay(data, length, replay, true);
+}
+fn read_match_replay(data: u8*, length: usize, replay: MatchReplay*, separate_files: bool): bool {
     if replay == null { return false; }
     var j: AuthoredJson = default;
     var next: MatchReplay = default;
@@ -65,10 +81,14 @@ export fn intgine_replay_read(data: u8*, length: usize, replay: MatchReplay*): b
     if custom != j.tokens.length && !json_integer(&j,custom,-9223372036854775807-1,9223372036854775807,&next.customizations) { return false; }
     var players = json_field(&j,0,"players");
     next.null_players = json_kind(&j,players) == 110;
+    if separate_files && (players == j.tokens.length || next.null_players || next.input_size != CrudeInputByteCount ||
+        next.frames < 0 || next.level < 0 || json_field(&j,0,"frameCount") == j.tokens.length ||
+        json_field(&j,0,"matchMode") == j.tokens.length || json_field(&j,0,"gameMode") == j.tokens.length ||
+        json_field(&j,0,"seed") == j.tokens.length || json_field(&j,0,"levelIndex") == j.tokens.length) { return false; }
     if players != j.tokens.length && !next.null_players {
         if json_kind(&j,players) != 91 { return false; }
         for (var i = players+1; i < j.tokens.data[players].next; i = j.tokens.data[i].next) {
-            if !read_replay_player(&j,i,&next) { return false; }
+            if !read_replay_player(&j,i,&next,separate_files) { return false; }
         }
     }
     intgine_replay_clear(replay); *replay = next; next = default;

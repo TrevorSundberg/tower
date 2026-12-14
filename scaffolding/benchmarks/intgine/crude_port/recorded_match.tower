@@ -1,0 +1,57 @@
+import tower;
+import match_replay_api;
+import match_replay_types;
+import match_start;
+import runtime_input_format;
+import gameplay.live_runtime_api;
+import gameplay.recovery_types;
+import ...library.intgine.protocols_compat;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...host.package_paths_posix;
+import ...tools.tool_streams_posix;
+
+struct RecordedMatch { record: MatchReplay; manifest: ByteBuffer; start: MatchStart; }
+
+fn clear_recorded_match(recording: RecordedMatch*): void {
+    intgine_replay_clear(&recording.record);
+    bytes_dispose(&recording.manifest);
+    recording.start = default;
+}
+
+// A failed load releases its partial roster, files and manifest and leaves
+// the caller's previous match intact. Directory paths never enter the guest.
+fn load_recorded_match(directory: u8*, out: RecordedMatch*): bool {
+    if directory == null || directory[0] == 0 || out == null { return false; }
+    var ready: RecordedMatch = default;
+    var path: ByteBuffer = default;
+    var json: ByteBuffer = default;
+    defer { bytes_dispose(&json); bytes_dispose(&path); clear_recorded_match(&ready); }
+    if !tool_join(&path, directory, "replay.json") || !tool_read_file(path.data, ~convert(usize, 0), &json) ||
+        !intgine_replay_read_metadata(json.data, json.length, &ready.record) { return false; }
+    bytes_dispose(&json);
+    if !tool_join(&path, directory, authenticator_scene_manifest_file()) ||
+        !tool_read_file(path.data, 4294967295, &ready.manifest) ||
+        !intgine_replay_prepare(&ready.record, ready.manifest.data, ready.manifest.length, &ready.start) { return false; }
+    // Slots were checked against the eight wire lanes by the metadata reader.
+    var name: u8[12];
+    copy(&name[0], "player-0.tt", countof(name));
+    for (var i: usize = 0; i < ready.record.players.length; ++i) {
+        var player = &ready.record.players.data[i];
+        name[7] = convert(u8, 48 + player.slot);
+        if !tool_join(&path, directory, &name[0]) ||
+            !tool_read_file(path.data, ~convert(usize, 0), &player.inputs) { return false; }
+    }
+    clear_recorded_match(out);
+    *out = ready;
+    ready = default;
+    return true;
+}
+
+// Each delay scenario gets its own session. A caller can attach the normal
+// event and profiling sinks or use the live reader between recorded ticks.
+fn open_recorded_match(recording: RecordedMatch*, module: RecoveryOpcodeModule*): void* {
+    if recording == null { return null; }
+    var scene: RecoverySceneInput = {level: recording.record.level, manifest: recording.manifest.data, length: recording.manifest.length};
+    return intgine_runtime_open_scene(&recording.start, module, &scene);
+}

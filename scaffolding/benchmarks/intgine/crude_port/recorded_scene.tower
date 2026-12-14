@@ -6,6 +6,10 @@ import abstractions;
 import event_payload;
 import inputs;
 import match_start;
+import recorded_match;
+import recorded_inputs;
+import roster_text;
+import ...library.intgine.diagnostics;
 import runtime_inputs;
 import runtime_input_format;
 import gameplay.match_data;
@@ -31,6 +35,60 @@ import ...host.work_dispatch;
 import ...host.work_linux;
 
 extern fn strlen(text: u8*): usize;
+extern fn getenv(key: u8*): u8*;
+
+fn begin_recording(context: void*, marker: IntgineProfileMarker): void {
+    if marker == IntgineProfileMarker.ReplayFromFrame {
+        var edits = bits(u32*, context);
+        *edits = *edits + 1;
+    }
+}
+fn end_recording(context: void*, marker: IntgineProfileMarker, elapsed: i64): void { }
+
+fn play_recording(recording: RecordedMatch*, module: RecoveryOpcodeModule*, delay: i32): bool {
+    var count = recorded_tick_count(&recording.record, delay);
+    if count < 0 { return false; }
+    var owner = open_recorded_match(recording, module);
+    if owner == null { return false; }
+    defer intgine_runtime_close(owner);
+    var edits: u32 = 0;
+    var sink: IntgineProfileSink = {context: bits(void*, &edits), begin: begin_recording, end: end_recording, ..default};
+    var progress: RecordedProgress;
+    if !intgine_runtime_set_profile(owner, &sink) ||
+        !intgine_runtime_progress(owner, &progress.next_frame, &progress.authority, &progress.revision) { return false; }
+    while progress.next_frame < count {
+        if !recorded_tick(owner, &recording.record, delay, &progress) { return false; }
+    }
+    print("authority delay");
+    print(delay);
+    print("ticks");
+    print(progress.next_frame);
+    print("last authoritative frame");
+    print(progress.authority);
+    print("accepted revision");
+    print(progress.revision);
+    print("edits of previously published input");
+    print(edits);
+    return true;
+}
+
+fn play_directory(directory: u8*, module: RecoveryOpcodeModule*): void {
+    var recording: RecordedMatch = default;
+    defer clear_recorded_match(&recording);
+    if !load_recorded_match(directory, &recording) { trap("cannot load replay.json, scene manifest or player files", 1); }
+    var selected = getenv("INTGINE_AUTHORITY_DELAY");
+    if selected != null {
+        var delay: i32;
+        if !wire_integer({data: selected, length: strlen(selected)}, &delay) ||
+            recorded_tick_count(&recording.record, delay) < 0 { trap("invalid recording delay or frame count", 1); }
+        if !play_recording(&recording, module, delay) { trap("cannot advance recorded match", 1); }
+        return;
+    }
+    var delays: i32[3] = {0, 7, 120};
+    for (var i: usize = 0; i < countof(delays); ++i) {
+        if !play_recording(&recording, module, delays[i]) { trap("cannot advance recorded match", 1); }
+    }
+}
 
 fn begin_live_frame(context: void*, frame: i32): void {
     if frame != 0 { trap("expected original or repaired first frame", 1); }
@@ -252,10 +310,15 @@ fn read_setup(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recove
     }
 }
 
-var start: MatchStart = {match_mode: 1, game_mode: CrudeGameMode.DeathMatch, round_seconds: 30, ..default};
 var module = recovery_native_opcodes();
-var preview = recovery_native_preview();
-read_live(&start, &module, &preview);
-read_recovery(&start, &module, &preview);
-read_registered(&start, &module, &preview);
-read_setup(&start, &module, &preview);
+var directory = getenv("TT_PROJECTILE_AUDIT_DIR");
+if directory != null {
+    play_directory(directory, &module);
+} else {
+    var start: MatchStart = {match_mode: 1, game_mode: CrudeGameMode.DeathMatch, round_seconds: 30, ..default};
+    var preview = recovery_native_preview();
+    read_live(&start, &module, &preview);
+    read_recovery(&start, &module, &preview);
+    read_registered(&start, &module, &preview);
+    read_setup(&start, &module, &preview);
+}

@@ -1,11 +1,15 @@
 import tower;
 import match_replay_types;
+import match_start;
 import ...library.intgine.diagnostics;
 import ...library.bytes_types;
 
 // Zero-initialize record, result and output before first use. A successful
 // read or run replaces prior contents. The caller owns all returned buffers.
 extern fn intgine_replay_read(data: u8*, length: usize, replay: MatchReplay*): bool;
+// Separate player files supply the input bytes for a directory recording.
+extern fn intgine_replay_read_metadata(data: u8*, length: usize, replay: MatchReplay*): bool;
+extern fn intgine_replay_prepare(record: MatchReplay*, manifest: u8*, length: usize, start: MatchStart*): bool;
 extern fn intgine_replay_write(replay: MatchReplay*, output: ByteBuffer*): bool;
 extern fn intgine_replay_clear(replay: MatchReplay*): void;
 extern fn intgine_replay_result_read(data: u8*, length: usize, result: MatchReplayResult*): bool;

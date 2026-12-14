@@ -18,6 +18,11 @@ import runtime_input_format;
 import gameplay.animation_types;
 import runtime_inputs;
 import match_start;
+import recorded_inputs;
+import match_replay_types;
+import match_replay_wire;
+import roster_protocol;
+import ...library.libc as libc;
 import profile_clock_linux;
 import ...host.memory;
 import ...host.work_dispatch;
@@ -589,6 +594,72 @@ fn check_registered_inputs(): void {
     if row.parent != RegisteredReplacement || row.enabled != 0 || row.slot != 5 || row.length != 0 { fail(); }
 }
 
+// Keep only the first two wire rows, even when the live worker advances
+// 120 ticks before either of those rows receives authoritative input.
+var recorded_rows: RecoveryWireFrame[2] = default;
+fn recording_splice(session: void*, previous: u32, next: u32, offset: usize, removed: usize, bytes: u8*, length: usize): bool {
+    var prefix = sizeof(u32) + sizeof(MatchStart) + sizeof(RecoverySceneHeader) + 2;
+    if previous != observed.revision || offset < prefix || offset + removed != observed.length ||
+        (length != removed && length != removed + sizeof(RecoveryWireFrame)) { return false; }
+    var index = offset - prefix;
+    if index < sizeof(decltype(recorded_rows)) {
+        var available = sizeof(decltype(recorded_rows)) - index;
+        copy(bits(u8*, &recorded_rows[0]) + index, bytes, length < available ? length : available);
+    }
+    observed.length = offset + length;
+    return true;
+}
+fn check_recording_delay(replay: MatchReplay*, delay: i32): void {
+    recorded_rows = default;
+    var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: record,
+        splice: recording_splice, accept: accept, next_write: next_write, read_write: read_write};
+    var start: MatchStart = {match_mode: 1, ..default};
+    var scene: RecoverySceneInput = {level: 2, manifest: "{}", length: 2};
+    var owner = runtime.intgine_runtime_open_scene(&start, &module, &scene);
+    if owner == null { fail(); }
+    defer intgine_runtime_dispose(owner);
+    var progress: RecordedProgress;
+    if recorded_tick_count(replay, delay) != delay + 2 { fail(); }
+    for (var tick: i32 = 0; tick < delay + 2; ++tick) {
+        if !recorded_tick(owner, replay, delay, &progress) || progress.next_frame != tick + 1 ||
+            progress.authority != (tick < delay ? -1 : tick - delay) ||
+            recorded_rows[0].authority != (tick < delay ? 0 : 3) ||
+            recorded_rows[1].authority != (tick <= delay ? 0 : 3) { fail(); }
+    }
+    var neutral: IntgineRuntimeInputs = default;
+    if recorded_rows[0].lanes.values[0].horizontal != 19 || recorded_rows[0].lanes.values[1].horizontal != 43 ||
+        recorded_rows[0].lanes.values[1].aim_y.high != 222 || recorded_rows[1].lanes.values[0].vertical != 81 ||
+        bytes_compare(bits(u8*, &neutral), 7, bits(u8*, &recorded_rows[1].lanes.values[1]), 7) != 0 ||
+        recorded_tick(owner, replay, delay, &progress) || (delay > 0 && progress.revision <= convert(u32, delay + 3)) { fail(); }
+}
+fn check_recorded_inputs(): void {
+    var replay: MatchReplay = default;
+    defer intgine_replay_clear(&replay);
+    // Both middle sextets carry bits already consumed by the preceding byte.
+    var embedded = "{\"players\":[{\"inputs\":\"//////8=\"},{\"inputs\":\"/w==\"}]}";
+    if !intgine_replay_read(embedded, libc.strlen(embedded), &replay) || replay.players.length != 2 ||
+        replay.players.data[0].inputs.length != 5 || replay.players.data[1].inputs.length != 1 ||
+        replay.players.data[1].inputs.data[0] != 255 { fail(); }
+    for (var i: usize = 0; i < 5; ++i) {
+        if replay.players.data[0].inputs.data[i] != 255 { fail(); }
+    }
+    var metadata = "{\"levelIndex\":2,\"matchMode\":1,\"gameMode\":2,\"seed\":-2,\"inputSize\":7,\"frameCount\":2,\"players\":[{\"slot\":1,\"team\":1,\"playerInfo\":{\"botIndex\":3},\"inputs\":\"player-1.tt\"},{\"slot\":0,\"team\":0,\"playerInfo\":{}}]}";
+    var duplicate = "{\"levelIndex\":2,\"matchMode\":1,\"gameMode\":2,\"seed\":0,\"inputSize\":7,\"frameCount\":2,\"players\":[{\"slot\":0,\"team\":1,\"playerInfo\":{}},{\"slot\":0,\"team\":0,\"playerInfo\":{}}]}";
+    if !intgine_replay_read_metadata(metadata, libc.strlen(metadata), &replay) ||
+        intgine_replay_read_metadata(duplicate, libc.strlen(duplicate), &replay) ||
+        intgine_replay_read(metadata, libc.strlen(metadata), &replay) ||
+        replay.players.length != 2 || replay.players.data[0].profile.bot.index != 3 ||
+        replay.players.data[0].inputs.length != 0 || recorded_tick_count(&replay, -1) >= 0 ||
+        recorded_tick_count(&replay, IntgineRuntimeMaxRewindFrames + 1) >= 0 { fail(); }
+    var first: u8[14] = {0,19,0,0,0,0,0, 0,0,81,0,0,0,0};
+    var second: u8[10] = {2,43,0,111,0,0,222, 2,43,99};
+    if !bytes_append(&replay.players.data[1].inputs, &first[0], countof(first)) ||
+        !bytes_append(&replay.players.data[0].inputs, &second[0], countof(second)) { fail(); }
+    check_recording_delay(&replay, 0);
+    check_recording_delay(&replay, 7);
+    check_recording_delay(&replay, 120);
+}
+
 fn check_retention(): void {
     var start: MatchStart = {match_mode: 1, version: 19, ..default};
     start.bots.values[1] = default_bot_settings();
@@ -636,4 +707,5 @@ check_pose_commands();
 check_registered_inputs();
 check_incremental_setup();
 check_retention();
+check_recorded_inputs();
 print(1);
