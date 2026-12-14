@@ -12,6 +12,11 @@ import simulation;
 import gameplay.picked_up_data;
 import gameplay.presentation_types;
 import gameplay.world_network_api;
+import gameplay.world_event_types;
+import gameplay.network_bridge;
+import gameplay.world_reflection_api;
+import debug_draw;
+import ...library.intgine.authored_catalog_types;
 import gameplay.world_network_types;
 import gameplay.world_presentation_api;
 import gameplay.world_scene;
@@ -40,12 +45,62 @@ fn prepare_session(session: GameplayNetworkMatch*, attach: function(bool, void*,
     }
 }
 
+struct ScheduledCapture { frames: i32; events: usize; }
+fn begin_scheduled_frame(context: void*, frame: i32): void {
+    var capture = bits(ScheduledCapture*, context);
+    if frame != capture.frames { trap("frame callback out of order", 1); }
+    ++capture.frames;
+}
+fn add_scheduled_event(context: void*, wire: EventWire*): void {
+    var capture = bits(ScheduledCapture*, context);
+    var frame: i32;
+    copy(&frame, &wire.frame[0], sizeof(i32));
+    if capture.frames != frame + 1 { trap("event outside its frame", 1); }
+    ++capture.events;
+}
+extern fn strcmp(left: u8*, right: u8*): i32;
+fn health_current_id(session: GameplayNetworkMatch*): i32 {
+    var sim = completed_gameplay_world(session);
+    var count = intgine_reflection_component_count(sim);
+    for (var i: i32 = 0; i < count; ++i) {
+        var component: AssetComponentDescriptor;
+        if !intgine_reflection_component(sim, i, &component) { trap("missing component descriptor", 1); }
+        if strcmp(component.name, "Health") != 0 { continue; }
+        for (var j: i32 = 0; j < component.member_count; ++j) {
+            var member: AssetMemberDescriptor;
+            if !intgine_reflection_member(sim, component.first_member + j, &member) { trap("missing member", 1); }
+            if strcmp(member.name, "Current") == 0 { return member.id; }
+        }
+    }
+    trap("missing health member", 1);
+}
+fn draw_line(context: void*, x: i64, y: i64, end_x: i64, end_y: i64, color: DebugColor): void {
+    trap("unexpected line", 1);
+}
+fn draw_box(context: void*, x: i64, y: i64, w: i64, h: i64, angle: i64, color: DebugColor): void {
+    trap("unexpected rectangle", 1);
+}
+fn draw_circle(context: void*, x: i64, y: i64, radius: i64, color: DebugColor): void {
+    var calls = bits(i32*, context);
+    *calls = *calls + 1;
+}
 fn scheduled_scene(): void {
     var session: GameplayNetworkMatch = default;
+    var capture: ScheduledCapture = default;
+    var sink: IntgineEventSink = {context: bits(void*, &capture), begin_frame: begin_scheduled_frame, add_event: add_scheduled_event};
     prepare_session(&session, attach_stock);
     defer intgine_network_close(&session);
+    if !intgine_network_set_event_sink(&session, &sink) { trap("cannot attach scheduled event sink", 1); }
 
     var inputs: PlayerSlots(SimulationInputs) = default;
+    var reader = intgine_network_reader(&session);
+    var member = health_current_id(&session);
+    var calls: i32 = 0;
+    var draw: NetworkDebugDraw = default;
+    var observer: DebugDraw(void) = {context: bits(void*, &calls), line: draw_line, circle: draw_circle, rectangle: draw_box};
+    if !network_set_debug_draw(&draw, &session, &observer) || network_set_debug_draw(&draw, &session, null) {
+        trap("debug draw installation", 1);
+    }
     var player = crude_entity_id(1, session.simulation.entities.generations[1]);
     var health: HealthData;
     var ammo: AmmoData;
@@ -53,19 +108,39 @@ fn scheduled_scene(): void {
     var pickups: PickedUpData;
     var entity: PresentedEntity;
     var pose: PresentationState;
+    var current: i32;
+    var wrong: u8 = 12;
+    var state_row: IntgineEntityState;
     // Disabled prefabs still have readable component data.
-    if !intgine_network_schedule_tick(&session, &inputs) || !network_entity_data(&session, player, &health) ||
+    if !intgine_network_schedule_tick(&session, &inputs) || capture.frames != 0 ||
+        !intgine_bridge_entity_state(reader, 1, &state_row) || state_row.generation != player.generation ||
+        state_row.is_enabled || capture.frames != 1 || !network_entity_data(&session, player, &health) ||
         session.simulation.frame != 1 || health.current != 5 || !network_entity_data(&session, player, &ammo) ||
         !network_entity_data(&session, player, &weapon) || !network_entity_data(&session, player, &pickups) ||
         !network_entity_data(&session, player, &entity) || entity.enabled || !network_entity_data(&session, player, &pose) {
         trap("cannot read scheduled entity", 1);
     }
+    if !network_read_member(&session, 1, member, &current) || current != health.current ||
+        network_read_member(&session, 1, member, &wrong) || wrong != 0 ||
+        network_write_member(&session, 1, member, current) || network_replace_entity(&session, 1, null, 0, true) {
+        trap("scheduled reflection scope", 1);
+    }
     var state: PresentedMatch;
     var hill: TeamHillOccupantsData;
-    if !intgine_network_schedule_tick(&session, &inputs) || !network_global_data(&session, &state) ||
+    if !intgine_network_schedule_tick(&session, &inputs) || intgine_network_set_event_sink(&session, null) ||
+        capture.frames != 2 || !network_global_data(&session, &state) || capture.frames != 2 ||
+        capture.events != session.simulation.events.count ||
         session.simulation.frame != 2 || !network_global_data(&session, &hill) {
         trap("cannot read scheduled session", 1);
     }
+    var updated: IntgineTransform = {position_x: 3.0, position_z: -2.0, ..default};
+    var read: IntgineTransform;
+    if !intgine_network_schedule_tick(&session, &inputs) || !network_draw_entity(&draw, 1) ||
+        capture.frames != 3 || calls != 1 || network_draw_entity(&draw, -1) ||
+        !network_write_pose(&session, 1, true, updated) || !intgine_bridge_read_pose(reader, 1, false, &read) ||
+        read.position_x != updated.position_x || read.position_z != updated.position_z ||
+        !network_write_pose(&session, 1, false, default) || !intgine_bridge_read_pose(reader, 1, true, &read) ||
+        read.position_x != 0.0 || read.position_z != 0.0 { trap("scheduled pose or debug draw", 1); }
     ++player.generation;
     if network_entity_data(&session, player, &health) || health.current != 0 {
         trap("stale identity returned data", 1);
@@ -80,8 +155,11 @@ fn attach_recovery(context: void*, sim: Simulation(GameplayWorld)*): bool {
 
 fn recovered_scene(): void {
     var session: GameplayNetworkMatch = default;
+    var capture: ScheduledCapture = default;
+    var sink: IntgineEventSink = {context: bits(void*, &capture), begin_frame: begin_scheduled_frame, add_event: add_scheduled_event};
     prepare_session(&session, attach_recovery);
     defer intgine_network_close(&session);
+    if !intgine_network_set_event_sink(&session, &sink) { trap("cannot attach recovery event sink", 1); }
     var generation = session.simulation.entities.generations[10];
     var owner = replay_recovery_open_world(&session, 3);
     if !replay_recovery_is_open(owner) { trap("cannot borrow recovery world", 1); }
@@ -96,7 +174,7 @@ fn recovered_scene(): void {
         progress.phase != ReplayRecoveryPhase.WaitingForAuthority { trap("missing replay lane advanced", 1); }
     if !replay_recovery_add_input(owner, 0, 1, &input, true) || !replay_recovery_start(owner) ||
         !replay_recovery_complete(owner, true) || !replay_recovery_progress(owner, &progress) ||
-        progress.current_frame != 1 || progress.authoritative_frame != 0 { trap("cannot resume replay", 1); }
+        progress.current_frame != 1 || progress.authoritative_frame != 0 || capture.frames != 1 { trap("cannot resume replay", 1); }
     var state: IntgineEntityState;
     var pose: IntgineEntityPresentationState;
     var count: i32;
@@ -114,7 +192,8 @@ fn recovered_scene(): void {
     var global: IntgineGlobalState;
     var transform: IntgineTransform;
     var hill: IntgineTeamScores;
-    if !replay_recovery_start(owner) || !intgine_bridge_global_state(reader, &global) ||
+    if !replay_recovery_start(owner) || capture.frames != 1 || !intgine_bridge_global_state(reader, &global) ||
+        capture.frames != target || capture.events != session.simulation.events.count ||
         !replay_recovery_progress(owner, &progress) || progress.phase != ReplayRecoveryPhase.CaughtUp ||
         progress.current_frame != target || progress.authoritative_frame != target - 1 ||
         !intgine_bridge_entity_state(reader, 1, &state) || !state.is_alive || state.is_enabled ||

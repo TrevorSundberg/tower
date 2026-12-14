@@ -35,7 +35,8 @@ fn open_input_stream(stream: MatchInputStream*, start: MatchStart*, recovery: bo
     var count = crude_match_mode_player_count(start.match_mode);
     if count < 1 || count > CrudeMaxPlayers { return false; }
     var state: MatchInputStream = {player_count: count, humans: ((1 << count) - 1) & ~bot_assignment_mask(&start.bots),
-        edited_offset: ~convert(usize, 0), authority: -1, local_lane: -1, delay: 1, earliest_authority_edit: 2147483647, local: local_input_init(), ..default};
+        edited_offset: ~convert(usize, 0), first_changed_frame: 2147483647, authority: -1, local_lane: -1,
+        delay: 1, earliest_authority_edit: 2147483647, local: local_input_init(), ..default};
     state.recovery_wire = recovery;
     var prefix = recovery ? sizeof(u32) : 0;
     if !bytes_reserve(&state.wire, prefix + sizeof(MatchStart)) { return false; }
@@ -99,6 +100,7 @@ fn sync_input_lane(stream: MatchInputStream*, frame: i32, lane: i32, value: Simu
     if bytes_compare(stream.wire.data + offset, sizeof(SimulationInputs), bits(u8*, value), sizeof(SimulationInputs)) != 0 {
         copy(stream.wire.data + offset, bits(u8*, value), sizeof(SimulationInputs));
         if offset < stream.edited_offset { stream.edited_offset = offset; }
+        if frame < stream.first_changed_frame { stream.first_changed_frame = frame; }
     }
 }
 fn propagate_input(stream: MatchInputStream*, frame: i32, lane: i32): void {

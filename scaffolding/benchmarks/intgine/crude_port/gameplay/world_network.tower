@@ -22,6 +22,10 @@ import ....library.intgine.navigation_settings;
 import ....library.intgine.navigation_source_types;
 
 // Installation joins any previous worker before replacing its callbacks.
+export fn intgine_network_set_event_sink(owner: GameplayNetworkMatch*, sink: IntgineEventSink*): bool {
+    return intgine_network_complete_tick(owner) && owner.simulation.world.store != null &&
+        intgine_events_set_sink(&owner.events, sink);
+}
 export fn intgine_network_set_log(owner: GameplayNetworkMatch*, sink: IntgineLogSink*): bool {
     if owner == null || sink == null || sink.message == null || !intgine_network_complete_tick(owner) { return false; }
     owner.log = *sink;

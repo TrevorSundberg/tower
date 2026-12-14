@@ -5,6 +5,8 @@ import opcode_match;
 import match_data;
 import world_network_api;
 import world_network_types;
+import world_event_types;
+import .event_abi;
 import .inputs;
 import .match_start;
 import .runtime_input_api;
@@ -30,6 +32,11 @@ struct Recovery {
     frames: vector(RecoveryFrame);
     world: GameplayNetworkMatch*;
     previous_world_profile: IntgineProfileSink;
+    previous_sink: IntgineEventSink;
+    frame_ends: vector(usize);
+    captured: vector(EventWire);
+    first_frame: i32;
+    capture_failed: bool;
     guest: OpcodeMatch;
     forward_bytes: usize;
 }
@@ -54,11 +61,42 @@ fn allocate_recovery(start: MatchStart*, human_mask: u8, guest: bool, scene: Rec
     return r;
 }
 
+// Forward catch-up can finish many frames on a background worker. Keep
+// only event copies until join. Empty frames have equal adjacent ends.
+fn queue_capture_frame(context: void*, frame: i32): void {
+    var r = bits(Recovery*, context);
+    if r.frame_ends.length == 0 { r.first_frame = frame; }
+    if frame != r.first_frame + convert(i32, r.frame_ends.length) ||
+        !vector_push(&r.frame_ends, r.captured.length) { r.capture_failed = true; }
+}
+fn queue_capture_event(context: void*, event: EventWire*): void {
+    var r = bits(Recovery*, context);
+    if r.capture_failed { return; }
+    if r.frame_ends.length == 0 || !vector_push(&r.captured, *event) { r.capture_failed = true; return; }
+    r.frame_ends.data[r.frame_ends.length - 1] = r.captured.length;
+}
+fn drain_capture(r: Recovery*): void {
+    var sink = r.previous_sink;
+    var index: usize = 0;
+    for (var i: usize = 0; i < r.frame_ends.length; ++i) {
+        sink.begin_frame(sink.context, r.first_frame + convert(i32, i));
+        while index < r.frame_ends.data[i] {
+            sink.add_event(sink.context, &r.captured.data[index++]);
+        }
+    }
+    r.captured.length = 0;
+    r.frame_ends.length = 0;
+}
+
 export fn intgine_recovery_open_world(world: GameplayNetworkMatch*, human_mask: u8): void* {
     if world == null || !intgine_network_complete_tick(world) || !world.simulation.started || world.simulation.frame != 0 { return null; }
     var r = allocate_recovery(&world.simulation.start, human_mask, false, null);
     if r != null {
         r.world = world;
+        r.previous_sink = world.events.capture;
+        if r.previous_sink.begin_frame != null {
+            world.events.capture = {context: bits(void*, r), begin_frame: queue_capture_frame, add_event: queue_capture_event};
+        }
         r.previous_world_profile = world.simulation.world.profile;
         r.inputs.profile = r.previous_world_profile;
         r.forward_bytes = r.inputs.wire.length;
@@ -172,7 +210,8 @@ fn publish_recovery_inputs(r: Recovery*): RecoveryPhase {
     var length = r.inputs.wire.length;
     if length == r.forward_bytes { return RecoveryPhase.Running; }
     if length-r.forward_bytes != sizeof(PlayerSlots(SimulationInputs)) ||
-        !intgine_network_tick(r.world,bits(PlayerSlots(SimulationInputs)*,r.inputs.wire.data+r.forward_bytes)) { return RecoveryPhase.Failed; }
+        !intgine_network_tick(r.world,bits(PlayerSlots(SimulationInputs)*,r.inputs.wire.data+r.forward_bytes)) ||
+        r.capture_failed { return RecoveryPhase.Failed; }
     r.forward_bytes = length;
     r.inputs.edited_offset = ~convert(usize,0);
     return RecoveryPhase.Running;
@@ -250,6 +289,7 @@ export fn intgine_recovery_complete(owner: void*, wait: bool): bool {
     var r = bits(Recovery*, owner);
     if r == null { return false; }
     if r.pool.running != 0 && work_pool_receive(&r.pool, wait) != owner { return false; }
+    if !r.capture_failed && r.frame_ends.length != 0 { drain_capture(r); }
     recovery_enter(r);
     defer recovery_leave(r);
     return r.progress.phase != RecoveryPhase.Failed;
@@ -286,7 +326,7 @@ export fn intgine_recovery_progress(owner: void*, progress: RecoveryProgress*): 
 
 export fn intgine_recovery_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
     var r = bits(Recovery*, owner);
-    return r != null && intgine_recovery_complete(owner,false) && opcode_match_writes(&r.guest,context,sink);
+    return r != null && intgine_recovery_complete(owner,false) && opcode_match_writes(&r.guest,context,sink,false);
 }
 
 export fn intgine_recovery_read(owner: void*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {
@@ -309,7 +349,12 @@ export fn intgine_recovery_close(owner: void*): void {
     recovery_leave(r);
     intgine_recovery_complete(owner, true);
     work_pool_close(&r.pool);
-    if r.world != null { r.world.simulation.world.profile = r.previous_world_profile; }
+    if r.world != null {
+        r.world.simulation.world.profile = r.previous_world_profile;
+        r.world.events.capture = r.previous_sink;
+    }
+    vector_dispose(&r.frame_ends);
+    vector_dispose(&r.captured);
     opcode_match_close(&r.guest);
     intgine_input_close(&r.inputs);
     vector_dispose(&r.frames);

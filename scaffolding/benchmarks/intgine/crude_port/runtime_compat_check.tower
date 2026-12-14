@@ -1,6 +1,8 @@
 import tower;
 import ...library.intgine.runtime_compat;
 import gameplay.live_runtime as runtime;
+import gameplay.world_event_types;
+import event_abi;
 import runtime_input_stream as stream;
 import runtime_input_format;
 import runtime_inputs;
@@ -32,6 +34,75 @@ fn splice(session: void*, previous: u32, next: u32, offset: usize, removed: usiz
 fn accept(session: void*, revision: u32): bool { return revision == ++observed.revision; }
 fn next_write(session: void*, slot: usize): usize { return 0; }
 fn read_write(session: void*, slot: usize, write: IntgineRuntimeWrite*): bool { return false; }
+
+// A controlled accepted effect sequence exercises the host protocol, including
+// empty frames and an edit that removes the only event of the first frame.
+var raw: EventWire = default;
+var markers: i32[2] = {0, 1};
+fn capture_splice(session: void*, previous: u32, next: u32, offset: usize, removed: usize, bytes: u8*, length: usize): bool {
+    if previous != observed.revision || removed + offset != observed.length { return false; }
+    if next == 2 && (offset != 0 || recovery_stream_marker(bytes) != CaptureStreamMagic ||
+        length != observed.length + sizeof(RecoveryWireFrame)) { return false; }
+    if next == 3 && (offset != observed.length || length != sizeof(RecoveryWireFrame)) { return false; }
+    if next == 4 && (removed != 1 || length != 1) { return false; }
+    if next == 5 && (offset != sizeof(u32) + sizeof(MatchStart) || removed != 2 * sizeof(RecoveryWireFrame) ||
+        length != removed) { return false; }
+    observed.length = offset + length;
+    return next <= 5;
+}
+fn capture_next(session: void*, slot: usize): usize {
+    if slot == 1 && observed.revision == 5 { ++slot; }
+    if slot == 3 && observed.revision == 2 { return 0; }
+    return slot < 4 ? slot + 1 : 0;
+}
+fn capture_read(session: void*, slot: usize, write: IntgineRuntimeWrite*): bool {
+    if slot == 0 || slot == 3 {
+        *write = {stream: 2, bytes: bits(u8*, &markers[slot == 0 ? 0 : 1]), size: sizeof(i32), ..default};
+    } else {
+        *write = {stream: slot == 1 ? 2 : 1, bytes: bits(u8*, &raw), size: sizeof(EventWire), ..default};
+    }
+    return true;
+}
+struct CaptureCounts { frames: i32; events: i32; deliveries: i32; }
+fn begin_frame(context: void*, frame: i32): void {
+    var counts = bits(CaptureCounts*, context);
+    if frame != counts.frames % 2 { fail(); }
+    ++counts.frames;
+}
+fn add_event(context: void*, event: EventWire*): void {
+    var counts = bits(CaptureCounts*, context);
+    if counts.frames != 1 || event.status != 0 { fail(); }
+    ++counts.events;
+    event.status = 33;
+}
+fn deliver(context: void*, write: IntgineRuntimeWrite*): bool {
+    var counts = bits(CaptureCounts*, context);
+    ++counts.deliveries;
+    return write.stream == 1 && write.size == sizeof(EventWire);
+}
+fn check_capture(): void {
+    var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: record,
+        splice: capture_splice, accept: accept, next_write: capture_next, read_write: capture_read};
+    var start: MatchStart = {match_mode: 1, ..default};
+    var owner = runtime.intgine_runtime_open(&start, &module);
+    if owner == null { fail(); }
+    defer intgine_runtime_dispose(owner);
+    var counts: CaptureCounts = default;
+    var sink: IntgineEventSink = {context: bits(void*, &counts), begin_frame: begin_frame, add_event: add_event};
+    if !runtime.intgine_runtime_set_event_sink(owner, &sink) || !intgine_runtime_schedule_once(owner) ||
+        counts.frames != 0 || runtime.intgine_runtime_set_event_sink(owner, null) ||
+        counts.frames != 1 || counts.events != 1 || raw.status != 0 || !intgine_runtime_tick_once(owner) ||
+        !runtime.intgine_runtime_writes(owner, bits(void*, &counts), deliver) || counts.deliveries != 1 || counts.frames != 2 { fail(); }
+    var input: IntgineRuntimeInputs = default;
+    var bytes = bits(u8*, &input);
+    var size = sizeof(IntgineRuntimeInputs);
+    if runtime.intgine_runtime_authoritative_input(owner, 1, 1, bytes, size) != FrameInputWrite.Unchanged ||
+        !intgine_runtime_finish_replay(owner) || counts.frames != 2 || observed.revision != 4 { fail(); }
+    input.horizontal = 11;
+    if runtime.intgine_runtime_authoritative_input(owner, 0, 0, bytes, size) != FrameInputWrite.Changed ||
+        !intgine_runtime_finish_replay(owner) || !intgine_runtime_finish_replay(owner) ||
+        counts.frames != 4 || counts.events != 1 || observed.revision != 5 { fail(); }
+}
 
 fn check_replay(): void {
     var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: record,
@@ -90,5 +161,6 @@ if IntgineRuntimeInputByteCount != 7 || IntgineRuntimeMaxPlayers != 8 ||
     IntgineRuntimeMaxRewindFrames != 195 { fail(); }
 if intgine_runtime_is_open(null) || intgine_recovery_is_open(null) { fail(); }
 check_replay();
+check_capture();
 check_retention();
 print(1);

@@ -1,0 +1,77 @@
+import tower;
+import world_network_types;
+import world_network_api;
+import world_presentation_api;
+import world_assets_api;
+import world_reflection_api;
+import match_data;
+import recovery_types;
+import .debug_draw;
+import ....library.intgine.runtime_bridge_compat;
+
+// Borrow a prepared network match. Never cache its ECS rows between calls.
+// A recovery owner has exclusive access to a borrowed match until close.
+fn read_network_match(context: void*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {
+    if reply == null { return false; }
+    *reply = default;
+    if query == null || query.magic != MatchQueryMagic { return false; }
+    var sim = completed_gameplay_world(bits(GameplayNetworkMatch*, context));
+    return sim != null && match_reply(sim, query, reply);
+}
+fn intgine_network_reader(owner: GameplayNetworkMatch*): IntgineRuntimeReader {
+    return {owner: bits(void*, owner), preview: null, read: read_network_match};
+}
+
+fn network_write_pose(owner: GameplayNetworkMatch*, slot: i32, local: bool, pose: IntgineTransform): bool {
+    var sim = completed_gameplay_world(owner);
+    if sim == null { return false; }
+    var value = intgine_bridge_presentation_transform(pose);
+    return local ? intgine_present_set_local_transform(sim, slot, &value) :
+        intgine_present_set_transform(sim, slot, &value);
+}
+fn network_replace_entity(owner: GameplayNetworkMatch*, slot: i32, json: u8*, length: usize, enabled: bool): bool {
+    var sim = completed_gameplay_world(owner);
+    return sim != null && (json != null || length == 0) &&
+        intgine_assets_replace_entity(sim, slot, json, length, enabled);
+}
+
+// The debug observer owns its callbacks and borrows the network match.
+// Callbacks run after the worker has published the completed frame.
+struct NetworkDebugDraw {
+    owner: GameplayNetworkMatch*;
+    sink: DebugDraw(void);
+}
+fn network_set_debug_draw(draw: NetworkDebugDraw*, owner: GameplayNetworkMatch*, sink: DebugDraw(void)*): bool {
+    if draw == null || completed_gameplay_world(owner) == null || sink == null ||
+        sink.line == null || sink.circle == null || sink.rectangle == null { return false; }
+    *draw = {owner: owner, sink: *sink};
+    return true;
+}
+fn network_draw_entity(draw: NetworkDebugDraw*, slot: i32): bool {
+    if draw == null { return false; }
+    var sim = completed_gameplay_world(draw.owner);
+    return sim != null && intgine_present_draw_entity(sim, slot, &draw.sink);
+}
+
+// A member's declared kind determines its public width. Object references
+// and signed short fields both use the Int32 accessor.
+fn network_read_member(T: type, owner: GameplayNetworkMatch*, slot: i32, member: i32, out: T*): bool {
+    if out == null { return false; }
+    *out = default;
+    var sim = completed_gameplay_world(owner);
+    if sim == null { return false; }
+    if T == u8 { return intgine_reflection_get_byte(sim, slot, member, bits(u8*, out)); }
+    if T == i32 { return intgine_reflection_get_int32(sim, slot, member, bits(i32*, out)); }
+    if T == i64 { return intgine_reflection_get_int64(sim, slot, member, bits(i64*, out)); }
+    if T == bool { return intgine_reflection_get_bool(sim, slot, member, bits(bool*, out)); }
+    return false;
+}
+fn network_write_member(T: type, owner: GameplayNetworkMatch*, slot: i32, member: i32, value: T): bool {
+    var sim = completed_gameplay_world(owner);
+    if sim == null { return false; }
+    if T == u8 { return intgine_reflection_set_byte(sim, slot, member, *bits(u8*, &value)); }
+    if T == i32 { return intgine_reflection_set_int32(sim, slot, member, *bits(i32*, &value)); }
+    if T == i64 { return intgine_reflection_set_int64(sim, slot, member, *bits(i64*, &value)); }
+    if T == bool { return intgine_reflection_set_bool(sim, slot, member, *bits(bool*, &value)); }
+    return false;
+}

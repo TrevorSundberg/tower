@@ -10,6 +10,7 @@ import runtime_inputs;
 import gameplay.match_data;
 import event_abi;
 import gameplay.live_runtime_api;
+import gameplay.world_event_types;
 import gameplay.picked_up_data;
 import gameplay.presentation_types;
 import gameplay.recovery_api;
@@ -21,10 +22,23 @@ import ...host.memory;
 import ...host.work_dispatch;
 import ...host.work_linux;
 
+fn begin_live_frame(context: void*, frame: i32): void {
+    if frame != 0 { trap("expected original or repaired first frame", 1); }
+    var count = bits(i32*, context);
+    *count = *count + 1;
+}
+fn add_live_event(context: void*, wire: EventWire*): void {
+    var frame: i32;
+    copy(&frame, &wire.frame[0], sizeof(i32));
+    if frame != 0 || *bits(i32*, context) == 0 { trap("event has no frame", 1); }
+}
 fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: RecoveryPreview*): void {
     var owner = intgine_runtime_open(start, module);
     if owner == null { trap("cannot open live guest", 1); }
     defer intgine_runtime_close(owner);
+    var frames: i32 = 0;
+    var sink: IntgineEventSink = {context: bits(void*, &frames), begin_frame: begin_live_frame, add_event: add_live_event};
+    if !intgine_runtime_set_event_sink(owner, &sink) { trap("cannot capture frame events", 1); }
     var prefab = crude_entity_id(1, 1);
     var slot = convert(i32, prefab.index);
     var entity: PresentedEntity;
@@ -34,7 +48,8 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
     var pickups: PickedUpData;
     var pose: PresentationState;
     var slot_state: PresentedEntity;
-    if !intgine_runtime_schedule_tick(owner) || !runtime_entity_data(owner, preview, prefab, &entity) ||
+    if !intgine_runtime_schedule_tick(owner) || frames != 0 || !runtime_entity_data(owner, preview, prefab, &entity) ||
+        frames != 1 || intgine_runtime_set_event_sink(owner, null) ||
         !runtime_entity_state(owner, preview, slot, &slot_state) ||
         !runtime_entity_data(owner, preview, prefab, &health) || !runtime_entity_data(owner, preview, prefab, &ammo) ||
         !runtime_entity_data(owner, preview, prefab, &weapon) || !runtime_entity_data(owner, preview, prefab, &pickups) ||
@@ -47,7 +62,7 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
     var events: EventCountData;
     var destroyed: DestroyedCountData;
     if received == FrameInputWrite.Invalid || received == FrameInputWrite.Conflict ||
-        !intgine_runtime_complete_replay(owner) || !runtime_global_data(owner, preview, &match_state) ||
+        !intgine_runtime_complete_replay(owner) || frames != 2 || !runtime_global_data(owner, preview, &match_state) ||
         !runtime_global_data(owner, preview, &hill) || !runtime_global_data(owner, preview, &events) ||
         !runtime_global_data(owner, preview, &destroyed) { trap("cannot read corrected match", 1); }
     var reader = intgine_live_reader(owner, preview);

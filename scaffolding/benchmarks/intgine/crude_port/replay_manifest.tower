@@ -128,10 +128,10 @@ fn replay_filter(s: ReplayScene*, n: ReplayNode*, mode: CrudeGameMode, format: C
     if (n.games & convert(i32,mode)) == 0 || (n.formats & convert(i32,format)) == 0 { return true; }
     var flags: i32;
     if !replay_integer(&n.json,0,"flags",0,&flags) { return false; }
-    if ((flags & CrudeEntityGenerator) != 0 && mode != CrudeGameMode.DestroyTheGenerator) ||
-        ((flags & CrudeEntityHill) != 0 && mode != CrudeGameMode.KingOfTheHill) ||
-        ((flags & CrudeEntityFlagPickup) != 0 && mode != CrudeGameMode.CaptureTheFlag) ||
-        ((flags & CrudeEntityPylon) != 0 && mode != CrudeGameMode.Pylons) { return true; }
+    if ((flags & convert(i32, CrudeEntityGenerator)) != 0 && mode != CrudeGameMode.DestroyTheGenerator) ||
+        ((flags & convert(i32, CrudeEntityHill)) != 0 && mode != CrudeGameMode.KingOfTheHill) ||
+        ((flags & convert(i32, CrudeEntityFlagPickup)) != 0 && mode != CrudeGameMode.CaptureTheFlag) ||
+        ((flags & convert(i32, CrudeEntityPylon)) != 0 && mode != CrudeGameMode.Pylons) { return true; }
     n.eligibility = 3; return true;
 }
 fn replay_eligible(walk: ReplayWalk*, node: ReplayNode*): bool {
@@ -237,7 +237,7 @@ fn replay_entity_json(s: ReplayScene*, n: ReplayNode*, out: ByteBuffer*): bool {
         if !json_integer(j,i,-1,2147483647,&id) { return false; }
         var mapped = replay_map(s,convert(i32,id));
         if mapped < 0 && id != -1 { return false; }
-        if !bytes_append(out,j.bytes+offset,location.start-offset) || !replay_number(out,mapped) { return false; }
+        if !bytes_append(out,j.bytes+offset,location.start-offset) || !replay_number(out,convert(i64,mapped)) { return false; }
         offset = location.end;
     }
     return bytes_append(out,j.bytes+offset,j.length-offset);

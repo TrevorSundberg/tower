@@ -10,7 +10,7 @@ struct WireText { data: u8*; length: usize; }
 fn wire_cstr(out: ByteBuffer*, value: u8*): bool { return bytes_append(out, value, strlen(value)); }
 fn wire_number(out: ByteBuffer*, value: i32): bool {
     var text: DecimalText;
-    var length = decimal_signed(&text[0], value);
+    var length = decimal_signed(&text[0], convert(i64, value));
     return bytes_append(out, &text[0], length);
 }
 fn wire_replace(out: ByteBuffer*, prepared: ByteBuffer*): void {
@@ -42,7 +42,7 @@ fn wire_integer(text: WireText, value: i32*): bool {
     var number: i64 = 0;
     var limit: i64 = negative ? 2147483648 : 2147483647;
     while i < text.length && wire_digit(text.data[i]) {
-        number = number * 10 + text.data[i++] - 48;
+        number = number * 10 + convert(i64, text.data[i++]) - 48;
         if number > limit { return false; }
     }
     while i < text.length && (text.data[i] == 32 || (text.data[i] >= 9 && text.data[i] <= 13)) { ++i; }
@@ -62,8 +62,8 @@ fn wire_uri_escape(out: ByteBuffer*, text: WireText): bool {
     return true;
 }
 fn wire_hex(c: u8): i32 {
-    if wire_digit(c) { return c - 48; }
-    var lower = c | 32;
+    if wire_digit(c) { return convert(i32, c) - 48; }
+    var lower = convert(i32, c) | 32;
     return lower >= 97 && lower <= 102 ? lower - 87 : -1;
 }
 fn wire_escape_byte(text: WireText, i: usize, value: u8*): bool {

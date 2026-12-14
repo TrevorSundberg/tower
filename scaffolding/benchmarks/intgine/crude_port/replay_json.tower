@@ -80,9 +80,9 @@ fn replay_quote(out: ByteBuffer*, data: u8*, size: usize): bool {
     return bytes_push(out, 34);
 }
 fn replay_base64_value(c: u8): i32 {
-    if c >= 65 && c <= 90 { return c - 65; }
-    if c >= 97 && c <= 122 { return c - 71; }
-    if c >= 48 && c <= 57 { return c + 4; }
+    if c >= 65 && c <= 90 { return convert(i32, c) - 65; }
+    if c >= 97 && c <= 122 { return convert(i32, c) - 71; }
+    if c >= 48 && c <= 57 { return convert(i32, c) + 4; }
     return c == 43 ? 62 : (c == 47 ? 63 : -1);
 }
 fn replay_decode_base64(data: u8*, size: usize, out: ByteBuffer*): bool {

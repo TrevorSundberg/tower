@@ -146,6 +146,31 @@ an unsigned 32-bit byte count and that many manifest bytes. Both formats
 end in the same frame records. Input edits use offsets from the first frame
 so the scene remains part of the original Temporal recording.
 
+### Raw frame events
+
+Use `IntgineEventSink` from `gameplay.world_event_types` to observe simulation
+events before prediction and authority filtering. Install it after opening a
+live runtime with `intgine_runtime_set_event_sink`, after network preparation
+with `intgine_network_set_event_sink`, or on an open playback reader with
+`intgine_events_set_sink`. Supply both callbacks or pass null to detach.
+Installation is allowed only before the first tick. Keep the context alive
+until close and avoid reentering the owner from a callback.
+
+The coordinator calls `begin_frame(context, frame)` once per captured frame,
+even when empty. Replace that frame's previous entries. Each `add_event`
+receives a borrowed copy of one packed `EventWire` in store order. Scheduled
+ticks publish these callbacks on join. A changed past input publishes the
+accepted suffix from the earliest changed frame through the last simulated
+frame. A change to authority bits alone leaves that list untouched.
+
+Capture requires a matching guest. The live runtime selects `IGC1` for stock
+or `IGC2` for authored input. Both use the corresponding recovery layout.
+Guest stream 2 records a four-byte frame number followed by one 76-byte
+write per raw event. The coordinator reads accepted effects in order and
+keeps stream 2 private. Normal delivery on stream 1 and existing `IGR1` and
+`IGR2` inputs are unchanged. Rebuild direct users of `GameplayEventReader`,
+`GameplayNetworkMatch` and `MatchInputStream` for the added fields.
+
 The stream entry accepts a match header followed by blocks of eight player inputs. It advances a recorded frame after all human lanes are authoritative. The `runtime_input_stream` module produces this format from local, confirmed and authoritative inputs, including delayed delivery and edits within the 195-frame input window. It retains input records and exposes the edited bytes. Repairing the running world from those bytes still requires temporal execution.
 
 `intgine_runtime_tick_replay` joins outstanding work and consumes one frame.
@@ -373,9 +398,23 @@ joins the pending worker and captures events before reading ECS rows.
 Later reads reuse the completed frame. The destination type selects the
 reader. An expired generation returns false and clears the destination.
 
+For the same queries as the live and recovery readers, import
+`gameplay.network_bridge` and `library.intgine.runtime_bridge_compat`.
+Pass `intgine_network_reader(&session)` to the `intgine_bridge_*` readers.
+Use `network_write_pose` with a local or world transform and
+`network_set_debug_draw` with a caller-owned `NetworkDebugDraw` for
+`network_draw_entity`. These calls join pending work before accessing rows.
+The typed `network_read_member` and `network_write_member` accept `u8`,
+`i32`, `i64` or `bool`. Writes require an existing authoring scope.
+`network_replace_entity` accepts an authored JSON byte span before startup.
+Keep the session and callback contexts alive until the final join. A
+recovery owner borrowing the session has exclusive access until close.
+It queues raw frame markers and events for delivery at each successful join.
+
 Build `scheduled_scene.tower` with the same archive and math library as
 `prefab_scene.tower`. It reads a disabled player prefab after one scheduled
-tick, then reads the match state and hill occupants after another.
+tick, then reads the match state and hill occupants after another. The
+third tick exercises debug drawing and world and local transform access.
 It also drives recovery over the 195-frame boundary on a two-lane ECS
 world, including a missing human input and a destroyed entity.
 

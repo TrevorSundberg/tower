@@ -224128,3 +224128,60 @@ destruction and stale handles. The deterministic bootstrap entry printed
 The eight-job `check-intgine` build executed 126 Tower fixtures through
 `--run-built`. This does not cover every gameplay registration, managed
 tick equivalence, or comparative performance.
+
+### Capturing raw Intgine events across worker joins
+
+Audited the standalone runtime, its event observer and reflection
+contracts at private reference 5dee413fc366e7fd30d2958c08d57198a05d19e8.
+A frame starts even when no events survive it. A correction must be able
+to remove every earlier event for the affected frame. Authority filtering
+and prediction resolution happen separately. Reading the final simulation
+ring after a long correction can also lose early events to eviction.
+
+The event reader now accepts a pair of callbacks before its first frame.
+Network sessions join the tick before capturing the raw tail of the
+event store. A recovery worker with a borrowed world queues frame ends
+and packed event copies, then drains them on the coordinator at join.
+Closing the recovery owner restores the previous observer. The scheduled
+network bridge borrows the session for each read, transform change,
+reflection operation or debug draw. Existing authoring guards still apply.
+
+An opt-in IGC1 or IGC2 header requests one tracked stream 2 write per
+frame marker and per raw event. Stream 1 retains its delivery format.
+The coordinator traverses accepted effects, emitting only frames at or
+after the first changed past lane or the newly appended frame. Mask-only
+updates have no raw replacement. This first implementation scans all
+accepted effects when capturing a suffix. It coalesces several pending
+changes into one accepted suffix. Intermediate corrections within a single
+publication still need a managed comparison. There is no snapshot or
+chronological simulation replay in the host.
+
+The deterministic native compiler found implicit pointer and integer
+conversions accepted by the bootstrap. Made context casts and width
+changes explicit in the callbacks, scene bounds, roster text, Base64
+decoder, prefab flags and reference output. The recorded example has a
+top-level entry and compiles with --emit object without --library.
+Rebuild direct users of the event reader, network match and input stream.
+
+On Linux x64 with Clang 19, the standalone project driver built with
+INTGINE_EMIT_BITCODE=1 in 154.09 seconds. Both executables, the 24-member
+archive and recovery bitcode passed checksum checks. With match mode 1,
+DeathMatch, 30 seconds, three zero eight-lane rows and authority masks
+of either 0 or 3 throughout, cmp found identical delivery for IGR1 and
+IGC1. The two mask cases delivered zero and 76 bytes respectively.
+Both captures had the same 88 bytes, one event and three frame markers.
+The scheduled example linked to libintgine.a and libm and ran with both
+compilers. It exercised disabled rows, invalid generations, reflection
+access, joins, debug drawing, world and local transforms and catch-up
+through 197 frames. The eight-job check-intgine target executed all 126
+Tower fixtures with --run-built. The controlled opcode fixture tests the
+host protocol only. Full recorded behavior and performance remain open.
+
+The README Linux x64 recording build instrumented the linked recovery
+bitcode in 78.01 seconds. LLVM 19 verification took 25.29 seconds.
+Native code generation took 401.37 seconds with 32,025,376 KiB peak RSS.
+Linking recorded_scene took 3.75 seconds. The executable exposes the
+event sink and native effect reader and has distinct host and guest
+worker entries. This was compile and link coverage only. Next compare
+the accepted capture sequence and authored input variants when running
+the instrumented example.

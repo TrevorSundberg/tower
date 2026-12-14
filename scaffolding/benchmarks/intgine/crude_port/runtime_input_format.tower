@@ -5,6 +5,9 @@ import match_start;
 struct RecoveryWireFrame { lanes: PlayerSlots(SimulationInputs); authority: u8; }
 var RecoveryStreamMagic: u32 = 827475785; // Little-endian "IGR1".
 var RecoverySceneMagic: u32 = 844253001; // Little-endian "IGR2".
+// The IGC variants request raw frame effects on the guest's second stream.
+var CaptureStreamMagic: u32 = 826492745; // "IGC1".
+var CaptureSceneMagic: u32 = 843269961; // "IGC2".
 
 // The guest receives the same immutable authored input as forward playback.
 // Only the level number and byte count are on the wire. No host pointers.
@@ -19,5 +22,6 @@ fn recovery_stream_marker(data: u8*): u32 {
 
 fn recovery_stream_header(data: u8*): bool {
     var marker = recovery_stream_marker(data);
-    return marker == RecoveryStreamMagic || marker == RecoverySceneMagic;
+    return marker == RecoveryStreamMagic || marker == RecoverySceneMagic ||
+        marker == CaptureStreamMagic || marker == CaptureSceneMagic;
 }

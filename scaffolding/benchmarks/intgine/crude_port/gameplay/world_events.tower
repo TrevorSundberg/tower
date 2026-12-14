@@ -5,8 +5,17 @@ import .event_store;
 
 import world_event_types;
 
-export fn intgine_events_open(reader: GameplayEventReader*): void { event_dispatch_init(&reader.dispatch); }
-export fn intgine_events_close(reader: GameplayEventReader*): void { event_dispatch_dispose(&reader.dispatch); }
+export fn intgine_events_open(reader: GameplayEventReader*): void {
+    reader.capture = default;
+    event_dispatch_init(&reader.dispatch);
+}
+export fn intgine_events_close(reader: GameplayEventReader*): void {
+    event_dispatch_dispose(&reader.dispatch);
+    reader.capture = default;
+}
+export fn intgine_events_set_sink(reader: GameplayEventReader*, sink: IntgineEventSink*): bool {
+    return reader != null && reader.dispatch.latest_frame < 0 && install_event_sink(&reader.capture, sink);
+}
 
 export fn intgine_events_capture(reader: GameplayEventReader*, store: CrudeEventStore*, frame: i32): bool {
     if reader == null || store == null || !store.initialized || frame < 0 { return false; }
@@ -24,8 +33,14 @@ export fn intgine_events_capture(reader: GameplayEventReader*, store: CrudeEvent
         --first;
     }
     event_dispatch_begin(&reader.dispatch, frame);
+    var sink = reader.capture;
+    if sink.begin_frame != null { sink.begin_frame(sink.context, frame); }
     for (var i = first; i < through; ++i) {
         if !crude_event_store_try_get(store, i, &event) { return false; }
+        if sink.add_event != null {
+            var wire = event_wire(&event);
+            sink.add_event(sink.context, &wire);
+        }
         event_dispatch_add(&reader.dispatch, event);
     }
     return true;

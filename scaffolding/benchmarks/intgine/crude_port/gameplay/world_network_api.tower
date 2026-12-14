@@ -15,6 +15,7 @@ import ....library.bytes_types;
 import ....library.intgine.navigation_settings;
 import ....library.intgine.navigation_source_types;
 
+extern fn intgine_network_set_event_sink(owner: GameplayNetworkMatch*, sink: IntgineEventSink*): bool;
 extern fn intgine_network_set_log(owner: GameplayNetworkMatch*, sink: IntgineLogSink*): bool;
 extern fn intgine_network_set_profile(owner: GameplayNetworkMatch*, sink: IntgineProfileSink*): bool;
 extern fn intgine_network_prepare(owner: GameplayNetworkMatch*, start: MatchStart*, capacity: usize, lanes: usize,

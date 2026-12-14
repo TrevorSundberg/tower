@@ -3,6 +3,8 @@ import event_store;
 import event_payload;
 import event_dispatch;
 import event_abi;
+import gameplay.world_event_types;
+import gameplay.world_events;
 import ...library.crc32;
 import ...library.platform;
 import abstractions;
@@ -13,6 +15,45 @@ fn capture(log: Deliveries*, event: CrudeEvent): void {
     log.values[log.count++] = event;
 }
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+struct FrameLog { begins: i32; count: i32; }
+fn on_frame(context: void*, frame: i32): void {
+    var log = bits(FrameLog*, context);
+    require(frame == log.begins % 2, "wrong replacement frame");
+    ++log.begins;
+}
+fn on_raw(context: void*, wire: EventWire*): void {
+    var log = bits(FrameLog*, context);
+    require(log.begins == 1 && wire.ordinal[0] == convert(u8, log.count), "wrong raw event order");
+    wire.ordinal[0] = 99;
+    ++log.count;
+}
+fn check_frame_capture(): void {
+    var reader: GameplayEventReader;
+    intgine_events_open(&reader);
+    defer intgine_events_close(&reader);
+    var store: CrudeEventStore = default;
+    crude_event_store_init(&store);
+    defer crude_event_store_dispose(&store);
+    var log: FrameLog = default;
+    var sink: IntgineEventSink = {context: bits(void*, &log), begin_frame: on_frame, add_event: on_raw};
+    require(intgine_events_set_sink(&reader, &sink) && intgine_events_set_sink(&reader, null) &&
+        intgine_events_set_sink(&reader, &sink), "cannot replace frame sink");
+    sink.add_event = null;
+    require(!intgine_events_set_sink(&reader, &sink), "incomplete sink accepted");
+    var event: CrudeEvent = {delivery_mode: CrudeEventDeliveryMode.AuthoritativeOnly, ..default};
+    crude_event_store_add(&store, event);
+    ++event.source_ordinal;
+    event.delivery_mode = CrudeEventDeliveryMode.Predictive;
+    crude_event_store_add(&store, event);
+    require(intgine_events_capture(&reader, &store, 0) && intgine_events_capture(&reader, &store, 1) &&
+        !intgine_events_set_sink(&reader, null) && log.begins == 2 && log.count == 2 &&
+        reader.dispatch.events.length == 2 && reader.dispatch.events.data[1].source_ordinal == 1 &&
+        store.events[0].source_ordinal == 0, "capture changed event storage or skipped an empty frame");
+    store.count = 0;
+    require(intgine_events_capture(&reader, &store, 0) && log.begins == 3 && log.count == 2 &&
+        reader.dispatch.events.length == 0, "did not withdraw events from corrected frame");
+}
+check_frame_capture();
 var dispatcher: EventDispatch;
 event_dispatch_init(&dispatcher);
 var log: Deliveries = default;

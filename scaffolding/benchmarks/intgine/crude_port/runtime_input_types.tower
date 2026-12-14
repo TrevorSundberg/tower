@@ -29,6 +29,8 @@ struct MatchInputStream {
     edited_lanes: i32;
     // Origin of the editable ring. Replay frames stay on the opcode wire only.
     first_retained_frame: i32;
+    // Only changes to past lane bytes cause raw events to be replaced.
+    first_changed_frame: i32;
 }
 
 fn runtime_can_tick_replay(stream: MatchInputStream*): bool {

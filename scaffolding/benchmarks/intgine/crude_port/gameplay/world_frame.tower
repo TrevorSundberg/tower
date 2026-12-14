@@ -21,8 +21,9 @@ fn complete_gameplay_frame(worker: GameplayFrameWorker*, events: GameplayEventRe
     if worker.pool.running != 0 && work_pool_receive(&worker.pool, true) != bits(void*, job) {
         trap("scheduled simulation tick lost its worker", 1);
     }
-    worker.failed = !job.updated || !intgine_events_capture(events, &job.simulation.events, job.number);
+    var sim = job.simulation;
     job.simulation = null;
+    worker.failed = !job.updated || !intgine_events_capture(events, &sim.events, job.number);
     return !worker.failed;
 }
 

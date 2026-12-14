@@ -59,14 +59,17 @@ fn opcode_match_read(guest: OpcodeMatch*, preview: RecoveryPreview*, query: Matc
     *reply = result;
     return true;
 }
-fn opcode_match_writes(guest: OpcodeMatch*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
+fn opcode_match_writes(guest: OpcodeMatch*, context: void*, sink: function(bool, void*, RecoveryWrite*),
+    hide_capture: bool): bool {
     if guest.session == null || sink == null { return false; }
     var slot: usize = 0;
     loop {
         slot = guest.module.next_write(guest.session,slot);
         if slot == 0 { return true; }
         var effect: RecoveryWrite;
-        if !guest.module.read_write(guest.session,slot-1,&effect) || !sink(context,&effect) { return false; }
+        if !guest.module.read_write(guest.session,slot-1,&effect) { return false; }
+        if hide_capture && effect.stream == 2 { continue; }
+        if !sink(context,&effect) { return false; }
     }
 }
 fn opcode_match_close(guest: OpcodeMatch*): void {

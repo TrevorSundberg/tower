@@ -94,7 +94,7 @@ fn gameplay_scene_entities(sim: Simulation(GameplayWorld)*, records: GameplaySce
 }
 
 fn gameplay_scene_handle(sim: Simulation(GameplayWorld)*, slot: i32): CrudeEntityHandle {
-    if slot < 0 || convert(usize, slot) >= sim.entities.allocated_slots || !sim.entities.alive[slot] { return default; }
+    if slot < 0 || convert(u32, slot) >= sim.entities.allocated_slots || !sim.entities.alive[slot] { return default; }
     return {index: convert(usize, slot), generation: sim.entities.generations[slot]};
 }
 

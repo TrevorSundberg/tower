@@ -1,5 +1,7 @@
 import tower;
 import recovery_types;
+import world_event_types;
+import .event_abi;
 import .match_start;
 import .runtime_inputs;
 import ....library.intgine.diagnostics;
@@ -15,6 +17,8 @@ import ....library.work_pool;
 struct LiveMatchRuntime {
     inputs: MatchInputStream;
     guest: OpcodeMatch;
+    sink: IntgineEventSink;
+    capture_from: i32;
     worker: WorkPool;
     pending: bool;
     published: bool;
@@ -42,6 +46,61 @@ fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: Rec
     return bits(void*,live);
 }
 
+// The first publication includes the capture marker in the Temporal input
+// edit. Installing and removing a sink before ticking leaves the old wire.
+export fn intgine_runtime_set_event_sink(owner: void*, sink: IntgineEventSink*): bool {
+    var live = bits(LiveMatchRuntime*, owner);
+    if !intgine_runtime_complete_tick(owner) || live.inputs.next_frame != 0 ||
+        !install_event_sink(&live.sink, sink) { return false; }
+    var bytes = live.inputs.wire.data;
+    var marker = recovery_stream_marker(bytes);
+    var scene = marker == RecoverySceneMagic || marker == CaptureSceneMagic;
+    var wanted = scene ? RecoverySceneMagic : RecoveryStreamMagic;
+    if sink != null { wanted = scene ? CaptureSceneMagic : CaptureStreamMagic; }
+    if marker != wanted {
+        copy(bytes, &wanted, sizeof(u32));
+        live.inputs.edited_offset = 0;
+    }
+    return true;
+}
+
+// Enumerate the accepted tracked effects in order. Only the corrected suffix
+// reaches the observer. The guest may already have evicted its oldest events.
+struct FrameCapture {
+    first: i32;
+    end: i32;
+    next: i32;
+    sink: IntgineEventSink;
+}
+fn capture_effect(context: void*, effect: RecoveryWrite*): bool {
+    if effect.stream != 2 { return true; }
+    if effect.bytes == null || (effect.size != sizeof(i32) && effect.size != sizeof(EventWire)) { return false; }
+    var capture = bits(FrameCapture*, context);
+    var frame: i32;
+    copy(&frame, effect.bytes, sizeof(i32));
+    if effect.size == sizeof(i32) {
+        if frame != capture.next || frame >= capture.end { return false; }
+        ++capture.next;
+        if frame >= capture.first { capture.sink.begin_frame(capture.sink.context, frame); }
+    } else {
+        if frame < 0 || frame != capture.next - 1 { return false; }
+        if frame >= capture.first {
+            var wire: EventWire;
+            copy(&wire, effect.bytes, sizeof(EventWire));
+            capture.sink.add_event(capture.sink.context, &wire);
+        }
+    }
+    return true;
+}
+fn finish_publication(live: LiveMatchRuntime*): bool {
+    if !live.published { return false; }
+    var first = live.capture_from;
+    if live.inputs.first_changed_frame < first { first = live.inputs.first_changed_frame; }
+    live.inputs.first_changed_frame = 2147483647;
+    if live.sink.begin_frame == null || first == live.inputs.next_frame { return true; }
+    var capture: FrameCapture = {first: first, end: live.inputs.next_frame, next: 0, sink: live.sink};
+    return opcode_match_writes(&live.guest, bits(void*, &capture), capture_effect, false) && capture.next == capture.end;
+}
 fn live_publish_frame(owner: void*): void {
     var live = bits(LiveMatchRuntime*,owner);
     var scope = intgine_profile_begin(&live.inputs.profile,IntgineProfileMarker.RuntimeTick);
@@ -54,7 +113,7 @@ export fn intgine_runtime_complete_tick(owner: void*): bool {
     if live.pending {
         if work_pool_receive(&live.worker,true) != owner { trap("scheduled Intgine frame lost its worker",1); }
         live.pending = false;
-        live.failed = !live.published;
+        live.failed = !finish_publication(live);
     }
     return !live.failed;
 }
@@ -114,7 +173,9 @@ export fn intgine_runtime_complete_replay(owner: void*): bool {
     var live = bits(LiveMatchRuntime*,owner);
     if !intgine_runtime_complete_tick(owner) { return false; }
     intgine_input_flush_authority(&live.inputs);
-    live.failed = !opcode_match_publish(&live.guest,&live.inputs);
+    live.capture_from = live.inputs.next_frame;
+    live.published = opcode_match_publish(&live.guest,&live.inputs);
+    live.failed = !finish_publication(live);
     return !live.failed;
 }
 export fn intgine_runtime_player_input_frame(owner: void*, frame: i32, source: u8*, length: usize, mask: u8): FrameInputWrite {
@@ -143,12 +204,13 @@ fn start_live_tick(owner: void*, schedule: bool, replay: bool): bool {
     if replay && !runtime_can_tick_replay(&live.inputs) { return false; }
     var advanced = replay ? intgine_input_advance_replay(&live.inputs) : intgine_input_advance(&live.inputs);
     if !advanced { live.failed = true; return false; }
+    live.capture_from = live.inputs.next_frame - 1;
     if schedule {
         live.pending = work_pool_submit(&live.worker,owner);
         live.failed = !live.pending;
     } else {
         live_publish_frame(owner);
-        live.failed = !live.published;
+        live.failed = !finish_publication(live);
     }
     return !live.failed;
 }
@@ -163,7 +225,7 @@ export fn intgine_runtime_progress(owner: void*, frame: i32*, authority: i32*, r
 }
 export fn intgine_runtime_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
     var live = bits(LiveMatchRuntime*,owner);
-    return intgine_runtime_complete_tick(owner) && opcode_match_writes(&live.guest,context,sink);
+    return intgine_runtime_complete_tick(owner) && opcode_match_writes(&live.guest,context,sink,live.sink.begin_frame != null);
 }
 
 export fn intgine_runtime_read(owner: void*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {
