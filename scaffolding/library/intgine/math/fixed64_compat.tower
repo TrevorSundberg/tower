@@ -4,6 +4,7 @@ import ...benchmarks.intgine.fixed_point.fixed_vec2;
 import ...benchmarks.intgine.fixed_point.fixed_vec3;
 import ...benchmarks.intgine.fixed_point.clamp;
 import ...benchmarks.intgine.fixed_point.interpolation;
+import ...benchmarks.intgine.fixed_point.planar_geometry;
 import ...benchmarks.intgine.fixed_point.rounding;
 import ...benchmarks.intgine.fixed_point.square_root;
 import ...benchmarks.intgine.fixed_point.vector_geometry;
@@ -13,8 +14,11 @@ import ...benchmarks.intgine.fixed_point.vector_products;
 import ...library.intgine.math.scalar_interpolation;
 import ...library.intgine.math.scalar;
 import ...library.intgine.math.quaternion_interpolation;
+import quaternion as rotations;
+import rotation_motion as motion;
 import ...benchmarks.intgine.fixed_point.extrema;
 import ...library.intgine.math.angle_units;
+import fixed64_conversions;
 import ...benchmarks.intgine.crude_port.fixed_trig;
 import ...library.intgine.math.orientation;
 
@@ -37,12 +41,32 @@ fn fixed64_zero(): Fixed64 { return {raw: 0}; }
 fn fixed64_one(): Fixed64 { return {raw: FixedQ32Unit}; }
 fn fixed64_half(): Fixed64 { return {raw: FixedQ32Unit / 2}; }
 fn fixed64_quarter(): Fixed64 { return {raw: FixedQ32Unit / 4}; }
-fn fixed64_epsilon(): Fixed64 { return {raw: 1}; }
+fn fixed64_precision(): Fixed64 { return {raw: 1}; }
+fn fixed64_epsilon(): Fixed64 { return {raw: GeometryEpsilonRaw}; }
 
 fn fixed64_from_raw(raw: i64): Fixed64 { return {raw: raw}; }
 fn fixed64_from_int(value: i32): Fixed64 { return fixed_q32_from_int(value); }
+fn fixed64_from_long(value: i64): Fixed64 { return {raw: bits(i64, bits(u64, value) << 32)}; }
 fn fixed64_to_int(value: Fixed64): i64 { return value.raw >> 32; }
-fn fixed64_to_real(value: Fixed64): f64 { return convert(f64,value.raw) / 4294967296.0; }
+fn fixed64_to_real(value: Fixed64): f64 { return fixed64_to_double(value.raw); }
+// Modifying an existing value uses unchecked storage arithmetic, including
+// at the endpoints where ordinary Fixed64 addition would saturate.
+fn fixed64_offset(value: Fixed64*, offset: i32): void {
+    value.raw = bits(i64, bits(u64, value.raw) + bits(u64, fixed64_from_int(offset).raw));
+}
+fn fixed64_post_increment(value: Fixed64*): Fixed64 {
+    var before = *value;
+    fixed64_offset(value, 1);
+    return before;
+}
+fn fixed64_post_decrement(value: Fixed64*): Fixed64 {
+    var before = *value;
+    fixed64_offset(value, -1);
+    return before;
+}
+fn fixed64_compare(a: Fixed64, b: Fixed64): i32 {
+    return a.raw < b.raw ? -1 : (a.raw > b.raw ? 1 : 0);
+}
 fn fixed64_fraction(numerator: i64, denominator: i64): Fixed64 {
     if denominator == 0 { trap("Fixed64 fraction has a zero denominator", 1); }
     return fixed_q32_divide({raw: numerator}, {raw: denominator});
@@ -57,10 +81,11 @@ fn fixed64_multiply(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_multiply
 fn fixed64_divide(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_divide(a,b); }
 fn fixed64_mod(a: Fixed64, b: Fixed64): Fixed64 {
     if b.raw == 0 { trap("Fixed64 modulo by zero", 1); }
+    if b.raw == -1 { return default; }
     return {raw: a.raw % b.raw};
 }
-fn fixed64_shift_left(value: Fixed64, amount: i32): Fixed64 { return {raw: value.raw << convert(u32,amount)}; }
-fn fixed64_shift_right(value: Fixed64, amount: i32): Fixed64 { return {raw: value.raw >> convert(u32,amount)}; }
+fn fixed64_shift_left(value: Fixed64, amount: i32): Fixed64 { return {raw: value.raw << convert(u32, amount & 63)}; }
+fn fixed64_shift_right(value: Fixed64, amount: i32): Fixed64 { return {raw: value.raw >> convert(u32, amount & 63)}; }
 fn fixed64_abs(value: Fixed64): Fixed64 { return fixed_q32_abs(value); }
 fn fixed64_floor(value: Fixed64): Fixed64 { return fixed_q32_floor(value); }
 fn fixed64_ceiling(value: Fixed64): Fixed64 { return fixed_q32_ceiling(value); }
@@ -73,13 +98,16 @@ fn fixed64_copy_sign(value: Fixed64, sign: Fixed64): Fixed64 { return fixed_q32_
 fn fixed64_min(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_min(a,b); }
 fn fixed64_max(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_max(a,b); }
 fn fixed64_abs_less_than(value: Fixed64, limit: Fixed64): bool {
-    return fixed_q32_abs(value).raw < fixed_q32_abs(limit).raw;
+    return fixed_q32_abs(value).raw < limit.raw;
 }
 fn fixed64_round_to_precision(value: Fixed64, places: i32, mode: i32): Fixed64 {
-    if places <= 0 { return fixed64_round(value,mode); }
-    var scale: Fixed64 = fixed64_one();
-    for (var i: i32 = 0; i < places; ++i) { scale = fixed_q32_multiply(scale,fixed_q32_from_int(10)); }
-    return fixed_q32_divide(fixed_q32_round(fixed_q32_multiply(value,scale),mode),scale);
+    if places < 0 || places > 9 { trap("Fixed64 precision outside 0 through 9", 1); }
+    var factor: i32 = 1;
+    for (var i: i32 = 0; i < places; ++i) { factor *= 10; }
+    var rounded = fixed64_round(fixed64_multiply_int(value, factor), mode);
+    // The managed operation adds this bias in raw units before division.
+    rounded.raw += convert(i64, factor / 2);
+    return fixed64_divide_int(rounded, factor);
 }
 fn fixed64_round_to_int(value: Fixed64): i64 { return fixed64_round(value,0).raw >> 32; }
 fn fixed64_floor_to_int(value: Fixed64): i64 { return fixed64_floor(value).raw >> 32; }
@@ -124,24 +152,53 @@ fn vector2d_scale(a: Vector2d, factor: Fixed64): Vector2d { return fixed_vec2_sc
 fn vector2d_divide(a: Vector2d, divisor: Fixed64): Vector2d { return fixed_vec2_divide(a,divisor); }
 fn vector2d_dot(a: Vector2d, b: Vector2d): Fixed64 { return fixed_vec2_dot(a,b); }
 fn vector2d_cross(a: Vector2d, b: Vector2d): Fixed64 { return fixed_vec2_cross(a,b); }
-fn vector2d_normalized(value: Vector2d): Vector2d {
-    var length = fixed_q32_sqrt(fixed_vec2_dot(value,value));
-    if length.raw == 0 { return default; }
-    return fixed_vec2_divide(value,length);
+fn vector2d_squared_magnitude(value: Vector2d): Fixed64 { return fixed_vec2_dot(value, value); }
+fn vector2d_magnitude(value: Vector2d): Fixed64 { return fixed_vec2_length(value); }
+fn vector2d_normalized(value: Vector2d): Vector2d { return fixed_vec2_normalized(value); }
+fn vector2d_normalize(value: Vector2d*, length: Fixed64*): Vector2d {
+    *length = fixed_vec2_length(*value);
+    if length.raw == 0 {
+        *value = default;
+    } else if length.raw != FixedQ32Unit {
+        // The out argument can alias a lane. Keep the same assignment order.
+        value.x = fixed64_divide(value.x, *length);
+        value.y = fixed64_divide(value.y, *length);
+    }
+    return *value;
 }
+// Static Lerp rounds the scaled difference once. The instance methods round
+// each weighted endpoint separately, which can change the low bit.
 fn vector2d_lerp(a: Vector2d, b: Vector2d, t: Fixed64): Vector2d {
+    return vector2d_add(a, vector2d_scale(vector2d_subtract(b, a), fixed64_clamp01(t)));
+}
+fn vector2d_lerped(a: Vector2d, b: Vector2d, t: Fixed64): Vector2d {
     return {x: fixed_q32_interpolate(a.x,b.x,t), y: fixed_q32_interpolate(a.y,b.y,t)};
+}
+fn vector2d_lerp_in_place(a: Vector2d*, b: Vector2d, t: Fixed64): Vector2d {
+    *a = vector2d_lerped(*a, b, t);
+    return *a;
 }
 fn vector2d_rotate(value: Vector2d, cosine: Fixed64, sine: Fixed64): Vector2d {
     return {x: fixed_q32_subtract(fixed_q32_multiply(value.x,cosine),fixed_q32_multiply(value.y,sine)),
         y: fixed_q32_add(fixed_q32_multiply(value.x,sine),fixed_q32_multiply(value.y,cosine))};
 }
+fn vector2d_rotate_angle(value: Vector2d, radians: Fixed64): Vector2d {
+    return vector2d_rotate(value, fixed64_cos(radians), fixed64_sin(radians));
+}
+fn vector2d_rotate_inverse(value: Vector2d*, cosine: Fixed64, sine: Fixed64): void {
+    *value = vector2d_rotate(*value, cosine, fixed64_negate(sine));
+}
+fn vector2d_reflect_projection(value: Vector2d, axis: Vector2d, projection: Fixed64): Vector2d {
+    var projected = fixed_vec2_scale(axis, projection);
+    return fixed_vec2_subtract(fixed_vec2_add(projected, projected), value);
+}
 fn vector2d_reflect(value: Vector2d, axis: Vector2d): Vector2d {
-    var projection = fixed_vec2_dot(value,axis);
-    return fixed_vec2_subtract(fixed_vec2_scale(axis,fixed_q32_multiply(projection,{raw:2*FixedQ32Unit})),value);
+    return vector2d_reflect_projection(value, axis, fixed_vec2_dot(value, axis));
 }
 fn vector2d_rotate_right(value: Vector2d): Vector2d { return {x: value.y, y: fixed_q32_negate(value.x)}; }
 fn vector2d_rotate_left(value: Vector2d): Vector2d { return {x: fixed_q32_negate(value.y), y: value.x}; }
+fn vector2d_right_hand_normal(value: Vector2d): Vector2d { return vector2d_rotate_left(value); }
+fn vector2d_left_hand_normal(value: Vector2d): Vector2d { return vector2d_rotate_right(value); }
 fn vector2d_abs(value: Vector2d): Vector2d { return {x: fixed_q32_abs(value.x), y: fixed_q32_abs(value.y)}; }
 fn vector2d_sign(value: Vector2d): Vector2d {
     return {x: {raw: value.x.raw < 0 ? -FixedQ32Unit : (value.x.raw > 0 ? FixedQ32Unit : 0)},
@@ -149,9 +206,50 @@ fn vector2d_sign(value: Vector2d): Vector2d {
 }
 fn vector2d_create_rotation(angle: Fixed64): Vector2d { return {x: fixed64_cos(angle), y: fixed64_sin(angle)}; }
 fn vector2d_forward_direction(angle: Fixed64): Vector2d { return vector2d_create_rotation(angle); }
+fn vector2d_squared_distance(a: Vector2d, b: Vector2d): Fixed64 {
+    return vector2d_squared_magnitude(vector2d_subtract(a, b));
+}
 fn vector2d_distance(a: Vector2d, b: Vector2d): Fixed64 {
-    var d = fixed_vec2_subtract(a,b);
-    return fixed_q32_sqrt(fixed_vec2_dot(d,d));
+    return fixed64_sqrt(vector2d_squared_distance(a, b));
+}
+fn vector2d_scale_lanes(value: Vector2d, factors: Vector2d): Vector2d {
+    return {x: fixed64_multiply(value.x, factors.x), y: fixed64_multiply(value.y, factors.y)};
+}
+fn vector2d_to_radians(value: Vector2d): Vector2d {
+    return {x: fixed64_to_radians(value.x), y: fixed64_to_radians(value.y)};
+}
+fn vector2d_to_degrees(value: Vector2d): Vector2d {
+    return {x: fixed64_to_degrees(value.x), y: fixed64_to_degrees(value.y)};
+}
+// The planar coordinates occupy X and Z. Height is the separate Y component.
+fn vector2d_to_vector3d(value: Vector2d, height: Fixed64): Vector3d {
+    return {x: value.x, y: height, z: value.y};
+}
+fn vector3d_to_vector2d(value: Vector3d): Vector2d { return {x: value.x, y: value.z}; }
+fn vector2d_lane(value: Vector2d*, index: i32): Fixed64* {
+    if index == 0 { return &value.x; }
+    if index == 1 { return &value.y; }
+    trap("invalid Vector2d index", 1);
+    return null;
+}
+fn vector2d_equal(a: Vector2d, b: Vector2d): bool { return a.x.raw == b.x.raw && a.y.raw == b.y.raw; }
+fn vector2d_deconstruct_float(value: Vector2d, x: f32*, y: f32*): void {
+    *x = fixed64_to_precise_float(value.x);
+    *y = fixed64_to_precise_float(value.y);
+}
+fn vector2d_deconstruct_int(value: Vector2d, x: i32*, y: i32*): void {
+    *x = convert(i32, fixed64_round_to_int(value.x));
+    *y = convert(i32, fixed64_round_to_int(value.y));
+}
+fn vector2d_compare(a: Vector2d, b: Vector2d): i32 {
+    return fixed64_compare(vector2d_squared_magnitude(a), vector2d_squared_magnitude(b));
+}
+// Hashing uses wrapping raw integer products, with signed remainder for the short hash.
+fn vector2d_long_state_hash(value: Vector2d): i64 {
+    return bits(i64, bits(u64, value.x.raw) * 31 + bits(u64, value.y.raw) * 7);
+}
+fn vector2d_state_hash(value: Vector2d): i32 {
+    return convert(i32, vector2d_long_state_hash(value) % 2147483647);
 }
 
 fn vector3d_add(a: Vector3d, b: Vector3d): Vector3d {
@@ -164,9 +262,97 @@ fn vector3d_scale(a: Vector3d, factor: Fixed64): Vector3d { return fixed_vec3_sc
 fn vector3d_divide(a: Vector3d, divisor: Fixed64): Vector3d { return fixed_vec3_divide(a,divisor); }
 fn vector3d_dot(a: Vector3d, b: Vector3d): Fixed64 { return fixed_vec3_dot(a,b); }
 fn vector3d_cross(a: Vector3d, b: Vector3d): Vector3d { return fixed_vec3_cross(a,b); }
+fn vector3d_cross_product(a: Vector3d, b: Vector3d): Fixed64 {
+    var c = vector3d_cross(a, b);
+    return fixed64_add(fixed64_add(c.x, c.y), c.z);
+}
+fn vector3d_scale_lanes(value: Vector3d, factors: Vector3d): Vector3d {
+    return {x: fixed64_multiply(value.x, factors.x), y: fixed64_multiply(value.y, factors.y),
+        z: fixed64_multiply(value.z, factors.z)};
+}
+fn vector3d_divide_lanes(value: Vector3d, divisors: Vector3d): Vector3d {
+    var result: Vector3d = default;
+    if divisors.x.raw != 0 { result.x = fixed64_divide(value.x, divisors.x); }
+    if divisors.y.raw != 0 { result.y = fixed64_divide(value.y, divisors.y); }
+    if divisors.z.raw != 0 { result.z = fixed64_divide(value.z, divisors.z); }
+    return result;
+}
+fn vector3d_magnitude(value: Vector3d): Fixed64 { return vec3_length(value); }
+fn vector3d_squared_magnitude(value: Vector3d): Fixed64 { return fixed_vec3_squared_magnitude(value); }
+fn vector3d_normalize(value: Vector3d*, length: Fixed64*): Vector3d {
+    return vec3_normalize_with_length(value, length);
+}
+fn vector3d_is_normalized(value: Vector3d): bool { return vec3_is_normalized(value); }
+fn vector3d_right_hand_normal(value: Vector3d): Vector3d { return vec3_right_normal(value); }
+fn vector3d_left_hand_normal(value: Vector3d): Vector3d { return vec3_left_normal(value); }
+fn vector3d_direction(angles: Vector3d): Vector3d {
+    var pitch_cosine = fixed64_cos(angles.x);
+    return {x: fixed64_multiply(pitch_cosine, fixed64_sin(angles.y)),
+        y: fixed64_sin(fixed64_negate(angles.x)), z: fixed64_multiply(pitch_cosine, fixed64_cos(angles.y))};
+}
+fn vector3d_to_radians(value: Vector3d): Vector3d {
+    return {x: fixed64_to_radians(value.x), y: fixed64_to_radians(value.y), z: fixed64_to_radians(value.z)};
+}
+fn vector3d_to_degrees(value: Vector3d): Vector3d {
+    return {x: fixed64_to_degrees(value.x), y: fixed64_to_degrees(value.y), z: fixed64_to_degrees(value.z)};
+}
+fn vector3d_lane(value: Vector3d*, index: i32): Fixed64* {
+    if index == 0 { return &value.x; }
+    if index == 1 { return &value.y; }
+    if index == 2 { return &value.z; }
+    trap("invalid Vector3d index", 1);
+    return null;
+}
+fn vector3d_equal(a: Vector3d, b: Vector3d): bool {
+    return a.x.raw == b.x.raw && a.y.raw == b.y.raw && a.z.raw == b.z.raw;
+}
+fn vector3d_deconstruct_float(value: Vector3d, x: f32*, y: f32*, z: f32*): void {
+    *x = fixed64_to_precise_float(value.x);
+    *y = fixed64_to_precise_float(value.y);
+    *z = fixed64_to_precise_float(value.z);
+}
+fn vector3d_deconstruct_int(value: Vector3d, x: i32*, y: i32*, z: i32*): void {
+    *x = convert(i32, fixed64_round_to_int(value.x));
+    *y = convert(i32, fixed64_round_to_int(value.y));
+    *z = convert(i32, fixed64_round_to_int(value.z));
+}
+fn vector3d_compare(a: Vector3d, b: Vector3d): i32 {
+    return fixed64_compare(vector3d_squared_magnitude(a), vector3d_squared_magnitude(b));
+}
+fn vector3d_long_state_hash(value: Vector3d): i64 {
+    return bits(i64, bits(u64, value.x.raw) * 31 + bits(u64, value.y.raw) * 7 + bits(u64, value.z.raw) * 11);
+}
+fn vector3d_state_hash(value: Vector3d): i32 {
+    return convert(i32, vector3d_long_state_hash(value) % 2147483647);
+}
 fn vector3d_distance(a: Vector3d, b: Vector3d): Fixed64 { return vec3_distance(a,b); }
 fn vector3d_squared_distance(a: Vector3d, b: Vector3d): Fixed64 { return vec3_distance_squared(a,b); }
 fn vector3d_normalized(value: Vector3d): Vector3d { return vec3_normalized(value); }
+fn vector3d_are_almost_parallel(a: Vector3d, b: Vector3d, cosine_threshold: Fixed64): bool {
+    return vector3d_dot(a, b).raw >= cosine_threshold.raw;
+}
+fn vector3d_slerp(a: Vector3d, b: Vector3d, fraction: Fixed64): Vector3d {
+    // As in the standalone method the inputs are unit vectors. Acos checks
+    // its own domain, and the caller can extrapolate past either endpoint.
+    var dot = vector3d_dot(a, b);
+    var angle = fixed64_multiply(fixed64_acos(dot), fraction);
+    var tangent = vector3d_normalized(vector3d_subtract(b, vector3d_scale(a, dot)));
+    return vector3d_add(vector3d_scale(a, fixed64_cos(angle)), vector3d_scale(tangent, fixed64_sin(angle)));
+}
+fn vector3d_closest_point_on_line_segment(a: Vector3d, b: Vector3d, point: Vector3d): Vector3d {
+    return vec3_closest_point_on_segment(a, b, point);
+}
+fn vector3d_closest_points_on_two_lines(a: Vector3d, b: Vector3d, c: Vector3d, d: Vector3d): ClosestSegmentPoints {
+    return vec3_closest_points_on_two_lines(a, b, c, d);
+}
+// Rotate points without normalizing their lengths. Both forms translate after rotation.
+fn vector3d_rotate(point: Vector3d, position: Vector3d, rotation: FixedQuaternion64): Vector3d {
+    return vector3d_add(quaternion_transform_point(rotations.quaternion_normalized(rotation), point), position);
+}
+fn vector3d_inverse_rotate(point: Vector3d, position: Vector3d, rotation: FixedQuaternion64): Vector3d {
+    var inverse = rotations.quaternion_inverse(rotations.quaternion_normalized(rotation));
+    return vector3d_add(quaternion_transform_point(inverse, point), position);
+}
 fn vector3d_lerp(a: Vector3d, b: Vector3d, t: Fixed64): Vector3d { return vec3_lerp(a,b,t); }
 fn vector3d_unclamped_lerp(a: Vector3d, b: Vector3d, t: Fixed64): Vector3d { return vec3_unclamped_lerp(a,b,t); }
 fn vector3d_speed_lerp(a: Vector3d, b: Vector3d, speed: Fixed64, dt: Fixed64): Vector3d { return vec3_speed_lerp(a,b,speed,dt); }
@@ -186,43 +372,35 @@ fn vector3d_clamp(value: Vector3d, low: Vector3d, high: Vector3d): Vector3d {
     return {x:fixed_q32_clamp(value.x,low.x,high.x),y:fixed_q32_clamp(value.y,low.y,high.y),z:fixed_q32_clamp(value.z,low.z,high.z)};
 }
 fn vector3d_angle(a: Vector3d, b: Vector3d): Fixed64 {
-    var denominator = fixed_q32_multiply(vec3_length(a),vec3_length(b));
-    if denominator.raw == 0 { return default; }
-    return fixed64_acos(fixed_q32_clamp(fixed_q32_divide(fixed_vec3_dot(a,b),denominator),{raw:-FixedQ32Unit},fixed64_one()));
+    var denominator = fixed_q32_sqrt(fixed_q32_multiply(fixed_vec3_squared_magnitude(a), fixed_vec3_squared_magnitude(b)));
+    if fixed64_less_than_epsilon(denominator) { return default; }
+    var cosine = fixed64_clamp_one(fixed_q32_divide(fixed_vec3_dot(a, b), denominator));
+    return fixed64_to_degrees(fixed64_acos(cosine));
 }
-fn vector3d_are_parallel(a: Vector3d, b: Vector3d): bool { return fixed64_abs_less_than(fixed_q32_subtract(fixed_vec3_dot(a,b),fixed_q32_multiply(vec3_length(a),vec3_length(b))),fixed64_epsilon()); }
+fn vector3d_are_parallel(a: Vector3d, b: Vector3d): bool {
+    return fixed_vec3_squared_magnitude(fixed_vec3_cross(a, b)).raw == 0;
+}
 fn vector3d_max(a: Vector3d, b: Vector3d): Vector3d { return {x:fixed_q32_max(a.x,b.x),y:fixed_q32_max(a.y,b.y),z:fixed_q32_max(a.z,b.z)}; }
 fn vector3d_min(a: Vector3d, b: Vector3d): Vector3d { return {x:fixed_q32_min(a.x,b.x),y:fixed_q32_min(a.y,b.y),z:fixed_q32_min(a.z,b.z)}; }
 
 fn fixed64_quaternion_identity(): FixedQuaternion64 { return quaternion_identity(); }
 fn fixed64_quaternion_normalized(value: FixedQuaternion64): FixedQuaternion64 {
-    return quaternion_normalized_or(value,quaternion_identity());
+    return rotations.quaternion_normalized(value);
 }
 fn fixed64_quaternion_inverse(value: FixedQuaternion64): FixedQuaternion64 {
-    var norm = quaternion_squared_norm(value);
-    if norm.raw == 0 { return value; }
-    var scale = fixed_q32_divide({raw:FixedQ32Unit},norm);
-    return {x:fixed_q32_multiply(fixed_q32_negate(value.x),scale),
-        y:fixed_q32_multiply(fixed_q32_negate(value.y),scale),
-        z:fixed_q32_multiply(fixed_q32_negate(value.z),scale),w:fixed_q32_multiply(value.w,scale)};
+    return rotations.quaternion_inverse(value);
 }
 fn fixed64_quaternion_lerp(a: FixedQuaternion64, b: FixedQuaternion64, t: Fixed64): FixedQuaternion64 {
+    return rotations.quaternion_lerp(a,b,t);
+}
+fn fixed64_quaternion_slerp(a: FixedQuaternion64, b: FixedQuaternion64, t: Fixed64): FixedQuaternion64 {
     return quaternion_slerp(a,b,t);
 }
 fn fixed64_quaternion_from_direction(direction: Vector3d): FixedQuaternion64 {
-    var forward: Vector3d = {z: {raw: FixedQ32Unit}, ..default};
-    var axis = fixed_vec3_cross(forward,direction);
-    var length = vec3_length(axis);
-    if length.raw == 0 { return quaternion_identity(); }
-    axis = vec3_normalized(fixed_vec3_divide(axis,length));
-    return fixed64_quaternion_from_axis_angle(axis,fixed64_acos(fixed_vec3_dot(forward,direction)));
+    return motion.quaternion_from_direction(direction);
 }
 fn fixed64_quaternion_from_axis_angle(axis: Vector3d, radians: Fixed64): FixedQuaternion64 {
-    var unit_axis = axis;
-    if !vec3_is_normalized(unit_axis) { unit_axis = vec3_normalized(unit_axis); }
-    var half = fixed_q32_divide(radians,fixed_q32_from_int(2));
-    var v = fixed_vec3_scale(unit_axis,fixed64_sin(half));
-    return {x:v.x,y:v.y,z:v.z,w:fixed64_cos(half)};
+    return motion.quaternion_from_axis_angle(axis,radians);
 }
 fn fixed64_quaternion_from_euler_degrees(pitch: Fixed64, yaw: Fixed64, roll: Fixed64): FixedQuaternion64 {
     return quaternion_from_euler_degrees(pitch,yaw,roll);
@@ -231,7 +409,16 @@ fn fixed64_quaternion_from_euler_radians(pitch: Fixed64, yaw: Fixed64, roll: Fix
     return quaternion_from_euler_radians(pitch,yaw,roll);
 }
 fn fixed64_quaternion_rotate(value: FixedQuaternion64, direction: Vector3d): Vector3d {
-    return vec3_normalized(quaternion_transform_point(value,direction));
+    return rotations.quaternion_rotate_direction(value,direction);
+}
+fn fixed64_quaternion_log(value: FixedQuaternion64): Vector3d {
+    return motion.quaternion_log(value);
+}
+fn fixed64_quaternion_angular_velocity(value: FixedQuaternion64, previous: FixedQuaternion64, dt: Fixed64): Vector3d {
+    return motion.quaternion_angular_velocity(value, previous, dt);
+}
+fn fixed64_quaternion_to_euler_degrees(value: FixedQuaternion64): Vector3d {
+    return quaternion_to_euler_degrees(value);
 }
 fn fixed64_quaternion_angle(a: FixedQuaternion64, b: FixedQuaternion64): Fixed64 { return quaternion_angle_degrees(a,b); }
 fn fixed64_quaternion_angle_axis(angle: Fixed64, axis: Vector3d): FixedQuaternion64 {

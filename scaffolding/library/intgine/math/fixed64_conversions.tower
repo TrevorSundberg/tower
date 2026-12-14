@@ -1,0 +1,115 @@
+import tower;
+import angle_units;
+import ...benchmarks.intgine.fixed_point.fixed_q32;
+import ...benchmarks.intgine.fixed_point.float_input;
+import ...library.decimal_text;
+import ...library.float_bits;
+
+// Convert a binary64 mantissa to raw Q32.32 units. The integer overloads
+// already operate in raw units and therefore pass zero for the scale.
+fn fixed64_rounded_binary64(word: u64, scale: i32): FixedQ32 {
+    var parts = float_unpack(word, float_layout(Float64Width));
+    if parts.category == FloatClass.Zero { return default; }
+    var exponent = parts.exponent + scale;
+    // The managed x64 conversion returns the signed minimum on overflow.
+    if parts.category != FloatClass.Finite || exponent >= 63 { return {raw: FixedQ32Min}; }
+    if exponent < -1 { return default; }
+    var raw = exponent >= 52 ? parts.significand << convert(u64, exponent - 52) :
+        angle_round_shift(parts.significand, convert(u64, 52 - exponent));
+    return {raw: parts.negative ? -convert(i64, raw) : convert(i64, raw)};
+}
+
+fn fixed64_from_double(value: f64): FixedQ32 {
+    return fixed64_rounded_binary64(bits(u64, value), 32);
+}
+fn fixed64_from_float(value: f32): FixedQ32 { return fixed_q32_from_input_float(value); }
+fn fixed64_to_double(raw: i64): f64 { return convert(f64, raw) / 4294967296.0; }
+fn fixed64_to_float(raw: i64): f32 { return convert(f32, raw) / convert(f32, 4294967296.0); }
+fn fixed64_to_precise_float(value: FixedQ32): f32 { return convert(f32, fixed64_to_double(value.raw)); }
+
+// Presentation uses binary64 decimal rounding. Vector2d selects even ties,
+// whereas the scalar formatted accessors and Vector3d round away from zero.
+fn fixed64_display_round(value: FixedQ32, places: i32, away: bool): f64 {
+    if places < 0 || places > 15 { trap("Fixed64 display precision outside 0 through 15", 1); }
+    var scale: f64 = 1.0;
+    for (var i: i32 = 0; i < places; ++i) { scale *= 10.0; }
+    var scaled = fixed64_to_double(value.raw) * scale;
+    var word = bits(u64, scaled);
+    var parts = float_unpack(word, float_layout(Float64Width));
+    if parts.exponent >= 52 { return scaled / scale; }
+    var result: u64 = 0;
+    if parts.category != FloatClass.Zero && parts.exponent >= -1 {
+        var shift = convert(u64, 52 - parts.exponent);
+        if away {
+            result = (parts.significand + (convert(u64, 1) << (shift - 1))) >> shift;
+        } else {
+            result = angle_round_shift(parts.significand, shift);
+        }
+    }
+    var magnitude = convert(f64, result) / scale;
+    return parts.negative ? -magnitude : magnitude;
+}
+fn fixed64_to_formatted_double(value: FixedQ32, places: i32): f64 {
+    return fixed64_display_round(value, places, true);
+}
+fn fixed64_to_formatted_float(value: FixedQ32): f32 {
+    return convert(f32, fixed64_to_formatted_double(value, 2));
+}
+fn fixed64_fraction_double(numerator: f64, denominator: f64): FixedQ32 {
+    var ratio = float_divide_bits(bits(u64, numerator), bits(u64, denominator), float_layout(Float64Width));
+    return fixed64_rounded_binary64(ratio, 32);
+}
+
+// Scaling by a power of two commutes with multiplication or division by
+// an i32 in this range. Keep both binary64 roundings using integer bits.
+fn fixed64_integer_scale(value: FixedQ32, factor: i32, divide: bool): FixedQ32 {
+    var a = tower_float_from_integer(bits(u64, value.raw), 64, true, Float64Width);
+    var b = tower_float_from_integer(bits(u64, convert(i64, factor)), 64, true, Float64Width);
+    var layout = float_layout(Float64Width);
+    var word = divide ? float_divide_bits(a, b, layout) : float_multiply_bits(a, b, layout);
+    return fixed64_rounded_binary64(word, 0);
+}
+fn fixed64_multiply_int(value: FixedQ32, factor: i32): FixedQ32 {
+    return fixed64_integer_scale(value, factor, false);
+}
+fn fixed64_divide_int(value: FixedQ32, divisor: i32): FixedQ32 {
+    return fixed64_integer_scale(value, divisor, true);
+}
+
+// The raw text contract takes an integer. A leading minus belongs to
+// Fixed64 itself, then the signed integer parser consumes the suffix.
+fn fixed64_raw_space(byte: u8): bool { return byte == 32 || (byte >= 9 && byte <= 13); }
+fn fixed64_try_parse(text: u8*, output: FixedQ32*): bool {
+    if output == null { return false; }
+    *output = default;
+    if text == null { return false; }
+    var negate = text[0] == 45;
+    var at: usize = negate ? 1 : 0;
+    while fixed64_raw_space(text[at]) { ++at; }
+    var negative = text[at] == 45;
+    if negative || text[at] == 43 { ++at; }
+    if text[at] < DecimalZero || text[at] > 57 { return false; }
+    var limit = negative ? FixedQ32Min : -FixedQ32Max;
+    var value: i64 = 0;
+    while text[at] >= DecimalZero && text[at] <= 57 {
+        var digit = convert(i64, text[at++] - DecimalZero);
+        if value < limit / 10 { return false; }
+        value *= 10;
+        if value < limit + digit { return false; }
+        value -= digit;
+    }
+    while fixed64_raw_space(text[at]) { ++at; }
+    if text[at] != 0 { return false; }
+    output.raw = negative != negate ? value : bits(i64, convert(u64, 0) - bits(u64, value));
+    return true;
+}
+fn fixed64_parse(text: u8*): FixedQ32 {
+    var value: FixedQ32;
+    if !fixed64_try_parse(text, &value) { trap("Invalid Fixed64 raw integer", 1); }
+    return value;
+}
+fn fixed64_raw_to_string(value: FixedQ32, output: DecimalText*): usize {
+    var length = decimal_signed(&(*output)[0], value.raw);
+    (*output)[length] = 0;
+    return length;
+}

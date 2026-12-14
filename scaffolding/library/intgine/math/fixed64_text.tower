@@ -1,0 +1,173 @@
+import tower;
+import fixed64_compat;
+import fixed64_conversions;
+import ...library.float_text;
+import ...library.float_bits;
+import ...library.decimal_text;
+
+// Max one sign, 17 significant digits, a decimal point and an exponent
+// per lane. The caller owns the terminated output, including tuple text.
+var Fixed64Text: type = u8[104];
+
+// Q32.32 values range from 2^-32 to 2^31 in magnitude. In this range
+// binary64 needs a negative exponent when written as an integer times
+// a power of two. Extract the exact digits before decimal rounding.
+fn fixed64_digits(value: FloatParts, reversed: u8*, exponent: i32*): usize {
+    if value.category == FloatClass.Zero {
+        reversed[0] = DecimalZero;
+        *exponent = 0;
+        return 1;
+    }
+    if value.category != FloatClass.Finite || value.exponent < -32 || value.exponent > 31 {
+        trap("Display value outside Fixed64 range", 1);
+    }
+    var number: FloatBig;
+    float_big_set(&number, value.significand);
+    var scale = 52 - value.exponent;
+    for (var i: i32 = 0; i < scale; ++i) { float_big_multiply(&number, FloatDecimalOddFactor, 0); }
+    var count: usize = 0;
+    while number.length != 0 { reversed[count++] = float_big_decimal(&number); }
+    *exponent = convert(i32, count) - scale - 1;
+    return count;
+}
+
+fn fixed64_significand(reversed: u8*, count: usize, digits: u8*, length: usize, exponent: i32*): usize {
+    for (var i: usize = 0; i < length; ++i) { digits[i] = reversed[count - 1 - i]; }
+    if length < count {
+        var discarded = count - length - 1;
+        var round_up = reversed[discarded] > 53;
+        if reversed[discarded] == 53 {
+            round_up = (digits[length - 1] & 1) != 0;
+            for (var i: usize = 0; i < discarded; ++i) { round_up ||= reversed[i] != DecimalZero; }
+        }
+        if round_up {
+            var i = length;
+            while i != 0 && digits[i - 1] == FloatDecimalNine { --i; }
+            if i == 0 { digits[0] = 49; *exponent += 1; return 1; }
+            ++digits[i - 1];
+            return i;
+        }
+    }
+    while length > 1 && digits[length - 1] == DecimalZero { --length; }
+    return length;
+}
+
+fn fixed64_write_decimal(out: u8*, digits: u8*, length: usize, exponent: i32): usize {
+    if exponent < -4 {
+        out[0] = digits[0];
+        var end: usize = 1;
+        if length > 1 {
+            out[end++] = FloatDecimalPoint;
+            copy(out + end, digits + 1, length - 1);
+            end += length - 1;
+        }
+        out[end++] = FloatDecimalUpperExponent;
+        out[end++] = DecimalMinus;
+        return end + decimal_unsigned_padded(out + end, convert(u64, -exponent), 2);
+    }
+    var end: usize = 0;
+    if exponent < 0 {
+        out[end++] = DecimalZero;
+        out[end++] = FloatDecimalPoint;
+        for (var place: i32 = -1; place > exponent; --place) { out[end++] = DecimalZero; }
+        copy(out + end, digits, length);
+        return end + length;
+    }
+    var whole = convert(usize, exponent + 1);
+    for (var i: usize = 0; i < whole; ++i) {
+        out[end++] = i < length ? digits[i] : DecimalZero;
+    }
+    if length > whole {
+        out[end++] = FloatDecimalPoint;
+        copy(out + end, digits + whole, length - whole);
+        end += length - whole;
+    }
+    return end;
+}
+
+// Default invariant formatting picks the first precision that parses
+// back to the displayed double. Preserve the sign of a rounded zero.
+fn fixed64_write_lane(out: u8*, value: f64): usize {
+    var raw = bits(u64, value);
+    var parts = float_unpack(raw, float_layout(Float64Width));
+    var reverse: u8[96];
+    var order: i32;
+    var count = fixed64_digits(parts, &reverse[0], &order);
+    var digits: DecimalDigits;
+    var trial: float_text_buffer();
+    for (var n: usize = 1; n <= Float64DecimalDigits && n <= count; ++n) {
+        var exponent = order;
+        var length = fixed64_significand(&reverse[0], count, &digits[0], n, &exponent);
+        float_text_digits(&trial[0], &digits[0], length, exponent, parts.negative);
+        var status: FloatParseStatus;
+        if float_parse(&trial[0], Float64Width, &status) == raw && status == FloatParseStatus.Valid {
+            if parts.negative { *out = DecimalMinus; ++out; }
+            var size = fixed64_write_decimal(out, &digits[0], length, exponent);
+            out[size] = 0;
+            return parts.negative ? size + 1 : size;
+        }
+    }
+    trap("Cannot format Fixed64 lane", 1);
+    return 0;
+}
+
+fn fixed64_to_string(value: Fixed64, output: Fixed64Text*): usize {
+    return fixed64_write_lane(&(*output)[0], fixed64_to_real(value));
+}
+// The custom single-precision "0.##" display first takes seven significant
+// decimal digits, then keeps at most two fraction digits with ties away.
+fn fixed64_to_formatted_string(value: Fixed64, output: Fixed64Text*): usize {
+    var number = convert(f64, fixed64_to_precise_float(value));
+    var parts = float_unpack(bits(u64, number), float_layout(Float64Width));
+    var reverse: u8[96];
+    var order: i32;
+    var count = fixed64_digits(parts, &reverse[0], &order);
+    var digits: DecimalDigits;
+    var length = fixed64_significand(&reverse[0], count, &digits[0], count < 7 ? count : 7, &order);
+    var places = order + 3;
+    if places < 0 || (places == 0 && digits[0] < 53) {
+        digits[0] = DecimalZero;
+        length = 1;
+        order = 0;
+    } else if places < convert(i32, length) {
+        length = convert(usize, places);
+        if digits[length] >= 53 {
+            while length != 0 && digits[length - 1] == FloatDecimalNine { --length; }
+            if length == 0 { digits[0] = 49; length = 1; ++order; }
+            else { ++digits[length - 1]; }
+        }
+        while length > 1 && digits[length - 1] == DecimalZero { --length; }
+    }
+    var dest = &(*output)[0];
+    var end: usize = 0;
+    if parts.negative { dest[end++] = DecimalMinus; }
+    end += fixed64_write_decimal(dest + end, &digits[0], length, order);
+    dest[end] = 0;
+    return end;
+}
+fn fixed64_write_tuple(output: Fixed64Text*, lanes: f64*, count: usize): usize {
+    if count > 4 { trap("Too many Fixed64 display lanes", 1); }
+    var dest = &(*output)[0];
+    var end: usize = 0;
+    dest[end++] = 40;
+    for (var i: usize = 0; i < count; ++i) {
+        if i != 0 { dest[end++] = 44; dest[end++] = 32; }
+        end += fixed64_write_lane(dest + end, lanes[i]);
+    }
+    dest[end++] = 41;
+    dest[end] = 0;
+    return end;
+}
+fn vector2d_to_string(value: Vector2d, output: Fixed64Text*): usize {
+    var lanes: f64[2] = {fixed64_display_round(value.x, 2, false), fixed64_display_round(value.y, 2, false)};
+    return fixed64_write_tuple(output, &lanes[0], countof(lanes));
+}
+fn vector3d_to_string(value: Vector3d, output: Fixed64Text*): usize {
+    var lanes: f64[3] = {fixed64_to_formatted_double(value.x, 2), fixed64_to_formatted_double(value.y, 2),
+        fixed64_to_formatted_double(value.z, 2)};
+    return fixed64_write_tuple(output, &lanes[0], countof(lanes));
+}
+fn fixed64_quaternion_to_string(value: FixedQuaternion64, output: Fixed64Text*): usize {
+    var lanes: f64[4] = {fixed64_to_real(value.x), fixed64_to_real(value.y), fixed64_to_real(value.z), fixed64_to_real(value.w)};
+    return fixed64_write_tuple(output, &lanes[0], countof(lanes));
+}

@@ -20,7 +20,8 @@ const semicolonDiagnostic = "Missing ';' before 'var'.";
 async function showTypeError(page) {
  await edit(page, badType);
  await revealDiagnostics(page);
- await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
+ // The first edit can still be loading execution workers after analysis completes.
+ await expect(page.locator('#execution-status')).toHaveText('Failed · backends match', {timeout:30000});
  await expect(page.locator('.tw-inline-error-message')).toHaveText(typeDiagnostic);
  await expect(page.locator('.tw-error-range')).toHaveText('true');
  await expect(page.locator('.tw-inline-error-heading')).toHaveText('Errorforeach.tower:2:18');

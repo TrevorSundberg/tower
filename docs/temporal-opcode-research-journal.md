@@ -224674,3 +224674,68 @@ This supplemental build is separate from the timed Jenkins recipe.
 The example has yet to run. Check the installed mesh and accepted effects
 against the original during the comparison phase. Full match parity,
 worker determinism and runtime performance remain open.
+
+### 2026-12-14 — Standalone Intgine fixed-point conversions and display
+
+The read-only standalone reference remains pinned at
+5dee413fc366e7fd30d2958c08d57198a05d19e8. Keep the eight-byte Q32.32
+component representation. The new Tower modules expose raw signed
+integer parsing and printing, float and double conversion, and default
+scalar, vector and quaternion display in caller-owned buffers. They
+reuse Tower integer arithmetic and the decimal and float text routines.
+The raw parser and the display formatter use different scales. Arbitrary
+managed format strings, localization and CLR decimal conversion remain open.
+
+Separate one raw step from the geometry tolerance. Preserve the projection
+rounding order for 2D reflection, return 3D angles in degrees and distinguish
+normalized linear interpolation from spherical interpolation. The shared
+layout fixture now calls these paths. Its first build exposed missing imports
+and a reserved parameter name. The first check-intgine run (62.87 s) caught
+an incorrect expectation for the projection. The intermediate value of
+9/16 of a raw step rounds to one before doubling. Corrected the expectation
+and reran all 127 fixtures via `cmake --build "$build" --target check-intgine
+--parallel 8` (2.14 s incremental). No checks were removed.
+
+On Linux x64, compiled the entry project with `bootstrap/linux-x64/towerc
+--cc clang-19` (0.93 s) and ran its driver with `INTGINE_EMIT_BITCODE=1`
+(195.55 s, peak 715288 KiB). All 291 archive exports were retained.
+With the same checkout path, both bitcode files, the static archive,
+the CLI and the replay executable had identical SHA-256 digests to
+0e4783491. The new calls are available to Tower importers. No regeneration
+of the large recorded-scene guest was needed. This checks the build and
+fixture coverage only. Full managed comparisons and timing remain open.
+
+The next pass through the same pinned API found two different interpolation
+orders. Static 2D interpolation scales the difference. The instance call
+weights each endpoint separately. Equal one-step inputs at half weight
+produce one and two raw steps respectively. Reused the planar magnitude
+helper for its near-unit tolerance. Added vector lane access, signed state
+hashes, XZ conversion, 3D spherical interpolation, the cosine threshold,
+and point rotation with translation after rotation. These are value calls
+on existing ECS payloads and require no new storage or worker scheduling.
+The combined layout caller compiled and linked on Linux x64 and the
+incremental check-intgine target ran the same 127 cases in 2.33 s.
+
+Jenkins 635 on the navigation parent took 928.748 s after 2 ms in queue.
+All 127 Intgine fixtures ran. Desktop interaction stopped at its first
+backend result, while the UI still showed Updating. The 10 s assertion
+expired before the test installed the infinite loop. Both later uses of
+the same setup succeeded, as did the loop case in the previous four runs.
+The job had 216 browser passes, one skip and one failure and published
+no archive. Give the shared first-result assertion the same wait as the
+adjacent cold backend checks. Keep the 30 s limit for the entire test and
+all checks of the diagnostic, loop, cancellation and subsequent execution.
+No production browser code changed.
+
+Stopped the superseded local recipe on 62c883a72 after 677.68 s to include
+the vector calls and the browser adjustment. That incomplete run failed
+qualification. The new module paths required cold compiler inputs. All
+three core lanes finished by 382 s, with 66 browser passes by shutdown.
+Requalify the entire combined tree, using only the hook's verified inputs.
+
+The combined project driver build took 158.51 s with 717512 KiB peak RSS.
+Both executables and both bitcode files still matched 0e4783491 byte for
+byte. Compared all 24 archive members with `llvm-ar-19 p` and verified
+the same 291 external Intgine names with `llvm-nm-19`. The sole difference
+in `llvm-objdump-19 -dr` for the changed member, fixed64_compat.o, was the
+location argument passed to tower_trap in fixed_q32_pow2.

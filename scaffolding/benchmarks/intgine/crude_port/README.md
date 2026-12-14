@@ -309,6 +309,44 @@ The companion module `library.intgine.math.scalar_interpolation` provides clampe
 
 The `library.intgine.math.fixed64_compat` module is the standalone C# math surface in Tower. `Fixed64` is the eight-byte Q32.32 value used by the ECS rows, while `Vector2d`, `Vector3d` and `FixedQuaternion64` aliases preserve the managed names. It includes the scalar extension operations, angle conversion, vector projections and quaternion constructors used by the standalone source. The crude build includes this unit and exports the raw `intgine_fixed64_*_v1` entry points. Exact managed edge-case comparison remains a later correctness stage.
 
+Use `fixed64_precision()` for one raw step and `fixed64_epsilon()` for
+the geometry tolerance of 4,096 raw steps. `vector3d_angle` returns degrees.
+`fixed64_quaternion_lerp` normalizes the linear blend. For shortest-arc
+interpolation use `fixed64_quaternion_slerp`.
+
+For vector interpolation, `vector2d_lerp` scales the difference between
+endpoints. `vector2d_lerped` and `vector2d_lerp_in_place` weight each
+endpoint separately. The two products can round differently at a single
+raw step. `vector3d_slerp` takes unit directions and an unclamped fraction.
+`vector3d_are_almost_parallel` compares a signed dot product to a cosine
+threshold, so opposite unit directions fail a positive threshold.
+
+`vector2d_to_vector3d` maps planar coordinates to X and Z with a separate
+height in Y. `vector3d_to_vector2d` drops the height. Both `vector3d_rotate`
+and `vector3d_inverse_rotate` rotate a point about the origin before adding
+the supplied translation. Use `fixed64_quaternion_rotate` for a normalized
+direction. The indexed lane functions return pointers into the supplied
+value. For ECS rows keep the borrow within the current iteration.
+
+Import `library.intgine.math.fixed64_conversions` to read and write
+raw signed integer text. For example, `fixed64_parse("4294967296")`
+returns one whole unit. `fixed64_try_parse` clears the destination on
+failure. It follows the original sign handling, including removal of
+a leading minus before parsing the signed suffix. A positive suffix
+outside i64 range is rejected. `fixed64_raw_to_string` takes a pointer
+to a caller-owned `DecimalText` from `library.decimal_text`.
+
+For display, import `library.intgine.math.fixed64_text` and pass a
+pointer to a `Fixed64Text` buffer to `fixed64_to_string`,
+`fixed64_to_formatted_string`, `vector2d_to_string`, `vector3d_to_string`
+or `fixed64_quaternion_to_string`. Writers append a zero byte and return
+the length excluding it. Two-dimensional vectors round ties to even at
+two decimal places. Three-dimensional vectors round them away from zero.
+The text API uses a decimal point and handles the default scalar display
+and the two-place custom display. Localized and arbitrary managed format
+strings remain outside this API. See `layout_compat_check.tower` for
+examples that use the same packed primitive as the ECS.
+
 The `library.intgine.fixed_array` module provides generic inline `FixedArray6(T)` and `FixedArray8(T)` values with the managed capacity and checked indexing contract. These are value components and stay outside worker scheduling until a world system explicitly borrows them.
 
 The `library.intgine.navigation_baker_compat` module preserves the managed

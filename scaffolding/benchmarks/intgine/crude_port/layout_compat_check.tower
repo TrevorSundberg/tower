@@ -1,5 +1,9 @@
 import tower;
 import ...library.intgine.layout_compat;
+import ...library.intgine.math.fixed64_compat;
+import ...library.intgine.math.fixed64_conversions;
+import ...library.intgine.math.fixed64_text;
+import ...library.decimal_text;
 
 struct Packed { a: u8; b: u8; c: u16; }
 struct Padded { a: u8; b: i32; }
@@ -46,4 +50,128 @@ if !intgine_layout_is_contiguous(null, 0, 0) ||
     trap("empty layout contract changed", 1);
 }
 if intgine_layout_validate(Padded, &packed_fields[0], countof(packed_fields)) { trap("mismatched layout accepted", 1); }
+
+// The same eight-byte member also crosses the authoring and display APIs.
+var text: DecimalText;
+var lane: Fixed64;
+if fixed64_raw_to_string({raw: -4294967296}, &text) != 11 ||
+    fixed64_parse(&text[0]).raw != -Fixed64OneRaw || !fixed64_try_parse("  +9223372036854775807 ", &lane) ||
+    lane.raw != Fixed64MaxRaw || fixed64_try_parse("9223372036854775808", &lane) || lane.raw != 0 ||
+    fixed64_try_parse("1.5", &lane) || !fixed64_try_parse("--42", &lane) || lane.raw != 42 {
+    trap("invalid Fixed64 raw integer conversion", 1);
+}
+lane = fixed64_from_double(-0.125);
+if fixed64_to_double(lane.raw) != -0.125 || fixed64_from_float(fixed64_to_float(lane.raw)).raw != lane.raw ||
+    fixed64_to_precise_float(lane) != convert(f32, -0.125) || fixed64_to_formatted_double(lane, 2) != -0.13 ||
+    fixed64_display_round(lane, 2, false) != -0.12 || fixed64_to_formatted_float(lane) != convert(f32, -0.13) ||
+    fixed64_fraction_double(-1.0, 8.0).raw != lane.raw || fixed64_round_to_precision(lane, 0, 0).raw != 0 ||
+    fixed64_multiply_int(lane, 8).raw != -Fixed64OneRaw ||
+    fixed64_divide_int({raw: 5}, 2).raw != 2 || fixed64_divide_int({raw: 7}, 2).raw != 4 {
+    trap("invalid Fixed64 boundary conversion", 1);
+}
+lane = fixed64_from_long(2147483647);
+if fixed64_post_increment(&lane).raw != fixed64_from_int(2147483647).raw ||
+    fixed64_post_decrement(&lane).raw != Fixed64MinRaw || fixed64_to_int(lane) != 2147483647 ||
+    fixed64_mod({raw: Fixed64MinRaw}, {raw: -1}).raw != 0 ||
+    fixed64_shift_left(fixed64_precision(), -1).raw != Fixed64MinRaw ||
+    fixed64_shift_right(lane, 64).raw != lane.raw || fixed64_compare(lane, fixed64_one()) != 1 {
+    trap("invalid Fixed64 offset or shift", 1);
+}
+var east: Vector3d = {x: fixed64_one(), ..default};
+var west: Vector3d = {x: fixed64_from_int(-1), ..default};
+var north: Vector3d = {y: fixed64_one(), ..default};
+if fixed64_precision().raw != 1 || fixed64_epsilon().raw != 4096 ||
+    fixed64_more_than_epsilon(fixed64_epsilon()) || !fixed64_less_than_epsilon(fixed64_precision()) ||
+    fixed64_abs_less_than(fixed64_zero(), west.x) {
+    trap("invalid Fixed64 tolerance", 1);
+}
+if !vector3d_are_parallel(east, west) || vector3d_are_parallel(east, north) ||
+    fixed64_round_to_int(vector3d_angle(east, north)) != 90 {
+    trap("invalid Fixed64 direction or degrees", 1);
+}
+// The projection is 49152 raw. Its product with the axis is 9/16
+// of a raw step, rounded to one step before the result is doubled.
+var reflected = vector2d_reflect({x: fixed64_one(), ..default}, {x: {raw: 49152}, ..default});
+if reflected.x.raw != 2 - Fixed64OneRaw {
+    trap("Fixed64 projection must be rounded before doubling", 1);
+}
+// Equal one-step endpoints expose the two different rounding orders.
+var tiny: Vector2d = {x: fixed64_precision(), ..default};
+if vector2d_lerp(tiny, tiny, fixed64_half()).x.raw != 1 ||
+    vector2d_lerp_in_place(&tiny, tiny, fixed64_half()).x.raw != 2 || tiny.x.raw != 2 {
+    trap("static and instance interpolation order changed", 1);
+}
+var planar: Vector2d = {x: {raw: Fixed64OneRaw + 1}, ..default};
+if vector2d_normalized(planar).x.raw != Fixed64OneRaw + 1 ||
+    vector2d_normalize(&planar, &lane).x.raw != Fixed64OneRaw + 1 || lane.raw != Fixed64OneRaw {
+    trap("near-unit planar vector changed", 1);
+}
+*vector2d_lane(&planar, 0) = fixed64_from_int(3);
+*vector2d_lane(&planar, 1) = fixed64_from_int(-4);
+var point = vector2d_to_vector3d(planar, fixed64_half());
+var ix: i32;
+var iy: i32;
+var iz: i32;
+var fx: f32;
+var fy: f32;
+var fz: f32;
+vector3d_deconstruct_int(point, &ix, &iy, &iz);
+vector3d_deconstruct_float(point, &fx, &fy, &fz);
+if ix != 3 || iy != 0 || iz != -4 || fx != convert(f32, 3) || fy != convert(f32, 0.5) ||
+    fz != convert(f32, -4) || !vector2d_equal(vector3d_to_vector2d(point), planar) ||
+    vector2d_magnitude(planar).raw != fixed64_from_int(5).raw ||
+    vector2d_squared_distance(planar, default).raw != fixed64_from_int(25).raw {
+    trap("planar coordinates or height changed", 1);
+}
+var signed_pair: Vector2d = {x: {raw: -1}, y: {raw: -2}};
+if vector2d_state_hash(signed_pair) != -45 ||
+    vector3d_state_hash({x: signed_pair.x, y: signed_pair.y, z: {raw: 3}}) != -12 ||
+    vector2d_compare(planar, vector2d_right_hand_normal(planar)) != 0 ||
+    vector3d_compare(east, north) != 0 || vector3d_equal(east, north) {
+    trap("vector hash or magnitude comparison changed", 1);
+}
+var arc = vector3d_slerp(east, north, fixed64_one());
+var crossed = vector3d_closest_points_on_two_lines(default, east, default, north);
+if !vector3d_equal(arc, north) || vector3d_are_almost_parallel(east, west, fixed64_half()) ||
+    !vector3d_are_almost_parallel(east, north, fixed64_zero()) ||
+    !vector3d_equal(crossed.first, crossed.second) ||
+    !vector3d_equal(vector3d_closest_point_on_line_segment(default, east, north), default) ||
+    vector3d_cross_product(east, north).raw != Fixed64OneRaw ||
+    vector3d_direction(default).z.raw != Fixed64OneRaw {
+    trap("vector direction, intersection or signed cosine changed", 1);
+}
+var identity = fixed64_quaternion_identity();
+var translated = vector3d_add(point, north);
+var divisor: Vector3d = {x: fixed64_one(), z: west.x, ..default};
+var quotient = vector3d_divide_lanes(point, divisor);
+if !vector3d_equal(vector3d_rotate(point, north, identity), translated) ||
+    !vector3d_equal(vector3d_inverse_rotate(point, north, identity), translated) ||
+    quotient.x.raw != point.x.raw || quotient.y.raw != 0 || quotient.z.raw != -point.z.raw {
+    trap("point length, translation order or independent zero divisor changed", 1);
+}
+var opposite: FixedQuaternion64 = {w: west.x, ..default};
+if fixed64_quaternion_lerp(identity, opposite, fixed64_one()).w.raw != -Fixed64OneRaw ||
+    fixed64_quaternion_slerp(identity, opposite, fixed64_one()).w.raw != Fixed64OneRaw ||
+    fixed64_quaternion_rotate(identity, north).y.raw != Fixed64OneRaw ||
+    fixed64_quaternion_inverse(identity).w.raw != Fixed64OneRaw ||
+    fixed64_quaternion_log(identity).z.raw != 0 ||
+    fixed64_quaternion_angular_velocity(identity, identity, fixed64_one()).x.raw != 0 ||
+    fixed64_quaternion_to_euler_degrees(identity).y.raw != 0 {
+    trap("invalid Fixed64 rotation entry point", 1);
+}
+fn same_display(text: Fixed64Text*, count: usize, wanted: u8*): bool {
+    for (var i: usize = 0; i < count; ++i) {
+        if wanted[i] == 0 || (*text)[i] != wanted[i] { return false; }
+    }
+    return wanted[count] == 0 && (*text)[count] == 0;
+}
+var display: Fixed64Text;
+var eighth = fixed64_from_double(0.125);
+if !same_display(&display, fixed64_to_string(fixed64_precision(), &display), "2.3283064365386963E-10") ||
+    !same_display(&display, fixed64_to_formatted_string(eighth, &display), "0.13") ||
+    !same_display(&display, vector2d_to_string({x: eighth, y: west.x}, &display), "(0.12, -1)") ||
+    !same_display(&display, vector3d_to_string({x: eighth, ..default}, &display), "(0.13, 0, 0)") ||
+    !same_display(&display, fixed64_quaternion_to_string(identity, &display), "(0, 0, 0, 1)") {
+    trap("invalid Fixed64 display text", 1);
+}
 print(1);
