@@ -1,6 +1,8 @@
 import tower;
 import ...library.intgine.component_array_compat;
 import ...library.intgine.component_metadata_compat;
+import ...library.intgine.component_reference_remapper;
+import ...library.intgine.layout_compat;
 import ...library.intgine.component_schema_compat;
 import ...host.memory;
 
@@ -48,4 +50,25 @@ if fixture.defaults != 1 || fixture.awake != 1 || fixture.destroys != 1 ||
 }
 intgine_component_metadata_dispose(&metadata);
 if metadata.initialized || metadata.reference_offsets != null { trap("metadata dispose retained storage", 1); }
+var tag = intgine_asset_layout(u8);
+var entity = intgine_asset_layout(IntgineObjectReference());
+var fields: IntgineAssetField[4] = {
+    {name: "Header", value: &tag, ..default},
+    {name: "Primary", offset: 1, value: &entity, ..default},
+    {name: "Other", offset: 3, value: &entity, transient: true, ..default},
+    {name: "Footer", offset: 5, value: &tag, ..default}
+};
+var record = intgine_asset_record(Sample, "Sample", &fields[0], countof(fields));
+offsets[1] = 2;
+if intgine_component_metadata_register(&metadata, schema, &offsets[0], 2) ||
+    !intgine_component_metadata_register_record(&metadata, schema, &record) ||
+    metadata.reference_count != 1 || metadata.capacity != 8 || metadata.enabled_capacity != 6 {
+    trap("record metadata or intersecting slots", 1);
+}
+fields[1].offset = 3;
+original.bytes[1] = 1;
+map[2] = 18;
+if intgine_component_metadata_remap(&metadata, &original.bytes[0], &map[0], 4) != 1 ||
+    original.bytes[1] != 17 || original.bytes[3] != 2 { trap("borrowed reference table escaped", 1); }
+intgine_component_metadata_dispose(&metadata);
 print(fixture.defaults + fixture.awake + fixture.destroys);

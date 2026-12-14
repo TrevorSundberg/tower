@@ -199,6 +199,22 @@ lifecycle metadata. The default schema enables all 64 slots. Registration
 requires a positive enabled limit at most equal to the total, which is
 capped at 1,984.
 
+A packed component can use a descriptor for the same steps. Pass
+`intgine_world_register_record(sim.rows, "Binding", &sim.world.bindings, limits, &layout)`
+to the field table. The simulation copies reference offsets for subtree
+cloning. The field table borrows the descriptor graph for loading and saving.
+Keep that graph alive and unchanged while using the table. Both kinds of
+field share lifecycle callbacks, enable handling and the worker pool.
+
+The same descriptor works before opening a world. Use
+`intgine_create_default_record_json("Binding", lifecycle, &layout, &json)`
+for defaults and `intgine_entity_json_read_record(&doc, "Binding", &value, &layout)`
+to read one component from a parsed entity. Import
+`library.intgine.component_reference_remapper` and call
+`intgine_component_metadata_register_record(&metadata, limits, &layout)` to
+retain independent reference metadata. Release it with
+`intgine_component_metadata_dispose(&metadata)`.
+
 Gameplay uses `SwitchableSchema(T, enabled, disabled)` to mirror the
 component attribute. Its last argument is the number of extra slots for
 disabled rows. For example, `SwitchableSchema(Settings, 3, 1)` gives the

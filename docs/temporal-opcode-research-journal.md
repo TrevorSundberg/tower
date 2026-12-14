@@ -227348,3 +227348,32 @@ cloning. No tests removed. Execution belongs to the full release recipe.
 The descriptor API still needs caller-supplied field declarations. There is
 no unsigned 64-bit JSON scalar case in the standalone serializer, so this
 path rejects that value. Full match comparisons remain open.
+
+### 2026-12-14 — Intgine record-backed switchable components
+
+On `b19ac1f18` the full local recipe took 813.30 seconds. All 127
+Intgine fixture names matched the preceding run. The project driver with
+`INTGINE_EMIT_BITCODE=1` built the native archive, both command-line
+programs and their bitcode in 163.57 seconds. The archive kept all 24
+members and 294 public Intgine symbols. The scheduled scene linked in
+3.56 seconds. Jenkins 649 selected this revision after a 1 ms queue wait.
+
+At the same read-only pin `5dee413fc366e7fd30d2958c08d57198a05d19e8`,
+the standalone component metadata and world reflection paths both derive
+clone references from the payload. Added that path for switchable ECS
+kinds. A field borrows its descriptor for JSON and owns no component data.
+The simulation and standalone metadata each keep their own reference
+offsets. The typed visitor interface remains available for custom formats.
+The record also drives defaults before store creation and reads one
+component from an existing parsed entity.
+
+The existing world fixture now binds both forms in one simulation. It
+exercises rejected registration, aliases, disabled rows, replacement,
+direct and subtree cloning and two worker lanes on both enabled prefixes.
+The metadata fixture includes unaligned references, an excluded field,
+overlapping slots and a changed source table after registration. No
+checks removed. Compiled affected fixtures with the Linux x64 bootstrap
+and built all 127 deterministic targets with native Tower, Clang 19 and
+Ninja `-k0 -j9` in 53.45 seconds. Verified marker names and checksums.
+The full release hook runs the tests. Caller-authored descriptors and
+gameplay visitors still coexist. Full match parity remains unmeasured.

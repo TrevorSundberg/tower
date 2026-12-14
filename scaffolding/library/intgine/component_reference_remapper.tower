@@ -1,5 +1,8 @@
 import tower;
 import component_metadata_compat;
+import component_schema_types;
+import component_schema_compat;
+import constants;
 import layout_compat;
 import .vector;
 
@@ -15,22 +18,6 @@ fn IntgineComponentReferenceRemapper(T: type): type {
         initialized: bool;
     }
     return Remapper;
-}
-
-// Packed i16 fields may begin on odd addresses. Both remappers use byte
-// copies. Reject intersecting spans so a destination cannot be remapped twice.
-fn intgine_reference_spans(Index: type, size: usize, offsets: Index*, count: usize): bool {
-    if (count != 0 && offsets == null) || count > size / sizeof(i16) { return false; }
-    for (var i: usize = 0; i < count; ++i) {
-        if offsets[i] < 0 { return false; }
-        var offset = convert(usize, offsets[i]);
-        if offset > size - sizeof(i16) { return false; }
-        for (var j: usize = 0; j < i; ++j) {
-            var prior = convert(usize, offsets[j]);
-            if offset < prior + sizeof(i16) && prior < offset + sizeof(i16) { return false; }
-        }
-    }
-    return true;
 }
 
 fn intgine_component_reference_remapper_init(T: type,
@@ -70,6 +57,18 @@ fn intgine_component_reference_remapper_register(T: type, value: IntgineComponen
         intgine_component_reference_remapper_init(T, value, offsets.data, offsets.length);
 }
 
+// A standalone metadata owner copies the same offsets as an ECS kind.
+// It can outlive both the registration table and the temporary vector.
+fn intgine_component_metadata_register_record(T: type, Slots: type, EnabledSlots: type,
+    value: IntgineComponentMetadata*, schema: IntgineComponentDeclaration(T, Slots, EnabledSlots, IntgineComponentLifecycle(T)),
+    layout: IntgineAssetLayout*): bool {
+    if value == null || value.initialized || !intgine_layout_validate_record(T, layout) { return false; }
+    var offsets: vector(i32) = default;
+    defer vector_dispose(&offsets);
+    return intgine_collect_references(layout, 0, &offsets) &&
+        intgine_component_metadata_register(value, schema, offsets.data, offsets.length);
+}
+
 fn intgine_component_reference_remapper_dispose(T: type,
     value: IntgineComponentReferenceRemapper(T)*): void {
     if value == null || !value.initialized { return; }
@@ -98,17 +97,11 @@ fn intgine_component_reference_remapper_remap(T: type,
     if component == null || remap == null { trap("component reference remap requires storage", 1); }
     var changed: usize = 0;
     var bytes = bits(u8*, component);
+    var limit = convert(usize, IntgineMaxEntities);
+    if remap_count < limit { limit = remap_count; }
     for (var i: usize = 0; i < value.count; ++i) {
         var field = bytes + convert(usize, value.offsets[i]);
-        var source: i16;
-        copy(bits(u8*, &source), field, sizeof(i16));
-        if source < 0 || convert(usize, source) >= remap_count ||
-            convert(usize, source) >= 1984 { continue; }
-        var destination = remap[convert(usize, source)];
-        if destination < 0 || destination > 32767 { continue; }
-        var mapped = convert(i16, destination);
-        copy(field, bits(u8*, &mapped), sizeof(i16));
-        ++changed;
+        if intgine_component_metadata_remap_field(field, remap, limit) { ++changed; }
     }
     return changed;
 }

@@ -16,6 +16,7 @@ import diagnostics;
 import authored_visit;
 import layout_compat;
 import component_reference_remapper;
+import component_metadata_compat;
 import prefab_components;
 import .vector;
 import .work_budget_types;

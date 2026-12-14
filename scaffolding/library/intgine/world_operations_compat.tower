@@ -9,12 +9,15 @@ import authored_json;
 import authored_visit;
 import authored_values;
 import component_array_compat;
+import component_reference_remapper;
 import component_schema_types;
 import component_schema_compat;
 import components;
 import entity_json_surface;
 import entity_nodes;
 import entity_store_compat;
+import layout_compat;
+import serializer_compat;
 import simulation_compat;
 import simulation_entities as storage;
 import ..benchmarks.intgine.crude_port.prefab_rows as prefabs;
@@ -99,6 +102,7 @@ struct IntgineWorldField {
     name: u8*;
     kind: Entity*;
     visit: function(void, AuthoredField, u8*);
+    record: IntgineAssetLayout*;
 }
 
 fn intgine_field_name_valid(name: u8*): bool {
@@ -107,35 +111,61 @@ fn intgine_field_name_valid(name: u8*): bool {
 
 fn intgine_world_field(T: type, rows: IntgineSimulationRows*, name: u8*, array: IntgineComponentArray(T)*,
     visit: function(void, AuthoredField, u8*)): IntgineWorldField {
+    return intgine_world_bind_field(rows, name, array, visit, null);
+}
+
+// The field borrows the record for JSON. The registered prefab and enable
+// metadata are independent of its lifetime once registration succeeds.
+fn intgine_world_bind_field(T: type, rows: IntgineSimulationRows*, name: u8*, array: IntgineComponentArray(T)*,
+    visit: function(void, AuthoredField, u8*), record: IntgineAssetLayout*): IntgineWorldField {
     if rows == null || array == null || !array.initialized || array.kind.store != rows.nodes.identity.entity.store ||
-        array.kind.store.views != 0 || visit == null || !intgine_field_name_valid(name) { return default; }
+        array.kind.store.views != 0 || (visit == null) == (record == null) ||
+        !intgine_field_name_valid(name) { return default; }
     var enable: EntityEnableLayout = {offset: offsetof(IntgineComponentRow(T), enabled), maximum_enabled: array.enabled_capacity};
     if find_sim_component(array.kind, rows.enable_schema) != null { return default; }
-    var sample: T = default;
     var offsets: vector(usize) = default;
     defer vector_dispose(&offsets);
-    var cursor: AssetInspector = {base: bits(u8*, &sample), references: &offsets, ..default};
-    var valid = true;
-    visit({valid: &valid, inspector: &cursor, ..default}, bits(u8*, &sample));
-    if !valid || try_add_sim_component(array.kind, rows.enable_schema, enable) == null { return default; }
+    if record != null {
+        if !intgine_layout_validate_record(T, record) || !intgine_collect_references(record, 0, &offsets) {
+            return default;
+        }
+    } else {
+        var sample: T = default;
+        var cursor: AssetInspector = {base: bits(u8*, &sample), references: &offsets, ..default};
+        var valid = true;
+        visit({valid: &valid, inspector: &cursor, ..default}, bits(u8*, &sample));
+        if !valid { return default; }
+    }
+    if try_add_sim_component(array.kind, rows.enable_schema, enable) == null { return default; }
     if !intgine_register_layout(rows, array.kind, {size: sizeof(T), switchable: true, maximum: array.capacity,
         enable: enable, lifecycle: array.lifecycle.callback, context: array.lifecycle.context, ..default},
         offsets.data, offsets.length) {
         entity_component_remove_result(array.kind, rows.enable_schema.entity);
         return default;
     }
-    return {name: name, kind: array.kind, visit: visit};
+    return {name: name, kind: array.kind, visit: visit, record: record};
 }
 
 // Use one typed schema per ECS kind. The caller owns the
 // component array and the callback context for the lifetime of this world.
 fn intgine_world_register(T: type, Schema: type, rows: IntgineSimulationRows*, name: u8*, array: IntgineComponentArray(T)*,
     schema: Schema, visit: function(void, AuthoredField, u8*)): IntgineWorldField {
+    return intgine_world_register_field(rows, name, array, schema, visit, null);
+}
+
+fn intgine_world_register_record(T: type, Schema: type, rows: IntgineSimulationRows*, name: u8*,
+    array: IntgineComponentArray(T)*, schema: Schema, record: IntgineAssetLayout*): IntgineWorldField {
+    return intgine_world_register_field(rows, name, array, schema, null, record);
+}
+
+fn intgine_world_register_field(T: type, Schema: type, rows: IntgineSimulationRows*, name: u8*,
+    array: IntgineComponentArray(T)*, schema: Schema, visit: function(void, AuthoredField, u8*),
+    record: IntgineAssetLayout*): IntgineWorldField {
     if rows == null || rows.nodes.identity.entity.store.views != 0 ||
         !intgine_component_array_register(array, rows.nodes.identity.entity.store, schema) {
         return default;
     }
-    var result = intgine_world_field(rows, name, array, visit);
+    var result = intgine_world_bind_field(rows, name, array, visit, record);
     if result.kind == null { intgine_component_array_dispose(array); }
     return result;
 }
@@ -146,7 +176,7 @@ fn visit_world_transform(field: AuthoredField, bytes: u8*): void {
 
 fn intgine_world_transform(rows: IntgineSimulationRows*): IntgineWorldField {
     if rows == null || rows.history.capacity == 0 { return default; }
-    return {name: "Transform", kind: rows.transforms.rows.kind.entity, visit: visit_world_transform};
+    return {name: "Transform", kind: rows.transforms.rows.kind.entity, visit: visit_world_transform, ..default};
 }
 
 // Each job borrows a distinct range of the enabled prefix. The pool joins
@@ -184,8 +214,10 @@ fn intgine_world_fields_valid(rows: IntgineSimulationRows*, owner: Entity*, fiel
     for (var i: usize = 0; i < count; ++i) {
         var field = &fields[i];
         if field.kind == null || field.kind.store != owner.store || !field.kind.registered ||
-            field.kind.stage != null || !field.kind.enabled_prefix || field.visit == null ||
+            field.kind.stage != null || !field.kind.enabled_prefix || (field.visit == null) == (field.record == null) ||
             !intgine_field_name_valid(field.name) || find_sim_component(field.kind, rows.schema) == null { return false; }
+        if field.record != null && (field.record.size != sim_component(field.kind, rows.schema).size ||
+            !intgine_layout_inline(field.record, null)) { return false; }
         var length = asset_text_length(field.name);
         for (var j: usize = 0; j < i; ++j) {
             if field.kind == fields[j].kind ||
@@ -230,6 +262,11 @@ fn intgine_world_clone_entity(W: type, sim: IntgineSimulation(W)*, source: Simul
     return true;
 }
 
+fn intgine_world_visit_value(field: IntgineWorldField*, f: AuthoredField, bytes: u8*): void {
+    if field.record != null { serializer_record_value(f, field.record, bytes); }
+    else { field.visit(f, bytes); }
+}
+
 fn intgine_world_save_entity(W: type, sim: IntgineSimulation(W)*, id: SimulationEntityId,
     fields: IntgineWorldField*, count: usize, output: ByteBuffer*): bool {
     if sim == null || sim.rows == null || output == null ||
@@ -250,7 +287,7 @@ fn intgine_world_save_entity(W: type, sim: IntgineSimulation(W)*, id: Simulation
         if !first { asset_append(f, ","); }
         first = false;
         if !valid || !authored_component_header(&buffer, field.name) { return false; }
-        field.visit(f, entity_component_data(cell));
+        intgine_world_visit_value(field, f, entity_component_data(cell));
         asset_append(f, "}");
     }
     asset_append(f, "]");
@@ -283,7 +320,7 @@ fn intgine_world_load_field(rows: IntgineSimulationRows*, field: IntgineWorldFie
     if layout.lifecycle != null {
         layout.lifecycle(bits(void*, entity_component_data(cell)), layout.context, IntgineComponentOperation.SetDefaults);
     }
-    field.visit(input, entity_component_data(cell));
+    intgine_world_visit_value(field, input, entity_component_data(cell));
     if !*input.valid { return false; }
     if awake && layout.lifecycle != null {
         layout.lifecycle(bits(void*, entity_component_data(cell)), layout.context, IntgineComponentOperation.Awake);

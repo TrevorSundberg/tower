@@ -28,13 +28,8 @@ fn intgine_component_metadata_init(value: IntgineComponentMetadata*,
     size: usize, capacity: usize, enabled_capacity: usize, offsets: i32*, offset_count: usize,
     lifecycle: IntgineComponentLifecycle(u8)): bool {
     if value == null || value.initialized || size == 0 ||
-        !intgine_component_schema_valid(capacity, enabled_capacity) || (offset_count != 0 && offsets == null) ||
-        offset_count > size / sizeof(IntgineObjectReference()) { return false; }
-    for (var i: usize = 0; i < offset_count; ++i) {
-        if offsets[i] < 0 || convert(usize, offsets[i]) > size - sizeof(IntgineObjectReference()) {
-            return false;
-        }
-    }
+        !intgine_component_schema_valid(capacity, enabled_capacity) ||
+        !intgine_reference_spans(size, offsets, offset_count) { return false; }
     value.reference_offsets = null;
     if offset_count != 0 {
         value.reference_offsets = alloc(i32, offset_count);
@@ -110,4 +105,20 @@ fn intgine_component_metadata_capacity(value: IntgineComponentMetadata*): usize 
 
 fn intgine_component_metadata_enabled_capacity(value: IntgineComponentMetadata*): usize {
     return value == null || !value.initialized ? 0 : value.enabled_capacity;
+}
+
+// Packed i16 fields may begin on odd addresses. Both remappers use byte
+// copies. Reject intersecting spans so a destination cannot be remapped twice.
+fn intgine_reference_spans(Index: type, size: usize, offsets: Index*, count: usize): bool {
+    if (count != 0 && offsets == null) || count > size / sizeof(i16) { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        if offsets[i] < 0 { return false; }
+        var offset = convert(usize, offsets[i]);
+        if offset > size - sizeof(i16) { return false; }
+        for (var j: usize = 0; j < i; ++j) {
+            var prior = convert(usize, offsets[j]);
+            if offset < prior + sizeof(i16) && prior < offset + sizeof(i16) { return false; }
+        }
+    }
+    return true;
 }
