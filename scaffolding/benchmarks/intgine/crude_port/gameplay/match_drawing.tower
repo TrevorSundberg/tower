@@ -1,0 +1,65 @@
+import tower;
+import match_data;
+import .debug_draw;
+
+// One command per drawable ECS component, in the order of gameplay_draw_entity.
+// A drawing is one preview write. No callback or ECS addresses cross the wire.
+enum DrawingKind: u32 { Line, Circle, Rectangle }
+struct DrawingCommand {
+    kind: DrawingKind;
+    color: u32;
+    x: i64;
+    y: i64;
+    a: i64;
+    b: i64;
+    rotation: i64;
+}
+struct MatchDrawing {
+    query: MatchQuery;
+    count: u32;
+    reserved: u32;
+    commands: DrawingCommand[6];
+}
+fn append_drawing(context: void*, value: DrawingCommand): void {
+    var drawing = bits(MatchDrawing*, context);
+    if convert(usize, drawing.count) >= countof(drawing.commands) { trap("Intgine drawing capacity exceeded", 1); }
+    drawing.commands[drawing.count++] = value;
+}
+fn record_line(context: void*, x: i64, y: i64, end_x: i64, end_y: i64, color: DebugColor): void {
+    append_drawing(context, {kind: DrawingKind.Line, color: convert(u32, color),
+        x: x, y: y, a: end_x, b: end_y, ..default});
+}
+fn record_circle(context: void*, x: i64, y: i64, radius: i64, color: DebugColor): void {
+    append_drawing(context, {kind: DrawingKind.Circle, color: convert(u32, color),
+        x: x, y: y, a: radius, ..default});
+}
+fn record_rectangle(context: void*, x: i64, y: i64, width: i64, height: i64, rotation: i64, color: DebugColor): void {
+    append_drawing(context, {kind: DrawingKind.Rectangle, color: convert(u32, color),
+        x: x, y: y, a: width, b: height, rotation: rotation});
+}
+fn drawing_recorder(drawing: MatchDrawing*): DebugDraw(void) {
+    return {context: bits(void*, drawing), line: record_line, circle: record_circle, rectangle: record_rectangle};
+}
+fn deliver_drawing(drawing: MatchDrawing*, sink: DebugDraw(void)): bool {
+    if drawing.count == 0 || convert(usize, drawing.count) > countof(drawing.commands) ||
+        drawing.reserved != 0 { return false; }
+    // Reject malformed replies before exposing even the first command.
+    for (var i: u32 = 0; i < drawing.count; ++i) {
+        var command = &drawing.commands[i];
+        if convert(u32, command.kind) > convert(u32, DrawingKind.Rectangle) ||
+            command.color > convert(u32, DebugColor.StaticCollider) { return false; }
+    }
+    for (var i: u32 = 0; i < drawing.count; ++i) {
+        var command = &drawing.commands[i];
+        var color = convert(DebugColor, command.color);
+        match command.kind {
+            DrawingKind.Line => { sink.line(sink.context, command.x, command.y, command.a, command.b, color); }
+            DrawingKind.Circle => { sink.circle(sink.context, command.x, command.y, command.a, color); }
+            DrawingKind.Rectangle => {
+                sink.rectangle(sink.context, command.x, command.y, command.a, command.b, command.rotation, color);
+            }
+            _ => { return false; }
+        }
+    }
+    return true;
+}

@@ -8,6 +8,8 @@ import world_network_types;
 import world_event_types;
 import .event_abi;
 import .debug_log;
+import .debug_draw;
+import world_presentation_api;
 import .inputs;
 import .match_start;
 import .runtime_input_api;
@@ -168,7 +170,20 @@ export fn intgine_recovery_set_event_sink(owner: void*, sink: IntgineEventSink*)
 export fn intgine_recovery_set_log(owner: void*, sink: IntgineLogSink*): bool {
     var r = bits(Recovery*, owner);
     return r != null && r.guest.session != null && intgine_recovery_complete(owner, true) &&
-        opcode_match_set_log(&r.guest, &r.inputs, &r.previous_sink, sink);
+        opcode_match_set_log(&r.guest, &r.inputs, sink);
+}
+export fn intgine_recovery_set_debug_draw(owner: void*, sink: DebugDraw(void)*): bool {
+    var r = bits(Recovery*, owner);
+    return intgine_recovery_complete(owner, true) && install_debug_draw(&r.guest.draw, sink);
+}
+export fn intgine_recovery_draw_entity(owner: void*, preview: RecoveryPreview*, slot: i32): bool {
+    var r = bits(Recovery*, owner);
+    if !intgine_recovery_complete(owner, true) { return false; }
+    if r.world != null {
+        var sim = completed_gameplay_world(r.world);
+        return sim != null && intgine_present_draw_entity(sim, slot, &r.guest.draw);
+    }
+    return opcode_match_draw(&r.guest, preview, slot);
 }
 export fn intgine_recovery_target(owner: void*, frame: i32): bool {
     var r = bits(Recovery*, owner);

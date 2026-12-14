@@ -1,6 +1,8 @@
 import tower;
 import recovery_types;
 import match_data;
+import match_drawing;
+import .debug_draw;
 import .runtime_input_types;
 import .runtime_input_format;
 import world_event_types;
@@ -17,6 +19,7 @@ struct OpcodeMatch {
     latest: u32;
     accepted_bytes: usize;
     log: IntgineLogSink;
+    draw: DebugDraw(void);
 }
 
 // A recovered match keeps its original input buffers, accepted guest and
@@ -42,6 +45,15 @@ fn opcode_match_open(guest: OpcodeMatch*, inputs: MatchInputStream*, module: Rec
 fn opcode_match_publish(guest: OpcodeMatch*, inputs: MatchInputStream*): bool {
     return opcode_match_publish_from(guest, inputs, 0);
 }
+fn opcode_match_edit(guest: OpcodeMatch*, offset: usize, removed: usize, bytes: u8*, length: usize): bool {
+    if guest.session == null || guest.latest == ~convert(u32, 0) { return false; }
+    var next = ++guest.latest;
+    if !guest.module.splice(guest.session, guest.revision, next, offset, removed, bytes, length) ||
+        !guest.module.accept(guest.session, next) { return false; }
+    guest.revision = next;
+    guest.accepted_bytes = guest.accepted_bytes - removed + length;
+    return true;
+}
 // A later confirmation can be published while an earlier authority edit
 // still awaits propagation. Keep that prefix dirty for the next flush.
 fn opcode_match_publish_from(guest: OpcodeMatch*, inputs: MatchInputStream*, first_byte: usize): bool {
@@ -50,22 +62,17 @@ fn opcode_match_publish_from(guest: OpcodeMatch*, inputs: MatchInputStream*, fir
     if first_byte > guest.accepted_bytes { return false; }
     if offset < first_byte { offset = first_byte; }
     if offset == length { return true; }
-    if guest.latest == ~convert(u32,0) { return false; }
     var scope: IntgineProfileScope = default;
     if offset < guest.accepted_bytes { scope = intgine_profile_begin(&inputs.profile,IntgineProfileMarker.ReplayFromFrame); }
     defer intgine_profile_end(scope);
-    var next = ++guest.latest;
-    if !guest.module.splice(guest.session,guest.revision,next,offset,guest.accepted_bytes-offset,inputs.wire.data+offset,length-offset) ||
-        !guest.module.accept(guest.session,next) { return false; }
-    guest.revision = next;
-    guest.accepted_bytes = length;
+    if !opcode_match_edit(guest, offset, guest.accepted_bytes - offset, inputs.wire.data + offset, length - offset) { return false; }
     if inputs.edited_offset >= first_byte { inputs.edited_offset = ~convert(usize,0); }
     return true;
 }
 
 // Append a query only to a pending edit of the last accepted input. Discard
 // the candidate before exposing the result. Its output never becomes an event.
-fn opcode_match_read(guest: OpcodeMatch*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {
+fn opcode_match_preview(T: type, guest: OpcodeMatch*, preview: RecoveryPreview*, query: MatchQuery*, result: T*): bool {
     if guest.session == null || guest.latest == ~convert(u32, 0) || preview == null ||
         preview.change == null || preview.read == null || preview.discard == null { return false; }
     var ticket = ++guest.latest;
@@ -73,16 +80,25 @@ fn opcode_match_read(guest: OpcodeMatch*, preview: RecoveryPreview*, query: Matc
     if !guest.module.splice(session, guest.revision, ticket, guest.accepted_bytes, 0,
         bits(u8*, query), sizeof(MatchQuery)) { return false; }
     var range = preview.change(session, 0);
-    var result: MatchReply;
     var ok = range != null && range.stream == 1 && range.old_length == 0 &&
-        range.new_length == sizeof(MatchReply) && preview.change(session, 1) == null &&
-        preview.read(session, ticket, 0, bits(u8*, &result), sizeof(MatchReply));
+        range.new_length == sizeof(T) && preview.change(session, 1) == null &&
+        preview.read(session, ticket, 0, bits(u8*, result), sizeof(T));
     if !preview.discard(session, ticket) || !ok { return false; }
-    if result.query.magic != MatchQueryMagic || result.query.field != query.field ||
-        result.query.slot != query.slot || result.query.generation != query.generation ||
+    return result.query.magic == MatchQueryMagic && result.query.field == query.field &&
+        result.query.slot == query.slot && result.query.generation == query.generation;
+}
+fn opcode_match_read(guest: OpcodeMatch*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {
+    var result: MatchReply;
+    if query.field == MatchField.Drawing || !opcode_match_preview(guest, preview, query, &result) ||
         convert(usize, result.length) > sizeof(result.data) { return false; }
     *reply = result;
     return true;
+}
+fn opcode_match_draw(guest: OpcodeMatch*, preview: RecoveryPreview*, slot: i32): bool {
+    if guest.draw.line == null || slot < 0 || slot > 32767 { return false; }
+    var query: MatchQuery = {magic: MatchQueryMagic, field: MatchField.Drawing, slot: slot, generation: 0};
+    var drawing: MatchDrawing;
+    return opcode_match_preview(guest, preview, &query, &drawing) && deliver_drawing(&drawing, guest.draw);
 }
 fn opcode_match_writes(guest: OpcodeMatch*, context: void*, sink: function(bool, void*, RecoveryWrite*),
     hide_capture: bool): bool {
@@ -100,26 +116,28 @@ fn opcode_match_writes(guest: OpcodeMatch*, context: void*, sink: function(bool,
 
 // The first publication includes the capture marker in the Temporal input
 // edit. Installing and removing a sink before ticking leaves the old wire.
-fn select_capture(inputs: MatchInputStream*, enabled: bool): void {
-    var bytes = inputs.wire.data;
-    var marker = recovery_stream_marker(bytes);
+fn select_capture(guest: OpcodeMatch*, inputs: MatchInputStream*, enabled: bool): bool {
+    var marker = recovery_stream_marker(inputs.wire.data);
     var scene = marker == RecoverySceneMagic || marker == CaptureSceneMagic;
     var wanted = scene ? RecoverySceneMagic : RecoveryStreamMagic;
     if enabled { wanted = scene ? CaptureSceneMagic : CaptureStreamMagic; }
-    if marker != wanted {
-        copy(bytes, &wanted, sizeof(u32));
+    if marker == wanted { return true; }
+    if inputs.next_frame == 0 {
         inputs.edited_offset = 0;
+    } else {
+        // Change only the accepted header. A pending authority edit must
+        // stay queued, and installing a logger must not deliver old effects.
+        if !opcode_match_edit(guest, 0, sizeof(u32), bits(u8*, &wanted), sizeof(u32)) { return false; }
     }
+    copy(inputs.wire.data, &wanted, sizeof(u32));
+    return true;
 }
 fn opcode_match_set_capture(guest: OpcodeMatch*, inputs: MatchInputStream*, target: IntgineEventSink*, sink: IntgineEventSink*): bool {
     if inputs.next_frame != 0 || !install_event_sink(target, sink) { return false; }
-    select_capture(inputs, sink != null || guest.log.message != null);
-    return true;
+    return select_capture(guest, inputs, sink != null || guest.log.message != null);
 }
-fn opcode_match_set_log(guest: OpcodeMatch*, inputs: MatchInputStream*, events: IntgineEventSink*, log: IntgineLogSink*): bool {
-    if log == null || log.message == null { return false; }
-    if inputs.next_frame == 0 { select_capture(inputs, true); }
-    else if events.begin_frame == null && guest.log.message == null { return false; }
+fn opcode_match_set_log(guest: OpcodeMatch*, inputs: MatchInputStream*, log: IntgineLogSink*): bool {
+    if log == null || log.message == null || !select_capture(guest, inputs, true) { return false; }
     guest.log = *log;
     return true;
 }

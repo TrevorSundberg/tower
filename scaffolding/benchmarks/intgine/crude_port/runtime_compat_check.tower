@@ -93,6 +93,20 @@ fn deliver(context: void*, write: IntgineRuntimeWrite*): bool {
     ++counts.deliveries;
     return write.stream == 1 && write.size == sizeof(EventWire);
 }
+fn late_log_splice(session: void*, previous: u32, next: u32, offset: usize, removed: usize, bytes: u8*, length: usize): bool {
+    if previous != observed.revision { return false; }
+    if next == 2 { return splice(session, previous, next, offset, removed, bytes, length); }
+    if next == 3 {
+        return offset == 0 && removed == sizeof(u32) && length == removed && recovery_stream_marker(bytes) == CaptureStreamMagic;
+    }
+    if next != 4 || offset != sizeof(u32) + sizeof(MatchStart) || removed != sizeof(RecoveryWireFrame) ||
+        length != removed { return false; }
+    copy(&observed.last, bytes, length);
+    return observed.last.lanes.values[0].horizontal == 11;
+}
+fn late_log_next(session: void*, slot: usize): usize {
+    return slot < 4 ? slot + 1 : 0;
+}
 fn check_capture(): void {
     var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: record,
         splice: capture_splice, accept: accept, next_write: capture_next, read_write: capture_read};
@@ -136,6 +150,23 @@ fn check_capture(): void {
         bits(void*, &counts), deliver) || counts.deliveries != 1 { fail(); }
     diagnostic.length = 385;
     if intgine_runtime_tick_once(logging) || counts.logs != 1 { fail(); }
+
+    // Attaching after frame zero neither exposes the old message nor
+    // publishes a buffered correction. The repair logs to the new sink.
+    diagnostic.length = 4;
+    counts = default;
+    module.splice = late_log_splice;
+    module.next_write = late_log_next;
+    var late = runtime.intgine_runtime_open(&start, &module);
+    if late == null { fail(); }
+    defer intgine_runtime_dispose(late);
+    var replacement: CaptureCounts = default;
+    var other: IntgineLogSink = {context: bits(void*, &replacement), message: capture_log};
+    if !intgine_runtime_tick_once(late) ||
+        runtime.intgine_runtime_authoritative_input(late, 0, 0, bytes, size) != FrameInputWrite.Changed ||
+        !runtime.intgine_runtime_set_log(late, &log) || !runtime.intgine_runtime_set_log(late, &other) ||
+        observed.revision != 3 || observed.last.lanes.values[0].horizontal != 0 || counts.logs != 0 || replacement.logs != 0 ||
+        !intgine_runtime_finish_replay(late) || observed.revision != 4 || counts.logs != 0 || replacement.logs != 1 { fail(); }
 }
 
 // Retain just the accepted wire input. Each frame marker lets the observer

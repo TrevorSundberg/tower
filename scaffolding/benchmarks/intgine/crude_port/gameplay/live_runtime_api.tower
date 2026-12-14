@@ -2,6 +2,7 @@ import tower;
 import recovery_types;
 import world_event_types;
 import match_data;
+import .debug_draw;
 import .abstractions;
 import .match_start;
 import .runtime_input_format;
@@ -18,6 +19,8 @@ extern fn intgine_runtime_open_scene(start: MatchStart*, module: RecoveryOpcodeM
 extern fn intgine_runtime_close(owner: void*): void;
 extern fn intgine_runtime_set_event_sink(owner: void*, sink: IntgineEventSink*): bool;
 extern fn intgine_runtime_set_log(owner: void*, sink: IntgineLogSink*): bool;
+extern fn intgine_runtime_set_debug_draw(owner: void*, sink: DebugDraw(void)*): bool;
+extern fn intgine_runtime_draw_entity(owner: void*, preview: RecoveryPreview*, slot: i32): bool;
 extern fn intgine_runtime_set_profile(owner: void*, sink: IntgineProfileSink*): bool;
 extern fn intgine_runtime_set_delay(owner: void*, frames: i32): bool;
 extern fn intgine_runtime_get_delay(owner: void*, frames: i32*): bool;

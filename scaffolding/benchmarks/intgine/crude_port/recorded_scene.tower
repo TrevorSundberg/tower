@@ -9,6 +9,7 @@ import match_start;
 import runtime_inputs;
 import gameplay.match_data;
 import event_abi;
+import debug_draw;
 import gameplay.live_runtime_api;
 import gameplay.world_event_types;
 import gameplay.picked_up_data;
@@ -31,6 +32,17 @@ fn add_live_event(context: void*, wire: EventWire*): void {
     var frame: i32;
     copy(&frame, &wire.frame[0], sizeof(i32));
     if frame != 0 || *bits(i32*, context) == 0 { trap("event has no frame", 1); }
+}
+fn unexpected_line(context: void*, x: i64, y: i64, end_x: i64, end_y: i64, color: DebugColor): void {
+    trap("unexpected prefab line", 1);
+}
+fn unexpected_rectangle(context: void*, x: i64, y: i64, w: i64, h: i64, angle: i64, color: DebugColor): void {
+    trap("unexpected prefab rectangle", 1);
+}
+fn prefab_circle(context: void*, x: i64, y: i64, radius: i64, color: DebugColor): void {
+    if color != DebugColor.DynamicCollider { trap("unexpected prefab collider color", 1); }
+    var count = bits(i32*, context);
+    *count = *count + 1;
 }
 fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: RecoveryPreview*): void {
     var owner = intgine_runtime_open(start, module);
@@ -121,10 +133,15 @@ fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Rec
         var dead: PresentedEntity;
         if !recovery_destroyed_at_data(owner, preview, 0, &dead) { trap("cannot read recovered destruction", 1); }
     }
+    var circles: i32 = 0;
+    var draw: DebugDraw(void) = {context: bits(void*, &circles), line: unexpected_line,
+        circle: prefab_circle, rectangle: unexpected_rectangle};
+    if !intgine_recovery_set_debug_draw(owner, &draw) || !intgine_recovery_draw_entity(owner, preview, 1) ||
+        circles != 1 { trap("cannot draw recovered player prefab", 1); }
     var runtime = intgine_recovery_take_runtime(owner);
     if runtime == null { trap("cannot resume recovered match", 1); }
     defer intgine_runtime_close(runtime);
-    if !intgine_runtime_schedule_tick(runtime) || !intgine_runtime_complete_tick(runtime) ||
+    if !intgine_runtime_schedule_tick(runtime) || !intgine_runtime_draw_entity(runtime, preview, 1) || circles != 2 ||
         frames != 2 || !runtime_global_data(runtime, preview, &state) { trap("cannot advance recovered match", 1); }
 }
 

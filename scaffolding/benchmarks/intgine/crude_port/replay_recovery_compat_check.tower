@@ -3,6 +3,10 @@ import ...library.intgine.replay_recovery_compat;
 import ...library.intgine.diagnostics;
 import gameplay.recovery as background;
 import gameplay.live_runtime as live;
+import gameplay.match_drawing;
+import gameplay.match_data;
+import gameplay.recovery_types;
+import debug_draw;
 import runtime_inputs;
 import gameplay.world_event_types;
 import gameplay.world_presentation;
@@ -52,6 +56,23 @@ struct GuestEffects {
     malformed: bool;
 }
 var effects: GuestEffects = default;
+var drawing: MatchDrawing = default;
+var changed: RecoveryChangeRange = {stream: 1, new_length: sizeof(MatchDrawing), ..default};
+var pending_drawing: u32 = 0;
+fn preview_change(session: void*, index: usize): RecoveryChangeRange* {
+    if index != 0 || pending_drawing == 0 { return null; }
+    return &changed;
+}
+fn preview_read(session: void*, revision: u32, index: usize, dest: u8*, length: usize): bool {
+    if revision != pending_drawing || index != 0 || length != sizeof(MatchDrawing) { return false; }
+    copy(dest, &drawing, length);
+    return true;
+}
+fn preview_discard(session: void*, revision: u32): bool {
+    if revision != pending_drawing { return false; }
+    pending_drawing = 0;
+    return true;
+}
 fn open_effects(): void* { return bits(void*, &effects); }
 fn close_effects(session: void*): void { ++effects.closed; }
 fn record_effects(session: void*, revision: u32, bytes: u8*, length: usize): bool {
@@ -61,6 +82,14 @@ fn record_effects(session: void*, revision: u32, bytes: u8*, length: usize): boo
     return original == RecoveryStreamMagic || original == RecoverySceneMagic;
 }
 fn edit_effects(session: void*, previous: u32, next: u32, offset: usize, removed: usize, bytes: u8*, length: usize): bool {
+    if length == sizeof(MatchQuery) && removed == 0 && offset == effects.length && previous == effects.revision {
+        if pending_drawing != 0 || next <= previous { return false; }
+        copy(&drawing.query, bytes, length);
+        if drawing.query.magic != MatchQueryMagic || drawing.query.field != MatchField.Drawing ||
+            drawing.query.slot != 7 || drawing.query.generation != 0 { return false; }
+        pending_drawing = next;
+        return true;
+    }
     if effects.revision != previous || offset + removed != effects.length || offset + length < effects.header ||
         (offset == 0 && recovery_stream_marker(bytes) != effects.marker) { return false; }
     effects.length = offset + length;
@@ -158,6 +187,20 @@ fn recovered_effects(malformed: bool): void {
         batch.frames != 6 || batch.events != 2 || !replay_recovery_writes(owner, bits(void*, &batch), joined_delivery) ||
         batch.delivered != 1 { trap("recovery lost a correction or exposed private writes", 1); }
 
+    var preview: ReplayRecoveryPreview = {change: preview_change, read: preview_read, discard: preview_discard};
+    var received: MatchDrawing = default;
+    var output = drawing_recorder(&received);
+    var source = drawing_recorder(&drawing);
+    source.line(source.context, -1, 2, 3, -4, DebugColor.DynamicCollider);
+    source.circle(source.context, 14, 9, 4294967297, DebugColor.StaticCollider);
+    source.rectangle(source.context, 7, 6, 2, 5, -4294967297, DebugColor.DynamicCollider);
+    drawing.commands[2].color = 2;
+    if replay_recovery_draw_entity(owner, &preview, 7) || !replay_recovery_set_debug_draw(owner, &output) ||
+        replay_recovery_draw_entity(owner, &preview, 7) || pending_drawing != 0 || received.count != 0 { fail(); }
+    drawing.commands[2].color = 0;
+    if !replay_recovery_draw_entity(owner, &preview, 7) || received.count != 3 || pending_drawing != 0 ||
+        received.commands[0].b != -4 || received.commands[1].a != 4294967297 ||
+        received.commands[1].color != 1 || received.commands[2].rotation != -4294967297 { fail(); }
     var runtime = replay_recovery_take_runtime(owner);
     var state: ReplayRecoveryProgress;
     if runtime == null || replay_recovery_take_runtime(owner) != null || replay_recovery_start(owner) ||
@@ -170,7 +213,9 @@ fn recovered_effects(malformed: bool): void {
     var revision: u32;
     if effects.closed != 0 || !live.intgine_runtime_progress(runtime, &frame, &authority, &revision) ||
         frame != 2 || revision != 6 || !live.intgine_runtime_set_delay(runtime, 0) ||
-        !live.intgine_runtime_schedule_tick(runtime) || !live.intgine_runtime_complete_tick(runtime) ||
+        !live.intgine_runtime_schedule_tick(runtime) || !live.intgine_runtime_draw_entity(runtime, &preview, 7) ||
+        received.count != 6 || pending_drawing != 0 || live.intgine_runtime_set_debug_draw(runtime, null) ||
+        !live.intgine_runtime_complete_tick(runtime) ||
         !live.intgine_runtime_tick(runtime) || effects.frames != 4 || effects.last.lanes.values[1].horizontal != 9 ||
         (effects.last.authority & 2) == 0 || batch.frames != 8 || batch.logs != 3 { fail(); }
     // A correction to the recovered part of the match must still reach the
@@ -178,7 +223,7 @@ fn recovered_effects(malformed: bool): void {
     input.horizontal = 21;
     if live.intgine_runtime_authoritative_input(runtime, 1, 0, bits(u8*, &input), sizeof(SimulationInputs)) !=
         FrameInputWrite.Changed || !live.intgine_runtime_complete_replay(runtime) ||
-        !live.intgine_runtime_progress(runtime, &frame, &authority, &revision) || frame != 4 || revision != 9 ||
+        !live.intgine_runtime_progress(runtime, &frame, &authority, &revision) || frame != 4 || revision != 12 ||
         effects.last.lanes.values[0].horizontal != 21 || effects.last.lanes.values[1].horizontal != 9 ||
         batch.frames != 11 || batch.logs != 3 { fail(); }
     live.intgine_runtime_close(runtime);

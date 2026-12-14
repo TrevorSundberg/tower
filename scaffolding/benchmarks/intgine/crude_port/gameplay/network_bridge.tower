@@ -42,9 +42,8 @@ struct NetworkDebugDraw {
     sink: DebugDraw(void);
 }
 fn network_set_debug_draw(draw: NetworkDebugDraw*, owner: GameplayNetworkMatch*, sink: DebugDraw(void)*): bool {
-    if draw == null || completed_gameplay_world(owner) == null || sink == null ||
-        sink.line == null || sink.circle == null || sink.rectangle == null { return false; }
-    *draw = {owner: owner, sink: *sink};
+    if draw == null || completed_gameplay_world(owner) == null || !install_debug_draw(&draw.sink, sink) { return false; }
+    draw.owner = owner;
     return true;
 }
 fn network_draw_entity(draw: NetworkDebugDraw*, slot: i32): bool {

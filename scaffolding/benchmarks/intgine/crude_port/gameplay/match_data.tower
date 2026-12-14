@@ -14,7 +14,8 @@ var MatchQueryMagic: u32 = 827410249;
 // Keep the original fields stable. The appended fields expose the retained
 // bridge data that IntgineRuntime.Bridge publishes after a completed tick.
 enum MatchField: u32 { Health, Ammo, Weapon, Pickups, Entity, Pose, Match, Hill,
-    Event, EventCount, Destroyed, DestroyedCount, DestroyedSlot, Presentation, Transform, LocalTransform }
+    Event, EventCount, Destroyed, DestroyedCount, DestroyedSlot, Presentation, Transform, LocalTransform,
+    Drawing }
 struct MatchQuery { magic: u32; field: MatchField; slot: i32; generation: i32; }
 struct MatchReply {
     query: MatchQuery;
@@ -126,7 +127,7 @@ fn match_global_reply(T: type, sim: Simulation(GameplayWorld)*, reply: MatchRepl
 // A missing component or stale generation has a valid, zero-length reply.
 fn match_reply(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: MatchReply*): bool {
     *reply = default;
-    if query.magic != MatchQueryMagic { return false; }
+    if query.magic != MatchQueryMagic || query.field == MatchField.Drawing { return false; }
     reply.query = *query;
     if query.field == MatchField.Match || query.field == MatchField.Hill ||
         query.field == MatchField.EventCount || query.field == MatchField.DestroyedCount {

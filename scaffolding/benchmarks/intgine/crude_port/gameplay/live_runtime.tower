@@ -6,6 +6,7 @@ import .match_start;
 import .runtime_inputs;
 import ....library.intgine.diagnostics;
 import opcode_match;
+import .debug_draw;
 import match_data;
 import .inputs;
 import ....library.intgine.constants;
@@ -49,7 +50,15 @@ export fn intgine_runtime_set_event_sink(owner: void*, sink: IntgineEventSink*):
 }
 export fn intgine_runtime_set_log(owner: void*, sink: IntgineLogSink*): bool {
     var live = bits(LiveMatchRuntime*, owner);
-    return intgine_runtime_complete_tick(owner) && opcode_match_set_log(&live.guest, &live.inputs, &live.sink, sink);
+    return intgine_runtime_complete_tick(owner) && opcode_match_set_log(&live.guest, &live.inputs, sink);
+}
+export fn intgine_runtime_set_debug_draw(owner: void*, sink: DebugDraw(void)*): bool {
+    var live = bits(LiveMatchRuntime*, owner);
+    return intgine_runtime_complete_tick(owner) && install_debug_draw(&live.guest.draw, sink);
+}
+export fn intgine_runtime_draw_entity(owner: void*, preview: RecoveryPreview*, slot: i32): bool {
+    var live = bits(LiveMatchRuntime*, owner);
+    return intgine_runtime_complete_tick(owner) && opcode_match_draw(&live.guest, preview, slot);
 }
 fn finish_publication(live: LiveMatchRuntime*, first: i32): bool {
     return live.published && opcode_match_capture(&live.guest, &live.inputs, live.sink, live.guest.log, first);

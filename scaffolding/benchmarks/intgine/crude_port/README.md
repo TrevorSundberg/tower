@@ -210,9 +210,12 @@ in order and keeps stream 2 private. Normal delivery on stream 1 and existing `I
 `GameplayNetworkMatch` and `MatchInputStream` for the added fields.
 
 Use `intgine_runtime_set_log` or `intgine_recovery_set_log` with a non-null
-`IntgineLogSink` before ticking a guest. The log and raw event callbacks
-can be used independently. If capture is already active, the coordinator
-can replace the log callback after joining. The callback borrows the
+`IntgineLogSink` before or after ticking a guest. Both calls join pending
+work. Attaching the first observer after play starts accepts a four-byte
+edit to the capture marker. It leaves queued authority changes pending.
+Only subsequent publications, including corrections, deliver diagnostics
+to the new sink. Replacing an active logger leaves the revision unchanged.
+Raw event callbacks still require frame zero. The callback borrows the
 message for the duration of the call. A corrected frame can produce a
 new message before its replacement events. With only an event callback,
 diagnostics go to the host's default logger. For a direct network world
@@ -521,6 +524,23 @@ The accepted input, events and revision stay in place. Subsequent
 publications can skip ticket numbers consumed by previews. The native
 `intgine_runtime_read` and `intgine_recovery_read` calls return a
 `MatchReply` with length zero for an absent value.
+
+To draw a completed frame, pass a `DebugDraw(void)` to
+`intgine_runtime_set_debug_draw` or `intgine_recovery_set_debug_draw`.
+All three callbacks are required. Keep the context alive through the last
+draw, including any transfer to a live runtime. Call
+`intgine_runtime_draw_entity(owner, &preview, slot)` or
+`intgine_recovery_draw_entity(owner, &preview, slot)`. A borrowed network
+world accepts a null preview. These calls join pending work and return
+false for an unconfigured sink, missing slot or no drawable components.
+
+The drawing request uses the same temporary splice with a separate
+`MatchDrawing` reply. It holds one command for each attached drawable
+component, including disabled components. The six slots cover swept points,
+mobile and static circles, mobile and static rectangles, and moving
+platforms. The coordinator discards the preview and checks every command
+before invoking the sink in component order. Coordinates, radii, half sizes
+and angles retain their raw signed fixed-point values.
 
 ### Linking the recorded example on Linux x64
 

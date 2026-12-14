@@ -6,6 +6,8 @@ import gameplay.world_assets_api;
 import switchable_components;
 import gameplay.match_session;
 import gameplay.match_data;
+import gameplay.match_drawing;
+import gameplay.world_presentation_api;
 import gameplay.match_clock;
 import gameplay.world_scene;
 import gameplay.world_events_api;
@@ -77,6 +79,15 @@ fn read_recovery_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*,
             if offset != sizeof(MatchQuery) { trap("Incomplete input record", 0); }
             var query: MatchQuery;
             copy(&query, row, sizeof(MatchQuery));
+            if query.magic == MatchQueryMagic && query.field == MatchField.Drawing && query.generation == 0 {
+                var drawing: MatchDrawing = {query: query, ..default};
+                var sink = drawing_recorder(&drawing);
+                intgine_present_draw_entity(sim, query.slot, &sink);
+                if platform_write(1, bits(u8*, &drawing), sizeof(MatchDrawing)) != convert(i64, sizeof(MatchDrawing)) {
+                    trap("Cannot write Intgine drawing", 1);
+                }
+                return false;
+            }
             var reply: MatchReply;
             if !match_reply(sim, &query, &reply) { trap("Invalid Intgine data request", 1); }
             if platform_write(1, bits(u8*, &reply), sizeof(MatchReply)) != convert(i64, sizeof(MatchReply)) {

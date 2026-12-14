@@ -12,6 +12,11 @@ fn DebugDraw(C: type): type {
     }
     return Sink;
 }
+fn install_debug_draw(target: DebugDraw(void)*, sink: DebugDraw(void)*): bool {
+    if sink == null || sink.line == null || sink.circle == null || sink.rectangle == null { return false; }
+    *target = *sink;
+    return true;
+}
 fn debug_draw_line(C: type, draw: DebugDraw(C)*, start: FixedVec2, end: FixedVec2, color: DebugColor): void {
     draw.line(draw.context, start.x.raw, start.y.raw, end.x.raw, end.y.raw, color);
 }

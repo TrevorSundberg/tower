@@ -224357,3 +224357,26 @@ The fixture checks refusal with pending inputs, transfer once, cleanup,
 scheduled and synchronous ticks, a future lane and a correction to a
 recovered frame. The next full-match comparison must also exercise the
 instrumented guest and its actual gameplay output.
+
+### 2026-12-14 — Inspect a completed Intgine tick from a guest
+
+The standalone bridge at 5dee413fc366e7fd30d2958c08d57198a05d19e8
+allows installing a logger and a drawing sink after a tick. The event
+sink still requires frame zero. A late logger now selects capture by
+editing just the four-byte guest marker. The coordinator joins the tick
+first and leaves pending input edits for the next publication.
+
+The guest visits attached ECS components using the same drawing code as
+the network world. A single temporary IGQ1 request returns up to six
+commands. Only after discarding the preview and validating the full reply
+does the coordinator pass their fixed-point values to the host. The
+drawing sink moves with the accepted session when recovery ends.
+
+On ff3c3968e with these changes, project.tower and clang-19 linked the
+programs and archive in 85.37 s. llvm-nm-19 found all 262 previous exports
+and four new entry points. The native runtime and recovery fixtures
+printed 1 with controlled opcode effects. They cover the deferred authority
+edit, logger replacement, drawing after transfer, signed coordinates and
+rejection of a malformed final command before any callback. The eight-job
+check-intgine target ran 126 entries in 42.94 s. The recorded example
+compiled to an object. End-to-end reference parity is still open.
