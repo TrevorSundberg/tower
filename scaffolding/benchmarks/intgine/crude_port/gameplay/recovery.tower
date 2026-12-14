@@ -1,6 +1,7 @@
 import tower;
 import ....library.intgine.diagnostics;
 import recovery_types;
+import live_runtime_api as live_api;
 import opcode_match;
 import match_data;
 import presentation_types;
@@ -52,21 +53,27 @@ struct Recovery {
 fn recovery_enter(r: Recovery*): void { if r.gate != null { work_gate_enter(r.gate); } }
 fn recovery_leave(r: Recovery*): void { if r.gate != null { work_gate_leave(r.gate); } }
 
-fn allocate_recovery(start: MatchStart*, human_mask: u8, guest: bool, scene: RecoverySceneInput*, registrations: RegisteredScene*): Recovery* {
+fn new_recovery(human_mask: u8): Recovery* {
     var r = alloc(Recovery, 1);
     if r == null { return null; }
     *r = {retain_from: 2147483647, human_mask: convert(i32, human_mask),
         progress: {authoritative_frame: -1, ..default}, ..default};
+    if work_thread_available() {
+        r.gate = work_gate_open();
+        if r.gate == null { free(r); return null; }
+    }
+    return r;
+}
+
+fn allocate_recovery(start: MatchStart*, human_mask: u8, guest: bool, scene: RecoverySceneInput*, registrations: RegisteredScene*): Recovery* {
+    var r = new_recovery(human_mask);
+    if r == null { return null; }
     var ready: bool;
     if registrations != null { ready = intgine_input_open_registered(&r.inputs, start, registrations); }
     else if scene != null { ready = intgine_input_open_scene(&r.inputs, start, scene); }
     else if guest { ready = intgine_input_open_recovery(&r.inputs, start); }
     else { ready = intgine_input_open(&r.inputs, start); }
-    if !ready { free(r); return null; }
-    if work_thread_available() {
-        r.gate = work_gate_open();
-        if r.gate == null { intgine_input_close(&r.inputs); free(r); return null; }
-    }
+    if !ready { intgine_recovery_close(bits(void*, r)); return null; }
     return r;
 }
 
@@ -127,6 +134,25 @@ export fn intgine_recovery_open_world(world: GameplayNetworkMatch*, human_mask: 
         r.inputs.profile = r.previous_world_profile;
         r.forward_bytes = r.inputs.wire.length;
     }
+    return bits(void*, r);
+}
+
+// Recovery counts from frame zero. Keep the accepted session, including
+// its preview tickets, queued inputs and callbacks, under a single owner.
+export fn intgine_recovery_open_runtime(runtime: void**, human_mask: u8): void* {
+    if runtime == null || !live_api.intgine_runtime_complete_tick(*runtime) { return null; }
+    var live = bits(LiveMatchRuntime*, *runtime);
+    if live.inputs.player_count == 0 || live.inputs.next_frame != 0 || live.guest.session == null { return null; }
+    var r = new_recovery(human_mask);
+    if r == null { return null; }
+    r.inputs = live.inputs;
+    r.guest = live.guest;
+    r.previous_sink = live.sink;
+    live.inputs = default;
+    live.guest = default;
+    live.sink = default;
+    live_api.intgine_runtime_close(*runtime);
+    *runtime = null;
     return bits(void*, r);
 }
 

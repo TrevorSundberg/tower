@@ -24,6 +24,10 @@ struct OpcodeMatch {
     accepted_bytes: usize;
     log: IntgineLogSink;
     draw: DebugDraw(void);
+    // Setup stays with the guest when it moves between coordinators.
+    setup: bool;
+    animations_installed: bool;
+    navigation_installed: bool;
 }
 
 // A recovered match keeps its original input buffers, accepted guest and
@@ -36,9 +40,6 @@ struct LiveMatchRuntime {
     pending: bool;
     published: bool;
     failed: bool;
-    setup: bool;
-    animations_installed: bool;
-    navigation_installed: bool;
 }
 fn opcode_match_open(guest: OpcodeMatch*, inputs: MatchInputStream*, module: RecoveryOpcodeModule*): bool {
     if module == null || module.open == null || module.close == null || module.record == null ||

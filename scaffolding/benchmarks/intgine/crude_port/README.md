@@ -732,6 +732,19 @@ A dedicated thread sends CLEF batches to the configured server’s `/ingest/clef
 
 ## Background recovery
 
+If a live runtime already has its level and start data, call
+`intgine_recovery_open_runtime(&runtime, human_mask)` before the first tick.
+The Tower wrapper is `replay_recovery_open_runtime`. The call joins pending
+work and returns null if the runtime is unconfigured or has advanced. On
+failure the caller still owns the runtime.
+
+On success the call clears `runtime` and transfers the guest, input buffers
+and callbacks to the recovery owner. Discard any readers of the old handle.
+Create a recovery reader with the same preview table. Keep the module and
+callback contexts alive. The worker uses the accepted Temporal session,
+including setup edits and preview ticket numbers. See `read_setup` in
+`recorded_scene.tower` for the transfer in both directions.
+
 `intgine_recovery_input` copies a frame, player lane and input into the worker's queue. Set the target frame, then call `intgine_recovery_start`. Input producers can continue to enqueue while the worker runs. The coordinator polls `intgine_recovery_progress`, joins with `intgine_recovery_complete` and may start it again after more inputs arrive. Closing cancels the worker and joins it before releasing storage.
 
 For stock and authored opcode guests, call `intgine_recovery_set_event_sink`

@@ -15,6 +15,8 @@ import .inputs;
 // The direct world must already be started at frame zero. It is exclusively
 // borrowed until close. This form advances fully authoritative new frames.
 extern fn intgine_recovery_open_world(world: GameplayNetworkMatch*, human_mask: u8): void*;
+// Move a configured, frame-zero runtime. A failed call leaves *runtime owned by the caller.
+extern fn intgine_recovery_open_runtime(runtime: void**, human_mask: u8): void*;
 extern fn intgine_recovery_open_guest(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*): void*;
 extern fn intgine_recovery_open_scene(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void*;
 extern fn intgine_recovery_open_registered(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*, scene: RegisteredScene*): void*;

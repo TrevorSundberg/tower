@@ -54,21 +54,21 @@ fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: Rec
     if live == null { return null; }
     *live = default;
     var ready: bool;
-    live.setup = start == null;
-    if live.setup { ready = intgine_input_open_setup(&live.inputs); }
+    if start == null { ready = intgine_input_open_setup(&live.inputs); }
     else if registrations != null { ready = intgine_input_open_registered(&live.inputs, start, registrations); }
     else if scene != null { ready = intgine_input_open_scene(&live.inputs, start, scene); }
     else { ready = intgine_input_open_recovery(&live.inputs, start); }
     if !ready || !opcode_match_open(&live.guest,&live.inputs,module) {
         intgine_input_close(&live.inputs); free(live); return null;
     }
+    live.guest.setup = start == null;
     return bits(void*,live);
 }
 
 // Setup calls append the original arguments in call order, allowing reads
 // between calls. Only the guest owns the simulated world.
 fn can_configure(live: LiveMatchRuntime*): bool {
-    return live != null && live.setup && intgine_runtime_complete_tick(bits(void*, live)) && live.inputs.next_frame == 0;
+    return live != null && live.guest.setup && intgine_runtime_complete_tick(bits(void*, live)) && live.inputs.next_frame == 0;
 }
 export fn intgine_runtime_set_start(owner: void*, start: MatchStart*): bool {
     var live = bits(LiveMatchRuntime*, owner);
@@ -106,7 +106,7 @@ export fn intgine_runtime_register_entity(owner: void*, row: RegisteredEntity*):
 }
 export fn intgine_runtime_set_animation_sources(owner: void*, clips: AnimationSourceDocument*, count: usize): bool {
     var live = bits(LiveMatchRuntime*, owner);
-    if !can_configure(live) || live.animations_installed || count > 4294967295 { return false; }
+    if !can_configure(live) || live.guest.animations_installed || count > 4294967295 { return false; }
     var command: ByteBuffer = default;
     defer bytes_dispose(&command);
     if !bytes_reserve(&command, sizeof(SetupSpan) + sizeof(u32)) { return false; }
@@ -114,19 +114,19 @@ export fn intgine_runtime_set_animation_sources(owner: void*, clips: AnimationSo
     var entries = convert(u32, count);
     if !bytes_append(&command, bits(u8*, &entries), sizeof(u32)) || !append_animation_sources(&command, clips, count) ||
         !send_setup_span(live, RecoveryAnimations, &command) { return false; }
-    live.animations_installed = true;
+    live.guest.animations_installed = true;
     return true;
 }
 export fn intgine_runtime_set_navigation(owner: void*, data: u8*, size: usize): bool {
     var live = bits(LiveMatchRuntime*, owner);
-    if !can_configure(live) || live.inputs.player_count == 0 || live.navigation_installed ||
+    if !can_configure(live) || live.inputs.player_count == 0 || live.guest.navigation_installed ||
         data == null || size == 0 || size > 4294967295 { return false; }
     var command: ByteBuffer = default;
     defer bytes_dispose(&command);
     if !bytes_reserve(&command, sizeof(SetupSpan) + size) { return false; }
     command.length = sizeof(SetupSpan);
     if !bytes_append(&command, data, size) || !send_setup_span(live, RecoveryNavigation, &command) { return false; }
-    live.navigation_installed = true;
+    live.guest.navigation_installed = true;
     return true;
 }
 

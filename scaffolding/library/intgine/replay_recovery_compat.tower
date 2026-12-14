@@ -35,6 +35,10 @@ fn replay_recovery_open_world(world: ReplayRecoveryWorld*, human_mask: u8): Repl
     return intgine_recovery_open_world(world, human_mask);
 }
 
+fn replay_recovery_open_runtime(runtime: void**, human_mask: u8): ReplayRecovery {
+    return intgine_recovery_open_runtime(runtime, human_mask);
+}
+
 fn replay_recovery_open_guest(start: ReplayRecoveryMatchStart*, human_mask: u8,
     module: ReplayRecoveryOpcodeModule*): ReplayRecovery {
     return intgine_recovery_open_guest(start, human_mask, module);

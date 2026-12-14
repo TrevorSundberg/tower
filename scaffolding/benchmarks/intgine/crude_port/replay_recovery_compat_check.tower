@@ -160,7 +160,7 @@ fn joined_delivery(context: void*, write: ReplayRecoveryWrite*): bool {
     ++batch.delivered;
     return write.stream == 1 && write.size == sizeof(EventWire);
 }
-fn recovered_effects(malformed: bool, registered: bool): void {
+fn recovered_effects(malformed: bool, registered: bool, transfer: bool): void {
     var start: MatchStart = {match_mode: 1, ..default};
     var module: ReplayRecoveryOpcodeModule = {open: open_effects, close: close_effects, record: record_effects,
         splice: edit_effects, accept: accept_effects, next_write: next_effect, read_write: read_effect};
@@ -169,16 +169,25 @@ fn recovered_effects(malformed: bool, registered: bool): void {
     var scene: ReplayRecoverySceneInput = {level: 0, manifest: "{}", length: 2};
     var row: ReplayRecoveryRegisteredEntity = {slot: 7, parent: -1, root: 7, source: 7, enabled: true, ..default};
     var rows: ReplayRecoveryRegisteredScene = {rows: &row, count: 1, ..default};
-    var owner = registered ? replay_recovery_open_registered(&start, 3, &module, &rows) :
-        malformed ? replay_recovery_open_scene(&start, 3, &module, &scene) :
-        replay_recovery_open_guest(&start, 3, &module);
+    var owner: ReplayRecovery = null;
+    var log: IntgineLogSink = {context: bits(void*, &batch), message: joined_log};
+    if transfer {
+        var source = live.intgine_runtime_open_registered(&start, &module, &rows);
+        if source == null || !live.intgine_runtime_set_event_sink(source, &sink) ||
+            !live.intgine_runtime_set_log(source, &log) || !live.intgine_runtime_set_delay(source, 4) { fail(); }
+        owner = replay_recovery_open_runtime(&source, 3);
+        if source != null || effects.closed != 0 || replay_recovery_open_runtime(&source, 3) != null { fail(); }
+    } else {
+        owner = registered ? replay_recovery_open_registered(&start, 3, &module, &rows) :
+            malformed ? replay_recovery_open_scene(&start, 3, &module, &scene) :
+            replay_recovery_open_guest(&start, 3, &module);
+    }
     if owner == null { trap("cannot open background recovery effects", 1); }
     defer { if owner != null { replay_recovery_close(owner); } }
     if replay_recovery_take_runtime(owner) != null { fail(); }
     effects.malformed = malformed;
-    var log: IntgineLogSink = {context: bits(void*, &batch), message: joined_log};
-    if !replay_recovery_set_event_sink(owner, &sink) || !replay_recovery_set_log(owner, &log) ||
-        !replay_recovery_set_target(owner, 2) || !replay_recovery_start(owner) ||
+    if !transfer && (!replay_recovery_set_event_sink(owner, &sink) || !replay_recovery_set_log(owner, &log)) { fail(); }
+    if !replay_recovery_set_target(owner, 2) || !replay_recovery_start(owner) ||
         batch.frames != 0 || batch.logs != 0 { trap("worker published recovery effects before join", 1); }
     if malformed {
         if replay_recovery_complete(owner, true) || effects.marker != CaptureSceneMagic ||
@@ -229,6 +238,9 @@ fn recovered_effects(malformed: bool, registered: bool): void {
     var frame: i32;
     var authority: i32;
     var revision: u32;
+    var delay: i32;
+    if transfer && (!live.intgine_runtime_get_delay(runtime, &delay) || delay != 4 ||
+        replay_recovery_open_runtime(&runtime, 3) != null || runtime == null) { fail(); }
     if effects.closed != 0 || !live.intgine_runtime_progress(runtime, &frame, &authority, &revision) ||
         frame != 2 || revision != 6 || !live.intgine_runtime_set_delay(runtime, 0) ||
         !live.intgine_runtime_schedule_tick(runtime) || !live.intgine_runtime_draw_entity(runtime, &preview, 7) ||
@@ -262,7 +274,8 @@ if progress.target_frame != 9 || progress.phase != RecoveryPhase.Idle || progres
     fail();
 }
 
-recovered_effects(false, false);
-recovered_effects(true, false);
-recovered_effects(false, true);
+recovered_effects(false, false, false);
+recovered_effects(true, false, false);
+recovered_effects(false, true, false);
+recovered_effects(false, true, true);
 print(1);

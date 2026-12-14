@@ -224504,3 +224504,27 @@ found all 281 previous Intgine exports and eight additions. Linking
 scheduled_scene took 3.77 s and prefab_scene took 2.52 s. The recorded
 example compiled as an object. Integrated execution, whole-match
 behavior and performance comparisons remain open.
+
+### 2026-12-14 — Start background recovery with a configured runtime
+
+At reference 5dee413fc366e7fd30d2958c08d57198a05d19e8 the standalone
+recovery constructor receives a runtime after setup and counts from
+frame zero. Tower b50cabdcc could resume play from a recovered guest,
+but a caller with an existing recorded level had to open another guest
+to start recovery. The new entry joins the coordinator and checks the
+frame and start state before moving ownership. It creates the recovery
+coordinator and gate first. The successful call moves the session,
+callbacks and input buffers and clears the source handle. Incremental
+setup flags travel with the guest even when the target is zero.
+
+On Linux x64 with Clang 19 the live and recovery units, compatibility
+fixture and recorded_scene compiled with deterministic numeric semantics.
+The controlled session passed through the existing worker, correction
+and transfer back to the live coordinator. The fixture checks callback
+delivery, delay, rejection after a tick, and one final session close.
+cmake --build with --target check-intgine --parallel 8 ran the same 127
+entries in 5.52 s. The project.tower driver linked both programs and the
+24-member archive in 86.75 s. llvm-nm-19 found the previous 289 exports
+and intgine_recovery_open_runtime. Linking scheduled_scene took 3.71 s
+and prefab_scene took 2.51 s. The recorded example still needs integrated
+execution. No C# parity or performance claim follows from this check.
