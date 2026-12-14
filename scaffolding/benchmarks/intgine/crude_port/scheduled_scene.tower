@@ -3,6 +3,9 @@ import tower;
 import stock_stream;
 import abstractions;
 import event_payload;
+import event_store;
+import event_abi;
+import ...library.intgine.event_data_compat;
 import inputs;
 import match_start;
 import simulation;
@@ -13,6 +16,10 @@ import gameplay.world_network_types;
 import gameplay.world_presentation_api;
 import gameplay.world_scene;
 import gameplay.world_types;
+import gameplay.world_assets_api;
+import ...library.intgine.runtime_bridge_compat;
+import ...library.intgine.replay_recovery_compat;
+import ...library.intgine.runtime_compat;
 import ...library.intgine.clock_sync;
 import ...host.work_linux;
 
@@ -20,19 +27,23 @@ fn attach_stock(context: void*, sim: Simulation(GameplayWorld)*): bool {
     return register_stock_level(sim);
 }
 
-fn scheduled_scene(): void {
-    var session: GameplayNetworkMatch = default;
+fn prepare_session(session: GameplayNetworkMatch*, attach: function(bool, void*, Simulation(GameplayWorld)*)): void {
     var start: MatchStart = {match_mode: 1, game_mode: CrudeGameMode.DeathMatch, round_seconds: 30, ..default};
     var controller: GameplaySceneEntity = {slot: 0, parent: -1, default_enabled: true, enabled: true, ..default};
-    if !intgine_network_prepare(&session, &start, 64, 2, &controller, 1, 0, null, attach_stock) {
+    if !intgine_network_prepare(session, &start, 64, 2, &controller, 1, 0, null, attach) {
         trap("cannot prepare scheduled scene", 1);
     }
-    defer intgine_network_close(&session);
     var status: ClockStatus;
-    if intgine_network_schedule(&session, 1000) != ClockStatus.Scheduled ||
-        !intgine_network_poll(&session, 1001 + ClockStartGraceMs, &status) || status != ClockStatus.StartedWithoutSync {
+    if intgine_network_schedule(session, 1000) != ClockStatus.Scheduled ||
+        !intgine_network_poll(session, 1001 + ClockStartGraceMs, &status) || status != ClockStatus.StartedWithoutSync {
         trap("cannot start scheduled scene", 1);
     }
+}
+
+fn scheduled_scene(): void {
+    var session: GameplayNetworkMatch = default;
+    prepare_session(&session, attach_stock);
+    defer intgine_network_close(&session);
 
     var inputs: PlayerSlots(SimulationInputs) = default;
     var player = crude_entity_id(1, session.simulation.entities.generations[1]);
@@ -61,4 +72,78 @@ fn scheduled_scene(): void {
     }
 }
 
+fn attach_recovery(context: void*, sim: Simulation(GameplayWorld)*): bool {
+    var expired = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Projectile\",\"value\":{\"IsPendingDestroy\":1}}]}";
+    return register_stock_level(sim) &&
+        intgine_assets_register_scene_entity(sim, 10, expired, strlen(expired), true, 10, 10, -1);
+}
+
+fn recovered_scene(): void {
+    var session: GameplayNetworkMatch = default;
+    prepare_session(&session, attach_recovery);
+    defer intgine_network_close(&session);
+    var generation = session.simulation.entities.generations[10];
+    var owner = replay_recovery_open_world(&session, 3);
+    if !replay_recovery_is_open(owner) { trap("cannot borrow recovery world", 1); }
+    defer replay_recovery_close(owner);
+    var reader = intgine_recovery_reader(owner, null);
+    var input: SimulationInputs = default;
+    var target = IntgineRuntimeMaxRewindFrames + 2;
+    if !replay_recovery_set_target(owner, target) || !replay_recovery_add_input(owner, 0, 0, &input, true) ||
+        !replay_recovery_start(owner) || !replay_recovery_complete(owner, true) { trap("cannot start recovery", 1); }
+    var progress: ReplayRecoveryProgress;
+    if !replay_recovery_progress(owner, &progress) || progress.current_frame != 0 ||
+        progress.phase != ReplayRecoveryPhase.WaitingForAuthority { trap("missing replay lane advanced", 1); }
+    if !replay_recovery_add_input(owner, 0, 1, &input, true) || !replay_recovery_start(owner) ||
+        !replay_recovery_complete(owner, true) || !replay_recovery_progress(owner, &progress) ||
+        progress.current_frame != 1 || progress.authoritative_frame != 0 { trap("cannot resume replay", 1); }
+    var state: IntgineEntityState;
+    var pose: IntgineEntityPresentationState;
+    var count: i32;
+    if !intgine_bridge_destroyed_count(reader, &count) || count != 1 ||
+        !intgine_bridge_destroyed_at(reader, 0, &state) || state.entity_index != 10 ||
+        !intgine_bridge_destroyed_state(reader, 10, &state) || state.is_alive || state.generation != generation ||
+        !intgine_bridge_presentation_state(reader, 10, generation, &pose) || !pose.has_destroyed_transform ||
+        pose.has_transform || intgine_bridge_presentation_state(reader, 10, generation + 1, &pose) ||
+        pose.has_destroyed_transform { trap("lost destroyed generation", 1); }
+    for (var frame: i32 = 1; frame < target; ++frame) {
+        for (var lane: i32 = 0; lane < 2; ++lane) {
+            if !replay_recovery_add_input(owner, frame, lane, &input, true) { trap("cannot enqueue recovery frame", 1); }
+        }
+    }
+    var global: IntgineGlobalState;
+    var transform: IntgineTransform;
+    var hill: IntgineTeamScores;
+    if !replay_recovery_start(owner) || !intgine_bridge_global_state(reader, &global) ||
+        !replay_recovery_progress(owner, &progress) || progress.phase != ReplayRecoveryPhase.CaughtUp ||
+        progress.current_frame != target || progress.authoritative_frame != target - 1 ||
+        !intgine_bridge_entity_state(reader, 1, &state) || !state.is_alive || state.is_enabled ||
+        !intgine_bridge_presentation_state(reader, 1, state.generation, &pose) || !pose.has_transform ||
+        !intgine_bridge_read_pose(reader, 1, false, &transform) || !intgine_bridge_read_pose(reader, 1, true, &transform) ||
+        !intgine_bridge_hill_occupants(reader, &hill) || !intgine_bridge_event_count(reader, &count) {
+        trap("cannot read recovered ECS state", 1);
+    }
+    var event: EventWire;
+    if intgine_bridge_event(reader, count, &event) ||
+        (count > 0 && !intgine_bridge_event(reader, 0, &event)) { trap("invalid recovered event range", 1); }
+    var changed: CrudeEvent = {kind: EventKind.HealthUpdated, source_entity: crude_entity_id(1, state.generation),
+        source_spawn_id: state.spawn_id, ..default};
+    var update = event_wire(&changed);
+    var health: HealthData;
+    if !intgine_bridge_prepare_event(reader, &update) ||
+        !intgine_event_data_try_read(convert(i32, changed.kind), update.payload, true, &health) ||
+        health.current != 5 { trap("missing state event refresh", 1); }
+    changed.source_spawn_id.high = 1234;
+    update = event_wire(&changed);
+    if intgine_bridge_prepare_event(reader, &update) || update.payload.size != 0 {
+        trap("state event accepted a different spawn", 1);
+    }
+    if !replay_recovery_add_input(owner, 1, 0, &input, true) ||
+        !replay_recovery_start(owner) || !replay_recovery_complete(owner, true) ||
+        !replay_recovery_progress(owner, &progress) || progress.phase != ReplayRecoveryPhase.NeedsRestart {
+        trap("expired replay frame remained editable", 1);
+    }
+}
+
 scheduled_scene();
+recovered_scene();

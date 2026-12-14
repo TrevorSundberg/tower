@@ -296,6 +296,18 @@ reader. An expired generation returns false and clears the destination.
 Build `scheduled_scene.tower` with the same archive and math library as
 `prefab_scene.tower`. It reads a disabled player prefab after one scheduled
 tick, then reads the match state and hill occupants after another.
+It also drives recovery over the 195-frame boundary on a two-lane ECS
+world, including a missing human input and a destroyed entity.
+
+Import `library.intgine.runtime_bridge_compat` to read the standalone
+presentation records. Borrow a reader with `intgine_live_reader(owner, &preview)`
+or `intgine_recovery_reader(owner, &preview)`. Direct ECS recovery accepts a
+null preview. Keep the owner and its preview table alive for every call.
+Reads wait for the worker and clear the destination if no value is available.
+`intgine_bridge_destroyed_state` takes an entity slot and
+`intgine_bridge_destroyed_at` takes a position in the destruction list.
+`intgine_bridge_presentation_state` requires the matching generation, including
+when the only remaining transform is the one captured at destruction.
 
 ## Reading an accepted Temporal frame
 

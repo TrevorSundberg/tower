@@ -14,7 +14,7 @@ var MatchQueryMagic: u32 = 827410249;
 // Keep the original fields stable. The appended fields expose the retained
 // bridge data that IntgineRuntime.Bridge publishes after a completed tick.
 enum MatchField: u32 { Health, Ammo, Weapon, Pickups, Entity, Pose, Match, Hill,
-    Event, EventCount, Destroyed, DestroyedCount }
+    Event, EventCount, Destroyed, DestroyedCount, DestroyedSlot, Presentation, Transform, LocalTransform }
 struct MatchQuery { magic: u32; field: MatchField; slot: i32; generation: i32; }
 struct MatchReply {
     query: MatchQuery;
@@ -27,7 +27,7 @@ struct EventCountData { count: i32; }
 struct DestroyedCountData { count: i32; }
 
 fn entity_query(T: type, id: CrudeEntityId): MatchQuery {
-    var query: MatchQuery = {magic: MatchQueryMagic, slot: id.index, generation: id.generation, ..default};
+    var query: MatchQuery = {magic: MatchQueryMagic, slot: convert(i32, id.index), generation: id.generation, ..default};
     if T == HealthData { query.field = MatchField.Health; }
     else if T == AmmoData { query.field = MatchField.Ammo; }
     else if T == WeaponData { query.field = MatchField.Weapon; }
@@ -58,6 +58,19 @@ fn destroyed_position_query(position: i32): MatchQuery {
     // -1 asks for the position in the retained destroyed list rather than an
     // entity slot. A real generation is always non-negative.
     return {magic: MatchQueryMagic, field: MatchField.Destroyed, slot: position, generation: -1, ..default};
+}
+
+// Bridge lookups have distinct identity rules. In particular the historical
+// pose belongs to the generation that died, even when its slot is now empty.
+fn destroyed_slot_query(slot: i32): MatchQuery {
+    return {magic: MatchQueryMagic, field: MatchField.DestroyedSlot, slot: slot, generation: 0};
+}
+fn presentation_query(slot: i32, generation: i32): MatchQuery {
+    return {magic: MatchQueryMagic, field: MatchField.Presentation, slot: slot, generation: generation};
+}
+fn transform_query(slot: i32, local: bool): MatchQuery {
+    return {magic: MatchQueryMagic, field: local ? MatchField.LocalTransform : MatchField.Transform,
+        slot: slot, generation: 0};
 }
 
 fn global_query(T: type): MatchQuery {
@@ -125,6 +138,25 @@ fn match_reply(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: Match
         return true;
     }
     if query.slot < 0 || query.slot > 32767 { return true; }
+    if query.field == MatchField.DestroyedSlot {
+        if query.generation != 0 { return false; }
+        var value: PresentedEntity;
+        if intgine_present_destroyed(sim, query.slot, &value) { match_reply_value(reply, &value); }
+        return true;
+    }
+    if query.field == MatchField.Presentation {
+        var value: PresentationState;
+        if intgine_present_entity_pose(sim, query.slot, query.generation, &value) { match_reply_value(reply, &value); }
+        return true;
+    }
+    if query.field == MatchField.Transform || query.field == MatchField.LocalTransform {
+        if query.generation != 0 { return false; }
+        var value: PresentationTransform;
+        var found = query.field == MatchField.LocalTransform ? intgine_present_local_transform(sim, query.slot, &value)
+            : intgine_present_transform(sim, query.slot, &value);
+        if found { match_reply_value(reply, &value); }
+        return true;
+    }
     if query.field == MatchField.Event {
         if query.generation != 0 { return false; }
         match_event_reply(sim, query.slot, reply);

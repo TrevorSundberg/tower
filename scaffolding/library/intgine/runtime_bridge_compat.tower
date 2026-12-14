@@ -4,6 +4,14 @@ import entity_identity as identity;
 import ..benchmarks.intgine.crude_port.gameplay.match_parameters;
 import ..benchmarks.intgine.crude_port.gameplay.presentation_types;
 import ..benchmarks.intgine.crude_port.gameplay.team_scores;
+import ..benchmarks.intgine.crude_port.gameplay.match_data as data;
+import ..benchmarks.intgine.crude_port.gameplay.live_runtime_api as live;
+import ..benchmarks.intgine.crude_port.gameplay.recovery_api as recovery;
+import ..benchmarks.intgine.crude_port.gameplay.recovery_types;
+import ..benchmarks.intgine.crude_port.gameplay.world_presentation_api;
+import ..benchmarks.intgine.crude_port.event_abi;
+import ..benchmarks.intgine.crude_port.event_payload;
+import event_data_compat;
 
 // The native bridge records are kept as ordinary Tower values.  Tower's
 // natural alignment is intentionally not exposed as the native ABI because
@@ -77,6 +85,127 @@ var IntgineTransformWire: type = u8[IntgineTransformWireSize];
 var IntgineEntityStateWire: type = u8[IntgineEntityStateWireSize];
 var IntgineGlobalStateWire: type = u8[IntgineGlobalStateWireSize];
 var IntgineEntityPresentationStateWire: type = u8[IntgineEntityPresentationStateWireSize];
+
+// Borrow the coordinator and preview table until the read finishes. The
+// coordinator joins any active worker and owns the actual simulation state.
+struct IntgineRuntimeReader {
+    owner: void*;
+    preview: RecoveryPreview*;
+    read: function(bool, void*, RecoveryPreview*, data.MatchQuery*, data.MatchReply*);
+}
+fn intgine_live_reader(owner: void*, preview: RecoveryPreview*): IntgineRuntimeReader {
+    return {owner: owner, preview: preview, read: live.intgine_runtime_read};
+}
+fn intgine_recovery_reader(owner: void*, preview: RecoveryPreview*): IntgineRuntimeReader {
+    return {owner: owner, preview: preview, read: recovery.intgine_recovery_read};
+}
+fn bridge_value(T: type, reader: IntgineRuntimeReader, query: data.MatchQuery, out: T*): bool {
+    if out == null { return false; }
+    *out = default;
+    var reply: data.MatchReply;
+    return reader.owner != null && reader.read != null &&
+        reader.read(reader.owner, reader.preview, &query, &reply) && data.match_value(&reply, out);
+}
+fn bridge_entity_state(reader: IntgineRuntimeReader, query: data.MatchQuery, out: IntgineEntityState*): bool {
+    if out == null { return false; }
+    *out = default;
+    var value: PresentedEntity;
+    if !bridge_value(reader, query, &value) { return false; }
+    *out = intgine_bridge_entity(value);
+    return true;
+}
+fn intgine_bridge_entity_state(reader: IntgineRuntimeReader, slot: i32, out: IntgineEntityState*): bool {
+    return bridge_entity_state(reader, data.entity_state_query(slot), out);
+}
+fn intgine_bridge_destroyed_state(reader: IntgineRuntimeReader, slot: i32, out: IntgineEntityState*): bool {
+    return bridge_entity_state(reader, data.destroyed_slot_query(slot), out);
+}
+fn intgine_bridge_destroyed_at(reader: IntgineRuntimeReader, position: i32, out: IntgineEntityState*): bool {
+    return bridge_entity_state(reader, data.destroyed_position_query(position), out);
+}
+fn intgine_bridge_presentation_state(reader: IntgineRuntimeReader, slot: i32, generation: i32,
+    out: IntgineEntityPresentationState*): bool {
+    if out == null { return false; }
+    *out = default;
+    var value: PresentationState;
+    if !bridge_value(reader, data.presentation_query(slot, generation), &value) { return false; }
+    *out = intgine_bridge_presentation(value);
+    return true;
+}
+fn intgine_bridge_read_pose(reader: IntgineRuntimeReader, slot: i32, local: bool, out: IntgineTransform*): bool {
+    if out == null { return false; }
+    *out = default;
+    var value: PresentationTransform;
+    if !bridge_value(reader, data.transform_query(slot, local), &value) { return false; }
+    *out = intgine_bridge_transform(value);
+    return true;
+}
+fn intgine_bridge_global_state(reader: IntgineRuntimeReader, out: IntgineGlobalState*): bool {
+    if out == null { return false; }
+    *out = default;
+    var value: PresentedMatch;
+    if !bridge_value(reader, data.global_query(PresentedMatch), &value) { return false; }
+    *out = intgine_bridge_match(value);
+    return true;
+}
+fn intgine_bridge_hill_occupants(reader: IntgineRuntimeReader, out: TeamScores*): bool {
+    if out == null { return false; }
+    *out = default;
+    var value: TeamHillOccupantsData;
+    if !bridge_value(reader, data.global_query(TeamHillOccupantsData), &value) { return false; }
+    *out = value.occupants;
+    return true;
+}
+fn intgine_bridge_event(reader: IntgineRuntimeReader, index: i32, out: EventWire*): bool {
+    return bridge_value(reader, data.event_query(index), out);
+}
+
+fn bridge_refresh_payload(T: type, reader: IntgineRuntimeReader, kind: EventKind, wire: EventWire*): bool {
+    var source: identity.EntityId = default;
+    copy(&source.index, &wire.source.index[0], sizeof(source.index));
+    copy(&source.generation, &wire.source.generation[0], sizeof(source.generation));
+    var value: T;
+    if !bridge_value(reader, data.entity_query(T, source), &value) { return false; }
+    var spawn: identity.EntitySpawnId;
+    copy(&spawn, &wire.source_spawn, sizeof(spawn));
+    if identity.spawn_id_valid(spawn) {
+        var state: IntgineEntityState;
+        if !intgine_bridge_entity_state(reader, convert(i32, source.index), &state) ||
+            !identity.spawn_id_equals(state.spawn_id, spawn) { return false; }
+    }
+    wire.payload = intgine_event_data_from(convert(i32, kind), value, supports_payload(T, kind));
+    return true;
+}
+
+// Dispatch refreshes the caller's copy. The event retained for prediction
+// resolution and the caller's payload on a failed read both stay intact.
+fn intgine_bridge_prepare_event(reader: IntgineRuntimeReader, wire: EventWire*): bool {
+    if wire == null { return false; }
+    var kind: EventKind;
+    copy(&kind, &wire.kind[0], sizeof(kind));
+    if kind == EventKind.HealthUpdated || kind == EventKind.MaxHealthUpdated {
+        return bridge_refresh_payload(HealthData, reader, kind, wire);
+    }
+    if kind == EventKind.AmmoUpdated { return bridge_refresh_payload(AmmoData, reader, kind, wire); }
+    if kind == EventKind.PickupWeapon { return bridge_refresh_payload(WeaponData, reader, kind, wire); }
+    return true;
+}
+fn intgine_bridge_event_count(reader: IntgineRuntimeReader, out: i32*): bool {
+    if out == null { return false; }
+    *out = 0;
+    var value: data.EventCountData;
+    if !bridge_value(reader, data.global_query(data.EventCountData), &value) { return false; }
+    *out = value.count;
+    return true;
+}
+fn intgine_bridge_destroyed_count(reader: IntgineRuntimeReader, out: i32*): bool {
+    if out == null { return false; }
+    *out = 0;
+    var value: data.DestroyedCountData;
+    if !bridge_value(reader, data.global_query(data.DestroyedCountData), &value) { return false; }
+    *out = value.count;
+    return true;
+}
 
 fn bridge_write_bytes(out: u8*, offset: usize, source: void*, size: usize): void {
     copy(out + offset, bits(u8*, source), size);

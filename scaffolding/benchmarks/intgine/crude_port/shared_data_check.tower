@@ -7,6 +7,8 @@ import ...host.work_portable;
 import gameplay.match_data;
 import gameplay.world_presentation;
 import gameplay.world_types;
+import gameplay.presentation_types;
+import entity_store;
 
 export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
     trap("unexpected shared-data finalizer", 1);
@@ -56,10 +58,40 @@ query = entity_state_query(0);
 require(query.field == MatchField.Entity && query.generation == -1 &&
     match_reply(&sim, &query, &reply) && reply.length == 0, "empty slot state query");
 
-// A nonzero generation is required for a live event query. This protects the
-// event index from being mistaken for a generation-bearing ECS identity.
+// An event index has no generation.
 query = event_query(0);
 query.generation = 1;
 require(!match_reply(&sim, &query, &reply), "event generation was accepted");
+
+// A destroyed slot is not a live component, but it still owns a presentation
+// transform. Keep the slot distinct from its position in the destroyed list.
+sim.world.store = entity_store_create();
+require(sim.world.store != null, "cannot create presentation store");
+crude_entity_store_init(&sim.entities, 4);
+var retired: DestroyedPose = {id: {index: 2, generation: 7}, frame: 23, clone_root: 2,
+    source: 1, parent: -1, pose: {position: {x: {raw: 4294967296}, ..default}, ..default}, ..default};
+var positions: usize[3] = {0, 0, 1};
+sim.world.presentation.destroyed = {data: &retired, length: 1, capacity: 1};
+sim.world.presentation.destroyed_positions = {data: &positions[0], length: 3, capacity: 3};
+var entity: PresentedEntity;
+var pose: PresentationState;
+query = destroyed_slot_query(2);
+require(match_reply(&sim, &query, &reply) && match_value(&reply, &entity) && entity.generation == 7,
+    "missing destroyed slot");
+query = destroyed_position_query(0);
+require(match_reply(&sim, &query, &reply) && match_value(&reply, &entity) && entity.slot == 2,
+    "destroyed slot confused with position");
+query = destroyed_slot_query(0);
+require(match_reply(&sim, &query, &reply) && reply.length == 0, "wrong destroyed slot");
+query = presentation_query(2, 7);
+require(match_reply(&sim, &query, &reply) && match_value(&reply, &pose) && pose.has_destroyed &&
+    pose.destroyed_frame == 23 && pose.destroyed.x == 1.0 && !pose.has_pose, "missing destroyed pose");
+query = presentation_query(2, 8);
+require(match_reply(&sim, &query, &reply) && reply.length == 0, "wrong destroyed generation");
+query = entity_query(PresentationState, crude_entity_id(2, 7));
+require(match_reply(&sim, &query, &reply) && reply.length == 0, "dead entity returned live data");
+sim.world.presentation = default;
+crude_entity_store_dispose(&sim.entities);
+require(entity_store_dispose(sim.world.store), "presentation store leaked");
 
 print(event_count.count + destroyed_count.count);

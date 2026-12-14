@@ -223970,3 +223970,39 @@ and after this replay change. These checks do not establish whole-game C#
 parity, correction through every opcode path, or performance. The remaining
 work includes connecting standalone bridge reads to a running simulation
 and exercising recovered worlds across the retention boundary.
+
+### Intgine presentation reads after a recovery worker finishes
+
+The standalone reference at 5dee413fc366e7fd30d2958c08d57198a05d19e8
+uses separate rules in Core/IntgineRuntime.Bridge.cs and
+Core/IntgineRuntime.Data.cs. Generic component access requires a live
+entity and generation. Presentation can return a retained transform for
+a matching generation after death. The prior IGQ1 pose path called the
+generic reader first, so it could never return that historical value.
+
+Added separate IGQ1 fields after the existing selectors for destroyed
+slot, presentation by generation, world transform and local transform.
+The 16-byte query envelope stays fixed. The new borrowed Tower reader
+uses the coordinator's existing read function for a live or recovered
+match. It copies the result while the worker is joined. State events
+refresh health, ammo or weapon data on a caller-owned copy and validate
+a supplied spawn identity. The existing event ring stays unchanged.
+
+The updated native fixture runner exposed implicit i16 to i32 slot
+conversions accepted by the bootstrap. Explicit conversions fixed those.
+Instantiating the entire bridge and gameplay world presentation in a
+single fixture also exceeded the compiler's 65,536 node generic limit.
+Using an inline retained row in shared_data_check.tower and exercising
+the wire queries there keeps the generation and slot checks in CI.
+The separately linked scheduled_scene.tower drives the full reader.
+All 124 native fixtures ran successfully with check-intgine --run-built.
+
+The Linux x64 bootstrap compiler and Clang 19 built the scheduled scene
+against libintgine.a and libm.so.6. On two ECS lanes the recovery worker
+waited for a missing human input, advanced the authoritative prefix,
+caught up to frame 197, and requested a restart on an expired input.
+The scene checked the destroyed generation, a disabled prefab, world
+and local transforms, match data, hill occupants, event bounds and
+health refresh with a mismatched spawn control. The recorded scene
+compiled with --emit object. Running a newly instrumented guest with
+these queries and comparing full matches with C# remain open.

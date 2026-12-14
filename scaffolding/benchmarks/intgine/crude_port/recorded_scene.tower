@@ -16,6 +16,7 @@ import gameplay.recovery_api;
 import gameplay.recovery_native_binding;
 import gameplay.recovery_types;
 import gameplay.world_presentation_api;
+import ...library.intgine.runtime_bridge_compat;
 import ...host.memory;
 import ...host.work_dispatch;
 import ...host.work_linux;
@@ -25,6 +26,7 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
     if owner == null { trap("cannot open live guest", 1); }
     defer intgine_runtime_close(owner);
     var prefab = crude_entity_id(1, 1);
+    var slot = convert(i32, prefab.index);
     var entity: PresentedEntity;
     var health: HealthData;
     var ammo: AmmoData;
@@ -33,7 +35,7 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
     var pose: PresentationState;
     var slot_state: PresentedEntity;
     if !intgine_runtime_schedule_tick(owner) || !runtime_entity_data(owner, preview, prefab, &entity) ||
-        !runtime_entity_state(owner, preview, prefab.index, &slot_state) ||
+        !runtime_entity_state(owner, preview, slot, &slot_state) ||
         !runtime_entity_data(owner, preview, prefab, &health) || !runtime_entity_data(owner, preview, prefab, &ammo) ||
         !runtime_entity_data(owner, preview, prefab, &weapon) || !runtime_entity_data(owner, preview, prefab, &pickups) ||
         !runtime_entity_data(owner, preview, prefab, &pose) { trap("cannot read prefab data", 1); }
@@ -48,6 +50,14 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
         !intgine_runtime_complete_replay(owner) || !runtime_global_data(owner, preview, &match_state) ||
         !runtime_global_data(owner, preview, &hill) || !runtime_global_data(owner, preview, &events) ||
         !runtime_global_data(owner, preview, &destroyed) { trap("cannot read corrected match", 1); }
+    var reader = intgine_live_reader(owner, preview);
+    var bridge_state: IntgineEntityState;
+    var bridge_pose: IntgineEntityPresentationState;
+    var bridge_match: IntgineGlobalState;
+    if !intgine_bridge_entity_state(reader, slot, &bridge_state) ||
+        !intgine_bridge_presentation_state(reader, slot, bridge_state.generation, &bridge_pose) ||
+        !bridge_pose.has_transform || !intgine_bridge_global_state(reader, &bridge_match) ||
+        bridge_match.current_round != match_state.round { trap("cannot read live bridge", 1); }
     if events.count != 0 {
         var event: EventWire;
         if !runtime_event_data(owner, preview, 0, &event) { trap("cannot read retained event", 1); }
