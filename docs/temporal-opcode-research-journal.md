@@ -224558,3 +224558,71 @@ and the 24-member archive in 86.83 s. llvm-nm-19 reported the same 290
 Intgine exports. The scheduled and prefab examples linked in 3.50 s
 and 2.51 s. The instrumented guest still needs a combined link with
 the recorded example. Full C# comparisons and timings remain open.
+## 2026-12-13 — Proposal: proofs as a library (Cornerstone) and a provable Stronghold
+
+The user asked whether Lean-style proving could enter Tower the way the
+language itself did: grammar, `comptime`, `decltype` and `sizeof` written as
+ordinary source instead of compiler changes. They want readable syntax
+instead of Lean's or Rust's terseness, reuse of Lean's tests, Stronghold
+borrow checking with ECS/Burst thread safety, and a path for languages built
+directly on Bedrock. This entry records a proposal only. No compiler, library
+or test source changed and nothing was built or run. The write-up is
+[the proofs proposal](research/stronghold-proofs-proposal.md).
+
+Sources reviewed: AGENTS.md; bedrock.tower, foundation_syntax.tower,
+tower.tower and types.tower; examples/increment.tower; library/testing.tower,
+library/reflection.tower and library/vector.tower; docs/tower.md
+(compile-time value goals, syntax values, method calls), attributes.md,
+parser.md, borrowed-iteration.md, tower-language-plan.md, temporal-opcode.md,
+typed_ecs_access_ca543287.md and research/temporal-api-proof-review.md; this
+journal's Stronghold entries of 2026-11-21 and its Lean notes near lines 2849
+and 3357; the rule-name dispatch in semantic_statements.tower,
+semantic_control.tower and semantic_source_bindings.tower;
+compiler/foundation_tags.tower; todo.txt (read, not modified). External
+sources are listed in the proposal's research notes.
+
+Findings:
+
+- Tower is half a library today. Its grammar is ordinary source over the
+  Bedrock seed, but what `while`, `match` or `foreach` mean is decided by
+  the compiler's checker by rule name. User-defined statements cannot take
+  part in compiler checks (semantic_source_bindings.tower:96–98).
+- Three proposed additions let meaning, safety and proofs become modules
+  too. The first is inline `run { … }` blocks on grammar rules: the
+  `run(UserCode)` handler sketched at todo.txt:2448, with `$` holes in the
+  existing `syntax(Rule, …)` values and hygienic names. The second is inline
+  `check { … }` blocks over checked Foundation. The third is kernel-checked
+  facts. The user prefers inline blocks only, with shared logic in ordinary
+  helper functions. A second seed beside Bedrock, called Cornerstone in the
+  proposal, checks proofs. The logic, theorem syntax, contracts, tactics,
+  solver use and Stronghold stay in ordinary modules.
+- `run` and `check` prove nothing themselves. They make proof syntax and
+  automation importable, as Lean's macros, elaborators and tactics are
+  untrusted code outside its kernel. Proofs come from Cornerstone, a logic
+  module and a formal meaning for Foundation. A proof is about the code
+  after expansion, so no expansion has to be trusted.
+- `while` can become a replacement rule with today's grammar. `try` needs
+  binding hygiene. `match`, `foreach` and method calls need `run`; the last
+  two also need a lookup of functions declared beside a nominal type. A
+  `run` block runs when the checker reaches the code, so it can read
+  `syntax_info(e).static_type`, which already exists. `for` needs a loop
+  whose `continue` still runs the step, such as a continuing block, because
+  labels must be direct statements of a function body. `defer`, binding,
+  Foundation typing and layout stay in the compiler.
+- Lean compatibility is reachable at the kernel and export level, not for
+  Lean's surface tests. Lean can also re-check exported Tower derivations.
+- The repair invariant in research/temporal-api-proof-review.md is a
+  suitable first mechanized proof.
+
+These are proposals, not adopted decisions: HOL as the default declared
+logic; facts as compiler-owned handles; proofs about a formal Foundation
+meaning; backends reaching assurance levels 1–3 by testing, per-build
+validation or proof; and a per-claim trust report.
+
+Validation was documentation review and a check of every cited line.
+Runtime performance and memory measurements do not apply because no code
+changed. Nothing was committed.
+
+Next step from the proposal's roadmap: a `check` hook that moves the shader
+recursion rule out of backend/shader_functions.tower with unchanged
+diagnostics.

@@ -1,0 +1,1260 @@
+# Proofs as a library: Cornerstone, contracts and a provable Stronghold
+
+Status: proposal, 2026-12-13. Nothing here is implemented. Syntax marked
+"proposed" is not accepted Tower source. Statements about current Tower cite
+files at `84d5b03d`. Statements about other systems are summarized under
+[Research notes](#13-research-notes) with their sources. This builds on the
+journal's two Stronghold entries of 2026-11-21 (journal lines 32186–32657)
+and does not replace their decisions.
+
+## Short answer
+
+Yes. Tower is already a language written as a library:
+- every file starts from the 61-line Bedrock grammar seed;
+- Foundation's syntax and standard types are ordinary source;
+- `tower.tower` calls itself "an ordinary source module supplying Tower's
+  surface language", and `import tower;` resolves that file, not the
+  compiler.
+
+The proposal carries that structure past grammar. A whole language, with
+its meaning, safety rules and proofs, becomes something you write as
+modules:
+
+| Part of a language | Today | Proposed |
+| --- | --- | --- |
+| Grammar | modules over the Bedrock seed | unchanged |
+| Meaning of surface constructs | the compiler's checker (about 28,000 lines of `semantic_*.tower`) decides what `while`, `match` or `foreach` mean, by rule name | modules, through `run` and `check` blocks ([section 5.1](#51-replace-run-and-check), [section 6](#6-audit-compiler-features-that-could-move-to-userland)) |
+| Logic | none | a module, such as `hol.tower`, over a second seed |
+| Proofs | none | modules for proof syntax, tactics and solvers |
+| Safety | none; Foundation is raw by design | Stronghold: one importable module of grammar, checkers and proofs |
+
+Tower is half a library today: its grammar is a module, but its meaning is
+compiled into the checker. The proposal makes it a whole library.
+
+What stays in the compiler is Foundation (its operations, checker,
+interpreter and backends) and two small seeds:
+- **Bedrock** declares grammar rules and checks that text fits them.
+- **Cornerstone**, new here, declares inference rules and checks that a
+  proof fits them.
+
+Everything else is ordinary modules: theorem syntax, contracts, tactics,
+solver integration, the borrow checker, ECS scheduling rules, shader rules
+and the wording of every diagnostic. A language built straight on Bedrock
+can use both seeds to get grammar, logic, meaning and machine-checked proofs
+without Tower ([example 3.6](#36-declaring-a-logic-from-bedrock)).
+
+At the scale of a single feature, this is the move that gave Tower
+`decltype`: the compiler answers one narrow question, and a module chooses
+the spelling.
+
+| Spelling (module) | Rewrites to | The question the compiler answers |
+| --- | --- | --- |
+| `decltype(e)` | `inspect_operand(e).static_type` | What type is this? |
+| `comptime(e)` | `inspect_operand(e).staged_value` | What value is this? |
+| `sizeof e` | `operand_layout(e).size` | How big is this on the target? |
+| `prove claim;` (proposed) | `inspect_operand(claim).proof` | Has someone shown this is true, in steps Cornerstone accepts? |
+
+Three design rules follow from that:
+
+1. **Untrusted search, trusted check.** Anything clever (grammar, macros,
+   tactics, SMT solvers, borrow inference, an LLM writing proofs) can be
+   wrong without making a wrong claim pass. It must hand Cornerstone
+   something small to check. Lean, HOL Light and Isabelle are built this
+   way, and Tower's grammar already is: a `replace` expansion is re-checked
+   as ordinary code, so a bad rule cannot break type checking.
+2. **Proofs are about Foundation's meaning, not about a backend.**
+   Foundation's 39 operation kinds get one formal meaning, written as an
+   ordinary Tower definition. Bytecode, LLVM, Wasm, C and SPIR-V output are
+   checked against that meaning (see [assurance levels](#8-bytecode-backends-and-assurance-levels)).
+   A bug in a backend is then a backend bug. It does not weaken the proof.
+3. **Words, not sigils.** Proofs state what is now known, errors show
+   concrete values and timelines, and every keyword is a grammar rule a
+   team can rename. The kernel never sees spelling.
+
+**How this relates to Lean.** Lean is built the same way. A small kernel
+checks proofs. Nearly everything else a Lean user sees, including `match`,
+`do` notation, tactics and `simp`, is Lean code outside the kernel, using
+the same extension mechanism users have, and the kernel re-checks what it
+produces. `replace`, `run` and `check` are Tower's version of that outer
+part. They make proof syntax and proof automation importable, but they
+prove nothing themselves. Proofs come from Cornerstone, a logic module and
+a formal meaning for Foundation.
+[Section 2.1](#21-where-proofs-come-from) follows one memory-safety proof
+through every layer.
+
+**On Lean's tests:** we can match Lean exactly at the level where exactness
+matters, the kernel. Lean's surface tests check Lean's own syntax,
+elaborator and error text, so a different syntax cannot pass them by
+definition. The plan in [section 7](#7-lean-what-same-behavior-can-mean) is a
+Lean-compatible checker module, tested on the Lean Kernel Arena (238 cases
+to accept or reject) and Mathlib's export. It also uses Lean as an
+independent auditor of Tower proofs.
+
+## 1. The pattern Tower already has
+
+The whole language is already source:
+- `bedrock.tower` (61 lines) declares the grammar of grammar declarations.
+- `foundation_syntax.tower` and `types.tower` declare Foundation's syntax
+  and its standard types.
+- `tower.tower:3–6` describes itself as "an ordinary source module
+  supplying Tower's surface language". An existing compiler reads those
+  rules while compiling its successor.
+
+Individual features follow the same pattern. `scaffolding/tower.tower:117–128` defines `decltype` and `comptime` as
+one-line replacement rules over two compiler queries. `sizeof`, `alignof`,
+`countof`, `offsetof`, `default`, `bytesof`, the ranged `for`, `is null`
+and `implicit` are also replacement rules. Implicit numeric conversions are
+ordinary functions tagged with an attribute (`types.tower:24–58`). `assert`
+itself is a replacement rule in `library/testing.tower:6–9`:
+
+```tower
+parse Statement |= 'assert' '(' $condition:TowerExpression ')' ';'
+    => replace { if !($condition) { trap("Assertion failed", source_offset()); } };
+```
+
+`examples/increment.tower` adds `x++` and `++x` with two rules and two
+ordinary functions. `syntax(Rule)` values (`docs/tower.md:297–560`) let
+compile-time code receive, walk and return parse trees, as Lean's `Syntax`
+does. Attributes are typed staged values on declarations
+(`docs/attributes.md`), which is how Lean's `@[simp]` and `@[instance]`
+register things too.
+
+The limit is just as visible. `semantic_statements.tower:758–775`
+dispatches on rule names, and about 28,000 lines of `semantic_*.tower`
+know what `TowerMatch`, `TowerWhile`, `TowerFor`, `TowerForeach`,
+`TowerDefer` and the others mean. `semantic_source_bindings.tower:96–98`
+says it directly: *"Extension statements need an explicit binding/effect
+contract before they can establish early immutability."* A user's statement
+can be spelled in userland, but it cannot yet take part in the compiler's
+checks. That gap is what the hooks in [section 5](#5-what-the-compiler-must-add-and-nothing-more)
+close.
+
+## 2. Layers and what you trust
+
+```text
+Bedrock       grammar seed      text   -> trees       exists, 61 lines
+Cornerstone   logic seed        trees  -> facts       new, trusted, target under 2,000 lines
+Foundation    typed operations  + one formal meaning  exists; the meaning is new
+Tower         surface language                        exists (tower.tower, 236 lines)
+Stronghold    safety profile    checkers + proofs     library
+```
+
+Bedrock stays grammar-only. The repository rules keep Bedrock and Foundation
+small, and a language that never proves anything should not pay for a proof
+checker. Cornerstone is the second seed. A language built straight on
+Bedrock can import Cornerstone, declare its own logic and its own meaning,
+and get machine-checked proofs without Foundation or Tower. That is the
+"build your own verified language from Bedrock" path
+([example 3.6](#36-declaring-a-logic-from-bedrock)).
+
+What each kind of claim trusts:
+
+| Claim | You trust | Can be wrong without breaking the claim |
+| --- | --- | --- |
+| "This theorem holds" | Cornerstone; the logic's declared rules; the toolchain running Cornerstone | tactics, solvers, macros, LLMs, the IDE |
+| "This function meets its contract" | the above, Foundation's meaning, and the verification-condition generator until its soundness theorem is proven | the generator, once that theorem is proven |
+| "This program never reaches undefined behavior" | the above plus build-approved trusted modules, each listed in the trust report | Stronghold's checkers, once they produce checked evidence |
+| "The executable does the same" | the backend at level 1, a per-build validator at level 2, only the proven translation at level 3 ([section 8](#8-bytecode-backends-and-assurance-levels)) | the backend itself, from level 2 up |
+
+As the journal already decided, trust is assigned by build or module policy
+and never by an annotation a user can forge (journal 32226–32233). Proofs
+make that enforceable. A fact is a checked handle, not a boolean a function
+can return.
+
+### 2.1 Where proofs come from
+
+`replace`, `run` and `check` prove nothing. They decide how code is
+written, what it turns into and which problems are reported. A proof needs
+three other pieces:
+
+- a logic to state claims in, declared as a module such as `hol.tower`;
+- a formal meaning for Foundation, written in that logic, saying what each
+  of its 39 operation kinds does;
+- Cornerstone, which accepts a proof only when every step follows a rule of
+  the logic.
+
+Lean divides the work the same way:
+
+| Job | Lean | Tower (proposed) | Trusted? |
+| --- | --- | --- | --- |
+| How code and proofs are written | `syntax`, `notation`, `macro` | `parse` rules with `replace` | no |
+| What a construct turns into | macros and elaborators, written in Lean | `run` blocks | no |
+| Finding proofs | tactics such as `simp`, `omega` and `bv_decide` | ordinary functions and recorded solver calls, used from `check` blocks | no |
+| Checking proofs | the kernel | Cornerstone | yes |
+| What claims are made of | Lean's type theory | a logic module, HOL by default | yes, its rules |
+| What a program does | nothing extra: a Lean program is a term of the logic | Foundation's formal meaning | yes; it is the specification |
+
+The last row is the real difference. A Lean program is already a term of
+Lean's logic, so proofs can reason about it directly. A Tower program is
+imperative Foundation code, so the logic needs a definition of what that
+code does. Writing it is the largest new piece of this proposal (roadmap
+step 4).
+
+A proof is about the code after every `replace` and `run` has finished,
+which is Foundation. No expansion, in the compiler or in a module, has to be
+trusted for the proof to hold. A wrong expansion produces different code,
+and the proof is then about that code. If the proof succeeds, the code that
+runs meets the claim, whatever the expansion did. That is what makes it safe
+to let users write their own `run` blocks and checkers. Moving `match` or
+`foreach` out of the compiler serves the goal of a whole language written as
+modules; proofs would hold either way.
+
+**One memory-safety proof, step by step.**
+
+```tower
+fn first(items: read list(u32)): u32
+    requires items.length > 0
+{
+    return items[0];
+}
+```
+
+1. *Spelling (untrusted).* The contracts module records the `requires`
+   clause and removes it from the code. The module that defines `list`
+   turns `items[0]` into Foundation code that checks the index first, with
+   `if 0 >= items.length { trap; }`, and then loads the element.
+2. *The claim.* In Foundation's meaning, whenever `items.length > 0` holds
+   on entry, no step reads memory the function may not read, and the trap
+   is never reached.
+3. *Search (untrusted).* Stronghold's `check` block turns the claim into
+   goals such as "`0 >= items.length` is false". A tactic or a recorded
+   solver answer returns a derivation for each goal.
+4. *Check (trusted).* Cornerstone checks each derivation step by step
+   against the logic and Foundation's meaning, and returns a `Fact`.
+5. *Use.* The fact says the trap never fires, so the compiler may delete
+   the bounds check. The trust report lists what the fact relied on.
+
+Without the `requires` clause, step 3 fails, and the module reports the
+counterexample: `items[0]` reads past the end when `items.length == 0`.
+
+**Making every program safe, not just one.** There are two routes:
+
+- *Once for the language.* Prove that every program Stronghold's checker
+  accepts is memory safe. RustBelt did this for a core of Rust, in Coq.
+  Afterward a program only has to pass the checker. The proof is large.
+  When a rule changes, the parts of the proof that use that rule must be
+  updated, and the proof checker points at each step that no longer holds.
+- *Per program.* The checker emits evidence for each program, and
+  Cornerstone checks it. The checker can have bugs without making a false
+  claim pass, and no large theorem is needed. Section 4.5 starts here.
+
+Rules that are still changing are not a reason to wait. Most changes never
+reach a proof:
+- New syntax and `run` rules change only which Foundation code is produced,
+  and proofs are about that code.
+- Better borrow inference changes only how evidence is found.
+- New diagnostics change only wording.
+
+What a proof does depend on is Foundation's meaning and the permission
+rules that evidence is checked against: who owns, reads or writes what, and
+which accesses must not overlap. Section 4.5 keeps those rules in a small
+checker, separate from the large inference. So the per-program route can
+start while the language changes. The once-for-the-language proof can then
+target only that small checker, after its rules stop moving. Rust followed
+the same order: 1.0 shipped in 2015, and RustBelt was published in 2018.
+
+Type safety takes the same two routes. Raw Foundation is unsafe by design,
+since `bits` and `copy` can write any byte, so the claim is about programs
+that pass Stronghold's checks.
+
+## 3. What it would look like
+
+All syntax in this section is proposed. Every keyword below is an ordinary
+`parse`/`token` rule in an importable module.
+
+### 3.1 Contracts that explain themselves
+
+```tower
+import tower;
+import stronghold.contracts;
+
+fn triangle(n: nat): nat {              // nat: a math-only whole number, never wraps
+    if n == 0 { return 0; }
+    return n + triangle(n - 1);
+}
+
+fn sum_to(count: u32): u64
+    ensures result == triangle(count)
+{
+    var total: u64 = 0;
+    for (var i: u32 = 1; i <= count; i++)
+        keeps total == triangle(i - 1)  // "this stays true every time around"
+    {
+        total += i;
+    }
+    return total;
+}
+```
+
+In claims (`ensures`, `keeps`, `requires`), numbers are mathematical. In
+code, numbers keep Tower's wrapping machine semantics. Every place where the
+two can differ becomes a question for the checker. SPARK takes the same
+approach. The checker answers:
+
+```text
+sum.tower:13: this loop may never finish
+    for (var i: u32 = 1; i <= count; i++)
+                         ^^^^^^^^^^
+  when count = 4_294_967_295, `i <= count` is true for every u32,
+  so `i++` wraps from 4_294_967_295 to 0 and the loop starts over.
+  help: count in a wider type:  for (var i: u64 = 1; i <= count; i++)
+```
+
+With the counter widened, it proves the rest automatically: `total += i`
+never exceeds u64, `keeps` holds on entry and after each pass, and at exit
+`i == count + 1`, so `ensures` follows. No proof text is written. Most
+contract checking should look like this.
+
+Your sort note from `todo.txt` becomes:
+
+```tower
+fn sort(items: write list(i32))
+    ensures sorted(items)
+    ensures same_items(items, before(items))
+
+fn sorted(items: read list(i32)): bool {
+    return for every i in 1 .. items.length: items[i - 1] <= items[i];
+}
+```
+
+After `sort(a);` the caller knows `sorted(a)`, so `a[1] >= a[0]` (when
+`a.length >= 2`) is known without a runtime check. That is the "code truth
+attached" idea from the note. Writing the note's strict `>` instead
+(`items[i - 1] < items[i]`) gets a concrete answer: *cannot show
+`sorted(items)` after sorting: for items = [1, 1], `items[0] < items[1]`
+is false. Equal items end up next to each other.*
+
+### 3.2 Proofs that read like an explanation
+
+When automation cannot finish, you write the idea. Each step states what is
+now known and why.
+
+```tower
+theorem triangle_formula(n: nat)
+    shows 2 * triangle(n) == n * (n + 1)
+proof by induction on n {
+    when n == 0:
+        both sides are 0, by computing;
+    when n == k + 1, knowing 2 * triangle(k) == k * (k + 1):
+        2 * triangle(k + 1)
+            == 2 * (k + 1) + 2 * triangle(k)   because triangle unfolds once
+            == 2 * (k + 1) + k * (k + 1)       because of what we know about k
+            == (k + 1) * (k + 2)               by algebra;
+}
+```
+
+The same proof in Lean 4 with Mathlib:
+
+```lean
+theorem triangle_formula (n : Nat) : 2 * triangle n = n * (n + 1) := by
+  induction n with
+  | zero => rfl
+  | succ k ih => rw [triangle, Nat.mul_add, ih]; ring
+```
+
+The Lean version is shorter, but a reader has to replay it in their head to
+learn what `ih` says or what `rw` left behind. The Tower version says what is
+known at every line, as Isabelle's Isar does. A short form such as
+`proof by induction on n, algebra;` is still allowed. It is a different
+grammar rule over the same tactics. The IDE can show the facts known at each
+line as inline hints, like Lean's infoview but placed in the text.
+
+### 3.3 Borrowing with words
+
+Stronghold uses three words for parameters and the same three words
+everywhere else: `read` (shared, temporary), `write` (exclusive, temporary)
+and `own` (moves in). A returned view says where it comes from with `from`.
+There are no lifetime parameters. Struct fields cannot hold temporary views;
+lasting references are handles, as the journal's four-concept design
+specifies (handle, borrow, scope, access capability).
+
+```tower
+import stronghold;
+
+fn first(items: read list(u32)): read u32 from items
+    requires items.length > 0
+{
+    return items[0];
+}
+
+fn add_bonus(scores: write list(u32))
+    requires scores.length > 0
+{
+    var best = first(scores);
+    scores.push(99);
+    print(best);
+}
+```
+
+```text
+bonus.tower:13: `scores` changes while `best` still reads from it
+   12 |     var best = first(scores);   `best` reads from `scores` from here
+   13 |     scores.push(99);            `scores` changes here (push can move its storage)
+   14 |     print(best);                `best` is still used here
+  help: keep a copy instead of a view:   var best: u32 = first(scores);
+```
+
+This is where proofs make borrow checking less strict than Rust. Rust
+rejects two mutable element borrows and sends you to `split_at_mut`.
+Stronghold asks whether the two can overlap:
+
+```tower
+fn swap_items(items: write list(u32), i: usize, j: usize)
+    requires i < items.length and j < items.length
+{
+    if i != j {
+        swap(write items[i], write items[j]);   // i != j is known here, so they never overlap
+    }
+}
+```
+
+Without the `if`, the message is *"`items[i]` and `items[j]` are the same
+element when i == j; two `write` views of one element at once are not
+allowed. help: check `i != j` first, or add `requires i != j`."* Per the
+journal, the default checker stays small and predictable (owned regions,
+scoped borrows, access sets and disjoint splits). The prover is used only
+where a fact like `i != j` is needed, and an unproven fact never becomes
+unchecked access.
+
+### 3.4 ECS systems and Burst-style parallel loops
+
+```tower
+import stronghold.ecs;
+
+struct Position { x: f32; y: f32; }
+struct Velocity { x: f32; y: f32; }
+
+system integrate(rows: each(write Position, read Velocity), clock: read FrameClock) {
+    parallel foreach (var row in rows) {
+        row.position.x += row.velocity.x * clock.delta;
+        row.position.y += row.velocity.y * clock.delta;
+    }
+}
+
+system bounce(rows: each(read Position, write Velocity)) { ... }
+```
+
+The scheduler reads the access sets. `integrate` and `bounce` touch both
+components and one of them writes each, so they run in order, not at the
+same time. Inside `integrate`, each row is visited once and writes only its
+own `Position`. That is a fact about the query, proven once in the library.
+With it, the backend can mark the column pointers as non-aliasing. This is
+the repository rule "use proven alias/access information for Burst-style
+vectorization; never invent `noalias`" (`AGENTS.md:257–258`) with the
+proof supplied. Unity applies the same own-index rule to `IJobParallelFor`,
+but checks it when a job is scheduled, and only in checked builds. Bevy
+proves two queries disjoint with `With`/`Without` filters. Stronghold checks
+before the program runs. A write to another row is caught:
+
+```text
+move.tower:9: this loop runs in parallel, but it writes Position of `target`,
+  which another iteration may also write.
+  help: write only `row`, or queue the change: commands.set(target, ...)
+```
+
+The same check applies to the compiler's own jobs. Today `work_access(...,
+begin, length, WorkAccessMode.Write)` ranges are checked at run time
+(`library/work_graph.tower:434–519`). Proving that a coordinator's write
+ranges are disjoint, for example the relocation copies in
+`backend/wasm_link_jobs.tower`, would remove the check and justify
+`noalias`.
+
+### 3.5 Shaders
+
+```tower
+[compute(64)]               // workgroup size
+fn blur(input: read storage(f32), output: write storage(f32), id: invocation)
+    requires output.length == input.length
+{
+    var i = id.global.x;
+    if i == 0 || i + 1 >= input.length { return; }
+    output[i] = (input[i - 1] + input[i] + input[i + 1]) / 3.0;
+}
+```
+
+Bounds are proven from the guard, so no robust-access clamping is needed.
+Delete the guard and the error is *"`input[i - 1]` reads before the start
+when i = 0."* A `barrier()` inside `if i == 0 { }` gets *"every invocation in
+the workgroup must reach this barrier, but only those with i == 0 do."* That
+check is WGSL's uniformity analysis, a small dataflow rule that fits in a
+userland checker.
+
+### 3.6 Declaring a logic from Bedrock
+
+For people building their own language, an inference rule is declared like a
+grammar rule:
+
+```tower
+import bedrock;
+import cornerstone;
+
+parse Formula = $atom:Identifier;
+[precedence(20, left)] parse Formula |= $left:Formula 'and' $right:Formula;
+[precedence(10, right)] parse Formula |= $left:Formula 'implies' $right:Formula;
+judgment Holds = $claim:Formula 'holds';
+
+rule both(A, B):        A holds, B holds              gives A and B holds;
+rule left_part(A, B):   A and B holds                 gives A holds;
+rule right_part(A, B):  A and B holds                 gives B holds;
+rule use(A, B):         A implies B holds, A holds    gives B holds;
+
+proof swap(P, Q): P and Q holds gives Q and P holds {
+    Q holds            by right_part;
+    P holds            by left_part;
+    Q and P holds      by both;
+}
+```
+
+Cornerstone checks a proof the way the parser checks a tree. Every step must
+match a declared rule, with each premise matching a known fact. The `parse`
+rules give the formulas their syntax, the `rule` declarations give them
+logic, and nothing about Tower or Foundation is involved. A language author
+can then define their language's meaning in the same file and prove things
+about programs in it.
+
+### 3.7 The trust report
+
+Illustrative output; every name, version and count is invented:
+
+```text
+$ towerc --trust sort.tower
+sort                 meets its contract
+  relies on  Cornerstone 1 (kernel), logic hol 1 (13 rules),
+             Foundation meaning 7, stronghold verification conditions 2 (proven sound)
+  solver     cvc5 1.2 answer recorded 2026-12-13, certificate checked (1,204 steps)
+  executable LLVM backend: differential tests only (assurance level 1)
+sorted_prefix        proven
+  relies on  Cornerstone 1, logic hol 1, axiom choice
+unproven             1 obligation turned into a run-time check (stronghold profile: allowed)
+```
+
+This is Lean's `#print axioms` in plain words. A build profile can require,
+for example, "no unchecked solver answers" or "assurance level 2". Lean 4.35's
+`lake check` does the same job: it checks a proof against a trusted
+statement file and an allow-list of axioms. Tower's existing provenance and
+cache identity already carry what is needed.
+
+## 4. How the examples are built in userland
+
+All of this section is proposed.
+
+### 4.1 Contracts: a rule, a replacement and a checker
+
+```tower
+// library/stronghold/contracts.tower
+import tower;
+import cornerstone;
+
+[contextual][keyword] token Requires = /requires/;
+[contextual][keyword] token Ensures = /ensures/;
+parse ContractClause = Requires $claim:TowerExpression | Ensures $claim:TowerExpression;
+
+parse ContractFunction = 'fn' $name:Identifier '(' $params:CoreParameters? ')' ':' $type:CoreType
+                         $clauses:ContractClause+ $body:CoreBlock
+    => replace { fn $name($params): $type $body }
+       check { verify_contract(clauses, checked_output()); };
+parse Statement |= ContractFunction;
+
+// Ordinary Tower, called from the check block after the replacement is checked.
+fn verify_contract(clauses: syntax(ContractClause+), code: checked_function): void {
+    var goals = verification_conditions(code, clauses);              // walks checked Foundation
+    foreach (var goal in goals) {
+        var fact = prove_automatically(goal);                        // tactics: ordinary Tower
+        if fact is null { report(goal.site, explain(goal)); }        // counterexample text
+    }
+}
+```
+
+The replacement gives the compiler an ordinary function, so code generation
+never sees the clauses. The `check` block runs after the replacement has
+been type-checked. It sees the captures as syntax values, as a `run` block
+does, and `checked_output()` gives it a read-only view of the checked
+Foundation graph. This is the "register a tree handler" and "register our
+own passes with dependencies" idea from `todo.txt:106–128`, scheduled as a
+query like `decltype`.
+
+### 4.2 `prove` is one line
+
+```tower
+parse Statement |= 'prove' $claim:TowerExpression ';'
+    => replace { inspect_operand($claim).proof; };
+```
+
+`inspect_operand(e).proof` collects what is known at that point, asks the
+registered automation for a proof, and passes it to Cornerstone. The
+statement disappears from the program, as `decltype` does.
+
+### 4.3 Tactics are ordinary functions
+
+```tower
+// library/proof/tactics.tower: nothing here is trusted
+fn by_induction(goal: Goal, on: Variable): Derivation* { ... }
+fn by_algebra(goal: Goal): Derivation* { ... }       // ring normalization, emits rewrite steps
+fn by_cases(goal: Goal, split: Term): Derivation* { ... }
+```
+
+A tactic returns a derivation, which is plain data: a tree of rule
+applications. `cornerstone_check(d)` returns a `Fact` handle or a
+diagnostic. A buggy tactic produces a derivation that fails the check, never
+a false fact. Lean tactics and kernel terms divide the work the same way.
+Because derivations are data, they can be stored, formatted, exported and
+re-checked by an independent tool, which the de Bruijn criterion asks for.
+
+### 4.4 SMT solvers as recorded inputs
+
+```tower
+fn by_solver(goal: Goal, solver: SolverCapability): Derivation* {
+    var answer = solver.ask(smtlib_of(goal), with_proof: true);  // a recorded compile-time input
+    return reconstruct(answer.proof, goal);                      // replayed as Cornerstone steps
+}
+```
+
+The compile-time I/O design already says external acquisition goes through a
+capability, with recorded request identity and response bytes, and offline
+replay (`docs/tower-language-plan.md:729–742`). So a solver is called once,
+its answer and certificate are recorded, and later builds, CI and other
+hosts replay the record without the solver installed. Results stay
+deterministic, and the solver is never trusted, because its certificate is
+re-checked step by step. For wrapping machine arithmetic the better fit is
+bit-blasting to SAT with an LRAT certificate. LRAT checking takes linear time
+and is simple enough that verified checkers exist. Lean's `bv_decide` takes
+this route with a checker proven sound in Lean.
+
+**Computing versus running.** Some steps are settled by evaluation, such as
+`both sides are 0, by computing`. `by computing` unfolds definitions inside
+Cornerstone. It is slow, but it trusts only the kernel. `by running`
+executes the step with Tower's interpreter. It is fast, but the interpreter
+then appears in that fact's trust report, named for that one use. Lean
+draws the same line. Since v4.29, each `native_decide` (and each
+`bv_decide`, whose proven checker runs as compiled code) creates its own
+named axiom that can be audited.
+
+### 4.5 The borrow checker as a certifying checker
+
+The borrow checker infers loans, live ranges and access sets, which is the
+hard and heuristic part, and stays userland. For each access it records the
+permission that allows it. A small permission checker, a linear-capability
+check that never infers anything, re-validates the record. The first
+version can trust the inference and list it in the trust report. The second
+version either proves the inference sound against Foundation's meaning once
+or relies on the small checker. Either way, user code cannot fabricate a
+permission, which the journal requires (journal 32562–32564). Verus uses
+the same split, with linear ghost permissions that Rust's own borrow checker
+enforces. Austral's entire linear-type checker is about 600 lines, which
+indicates how small the trusted part can be.
+
+## 5. What the compiler must add, and nothing more
+
+| Primitive | What userland gets | Trusted? | Today |
+| --- | --- | --- | --- |
+| `parse … => replace { … }` | a new spelling for existing meaning | no; the output is re-checked | exists |
+| `=> run { … }` blocks, `$` holes in `syntax(Rule, …)`, and hygiene | computed rewrites, like Lean's macros and elaborators | no; the output is re-checked | `syntax(Rule, …)` values, `syntax_info` and compile-time execution exist; `run`, holes and hygiene do not |
+| `check { … }` blocks on a rule, or `[checks(T)]` on a function | analysis over checked Foundation; `report(site, text)` | no for compilation; its claims need evidence | no; user validation is `trap` inside `comptime` today |
+| Cornerstone: `Fact`, `Derivation`, `cornerstone_check`, `rule`/`judgment` declarations, `.proof` | facts that cannot be forged | **yes**: this is the kernel | no |
+| ghost code and math types (`nat`, `int`, `seq`, `set`) | specifications that never reach a backend | erasure is checked | partly; compile-time-only values exist |
+| trust report: `trust_of(fact)` | what a claim relies on | reported, not trusted | provenance and cache identity exist |
+
+`Fact` must be a compiler-owned handle like `syntax()`, not a struct in
+guest memory. Foundation code can write any byte it can address. A fact
+stored in guest memory could therefore be forged with `bits` or `copy`.
+Compiler-owned handles are out of reach, as syntax handles already are
+(`docs/tower.md:318`).
+
+### 5.1 `replace`, `run` and `check`
+
+`run` comes from the early grammar sketch in `todo.txt:2448`: a rule handler
+`run(UserCode)` that runs "user code that has access to the Tower compiler
+API". The parser docs list general transformation handlers as later work
+(`docs/parser.md:323–326`). As in that sketch, the code is written inline,
+in the rule. Logic that several rules share goes in an ordinary function
+that the block calls, and tests can call that function directly.
+
+**`replace` (exists)** pastes captured pieces into a fixed template.
+`sizeof(x)` always becomes `operand_layout(x).size`; only `x` changes. The
+parser docs say the engine "does not itself execute Tower code, resolve
+bindings or provide hygienic generated identifiers." So the shape of the
+output cannot depend on what the user wrote. A `match` with five arms needs
+five nested `if`s, and a template has a fixed number of them.
+
+**`run` (proposed)** holds code instead of a template. The compiler runs it
+at compile time, in the interpreter that `comptime` uses. Each capture is a
+local of type `syntax(Rule)`, typed by its annotation in the rule:
+`$value:CoreValue` gives the block a `value` of type `syntax(CoreValue)`.
+The block finishes with `replace { … }`, which works like `return` and takes
+the same template as the one-line handler. So `=> replace { T }` is short
+for `=> run { replace { T }; }`. The compiler checks the result as if the
+user had written it.
+
+```tower
+parse Statement |= 'match' $value:CoreValue '{' $arms:TowerMatchArm* $fallback:TowerMatchDefault '}'
+    => run {
+        var tests = arm_chain(arms, 0, fallback.body);
+        replace { { var subject = $value; $tests } };
+    };
+
+// Ordinary functions, so other rules and tests can call them.
+fn arm_chain(arms: syntax(TowerMatchArm*), i: usize, last: syntax(Statement)): syntax(Statement) {
+    if i == syntax_info(arms).child_count { return last; }    // only the `_` block is left
+    var arm = arms[i];
+    return syntax(Statement, if $(matches_any(arm.patterns)) $(arm.body) else { $(arm_chain(arms, i + 1, last)) });
+}
+
+// `1 | 2` becomes `subject == 1 || subject == 2`. It also reports duplicate patterns.
+fn matches_any(patterns: syntax(TowerMatchPatterns)): syntax(TowerExpression) { ... }
+```
+
+Inside a template, `$name` inserts a syntax value, either a capture or a
+local, and `$(…)` inserts the result of an expression. Functions build
+syntax the same way. Tower already has `syntax(Rule, operand)`, which parses
+its operand with a grammar rule and returns a handle
+(`docs/tower.md:338–350`). Allowing the same holes in that operand makes it
+the template expression a function needs, as `arm_chain` shows, so no
+separate quotation form is needed.
+
+Already working today:
+- reading captured syntax: `arm.body`, `arms[i]`, `syntax_info(arms).child_count`;
+- asking the type of captured code: `syntax_info(e).static_type`, which
+  `scaffolding/library/reflection.tower:17–18` uses;
+- running code at compile time.
+
+New:
+- the `run` handler;
+- holes in `syntax(Rule, …)`;
+- hygiene.
+
+**When a `run` block runs.** It runs when the checker reaches the code, in
+the scope where the user wrote it. That is where `syntax_info(e).static_type`
+has an answer, so a block can choose its output by type. `foreach` and
+method calls need this to find `vector_iterate_begin` or `vector_push` for a
+vector. A `replace` template cannot look at types, so expanding it early, as
+the parser does today, gives the same result.
+
+**Hygiene** is a separate gap that every template has, `replace` included.
+Names that templates introduce during one expansion should see each other
+and never a user's names. Above, `subject` in the block and `subject` in
+`matches_any` are the same variable, and a user's own `subject` is
+untouched. The plan records that replacements lack binding hygiene
+(`tower-language-plan.md:1287`).
+
+**`check` (proposed)** is an inline block too. It changes no code. It runs
+after type checking, sees the captures as a `run` block does, and reads the
+checked result through `checked_output()`. Section 4.1 uses one for
+contracts.
+
+| | `replace` | `run` | `check` |
+| --- | --- | --- | --- |
+| Exists today | yes | no | no |
+| Output | a fixed template with holes filled | whatever the block builds | none; diagnostics only |
+| Can loop, decide or look up types | no | yes | yes |
+| Can report its own errors | no | yes | yes |
+| Safety | the result is checked as ordinary code | same as `replace` | it cannot change code |
+
+Some languages require macro code to live in a separate unit for
+compilation reasons. A Rust procedural macro is compiled in its own crate
+and cannot be used in the crate that defines it. Tower runs compile-time
+code in its interpreter, so a rule can be used as soon as it is declared,
+as `replace` rules are today.
+
+## 6. Audit: compiler features that could move to userland
+
+Sizes count lines in `scaffolding/compiler` at `84d5b03d`.
+
+| Construct | Today | Userland form | What blocks it |
+| --- | --- | --- | --- |
+| `sizeof`, `alignof`, `countof`, `offsetof`, `bytesof`, `decltype`, `comptime`, `default` | replacement rules | already done | nothing |
+| `is null`, `is not null`, `implicit`, ranged `for`, `assert`, implicit conversions | rules and attributes | already done | nothing |
+| `x++`, `++x` | built into expression checking; the lesson redoes them in userland | `post_increment(&$target)` over `decltype`, as in the lesson | a generic helper, or `run` |
+| `while c { }` | `sem_control_while`, `semantic_control.tower:392–466` (about 75 lines) | `=> replace { loop { if $c $body else { break; } } }` | nothing: `continue` re-tests at the top, and a literal `true` stays visible to flow analysis after replacement |
+| `for (init; cond; step)` | `sem_control_for`, `:467–597` (about 130) | a loop whose `continue` still runs `step` | a loop with a continuing block, like WGSL's `loop { … continuing { … } }`. Foundation's `label`/`jump` cannot serve, because labels must be direct statements of a function body (`semantic_statements.tower:733`). Empty clauses also need `run` |
+| `match` | `sem_control_match`, `:151–391` (about 240) | a `run` block building an evaluate-once local and an `if`/`else if` chain | `run`, since arms are a repetition; hygiene |
+| `match` errors: duplicate pattern, non-literal pattern, subject not integer or bool | inside the match checker, `semantic_control.tower:248–331` | reported by the `run` block, which can inspect each pattern and ask the subject's type | `run` with `report` |
+| `try value;`, `?? return v` | `sem_try`, `semantic_statements.tower:598–640` | local, `if`, `return` | hygiene |
+| `a ?? b`, `a?.f` | `semantic_expressions.tower` | an expression with a temporary | hygiene and an expression block |
+| method calls, struct operators | `sem_method_*` in `semantic_values.tower`; the `T_add` naming in `docs/tower.md:168` | a `run` block that finds the function named X beside the receiver's type | `run` and that lookup; the policy is already a naming convention |
+| `foreach` | `semantic_iteration*.tower` (575) | a `run` block that calls the owner's iteration functions | `run`; "the owner stays unchanged" then becomes a Stronghold check, not a raw caller contract (`docs/borrowed-iteration.md:35–36`) |
+| named-field initializers | many files | `context_of().expected_type` already exists | `run` |
+| shader profile rules: no recursion, no indirect calls | `backend/shader_functions.tower:373` and the plan at `tower-language-plan.md:241–253` | a `check` per target profile | `check` |
+| `defer` | `semantic_defer.tower` (294) | stays a primitive. Scope exit is a control-flow fact every desugaring needs | — |
+| name binding, Foundation typing, layout, staging, LR tables, scheduling, formatting, backends | compiler | stay. They are Foundation's own contract and what the hooks run on | — |
+
+Once `check` exists, these need no further compiler changes:
+`[must_use]`, `[pure]` checked through calls, units of measure through
+nominal types and operator functions, definite initialization for the
+Stronghold profile (Foundation allows uninitialized storage, so it is a
+profile check), and the trap-removal rule below.
+
+**Traps as the common currency.** A Tower `assert`, a bounds check and a
+null check all lower to `trap`. Stronghold's safety goal fits in one
+sentence: *every trap and every undefined step of Foundation's meaning is
+unreachable, or stays as a run-time check that the profile allows.* A trap
+proven unreachable can be deleted. This matches the journal: "Static proofs
+may remove checks; otherwise checks remain in release builds."
+
+### 6.1 What the moved rules would look like
+
+All proposed. Each rule replaces a branch of the compiler's checker with
+source in `tower.tower` or a library module.
+
+**`while`.** This works with today's rules. It replaces
+`sem_control_while`. `continue` jumps to the top of the loop and re-tests,
+and the checker already treats an `if` with a known condition specially
+(`semantic_statements.tower:469`), so `while true` keeps its
+definite-return behavior.
+
+```tower
+parse Statement |= 'while' $condition:CoreValue $body:CoreBlock
+    => replace { loop { if $condition $body else { break; } } };
+```
+
+**`try`.** This needs binding hygiene. Without it, the template's `code`
+collides with a caller variable named `code`. The plan already records that
+replacements lack binding hygiene (`tower-language-plan.md:1287`).
+
+```tower
+parse Statement |= 'try' $value:TowerExpression ';'
+    => replace { { var code = $value; if code != 0 { return code; } } };
+```
+
+**`match`.** This needs `run`, because arms are a repetition; section 5.1
+shows the rule. The block can also report today's errors (duplicate
+pattern, non-literal pattern, subject not integer or bool), because it can
+inspect each pattern and ask the subject's type.
+
+```tower
+// This match...
+match key {
+    1 | 2 => { print(10); }
+    3 => { print(30); }
+    _ => { print(0); }
+}
+// ...becomes code equivalent to this. `subject` is private to the expansion.
+{
+    var subject = key;
+    if subject == 1 || subject == 2 { print(10); }
+    else if subject == 3 { print(30); }
+    else { print(0); }
+}
+```
+
+**`foreach` and method calls.** These need `run` and one lookup: the
+function with a given name declared beside a nominal type. That is the rule
+both features already follow (`docs/borrowed-iteration.md:39–45`,
+`docs/tower.md:109–113`). The block asks the source's type with
+`syntax_info(source).static_type`, finds the functions beside `vector`, and
+builds ordinary code. The state type is the one those functions take,
+`vector_iteration(T)` (`scaffolding/library/vector.tower:108–126`).
+
+```tower
+foreach (var item in &values) { total += item; }
+// With `values: vector(i32)`, this becomes:
+{
+    var source = &values;                 // evaluated once
+    var state: vector_iteration(i32);
+    vector_iterate_begin(source, &state);
+    defer vector_iterate_end(source, &state);
+    while vector_iterate_next(source, &state) {
+        var item = *vector_iterate_element(source, &state);
+        total += item;
+    }
+}
+
+values.push(3);      // becomes vector_push(&values, 3), through the same lookup
+```
+
+Under Stronghold, the module that defines `foreach` also has a `check`
+block: `values` must not change structure inside the loop. Today that rule
+is a caller contract in the documentation.
+
+## 7. Lean: what "same behavior" can mean
+
+**Kernel: yes.** Lean's kernel checks fully elaborated terms, and Lean
+documents an export format for external checkers (NDJSON, version 3.1.0).
+nanoda, written in Rust, checks those exports independently. lean4lean is a
+port of the C++ kernel with about 30,000 lines of proofs about it. The Lean
+Kernel Arena collects 238 export tests for alternative kernels: 140 to
+accept and 98 to reject, including a proof of `False` that nanoda once
+accepted. A checker reads the file named by `$IN` and exits 0 to accept, 1
+to reject or 2 to decline. A `cornerstone.lean` module written in Tower can
+implement Lean's type theory, read that format, pass the arena, and be
+compared with Lean's own kernel on accept and reject. That is the
+exact-behavior suite you asked for, at the level that protects soundness.
+Checking Mathlib's export (16 minutes and 5.9 GB for nanoda) is also a
+demanding benchmark for Tower's threaded scheduler.
+
+**Surface: no, by design.** Lean's own tests are about 9,500 files in
+`tests/elab`, `tests/elab_fail`, `tests/compile` and other directories,
+with about 1,450 golden outputs. They exercise Lean's parser, elaborator,
+unifier, tactic heuristics and exact message text. Passing them means
+re-implementing Lean's front end, and a new syntax cannot pass them
+anyway. What carries over is their content: port the theorem statements and
+check that each is accepted or rejected the same way.
+
+**Lean as an auditor.** Cornerstone's standard logic is a simply typed
+higher-order logic (HOL), which embeds directly in Lean's type theory. So
+every Tower derivation can be exported to Lean and re-checked there by a
+different kernel and a different team. The OpenTheory exchange format may
+allow the same check against HOL4 and HOL Light (not verified for this
+note). This is a cheap, strong defense against a Cornerstone bug.
+
+**Why not make Lean's type theory the core?** It is the most capable option
+and it brings Mathlib. But its C++ kernel is 8,192 lines. HOL Light's kernel
+is about 400 lines of code and Metamath Zero's verifier core about 1,470.
+Lean's kernel also needs universes, dependent types, definitional unfolding
+and quotients, none of which Tower's types have. Two landmark systems
+verifications, seL4 in Isabelle/HOL and CakeML in HOL4, used simply typed
+HOL. CompCert used Rocq's richer type theory, so this is an argument about
+fit, not capability. The recommendation is therefore HOL as the default
+logic, declared as userland rules, plus the optional Lean module for import
+and testing. Facts from the Lean module
+carry "Lean logic" in their trust report, and a build profile decides
+whether they are accepted.
+
+## 8. Bytecode, backends and assurance levels
+
+Every proof is about Foundation's meaning. Foundation is a good subject: 39
+operation kinds, and already explicit about wrapping integers, masked
+shifts, strict IEEE floats and target layout. Writing the meaning down
+forces decisions on what remains open: uninitialized reads, pointer
+provenance, out-of-bounds access and data races. Those become `undefined`
+outcomes that Stronghold must prove unreachable. The meaning is an ordinary
+executable Tower definition, so it joins the existing differential tests as
+one more oracle. Today's tests already compare the graph interpreter, fast
+interpreter, Wasm and LLVM transcripts.
+
+| Level | What it says about the executable | How |
+| --- | --- | --- |
+| 0 | nothing beyond tests | today's differential transcripts |
+| 1 | the program is proven; backends are tested | proof against the meaning, plus the meaning as a test oracle |
+| 2 | this compiled output matches the meaning | translation validation per build. The fast bytecode is the first target, since both sides are Tower. Then Wasm, against WasmCert or the prover definitions SpecTec generates from the Wasm specification |
+| 3 | the backend is proven | prove the Foundation-to-bytecode or Foundation-to-C translation once. For native code, compile that C with CompCert, which is proven from C to assembly (non-commercial license; AbsInt sells a commercial one) |
+
+`docs/foundation.md:84–91` already re-imports LLVM's optimized output as
+Foundation for the fast interpreter. Checking those optimizations therefore
+compares two Foundation functions that share one meaning, as Alive2 does for
+LLVM passes, and needs no formal semantics of LLVM IR. The step from LLVM to
+machine code remains; seL4's binary validation is the precedent for closing
+it.
+
+Optimizations that only hold for programs free of undefined behavior are
+fine. Stronghold proves that property, and a backend's job is to preserve
+meaning only for such programs.
+
+## 9. Temporal execution
+
+- **The first serious proof already exists on paper.**
+  `docs/research/temporal-api-proof-review.md:51–80` states a four-part
+  induction invariant over a small bounded machine and labels it "not a
+  machine-checked proof." Mechanizing that invariant in Cornerstone is the
+  ideal first real proof. The machine is small, the premises are written
+  down, and `temporal-model-contract.md` is already an executable model.
+- **The property has a standard name.** "Repair equals fresh execution" is
+  from-scratch consistency. Self-adjusting computation (Acar and colleagues)
+  and Adapton (Hammer and colleagues, PLDI 2014) prove it for their own
+  models. They are the closest precedents for the proof's structure.
+- **Proof checking gets incremental re-checking for free.** Proofs are
+  compile-time execution in the dependency graph, which `AGENTS.md:260` already
+  lists ("…lowering, proof and evaluation queries"). An edit re-checks only
+  the obligations whose inputs changed, using the same invalidation that
+  `decltype` and staged values already use.
+
+## 10. Shaders and numeric policies
+
+- Uniformity, bounds and workgroup race freedom are the three shader checks
+  worth owning ([example 3.5](#35-shaders)). All three can be userland
+  checkers.
+- Floating-point proofs hold only under the declared numeric profile.
+  Relaxed or fused GPU arithmetic is outside a strict-profile proof unless
+  the profile models it, for example as "any result within N ulps." The
+  trust report must say so, as `AGENTS.md:395–397` already demands
+  ("default sampling/derivatives are not faithful shader-emulation
+  guarantees").
+- Integer-deterministic physics (`AGENTS.md:562–565`) is where shader and
+  CPU proofs meet. The same theorem about a fixed-point step holds on every
+  target, because integer operations are defined identically everywhere.
+
+## 11. Readability rules
+
+These are proposed rules for the standard spellings. Any team can import a
+different spelling module, and the checker must not depend on names, as
+`tower-language-plan.md:659` already requires for reflection.
+
+1. Words before symbols: `and`, `or`, `not`, `implies`, `for every`,
+   `there is`. Symbol aliases (`∀`, `→`) live in an optional module.
+2. A proof step states the new fact, not just a tactic name.
+   `rw [h]; simp` is unreadable because the state it leaves is invisible.
+3. Automatic by default. Most obligations should need no proof text, as in
+   Dafny. People write the idea (which variable, which case split), not
+   the bookkeeping.
+4. Errors tell a story: concrete counterexample values, a numbered timeline
+   for borrows, and "what was known, what was needed." Teaching Rust
+   ownership as permissions on paths raised test scores by about 9% in a
+   342-person study (Crichton, Gray and Krishnamurthi, OOPSLA 2023).
+   Stronghold's messages use that framing from the start.
+5. Names over sigils: `read`, `write`, `own`, `from`, never `'a` or `&mut`.
+   One input means the result borrows from it without saying so. Rust's
+   elision rules removed about 87% of the standard library's lifetime
+   annotations. Even so, 61.4% of respondents to Rust's 2020 survey found
+   lifetimes tricky or very difficult.
+6. Escape hatches are spelled out loud, for example
+   `trust "reason" { ... }` in a module the build approves. Each one appears
+   in the trust report.
+7. Show, don't hide. Inferred loop invariants, inferred borrows and known
+   facts can always be displayed inline.
+
+## 12. Roadmap
+
+Each step has a check that settles it.
+
+1. **`check` hooks and `report`.** Move the shader recursion rule out of
+   `backend/shader_functions.tower` into a userland check. Accepted when
+   diagnostics are unchanged and a second module with different spellings
+   passes too.
+2. **Hygiene, `run` blocks and holes in `syntax(…)`.** Move `while`, `try` and `match` to
+   rules in `tower.tower`. Accepted when canonical Foundation output is
+   unchanged across the existing fixtures, at 1 and 4 workers, with
+   compile time measured before and after per `AGENTS.md`.
+3. **Cornerstone and the HOL logic file.** Accepted when it checks the
+   sections 3.2 and 3.6 proofs, rejects a mutated-derivation corpus, and
+   matches Lean on the same proofs after export.
+4. **Foundation's meaning.** Accepted when its executable form agrees with
+   the graph interpreter on every fixture transcript.
+5. **Contracts and verification conditions with recorded solver
+   certificates.** Accepted when section 3.1 works offline in CI from
+   recorded answers.
+6. **Mechanize the temporal invariant.** Accepted when the four-part
+   invariant in `temporal-api-proof-review.md` is proven for the machine in
+   `temporal-model-contract.md`.
+7. **Stronghold borrow and access checking**, journal order 1–4, using the
+   prover only for facts such as `i != j` and range disjointness.
+8. **Lean-compatible module.** Accepted when it passes the Lean Kernel
+   Arena and checks a Mathlib export.
+
+## 13. Research notes
+
+Checked 2026-12-13 against primary sources. "Counted" figures come from
+shallow clones of each project's current main branch. Items that could not
+be confirmed from a primary source are marked unverified.
+
+**What the research changed in this proposal:**
+
+- **Kernel size.** A kernel under 2,000 lines is realistic for a HOL-style
+  or framework-style checker (HOL Light: about 400 lines of code; Metamath
+  Zero: about 1,470) and not for Lean's type theory (8,192 lines).
+- **Trust report.** Lean already has the same pieces: `#print axioms`, one
+  named axiom per native computation, and `lake check` with an axiom
+  allow-list. The trust report adapts them rather than inventing them.
+- **Lean compatibility test.** The Lean Kernel Arena's protocol is a
+  ready-made acceptance test for `cornerstone.lean`.
+- **Proof-carrying permissions.** Verus's linear ghost permissions and
+  Austral's 600-line checker support the design in section 4.5.
+- **Backend validation.** Alive2 and seL4's binary validation are the models
+  for assurance level 2. No mechanized SPIR-V or WGSL semantics exists, so
+  shader backends start at level 1.
+
+### Lean's trusted core
+
+- **Type theory.** The kernel implements a variant of the calculus of
+  inductive constructions:
+  - non-cumulative universes and an impredicative `Prop`;
+  - mutual and nested inductive types, and built-in quotients;
+  - proof irrelevance and eta rules in definitional equality;
+  - `Nat` literals with 14 kernel-accelerated bignum operations.
+- **Size.** `src/kernel/` is 8,192 lines of C++ (counted at `98f2618`).
+  [Type system](https://lean-lang.org/doc/reference/latest/The-Type-System/)
+- **Axioms.** `propext`, `Quot.sound` and `Classical.choice`, plus `sorryAx`.
+  `#print axioms` lists every axiom a declaration depends on, transitively.
+  [Axioms](https://lean-lang.org/doc/reference/latest/Axioms/)
+- **`native_decide`.** It once entered through one global axiom that trusted
+  the whole compiler. Since v4.29 each use creates its own named axiom, and
+  v4.35 removed `Lean.trustCompiler`.
+  [Announcement](https://leanprover-community.github.io/archive/stream/270676-lean4/topic/Heads.20up.3A.20changes.20to.20native_decide.20%28and.20bv_decide%29.html)
+- **External checkers.** These read the documented NDJSON export format,
+  version 3.1.0
+  ([external kernels](https://lean-lang.org/doc/reference/latest/External-Kernels/)):
+  - nanoda: Rust, about 8,800 lines (counted).
+  - lean4lean: a Lean port of the C++ kernel with about 30,000 lines of
+    correctness proofs; it found three kernel bugs
+    ([paper](https://arxiv.org/abs/2403.14064)).
+  - con-leche: every input it accepts has a machine-checked set-theoretic
+    model.
+  - `leanchecker` (formerly lean4checker) re-runs the same C++ kernel, so it
+    is not independent.
+- **`lake check`.** Added in Lean 4.35, it checks a proof with the kernel or
+  nanoda against a trusted statement file and an axiom allow-list.
+  [Validating proofs](https://lean-lang.org/doc/reference/4.35.0/ValidatingProofs/)
+
+### Lean's tests
+
+- **The repository's own tests.** Since early 2026 they are organized as
+  "piles", about 9,470 files in all with about 1,450 golden outputs
+  (counted):
+  - `tests/elab`: 3,675 files
+  - `tests/elab_fail`: 319
+  - `tests/compile`: 125
+  - `tests/server_interactive`: 165
+- **The Lean Kernel Arena** ([site](https://arena.lean-lang.org/),
+  [repository](https://github.com/leanprover/lean-kernel-arena),
+  Apache-2.0):
+  - 238 export-file tests: 140 must be accepted and 98 rejected.
+  - Adversarial cases include a proof of `False` through a wrong `imax`
+    comparison that nanoda once accepted.
+  - A checker reads `$IN` and exits 0 to accept, 1 to reject or 2 to
+    decline.
+  - Checking Mathlib took nanoda 16.0 minutes and 5.9 GB, and lean4lean 40.3
+    minutes and 9.9 GB.
+- **More export cases.** `tests/pkg/leanchecker/` in the main repository has
+  export files with expected verdicts.
+
+### Syntax and tactics in Lean
+
+- **Extensible syntax.** `syntax`, `macro_rules`, `notation` and `elab`
+  extend a Pratt parser held in the environment. Macros are hygienic by
+  default ([Ullrich and de Moura](https://arxiv.org/abs/2001.10490)).
+- **Tactics are untrusted.** They are ordinary Lean functions that build
+  terms for the kernel.
+- **Kernel-checked tactics.** `simp`, `decide`, `omega` and `grind` all
+  produce kernel-checked terms. `grind` combines congruence closure,
+  E-matching, linear integer arithmetic and ring solving
+  ([grind](https://lean-lang.org/doc/reference/latest/The--grind--tactic/)).
+- **`bv_decide`.** It bit-blasts the goal, calls CaDiCaL, and checks the
+  LRAT certificate with a checker proven sound in Lean. That checker runs as
+  compiled code, so each use is recorded as an axiom.
+  [bv_decide](https://lean-lang.org/doc/api/Lean/Elab/Tactic/BVDecide.html)
+
+### Readable proofs and contracts
+
+- **Isabelle's Isar** was designed for readable proof documents built from
+  `assume`, `hence`, `thus` and `qed`.
+- **Naproche** checks controlled natural language with first-order provers,
+  for example "Let n be a natural number. Take a prime divisor p of n! + 1."
+- **Dafny** (`requires`, `ensures`, `invariant`, `decreases`) and **SPARK**
+  (`Pre`, `Post`, `Loop_Invariant`) discharge contracts automatically. SPARK
+  also has Rust-style ownership for pointers.
+
+### Program verifiers for systems code
+
+| Tool | Architecture | Users write |
+| --- | --- | --- |
+| Dafny | Boogie, then Z3 | contracts, ghost code, lemmas |
+| [Verus](https://arxiv.org/abs/2303.05491) | Rust subset to Z3; linear ghost permissions checked by rustc | `spec fn`, `proof fn`, contracts |
+| Creusot | Rust MIR to Why3; mutable borrows modelled by prophecies | Pearlite contracts |
+| Prusti | Rust to Viper to Z3 | contracts, `#[pure]` |
+| Aeneas | Rust to pure code with backward functions for Lean, F*, Rocq and HOL4 | ordinary theorems |
+| Kani | Rust to CBMC bounded model checking | proof harnesses |
+| F*, Low*, Pulse | dependent types and effects, Z3; Low* compiles to C | refinement types, separation logic |
+| Liquid Haskell | refinements to Horn constraints to Z3 | `{v:Int \| v >= 0}` |
+
+### Solver certificates
+
+- **SAT.** LRAT adds hints to DRAT so that checking is linear and simple
+  enough to verify. cake_lpr, written in CakeML and proven down to machine
+  code, checked the SAT Competition 2020 proofs
+  ([TACAS 2021](https://link.springer.com/chapter/10.1007/978-3-030-72013-1_12)).
+- **cvc5** produces proofs in its CPC calculus, which Ethos checks. It also
+  exports Alethe, which Carcara checks independently and which Isabelle and
+  Rocq (SMTCoq) reconstruct
+  ([cvc5 proofs](https://cvc5.github.io/docs/latest/proofs/proofs.html)).
+- **lean-smt** replays about 200 of cvc5's roughly 660 proof rules and
+  leaves the rest as goals ([CAV 2025](https://arxiv.org/abs/2505.15796)).
+- **Z3's** newer proof logs are documented as still evolving.
+
+### Small checkers
+
+- **HOL Light.** Its kernel is 680 lines (about 400 of code), with ten
+  primitive rules and three axioms.
+- **Metamath** has one rule, substitution. Its Python verifier is 708 lines,
+  and `set.mm` is checked by at least 24 independent verifiers.
+- **Metamath Zero's** C verifier core is about 1,470 lines. Its planned
+  proof that the x86-64 verifier binary meets the specification is not
+  finished ([paper](https://arxiv.org/abs/1910.10703)).
+- **Candle** is HOL Light reimplemented in CakeML, with a proof that covers
+  its machine code.
+- **Dedukti and Lambdapi** form a logical framework, with translators from
+  HOL Light, Rocq, Lean and Agda.
+
+### Compilers and backends
+
+- **CompCert** proves that compiling C to assembly preserves meaning on five
+  architectures.
+- **Alive2** validates LLVM optimizations with Z3, within bounds. It found 47
+  new bugs and can miss some because of the bounds
+  ([PLDI 2021](https://www-old.cs.utah.edu/~regehr/alive2-pldi21.pdf)).
+- **seL4's binary validation** removed gcc from the trusted base by proving
+  that the ARM binary refines the C semantics (PLDI 2013).
+- **WasmCert** mechanizes Wasm in Isabelle and Rocq. The Wasm specification
+  has been written in SpecTec since March 2025, and SpecTec emits prover
+  definitions ([news](https://webassembly.org/news/2025-03-27-spectec/)).
+- **SPIR-V and WGSL** have no mechanized semantics that I found. TinyWGSL
+  (PLDI 2026) is a core calculus, and an Alloy model of SPIR-V control flow
+  found 20 compiler bugs
+  ([POPL 2023](https://multicore.doc.ic.ac.uk/publications/popl-23.html)).
+
+### Ownership and ECS safety
+
+- **Rust's borrow model.**
+  - Tree Borrows rejects 54% fewer test cases than Stacked Borrows across
+    30,000 crates
+    ([PLDI 2025](https://iris-project.org/pdfs/2025-pldi-treeborrows.pdf)).
+  - Polonius alpha reached Rust nightly in August 2026; whether it has been
+    stabilized is unverified.
+  - RustBelt proves Rust's unsafe libraries sound in Iris.
+- **Closest to `read`/`write`/`own`/`from`.** Hylo's `let`/`inout`/`sink`/
+  `set` parameter conventions and Mojo's origins.
+- **Austral's** linear checker is about 600 lines of OCaml
+  ([article](https://borretti.me/article/how-australs-linear-type-checker-works)).
+- **Unity.**
+  - Job conflicts are checked when a job is scheduled
+    ([manual](https://docs.unity.com/en-us/engine/6000.3/manual/scripting/programming-distribute-work-threads/job-system/thread-safe-types/native-container)).
+  - `[ReadOnly]` narrows access, and `IJobParallelFor` may write only its own
+    index unless `[NativeDisableParallelForRestriction]` opts out.
+  - The checks exist only in checked builds (unverified).
+  - In Entities, `IJobEntity` declares write and read access with `ref` and
+    `in`.
+- **Bevy** proves queries disjoint with `With`/`Without` filters and flags
+  conflicting systems that have no order between them.
+- **Flecs** annotates query terms `[in]`, `[out]` or `[inout]` and inserts
+  sync points automatically ([systems](https://www.flecs.dev/flecs/Systems.html)).
+- **Core ECS** (OOPSLA 2025) formally characterizes which ECS programs are
+  deterministic under every schedule
+  ([paper](https://arxiv.org/abs/2508.15264)). It is the closest formal
+  basis for Stronghold's scheduler proofs.
+
+### Readability evidence
+
+- **Rust lifetimes.**
+  - 61.4% of 8,323 respondents to Rust's 2020 survey found lifetimes tricky
+    or very difficult
+    ([survey](https://blog.rust-lang.org/2020/12/16/rust-survey-2020/)).
+  - Rust's elision rules removed about 87% of the standard library's
+    lifetime annotations
+    ([RFC 141](https://rust-lang.github.io/rfcs/0141-lifetime-elision.html)).
+- **Teaching ownership as permissions on paths** raised scores by about 9%
+  (N=342; Crichton, Gray and Krishnamurthi, OOPSLA 2023,
+  [paper](https://cs.brown.edu/~sk/Publications/Papers/Published/cgk-grounded-model-rust-ownership/)).
+- **A randomized trial with 428 students** gave some a garbage collector for
+  an aliasing-heavy task. Those with it finished in about 4 hours, against
+  about 12 for those without (Coblenz et al., ICSE 2022,
+  [paper](https://arxiv.org/abs/2110.01098)).
+- **Proof assistants.** Observational studies describe proving in Rocq and
+  Lean as a back-and-forth with the tool, and find that complex syntax and
+  unclear errors hinder learners. No controlled learnability trial of Lean
+  or Rocq was found.
+
+## 14. Open questions
+
+- **Certificates in canonical Foundation.** Foundation text must stay the
+  only semantic interchange, and attribute values cannot hold non-null
+  pointers (`docs/attributes.md:37–38`). Derivation trees need either a
+  relocated-tree form for metadata or a canonical companion file keyed by
+  declaration identity. The first keeps one format.
+- **Trusting the toolchain that runs Cornerstone.** Mitigations, in order of
+  cost: run it under two interpreters, export to Lean, and finally prove
+  Cornerstone's own Foundation code correct against the meaning. Candle did
+  this for HOL Light. Metamath Zero plans it for its x86-64 verifier but has
+  not finished.
+- **Undefined behavior choices.** Each of uninitialized reads, provenance and
+  races needs a decision before the meaning is written. Each decision
+  changes what Stronghold must prove.
+- **Cost.** Contract checking that is not fast enough to run on every
+  keystroke will be turned off. Measure obligations per second and cache
+  hit rates in the playground from the first prototype.
