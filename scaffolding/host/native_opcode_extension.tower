@@ -454,16 +454,36 @@ fn unchanged_terminal_test(s: NativeOpcodeSession*, c: NativeCandidate*, run: Co
     return n == convert(usize,test.count);
 }
 
-fn native_straight_entry(steps:CompiledEntryStep*,begin:u32,end:u32,direct:u32):bool {
-    if begin>=end || end>=tower_native_entry_count_v1() { return false; }
-    for (var site=begin;site<end;site++) {
+// A newly entered branch needs the same inactive definitions as a cold
+// visit. Stop at the first transfer, even if the other arm follows in
+// the site directory. Zero means this block cannot be deferred here.
+fn native_arm_jump(steps:CompiledEntryStep*,begin:u32):u32 {
+    if begin==0 { return 0; }
+    var count=tower_native_entry_count_v1();
+    for (var site=begin;site<count;site++) {
         var step=&steps[site];
-        if step.tag==0 || step.callback==null { return false; }
+        if step.tag==convert(u32,NativeOpcode.Branch)+1 && step.inputs[0]==0 { return site; }
+        if step.tag==0 || step.callback==null { return 0; }
         var kind=bits(NativeOpcode,convert(u64,step.tag-1));
-        if kind!=NativeOpcode.Scalar && kind!=NativeOpcode.Select && kind!=NativeOpcode.Load && kind!=NativeOpcode.Store { return false; }
+        if kind!=NativeOpcode.Scalar && kind!=NativeOpcode.Select && kind!=NativeOpcode.Load && kind!=NativeOpcode.Store { return 0; }
     }
-    var exit_step=&steps[end];
-    return exit_step.tag==convert(u32,NativeOpcode.Branch)+1 && exit_step.inputs[0]==0 && exit_step.width==direct;
+    return 0;
+}
+
+fn native_sibling_jump(steps:CompiledEntryStep*,guard:usize,taken:u32,other:u32):u32 {
+    var active=native_arm_jump(steps,taken);
+    var sibling=native_arm_jump(steps,other);
+    if active==0 || sibling==0 { return 0; }
+    var join=steps[active].width;
+    var landing=steps[guard].width;
+    if join==0 || join!=steps[sibling].width || join>landing || landing>=tower_native_entry_count_v1() { return 0; }
+    // Leading phis belong to the decision and need both predecessors.
+    for (var site=join;site<landing;site++) {
+        var phi=&steps[site];
+        if phi.tag!=convert(u32,NativeOpcode.JoinPhi)+1 || phi.width!=2 || convert(usize,phi.inputs[1])!=guard
+            || compiled_phi_input(phi,convert(usize,active))==0 || compiled_phi_input(phi,convert(usize,sibling))==0 { return 0; }
+    }
+    return sibling;
 }
 
 // Dormant rows retain static operands, with no value subscriptions or
@@ -789,7 +809,7 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
                     var direct=targets.optional_arm==1 ? targets.on_true : targets.on_false;
                     var begin=targets.optional_arm==1 ? targets.on_false : targets.on_true;
                     var end=d.inputs[2];
-                    if native_straight_entry(steps,begin,end,direct) {
+                    if begin<end && native_arm_jump(steps,begin)==end && steps[end].width==direct {
                         run.rows.data[id-run.base-1].arm_end=id;
                         if next==convert(usize,direct) && !stage_dormant_arm(s,c,run,id,steps,convert(usize,begin),convert(usize,end),limit) { return false; }
                     }
@@ -797,12 +817,15 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
             }
             if kind==NativeOpcode.Conditional && d.width!=0 && run.rows.data[id-run.base-1].arm_end==0 {
                 var targets=bits(NativeConditionalTargets*,d.callback);
-                var untaken=convert(usize,value==0 ? targets.on_true : targets.on_false);
-                if untaken!=next && native_jump_target(untaken)==convert(usize,d.width) {
-                    // This arm contains exactly the jump. Retain its occurrence
-                    // for an edit that takes it after this invocation returns.
+                var other=value==0 ? targets.on_true : targets.on_false;
+                var untaken=convert(usize,other);
+                var end:usize=0;
+                if targets.optional_arm==NativeTwoStraightArms {
+                    end=convert(usize,native_sibling_jump(steps,pc,convert(u32,next),other));
+                } else { if untaken!=next && native_jump_target(untaken)==convert(usize,d.width) { end=untaken; } }
+                if end!=0 {
                     run.rows.data[id-run.base-1].arm_end=id;
-                    if !stage_dormant_arm(s,c,run,id,steps,untaken,untaken,limit) { return false; }
+                    if !stage_dormant_arm(s,c,run,id,steps,untaken,end,limit) { return false; }
                 }
             }
             if kind==NativeOpcode.Conditional && d.width!=0 {

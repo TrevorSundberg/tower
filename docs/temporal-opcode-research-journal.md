@@ -227490,3 +227490,68 @@ no checks. Compiled 127 native deterministic targets in 65.08 seconds via
 the Intgine CMake project, Clang 19 and Ninja `-k0 -j9`. Verified the
 target list, ready markers and checksums. Execution belongs to the full
 release recipe. Recorded match comparisons and performance remain open.
+
+### 2026-12-14 — Changing both arms of an inserted compiled branch
+
+The previous revision b893c2897 passed local qualification in 848506 ms
+plus push verification. Jenkins 651 passed in 1054997 ms. The published
+archive SHA-256 was e419cb54b69da116f7e2e7351aeb17ad7ee71ffcf920adb25f8b04c5ed4619dc.
+Ten live desktop tests passed, including the owner's LF digest and the
+sixteen-byte Base64 removal across Graph, Fast and LLVM/Wasm.
+
+Further differential testing found a refusal on both optimized compiled
+targets. Record Base64 on `abc`, append `de`, then remove `e`. The second
+quartet was created after recording. Its decision at native site 43 had
+two straight arms, one at 44 and the other at 54, with jumps at 53 and 55
+into phi 56. Cold recording described the inactive arm. Entering a new
+iteration kept only the active arm. On the next edit, the attempted rejoin
+mistook site 54 for a phi in the numeric interval starting at 44 and
+reported "No incoming branch for retained phi". Starting cold at `abcde`
+and shortening it worked.
+
+The continuation builder now follows each declared straight arm to its
+unconditional jump. Require the same destination and verify each leading
+join phi names this guard and both predecessors. Stage the unselected arm
+under this dynamic guard without executing its instructions or subscribing
+to its inputs. An edit can then change arms and rebind the join using the
+existing repair queue. This covers scalar, select, load and store bodies.
+It leaves more general control flow and checked calls for separate work.
+
+Extended the existing short-group check in
+`scaffolding/tests/native_opcodes/display_receipt.tower` to enter a partial
+quartet by splice and change its padding by image. It checks the retained
+write and both byte coordinates, unchanged earlier operations, fresh output,
+restoration and a no-op. Both compiled display checks passed.
+
+Additional Tower drivers and per-command GNU time reports are under
+`build/logs/typed-qual-81cee48592-public`. Compiled beside the display check
+with the isolated release towerc, `--jobs 1 --emit object --target TARGET
+--foundation scaffolding/foundation.tower`. Used the same x86_64 and Wasm32
+guest, fresh oracle, runtime and linker arguments as the differential suite,
+LLVM 19.1.7, WASI SDK 34 and Node 22.23.5. The first driver needed a pointer
+cast for memcmp and a mask before narrowing seeded bytes. Two dispatch
+counts differed when recording the two sessions in one module. The first
+session had different prior global bytes for a speculative load past a short
+read. Priming both with the same initial bytes removed the discrepancy.
+
+For each of optimized Base64, unoptimized Base64 and ROT13, the two targets
+each checked 2048 proposals with paired full images and direct splices.
+Seed 9337. Each sequence included 121 discarded and 308 identical proposals.
+The two submission paths agreed on guest dispatches, reads and every write
+range. Verified previous bytes and new preview bytes against fresh execution,
+then the accepted marks by occurrence and byte within the write. Each
+Base64 configuration reported 4737 ranges including 2580 removed bytes.
+ROT13 reported 10691 ranges including 1876 removed bytes. The full image
+validated 20748 input bytes and splices validated 9197. This is a bounded
+sample of the public compiled session, independent of the UI.
+
+On Xeon Gold 6130 CPU 31, serial with no worker overlap, five alternating
+native pairs used 2000 sessions each, recording `abc` then applying
+`abcde`, `abcdf`, `abcdef`, `abcde`, `abcde` with fresh comparisons.
+Median wall/CPU milliseconds were 970.75/970.56 before and 969.05/968.94
+after. Peak process RSS maxima were 1808/1792 KiB. Both executed 324000
+repair instructions and checked 208000 edges per run. Final retained bytes
+were 43480/43496. The small timing difference does not establish a speedup.
+Changing the second edit to `abcd` and the third to `abcde` failed on
+b893c2897. The repaired run passed all 2000 sessions in 948.46 ms wall,
+948.34 ms CPU, 286000 dispatches, 192000 edge checks and 42728 retained bytes.

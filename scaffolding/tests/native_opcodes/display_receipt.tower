@@ -24,21 +24,31 @@ fn compare_writes(owner:NativeGuestSession*,input:u8*,size:usize):void {
     fresh(input,size);
     compare_recorded_writes(owner);
 }
-fn check_short_group(): void {
+fn check_short_group(inserted: bool): void {
     var owner = tw_native_open(); check(owner != null,"No short-group session"); defer tw_native_close(owner);
-    check(tw_native_record(owner,1,"catdogx",7),"Cannot record partial final group");
+    var initial = inserted ? "catdog" : "catdogx";
+    check(tw_native_record(owner,1,initial,strlen(initial)),"Cannot record partial final group");
+    compare_writes(owner,initial,strlen(initial));
     var revision: u32 = 1;
-    var images: u8*[8] = {"catdogxy","catdogxz","catdogxyz","catdogxy","catdogx","catdogxyz","catdogxy","catdogxy"};
+    // Enter the two-byte arm after recording, then choose the one-byte
+    // arm on the same visit. The earlier quartets must stay reusable.
+    if inserted {
+        check(tw_native_splice(owner,revision,revision+1,strlen(initial),0,"xy",strlen("xy")),"Cannot add partial final group");
+        check(tw_native_accept(owner,++revision),"Cannot accept partial final group");
+        compare_writes(owner,"catdogxy",strlen("catdogxy"));
+    }
+    var images: u8*[8] = {inserted ? "catdogx" : "catdogxy","catdogxz","catdogxyz","catdogxy","catdogx","catdogxyz","catdogxy","catdogxy"};
     var before: NativeGuestWrite;
     check(tw_native_write(owner,2,&before) && before.offset == 8 && before.size == 4,"Missing partial quartet");
     var prefix: NativeGuestWrite;
     check(tw_native_write(owner,1,&prefix),"Missing independent quartet");
-    foreach (var text in &images) {
+    for (var index: usize = 0; index < countof(images); index++) {
+        var text = images[index];
         var size = strlen(text);
         check(tw_native_image(owner,revision,revision+1,text,size),tw_native_problem(owner) ?? "Cannot repair final group");
         var metrics: NativeGuestMetrics;
         check(tw_native_metrics(owner,&metrics),"Missing short-group receipt");
-        if revision == 1 {
+        if index == 0 {
             check(metrics.executed != 0 && metrics.changes == 1,"Unchanged group reported a write");
             var change = tw_native_change(owner,0);
             check(change.occurrence == before.occurrence && change.old_start == 9 && change.new_start == 9
@@ -48,7 +58,7 @@ fn check_short_group(): void {
             check(opcode_position(&owner.run.history,tw_native_dispatch(owner,i)) > opcode_position(&owner.run.history,prefix.occurrence),
                 "Partial group edit revisited the independent prefix");
         }
-        if convert(usize,revision) == sizeof(decltype(images))/sizeof(u8*) { check(metrics.executed == 0 && metrics.changes == 0,"Identical final group dispatched"); }
+        if index+1 == countof(images) { check(metrics.executed == 0 && metrics.changes == 0,"Identical final group dispatched"); }
         check(tw_native_accept(owner,++revision),"Cannot acknowledge short-group edit");
         compare_writes(owner,text,size);
     }
@@ -159,7 +169,8 @@ fn check_display():i32 {
     copy(&revised[offset],&input[offset+removed],sizeof(decltype(revised))-offset);
     var owner = tw_native_open(); check(owner != null,"No session"); defer tw_native_close(owner);
     defer bytes_dispose(&oracle_stdout); defer bytes_dispose(&oracle_stderr);
-    check_short_group();
+    check_short_group(false);
+    check_short_group(true);
     check_contraction_and_undo();
     check_empty_reentry();
     check_group_extension();
