@@ -11,6 +11,8 @@ import gameplay.match_session;
 import gameplay.match_data;
 import gameplay.match_drawing;
 import gameplay.world_presentation_api;
+import gameplay.world_reflection_api;
+import ...library.bytes_types;
 import gameplay.match_clock;
 import gameplay.world_scene;
 import gameplay.world_events_api;
@@ -70,6 +72,20 @@ fn write_raw_event(context: void*, wire: EventWire*): void {
 }
 
 fn write_query_result(sim: Simulation(GameplayWorld)*, query: MatchQuery*): void {
+    if query.magic == MatchQueryMagic && query.field == MatchField.EntityJson && query.generation == 0 {
+        var json: ByteBuffer = default;
+        defer intgine_reflection_dispose_json(&json);
+        if !intgine_reflection_save_entity(sim, query.slot, &json) { trap("Cannot save Intgine entity", 1); }
+        var size = sizeof(MatchQuery) + json.length;
+        if size < json.length { trap("Intgine entity exceeds reply limit", 1); }
+        var data = alloc(u8, size);
+        if data == null { trap("Cannot allocate Intgine entity reply", 1); }
+        defer free(data);
+        copy(data, query, sizeof(MatchQuery));
+        copy(data + sizeof(MatchQuery), json.data, json.length);
+        if platform_write(1, data, size) != convert(i64, size) { trap("Cannot write Intgine entity", 1); }
+        return;
+    }
     if query.magic == MatchQueryMagic && query.field == MatchField.Drawing && query.generation == 0 {
         var drawing: MatchDrawing = {query: *query, ..default};
         var sink = drawing_recorder(&drawing);
@@ -102,6 +118,14 @@ fn read_command_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, 
                 read_input_record(&trailing, 1) { trap("Invalid Intgine preview tail", 1); }
             write_query_result(sim, &query);
             return false;
+        }
+        if tag == RecoverySaveEntity {
+            var slot: i32;
+            var json: ByteBuffer = default;
+            defer intgine_reflection_dispose_json(&json);
+            if !read_input_record(bits(u8*, &slot), sizeof(i32)) ||
+                !intgine_reflection_save_entity(sim, slot, &json) { trap("Invalid Intgine save command", 1); }
+            continue;
         }
         var pose: RecoveryPose;
         if (tag != RecoveryWorldPose && tag != RecoveryLocalPose) ||

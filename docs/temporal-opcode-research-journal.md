@@ -224443,3 +224443,35 @@ The eight-job check-intgine target ran 126 entries in 5.72 s. The controlled
 session covers a missing slot, rejection and retry, and edits on both sides
 of a pose. The recorded example compiled to an object. It still needs
 integrated execution and comparison to the original simulation.
+
+### 2026-12-14 — Inspect and serialize Intgine ECS rows through a runtime reader
+
+The standalone bridge and round initialization at reference
+5dee413fc366e7fd30d2958c08d57198a05d19e8 inspect membership, enabled
+state and typed values after startup. Saving an entity with components
+also ensures its authored identity. At Tower 4709c87d1 the direct world
+had these operations but the guest lacked them. The host can now
+construct the descriptor table from the same typed field traversal
+without borrowing a worker's world. A scalar IGQ1 read returns bytes
+from that world after the join. A save previews a variable-length JSON
+reply, discards the preview and accepts a slot command at that input
+position. A correction repairs the effects of that command. The input
+contains no saved JSON or world snapshot.
+
+Combining presentation and the full authored schema in two fixtures
+exceeded the cumulative 65,536 generic nodes. Removing a layer of
+presentation dispatch was insufficient and was reverted. Keeping the
+reflection query in the existing reflection unit lets a dedicated fixture
+exercise real ECS rows. The recovery fixture traps direct access. No
+compiler limit or prior assertion changed.
+
+On Linux x64, cmake --build with --target check-intgine --parallel 8
+rebuilt and ran all 126 prior entries plus reflection_data_check in
+45.59 s. The new fixture read a disabled signed short as -17 and rejected
+absent and mismatched members. A controlled session checks the save
+ticket, output ownership and slot command. The project.tower driver with
+Clang 19 linked both programs and the 24-member archive in 86.40 s.
+llvm-nm-19 found all 273 prior Intgine exports and eight additions.
+scheduled_scene and prefab_scene linked in 3.74 s and 2.51 s.
+recorded_scene compiled as an object. Integrated guest execution, full
+standalone parity and performance comparisons are still open.

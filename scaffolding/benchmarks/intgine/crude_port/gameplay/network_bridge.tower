@@ -3,6 +3,7 @@ import world_network_types;
 import world_network_api;
 import world_presentation_api;
 import presentation_types;
+import ....library.bytes_types;
 import world_assets_api;
 import world_reflection_api;
 import match_data;
@@ -22,8 +23,12 @@ fn read_network_match(context: void*, preview: RecoveryPreview*, query: MatchQue
 fn write_network_pose(context: void*, preview: RecoveryPreview*, slot: i32, local: bool, value: PresentationTransform*): bool {
     return gameplay_write_pose(completed_gameplay_world(bits(GameplayNetworkMatch*, context)), slot, local, value);
 }
+fn save_network_entity(context: void*, preview: RecoveryPreview*, slot: i32, output: ByteBuffer*): bool {
+    return intgine_reflection_save_entity(completed_gameplay_world(bits(GameplayNetworkMatch*, context)), slot, output);
+}
 fn intgine_network_reader(owner: GameplayNetworkMatch*): IntgineRuntimeReader {
-    return {owner: bits(void*, owner), preview: null, read: read_network_match, write_pose: write_network_pose};
+    return {owner: bits(void*, owner), preview: null, read: read_network_match,
+        write_pose: write_network_pose, save_entity: save_network_entity};
 }
 
 fn network_write_pose(owner: GameplayNetworkMatch*, slot: i32, local: bool, pose: IntgineTransform): bool {
@@ -72,15 +77,7 @@ fn network_draw_entity(draw: NetworkDebugDraw*, slot: i32): bool {
 // A member's declared kind determines its public width. Object references
 // and signed short fields both use the Int32 accessor.
 fn network_read_member(T: type, owner: GameplayNetworkMatch*, slot: i32, member: i32, out: T*): bool {
-    if out == null { return false; }
-    *out = default;
-    var sim = completed_gameplay_world(owner);
-    if sim == null { return false; }
-    if T == u8 { return intgine_reflection_get_byte(sim, slot, member, bits(u8*, out)); }
-    if T == i32 { return intgine_reflection_get_int32(sim, slot, member, bits(i32*, out)); }
-    if T == i64 { return intgine_reflection_get_int64(sim, slot, member, bits(i64*, out)); }
-    if T == bool { return intgine_reflection_get_bool(sim, slot, member, bits(bool*, out)); }
-    return false;
+    return intgine_bridge_read_member(intgine_network_reader(owner), slot, member, out);
 }
 fn network_write_member(T: type, owner: GameplayNetworkMatch*, slot: i32, member: i32, value: T): bool {
     var sim = completed_gameplay_world(owner);

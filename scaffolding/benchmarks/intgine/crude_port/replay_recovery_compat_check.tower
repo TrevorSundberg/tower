@@ -10,6 +10,7 @@ import debug_draw;
 import runtime_inputs;
 import gameplay.world_event_types;
 import gameplay.world_presentation;
+import ...library.bytes_types;
 import gameplay.world_types;
 import gameplay.world_network_types;
 import simulation;
@@ -35,6 +36,12 @@ export fn intgine_network_complete_tick(world: GameplayNetworkMatch*): bool {
 }
 export fn intgine_physics_hill_occupants(sim: Simulation(GameplayWorld)*, out: TeamScores*): bool {
     trap("opcode recovery queried direct hill state", 1);
+}
+export fn intgine_reflection_query(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: MatchReply*): bool {
+    trap("opcode recovery queried direct reflection", 1);
+}
+export fn intgine_reflection_save_entity(sim: Simulation(GameplayWorld)*, slot: i32, output: ByteBuffer*): bool {
+    trap("opcode recovery saved a direct entity", 1);
 }
 export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
     trap("opcode recovery finalized a direct entity", 1);

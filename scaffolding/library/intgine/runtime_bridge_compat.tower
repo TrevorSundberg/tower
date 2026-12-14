@@ -1,5 +1,6 @@
 import tower;
 import core_compat;
+import .bytes_types;
 import entity_identity as identity;
 import ..benchmarks.intgine.crude_port.gameplay.match_parameters;
 import ..benchmarks.intgine.crude_port.gameplay.presentation_types;
@@ -93,12 +94,18 @@ struct IntgineRuntimeReader {
     preview: RecoveryPreview*;
     read: function(bool, void*, RecoveryPreview*, data.MatchQuery*, data.MatchReply*);
     write_pose: function(bool, void*, RecoveryPreview*, i32, bool, PresentationTransform*);
+    save_entity: function(bool, void*, RecoveryPreview*, i32, ByteBuffer*);
 }
 fn intgine_live_reader(owner: void*, preview: RecoveryPreview*): IntgineRuntimeReader {
-    return {owner: owner, preview: preview, read: live.intgine_runtime_read, write_pose: live.intgine_runtime_write_pose};
+    return {owner: owner, preview: preview, read: live.intgine_runtime_read,
+        write_pose: live.intgine_runtime_write_pose, save_entity: live.intgine_runtime_save_entity};
 }
 fn intgine_recovery_reader(owner: void*, preview: RecoveryPreview*): IntgineRuntimeReader {
-    return {owner: owner, preview: preview, read: recovery.intgine_recovery_read, write_pose: recovery.intgine_recovery_write_pose};
+    return {owner: owner, preview: preview, read: recovery.intgine_recovery_read,
+        write_pose: recovery.intgine_recovery_write_pose, save_entity: recovery.intgine_recovery_save_entity};
+}
+fn intgine_bridge_save_entity(reader: IntgineRuntimeReader, slot: i32, output: ByteBuffer*): bool {
+    return reader.owner != null && reader.save_entity != null && reader.save_entity(reader.owner, reader.preview, slot, output);
 }
 fn bridge_value(T: type, reader: IntgineRuntimeReader, query: data.MatchQuery, out: T*): bool {
     if out == null { return false; }
@@ -117,6 +124,20 @@ fn bridge_entity_state(reader: IntgineRuntimeReader, query: data.MatchQuery, out
 }
 fn intgine_bridge_entity_state(reader: IntgineRuntimeReader, slot: i32, out: IntgineEntityState*): bool {
     return bridge_entity_state(reader, data.entity_state_query(slot), out);
+}
+fn intgine_bridge_has_component(reader: IntgineRuntimeReader, slot: i32, component: i32): bool {
+    var present: bool;
+    return bridge_value(reader, data.reflection_query(data.MatchField.HasComponent, slot, component), &present) && present;
+}
+fn intgine_bridge_is_enabled(reader: IntgineRuntimeReader, slot: i32): bool {
+    var enabled: bool;
+    return bridge_value(reader, data.reflection_query(data.MatchField.Enabled, slot, 0), &enabled) && enabled;
+}
+fn intgine_bridge_read_member(T: type, reader: IntgineRuntimeReader, slot: i32, member: i32, out: T*): bool {
+    if out == null { return false; }
+    *out = default;
+    var query: data.MatchQuery;
+    return data.member_query(T, slot, member, &query) && bridge_value(reader, query, out);
 }
 fn intgine_bridge_destroyed_state(reader: IntgineRuntimeReader, slot: i32, out: IntgineEntityState*): bool {
     return bridge_entity_state(reader, data.destroyed_slot_query(slot), out);

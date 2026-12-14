@@ -12,6 +12,8 @@ import .debug_log;
 import ....library.intgine.diagnostics;
 import ....library.work_pool;
 import ....library.bytes;
+import ....library.bytes_types;
+import ....library.intgine.constants;
 
 struct OpcodeMatch {
     module: RecoveryOpcodeModule;
@@ -74,13 +76,18 @@ fn opcode_match_publish_from(guest: OpcodeMatch*, inputs: MatchInputStream*, fir
 
 // Append a query only to a pending edit of the last accepted input. Discard
 // the candidate before exposing the result. Its output never becomes an event.
-fn opcode_match_preview(T: type, guest: OpcodeMatch*, preview: RecoveryPreview*, query: MatchQuery*, result: T*): bool {
+fn opcode_query_ticket(guest: OpcodeMatch*, preview: RecoveryPreview*, query: MatchQuery*): u32 {
     if guest.session == null || guest.latest == ~convert(u32, 0) || preview == null ||
-        preview.change == null || preview.read == null || preview.discard == null { return false; }
+        preview.change == null || preview.read == null || preview.discard == null { return 0; }
     var ticket = ++guest.latest;
+    if !guest.module.splice(guest.session, guest.revision, ticket, guest.accepted_bytes, 0,
+        bits(u8*, query), sizeof(MatchQuery)) { return 0; }
+    return ticket;
+}
+fn opcode_match_preview(T: type, guest: OpcodeMatch*, preview: RecoveryPreview*, query: MatchQuery*, result: T*): bool {
+    var ticket = opcode_query_ticket(guest, preview, query);
+    if ticket == 0 { return false; }
     var session = guest.session;
-    if !guest.module.splice(session, guest.revision, ticket, guest.accepted_bytes, 0,
-        bits(u8*, query), sizeof(MatchQuery)) { return false; }
     var range = preview.change(session, 0);
     var ok = range != null && range.stream == 1 && range.old_length == 0 &&
         range.new_length == sizeof(T) && preview.change(session, 1) == null &&
@@ -91,7 +98,8 @@ fn opcode_match_preview(T: type, guest: OpcodeMatch*, preview: RecoveryPreview*,
 }
 fn opcode_match_read(guest: OpcodeMatch*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {
     var result: MatchReply;
-    if query.field == MatchField.Drawing || !opcode_match_preview(guest, preview, query, &result) ||
+    if query.field == MatchField.Drawing || query.field == MatchField.EntityJson ||
+        !opcode_match_preview(guest, preview, query, &result) ||
         convert(usize, result.length) > sizeof(result.data) { return false; }
     *reply = result;
     return true;
@@ -131,14 +139,46 @@ fn opcode_match_write_pose(guest: OpcodeMatch*, inputs: MatchInputStream*, previ
     var reply: MatchReply;
     if !opcode_match_read(guest, preview, &query, &reply) ||
         convert(usize, reply.length) != sizeof(PresentationTransform) { return false; }
+    return opcode_append_command(guest, inputs, &command);
+}
+fn opcode_append_command(T: type, guest: OpcodeMatch*, inputs: MatchInputStream*, command: T*): bool {
     var wire = &inputs.wire;
     var extra = inputs.commands ? convert(usize, 0) : sizeof(RecoveryCommandHeader) - sizeof(u32);
-    var needed = extra + sizeof(RecoveryPose);
+    var needed = extra + sizeof(T);
     if ~convert(usize, 0) - wire.length < needed || !bytes_reserve(wire, wire.length + needed) ||
         !opcode_match_commands(guest, inputs) ||
-        !opcode_match_edit(guest, wire.length, 0, bits(u8*, &command), sizeof(RecoveryPose)) { return false; }
-    copy(wire.data + wire.length, &command, sizeof(RecoveryPose));
-    wire.length += sizeof(RecoveryPose);
+        !opcode_match_edit(guest, wire.length, 0, bits(u8*, command), sizeof(T)) { return false; }
+    copy(wire.data + wire.length, command, sizeof(T));
+    wire.length += sizeof(T);
+    return true;
+}
+
+// SaveEntityJson also ensures a nonempty slot's authored identity. Preview
+// the bytes, discard the temporary write and retain only the save operation.
+fn opcode_match_save_entity(guest: OpcodeMatch*, inputs: MatchInputStream*, preview: RecoveryPreview*,
+    slot: i32, output: ByteBuffer*): bool {
+    if output == null || slot < 0 || slot >= convert(i32, IntgineMaxEntities) ||
+        !inputs.recovery_wire || guest.accepted_bytes != inputs.wire.length { return false; }
+    var query = reflection_query(MatchField.EntityJson, slot, 0);
+    var ticket = opcode_query_ticket(guest, preview, &query);
+    if ticket == 0 { return false; }
+    var session = guest.session;
+    var range = preview.change(session, 0);
+    var buffer: ByteBuffer = default;
+    defer bytes_dispose(&buffer);
+    var ok = range != null && range.stream == 1 && range.old_length == 0 && range.new_length > sizeof(MatchQuery) &&
+        preview.change(session, 1) == null && bytes_reserve(&buffer, range.new_length) &&
+        preview.read(session, ticket, 0, buffer.data, range.new_length);
+    if ok { buffer.length = range.new_length - sizeof(MatchQuery); }
+    if !preview.discard(session, ticket) || !ok ||
+        bytes_compare(buffer.data, sizeof(MatchQuery), bits(u8*, &query), sizeof(MatchQuery)) != 0 { return false; }
+    for (var i: usize = 0; i < buffer.length; ++i) { buffer.data[i] = buffer.data[sizeof(MatchQuery) + i]; }
+    buffer.data[buffer.length] = 0;
+    var command: RecoverySave = {tag: RecoverySaveEntity, slot: slot};
+    if !opcode_append_command(guest, inputs, &command) { return false; }
+    bytes_dispose(output);
+    *output = buffer;
+    buffer = default;
     return true;
 }
 fn opcode_match_writes(guest: OpcodeMatch*, context: void*, sink: function(bool, void*, RecoveryWrite*),

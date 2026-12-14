@@ -3,6 +3,31 @@ import ....library.intgine.authored_catalog_types;
 import world_types;
 import .simulation;
 import ....library.bytes_types;
+import ....library.libc as libc;
+
+// The schema owns all borrowed UTF-8 names until close. No world is required.
+extern fn intgine_reflection_open_schema(): void*;
+extern fn intgine_reflection_close_schema(owner: void*): void;
+extern fn intgine_reflection_schema_count(owner: void*): i32;
+extern fn intgine_reflection_schema_component(owner: void*, id: i32, dest: AssetComponentDescriptor*): bool;
+extern fn intgine_reflection_schema_member(owner: void*, id: i32, dest: AssetMemberDescriptor*): bool;
+
+fn reflection_find_member(schema: void*, component_name: u8*, member_name: u8*, out: AssetMemberDescriptor*): bool {
+    if schema == null || component_name == null || member_name == null || out == null { return false; }
+    var count = intgine_reflection_schema_count(schema);
+    for (var id: i32 = 0; id < count; ++id) {
+        var component: AssetComponentDescriptor;
+        if !intgine_reflection_schema_component(schema, id, &component) { return false; }
+        if libc.strcmp(component.name, component_name) != 0 { continue; }
+        for (var field: i32 = 0; field < component.member_count; ++field) {
+            var member: AssetMemberDescriptor;
+            if !intgine_reflection_schema_member(schema, component.first_member + field, &member) { return false; }
+            if libc.strcmp(member.name, member_name) == 0 { *out = member; return true; }
+        }
+        return false;
+    }
+    return false;
+}
 
 extern fn intgine_reflection_component_count(sim: Simulation(GameplayWorld)*): i32;
 extern fn intgine_reflection_component(sim: Simulation(GameplayWorld)*, id: i32, dest: AssetComponentDescriptor*): bool;

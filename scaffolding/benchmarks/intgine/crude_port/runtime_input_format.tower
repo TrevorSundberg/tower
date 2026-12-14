@@ -21,6 +21,8 @@ var RecoveryCommands: u32 = 2147483648;
 var RecoveryTick: u32 = 0;
 var RecoveryWorldPose: u32 = 1;
 var RecoveryLocalPose: u32 = 2;
+var RecoverySaveEntity: u32 = 3;
+struct RecoverySave { tag: u32; slot: i32; }
 struct RecoveryCommandHeader { marker: u32; plain_frames: i32; }
 struct RecoveryPose { tag: u32; slot: i32; value: PresentationTransform; }
 

@@ -19,6 +19,11 @@ export fn intgine_physics_hill_occupants(sim: Simulation(GameplayWorld)*, out: T
     return false;
 }
 
+// Authored rows have their own fixture in reflection_data_check.
+export fn intgine_reflection_query(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: MatchReply*): bool {
+    trap("presentation query entered ECS reflection", 1);
+}
+
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 
 // Query envelopes must expose the same stable bridge categories before a world

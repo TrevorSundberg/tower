@@ -1,6 +1,7 @@
 import tower;
 import ....library.intgine.authored_catalog_types;
 import authored_components;
+import match_data;
 import ....library.intgine.authored_visit;
 import presentation_history;
 import world_types;
@@ -19,8 +20,7 @@ import ....library.work_budget_types;
 
 // Construct the per-world reflection table from the same typed traversal that
 // loads/saves JSON. Each leaf records its actual offset in the Tower payload.
-fn build_asset_catalog(world: GameplayWorld*): bool {
-    if world.asset_catalog.components.length != 0 { return true; }
+fn collect_asset_catalog(world: GameplayWorld*, output: AssetCatalog*): bool {
     var entity: AuthoredEntity = default;
     authored_schema(world, &entity);
     var catalog: AssetCatalog = default;
@@ -41,9 +41,32 @@ fn build_asset_catalog(world: GameplayWorld*): bool {
         catalog.components.data[catalog.components.length++] = {name: row.name, kind: row.kind,
             first: first, count: catalog.members.length - first};
     }
-    world.asset_catalog = catalog;
+    *output = catalog;
     catalog = default;
     return true;
+}
+fn build_asset_catalog(world: GameplayWorld*): bool {
+    return world.asset_catalog.components.length != 0 || collect_asset_catalog(world, &world.asset_catalog);
+}
+
+// The caller can inspect types before creating the simulation or while it
+// runs on another worker. Only an in-world catalog carries ECS kind pointers.
+export fn intgine_reflection_open_schema(): void* {
+    var catalog = alloc(AssetCatalog, 1);
+    if catalog == null { return null; }
+    var layout: GameplayWorld = default;
+    if !collect_asset_catalog(&layout, catalog) { free(catalog); return null; }
+    return bits(void*, catalog);
+}
+export fn intgine_reflection_close_schema(owner: void*): void {
+    var catalog = bits(AssetCatalog*, owner);
+    if catalog == null { return; }
+    asset_catalog_dispose(catalog);
+    free(catalog);
+}
+export fn intgine_reflection_schema_count(owner: void*): i32 {
+    var catalog = bits(AssetCatalog*, owner);
+    return catalog == null ? -1 : convert(i32, catalog.components.length);
 }
 
 fn reflection_world(sim: Simulation(GameplayWorld)*): bool {
@@ -76,15 +99,25 @@ export fn intgine_reflection_component_count(sim: Simulation(GameplayWorld)*): i
     return convert(i32, sim.world.asset_catalog.components.length);
 }
 export fn intgine_reflection_component(sim: Simulation(GameplayWorld)*, id: i32, dest: AssetComponentDescriptor*): bool {
-    var info = reflect_component(sim, id);
-    if info == null || dest == null { return false; }
+    return reflection_world(sim) && build_asset_catalog(&sim.world) &&
+        intgine_reflection_schema_component(bits(void*, &sim.world.asset_catalog), id, dest);
+}
+export fn intgine_reflection_schema_component(owner: void*, id: i32, dest: AssetComponentDescriptor*): bool {
+    var catalog = bits(AssetCatalog*, owner);
+    if catalog == null || dest == null || id < 0 || convert(usize, id) >= catalog.components.length { return false; }
+    var info = &catalog.components.data[id];
     *dest = {id: id, name: info.name, first_member: convert(i32, info.first), member_count: convert(i32, info.count)};
     return true;
 }
 export fn intgine_reflection_member(sim: Simulation(GameplayWorld)*, id: i32, dest: AssetMemberDescriptor*): bool {
-    var info = reflect_member(sim, id);
-    if info == null || dest == null { return false; }
-    var names = sim.world.asset_catalog.names.data;
+    return reflection_world(sim) && build_asset_catalog(&sim.world) &&
+        intgine_reflection_schema_member(bits(void*, &sim.world.asset_catalog), id, dest);
+}
+export fn intgine_reflection_schema_member(owner: void*, id: i32, dest: AssetMemberDescriptor*): bool {
+    var catalog = bits(AssetCatalog*, owner);
+    if catalog == null || dest == null || id < 0 || convert(usize, id) >= catalog.members.length { return false; }
+    var info = &catalog.members.data[id];
+    var names = catalog.names.data;
     *dest = {id: id, component_id: info.component, name: names + info.name, kind: info.kind, semantic: info.semantic,
         declared_type_name: info.declared, composite: info.composite,
         composite_name: info.lanes == 0 ? null : names + info.composite_name,
@@ -98,6 +131,45 @@ export fn intgine_reflection_has_component(sim: Simulation(GameplayWorld)*, slot
 }
 export fn intgine_reflection_is_enabled(sim: Simulation(GameplayWorld)*, slot: i32): bool {
     return reflection_slot(sim, slot) && sim.entities.alive[slot] && sim.entities.enabled[slot];
+}
+
+// Keep scalar reads with the authored ECS schema. No component pointer
+// crosses the fixed-size reply boundary.
+export fn intgine_reflection_query(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: MatchReply*): bool {
+    if reply == null || query == null || query.magic != MatchQueryMagic { return false; }
+    *reply = {query: *query, ..default};
+    if query.field == MatchField.HasComponent {
+        var present = intgine_reflection_has_component(sim, query.slot, query.generation);
+        match_reply_value(reply, &present);
+        return true;
+    }
+    if query.field == MatchField.Enabled {
+        if query.generation != 0 { return false; }
+        var enabled = intgine_reflection_is_enabled(sim, query.slot);
+        match_reply_value(reply, &enabled);
+        return true;
+    }
+    if query.field == MatchField.MemberByte {
+        var value: u8;
+        if intgine_reflection_get_byte(sim, query.slot, query.generation, &value) { match_reply_value(reply, &value); }
+        return true;
+    }
+    if query.field == MatchField.MemberInt32 {
+        var value: i32;
+        if intgine_reflection_get_int32(sim, query.slot, query.generation, &value) { match_reply_value(reply, &value); }
+        return true;
+    }
+    if query.field == MatchField.MemberInt64 {
+        var value: i64;
+        if intgine_reflection_get_int64(sim, query.slot, query.generation, &value) { match_reply_value(reply, &value); }
+        return true;
+    }
+    if query.field == MatchField.MemberBool {
+        var value: bool;
+        if intgine_reflection_get_bool(sim, query.slot, query.generation, &value) { match_reply_value(reply, &value); }
+        return true;
+    }
+    return false;
 }
 
 fn editable_node(sim: Simulation(GameplayWorld)*, slot: i32): Entity* {

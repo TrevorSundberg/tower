@@ -19,6 +19,9 @@ import gameplay.recovery_api;
 import gameplay.recovery_native_binding;
 import gameplay.recovery_types;
 import gameplay.world_presentation_api;
+import gameplay.world_reflection_api;
+import ...library.intgine.authored_catalog_types;
+import ...library.bytes_types;
 import ...library.intgine.runtime_bridge_compat;
 import ...host.memory;
 import ...host.work_dispatch;
@@ -181,6 +184,19 @@ fn read_registered(start: MatchStart*, module: RecoveryOpcodeModule*, preview: R
     var replaced: IntgineEntityState;
     if !intgine_bridge_entity_state(reader, 5, &replaced) || replaced.is_enabled ||
         !intgine_bridge_read_pose(reader, 5, false, &before) { trap("cannot read replacement row", 1); }
+    var schema = intgine_reflection_open_schema();
+    defer intgine_reflection_close_schema(schema);
+    var member: AssetMemberDescriptor;
+    var player_index: i32;
+    if !reflection_find_member(schema, "Owner", "PlayerIndex", &member) ||
+        !intgine_bridge_has_component(reader, 5, member.component_id) || intgine_bridge_is_enabled(reader, 5) ||
+        !intgine_bridge_is_enabled(reader, 7) || !intgine_bridge_read_member(reader, 7, member.id, &player_index) ||
+        player_index != 0 { trap("cannot inspect guest ECS rows", 1); }
+    var saved: ByteBuffer = default;
+    defer intgine_reflection_dispose_json(&saved);
+    if !intgine_bridge_save_entity(reader, 5, &saved) || saved.length == 0 || saved.data[saved.length] != 0 {
+        trap("cannot serialize disabled player", 1);
+    }
     var initial: IntgineTransform = {position_x: 2.0, ..default};
     if intgine_bridge_write_pose(reader, 11, false, initial) || !intgine_bridge_write_pose(reader, 7, true, initial) ||
         !intgine_runtime_schedule_tick(owner) || !intgine_bridge_read_pose(reader, 7, false, &before) {

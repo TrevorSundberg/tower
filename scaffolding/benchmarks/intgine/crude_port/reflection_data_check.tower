@@ -1,0 +1,61 @@
+import tower;
+import simulation;
+import entity_store;
+import ...library.entities;
+import ...host.memory;
+import ...host.work_portable;
+import gameplay.match_data;
+import gameplay.world_types;
+import gameplay.world_reflection;
+import gameplay.world_reflection_api as api;
+import gameplay.health;
+import switchable_components;
+import ...library.intgine.authored_catalog_types;
+import ...library.intgine.authored_visit;
+import ...library.intgine.entity_nodes;
+
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
+    trap("unexpected reflection finalizer", 1);
+}
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+var sim: Simulation(GameplayWorld) = default;
+sim.world.store = entity_store_create();
+require(sim.world.store != null, "cannot create reflection store");
+crude_entity_store_init(&sim.entities, 4);
+var reply: MatchReply;
+var query: MatchQuery;
+
+// Match the standalone descriptors to the live world's ECS rows, including
+// signed short storage and disabled components. Never pass a pointer through IGQ1.
+var schema = intgine_reflection_open_schema();
+var member: AssetMemberDescriptor;
+require(schema != null && api.reflection_find_member(schema, "Health", "Current", &member) &&
+    member.kind == AssetValueKind.Int32, "missing standalone member");
+sim.world.nodes = open_simulation_nodes(sim.world.store);
+var health = register_health(sim.world.store);
+sim.world.contacts.pickups.health.health = health;
+var id = ensure_sim_entity(&sim.entities, 1, 1, 1, true);
+var node = bind_simulation_node(&sim.world.nodes, &sim.entities, id);
+add_switchable(node, health, {current: -17, maximum: 123}, false);
+crude_entity_store_set_enabled(&sim.entities, id, false);
+var state: bool;
+query = reflection_query(MatchField.HasComponent, 1, member.component_id);
+require(intgine_reflection_query(&sim, &query, &reply) && match_value(&reply, &state) && state, "disabled component hidden");
+query = reflection_query(MatchField.Enabled, 1, 0);
+require(intgine_reflection_query(&sim, &query, &reply) && match_value(&reply, &state) && !state, "disabled entity visible");
+var current: i32;
+require(member_query(i32, 1, member.id, &query) && intgine_reflection_query(&sim, &query, &reply) &&
+    match_value(&reply, &current) && current == -17, "signed short member read");
+require(member_query(i64, 1, member.id, &query) && intgine_reflection_query(&sim, &query, &reply) &&
+    reply.length == 0, "wrong member type accepted");
+require(member_query(i32, 0, member.id, &query) && intgine_reflection_query(&sim, &query, &reply) &&
+    reply.length == 0, "absent member returned data");
+intgine_reflection_close_schema(schema);
+asset_catalog_dispose(&sim.world.asset_catalog);
+close_simulation_nodes(&sim.world.nodes);
+release_switchable(&health);
+crude_entity_store_dispose(&sim.entities);
+require(entity_store_dispose(sim.world.store), "reflection store leaked");
+print(current);

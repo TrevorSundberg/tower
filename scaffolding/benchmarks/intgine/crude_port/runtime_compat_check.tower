@@ -5,6 +5,8 @@ import gameplay.live_runtime as runtime;
 import gameplay.match_data;
 import gameplay.presentation_types;
 import gameplay.recovery_types;
+import ...library.bytes;
+import ...library.bytes_types;
 import gameplay.world_event_types;
 import event_abi;
 import runtime_input_stream as stream;
@@ -331,7 +333,13 @@ fn pose_range(owner: void*, index: usize): RecoveryChangeRange* {
     return null;
 }
 fn pose_read(owner: void*, ticket: u32, index: usize, dest: u8*, size: usize): bool {
-    if pose_ticket != ticket || index != 0 || size != sizeof(MatchReply) { return false; }
+    if pose_ticket != ticket || index != 0 || size != pose_change.new_length { return false; }
+    if pose_reply.query.field == MatchField.EntityJson {
+        copy(dest, &pose_reply.query, sizeof(MatchQuery));
+        copy(dest + sizeof(MatchQuery), "{}", 2);
+        return true;
+    }
+    if size != sizeof(MatchReply) { return false; }
     copy(dest, &pose_reply, size);
     return true;
 }
@@ -350,11 +358,16 @@ fn pose_splice(owner: void*, previous: u32, next: u32, offset: usize, removed: u
     } else if offset == observed.length && removed == 0 {
         if size == sizeof(MatchQuery) {
             copy(&pose_reply.query, data, size);
+            pose_change.new_length = pose_reply.query.field == MatchField.EntityJson ? sizeof(MatchQuery) + 2 : sizeof(MatchReply);
             pose_reply.length = pose_reply.query.slot == 7 ? convert(u32, sizeof(PresentationTransform)) : 0;
             pose_ticket = next;
             return true;
         }
-        if size == sizeof(RecoveryPose) {
+        if size == sizeof(RecoverySave) {
+            var save: RecoverySave;
+            copy(&save, data, size);
+            if save.tag != RecoverySaveEntity || save.slot != 7 { fail(); }
+        } else if size == sizeof(RecoveryPose) {
             var pose: RecoveryPose;
             copy(&pose, data, size);
             if pose.slot != 7 || pose.tag != RecoveryLocalPose || pose.value.x != 3.5 { fail(); }
@@ -394,6 +407,13 @@ fn check_pose_commands(): void {
     move.horizontal = 17;
     if runtime.intgine_runtime_authoritative_input(owner, 1, 0, bits(u8*, &move), sizeof(decltype(move))) != FrameInputWrite.Changed ||
         !intgine_runtime_finish_replay(owner) || observed.revision != 11 { fail(); }
+    var saved: ByteBuffer = default;
+    defer bytes_dispose(&saved);
+    var length = observed.length;
+    if !runtime.intgine_runtime_save_entity(owner, &preview, 7, &saved) || observed.revision != 13 ||
+        observed.length != length + sizeof(RecoverySave) || saved.length != 2 || saved.data[2] != 0 ||
+        bytes_compare(saved.data, saved.length, "{}", 2) != 0 || pose_ticket != 0 ||
+        runtime.intgine_runtime_save_entity(owner, &preview, -1, &saved) || saved.length != 2 { fail(); }
 }
 
 fn check_registered_inputs(): void {

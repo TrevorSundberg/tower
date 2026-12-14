@@ -79,22 +79,6 @@ fn compare_delivery(session: GameplayNetworkMatch*, observer: IntgineEventDispat
         !intgine_dispatcher_dispatch(observer, through, &subscribed) ||
         direct.count != observed.count || direct.crc != observed.crc { trap("observer delivery diverged", 1); }
 }
-extern fn strcmp(left: u8*, right: u8*): i32;
-fn health_current_id(session: GameplayNetworkMatch*): i32 {
-    var sim = completed_gameplay_world(session);
-    var count = intgine_reflection_component_count(sim);
-    for (var i: i32 = 0; i < count; ++i) {
-        var component: AssetComponentDescriptor;
-        if !intgine_reflection_component(sim, i, &component) { trap("missing component descriptor", 1); }
-        if strcmp(component.name, "Health") != 0 { continue; }
-        for (var j: i32 = 0; j < component.member_count; ++j) {
-            var member: AssetMemberDescriptor;
-            if !intgine_reflection_member(sim, component.first_member + j, &member) { trap("missing member", 1); }
-            if strcmp(member.name, "Current") == 0 { return member.id; }
-        }
-    }
-    trap("missing health member", 1);
-}
 fn draw_line(context: void*, x: i64, y: i64, end_x: i64, end_y: i64, color: DebugColor): void {
     trap("unexpected line", 1);
 }
@@ -118,7 +102,11 @@ fn scheduled_scene(): void {
 
     var inputs: PlayerSlots(SimulationInputs) = default;
     var reader = intgine_network_reader(&session);
-    var member = health_current_id(&session);
+    var schema = intgine_reflection_open_schema();
+    defer intgine_reflection_close_schema(schema);
+    var descriptor: AssetMemberDescriptor;
+    if !reflection_find_member(schema, "Health", "Current", &descriptor) { trap("missing health member", 1); }
+    var member = descriptor.id;
     var calls: i32 = 0;
     var draw: NetworkDebugDraw = default;
     var debug_observer: DebugDraw(void) = {context: bits(void*, &calls), line: draw_line, circle: draw_circle, rectangle: draw_box};
@@ -148,7 +136,8 @@ fn scheduled_scene(): void {
         !network_entity_data(&session, player, &entity) || entity.enabled || !network_entity_data(&session, player, &pose) {
         trap("cannot read scheduled entity", 1);
     }
-    if !network_read_member(&session, 1, member, &current) || current != health.current ||
+    if !intgine_bridge_has_component(reader, 1, descriptor.component_id) || intgine_bridge_is_enabled(reader, 1) ||
+        !network_read_member(&session, 1, member, &current) || current != health.current ||
         network_read_member(&session, 1, member, &wrong) || wrong != 0 ||
         network_write_member(&session, 1, member, current) || network_replace_entity(&session, 1, null, 0, true) {
         trap("scheduled reflection scope", 1);

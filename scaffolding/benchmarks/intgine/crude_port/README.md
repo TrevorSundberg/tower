@@ -521,6 +521,25 @@ Reads wait for the worker and clear the destination if no value is available.
 `intgine_bridge_presentation_state` requires the matching generation, including
 when the only remaining transform is the one captured at destruction.
 
+To inspect components, import `gameplay.world_reflection_api`. Open an
+independent descriptor table with `intgine_reflection_open_schema()` and
+release it with `intgine_reflection_close_schema(schema)` after using the
+borrowed names. For example, `reflection_find_member(schema, "Health",
+"Current", &member)` gives the component and member IDs for this build.
+Use `intgine_bridge_has_component(reader, slot, member.component_id)` to
+check presence even when the entity is disabled. Check its enabled state
+separately with `intgine_bridge_is_enabled(reader, slot)`. The type passed
+to `intgine_bridge_read_member(reader, slot, member.id, &value)` must match
+the descriptor. Signed short fields and object references use `i32`.
+
+Pass an initially empty `ByteBuffer` to
+`intgine_bridge_save_entity(reader, slot, &json)`. The returned UTF-8
+length excludes the final zero. Release it with
+`intgine_reflection_dispose_json(&json)`. Saving a nonempty entity
+can change its authored identity. The guest returns the JSON in a
+discarded preview, then accepts a separate command to preserve that
+operation across earlier input edits. The command stores only the slot.
+
 Use `intgine_bridge_write_pose(reader, slot, local, transform)` to set a
 transform through the same live, recovery or network handle. Set `local`
 to true for parent space or false for world space. The call joins any
@@ -529,12 +548,14 @@ uses its preview table to check the slot in the accepted revision. The
 write takes effect before the next tick and leaves pending authority
 edits queued. Rebuild both host and guest for this operation.
 
-The first pose write sets bit 31 of the IGR or IGC marker and inserts an
+The first pose write or entity save sets bit 31 of the IGR or IGC marker and inserts an
 i32 count of preceding untagged frames immediately after the marker.
 The original setup and those frames follow unchanged. Subsequent records
 start with a u32 tag. Zero precedes a complete tick. One and two precede
 a world or local pose, respectively, with an i32 slot and three f32 values
-for X, Z and rotation in degrees. IGQ1 remains a temporary query at EOF.
+for X, Z and rotation in degrees. Three precedes an i32 slot for an
+entity save. IGQ1 remains a temporary query at EOF. Its fourth word
+holds the component or member ID for reflection reads.
 Retained lane offsets let Temporal repair an earlier input across these
 commands. If a corrected history has no transform at the requested slot,
 the setter leaves that world unchanged. No pose command advances the clock.

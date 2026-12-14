@@ -15,7 +15,7 @@ var MatchQueryMagic: u32 = 827410249;
 // bridge data that IntgineRuntime.Bridge publishes after a completed tick.
 enum MatchField: u32 { Health, Ammo, Weapon, Pickups, Entity, Pose, Match, Hill,
     Event, EventCount, Destroyed, DestroyedCount, DestroyedSlot, Presentation, Transform, LocalTransform,
-    Drawing }
+    Drawing, HasComponent, Enabled, MemberByte, MemberInt32, MemberInt64, MemberBool, EntityJson }
 struct MatchQuery { magic: u32; field: MatchField; slot: i32; generation: i32; }
 struct MatchReply {
     query: MatchQuery;
@@ -74,6 +74,22 @@ fn transform_query(slot: i32, local: bool): MatchQuery {
         slot: slot, generation: 0};
 }
 
+// Reflection is slot-based. Use the fourth IGQ1 word for the component
+// or member id, leaving generation-bearing entity queries unchanged.
+fn reflection_query(field: MatchField, slot: i32, id: i32): MatchQuery {
+    return {magic: MatchQueryMagic, field: field, slot: slot, generation: id};
+}
+fn member_query(T: type, slot: i32, member: i32, out: MatchQuery*): bool {
+    var field: MatchField;
+    if T == u8 { field = MatchField.MemberByte; }
+    else if T == i32 { field = MatchField.MemberInt32; }
+    else if T == i64 { field = MatchField.MemberInt64; }
+    else if T == bool { field = MatchField.MemberBool; }
+    else { return false; }
+    *out = reflection_query(field, slot, member);
+    return true;
+}
+
 fn global_query(T: type): MatchQuery {
     var query: MatchQuery = {magic: MatchQueryMagic, slot: -1, ..default};
     if T == PresentedMatch { query.field = MatchField.Match; }
@@ -124,10 +140,12 @@ fn match_global_reply(T: type, sim: Simulation(GameplayWorld)*, reply: MatchRepl
     } else if gameplay_global_data(sim, &value) { match_reply_value(reply, &value); }
 }
 
+extern fn intgine_reflection_query(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: MatchReply*): bool;
+
 // A missing component or stale generation has a valid, zero-length reply.
 fn match_reply(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: MatchReply*): bool {
     *reply = default;
-    if query.magic != MatchQueryMagic || query.field == MatchField.Drawing { return false; }
+    if query.magic != MatchQueryMagic || query.field == MatchField.Drawing || query.field == MatchField.EntityJson { return false; }
     reply.query = *query;
     if query.field == MatchField.Match || query.field == MatchField.Hill ||
         query.field == MatchField.EventCount || query.field == MatchField.DestroyedCount {
@@ -139,6 +157,11 @@ fn match_reply(sim: Simulation(GameplayWorld)*, query: MatchQuery*, reply: Match
         return true;
     }
     if query.slot < 0 || query.slot > 32767 { return true; }
+    if query.field == MatchField.HasComponent || query.field == MatchField.Enabled ||
+        query.field == MatchField.MemberByte || query.field == MatchField.MemberInt32 ||
+        query.field == MatchField.MemberInt64 || query.field == MatchField.MemberBool {
+        return intgine_reflection_query(sim, query, reply);
+    }
     if query.field == MatchField.DestroyedSlot {
         if query.generation != 0 { return false; }
         var value: PresentedEntity;

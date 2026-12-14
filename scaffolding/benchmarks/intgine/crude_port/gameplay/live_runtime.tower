@@ -9,6 +9,7 @@ import opcode_match;
 import .debug_draw;
 import match_data;
 import presentation_types;
+import ....library.bytes_types;
 import .inputs;
 import ....library.intgine.constants;
 import ....library.intgine.simulation_limits;
@@ -73,6 +74,11 @@ export fn intgine_runtime_write_pose(owner: void*, preview: RecoveryPreview*, sl
     var live = bits(LiveMatchRuntime*, owner);
     return intgine_runtime_complete_tick(owner) &&
         opcode_match_write_pose(&live.guest, &live.inputs, preview, slot, local, value);
+}
+export fn intgine_runtime_save_entity(owner: void*, preview: RecoveryPreview*, slot: i32, output: ByteBuffer*): bool {
+    var live = bits(LiveMatchRuntime*, owner);
+    return intgine_runtime_complete_tick(owner) &&
+        opcode_match_save_entity(&live.guest, &live.inputs, preview, slot, output);
 }
 fn finish_publication(live: LiveMatchRuntime*, first: i32): bool {
     return live.published && opcode_match_capture(&live.guest, &live.inputs, live.sink, live.guest.log, first);

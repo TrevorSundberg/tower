@@ -4,6 +4,8 @@ import recovery_types;
 import opcode_match;
 import match_data;
 import presentation_types;
+import world_reflection_api;
+import ....library.bytes_types;
 import world_network_api;
 import world_network_types;
 import world_event_types;
@@ -200,6 +202,12 @@ export fn intgine_recovery_write_pose(owner: void*, preview: RecoveryPreview*, s
         return gameplay_write_pose(completed_gameplay_world(r.world), slot, local, value);
     }
     return opcode_match_write_pose(&r.guest, &r.inputs, preview, slot, local, value);
+}
+export fn intgine_recovery_save_entity(owner: void*, preview: RecoveryPreview*, slot: i32, output: ByteBuffer*): bool {
+    var r = bits(Recovery*, owner);
+    if !intgine_recovery_complete(owner, true) { return false; }
+    if r.world != null { return intgine_reflection_save_entity(completed_gameplay_world(r.world), slot, output); }
+    return opcode_match_save_entity(&r.guest, &r.inputs, preview, slot, output);
 }
 export fn intgine_recovery_target(owner: void*, frame: i32): bool {
     var r = bits(Recovery*, owner);
