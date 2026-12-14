@@ -93,10 +93,10 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
     var bridge_state: IntgineEntityState;
     var bridge_pose: IntgineEntityPresentationState;
     var bridge_match: IntgineGlobalState;
-    if !intgine_bridge_entity_state(reader, slot, &bridge_state) ||
-        !intgine_bridge_presentation_state(reader, slot, bridge_state.generation, &bridge_pose) ||
+    if !intgine_bridge_entity_data(reader, prefab, &bridge_state) ||
+        !intgine_bridge_entity_data(reader, prefab, &bridge_pose) ||
         !bridge_pose.has_transform || bridge_pose.transform.position_x != world.position_x ||
-        bridge_pose.transform.position_z != world.position_z || !intgine_bridge_global_state(reader, &bridge_match) ||
+        bridge_pose.transform.position_z != world.position_z || !intgine_bridge_global_data(reader, &bridge_match) ||
         bridge_match.current_round != match_state.round { trap("cannot read live bridge", 1); }
     if events.count != 0 {
         var event: EventWire;

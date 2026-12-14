@@ -37,7 +37,10 @@ struct EventCountData { count: i32; }
 struct DestroyedCountData { count: i32; }
 
 fn entity_query(T: type, id: CrudeEntityId): MatchQuery {
-    var query: MatchQuery = {magic: MatchQueryMagic, slot: convert(i32, id.index), generation: id.generation, ..default};
+    // Generation -1 selects a slot-only read on the wire. A stale typed
+    // handle must still join the worker and produce an empty reply.
+    var slot = id.generation < 0 ? -1 : convert(i32, id.index);
+    var query: MatchQuery = {magic: MatchQueryMagic, slot: slot, generation: id.generation, ..default};
     if T == HealthData { query.field = MatchField.Health; }
     else if T == AmmoData { query.field = MatchField.Ammo; }
     else if T == WeaponData { query.field = MatchField.Weapon; }
@@ -61,7 +64,8 @@ fn event_query(index: i32): MatchQuery {
 }
 
 fn destroyed_query(id: CrudeEntityId): MatchQuery {
-    return {magic: MatchQueryMagic, field: MatchField.Destroyed, slot: convert(i32, id.index), generation: id.generation, ..default};
+    var slot = id.generation < 0 ? -1 : convert(i32, id.index);
+    return {magic: MatchQueryMagic, field: MatchField.Destroyed, slot: slot, generation: id.generation, ..default};
 }
 
 fn destroyed_position_query(position: i32): MatchQuery {

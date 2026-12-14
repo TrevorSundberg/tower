@@ -1,4 +1,5 @@
 import tower;
+import stock_level;
 import abstractions;
 import event_abi;
 import event_store;
@@ -39,7 +40,6 @@ import standalone_lifecycle;
 import ...library.platform;
 import ...library.intgine.diagnostics;
 
-extern fn strlen(text: u8*): usize;
 extern fn intgine_replay_start_scene(scene: ReplayScene*, sim: Simulation(GameplayWorld)*,
     start: MatchStart*, input: RecoverySceneInput*): bool;
 
@@ -205,17 +205,6 @@ fn read_recovery_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*,
         offset += convert(usize, n);
     }
     return true;
-}
-
-fn register_stock_level(sim: Simulation(GameplayWorld)*): bool {
-    var controller = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":1}}]}";
-    var player = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Player\",\"value\":{\"DefaultWeaponPrefab\":2}},{\"type\":\"Health\",\"value\":{\"Current\":5,\"Max\":5}},{\"type\":\"Owner\"},{\"type\":\"CircleCollider\"}]}";
-    var weapon = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Weapon\",\"value\":{\"ProjectilePrefab\":3}}]}";
-    var projectile = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Projectile\"},{\"type\":\"SweptPointCollider\"}]}";
-    return intgine_assets_register_scene_entity(sim, 0, controller, strlen(controller), true, 0, 0, -1) &&
-        intgine_assets_register_prefab(sim, "Player", 1, player, strlen(player), true, -1, 1) &&
-        intgine_assets_register_prefab(sim, "Weapon", 2, weapon, strlen(weapon), true, -1, 2) &&
-        intgine_assets_register_prefab(sim, "Projectile", 3, projectile, strlen(projectile), true, -1, 3);
 }
 
 // Variable-length names and documents can leave the next header unaligned.

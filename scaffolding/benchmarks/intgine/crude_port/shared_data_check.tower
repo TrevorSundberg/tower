@@ -86,6 +86,14 @@ require(match_reply(&sim, &query, &reply) && match_value(&reply, &entity) && ent
 query = destroyed_position_query(0);
 require(match_reply(&sim, &query, &reply) && match_value(&reply, &entity) && entity.slot == 2,
     "destroyed slot confused with position");
+query = destroyed_query(crude_entity_id(0, -1));
+require(match_reply(&sim, &query, &reply) && reply.length == 0, "invalid generation selected a destroyed position");
+var live = ensure_sim_entity(&sim.entities, 1, 1, 1, true);
+query = entity_state_query(1);
+require(match_reply(&sim, &query, &reply) && match_value(&reply, &entity) && entity.generation == live.generation,
+    "slot lookup lost a live identity");
+query = entity_query(PresentedEntity, crude_entity_id(1, -1));
+require(match_reply(&sim, &query, &reply) && reply.length == 0, "invalid generation selected a live slot");
 query = destroyed_slot_query(0);
 require(match_reply(&sim, &query, &reply) && reply.length == 0, "wrong destroyed slot");
 query = presentation_query(2, 7);

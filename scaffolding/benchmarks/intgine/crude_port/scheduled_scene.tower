@@ -1,6 +1,9 @@
 // A scheduled session publishes its completed frame on the first data read.
 import tower;
-import stock_stream;
+import stock_level;
+import standalone_lifecycle;
+import ...host.memory;
+import ...host.work_dispatch;
 import abstractions;
 import event_payload;
 import event_store;
@@ -123,6 +126,7 @@ fn scheduled_scene(): void {
     var current: i32;
     var wrong: u8 = 12;
     var state_row: IntgineEntityState;
+    var bridge_pose: IntgineEntityPresentationState;
     var collisions: CollisionCapture;
     if !intgine_network_collision_diagnostics(&session, &collisions) || collisions.enabled ||
         !intgine_network_reset_collision_diagnostics(&session) || session.simulation.world.collisions != null ||
@@ -130,9 +134,11 @@ fn scheduled_scene(): void {
     // Disabled prefabs still have readable component data.
     if !intgine_network_schedule_tick(&session, &inputs) || capture.frames != 0 ||
         !intgine_bridge_entity_state(reader, 1, &state_row) || state_row.generation != player.generation ||
-        state_row.is_enabled || capture.frames != 1 || !network_entity_data(&session, player, &health) ||
-        session.simulation.frame != 1 || health.current != 5 || !network_entity_data(&session, player, &ammo) ||
-        !network_entity_data(&session, player, &weapon) || !network_entity_data(&session, player, &pickups) ||
+        state_row.is_enabled || capture.frames != 1 || !intgine_bridge_entity_data(reader, player, &health) ||
+        session.simulation.frame != 1 || health.current != 5 || !intgine_bridge_entity_data(reader, player, &ammo) ||
+        !intgine_bridge_entity_data(reader, player, &weapon) || !intgine_bridge_entity_data(reader, player, &pickups) ||
+        !intgine_bridge_entity_data(reader, player, &state_row) || state_row.is_enabled ||
+        !intgine_bridge_entity_data(reader, player, &bridge_pose) || !bridge_pose.has_transform ||
         !network_entity_data(&session, player, &entity) || entity.enabled || !network_entity_data(&session, player, &pose) {
         trap("cannot read scheduled entity", 1);
     }
@@ -150,7 +156,7 @@ fn scheduled_scene(): void {
     if !intgine_network_schedule_tick(&session, &inputs) || intgine_network_set_event_sink(&session, null) ||
         capture.frames != 2 || !network_global_data(&session, &state) || capture.frames != 2 ||
         capture.events != session.simulation.events.count ||
-        session.simulation.frame != 2 || !network_global_data(&session, &hill) {
+        session.simulation.frame != 2 || !intgine_bridge_global_data(reader, &hill) {
         trap("cannot read scheduled session", 1);
     }
     var updated: IntgineTransform = {position_x: 3.0, position_z: -2.0, ..default};
@@ -165,7 +171,9 @@ fn scheduled_scene(): void {
         read.position_x != 0.0 || read.position_z != 0.0 { trap("scheduled pose or debug draw", 1); }
     ++player.generation;
     compare_delivery(&session, &observer, 2, &direct, &observed);
-    if network_entity_data(&session, player, &health) || health.current != 0 {
+    if network_entity_data(&session, player, &health) || health.current != 0 ||
+        intgine_bridge_entity_data(reader, player, &bridge_pose) || bridge_pose.has_transform ||
+        intgine_bridge_entity_data(reader, crude_entity_id(1, -1), &state_row) || state_row.is_alive {
         trap("stale identity returned data", 1);
     }
     if !intgine_network_schedule_tick(&session, &inputs) ||
@@ -236,7 +244,7 @@ fn recovered_scene(): void {
     var global: IntgineGlobalState;
     var transform: IntgineTransform;
     var hill: IntgineTeamScores;
-    if !replay_recovery_start(owner) || capture.frames != 1 || !intgine_bridge_global_state(reader, &global) ||
+    if !replay_recovery_start(owner) || capture.frames != 1 || !intgine_bridge_global_data(reader, &global) ||
         capture.frames != target || capture.events != session.simulation.events.count ||
         !replay_recovery_progress(owner, &progress) || progress.phase != ReplayRecoveryPhase.CaughtUp ||
         progress.current_frame != target || progress.authoritative_frame != target - 1 ||

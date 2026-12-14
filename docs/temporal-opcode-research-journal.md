@@ -224528,3 +224528,33 @@ entries in 5.52 s. The project.tower driver linked both programs and the
 and intgine_recovery_open_runtime. Linking scheduled_scene took 3.71 s
 and prefab_scene took 2.51 s. The recorded example still needs integrated
 execution. No C# parity or performance claim follows from this check.
+
+### 2026-12-14 — Share typed Intgine data reads across coordinators
+
+Compared the runtime data API and shared data cases at reference
+5dee413fc366e7fd30d2958c08d57198a05d19e8 with Tower b25c6daa3. The
+network, live and background recovery owners now expose six entity
+and two global result types through one reader. Event refresh uses
+the same entity lookup. The generic presentation lookup requires a
+live identity. The separate presentation API can read a retained pose.
+
+Generation -1 has a second meaning in the query protocol. Passing it
+through from a stale identity could select a live slot or a destroyed
+row by position. Route negative generations to an empty slot while
+still joining the pending worker. The shared data fixture exercises
+both cases and keeps the explicit slot and position reads.
+
+The scheduled example first exceeded 65,536 template nodes. Moving
+dispatch to a network export still expanded the imports, so I dropped
+that change. Factoring stock level registration out of the command-line
+stream let the example compile without importing the stream parser.
+The compiler limit and all fixture entries are unchanged.
+
+Linux x64, Clang 19, deterministic object builds for the stream,
+scheduled and recorded examples, shared data and bridge fixtures passed.
+cmake --build with --target check-intgine --parallel 8 took 44.13 s
+for the same 127 cases. The project.tower driver linked both programs
+and the 24-member archive in 86.83 s. llvm-nm-19 reported the same 290
+Intgine exports. The scheduled and prefab examples linked in 3.50 s
+and 2.51 s. The instrumented guest still needs a combined link with
+the recorded example. Full C# comparisons and timings remain open.

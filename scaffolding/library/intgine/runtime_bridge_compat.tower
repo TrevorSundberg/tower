@@ -4,6 +4,7 @@ import .bytes_types;
 import entity_identity as identity;
 import ..benchmarks.intgine.crude_port.gameplay.match_parameters;
 import ..benchmarks.intgine.crude_port.gameplay.presentation_types;
+import ..benchmarks.intgine.crude_port.gameplay.picked_up_data;
 import ..benchmarks.intgine.crude_port.gameplay.team_scores;
 import ..benchmarks.intgine.crude_port.gameplay.match_data as data;
 import ..benchmarks.intgine.crude_port.gameplay.live_runtime_api as live;
@@ -125,6 +126,32 @@ fn bridge_entity_state(reader: IntgineRuntimeReader, query: data.MatchQuery, out
 fn intgine_bridge_entity_state(reader: IntgineRuntimeReader, slot: i32, out: IntgineEntityState*): bool {
     return bridge_entity_state(reader, data.entity_state_query(slot), out);
 }
+// Typed reads require the original generation. In particular the generic
+// presentation read is live-only, even while a destroyed pose is retained.
+fn intgine_bridge_entity_data(T: type, reader: IntgineRuntimeReader, id: IntgineEntityId, out: T*): bool {
+    if out == null { return false; }
+    *out = default;
+    if T == IntgineEntityState {
+        return bridge_entity_state(reader, data.entity_query(PresentedEntity, id), bits(IntgineEntityState*, out));
+    }
+    if T == IntgineEntityPresentationState {
+        var value: PresentationState;
+        if !bridge_value(reader, data.entity_query(PresentationState, id), &value) { return false; }
+        *bits(IntgineEntityPresentationState*, out) = intgine_bridge_presentation(value);
+        return true;
+    }
+    if T == HealthData || T == AmmoData || T == WeaponData || T == PickedUpData {
+        return bridge_value(reader, data.entity_query(T, id), out);
+    }
+    trap("unregistered Intgine entity data type", 1);
+}
+fn intgine_bridge_global_data(T: type, reader: IntgineRuntimeReader, out: T*): bool {
+    if out == null { return false; }
+    *out = default;
+    if T == IntgineGlobalState { return intgine_bridge_global_state(reader, bits(IntgineGlobalState*, out)); }
+    if T == TeamHillOccupantsData { return bridge_value(reader, data.global_query(T), out); }
+    trap("unregistered Intgine global data type", 1);
+}
 fn intgine_bridge_has_component(reader: IntgineRuntimeReader, slot: i32, component: i32): bool {
     var present: bool;
     return bridge_value(reader, data.reflection_query(data.MatchField.HasComponent, slot, component), &present) && present;
@@ -192,7 +219,7 @@ fn bridge_refresh_payload(T: type, reader: IntgineRuntimeReader, kind: EventKind
     copy(&source.index, &wire.source.index[0], sizeof(source.index));
     copy(&source.generation, &wire.source.generation[0], sizeof(source.generation));
     var value: T;
-    if !bridge_value(reader, data.entity_query(T, source), &value) { return false; }
+    if !intgine_bridge_entity_data(reader, source, &value) { return false; }
     var spawn: identity.EntitySpawnId;
     copy(&spawn, &wire.source_spawn, sizeof(spawn));
     if identity.spawn_id_valid(spawn) {

@@ -530,6 +530,24 @@ reader. An expired generation returns false and clears the destination.
 For the same queries as the live and recovery readers, import
 `gameplay.network_bridge` and `library.intgine.runtime_bridge_compat`.
 Pass `intgine_network_reader(&session)` to the `intgine_bridge_*` readers.
+
+The same typed reads work with a network, live or recovery reader.
+
+```tower
+var health: HealthData;
+var hill: TeamHillOccupantsData;
+var has_health = intgine_bridge_entity_data(reader, id, &health);
+var has_hill = intgine_bridge_global_data(reader, &hill);
+```
+
+The entity reader accepts `HealthData`, `AmmoData`, `WeaponData`,
+`PickedUpData`, `IntgineEntityState` and `IntgineEntityPresentationState`.
+Keep the full ID including its generation. A disabled entity can still
+provide data. A missing value or stale identity clears the destination
+and returns false. Use `intgine_bridge_presentation_state` to include a
+retained pose after destruction. The global reader accepts
+`IntgineGlobalState` and `TeamHillOccupantsData`.
+
 Use `network_write_pose` with a local or world transform and
 `network_set_debug_draw` with a caller-owned `NetworkDebugDraw` for
 `network_draw_entity`. These calls join pending work before accessing rows.
