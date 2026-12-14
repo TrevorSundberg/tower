@@ -2,6 +2,7 @@ import tower;
 import frontend_revision_types;
 import syntax_version_types;
 import syntax_types;
+import syntax_template_types;
 import .library.vector;
 import .library.work_budget_types;
 import .library.work_buffer_types;
@@ -99,4 +100,5 @@ struct SyntaxTemplateInput {
     captures: void*;
     count: usize;
     base: usize;
+    ranges: SyntaxHoleRange*;
 }

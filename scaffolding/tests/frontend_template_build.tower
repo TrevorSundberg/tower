@@ -10,6 +10,7 @@ import .compiler.syntax_replacement_types;
 import .compiler.syntax_version_types;
 import .compiler.frontend_revision_types;
 import .compiler.syntax_session_types;
+import .compiler.syntax_template_types;
 import frontend_world;
 import frontend_format;
 import frontend_syntax_preview;
@@ -20,6 +21,8 @@ import frontend_baselines;
 
 extern fn syntax_replacement_attempt(owner: void*, category: u8*): u32;
 extern fn syntax_replacement_attempt_reusing(owner: void*, category: u8*, structures: ParserStructureCache*): u32;
+extern fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*): u32;
+extern fn syntax_template_product_dispose(product: SyntaxTemplateProduct*): void;
 extern fn parser_structure_cache_dispose(cache: ParserStructureCache*): void;
 extern fn syntax_replacement_resource_error(owner: void*): WorkBudgetError;
 extern fn compiler_node_world(node: void*): void*;
@@ -109,6 +112,23 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
     var version = syntax_version_build(world, revision, bedrock, &diagnostic);
     utility_check(version is not null, "isolated template host version");
     defer syntax_version_release(version);
+    {
+        var operand = "$(pick(atom))";
+        var term: SyntaxTemplateCapture = {name: "arg", category: "Atom", ..default};
+        var span: SyntaxHoleRange = {start: 0, end: strlen(operand)};
+        var template: SyntaxTemplateText = {category: "Statement", text: operand, length: span.end,
+            base: 120, captures: &term, count: 1, ranges: &span, ..default};
+        var built: SyntaxTemplateProduct = default;
+        defer syntax_template_product_dispose(&built);
+        utility_check(syntax_compile_template(version, &template, null, &built) == 1
+            && built.uses.length == 1 && built.uses.data[0] == 1 && compiler_node_world(built.tree) == world,
+            "A typed expression hole fills Atom in the enclosing Statement grammar");
+        var invalid: SyntaxTemplateProduct = default;
+        defer syntax_template_product_dispose(&invalid);
+        span.end++;
+        utility_check(syntax_compile_template(version, &template, null, &invalid) == 0 && invalid.tree == null
+            && invalid.resource_error == WorkBudgetError.Invalid, "Reject a hole outside the captured quotation");
+    }
     var body = frontend_format_child(store, source, null);
     entity_retain(body);
     preview_syntax(world, alternatives[0]).replacement = body;

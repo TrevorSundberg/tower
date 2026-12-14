@@ -152,7 +152,7 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
             stack.length--;
             var node = stack.data[stack.length];
             if node == null { continue; }
-            if sem_is(node, "CoreSyntaxOperand") { continue; }
+            if sem_is(node, "CoreSyntaxOperand") && sem_member(node, "splice") == null { continue; }
             var data = bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
             if data != null && data.entries.length != 0 {
                 var checked_entity = sem_check_resolve_output(node);

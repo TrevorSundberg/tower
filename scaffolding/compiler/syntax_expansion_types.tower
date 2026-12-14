@@ -56,6 +56,7 @@ struct ExpansionCapture {
 struct ExpansionState {
     input: SyntaxExpansionInput*;
     result: SyntaxExpansionResult*;
+    borrow_captures: bool;
     normal: vector(usize);
     normal_count: usize;
     frames: vector(ExpansionFrame);
@@ -66,4 +67,3 @@ struct ExpansionState {
     items: vector(void*);
     traces: vector(void*);
 }
-

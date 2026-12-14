@@ -207,9 +207,9 @@ pointer: bool, call: bool): void {
         var opens = i != 0 && tokens.length > begin && format_word_end(source, &tokens.data[tokens.length - 1]);
         var before = tokens.length;
         format_tokens(f, entity_child_at(entity, i), source, tokens, pointer, opens);
-        if `match`.rule == invalid && tokens.length > before && format_name_is(&`match`.label, "CoreSyntaxOperand")
-            && format_child_named(entity, i, "tree") {
-            tokens.data[tokens.length - 1].captured = true;
+        if `match`.rule == invalid && tokens.length > before && format_name_is(&`match`.label, "CoreSyntaxOperand") {
+            if format_child_named(entity, i, "tree") { tokens.data[tokens.length - 1].captured = true; }
+            if format_child_named(entity, i, "hole_prefix") { tokens.data[tokens.length - 1].prefix = true; }
         }
         // A ':' that follows a '?' among the same node's tokens is a ternary's.
         if tokens.length == before + 1 {

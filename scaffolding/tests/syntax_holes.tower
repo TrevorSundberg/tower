@@ -1,0 +1,11 @@
+import tower;
+import syntax_hole_rules;
+
+var original = syntax(HolePair, (key, "$ignored)"));
+var calls: u32 = 0;
+var forwarded = syntax(HolePair, $(counted_pair(&calls, forward_pair(original))));
+print(calls);
+print(original == forwarded);
+print(syntax_info(original).source_start == syntax_info(forwarded).source_start);
+print(syntax_info(original).source_end == syntax_info(forwarded).source_end);
+print(syntax_info(forwarded.left).text == "key");

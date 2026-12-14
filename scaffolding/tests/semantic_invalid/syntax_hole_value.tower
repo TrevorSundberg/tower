@@ -1,0 +1,2 @@
+import tower;
+var tree = syntax(Expression, $(1));

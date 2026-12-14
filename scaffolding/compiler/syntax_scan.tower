@@ -8,6 +8,7 @@ import parser_nodes;
 import parser_types;
 import regex_lowering;
 import syntax_emission;
+import syntax_emission_types;
 import syntax_lexer;
 import syntax_reader;
 import syntax_template;
@@ -32,6 +33,7 @@ struct SyntaxScanInput {
     replacement: bool;
     captures: SyntaxTemplateCapture*;
     count: usize;
+    ranges: SyntaxHoleRange*;
     base: usize;
 }
 
@@ -176,6 +178,19 @@ fn scan_capture(input: SyntaxScanInput*, name: u8*): usize {
     }
 }
 
+fn scan_hole_at(input: SyntaxScanInput*): usize {
+    var lo: usize = 0;
+    var hi = input.count;
+    while lo < hi {
+        var mid = lo + (hi - lo) / 2;
+        var start = input.ranges[mid].start;
+        if start < input.cursor { lo = mid + 1; }
+        else if start > input.cursor { hi = mid; }
+        else { return mid; }
+    }
+    return lr_none();
+}
+
 fn scan_unknown(result: SyntaxScanResult*, name: vector(u8)*): void {
     var ok = node_text_set(&result.message, "Unknown replacement capture: $");
     if ok {
@@ -213,22 +228,34 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*): 
     var name: vector(u8);
     vector_init(&name);
     var ok: bool = true;
+    var ordinal = lr_none();
+    if hole && input.ranges != null {
+        ordinal = scan_hole_at(input);
+        hole = ordinal != lr_none();
+    }
+    var spelling: u8* = null;
+    var name_length: usize = 0;
     if hole {
-        input.cursor++;
-        var start = input.cursor;
-        var length = lexicon_identifier(input.lexicon, input.source, input.size, start);
-        input.cursor = input.cursor + length;
-        ok = syntax_identifier_decode(&input.source[start], length, &name);
-        if ok {
-            var ordinal = scan_capture(input, name.data);
-            if ordinal == lr_none() {
-                scan_unknown(result, &name);
-            } else {
-                ordinal = ordinal & 4294967295;
-                result.id = ordinal;
-                result.id = result.id + 3145728;
-                result.length = input.cursor - result.start;
-            }
+        if input.ranges != null {
+            var end = input.ranges[ordinal].end;
+            if end <= input.cursor || end > input.size { result.error = "Invalid syntax hole span"; return null; }
+            input.cursor = end;
+            spelling = input.captures[ordinal].name;
+            name_length = syntax_text_length(spelling);
+        } else {
+            input.cursor++;
+            var start = input.cursor;
+            var length = lexicon_identifier(input.lexicon, input.source, input.size, start);
+            input.cursor += length;
+            ok = syntax_identifier_decode(&input.source[start], length, &name);
+            if ok { ordinal = scan_capture(input, name.data); }
+            if ok && ordinal == lr_none() { scan_unknown(result, &name); }
+            spelling = name.data;
+            name_length = name.length;
+        }
+        if ok && ordinal != lr_none() {
+            result.id = convert(u32, ordinal) + SyntaxTokenId.Hole;
+            result.length = input.cursor - result.start;
         }
     } else {
         scan_after_skip(input, result, &choice, selected);
@@ -251,8 +278,8 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*): 
                     data.length = result.length;
                     ok = node_text_set(&data.label, "$");
                     if ok {
-                        var bytes = name.length + 1;
-                        ok = bytes_append(&data.label, name.data, bytes);
+                        var bytes = name_length + 1;
+                        ok = bytes_append(&data.label, spelling, bytes);
                         if ok {
                             data.label.length--;
                         }

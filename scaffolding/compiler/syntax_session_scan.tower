@@ -115,6 +115,7 @@ export fn syntax_parser_read(stream: ParserStream*, userdata: void*, id: u32*, s
 
 extern fn compiler_node_world(node: void*): void*;
 extern fn entity_child_count(node: void*): usize;
+extern fn entity_member_index(node: void*, name: u8*): usize;
 extern fn entity_child_at(node: void*, index: usize): void*;
 extern fn entity_retain(node: void*): usize;
 extern fn entity_release(node: void*): usize;
@@ -130,6 +131,7 @@ extern fn syntax_version_lexicon_result(value: SyntaxVersion*, error: WorkBudget
 extern fn parser_table_open_result(root: void*, kinds: FrontendKinds*, userdata: void*, presentation: ParserPresentation,
     mode: u32, error: WorkBudgetError*): ParserHostTable*;
 extern fn parser_table_finish_buffer_result(table: ParserHostTable*, error: WorkBuffer*, specialize: bool, resource_error: WorkBudgetError*): ParserHostTable*;
+extern fn parser_table_grammar(table: void*): void*;
 
 fn syntax_session_spells(value: SyntaxSession*, start: usize, end: usize, text: u8*): bool {
     var length = syntax_text_length(text);
@@ -393,7 +395,7 @@ fn syntax_session_operand_token(stream: ParserStream*, value: SyntaxSession*, na
 // holding the call's own tokens and, as its `tree` member, the operand's tree.
 fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*, start: usize*, length: usize*): void* {
     *id = SyntaxTokenId.End;
-    var parts: void*[6] = default;
+    var parts: void*[7] = default;
     defer { for (var k = 0 .. countof(parts)) { if parts[k] != null { entity_release(parts[k]); } } }
     var begin: usize = 0;
     var name: vector(u8) = default;
@@ -413,23 +415,80 @@ fn syntax_session_operand(stream: ParserStream*, value: SyntaxSession*, id: u32*
         }
     }
     name.length--;
+    syntax_session_skip(value, &value.cursor, &value.highlights);
+    var splice = value.cursor + 1 < value.source_length && value.source[value.cursor] == b'$'
+        && (value.source[value.cursor + 1] == b'(' || lexicon_identifier(bits(SyntaxLexicon*, value.pins.version.lexicon),
+            value.source, value.source_length, value.cursor + 1) != 0);
+    var operand_index: usize = splice ? 5 : 4;
     var declined = false;
-    parts[4] = syntax_session_operand_tree(stream, value, &name, begin, false, &declined);
-    if parts[4] == null { return null; }
+    if splice {
+        var input: SyntaxScanInput;
+        syntax_session_scan_input(value, value.cursor, &value.highlights, null, &input);
+        var dollar: u32 = 0; var from: usize = 0; var size: usize = 0;
+        parts[4] = syntax_session_read(stream, value, &input, &dollar, &from, &size);
+        if parts[4] == null { return null; }
+        if size != 1 { return syntax_session_operand_fail(stream, value, from, "Expected '$' before a syntax hole"); }
+        parts[operand_index] = syntax_session_splice_expression(stream, value);
+    } else {
+        parts[operand_index] = syntax_session_operand_tree(stream, value, &name, begin, false, &declined);
+    }
+    if parts[operand_index] == null { return null; }
     var close_id: u32 = 0;
     var close_start: usize = 0;
     var close_length: usize = 0;
     var input: SyntaxScanInput;
     syntax_session_scan_input(value, value.cursor, &value.highlights, null, &input);
-    parts[5] = syntax_session_read(stream, value, &input, &close_id, &close_start, &close_length);
-    if parts[5] == null { return null; }
+    parts[operand_index + 1] = syntax_session_read(stream, value, &input, &close_id, &close_start, &close_length);
+    if parts[operand_index + 1] == null { return null; }
     if !syntax_session_spells(value, close_start, close_start + close_length, ")") {
         return syntax_session_operand_fail(stream, value, close_start, "Expected ')' after the operand of syntax(Rule, operand)");
     }
-    var names: u8*[6] = default;
+    var names: u8*[7] = default;
     names[2] = "rule";
-    names[4] = "tree";
-    return syntax_session_operand_node(stream, value, &parts[0], &names[0], countof(parts), begin, close_start + close_length, id, start, length);
+    if splice { names[4] = "hole_prefix"; }
+    names[operand_index] = splice ? "splice" : "tree";
+    return syntax_session_operand_node(stream, value, &parts[0], &names[0], operand_index + 2, begin, close_start + close_length, id, start, length);
+}
+
+// A whole-hole quotation forwards an ordinary expression's syntax handle.
+// Root the expression parser at TowerExpression, then restore the caller's
+// production identities so its imported replacements apply to the expression.
+fn syntax_session_splice_expression(stream: ParserStream*, value: SyntaxSession*): void* {
+    var begin = value.cursor;
+    var length = value.source_length;
+    var outer = value.pins.version;
+    var name: vector(u8) = default;
+    defer name.dispose();
+    if !bytes_assign_text(&name, "TowerExpression", 15) { parser_stream_resource_fail(stream, WorkBudgetError.Memory); return null; }
+    var grouped = value.source[begin] == b'(';
+    if !grouped {
+        var bytes = lexicon_identifier(bits(SyntaxLexicon*, outer.lexicon), value.source, length, begin);
+        value.source_length = begin + bytes;
+    }
+    defer { value.source_length = length; }
+    var declined = false;
+    var tree = syntax_session_operand_tree(stream, value, &name, begin, false, &declined);
+    if tree == null { return null; }
+    var accepted = false;
+    defer { if !accepted { entity_release(tree); } }
+    if grouped && (entity_child_count(tree) != 3 || entity_member_index(tree, "value") == maxof(usize)) {
+        return syntax_session_operand_fail(stream, value, begin, "Expected a single parenthesized expression in the syntax hole");
+    }
+    var error = WorkBudgetError.None;
+    var version = syntax_session_operand_version(value, &name, &error);
+    if version == null { parser_stream_resource_fail(stream, error); return null; }
+    var source = bits(SyntaxEmission*, version.emission);
+    var destination = bits(SyntaxEmission*, outer.emission);
+    var remap: SyntaxTemplateRemap = {root: tree, match_kind: outer.kinds.`match`,
+        source: syntax_emission_productions(source), source_count: syntax_emission_production_count(source),
+        destination: syntax_emission_productions(destination), destination_count: syntax_emission_production_count(destination),
+        grammar: parser_table_grammar(outer.table), ..default};
+    if !syntax_template_remap_revisions_result(&remap, source, destination, &error) {
+        if error != WorkBudgetError.None { parser_stream_resource_fail(stream, error); return null; }
+        return syntax_session_operand_fail(stream, value, begin, "Cannot map syntax hole expression to its grammar");
+    }
+    accepted = true;
+    return tree;
 }
 
 // `var name: syntax(Rule) = operand;` names its rule before the operand.
@@ -567,6 +626,7 @@ export fn syntax_parser_template_read(stream: ParserStream*, userdata: void*, id
     input.replacement = true;
     input.captures = bits(SyntaxTemplateCapture*, host.captures);
     input.count = host.count;
+    input.ranges = host.ranges;
     input.base = host.base;
     return syntax_session_read(stream, host.session, &input, id, start, length);
 }

@@ -1,0 +1,12 @@
+import tower;
+
+parse HolePair = '(' $left:Identifier ',' $right:String ')';
+
+fn forward_pair(tree: syntax(HolePair)): syntax(HolePair) {
+    return syntax(HolePair, $tree);
+}
+
+fn counted_pair(calls: u32*, tree: syntax(HolePair)): syntax(HolePair) {
+    *calls += 1;
+    return tree;
+}

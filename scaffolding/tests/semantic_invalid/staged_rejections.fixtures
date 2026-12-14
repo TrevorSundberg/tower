@@ -44,6 +44,8 @@ syntax_operand_rule
 syntax_operand_token
 syntax_operand_parse
 syntax_operand_position
+syntax_hole_rule
+syntax_hole_value
 syntax_declared_parse
 syntax_child_range
 layout_range_float

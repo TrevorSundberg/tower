@@ -156,7 +156,7 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
             || bootstrap_symbol_in("syntax_next syntax_parser_diagnostic_read syntax_parser_read syntax_parser_template_read syntax_reset syntax_trace_release", symbol, length)
             || bootstrap_symbol_in("tower_memory_allocate tower_memory_free tower_node_create", symbol, length)
             || bootstrap_symbol_in("compiler_buffer_allocate compiler_buffer_free entity_view_close entity_view_open format_same_tree format_same_tree_result format_syntax_description format_syntax_origin format_syntax_diagnostic", symbol, length)
-            || bootstrap_symbol_in("parser_table_destroy parser_table_finish parser_table_finish_result parser_table_finish_buffer_result parser_table_open parser_table_open_result syntax_description_text syntax_diagnostic_text_finish", symbol, length)
+            || bootstrap_symbol_in("parser_table_destroy parser_table_finish parser_table_finish_result parser_table_finish_buffer_result parser_table_grammar parser_table_open parser_table_open_result syntax_description_text syntax_diagnostic_text_finish", symbol, length)
             || bootstrap_symbol_in("syntax_host_clear syntax_origin_text tower_node_attach tower_node_get_child_member work_kernel_execute work_thread_retention", symbol, length);
     }
     // Separate native objects: reviewed nm closures, not ParserNodes imports.
@@ -174,7 +174,7 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
             || bootstrap_symbol_in("tower_allocate tower_trap tower_utf8_encode", symbol, length);
     }
     if unit == BootstrapUnit.TemplateBuild {
-        return bootstrap_symbol_in("bytes_append compiler_buffer_free compiler_node_world tower_trap", symbol, length)
+        return bootstrap_symbol_in("bytes_append bytes_assign_text strlen compiler_buffer_free compiler_node_world tower_trap", symbol, length)
             || bootstrap_symbol_in("entity_attach entity_child_at entity_component_data entity_component_get entity_member_index entity_release entity_retain", symbol, length)
             || bootstrap_symbol_in("format_dispose format_entity frontend_revision_release frontend_revision_retain", symbol, length)
             || bootstrap_symbol_in("parser_recognizer_create_result parser_recognizer_destroy parser_recognizer_get_error parser_recognizer_resource_error parser_recognizer_step", symbol, length)

@@ -106,6 +106,41 @@ fn expansion_test_destination(input: SyntaxExpansionInput*, context: void*, vali
     return ok;
 }
 
+// Two helper constructions in one run share the mark, but neither may move
+// the syntax object owned by the caller, including on its single/final use.
+fn expansion_test_borrowed_template(input: SyntaxExpansionInput*, context: void*): bool {
+    var f: ExpansionFixture;
+    expansion_test_init(&f, input, context, 1, false);
+    defer expansion_test_dispose(&f);
+    var site = f.result.root;
+    var capture = entity_child_at(site, 0);
+    var leaf = entity_child_at(capture, 0);
+    var auxiliary = entity_create_related(capture);
+    if auxiliary == null { return false; }
+    defer entity_release(auxiliary);
+    if !entity_attach(auxiliary, capture, null) { return false; }
+    var trace = syntax_expansion_trace("Construct", 50, 70, site);
+    if trace == null { return false; }
+    defer syntax_trace_release(trace);
+    var quoted: SyntaxExpansionResult = default;
+    defer syntax_expansion_result_dispose(&quoted);
+    if !syntax_instantiate(&f.input, &f.rule, site, trace, &capture, 1, &quoted) { return false; }
+    defer entity_release(quoted.root);
+    var inserted = entity_child_at(quoted.root, 0);
+    if syntax_expansion_history(quoted.root) != trace || inserted == null || inserted == capture
+        || entity_child_at(site, 0) != capture || entity_child_at(capture, 0) != leaf
+        || entity_child_count(inserted) != 1 || entity_child_at(capture, 1) != auxiliary
+        || syntax_expansion_history(capture) != null || lr_tree_match(inserted, input.match_kind).start != 18 { return false; }
+
+    var next: SyntaxExpansionResult = default;
+    defer syntax_expansion_result_dispose(&next);
+    if !syntax_instantiate(&f.input, &f.rule, site, trace, &quoted.root, 1, &next) { return false; }
+    defer entity_release(next.root);
+    var nested = entity_child_at(next.root, 0);
+    return nested != null && nested != quoted.root && syntax_expansion_history(nested) == trace
+        && entity_child_at(quoted.root, 0) == inserted && entity_child_at(site, 0) == capture;
+}
+
 fn expansion_test_recursion(input: SyntaxExpansionInput*, context: void*): bool {
     var f: ExpansionFixture;
     expansion_test_init(&f, input, context, 0, false);
@@ -197,6 +232,7 @@ export fn syntax_expansion_tests(input: SyntaxExpansionInput*, context: void*): 
     if !ok {
         return 10;
     }
+    if !expansion_test_borrowed_template(input, context) { return 11; }
     var failure = syntax_replacement_source_tests();
     ok = failure == 0;
     if !ok {

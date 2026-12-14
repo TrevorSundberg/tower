@@ -277,13 +277,6 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
     return result;
 }
 
-// `syntax(Rule, operand)`: the session parsed the operand with Rule. Its tree
-// is the `tree` member; the call's own tokens are the node's other children.
-fn sem_syntax_operand_tree(node: void*): void* {
-    node = sem_surface_unwrap(node);
-    return sem_is(node, "CoreSyntaxOperand") ? sem_member(node, "tree") : null;
-}
-
 // The operand's type names the rule or token spelled in the call. A declared
 // operand has no spelling of its own; its tree's label names its rule.
 fn sem_syntax_operand_type(c: SemanticContext*, node: void*): FoundationType* {
@@ -291,7 +284,7 @@ fn sem_syntax_operand_type(c: SemanticContext*, node: void*): FoundationType* {
     var spelled = sem_member(node, "rule");
     var name = spelled == null ? sem_label(tree) : sem_identifier(c, spelled);
     if !sem_ok(c) { return null; }
-    var rule = tree == null ? null : sem_syntax_view(sem_syntax_revision(c, node), name, sem_length(name));
+    var rule = tree == null && sem_member(node, "splice") == null ? null : sem_syntax_view(sem_syntax_revision(c, node), name, sem_length(name));
     if rule == null { sem_fail(c, node, "The operand must be a visible grammar rule or token"); return null; }
     return sem_type_new(c, SSyntax, 0, bits(void*, rule));
 }
@@ -372,26 +365,7 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
     if declared != null && declared.pointers == 0 && declared.scalar == SSyntax {
         var value = sem_operand_impl(c, node, null);
         if !sem_ok(c) || value == null { return null; }
-        var source = bits(SyntaxRuleView*, sem_get(value).type.record);
-        // A handle narrows to a rule its unit productions select; reading one
-        // that selected another alternative traps.
-        if !sem_rule_accepts(c, revision, requested_rule, source) && sem_rule_accepts(c, revision, source, requested_rule) {
-            var narrowed = sem_control_node(c, node, KSyntaxProperty);
-            if narrowed == null || !sem_syntax_narrowing(c, revision, narrowed, value, SyntaxProperty.Narrow, requested_rule, expected_type) { return null; }
-            return narrowed;
-        }
-        if !sem_rule_accepts(c, revision, requested_rule, source) {
-            sem_fail(c, node, sem_cat(c, "Expected syntax(", sem_cat(c, requested_rule.name,
-                sem_cat(c, "), got syntax(", sem_cat(c, source.name, ")")))));
-            return null;
-        }
-        if semantic_type_equal(&sem_get(value).type, expected_type) { return value; }
-        var widened = sem_control_node(c, node, KBits);
-        if widened != null {
-            sem_get(widened).type = *expected_type;
-            sem_get(widened).value = value;
-        }
-        return widened;
+        return sem_syntax_coerce_handle(c, revision, node, value, expected_type);
     }
     var tree = node;
     while tree != null {
@@ -405,6 +379,43 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
     sem_fail(c, node, sem_cat(c, "Expected syntax(", sem_cat(c, requested_rule.name,
         sem_cat(c, "), got ", sem_label(sem_surface_unwrap(node))))));
     return null;
+}
+
+fn sem_syntax_coerce_handle(c: SemanticContext*, revision: FrontendRevision*, site: void*, value: void*, wanted: FoundationType*): void* {
+    var source = bits(SyntaxRuleView*, sem_get(value).type.record);
+    var requested = bits(SyntaxRuleView*, wanted.record);
+    if !sem_rule_accepts(c, revision, requested, source) {
+        if !sem_rule_accepts(c, revision, source, requested) {
+            sem_fail(c, site, sem_cat(c, "Expected syntax(", sem_cat(c, requested.name, sem_cat(c, "), got syntax(", sem_cat(c, source.name, ")")))));
+            return null;
+        }
+        var narrowed = sem_control_node(c, site, KSyntaxProperty);
+        if narrowed == null || !sem_syntax_narrowing(c, revision, narrowed, value, SyntaxProperty.Narrow, requested, wanted) { return null; }
+        return narrowed;
+    }
+    if semantic_type_equal(&sem_get(value).type, wanted) { return value; }
+    var widened = sem_control_node(c, site, KBits);
+    if widened != null { sem_get(widened).type = *wanted; sem_get(widened).value = value; }
+    return widened;
+}
+
+fn sem_syntax_forward(c: SemanticContext*, node: void*, expression: void*, expected_type: FoundationType*): void* {
+    var wanted = sem_syntax_operand_type(c, node);
+    if wanted == null || !sem_ok(c) { return null; }
+    // Do not supply syntax as the operand's expected type: that would silently
+    // capture a non-syntax expression instead of evaluating the hole once.
+    var value = sem_operand(c, expression, null);
+    if value == null || !sem_ok(c) { return null; }
+    if sem_get(value).type.scalar != SSyntax || sem_get(value).type.pointers != 0 {
+        sem_fail(c, expression, "A syntax hole must evaluate to a syntax value"); return null;
+    }
+    var revision = sem_syntax_revision(c, node);
+    value = sem_syntax_coerce_handle(c, revision, expression, value, wanted);
+    if value == null || !sem_ok(c) { return null; }
+    if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
+        return sem_syntax_coerce_handle(c, revision, node, value, expected_type);
+    }
+    return sem_surface_expected(c, value, expected_type);
 }
 
 fn sem_syntax_property_name(name: u8*): SyntaxProperty {

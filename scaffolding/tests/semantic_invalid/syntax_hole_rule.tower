@@ -1,0 +1,3 @@
+import tower;
+var leaf = syntax(Number, 12);
+var tree = syntax(String, $leaf);

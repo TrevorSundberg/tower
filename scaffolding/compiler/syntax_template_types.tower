@@ -1,12 +1,40 @@
 import tower;
 import syntax_emission_types;
+import syntax_types;
+import .library.vector;
+import .library.work_budget_types;
 
 // Typed capture holes add ordinary generated productions to the template table.
 // Remapping restores active production identities on the same parse entities.
 struct SyntaxTemplateCapture {
     name: u8*;
-    source: void*;
+    category: u8*;
+    repetition: u8;
     wrapper: u8*;
+}
+
+// Byte range within a quotation's template text, including the '$' and any
+// expression delimiters. Expressions are evaluated in this order. A template
+// in a grammar declaration has named holes instead and needs no range table.
+struct SyntaxHoleRange { start: usize; end: usize; }
+
+struct SyntaxTemplateText {
+    category: u8*;
+    text: u8*;
+    length: usize;
+    base: usize;
+    identifier: LexerTable*;
+    captures: SyntaxTemplateCapture*;
+    count: usize;
+    ranges: SyntaxHoleRange*;
+}
+
+struct SyntaxTemplateProduct {
+    tree: void*;
+    uses: vector(usize);
+    diagnostic: vector(u8);
+    offset: usize;
+    resource_error: WorkBudgetError;
 }
 
 struct SyntaxTemplateGrammar {
@@ -42,4 +70,3 @@ struct SyntaxTemplateRemap {
     uses: usize*;
     count: usize;
 }
-

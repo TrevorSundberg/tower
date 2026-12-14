@@ -637,13 +637,12 @@ fn template_test_holes(context: SyntaxEmissionInput*): usize {
         emission_test_init(&f, context, false);
         var rule = emission_test_rule(&f, "Inputs");
         var sequence = emission_test_sequence(&f, rule);
-        var captures: SyntaxTemplateCapture[4];
-        fill(&captures[0], 0, sizeof(decltype(captures)));
-        captures[0].source = emission_test_term(&f, sequence, "Identifier", false, 0, "name");
-        captures[0].wrapper = "TokenWrapper";
-        captures[1].source = emission_test_term(&f, sequence, "Expression", false, 0, "one");
-        captures[2].source = emission_test_term(&f, sequence, "Expression", false, 43, "many");
-        captures[3].source = emission_test_term(&f, sequence, "Expression", false, 63, "maybe");
+        var captures: SyntaxTemplateCapture[4] = {
+            {name: "name", category: "Identifier", wrapper: "TokenWrapper", ..default},
+            {name: "one", category: "Expression", ..default},
+            {name: "many", category: "Expression", repetition: b'+', ..default},
+            {name: "maybe", category: "Expression", repetition: b'?', ..default}
+        };
         var helpers: SyntaxEmissionHelper[5];
         fill(&helpers[0], 0, sizeof(decltype(helpers)));
         helpers[0].name = "Star";
