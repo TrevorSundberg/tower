@@ -3,6 +3,7 @@ import ..benchmarks.intgine.crude_port.gameplay.recovery_api;
 import ..benchmarks.intgine.crude_port.gameplay.recovery_types;
 import ..benchmarks.intgine.crude_port.gameplay.match_data;
 import ..benchmarks.intgine.crude_port.gameplay.world_network_types;
+import ..benchmarks.intgine.crude_port.gameplay.world_event_types;
 import ..benchmarks.intgine.crude_port.match_start;
 import ..benchmarks.intgine.crude_port.inputs;
 
@@ -47,6 +48,10 @@ fn replay_recovery_add_input(owner: ReplayRecovery, frame: i32, lane: i32,
 
 fn replay_recovery_set_profile(owner: ReplayRecovery, sink: IntgineProfileSink*): bool {
     return intgine_recovery_set_profile(owner, sink);
+}
+
+fn replay_recovery_set_event_sink(owner: ReplayRecovery, sink: IntgineEventSink*): bool {
+    return intgine_recovery_set_event_sink(owner, sink);
 }
 
 fn replay_recovery_set_target(owner: ReplayRecovery, frame: i32): bool {

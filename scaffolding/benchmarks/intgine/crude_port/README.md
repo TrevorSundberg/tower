@@ -164,8 +164,9 @@ so the scene remains part of the original Temporal recording.
 
 Use `IntgineEventSink` from `gameplay.world_event_types` to observe simulation
 events before prediction and authority filtering. Install it after opening a
-live runtime with `intgine_runtime_set_event_sink`, after network preparation
-with `intgine_network_set_event_sink`, or on an open playback reader with
+live runtime with `intgine_runtime_set_event_sink`, on a recovery guest with
+`intgine_recovery_set_event_sink`, after network preparation with
+`intgine_network_set_event_sink`, or on an open playback reader with
 `intgine_events_set_sink`. Supply both callbacks or pass null to detach.
 Installation is allowed only before the first tick. Keep the context alive
 until close and avoid reentering the owner from a callback.
@@ -582,6 +583,14 @@ A dedicated thread sends CLEF batches to the configured server’s `/ingest/clef
 ## Background recovery
 
 `intgine_recovery_input` copies a frame, player lane and input into the worker's queue. Set the target frame, then call `intgine_recovery_start`. Input producers can continue to enqueue while the worker runs. The coordinator polls `intgine_recovery_progress`, joins with `intgine_recovery_complete` and may start it again after more inputs arrive. Closing cancels the worker and joins it before releasing storage.
+
+For stock and authored opcode guests, call `intgine_recovery_set_event_sink`
+before advancing the first frame. The worker queues a copy of each raw
+event and the frame numbers in publication order. Joining delivers those
+frames to the coordinator, including empty frames and repeated corrections.
+A failed batch delivers no partial events. The public write iterator hides
+the private capture stream. A borrowed network world uses the sink installed
+on that world before opening recovery. It regains the sink on close.
 
 `intgine_recovery_open_world` takes an exclusive borrow of a started, frame-zero network world for forward catch-up on complete human authority. `intgine_recovery_open_guest` takes the native opcode module for the matching level. The stock entry accepts the tagged recovery header followed by eight player lanes and their authority mask per frame. Correcting either an input value or its authority edits the accepted stdin of the same guest. `intgine_recovery_writes` visits its accepted effects after the worker finishes. `recovery_native_opcodes` binds to Tower's native recorder, splice, accept and effect APIs. The full instrumented stock-world module compiles and links with the Linux recording host. Tick-by-tick execution and corrections across worker boundaries still need verification.
 

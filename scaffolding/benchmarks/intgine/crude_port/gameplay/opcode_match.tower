@@ -2,6 +2,9 @@ import tower;
 import recovery_types;
 import match_data;
 import .runtime_input_types;
+import .runtime_input_format;
+import world_event_types;
+import .event_abi;
 import ....library.intgine.diagnostics;
 
 struct OpcodeMatch {
@@ -79,6 +82,58 @@ fn opcode_match_writes(guest: OpcodeMatch*, context: void*, sink: function(bool,
         if !sink(context,&effect) { return false; }
     }
 }
+
+// The first publication includes the capture marker in the Temporal input
+// edit. Installing and removing a sink before ticking leaves the old wire.
+fn opcode_match_set_capture(inputs: MatchInputStream*, target: IntgineEventSink*, sink: IntgineEventSink*): bool {
+    if inputs.next_frame != 0 || !install_event_sink(target, sink) { return false; }
+    var bytes = inputs.wire.data;
+    var marker = recovery_stream_marker(bytes);
+    var scene = marker == RecoverySceneMagic || marker == CaptureSceneMagic;
+    var wanted = scene ? RecoverySceneMagic : RecoveryStreamMagic;
+    if sink != null { wanted = scene ? CaptureSceneMagic : CaptureStreamMagic; }
+    if marker != wanted {
+        copy(bytes, &wanted, sizeof(u32));
+        inputs.edited_offset = 0;
+    }
+    return true;
+}
+
+// Enumerate the accepted tracked effects in order. Only the corrected suffix
+// reaches the observer. The guest may already have evicted its oldest events.
+struct FrameCapture {
+    first: i32;
+    end: i32;
+    next: i32;
+    sink: IntgineEventSink;
+}
+fn capture_effect(context: void*, effect: RecoveryWrite*): bool {
+    if effect.stream != 2 { return true; }
+    if effect.bytes == null || (effect.size != sizeof(i32) && effect.size != sizeof(EventWire)) { return false; }
+    var capture = bits(FrameCapture*, context);
+    var frame: i32;
+    copy(&frame, effect.bytes, sizeof(i32));
+    if effect.size == sizeof(i32) {
+        if frame != capture.next || frame >= capture.end { return false; }
+        ++capture.next;
+        if frame >= capture.first { capture.sink.begin_frame(capture.sink.context, frame); }
+    } else {
+        if frame < 0 || frame != capture.next - 1 { return false; }
+        if frame >= capture.first {
+            var wire: EventWire;
+            copy(&wire, effect.bytes, sizeof(EventWire));
+            capture.sink.add_event(capture.sink.context, &wire);
+        }
+    }
+    return true;
+}
+fn opcode_match_capture(guest: OpcodeMatch*, inputs: MatchInputStream*, sink: IntgineEventSink, first: i32): bool {
+    if inputs.first_changed_frame >= first { inputs.first_changed_frame = 2147483647; }
+    if sink.begin_frame == null || first == inputs.next_frame { return true; }
+    var capture: FrameCapture = {first: first, end: inputs.next_frame, next: 0, sink: sink};
+    return opcode_match_writes(guest, bits(void*, &capture), capture_effect, false) && capture.next == capture.end;
+}
+
 fn opcode_match_close(guest: OpcodeMatch*): void {
     if guest.session != null { guest.module.close(guest.session); }
     *guest = default;

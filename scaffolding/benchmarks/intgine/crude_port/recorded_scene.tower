@@ -87,6 +87,9 @@ fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Rec
     var owner = intgine_recovery_open_guest(start, 3, module);
     if owner == null { trap("cannot open recovery guest", 1); }
     defer intgine_recovery_close(owner);
+    var frames: i32 = 0;
+    var sink: IntgineEventSink = {context: bits(void*, &frames), begin_frame: begin_live_frame, add_event: add_live_event};
+    if !intgine_recovery_set_event_sink(owner, &sink) { trap("cannot capture recovered events", 1); }
     var input: SimulationInputs = default;
     var entity: PresentedEntity;
     var slot_state: PresentedEntity;
@@ -94,8 +97,9 @@ fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Rec
     var events: EventCountData;
     var destroyed: DestroyedCountData;
     if !intgine_recovery_input(owner, 0, 0, &input, true) || !intgine_recovery_input(owner, 0, 1, &input, true) ||
-        !intgine_recovery_target(owner, 1) || !intgine_recovery_start(owner) ||
+        !intgine_recovery_target(owner, 1) || !intgine_recovery_start(owner) || frames != 0 ||
         !recovery_entity_data(owner, preview, crude_entity_id(1, 1), &entity) ||
+        frames != 1 || intgine_recovery_set_event_sink(owner, null) ||
         !recovery_entity_state(owner, preview, 1, &slot_state) ||
         !recovery_global_data(owner, preview, &state) || !recovery_global_data(owner, preview, &events) ||
         !recovery_global_data(owner, preview, &destroyed) { trap("cannot read recovered match", 1); }

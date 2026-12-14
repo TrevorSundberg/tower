@@ -20,6 +20,7 @@ import ....library.work_pool;
 
 struct RecoveryChange { frame: i32; lane: i32; value: SimulationInputs; authoritative: bool; }
 struct RecoveryFrame { frame: i32; values: PlayerSlots(SimulationInputs); authority: i32; supplied: i32; }
+struct CapturedFrame { frame: i32; end: usize; }
 struct Recovery {
     pool: WorkPool;
     gate: void*;
@@ -33,9 +34,8 @@ struct Recovery {
     world: GameplayNetworkMatch*;
     previous_world_profile: IntgineProfileSink;
     previous_sink: IntgineEventSink;
-    frame_ends: vector(usize);
+    frame_ends: vector(CapturedFrame);
     captured: vector(EventWire);
-    first_frame: i32;
     capture_failed: bool;
     guest: OpcodeMatch;
     forward_bytes: usize;
@@ -61,26 +61,28 @@ fn allocate_recovery(start: MatchStart*, human_mask: u8, guest: bool, scene: Rec
     return r;
 }
 
-// Forward catch-up can finish many frames on a background worker. Keep
-// only event copies until join. Empty frames have equal adjacent ends.
+// A worker may replace the same frame several times before join. Keep
+// the frame numbers in publication order, including empty replacements.
 fn queue_capture_frame(context: void*, frame: i32): void {
     var r = bits(Recovery*, context);
-    if r.frame_ends.length == 0 { r.first_frame = frame; }
-    if frame != r.first_frame + convert(i32, r.frame_ends.length) ||
-        !vector_push(&r.frame_ends, r.captured.length) { r.capture_failed = true; }
+    var entry: CapturedFrame = {frame: frame, end: r.captured.length};
+    if !r.capture_failed && !vector_push(&r.frame_ends, entry) { r.capture_failed = true; }
 }
 fn queue_capture_event(context: void*, event: EventWire*): void {
     var r = bits(Recovery*, context);
     if r.capture_failed { return; }
     if r.frame_ends.length == 0 || !vector_push(&r.captured, *event) { r.capture_failed = true; return; }
-    r.frame_ends.data[r.frame_ends.length - 1] = r.captured.length;
+    r.frame_ends.data[r.frame_ends.length - 1].end = r.captured.length;
+}
+fn recovery_capture_sink(r: Recovery*): IntgineEventSink {
+    return {context: bits(void*, r), begin_frame: queue_capture_frame, add_event: queue_capture_event};
 }
 fn drain_capture(r: Recovery*): void {
     var sink = r.previous_sink;
     var index: usize = 0;
-    for (var i: usize = 0; i < r.frame_ends.length; ++i) {
-        sink.begin_frame(sink.context, r.first_frame + convert(i32, i));
-        while index < r.frame_ends.data[i] {
+    foreach (var &entry in &r.frame_ends) {
+        sink.begin_frame(sink.context, entry.frame);
+        while index < entry.end {
             sink.add_event(sink.context, &r.captured.data[index++]);
         }
     }
@@ -95,7 +97,7 @@ export fn intgine_recovery_open_world(world: GameplayNetworkMatch*, human_mask: 
         r.world = world;
         r.previous_sink = world.events.capture;
         if r.previous_sink.begin_frame != null {
-            world.events.capture = {context: bits(void*, r), begin_frame: queue_capture_frame, add_event: queue_capture_event};
+            world.events.capture = recovery_capture_sink(r);
         }
         r.previous_world_profile = world.simulation.world.profile;
         r.inputs.profile = r.previous_world_profile;
@@ -139,6 +141,12 @@ export fn intgine_recovery_set_profile(owner: void*, sink: IntgineProfileSink*):
     if r.world != null { r.world.simulation.world.profile = r.inputs.profile; }
     return true;
 }
+// Direct worlds already lend their installed sink to the recovery owner.
+export fn intgine_recovery_set_event_sink(owner: void*, sink: IntgineEventSink*): bool {
+    var r = bits(Recovery*, owner);
+    return r != null && r.world == null && intgine_recovery_complete(owner, true) &&
+        opcode_match_set_capture(&r.inputs, &r.previous_sink, sink);
+}
 export fn intgine_recovery_target(owner: void*, frame: i32): bool {
     var r = bits(Recovery*, owner);
     if r == null || frame < 0 { return false; }
@@ -150,7 +158,7 @@ export fn intgine_recovery_target(owner: void*, frame: i32): bool {
     return true;
 }
 
-fn add_recovery_change(r: Recovery*, change: RecoveryChange*): RecoveryPhase {
+fn add_recovery_change(r: Recovery*, change: RecoveryChange*, repairs: InputRepairSink*): RecoveryPhase {
     if change.frame < r.inputs.next_frame {
         if change.frame < r.retain_from || change.frame < r.inputs.next_frame - RuntimeRetainedInputFrames {
             return RecoveryPhase.NeedsRestart;
@@ -160,7 +168,7 @@ fn add_recovery_change(r: Recovery*, change: RecoveryChange*): RecoveryPhase {
         else {
             var lanes: PlayerSlots(SimulationInputs) = default;
             lanes.values[change.lane] = change.value;
-            result = intgine_input_submit(&r.inputs, change.frame, &lanes, 1 << change.lane);
+            result = intgine_input_submit_with_repairs(&r.inputs, change.frame, &lanes, 1 << change.lane, repairs);
         }
         if result == FrameInputWrite.Invalid || result == FrameInputWrite.Conflict { return RecoveryPhase.Failed; }
         return RecoveryPhase.Running;
@@ -200,11 +208,22 @@ fn feed_recovery_frame(r: Recovery*, row: RecoveryFrame*): bool {
     return result != FrameInputWrite.Invalid && result != FrameInputWrite.Conflict;
 }
 
-// Publish one retained stdin edit. The splice covers corrected lanes, their predicted
-// descendants and any appended frame. The module owns the tracked memory and effects.
-fn publish_recovery_inputs(r: Recovery*): RecoveryPhase {
+fn capture_recovery_suffix(r: Recovery*, first: i32): bool {
+    if r.previous_sink.begin_frame == null || first >= r.inputs.next_frame { return true; }
+    if !opcode_match_capture(&r.guest, &r.inputs, recovery_capture_sink(r), first) { r.capture_failed = true; }
+    return !r.capture_failed;
+}
+fn publish_recovery_repair(owner: void*, first: i32): bool {
+    var r = bits(Recovery*, owner);
+    var offset = r.inputs.frames_offset + convert(usize, first) * sizeof(RecoveryWireFrame);
+    return opcode_match_publish_from(&r.guest, &r.inputs, offset) && capture_recovery_suffix(r, first);
+}
+
+// Publish one retained stdin edit. A direct world only accepts new frames.
+fn publish_recovery_inputs(r: Recovery*, first: i32): RecoveryPhase {
     if r.guest.session != null {
-        return opcode_match_publish(&r.guest,&r.inputs) ? RecoveryPhase.Running : RecoveryPhase.Failed;
+        if !opcode_match_publish(&r.guest, &r.inputs) || !capture_recovery_suffix(r, first) { return RecoveryPhase.Failed; }
+        return RecoveryPhase.Running;
     }
     if r.inputs.edited_offset < r.forward_bytes { return RecoveryPhase.NeedsTemporal; }
     var length = r.inputs.wire.length;
@@ -220,6 +239,9 @@ fn publish_recovery_inputs(r: Recovery*): RecoveryPhase {
 fn run_recovery(r: Recovery*): RecoveryPhase {
     var received: vector(RecoveryChange) = default;
     defer vector_dispose(&received);
+    var observer: InputRepairSink = {context: bits(void*, r), publish: publish_recovery_repair};
+    var repairs: InputRepairSink* = null;
+    if r.guest.session != null && r.previous_sink.begin_frame != null { repairs = &observer; }
     loop {
         recovery_enter(r);
         var cancelled = r.cancelled;
@@ -233,7 +255,7 @@ fn run_recovery(r: Recovery*): RecoveryPhase {
             cancelled = r.cancelled;
             recovery_leave(r);
             if cancelled { return RecoveryPhase.Cancelled; }
-            var phase = add_recovery_change(r, change);
+            var phase = add_recovery_change(r, change, repairs);
             if phase != RecoveryPhase.Running { return phase; }
         }
         received.length = 0;
@@ -248,8 +270,9 @@ fn run_recovery(r: Recovery*): RecoveryPhase {
                 if !feed_recovery_frame(r, &r.frames.data[i - 1]) { return RecoveryPhase.Failed; }
             }
         }
+        var first = r.inputs.earliest_authority_edit;
         intgine_input_flush_authority(&r.inputs);
-        var phase = publish_recovery_inputs(r);
+        var phase = publish_recovery_inputs(r, first);
         if phase != RecoveryPhase.Running { return phase; }
         if frame >= target { return RecoveryPhase.CaughtUp; }
         var row: RecoveryFrame = {frame: frame, ..default};
@@ -261,13 +284,10 @@ fn run_recovery(r: Recovery*): RecoveryPhase {
             return RecoveryPhase.WaitingForAuthority;
         }
         if !feed_recovery_frame(r, &row) { return RecoveryPhase.Failed; }
-        if authoritative && frame < r.retain_from {
-            if !intgine_input_advance_replay(&r.inputs) { return RecoveryPhase.Failed; }
-        } else {
-            if frame < r.retain_from { r.retain_from = frame; }
-            if !intgine_input_advance(&r.inputs) { return RecoveryPhase.Failed; }
-        }
-        phase = publish_recovery_inputs(r);
+        var replay = authoritative && frame < r.retain_from;
+        if !replay && frame < r.retain_from { r.retain_from = frame; }
+        if !intgine_input_advance_with_repairs(&r.inputs, replay, repairs) { return RecoveryPhase.Failed; }
+        phase = publish_recovery_inputs(r, frame);
         if phase != RecoveryPhase.Running { return phase; }
         if present { --r.frames.length; }
         recovery_enter(r);
@@ -280,6 +300,9 @@ fn run_recovery(r: Recovery*): RecoveryPhase {
 fn recovery_worker(payload: void*): void {
     var r = bits(Recovery*, payload);
     var phase = run_recovery(r);
+    // A failed publication can leave a partial frame in the worker queue.
+    // Do not expose any part of this batch when the coordinator joins.
+    if phase == RecoveryPhase.Failed { r.capture_failed = true; }
     recovery_enter(r);
     if phase == RecoveryPhase.CaughtUp && r.progress.current_frame < r.progress.target_frame { phase = RecoveryPhase.Idle; }
     r.progress.phase = phase;
@@ -326,7 +349,8 @@ export fn intgine_recovery_progress(owner: void*, progress: RecoveryProgress*): 
 
 export fn intgine_recovery_writes(owner: void*, context: void*, sink: function(bool, void*, RecoveryWrite*)): bool {
     var r = bits(Recovery*, owner);
-    return r != null && intgine_recovery_complete(owner,false) && opcode_match_writes(&r.guest,context,sink,false);
+    return r != null && intgine_recovery_complete(owner,false) &&
+        opcode_match_writes(&r.guest,context,sink,r.previous_sink.begin_frame != null);
 }
 
 export fn intgine_recovery_read(owner: void*, preview: RecoveryPreview*, query: MatchQuery*, reply: MatchReply*): bool {

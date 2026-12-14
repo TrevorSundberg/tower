@@ -53,58 +53,12 @@ fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: Rec
     return bits(void*,live);
 }
 
-// The first publication includes the capture marker in the Temporal input
-// edit. Installing and removing a sink before ticking leaves the old wire.
 export fn intgine_runtime_set_event_sink(owner: void*, sink: IntgineEventSink*): bool {
     var live = bits(LiveMatchRuntime*, owner);
-    if !intgine_runtime_complete_tick(owner) || live.inputs.next_frame != 0 ||
-        !install_event_sink(&live.sink, sink) { return false; }
-    var bytes = live.inputs.wire.data;
-    var marker = recovery_stream_marker(bytes);
-    var scene = marker == RecoverySceneMagic || marker == CaptureSceneMagic;
-    var wanted = scene ? RecoverySceneMagic : RecoveryStreamMagic;
-    if sink != null { wanted = scene ? CaptureSceneMagic : CaptureStreamMagic; }
-    if marker != wanted {
-        copy(bytes, &wanted, sizeof(u32));
-        live.inputs.edited_offset = 0;
-    }
-    return true;
-}
-
-// Enumerate the accepted tracked effects in order. Only the corrected suffix
-// reaches the observer. The guest may already have evicted its oldest events.
-struct FrameCapture {
-    first: i32;
-    end: i32;
-    next: i32;
-    sink: IntgineEventSink;
-}
-fn capture_effect(context: void*, effect: RecoveryWrite*): bool {
-    if effect.stream != 2 { return true; }
-    if effect.bytes == null || (effect.size != sizeof(i32) && effect.size != sizeof(EventWire)) { return false; }
-    var capture = bits(FrameCapture*, context);
-    var frame: i32;
-    copy(&frame, effect.bytes, sizeof(i32));
-    if effect.size == sizeof(i32) {
-        if frame != capture.next || frame >= capture.end { return false; }
-        ++capture.next;
-        if frame >= capture.first { capture.sink.begin_frame(capture.sink.context, frame); }
-    } else {
-        if frame < 0 || frame != capture.next - 1 { return false; }
-        if frame >= capture.first {
-            var wire: EventWire;
-            copy(&wire, effect.bytes, sizeof(EventWire));
-            capture.sink.add_event(capture.sink.context, &wire);
-        }
-    }
-    return true;
+    return intgine_runtime_complete_tick(owner) && opcode_match_set_capture(&live.inputs, &live.sink, sink);
 }
 fn finish_publication(live: LiveMatchRuntime*, first: i32): bool {
-    if !live.published { return false; }
-    if live.inputs.first_changed_frame >= first { live.inputs.first_changed_frame = 2147483647; }
-    if live.sink.begin_frame == null || first == live.inputs.next_frame { return true; }
-    var capture: FrameCapture = {first: first, end: live.inputs.next_frame, next: 0, sink: live.sink};
-    return opcode_match_writes(&live.guest, bits(void*, &capture), capture_effect, false) && capture.next == capture.end;
+    return live.published && opcode_match_capture(&live.guest, &live.inputs, live.sink, first);
 }
 // Input corrections run on the coordinator, before dispatching a forward
 // tick. A first confirmation can replace raw events even if its input bytes

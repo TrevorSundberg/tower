@@ -1,5 +1,135 @@
 import tower;
 import ...library.intgine.replay_recovery_compat;
+import gameplay.recovery as background;
+import gameplay.world_event_types;
+import gameplay.world_presentation;
+import gameplay.world_types;
+import gameplay.world_network_types;
+import simulation;
+import abstractions;
+import ...library.entities;
+import runtime_input_stream as stream;
+import runtime_input_format;
+import event_abi;
+import match_start;
+import inputs;
+import profile_clock_linux;
+import ...host.memory;
+import ...host.work_dispatch;
+import ...host.work_linux;
+
+// This session has no direct network world. Any fallback into the direct
+// tick, query or entity lifetime paths is a fixture failure.
+export fn intgine_network_tick(world: GameplayNetworkMatch*, lanes: PlayerSlots(SimulationInputs)*): bool {
+    trap("opcode recovery ticked a direct world", 1);
+}
+export fn intgine_network_complete_tick(world: GameplayNetworkMatch*): bool {
+    trap("opcode recovery joined a direct world", 1);
+}
+export fn intgine_physics_hill_occupants(sim: Simulation(GameplayWorld)*, out: TeamScores*): bool {
+    trap("opcode recovery queried direct hill state", 1);
+}
+export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
+    trap("opcode recovery finalized a direct entity", 1);
+}
+
+// A controlled opcode session exposes two frame markers and one mutable
+// event. The worker must copy each version before accepting the next edit.
+struct GuestEffects {
+    header: usize;
+    marker: u32;
+    length: usize;
+    revision: u32;
+    frames: usize;
+    markers: i32[2];
+    event: EventWire;
+    malformed: bool;
+}
+var effects: GuestEffects = default;
+fn open_effects(): void* { return bits(void*, &effects); }
+fn close_effects(session: void*): void { }
+fn record_effects(session: void*, revision: u32, bytes: u8*, length: usize): bool {
+    var original = recovery_stream_marker(bytes);
+    effects = {header: length, length: length, revision: revision, markers: {0, 1},
+        marker: original == RecoverySceneMagic ? CaptureSceneMagic : CaptureStreamMagic, ..default};
+    return original == RecoveryStreamMagic || original == RecoverySceneMagic;
+}
+fn edit_effects(session: void*, previous: u32, next: u32, offset: usize, removed: usize, bytes: u8*, length: usize): bool {
+    if effects.revision != previous || offset + removed != effects.length || offset + length < effects.header ||
+        (offset == 0 && recovery_stream_marker(bytes) != effects.marker) { return false; }
+    effects.length = offset + length;
+    effects.frames = (effects.length - effects.header) / sizeof(RecoveryWireFrame);
+    return effects.frames <= 2;
+}
+fn accept_effects(session: void*, revision: u32): bool {
+    effects.revision = revision;
+    effects.event.status = convert(u8, revision);
+    return true;
+}
+fn next_effect(session: void*, slot: usize): usize {
+    // The second correction removes the first frame's only raw event.
+    if slot == 1 && effects.revision >= 6 { ++slot; }
+    return slot < effects.frames + 2 ? slot + 1 : 0;
+}
+fn read_effect(session: void*, slot: usize, out: ReplayRecoveryWrite*): bool {
+    if slot == 0 || slot == 3 {
+        var marker = slot == 0 ? 0 : 1;
+        if effects.malformed && slot == 3 { marker = 0; }
+        *out = {stream: 2, bytes: bits(u8*, &effects.markers[marker]), size: sizeof(i32), ..default};
+    } else {
+        *out = {stream: slot == 1 ? 2 : 1, bytes: bits(u8*, &effects.event), size: sizeof(EventWire), ..default};
+    }
+    return true;
+}
+struct JoinedBatch { frames: usize; events: usize; delivered: usize; }
+fn joined_frame(context: void*, frame: i32): void {
+    var batch = bits(JoinedBatch*, context);
+    if frame != convert(i32, batch.frames % 2) { trap("wrong recovery suffix order", 1); }
+    ++batch.frames;
+}
+fn joined_event(context: void*, event: EventWire*): void {
+    var batch = bits(JoinedBatch*, context);
+    if batch.frames != 2 * batch.events + 1 || event.status != (batch.events == 0 ? 3 : 5) {
+        trap("recovery event escaped worker storage", 1);
+    }
+    ++batch.events;
+}
+fn joined_delivery(context: void*, write: ReplayRecoveryWrite*): bool {
+    var batch = bits(JoinedBatch*, context);
+    ++batch.delivered;
+    return write.stream == 1 && write.size == sizeof(EventWire);
+}
+fn recovered_effects(malformed: bool): void {
+    var start: MatchStart = {match_mode: 1, ..default};
+    var module: ReplayRecoveryOpcodeModule = {open: open_effects, close: close_effects, record: record_effects,
+        splice: edit_effects, accept: accept_effects, next_write: next_effect, read_write: read_effect};
+    var batch: JoinedBatch = default;
+    var sink: IntgineEventSink = {context: bits(void*, &batch), begin_frame: joined_frame, add_event: joined_event};
+    var scene: ReplayRecoverySceneInput = {level: 0, manifest: "{}", length: 2};
+    var owner = malformed ? replay_recovery_open_scene(&start, 3, &module, &scene) :
+        replay_recovery_open_guest(&start, 3, &module);
+    if owner == null { trap("cannot open background recovery effects", 1); }
+    defer replay_recovery_close(owner);
+    effects.malformed = malformed;
+    if !replay_recovery_set_event_sink(owner, &sink) || !replay_recovery_set_target(owner, 2) ||
+        !replay_recovery_start(owner) || batch.frames != 0 { trap("worker published recovery events before join", 1); }
+    if malformed {
+        if replay_recovery_complete(owner, true) || effects.marker != CaptureSceneMagic ||
+            effects.frames != 2 || batch.frames != 0 || batch.events != 0 {
+            trap("exposed malformed recovery batch", 1);
+        }
+        return;
+    }
+    if !replay_recovery_complete(owner, true) || batch.frames != 2 || batch.events != 1 ||
+        replay_recovery_set_event_sink(owner, null) { trap("lost initial recovery events", 1); }
+    var input: SimulationInputs = {horizontal: 7, ..default};
+    if !replay_recovery_add_input(owner, 0, 0, &input, false) { trap("cannot enqueue confirmation", 1); }
+    input.horizontal = 9;
+    if !replay_recovery_add_input(owner, 0, 1, &input, true) || !replay_recovery_start(owner) ||
+        batch.frames != 2 || !replay_recovery_complete(owner, true) || !replay_recovery_complete(owner, true) ||
+        batch.frames != 6 || batch.events != 2 || !replay_recovery_writes(owner, bits(void*, &batch), joined_delivery) ||
+        batch.delivered != 1 { trap("recovery lost a correction or exposed private writes", 1); }
+}
 
 fn fail(): void { trap("ReplayRecovery compatibility contract failed", 1); }
 
@@ -15,8 +145,6 @@ if progress.target_frame != 9 || progress.phase != RecoveryPhase.Idle || progres
     fail();
 }
 
-// The ABI forwarding functions are intentionally not invoked with a null
-// owner here.  Their symbols are supplied by the gameplay recovery object in
-// a standalone link, while this focused contract checks the library types and
-// the safe owner predicate without manufacturing a worker or ECS world.
+recovered_effects(false);
+recovered_effects(true);
 print(1);

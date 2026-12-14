@@ -224284,3 +224284,34 @@ rows. Native deterministic compilation took 3.10 s and the fixture printed
 via --run-built in 3.84 s. This checks coordinator and worker boundaries
 with a controlled opcode session. Recorded gameplay and comparison with
 managed frame traces remain open.
+
+### Standalone Intgine background recovery observers
+
+The recovery worker at reference `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+feeds the runtime both during catch-up and when draining late inputs. A
+direct Tower world already queued raw events for join. The recorded owner
+had no way to install that observer, and the queue assumed each frame
+number was one greater than its predecessor.
+
+Stock and authored recovery guests now share the live capture marker
+and tracked write decoder. A worker stores each frame number alongside
+its event boundary. It copies borrowed events before another accepted
+input edit can invalidate them. The coordinator delivers the queued
+frames on join, including repeated corrections and empty replacements.
+A failed worker batch yields no partial callbacks. The public iterator
+keeps ordinary delivery separate from the private capture stream.
+The direct world retains its existing sink ownership.
+
+On Linux x64 the project.tower driver with clang-19 built the two programs
+and 24-member archive in 86.88 s. llvm-nm-19 found 259 intgine_ exports
+including intgine_recovery_set_event_sink. The scheduled example linked
+and ran with a controlled guest. Moved that worker check into the existing
+replay_recovery_compat_check fixture for Jenkins. Its first direct link
+lacked the presentation module. Imported the module and made any fallback
+to the unrelated direct-world operations trap. Native deterministic
+compilation took 3.96 s and the fixture printed 1. The eight-job
+check-intgine target ran 126 entries via --run-built in 5.15 s, retaining
+the existing owner and phase assertions. The fixture checks publication,
+ownership, correction order and malformed markers using a real worker
+with controlled writes. The recorded_scene entry compiled as an object.
+Execution against an instrumented gameplay guest is still pending.
