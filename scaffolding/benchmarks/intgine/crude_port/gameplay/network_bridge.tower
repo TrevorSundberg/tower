@@ -2,6 +2,7 @@ import tower;
 import world_network_types;
 import world_network_api;
 import world_presentation_api;
+import presentation_types;
 import world_assets_api;
 import world_reflection_api;
 import match_data;
@@ -18,16 +19,15 @@ fn read_network_match(context: void*, preview: RecoveryPreview*, query: MatchQue
     var sim = completed_gameplay_world(bits(GameplayNetworkMatch*, context));
     return sim != null && match_reply(sim, query, reply);
 }
+fn write_network_pose(context: void*, preview: RecoveryPreview*, slot: i32, local: bool, value: PresentationTransform*): bool {
+    return gameplay_write_pose(completed_gameplay_world(bits(GameplayNetworkMatch*, context)), slot, local, value);
+}
 fn intgine_network_reader(owner: GameplayNetworkMatch*): IntgineRuntimeReader {
-    return {owner: bits(void*, owner), preview: null, read: read_network_match};
+    return {owner: bits(void*, owner), preview: null, read: read_network_match, write_pose: write_network_pose};
 }
 
 fn network_write_pose(owner: GameplayNetworkMatch*, slot: i32, local: bool, pose: IntgineTransform): bool {
-    var sim = completed_gameplay_world(owner);
-    if sim == null { return false; }
-    var value = intgine_bridge_presentation_transform(pose);
-    return local ? intgine_present_set_local_transform(sim, slot, &value) :
-        intgine_present_set_transform(sim, slot, &value);
+    return intgine_bridge_write_pose(intgine_network_reader(owner), slot, local, pose);
 }
 fn network_replace_entity(owner: GameplayNetworkMatch*, slot: i32, json: u8*, length: usize, enabled: bool): bool {
     var sim = completed_gameplay_world(owner);

@@ -14,14 +14,16 @@ struct InputRepairSink {
     publish: function(bool, void*, i32);
 }
 struct BufferedMatchFrame { frame: i32; inputs: RuntimeInputFrame; }
+struct RetainedMatchFrame { offset: usize; inputs: RuntimeInputFrame; }
 struct MatchInputStream {
     wire: ByteBuffer;
     profile: IntgineProfileSink;
     recovery_wire: bool;
+    commands: bool;
     frames_offset: usize;
     // Earliest changed byte already emitted into wire since the consumer's acknowledgement.
     edited_offset: usize;
-    retained: vector(RuntimeInputFrame);
+    retained: vector(RetainedMatchFrame);
     future: vector(BufferedMatchFrame);
     current: RuntimeInputFrame;
     local: LocalInputBuilder;
@@ -38,6 +40,15 @@ struct MatchInputStream {
     // Earliest unpublished lane byte change. A first confirmation can also
     // notify observers when the predicted bytes were already correct.
     first_changed_frame: i32;
+}
+
+fn retained_slot(stream: MatchInputStream*, frame: i32): usize {
+    return convert(usize, (frame - stream.first_retained_frame) % RuntimeRetainedInputFrames);
+}
+// Offsets start at the first lane, relative to the end of setup. Extending
+// the header never changes a retained position within the frame stream.
+fn input_wire_frame(stream: MatchInputStream*, frame: i32): usize {
+    return stream.frames_offset + stream.retained.data[retained_slot(stream, frame)].offset;
 }
 
 fn runtime_can_tick_replay(stream: MatchInputStream*): bool {

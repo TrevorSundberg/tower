@@ -28,6 +28,11 @@ extern fn intgine_present_event(sim: Simulation(GameplayWorld)*, index: i32, out
 extern fn intgine_present_prepare_event(sim: Simulation(GameplayWorld)*, event: EventWire*): bool;
 extern fn intgine_present_draw_entity(sim: Simulation(GameplayWorld)*, slot: i32, sink: DebugDraw(void)*): bool;
 
+fn gameplay_write_pose(sim: Simulation(GameplayWorld)*, slot: i32, local: bool, value: PresentationTransform*): bool {
+    return sim != null && value != null && (local ? intgine_present_set_local_transform(sim, slot, value) :
+        intgine_present_set_transform(sim, slot, value));
+}
+
 // The generic readers accept only live entity generations, including for pose queries.
 // The pose-specific ABI also supports a separately retained death pose.
 fn gameplay_entity_data(T: type, sim: Simulation(GameplayWorld)*, id: CrudeEntityId, out: T*): bool {

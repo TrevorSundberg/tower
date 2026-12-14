@@ -72,6 +72,11 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
 
     var input: SimulationInputs = {horizontal: 64, ..default};
     var received = intgine_runtime_authoritative_input(owner, 0, 1, bits(u8*, &input), sizeof(SimulationInputs));
+    var reader = intgine_live_reader(owner, preview);
+    var world: IntgineTransform = {position_x: 3.0, position_z: -2.0, ..default};
+    if !intgine_bridge_write_pose(reader, slot, false, world) || frames != 1 {
+        trap("pose write published a pending authority edit", 1);
+    }
     var match_state: PresentedMatch;
     var hill: TeamHillOccupantsData;
     var events: EventCountData;
@@ -80,13 +85,13 @@ fn read_live(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recover
         !intgine_runtime_complete_replay(owner) || frames != 2 || !runtime_global_data(owner, preview, &match_state) ||
         !runtime_global_data(owner, preview, &hill) || !runtime_global_data(owner, preview, &events) ||
         !runtime_global_data(owner, preview, &destroyed) { trap("cannot read corrected match", 1); }
-    var reader = intgine_live_reader(owner, preview);
     var bridge_state: IntgineEntityState;
     var bridge_pose: IntgineEntityPresentationState;
     var bridge_match: IntgineGlobalState;
     if !intgine_bridge_entity_state(reader, slot, &bridge_state) ||
         !intgine_bridge_presentation_state(reader, slot, bridge_state.generation, &bridge_pose) ||
-        !bridge_pose.has_transform || !intgine_bridge_global_state(reader, &bridge_match) ||
+        !bridge_pose.has_transform || bridge_pose.transform.position_x != world.position_x ||
+        bridge_pose.transform.position_z != world.position_z || !intgine_bridge_global_state(reader, &bridge_match) ||
         bridge_match.current_round != match_state.round { trap("cannot read live bridge", 1); }
     if events.count != 0 {
         var event: EventWire;
@@ -141,10 +146,17 @@ fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Rec
         circle: prefab_circle, rectangle: unexpected_rectangle};
     if !intgine_recovery_set_debug_draw(owner, &draw) || !intgine_recovery_draw_entity(owner, preview, 1) ||
         circles != 1 { trap("cannot draw recovered player prefab", 1); }
+    var local: IntgineTransform = {position_x: -1.5, ..default};
+    if !intgine_bridge_write_pose(intgine_recovery_reader(owner, preview), 1, true, local) {
+        trap("cannot set recovered local transform", 1);
+    }
     var runtime = intgine_recovery_take_runtime(owner);
     if runtime == null { trap("cannot resume recovered match", 1); }
     defer intgine_runtime_close(runtime);
-    if !intgine_runtime_schedule_tick(runtime) || !intgine_runtime_draw_entity(runtime, preview, 1) || circles != 2 ||
+    var transferred: IntgineTransform;
+    if !intgine_bridge_read_pose(intgine_live_reader(runtime, preview), 1, true, &transferred) ||
+        transferred.position_x != local.position_x || !intgine_runtime_schedule_tick(runtime) ||
+        !intgine_runtime_draw_entity(runtime, preview, 1) || circles != 2 ||
         frames != 2 || !runtime_global_data(runtime, preview, &state) { trap("cannot advance recovered match", 1); }
 }
 
@@ -153,18 +165,25 @@ fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Rec
 fn read_registered(start: MatchStart*, module: RecoveryOpcodeModule*, preview: RecoveryPreview*): void {
     var player = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Owner\",\"value\":{\"PlayerIndex\":0}},{\"type\":\"Player\"},{\"type\":\"CircleCollider\"},{\"type\":\"Health\"}]}";
     var history = "{\"components\":[{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":-1,\"State\":2}}]}";
-    var rows: RegisteredEntity[2] = {
+    var rows: RegisteredEntity[4] = {
+        {slot: 5, parent: -1, root: 5, source: 5, enabled: true, ..default},
+        registered_replacement(5, player, strlen(player), false),
         {slot: 7, parent: -1, root: 7, source: 7, enabled: true, json: player, length: strlen(player), ..default},
         {slot: 11, parent: -1, root: 11, source: 11, enabled: true, json: history, length: strlen(history), ..default}
     };
-    var scene: RegisteredScene = {rows: &rows[0], count: countof(rows), start_after: 1, ..default};
+    var scene: RegisteredScene = {rows: &rows[0], count: countof(rows), start_after: 3, ..default};
     var owner = intgine_runtime_open_registered(start, module, &scene);
     if owner == null { trap("cannot register guest level", 1); }
     defer intgine_runtime_close(owner);
     var reader = intgine_live_reader(owner, preview);
     var before: IntgineTransform;
     var after: IntgineTransform;
-    if !intgine_runtime_schedule_tick(owner) || !intgine_bridge_read_pose(reader, 7, false, &before) {
+    var replaced: IntgineEntityState;
+    if !intgine_bridge_entity_state(reader, 5, &replaced) || replaced.is_enabled ||
+        !intgine_bridge_read_pose(reader, 5, false, &before) { trap("cannot read replacement row", 1); }
+    var initial: IntgineTransform = {position_x: 2.0, ..default};
+    if intgine_bridge_write_pose(reader, 11, false, initial) || !intgine_bridge_write_pose(reader, 7, true, initial) ||
+        !intgine_runtime_schedule_tick(owner) || !intgine_bridge_read_pose(reader, 7, false, &before) {
         trap("cannot observe registered player", 1);
     }
     var move: SimulationInputs = {horizontal: 127, ..default};

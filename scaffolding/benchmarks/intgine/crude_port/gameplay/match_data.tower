@@ -9,7 +9,7 @@ import world_presentation_api;
 import world_types;
 
 // Only the opcode guest accepts an IGQ1 tail after the last complete frame.
-// A full frame is always input, regardless of its first four bytes.
+// A full untagged frame is always input, regardless of its first four bytes.
 var MatchQueryMagic: u32 = 827410249;
 // Keep the original fields stable. The appended fields expose the retained
 // bridge data that IntgineRuntime.Bridge publishes after a completed tick.

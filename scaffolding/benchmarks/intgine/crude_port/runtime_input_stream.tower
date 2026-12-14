@@ -86,8 +86,10 @@ fn append_registrations(wire: ByteBuffer*, scene: RegisteredScene*): bool {
     var capacity = convert(i32, IntgineMaxEntities);
     for (var i: usize = 0; i < scene.count; ++i) {
         var row = &scene.rows[i];
-        if row.slot < 0 || row.slot >= capacity || row.parent < -1 || row.parent >= capacity ||
-            row.parent == row.slot || row.length > limit || (row.length != 0 && row.json == null) { return false; }
+        if row.slot < 0 || row.slot >= capacity || row.length > limit || (row.length != 0 && row.json == null) { return false; }
+        if row.parent == RegisteredReplacement {
+            if i >= scene.start_after || row.prefab_name != null || row.root != row.slot || row.source != row.slot { return false; }
+        } else if row.parent < -1 || row.parent >= capacity || row.parent == row.slot { return false; }
         var name: usize = 0;
         if row.prefab_name != null {
             name = strlen(row.prefab_name);
@@ -136,21 +138,14 @@ export fn intgine_input_set_local(stream: MatchInputStream*, source: u8*, length
 fn oldest_input(stream: MatchInputStream*): i32 {
     return stream.next_frame - convert(i32, stream.retained.length);
 }
-fn retained_slot(stream: MatchInputStream*, frame: i32): usize {
-    return convert(usize, (frame - stream.first_retained_frame) % RuntimeRetainedInputFrames);
-}
 fn input_record(stream: MatchInputStream*, frame: i32): RuntimeInputFrame* {
     if frame == stream.next_frame { return &stream.current; }
     if frame < oldest_input(stream) || frame > stream.next_frame { return null; }
-    return &stream.retained.data[retained_slot(stream, frame)];
-}
-fn input_wire_frame(stream: MatchInputStream*, frame: i32): usize {
-    var stride = stream.recovery_wire ? sizeof(RecoveryWireFrame) : sizeof(PlayerSlots(SimulationInputs));
-    return stream.frames_offset + convert(usize, frame) * stride;
+    return &stream.retained.data[layout.retained_slot(stream, frame)].inputs;
 }
 fn sync_input_lane(stream: MatchInputStream*, frame: i32, lane: i32, value: SimulationInputs*): void {
     if frame == stream.next_frame { return; }
-    var offset = input_wire_frame(stream, frame) + convert(usize, lane) * sizeof(SimulationInputs);
+    var offset = layout.input_wire_frame(stream, frame) + convert(usize, lane) * sizeof(SimulationInputs);
     if bytes_compare(stream.wire.data + offset, sizeof(SimulationInputs), bits(u8*, value), sizeof(SimulationInputs)) != 0 {
         copy(stream.wire.data + offset, bits(u8*, value), sizeof(SimulationInputs));
         if offset < stream.edited_offset { stream.edited_offset = offset; }
@@ -173,7 +168,7 @@ fn apply_input(stream: MatchInputStream*, frame: i32, lane: i32, value: Simulati
     var row = input_record(stream, frame);
     var result = write_frame_input(row, lane, value, source);
     if frame != stream.next_frame && stream.recovery_wire && source == FrameInputSource.Authoritative {
-        var offset = input_wire_frame(stream, frame) + sizeof(PlayerSlots(SimulationInputs));
+        var offset = layout.input_wire_frame(stream, frame) + sizeof(PlayerSlots(SimulationInputs));
         var mask = convert(u8, row.authoritative);
         if stream.wire.data[offset] != mask {
             stream.wire.data[offset] = mask;
@@ -353,6 +348,7 @@ export fn intgine_input_advance_with_repairs(stream: MatchInputStream*, replay: 
     if (replay && !layout.runtime_can_tick_replay(stream)) || (repairs != null && repairs.publish == null) { return false; }
     var retain = !replay;
     var block = stream.recovery_wire ? sizeof(RecoveryWireFrame) : sizeof(PlayerSlots(SimulationInputs));
+    if stream.commands { block += sizeof(u32); }
     if ~convert(usize, 0) - stream.wire.length < block || !bytes_reserve(&stream.wire, stream.wire.length + block) { return false; }
     if retain && stream.retained.length < convert(usize, RuntimeRetainedInputFrames) &&
         !vector_reserve(&stream.retained, stream.retained.length + 1) { return false; }
@@ -370,14 +366,20 @@ export fn intgine_input_advance_with_repairs(stream: MatchInputStream*, replay: 
     // Drain authority before evicting the oldest input slot and again after admitting this frame.
     while stream.authority + 1 < stream.next_frame && stream.authority + 1 >= oldest_input(stream) &&
         (input_record(stream, stream.authority + 1).authoritative & stream.humans) == stream.humans { ++stream.authority; }
-    var payload = stream.wire.data + stream.wire.length;
+    var offset = stream.wire.length;
+    if stream.commands {
+        var tag = RecoveryTick;
+        copy(stream.wire.data + offset, &tag, sizeof(u32));
+        offset += sizeof(u32);
+    }
+    var payload = stream.wire.data + offset;
     copy(payload, bits(u8*, &stream.current.lanes), sizeof(PlayerSlots(SimulationInputs)));
     if stream.recovery_wire { payload[sizeof(PlayerSlots(SimulationInputs))] = convert(u8, stream.current.authoritative); }
     stream.wire.length += block;
     if retain {
-        var slot = retained_slot(stream, stream.next_frame);
+        var slot = layout.retained_slot(stream, stream.next_frame);
         if slot == stream.retained.length { ++stream.retained.length; }
-        stream.retained.data[slot] = stream.current;
+        stream.retained.data[slot] = {offset: offset - stream.frames_offset, inputs: stream.current};
     } else {
         stream.first_retained_frame = stream.next_frame + 1;
         stream.retained.length = 0;

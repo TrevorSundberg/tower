@@ -2,6 +2,9 @@ import tower;
 import ...library.intgine.runtime_compat;
 import ...library.intgine.diagnostics;
 import gameplay.live_runtime as runtime;
+import gameplay.match_data;
+import gameplay.presentation_types;
+import gameplay.recovery_types;
 import gameplay.world_event_types;
 import event_abi;
 import runtime_input_stream as stream;
@@ -317,6 +320,82 @@ fn check_replay(): void {
     if intgine_runtime_tick_replay(owner) || observed.revision != 3 { fail(); }
 }
 
+// Observe splices across the transition from ordinary frames to tagged
+// commands. A preview has a ticket but never changes the accepted length.
+var pose_change: RecoveryChangeRange = {stream: 1, new_length: sizeof(MatchReply), ..default};
+var pose_reply: MatchReply = default;
+var pose_ticket: u32 = 0;
+var pose_reject: bool = true;
+fn pose_range(owner: void*, index: usize): RecoveryChangeRange* {
+    if index == 0 && pose_ticket != 0 { return &pose_change; }
+    return null;
+}
+fn pose_read(owner: void*, ticket: u32, index: usize, dest: u8*, size: usize): bool {
+    if pose_ticket != ticket || index != 0 || size != sizeof(MatchReply) { return false; }
+    copy(dest, &pose_reply, size);
+    return true;
+}
+fn pose_discard(owner: void*, ticket: u32): bool {
+    if pose_ticket != ticket { return false; }
+    pose_ticket = 0;
+    return true;
+}
+fn pose_splice(owner: void*, previous: u32, next: u32, offset: usize, removed: usize, data: u8*, size: usize): bool {
+    if pose_ticket != 0 || previous != observed.revision || next <= previous { fail(); }
+    if offset == 0 {
+        var header: RecoveryCommandHeader;
+        if removed != sizeof(u32) || size != sizeof(RecoveryCommandHeader) { fail(); }
+        copy(&header, data, size);
+        if header.marker != (RecoveryStreamMagic | RecoveryCommands) || header.plain_frames != 1 { fail(); }
+    } else if offset == observed.length && removed == 0 {
+        if size == sizeof(MatchQuery) {
+            copy(&pose_reply.query, data, size);
+            pose_reply.length = pose_reply.query.slot == 7 ? convert(u32, sizeof(PresentationTransform)) : 0;
+            pose_ticket = next;
+            return true;
+        }
+        if size == sizeof(RecoveryPose) {
+            var pose: RecoveryPose;
+            copy(&pose, data, size);
+            if pose.slot != 7 || pose.tag != RecoveryLocalPose || pose.value.x != 3.5 { fail(); }
+            if pose_reject { pose_reject = false; return false; }
+        } else if size != sizeof(RecoveryWireFrame) &&
+            (size != sizeof(u32) + sizeof(RecoveryWireFrame) || recovery_stream_marker(data) != RecoveryTick) { fail(); }
+    } else {
+        var prefix = sizeof(RecoveryCommandHeader) + sizeof(MatchStart);
+        if removed != size || offset + removed != observed.length { fail(); }
+        if offset == prefix {
+            if size != sizeof(RecoveryWireFrame) + sizeof(RecoveryPose) || data[1] != 9 ||
+                recovery_stream_marker(data + sizeof(RecoveryWireFrame)) != RecoveryLocalPose { fail(); }
+        } else if offset != prefix + sizeof(RecoveryWireFrame) + sizeof(RecoveryPose) + sizeof(u32) ||
+            size != sizeof(RecoveryWireFrame) || data[1] != 17 { fail(); }
+    }
+    observed.length = observed.length - removed + size;
+    return true;
+}
+fn pose_accept(owner: void*, ticket: u32): bool {
+    observed.revision = ticket;
+    return true;
+}
+fn check_pose_commands(): void {
+    var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: record,
+        splice: pose_splice, accept: pose_accept, next_write: next_write, read_write: read_write};
+    var preview: IntgineRuntimePreview = {change: pose_range, read: pose_read, discard: pose_discard};
+    var start: MatchStart = {match_mode: 1, ..default};
+    var owner = runtime.intgine_runtime_open(&start, &module);
+    defer intgine_runtime_dispose(owner);
+    var move: IntgineRuntimeInputs = {horizontal: 9, ..default};
+    var value: PresentationTransform = {x: 3.5, ..default};
+    if !intgine_runtime_schedule_once(owner) || runtime.intgine_runtime_write_pose(owner, &preview, 6, false, &value) ||
+        observed.revision != 2 || runtime.intgine_runtime_authoritative_input(owner, 0, 0, bits(u8*, &move), sizeof(decltype(move))) != FrameInputWrite.Changed ||
+        runtime.intgine_runtime_write_pose(owner, &preview, 7, true, &value) || pose_reject ||
+        !runtime.intgine_runtime_write_pose(owner, &preview, 7, true, &value) || pose_ticket != 0 ||
+        !intgine_runtime_finish_replay(owner) || !intgine_runtime_tick_once(owner) { fail(); }
+    move.horizontal = 17;
+    if runtime.intgine_runtime_authoritative_input(owner, 1, 0, bits(u8*, &move), sizeof(decltype(move))) != FrameInputWrite.Changed ||
+        !intgine_runtime_finish_replay(owner) || observed.revision != 11 { fail(); }
+}
+
 fn check_registered_inputs(): void {
     var start: MatchStart = {match_mode: 1, ..default};
     var rows: RegisteredEntity[2] = {
@@ -349,6 +428,13 @@ fn check_registered_inputs(): void {
     var move: IntgineRuntimeInputs = {horizontal: 9, ..default};
     if stream.intgine_input_authoritative(&inputs, 0, 1, &move) != FrameInputWrite.Changed ||
         inputs.edited_offset != inputs.frames_offset + sizeof(IntgineRuntimeInputs) { fail(); }
+    stream.intgine_input_close(&inputs);
+    rows[1] = registered_replacement(5, null, 0, false);
+    if stream.intgine_input_open_registered(&inputs, &start, &scene) || inputs.wire.data != null { fail(); }
+    scene.start_after = 2;
+    if !stream.intgine_input_open_registered(&inputs, &start, &scene) { fail(); }
+    copy(&row, inputs.wire.data + inputs.frames_offset - scene.navigation_length - sizeof(RegisteredRow), sizeof(RegisteredRow));
+    if row.parent != RegisteredReplacement || row.enabled != 0 || row.slot != 5 || row.length != 0 { fail(); }
 }
 
 fn check_retention(): void {
@@ -394,6 +480,7 @@ check_replay();
 check_capture();
 check_repairs();
 check_remote_prediction();
+check_pose_commands();
 check_registered_inputs();
 check_retention();
 print(1);

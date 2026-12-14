@@ -86,18 +86,19 @@ var IntgineEntityStateWire: type = u8[IntgineEntityStateWireSize];
 var IntgineGlobalStateWire: type = u8[IntgineGlobalStateWireSize];
 var IntgineEntityPresentationStateWire: type = u8[IntgineEntityPresentationStateWireSize];
 
-// Borrow the coordinator and preview table until the read finishes. The
+// Borrow the coordinator and preview table until the call finishes. The
 // coordinator joins any active worker and owns the actual simulation state.
 struct IntgineRuntimeReader {
     owner: void*;
     preview: RecoveryPreview*;
     read: function(bool, void*, RecoveryPreview*, data.MatchQuery*, data.MatchReply*);
+    write_pose: function(bool, void*, RecoveryPreview*, i32, bool, PresentationTransform*);
 }
 fn intgine_live_reader(owner: void*, preview: RecoveryPreview*): IntgineRuntimeReader {
-    return {owner: owner, preview: preview, read: live.intgine_runtime_read};
+    return {owner: owner, preview: preview, read: live.intgine_runtime_read, write_pose: live.intgine_runtime_write_pose};
 }
 fn intgine_recovery_reader(owner: void*, preview: RecoveryPreview*): IntgineRuntimeReader {
-    return {owner: owner, preview: preview, read: recovery.intgine_recovery_read};
+    return {owner: owner, preview: preview, read: recovery.intgine_recovery_read, write_pose: recovery.intgine_recovery_write_pose};
 }
 fn bridge_value(T: type, reader: IntgineRuntimeReader, query: data.MatchQuery, out: T*): bool {
     if out == null { return false; }
@@ -139,6 +140,11 @@ fn intgine_bridge_read_pose(reader: IntgineRuntimeReader, slot: i32, local: bool
     if !bridge_value(reader, data.transform_query(slot, local), &value) { return false; }
     *out = intgine_bridge_transform(value);
     return true;
+}
+fn intgine_bridge_write_pose(reader: IntgineRuntimeReader, slot: i32, local: bool, pose: IntgineTransform): bool {
+    var value = intgine_bridge_presentation_transform(pose);
+    return reader.owner != null && reader.write_pose != null &&
+        reader.write_pose(reader.owner, reader.preview, slot, local, &value);
 }
 fn intgine_bridge_global_state(reader: IntgineRuntimeReader, out: IntgineGlobalState*): bool {
     if out == null { return false; }

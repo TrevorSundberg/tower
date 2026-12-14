@@ -177,6 +177,13 @@ frame records enter Temporal. A correction edits the affected input bytes
 after the setup block. See `recorded_scene.tower` for a player registered
 before start and a controller registered afterward.
 
+To replace the components of a slot during setup, add the result of
+`registered_replacement(slot, json, length, enabled)` to the rows before
+`start_after`. The replacement runs in registration order, makes the slot
+its own source and root, and detaches it from its previous parent. The
+guest uses the same pre-start loader as `network_replace_entity`. Parent
+-2 is reserved for this operation. Ordinary scene roots still use -1.
+
 ### Raw frame events
 
 Use `IntgineEventSink` from `gameplay.world_event_types` to observe simulation
@@ -513,6 +520,24 @@ Reads wait for the worker and clear the destination if no value is available.
 `intgine_bridge_destroyed_at` takes a position in the destruction list.
 `intgine_bridge_presentation_state` requires the matching generation, including
 when the only remaining transform is the one captured at destruction.
+
+Use `intgine_bridge_write_pose(reader, slot, local, transform)` to set a
+transform through the same live, recovery or network handle. Set `local`
+to true for parent space or false for world space. The call joins any
+scheduled tick and returns false for a slot without a transform. A guest
+uses its preview table to check the slot in the accepted revision. The
+write takes effect before the next tick and leaves pending authority
+edits queued. Rebuild both host and guest for this operation.
+
+The first pose write sets bit 31 of the IGR or IGC marker and inserts an
+i32 count of preceding untagged frames immediately after the marker.
+The original setup and those frames follow unchanged. Subsequent records
+start with a u32 tag. Zero precedes a complete tick. One and two precede
+a world or local pose, respectively, with an i32 slot and three f32 values
+for X, Z and rotation in degrees. IGQ1 remains a temporary query at EOF.
+Retained lane offsets let Temporal repair an earlier input across these
+commands. If a corrected history has no transform at the requested slot,
+the setter leaves that world unchanged. No pose command advances the clock.
 
 ## Reading an accepted Temporal frame
 

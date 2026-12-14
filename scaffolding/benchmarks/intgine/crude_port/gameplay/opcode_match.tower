@@ -1,6 +1,7 @@
 import tower;
 import recovery_types;
 import match_data;
+import presentation_types;
 import match_drawing;
 import .debug_draw;
 import .runtime_input_types;
@@ -10,6 +11,7 @@ import .event_abi;
 import .debug_log;
 import ....library.intgine.diagnostics;
 import ....library.work_pool;
+import ....library.bytes;
 
 struct OpcodeMatch {
     module: RecoveryOpcodeModule;
@@ -100,6 +102,45 @@ fn opcode_match_draw(guest: OpcodeMatch*, preview: RecoveryPreview*, slot: i32):
     var drawing: MatchDrawing;
     return opcode_match_preview(guest, preview, &query, &drawing) && deliver_drawing(&drawing, guest.draw);
 }
+
+// Extend only the accepted marker. A pending lane edit lives in the host
+// buffer and must stay unpublished until the next normal repair.
+fn opcode_match_commands(guest: OpcodeMatch*, inputs: MatchInputStream*): bool {
+    if inputs.commands { return true; }
+    var wire = &inputs.wire;
+    var header: RecoveryCommandHeader = {marker: recovery_stream_marker(wire.data) | RecoveryCommands,
+        plain_frames: inputs.next_frame};
+    if !opcode_match_edit(guest, 0, sizeof(u32), bits(u8*, &header), sizeof(RecoveryCommandHeader)) { return false; }
+    var extra = sizeof(RecoveryCommandHeader) - sizeof(u32);
+    for (var end = wire.length; end > sizeof(u32); --end) {
+        wire.data[end - 1 + extra] = wire.data[end - 1];
+    }
+    copy(wire.data, &header, sizeof(RecoveryCommandHeader));
+    wire.length += extra;
+    inputs.frames_offset += extra;
+    if inputs.edited_offset != ~convert(usize, 0) && inputs.edited_offset != 0 { inputs.edited_offset += extra; }
+    inputs.commands = true;
+    return true;
+}
+fn opcode_match_write_pose(guest: OpcodeMatch*, inputs: MatchInputStream*, preview: RecoveryPreview*,
+    slot: i32, local: bool, value: PresentationTransform*): bool {
+    if value == null || slot < 0 || slot > 32767 || !inputs.recovery_wire ||
+        guest.accepted_bytes != inputs.wire.length { return false; }
+    var command: RecoveryPose = {tag: local ? RecoveryLocalPose : RecoveryWorldPose, slot: slot, value: *value};
+    var query = transform_query(slot, local);
+    var reply: MatchReply;
+    if !opcode_match_read(guest, preview, &query, &reply) ||
+        convert(usize, reply.length) != sizeof(PresentationTransform) { return false; }
+    var wire = &inputs.wire;
+    var extra = inputs.commands ? convert(usize, 0) : sizeof(RecoveryCommandHeader) - sizeof(u32);
+    var needed = extra + sizeof(RecoveryPose);
+    if ~convert(usize, 0) - wire.length < needed || !bytes_reserve(wire, wire.length + needed) ||
+        !opcode_match_commands(guest, inputs) ||
+        !opcode_match_edit(guest, wire.length, 0, bits(u8*, &command), sizeof(RecoveryPose)) { return false; }
+    copy(wire.data + wire.length, &command, sizeof(RecoveryPose));
+    wire.length += sizeof(RecoveryPose);
+    return true;
+}
 fn opcode_match_writes(guest: OpcodeMatch*, context: void*, sink: function(bool, void*, RecoveryWrite*),
     hide_capture: bool): bool {
     if guest.session == null || sink == null { return false; }
@@ -117,7 +158,7 @@ fn opcode_match_writes(guest: OpcodeMatch*, context: void*, sink: function(bool,
 // The first publication includes the capture marker in the Temporal input
 // edit. Installing and removing a sink before ticking leaves the old wire.
 fn select_capture(guest: OpcodeMatch*, inputs: MatchInputStream*, enabled: bool): bool {
-    var marker = recovery_stream_marker(inputs.wire.data);
+    var marker = recovery_stream_marker(inputs.wire.data) & ~RecoveryCommands;
     var scene = marker == RecoverySceneMagic || marker == CaptureSceneMagic;
     var wanted = scene ? RecoverySceneMagic : RecoveryStreamMagic;
     if enabled { wanted = scene ? CaptureSceneMagic : CaptureStreamMagic; }
@@ -125,6 +166,7 @@ fn select_capture(guest: OpcodeMatch*, inputs: MatchInputStream*, enabled: bool)
         wanted = enabled ? CaptureRegisteredMagic : RecoveryRegisteredMagic;
     }
     if marker == wanted { return true; }
+    if inputs.commands { wanted |= RecoveryCommands; }
     if inputs.next_frame == 0 {
         inputs.edited_offset = 0;
     } else {

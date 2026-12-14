@@ -224419,3 +224419,27 @@ making the slot limit conversion explicit and resetting the fixture's
 drawing buffer between runs. The stream check covers owned bytes and
 the first corrected lane offset. Controlled effects cover capture,
 transfer and later corrections. Full match execution remains open.
+
+### 2026-12-14 — Write Intgine transforms between tracked ticks
+
+The standalone bridge at 5dee413fc366e7fd30d2958c08d57198a05d19e8
+changes a slot's transform after joining work. It also allows pre-start
+replacement of authored components. At dd576c4db the direct ECS supported
+these operations but a registered guest could only register and read.
+The registration stream now accepts replacement rows before start. For
+live edits the coordinator checks the accepted slot through a discarded
+preview and appends the pose as Temporal input. A one-time marker extension
+identifies the first tagged record. Existing frame payloads can contain
+arbitrary bytes. The retained input ring now indexes each lane block
+relative to the setup boundary, including across recovery transfer.
+
+On Linux x64 the deterministic object build caught a usize versus u32
+reply-length comparison. After widening the length explicitly, the live
+and recovery units, stream, examples and coordinator fixtures compiled.
+The project.tower driver with Clang 19 linked both programs and the
+24-member archive in 86.83 s. llvm-nm-19 found 273 Intgine exports
+including both new pose writers. scheduled_scene and prefab_scene linked.
+The eight-job check-intgine target ran 126 entries in 5.72 s. The controlled
+session covers a missing slot, rejection and retry, and edits on both sides
+of a pose. The recorded example compiled to an object. It still needs
+integrated execution and comparison to the original simulation.

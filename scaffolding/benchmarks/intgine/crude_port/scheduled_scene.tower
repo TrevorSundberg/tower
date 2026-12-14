@@ -172,7 +172,7 @@ fn scheduled_scene(): void {
         capture.frames != 3 || calls != 1 || network_draw_entity(&draw, -1) ||
         !network_write_pose(&session, 1, true, updated) || !intgine_bridge_read_pose(reader, 1, false, &read) ||
         read.position_x != updated.position_x || read.position_z != updated.position_z ||
-        !network_write_pose(&session, 1, false, default) || !intgine_bridge_read_pose(reader, 1, true, &read) ||
+        !intgine_bridge_write_pose(reader, 1, false, default) || !intgine_bridge_read_pose(reader, 1, true, &read) ||
         read.position_x != 0.0 || read.position_z != 0.0 { trap("scheduled pose or debug draw", 1); }
     ++player.generation;
     compare_delivery(&session, &observer, 2, &direct, &observed);
@@ -214,6 +214,12 @@ fn recovered_scene(): void {
     if !replay_recovery_is_open(owner) { trap("cannot borrow recovery world", 1); }
     defer replay_recovery_close(owner);
     var reader = intgine_recovery_reader(owner, null);
+    var offset: IntgineTransform = {position_z: 1.5, ..default};
+    var borrowed: IntgineTransform;
+    if !intgine_bridge_write_pose(reader, 1, true, offset) || !intgine_bridge_read_pose(reader, 1, false, &borrowed) ||
+        borrowed.position_z != offset.position_z || !intgine_bridge_write_pose(reader, 1, false, default) {
+        trap("cannot set borrowed recovery transform", 1);
+    }
     var input: SimulationInputs = default;
     var target = IntgineRuntimeMaxRewindFrames + 2;
     if !replay_recovery_set_target(owner, target) || !replay_recovery_add_input(owner, 0, 0, &input, true) ||
