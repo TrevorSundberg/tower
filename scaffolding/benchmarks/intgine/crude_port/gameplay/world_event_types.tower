@@ -1,6 +1,7 @@
 import tower;
 import .event_abi;
 import .event_dispatch;
+import .event_store;
 
 // Observers own their pending effects. Multiple receivers can choose different
 // authority frames while reading the same simulation.
@@ -19,3 +20,8 @@ fn install_event_sink(target: IntgineEventSink*, sink: IntgineEventSink*): bool 
 }
 struct GameplayEventReader { dispatch: EventDispatch; capture: IntgineEventSink; }
 struct GameplayEventSink { context: void*; receive: function(void, void*, EventWire*); }
+
+fn deliver_gameplay_wire(sink: GameplayEventSink*, event: CrudeEvent): void {
+    var wire = event_wire(&event);
+    sink.receive(sink.context, &wire);
+}

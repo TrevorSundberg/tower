@@ -46,10 +46,6 @@ export fn intgine_events_capture(reader: GameplayEventReader*, store: CrudeEvent
     return true;
 }
 
-fn deliver_gameplay_wire(sink: GameplayEventSink*, event: CrudeEvent): void {
-    var wire = event_wire(&event);
-    sink.receive(sink.context, &wire);
-}
 export fn intgine_events_deliver(reader: GameplayEventReader*, through: i32, sink: GameplayEventSink*): bool {
     if reader == null || sink == null || sink.receive == null || through > reader.dispatch.latest_frame { return false; }
     event_dispatch(&reader.dispatch, through, sink, deliver_gameplay_wire);

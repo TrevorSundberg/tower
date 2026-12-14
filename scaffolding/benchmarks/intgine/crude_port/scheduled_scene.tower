@@ -14,6 +14,8 @@ import gameplay.presentation_types;
 import gameplay.world_network_api;
 import gameplay.world_event_types;
 import gameplay.network_bridge;
+import gameplay.event_observer;
+import ...library.crc32;
 import gameplay.world_reflection_api;
 import debug_draw;
 import ...library.intgine.authored_catalog_types;
@@ -45,11 +47,12 @@ fn prepare_session(session: GameplayNetworkMatch*, attach: function(bool, void*,
     }
 }
 
-struct ScheduledCapture { frames: i32; events: usize; }
+struct ScheduledCapture { frames: i32; events: usize; observer: IntgineEventSink; }
 fn begin_scheduled_frame(context: void*, frame: i32): void {
     var capture = bits(ScheduledCapture*, context);
     if frame != capture.frames { trap("frame callback out of order", 1); }
     ++capture.frames;
+    if capture.observer.begin_frame != null { capture.observer.begin_frame(capture.observer.context, frame); }
 }
 fn add_scheduled_event(context: void*, wire: EventWire*): void {
     var capture = bits(ScheduledCapture*, context);
@@ -57,6 +60,21 @@ fn add_scheduled_event(context: void*, wire: EventWire*): void {
     copy(&frame, &wire.frame[0], sizeof(i32));
     if capture.frames != frame + 1 { trap("event outside its frame", 1); }
     ++capture.events;
+    if capture.observer.add_event != null { capture.observer.add_event(capture.observer.context, wire); }
+}
+struct DeliveryTrace { count: usize; crc: u32; }
+fn append_delivery(context: void*, wire: EventWire*): void {
+    var trace = bits(DeliveryTrace*, context);
+    trace.crc = crc32_update(trace.crc, bits(u8*, wire), sizeof(EventWire));
+    ++trace.count;
+}
+fn compare_delivery(session: GameplayNetworkMatch*, observer: IntgineEventDispatcher*, through: i32,
+    direct: DeliveryTrace*, observed: DeliveryTrace*): void {
+    var original: GameplayEventSink = {context: bits(void*, direct), receive: append_delivery};
+    var subscribed: GameplayEventSink = {context: bits(void*, observed), receive: append_delivery};
+    if !intgine_network_deliver(session, through, &original) ||
+        !intgine_dispatcher_dispatch(observer, through, &subscribed) ||
+        direct.count != observed.count || direct.crc != observed.crc { trap("observer delivery diverged", 1); }
 }
 extern fn strcmp(left: u8*, right: u8*): i32;
 fn health_current_id(session: GameplayNetworkMatch*): i32 {
@@ -86,7 +104,10 @@ fn draw_circle(context: void*, x: i64, y: i64, radius: i64, color: DebugColor): 
 }
 fn scheduled_scene(): void {
     var session: GameplayNetworkMatch = default;
-    var capture: ScheduledCapture = default;
+    var observer: IntgineEventDispatcher;
+    intgine_dispatcher_open(&observer);
+    defer intgine_dispatcher_close(&observer);
+    var capture: ScheduledCapture = {observer: intgine_dispatcher_sink(&observer), ..default};
     var sink: IntgineEventSink = {context: bits(void*, &capture), begin_frame: begin_scheduled_frame, add_event: add_scheduled_event};
     prepare_session(&session, attach_stock);
     defer intgine_network_close(&session);
@@ -97,8 +118,8 @@ fn scheduled_scene(): void {
     var member = health_current_id(&session);
     var calls: i32 = 0;
     var draw: NetworkDebugDraw = default;
-    var observer: DebugDraw(void) = {context: bits(void*, &calls), line: draw_line, circle: draw_circle, rectangle: draw_box};
-    if !network_set_debug_draw(&draw, &session, &observer) || network_set_debug_draw(&draw, &session, null) {
+    var debug_observer: DebugDraw(void) = {context: bits(void*, &calls), line: draw_line, circle: draw_circle, rectangle: draw_box};
+    if !network_set_debug_draw(&draw, &session, &debug_observer) || network_set_debug_draw(&draw, &session, null) {
         trap("debug draw installation", 1);
     }
     var player = crude_entity_id(1, session.simulation.entities.generations[1]);
@@ -127,6 +148,9 @@ fn scheduled_scene(): void {
     }
     var state: PresentedMatch;
     var hill: TeamHillOccupantsData;
+    var direct: DeliveryTrace = default;
+    var observed: DeliveryTrace = default;
+    compare_delivery(&session, &observer, -1, &direct, &observed);
     if !intgine_network_schedule_tick(&session, &inputs) || intgine_network_set_event_sink(&session, null) ||
         capture.frames != 2 || !network_global_data(&session, &state) || capture.frames != 2 ||
         capture.events != session.simulation.events.count ||
@@ -134,6 +158,8 @@ fn scheduled_scene(): void {
         trap("cannot read scheduled session", 1);
     }
     var updated: IntgineTransform = {position_x: 3.0, position_z: -2.0, ..default};
+    compare_delivery(&session, &observer, 1, &direct, &observed);
+    if observed.count == 0 { trap("scheduled match had no initial events", 1); }
     var read: IntgineTransform;
     if !intgine_network_schedule_tick(&session, &inputs) || !network_draw_entity(&draw, 1) ||
         capture.frames != 3 || calls != 1 || network_draw_entity(&draw, -1) ||
@@ -142,6 +168,7 @@ fn scheduled_scene(): void {
         !network_write_pose(&session, 1, false, default) || !intgine_bridge_read_pose(reader, 1, true, &read) ||
         read.position_x != 0.0 || read.position_z != 0.0 { trap("scheduled pose or debug draw", 1); }
     ++player.generation;
+    compare_delivery(&session, &observer, 2, &direct, &observed);
     if network_entity_data(&session, player, &health) || health.current != 0 {
         trap("stale identity returned data", 1);
     }

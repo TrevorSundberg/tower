@@ -5,6 +5,7 @@ import event_dispatch;
 import event_abi;
 import gameplay.world_event_types;
 import gameplay.world_events;
+import gameplay.event_observer;
 import ...library.crc32;
 import ...library.platform;
 import abstractions;
@@ -54,6 +55,52 @@ fn check_frame_capture(): void {
         reader.dispatch.events.length == 0, "did not withdraw events from corrected frame");
 }
 check_frame_capture();
+fn observe_wire(context: void*, wire: EventWire*): void {
+    var event: CrudeEvent;
+    require(event_from_wire(wire, &event), "invalid observed event");
+    capture(bits(Deliveries*, context), event);
+}
+fn check_observer(): void {
+    var observer: IntgineEventDispatcher;
+    intgine_dispatcher_open(&observer);
+    defer intgine_dispatcher_close(&observer);
+    var history: Deliveries = default;
+    var delivery: GameplayEventSink = {context: bits(void*, &history), receive: observe_wire};
+    var sink = intgine_dispatcher_sink(&observer);
+    var source = crude_entity_id(15, 70000);
+    var target = crude_entity_id(7, 321);
+    var spawn = crude_spawn_id_spawn(crude_spawn_id_authored(source), 8, 5);
+    var event = event_create(RoundData, 9, EventKind.RoundStart, source, 81, {round: 3},
+        target, spawn, crude_spawn_id_child(spawn, 2), CrudeEventDeliveryMode.PredictiveWithResolution);
+    var wire = event_wire(&event);
+    sink.begin_frame(sink.context, 9);
+    sink.add_event(sink.context, &wire);
+    require(intgine_dispatcher_dispatch(&observer, 8, &delivery) && history.count == 1 &&
+        event_same_key(&event, &history.values[0]) && crude_entity_id_equals(source, history.values[0].source_entity) &&
+        crude_entity_id_equals(target, history.values[0].target_entity), "lost packed event identity");
+    event.source_entity = crude_entity_id(20, 1);
+    wire = event_wire(&event);
+    sink.begin_frame(sink.context, 9);
+    sink.add_event(sink.context, &wire);
+    require(intgine_dispatcher_dispatch(&observer, 9, &delivery) && history.count == 2 &&
+        history.values[1].status == CrudeEventStatus.PredictionConfirmed &&
+        crude_entity_id_equals(source, history.values[1].source_entity), "confirmation changed original source");
+    intgine_dispatcher_clear(&observer);
+    sink.begin_frame(sink.context, 9);
+    sink.add_event(sink.context, &wire);
+    require(intgine_dispatcher_dispatch(&observer, 8, &delivery), "observer failed after clear");
+    sink.begin_frame(sink.context, 9);
+    require(intgine_dispatcher_dispatch(&observer, 9, &delivery) && history.count == 4 &&
+        history.values[3].status == CrudeEventStatus.PredictionRejected, "empty replacement left a prediction");
+    sink.begin_frame(sink.context, 10);
+    intgine_dispatcher_skip_history(&observer);
+    sink.begin_frame(sink.context, 9);
+    sink.add_event(sink.context, &wire);
+    require(intgine_dispatcher_dispatch(&observer, 10, &delivery) && history.count == 4, "skipped history repeated");
+    wire.payload.size = 17;
+    require(!event_from_wire(&wire, &event) && event.frame == 0, "accepted invalid event extent");
+}
+check_observer();
 var dispatcher: EventDispatch;
 event_dispatch_init(&dispatcher);
 var log: Deliveries = default;

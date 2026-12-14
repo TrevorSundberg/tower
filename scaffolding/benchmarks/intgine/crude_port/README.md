@@ -163,6 +163,18 @@ ticks publish these callbacks on join. A changed past input publishes the
 accepted suffix from the earliest changed frame through the last simulated
 frame. A change to authority bits alone leaves that list untouched.
 
+To deliver effects with an independent authority boundary, import
+`gameplay.event_observer`. Open an `IntgineEventDispatcher` with
+`intgine_dispatcher_open` and install the value returned by
+`intgine_dispatcher_sink` on the source. The dispatcher must stay at a
+stable address until the source closes. Call `intgine_dispatcher_dispatch`
+with the highest contiguous authoritative frame and a `GameplayEventSink`.
+Delivery preserves the original predicted identity when a spawn moves to
+another slot. An empty replacement frame can reject an earlier prediction.
+`intgine_dispatcher_skip_history` suppresses effects through the latest
+captured frame on rejoin. `intgine_dispatcher_clear` starts a new timeline.
+Use `intgine_dispatcher_close` to release the owned queues.
+
 Capture requires a matching guest. The live runtime selects `IGC1` for stock
 or `IGC2` for authored input. Both use the corresponding recovery layout.
 Guest stream 2 records a four-byte frame number followed by one 76-byte

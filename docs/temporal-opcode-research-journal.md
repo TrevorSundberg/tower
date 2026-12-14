@@ -224185,3 +224185,25 @@ event sink and native effect reader and has distinct host and guest
 worker entries. This was compile and link coverage only. Next compare
 the accepted capture sequence and authored input variants when running
 the instrumented example.
+
+### Subscribing an Intgine event dispatcher to a scheduled match
+
+Compared the standalone dispatcher and delivery cases at reference
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. A raw frame sink needs to
+retain predictions independently of the simulation's own reader. Decode
+each packed identity field separately to avoid native alignment padding.
+The observer owns its history and shares the delivery encoder with the
+reader. Each frame marker replaces the pending frame, even when no events
+follow. Closing the source before the observer keeps callbacks valid.
+
+Built the standalone project on Linux x64 with clang-19 and verified
+the two executables and 24-member archive. The eight-job check-intgine
+target ran all 126 fixtures with --run-built in 50.80 seconds. The native
+and bootstrap builds of event_dispatch_check with INTGINE_EVENT_TRACE=1
+emitted identical 456-byte traces. The observer cases include confirmation
+after a slot change, rejection on an empty frame, history suppression and
+an oversized payload. Both compilers linked scheduled_scene against
+libintgine.a and libm after renaming a duplicate debug draw local. Both
+runs matched the count and rolling CRC of direct and subscribed deliveries
+at authority frames -1, 1 and 2. These checks cover Tower delivery paths.
+The full reference workload and instrumented recorded match remain open.

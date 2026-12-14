@@ -28,3 +28,26 @@ fn event_wire(event: CrudeEvent*): EventWire {
     record.status = convert(u8, event.status);
     return record;
 }
+
+// The packed bridge uses six bytes per identity. Copy fields individually
+// because the native identity may have padding before its generation.
+fn event_from_wire(wire: EventWire*, out: CrudeEvent*): bool {
+    if out == null { return false; }
+    *out = default;
+    if wire == null || convert(usize, wire.payload.size) > CrudeEventPayloadCapacity ||
+        wire.delivery > convert(u8, CrudeEventDeliveryMode.PredictiveWithResolution) ||
+        wire.status > convert(u8, CrudeEventStatus.PredictionRejected) { return false; }
+    copy(&out.frame, &wire.frame[0], sizeof(out.frame));
+    copy(&out.kind, &wire.kind[0], sizeof(out.kind));
+    copy(&out.source_entity.index, &wire.source.index[0], sizeof(out.source_entity.index));
+    copy(&out.source_entity.generation, &wire.source.generation[0], sizeof(out.source_entity.generation));
+    copy(&out.source_ordinal, &wire.ordinal[0], sizeof(out.source_ordinal));
+    copy(&out.target_entity.index, &wire.target.index[0], sizeof(out.target_entity.index));
+    copy(&out.target_entity.generation, &wire.target.generation[0], sizeof(out.target_entity.generation));
+    copy(&out.source_spawn_id, &wire.source_spawn.high[0], sizeof(EventWireSpawn));
+    copy(&out.target_spawn_id, &wire.target_spawn.high[0], sizeof(EventWireSpawn));
+    out.payload = wire.payload;
+    out.delivery_mode = convert(CrudeEventDeliveryMode, wire.delivery);
+    out.status = convert(CrudeEventStatus, wire.status);
+    return true;
+}
