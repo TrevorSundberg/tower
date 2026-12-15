@@ -110,8 +110,10 @@ export class OutputPane {
         this.removals.push(badge);
       }
       badge.className = name+'-removal';
-      const occurrences = effects?.map(effect => effect.occurrence).filter(id => id !== undefined)
-        ?? (occurrence === undefined ? [] : [occurrence]);
+      const effectOccurrences = effects?.map(effect => effect.occurrence).filter(id => id !== undefined);
+      const occurrences = effectOccurrences?.length
+        ? effectOccurrences
+        : (occurrence === undefined ? [] : [occurrence]);
       if (occurrences.length) badge.dataset.occurrences = occurrences.join(' ');
       else delete badge.dataset.occurrences;
       const count = end - start;

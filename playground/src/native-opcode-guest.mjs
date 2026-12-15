@@ -124,10 +124,31 @@ export function compiledDisplay(guest, receipt, previous, id, sourceRevision) {
     if (c.oldLength > c.newLength) {
       const displayStart = visibleOffset(previous.intervals,c.previous);
       const last = visibleOffset(previous.intervals,c.previous+c.oldLength-1);
-      removals.push({start:c.oldStart,end:c.oldStart+c.oldLength,stream:c.stream,
-        displayStart,displayEnd:last === undefined ? undefined : last+1,
-        occurrence:c.occurrence,site:c.span,...removedBytePreview(c.oldPreview,c.oldLength)});
+      const displayEnd = last === undefined ? undefined : last+1;
+      const previousRemoval = removals.at(-1);
+      const oldPreview = c.oldPreview ?? new Uint8Array();
+      const effect = {start:c.oldStart,end:c.oldStart+c.oldLength,stream:c.stream,
+        occurrence:c.occurrence,site:c.span};
+      if (previousRemoval && previousRemoval.stream === c.stream &&
+          previousRemoval.displayEnd === displayStart && displayEnd !== undefined) {
+        previousRemoval.end = effect.end;
+        previousRemoval.displayEnd = displayEnd;
+        previousRemoval.effects.push(effect);
+        const bytes = new Uint8Array(Math.min(32,previousRemoval.previewBytes.length + oldPreview.length));
+        bytes.set(previousRemoval.previewBytes);
+        bytes.set(oldPreview.subarray(0,bytes.length-previousRemoval.previewBytes.length),
+          previousRemoval.previewBytes.length);
+        previousRemoval.previewBytes = bytes;
+      } else {
+        removals.push({start:effect.start,end:effect.end,stream:c.stream,
+          displayStart,displayEnd,occurrence:c.occurrence,site:c.span,
+          effects:[effect],previewBytes:oldPreview});
+      }
     }
+  }
+  for (const removal of removals) {
+    Object.assign(removal,removedBytePreview(removal.previewBytes,removal.end-removal.start));
+    delete removal.previewBytes;
   }
   locateOutputChanges(view.bytes,view.text,outputChanges);
   const stdoutRemovals = removals.filter(change => change.stream === 1);

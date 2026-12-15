@@ -164,12 +164,15 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     const llvm = evidence.at(-1).replies.find(reply => reply.backend === 'llvm').stream;
     expect(llvm).toMatchObject({retained:true,previousRevision:previous.id,executionMode:stream.executionMode});
     expect(changes(llvm)).toEqual(ranges);
-    // These guests write one byte per occurrence. LLVM preserves each removed writer.
     const lost = removal ? Array.from({length:removal.end-removal.start}, (_,i) => removal.start+i) : [];
-    expect(llvm.stdoutRemovals.map(({start,end}) => [start,end])).toEqual(lost.map(i => [i,i+1]));
+    expect(llvm.stdoutRemovals.map(({start,end}) => [start,end])).toEqual(removal ? [[removal.start,removal.end]] : []);
+    const llvmEffects = llvm.stdoutRemovals.flatMap(group => group.effects ?? [group]);
+    expect(llvmEffects.map(({start,end}) => [start,end])).toEqual(lost.map(i => [i,i+1]));
     const badges = page.locator('#llvm-output ~ .stdout-removal');
-    expect(await badges.evaluateAll(nodes => nodes.map(n => [n.title, Number(n.dataset.occurrences)])))
-      .toEqual(llvm.stdoutRemovals.map(r => [`Previous stdout bytes [${r.start}, ${r.end})`,r.occurrence]));
+    expect(await badges.evaluateAll(nodes => nodes.map(n => [n.title, n.dataset.occurrences])))
+      .toEqual(llvm.stdoutRemovals.map(r => [
+        `Previous stdout bytes [${r.start}, ${r.end})`,
+        (r.effects ?? [r]).map(effect => effect.occurrence).filter(id => id !== undefined).join(' ')]));
     const write = Buffer.byteLength(source.slice(0, source.indexOf('platform_write(1,')));
     for (const change of stream.outputChanges ?? []) {
       expect(change.site).toMatchObject({file:'main.tower', start:write});
@@ -423,6 +426,11 @@ test('blank project attributes sixteen removed Base64 bytes to the previous writ
         await expect(badges.nth(i)).toHaveAttribute('data-occurrences',ids.join(' '));
         await expect(badges.nth(i)).toHaveAttribute('title',`Previous stdout bytes [${removal.start}, ${removal.end})`);
       }
+    }
+    if (executionMode === 'repair' && input !== original) {
+      const signatures = Object.values(evidence).map(history => history.at(-1).stdoutRemovals
+        .map(({start,end,preview}) => [start,end,preview]));
+      expect(signatures.every(signature => JSON.stringify(signature) === JSON.stringify(signatures[0]))).toBe(true);
     }
     previousOutput = output;
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');

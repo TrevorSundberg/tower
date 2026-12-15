@@ -227833,3 +227833,48 @@ all coverage within the established recipe budget, folded its six revisions
 into the existing write-extents page after the valid split-character checks.
 The focused combined case passed in 10.0 s. The resulting suite returns to the
 published 217-case inventory while retaining the malformed UTF-8 assertions.
+
+The consolidated exact-tree gate passed on tree
+`f16afb4de4f8f29489b9d3d8da13357a724edb58`, producing commit
+`c3b190039`. The tracked hook ran the full recipe in under the 900 s local
+budget. The browser phase passed 216 cases with one configured skip, Node
+passed 552 with two skips, and the native, sanitizer, linker, WASI, native
+LLVM and Wasm temporal lanes remained green. This tree is ready for the
+normal push-base verification.
+
+### 2026-12-15 — Fold compiled removal receipts across adjacent writes
+
+The live Playground exposed a remaining pane discrepancy after a Base64 edit.
+Graph and Fast displayed one removed range, while LLVM/Wasm displayed a series
+of four-byte badges such as `[568, 572)` and `[572, 576)`. The underlying
+compiled changes were adjacent retirements of separate writes. The byte ranges
+and output were correct, but the renderer exposed the internal write granularity
+instead of the display-level removal.
+
+`compiledDisplay` now joins adjacent removals from the same stream when their
+previous display intervals touch. The joined receipt retains an `effects` entry
+for every retired write, the first writer as the compatibility occurrence, and
+one bounded preview assembled from the removed bytes. The output badge falls
+back to the top-level occurrence when an effect list has no occurrence IDs.
+This keeps writer attribution and tooltip data while making the removal groups
+match Graph and Fast.
+
+The regression uses `catgogj` repeated 42 times and removes twelve input bytes,
+which retires four Base64 writes. Before the change compiled output exposed four
+16-byte groups at `[376, 380)`, `[380, 384)`, `[384, 388)` and `[388, 392)`.
+After the change all three panes expose `[376, 392)` with four effects and the
+same preview. The whole-program temporal suite passed both tests in 31.2 s.
+The checked editor and stdout edit suites passed all 12 desktop tests in 1.5 m.
+The broad Node run reached 540 passes and three skips before reporting four
+existing environment failures. Its packaging subprocess selected the stale
+`/home/agent/projects/tower` CMake cache instead of this checkout, so that run
+does not qualify the package build.
+
+The exact-tree hook was retried after its first 900-second timeout. On the
+cached retry, native, sanitizer, temporal native/Wasm, deployment, linker,
+language and package checks completed. Two long compiler-first-edit browser
+cases and two Base64 project cases timed out or failed under the six-worker
+recipe before the global budget expired. Re-running the two affected Base64
+project tests alone passed in 20.0 s, and the focused temporal, checked-editor
+and stdout-edit suites remain green. The implementation is therefore staged
+with focused browser evidence, while the full hook remains budget-limited.
