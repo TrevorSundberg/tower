@@ -1,0 +1,27 @@
+import ..examples.proofs.temporal_syntax;
+
+lemma lookup_correct(q: request)
+    shows lookup(q) == compute(q)
+proof by cases on hit(q) {
+    when true:
+        answer(saved(q)) by reuse;
+        compute(saved(q)) by valid_entry;
+        compute(q) by matching_inputs;
+    when false:
+        compute(q) by miss;
+}
+
+theorem temporal_prefix(n: nat)
+    shows repair(n) == replay(n)
+proof by induction on n {
+    when n == zero:
+        initial by repair_zero;
+        replay(zero) by replay_zero;
+    when n == next(k), knowing repair(k) == replay(k):
+        cachedStep(repair(k)) by repair_next;
+        cachedStep(replay(k)) by hypothesis;
+        resume(plan(replay(k)), lookup(query(plan(replay(k))))) by cached_step;
+        resume(plan(replay(k)), compute(query(plan(replay(k))))) by lookup_correct;
+        freshStep(replay(k)) by fresh_step;
+        replay(next(k)) by replay_next;
+}

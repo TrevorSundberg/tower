@@ -37,6 +37,9 @@ fn induction_close(proof: Induction*): void {
 fn nat_instance(p: NatProof*, law: NatLaw*, reverse: bool, term: usize, args: NatSubstitution*): usize {
     var pattern = reverse ? law.body.right : law.body.left;
     var result = reverse ? law.body.left : law.body.right;
+    // A constant equation can mention a rigid local from a case split.
+    // It has no pattern variables, including at the local's own position.
+    if law.arity == 0 { return pattern == term ? result : 0; }
     if !nat_match(p, pattern, term, args, 32) { return 0; }
     for (var i = 0 .. law.arity) { if args.value[i] == 0 { return 0; } }
     return nat_substitute(p, result, args, 32);
@@ -56,7 +59,8 @@ fn nat_at(p: NatProof*, term: usize, path: usize, rewrite: Rewrite*, hypothesis:
         return rewrite.reverse ? hypothesis.left : hypothesis.right;
     }
     var node = nat_node(p, term);
-    if node.form != NatForm.Add && node.form != NatForm.Mul && node.form != NatForm.Triangle { return 0; }
+    if node.form != NatForm.Add && node.form != NatForm.Mul && node.form != NatForm.Triangle
+        && node.form != NatForm.Apply { return 0; }
     if path % 2 == 0 {
         node.left = nat_at(p, node.left, path / 2, rewrite, hypothesis, args);
         if node.left == 0 { return 0; }

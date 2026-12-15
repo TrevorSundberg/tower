@@ -1,0 +1,110 @@
+import tower;
+import .compiler.hol_terms;
+import .compiler.hol_replay;
+import .library.proof.prefix;
+import proof_lean_nat;
+import proof_lean_machine;
+import utility_checks;
+
+// Use only the signature's names. Substitute fixed local names for the
+// source binders. A path of 1 denotes the hole in a congruence.
+fn lean_state(p: NatProof*, id: usize, path: usize): void {
+    if path == 1 { lean_text("z"); return; }
+    var t = nat_node(p, id);
+    if t.form == NatForm.Variable { lean_text("x"); }
+    else if t.form == NatForm.Zero { lean_text("0"); }
+    else if t.form == NatForm.One { lean_text("1"); }
+    else if t.form == NatForm.Symbol {
+        var name = prefix_name(t.left);
+        if name == "resume" { lean_text("Plan.resume"); }
+        else if name == "query" { lean_text("Plan.query"); }
+        else if name == "initial" { lean_text("(initial w)"); }
+        else if name == "repair" || name == "cachedStep" { lean_text(name); lean_text(" w c"); }
+        else if name == "plan" || name == "freshStep" || name == "replay" { lean_text(name); lean_text(" w"); }
+        else if name == "saved" || name == "lookup" || name == "answer" { lean_text(name); lean_text(" c"); }
+        else { lean_text(name); }
+    } else {
+        lean_text("(");
+        lean_state(p, t.left, path % 2 == 0 ? path / 2 : 0);
+        lean_text(t.form == NatForm.Add ? " + " : " ");
+        lean_state(p, t.right, path % 2 == 1 ? path / 2 : 0);
+        lean_text(")");
+    }
+}
+
+fn lean_prefix_calc(p: NatProof*, calc: Calculation*, ih: NatEquation*): bool {
+    var from = calc.initial;
+    puts("    calc");
+    for (var i = 0 .. calc.steps.length) {
+        var step = &calc.steps.data[i];
+        var args: NatSubstitution = default;
+        if nat_at(p, from, step.path, step, ih, &args) != step.result { return false; }
+        lean_text("      ");
+        if i == 0 { lean_state(p, from, 0); } else { lean_text("_"); }
+        lean_text(" = "); lean_state(p, step.result, 0);
+        lean_text(" := ");
+        if step.path != 1 {
+            lean_text("congrArg (fun z => "); lean_state(p, from, step.path); lean_text(") (");
+        }
+        if step.reverse { lean_text("Eq.symm ("); }
+        if step.law == p.laws.length { lean_text("ih"); }
+        else {
+            var name = p.laws.data[step.law].name;
+            if name == "reuse" { lean_text("ite_eq_left h"); }
+            else if name == "miss" { lean_text("ite_eq_right h"); }
+            else if name == "valid_entry" { lean_text("(old c x).valid"); }
+            else if name == "matching_inputs" { lean_text("h"); }
+            else if name == "lookup_correct" {
+                lean_text("lookup_correct c "); lean_state(p, args.value[0], 0);
+            } else { lean_text("rfl"); }
+        }
+        if step.reverse { lean_text(")"); }
+        if step.path != 1 { lean_text(")"); }
+        puts("");
+        from = step.result;
+    }
+    return true;
+}
+
+fn lean_prefix(p: NatProof*, proof: Induction*, cases: Calculation*, x: usize, mutate: bool): bool {
+    puts("theorem lookup_correct (c : Cache) (x : Request) : lookup c x = compute x := by");
+    puts("  by_cases h : saved c x = x");
+    puts("  · unfold lookup");
+    if mutate { puts("    fail_if_success have bad : answer c x = compute x := (old c x).valid"); }
+    if !cache_case(p, true, x) || !lean_prefix_calc(p, &cases[0], null) { return false; }
+    puts("  · unfold lookup");
+    if !cache_case(p, false, x) || !lean_prefix_calc(p, &cases[1], null) { return false; }
+    if !prefix_rules(p, p.induction, x) { return false; }
+    puts("theorem temporal_prefix (w : World) (c : Cache) (n : Nat) : repair w c n = replay w n := by");
+    puts("  induction n with");
+    puts("  | zero =>");
+    if !lean_prefix_calc(p, &proof.zero_left, null) { return false; }
+    puts("  | succ x ih =>");
+    if mutate { puts("    fail_if_success have bad : repair w c (x + 1) = replay w (x + 1) := ih"); }
+    if !lean_prefix_calc(p, &proof.successor_left, &proof.goal) { return false; }
+    puts("def remember (c : Cache) (q : Request) : Entry :=");
+    puts("  ⟨q,lookup c q,lookup_correct c q⟩");
+    puts("def rebuild (w : World) (c : Cache) (n : Nat) : Cache :=");
+    puts("  (List.range n).filterMap fun k =>");
+    puts("    let q := (plan w (repair w c k)).query");
+    puts("    if q.key.isEmpty then none else some (remember c q)");
+    puts("def Invariant (s t : State) : Prop :=");
+    puts("  s.memory = t.memory ∧ s.live = t.live ∧ s.control = t.control ∧ s.obs = t.obs");
+    puts("theorem four_parts (w : World) (c : Cache) (n : Nat) : Invariant (repair w c n) (replay w n) :=");
+    puts("  (temporal_prefix w c n).symm ▸ (show Invariant (replay w n) (replay w n) from ⟨rfl,rfl,rfl,rfl⟩)");
+    puts("def publish (prior candidate : State) : State :=");
+    puts("  if candidate.obs.phase == .done then candidate else prior");
+    puts("theorem atomic_publication (w : World) (c : Cache) (n : Nat) (prior : State) :");
+    puts("    publish prior (repair w c n) = publish prior (replay w n) :=");
+    puts("  congrArg (publish prior) (temporal_prefix w c n)");
+    puts("theorem next_revision (w revised : World) (c : Cache) (n k : Nat) :");
+    puts("    Invariant (repair revised (rebuild w c n) k) (replay revised k) :=");
+    puts("  four_parts revised (rebuild w c n) k");
+    if mutate {
+        lean_temporal_examples();
+        puts("#print axioms four_parts");
+        puts("#print axioms next_revision");
+        puts("#print axioms atomic_publication");
+    }
+    return true;
+}

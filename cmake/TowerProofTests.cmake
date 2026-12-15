@@ -12,6 +12,8 @@ add_test(NAME tower-proof-swap COMMAND tower-proof-check --mutations
   "${proof_root}" "${proof_examples}/swap.tower")
 add_test(NAME tower-proof-triangle COMMAND tower-proof-check --mutations
   "${proof_root}" "${proof_examples}/hol.tower" "${proof_examples}/triangle.tower")
+add_test(NAME tower-proof-temporal COMMAND tower-proof-check --mutations
+  "${proof_root}" "${proof_examples}/temporal.tower")
 
 # The parser-only Linux CI build already owns a verified host compiler.
 # Replay with that compiler, the current grammar and only the recorded bytes.
@@ -48,12 +50,13 @@ tower_proof_rejection(bad_induction "3:1" "Invalid or duplicate law"
   INVALID "${proof_examples}/triangle.tower")
 tower_proof_rejection(wrong_hypothesis "8:30" "Could not establish this induction step"
   "${proof_examples}/hol.tower" INVALID)
+tower_proof_rejection(stale_request "7:9" "Could not establish the temporal invariant" INVALID)
 
 # The ordinary native suite needs no network or Lean installation. When an
 # auditor is requested, a missing binary or a failed recheck is a test failure.
 set(TOWER_LEAN_EXECUTABLE "" CACHE FILEPATH "Lean 4 executable for the independent proof audit")
 if(TOWER_LEAN_EXECUTABLE)
-  foreach(theorem IN ITEMS swap triangle_formula)
+  foreach(theorem IN ITEMS swap triangle_formula four_parts)
     add_test(NAME tower-proof-lean-${theorem}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
         "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}" "-DTHEOREM=${theorem}"

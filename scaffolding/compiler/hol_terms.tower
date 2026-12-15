@@ -6,7 +6,9 @@ import .library.vector;
 // An integer in a certificate names a local entry. Zero is never a term.
 // The world owns the term components. Do not retain component addresses
 // across registration, additions or cleanup.
-enum NatForm: u8 { Zero, One, Two, Variable, Add, Mul, Triangle }
+// Symbol ordinals are rigid constants in a local signature. Apply carries
+// two subterm IDs. Each reader fixes the allowed types of the symbols.
+enum NatForm: u8 { Zero, One, Two, Variable, Add, Mul, Triangle, Symbol, Apply }
 struct NatNode { form: NatForm; left: usize; right: usize; }
 struct NatEquation { left: usize; right: usize; }
 
@@ -42,7 +44,7 @@ fn nat_node(p: NatProof*, id: usize): NatNode {
 }
 
 fn nat_intern(p: NatProof*, form: NatForm, left: usize, right: usize): usize {
-    if form == NatForm.Triangle || form == NatForm.Add || form == NatForm.Mul {
+    if form == NatForm.Triangle || form == NatForm.Add || form == NatForm.Mul || form == NatForm.Apply {
         if left == 0 || left > p.terms.length || right > p.terms.length
             || (form == NatForm.Triangle) != (right == 0) { return 0; }
     }
@@ -165,6 +167,7 @@ fn nat_match(p: NatProof*, pattern: usize, value: usize, args: NatSubstitution*,
         return args.value[node.left] == value;
     }
     var other = nat_node(p, value);
+    if node.form == NatForm.Symbol { return pattern == value; }
     return node.form == other.form
         && (node.left == 0 || nat_match(p, node.left, other.left, args, depth - 1))
         && (node.right == 0 || nat_match(p, node.right, other.right, args, depth - 1));
@@ -174,7 +177,7 @@ fn nat_substitute(p: NatProof*, term: usize, args: NatSubstitution*, depth: usiz
     if depth == 0 || term == 0 { return 0; }
     var node = nat_node(p, term);
     if node.form == NatForm.Variable { return node.left < 3 ? args.value[node.left] : 0; }
-    if node.left == 0 { return term; }
+    if node.form == NatForm.Symbol || node.left == 0 { return term; }
     var left = nat_substitute(p, node.left, args, depth - 1);
     var right = node.right == 0 ? 0 : nat_substitute(p, node.right, args, depth - 1);
     return nat_intern(p, node.form, left, right);

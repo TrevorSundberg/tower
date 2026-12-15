@@ -2,6 +2,12 @@
 
 Date: 2026-09-05.
 
+**Follow-up, 2026-12-15.** The [Cornerstone example](../../scaffolding/examples/proofs/temporal.tower)
+and [Lean audit](../../scaffolding/examples/proofs/README.md#temporal-audit)
+now mechanize the four-part argument below for the bounded machine
+starting from captured inputs. This review records the original reasoning
+and the separate implementation obligations.
+
 This review concerns the opcode/raw-memory proposal in `../temporal-opcode.md` and journal Entries 17–21. It does not substitute object-, query-, ECS-, or application-level dependencies for memory accesses. Tower remains a general-purpose language. The proposed validation model is a deliberately smaller deterministic machine, not an LLVM implementation.
 
 ## What can honestly be established

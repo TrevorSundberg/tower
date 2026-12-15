@@ -7,6 +7,7 @@ import .compiler.hol_replay;
 import .library.proof.induction;
 import proof_lean_nat;
 import proof_mutations;
+import proof_prefix;
 import .library.vector;
 import .library.bytes_interface;
 import .library.bytes_types;
@@ -269,7 +270,19 @@ fn check_file(root: u8*, path: u8*, theorem: u8*, logic: NatProof*, mutate: bool
         }
         return check_file(root, theorem, null, &p, mutate);
     }
-    if logic == null { return replay(&roots, &source, mutate); }
+    if logic == null {
+        if roots.length == 2 {
+            var first = prefix_decl(roots.data[0]);
+            if proof_label(first) == "LookupProof" {
+                var site = first;
+                if !check_prefix(&roots, &site, mutate) {
+                    return reject(&source, proof_offset(site), "Could not establish the temporal invariant");
+                }
+                return true;
+            }
+        }
+        return replay(&roots, &source, mutate);
+    }
     if logic.induction == null { return reject(&source, 0, "Logic has no induction rule"); }
     if roots.length != 1 || entity_child_count(roots.data[0]) != 1 { return false; }
     var statement = entity_child_at(roots.data[0], 0);

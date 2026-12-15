@@ -2141,3 +2141,44 @@ desktop sum also ran in Chromium. The mobile sort check timed out while
 the editor was still parsing, so the local release and the CI proof
 checks alone do not establish publication. See the [journal](../temporal-opcode-research-journal.md)
 for the browser follow-up and a separate fast interpreter limitation.
+
+**Released, 2026-12-15.** Jenkins #670 passed on `f561207ce` including
+all four offline tests and both browser cases. The [Playground](https://tower-lang.org/)
+project picker now includes **Sum contract** and **Sort contract**.
+The [deployment receipt](https://tower-lang.org/kinmen-build.json) and
+catalog matched the verified Pages artifact. Public Chromium runs
+confirmed all three outputs for each example and checked that the
+proof clauses had disappeared from the user functions.
+
+### Roadmap step 6 — forward reconstruction at every finite prefix
+
+**Local proof, 2026-12-15.** [The example](../../scaffolding/examples/proofs/temporal.tower)
+uses two calculations. The first splits on whether a valid entry
+matches the entire request. The second proves equality after `n`
+transitions by induction on `n`. The new trace starts empty. The cache
+can supply only the scalar answer to a current request. Every step
+constructs its effects, successor control and read sources from the
+current state. A hit on a load reuses its decoded number even if
+the producers of its bytes changed. The producers in the trace still
+come from the new execution. A callee runs before its result is eligible
+for lookup. An old matching result cannot suppress the callee's stores.
+
+[The independent audit](../../scaffolding/examples/proofs/README.md#temporal-audit)
+instantiates those equations with the bounded machine. `four_parts`
+establishes equality of bytes and producers, active register maps,
+structured work including pending returns, and observations including
+the trace and patch bookkeeping. `next_revision` instantiates the proof
+with a rebuilt cache, and `atomic_publication` shows the two candidates
+publish the same state or retain the same prior state. The proof ranges
+over all finite prefixes and does not assert termination. The model
+uses administrative steps in addition to the trace entries charged
+against the instruction budget.
+
+This settles the algorithmic induction in the [review](temporal-api-proof-review.md)
+under its history and program premises. It starts from captured data.
+The [executable specification](../../scaffolding/tests/proof_lean_machine.tower)
+is a trusted interpretation of the [contract](temporal-model-contract.md).
+Connecting either JavaScript evaluator or a native runtime to this
+specification requires a separate refinement argument. See the
+[journal](../temporal-opcode-research-journal.md) for axiom dependencies,
+mutations and measurements.

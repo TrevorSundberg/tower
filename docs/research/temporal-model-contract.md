@@ -3,6 +3,11 @@
 This is a bounded specification/validation artifact, not the Tower implementation
 or a selected native ABI. The original temporal proposal remains unchanged.
 
+The [mechanized invariant](../../scaffolding/examples/proofs/README.md#temporal-audit)
+compares fresh and cached execution from the same revised history. Its
+prefix length counts transitions, including administrative work such as
+entering a function. The separate instruction budget counts trace entries.
+
 ## Machine
 
 - Single-threaded deterministic structured bytecode, finite zero-initialized byte

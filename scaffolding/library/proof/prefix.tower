@@ -1,0 +1,123 @@
+import tower;
+import ..compiler.cornerstone;
+import ..compiler.hol_terms;
+import ..compiler.hol_replay;
+import .vector;
+
+// A fixed, first-order signature. Only the constructor declarations below
+// supply laws. Derivations contain local term, law and path numbers.
+fn prefix_name(i: usize): u8* {
+    var names: u8*[14] = {"initial", "repair", "replay", "cachedStep", "freshStep",
+        "plan", "resume", "query", "compute", "lookup", "saved", "answer", "hit", "next"};
+    return i < 14 ? names[i] : null;
+}
+
+fn prefix_symbol(p: NatProof*, name: u8*): usize {
+    if name == null { return 0; }
+    for (var i = 0 .. 14) {
+        if text_equal(name, prefix_name(i)) { return nat_intern(p, NatForm.Symbol, i, 0); }
+    }
+    return 0;
+}
+
+fn app(p: NatProof*, name: u8*, arg: usize): usize {
+    if arg == 0 { return 0; }
+    if name == "next" { return nat_intern(p, NatForm.Add, arg, nat_intern(p, NatForm.One, 0, 0)); }
+    return nat_intern(p, NatForm.Apply, prefix_symbol(p, name), arg);
+}
+
+fn prefix_read(p: NatProof*, term: void*, variable: u8*, depth: usize): usize {
+    if depth == 0 || proof_label(term) != "StateTerm" { return 0; }
+    var leaf = proof_label(proof_member(term, "atom"));
+    if leaf != null {
+        if entity_child_count(term) != 1 { return 0; }
+        if leaf == "zero" { return nat_intern(p, NatForm.Zero, 0, 0); }
+        if leaf == "initial" { return prefix_symbol(p, leaf); }
+        if text_equal(leaf, variable) { return nat_intern(p, NatForm.Variable, 0, 0); }
+        return 0;
+    }
+    var name = proof_label(proof_member(term, "head"));
+    var right = proof_member(term, "right");
+    if name == null || name == "initial" || (right != null) != (name == "resume")
+        || entity_child_count(term) != (right == null ? 4 : 6) { return 0; }
+    var left = app(p, name, prefix_read(p, proof_member(term, "left"), variable, depth - 1));
+    if right == null { return left; }
+    return nat_intern(p, NatForm.Apply, left, prefix_read(p, right, variable, depth - 1));
+}
+
+fn states(p: NatProof*, equation: void*, variable: u8*, left: usize, right: usize): bool {
+    return left != 0 && right != 0 && proof_label(equation) == "Equation"
+        && prefix_read(p, proof_member(equation, "left"), variable, 32) == left
+        && prefix_read(p, proof_member(equation, "right"), variable, 32) == right;
+}
+
+fn prefix_law(p: NatProof*, name: u8*, arity: usize, left: usize, right: usize): bool {
+    var rule: NatLaw = {name:name, arity:arity, body:{left:left, right:right}};
+    return left != 0 && right != 0 && p.laws.push(rule);
+}
+
+// In a case split the request is rigid. No other request can use the
+// branch assumption. Discard all case-local equations before induction.
+fn cache_case(p: NatProof*, hit: bool, q: usize): bool {
+    p.laws.length = 0;
+    var result = app(p, "lookup", q);
+    if !hit { return prefix_law(p, "miss", 0, result, app(p, "compute", q)); }
+    var saved = app(p, "saved", q);
+    var answer = app(p, "answer", q);
+    return prefix_law(p, "reuse", 0, result, answer)
+        && prefix_law(p, "valid_entry", 0, answer, app(p, "compute", saved))
+        && prefix_law(p, "matching_inputs", 0, saved, q);
+}
+
+fn next_state(p: NatProof*, name: u8*, state: usize): usize {
+    var plan = app(p, "plan", state);
+    var value = app(p, name, app(p, "query", plan));
+    return nat_intern(p, NatForm.Apply, app(p, "resume", plan), value);
+}
+
+fn prefix_rules(p: NatProof*, statement: void*, x: usize): bool {
+    p.laws.length = 0;
+    p.induction = statement;
+    var z = nat_intern(p, NatForm.Zero, 0, 0);
+    var start = prefix_symbol(p, "initial");
+    var k = app(p, "next", x);
+    return prefix_law(p, "repair_zero", 0, app(p, "repair", z), start)
+        && prefix_law(p, "replay_zero", 0, app(p, "replay", z), start)
+        && prefix_law(p, "repair_next", 1, app(p, "repair", k), app(p, "cachedStep", app(p, "repair", x)))
+        && prefix_law(p, "replay_next", 1, app(p, "replay", k), app(p, "freshStep", app(p, "replay", x)))
+        && prefix_law(p, "cached_step", 1, app(p, "cachedStep", x), next_state(p, "lookup", x))
+        && prefix_law(p, "fresh_step", 1, app(p, "freshStep", x), next_state(p, "compute", x))
+        && prefix_law(p, "lookup_correct", 1, app(p, "lookup", x), app(p, "compute", x));
+}
+
+// Search for one rewrite, either direction, at the specified conclusion.
+// The reader never accepts a replacement on its own. The replay checks
+// every path and endpoint against the original statement a second time.
+fn prefix_chain(p: NatProof*, lines: void*, binder: u8*, initial: usize, calc: Calculation*,
+    ih: NatEquation*, site: void**): bool {
+    var chain: vector(void*) = default;
+    defer chain.dispose();
+    if !proof_list(lines, &chain) || initial == 0 { return false; }
+    calc.initial = initial;
+    var prev = initial;
+    foreach (var line in &chain) {
+        *site = line;
+        var name = proof_label(proof_member(line, "rule"));
+        var law = name == "hypothesis" ? p.laws.length : nat_law(p, name);
+        var target = prefix_read(p, proof_member(line, "target"), binder, 32);
+        if name == null || law > p.laws.length || target == 0 || target == prev { return false; }
+        var found = false;
+        for (var i = 2 .. 128) {
+            var step: Rewrite = {law:law, reverse:i % 2 != 0, path:i / 2, result:target};
+            var args: NatSubstitution = default;
+            if nat_at(p, prev, step.path, &step, ih, &args) == target {
+                if !calc.steps.push(step) { return false; }
+                found = true;
+                break;
+            }
+        }
+        if !found { return false; }
+        prev = target;
+    }
+    return true;
+}

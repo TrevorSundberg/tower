@@ -1,0 +1,20 @@
+import bedrock;
+
+// Each argument of a step is a term in the fixed machine signature.
+parse StateTerm = $atom:Identifier
+                | $head:Identifier '(' $left:StateTerm ')'
+                | $head:Identifier '(' $left:StateTerm ',' $right:StateTerm ')';
+parse Equation = $left:StateTerm '==' $right:StateTerm;
+parse Rewrite = $target:StateTerm 'by' $rule:Identifier ';';
+parse Calculation = $head:Rewrite | $prev:Calculation $head:Rewrite;
+parse PrefixProof = 'theorem' $name:Identifier '(' $variable:Identifier ':' 'nat' ')'
+  'shows' $goal:Equation 'proof' 'by' 'induction' 'on' $on:Identifier '{'
+    'when' $base:Equation ':' $zeros:Calculation
+    'when' $successor:Equation ',' 'knowing' $hypothesis:Equation ':' $steps:Calculation
+  '}';
+parse LookupProof = 'lemma' $name:Identifier '(' $variable:Identifier ':' 'request' ')'
+  'shows' $goal:Equation 'proof' 'by' 'cases' 'on' $guard:StateTerm '{'
+    'when' 'true' ':' $hit:Calculation
+    'when' 'false' ':' $miss:Calculation
+  '}';
+parse Statement = LookupProof | PrefixProof;

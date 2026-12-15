@@ -1,0 +1,110 @@
+import tower;
+import .compiler.cornerstone;
+import .compiler.hol_terms;
+import .compiler.hol_replay;
+import .library.proof.prefix;
+import .library.vector;
+import proof_lean_machine;
+import proof_lean_prefix;
+
+fn prefix_decl(root: void*): void* {
+    if entity_child_count(root) != 1 { return null; }
+    var statement = entity_child_at(root, 0);
+    return entity_child_count(statement) == 1 ? entity_child_at(statement, 0) : null;
+}
+
+fn prefix_binder(name: u8*): bool {
+    if name == null || name == "zero" { return false; }
+    for (var i = 0 .. 14) { if text_equal(name, prefix_name(i)) { return false; } }
+    return true;
+}
+
+fn replay_chain(p: NatProof*, calc: Calculation*, from: usize, goal: usize, ih: NatEquation*, mutate: bool): bool {
+    if mutate {
+        for (var i = 0 .. calc.steps.length) {
+            var line = &calc.steps.data[i];
+            var saved = *line;
+            line.law = p.laws.length + 1;
+            if nat_replay(p, calc, from, goal, ih) { return false; }
+            *line = saved;
+            line.path = 0;
+            if nat_replay(p, calc, from, goal, ih) { return false; }
+            *line = saved;
+            line.result = i == 0 ? from : calc.steps.data[i-1].result;
+            if nat_replay(p, calc, from, goal, ih) { return false; }
+            *line = saved;
+        }
+        if calc.steps.length == 0 { return false; }
+        calc.steps.length--;
+        if nat_replay(p, calc, from, goal, ih) { return false; }
+        calc.steps.length++;
+    }
+    return nat_replay(p, calc, from, goal, ih);
+}
+
+fn check_prefix(roots: vector(void*)*, site: void**, mutate: bool): bool {
+    var lemma = prefix_decl(roots.data[0]);
+    var theorem = prefix_decl(roots.data[1]);
+    if proof_label(lemma) != "LookupProof" || proof_label(theorem) != "PrefixProof" { return false; }
+    var p: NatProof = default;
+    var ctx: ProofContext = default;
+    var proof: Induction = default;
+    defer nat_close(&p);
+    defer proof_dispose(&ctx);
+    defer induction_close(&proof);
+    if !nat_start(&p, lemma) || !proof_begin(&ctx, lemma) { return false; }
+    var q = nat_intern(&p, NatForm.Variable, 0, 0);
+    var req = proof_label(proof_member(lemma, "variable"));
+    var lookup = app(&p, "lookup", q);
+    var compute = app(&p, "compute", q);
+    if !prefix_binder(req) || proof_label(proof_member(lemma, "name")) != "lookup_correct"
+        || !states(&p, proof_member(lemma, "goal"), req, lookup, compute)
+        || prefix_read(&p, proof_member(lemma, "guard"), req, 32) != app(&p, "hit", q) { return false; }
+    var cases: Calculation[2] = default;
+    defer cases[0].steps.dispose();
+    defer cases[1].steps.dispose();
+    for (var i = 0 .. 2) {
+        var calc = &cases[i];
+        if !cache_case(&p, i == 0, q)
+            || !prefix_chain(&p, proof_member(lemma, i == 0 ? "hit" : "miss"), req, lookup, calc, null, site)
+            || !replay_chain(&p, calc, lookup, compute, null, mutate) { return false; }
+        if mutate && i == 0 {
+            // The equality saved(q) = q is local to this hit. It cannot
+            // be specialized to another request, even an older one.
+            var other = app(&p, "saved", q);
+            var nested = app(&p, "saved", other);
+            var law = &p.laws.data[nat_law(&p, "matching_inputs")];
+            var args: NatSubstitution = default;
+            if nat_instance(&p, law, false, nested, &args) != 0 { return false; }
+        }
+        if mutate && i == 1 && nat_replay(&p, &cases[0], lookup, compute, null) { return false; }
+    }
+    if proof_publish(&ctx, lemma, 0) == null || proof_term(&ctx, 0) != lemma { return false; }
+    *site = theorem;
+    var n = proof_label(proof_member(theorem, "variable"));
+    var step = proof_member(theorem, "successor");
+    var k = proof_label(proof_member(proof_member(proof_member(step, "right"), "left"), "atom"));
+    var zero = nat_intern(&p, NatForm.Zero, 0, 0);
+    var goal: NatEquation = {left:app(&p, "repair", q), right:app(&p, "replay", q)};
+    proof.goal = goal;
+    if !prefix_binder(n) || !prefix_binder(k) || text_equal(n, k)
+        || !text_equal(n, proof_label(proof_member(theorem, "on")))
+        || proof_label(proof_member(theorem, "name")) != "temporal_prefix"
+        || !states(&p, proof_member(theorem, "goal"), n, goal.left, goal.right)
+        || !states(&p, proof_member(theorem, "base"), n, q, zero)
+        || !text_equal(n, proof_label(proof_member(proof_member(step, "left"), "atom")))
+        || prefix_read(&p, proof_member(step, "right"), k, 32) != app(&p, "next", q)
+        || !states(&p, proof_member(theorem, "hypothesis"), k, goal.left, goal.right)
+        || !prefix_rules(&p, theorem, q) || !nat_cases(&p, &goal, &proof.base, &proof.step) { return false; }
+    proof.value = proof.base.right;
+    proof.zero_right.initial = proof.base.right;
+    proof.successor_right.initial = proof.step.right;
+    if !prefix_chain(&p, proof_member(theorem, "zeros"), null, proof.base.left, &proof.zero_left, null, site)
+        || !replay_chain(&p, &proof.zero_left, proof.base.left, proof.base.right, null, mutate)
+        || !prefix_chain(&p, proof_member(theorem, "steps"), k, proof.step.left, &proof.successor_left, &goal, site)
+        || !replay_chain(&p, &proof.successor_left, proof.step.left, proof.step.right, &goal, mutate)
+        || !induction_check(&p, &goal, &proof) || proof_publish(&ctx, theorem, 1) == null { return false; }
+    lean_temporal_types();
+    lean_temporal_control();
+    return lean_prefix(&p, &proof, &cases[0], q, mutate);
+}

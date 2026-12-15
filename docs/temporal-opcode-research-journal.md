@@ -228110,6 +228110,91 @@ truncation. The two IR files differ in trap coordinates. This remains
 a separate backend limitation. See `stress5one.log`, `stress5two.log`
 and `stress5llvm.log`.
 
+The final Jenkins #669 log showed two 10 s waits expiring, respectively
+on graph output and the parsing status. There were 217 other browser
+passes and one skip. The local hook passed on
+`e2464061f1fee515a648265356caa5b6864ddba6` against
+`6a5abb8d801c611e78d6f6e6c41715c809059aeb` in 852 s. It passed all 88
+native tests, ASan in 60 s, TSan in 296 s, WASI in 37 s, both opcode
+targets in 111 and 112 s, Node in 490 s, bootstrap comparison in 507 s
+and Playwright in 709 s (219 passed, one skip). Local site SHA-256
+`10aec6497838937e26bf3326ea811e2ecbdf781196929c9045852c6632b3a07e`.
+Pushed `f561207ce` on main. See `qualification18.log`.
+
+Jenkins #670 passed in 1056207 ms, including the four offline tests
+and all 219 supported browser cases. The desktop warmup took 13.2 s,
+the mobile warmup 5.9 s, the sum 27.4 s and the sort 23.3 s.
+[Pages run 49580581728](https://github.com/TrevorSundberg/tower/actions/runs/49580581728)
+published `f561207ce0399f87d9d6a94fb1907f1f460f043d` with site digest
+`8a76d50a6bb4abecfb49c6f29707dec6e76a9bb98f772a6cb6bb9247b175048f`.
+Downloaded its Pages artifact. Both the receipt and the catalog
+matched live bytes. All 24 project entries matched the local catalog
+and all 14 file entries in the contract projects matched the sources.
+Chromium with two workers on tower-lang.org ran the desktop sum in
+16.6 s and mobile sort in 15.4 s. Graph, fast and LLVM outputs agreed
+on 0, 1, 55 and −5, −1, 1, 1, 4. Logs are `jenkins670.log`,
+`catalog670read.log`, `pages670readback.log` and `live670play.log`.
+
+#### 2026-12-15 — Stronghold §12.6 temporal proof
+
+Read the [four-part invariant](research/temporal-api-proof-review.md),
+[bounded contract](research/temporal-model-contract.md) and both
+JavaScript evaluators. Work started on `f561207ce`. The
+[example and audit instructions](../scaffolding/examples/proofs/README.md#temporal-audit)
+describe the proof boundary. Added rigid symbols and application to
+the existing term store and congruence replay. Equations with zero
+parameters match literally. Otherwise a case-local equality about
+one request could also rewrite an unrelated request. Only the two
+checked branches entitle the proof driver to make the lookup lemma
+available to induction. Its predecessor hypothesis is rigid too.
+The replay checks the original fixed goal and both endpoints.
+
+The proof driver emits the actual rewrite path, direction and premise
+for the Lean audit. The model starts after validation of bytecode and
+capture of external payloads, unique names, arguments and patches.
+Separate functions implement lookup and computation. Both interpreters
+use one deterministic transition specification. Pending jobs and
+activation registers are explicit. Widths are 1, 2, 4 and 8 bytes.
+Addresses are checked before slicing, and trace entries count toward
+the step budget. Each entry in a rebuilt cache carries a proof that
+its answer equals recomputation. Only a completed candidate publishes.
+Host parsing, handle lifetimes and native execution are outside the proof.
+
+Built with the pinned Linux bootstrap, Clang 19 parser-only configuration
+and Lean 4.37.0. An initial multiline Lean record failed indentation
+checking. The next proof checked with warnings about two deprecated
+conditional lemmas. Used `ite_eq_left` and `ite_eq_right`. The earlier
+two Lean proofs still report no axioms. Probing the new definitions
+showed that even `Bin.run` and `decode` depend on `propext`,
+`Classical.choice` and `Quot.sound`. The CMake audit requires exactly
+these dependencies for each of the three new theorems. No admitted
+proofs. The audit checks 27 concrete observations, including the
+original 80 → 88 → 80 example across two rebuilt caches. Another
+example writes 513, then patches byte 1 twice. The result remains
+513 and its second byte names the later patch. It also exercises an
+unreachable persistent intervention and a return from inside a loop.
+
+With the same four-slot CTest selection as §12.5, all 14 passed in
+29.73/42.48/1.78 s wall/user/system, peak RSS 373480 KiB. Replay and
+mutations took 0.06 s, the stale request diagnostic 0.07 s, the new
+Lean check 1.83 s. Altered each of 12 proof lines three ways, dropped
+the last step of each of four calculations and tested both a foreign
+request and reuse of the hit proof on a miss. The clean export passed
+Lean separately. The audited export repeated byte-for-byte, SHA-256
+`91dc051ff74a9f9c1b25678cd96b3bdf81d8f1a012b5e42e0233e5937d5ed16c`.
+See `prefix{1,3,4,5,6,7}.log`, `prefixct{1,2}.log` under the same
+turn directory and `~/.cache/tower/stronghold-step6` for exports.
+
+Independently ran Node 22.23.5 on `docs/research/temporal-api-`
+validation, adversarial and mutation suites. The 7,186 comparisons
+covered 3,673 successful and 221 rejected repairs, with 180,638 cached
+results from 290,976 visited instructions. All 297 assertions across
+36 adversarial cases passed. All 15 seeded defects were detected.
+Wall times 5.71, 1.88 and 0.13 s in `prefixmodel1.log`. This is
+implementation evidence separate from the theorem. Next is the
+2026-11-21 revised Stronghold order, beginning with scoped access,
+structural effects and owned buffers.
+
 #### Earlier qualification history for the ordering changes
 
 The first qualification on `17d35554a` stopped before commit. The

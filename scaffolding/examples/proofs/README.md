@@ -1,4 +1,4 @@
-# Two proofs from Bedrock
+# Three proofs from Bedrock
 
 Start with [swap.tower](swap.tower). It defines the syntax of conjunction,
 declares two projection rules and an introduction rule, and uses them to
@@ -12,6 +12,20 @@ equations for `triangle` and arithmetic laws from [hol.tower](hol.tower).
 The induction hypothesis is available only in the successor case and only
 at the predecessor. Try replacing `triangle(k)` in the hypothesis with
 `triangle(k + 1)`.
+
+[temporal.tower](temporal.tower) proves that reusing cached opcode
+results agrees with fresh execution at every finite prefix of the
+[bounded machine](../../../docs/research/temporal-model-contract.md).
+Try changing `answer(q)` to `answer(saved(q))`. The checker requires
+a separate step to use the equality between the two requests.
+
+The first proof splits a lookup into a hit and a miss. A valid old
+entry provides the result for its own inputs. A hit also establishes
+that those inputs match the new request. The second proof uses this
+lemma under a function application. Only a scalar result can come
+from the cache. Both executions plan the next step using current
+bytes and current control flow. The plan includes the read sources
+and store effects, even when the value matches the previous revision.
 
 ## Run the checks
 
@@ -29,9 +43,9 @@ ctest --test-dir build/proofs --no-tests=error -R '^tower-proof-' --output-on-fa
 ```
 
 For the independent audit, configure with an absolute path to Lean 4
-(tested with 4.37.0). The two extra tests generate proofs, ask Lean to
-reject a bad projection and a step with the hypothesis removed, and
-check the output of `#print axioms`. No Mathlib download is needed.
+(tested with 4.37.0). The three extra tests generate proofs, ask Lean
+to reject invalid alternatives, and check the output of
+`#print axioms`. No Mathlib download is needed.
 
 ```sh
 cmake -S . -B build/proofs -DTOWER_LEAN_EXECUTABLE="$(command -v lean)"
@@ -47,8 +61,10 @@ root=$PWD/scaffolding
 examples=$root/examples/proofs
 "$tool" "$root" "$examples/swap.tower" > build/proofs/Swap.lean
 "$tool" "$root" "$examples/hol.tower" "$examples/triangle.tower" > build/proofs/Triangle.lean
+"$tool" "$root" "$examples/temporal.tower" > build/proofs/Temporal.lean
 lean build/proofs/Swap.lean
 lean build/proofs/Triangle.lean
+lean build/proofs/Temporal.lean
 ```
 
 ## Scope
@@ -66,3 +82,26 @@ equations, the numerals 0, 1 and 2, addition, multiplication and
 the product. A proof with a different calculation may need another
 tactic. See [the proposal](../../../docs/research/stronghold-proofs-proposal.md)
 for the larger design.
+
+## Temporal audit
+
+The [Tower module](../../library/proof/prefix.tower) fixes the signature
+and defining equations for this proof. It uses Cornerstone's equality
+replay, with case-local assumptions and induction on the prefix length.
+The [export](../../tests/proof_lean_machine.tower) gives Lean the concrete
+machine, including the explicit call stack, little-endian memory, trace,
+patches and traps. `four_parts` projects equality of the entire state
+onto memory, live registers, control and observations. `next_revision`
+uses a cache built from earlier steps. `atomic_publication` checks the
+result of committing only a completed candidate. With `--mutations`
+the export also tests the original 80 → 88 → 80 edit and undo, a load
+whose producer changed without changing its value, and orphan rejection.
+
+Lean 4.37 reports `propext`, `Classical.choice` and `Quot.sound` for
+these theorems. The standard data and arithmetic definitions already
+depend on them. The other two exports remain axiom-free. Inputs start
+after bytecode validation and capture, including distinct event IDs
+and valid literal conversions. The theorem covers the forward repair
+algorithm on those inputs. Host token authentication, parsing, the
+JavaScript and native implementations, and a bound on runtime require
+separate evidence.
