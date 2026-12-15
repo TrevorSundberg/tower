@@ -1600,3 +1600,58 @@ Step 2 remains open. The grouped rules are experimental. Qualify and
 pin the compiler before changing the shipped prelude. The additional
 grammar revisions repeatedly prepare templates, so investigate that
 cost before adopting the three rules across the compiler.
+
+**2026-12-15 — Linux bootstrap for the ordering changes.** Commit
+`0e3faca6c` published tree `58f82273e4bd29c8ecab7de628d06e88459287ad`
+on `17d35554a`. A full local run reached the hosted ELF checks after 259 s
+of language checks and 216 passing browser cases with one configured skip.
+It exceeded the hook's 900 s deadline. Repeating the full recipe on the
+same tree with retained build inputs passed. The native, address and thread
+sanitizer lanes took 262 s together, language checks 91 s, Playwright
+624 s (216 passed, one skipped) and hosted ELF 25 s. Node passed 552
+with two skips. The local site archive SHA-256 was
+`a983aceeb5f4a58eb05cafeb8dd2595604a6afe7d4ec130dfb74d4dba3579e69`.
+Jenkins #661 picked up the same revision.
+
+In a clean detached checkout, ran
+`TOWER_BUILD_JOBS=8 bash playground/scripts/build_linux_x64.sh OUTPUT`
+with LLVM 19.1.7 on Linux x64. Generation one used the checked-in pin
+from `c7985e760`. The next two used the preceding complete distribution.
+All three output directories matched byte for byte (79.40, 85.50 and
+102.30 s wall on a shared host). The executable SHA-256 is
+`3ec1608817041205519d2a2034b074e6ce1578427c2e32d338cd6274505857b1`.
+The first packaging attempt lacked the LLVM license in the detached
+checkout. Restoring that exact file from submodule commit `1e57ee22c`
+and comparing it with the installed license let `package_bootstrap`
+record 5,654 source hashes and 157 payloads with no source patch.
+All checksums passed. The SHA-256 of `SHA256SUMS` is
+`3c8c02b5ac45641b09bb219eee22016f0739c9d2e399cd857e4cdf0451159a65`.
+
+Moved the producer aside and installed the package into a fresh checkout
+of the same revision at the same lexical path. With
+`TOWER_BOOTSTRAP_COMPILER` unset, `build-bootstrap.sh` verified the pin
+and the documented build reproduced every generation-one byte in 108.60 s.
+The third generation and this receiver both reproduced `tests/run_blocks`
+and `examples/checked_successor` transcripts in both interpreters at
+one and four workers. `check-macho-linker.sh OUTPUT --use-built-cli`
+passed on the receiver with the existing hashes.
+
+**Next differential.** Archived `scaffolding` from the published tree and
+compiled every `tests/**/*.tower` file as a separate entry point, including
+support modules and intentionally invalid inputs. The native Release
+compiler SHA-256 is `20ef92675a9eae5a385a01a718564389e35d519e48cd5c7a2607a85bdd7a148a`.
+The unchanged prelude emitted 1,491 Foundation files and rejected 378
+inputs. Status and the corresponding Foundation or diagnostic bytes agreed
+at both widths. The interrupted run resumed from 479 saved results after
+checking hashes. Reference paths and per-input timings are under
+`~/.cache/tower/stronghold-step2/turn/roadmap/plain`.
+
+Removing the native control handlers in a scratch build exposed a source
+binding dependency. An unknown statement prevented capture of the fixed
+buffer size in `tests/syntax_expansion.tower`. Keeping the old statement
+names in the lexical scan restored identical output at both widths, but
+allowed a user-defined `TowerMatch` to write a binding already used as
+a type argument. The probe in `turn/escape/write.tower` captured size 2
+and printed 7. Step 2 remains open pending safe handling of computed
+writes, the candidate differential and timings. The shipped prelude
+remains unchanged in this pin.

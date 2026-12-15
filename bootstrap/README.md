@@ -6,14 +6,21 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin from `c7985e760` checks typed operands on demand
+The Linux x64 development pin from `0e3faca6c` preserves lexical ordering
+across suspended rewrites and source addresses across grouped syntax rules.
+Its SHA-256 is `3ec1608817041205519d2a2034b074e6ce1578427c2e32d338cd6274505857b1`.
+Three LLVM 19.1.7 builds and a fresh receiver at the same lexical source path
+produced byte-identical distributions. The [build evidence](../docs/research/stronghold-proofs-proposal.md#15-progress-log)
+also covers interpreter transcripts and the Mach-O handoff.
+
+The previous Linux x64 development pin from `c7985e760` checks typed operands on demand
 in grammar `run` blocks, constructs syntax with holes and preserves hygienic
 bindings through splices. Its SHA-256 is
 `a2ce156aeb8d36b03989df290d30770df1e698b0b7887ce0d1236cff614c4ea9`.
 Three LLVM 19 builds and a fresh receiver at the same lexical source path
 produced byte-identical distributions. See the [build and relocation evidence](../docs/research/stronghold-proofs-proposal.md#15-progress-log).
 
-The previous pin, installed at `f6f6bbb41`, includes the native disjoint packed
+The earlier pin, installed at `f6f6bbb41`, includes the native disjoint packed
 store optimization; its SHA-256 is `5a413df9d4c5b0a9e84b55ecf9549fba43411ccf91f6e801f4da96fab106ee7e`.
 
 The preceding Linux x64 development pin compares structs with <=> through their compare function. Two successive LLVM 19 builds

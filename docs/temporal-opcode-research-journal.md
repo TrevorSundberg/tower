@@ -227764,6 +227764,23 @@ uses a checked constant and a syntax hole to demonstrate the difference
 between arithmetic on mathematical naturals and incrementing a bounded
 value. General proofs of program properties remain future work.
 
+### 2026-12-15 — Stronghold Step 2, bootstrap and control-rule reference
+
+The ordering and source-address changes landed at `0e3faca6c` after the
+full local recipe passed on tree `58f82273e4bd29c8ecab7de628d06e88459287ad`.
+The Linux x64 pin packages that revision. Three successive distributions
+and a fresh checkout rebuilt from the installed pin at the same path
+matched exactly. The [Stronghold log](research/stronghold-proofs-proposal.md#15-progress-log)
+records the hook timeout and retry, LLVM license recovery, commands, hashes,
+measurements and receiver checks.
+
+The reference comparison now covers 1,869 test files at one and four
+workers. A scratch compiler without native control handling exposed an
+unsafe assumption about a statement's name in the early binding scan.
+A rule can emit a write after the target was captured for an array size.
+Check those effects and compare the rewritten prelude against the retained
+outputs before accepting Step 2.
+
 The first qualification on `17d35554a` stopped before commit. The
 first-edit objects exceeded the existing size limit by 3,136 bytes.
 Removing a duplicate failure report at the query join reduced the
