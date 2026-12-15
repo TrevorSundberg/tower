@@ -227806,3 +227806,30 @@ Stopped and drained the executor and saved `qual1.log` and its checkpoints.
 The new source-map intervals affect site provenance in the browser but
 leave byte projections and the three changed browser files intact.
 Integrated the source-map change before restarting the complete recipe.
+
+### 2026-12-15 — Permanent malformed UTF-8 attribution regression
+
+The published renderer had been tested with an ad hoc Tower program that
+writes the first three bytes of a four-byte scalar to stdout and stderr. The
+case was absent from the tracked browser suite. A fresh input such as U+10000
+therefore displays `�|�`; changing two bytes in each stream produces four
+byte changes whose first two project onto the first replacement character and
+whose last two project onto the second. The byte receipt remains four ranges.
+
+Added `playground/tests/browser/truncated_utf8.tower` and folded six input
+revisions into the existing checked temporal editor test. The test checks
+Graph, Fast and LLVM output, stream classes, backend-local occurrence IDs,
+UTF-16 projections, unchanged fourth-byte edits and repeated-input no-op
+replay. The shared receipt checker now accepts an explicit displayed-mark
+projection for this fixture. It continues to use one mark per byte change for
+ASCII fixtures. The focused test passed in 8.9 s and the complete desktop
+checked editor file passed 10 tests in 48.5 s with two workers against the
+qualified site. No production runtime code changed.
+
+The first exact-tree gate for this regression scheduled 218 browser cases and
+reached 217 passes before the fixed 900 s budget terminated the final
+configured skip. The new malformed scenario had its own page startup. To keep
+all coverage within the established recipe budget, folded its six revisions
+into the existing write-extents page after the valid split-character checks.
+The focused combined case passed in 10.0 s. The resulting suite returns to the
+published 217-case inventory while retaining the malformed UTF-8 assertions.

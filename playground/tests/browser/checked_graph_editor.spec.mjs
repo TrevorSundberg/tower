@@ -13,6 +13,7 @@ const bulkHash = await source('../../../scaffolding/tests/whole_program_bulk_has
 const rot13 = await source('./whole-program-rot13.tower');
 const base64 = await source('../../../scaffolding/examples/base64/main.tower');
 const writes = await source('./disjoint_stdout.tower');
+const truncated = await source('./truncated_utf8.tower');
 
 function observe() {
   window.graphEdits = [];
@@ -111,7 +112,7 @@ async function edit(page, info, stdin, output, {entry = 'main.tower', error} = {
   return reply;
 }
 
-async function checked(page,reply) {
+async function checked(page,reply,{displayedMarks} = {}) {
   expect(reply.graphTemporalVersion).toBe(2);
   const {opcodeReceipt:r,stream} = reply;
   expect(r).toMatchObject({version:2,backend:'graph',input:reply.id,revision:stream.sourceRevision});
@@ -139,8 +140,31 @@ async function checked(page,reply) {
   });
   expect(new Set(painted)).toEqual(new Set(rows.map(coordinates)));
   // The fixtures write ASCII. UTF-8 byte coordinates also index the pane's text.
-  await expect(page.locator('#execution-output mark')).toHaveText(stream.outputChanges.map(change =>
+  await expect(page.locator('#execution-output mark')).toHaveText(displayedMarks ?? stream.outputChanges.map(change =>
     reply.result.output.slice(change.outputStart,change.outputEnd)));
+}
+
+async function checkTruncatedMarks(page,reply) {
+  if (reply.stream.outputChanges.length !== 4) return;
+  expect(reply.stream.outputChanges.map(({outputStart,outputEnd,textStart,textEnd}) =>
+    [outputStart,outputEnd,textStart,textEnd]))
+    .toEqual([[0,1,0,1],[2,3,0,1],[4,5,2,3],[6,7,2,3]]);
+  for (const selector of ['#execution-output','#fast-output','#llvm-output']) {
+    const pane = page.locator(selector);
+    const paneStream = JSON.parse(await pane.getAttribute('data-stream'));
+    const marks = pane.locator('mark');
+    await expect(marks).toHaveText(['�','�']);
+    await expect(marks.nth(0)).toHaveClass(/stdout-change/);
+    await expect(marks.nth(0)).not.toHaveClass(/stderr-change/);
+    await expect(marks.nth(1)).toHaveClass(/stderr-change/);
+    await expect(marks.nth(1)).not.toHaveClass(/stdout-change/);
+    await expect(marks.nth(0)).toHaveAttribute('data-occurrence',
+      String(paneStream.outputChanges[0].occurrence));
+    await expect(marks.nth(1)).toHaveAttribute('data-occurrence',
+      String(paneStream.outputChanges[2].occurrence));
+    expect((await marks.nth(0).getAttribute('title')).split('\n')).toHaveLength(1);
+    expect((await marks.nth(1).getAttribute('title')).split('\n')).toHaveLength(1);
+  }
 }
 
 // Read the prepared ticket on the editor's own worker before the next edit
@@ -437,6 +461,29 @@ for (const [name, program, edits] of [
         if (!separate && selector === '#execution-output')
           await expect(mark).toHaveAttribute('data-invocation',String(pair[0].id));
       }
+    }
+  }
+  if (name === 'write extents') {
+    const editor = page.getByRole('textbox',{name:'Tower source'});
+    await editor.click();
+    await editor.press('ControlOrMeta+a');
+    await page.keyboard.insertText(truncated);
+    await page.locator('#program-input').fill('𐀀');
+    const firstCount = await page.evaluate(() => window.graphEdits.length);
+    await page.locator('#execute').click();
+    await page.waitForFunction(count => window.graphEdits.length > count,firstCount);
+    const first = await page.evaluate(() => window.graphEdits.at(-1));
+    await checked(page,first,{displayedMarks:['�','|','�']});
+    await checkTruncatedMarks(page,first);
+    expect(first.stream.stdoutEdges).toEqual([0,3]);
+    const malformed = [['񐁀','�|�',[0,1,2,3]],
+      ['񐁀','�|�',[]],['񐁁','�|�',[]],['𐀁','�|�',[0,1,2,3]],['𐀀','�|�',[]]];
+    for (const [stdin,output,edges] of malformed) {
+      const reply = await edit(page,info,stdin,output);
+      await checked(page,reply,{displayedMarks:reply.stream.outputChanges.length === 3
+        ? ['�','|','�'] : reply.stream.outputChanges.length === 4 ? ['�','�'] : []});
+      expect(reply.stream.stdoutEdges).toEqual(edges);
+      await checkTruncatedMarks(page,reply);
     }
   }
   if (name === 'parity') {
