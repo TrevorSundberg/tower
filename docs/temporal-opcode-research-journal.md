@@ -227570,3 +227570,170 @@ Tree `82e7793f34` passed the repaired `entities` comparisons. Bootstrap verifica
 The reparse of `print(input.independent(7));` printed `7, 33665` before and `7, 39981` after the inline prelude edit. A separate ordinary wrapper (`tower.tower` importing the byte-identical old file as `tower_surface` and defining the rewrites) increased the return to `40004` and failed to compile the compiler unit: `maxof` is not re-exported from a direct import. A compatible layout must keep both module visibility and the old public addresses. Check offsets in unchanged user code **and** diagnostics inside newly added rule bodies: assigning the overlapping region two meanings or merely subtracting the prelude growth from a printed number would not be a valid source map.
 
 The corrected compiler reached main at `c7985e760` after a 838,886 ms local qualification. The [development bootstrap evidence](research/stronghold-proofs-proposal.md#15-progress-log) records its three identical Linux x64 generations, receiver builds at different and identical lexical source paths, four explained raw Mach-O pins and an unsuccessful name-index optimization. Only the new compiler and its resources are eligible for pinning here; the shipping control grammar still awaits byte-identical Foundation.
+
+### Fast Base64 output identity across a packed edge copy
+
+The verified publication of `6eb204252` was Jenkins 653 (1031.445 seconds).
+The retained release evidence is under `build/logs/typed-qual-a9bd75cd9a-jenkins-653*`.
+The supplementary optimized Playground sequence `catdogx → catdogxy → catdogxyz`
+gives the correct Base64 text in each pane. The Graph and compiled Wasm
+receipts mark bytes [10, 12) on the second append. Fast withdraws and
+replaces [8, 12). In the linked native Fast reproducer the third write
+changes from occurrence 1360 to 1631. The original failing assertion and
+packed trace are in `build/logs/fast-rejoin-6eb204252/{control,before}.log`.
+
+The experiment on that base tests whether a straight-line sequence of
+register moves followed by a forward jump can reuse the recorded landing.
+The old path at guard PC 155 observes EOF and assigns register 12 before
+jumping from 245 to 249. The full-group path assigns register 12 and jumps
+from 165 to 249. A static postdominator alone gives the synthetic exit
+because other paths can terminate earlier. The proposed dynamic check
+requires a forward visit in the same invocation and an incoming definition
+of the same register immediately before the jump. The comparison includes
+the surviving write occurrence, absolute byte ranges, undo and no-op.
+
+The implementation checks both directions. When the newly selected arm
+ends in register moves and a forward jump, the old trace must arrive at
+that PC from the matching definition without a backedge. When the longer
+arm is new, its nested guard can adopt the previously recorded short arm's
+continuation in the same invocation. Other registers written on the longer
+path must be dead at the landing on all reachable paths. Intermediate copies
+can feed only the following move. Replay transfers the selected control
+and switches register uses, including consumers inserted after the first
+cut. The candidate owns the changed history. A cancelled pending control
+toggle keeps independently queued value and memory changes.
+
+The first version passed the original append but replaced the write on a
+cold shrink. The initial symmetric version redispatched a literal on
+cancellation of a pending retirement, giving a zero divisor. A mixed series
+subsequently reduced to `catd → catdogxyzde01 → catdo` produced
+`Y2F0ZG90` instead of `Y2F0ZG8=`. A consumer introduced after the cut
+still read the short arm's count. Restoring that subscription as well as
+those saved during the cut fixed the output. A cold 13-byte input followed
+by empty, 10 and 18 bytes also required recognizing a previously dormant
+visit. The retained control chain and forward sequence of packed PCs
+distinguish it from a later trip to the same block.
+
+On Linux x64, `matrix_receipts.tower` used 21 cold prefix lengths of
+`catdogxyzde012345678` and 60 revisions per session, seed recurrence
+`(state*25173+13849)&65535`, with repeated inputs every fifth edit. All
+1,260 revisions on the 4-byte Fast guest passed against the reference Base64
+bytes, expected stdin cursor, request size, returned count and EOF on every
+read, surviving write IDs, removed write coordinates and per-byte marks.
+The separate attempt to compile the frozen browser Foundation with an
+8-byte pointer target failed its equal-width bits check before execution.
+That source was lowered for wasm32. The matrix is evidence for Fast running
+those packed instructions on an x64 host. The browser regression compares
+Graph, Fast and LLVM/Wasm receipts and rendered marks in both optimization
+configurations in the existing Base64 workflow.
+
+At the reduced edit guest dispatches fell from 285 to 69. For a longer
+comparison, `bench.tower` cycled the original seven input images for 1,500
+revisions, checking every output. Five alternating
+pairs ran on Xeon Gold 6130 CPU 31 with warm files, the checked x64 bootstrap
+and one serial replay session per process. Median process wall/CPU seconds
+were 0.43/0.43 before and 0.32/0.32 after, including cold setup. Maximum
+RSS was 71,568/71,864 KiB. Guest repair dispatches were 346,576/198,274,
+final occurrence counts 2,108/1,852 and retained index bytes
+358,908/313,380. These are serial results on one compiled example.
+
+Commands and raw output are under `build/logs/fast-rejoin-6eb204252/`.
+Build the snapshot's `tower-execution-tests` target in the native release
+directory. Compile the indicated Tower driver with the bootstrap and the
+README's library, resource and x86_64 target options. Replace the test
+driver object in the Ninja link command with that object. Run with
+`scaffolding`, the saved `disassembly.tower` and pointer width 4. The
+matrix results are in `matrix-final.log` and `matrix-final.time`. The
+alternating measurements are `profile-{before,after}-{1..5}.{log,time}`.
+
+As a liveness control, `live_padding.tower` changes a second register
+holding the padding character on the longer edge. With a full cold group,
+shrinking it now emits a tilde. All eight outputs matched. The optimization
+declined the single-register rejoin and the third write acquired a new
+occurrence on the shrink. Extending shared continuations to arbitrary sets
+of live registers remains open.
+
+The first full recipe started on `994e8ef5799e9ddac8f07e41181858f7f203217e`
+against `6eb204252`. The detached checkout had that tree. Native target
+link checks, both reactor builds, IDE checks and site packaging completed.
+During Playwright, main advanced to `c7985e760`. The timeout process group
+was terminated, the hook exited nonzero, and no commit was made on that
+base. Its terminal and timing are `qual.log` and `qual.time` in the
+evidence directory. The incoming changes affect staging and syntax
+reflection. Both journal entries survived reconciliation.
+
+Running the prefix matrix on the original Base64 source found another
+failure in Fast on both target pointer widths. The released baseline and
+the edge-copy candidate both refused lengths 0, 19, 15, 2, 18 at the last
+edit with an inactive packed exit landing. The guard and its continuation
+were dormant when the enclosing call reopened. When an active visit takes
+a plain break again, a different, still-live occurrence of the landing can
+have replaced its old one within that invocation. Rebind that break to the
+active landing. When transferring control out of a skipped region, keep
+the arm polarity along the landing's predecessor chain. Restoring the old
+edge schedules its owning guard to select its reattached children, including
+when that guard is dormant. Without this selection, 6, 4, 3, 18 bytes could
+leave two returns live in the same call. Retiring the first use of a string
+literal now requests the existing literal layout pass. The pass owns the
+literal allocation and its byte rows. The cold one-byte group followed by
+empty input previously refused that lifetime change.
+
+The repaired source path passed the 1,260-revision receipt matrix at both
+4- and 8-byte widths. The checked Graph interpreter passed the same matrix
+at each width. On the optimized wasm32 Foundation, Fast also passed 1,800
+revisions of mixed UTF-8 strings, including newlines and embedded multibyte
+characters. There were 450 extra cancellations during repair or after
+preparing a preview. The accepted output survived every cancellation.
+The drivers and raw results are `mixed_receipts.tower`,
+`mixed-optimized.log`, `literal-source{,-wide}.log` and
+`source-graph-{4,8}.log`. The reduced multi-return trace is
+`multiple-returns.log`. The eight focused native CTest targets passed after
+integrating the code onto `c7985e760`.
+
+The first cross-pane browser assertion expected identical removal badge
+boundaries. Graph grouped the three writes at old bytes [8, 20) into one
+badge. LLVM/Wasm reported one interval per write. The check now compares
+every removed write's original coordinates and previously displayed
+occurrence ID in each pane. It also verifies the exact changed spans,
+rendered text and identity of each surviving changed write. The expanded
+desktop and mobile workflows passed on the built edge-copy candidate.
+The first failed comparison and subsequent pass are retained in
+`focused-browser.log` and `focused-browser-v2.log`.
+
+The rebased mixed-input driver passed 1,800 proposals plus 450 cancellations
+in each of three Fast configurations: optimized wasm32 Foundation and the
+original Base64 source at 4- and 8-byte pointer widths. Five alternating
+warm pairs of the 1,500-edit benchmark on CPU 31 during qualification gave
+median wall/CPU seconds of 0.51/0.51 before and 0.38/0.38 after; median
+peak RSS was 71,392 and 71,448 KiB. Dispatch counts and retained index bytes
+matched the earlier measurements. See `rebased-mixed*.{log,time}` and
+`qual2-bench-*.{log,time}`.
+
+The full local run on tree `3823975e1bcc28991baa7ea99c57149b42861a58`
+hit the 900-second hook limit with 153 browser cases passed. The desktop
+saved-fare-workspace test exceeded its 10-second startup assertion. Its
+failure snapshot showed the expected Base64 bytes and equal revisions in all
+three panes after the assertion expired. Both compiled differential suites
+completed (79 s native, 75 s Wasm). The 34 traces and generated LLVM are in
+`qual2-differentials`. The hook returned 124 from GNU timeout. Its console,
+checkpoints, timing and the failed browser trace are retained in `qual2.*`
+and `cold-fare-failure`. The gate process group drained before the retry.
+
+The fare migration and Base64 edit tests each opened the Playground and
+ran the same first two Base64 images. All four original desktop/mobile
+cases passed against the candidate site in 44.6 s with one browser worker.
+Combined the migration, edit and recovery on one browser page per profile.
+The retained check seeds the old workspace, reloads, verifies the catalog
+and default stdin, checks all edits and rendered marks, captures each pane
+at the first repair, then reopens the legacy source and stdin. The two
+cases passed in 31.4 s and produced all six pane screenshots. The combined
+optimized case failed against published base `c7985e760` with the old
+Fast range [8,12) instead of [10,12). See `qual2-focus.log`,
+`combined-browser.log` and `combined-before.log`.
+
+The combined-test gate on `2ed7465d4e5c698746c96dacb50e99954b327a52`
+started from `c7985e760`. Native and Wasm differential suites passed in
+80 s and 98 s. Windows and Apple package inputs verified in 7 s. The new
+Linux bootstrap pin `a199134b4` advanced main during the browser suite.
+Stopped and drained the obsolete run, retained `qual3.log`, timings and
+checkpoints, and integrated the pin before the next clean qualification.

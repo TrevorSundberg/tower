@@ -698,14 +698,19 @@ fn graph_extend_arm(graph: ExecutionGraphTemporal*, id: usize): u8* {
                 || (fm_constant_return(f,start) != 0 && fm_exit_landing(f,h,&run.repair,id,transfer.a) != 0));
         var previous = fm_arm_start(fm_decode(f,pc),!taken);
         var terminal = fm_constant_return(f,previous);
-        if exit != 0 || forward_exit || (terminal != 0 && guard.operation != f.words.length+1) {
+        var copies: FMExitCopies = default;
+        if exit == 0 && guard.operation == f.words.length+1 && transfer.op == FMMove {
+            copies = fm_exit_copies(f,h,&run.repair,id,start);
+            if run.repair.queue_failed { return "Cannot check packed continuation register inputs"; }
+        }
+        if exit != 0 || copies.landing != 0 || forward_exit || (terminal != 0 && guard.operation != f.words.length+1) {
             if h != &run.history {
                 if !graph_copy_index(h, &run.history) { return "Cannot stage packed exit"; }
                 h = &run.history;
             }
-            var landing = exit == 0 && forward_exit ? fm_exit_landing(f,h,&run.repair,id,transfer.a) : 0;
+            var landing = exit == 0 && forward_exit ? fm_exit_landing(f,h,&run.repair,id,transfer.a) : copies.landing;
             if exit != 0 || landing != 0 {
-                return fm_change_exit(f, h, &run.repair, id, taken, start, landing, exit);
+                return fm_change_exit(f, h, &run.repair, id, taken, start, landing, exit, copies);
             }
             if guard.operation != f.words.length+1 && (terminal == 0 || !fm_return_continuation(f,h,&run.repair,id,previous,terminal-1)) {
                 return "Temporal Fast exit requires a new continuation";
@@ -721,10 +726,16 @@ fn graph_extend_arm(graph: ExecutionGraphTemporal*, id: usize): u8* {
     var bit: u8 = taken ? 2 : 1;
     var block: void* = null;
     var path: FMPackedArm = default;
+    var shortcut: TemporalPackedExit = default;
     if h.instructions.length != 0 {
         var problem = fm_select_arm(&path, graph.machine.graph.backend, h.instructions.data[id-1]-1,
             &guard, taken, &run.repair);
         if problem != null || path.engine == null { return problem; }
+        if guard.known_arms == 0 && path.build && path.continuation && path.join == f.words.length {
+            shortcut = fm_recorded_shortcut(f,h,&run.repair,id,graph.accepted.history.rows.length,path.start);
+            if run.repair.queue_failed { return "Cannot check packed continuation register inputs"; }
+            if shortcut.guard != 0 { path.join = h.instructions.data[shortcut.landing-1]-1; }
+        }
     } else {
         if (guard.known_arms & bit) != 0 { return null; }
         var checked = sem_get(guard.node);
@@ -774,6 +785,10 @@ fn graph_extend_arm(graph: ExecutionGraphTemporal*, id: usize): u8* {
     }
     for (var i = builder.original; i < h.rows.length; i++) {
         if !opcode_is_recorder(&h.rows.data[i]) { run.repair.new_guest_slots++; }
+    }
+    if shortcut.guard != 0 {
+        problem = fm_adopt_continuation(h,&run.repair,shortcut,id,taken,h.rows.length-1);
+        if problem != null { return problem; }
     }
     h.rows.data[id-1].known_arms |= bit;
     return null;
@@ -1738,7 +1753,7 @@ fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
                 if toggle && row.kind == TemporalOpcode.LifetimeByte { error = opcode_toggle_byte(h, r, i+1, row.detail, false); }
                 if toggle && (row.kind == TemporalOpcode.Store || row.kind == TemporalOpcode.ArgumentStore) { error = opcode_toggle_store(h, r, i+1, false); }
                 if toggle && row.kind == TemporalOpcode.TransferByte { error = opcode_retire_copy_lane(h, r, i+1); }
-                if toggle && (opcode_flags(r,i+1) & OpcodePackedControl) == 0 && (row.kind == TemporalOpcode.Guard || loop_header) { error = opcode_change_arm(h, r, i+1, false, false); }
+                if (toggle || (opcode_flags(r,i+1) & OpcodeRestoredChildren) != 0) && (opcode_flags(r,i+1) & OpcodePackedControl) == 0 && (row.kind == TemporalOpcode.Guard || loop_header) { error = opcode_change_arm(h, r, i+1, false, false); }
             } else if toggle || (opcode_flags(r,i+1) & OpcodeMemoryDirty) == 0 || !opcode_reuse_memory_inputs(h, r, i+1, &run.input, &error) {
                 error = opcode_dispatch(graph.machine, h, r, i+1, &run.input);
             }

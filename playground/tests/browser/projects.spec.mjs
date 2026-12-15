@@ -49,9 +49,37 @@ async function executeProject(page, output) {
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
 }
-for (const optimize of [true,false]) test('Base64 edits publish the recorded stdout changes · optimization '+optimize, {tag:optimize ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
+async function openReturningFareWorkspace(page, request) {
+  const snapshot = await savedProject(page);
+  const text = 'import tower; print(896);';
+  Object.assign(snapshot, {id:'example:fare', name:'Temporal fare meter', stdin:'73',
+    active:'fare_project.tower', files:[{path:'fare_project.tower',text}]});
+  await page.evaluate(project => new Promise((resolve,reject) => {
+    const open = indexedDB.open('tower-projects',1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result, tx = db.transaction('projects','readwrite');
+      tx.objectStore('projects').put(project);
+      tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => { db.close(); localStorage.setItem('tower-project-selected-v1',project.id); resolve(); };
+    };
+  }), snapshot);
+  await page.reload();
+  await expect(page.locator('#project-kind')).toHaveValue('example:base64');
+  const catalog = await request.get('/examples.json');
+  await expect(catalog).toBeOK();
+  const ids = (await catalog.json()).map(p => p.id);
+  for (const id of ['fare','byte_inspector','tests','shader_indirect','shader_vertex_color','shader_perspective']) {
+    expect(ids).not.toContain('example:'+id);
+    await expect(page.locator('#project-kind option[value="example:'+id+'"]')).toHaveCount(0);
+  }
+  expect((await savedProject(page)).files.map(f => f.path)).toEqual(['main.tower']);
+  await expect(page.locator('#program-input')).toHaveValue('catdogx');
+  return text;
+}
+for (const optimize of [true,false]) test('Base64 edits publish the recorded stdout changes · optimization '+optimize, {tag:optimize ? '@mobile-only' : '@desktop-only'}, async ({page,request}, info) => {
   test.setTimeout(120000);
-  await page.locator('#project-kind').selectOption('example:base64');
+  const fareSource = await openReturningFareWorkspace(page, request);
   const input = page.locator('#program-input');
   await page.locator('#build-targets summary').click();
   await page.locator('#optimize').setChecked(optimize);
@@ -59,6 +87,7 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
   const graph = page.locator('#execution-output');
   const trace = [];
   let previous = '';
+  const writeIds = new Map();
   async function check(text, encoded, mode, expectedChanges) {
     await input.fill(text);
     try {
@@ -85,6 +114,26 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
     expect(marks).toEqual(expectedChanges.map(([a,b]) => ({
       text:encoded.slice(a,b),invocation:receipt.outputCalls.find(w => w.outputStart<=a && w.outputEnd>=b).id,
     })));
+    for (const selector of ['#execution-output', '#fast-output', '#llvm-output']) {
+      const pane = page.locator(selector);
+      const stream = JSON.parse(await pane.getAttribute('data-stream'));
+      expect(ranges(stream.outputChanges), selector).toEqual(expectedChanges);
+      const ids = mode === 'fresh' ? [] : writeIds.get(selector);
+      const removed = stream.outputRemovals.flatMap(range => range.effects ?? [range]);
+      expect(removed.map(r => [r.start,r.end,r.occurrence]), selector).toEqual(
+        ids.slice(effects.length).map((id,i) => [encoded.length+4*i,encoded.length+4*i+4,id]));
+      ids.length = Math.min(ids.length,effects.length);
+      for (const change of stream.outputChanges) {
+        const ordinal = Math.floor(change.outputStart / 4);
+        expect(change.occurrence, selector).toBeGreaterThan(0);
+        if (ids[ordinal] !== undefined) expect(change.occurrence, selector).toBe(ids[ordinal]);
+        ids[ordinal] = change.occurrence;
+      }
+      expect(ids.length, selector).toBe(effects.length);
+      writeIds.set(selector,ids);
+      await expect(pane.locator('mark.stdout-change')).toHaveText(
+        expectedChanges.map(([start, end]) => encoded.slice(start, end)));
+    }
     trace.push({text,encoded,receipt});
     previous=encoded;
     await expect(page.locator('#project-output')).toBeHidden();
@@ -94,11 +143,20 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
   for (const [text,mode,changes] of [
     ['catdogx','fresh',[[0,4],[4,8],[8,12]]], ['catdogxy','repair',[[9,11]]],
     ['catdogxyz','repair',[[10,12]]], ['catdogxyz','noop',[]],
+    ['catd','repair',[[5,8]]], ['catdogxyzde01','repair',[[5,8],[8,12],[12,16],[16,20]]],
+    ['catdo','repair',[[6,8]]], ['catdogxyz','repair',[[6,8],[8,12]]],
     ['catXdogxyz','repair',[[4,5],[6,8],[8,12],[12,16]]], ['catdogxyz','repair',[[4,5],[6,8],[8,12]]],
     ['catdigxyz','repair',[[6,7]]], ['日é','repair',[[0,4],[4,8]]],
     ['','repair',[]], ['','noop',[]], ['x','repair',[[0,4]]],
     ['xy','repair',[[1,3]]], ['xyz','repair',[[2,4]]],
-  ]) await check(text,Buffer.from(text).toString('base64'),mode,changes);
+  ]) {
+    await check(text,Buffer.from(text).toString('base64'),mode,changes);
+    if (text === 'catdogxy') {
+      for (const id of ['execution-output','fast-output','llvm-output']) {
+        await page.locator('#'+id).screenshot({path:info.outputPath(id+'-highlight.png')});
+      }
+    }
+  }
   for (const id of ['core-instructions','fast-disassembly','wasm-disassembly']) {
     await expect(page.locator('#'+id)).not.toBeEmpty();
   }
@@ -113,6 +171,10 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
   await check('a','YQ==','repair',[[1,4]]);
   await check('\u0000','ZZ==','repair',[[0,2]]);
   await info.attach('stream-calls.json', {body:JSON.stringify(trace),contentType:'application/json'});
+  await page.locator('#earlier-projects summary').click();
+  await page.getByRole('button',{name:'Temporal fare meter',exact:true}).click();
+  await expect(page.locator('#program-input')).toHaveValue('73');
+  expect(await outputText(page,'editor')).toBe(fareSource);
 });
 
 test('downloaded Base64 artifacts run on the ordinary host ABI', {tag:'@desktop-only'}, async ({page,request},info) => {
@@ -300,46 +362,6 @@ test('temporal repair follows a relocated output pointer', {tag:'@mobile-only'},
     expectGraphWork(JSON.parse(await page.locator('#execution-output').getAttribute('data-stream')),input === 'a' ? 'fresh' : 'repair');
     await expectBackendReceipts(page);
   }
-});
-
-test('a returning fare workspace opens Base64 and keeps the old edit recoverable', async ({page,request},info) => {
-  const snapshot = await savedProject(page);
-  const text = 'import tower; print(896);';
-  Object.assign(snapshot, {id:'example:fare', name:'Temporal fare meter', stdin:'73',
-    active:'fare_project.tower', files:[{path:'fare_project.tower',text}]});
-  await page.evaluate(project => new Promise((resolve,reject) => {
-    const open = indexedDB.open('tower-projects',1);
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result, tx = db.transaction('projects','readwrite');
-      tx.objectStore('projects').put(project);
-      tx.onerror = () => reject(tx.error);
-      tx.oncomplete = () => { db.close(); localStorage.setItem('tower-project-selected-v1',project.id); resolve(); };
-    };
-  }), snapshot);
-  await page.reload();
-  await expect(page.locator('#project-kind')).toHaveValue('example:base64');
-  const catalog = await request.get('/examples.json');
-  await expect(catalog).toBeOK();
-  const ids = (await catalog.json()).map(p => p.id);
-  for (const id of ['fare','byte_inspector','tests','shader_indirect','shader_vertex_color','shader_perspective']) {
-    expect(ids).not.toContain('example:'+id);
-    await expect(page.locator('#project-kind option[value="example:'+id+'"]')).toHaveCount(0);
-  }
-  expect((await savedProject(page)).files.map(f => f.path)).toEqual(['main.tower']);
-  await executeProject(page,'Y2F0ZG9neA==');
-  await page.locator('#program-input').fill('catdogxy');
-  await executeProject(page,'Y2F0ZG9neHk=');
-  for (const id of ['execution-output','fast-output','llvm-output']) {
-    const mark = page.locator('#'+id+' mark');
-    await expect(mark).toHaveText(['Hk']);
-    await page.locator('#'+id).scrollIntoViewIfNeeded();
-    await page.locator('#'+id).screenshot({path:info.outputPath(id+'-highlight.png')});
-  }
-  await page.locator('#earlier-projects summary').click();
-  await page.getByRole('button',{name:'Temporal fare meter',exact:true}).click();
-  await expect(page.locator('#program-input')).toHaveValue('73');
-  expect(await outputText(page,'editor')).toBe(text);
 });
 
 test('projects own folders, built-ins, undo, links and execution state',async({page,request},info) => {

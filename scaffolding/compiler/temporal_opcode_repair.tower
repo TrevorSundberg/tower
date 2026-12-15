@@ -23,6 +23,7 @@ extern fn im_convert_value(m: IMState*, x: u64, from: FoundationType*, to: Found
 
 struct TemporalOperandSelection { row: usize; address: usize; allocation: usize; first: usize; destination: usize; kept: u32; edge_delta: u32; }
 struct TemporalChangedCallSite { first: usize; last: usize; }
+var OpcodeRestoredChildren: u8 = 64;
 var OpcodeValueDirty: u8 = 1;
 var OpcodeMemoryDirty: u8 = 2;
 var OpcodePackedControl: u8 = 32;
@@ -649,8 +650,7 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
             }
             next = convert(usize,use.next);
         }
-        opcode_queue(r, i+1);
-        opcode_set_flags(r, i+1, opcode_flags(r, i+1) | OpcodeControlToggle);
+        opcode_queue_flags(r,i+1,OpcodeControlToggle);
         if !opcode_is_recorder(row) {
             if creating { r.created++; } else { r.retired++; }
         }
@@ -957,7 +957,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         var error = opcode_change_arm(h, r, id, true, false);
         if error != null { return error; }
     }
-    if row.kind == TemporalOpcode.Guard && (opcode_flags(r,id) & OpcodePackedControl) == 0 && (creating || (row.value != 0) != (value != 0)) {
+    if row.kind == TemporalOpcode.Guard && (opcode_flags(r,id) & OpcodePackedControl) == 0 && (creating || (opcode_flags(r,id) & OpcodeRestoredChildren) != 0 || (row.value != 0) != (value != 0)) {
         var error = opcode_change_arm(h, r, id, true, value != 0);
         if error != null { return error; }
     }

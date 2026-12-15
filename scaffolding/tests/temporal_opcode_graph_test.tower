@@ -275,6 +275,19 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
         if at == 4 { execution_check(run.changes.length == 0 && run.repair.dispatched.length == 0, "identical filter input"); }
         if at > 0 && at < 4 { execution_check(run.changes.length == 1, "beginning, middle and end change one write"); }
     }
+    if fast && renamed {
+        // Leave and re-enter read_group through different visits of its
+        // break. Restoring a call must select one return and its byte count.
+        var edits: u8*[7] = {"", "catdog", "catd", "cat", "catdogxyzde0123456", "c", ""};
+        var encoded: u8*[7] = {"", "Y2F0ZG9n", "Y2F0ZA==", "Y2F0", "Y2F0ZG9neHl6ZGUwMTIzNDU2", "Yw==", ""};
+        for (var i: usize = 0 .. countof(edits)) {
+            execution_check(graph_test_begin(&session,9,convert(u32,countof(images)+i+1),edits[i]),"enter recorded Base64 exit");
+            graph_test_finish(&session);
+            var run = session.graph_temporal.accepted;
+            execution_check(execution_text(&run.output,encoded[i]) && run.input.cursor == strlen(edits[i]),
+                "Base64 exit preserves the read count and stdout");
+        }
+    }
     if fast && !renamed {
         // Grow past the recorded EOF, shrink twice, then reopen the earlier
         // exit. Each length must reach exactly one return in this invocation.
