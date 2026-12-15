@@ -23,6 +23,22 @@ function element(tag, className, id, text) {
   return value;
 }
 
+// Separate byte edits in one write can cover the same displayed character.
+// Join only their overlapping projections, keeping the byte receipt intact.
+function displayChanges(changes, startOf, endOf) {
+  let joined;
+  for (let i = 1; i < changes.length; i++) {
+    const previous = joined?.at(-1) ?? changes[i-1];
+    const change = changes[i];
+    if (change.occurrence !== undefined && change.occurrence === previous.occurrence
+        && change.stream === previous.stream && startOf(change) < endOf(previous)) {
+      joined ??= changes.slice(0,i);
+      joined[joined.length-1] = {...previous,textEnd:endOf(change)};
+    } else joined?.push(change);
+  }
+  return joined ?? changes;
+}
+
 // Every result uses the same heading, scrolling body and optional action footer.
 export class OutputPane {
   constructor(parent, { id, title, description, output, label = title, syntax, phase, error, limit, downloads }) {
@@ -127,7 +143,7 @@ export class OutputPane {
     this.streamStatus(summary + sizeChange);
     this.output.dataset.stream = streamJSON(receipt);
     this.showRemovals(ranges);
-    const changes = receipt.outputChanges;
+    let changes = receipt.outputChanges;
     const offsets = changes?.length && text.length !== receipt.displayBytes && changes[0].textStart === undefined ? byteOffsets(text) : null;
     if (!changes?.length || (offsets && offsets.length !== receipt.displayBytes + 1)) {
       this.output.textContent = text;
@@ -140,6 +156,7 @@ export class OutputPane {
       while (end < receipt.displayBytes && offsets[end] === offsets[change.outputEnd-1]) end++;
       return offsets[end];
     };
+    if (text.length !== receipt.displayBytes) changes = displayChanges(changes,startOf,endOf);
     let cursor = 0, first = 0, next = 0;
     const parts = [];
     // Projected starts and ends stay ordered. Several adjacent byte ranges can

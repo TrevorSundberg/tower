@@ -413,6 +413,32 @@ for (const [name, program, edits] of [
     }
     previous = reply;
   }
+  if (name === 'ROT13' || name === 'write extents') {
+    // The first and last byte of 一 change, as do two separated bytes of
+    // the four-byte character. ROT13 writes each byte in its own call.
+    const separate = name === 'ROT13';
+    const suffix = separate ? '' : '|!ABCDEFG';
+    await edit(page,info,'一𠀀','一𠀀'+suffix);
+    const changed = await edit(page,info,'游🀄','游🀄'+suffix);
+    for (const selector of ['#execution-output','#fast-output','#llvm-output']) {
+      const pane = page.locator(selector);
+      const {revision,outputChanges} = JSON.parse(await pane.getAttribute('data-stream'));
+      expect(revision).toBe(changed.id);
+      expect(outputChanges.map(c => [c.outputStart,c.outputEnd])).toEqual([[0,1],[2,3],[4,5],[6,7]]);
+      const marks = pane.locator('mark');
+      await expect(marks).toHaveText(['游','🀄']);
+      for (let i = 0; i < 2; i++) {
+        const pair = outputChanges.slice(2*i,2*i+2);
+        const owners = [...new Set(pair.map(c => c.occurrence))];
+        expect(owners).toHaveLength(separate ? 2 : 1);
+        const mark = marks.nth(i);
+        await expect(mark).toHaveAttribute(separate ? 'data-occurrences' : 'data-occurrence',owners.join(' '));
+        expect((await mark.getAttribute('title')).split('\n')).toHaveLength(owners.length);
+        if (!separate && selector === '#execution-output')
+          await expect(mark).toHaveAttribute('data-invocation',String(pair[0].id));
+      }
+    }
+  }
   if (name === 'parity') {
     // This program reads one digit. The ordinary backends can run the larger input.
     const overGraphInputLimit = '5'.repeat(65537);

@@ -185,8 +185,9 @@ try {
     if (cpu) { await cpu.send('Profiler.enable'); await cpu.send('Profiler.start'); }
     for (let i=0;i<repeats;i++) {
       await editor.press('ControlOrMeta+Home');
-      await page.locator('#editor .cm-line').filter({hasText:/^\s*pair\.first = (20|200);$/}).click();
-      await editor.press('End'); await editor.press('ArrowLeft');
+      await page.locator('#editor .cm-line').filter({hasText:/^\s*first: (20|200), second: 22$/}).click();
+      await editor.press('End');
+      for (let at = 0; at < ', second: 22'.length; at++) await editor.press('ArrowLeft');
       await start('value-edit',i % 2 ? '42\n22\n7\n' : '222\n22\n7\n',{file:'structs.tower'});
       if (i % 2) await editor.press('Backspace'); else await page.keyboard.insertText('0');
       await finish();

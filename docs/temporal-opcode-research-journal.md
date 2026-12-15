@@ -227741,3 +227741,68 @@ checkpoints, and integrated the pin before the next clean qualification.
 ### 2026-12-15 — Stronghold Step 2: source addresses across a grammar appendix
 
 The `[source_appendix]` grammar attribute splits a module's source map at a real parser boundary. The normal prefix stays in place; the coordinator lays out each suffix once after the ordinary modules. Both virtual intervals resolve to their real physical file bytes. Under all three experimental control rewrites the exported offset is back to `33665`, and all 17 trap offsets in the syntax snapshot match exactly. A diagnostic from a new rule still points inside the defining file in the native CLI and the browser transport. Seven of the ten frozen outputs now match the shipping prelude byte-for-byte at both widths. Generic specialization order is still open. The [proposal progress log](research/stronghold-proofs-proposal.md#15-progress-log) records the file/worker lifetime contract, complete-output comparisons, timings, and remaining fixtures.
+
+### 2026-12-15 — Distinct output writers for split UTF-8 edits
+
+The previous Fast packed continuation change landed as `c1e66027a` after a
+872455 ms local gate. Jenkins 656 passed. The publisher and live receipts
+agreed on that commit and archive SHA-256
+`9569a91dd5452042ac51ff84c56bba281820f08a90bf8cad7590543ee5686ce1`.
+All 12 selected live browser cases passed. See
+`build/logs/fast-rejoin-6eb204252/validation.md` for the terminal evidence.
+
+**Reproduction.** Replacing 一𠀀 with 游🀄 changes bytes [0,1), [2,3),
+[4,5) and [6,7). Graph, Fast and the LLVM Wasm guest already reported
+the exact four byte intervals. In the write extents example, each pair
+has a single owner. After `locateOutputChanges` projected the ranges into
+UTF-16, `OutputPane.showStream` counted each range as a separate write.
+All three panes repeated an occurrence in the tooltip and lost the
+single-write attribute. Graph also lost the invocation attribute. The
+extended Playwright case failed on the parent at the first character
+with `data-occurrences="91 91"`. ROT13 genuinely writes the bytes
+separately and passed on the same build.
+
+**Implementation.** At the DOM boundary, combine overlapping character
+intervals only for the same known occurrence and stream. The ordered
+endpoints make the last endpoint the union end. Leave adjacent characters,
+distinct writers, stdout/stderr classes and the full byte receipt intact.
+Single-byte output bypasses the pass. The display list copies only on
+the first overlap and stays local to rendering. Both browser regressions
+share their existing editor setup. They verify all three receipts, both
+marks, owners and tooltip counts, plus the Graph invocation. No test was
+removed. Native repair, scheduling and byte attribution are unchanged.
+
+**Evidence.** Linux x86-64 Xeon Gold 6130, Node 22.23.5 and locked Chromium.
+Logs and frozen inputs in `build/logs/split-output-c1e66027a`. Copied the
+qualified site and rebuilt only app.js with the release esbuild flags
+(ES2022, bundled, minified). The unmodified bundle matched the parent
+byte for byte. Served on loopback 4371 and 4372. The two-worker desktop
+selection (ROT13, write extents, disjoint removals) went from one failure
+and two passes to three passes in 16.6 s. With Vulkan on Quadro RTX 8000,
+replayed 10 images through disjoint_stdout.tower and nine through a Tower
+program splitting scalars across stdout, stderr and stdout. Both optimizer
+settings, three panes, repeats, undo and moving the stream boundaries.
+All 114 text and receipt comparisons matched the parent, including guest
+work and retained state. The LLVM mark for the final stdout write in
+`0ê😁Z` now attributes 😁Z once to occurrence 46.
+
+**Measurements.** The standard `npm run profile --prefix playground`
+timed out after 180 s looking for an assignment removed from structs.tower.
+Updated its browser locator and cursor positioning to match the named
+initializer as in ui_stability.spec.mjs. With that same driver on both
+sites, CPUs 8–15, desktop and mobile each completed 20 measurements with
+no page errors. Parent/candidate wall 22.78/22.14 s, user+system CPU
+8.76/8.35 s, peak RSS 161104/158020 KiB. For the DOM alone, replayed
+frozen optimized receipts in Chromium on CPUs 16–19, 250 warmups then
+seven samples of 2000 three-pane renders per case. Median ms for 游
+87.5/73.7, repeat 42.8/37.4, 🀄 89.2/71.8. Wall 2.47/2.29 s, CPU
+1.09/1.19 s, peak 150208/155296 KiB for the harness. These are small
+browser samples with variable startup costs. No compiler speedup or
+parallel scaling claim. Full gate, release receipts and live results
+belong with the frozen tree in the validation log.
+
+Main advanced to `eec7f3ee4` during qualification of tree `17202e783`.
+Stopped and drained the executor and saved `qual1.log` and its checkpoints.
+The new source-map intervals affect site provenance in the browser but
+leave byte projections and the three changed browser files intact.
+Integrated the source-map change before restarting the complete recipe.
