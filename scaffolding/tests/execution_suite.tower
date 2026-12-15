@@ -1,5 +1,6 @@
 import tower;
 import execution_support;
+import execution_transcript;
 import execution_cases;
 import execution_packages;
 import execution_core;
@@ -18,6 +19,7 @@ extern fn compiler_world_create_result(limit: usize, budget: WorkBudget*, output
 extern fn compiler_world_dispose(world: void*): bool;
 extern fn sem_attach(node: void*, kind: u32): FoundationNode*;
 extern fn compiler_buffer_allocation_size(bytes: usize): usize;
+extern fn check_meaning_controls(root: void*, width: usize, graph: ExecutionTranscript*, uninitialized: bool): void;
 
 var ExecutionHeapBudgetBytes: usize = 33554432;
 var ExecutionHeapStackBase: usize = 16;
@@ -44,7 +46,7 @@ fn execution_matrix(modules: void*): void {
                 execution_check(graph.machine.steps == 0 && fast.machine.steps == 0
                 && graph_frames == graph.machine.frame_count && fast_frames == fast.machine.frame_count, "zero budget preserves state");
                 var endless = fixture >= 24;
-                execution_run(&graph, budget, endless ? 128: 12000);
+                execution_drive(&graph, budget, endless ? 128: 12000);
                 execution_run(&fast, budget, endless ? 128: 1000000);
                 if endless {
                     execution_check(!graph.machine.done && !fast.machine.done, "infinite loop remains cancellable");
@@ -56,6 +58,10 @@ fn execution_matrix(modules: void*): void {
                 } else {
                     execution_check(graph.machine.done && fast.machine.done, "bounded fixture completes");
                     execution_same(&graph, &fast);
+                    if trial == 0 && (fixture == 3 || fixture == 5) {
+                        var observed = execution_transcript(&graph);
+                        check_meaning_controls(graph.program.root, convert(usize, width), &observed, fixture == 5);
+                    }
                     if fixture == 10 {
                         execution_check(execution_text(&graph.output, "83\n42\n93\n"), "foreign side effects and relocation");
                     }
@@ -69,6 +75,7 @@ fn execution_matrix(modules: void*): void {
                         execution_check(execution_text(&graph.output, "42\n0\n"), "assignment captures destination before RHS");
                     }
                 }
+                execution_meaning(&graph, endless ? 120000 : 12000);
                 var steps = graph.machine.steps;
                 execution_session_step(&graph, 0);
                 execution_check(graph.machine.steps == steps, "zero budget after execution");
@@ -84,6 +91,7 @@ fn execution_matrix(modules: void*): void {
 
     }
     puts("156 graph/fast execution trials passed");
+    puts("156 independent Foundation transcripts matched");
 }
 
 fn execution_allocations(modules: void*): void {

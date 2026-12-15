@@ -127,30 +127,105 @@ test() {
 
 test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_narrowing.tower", "syntax_narrowing.expected", 75, 2, 62);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_capture_rule.tower", "syntax_capture_rule.expected", 181, 4, 56);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_from_integer.tower", "syntax_from_integer.expected", 27, 2, 14);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_to_integer.tower", "syntax_to_integer.expected", 61, 2, 48);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_item_scalar.tower", "syntax_item_scalar.expected", 122, 4, 56);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_member_conflict.tower", "syntax_member_conflict.expected", 169, 5, 59);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_test_never.tower", "syntax_test_never.expected", 128, 4, 63);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_test_always.tower", "syntax_test_always.expected", 118, 4, 57);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_narrow_token.tower", "syntax_narrow_token.expected", 104, 3, 60);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_narrow_mismatch.tower", "syntax_narrow_mismatch.expected", 242, 7, 13);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_hole_rule.tower", "syntax_hole_rule.expected", 72, 3, 28);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_hole_value.tower", "syntax_hole_value.expected", 45, 2, 32);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_report.tower", "run_report.expected", 198, 6, 17);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_emitted_check.tower", "run_emitted_check.expected", 236, 6, 1);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_hole_shape.tower", "run_hole_shape.expected", 144, 4, 35);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_operand_range.tower", "run_operand_range.expected", 247, 7, 13);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_hole_runtime.tower", "run_hole_runtime.expected", 124, 4, 12);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_wrong_result.tower", "run_wrong_result.expected", 117, 5, 23);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_capture_write.tower", "run_capture_write.expected", 277, 12, 1);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_capture_address.tower", "run_capture_address.expected", 219, 11, 1);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_operand_rule.tower", "syntax_operand_rule.expected", 22, 2, 9);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_operand_token.tower", "syntax_operand_token.expected", 37, 2, 24);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_operand_parse.tower", "syntax_operand_parse.expected", 78, 3, 25);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_operand_position.tower", "syntax_operand_position.expected", 88, 4, 5);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_declared_parse.tower", "syntax_declared_parse.expected", 79, 3, 26);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_child_range.tower", "syntax_child_range.expected", 140, 5, 13);
 }
 

@@ -65,6 +65,7 @@ fn graph_test_edit(session: ExecutionSession*, modules: void*, source: u8*, widt
     clean.output_context = bits(void*, &input);
     clean.foreign_call = graph_clean_platform;
     execution_run(&clean, 11, 70000);
+    check_clean_input(&clean, &input);
     execution_check(clean.machine.done && !clean.machine.failed && clean.machine.steps == session.machine.steps
         && clean.machine.entry_result == run.result && execution_equal(&clean.output, &run.output),
         "independent ordinary execution agrees on output, result and instruction count");

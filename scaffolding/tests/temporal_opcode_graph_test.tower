@@ -85,6 +85,7 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
         clean.foreign_call = graph_clean_platform;
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast oracle"); }
         execution_run(&clean, 13, 70000);
+        check_clean_input(&clean, &input);
         execution_check(clean.machine.done && !clean.machine.failed && clean.machine.entry_result == run.result
             && execution_equal(&clean.output, &run.output)
             && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
@@ -197,6 +198,7 @@ fn opcode_test_heap(req: DriverRequest*, width: u32, fast: bool): void {
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast heap oracle"); }
         execution_run(&clean, 7, 70000);
+        check_clean_input(&clean, &input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&clean.output, &run.output)
             && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
             "overlap both ways, realloc, unaligned alias and free/reuse match fresh memory");
@@ -268,6 +270,7 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast oracle"); }
         execution_run(&clean, 31, 70000);
+        check_clean_input(&clean, &input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&clean.output, &run.output)
             && clean.machine.entry_result == run.result
             && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
@@ -467,6 +470,7 @@ fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
         clean.foreign_call = read_extent_platform; clean.output_context = bits(void*, &fresh);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast oracle"); }
         execution_run(&clean, 19, 70000);
+        check_clean_input(&clean, &fresh.input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_text(&run.output, output[i])
             && execution_equal(&run.output, &clean.output) && clean.machine.entry_result == run.result
             && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
@@ -524,6 +528,7 @@ fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
         clean.foreign_call = read_extent_platform; clean.output_context = bits(void*,&fresh);
         if fast { execution_check(execution_session_fast(&clean),"ordinary binary Fast oracle"); }
         execution_run(&clean,19,70000);
+        check_clean_input(&clean, &fresh.input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&run.output,&clean.output)
             && execution_bytes_equal(run.input.bytes.data,run.input.bytes.length,revised[i].data,revised[i].size)
             && execution_bytes_equal(clean.machine.memory.data,clean.machine.memory.length,session.machine.memory.data,session.machine.memory.length),
@@ -600,6 +605,7 @@ fn opcode_test_write_extent(req: DriverRequest*, width: u32, fast: bool): void {
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast oracle"); }
         execution_run(&clean, 19, 70000);
+        check_clean_input(&clean, &input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_text(&run.output, outputs[i])
             && execution_equal(&run.output, &clean.output) && clean.machine.entry_result == run.result
             && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
@@ -700,6 +706,7 @@ fn opcode_test_copy_source(req: DriverRequest*, width: u32, fast: bool): void {
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast copy oracle"); }
         execution_run(&clean, 17, 70000);
+        check_clean_input(&clean, &input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&run.output, &clean.output)
             && clean.machine.entry_result == run.result
             && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
@@ -738,6 +745,7 @@ fn opcode_store_oracle(req: DriverRequest*, session: ExecutionSession*, source: 
     var input = init(GraphCleanInput){image: init(SourceSnapshot){data: image, size: strlen(image)}, cursor: 0};
     clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
     execution_run(&clean, 13, 70000);
+    check_clean_input(&clean, &input);
     var run = session.graph_temporal.accepted;
     execution_check(clean.machine.done && !clean.machine.failed && clean.machine.entry_result == run.result
         && execution_equal(&clean.output, &run.output) && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length,

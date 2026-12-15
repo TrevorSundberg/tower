@@ -1976,3 +1976,93 @@ The audit exports under `~/.cache/tower/stronghold-step3/clang19`
 have SHA-256 prefixes `9b860930c3b193be` and `4f0f62d5ee943271`.
 Next is §12.4, executable Foundation semantics versus every graph
 interpreter fixture transcript.
+
+### Roadmap step 4 — executable Foundation and transcript comparison
+
+On `3c9e004bd`, the previous check passed locally after a cold hook
+timeout and a full retry on the identical tree. Jenkins #665 and #666
+ended in browser timeouts. The live catalog still lacks the two
+checked examples. An initial request could spend the whole assertion
+window loading the app and parsing. Start in the requested project and
+check the filename, compiler result and output at their respective
+stages. The persistence case still makes three real reloads. The
+retired-frame test compares independent contexts and drains both
+before returning. On the packaged site, 14 focused tests passed in
+53.9 s. With two workers the desktop frame case took 36.4 s serially
+and 24.9 s with overlapping contexts. The mobile companion took 16.0
+and 16.5 s. The legacy mobile source test took 9.1 and 9.0 s.
+Each comparison ran once. All three passed both times.
+
+**Check.** The [evaluator](../../scaffolding/compiler/foundation_meaning.tower)
+reads the checked Foundation tree. It evaluates expressions recursively
+and executes statement blocks with explicit return, break, continue
+and jump results. The graph interpreter's tasks and the fast cache are
+absent from this evaluator. The models share target layout, type
+equality, float and formatting primitives. The interpreter still owns
+the checked input. The evaluator owns its stack, heap, addresses,
+initialization map and output. Only tests link the comparison adapter.
+
+The [matrix](../../scaffolding/tests/execution_suite.tower) compares
+all 26 execution fixtures at pointer sizes 4 and 8 and graph budgets
+1, 7 and 1000. The [adapter](../../scaffolding/tests/execution_meaning.tower)
+checks completion, failure, result, diagnostic bytes and offset,
+truncation, stdout and the full target memory extent and contents.
+For the two infinite programs and the separate cancellation fixture,
+compare the observable prefix at the test's stopping point. Model
+fuel counts statements and loop turns. It makes no assertion about
+the number of graph tasks per statement. A missing operation or a
+model resource error fails the comparison. Ten single-field changes
+must be detected at each width. The raw zero in the uninitialized
+read fixture must also be classified as undefined.
+
+Ordinary graph executions through the fixture runner also replay,
+including canonical and package round trips. The fresh controls for
+temporal graph, opcode and heap tests replay binary stdin from the
+start and compare the final cursor. Replay of the selected test
+programs records the file and compiler host requests and responses,
+checks each request's kind, name and order, allocates new guest copies
+and checks that all replies were consumed. The host compiler and
+file grants remain external inputs. A changed LF, a missing file,
+the corrected output and 60 rejection cases ran with one and four
+workers. This checks execution of the guest test bodies. It does
+not independently implement the compiler or the authority to grant
+files. Fault injection in the host allocator, temporal repair traces
+and backend scheduling have their own tests.
+
+The meaning is single-threaded. Uninitialized reads, dead storage,
+out-of-range array indices and invalid frees retain the first
+undefined operation, even if the implementation can still supply
+raw bytes. Address reuse can obscure stale pointer provenance.
+A memory match alone cannot establish defined behavior or rule
+out races. Those are separate obligations before using this model
+to justify safe access.
+
+**Measurements.** Linux x64 Xeon E5-2697A v4, LLVM 19, Release, pinned
+Linux bootstrap. In a single paired `core` run pinned to CPU 28
+while focused tests ran, elapsed/user/system seconds and peak RSS in
+KiB were 20.80/19.97/0.80 and 226988 before replay, then
+22.55/20.40/2.14 and 236268 with ordinary replay. The first byte
+comparison caught the new summary line. Removing exactly that line
+from the measured output restored byte equality. The later WASI
+build also reports 156 matches. Separate native checks of the stdin
+adapter took 2.20 s for graph temporal, 22.98 s for temporal opcodes
+and 1.63–2.37 s each for the four graph heap modes. The file and
+declaration run took 333.50/388.30/11.34 s and 192760 KiB.
+
+For the attribute fix, ran the native frontend from `scaffolding`
+with `TOWER_NATIVE_BUILD` set, CPU 26, one sample per mode against
+the preceding compiler. Both modes kept the 1083-byte output with
+canonical hash `12327181662554410148`. Each added five allocations.
+Cold kept 49336 buffers and peak 18741703 bytes, installed kept
+52689 and 18998183. These single runs do not establish a speedup.
+
+| Frontend | Earlier wall/user/system seconds, KiB | Changed wall/user/system seconds, KiB |
+| --- | --- | --- |
+| iteration-cold | 1.41/1.31/0.09, 89588 | 1.39/1.30/0.08, 89792 |
+| iteration-installed | 1.41/1.30/0.11, 88872 | 1.38/1.28/0.10, 88772 |
+
+The [project journal](../temporal-opcode-research-journal.md#2026-12-15--replaying-foundation-programs-for-stronghold-124)
+records failed trials, the production attribute repair, build flags
+and native coverage. Additional logs in the same directory are
+`meaningperf19.log`, `meaningattrs13.log`, `meaningfront13.log`,
+`browsermeaning15.log`, `meaningbrowser24.log` and `meaningbrowser25.log`.

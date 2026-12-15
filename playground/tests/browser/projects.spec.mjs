@@ -36,18 +36,15 @@ async function expectLibraries(page, names) {
   await expect.poll(() => entries.evaluateAll(buttons => buttons.map(button => button.dataset.path)))
     .toEqual(names.map(name => '.tower/' + name + '.tower'));
 }
-async function executeAndWait(page) {
-  await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
-}
 function recordedWrites() {
   const {revision, calls} = window.temporalGraphTrace;
   return {revision, writes:calls.filter(call => call.name === 'platform_write')};
 }
 async function executeProject(page, output) {
-  await executeAndWait(page);
+  await page.locator('#execute').click();
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
 }
 async function openReturningFareWorkspace(page, request) {
   const snapshot = await savedProject(page);

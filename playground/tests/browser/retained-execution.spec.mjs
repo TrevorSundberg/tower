@@ -58,6 +58,8 @@ test('import edits update the retained compiler and restart stdout at guest entr
   const output = page.locator('#execution-output');
   const status = page.locator('#execution-status');
   const compiler = page.locator('#compiler-inputs'), guest = page.locator('#guest-run');
+  await expect(page.locator('#filename')).toHaveText('main.tower');
+  await expect(page.locator('#status')).toContainText('Complete');
   await expect(output).toHaveText('17\n7\n');
   await expect(status).toContainText('Finished');
   await page.locator('#file-tree [data-path="helper.tower"]').click();

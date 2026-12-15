@@ -1,0 +1,39 @@
+import tower;
+import .library.bytes_types;
+
+// Only the requested name and host response cross the boundary. Addresses,
+// allocation order and the execution of the caller belong to each machine.
+struct FixtureReply {
+    name: ByteBuffer;
+    payload: ByteBuffer;
+    fields: u64[5];
+    diagnostic: bool;
+    run: bool;
+    failed: bool;
+    present: bool;
+}
+struct FixtureReplay {
+    records: FixtureReply*;
+    length: usize;
+    next: usize;
+}
+
+// Borrowed view valid only until the execution session is resumed or closed.
+// The evaluator borrows only initial input bytes and file capabilities.
+struct ExecutionTranscript {
+    input: u8*;
+    input_length: usize;
+    cursor: usize;
+    files: FixtureReplay*;
+    done: bool;
+    failed: bool;
+    result: u64;
+    truncated: bool;
+    output: u8*;
+    output_length: usize;
+    error: u8*;
+    error_length: usize;
+    offset: usize;
+    memory: u8*;
+    memory_length: usize;
+}

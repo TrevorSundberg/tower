@@ -1157,55 +1157,62 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
     await coldControl();
     return;
   }
-  await changeSource(page, stock, original);
-  await observePendingDraw(page);
-  const execute = page.locator('#execute');
-  await execute.click();
-  await page.waitForFunction(() => window.pendingDraw.held);
-  const oldId = await page.evaluate(() => window.pendingDraw.id);
-  await page.waitForFunction(id => ['fast','llvm'].every(backend =>
-    window.frameReplies.some(reply => reply.id === id && reply.backend === backend)), oldId, {timeout:45000});
-  for (const id of ['fast-output','llvm-output']) await expect(page.locator('#' + id)).toHaveText('6432');
-  await expect(execute).toBeDisabled();
-  await changeSource(page, original, edited);
-  await expect(page.locator('#execution-status')).toHaveText('Cancelled by edit');
-  await execute.click();
+  // The control owns a fresh context with its own workers. Drain both
+  // contexts before the test releases its browser, including on failure.
+  const comparisons = await Promise.allSettled([editedDraw(), coldControl()]);
+  for (const result of comparisons) if (result.status === 'rejected') throw result.reason;
+  expect(comparisons[1].value.pixels).toBe(comparisons[0].value.pixels);
 
-  const before = await results(page, 'edited');
-  const newId = await page.evaluate(() => window.frameRequests.at(-1).id);
-  expect(newId).toBeGreaterThan(oldId);
-  const snapshot = () => page.evaluate(() => ({requests:window.frameRequests, replies:window.frameReplies,
-    events:window.pendingDraw.events, time:performance.now()}));
-  const held = await snapshot();
-  expect(held.replies.filter(r => r.id === newId).map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
-  expect(held.replies.some(r => r.heldWorker)).toBe(false);
-  await page.evaluate(() => window.pendingDraw.release());
-  await page.waitForFunction(() => window.frameReplies.some(r => r.heldWorker) &&
-    window.pendingDraw.events.includes('held device destroyed'));
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const released = await snapshot();
-  await info.attach('bound-transition.json', {body:JSON.stringify({oldId, newId, held, released}), contentType:'application/json'});
-  expect(released.events.slice(held.events.length)).toEqual(['held device destroyed']);
-  for (const [id, source] of [[oldId, original], [newId, edited]]) {
-    const requests = released.requests.filter(r => r.id === id);
-    expect(requests.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
-    const replies = released.replies.filter(r => r.id === id);
-    expect(replies).toHaveLength(3);
-    for (const request of requests) {
-      expect(request).toMatchObject({entry:'playground_vertex_color/webgpu.tower', source});
-      const reply = replies.find(r => r.backend === request.backend && r.worker === request.worker);
-      const graph = request.backend === 'interpreter';
-      expect(reply).toMatchObject({heldWorker:graph && id === oldId, status:'done', closes:1,
-        presents:Number(graph && id === newId), adapter:{isFallbackAdapter:false}, summary:'6 vertices · 64 × 32'});
-      expect(reply.events.filter(e => e.op === 'submit')).toHaveLength(1);
-      expect(reply.events.filter(e => e.op === 'queue done')).toHaveLength(1);
-      expect(reply.image).toBeDefined();
-      expect(reply.events.filter(e => e.op === 'capture').map(e => e.id)).toEqual([reply.image]);
+  async function editedDraw() {
+    await changeSource(page, stock, original);
+    await observePendingDraw(page);
+    const execute = page.locator('#execute');
+    await execute.click();
+    await page.waitForFunction(() => window.pendingDraw.held);
+    const oldId = await page.evaluate(() => window.pendingDraw.id);
+    await page.waitForFunction(id => ['fast','llvm'].every(backend =>
+      window.frameReplies.some(reply => reply.id === id && reply.backend === backend)), oldId, {timeout:45000});
+    for (const id of ['fast-output','llvm-output']) await expect(page.locator('#' + id)).toHaveText('6432');
+    await expect(execute).toBeDisabled();
+    await changeSource(page, original, edited);
+    await expect(page.locator('#execution-status')).toHaveText('Cancelled by edit');
+    await execute.click();
+
+    const before = await results(page, 'edited');
+    const newId = await page.evaluate(() => window.frameRequests.at(-1).id);
+    expect(newId).toBeGreaterThan(oldId);
+    const snapshot = () => page.evaluate(() => ({requests:window.frameRequests, replies:window.frameReplies,
+      events:window.pendingDraw.events, time:performance.now()}));
+    const held = await snapshot();
+    expect(held.replies.filter(r => r.id === newId).map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
+    expect(held.replies.some(r => r.heldWorker)).toBe(false);
+    await page.evaluate(() => window.pendingDraw.release());
+    await page.waitForFunction(() => window.frameReplies.some(r => r.heldWorker) &&
+      window.pendingDraw.events.includes('held device destroyed'));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const released = await snapshot();
+    await info.attach('bound-transition.json', {body:JSON.stringify({oldId, newId, held, released}), contentType:'application/json'});
+    expect(released.events.slice(held.events.length)).toEqual(['held device destroyed']);
+    for (const [id, source] of [[oldId, original], [newId, edited]]) {
+      const requests = released.requests.filter(r => r.id === id);
+      expect(requests.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
+      const replies = released.replies.filter(r => r.id === id);
+      expect(replies).toHaveLength(3);
+      for (const request of requests) {
+        expect(request).toMatchObject({entry:'playground_vertex_color/webgpu.tower', source});
+        const reply = replies.find(r => r.backend === request.backend && r.worker === request.worker);
+        const graph = request.backend === 'interpreter';
+        expect(reply).toMatchObject({heldWorker:graph && id === oldId, status:'done', closes:1,
+          presents:Number(graph && id === newId), adapter:{isFallbackAdapter:false}, summary:'6 vertices · 64 × 32'});
+        expect(reply.events.filter(e => e.op === 'submit')).toHaveLength(1);
+        expect(reply.events.filter(e => e.op === 'queue done')).toHaveLength(1);
+        expect(reply.image).toBeDefined();
+        expect(reply.events.filter(e => e.op === 'capture').map(e => e.id)).toEqual([reply.image]);
+      }
     }
+    expect(await results(page, 'released')).toEqual(before);
+    return before;
   }
-  expect(await results(page, 'released')).toEqual(before);
-
-  expect((await coldControl()).pixels).toBe(before.pixels);
 });
 
 function checkFrameResources(reply, submissions, markers, returned) {

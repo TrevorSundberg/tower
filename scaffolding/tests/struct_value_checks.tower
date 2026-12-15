@@ -65,7 +65,7 @@ fn struct_value_tests(modules: void*, root: u8*): void {
     struct_value_reject(modules, "import tower;struct P{x:i32;}struct Q{x:i32;}fn f():P{return init(Q){x:1};}", "Expected P");
     struct_value_reject(modules, "import tower;struct P{x:i32;}var p:P=default;print(p==p);", "scalar or pointer");
     struct_value_reject(modules, "import tower;struct P{x:i32;}var p:P=default;print(convert(i32,p));", "scalar");
-    struct_value_reject(modules, "import tower;var a:i32[2]=default;var b=a;", "Array values");
+    struct_value_reject(modules, "import tower;var a:i32[2]=default;print(a);", "An array value is copied only");
     struct_value_reject(modules, "import tower;struct P{x:i32;}extern fn f():P;", "explicit pointer ABI");
     struct_value_reject(modules, "import tower;struct P{x:i32;}export fn f(p:P):void{}", "explicit pointer ABI");
     struct_value_reject(modules, "import tower;struct P{x:i32;}fn make():P{return {x:1};}var p=&make().x;", "addressable location");

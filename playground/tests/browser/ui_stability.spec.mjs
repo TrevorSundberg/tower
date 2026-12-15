@@ -1,6 +1,6 @@
 import {test, expect} from './failure-diagnostics.mjs';
 import {mkdir, writeFile} from 'node:fs/promises';
-import {selectDocument} from './project-helpers.mjs';
+import {openExample} from './project-helpers.mjs';
 
 // Browser-only instrumentation: record compositor frames and layout through an
 // actual keystroke. The program under test is the bundled Tower structs example.
@@ -10,8 +10,7 @@ for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the e
   const capture = process.env.TOWER_UI_CAPTURE ?? 'ui_stability';
   const directory = `../build/${capture}${action === 'recompile' ? '_recompile' : ''}_${info.project.name}`;
   await mkdir(directory, {recursive:true});
-  await page.goto(process.env.TOWER_UI_URL ?? '/');
-  await selectDocument(page, 'structs.tower');
+  await openExample(page, 'structs', process.env.TOWER_UI_URL);
   await expect(page.locator('#execution-output')).toHaveText('42\n22\n7\n');
   await expect(page.locator('#execute')).toBeEnabled();
   await expect(page.locator('#execution-status')).toContainText('Finished');

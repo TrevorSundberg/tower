@@ -76,6 +76,9 @@ check(box.point.x == 1 && box.values[1] == 8 && owner == 9 && copied.owner == bo
 fn box_value(value: Box): Box { value.values[2] = 31; return value; }
 var other = box_value(box);
 check(other.values[2] == 31 && box.values[2] == 0, "array fields in parameters");
+var inferred = box.values;
+inferred[2] = 17;
+check(inferred[2] == 17 && box.values[2] == 0, "inferred array copies have independent storage");
 var tagged: Tagged = { tag: Kind.Ready, wide: 18446744073709551615 };
 var tag_copy = identity(tagged);
 check(tag_copy.tag == Kind.Ready && tag_copy.wide == tagged.wide, "enum and full-width fields");

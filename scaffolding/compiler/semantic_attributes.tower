@@ -199,7 +199,10 @@ fn sem_implicit_candidate(c: SemanticContext*, subject: void*): bool {
     if c.language_module != null && sem_owner(c, subject) == c.language_module { return true; }
     if c.implicit_conversions == null { return false; }
     for (var i: usize = 0; i < c.implicit_conversions.length; i += 2) {
-        if c.implicit_conversions.data[i] == subject { return true; }
+        // Canonical Foundation rewrites every structured attribute as
+        // init(...). Only the prelude marker makes a function demand-only.
+        if c.implicit_conversions.data[i] == subject
+            && sem_implicit_marked(c, c.implicit_conversions.data[i + 1]) { return true; }
     }
     return false;
 }

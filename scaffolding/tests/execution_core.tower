@@ -498,6 +498,7 @@ fn execution_core_tests(modules: void*): void {
             execution_check(ok, "core fixture compiles");
             execution_run(&session, 1, 10000);
             if i == 5 {
+                execution_meaning(&session, 10000);
                 execution_check(!session.machine.done && session.machine.steps == 10000 && session.error.length == 0, "infinite loop step budget");
             } else {
                 execution_check(session.machine.done && session.error.length == 0 && execution_text(&session.output, execution_core_output(i)), "core fixture result");

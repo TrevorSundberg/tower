@@ -227875,6 +227875,70 @@ specified fragment. It does not settle the Lean-compatible module.
 The next check needs an independent meaning of Foundation with the
 same fixture inputs and observable transcripts as graph execution.
 
+#### 2026-12-15 — replaying Foundation programs for Stronghold §12.4
+
+The pre-commit recipe first hit its local 900 s limit on
+`85c071bf6b7ff395fdec0f84c47ec2ba6dae27f7`. The same tree on
+`c60aeafb15faa3a724fb4daae53f6be152970983` passed the next full
+recipe, including 84 native CTests, 217 browser passes and one
+unsupported mobile case. Pushed `3c9e004bd`. Jenkins #665 on the
+preceding commit and #666 on this one timed out in seven and eleven
+browser cases respectively. #666 finished in 1,154,188 ms with 206
+browser passes and one skip. No new publication followed. The live
+receipt still named `326c5ace4` when checked.
+
+**Implementation.** The test target compiles `foundation_meaning`
+and its arithmetic and memory modules separately from the interpreter.
+It walks checked nodes in their owning world, borrowing the root while
+the graph session stays alive. Calls have independent frames. The
+model owns its own bytes, initialization flags, allocation extents,
+literal addresses, type and function identities and output. It
+frees those before closing the session. A trap, an unfinished prefix
+and exhaustion of the model's storage have separate outcomes. The
+first undefined access retains its kind and location even when the
+raw interpreter has a reproducible answer. No model runs during
+ordinary compilation. The profile keeps its measurement of the
+compiler and the graph alone.
+
+The model's monolithic prototype hit the specialization budget of
+512 and collided with temporal service exports. A separate Tower
+object with a borrowed transcript view fixed both. The shared test
+service also needs that object. The selected-test guest gives the
+POSIX read function a private name because the stdin tests supply
+their own `platform_read`. The ordinary guest stays unchanged.
+
+**Discrepancies found by running the suites.** After folding a
+compile-time attribute call, canonical reparse dropped the annotated
+function in `attribute_inputs/cycle.tower`. All constructor-shaped
+attributes had been treated as implicit conversions. Checking the
+actual marker preserves ordinary bodies. The retained f32 policy
+test now edits both registered spellings of the source path. Updated
+the numeric and array cases to exercise documented widening and
+value copying, retain forbidden combinations and reject displaying
+an array. The diagnostic manifest had 60 subjects in 35 declarations.
+Each subject now owns a test. All still check their original messages,
+file names, offsets, lines and columns. Restored the selection counts
+to include dependency tests in owner mode. Measured standalone times
+exceeded 60 or 180 seconds. The focused CTests now allow 120 or
+480 seconds by workload. The release, browser and hook limits stand.
+
+**Evidence.** On Linux x64 with Clang 19, the pinned compiler, Release,
+`TOWER_NATIVE=ON` and `TOWER_EXECUTION_TESTS=ON`, ran
+`cmake --build "$B" --target tower-execution-tests` in the private
+native build, followed by `ctest --test-dir "$B" --output-on-failure -V`
+with focused selections. Before extending file and stdin replay,
+`tower-execution` passed in 644.81 s and its resource-root companion
+passed in 11.85 s. All 20 direct/owner selections passed at one and
+four jobs in 371.53 s with nine CTest slots. `tower-lr-work-tests`
+passed `type-smoke` in 372.04 s. Two generations of the cycle and
+declaration-attribute inputs had identical Foundation on both targets.
+The extended WASI core passed in 15.78 s. The
+[Stronghold log](research/stronghold-proofs-proposal.md#15-progress-log)
+records the scope of the comparison, timing controls and host boundary.
+Local logs are under `~/.cache/tower/stronghold-step2/turn`, including
+`meaningfull14.log`, `meaningselect18.log`, `meaningio21.log`,
+`meaningfile22.log` and `meaningwasi23.log`.
+
 #### Earlier qualification history for the ordering changes
 
 The first qualification on `17d35554a` stopped before commit. The

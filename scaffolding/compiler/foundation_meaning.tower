@@ -1,0 +1,301 @@
+import tower;
+import foundation_tags;
+import foundation_types;
+import foundation_arithmetic;
+import foundation_memory;
+import .library.vector;
+
+extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
+
+fn meaning_parameter(a: FoundationType*, b: FoundationType*): bool {
+    if semantic_type_equal(a, b) { return true; }
+    var lhs = a.pointers != 0 || a.scalar == SFunction;
+    var rhs = b.pointers != 0 || b.scalar == SFunction;
+    if lhs || rhs { return lhs && rhs && a.pointer_bytes == b.pointer_bytes; }
+    return a.scalar != SVoid && b.scalar != SVoid && !semantic_float(a)
+        && !semantic_float(b) && semantic_width(a) == semantic_width(b);
+}
+
+fn meaning_signature(definition: FoundationNode*, signature: FoundationNode*): bool {
+    if definition.parameters.length != signature.parameters.length ||
+        !meaning_parameter(&definition.type, &signature.element) { return false; }
+    for (var i = 0 .. signature.parameters.length) {
+        if !meaning_parameter(&sem_get(definition.parameters.data[i]).type,
+            &sem_get(signature.parameters.data[i]).type) { return false; }
+    }
+    return true;
+}
+
+// Big-step evaluation of expressions and explicit control transfers for
+// statements. Each execution reads the checked entities but starts with its
+// own memory. No graph tasks, caches, bytecode or compiler result are inputs.
+enum MeaningControl: u8 { Next, Break, Continue, Return, Jump, Exhausted }
+struct MeaningFlow { control: MeaningControl; value: u64; label: void*; }
+
+fn meaning_place(m: Meaning*, node: void*, at: usize): u64 {
+    if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return 0; }
+    var n = sem_get(node);
+    if n.kind == KLoad { return meaning_value(m, n.value, at); }
+    if n.kind == KField || n.kind == KIndex {
+        var base = n.indirect ? meaning_value(m, n.left, at) : meaning_place(m, n.left, at);
+        var offset = convert(u64, n.byte_offset);
+        if n.kind == KIndex {
+            var value = meaning_value(m, n.right, at);
+            var index = meaning_extend_sign(value, &sem_get(n.right).type);
+            if !n.indirect && index >= convert(u64, sem_get(sem_get(n.left).type.record).length) {
+                meaning_undefined(m, "Array index outside declared extent", at);
+            }
+            offset = index * convert(u64, semantic_size(&n.type));
+        }
+        var address = base + offset;
+        return m.width == 4 ? address & 4294967295 : address;
+    }
+    var slot = n.binding == null ? n : sem_get(n.binding);
+    return convert(u64, (slot.global ? MeaningBase : m.frame) + slot.byte_offset);
+}
+
+fn meaning_literal(m: Meaning*, node: void*, n: FoundationNode*, at: usize): u64 {
+    foreach (var &literal in &m.strings) {
+        if literal.node == node { return convert(u64, literal.address); }
+    }
+    var size = n.name.length + 1;
+    var start = meaning_alloc(m, size);
+    if start == 0 { meaning_fail(m, MeaningOutcome.Resource, "String allocation failed", at); return 0; }
+    var item: MeaningLiteral = { node: node, address: start };
+    if !m.strings.push(item) { meaning_resource(m); return 0; }
+    if n.name.length != 0 { copy(m.memory.data + start, n.name.data, n.name.length); }
+    m.memory.data[start + n.name.length] = 0;
+    fill(m.initialized.data + start, 1, size);
+    return convert(u64, start);
+}
+
+fn meaning_call(m: Meaning*, n: FoundationNode*, at: usize): u64 {
+    var binding = n.binding;
+    if n.value != null {
+        var reference = meaning_value(m, n.value, at);
+        binding = null;
+        foreach (var function in &m.functions) {
+            if reference == convert(u64, sem_get(function).index) + 1 { binding = function; break; }
+        }
+        if binding == null {
+            var high: u64 = 0;
+            foreach (var function in &m.functions) {
+                var id = convert(u64, sem_get(function).index) + 1;
+                if id > high { high = id; }
+            }
+            var reason = reference > high ? "Invalid function reference" : "Function reference signature mismatch";
+            meaning_fail(m, MeaningOutcome.Trap, reference == 0 ? "Cannot call a null function" : reason, at);
+            return 0;
+        }
+        if !meaning_signature(sem_get(binding), sem_get(sem_get(n.value).type.record)) {
+            meaning_fail(m, MeaningOutcome.Trap, "Function reference signature mismatch", at); return 0;
+        }
+    }
+    var callee = sem_get(binding);
+    var arguments: vector(u64) = default;
+    defer arguments.dispose();
+    foreach (var input in &n.items) {
+        var value = meaning_value(m, input, at);
+        if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return 0; }
+        if !arguments.push(value) { meaning_resource(m); return 0; }
+    }
+    if callee.external {
+        if m.foreign != null { return m.foreign(m, callee, arguments.data, arguments.length, at); }
+        meaning_fail(m, MeaningOutcome.Unsupported, "No foreign meaning", at);
+        return 0;
+    }
+    var size = meaning_align(callee.frame_size);
+    if m.depth >= 128 || size > MeaningStack - m.stack {
+        meaning_fail(m, MeaningOutcome.Trap, "Tower call stack limit exceeded", at);
+        return 0;
+    }
+    var caller = m.frame;
+    // Keep the call that introduced a helper into a top-level test.
+    // File capabilities attribute an error to that call, through wrappers.
+    if m.depth == 2 { m.call_site = at; }
+    m.depth++;
+    m.frame = m.stack;
+    m.stack += size;
+    defer { m.stack = m.frame; m.frame = caller; m.depth--; }
+    fill(m.initialized.data + m.frame, 0, size);
+    for (var i = 0 .. arguments.length) {
+        var parameter = sem_get(callee.parameters.data[i]);
+        meaning_write(m, convert(u64, m.frame + parameter.byte_offset), semantic_size(&parameter.type), arguments.data[i], at);
+    }
+    var flow = meaning_body(m, callee.body);
+    return flow.value;
+}
+
+fn meaning_value(m: Meaning*, node: void*, at: usize): u64 {
+    if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return 0; }
+    var n = sem_get(node);
+    if n.kind == KString { return meaning_literal(m, node, n, at); }
+    if n.kind == KAddress { return meaning_place(m, n.value, at); }
+    if n.kind == KOperand && n.constant { return n.bits; }
+    if n.kind == KOperand || n.kind == KField || n.kind == KIndex || n.kind == KLoad {
+        var address = meaning_place(m, node, at);
+        return meaning_read(m, address, semantic_size(&n.type), at);
+    }
+    if n.kind == KFunctionReference {
+        var reference = convert(u64, sem_get(n.binding).index) + 1;
+        foreach (var function in &m.functions) { if function == n.binding { return reference; } }
+        if !m.functions.push(n.binding) { meaning_resource(m); return 0; }
+        return reference;
+    }
+    if n.kind == KTypeReference {
+        for (var i = 0 .. m.types.length) {
+            if semantic_type_equal(&m.types.data[i], &n.element) { return convert(u64, i+1); }
+        }
+        if !m.types.push(n.element) { meaning_resource(m); return 0; }
+        return convert(u64, m.types.length);
+    }
+    if n.kind == KTypeConstruct {
+        meaning_fail(m, MeaningOutcome.Trap, "Type construction requires compile-stage capability", at);
+        return 0;
+    }
+    if n.kind == KCall { return meaning_call(m, n, at); }
+    if n.kind == KSizeOf { return convert(u64, semantic_size(&n.element)); }
+    if n.kind == KAlignOf { return convert(u64, semantic_alignment(&n.element)); }
+    if n.kind == KAllocate || n.kind == KReallocate {
+        var previous: u64 = 0;
+        if n.left != null { previous = meaning_value(m, n.left, at); }
+        var count = meaning_value(m, n.right, at);
+        var unit = semantic_size(&n.element);
+        var maximum: u64 = m.width == 4 ? 4294967295 : maxof(u64);
+        if unit == 0 || count > maximum / convert(u64, unit) || count > convert(u64, maxof(usize) / unit) { return 0; }
+        var size = convert(usize, count) * unit;
+        if n.kind == KAllocate { return convert(u64, meaning_alloc(m, size)); }
+        return convert(u64, meaning_resize(m, previous, size, at));
+    }
+    if n.kind == KBinary {
+        var left = meaning_value(m, n.left, at);
+        var right = meaning_value(m, n.right, at);
+        if m.outcome != MeaningOutcome.Running { return 0; }
+        return meaning_binary(m, n, left, right, at);
+    }
+    if n.kind == KConvert || n.kind == KBits {
+        var value = meaning_value(m, n.value, at);
+        if n.kind == KBits { return value & meaning_mask(&n.type); }
+        return meaning_conversion(m, value, &sem_get(n.value).type, &n.type, at);
+    }
+    meaning_fail(m, MeaningOutcome.Unsupported, "Unsupported Foundation value", at);
+    return 0;
+}
+
+fn meaning_trap(m: Meaning*, message: u64, at: usize): void {
+    if !meaning_range(m, message, 1, at) { return; }
+    var start = convert(usize, message);
+    for (var i = start; i < m.memory.length; i++) {
+        if m.initialized.data[i] == 0 { meaning_undefined(m, "Uninitialized trap message", at); }
+        if m.memory.data[i] == 0 {
+            if !meaning_range(m, message, i - start + 1, at) { return; }
+            meaning_fail(m, MeaningOutcome.Trap, i == start ? "Tower trap" : m.memory.data + start, at);
+            return;
+        }
+    }
+    meaning_fail(m, MeaningOutcome.Trap, "Unterminated trap message", at);
+}
+
+fn meaning_statement(m: Meaning*, node: void*, n: FoundationNode*): MeaningFlow {
+    var flow: MeaningFlow = default;
+    var at = n.start;
+    var kind = n.kind;
+    if kind == KDeclare || kind == KAssign {
+        // A call on the right may mutate a variable used in the address.
+        var target = kind == KDeclare ? node : n.target;
+        var address = meaning_place(m, target, at);
+        var size = semantic_size(&sem_get(target).type);
+        // Re-entering a declaration begins a new lifetime. Keep the raw
+        // bytes left by the preceding iteration for transcript comparison.
+        if kind == KDeclare && meaning_range(m, address, size, at) {
+            fill(m.initialized.data + convert(usize, address), 0, size);
+        }
+        if n.value != null {
+            var value = meaning_value(m, n.value, at);
+            if m.fuel != 0 { meaning_write(m, address, size, value, at); }
+        }
+    } else if kind == KPrint {
+        var value = meaning_value(m, n.value, at);
+        if m.fuel != 0 { meaning_print(m, value, &sem_get(n.value).type); }
+    } else if kind == KFree {
+        var value = meaning_value(m, n.left, at);
+        meaning_release(m, value, at);
+    } else if kind == KCopy || kind == KFill {
+        var dest = meaning_value(m, n.left, at);
+        var source = meaning_value(m, n.right, at);
+        var size = meaning_value(m, n.value, at);
+        if size > convert(u64, maxof(usize)) {
+            meaning_fail(m, MeaningOutcome.Trap, "Memory operation exceeds interpreter address space", at);
+        } else { meaning_copy(m, dest, source, convert(usize, size), kind == KCopy, at); }
+    } else if kind == KIf {
+        var condition = meaning_value(m, n.value, at);
+        var branch = condition == 0 ? n.otherwise : n.body;
+        if branch != null { return meaning_block(m, branch, 0); }
+    } else if kind == KLoop {
+        loop {
+            if m.fuel == 0 || m.outcome != MeaningOutcome.Running { break; }
+            var inner = meaning_block(m, n.body, 0);
+            if inner.control == MeaningControl.Break { break; }
+            if inner.control != MeaningControl.Next && inner.control != MeaningControl.Continue { return inner; }
+            if m.fuel != 0 { m.fuel--; }
+        }
+    } else if kind == KBlock { return meaning_block(m, node, 0); }
+    else if kind == KBreak { flow.control = MeaningControl.Break; }
+    else if kind == KContinue { flow.control = MeaningControl.Continue; }
+    else if kind == KJump { flow.control = MeaningControl.Jump; flow.label = n.binding; }
+    else if kind == KReturn {
+        flow.control = MeaningControl.Return;
+        if n.value != null { flow.value = meaning_value(m, n.value, at); }
+    } else if kind == KTrap {
+        var message = meaning_value(m, n.left, at);
+        var offset = meaning_value(m, n.right, at);
+        meaning_trap(m, message, convert(usize, offset));
+    } else if kind != KLabel {
+        meaning_value(m, node, at);
+    }
+    return flow;
+}
+
+fn meaning_block(m: Meaning*, node: void*, start: usize): MeaningFlow {
+    var block = sem_get(node);
+    var flow: MeaningFlow = default;
+    for (var i = start; i < block.items.length; i++) {
+        var step = block.items.data[i];
+        var n = sem_get(step);
+        if n.kind == KFunction || n.kind == KType { continue; }
+        if m.outcome != MeaningOutcome.Running || m.fuel == 0 {
+            flow.control = MeaningControl.Exhausted; break;
+        }
+        flow = meaning_statement(m, step, n);
+        if m.fuel != 0 { m.fuel--; }
+        if flow.control != MeaningControl.Next { break; }
+    }
+    return flow;
+}
+
+fn meaning_body(m: Meaning*, node: void*): MeaningFlow {
+    var flow = meaning_block(m, node, 0);
+    while flow.control == MeaningControl.Jump && m.fuel != 0 && m.outcome == MeaningOutcome.Running {
+        var destination = sem_get(flow.label);
+        flow = meaning_block(m, destination.body, destination.index + 1);
+    }
+    return flow;
+}
+
+fn foundation_meaning(m: Meaning*, root: void*, width: usize, fuel: usize): void {
+    m.width = width;
+    m.frame = MeaningBase;
+    m.depth = 1;
+    m.fuel = fuel;
+    var declaration = sem_get(root);
+    m.stack = MeaningBase + meaning_align(declaration.frame_size);
+    if m.stack > MeaningStack {
+        meaning_fail(m, MeaningOutcome.Trap, "Tower interpreter stack exhausted", 0); return;
+    }
+    if !meaning_extend(m, MeaningStack) { return; }
+    var result = meaning_body(m, declaration.kind == KFunction ? declaration.body : root);
+    if m.outcome == MeaningOutcome.Running && result.control != MeaningControl.Exhausted && m.fuel != 0 {
+        m.result = result.value;
+        m.outcome = m.undefined == null ? MeaningOutcome.Returned : MeaningOutcome.Undefined;
+    }
+}

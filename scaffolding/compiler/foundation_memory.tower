@@ -1,0 +1,214 @@
+import tower;
+import foundation_types;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// Executable model for a checked, single-threaded Foundation program.
+// Guest addresses are offsets, never host addresses. Bytes are a witness
+// for the raw runtime even when the portable meaning is undefined.
+enum MeaningOutcome: u8 { Running, Returned, Trap, Undefined, Unsupported, Resource }
+struct MeaningExtent { start: usize; capacity: usize; length: usize; live: bool; }
+struct MeaningLiteral { node: void*; address: usize; }
+struct Meaning {
+    width: usize;
+    stack: usize;
+    frame: usize;
+    depth: usize;
+    fuel: usize;
+    memory: vector(u8);
+    initialized: vector(u8);
+    blocks: vector(MeaningExtent);
+    strings: vector(MeaningLiteral);
+    functions: vector(void*);
+    types: vector(FoundationType);
+    output: ByteBuffer;
+    truncated: bool;
+    result: u64;
+    error: u8*;
+    offset: usize;
+    undefined: u8*;
+    site: usize;
+    outcome: MeaningOutcome;
+    input: u8*;
+    input_length: usize;
+    cursor: usize;
+    context: void*;
+    call_site: usize;
+    foreign: function(u64, Meaning*, FoundationNode*, u64*, usize, usize);
+}
+
+var MeaningStack: usize = 4194304;
+var MeaningLimit: usize = 268435456;
+var MeaningBase: usize = 16;
+
+fn meaning_close(m: Meaning*): void {
+    m.memory.dispose(); m.initialized.dispose();
+    m.blocks.dispose(); m.strings.dispose(); m.functions.dispose(); m.types.dispose();
+    bytes_dispose(&m.output);
+}
+
+fn meaning_fail(m: Meaning*, outcome: MeaningOutcome, message: u8*, offset: usize): void {
+    if m.outcome != MeaningOutcome.Running { return; }
+    m.outcome = outcome;
+    m.error = message;
+    m.offset = offset;
+}
+
+fn meaning_undefined(m: Meaning*, reason: u8*, offset: usize): void {
+    if m.undefined == null { m.undefined = reason; m.site = offset; }
+}
+
+fn meaning_resource(m: Meaning*): void {
+    meaning_fail(m, MeaningOutcome.Resource, "Cannot grow Foundation model storage", 0);
+}
+
+fn meaning_align(size: usize): usize { return (size + 15) & ~convert(usize, 15); }
+
+fn meaning_extend(m: Meaning*, end: usize): bool {
+    if !m.memory.reserve(end) || !m.initialized.reserve(end) { meaning_resource(m); return false; }
+    var start = m.memory.length;
+    fill(m.memory.data + start, 0, end - start);
+    fill(m.initialized.data + start, 0, end - start);
+    m.memory.length = end;
+    m.initialized.length = end;
+    return true;
+}
+
+// Extents stay in address order. Allocation chooses the first fitting
+// free span. A zero-byte allocation still has a distinct identity.
+fn meaning_alloc(m: Meaning*, count: usize): usize {
+    if count > MeaningLimit || m.outcome != MeaningOutcome.Running { return 0; }
+    var size = meaning_align(count == 0 ? 1 : count);
+    var next = m.memory.length;
+    var slots = &m.blocks;
+    var pos: usize = 0;
+    while pos < slots.length {
+        var slot = slots.data[pos];
+        if !slot.live && slot.capacity >= size { next = slot.start; break; }
+        pos++;
+    }
+    if size > MeaningLimit - next { return 0; }
+    var fresh: MeaningExtent = { start: next, capacity: size, length: count, live: true };
+    if pos == slots.length {
+        if !meaning_extend(m, next + size) { return 0; }
+        if !slots.push(fresh) { meaning_resource(m); return 0; }
+    } else {
+        var tail = slots.data[pos];
+        if tail.capacity > size {
+            tail.start += size;
+            tail.capacity -= size;
+            if !slots.push(tail) { meaning_resource(m); return 0; }
+            for (var k = slots.length - 1; k > pos + 1; --k) { slots.data[k] = slots.data[k-1]; }
+            slots.data[pos + 1] = tail;
+        }
+        slots.data[pos] = fresh;
+        fill(m.initialized.data + next, 0, size);
+    }
+    return next;
+}
+
+fn meaning_find(m: Meaning*, address: u64): usize {
+    for (var i = 0 .. m.blocks.length) {
+        var span = &m.blocks.data[i];
+        if span.live && address == convert(u64, span.start) { return i; }
+    }
+    return m.blocks.length;
+}
+
+fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
+    if address == 0 || m.outcome != MeaningOutcome.Running { return; }
+    var i = meaning_find(m, address);
+    var v = &m.blocks;
+    if i == v.length {
+        meaning_undefined(m, "Invalid free", offset);
+        meaning_fail(m, MeaningOutcome.Undefined, "Invalid allocation passed to free", offset);
+        return;
+    }
+    v.data[i].live = false;
+    if i > 0 && !v.data[i-1].live { i--; }
+    while i + 1 < v.length && !v.data[i+1].live {
+        v.data[i].capacity += v.data[i+1].capacity;
+        for (var j = i + 2; j < v.length; j++) { v.data[j-1] = v.data[j]; }
+        v.length--;
+    }
+}
+
+fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize {
+    if address == 0 { return meaning_alloc(m, count); }
+    if count == 0 { meaning_release(m, address, offset); return 0; }
+    var i = meaning_find(m, address);
+    if i == m.blocks.length {
+        meaning_undefined(m, "Invalid reallocation", offset);
+        meaning_fail(m, MeaningOutcome.Undefined, "Invalid allocation passed to realloc", offset);
+        return 0;
+    }
+    var old = m.blocks.data[i];
+    if count <= old.capacity {
+        if count > old.length { fill(m.initialized.data + old.start + old.length, 0, count - old.length); }
+        m.blocks.data[i].length = count;
+        return old.start;
+    }
+    var at = meaning_alloc(m, count);
+    if at != 0 {
+        copy(m.memory.data + at, m.memory.data + old.start, old.capacity);
+        copy(m.initialized.data + at, m.initialized.data + old.start, old.length);
+        meaning_release(m, address, offset);
+    }
+    return at;
+}
+
+fn meaning_range(m: Meaning*, address: u64, count: usize, offset: usize): bool {
+    if m.outcome != MeaningOutcome.Running { return false; }
+    if count > m.memory.length || address > convert(u64, m.memory.length - count) {
+        meaning_undefined(m, "Outside address space", offset);
+        meaning_fail(m, MeaningOutcome.Undefined, "Address outside interpreter memory", offset);
+        return false;
+    }
+    var start = convert(usize, address);
+    if count == 0 || start >= MeaningBase && start + count <= m.stack { return true; }
+    foreach (var &span in &m.blocks) {
+        if span.live && start >= span.start && start + count <= span.start + span.length { return true; }
+    }
+    meaning_undefined(m, "Outside live storage", offset);
+    return true;
+}
+
+// Transfer initialization state with raw bytes. Only scalar inspection
+// consumes a value. Moving padding through copy is not a scalar read.
+fn meaning_copy(m: Meaning*, dest: u64, source: u64, count: usize, copying: bool, offset: usize): void {
+    if !meaning_range(m, dest, count, offset) { return; }
+    var d = convert(usize, dest);
+    if copying {
+        if !meaning_range(m, source, count, offset) { return; }
+        var s = convert(usize, source);
+        copy(m.memory.data + d, m.memory.data + s, count);
+        copy(m.initialized.data + d, m.initialized.data + s, count);
+    } else {
+        fill(m.memory.data + d, convert(u8, source & 255), count);
+        fill(m.initialized.data + d, 1, count);
+    }
+}
+
+fn meaning_read(m: Meaning*, address: u64, size: usize, offset: usize): u64 {
+    if !meaning_range(m, address, size, offset) { return 0; }
+    if size > 8 { meaning_fail(m, MeaningOutcome.Unsupported, "Non-scalar read", offset); return 0; }
+    var result: u64 = 0;
+    for (var i = size; i != 0; --i) {
+        var at = convert(usize, address) + i - 1;
+        if m.initialized.data[at] == 0 { meaning_undefined(m, "Uninitialized read", offset); }
+        result = result * 256 + convert(u64, m.memory.data[at]);
+    }
+    return result;
+}
+
+fn meaning_write(m: Meaning*, address: u64, size: usize, value: u64, offset: usize): void {
+    if !meaning_range(m, address, size, offset) { return; }
+    if size > 8 { meaning_fail(m, MeaningOutcome.Unsupported, "Non-scalar write", offset); return; }
+    var at = convert(usize, address);
+    for (var i = 0 .. size) {
+        m.memory.data[at + i] = convert(u8, value & 255);
+        value /= 256;
+    }
+    fill(m.initialized.data + at, 1, size);
+}

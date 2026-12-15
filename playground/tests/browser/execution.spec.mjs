@@ -467,6 +467,7 @@ test('LLVM warms on a syntax-only document and the first program reuses that wor
   const requests=[];page.on('request',request=>requests.push(request.url()));
   await page.locator('#file-tree button[data-path="foundation.tower"]').click();
   await setSource(page, 'import tower; print(42);');
+  await expect(page.locator('#execution-output')).toHaveText('42\n');
   await expect(page.locator('#execution-status')).toContainText('backends match');
   expect(page.workers()).toContain(warmed);
   // The Wasm worker is reused; the independent fast runner loads its LLVM

@@ -65,7 +65,8 @@ fn type_profile_trial(modules: void*, count: usize): void {
     defer execution_session_close(&session);
     execution_compile(&session, source.data, 8, modules);
     execution_check(execution_session_start(&session), "Type profile execution starts");
-    execution_run(&session, 1000, 100000);
+    // Keep the process high-water mark specific to the profiled program.
+    execution_drive(&session, 1000, 100000);
     var output: ByteBuffer = default;
     defer bytes_dispose(&output);
     type_profile_number(&output, convert(u64, count)); type_profile_text(&output, "\n");

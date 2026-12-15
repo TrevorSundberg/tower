@@ -1,0 +1,125 @@
+import tower;
+import foundation_tags;
+import foundation_types;
+import foundation_memory;
+import .library.bytes_interface;
+import .library.decimal_text;
+import .library.hex_text;
+import .library.float_bits;
+import .library.float_text;
+
+// Use the checked target layout and the language's strict bit-level float
+// library. Integer denotations below use width-bounded bit vectors.
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_size(t: FoundationType*): usize;
+extern fn semantic_alignment(t: FoundationType*): usize;
+extern fn semantic_signed(t: FoundationType*): bool;
+extern fn semantic_float(t: FoundationType*): bool;
+extern fn semantic_width(t: FoundationType*): u32;
+
+fn meaning_mask(type: FoundationType*): u64 {
+    var size = semantic_size(type);
+    if size == 1 { return 255; }
+    if size == 2 { return 65535; }
+    if size == 4 { return 4294967295; }
+    return maxof(u64);
+}
+
+fn meaning_extend_sign(value: u64, type: FoundationType*): u64 {
+    var mask = meaning_mask(type);
+    var low = value & mask;
+    if semantic_signed(type) && low > mask / 2 { return low | ~mask; }
+    return low;
+}
+
+fn meaning_conversion(m: Meaning*, value: u64, source: FoundationType*, dest: FoundationType*, at: usize): u64 {
+    var ok = true;
+    var result: u64 = 0;
+    if semantic_float(source) {
+        var width = semantic_width(source);
+        if semantic_float(dest) { return tower_float_convert(value, width, semantic_width(dest)); }
+        if dest.scalar == SBool { return convert(u64, (value & (meaning_mask(source) / 2)) != 0); }
+        result = tower_float_to_integer(value, width, semantic_width(dest), semantic_signed(dest), &ok);
+    } else {
+        if semantic_float(dest) {
+            return tower_float_from_integer(value, semantic_width(source), semantic_signed(source), semantic_width(dest));
+        }
+        if dest.scalar == SBool { return convert(u64, value != 0); }
+        var natural = meaning_extend_sign(value, source);
+        result = natural & meaning_mask(dest);
+        // A successful conversion preserves the sign as well as every
+        // significant bit. This also covers the full unsigned 64-bit range.
+        var negative = semantic_signed(source) && bits(i64, natural) < 0;
+        var back = meaning_extend_sign(result, dest);
+        ok = natural == back && negative == (semantic_signed(dest) && bits(i64, back) < 0);
+    }
+    if !ok {
+        meaning_fail(m, MeaningOutcome.Trap, "Numeric conversion out of range; use bits for bit reinterpretation", at);
+    }
+    return result;
+}
+
+fn meaning_binary(m: Meaning*, n: FoundationNode*, a: u64, b: u64, at: usize): u64 {
+    var type = &sem_get(n.left).type;
+    var op = n.op;
+    if semantic_float(type) { return tower_float_binary(a, b, op, semantic_width(type)); }
+    var mask = meaning_mask(type);
+    var x = a & mask;
+    var y = b & mask;
+    if type.pointers != 0 && (op == OAdd || op == OSub) {
+        var element = *type;
+        element.pointers--;
+        y = meaning_extend_sign(b, &sem_get(n.right).type) * convert(u64, semantic_size(&element));
+    }
+    if op == OAdd { return (x + y) & mask; }
+    if op == OSub { return (x - y) & mask; }
+    if op == OMul { return (x * y) & mask; }
+    if op == OAnd { return x & y; }
+    if op == OOr { return x | y; }
+    if op == OXor { return x ^ y; }
+    if op == ODiv || op == ORem {
+        if y == 0 { meaning_fail(m, MeaningOutcome.Trap, "Division by zero", at); return 0; }
+        if semantic_signed(type) {
+            if x == mask / 2 + 1 && y == mask {
+                meaning_fail(m, MeaningOutcome.Trap, "Signed division overflow", at); return 0;
+            }
+            var lhs = bits(i64, meaning_extend_sign(x, type));
+            var rhs = bits(i64, meaning_extend_sign(y, type));
+            return bits(u64, op == ODiv ? lhs / rhs : lhs % rhs) & mask;
+        }
+        return op == ODiv ? x / y : x % y;
+    }
+    // Flipping the high bit makes unsigned ordering coincide with the
+    // signed order on bit patterns, without host sign conversions.
+    var bias = semantic_signed(type) ? mask / 2 + 1 : 0;
+    x = x ^ bias;
+    y = y ^ bias;
+    if op == OEq { return convert(u64, x == y); }
+    if op == ONe { return convert(u64, x != y); }
+    if op == OLt { return convert(u64, x < y); }
+    if op == OLe { return convert(u64, x <= y); }
+    if op == OGt { return convert(u64, x > y); }
+    if op == OGe { return convert(u64, x >= y); }
+    meaning_fail(m, MeaningOutcome.Unsupported, "Unknown binary operation", at);
+    return 0;
+}
+
+fn meaning_print(m: Meaning*, value: u64, type: FoundationType*): void {
+    if m.outcome != MeaningOutcome.Running { return; }
+    var text: u8[80];
+    var length: usize = 0;
+    if type.pointers != 0 {
+        copy(&text[0], "0x", 2);
+        length = 2 + hex_unsigned(&text[2], value, m.width * 2);
+    } else if semantic_float(type) {
+        length = float_text(value, semantic_width(type), &text[0]);
+    } else if type.scalar == SBool {
+        if value == 0 { copy(&text[0], "false", 5); length = 5; }
+        else { copy(&text[0], "true", 4); length = 4; }
+    } else {
+        length = decimal_integer_bits(&text[0], value, semantic_width(type), semantic_signed(type));
+    }
+    text[length] = 10;
+    if m.output.length >= 65536 || length + 1 > 65536 - m.output.length { m.truncated = true; }
+    else if !bytes_append(&m.output, &text[0], length + 1) { meaning_resource(m); }
+}

@@ -63,15 +63,17 @@ export async function revealDiagnostics(page) {
   await page.keyboard.press('Escape');
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowRight');
 }
-// Start a fresh project store in the bundled Increment example. Remove the
+// Start a fresh project store in the requested example. Remove the
 // startup preference before any reload so the editor owns subsequent selection.
-export async function openIncrement(page) {
-  const preference = await page.addInitScript(() => localStorage.setItem('tower-project-selected-v1', 'example:increment'));
-  await page.goto('/');
-  await preference.dispose();
-  await expect(page.locator('#filename')).toHaveText('increment.tower');
-  await expect(page.locator('#file-tree button[data-path=".tower/foundation.tower"]')).toBeVisible();
+export async function openExample(page, id, url = '/') {
+  const preference = await page.addInitScript(name => localStorage.setItem('tower-project-selected-v1', 'example:' + name), id);
+  try { await page.goto(url); } finally { await preference.dispose(); }
+  await expect(page.locator('#filename')).toHaveText(id + '.tower');
   await expect(page.locator('#status')).toContainText('Complete');
+}
+export async function openIncrement(page) {
+  await openExample(page, 'increment');
+  await expect(page.locator('#file-tree button[data-path=".tower/foundation.tower"]')).toBeVisible();
 }
 export async function openCompilerProject(page) {
   const preference = await page.addInitScript(() => localStorage.setItem('tower-project-selected-v1', 'tower:compiler'));

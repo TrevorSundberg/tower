@@ -194,6 +194,7 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
         var fresh = driver_clock();
         execution_run(&clean, 7, 70000);
         fresh = driver_clock()-fresh;
+        check_clean_input(&clean, &obs.input);
         var writes: usize = taken ? 3 : 2;
         var main_size = strlen(stdout[slot]);
         var extra: usize = taken ? 2 : 0;

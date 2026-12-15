@@ -1,5 +1,6 @@
 import tower;
 import execution_support;
+import execution_transcript;
 import .compiler.execution_session;
 import .compiler.interpreter_types;
 import .library.temporal_source_diff;
@@ -16,6 +17,16 @@ fn execution_fixture_input(request: DriverRequest*, name: u8*): void {
 }
 
 struct GraphCleanInput { image: SourceSnapshot; cursor: usize; }
+
+// The measurement of the fresh graph run ends before model replay.
+fn check_clean_input(session: ExecutionSession*, input: GraphCleanInput*): void {
+    if session.fast != null { return; }
+    var receipt = execution_transcript(session);
+    receipt.input = input.image.data;
+    receipt.input_length = input.image.size;
+    receipt.cursor = input.cursor;
+    check_foundation_transcript(session.program.root, convert(usize, session.program.pointer_bytes), 70000, &receipt);
+}
 
 fn graph_clean_platform(session: ExecutionSession*, node: void*, args: u64*, count: usize, result: u64*): bool {
     var function = sem_get(node);

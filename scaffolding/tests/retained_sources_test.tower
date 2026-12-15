@@ -167,7 +167,10 @@ fn retained_world_float_policy(session: ExecutionSession*, world: void*, modules
         && bytes_append(&restricted, suffix, strlen(suffix) + 1), "Edit just the f32 constructor");
     var consumer = "import tower;var Lane:type=f32;fn add(x:Lane,y:Lane):Lane{return x+y;}print(bits(u32,add(1.5,2.5)));";
     retained_world_expect(session, world, modules, budget, consumer, "1082130432\n", false);
+    // world_unit.tower looks beside its relative entry before trying the
+    // absolute resource root. Exercise the same edit from either directory.
     retained_world_source(modules, path.data, restricted.data);
+    retained_world_source(modules, "types.tower", restricted.data);
     execution_check(!execution_session_compile(session, consumer, strlen(consumer), 8, modules)
         && execution_text(&session.error, "The floating type policy disallows this arithmetic operation")
         && session.machine.steps == 0 && session.output.length == 0,
@@ -182,6 +185,7 @@ fn retained_world_float_policy(session: ExecutionSession*, world: void*, modules
         && session.machine.steps == 0 && session.output.length == 0,
         "The unrestricted specialization cannot supply the body of the restricted specialization");
     retained_world_source(modules, path.data, types.data);
+    retained_world_source(modules, "types.tower", types.data);
     retained_world_expect(session, world, modules, budget, consumer, "1082130432\n", true);
 }
 

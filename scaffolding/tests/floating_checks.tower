@@ -49,6 +49,26 @@ fn floating_trap(modules: void*, source: u8*): void {
     execution_check(strstr(graph.error.data, "Numeric conversion out of range") != null, "Floating conversion traps before invalid integer result");
 }
 
+// The prelude widens a lossless operand on either side of a binary
+// operation. Exercise the actual call and its canonical reconstruction.
+fn widening_sum(modules: void*, source: u8*, wanted: u8*): void {
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        var graph: ExecutionSession = default;
+        var fast: ExecutionSession = default;
+        defer execution_session_close(&graph);
+        defer execution_session_close(&fast);
+        execution_compile(&graph, source, width, modules);
+        execution_compile(&fast, source, width, modules);
+        execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Widening engines start");
+        execution_run(&graph, 7, 10000);
+        execution_run(&fast, 7, 10000);
+        execution_same(&graph, &fast);
+        execution_check(graph.machine.done && graph.error.length == 0 && execution_text(&graph.output, wanted),
+            "Lossless operand widening in either order");
+        execution_roundtrip(&graph, modules, false);
+    }
+}
+
 fn floating_tests(modules: void*, root: u8*): void {
     var source: vector(u8) = default;
     var bedrock: vector(u8) = default;
@@ -112,7 +132,8 @@ fn floating_tests(modules: void*, root: u8*): void {
     struct_value_reject(modules, "import foundation;var value:f32=1e39;", "Floating literal out of range");
     struct_value_reject(modules, "import foundation;var value:f64=1e309;", "Floating literal out of range");
     struct_value_reject(modules, "import foundation;var value:i32=1.5;", "floating literal needs");
-    struct_value_reject(modules, "import tower;var a:f32=1;var b:f64=1;print(a+b);", "explicit conversion");
+    widening_sum(modules, "import tower;var a:f32=1;var b:f64=1;print(a+b);print(b+a);", "2.0\n2.0\n");
+    struct_value_reject(modules, "import tower;var a:f64=1;var b:f32=a;", "explicit conversion");
     struct_value_reject(modules, "import tower;var a:f64=1;print(a%2);", "integer operands");
     struct_value_reject(modules, "import tower;var a:f64=1;a&=2;", "integer operands");
     struct_value_reject(modules, "import tower;var a:f64=1;print(~a);", "integer operands");

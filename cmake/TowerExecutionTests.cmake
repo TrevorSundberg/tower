@@ -12,10 +12,11 @@ function(tower_execution_tests)
   set(input "${CMAKE_CURRENT_BINARY_DIR}/tower_execution_tests.tower")
   file(GENERATE OUTPUT "${input}" CONTENT "${io_source}import tests.execution_main;\n")
   tower_runtime_object(tower-execution-tests "${input}" "${triple}")
+  tower_runtime_object(tower-execution-meaning "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/execution_meaning.tower" "${triple}")
   get_target_property(sources towerc SOURCES)
   list(REMOVE_ITEM sources "${CMAKE_CURRENT_BINARY_DIR}/tower-driver.o")
   get_target_property(libraries towerc LINK_LIBRARIES)
-  add_executable(tower-execution-tests ${sources} "${tower-execution-tests_OBJECT}")
+  add_executable(tower-execution-tests ${sources} "${tower-execution-tests_OBJECT}" "${tower-execution-meaning_OBJECT}")
   set_target_properties(tower-execution-tests PROPERTIES LINKER_LANGUAGE CXX)
   target_compile_options(tower-execution-tests PRIVATE -fno-exceptions)
   target_link_libraries(tower-execution-tests PRIVATE ${libraries})
@@ -59,7 +60,7 @@ function(tower_execution_tests)
     set(platform "${CMAKE_CURRENT_BINARY_DIR}/tower_execution_platform.tower")
     file(GENERATE OUTPUT "${platform}" CONTENT "${source}import tests.execution_support;\n")
     tower_runtime_object(execution-platform "${platform}" "${triple}")
-    add_library(tower-execution-services SHARED ${sources} "${execution-platform_OBJECT}")
+    add_library(tower-execution-services SHARED ${sources} "${execution-platform_OBJECT}" "${tower-execution-meaning_OBJECT}")
     set_target_properties(tower-execution-services PROPERTIES LINKER_LANGUAGE CXX)
     target_link_libraries(tower-execution-services PRIVATE ${libraries})
     target_link_options(tower-execution-services PRIVATE "LINKER:-z,defs")
@@ -141,18 +142,29 @@ function(tower_execution_tests)
       COMMAND sh -c [=[ulimit -v 81920 && exec "$1" allocation]=] sh "$<TARGET_FILE:tower-temporal-history-tests>")
     set_tests_properties(tower-temporal-history tower-temporal-remove tower-temporal-insert tower-temporal-history-allocation
       PROPERTIES LABELS "native;focused;temporal" TIMEOUT 60)
-    get_property(execution_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
-    add_dependencies(tower-execution-tests tower-execution-services tower-guest-native-test tower-guest-native-test-libc tower-selected-test-count)
+    tower_guest_runtime(execution-test "${triple}" posix ON UNINSTRUMENTED)
+    get_property(execution_guest GLOBAL PROPERTY TOWER_GUEST_execution-test_OBJECT)
+    add_dependencies(tower-execution-tests tower-execution-services tower-guest-execution-test tower-guest-native-test tower-guest-native-test-libc tower-selected-test-count)
     set(execution_services --test-native-runtime "${execution_guest}" --link "$<TARGET_FILE:tower-execution-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>")
-    tower_native_test_selections(module-body-type module_body_type_checks "7 tests" "2 tests" ${execution_services})
-    tower_native_test_selections(retained-sources retained_sources "6 tests" "1 test" ${execution_services})
-    tower_native_test_selections(comptime-aggregate comptime_aggregate_checks "12 tests" "10 tests" ${execution_services})
-    tower_native_test_selections(declaration-attribute declaration_attribute_checks "13 tests" "8 tests" ${execution_services})
-    tower_native_test_selections(semantic-lifecycle semantic_lifecycle_checks "6 tests" "1 test" ${execution_services})
+    # Owner selection includes dependency tests for decimal formatting, work
+    # budgets, temporal regions, stdin and source diffs. Body tests also reach
+    # the complete semantic lifecycle matrix.
+    tower_native_test_selections(module-body-type module_body_type_checks "24 tests" "2 tests" ${execution_services})
+    tower_native_test_selections(retained-sources retained_sources "23 tests" "1 test" ${execution_services})
+    tower_native_test_selections(comptime-aggregate comptime_aggregate_checks "33 tests" "10 tests" ${execution_services})
+    tower_native_test_selections(declaration-attribute declaration_attribute_checks "31 tests" "8 tests" ${execution_services})
+    tower_native_test_selections(semantic-lifecycle semantic_lifecycle_checks "8 tests" "1 test" ${execution_services})
     foreach(jobs IN ITEMS 1 4)
+      # These standalone selections include native compilation. The owner
+      # cases below also run 42 lifecycle cases at both widths with 1/4 jobs.
       set_tests_properties(tower-semantic-lifecycle-owner-jobs-${jobs} tower-semantic-lifecycle-direct-jobs-${jobs}
-        PROPERTIES TIMEOUT 180)
+        tower-comptime-aggregate-owner-jobs-${jobs} tower-declaration-attribute-owner-jobs-${jobs}
+        PROPERTIES TIMEOUT 480)
+      set_tests_properties(tower-module-body-type-owner-jobs-${jobs} tower-module-body-type-direct-jobs-${jobs}
+        tower-comptime-aggregate-direct-jobs-${jobs} tower-declaration-attribute-direct-jobs-${jobs}
+        tower-retained-sources-owner-jobs-${jobs} tower-retained-sources-direct-jobs-${jobs}
+        PROPERTIES TIMEOUT 120)
       set_tests_properties(tower-semantic-lifecycle-owner-jobs-${jobs} tower-semantic-lifecycle-direct-jobs-${jobs}
         tower-module-body-type-owner-jobs-${jobs} tower-module-body-type-direct-jobs-${jobs}
         tower-comptime-aggregate-owner-jobs-${jobs} tower-comptime-aggregate-direct-jobs-${jobs}
@@ -296,7 +308,7 @@ function(tower_execution_tests)
     file(GENERATE OUTPUT "${profile_input}" CONTENT "${source}import tests.type_reachability_profile;\n")
     tower_runtime_object(tower-type-reachability-profile "${profile_input}" "${triple}")
     add_executable(tower-type-reachability-profile EXCLUDE_FROM_ALL
-      ${sources} "${tower-type-reachability-profile_OBJECT}")
+      ${sources} "${tower-type-reachability-profile_OBJECT}" "${tower-execution-meaning_OBJECT}")
     set_target_properties(tower-type-reachability-profile PROPERTIES LINKER_LANGUAGE CXX)
     target_link_libraries(tower-type-reachability-profile PRIVATE ${libraries})
     add_custom_target(tower-measure-type-reachability

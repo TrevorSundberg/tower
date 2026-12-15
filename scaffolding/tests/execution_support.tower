@@ -1,8 +1,10 @@
 import tower;
+import execution_transcript;
 import .compiler.execution_fixtures;
 import .library.bytes_interface;
 import .library.bytes_types;
 import .library.work_vector_types;
+import .library.work_budget_types;
 
 import .compiler.format_types;
 import .compiler.foundation_types;
@@ -12,6 +14,7 @@ import .compiler.execution_session;
 import .compiler.execution_package;
 import .compiler.foundation_tags;
 
+extern fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void;
 extern fn exit(status: i32): void;
 
 extern fn puts(text: u8*): i32;
@@ -91,12 +94,41 @@ fn execution_compile(session: ExecutionSession*, text: u8*, width: u32, modules:
     execution_check(ok, "fixture compiles");
 }
 
-fn execution_run(session: ExecutionSession*, budget: usize, limit: usize): void {
+fn execution_drive(session: ExecutionSession*, budget: usize, limit: usize): void {
     var used: usize = 0;
     while !session.machine.done && used < limit {
         execution_session_step(session, budget);
         used += budget;
     }
+}
+
+fn execution_run(session: ExecutionSession*, budget: usize, limit: usize): void {
+    execution_drive(session, budget, limit);
+    // Programs with stdin or files replay in their own adapters. The
+    // endless programs compare prefixes at their own stopping points.
+    if session.fast == null && session.machine.done && session.started
+        && session.fixtures == null && session.foreign_call == null && session.write_output == null
+        && session.machine.temporal == null && session.graph_temporal == null
+        && session.machine.storage_error == WorkBudgetError.None {
+        execution_meaning(session, limit);
+    }
+}
+
+fn execution_transcript(graph: ExecutionSession*): ExecutionTranscript {
+    var receipt: ExecutionTranscript = {
+        input: null, input_length: 0, cursor: 0, files: null,
+        done: graph.machine.done, failed: graph.machine.failed,
+        result: graph.machine.entry_result, truncated: graph.machine.output_truncated,
+        output: graph.output.data, output_length: graph.output.length,
+        error: graph.error.data, error_length: graph.error.length, offset: graph.machine.error_offset,
+        memory: graph.machine.memory.data, memory_length: graph.machine.memory.length
+    };
+    return receipt;
+}
+
+fn execution_meaning(graph: ExecutionSession*, fuel: usize): void {
+    var receipt = execution_transcript(graph);
+    check_foundation_transcript(graph.program.root, convert(usize, graph.program.pointer_bytes), fuel, &receipt);
 }
 
 fn execution_same(graph: ExecutionSession*, fast: ExecutionSession*): void {

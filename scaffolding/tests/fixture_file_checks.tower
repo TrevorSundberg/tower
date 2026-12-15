@@ -6,6 +6,11 @@ import .host.driver_request;
 import .host.driver_support;
 import .host.driver_platform;
 import execution_support;
+import execution_transcript;
+import .compiler.execution_fixtures;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import .library.bytes_interface;
 import frontend_units;
 
 extern fn frontend_test_selection_open(selection: TestFileSelection*, rule: TestFileRule*, entry: u8*): bool;
@@ -13,6 +18,65 @@ extern fn frontend_test_selection_open(selection: TestFileSelection*, rule: Test
 extern fn frontend_modules_swap_test_discovery(modules: void*, next: TestFileDiscovery*): TestFileDiscovery*;
 
 extern fn frontend_modules_source(modules: void*, path: u8*, text: u8*, length: usize): bool;
+
+// Record the compiler and file service at the ABI boundary. Preserve no
+// guest pointer across a call, which can move the entire target heap.
+fn record_fixture_call(session: ExecutionSession*, node: void*, args: u64*, count: usize, result: u64*): bool {
+    var name = sem_get(node).name.data;
+    var diagnostic = name == "test_fixture_compile";
+    if !diagnostic && name != "test_fixture_load" { return false; }
+    execution_check(count == (diagnostic ? 7 : 4), "fixture argument count");
+    var replies = bits(vector(FixtureReply)*, session.output_context);
+    var empty: FixtureReply = default;
+    execution_check(replies.push(empty), "retain file request");
+    var reply = &replies.data[replies.length - 1];
+    reply.diagnostic = diagnostic;
+    reply.run = !diagnostic && args[2] != 0;
+    var size = convert(usize, args[1]);
+    var key = interpreter_bytes(&session.machine, args[0], size, 0);
+    execution_check(key != null && bytes_append(&reply.name, key, size), "retain file name");
+    execution_check(execution_fixture_foreign(session, node, args, count, true, result), "file host response");
+    reply.failed = session.machine.failed;
+    reply.present = *result != 0;
+    if reply.failed {
+        execution_check(bytes_append(&reply.payload, session.error.data, session.error.length)
+            && bytes_push(&reply.payload, 0), "retain file error");
+    } else if reply.present {
+        var word: FoundationType = {scalar: SUSize, pointer_bytes: session.program.pointer_bytes, ..default};
+        if diagnostic {
+            for (var i = 0 .. countof(reply.fields)) {
+                reply.fields[i] = interpreter_load(&session.machine, args[2 + i], &word, 0);
+            }
+            size = convert(usize, reply.fields[0] + reply.fields[1]);
+        } else {
+            size = convert(usize, interpreter_load(&session.machine, args[3], &word, 0));
+        }
+        var data = interpreter_bytes(&session.machine, *result, size, 0);
+        execution_check(data != null && bytes_append(&reply.payload, data, size), "retain file reply");
+    }
+    return true;
+}
+
+fn run_file_fixture(session: ExecutionSession*, limit: usize): void {
+    var replies: vector(FixtureReply) = default;
+    defer {
+        session.foreign_call = null;
+        session.output_context = null;
+        foreach (var &reply in &replies) {
+            bytes_dispose(&reply.name);
+            bytes_dispose(&reply.payload);
+        }
+        replies.dispose();
+    }
+    session.foreign_call = record_fixture_call;
+    session.output_context = bits(void*, &replies);
+    execution_drive(session, 1000, limit);
+    execution_check(replies.length != 0, "observed file requests");
+    var files: FixtureReplay = {records: replies.data, length: replies.length, next: 0};
+    var receipt = execution_transcript(session);
+    receipt.files = &files;
+    check_foundation_transcript(session.program.root, convert(usize, session.program.pointer_bytes), limit, &receipt);
+}
 
 fn fixture_memory_input(modules: void*, path: u8*, text: vector(u8)*): void {
     execution_check(frontend_modules_source(modules, path, text.data, text.length), path);
@@ -41,7 +105,7 @@ fn fixture_memory_trial(modules: void*, selection: TestFileSelection*, source: u
         selection: selection, modules: modules
     };
     session.fixtures = &access;
-    execution_run(&session, 1000, 100000);
+    run_file_fixture(&session, 100000);
     execution_check(session.machine.done && session.machine.failed ==(failure_line != 0)
     && execution_text(&session.output, wanted), "registered fixture bytes and completion");
     if failure_line == 0 {
@@ -150,7 +214,7 @@ fn fixture_diagnostic_profiles(modules: void*, root: u8*): void {
         }
         var access: ExecutionFixtureAccess = {selection: &selection, modules: modules};
         session.fixtures = &access;
-        execution_run(&session, 1000, subjects * 100000);
+        run_file_fixture(&session, subjects * 100000);
         if session.machine.failed { puts(session.error.data ?? "Registered fixture failed without a diagnostic"); }
         execution_check(session.machine.done && !session.machine.failed, "registered diagnostic fields and guest ownership");
     }

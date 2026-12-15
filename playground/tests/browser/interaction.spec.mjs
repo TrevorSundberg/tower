@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {selectDocument, savedSource, revealDiagnostics, downloadedProject} from './project-helpers.mjs';
+import {openExample, selectDocument, savedSource, revealDiagnostics, downloadedProject} from './project-helpers.mjs';
 import {test,expect} from './failure-diagnostics.mjs';
 
 test.describe.configure({mode:'parallel'});
@@ -118,16 +118,14 @@ test('old semantic errors clear after compilation while a new infinite loop is s
 test('reload restores the selected document and its text together',async({page,request},info)=>{
  // Three real reloads cover the saved edit, selected grammar and restored source.
  test.setTimeout(45000);
- await openEditor(page);
+ await openExample(page,'execution');
  const source=await(await request.get('/execution.tower')).text();
- await selectDocument(page, 'execution.tower');
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
  const firstEdit = source+'\n// saved execution edit';
  const latest = firstEdit+' 2';
  await edit(page,firstEdit);
  await page.keyboard.insertText(' 2');
  await page.reload();
- await expect(page.locator('#status')).toContainText('Complete');
  await expect(page.locator('#filename')).toHaveText('execution.tower');
  await expect(page.getByRole('button', { name: 'Example', exact: true })).toHaveCount(0);
  expect(await savedSource(page)).toBe(latest);
@@ -138,6 +136,7 @@ test('reload restores the selected document and its text together',async({page,r
  expect(exported.active).toBe('execution.tower');
  expect(exported.files).toEqual([{path:'execution.tower',text:latest}]);
  expect(exported).not.toHaveProperty('storageRevision');
+ await expect(page.locator('#status')).toContainText('Complete');
  await page.screenshot({path:`../build/reload-execution-${info.project.name}.png`});
  await selectDocument(page, 'foundation.tower');
  await expect(page.locator('#status')).toContainText('Complete');
@@ -148,18 +147,19 @@ test('reload restores the selected document and its text together',async({page,r
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
  await page.locator('#restore').click();
  await page.reload();
- await expect(page.locator('#status')).toContainText('Complete');
  await expect(page.locator('#filename')).toHaveText('execution.tower');
  expect(await outputText(page,'editor')).toBe(source);
  expect(await savedSource(page)).toBe(source);
+ await expect(page.locator('#status')).toContainText('Complete');
 });
 
 test('legacy saved example text recovers its filename without discarding edits', {tag:'@mobile-only'}, async({page,request})=>{
  const source=await(await request.get('/execution.tower')).text();
  await page.addInitScript(source=>localStorage.setItem('tower-playground-source-v1',source),source);
- await openEditor(page);
+ await page.goto('/');
  await expect(page.locator('#filename')).toHaveText('execution.tower');
  expect(await savedSource(page)).toBe(source);
+ await expect(page.locator('#status')).toContainText('Complete');
  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
 });
