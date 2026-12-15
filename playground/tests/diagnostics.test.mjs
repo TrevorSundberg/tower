@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import assert from 'node:assert/strict';
 import {Text} from '@codemirror/state';
 import {documentLocation, sourceLocation} from '../src/source-location.mjs';
 import {sourceDiagnostic} from '../src/diagnostics.mjs';
@@ -83,4 +84,23 @@ test('statement boundaries never cite an unstarted call or other possible next r
 test('cursor and diagnostic locations share filenames and Unicode scalar columns', () => {
   try { runSelectedTest(compiler, editorCases + 'editor.tower'); }
   finally { points = undefined; }
+});
+
+test('a retained browser diagnostic in a grammar appendix addresses the physical UTF-8 file', () => {
+  const dir = '.tower/tests/control_rewrites/', entry = dir + 'appendix_client.tower', language = dir + 'appendix_language.tower';
+  compiler.configureModules({entry,files:files.filter(f => f.path === language || f.path === '.tower/library/testing.tower')});
+  const input = fixtureSource(entry), handle = compiler.compile(input);
+  let cached;
+  try {
+    cached = compiler.compile(input);
+    const later = compiler.compile('import tower; print(1);');
+    compiler.destroyExecution(later);
+    const provider = fixtureSource(language), expected = encoder.encode(provider.slice(0,provider.indexOf('here)'))).length;
+    for (const saved of [handle,cached]) {
+      const result = compiler.execute(saved);
+      assert.equal(result.error,'rule definition site');
+      assert.equal(result.errorFile,language);
+      assert.equal(result.errorOffset,expected);
+    }
+  } finally { if (cached) compiler.destroyExecution(cached); compiler.destroyExecution(handle); }
 });

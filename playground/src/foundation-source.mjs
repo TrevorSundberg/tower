@@ -1,5 +1,6 @@
 // The checked formatter supplies source coordinates for diagnostics and trace rows.
 import {moduleDiagnostic} from './module-inputs.mjs';
+import {sourceFileOffset} from './offsets.mjs';
 export function originalDiagnostic(result, spans, sourceMap) {
   if (result.status !== 'error') return result;
   const offset = result.errorOffset;
@@ -22,7 +23,7 @@ export function executionSpanProjection(stages) {
       if (!file) continue;
       let ranges = starts.get(begin);
       if (!ranges) starts.set(begin,ranges=[]);
-      ranges.push({end,kind,file:file.path,start:first-file.base,limit:limit-file.base});
+      ranges.push({end,kind,file:file.path,start:sourceFileOffset(file,first),limit:sourceFileOffset(file,limit)});
     }
     return (span,kind) => {
       if (span?.file !== 'input.tower') return null;

@@ -110,9 +110,11 @@ fn backend_source_ranges(out: vector(u8)*, formatted: FormatResult*, environment
     var count: usize = environment == null ? 0 : frontend_modules_source_count(environment);
     for (var i: usize = 0; i < count; i++) {
         if i != 0 && !backend_text(out, ",") { return false; }
+        var first = frontend_modules_source_first(environment, i);
         if !backend_text(out, "{\"path\":") || !backend_json_text(out, frontend_modules_source_name(environment, i))
             || !backend_text(out, ",\"base\":") || !backend_decimal(out, convert(u64, frontend_modules_source_base(environment, i)))
             || !backend_text(out, ",\"length\":") || !backend_decimal(out, convert(u64, frontend_modules_source_length(environment, i)))
+            || first != 0 && (!backend_text(out, ",\"first\":") || !backend_decimal(out, convert(u64, first)))
             || !backend_text(out, "}") { return false; }
     }
     return backend_text(out, "]}");

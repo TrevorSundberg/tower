@@ -1,0 +1,5 @@
+import tower;
+import appendix_language;
+print(original_position());
+print(source_offset());
+at_definition;

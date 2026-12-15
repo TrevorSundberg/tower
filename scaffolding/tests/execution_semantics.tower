@@ -14,12 +14,11 @@ import .host.driver_support;
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 extern fn entity_child_count(node: void*): usize;
 extern fn entity_child_at(node: void*, index: usize): void*;
-extern fn frontend_modules_source_count(environment: void*): usize;
-extern fn frontend_modules_source_base(environment: void*, index: usize): usize;
+extern fn frontend_modules_entry_base(environment: void*): usize;
+extern fn frontend_modules_source_location(environment: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
 
 fn execution_semantic_entry_base(modules: void*): usize {
-    var count = frontend_modules_source_count(modules);
-    return count == 0 ? 0 : frontend_modules_source_base(modules, count - 1);
+    return frontend_modules_entry_base(modules);
 }
 
 fn execution_semantic_output(index: usize, width: u32): u8* {
@@ -64,6 +63,10 @@ fn execution_semantic_multifile(modules: void*, width: u32): void {
     var missing = strstr(inputs[0].data, "missing");
     execution_check(execution_text(&session.error, "Unknown local 'missing'") && function != null
         && session.machine.error_offset == function.start + bits(usize, missing) - bits(usize, strstr(inputs[0].data, "fn fail")), "exact multifile diagnostic/offset");
+    var local: usize; var line: usize; var column: usize;
+    var file = frontend_modules_source_location(modules, session.machine.error_offset, &local, &line, &column);
+    execution_check(*file != 0 && local == bits(usize, missing) - bits(usize, inputs[0].data)
+        && line == 1 && column == local + 1, "first fragment retains its physical source location after the second parse");
     execution_close_checked(&session);
 }
 

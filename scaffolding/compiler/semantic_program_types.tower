@@ -18,6 +18,13 @@ struct FrontendSource {
     length: usize;
 }
 
+// The frontend freezes these ranges before semantic work starts. Roots keep
+// their usual ordering; only their byte addresses use the deferred interval.
+struct FrontendSourceAppendix {
+    module: void*; text: u8*; first: usize; length: usize; base: usize;
+    root_begin: usize; root_end: usize;
+}
+
 // A fixed receipt survives optional diagnostic recovery. The owning pipeline
 // selects source order; clearing presentation text never clears this failure.
 struct SemanticResourceFailure { error: WorkBudgetError; offset: usize; }

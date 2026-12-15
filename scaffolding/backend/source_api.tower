@@ -14,6 +14,7 @@ extern fn frontend_modules_source_count(environment: void*): usize;
 extern fn frontend_modules_source_name(environment: void*, index: usize): u8*;
 extern fn frontend_modules_source_base(environment: void*, index: usize): usize;
 extern fn frontend_modules_source_length(environment: void*, index: usize): usize;
+extern fn frontend_modules_source_first(environment: void*, index: usize): usize;
 extern fn semantic_initialize(program: SemanticProgram*, root: void*, width: u32): void;
 
 extern fn semantic_program_dispose(program: SemanticProgram*): void;

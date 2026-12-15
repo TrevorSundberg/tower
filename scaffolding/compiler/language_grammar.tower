@@ -429,6 +429,9 @@ fn language_grammar_details(q: CompletionQuery*, leaf: void*, node: void*): void
         if attribute == GrammarAttributeKind.Precedence {
             description = "Sets binding strength and associativity for eligible parser conflicts. Larger levels bind more tightly; it does not reorder execution.";
         }
+        if attribute == GrammarAttributeKind.SourceAppendix {
+            description = "Places this trailing grammar section after ordinary module text in the compilation source map.";
+        }
         language_string(q, "description", description);
         return;
     }

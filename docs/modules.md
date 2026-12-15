@@ -149,6 +149,21 @@ and its import closure. Canonical Foundation output flattens the resolved progra
 into ordinary compilable Foundation, preserving bindings and execution order.
 Per-compilation source maps retain imported-file diagnostics.
 
+Appending new grammar to a module can otherwise change the value of
+`source_offset()` in every following module. Put `[source_appendix]` on the
+first `parse` declaration of a trailing grammar section to keep the preceding
+bytes in their ordinary place. The first `[` of that declaration starts the
+appendix; whitespace before it still belongs to the prefix. The compiler lays
+out all prefixes in import order, followed by the appendices in the same order.
+Appending such a section to a previously complete file therefore preserves the
+addresses of the existing program. Editing the prefix can still move them.
+
+An appendix can contain grammar declarations and their `run` or `check`
+bodies. It cannot contain an ordinary top-level statement or a second boundary.
+Grammar activation, file scope and declaration checking order do not change.
+The source map records the physical file and starting byte for each interval,
+so a diagnostic from a rule body still points into the file that defines it.
+
 Compilation parser sessions are now exclusive leases owned by their module graph.
 Asking the same module for its session again preserves its cursor and grammar;
 another active module gets a different session. Each environment retains at most

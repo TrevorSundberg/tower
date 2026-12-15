@@ -1,3 +1,6 @@
+// Convert a joined byte address within one compiler source-map interval.
+export function sourceFileOffset(file, joined) { return joined - file.base + (file.first ?? 0); }
+
 /** Tower uses UTF-8 bytes; browser/editor positions use UTF-16 code units. */
 export function byteOffsets(source) {
   const offsets = [];

@@ -144,6 +144,7 @@ struct SemanticContext {
     type_depth: u32;
     generics: void*;
     source: u8*;
+    source_appendices: vector(FrontendSourceAppendix)*;
     functions: SemanticTable*;
     // Derived once during header registration, keyed by grammar alternative.
     run_definitions: SemanticTable*;

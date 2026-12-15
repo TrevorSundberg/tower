@@ -65,6 +65,7 @@ extern fn frontend_modules_source_count(environment: void*): usize;
 extern fn frontend_modules_source_name(environment: void*, index: usize): u8*;
 extern fn frontend_modules_source_base(environment: void*, index: usize): usize;
 extern fn frontend_modules_source_length(environment: void*, index: usize): usize;
+extern fn frontend_modules_source_first(environment: void*, index: usize): usize;
 extern fn native_source_location(source: SyntaxSource*, offset: usize, line: usize*, column: usize*): void;
 extern fn frontend_source_nul(data: u8*, length: usize): usize;
 
@@ -98,6 +99,7 @@ export fn session_literal(offset: usize, spelling: u8*, length: usize, number: u
         if offset < base { continue; }
         var local = offset - base;
         if local >= frontend_modules_source_length(env, i) { continue; }
+        local += frontend_modules_source_first(env, i);
         var name = frontend_modules_source_name(env, i);
         foreach (var &doc in &active.documents) {
             if strcmp(doc.path, name) != 0 { continue; }
@@ -139,6 +141,7 @@ export fn session_enum_site(offset: usize, spelling: u8*, length: usize): void* 
         if offset < base { continue; }
         var local = offset - base;
         if local >= frontend_modules_source_length(env, i) { continue; }
+        local += frontend_modules_source_first(env, i);
         var name = frontend_modules_source_name(env, i);
         foreach (var &doc in &active.documents) {
             if strcmp(doc.path, name) != 0 { continue; }

@@ -128,8 +128,8 @@ fn module_startup_test(): void {
         && environment.compilation_session == prior.compilation_session && environment.session_generation == prior.session_generation
         && environment.cache.length == prior.cache.length && environment.cache.data[0] == cached
         && environment.used.length == prior.used.length && environment.used.data[0] == used_name
-        && environment.sources.length == prior.sources.length && environment.sources.data[0] == request.source
-        && environment.bases.length == prior.bases.length && environment.bases.data[0] == 0
+        && environment.ranges.length == prior.ranges.length && environment.ranges.data[0].source == request.source
+        && environment.ranges.data[0].base == 0 && environment.ranges.data[0].first == 0
         && environment.diagnostic == prior.diagnostic && environment.diagnostic_offset == prior.diagnostic_offset,
         "Denied startup preserves active graph, sources, cache and parser lease");
     module_startup_check(entity_store_count(store) == entities && entity_store_component_count(store) == components,

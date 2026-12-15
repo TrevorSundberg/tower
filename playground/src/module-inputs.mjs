@@ -1,5 +1,6 @@
 import { configureTower } from './bootstrap.mjs';
 import { decodeBytes } from './host-bytes.mjs';
+import { sourceFileOffset } from './offsets.mjs';
 // Transport for Tower's module environment. Resolution and dependency discovery
 // execute in Tower; this adapter supplies explicit project source capabilities.
 // `builtins` is the saved project's library-file collection, not a resolver
@@ -95,11 +96,12 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
     },
     sourceMap() {
       const files = [], count = exports.frontend_modules_source_count(environment);
-      for (let i = 0; i < count; ++i) files.push({
-        path:string(exports.frontend_modules_source_name(environment, i)),
-        base:exports.frontend_modules_source_base(environment, i),
-        length:exports.frontend_modules_source_length(environment, i),
-      });
+      for (let i = 0; i < count; ++i) {
+        const first = exports.frontend_modules_source_first?.(environment, i) ?? 0;
+        files.push({path:string(exports.frontend_modules_source_name(environment, i)),
+          base:exports.frontend_modules_source_base(environment, i), length:exports.frontend_modules_source_length(environment, i),
+          ...(first ? {first} : {})});
+      }
       return {files, errorFile:string(exports.frontend_modules_error_file(environment)), errorOffset:exports.frontend_modules_error_offset(environment)};
     },
     // Once per successfully parsed project entry, while its graph is still live.
@@ -140,5 +142,5 @@ export function moduleDiagnostic(result, map) {
   if (map.errorFile) return {...result, errorFile:map.errorFile, errorOffset:map.errorOffset};
   const offset = result.errorOffset ?? 0;
   const file = map.files.find(file => offset >= file.base && offset <= file.base + file.length);
-  return file ? {...result, errorFile:file.path, errorOffset:offset - file.base} : result;
+  return file ? {...result, errorFile:file.path, errorOffset:sourceFileOffset(file, offset)} : result;
 }

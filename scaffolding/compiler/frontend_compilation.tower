@@ -2,6 +2,7 @@ import tower;
 import frontend_source_bytes;
 import semantic_program_types;
 import semantic_context;
+import semantic_context_types;
 import grammar_observer;
 import grammar_types;
 import semantic_lifecycle;
@@ -61,6 +62,8 @@ extern fn frontend_module_source(module: void*): u8*;
 extern fn frontend_module_comments(module: void*, count: usize*): usize*;
 
 extern fn frontend_module_size(module: void*): usize;
+extern fn frontend_module_source_prefix(module: void*): usize;
+extern fn frontend_module_appendix_root_begin(module: void*): usize;
 
 extern fn frontend_module_roots(module: void*): usize;
 
@@ -68,7 +71,7 @@ extern fn frontend_module_tree(module: void*, index: usize): void*;
 
 extern fn frontend_module_destroy(module: void*): void;
 
-extern fn frontend_module_position(module: void*, base: usize): void;
+extern fn frontend_module_position_range(module: void*, base: usize, first: usize, length: usize): WorkBudgetError;
 
 extern fn frontend_module_diagnostic(module: void*, offset: usize): void;
 
@@ -80,6 +83,22 @@ extern fn syntax_world_structures_clear(world: void*): void;
 extern fn frontend_module_attach_comments(module: void*, root: void*, base: usize): void;
 
 extern fn semantic_modules_comments(root: void*, modules: void**, bases: usize*, module_count: usize): void;
+
+fn frontend_source_piece(program: SemanticProgram*, source: vector(u8)*, module: void*, first: usize, length: usize): bool {
+    var base = source.length;
+    var bytes = frontend_module_size(module);
+    if first > bytes || length > bytes - first { return sem_module_error(program, WorkBudgetError.Invalid, base); }
+    // source_offset is a u32. Leave room for the separator and final NUL,
+    // also on a wasm32 host. Diagnose before publishing an unusable address.
+    var limit = convert(usize, maxof(u32)) - 2;
+    if base > limit || length > limit - base {
+        frontend_compile_error(program, "Compilation source map exceeds 32-bit offsets"); return false;
+    }
+    if !bytes_append(source, frontend_module_source(module) + first, length) || !source.push(10) {
+        return sem_module_error(program, WorkBudgetError.Memory, base);
+    }
+    return true;
+}
 
 export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendSource*, count: usize, environment: void*): void {
     if program.resource.error != WorkBudgetError.None { return; }
@@ -95,6 +114,8 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
     var modules: vector(void*);
     var published: vector(void*) = default;
     var published_bases: vector(usize) = default;
+    var appendices: vector(FrontendSourceAppendix) = default;
+    defer appendices.dispose();
     defer published.dispose();
     defer published_bases.dispose();
     vector_init(&source);
@@ -195,13 +216,17 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
             if !sem_module_record(program, current, base) || !sem_module_position(program, current, base) { break; }
             sem_require(published.push(current));
             sem_require(published_bases.push(base));
-            frontend_module_position(current, base);
-            var data = frontend_module_source(current);
             var length = frontend_module_size(current);
-            sem_require(bytes_append(&source, data, length));
-            sem_require(source.push(10));
+            var prefix = frontend_module_source_prefix(current);
+            if !frontend_source_piece(program, &source, current, 0, prefix) { break; }
             var n: usize = 0;
             var trees = frontend_module_roots(current);
+            if prefix < length {
+                var piece: FrontendSourceAppendix = { module: current, text: frontend_module_source(current),
+                    first: prefix, length: length - prefix, root_begin: roots.length + frontend_module_appendix_root_begin(current),
+                    root_end: roots.length + trees, ..default };
+                if !appendices.push(piece) { sem_module_error(program, WorkBudgetError.Memory, base); break; }
+            }
             loop {
                 done = n == trees;
                 if done {
@@ -236,9 +261,25 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
     // All parser work has joined. Versions own any still-live table pins;
     // discard intermediate baseline/import plans before semantic work begins.
     if world != null { syntax_world_structures_clear(world); }
+    // Starting another source fragment resets its environment's transient map.
+    // Publish the entire deduplicated closure only after the last parse.
+    for (var i: usize = 0; i < published.length && sem_module_ok(program); i++) {
+        var module = published.data[i];
+        var error = frontend_module_position_range(module, published_bases.data[i], 0, frontend_module_source_prefix(module));
+        if error != WorkBudgetError.None { sem_module_error(program, error, published_bases.data[i]); }
+    }
+    foreach (var &piece in &appendices) {
+        if !sem_module_ok(program) { break; }
+        piece.base = source.length;
+        if !frontend_source_piece(program, &source, piece.module, piece.first, piece.length) { break; }
+        var error = frontend_module_position_range(piece.module, piece.base, piece.first, piece.length);
+        if error != WorkBudgetError.None { sem_module_error(program, error, piece.base); break; }
+        for (var i = piece.root_begin .. piece.root_end) { bases.data[i] = piece.base - piece.first; }
+    }
     if program.resource.error == WorkBudgetError.None && program.error.length == 0 {
         sem_require(source.push(0));
-        semantic_compile(program, roots.data, bases.data, roots.length, source.data);
+        sem_compile_mapped(program, roots.data, bases.data, roots.length, source.data, SemanticComponentBudgetBytes,
+            appendices.length == 0 ? null : &appendices);
     }
     if program.resource.error == WorkBudgetError.None && program.error.length == 0 {
         semantic_modules_comments(program.root, published.data, published_bases.data, published.length);

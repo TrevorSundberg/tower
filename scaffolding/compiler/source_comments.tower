@@ -181,9 +181,10 @@ export fn semantic_modules_comments(root: void*, modules: void**, bases: usize*,
         }
         // A module that emits nothing here, such as one holding only grammar
         // and uninstantiated generics, has comments about code not in the output.
-        if !source_comments_emitted(&targets, bases[i], bases[i] + frontend_module_size(current)) { continue; }
+        var limit = bases[i] + frontend_module_source_prefix(current);
+        if !source_comments_emitted(&targets, bases[i], limit) { continue; }
         source_comments_attach(root, &targets, frontend_module_source(current), spans, count,
-            bases[i], bases[i] + frontend_module_size(current));
+            bases[i], limit);
     }
 }
 
@@ -206,6 +207,8 @@ fn source_comments_attach(root: void*, targets: vector(void*)*, source: u8*, spa
             break;
         }
         var next = i + 1;
+        // Grammar-only appendix comments remain on their grammar entities.
+        if spans[next] > limit - base { i += 2; continue; }
         var boundary = base + spans[next];
         var left: usize = 0;
         var right = targets.length;

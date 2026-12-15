@@ -227737,3 +227737,7 @@ started from `c7985e760`. Native and Wasm differential suites passed in
 Linux bootstrap pin `a199134b4` advanced main during the browser suite.
 Stopped and drained the obsolete run, retained `qual3.log`, timings and
 checkpoints, and integrated the pin before the next clean qualification.
+
+### 2026-12-15 — Stronghold Step 2: source addresses across a grammar appendix
+
+The `[source_appendix]` grammar attribute splits a module's source map at a real parser boundary. The normal prefix stays in place; the coordinator lays out each suffix once after the ordinary modules. Both virtual intervals resolve to their real physical file bytes. Under all three experimental control rewrites the exported offset is back to `33665`, and all 17 trap offsets in the syntax snapshot match exactly. A diagnostic from a new rule still points inside the defining file in the native CLI and the browser transport. Seven of the ten frozen outputs now match the shipping prelude byte-for-byte at both widths. Generic specialization order is still open. The [proposal progress log](research/stronghold-proofs-proposal.md#15-progress-log) records the file/worker lifetime contract, complete-output comparisons, timings, and remaining fixtures.

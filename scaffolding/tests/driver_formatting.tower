@@ -34,6 +34,7 @@ fn driver_test_formatting(compiler: u8*, library: u8*): void {
     format_output_errors_and_empty_source(fixture);
     format_bedrock_and_foundation(compiler, library);
     format_control_rewrite(compiler, library);
+    check_appendix_positions(compiler, library);
     puts("Scoped native source formatting, canonical checks, imports and failure preservation passed.");
 }
 
@@ -64,4 +65,35 @@ fn format_control_pair(compiler: u8*, library: u8*, variants: u8**, count: usize
             if !reference { driver_test_same_file("control-reference.tower", output); }
         }
     }
+}
+
+fn check_appendix_positions(compiler: u8*, library: u8*): void {
+    var language: ByteBuffer = default; defer bytes_dispose(&language);
+    var client: ByteBuffer = default; defer bytes_dispose(&client);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var dir = "/tests/control_rewrites/";
+    driver_check(driver_text(&path, library) && driver_text(&path, dir) && driver_text(&path, "appendix_language.tower")
+        && host_text_terminate(&path) && driver_read_file(path.data, &language), "read appendix provider");
+    path.length = 0;
+    driver_check(driver_text(&path, library) && driver_text(&path, dir) && driver_text(&path, "appendix_client.tower")
+        && host_text_terminate(&path) && driver_read_file(path.data, &client), "read appendix client");
+    var mark = strstr(language.data, "[source_appendix]");
+    var use = strstr(client.data, "at_definition;");
+    driver_check(mark != null && use != null, "appendix fixture boundaries");
+    driver_check(driver_write_file("appendix_language.tower", language.data, bits(usize, mark) - bits(usize, language.data))
+        && driver_write_file("appendix_client.tower", client.data, bits(usize, use) - bits(usize, client.data)), "write source prefixes");
+    driver_check(driver_test_compile(compiler, "appendix_client.tower", "foundation", "appendix-before.tower", "--jobs", "1") == 0,
+        "compile original provider and caller addresses");
+    driver_check(driver_write_file("appendix_language.tower", language.data, language.length)
+        && driver_test_compile(compiler, "appendix_client.tower", "foundation", "appendix-after.tower", "--jobs", "4") == 0,
+        "compile extended provider at the same address");
+    driver_test_same_file("appendix-before.tower", "appendix-after.tower");
+    driver_check(driver_write_file("appendix_client.tower", client.data, client.length)
+        && driver_test_compile(compiler, "appendix_client.tower", "foundation", "appendix-after.tower", "--jobs", "4") == 1,
+        "diagnostic from an imported appendix");
+    driver_test_read("driver stderr.txt", "appendix_language.tower:7:38: rule definition site", false);
+    driver_check(driver_text(&language, "print(1);\n") && driver_write_file("appendix_language.tower", language.data, language.length)
+        && driver_test_compile(compiler, "appendix_client.tower", "foundation", "appendix-after.tower", "--jobs", "1") == 1,
+        "reject a runtime statement in a grammar appendix");
+    driver_test_read("driver stderr.txt", "Only grammar declarations may follow source_appendix", false);
 }

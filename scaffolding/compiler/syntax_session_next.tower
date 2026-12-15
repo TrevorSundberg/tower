@@ -10,6 +10,7 @@ import frontend_modules;
 import frontend_revision_types;
 import frontend_world;
 import grammar_observer;
+import grammar_attributes;
 import lr_analysis;
 import lr_parser;
 import lr_tree;
@@ -702,6 +703,16 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
     if lexical || rule {
         value.error_offset = start;
         if !syntax_session_read_declaration(value, construct, rule, skipped) { return null; }
+        if rule && !value.formatting && value.inputs.module != null {
+            var module = bits(FrontendModule*, value.inputs.module);
+            foreach (var attribute in &syntax_session_node(construct).attributes) {
+                if grammar_attribute_kind(&syntax_session_node(attribute).name) == GrammarAttributeKind.SourceAppendix {
+                    if module.source_prefix != module.source.text.length { return syntax_session_fail_static(value, "Duplicate source appendix"); }
+                    module.source_prefix = start;
+                    module.appendix_root_begin = module.roots.length;
+                }
+            }
+        }
         if lexical && !syntax_session_pattern(value, construct) { return null; }
         if !syntax_session_declare(value, construct, declarations) { return null; }
     }
@@ -746,6 +757,13 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
             capture = row.end - row.start == 1 && value.source[row.start] == 36;
         }
     } else {
+        if !value.formatting && value.inputs.module != null {
+            var module = bits(FrontendModule*, value.inputs.module);
+            if module.source_prefix < module.source.text.length {
+                value.error_offset = start;
+                return syntax_session_fail_static(value, "Only grammar declarations may follow source_appendix");
+            }
+        }
         value.declarations_only = false;
         if !value.formatting && syntax_replacement_count(bits(SyntaxReplacementOwner*, value.pins.version.replacements)) != 0 {
             if !syntax_session_expand(value, &root) { return null; }

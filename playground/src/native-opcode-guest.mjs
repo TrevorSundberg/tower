@@ -1,6 +1,6 @@
 // Wasm32 transport for scaffolding/host/native_opcode_entry.tower. Every
 // occurrence, range and dispatch count comes from the linked Tower session.
-import {locateOutputChanges, removedBytePreview} from './offsets.mjs';
+import {locateOutputChanges, removedBytePreview, sourceFileOffset} from './offsets.mjs';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const methods = ['open','close','record','splice','image','accept','discard','problem',
@@ -194,7 +194,7 @@ export async function openOpcodeGuest(binary, sourceMap) {
       if (files[mid].base <= start) lo = mid+1; else hi = mid;
     }
     const file = files[lo-1];
-    return file && end <= file.base+file.length ? {site,file:file.path,start:start-file.base,end:end-file.base} : null;
+    return file && end <= file.base+file.length ? {site,file:file.path,start:sourceFileOffset(file,start),end:sourceFileOffset(file,end)} : null;
   }
   function metrics() {
     const p = buffer(52);

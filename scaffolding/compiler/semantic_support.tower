@@ -806,8 +806,19 @@ export fn sem_position_text(c: SemanticContext*, n: void*): u8* {
     var line: u64 = 1;
     var column: u64 = 1;
     var i = sem_source_base(c, n);
-    while i < at && c.source[i] != 0 {
-        if c.source[i] == 10 {
+    var source = c.source;
+    // The bytes before an appendix in the joined image belong to other
+    // modules. Count physical lines from the start of its own snapshot.
+    if c.source_appendices != null {
+        foreach (var &piece in c.source_appendices) {
+            if at >= piece.base && at - piece.base <= piece.length {
+                source = piece.text; at = piece.first + (at - piece.base); i = 0;
+                break;
+            }
+        }
+    }
+    while i < at && source[i] != 0 {
+        if source[i] == 10 {
             line++;
             column = 1;
         } else {

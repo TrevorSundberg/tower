@@ -7,6 +7,7 @@ import { configureFoundation, configureBedrock } from './bootstrap.mjs';
 import { foreignArgument, foreignResult, invokeForeign } from './foreign.mjs';
 import { platformImports, stdinReader } from './platform.mjs';
 import { moduleInputs, moduleDiagnostic } from './module-inputs.mjs';
+import { sourceFileOffset } from './offsets.mjs';
 
 // The trace transport owns this freshly decoded snapshot. Resolve both ends
 // against the immutable module receipt from the corresponding compilation.
@@ -24,7 +25,7 @@ export function locateSourceTrace(trace, map) {
 function locateSpan(span, files) {
   if (!span) return null;
   const file = files.find(f => f.base <= span.start && span.end <= f.base + f.length);
-  return file ? {...span,file:file.path,start:span.start-file.base,end:span.end-file.base} : null;
+  return file ? {...span,file:file.path,start:sourceFileOffset(file,span.start),end:sourceFileOffset(file,span.end)} : null;
 }
 
 /** The only module which knows about Wasm pointers and the C ABI. */
