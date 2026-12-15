@@ -227939,6 +227939,52 @@ Local logs are under `~/.cache/tower/stronghold-step2/turn`, including
 `meaningfull14.log`, `meaningselect18.log`, `meaningio21.log`,
 `meaningfile22.log` and `meaningwasi23.log`.
 
+The combined six-slot native run took 938.91 s and passed 26 of 28
+selections. Execution and resource-root took 938.88 and 25.12 s.
+The direct aggregate cases at one and four workers timed out at
+120.01 and 120.11 s during cold release contention. Reran only those
+two with two slots and the same binaries and deadlines. Both passed
+in 74.62 and 76.78 s (76.81/181.53/5.94 s wall/user/system, peak
+605852 KiB). See `meaningnative23.log` and `meaningaggregate26.log`.
+The graph-only type reachability profile passed nine samples in
+4.24/4.79/0.28 s, peak 152504 KiB. This settles the fixture check
+locally. It leaves pointer provenance after address reuse and
+concurrent access outside the claim.
+
+Base `3c9e004bd0c98469d1685871e89dcaffa37de31f`, tree
+`afb8f1fcb0032c9a80dfcb5bead72832df9b5652`. The cold hook reached
+175 browser passes before the 900 s cutoff. The thread lane had
+reached its 600 s limit. A full isolated rerun on the same tree
+took 874 s including the commit. Native 84 passed, address and
+thread lanes passed in 61 and 296 s, WASI took 42 s, native and
+wasm32 opcode checks took 110 and 114 s, Node 519 s and bootstrap
+comparison 525 s. Playwright passed 217 with one unsupported mobile
+case skipped in 730 s. Local deployment verified archive SHA-256
+`a1de217fa63ff6ee8f21f9b55439d2dfa616dbd31c7aa3a79a83ff3dac08a7a8`.
+See `qualification13.log` and `qualification14.log`. Pushed `e3be190cd`.
+
+#### 2026-12-15 — Stronghold examples and the project reload test
+
+Jenkins #664–667 hit the same 45 s desktop test deadline. In #666
+the final assertion waited on parsing after checking both restored
+copies. In #667 the diagnostic snapshot again showed parsing.
+The site still served `326c5ace4` at 13:45 UTC. Its examples manifest
+contained neither checked example. The local packaged archive has both.
+
+Served the qualified package locally with both backends and ran
+`node --run test:browser -- --workers=2 --grep='reload restores'`
+from `playground` on Linux. Desktop/mobile elapsed seconds, one pair
+each, were 23.1/24.2 initially and 22.9/23.6 with auto-execution
+off during the edits. Dropped that experiment. Waiting for the actual
+save before navigating, comparing the full grammar after reload and
+checking the original and edited runs took 17.7/18.0. Kept all three
+real reloads, both platforms, ZIP assertions, screenshot and deadlines.
+The final restore checks saved and displayed bytes. Analysis of the
+same original text runs at the start. The syntax-only reload test in
+`execution.spec.mjs` separately exercises grammar compilation.
+Logs are `reload5before.log`, `reload5after.log` and `reload5storage.log`.
+These measure the browser test, with identical compiler and app bytes.
+
 #### Earlier qualification history for the ordering changes
 
 The first qualification on `17d35554a` stopped before commit. The

@@ -136,21 +136,24 @@ test('reload restores the selected document and its text together',async({page,r
  expect(exported.active).toBe('execution.tower');
  expect(exported.files).toEqual([{path:'execution.tower',text:latest}]);
  expect(exported).not.toHaveProperty('storageRevision');
- await expect(page.locator('#status')).toContainText('Complete');
- await page.screenshot({path:`../build/reload-execution-${info.project.name}.png`});
+ // Persistence is independent of parsing. Change documents while the
+ // editor is still starting up and verify the entire reloaded buffer.
  await selectDocument(page, 'foundation.tower');
- await expect(page.locator('#status')).toContainText('Complete');
+ await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
  await page.reload();
  await expect(page.locator('#filename')).toHaveText('foundation.tower');
- await expect(page.locator('#status')).toContainText('Complete');
+ expect(await outputText(page,'editor')).toBe(await (await request.get('/foundation.tower')).text());
  await selectDocument(page, 'execution.tower');
+ expect(await outputText(page,'editor')).toBe(latest);
+ await expect(page.locator('#status')).toContainText('Complete');
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
+ await page.screenshot({path:`../build/reload-execution-${info.project.name}.png`});
  await page.locator('#restore').click();
  await page.reload();
  await expect(page.locator('#filename')).toHaveText('execution.tower');
  expect(await outputText(page,'editor')).toBe(source);
  expect(await savedSource(page)).toBe(source);
- await expect(page.locator('#status')).toContainText('Complete');
+ await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
 });
 
 test('legacy saved example text recovers its filename without discarding edits', {tag:'@mobile-only'}, async({page,request})=>{

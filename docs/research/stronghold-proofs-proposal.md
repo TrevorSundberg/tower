@@ -2066,3 +2066,13 @@ records failed trials, the production attribute repair, build flags
 and native coverage. Additional logs in the same directory are
 `meaningperf19.log`, `meaningattrs13.log`, `meaningfront13.log`,
 `browsermeaning15.log`, `meaningbrowser24.log` and `meaningbrowser25.log`.
+
+**Final rerun, 2026-12-15.** The §12.4 transcript check passed locally
+on `e3be190cd`. The 156 comparisons, prefix and mutation checks ran
+in WASI and the native harness. All 28 native selections passed across
+two invocations. Two direct aggregate tests exceeded 120 s when run
+alongside a cold release and passed in 74.62 and 76.78 s when repeated
+in isolation. The full local release passed on the second run against
+the identical tree. Jenkins #667 reproduced a separate browser timeout
+in the desktop reload workflow. See the project journal for the logs,
+tested tree, limitations and timings.
