@@ -11,7 +11,19 @@ async function setSource(page, text) {
   await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(text);
   await revealDiagnostics(page);
 }
-test.beforeEach(async ({ page }, info) => {
+test.beforeEach(async ({ page, request }, info) => {
+  const syntaxOnly = info.annotations.find(note => note.type === 'syntaxOnly');
+  if (syntaxOnly) {
+    test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
+    const source = await (await request.get('/foundation.tower')).text();
+    // Start on the saved document. A preceding executable project starts
+    // three unrelated compilers and can populate the very cache under test.
+    await page.addInitScript(({source, disabled}) => {
+      localStorage.setItem('tower-playground-document-v1', JSON.stringify({source, filename:'foundation.tower', module:'foundation'}));
+      if (disabled) localStorage.setItem('tower-build-targets-v3', JSON.stringify({wasm:false, x86:false, arm:false}));
+      else localStorage.setItem('tower-auto-execute-v1', 'true');
+    }, {source, disabled:syntaxOnly.description === 'disabled'});
+  }
   const project = info.annotations.find(note => note.type === 'initialProject')?.description;
   const preference = project && await page.addInitScript(id => localStorage.setItem('tower-project-selected-v1', id), project);
   await page.goto('/');
@@ -451,24 +463,23 @@ test('LLVM loading can be cancelled without obsolete results replacing a new run
   await expect(page.locator('#llvm-download')).toBeVisible();
 });
 
-test('LLVM warms on a syntax-only document and the first program reuses that worker', {tag:'@desktop-only'}, async({page,request})=>{
-  test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
-  const foundation=await (await request.get('/foundation.tower')).text();
-  await page.addInitScript(source=>{
-    localStorage.removeItem('tower-project-migrated-v1');localStorage.setItem('tower-playground-document-v1',JSON.stringify({source,filename:'foundation.tower',module:'foundation'}));
-    localStorage.setItem('tower-auto-execute-v1','true');
-  },foundation);
-  await page.reload();
+test('LLVM warms on a syntax-only document and the first program reuses that worker', {
+  tag:'@desktop-only', annotation:{type:'syntaxOnly', description:'enabled'},
+}, async({page})=>{
   await expect(page.locator('#execution-status')).toHaveText('Syntax only');
   await expect.poll(()=>page.evaluate(()=>performance.getEntriesByName('tower-llvm-warm').length)).toBe(1);
   await expect(page.locator('#llvm-output')).toBeEmpty();
   await expect.poll(()=>outputText(page,'core-instructions')).toBe('');
   const warmed=page.workers().find(worker=>worker.url().includes('execution-worker'));
+  expect(warmed).toBeDefined();
   const requests=[];page.on('request',request=>requests.push(request.url()));
   await page.locator('#file-tree button[data-path="foundation.tower"]').click();
+  // The active file is foundation.tower. Importing foundation here
+  // would make this document import itself.
   await setSource(page, 'import tower; print(42);');
-  await expect(page.locator('#execution-output')).toHaveText('42\n');
-  await expect(page.locator('#execution-status')).toContainText('backends match');
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:25000});
+  for (const id of ['execution-output','fast-output','llvm-output'])
+    await expect(page.locator('#'+id)).toHaveJSProperty('textContent', '42\n');
   expect(page.workers()).toContain(warmed);
   // The Wasm worker is reused; the independent fast runner loads its LLVM
   // instance for the first time when there is an executable program.
@@ -476,14 +487,10 @@ test('LLVM warms on a syntax-only document and the first program reuses that wor
   await expect(page.locator('#timings [data-label="LLVM load"]')).toContainText('(cached)');
 });
 
-test('saved disabled Wasm is reenabled and warmed even for syntax-only source', {tag:'@mobile-only'}, async({page,request})=>{
-  test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
-  const source=await (await request.get('/foundation.tower')).text();
-  await page.addInitScript(source=>{
-    localStorage.removeItem('tower-project-migrated-v1');localStorage.setItem('tower-playground-document-v1',JSON.stringify({source,filename:'foundation.tower',module:'foundation'}));
-    localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:false,x86:false,arm:false}));
-  },source);
-  await page.reload();await expect(page.locator('#execution-status')).toHaveText('Syntax only');
+test('saved disabled Wasm is reenabled and warmed even for syntax-only source', {
+  tag:'@mobile-only', annotation:{type:'syntaxOnly', description:'disabled'},
+}, async({page})=>{
+  await expect(page.locator('#execution-status')).toHaveText('Syntax only');
   await expect(page.locator('#target-wasm')).toBeChecked();
   await expect(page.locator('#wasm-column')).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>performance.getEntriesByName('tower-llvm-warm').length)).toBe(1);

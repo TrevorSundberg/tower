@@ -11,8 +11,8 @@ for (const [id, title, expected, file, platform] of [
     await expect(page.locator('#filename')).toHaveText('examples/' + id + '.tower');
     await expect(page.locator('#project-kind option:checked')).toHaveText(title);
     await expect(page.locator(`#file-tree button[data-path="${file}"]`)).toBeVisible();
-    await expect(page.locator('#status')).toContainText('Complete');
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:25000});
+    await expect(page.locator('#status')).toContainText('Complete');
     for (const pane of ['execution-output','fast-output','llvm-output'])
       await expect(page.locator('#' + pane)).toHaveJSProperty('textContent', expected);
     // The listing also includes the imported checking library. Examine

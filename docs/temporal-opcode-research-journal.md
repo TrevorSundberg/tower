@@ -228067,6 +228067,49 @@ peak RSS KiB. Four jobs cost more on these small inputs.
 | Sort x86_64 | 2.43/2.25/0.17, 122120 | 3.43/4.65/0.19, 140736 |
 | Sort wasm32 | 2.32/2.09/0.22, 121436 | 3.51/4.67/0.18, 141504 |
 
+#### 2026-12-15 — Stronghold §12.5 qualification and browser follow-up
+
+On base `2f1f09c5fa0ce68b853cdd2822f4a31427cba640` the first full
+hook run on tree `7c839eef425cfa1938dbfa1798f1317b5b9a972a` hit the
+900 s local deadline after 193 browser passes. Retained both attempts
+in `~/.cache/tower/stronghold-step2/turn/qualification{16,17}.log`.
+The unchanged tree passed in 867 s with the warm cache, Linux x64,
+Clang 19, 14 jobs, Node 22 and six Playwright workers. All 88 native
+tests passed. ASan took 62 s, TSan 296 s, WASI 39 s, the two opcode
+targets 113 and 117 s, Node 510 s, bootstrap comparison 524 s and
+Playwright 725 s (219 passed, one mobile skip). Local site SHA-256
+`a4cdc64bcefb8ee7a5f6b585b88a8f1164c32bba3f0d3feb8902417490910a0a`.
+Pushed as `6a5abb8d8`.
+
+Jenkins #669 replayed the certificate, sort, sum and rejection suites in
+2.45, 5.51, 5.73 and 26.89 s. The desktop sum ran in 25.6 s. The mobile
+sort timed out at the intermediate editor assertion with parsing still
+in progress. A desktop LLVM warmup test saw 42 on the graph and LLVM
+panes while the fast runner was still updating. See `jenkins669.log`.
+Check the contract editor after the existing completion wait. Start
+both warmup tests on the saved syntax document directly, eliminating
+one default-project compilation and page reload per case. Wait for
+execution completion within the existing 30 s test budget and assert
+all three exact outputs, worker identity, request count and cached
+timing. The first local edit imported foundation from foundation.tower
+and failed all three desktop repetitions. Retained the original Tower
+program. Before, six focused warmups passed in 19.6 s at four workers.
+After, eight focused cases including both contracts passed in 24.5 s
+at six workers. Warmup took 10.6 s desktop and 4.5–4.6 s mobile. See
+`warmfirst.log`, `warmsecond.log` and `warmthird.log`.
+
+An extra experiment in `~/.cache/tower/stronghold-step5/stress` ran
+both interpreters on every list of length 0 through 6 with elements
+in {-1, 0, 1}. All 1,093 cases preserved counts and sorted. A loop
+checking `sum_to(input)` against `n * (n + 1) / 2` for u32 inputs
+0 through 100 printed 5050 on the graph and unoptimized fast interpreter.
+Optimized fast execution failed to import a scalar on both the pinned
+and private native compilers. Removing the proof clauses and the module
+reproduced the failure. LLVM 19 introduces an i65 product, shift and
+truncation. The two IR files differ in trap coordinates. This remains
+a separate backend limitation. See `stress5one.log`, `stress5two.log`
+and `stress5llvm.log`.
+
 #### Earlier qualification history for the ordering changes
 
 The first qualification on `17d35554a` stopped before commit. The

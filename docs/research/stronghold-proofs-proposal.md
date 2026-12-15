@@ -2134,5 +2134,10 @@ hook. Connecting these judgments to general HOL proofs about the
 executable model, inferring arbitrary invariants and enforcing access
 permissions go beyond these tests. The earlier Lean audits still
 cover the §3.2 and §3.6 proofs. They do not audit the contract hooks.
-The offline contract target must run in the complete CI recipe before
-advancing to §12.6.
+**CI evidence, 2026-12-15.** On commit `6a5abb8d8` all four offline
+contract tests passed in Jenkins #669. This includes the two passing
+examples, rejected proof attempts and replay of recorded answers. The
+desktop sum also ran in Chromium. The mobile sort check timed out while
+the editor was still parsing, so the local release and the CI proof
+checks alone do not establish publication. See the [journal](../temporal-opcode-research-journal.md)
+for the browser follow-up and a separate fast interpreter limitation.
