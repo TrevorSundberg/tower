@@ -9,6 +9,7 @@ const source = path => readFile(new URL(path, import.meta.url), 'utf8');
 const parser = await source('../../../scaffolding/tests/whole_program_bulk_expression_fixture.tower');
 const parity = await source('../../../scaffolding/tests/whole_program_parity_fixture.tower');
 const digest = await source('../../../scaffolding/tests/whole_program_digest_fixture.tower');
+const rolling = await source('../../../scaffolding/tests/whole_program_rolling_hash_fixture.tower');
 const bulkHash = await source('../../../scaffolding/tests/whole_program_bulk_hash_fixture.tower');
 const rot13 = await source('./whole-program-rot13.tower');
 const base64 = await source('../../../scaffolding/examples/base64/main.tower');
@@ -385,6 +386,8 @@ test('blank editor repairs only the affected bulk expression subtree', {tag:'@de
 
 for (const [name, program, edits] of [
   ['parity',parity,[['3','1',[0,1]],['5','1',[]],['4','0',[0,1]]]],
+  ['rolling hash',rolling,[['','',[]],['a','v',[0,1]],['','',[],[[0,1]]],['','',[]],['abc',"v'W",[0,1,1,2,2,3]],
+    ['a','v',[],[[1,2],[2,3]]],['abc',"v'W",[1,2,2,3]]]],
   ['ROT13',rot13,[['cat','png',[0,1,1,2,2,3]],['bat','ong',[0,1]],['bit','ovg',[1,2]],['big','ovt',[2,3]],
     ['bigs','ovtf',[3,4]],['big','ovt',[],[[3,4]]],['big','ovt',[]]]],
   ['renamed Base64 helper',base64.replaceAll('encode_group','encode_three'),[['cat','Y2F0',[0,4]],['car','Y2Fy',[3,4]]]],
@@ -411,9 +414,12 @@ for (const [name, program, edits] of [
       const start = effects[0].start, end = effects.at(-1).end;
       const preview = previous.result.output.slice(start,end);
       expect(reply.stream.stdoutRemovals).toMatchObject([{start,end,preview,effects}]);
-      const badge = page.locator('#execution-output ~ .stdout-removal');
-      await expect(badge).toHaveCount(1);
-      await expect(badge).toContainText(JSON.stringify(preview));
+      for (const id of ['execution-output','fast-output','llvm-output']) {
+        const badge = page.locator('#'+id+' ~ .stdout-removal');
+        await expect(badge).toHaveCount(1);
+        await expect(badge).toContainText(JSON.stringify(preview));
+        await expect(badge).toHaveAttribute('title',`Previous stdout bytes [${start}, ${end})`);
+      }
     }
     if (previous?.stdin === stdin) {
       expect(reply.stream.newSteps).toBe(0);

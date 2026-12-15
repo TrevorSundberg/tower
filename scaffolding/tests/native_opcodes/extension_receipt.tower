@@ -397,6 +397,44 @@ fn check_rolling(owner: NativeGuestSession*): void {
         compare(owner,input);
         base++;
     }
+    // The first insertion replaced a direct edge to stack cleanup. Bypassing
+    // that body must retire every write and undo must revive the same rows.
+    var reset: u8*[3] = {"","","ab!"};
+    foreach (var input in &reset) {
+        check(tw_native_image(owner,base,base+1,input,strlen(input)),tw_native_problem(owner) ?? "Cannot reset published hash loop");
+        var metrics: NativeGuestMetrics;
+        check(tw_native_metrics(owner,&metrics),"Missing hash reset metrics");
+        var removed = strlen(input) == 0;
+        if base == 10 {
+            check(metrics.changes == 0 && metrics.executed == 0,"Repeated empty hash produced activity");
+        } else {
+            check(metrics.changes == 3,"Hash reset missed a write");
+            for (var i: usize = 0; i < metrics.changes; i++) {
+                var range = tw_native_change(owner,i);
+                check(range != null && range.stream == 1 && range.occurrence == (i == 2 ? tail : prefix[i])
+                    && range.old_length == (removed ? 1 : 0) && range.new_length == (removed ? 0 : 1)
+                    && (removed ? range.old_start : range.new_start) == i,"Wrong hash reset range or write");
+            }
+        }
+        check(tw_native_accept(owner,base+1),"Cannot accept hash reset");
+        check(history.value_bytes == empty_bytes+3*pair_size,"Hash reset changed retained aggregate storage");
+        compare(owner,input);
+        base++;
+    }
+
+    // Also cross a nested insertion boundary with a nonempty prefix.
+    var nested = tw_native_open();
+    check(nested != null,"Cannot open nested hash loop");
+    defer tw_native_close(nested);
+    check(tw_native_record(nested,1,"a",1),"Cannot record hash prefix");
+    var regrow: u8*[6] = {"abc","abcdef","ab","a","abc","abcd"};
+    base = 1;
+    foreach (var input in &regrow) {
+        check(tw_native_image(nested,base,base+1,input,strlen(input)),tw_native_problem(nested) ?? "Cannot regrow nested hash loop");
+        check(tw_native_accept(nested,base+1),"Cannot publish nested hash loop");
+        compare(nested,input);
+        base++;
+    }
 }
 
 fn check_letter_arms(from_eof: bool): void {
@@ -927,7 +965,7 @@ fn check_extension(argc: i32, argv: u8**): i32 {
     }
     if argc == 2 && strcmp(argv[1],"rolling") == 0 {
         check_rolling(owner);
-        printf("rolling_hash_revisions=9 reused_prefix_writes=2 identical_guest=0\n",0,0,0,0,0,0,0,0);
+        printf("rolling_hash_revisions=12 nested_revisions=7 reused_prefix_writes=2 identical_guest=0\n",0,0,0,0,0,0,0,0);
         return 0;
     }
     check_letter_arms(false);

@@ -126,29 +126,29 @@ export function compiledDisplay(guest, receipt, previous, id, sourceRevision) {
       const last = visibleOffset(previous.intervals,c.previous+c.oldLength-1);
       const displayEnd = last === undefined ? undefined : last+1;
       const previousRemoval = removals.at(-1);
-      const oldPreview = c.oldPreview ?? new Uint8Array();
       const effect = {start:c.oldStart,end:c.oldStart+c.oldLength,stream:c.stream,
         occurrence:c.occurrence,site:c.span};
-      if (previousRemoval && previousRemoval.stream === c.stream &&
-          previousRemoval.displayEnd === displayStart && displayEnd !== undefined) {
+      // Omitting a whole write at the display limit can make disjoint stream
+      // ranges appear adjacent. Require both coordinates to join.
+      if (displayStart !== undefined && previousRemoval?.displayEnd === displayStart &&
+          previousRemoval.stream === c.stream && previousRemoval.end === effect.start) {
         previousRemoval.end = effect.end;
         previousRemoval.displayEnd = displayEnd;
         previousRemoval.effects.push(effect);
-        const bytes = new Uint8Array(Math.min(32,previousRemoval.previewBytes.length + oldPreview.length));
-        bytes.set(previousRemoval.previewBytes);
-        bytes.set(oldPreview.subarray(0,bytes.length-previousRemoval.previewBytes.length),
-          previousRemoval.previewBytes.length);
-        previousRemoval.previewBytes = bytes;
       } else {
-        removals.push({start:effect.start,end:effect.end,stream:c.stream,
-          displayStart,displayEnd,occurrence:c.occurrence,site:c.span,
-          effects:[effect],previewBytes:oldPreview});
+        const removal = {...effect,displayStart,displayEnd,effects:[effect]};
+        if (displayStart === undefined) {
+          if (!c.oldPreview) throw Error('Missing bytes for hidden compiled removal');
+          Object.assign(removal,removedBytePreview(c.oldPreview,c.oldLength));
+        }
+        removals.push(removal);
       }
     }
   }
   for (const removal of removals) {
-    Object.assign(removal,removedBytePreview(removal.previewBytes,removal.end-removal.start));
-    delete removal.previewBytes;
+    const {displayStart,displayEnd} = removal;
+    if (displayStart !== undefined)
+      Object.assign(removal,removedBytePreview(previous.bytes.subarray(displayStart,displayEnd)));
   }
   locateOutputChanges(view.bytes,view.text,outputChanges);
   const stdoutRemovals = removals.filter(change => change.stream === 1);
@@ -167,10 +167,10 @@ export function compiledDisplay(guest, receipt, previous, id, sourceRevision) {
     steps:stats.executed,outputTruncated:total>displayLimit}}};
 }
 
-export function linkOpcodeGuest(compiler, object, host) {
-  return compiler.linkReactor({'guest.o':object,'host.o':host}, ['tower-wasm-ld','--no-entry','--stack-first',
+export function linkOpcodeGuest(compiler, object, host, math) {
+  return compiler.linkReactor({'guest.o':object,'host.o':host,'frame-math.o':math}, ['tower-wasm-ld','--no-entry','--stack-first',
     '-z','stack-size=2097152','--export-memory','--export=malloc','--export=free',
-    ...methods.map(name => '--export='+name),'--allow-undefined','guest.o','host.o','-o','tower-output.bin']);
+    ...methods.map(name => '--export='+name),'--allow-undefined','guest.o','host.o','frame-math.o','-o','tower-output.bin']);
 }
 
 export async function openOpcodeGuest(binary, sourceMap) {
@@ -283,7 +283,9 @@ export async function openOpcodeGuest(binary, sourceMap) {
         const [occurrence,stream,oldStart,oldLength,newStart,newLength] = words(range,6);
         const p = buffer(Math.max(newLength,1));
         check(e.tw_native_preview_bytes(owner,id,i,p,newLength),'Cannot read provisional write bytes');
-        const removed = oldLength > newLength ? e.tw_native_previous_bytes(owner,i) >>> 0 : 0;
+        // Only a clipped transcript can lack bytes for a removal preview.
+        const removed = oldLength > newLength && stats.stdoutBytes+stats.stderrBytes > displayLimit
+          ? e.tw_native_previous_bytes(owner,i) >>> 0 : 0;
         changes.push({occurrence,stream,oldStart,oldLength,newStart,newLength,bytes:memory().slice(p,p+newLength),
           oldPreview:removed ? memory().slice(removed,removed+Math.min(oldLength,32)) : undefined,
           otherPrefix:e.tw_native_other_prefix(owner,i) >>> 0,

@@ -14,7 +14,7 @@ import {liveComputeProject, projectDiagnostic} from './projects.mjs';
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
 let desired, executionPermit, wasmProduct, download, streamHistory, retiring = false, programRecording, recordingKey, checkedScript;
-let computeSession, fastLowering, graphInput, compiledInput, compiledHost;
+let computeSession, fastLowering, graphInput, compiledInput, compiledHost, compiledMath;
 async function closeCompute() {
   const owner = computeSession; computeSession = undefined;
   await owner?.close();
@@ -456,10 +456,16 @@ async function receive(event) {
       const loaded = await getCompiler('./tower-llvm.wasm.gz');
       timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
       const shipped = optimize && bundle?.wasm;
+      // LLVM can lower checked 64-bit products to __multi3 in both the
+      // downloadable program and the separately linked replay guest.
+      if (whole && !compiledHost) {
+        [compiledHost,compiledMath] = await Promise.all([fetchBytes('./native_opcode_host.o'),fetchBytes('./frame-math.o')]);
+      }
       // The backend consumes canonical Foundation in the bundled grammar.
-      // Linked objects are separate inputs. Keep only the last unlinked result.
+      // Keep one result without user link inputs. Whole-program mode also
+      // links the compiler runtime, so it needs a distinct cache key.
       const cacheable = Object.keys(inputs).length === 0;
-      const reused = cacheable && wasmProduct?.source === formatted.source && wasmProduct.optimize === optimize;
+      const reused = cacheable && wasmProduct?.source === formatted.source && wasmProduct.optimize === optimize && wasmProduct.whole === whole;
       let compiled;
       if (shipped) {
         compiled = {...shipped,wasm:Uint8Array.from(shipped.wasm)};
@@ -469,10 +475,11 @@ async function receive(event) {
         wasmProduct = undefined;
         send({ phase: 'Compiling LLVM…' });
         const at = performance.now();
-        compiled = loaded.compiler.compile(formatted.source,{inputs,optimize});
+        const linkInputs = whole ? {'frame-math.o':compiledMath} : inputs;
+        compiled = loaded.compiler.compile(formatted.source,{inputs:linkInputs,optimize});
         timings.llvm = performance.now() - at;
         Object.assign(timings, compiled.timings);
-        if (cacheable && compiled.status !== 'error') wasmProduct = {source:formatted.source,optimize,compiled};
+        if (cacheable && compiled.status !== 'error') wasmProduct = {source:formatted.source,optimize,whole,compiled};
       }
       timings.wasmBuild = shipped ? 'Loaded packaged executable' : reused ? 'Reused executable' : 'Invoked LLVM';
       const diagnostic = result => originalDiagnostic(result, formatted.spans, formatted.sourceMap);
@@ -493,8 +500,7 @@ async function receive(event) {
         const object = loaded.compiler.compileTemporalProject({entry,files:drive,builtins:{...builtins,foundation,bedrock},library},
           files?.[0]?.text ?? source,optimize);
         if (object.status === 'error') { send({result:object,timings}); return; }
-        compiledHost ??= await fetchBytes('./native_opcode_host.o');
-        const binary = linkOpcodeGuest(loaded.compiler,object.object,compiledHost);
+        const binary = linkOpcodeGuest(loaded.compiler,object.object,compiledHost,compiledMath);
         timings.instrument = performance.now()-start;
         compiledInput = {key:graphKey,backend,streamKey,formatted,binary,sourceMap:object.sourceMap,sourceRevision:id};
       }

@@ -313,7 +313,7 @@ async function openTemporalProject(page, name, source) {
   await page.locator('#build-targets summary').click();
 }
 
-test('blank project attributes sixteen removed Base64 bytes to the previous writes in every pane', {tag:'@desktop-only'}, async ({page}, info) => {
+test('blank project attributes short and clipped Base64 removals to the previous writes in every pane', {tag:'@desktop-only'}, async ({page}, info) => {
   test.setTimeout(120000);
   await page.addInitScript(() => {
     window.quartetTraces = {};
@@ -342,11 +342,14 @@ test('blank project attributes sixteen removed Base64 bytes to the previous writ
   await page.locator('#build-targets summary').click();
   await page.getByLabel('Trace execution',{exact:true}).check();
   await page.locator('#build-targets summary').click();
-  const original = 'catgogj'.repeat(42);
+  // Keep the middle edit out of phase with the seven-byte pattern. The
+  // longer suffix reproduces 115 consecutive retirements at [568,1028).
+  const prefix = 'catgogj'.repeat(60) + 'catdog';
+  const original = prefix + 'erieornmoweirngl;asjnvdq' + 'catgogj'.repeat(45) + 'catdog';
   const shortened = original.slice(0,138) + original.slice(150);
   const versions = [
     [original,'fresh'], [shortened,'repair'], [shortened,'noop'], [original,'repair'],
-    [original.slice(0,-12),'repair'],
+    [original.slice(0,-12),'repair'], [original,'repair'], [prefix,'repair'], [prefix,'noop'],
   ];
   const evidence = {};
   let previousOutput = '';
@@ -411,26 +414,22 @@ test('blank project attributes sixteen removed Base64 bytes to the previous writ
         expect(removals).toEqual([]);
         continue;
       }
-      const originalOutput = Buffer.from(original).toString('base64');
+      const start = output.length, end = previousOutput.length;
+      const preview = previousOutput.slice(start,start+32);
+      const clipped = end-start > 32;
+      expect(removals).toMatchObject([{start,end,preview,clipped}]);
+      await expect(badges).toHaveText([`${end-start} bytes removed · "${preview}"${clipped ? '…' : ''}`]);
+      await expect(badges).toHaveAttribute('title',`Previous stdout bytes [${start}, ${end})`);
       const oldWrites = evidence[backend][0].outputChanges.filter(change => change.outputStart >= output.length);
-      expect(oldWrites).toHaveLength(4);
-      expect(new Set(oldWrites.map(write => write.occurrence)).size).toBe(4);
+      const count = input === prefix ? 115 : 4;
+      expect(oldWrites).toHaveLength(count);
+      expect(new Set(oldWrites.map(write => write.occurrence)).size).toBe(count);
       for (const write of oldWrites) expect(write.occurrence).toBeGreaterThan(0);
-      const retired = removals.flatMap(removal => removal.effects ?? [removal]);
+      const retired = removals[0].effects;
       for (const effect of retired) expect(effect.site).toMatchObject(writeSite);
       expect(retired.map(({start,end,occurrence}) => [start,end,occurrence])).toEqual(
         oldWrites.map(({outputStart,outputEnd,occurrence}) => [outputStart,outputEnd,occurrence]));
-      for (const [i,removal] of removals.entries()) {
-        const ids = (removal.effects ?? [removal]).map(effect => effect.occurrence);
-        expect(removal.preview).toBe(originalOutput.slice(removal.start,removal.end));
-        await expect(badges.nth(i)).toHaveAttribute('data-occurrences',ids.join(' '));
-        await expect(badges.nth(i)).toHaveAttribute('title',`Previous stdout bytes [${removal.start}, ${removal.end})`);
-      }
-    }
-    if (executionMode === 'repair' && input !== original) {
-      const signatures = Object.values(evidence).map(history => history.at(-1).stdoutRemovals
-        .map(({start,end,preview}) => [start,end,preview]));
-      expect(signatures.every(signature => JSON.stringify(signature) === JSON.stringify(signatures[0]))).toBe(true);
+      await expect(badges).toHaveAttribute('data-occurrences',oldWrites.map(write => write.occurrence).join(' '));
     }
     previousOutput = output;
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');

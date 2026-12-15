@@ -1591,6 +1591,17 @@ fn native_publish_segment(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
         if arm.operation != run.guard { break; }
         arm.operation = base+run.rows.length;
     }
+    if run.interior_landing==0 && run.cleanup_landing==landing && fork.address!=0
+        && destination.kind==TemporalOpcode.Lifetime && fork.extent==destination.extent
+        && run.return_control==destination.control && run.rows.length!=0 {
+        // The old direct edge entered stack cleanup. As on a cold visit, keep
+        // the optional body through its last guard, excluding the cleanup.
+        var targets=bits(NativeConditionalTargets*,fork.address);
+        if native_records_optional_arm(targets.optional_arm,fork.value!=0) {
+            fork.known_arms=1;
+            fork.operation=base+run.rows.length;
+        }
+    }
     if run.interior_landing==0 && run.terminal_test==0 && run.cleanup_landing==0
         && destination.kind==TemporalOpcode.Result && destination.count==0 && fork.address!=0
         && fork.extent==destination.detail && run.return_control==fork.control && run.rows.length!=0 {
