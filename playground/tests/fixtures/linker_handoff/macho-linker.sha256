@@ -6,9 +6,9 @@ fd28edcddda0c1605c0f42d969fff398ee110c4df1b1e6d742391517aaa5c8a8  ./cli-executab
 34d0363c34c0a11eea969ac4acd659d44a5cd5e131d9dc61433c13751898c7ad  ./cli-executables/cli-x64-raw
 f58b9443db52f8ce8d229e2194596d9adedd2314b673c4f53c39751e55b60d31  ./macho-arm64-optimized/reference-optimized
 421ff8ea03aaf977baf57980d859600396765ba5e5349985c02f591fbd2efa21  ./macho-arm64-optimized/tower-optimized
-d7de39150cd1cfdb88449cb826286f8074707e3d95609c34028b73d54926ca7c  ./macho-arm64-raw/reference-raw
-73886f34912e998f8341c6d5ca2f8d72d582e59cb7dc2637898ad759da7b52ad  ./macho-arm64-raw/tower-raw
+5815aee27fb4e85f497ade3e86be83d1250aaf412b7634d1169c017ef9be013a  ./macho-arm64-raw/reference-raw
+8a91f8062612ae4208b7c317935273e0378dd17a5e031c065945d2a496eb1cbb  ./macho-arm64-raw/tower-raw
 a167e0635dc28bafb932f856f517893e9e2de78ff2996ee886983af9eab3554f  ./macho-x64-optimized/reference-optimized
 2b8d95393a1ee42be8c9422d68979fdbb36b3229b4c49a0d1a0ef787efb1901a  ./macho-x64-optimized/tower-optimized
-8be1f643d088953dee0b00a11a49f53e527d07a4312f2eddf0172a219c102ba4  ./macho-x64-raw/reference-raw
-9fa056d447cb36a76072c5158d31716d2c09fa0a43d501c2dd62370a2b91ad23  ./macho-x64-raw/tower-raw
+1210b00b1963e5d40ee24d9846f1bb5c9574cd3006c2441e6bb38e3e4efe25c0  ./macho-x64-raw/reference-raw
+34d0363c34c0a11eea969ac4acd659d44a5cd5e131d9dc61433c13751898c7ad  ./macho-x64-raw/tower-raw

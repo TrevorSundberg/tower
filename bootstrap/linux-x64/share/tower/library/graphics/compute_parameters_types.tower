@@ -1,0 +1,20 @@
+import tower;
+
+// Function attribute for a read-only scalar parameter record and indexed words.
+// The storage descriptor binds the arena. storage_offset locates its word array.
+struct ComputeParameters {
+    push_bytes: u32;
+    uniform_group: u32;
+    uniform_binding: u32;
+    storage_group: u32;
+    storage_binding: u32;
+    storage_offset: u32;
+}
+
+// Storage variables follow the order of the two u32 pointer parameters.
+struct WordStoragePair {
+    first_group: u32;
+    first_binding: u32;
+    second_group: u32;
+    second_binding: u32;
+}
