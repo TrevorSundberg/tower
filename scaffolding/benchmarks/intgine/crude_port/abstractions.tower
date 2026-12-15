@@ -62,6 +62,7 @@ enum CrudeGameMode: i32 {
 }
 
 enum CrudeMatchFormat: i32 {
+    None = 0,
     Format1v1 = 1,
     Format2v2 = 2,
     Format3v3 = 4,

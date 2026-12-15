@@ -224,10 +224,14 @@ fn read_recovery(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Rec
         frames != 2 || !runtime_global_data(runtime, preview, &state) { trap("cannot advance recovered match", 1); }
 }
 
+fn recorded_player_json(): u8* {
+    return "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Owner\",\"value\":{\"PlayerIndex\":0}},{\"type\":\"Player\"},{\"type\":\"CircleCollider\"},{\"type\":\"Health\"}]}";
+}
+
 // Keep the supplied slot numbers. This scene is registered directly
 // around SetStartData and has no manifest or stock level.
 fn read_registered(start: MatchStart*, module: RecoveryOpcodeModule*, preview: RecoveryPreview*): void {
-    var player = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Owner\",\"value\":{\"PlayerIndex\":0}},{\"type\":\"Player\"},{\"type\":\"CircleCollider\"},{\"type\":\"Health\"}]}";
+    var player = recorded_player_json();
     var history = "{\"components\":[{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":-1,\"State\":2}}]}";
     var rows: RegisteredEntity[4] = {
         {slot: 5, parent: -1, root: 5, source: 5, enabled: true, ..default},
@@ -277,7 +281,7 @@ fn read_setup(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recove
     if owner == null { trap("cannot create standalone runtime", 1); }
     defer { intgine_runtime_close(owner); }
     var reader = intgine_live_reader(owner, preview);
-    var json = "{\"components\":[{\"type\":\"Transform\"}]}";
+    var json = recorded_player_json();
     var row: RegisteredEntity = {slot: 8, parent: -1, root: 8, source: 8, enabled: true,
         json: json, length: strlen(json), ..default};
     var state: IntgineEntityState;
@@ -299,13 +303,15 @@ fn read_setup(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recove
     if recovery == null || owner != null { trap("cannot hand authored level to recovery", 1); }
     defer intgine_recovery_close(recovery);
     if !intgine_recovery_target(recovery, 1) || !intgine_recovery_start(recovery) ||
-        !intgine_bridge_read_pose(intgine_recovery_reader(recovery, preview), 8, false, &pose) || pose.position_x != 3.0 {
+        !intgine_bridge_read_pose(intgine_recovery_reader(recovery, preview), 8, false, &pose) ||
+        pose.position_x != 3.0 || pose.position_z != 0.0 || pose.rotation_y_degrees != 90.0 {
         trap("lost authored transform in recovery", 1);
     }
     owner = intgine_recovery_take_runtime(recovery);
     reader = intgine_live_reader(owner, preview);
     if owner == null || !intgine_runtime_schedule_tick(owner) ||
-        !intgine_bridge_read_pose(reader, 8, false, &pose) || pose.position_x != 3.0 {
+        !intgine_bridge_read_pose(reader, 8, false, &pose) ||
+        pose.position_x != 3.0 || pose.position_z != 0.0 || pose.rotation_y_degrees != 90.0 {
         trap("lost authored transform after starting", 1);
     }
 }

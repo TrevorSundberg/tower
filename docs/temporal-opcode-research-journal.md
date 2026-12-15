@@ -227878,3 +227878,316 @@ recipe before the global budget expired. Re-running the two affected Base64
 project tests alone passed in 20.0 s, and the focused temporal, checked-editor
 and stdout-edit suites remain green. The implementation is therefore staged
 with focused browser evidence, while the full hook remains budget-limited.
+
+### 2026-12-15 — Registered scenes and standalone directory playback
+
+The published base for this change is `6eb204252`. Jenkins #653 passed
+and the live receipt names that revision. The reference for standalone
+World.Update, component lifecycle and recording inputs is still
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+
+Generic worlds can now consume the runtime's scene, prefab and replacement
+records with the same header and parent validation as gameplay. The world
+schema owns its field table and exposes component-ID insertion, removal
+and default JSON. The two-lane reflection fixture compiled with the Linux
+bootstrap, Clang 19 and deterministic numeric semantics and returned 1.
+The standalone project built both executables, the archive and both LLVM
+modules in 174.24 seconds. The archive had 24 objects and 294 Intgine
+exports. This build preceded the controller lookup change below.
+
+The forward replay CLI accepts the separate metadata, manifest and player
+files used by the recorded guest. A directory smoke run used the pinned
+manifest and generated neutral input for two players on level 0. Forward
+playback reached GameEnd after 71,416 frames. The result was a timeout
+with no winning team. This observation has no paired C# run.
+
+World.Update in the reference resolves game systems through the enabled
+component array each frame. The Tower tick retained the startup owner's
+generation and rejected an empty query even after that owner retired.
+Resolve the current controller and event source from the same enabled
+ECS row for direct and scheduled ticks. Extended the existing scheduled
+scene to disable the player and controller, advance, restore the
+controller and join the next scheduled tick.
+
+Separately, native code generation for the previously verified recovery
+module on `8206eee64` timed out after 3,200 seconds. LLVM 19 split the
+input into 24 modules in 179 seconds. The two largest contain the repair
+dispatcher and the recording entry. Whole-guest native linking and
+comparison of corrected matches are still open.
+
+The generic simulation's animation root used a pointer and a native-sized count. The asset builder and pinned standalone reader use an eight-byte array descriptor. Changed the root to the packed descriptor and added frame-zero installation of a clip library and a selected navigation variant. The simulation owns each lease until disposal. A caller can retain the entire payload for reads of nested clip tracks or navigation tables.
+
+Compiled and ran the existing animation asset, navigation visibility, immutable asset and generic simulation checks on Linux x64 with LLVM 19. The raw four-clip input deliberately includes a track with five samples for a five-frame duration. The simulation rejected the missing endpoint, accepted a valid retry, and retained its bytes across disposal. The navigation check covers start ordering, fallback selection, duplicate installation and retained visibility reads. The project driver includes the new importable module. Full-game equivalence and timings are still pending.
+
+The local release recipe on the earlier replay and registration tree
+`5edb86e8b` reached its 15-minute cap while compiling fixture 93 of 128
+and running the browser suite. The desktop shader compiler-edit check
+took 8.7 minutes alongside cold builds. Saved the timings, kept the
+existing case inventory and grouped the asset assertions with their
+established fixtures. Integrated the changes on compiler base
+`c7985e760` for a fresh full qualification.
+
+## Standalone slot names and fixed-point partial sums
+
+An inventory of the two managed assemblies found the callable server-slot conversions and the raw partial-sum helper used by fixed-point multiplication. The deployment constants and machine-name comparison now accompany the slot labels and port calculation. The slot parser accepts the first character of a name and ignores its suffix. A scan of the pinned managed assembly over all non-ASCII UTF-16 code units identified U+017F as the one additional character that maps to a valid slot. The arithmetic helper returns the wrapped sum and accumulates the carry flag, including the signed minimum plus minus one. The existing protocol and numeric-layout checks cover these contracts on Linux x64 under the deterministic numeric profile.
+
+The complete recipe built the replay recovery fixture with the compiler
+from `c7985e760`, which exceeded the cumulative template limit. The
+same compiler built the upstream fixture in 5.44 seconds. The candidate
+failed in 3.19 seconds at the weapon query, although the bootstrap
+compiler had accepted it. The recording format imported the authored
+JSON loader and hierarchy implementation to check a registration
+record. Moved those helpers into their own module. The format now
+imports just the record and slot validation. The same compiler built
+the corrected fixture in 5.27 seconds and it passed. The compiler
+limit and the fixture's assertions are unchanged.
+
+The corrected source compiled all 127 deterministic Intgine fixtures
+with the rebuilt Linux x64 compiler in 119.35 seconds. The standalone
+driver produced both command-line applications, a 24-object archive with
+294 Intgine exports, and both linked bitcode modules in 245.63 seconds.
+The upstream Linux bootstrap then advanced to `a199134b4`. Reconciled
+the port with that pin before the next release qualification.
+
+### Swept-point teleports in the standalone world
+
+The C# segment-casting workload moves a swept point in world space,
+clears its contact and then moves its transform again before collision.
+The Tower collider had a reset taking an explicit position. It lacked
+the operation that sets the world transform and reads the position back
+through its parent hierarchy. Added that operation and exposed teleport
+and reset to standalone world owners. Firing a projectile now captures
+the composed spawn position after assigning its local transform.
+
+The existing sweep fixture moves a child of a rotated parent, checks the
+captured start against its composed transform and retains that start on a
+subsequent move. Its original contact observations still produce
+2742932892. The changed physics and combat units compiled with the pinned
+Linux compiler. The matching 100-segment workload also compiled to a
+Linux object. Full-game comparison and timings remain pending.
+
+## Present the frame that completed its gameplay update
+
+The standalone runtime advances its input cursor after updating the world.
+The first generated match comparison found that presentation used this new
+cursor for its countdown. On the opening frame C# reported 5,000 milliseconds
+and Tower reported 4,977. Presentation history now carries the frame assigned
+to the update. The clock and captured transforms read that field. The
+scheduled example checks two consecutive publications while the input cursor
+advances independently.
+
+The two standalone observers ran from the same private scene manifest and
+generated input streams. For seven eligible levels, 1,200 frames each, the
+one-, two- and four-worker Tower outputs matched the C# byte streams. The
+comparison covers match state, hierarchy, world and local poses, events,
+collider contacts, health, ammunition, weapons and pickups exposed by the
+observers. The first 340 frames of the pinned six-bot scenario also matched
+on one worker. Those checks cover forward gameplay and presentation. Full
+match recovery and timing comparisons remain open.
+
+With the same observers, a two-player neutral-input match ran through its
+normal timeout and GameEnd on frame index 71,415. All 71,416 per-frame
+SHA-256 digests and lengths matched at one, two and four Tower workers,
+covering 5,298,546,016 serialized bytes in each run. The compact observers
+also reproduced independently computed digests of the raw opening traces.
+
+## Open authored level content before match selection
+
+The standalone capacity fixture also exercises a level whose match-format
+mask is empty. The reference loads that level's section into an unstarted
+world. Tower now uses the shared wildcard filter when the game or format is
+unselected, preserves objective entities when the game is unselected, and
+can register a level without a match controller. Match startup and asset
+loading share the prefab and scene registration pass. A failed registration
+closes the newly opened world so the caller can retry. The prefab example
+covers an unselected objective, a zero filter, a capacity failure and a
+successful retry.
+
+The original capacity fixture found two authored entities on the level with
+no playable format. Tower found both. On each of the six playable maps in
+that fixture, all 17 ECS types matched C# for enabled and total membership.
+Ten complete six-bot scenarios also matched the per-frame C# forward trace
+through GameEnd at one, two and four Tower workers. The separate original
+managed bot suite passed 29 cases, including its own rewind checks.
+The original MatchFormat declaration also names the zero selector. The Tower
+metadata filter and unstarted level loader now use that same enum member.
+The standalone driver built both command-line programs, both bitcode images
+and the 24-object library. Its 297 public Intgine names include the level
+loader. The scheduled and prefab scene checks passed. The changed recovery
+bitcode requires a new instrumented guest for this revision.
+
+### 2026-12-15 — Fixed-size recorded frames and standalone bot aim
+
+A native and Wasm fixture reads a 192-byte match header and 57-byte input
+frames. An append to the accepted header previously failed when its EOF
+branch closed stack allocations before returning. Validate the recorded
+lifetime ends against allocations that survive the fork. On both targets
+the fixture compared seven accepted revisions with fresh execution,
+including two appends, an input correction, deletion, restoration and undo.
+
+The standalone event reader can emit raw frame markers, event records and
+confirmed deliveries during native opcode recording. The stream passes
+its output routines directly to the shared ordered dispatcher. A linked
+instrumented guest recorded a populated frame, an empty frame and a
+confirmed delivery with capture enabled and disabled. A full match still
+needs to demonstrate incremental recovery through the same entry point.
+
+The original full navigation fixture revealed one horizontal aim sample
+that differed after 26,510 ticks. The signed bot axis converts from
+[-1, 1] to [0, 1] using the managed fixed-point integer division rule,
+including rounding an exact half to even. With the same authored scene
+and six bots, the five-frame window around the first difference matched
+all 6,432 managed bridge records after this change.
+
+The final ordinary-play comparison covers 32 configurations from all 29
+explicit bot stress cases at the private reference revision. Each worker
+count (1, 2 and 4) matched the C# digest of every frame across 1,020,319
+ticks. A digest covers packed global state, entities, presentation,
+health, ammo, equipped weapons, pickups, ordered contacts and events.
+The six 4v4 sustained-fire scenarios also matched the reference final
+round and frame, peak entity count and all 17 enabled and total component
+peaks at every worker count. The reference exceeded its own headroom
+threshold in two scenarios. These comparisons cover ordinary execution.
+
+In a guest containing a real Linux worker, the compiler's cancellation
+polls split a control-flow edge after the recorded stack cleanup. The
+previous compiler omitted its repair descriptor. Emitting descriptors
+before splitting blocks preserves the destination for an input append.
+The Linux fixture now starts and joins a worker for its alternate header
+and checks the resulting writes against fresh execution. The Wasm fixture
+exercises the same frame stream. The old Linux worker guest failed its
+first append with an undescribed entry operation.
+
+The original crowded-hill workload also matches in the ordinary standalone
+world. The comparison covered all eight team occupancy counters on every one
+of 5,100 collision updates in each of the three original configurations at
+one, two and four workers. In the generated 64-obstacle arena, both bakers
+produced the same 806,236-byte navigation mesh. All 10,000 polygon and
+visibility queries and the corner counts for 128 routes matched on that mesh.
+These runs collected behavior only.
+
+### 2026-12-15 | Standalone framed input and retained heap cleanup
+
+The recovery reader keeps a typed preview destination across frames. A full
+57-byte frame and immediate EOF use the first read directly. A partial read
+continues until the frame fills or EOF determines the short query width.
+Both ordinary Linux executables produced identical stdout, stderr and exit
+status for 37 cases with contiguous and fragmented writes, 148 runs total.
+
+The opcode host can retain an original heap release after a changed loop.
+It checks the live birth and original allocator, the pointer operand, the
+paired lifetime end and the recorded control edges. The compiled fixture
+checks a fresh short query and seven appends, edits and deletions, including
+ordered-effect predecessors and equality to a fresh run. The complete
+native opcode differential suites passed on Linux x64 and Wasm. Full stock
+match correction remains under investigation.
+
+The port and the pinned managed engine also selected and validated identical
+mesh bytes for three modes on seven shipped levels. Across the six reference
+route workloads, their three polygon lookups and two visibility queries
+agreed at every one of 60,000 points. All 768 route corner counts matched.
+These are behavior comparisons.
+
+A fresh recording of the historical stock guest exposed buffer fills,
+short moves and heap growth on the first tick. The compiler now emits fill
+descriptors for entry on a new branch. The recorder stages the repeated
+byte, its writer and the validated destination extent. A retained consumer
+can follow the inserted fill, and shortening it restores the previous
+writer on uncovered bytes. The Linux framed and retained-suffix checks each
+matched fresh execution through seven input revisions, including zero,
+shorter and longer fills. Complete stock guest repair is still pending.
+
+On the original 3v3 navigation level fixture, independently baking all 19
+eligible level/mode combinations gave 20,011,158 identical bytes. A separate
+comparison of 896 routes across the six lookup levels and generated arena
+checked each active corner, its position and portal link, the destination,
+cost, source/target polygons, cursor and route status against the managed
+result.
+
+The framed check also keeps its single-byte accumulated result alongside
+the 40-byte filled output. Its seven revisions matched fresh Linux execution.
+
+The first stock tick used two 12-byte and two 16-byte constant transfers
+involving local buffers. A newly reached move in a framed input originally
+refused the edit. For small local transfers the recording pass now loads
+every source word before storing the words to the destination, including
+unaligned tails. The framed check copies in both directions across overlap
+and into a heap buffer. Different byte patterns and later source edits
+match fresh output on Linux x64 and Wasm.
+
+The stock tick also allocated eight buffers, totaling 10,970 bytes, for
+simulation events and delivery, input history and collision scratch.
+Reserving their initial capacity from the registered ECS population
+keeps the zero-frame history empty. The ordinary one- and two-tick runs
+made zero allocator calls between frame reads. Contiguous and fragmented
+protocol checks cover 37 streams, and sixteen longer stream comparisons
+exercise timeline growth through frame 257.
+
+The previous full-game repair function had 6,574,093 LLVM basic blocks.
+Large modules now group repair cases by 1,024 checked instruction sites.
+A shared entry routes a ready site between functions, with a bounded stack.
+Each region preserves its typed inputs, its result size check and the
+scheduler decision after each operation. A changed value traversed three
+regions on Linux x64 and Wasm, including a loop backedge. Repeating the
+accepted input dispatched zero guest operations. The large native game
+still requires end-to-end late-authority verification.
+
+The revised full-game module passed LLVM verification. Its 4,370 repair
+functions contain 6,648,894 blocks in total, with a maximum of 2,219 per
+function. The ordinary recording entry still contains 1,799,470 blocks.
+The standalone recovery CLI also accepts child-first and parent-first
+setup commands around match startup. Thirty-eight stream images exercise
+grouped setup, replacement, preview, ticking and malformed input with
+both contiguous and deliberately fragmented reads.
+
+The recorded scene's incremental setup example originally registered only
+a transform alongside a controller configured without a player prefab.
+The pinned C# bridge rejected that scene when the controller woke. The
+example now uses the same registered player as its batch setup case.
+Across startup and two completed ticks, C# and Tower agreed byte-for-byte
+on the authored player's world position and rotation. This comparison used
+fresh processes and the ordinary guest input stream.
+
+### 2026-12-15 — Compiling the standalone recovery recorder on Linux x64
+
+Splitting the module into 20 files left one recording function with
+1,799,470 basic blocks. Native code generation for its file alone ran
+out of memory at 40,748,300 KiB resident. A separate lowering pass moved
+the blocks of that function into 879 internal functions. The original
+entry owns the fixed stack storage and a per-call frame. Each phi reads
+its incoming slot before the outgoing edge stores. This matters when
+two values exchange places on a back edge. LLVM verified the result.
+Native code generation for that file peaked at 17,389,048 KiB and the
+linked game completed its initial recording.
+
+With the partition size forced down to two blocks, all 21 Linux x64
+opcode fixtures passed. The first command appended to the recorded
+game still encountered a worker boundary during shutdown. A diagnostic
+walk of the proposed path also exposed a missing description for a
+32-byte local copy. The extended local copy lowering passed all 21
+fixtures on Linux x64 and Wasm, including overlapping 31- and 32-byte
+moves. These checks do not establish full-match incremental recovery.
+
+The integrated recovery tool produced a verified module in 201 seconds
+of instrumentation and 69 seconds of verification. Stock LLVM 19 compiled
+the whole module in 303 seconds at 34,863,968 KiB peak RSS. The linked
+Linux x64 guest now accepts a start command on an empty setup stream.
+Two original standalone authority tests passed against that guest. Both
+reject a conflicting second input, one for a current frame and one for a
+future frame. The five other comparisons stopped at scene or prefab
+registration. The detailed registration trace needs an allocation in a
+newly entered path. Full corrections are still open.
+
+A new path can rejoin before a retained worker runs. Keep the replaced
+interval on one recording lane, repair the surviving byte consumers,
+and associate repeated branch visits with their own lane. The loop exit
+can use the same comparison but a different producer on the following
+guard. Dispatch that guard with the incoming value and publish its new
+edge on acceptance. An unconditional jump into a retained phi must also
+remember its own producer when that arm becomes dormant.
+
+The native opcode suite passed 22 Linux x64 and 21 Wasm cases. The
+Linux-only frame exit fixture compares a worker's output to fresh runs
+through append, overwrite, deletion and restoration, including the
+ordered effects. The fill fixture tests updated and withdrawn memory
+writes with a Linux worker and an equivalent Wasm byte operation.

@@ -19,6 +19,7 @@ import .event_store;
 import .fixed_trig;
 import .inputs;
 import .physics.colliders;
+import .physics.sweep_motion;
 import .simulation;
 import .switchable_components;
 import .transform_store;
@@ -65,7 +66,7 @@ fn launch_projectile(sim: Simulation(GameplayWorld)*, prefab: CrudeEntityHandle*
     projectile_refresh_step(shot, sim.delta_time);
     pose.position = origin;
     pose.rotation = fixed_q32_add(intgine_atan2(fixed_q32_negate(shot.direction.y), shot.direction.x), {raw: FixedHalfPiRaw});
-    reset_sweep(point, origin);
+    reset_sweep_world(point, &world.transforms, &sim.entities, id);
     var fired: WeaponFiredData = default;
     simulation_emit(sim, EventKind.WeaponFired, combat_id(shooter), combat_id(id), fired, CrudeEventDeliveryMode.Predictive);
     return true;

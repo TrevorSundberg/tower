@@ -1,4 +1,5 @@
 import tower;
+import ..benchmarks.intgine.crude_port.immutable_asset_types as packed;
 import ..benchmarks.intgine.crude_port.animation_curve;
 import ..benchmarks.intgine.crude_port.animation_sampling;
 import ..benchmarks.intgine.crude_port.animation_rotation;
@@ -34,9 +35,8 @@ struct AnimationTrack {
 struct AnimationClip {
     key: i64; duration_frames: i32; tracks: AnimationTrack*; track_count: usize;
 }
-struct AnimationLibrary {
-    clips: AnimationClip*; clip_count: usize;
-}
+// The immutable root addresses the packed clip table relative to its payload.
+struct AnimationLibrary { clips: packed.ImmutableArray(PackedClip); }
 
 var AnimationClipSourceVersion: i32 = 1;
 var AnimationLibraryBuilderMaximumTracks: i32 = 128;

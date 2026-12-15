@@ -3,6 +3,13 @@ import .abstractions;
 import ....library.intgine.navigation_bundle;
 import ....library.bytes_types;
 
+// Standalone navigation defaults to the DeathMatch mesh for unrecognized modes.
+fn navigation_start_mode(mode: CrudeGameMode): CrudeGameMode {
+    if mode == CrudeGameMode.DestroyTheGenerator || mode == CrudeGameMode.KingOfTheHill ||
+        mode == CrudeGameMode.CaptureTheFlag || mode == CrudeGameMode.Pylons { return mode; }
+    return CrudeGameMode.DeathMatch;
+}
+
 fn navigation_game_mode(variant: i32): CrudeGameMode {
     return crude_game_mode_at(variant / convert(i32, NavigationFormatCount));
 }

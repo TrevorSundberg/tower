@@ -1,4 +1,13 @@
 import tower;
+import ...host.work_portable;
+import ...host.memory;
+import ...library.entities;
+import standalone_lifecycle;
+import ...library.intgine.simulation_compat as sim;
+import ...library.intgine.simulation_assets;
+import ...library.intgine.immutable_asset_compat;
+import gameplay.navigation_variants;
+import ...library.intgine.navigation_bundle;
 import asset_bytes;
 import navigation_fixture;
 import navigation_mesh;
@@ -69,6 +78,25 @@ var schema = navigation_asset_schema();
 var handle: IntgineNavHandle* = null;
 if !asset_encode(&payload, payload.bytes.data, &schema, &encoded) { trap("cannot encode visibility fixture", 1); }
 var opened = intgine_navigation_open_v1(encoded.data, convert(u32, encoded.length), &handle);
+struct MapWorld { frame: i32; }
+var world: sim.IntgineSimulation(MapWorld) = default;
+var store = intgine_immutable_asset_store_open();
+if store == null { trap("cannot open mesh store", 1); }
+defer intgine_immutable_asset_store_close(store);
+var part: NavigationBytes = {data: encoded.data, length: encoded.length};
+var bundle: ByteBuffer = default;
+if !navigation_build_modes(part, part, part, &bundle) { trap("cannot build mesh bundle", 1); }
+var image: NavigationBytes = {data: bundle.data, length: bundle.length};
+if !sim.intgine_simulation_initialize(&world, 4) || intgine_simulation_load_navigation(&world, store, image) ||
+    !sim.intgine_simulation_start(&world, {match_mode: 1, ..default}) ||
+    !intgine_simulation_load_navigation(&world, store, image) ||
+    intgine_simulation_load_navigation(&world, store, image) { trap("mesh registration lifetime", 1); }
+bytes_dispose(&bundle);
+var held: IntgineImmutablePayload = default;
+defer intgine_immutable_payload_close(&held);
+if !intgine_immutable_payload_open(store, &schema.bytes[0], world.navigation, &held) ||
+    !mesh_open(held.bytes, &mesh) { trap("cannot resolve owned mesh", 1); }
+sim.intgine_simulation_dispose(&world);
 bytes_dispose(&encoded);
 if opened != 1 || handle == null { trap("visibility ABI rejected a valid asset", 1); }
 defer intgine_navigation_close_v1(handle);

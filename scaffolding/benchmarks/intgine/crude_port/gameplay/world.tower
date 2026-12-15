@@ -114,7 +114,6 @@ export fn intgine_world_open_with_assets(sim: Simulation(GameplayWorld)*, capaci
     world.nodes = open_simulation_nodes(world.store);
     world.presentation.created = register_component(CreatedPose, world.store);
     world.presentation.entities = &sim.entities;
-    world.presentation.frame = &sim.frame;
     crude_transform_store_init(&world.transforms, capacity);
     world.transform_kind = register_limited_switchable(CrudeTransform, world.store, null, capacity, capacity);
     world.transforms.rows = {nodes: &world.nodes, kind: world.transform_kind.row,
@@ -239,10 +238,8 @@ fn gameplay_resolve(world: GameplayWorld*, id: CrudeEntityHandle): Entity* { ret
 
 export fn intgine_world_tick(sim: Simulation(GameplayWorld)*, inputs: PlayerSlots(SimulationInputs)*): bool {
     if sim == null || !sim.started || sim.world.store == null || inputs == null { return false; }
-    var session = enabled_singleton(sim.world.contacts.pickups.matches);
-    if session == null && sim.world.controller.generation != 0 { return false; }
     sim.inputs = *inputs;
-    if !update_gameplay_world(sim, session) { return false; }
+    if !intgine_world_update(sim) { return false; }
     ++sim.frame;
     return true;
 }
@@ -251,7 +248,21 @@ export fn intgine_world_tick(sim: Simulation(GameplayWorld)*, inputs: PlayerSlot
 // Physics, animation and retirement also run in scenes with no controller.
 export fn intgine_world_update(sim: Simulation(GameplayWorld)*): bool {
     if sim == null || sim.world.store == null { return false; }
-    return update_gameplay_world(sim, enabled_singleton(sim.world.contacts.pickups.matches));
+    var matches = sim.world.contacts.pickups.matches;
+    var count = entity_query_enabled_count(matches.row.entity);
+    if count > 1 { return false; }
+    var session: MatchSession* = null;
+    if count == 1 {
+        var cell = entity_query_at(matches.row.entity, 0);
+        var id = find_sim_component(entity_component_owner(cell), sim.world.nodes.identity);
+        if id == null { return false; }
+        sim.world.controller = *id;
+        session = &bits(SwitchableValue(MatchSession)*, entity_component_data(cell)).value;
+    } else {
+        sim.world.controller = default;
+    }
+    sim.world.presentation.current_frame = sim.frame;
+    return update_gameplay_world(sim, session);
 }
 
 fn update_gameplay_world(sim: Simulation(GameplayWorld)*, session: MatchSession*): bool {

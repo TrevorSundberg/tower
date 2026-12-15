@@ -773,12 +773,115 @@ fn check_return(owner: NativeGuestSession*, original: u8*, inactive: u8*, select
     }
 }
 
+fn check_framed_effect_order(owner: NativeGuestSession*): void {
+    var session = &owner.run;
+    var history = &session.history;
+    var previous: usize = 0;
+    for (var position: usize = 1; position <= history.rows.length; position++) {
+        var id = opcode_at(history, position);
+        var row = &history.rows.data[id - 1];
+        if row.dormant || (row.kind != TemporalOpcode.ReadCount && row.kind != TemporalOpcode.Write &&
+            row.kind != TemporalOpcode.Print && row.kind != TemporalOpcode.Fixed) { continue; }
+        check(native_previous_effect(session, id) == previous, "Framed stream effect predecessor changed");
+        previous = id;
+    }
+    var last = history.last_effect;
+    if last != 0 && history.rows.data[last - 1].dormant { last = native_previous_effect(session, last); }
+    check(previous == last, "Framed stream lost its final effect");
+}
+
+fn check_framed_edit(owner: NativeGuestSession*, base: u32, image: u8*, size: usize,
+    offset: usize, removed: usize, added: usize): void {
+    var next = base + 1;
+    check(tw_native_splice(owner,base,next,offset,removed,image+offset,added),
+        tw_native_problem(owner) ?? "Cannot prepare fixed frame edit");
+    check(tw_native_accept(owner,next),"Cannot accept fixed frame edit");
+    compare_bytes(owner,image,size);
+    check_framed_effect_order(owner);
+}
+
+fn check_framed_stream(owner: NativeGuestSession*): void {
+    var header_size: usize = 196;
+    var frame_size: usize = 57;
+    var image: u8[310] = default;
+    var marker: u32 = 827475785;
+    copy(&image[0],&marker,sizeof(u32));
+    image[4] = 1;
+    check(tw_native_record(owner,1,&image[0],header_size),"Cannot record empty frame stream");
+    compare_bytes(owner,&image[0],header_size);
+    marker = 826492745;
+    copy(&image[0],&marker,sizeof(u32));
+    for (var byte:usize=0; byte<16; ++byte) {
+        image[196+byte] = convert(u8,byte*9+11);
+        image[253+byte] = convert(u8,byte*5+7);
+    }
+    // Exercise the high words and the 4, 2, 1 byte tail of overlapping local copies.
+    for (var byte:usize=16; byte<33; ++byte) {
+        image[196+byte] = convert(u8,byte*5+11);
+        image[253+byte] = convert(u8,byte*7+7);
+    }
+    image[196] = 2; image[252] = 8; image[309] = 4;
+    var first = header_size+frame_size;
+    var both = first+frame_size;
+    check_framed_edit(owner,1,&image[0],first,0,header_size,first);
+    check_framed_edit(owner,2,&image[0],both,first,0,frame_size);
+    image[196] = 8;
+    check_framed_edit(owner,3,&image[0],both,196,1,1);
+    check_framed_edit(owner,4,&image[0],first,first,frame_size,0);
+    check_framed_edit(owner,5,&image[0],both,first,0,frame_size);
+    image[196] = 2;
+    check_framed_edit(owner,6,&image[0],both,196,1,1);
+    var fresh = tw_native_open();
+    check(fresh != null,"Cannot open alternate frame header");
+    defer tw_native_close(fresh);
+    image[5] = 1;
+    check(tw_native_record(fresh,1,&image[0],both),tw_native_problem(fresh) ?? "Cannot record alternate frame header");
+    compare_bytes(fresh,&image[0],both);
+}
+
+fn check_framed_query(): void {
+    var image: u8[244] = default;
+    var marker: u32 = 827475785;
+    copy(&image[0], &marker, sizeof(u32));
+    for (var i: usize = 0; i < 48; i++) { image[196 + i] = convert(u8, i + 1); }
+    var owner = tw_native_open();
+    check(owner != null, "Cannot open framed query session");
+    defer tw_native_close(owner);
+    check(tw_native_record(owner, 1, &image[0], countof(image)), "Cannot record framed query");
+    compare_bytes(owner, &image[0], countof(image));
+    var write: NativeGuestWrite;
+    var slot = tw_native_next_write(owner, 0);
+    check(slot != 0 && tw_native_write(owner, slot - 1, &write) && write.stream == 1 && write.size == 48 &&
+        memcmp(write.bytes, &image[196], 48) == 0 && tw_native_next_write(owner, slot) == 0, "Incomplete framed query reply");
+    check_framed_effect_order(owner);
+}
+
 fn check_extension(argc: i32, argv: u8**): i32 {
     var owner = tw_native_open();
     check(owner != null,"Cannot allocate host");
     defer tw_native_close(owner);
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
+    if argc == 2 && strcmp(argv[1],"fill-suffix")==0 {
+        var input: u8[3]={0,65,40};
+        check(tw_native_record(owner,1,&input[0],3),"Cannot record fill bypass");
+        compare_bytes(owner,&input[0],3);
+        var modes:u8[7]={1,1,1,0,1,1,0};
+        var value:u8[7]={65,120,64,120,0,19,10};
+        var lengths:u8[7]={40,5,0,40,40,29,0};
+        for (var i:u32=0;i<7;i++) {
+            input[0]=modes[i]; input[1]=value[i]; input[2]=lengths[i];
+            check_framed_edit(owner,1+i,&input[0],3,0,3,3);
+        }
+        printf("fill_suffix_edits=7\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && (strcmp(argv[1],"framed-stream") == 0 || strcmp(argv[1],"framed-cleanup") == 0) {
+        check_framed_stream(owner);
+        if strcmp(argv[1],"framed-cleanup") == 0 { check_framed_query(); }
+        printf("framed_stream_revisions=7\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
     if argc == 2 && strcmp(argv[1],"struct-return") == 0 {
         check_return(owner,"LabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNOPQRSTUVWX","LabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNiPQRSTUVWX",
             "RabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNiPQRSTUVWX","RabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNiPQRSTUVWj");

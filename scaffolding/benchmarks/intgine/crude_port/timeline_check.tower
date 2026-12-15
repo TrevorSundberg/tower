@@ -8,8 +8,12 @@ var stream = timeline_open(SimulationInputs, 3);
 var first: SimulationInputs = default;
 var probe = first;
 require(!timeline_try_read(&stream, 0, 2, &probe), "unexpected observation");
+require(timeline_reserve_write(&stream, 2) && timeline_reserve_write(&stream, 2) &&
+    stream.records == 0 && stream.chunks.length == 1 && !timeline_try_read(&stream, 0, 2, &probe),
+    "reserving timeline storage published a record");
+var reserved = stream.chunks.data[0];
 var initial = timeline_write(&stream, 0, 2, first, TimelineWriteMode.SameOrThrow);
-require(initial.status == TimelineWriteStatus.Created && initial.lane == 2 && initial.frame == 0, "initial observation");
+require(stream.chunks.length == 1 && stream.chunks.data[0] == reserved && initial.status == TimelineWriteStatus.Created && initial.lane == 2 && initial.frame == 0, "initial observation");
 var same = timeline_write(&stream, 0, 2, first, TimelineWriteMode.SameOrThrow);
 require(same.status == TimelineWriteStatus.Unchanged && stream.records == 1, "identical observation allocated");
 var revised = first;

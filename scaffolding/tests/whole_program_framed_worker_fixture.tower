@@ -1,0 +1,9 @@
+import tower;
+import native_opcodes.framed_stream;
+import native_opcodes.worker_byte;
+
+fn prepare_header(header: u8*): void {
+    if header[1] != 0 { change_on_worker(header); }
+}
+
+run_framed_stream(prepare_header);

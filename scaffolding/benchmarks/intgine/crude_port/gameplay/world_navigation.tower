@@ -1,4 +1,5 @@
 import tower;
+import navigation_variants;
 import collision_layers;
 import map_components;
 import portal;
@@ -98,10 +99,7 @@ export fn intgine_world_navigation_sources(sim: Simulation(GameplayWorld)*, sett
 }
 export fn intgine_world_set_navigation(sim: Simulation(GameplayWorld)*, data: u8*, size: usize): bool {
     if sim == null || !sim.started || sim.frame != 0 || sim.world.navigation.root != null { return false; }
-    var game = sim.start.game_mode;
-    if game != CrudeGameMode.DestroyTheGenerator && game != CrudeGameMode.KingOfTheHill &&
-        game != CrudeGameMode.CaptureTheFlag && game != CrudeGameMode.Pylons { game = CrudeGameMode.DeathMatch; }
-    return intgine_bots_bind_bundle(&sim.world, data, size, game, sim.start.match_mode);
+    return intgine_bots_bind_bundle(&sim.world, data, size, navigation_start_mode(sim.start.game_mode), sim.start.match_mode);
 }
 
 export fn intgine_world_bake_navigation(sim: Simulation(GameplayWorld)*, settings: NavigationSettings*, output: ByteBuffer*): bool {

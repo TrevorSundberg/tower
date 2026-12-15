@@ -1,0 +1,22 @@
+import tower;
+import colliders;
+import .transform_store;
+import ....library.intgine.simulation_entities;
+
+fn capture_sweep_world(point: SweptPointShape*, transforms: CrudeTransformStore*,
+    entities: CrudeEntityStore*, id: CrudeEntityHandle): void {
+    capture_sweep(point, crude_transform_store_world(transforms, entities, id).position);
+}
+
+fn reset_sweep_world(point: SweptPointShape*, transforms: CrudeTransformStore*,
+    entities: CrudeEntityStore*, id: CrudeEntityHandle): void {
+    reset_sweep(point, crude_transform_store_world(transforms, entities, id).position);
+}
+
+fn teleport_swept_point(point: SweptPointShape*, transforms: CrudeTransformStore*,
+    entities: CrudeEntityStore*, id: CrudeEntityHandle, pose: CrudeTransform): void {
+    crude_transform_store_set_world(transforms, entities, id, pose);
+    // A rotated parent can round the inverse transform. Start the next cast
+    // at the position the simulation actually stored.
+    reset_sweep_world(point, transforms, entities, id);
+}

@@ -1,5 +1,6 @@
 import tower;
 import animation_runner;
+import animation_asset;
 import animation_value_types;
 import .abstractions;
 import .animation_rotation;
@@ -35,6 +36,17 @@ fn animation_allows_blend(kind: AnimationValueKind, blend: AnimationBlend): bool
     return blend == AnimationBlend.Linear && (kind == AnimationValueKind.Byte || kind == AnimationValueKind.Short ||
         kind == AnimationValueKind.Int || kind == AnimationValueKind.Fixed || kind == AnimationValueKind.Vector2 || kind == AnimationValueKind.Vector3);
 }
+fn animation_track_data_valid(source: AnimationAssetTrack*, duration: i32): bool {
+    if source.binding < 0 || convert(usize, source.binding) >= AnimationTargetSlots ||
+        bits(u8, source.kind) > bits(u8, AnimationValueKind.ComponentEnabled) ||
+        !animation_allows_blend(source.kind, source.blend) { return false; }
+    var size = animation_sample_size(source.kind);
+    if source.sample_bytes != size && (source.sample_bytes % size != 0 || source.sample_bytes / size != convert(usize, duration + 1)) {
+        return false;
+    }
+    return true;
+}
+
 fn interpolate_animation_integer(T: type, a: u8*, b: u8*, fraction: FixedQ32): T {
     var from = convert(i32, read_animation_sample(T, a));
     var to = convert(i32, read_animation_sample(T, b));

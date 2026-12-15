@@ -5,6 +5,7 @@ import map_components;
 import ....library.intgine.simulation_entities;
 import .match_start;
 import .physics.colliders;
+import .physics.sweep_motion;
 import .simulation;
 import .switchable_components;
 import .transform_store;
@@ -43,8 +44,7 @@ fn projectile_update(W: type, sim: Simulation(W)*, transforms: CrudeTransformSto
     }
     if swept == null { trap("moving projectile requires a swept point collider", 1); }
     if swept.has_previous == 0 {
-        var world = crude_transform_store_world(transforms, &sim.entities, id);
-        capture_sweep(swept, world.position);
+        capture_sweep_world(swept, transforms, &sim.entities, id);
     }
     var local = crude_transform_store_get_local(transforms, id);
     local.position = fixed_vec2_add(local.position, value.step);

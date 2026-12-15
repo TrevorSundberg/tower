@@ -30,6 +30,24 @@ struct SweepTotals {
     static_circles: usize; static_rectangles: usize;
 }
 
+// Reserve columns against the registered ECS population, including disabled
+// rows. Preparation can enable any of them before the next gather.
+fn reserve_sweep_rows(T: type, group: SweepWorldGroup*, tag: ShapeKind, n: usize, collect_response: bool): bool {
+    var rectangle = T == RectangleShape || T == StaticRectangleShape;
+    var moving = T == RectangleShape || T == CircleShape;
+    return (!collect_response || T == StaticCircleShape || vector_reserve(&group.response, n)) &&
+        reserve_sweep_group(&group.columns, convert(u8, tag), rectangle, moving, n) &&
+        vector_reserve(&group.receivers, n);
+}
+
+fn reserve_initial_sweep_rows(world: SweepWorld*, kinds: PointColliderKinds): bool {
+    if world.pin != null { return false; }
+    return reserve_sweep_rows(CircleShape, &world.groups[0], ShapeKind.Circle, entity_query_count(kinds.circles.mobile.row.entity), true) &&
+        reserve_sweep_rows(StaticCircleShape, &world.groups[1], ShapeKind.StaticCircle, entity_query_count(kinds.circles.obstacle.row.entity), true) &&
+        reserve_sweep_rows(RectangleShape, &world.groups[2], ShapeKind.Rectangle, entity_query_count(kinds.rectangles.row.entity), true) &&
+        reserve_sweep_rows(StaticRectangleShape, &world.groups[3], ShapeKind.StaticRectangle, entity_query_count(kinds.static_rectangles.row.entity), true);
+}
+
 // The coordinator freezes identities, transforms, collider payloads and filters
 // during preparation. Workers only read views. Receiver pointers are private
 // to the coordinator and live through publication under the same ECS view.
@@ -39,15 +57,11 @@ fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: Switchabl
     resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool): bool {
     var n = entity_query_count(kind.row.entity);
     var keep_ordered = n < 256;
-    var rectangle = T == RectangleShape || T == StaticRectangleShape;
-    var moving = T == RectangleShape || T == CircleShape;
     group.receivers.length = 0;
     group.bounds = default;
     group.response.length = 0;
     var response = collect_response && T != StaticCircleShape;
-    if response && !vector_reserve(&group.response, n) { return false; }
-    if !reserve_sweep_group(&group.columns, convert(u8, tag), rectangle, moving, n) ||
-        !vector_reserve(&group.receivers, n) { return false; }
+    if !reserve_sweep_rows(T, group, tag, n, collect_response) { return false; }
     for (var i: usize = 0; i < n; ++i) {
         var cell = entity_query_at(kind.row.entity, i);
         var node = entity_component_owner(cell);

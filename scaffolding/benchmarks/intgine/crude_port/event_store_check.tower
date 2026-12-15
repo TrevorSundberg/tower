@@ -1,4 +1,5 @@
 import tower;
+import ...library.intgine.event_store_compat;
 import abstractions;
 import event_payload;
 import event_store;
@@ -20,6 +21,8 @@ var store: CrudeEventStore = default;
 crude_event_store_init(&store);
 var read = event;
 require(store.events == null && store.allocated == 0, "empty event store reserved payloads");
+require(intgine_event_store_grow(CrudeEvent, &store) && store.allocated == CrudeEventFirstAllocation &&
+    store.count == 0 && store.start_index == 0, "reserving event storage published an event");
 require(!crude_event_store_try_get(&store, 0, &read) && read.payload.size == 0, "empty read resets output");
 for (var i: usize = 0; i < 3 * CrudeEventStoreCapacity; ++i) {
     event.frame = convert(i32, i / CrudeEventStoreCapacity);

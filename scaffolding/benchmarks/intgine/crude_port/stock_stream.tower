@@ -3,6 +3,7 @@ import stock_level;
 import abstractions;
 import event_abi;
 import event_store;
+import event_dispatch;
 import gameplay.world_assets_api;
 import gameplay.animation_types;
 import gameplay.world_animation_api;
@@ -40,16 +41,41 @@ import standalone_lifecycle;
 import ...library.platform;
 import ...library.intgine.diagnostics;
 
+import physics.sweep_world;
+import ...library.vector;
+import ...library.intgine.timeline;
+import ...library.intgine.timeline_owner;
+import ...library.intgine.event_store_compat;
+
 extern fn intgine_replay_start_scene(scene: ReplayScene*, sim: Simulation(GameplayWorld)*,
     start: MatchStart*, input: RecoverySceneInput*): bool;
 
-fn write_event(context: void*, wire: EventWire*): void {
+// A stream starts recording before any input frame is present. Only reserve
+// the working storage. The first real frame owns all observations and events.
+fn reserve_stream_world(sim: Simulation(GameplayWorld)*): bool {
+    var world = &sim.world;
+    var session = enabled_singleton(world.contacts.pickups.matches);
+    if sim.started && session != null {
+        var inputs = owned_timeline(&world.history.inputs, session.input_key);
+        if inputs != null && !timeline_reserve_write(inputs, 0) { return false; }
+    }
+    return reserve_initial_sweep_rows(&world.sweeps, world.shapes);
+}
+
+fn deliver_stream_event(context: EventDispatch*, event: CrudeEvent): void {
+    var wire = event_wire(&event);
     var offset: usize = 0;
     while offset < sizeof(EventWire) {
-        var n = platform_write(1, bits(u8*, wire) + offset, sizeof(EventWire) - offset);
+        var n = platform_write(1, bits(u8*, &wire) + offset, sizeof(EventWire) - offset);
         if n <= 0 { trap("cannot write simulation events", 1); }
         offset += convert(usize, n);
     }
+}
+
+fn deliver_stream_events(reader: GameplayEventReader*, through: i32): bool {
+    if through > reader.dispatch.latest_frame { return false; }
+    event_dispatch(&reader.dispatch, through, &reader.dispatch, deliver_stream_event);
+    return true;
 }
 
 // Keep diagnostics in a single tracked effect, distinct from raw events.
@@ -63,15 +89,32 @@ fn write_diagnostic(context: void*, level: IntgineLogType, message: u8*, length:
     }
 }
 // A marker for an empty frame withdraws the previous version's events.
-fn write_frame_marker(context: void*, frame: i32): void {
+fn write_frame_marker(frame: i32): void {
     if platform_write(2, bits(u8*, &frame), sizeof(i32)) != convert(i64, sizeof(i32)) {
         trap("cannot write simulation frame marker", 1);
     }
 }
-fn write_raw_event(context: void*, wire: EventWire*): void {
+fn write_raw_event(wire: EventWire*): void {
     if platform_write(2, bits(u8*, wire), sizeof(EventWire)) != convert(i64, sizeof(EventWire)) {
         trap("cannot write raw simulation event", 1);
     }
+}
+
+// The stream owns both output callbacks. Keep their identities visible when
+// lowering this guest into native temporal opcodes.
+fn begin_stream_frame(enabled: bool*, frame: i32): void {
+    if *enabled { write_frame_marker(frame); }
+}
+
+fn add_stream_event(enabled: bool*, event: CrudeEvent*): void {
+    if *enabled {
+        var wire = event_wire(event);
+        write_raw_event(&wire);
+    }
+}
+
+fn capture_stream_events(reader: GameplayEventReader*, store: CrudeEventStore*, frame: i32, capturing: bool): bool {
+    return event_dispatch_capture_with(&reader.dispatch, store, frame, &capturing, begin_stream_frame, add_stream_event);
 }
 
 fn write_buffer_reply(T: type, query: T*, bytes: u8*, length: usize): void {
@@ -132,6 +175,10 @@ fn write_query_result(sim: Simulation(GameplayWorld)*, query: MatchQuery*): void
 // Each command affects the ECS at this boundary, before the next tick or
 // preview. A corrected history may no longer have a transform in this slot.
 fn read_command_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, queries: bool, setup: bool): bool {
+    var changed_setup = false;
+    defer {
+        if changed_setup && !reserve_stream_world(sim) { trap("Cannot reserve recovery frame storage", 1); }
+    }
     var tag: u32;
     while read_input_record(bits(u8*, &tag), sizeof(u32)) {
         if tag == RecoveryTick {
@@ -157,6 +204,7 @@ fn read_command_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, 
         }
         if setup && tag >= RecoveryStart && tag <= RecoveryNavigation {
             if sim.frame != 0 || !read_setup_command(sim, tag) { trap("Invalid Intgine setup command", 1); }
+            changed_setup = true;
             continue;
         }
         if tag == RecoverySaveEntity {
@@ -176,30 +224,37 @@ fn read_command_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, 
     return false;
 }
 
-// The native guest can preview a single typed read at the current EOF.
-// Wait for EOF so a short read at a pipe boundary cannot split a frame.
-fn read_recovery_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, queries: bool, plain_frames: i32, setup: bool): bool {
+// The stream owns the aligned query destination across ticks. A partial
+// record becomes a query only after EOF rules out a fragmented frame.
+struct RecoveryReadBuffer { frame: RecoveryWireFrame; preview: NavigationQuery; }
+
+fn read_recovery_frame(sim: Simulation(GameplayWorld)*, buffer: RecoveryReadBuffer*, queries: bool, plain_frames: i32, setup: bool): bool {
+    var row = &buffer.frame;
+    var data = bits(u8*, row);
+    var size = sizeof(RecoveryWireFrame);
     if plain_frames >= 0 {
-        if sim.frame < plain_frames { return read_input_record(bits(u8*, row), sizeof(RecoveryWireFrame)); }
+        if sim.frame < plain_frames { return read_input_record(data, size); }
         return read_command_frame(sim, row, queries, setup);
     }
-    if !queries { return read_input_record(bits(u8*, row), sizeof(RecoveryWireFrame)); }
-    var offset: usize = 0;
-    while offset < sizeof(RecoveryWireFrame) {
-        var n = platform_read(0, bits(u8*, row) + offset, sizeof(RecoveryWireFrame) - offset);
+    if !queries { return read_input_record(data, size); }
+    var first = platform_read(0, data, size);
+    if first < 0 { trap("Input read failed", 0); }
+    if first == 0 { return false; }
+    if convert(usize, first) == size { return true; }
+    var offset = convert(usize, first);
+    while offset < size {
+        var n = platform_read(0, data + offset, size - offset);
         if n < 0 { trap("Input read failed", 0); }
         if n == 0 {
-            if offset == 0 { return false; }
             if offset == sizeof(NavigationQuery) {
-                var nav: NavigationQuery;
-                copy(&nav, row, sizeof(NavigationQuery));
-                write_navigation_result(sim, &nav);
-                return false;
+                copy(&buffer.preview, data, offset);
+                write_navigation_result(sim, &buffer.preview);
             }
-            if offset != sizeof(MatchQuery) { trap("Incomplete input record", 0); }
-            var query: MatchQuery;
-            copy(&query, row, sizeof(MatchQuery));
-            write_query_result(sim, &query);
+            else {
+                if offset != sizeof(MatchQuery) { trap("Incomplete input record", 0); }
+                copy(&buffer.preview.query, data, offset);
+                write_query_result(sim, &buffer.preview.query);
+            }
             return false;
         }
         offset += convert(usize, n);
@@ -354,26 +409,26 @@ fn run_stock_stream(require_recovery_header: bool): void {
     var reader: GameplayEventReader;
     intgine_events_open(&reader);
     defer intgine_events_close(&reader);
-    var sink: GameplayEventSink = {context: null, receive: write_event};
     if require_recovery_header || recovering {
-        if capturing {
-            var capture: IntgineEventSink = {context: null, begin_frame: write_frame_marker, add_event: write_raw_event};
-            if !intgine_events_set_sink(&reader, &capture) { trap("cannot install raw event sink", 1); }
+        if (sim.events.allocated == 0 && !intgine_event_store_grow(CrudeEvent, &sim.events)) ||
+            !vector_reserve(&reader.dispatch.events, CrudeEventFirstAllocation) || !reserve_stream_world(&sim) {
+            trap("Cannot reserve recovery frame storage", 1);
         }
         var humans: i32 = 0;
         var authority: i32 = -1;
-        var row: RecoveryWireFrame;
-        while read_recovery_frame(&sim, &row, require_recovery_header, plain_frames, setup) {
+        var buffer: RecoveryReadBuffer;
+        var row = &buffer.frame;
+        while read_recovery_frame(&sim, &buffer, require_recovery_header, plain_frames, setup) {
             var frame = sim.frame;
             if frame == 0 {
                 if !sim.started { trap("Missing Intgine start data", 1); }
                 humans = ((1 << crude_match_mode_player_count(sim.start.match_mode)) - 1) & ~bot_assignment_mask(&sim.start.bots);
             }
-            if !intgine_world_tick(&sim, &row.lanes) || !intgine_events_capture(&reader, &sim.events, frame) {
+            if !intgine_world_tick(&sim, &row.lanes) || !capture_stream_events(&reader, &sim.events, frame, capturing) {
                 trap("cannot advance recovery world", 1);
             }
             if authority == frame - 1 && (convert(i32, row.authority) & humans) == humans { authority = frame; }
-            if !intgine_events_deliver(&reader, authority, &sink) { trap("cannot deliver recovery events", 1); }
+            if !deliver_stream_events(&reader, authority) { trap("cannot deliver recovery events", 1); }
         }
         if sim.frame < plain_frames { trap("Incomplete Intgine frame prefix", 1); }
         return;
@@ -386,6 +441,6 @@ fn run_stock_stream(require_recovery_header: bool): void {
         var submitted = intgine_playback_submit(&playback, sim.frame, &inputs, (1 << CrudeMaxPlayers) - 1, FrameInputSource.Authoritative);
         if submitted == FrameInputWrite.Conflict || submitted == FrameInputWrite.Invalid ||
             !intgine_playback_tick(&playback) { trap("cannot advance recorded match frame", 1); }
-        if !intgine_events_deliver(&reader, playback.authority, &sink) { trap("cannot deliver match events", 1); }
+        if !deliver_stream_events(&reader, playback.authority) { trap("cannot deliver match events", 1); }
     }
 }

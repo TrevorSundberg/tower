@@ -104,7 +104,7 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
             if !phi && kind != NativeOpcode.Scalar && kind != NativeOpcode.Load && kind != NativeOpcode.Select
                 && kind != NativeOpcode.Conditional && kind != NativeOpcode.Branch && kind != NativeOpcode.Store
                 && kind != NativeOpcode.Read && kind != NativeOpcode.Write && kind != NativeOpcode.Print
-                && kind != NativeOpcode.Return { continue; }
+                && kind != NativeOpcode.Fill && kind != NativeOpcode.Return { continue; }
             var args: void*[6] = {LLVMConstInt(i32type,convert(u64,kind)+1,0),zero,zero,zero,zero,none};
             var width = LLVMConstIntGetZExtValue(LLVMGetOperand(i,3));
             if (kind == NativeOpcode.Scalar || kind == NativeOpcode.Select) && native_width_is_aggregate(width) {

@@ -1,0 +1,17 @@
+import tower;
+import library.platform;
+
+fn mix(value: u32): u32 {
+    var hash = value * 16777619;
+    return hash ^ (hash >> 13);
+}
+fn mix_four(v: u32): u32 { return mix(mix(mix(mix(v)))); }
+fn mix_sixteen(v: u32): u32 { return mix_four(mix_four(mix_four(mix_four(v)))); }
+
+var data: u8[3] = default;
+var n = platform_read(0, &data[0], 3);
+var answer = mix_sixteen(convert(u32,data[0]) + convert(u32,data[1]));
+for (var i:usize=0; i<convert(usize,n); i++) {
+    answer = mix_sixteen(answer ^ convert(u32,data[i]));
+}
+platform_write(1, bits(u8*,&answer), sizeof(u32));

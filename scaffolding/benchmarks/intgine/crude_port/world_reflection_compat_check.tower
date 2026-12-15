@@ -5,6 +5,9 @@ import ...library.intgine.component_array_compat;
 import ...library.intgine.component_schema_types;
 import ...library.intgine.component_schema_compat;
 import ...library.intgine.entity_store_compat;
+import ...library.intgine.entity_registration;
+import ...library.intgine.core_compat as core;
+import ...library.intgine.mode_compat;
 import ...library.intgine.entity_nodes;
 import ...library.intgine.authored_visit;
 import ...library.intgine.authored_catalog_types;
@@ -90,12 +93,13 @@ fn update_bindings(world: World*, sim: IntgineSimulation(World)*, index: usize, 
     }
 }
 
+var expected_json = "{\"type\":\"Settings\",\"value\":{\"Speed\":4,\"Owner\":-1,\"Spare\":0}}";
+
 fn standalone_defaults(record: IntgineAssetLayout*): void {
     var context: World = default;
     var lifecycle: IntgineComponentLifecycle(Settings) = {callback: setup, context: bits(void*, &context)};
     var output: ByteBuffer = default;
     defer bytes_dispose(&output);
-    var expected_json = "{\"type\":\"Settings\",\"value\":{\"Speed\":4,\"Owner\":-1,\"Spare\":0}}";
     if !intgine_create_default_component_json("Settings", lifecycle, settings_fields, &output) ||
         intgine_create_default_component_json("Invalid\"Name", lifecycle, settings_fields, &output) ||
         context.defaults != 1 || intgine_create_default_component_json("Settings", lifecycle, reject_settings, &output) ||
@@ -107,6 +111,67 @@ fn standalone_defaults(record: IntgineAssetLayout*): void {
         context.defaults != 3 || context.awakes != 0 || context.destroys != 0 ||
         bytes_compare(output.data, output.length, expected_json, asset_text_length(expected_json)) != 0 {
         trap("record defaults must use the component lifecycle", 1);
+    }
+}
+
+fn register_entities(sim: IntgineSimulation(World)*, schema: IntgineWorldSchema*, input: u8*): void {
+    var settings = &sim.world.settings;
+    var defaults = sim.world.defaults;
+    var awakes = sim.world.awakes;
+    var output: ByteBuffer = default;
+    defer bytes_dispose(&output);
+    if !intgine_world_default_json(schema, 1, &output) || intgine_world_default_json(schema, -1, &output) ||
+        bytes_compare(output.data, output.length, expected_json, asset_text_length(expected_json)) != 0 ||
+        output.data[output.length] != 0 || sim.world.defaults != defaults + 1 ||
+        intgine_component_array_count(settings) != 0 {
+        trap("registered defaults must not publish a component", 1);
+    }
+    var child: RegisteredEntity = {slot: 13, parent: 9, root: 9, enabled: true, prefab_name: "child",
+        json: input, length: asset_text_length(input), ..default};
+    var pose = "{\"components\":[{\"type\":\"Transform\",\"value\":{\"Rotation\":{\"m_rawValue\":12}}}]}";
+    var root: RegisteredEntity = {slot: 9, parent: 13, root: 9, enabled: true, prefab_name: "root",
+        json: pose, length: asset_text_length(pose), ..default};
+    if !intgine_world_register_entity(sim, schema, &child) || intgine_world_register_entity(sim, schema, &root) ||
+        intgine_entity_is_alive(&sim.entities, 9) || intgine_entity_source(&sim.entities, 13) != 13 ||
+        !intgine_entity_is_default_enabled(&sim.entities, 13) || intgine_entity_is_enabled(&sim.entities, 13) {
+        trap("forward parent, cycle or prefab source", 1);
+    }
+    root.parent = -1;
+    if !intgine_world_register_entity(sim, schema, &root) || intgine_entity_first_child(&sim.entities, 9) != 13 ||
+        sim.world.awakes != awakes || sim.world.defaults != defaults + 3 {
+        trap("prefab must defer Awake until instantiation", 1);
+    }
+    var parent = intgine_entity_id(&sim.entities, 9);
+    var instance = intgine_simulation_clone(sim, parent, default);
+    var slot = intgine_entity_first_child(&sim.entities, convert(i32, instance.index));
+    var owner: i32;
+    if !intgine_entity_is_enabled(&sim.entities, slot) || intgine_entity_source(&sim.entities, slot) != 13 ||
+        !intgine_world_read_member(sim, schema, intgine_entity_id(&sim.entities, slot), 7, &owner) ||
+        owner != convert(i32, instance.index) || sim.world.awakes != awakes + 1 ||
+        crude_transform_store_world(&sim.rows.transforms, &sim.entities, intgine_entity_id(&sim.entities, slot)).rotation.raw != -19 ||
+        !intgine_simulation_destroy_immediate(sim, instance) {
+        trap("registered subtree lost its internal reference", 1);
+    }
+    var replacement = registered_replacement(13, null, 0, false);
+    if !intgine_world_register_entity(sim, schema, &replacement) || intgine_entity_parent(&sim.entities, 13) != -1 ||
+        intgine_entity_first_child(&sim.entities, 9) != -1 || intgine_entity_clone_root(&sim.entities, 13) != 13 ||
+        intgine_entity_is_default_enabled(&sim.entities, 13) || intgine_component_array_count(settings) != 0 {
+        trap("replacement must detach and clear the prior rows", 1);
+    }
+    var start: MatchStart = default;
+    start.match_mode = match_mode_create(core.MatchFormat.Format2v2, false);
+    child.prefab_name = null;
+    child.source = 7;
+    root.prefab_name = null;
+    root.source = 9;
+    if !intgine_simulation_start(sim, start) || intgine_world_register_entity(sim, schema, &replacement) ||
+        !intgine_world_register_entity(sim, schema, &root) || !intgine_world_register_entity(sim, schema, &child) ||
+        intgine_entity_parent(&sim.entities, 13) != 9 || intgine_entity_source(&sim.entities, 13) != 7 ||
+        !intgine_entity_is_enabled(&sim.entities, 13) || intgine_component_array_enabled_count(settings) != 1 ||
+        sim.world.awakes != awakes + 2 || sim.world.last_speed != 8 ||
+        !intgine_simulation_set_frame(sim, 1) || intgine_world_register_entity(sim, schema, &child) ||
+        !intgine_simulation_destroy_immediate(sim, parent) || intgine_entity_is_alive(&sim.entities, 13) {
+        trap("scene registration, activation or startup boundary", 1);
     }
 }
 
@@ -183,7 +248,11 @@ if !intgine_world_read_member(&sim, &reflection, src, 2, &raw) || raw != -31 ||
     trap("typed member access on a disabled row", 1);
 }
 var view = entity_view_open(array.kind);
-if view == null || intgine_world_write_member(&sim, &reflection, src, 3, convert(i32, 1)) {
+var blocked = registered_replacement(13, null, 0, true);
+if view == null || intgine_world_write_member(&sim, &reflection, src, 3, convert(i32, 1)) ||
+    intgine_world_register_entity(&sim, &reflection, &blocked) || intgine_entity_is_alive(&sim.entities, 13) ||
+    intgine_world_remove_component(&sim, &reflection, src, 1) ||
+    intgine_world_add_component(&sim, &reflection, dst, 2) {
     trap("member edit during ECS query", 1);
 }
 entity_view_close(view);
@@ -249,7 +318,9 @@ if !simulation_workers_open(World, &pool, 2, dispatch) || !pool.pool.threaded ||
 simulation_workers_close(World, &pool);
 if !intgine_world_read_member(&sim, &reflection, right, 6, &number) || number != 16 ||
     !intgine_world_read_member(&sim, &reflection, dst, 7, &number) || number != 11 ||
-    intgine_world_read_member(&sim, &reflection, clone, 6, &number) || number != 0 {
+    intgine_world_read_member(&sim, &reflection, clone, 6, &number) || number != 0 ||
+    intgine_world_has_component(&sim, &reflection, clone, 2) ||
+    intgine_world_remove_component(&sim, &reflection, clone, 2) {
     trap("reflected worker results, remapping or retired generation", 1);
 }
 if store.views != 0 || intgine_component_array_enabled_count(array) != 3 ||
@@ -261,16 +332,50 @@ if store.views != 0 || intgine_component_array_enabled_count(array) != 3 ||
     intgine_component_array_get_required(array, a).speed != 9 ||
     intgine_component_array_get_required(array, simulation_node(&sim.rows.nodes, left)).speed != 9 ||
     intgine_component_array_get_required(array, simulation_node(&sim.rows.nodes, right)).speed != 10 ||
-    intgine_component_array_get_required(array, b).speed != 8 ||
-    !intgine_simulation_destroy_immediate(&sim, left) || !intgine_simulation_destroy_immediate(&sim, right) {
+    intgine_component_array_get_required(array, b).speed != 8 {
     trap("enabled row partition or join", 1);
 }
-if !intgine_world_clear_entity(&sim, dst, &fields[0], countof(fields)) || sim.world.destroys != 6 ||
+// All three enabled slots are occupied. The disabled destination can
+// reclaim the fourth row and receives defaults without an early Awake.
+var spare = intgine_entity_ensure_authored(&sim.entities, 13);
+if intgine_simulation_bind_entity(&sim, spare) == null ||
+    !intgine_world_has_component(&sim, &reflection, dst, 1) ||
+    !intgine_world_remove_component(&sim, &reflection, dst, 1) ||
+    intgine_world_remove_component(&sim, &reflection, dst, 1) ||
+    intgine_world_add_component(&sim, &reflection, spare, 1) ||
+    intgine_world_has_component(&sim, &reflection, spare, 1) ||
+    !intgine_world_add_component(&sim, &reflection, dst, 1) ||
+    intgine_world_add_component(&sim, &reflection, dst, 1) ||
+    intgine_component_array_is_enabled(array, b) || sim.world.defaults != 7 ||
+    sim.world.awakes != 6 || sim.world.destroys != 4 ||
+    !intgine_world_read_member(&sim, &reflection, dst, 3, &number) || number != 4 ||
+    !intgine_simulation_destroy_immediate(&sim, spare) {
+    trap("schema edit lifecycle or enabled capacity", 1);
+}
+if !intgine_simulation_destroy_immediate(&sim, left) || !intgine_simulation_destroy_immediate(&sim, right) ||
+    !intgine_world_clear_entity(&sim, dst, &fields[0], countof(fields)) || sim.world.destroys != 7 ||
     intgine_entity_get_flags(&sim.entities, 11) != 0 || intgine_component_array_has(array, b) ||
-    !intgine_simulation_destroy_immediate(&sim, src) || sim.world.destroys != 7 ||
+    !intgine_simulation_destroy_immediate(&sim, src) || sim.world.destroys != 8 ||
     intgine_world_load_entity(&sim, src, &fields[0], countof(fields), input, asset_text_length(input), true) {
     trap("world clear and stale identity", 1);
 }
+if intgine_world_has_component(&sim, &reflection, dst, -1) ||
+    intgine_world_add_component(&sim, &reflection, dst, 3) ||
+    intgine_world_add_component(&sim, &reflection, src, 2) ||
+    !intgine_simulation_set_enabled(&sim, dst, true) ||
+    !intgine_world_add_component(&sim, &reflection, dst, 2) ||
+    !intgine_component_array_is_enabled(bindings, b) ||
+    !intgine_world_add_component(&sim, &reflection, dst, 0) ||
+    !crude_transform_store_enabled(&sim.rows.transforms, dst) ||
+    !intgine_world_read_member(&sim, &reflection, dst, 7, &number) || number != 0 ||
+    !intgine_world_read_member(&sim, &reflection, dst, 2, &raw) || raw != 0 ||
+    !intgine_world_remove_component(&sim, &reflection, dst, 0) ||
+    !intgine_world_remove_component(&sim, &reflection, dst, 2) {
+    trap("registered transform and record edits", 1);
+}
+// Discard the original field array before using the registered table.
+fields[1] = default;
+register_entities(&sim, &reflection, input);
 intgine_world_schema_dispose(&reflection);
 intgine_component_array_dispose(array);
 intgine_component_array_dispose(bindings);

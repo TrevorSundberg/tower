@@ -14,8 +14,10 @@ import component_reference_remapper;
 import component_schema_types;
 import component_schema_compat;
 import components;
-import entity_json_surface;
+import entity_lifecycle_compat;
 import entity_nodes;
+import entity_registration;
+import authored_registration;
 import entity_store_compat;
 import layout_compat;
 import serializer_compat;
@@ -268,14 +270,16 @@ fn intgine_world_visit_value(field: IntgineWorldField*, f: AuthoredField, bytes:
     else { field.visit(f, bytes); }
 }
 
-// Build before binding any entities. Member IDs index the whole catalog in
-// component order. Only the catalog's vectors and paths are owned here.
+// Own a copy of the field table so setup and member edits always agree on
+// component order. The names, layout graphs and ECS handles remain borrowed.
 struct IntgineWorldSchema {
     rows: IntgineSimulationRows*;
     catalog: AssetCatalog;
+    fields: vector(IntgineWorldField);
 }
 
 fn intgine_world_schema_dispose(schema: IntgineWorldSchema*): void {
+    vector_dispose(&schema.fields);
     asset_catalog_dispose(&schema.catalog);
     *schema = default;
 }
@@ -310,27 +314,88 @@ fn intgine_world_build_schema(rows: IntgineSimulationRows*, fields: IntgineWorld
         catalog.components.data[catalog.components.length++] = {name: field.name, kind: field.kind,
             first: first, count: catalog.members.length - first};
     }
+    var table: vector(IntgineWorldField) = default;
+    if !vector_reserve(&table, count) { return false; }
+    if count != 0 { copy(table.data, fields, count * sizeof(IntgineWorldField)); }
+    table.length = count;
     intgine_world_schema_dispose(output);
-    *output = {rows: rows, catalog: catalog};
+    *output = {rows: rows, catalog: catalog, fields: table};
     catalog = default;
     return true;
 }
 
-// A member ID survives movement in the dense prefix. Resolve the current
-// generation and component on every access, after worker queries have joined.
+// The schema borrows the store and its kinds. Resolve both the generation
+// and the owner on the coordinator after workers have released their views.
+fn intgine_world_owner(W: type, sim: IntgineSimulation(W)*, schema: IntgineWorldSchema*,
+    id: SimulationEntityId): Entity* {
+    if sim == null || sim.rows == null || schema == null || schema.rows != sim.rows ||
+        sim.ecs_world.views != 0 || !intgine_entity_validate_id(&sim.entities, id) { return null; }
+    var node = simulation_node(&sim.rows.nodes, id);
+    return node == null || node.stage != null ? null : node;
+}
+
+fn intgine_world_kind(schema: IntgineWorldSchema*, index: i32): Entity* {
+    if schema == null || index < 0 || convert(usize, index) >= schema.catalog.components.length { return null; }
+    return schema.catalog.components.data[index].kind;
+}
+
+fn intgine_world_has_component(W: type, sim: IntgineSimulation(W)*, schema: IntgineWorldSchema*,
+    id: SimulationEntityId, index: i32): bool {
+    var node = intgine_world_owner(sim, schema, id);
+    var kind = intgine_world_kind(schema, index);
+    return node != null && kind != null && entity_component_get(node, kind) != null;
+}
+
+fn intgine_world_set_defaults(layout: prefabs.PrefabRowLayout*, payload: u8*): void {
+    if layout.lifecycle != null {
+        layout.lifecycle(bits(void*, payload), layout.context, IntgineComponentOperation.SetDefaults);
+    }
+}
+
+// Reflection and JSON both enter via AddComponentForLoad. Initializing
+// defaults precedes enabled publication and does not call Awake.
+fn intgine_world_add_for_load(owner: Entity*, kind: Entity*, layout: prefabs.PrefabRowLayout*, enabled: bool): EntityComponent* {
+    if entity_component_get(owner, kind) != null || entity_query_count(kind) >= layout.maximum ||
+        (enabled && entity_query_enabled_count(kind) >= layout.enable.maximum_enabled) { return null; }
+    var cell = entity_component_add(owner, kind);
+    if cell == null { return null; }
+    fill(entity_component_data(cell), 0, kind.layout.data_size);
+    intgine_world_set_defaults(layout, entity_component_data(cell));
+    if enabled && !entity_set_component_enabled(cell, true) {
+        entity_component_remove(owner, kind);
+        return null;
+    }
+    return cell;
+}
+
+fn intgine_world_add_component(W: type, sim: IntgineSimulation(W)*, schema: IntgineWorldSchema*,
+    id: SimulationEntityId, index: i32): bool {
+    var node = intgine_world_owner(sim, schema, id);
+    var kind = intgine_world_kind(schema, index);
+    if node == null || kind == null { return false; }
+    var layout = sim_component(kind, sim.rows.schema);
+    return intgine_world_add_for_load(node, kind, layout, sim.entities.enabled[id.index]) != null;
+}
+
+fn intgine_world_remove_component(W: type, sim: IntgineSimulation(W)*, schema: IntgineWorldSchema*,
+    id: SimulationEntityId, index: i32): bool {
+    var node = intgine_world_owner(sim, schema, id);
+    var kind = intgine_world_kind(schema, index);
+    if node == null || kind == null || entity_component_get(node, kind) == null { return false; }
+    return intgine_remove_row(node, kind, sim_component(kind, sim.rows.schema));
+}
+
+// Member IDs survive movement in the dense prefix.
 fn intgine_world_member(W: type, T: type, sim: IntgineSimulation(W)*, schema: IntgineWorldSchema*,
     id: SimulationEntityId, index: i32, value: T*, write: bool): bool {
-    if value == null || sim == null || sim.rows == null || schema == null || schema.rows != sim.rows ||
-        sim.ecs_world.views != 0 || index < 0 || convert(usize, index) >= schema.catalog.members.length ||
-        !intgine_entity_validate_id(&sim.entities, id) { return false; }
+    var node = intgine_world_owner(sim, schema, id);
+    if node == null || value == null || index < 0 || convert(usize, index) >= schema.catalog.members.length { return false; }
     var member = &schema.catalog.members.data[index];
     if (write && member.read_only) ||
         !((T == u8 && member.kind == AssetValueKind.Byte) || (T == i32 && member.kind == AssetValueKind.Int32) ||
           (T == i64 && member.kind == AssetValueKind.Int64) || (T == bool && member.kind == AssetValueKind.Bool)) {
         return false;
     }
-    var node = simulation_node(&sim.rows.nodes, id);
-    if node == null { return false; }
     var cell = entity_component_get(node, schema.catalog.components.data[member.component].kind);
     if cell == null { return false; }
     var data = entity_component_data(cell) + member.offset;
@@ -365,6 +430,30 @@ fn intgine_world_write_member(W: type, T: type, sim: IntgineSimulation(W)*, sche
     return intgine_world_member(sim, schema, id, index, &value, true);
 }
 
+fn intgine_world_write_component(field: IntgineWorldField*, payload: u8*, buffer: ByteBuffer*): bool {
+    if !authored_component_header(buffer, field.name) { return false; }
+    var start = buffer.length;
+    var valid = true;
+    intgine_world_visit_value(field, {valid: &valid, output: buffer, ..default}, payload);
+    return valid && buffer.length > start && asset_text(buffer, "}");
+}
+
+// Match the initializer used for insertion without consuming a row or
+// running Awake. A lifecycle can borrow the world, so wait for workers.
+fn intgine_world_default_json(schema: IntgineWorldSchema*, index: i32, output: ByteBuffer*): bool {
+    var kind = intgine_world_kind(schema, index);
+    if kind == null || output == null || kind.store.views != 0 { return false; }
+    var layout = sim_component(kind, schema.rows.schema);
+    var sample = alloc(u8, layout.size);
+    if sample == null { return false; }
+    defer free(sample);
+    fill(sample, 0, layout.size);
+    intgine_world_set_defaults(layout, sample);
+    var buffer: ByteBuffer = default;
+    defer bytes_dispose(&buffer);
+    return intgine_world_write_component(&schema.fields.data[index], sample, &buffer) && finish_asset_json(&buffer, output);
+}
+
 fn intgine_world_save_entity(W: type, sim: IntgineSimulation(W)*, id: SimulationEntityId,
     fields: IntgineWorldField*, count: usize, output: ByteBuffer*): bool {
     if sim == null || sim.rows == null || output == null ||
@@ -384,9 +473,7 @@ fn intgine_world_save_entity(W: type, sim: IntgineSimulation(W)*, id: Simulation
         if cell == null { continue; }
         if !first { asset_append(f, ","); }
         first = false;
-        if !valid || !authored_component_header(&buffer, field.name) { return false; }
-        intgine_world_visit_value(field, f, entity_component_data(cell));
-        asset_append(f, "}");
+        if !valid || !intgine_world_write_component(field, entity_component_data(cell), &buffer) { return false; }
     }
     asset_append(f, "]");
     var flags = sim.entities.flags[id.index];
@@ -404,20 +491,11 @@ fn intgine_world_save_entity(W: type, sim: IntgineSimulation(W)*, id: Simulation
 fn intgine_world_load_field(rows: IntgineSimulationRows*, field: IntgineWorldField*, owner: Entity*, input: AuthoredField,
     enabled: bool, awake: bool): bool {
     var layout = sim_component(field.kind, rows.schema);
-    if entity_component_get(owner, field.kind) != null || entity_query_count(field.kind) >= layout.maximum ||
-        (enabled && entity_query_enabled_count(field.kind) >= layout.enable.maximum_enabled) { return false; }
-    var cell = entity_component_add(owner, field.kind);
+    var cell = intgine_world_add_for_load(owner, field.kind, layout, enabled);
     if cell == null { return false; }
-    fill(entity_component_data(cell), 0, field.kind.layout.data_size);
-    if layout.lifecycle != null {
-        layout.lifecycle(bits(void*, entity_component_data(cell)), layout.context, IntgineComponentOperation.SetDefaults);
-    }
-    if enabled && !entity_set_component_enabled(cell, true) { return false; }
     // AddComponentForLoad sets defaults before publishing enabled membership.
     // WorldReflection then sets them again immediately before reading fields.
-    if layout.lifecycle != null {
-        layout.lifecycle(bits(void*, entity_component_data(cell)), layout.context, IntgineComponentOperation.SetDefaults);
-    }
+    intgine_world_set_defaults(layout, entity_component_data(cell));
     intgine_world_visit_value(field, input, entity_component_data(cell));
     if !*input.valid { return false; }
     if awake && layout.lifecycle != null {
@@ -431,28 +509,75 @@ fn intgine_world_load_field(rows: IntgineSimulationRows*, field: IntgineWorldFie
 fn intgine_world_load_entity(W: type, sim: IntgineSimulation(W)*, id: SimulationEntityId,
     fields: IntgineWorldField*, count: usize, bytes: u8*, length: usize, awake: bool): bool {
     if sim == null || sim.rows == null || !intgine_entity_validate_id(&sim.entities, id) { return false; }
-    var owner = simulation_node(&sim.rows.nodes, id);
     var json: AuthoredJson = default;
     defer vector_dispose(&json.tokens);
-    if !entity_json_open(bytes, length, &json) { return false; }
-    var list = json_field(&json, 0, "components");
-    if json_kind(&json, list) != 91 { return false; }
+    var header: AuthoredEntityHeader;
+    return read_authored_header(&sim.entities, SimulationEntityInvalidIndex, true, AuthoredLoadMode.Entity,
+        bytes, length, &json, &header) && intgine_world_load_rows(sim, id, fields, count, &json, header, awake);
+}
+
+fn intgine_world_load_rows(W: type, sim: IntgineSimulation(W)*, id: SimulationEntityId, fields: IntgineWorldField*,
+    count: usize, json: AuthoredJson*, header: AuthoredEntityHeader, awake: bool): bool {
+    if !intgine_world_clear_entity(sim, id, fields, count) { return false; }
+    sim.entities.flags[id.index] = header.flags;
+    if !intgine_simulation_set_enabled(sim, id, header.enabled) { return false; }
+    var owner = simulation_node(&sim.rows.nodes, id);
+    var list = json_field(json, 0, "components");
     var valid = true;
-    var root: AuthoredField = {valid: &valid, json: &json, ..default};
-    var enabled = true;
-    var flags: u8 = 0;
-    authored_bool(authored_member(root, "enabled"), &enabled);
-    authored_byte(authored_member(root, "flags"), &flags);
-    if !valid || flags >= 64 || !intgine_world_clear_entity(sim, id, fields, count) { return false; }
-    sim.entities.flags[id.index] = flags;
-    if !intgine_simulation_set_enabled(sim, id, enabled) { return false; }
     for (var item = list+1; item < json.tokens.data[list].next; item = json.tokens.data[item].next) {
-        var name = json_field(&json, item, "type");
+        var name = json_field(json, item, "type");
         var i: usize = 0;
-        while i < count && !json_named(&json, name, fields[i].name) { ++i; }
+        while i < count && !json_named(json, name, fields[i].name) { ++i; }
         if i == count { return false; }
-        var input: AuthoredField = {valid: &valid, json: &json, index: json_field(&json, item, "value"), ..default};
+        var input: AuthoredField = {valid: &valid, json: json, index: json_field(json, item, "value"), ..default};
         if !intgine_world_load_field(sim.rows, &fields[i], owner, input, sim.entities.enabled[id.index], awake) { return false; }
+    }
+    return true;
+}
+
+// Apply the same setup records as the standalone runtime. Keep scene Awake
+// in document order, then publish the parent link using the loaded local pose.
+fn intgine_world_register_entity(W: type, sim: IntgineSimulation(W)*, schema: IntgineWorldSchema*,
+    row: RegisteredEntity*): bool {
+    if sim == null || sim.rows == null || schema == null || schema.rows != sim.rows ||
+        sim.ecs_world.views != 0 || !registration_valid(row, sim.entities.capacity, intgine_simulation_has_started(sim)) {
+        return false;
+    }
+    var mode = AuthoredLoadMode.Scene;
+    var parent = row.parent;
+    var source = row.source;
+    if parent == RegisteredReplacement {
+        mode = AuthoredLoadMode.Replacement;
+        parent = SimulationEntityInvalidIndex;
+    } else {
+        if sim.current_frame != 0 { return false; }
+        if row.prefab_name != null {
+            mode = AuthoredLoadMode.Prefab;
+            source = row.slot;
+        }
+    }
+    if !authored_parent_valid(&sim.entities, row.slot, parent) { return false; }
+    var json: AuthoredJson = default;
+    defer vector_dispose(&json.tokens);
+    var header: AuthoredEntityHeader;
+    if !read_authored_header(&sim.entities, parent, row.enabled, mode, row.json, row.length, &json, &header) { return false; }
+    var id = intgine_entity_ensure(&sim.entities, row.slot, row.root, source, row.enabled);
+    var rows = sim.rows;
+    if rows.history.capacity != 0 && simulation_node(&rows.nodes, id) != null {
+        intgine_entity_lifecycle_clear_reused(&rows.history, id);
+    }
+    var awake = mode == AuthoredLoadMode.Scene;
+    if intgine_simulation_bind_entity(sim, id) == null ||
+        !intgine_world_load_rows(sim, id, schema.fields.data, schema.fields.length, &json, header, awake) { return false; }
+    // A scene callback can edit provenance while loading members. Restore
+    // the requested source and root before the final parent is visible.
+    if !intgine_entity_validate_id(&sim.entities, id) || !authored_parent_valid(&sim.entities, row.slot, parent) {
+        return false;
+    }
+    intgine_entity_ensure(&sim.entities, row.slot, row.root, source, row.enabled);
+    link_authored_parent(&sim.entities, row.slot, parent);
+    if awake && rows.history.capacity != 0 {
+        intgine_entity_lifecycle_capture_created(&rows.history, &sim.entities, &rows.transforms, sim.current_frame);
     }
     return true;
 }

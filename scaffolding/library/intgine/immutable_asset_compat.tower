@@ -25,10 +25,7 @@ fn intgine_immutable_asset_store_close(store: IntgineImmutableAssetStore*): void
     impl.intgine_immutable_close(store);
 }
 
-fn IntgineImmutableArray(T: type): type {
-    struct Array { offset: i32; length: i32; }
-    return Array;
-}
+fn IntgineImmutableArray(T: type): type { return crude.ImmutableArray(T); }
 
 fn intgine_asset_array_layout(T: type, element: IntgineAssetLayout*): IntgineAssetLayout {
     if element == null || element.identity != type_value(T) || element.size != sizeof(T) { return default; }
@@ -154,6 +151,31 @@ fn intgine_immutable_view_read(E: type, view: IntgineImmutableView(E)*, index: u
 }
 
 fn intgine_immutable_view_close(E: type, view: IntgineImmutableView(E)*): void {
+    if view == null || view.record == null { return; }
+    impl.immutable_view_release(view.store, view.record);
+    *view = default;
+}
+
+// Borrow a complete immutable image for decoders that follow several nested
+// ranges (animation tracks, navigation polygons and their links). The root
+// type and fingerprint must both match. Close after all derived views drain.
+struct IntgineImmutablePayload {
+    store: IntgineImmutableAssetStore*;
+    record: crude.ImmutableAssetRecord*;
+    bytes: payload.AssetBytesView;
+}
+
+fn intgine_immutable_payload_open(T: type, store: IntgineImmutableAssetStore*,
+    schema: u8*, asset: IntgineImmutableAsset(T), view: IntgineImmutablePayload*): bool {
+    if view == null || view.record != null { return false; }
+    var record = impl.immutable_view_retain(store, schema, asset.id, sizeof(T), 0, sizeof(T));
+    if record == null { return false; }
+    *view = {store: store, record: record,
+        bytes: {data: record.bytes, length: record.length, root_size: record.root_size}};
+    return true;
+}
+
+fn intgine_immutable_payload_close(view: IntgineImmutablePayload*): void {
     if view == null || view.record == null { return; }
     impl.immutable_view_release(view.store, view.record);
     *view = default;

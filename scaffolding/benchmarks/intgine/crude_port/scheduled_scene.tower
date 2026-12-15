@@ -12,6 +12,7 @@ import ...library.intgine.events_compat as events;
 import inputs;
 import match_start;
 import simulation;
+import ...library.intgine.simulation_entities;
 import gameplay.picked_up_data;
 import gameplay.presentation_types;
 import gameplay.world_network_api;
@@ -157,13 +158,14 @@ fn scheduled_scene(): void {
         trap("scheduled reflection scope", 1);
     }
     var state: PresentedMatch;
+    if !network_global_data(&session, &state) || state.remaining_ms != 5000 { trap("first presented match clock", 1); }
     var hill: TeamHillOccupantsData;
     var direct: DeliveryTrace = default;
     var observed: DeliveryTrace = default;
     compare_delivery(&session, &observer, -1, &direct, &observed);
     if !intgine_network_schedule_tick(&session, &inputs) || intgine_network_set_event_sink(&session, null) ||
         capture.frames != 2 || !network_global_data(&session, &state) || capture.frames != 2 ||
-        capture.events != session.simulation.events.count ||
+        capture.events != session.simulation.events.count || state.remaining_ms != 4977 ||
         session.simulation.frame != 2 || !intgine_bridge_global_data(reader, &hill) {
         trap("cannot read scheduled session", 1);
     }
@@ -332,6 +334,21 @@ fn standalone_scene(with_controller: bool): void {
     var pose: IntgineTransform;
     if with_controller && (!intgine_bridge_read_pose(reader, 1, false, &pose) || pose.position_x <= 0.0) {
         trap("authored player did not consume input", 1);
+    }
+    if with_controller {
+        var sim = &owner.simulation;
+        var player_id = gameplay_scene_handle(sim, 1);
+        var controller_id = sim.world.controller;
+        crude_entity_store_set_enabled_with(&sim.entities, player_id, false, &sim.world, change_gameplay_membership);
+        crude_entity_store_set_enabled_with(&sim.entities, controller_id, false, &sim.world, change_gameplay_membership);
+        if !intgine_network_tick(&owner, &inputs) || sim.world.controller.generation != 0 || sim.frame != 3 {
+            trap("disabled controller stopped the standalone tick", 1);
+        }
+        crude_entity_store_set_enabled_with(&sim.entities, controller_id, true, &sim.world, change_gameplay_membership);
+        if !intgine_network_schedule_tick(&owner, &inputs) || !intgine_network_complete_tick(&owner) ||
+            sim.world.controller.index != controller_id.index || sim.world.controller.generation != controller_id.generation {
+            trap("scheduled tick lost the enabled controller", 1);
+        }
     }
 }
 

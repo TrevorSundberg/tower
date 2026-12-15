@@ -1,0 +1,17 @@
+import tower;
+import library.platform;
+
+fn check_suffix(consume: function(void, u8*)): void {
+    var input: u8[3];
+    if platform_read(0, &input[0], countof(input)) != 3 { trap("Missing fill input",1); }
+    var data: u8[48];
+    fill(&data[0], 90, countof(data));
+    for (var i:u8=0;i<input[0];i++) {
+        var length=convert(usize,input[2] % 41);
+        fill(&data[4],input[1],length);
+        platform_write(2,&data[4],1);
+    }
+    // This retained consumer must see each inserted, changed or removed fill.
+    consume(&data[4]);
+    platform_write(1,&data[0],countof(data));
+}

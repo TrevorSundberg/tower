@@ -37,15 +37,37 @@ if [[ $suffix = wasm32 ]]; then
     members=(atoi.c.obj memcmp.c.obj strcmp.c.obj strlen.c.obj memcpy.c.obj memmove.c.obj memset.c.obj)
     (cd "$work/libc" && llvm-ar x "$archive" "${members[@]}")
 fi
-for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_move base64 base64_unoptimized rot13 rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return; do
+if [[ $suffix = linux-x64 ]]; then
+    "$tc" scaffolding/host/work_linux.tower --library "${flags[@]}" -o "$work/frame-worker.o"
+fi
+for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_move base64 base64_unoptimized rot13 rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
     option=
+    provider=()
     case "$fixture" in
         bulk_expression) args=(parser 41 83 1);;
         parity) args=(parity 12 14 1);;
         branch_arms) args=(select);;
         typed_blocks) args=(typed);;
+        framed_stream)
+            args=(extension framed-stream)
+            if [[ $suffix = linux-x64 ]]; then
+                source=scaffolding/tests/whole_program_framed_worker_fixture.tower
+                provider=(--link "$work/frame-worker.o")
+            fi;;
+        framed_cleanup) args=(extension framed-cleanup);;
+        framed_worker_exit)
+            if [[ $suffix != linux-x64 ]]; then continue; fi
+            args=(extension framed-stream)
+            provider=(--link "$work/frame-worker.o");;
+        fill_suffix)
+            args=(extension fill-suffix)
+            if [[ $suffix = linux-x64 ]]; then
+                source=scaffolding/tests/whole_program_fill_worker_fixture.tower
+                provider=(--link "$work/frame-worker.o")
+            fi;;
+        repair_regions) args=(revisions ABC XBC XDC XDE XDE ABC); option=--no-optimize;;
         loop_exit) args=(revisions ABC AXC A ABC ABC);;
         heap_move) args=(heap);;
         rot13) args=(extension);;
@@ -69,13 +91,17 @@ for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_mo
     mv "$configured_work/retained.raw.ll" "$base.raw.ll"
     mv "$configured_work/retained.cells.ll" "$base.cells.ll"
     opt -passes=verify -disable-output "$base.cells.ll"
+    if [[ $fixture = repair_regions ]] && [[ $(grep -c '^define internal i32 @tower.repair.region' "$base.cells.ll") -lt 2 ]]; then
+        echo "The repair fixture must exercise more than one generated function" >&2
+        exit 1
+    fi
     # Rebind the oracle imports before compiling its private definitions for each platform.
     sed -e 's/@tower_main(/@fresh_root(/g' -e 's/@platform_read(/@fresh_read(/g' \
         -e 's/@platform_write(/@fresh_write(/g' -e 's/@tower_print(/@fresh_print(/g' "$base.plain.ll" |
         opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
         llc -filetype=obj -relocation-model=pic -o "$base.fresh.o"
     if [[ $suffix = linux-x64 ]]; then
-        "$tc" --sysroot "$sdk" --link-executable "$work/check.o" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" -o "$base"
+        "$tc" --sysroot "$sdk" --link-executable "$work/check.o" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" "${provider[@]}" -o "$base"
         "$base" "${args[@]}" > "$base.trace"
     else
         wasm-ld --no-entry --stack-first -z stack-size=262144 --initial-memory=8388608 --export=main --export=malloc --allow-undefined \

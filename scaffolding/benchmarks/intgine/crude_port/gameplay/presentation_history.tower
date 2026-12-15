@@ -47,7 +47,7 @@ fn capture_spawned_poses(world: GameplayWorld*): void {
         if row == null || row.frame != -1 { continue; }
         if !crude_transform_store_has(&world.transforms, id) { row.frame = -2; continue; }
         row.pose = crude_transform_store_world(&world.transforms, history.entities, id);
-        row.frame = *history.frame;
+        row.frame = history.current_frame;
     }
     history.pending.length = 0;
 }
@@ -67,7 +67,7 @@ fn capture_destroyed_pose(world: GameplayWorld*, id: CrudeEntityHandle): void {
         positions.data[id.index] = pos;
     }
     var entities = history.entities;
-    records.data[pos - 1] = {id: id, frame: *history.frame,
+    records.data[pos - 1] = {id: id, frame: history.current_frame,
         pose: crude_transform_store_world(&world.transforms, entities, id),
         clone_root: entities.clone_roots[id.index], source: entities.sources[id.index],
         parent: entities.parents[id.index], spawn: entities.spawn_ids[id.index]};

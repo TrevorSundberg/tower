@@ -75,6 +75,8 @@ fn IntgineSimulation(W: type): type {
         external_timelines: ExternalTimelineRegistry*;
         navigation: IntgineImmutableAsset(NavigationMesh);
         animations: IntgineImmutableAsset(AnimationLibrary);
+        animation_lease: IntgineImmutableAssetLease(AnimationLibrary);
+        navigation_lease: IntgineImmutableAssetLease(NavigationMesh);
         start_data: MatchStart;
         allocator: IntgineFixedAllocator;
         flags: u8;
@@ -519,6 +521,8 @@ fn intgine_simulation_dispose(W: type, value: IntgineSimulation(W)*): void {
         }
         free(rows);
     }
+    intgine_immutable_asset_lease_release(AnimationLibrary, &value.animation_lease);
+    intgine_immutable_asset_lease_release(NavigationMesh, &value.navigation_lease);
     event_impl.crude_event_store_dispose(&value.events);
     intgine_event_schemas_dispose(&value.event_schemas);
     intgine_fixed_allocator_dispose(&value.allocator);

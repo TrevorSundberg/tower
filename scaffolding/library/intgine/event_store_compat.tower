@@ -35,19 +35,25 @@ fn intgine_event_store_dispose(T: type, value: IntgineEventStore(T)*): void {
     *value = default;
 }
 
+// Allocate the next block of ring storage. Reserving the first block does
+// not change the logical event count, any event index or the eviction policy.
+fn intgine_event_store_grow(T: type, value: IntgineEventStore(T)*): bool {
+    if value == null || !value.initialized || value.allocated >= IntgineEventStoreCapacity { return false; }
+    var capacity = value.allocated == 0 ? IntgineEventStoreFirstAllocation : value.allocated * 2;
+    if capacity > IntgineEventStoreCapacity { capacity = IntgineEventStoreCapacity; }
+    var next = realloc(T, value.events, capacity);
+    if next == null { return false; }
+    value.events = next;
+    value.allocated = capacity;
+    return true;
+}
+
 fn intgine_event_store_try_add(T: type, value: IntgineEventStore(T)*, event_data: T): bool {
     if value == null || !value.initialized { return false; }
     var write_index: usize;
     if value.count < IntgineEventStoreCapacity {
         // Before the first eviction the live prefix is contiguous.
-        if value.count == value.allocated {
-            var capacity = value.allocated == 0 ? IntgineEventStoreFirstAllocation : value.allocated * 2;
-            if capacity > IntgineEventStoreCapacity { capacity = IntgineEventStoreCapacity; }
-            var next = realloc(T, value.events, capacity);
-            if next == null { return false; }
-            value.events = next;
-            value.allocated = capacity;
-        }
+        if value.count == value.allocated && !intgine_event_store_grow(T, value) { return false; }
         write_index = value.count;
         ++value.count;
     } else {

@@ -8,6 +8,7 @@ import gameplay.projectile;
 import gameplay.swept_filter;
 import physics.colliders;
 import physics.swept_system;
+import physics.sweep_motion;
 import transform_store;
 import ...library.intgine.physics.sweep_query;
 import .fixed_point.fixed_q32;
@@ -102,6 +103,32 @@ for (var f: usize = 0; f < countof(flags); ++f) {
             }
         }
     }
+}
+// A teleport moves the world pose immediately. The next uninterrupted move
+// sweeps from the composed position, including the rotated parent.
+var transforms = &scene.sim.world.transforms;
+var carrier = members[2].id;
+var rider = members[3].id;
+var carrier_pose: CrudeTransform = {position: {x: {raw: 3*FixedQ32Unit}, y: {raw: 7*FixedQ32Unit}},
+    rotation: {raw: FixedQ32Unit/3}};
+crude_transform_store_set_local(transforms, carrier, carrier_pose);
+var rider_point = attached_component(members[3].node, point_kind);
+rider_point.hit.count = 1;
+var arrived: CrudeTransform = {position: {x: {raw: -9*FixedQ32Unit+17}, y: {raw: 2*FixedQ32Unit+11}},
+    rotation: {raw: FixedQ32Unit}};
+teleport_swept_point(rider_point, transforms, entities, rider, arrived);
+var actual = crude_transform_store_world(transforms, entities, rider);
+if rider_point.hit.count != 0 || rider_point.has_previous != 1 || rider_point.previous.x.raw != actual.position.x.raw ||
+    rider_point.previous.y.raw != actual.position.y.raw || actual.rotation.raw != arrived.rotation.raw {
+    trap("teleport did not reset at composed pose", 1);
+}
+var next = crude_transform_store_get_local(transforms, rider);
+next.position.x.raw += FixedQ32Unit;
+crude_transform_store_set_local(transforms, rider, next);
+var moved = crude_transform_store_world(transforms, entities, rider);
+if (moved.position.x.raw == rider_point.previous.x.raw && moved.position.y.raw == rider_point.previous.y.raw) ||
+    rider_point.previous.x.raw != actual.position.x.raw || rider_point.previous.y.raw != actual.position.y.raw {
+    trap("movement lost the post-teleport segment", 1);
 }
 release_switchable(&point_kind); release_switchable(&boxes); release_switchable(&fixture.projectiles); close_scene(&scene);
 if !cases.write {

@@ -10,6 +10,7 @@ import world_types;
 import .abstractions;
 import .physics.circle_system;
 import .physics.colliders;
+import .physics.sweep_motion;
 import .physics.point_queries;
 import .physics.sweep_world;
 import .simulation;
@@ -33,6 +34,26 @@ export fn intgine_physics_open(world: GameplayWorld*, lanes: usize): bool {
         static_rectangles: register_declared_switchable(world.store, obstacles)};
     world.projectiles = register_projectiles(world.store);
     return open_sweep_workers(&world.sweep_workers, lanes);
+}
+
+fn writable_swept_point(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle*): SweptPointShape* {
+    if sim == null || id == null || sim.world.store == null || sim.world.store.views != 0 ||
+        !crude_entity_store_is_valid(&sim.entities, *id) || !crude_transform_store_has(&sim.world.transforms, *id) { return null; }
+    return attached_component(simulation_node(&sim.world.nodes, *id), sim.world.contacts.pickups.ghosts.points);
+}
+
+export fn intgine_physics_reset_sweep(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle*): bool {
+    var point = writable_swept_point(sim, id);
+    if point == null { return false; }
+    reset_sweep_world(point, &sim.world.transforms, &sim.entities, *id);
+    return true;
+}
+
+export fn intgine_physics_teleport_swept_point(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle*, pose: CrudeTransform*): bool {
+    var point = writable_swept_point(sim, id);
+    if point == null || pose == null { return false; }
+    teleport_swept_point(point, &sim.world.transforms, &sim.entities, *id, *pose);
+    return true;
 }
 
 fn disable_gameplay_projectile(sim: Simulation(GameplayWorld)*, id: CrudeEntityHandle): void {

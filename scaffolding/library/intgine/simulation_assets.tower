@@ -1,0 +1,74 @@
+import tower;
+import animation_compat;
+import immutable_asset_compat;
+import navigation_abi;
+import navigation_bundle;
+import navigation_compat;
+import simulation_compat;
+import .sha256;
+import ..benchmarks.intgine.crude_port.asset_bytes;
+import ..benchmarks.intgine.crude_port.gameplay.animation_asset;
+import ..benchmarks.intgine.crude_port.gameplay.animation_property;
+import ..benchmarks.intgine.crude_port.gameplay.navigation_variants;
+
+fn simulation_can_load_asset(W: type, sim: IntgineSimulation(W)*): bool {
+    return intgine_simulation_is_initialized(sim) && sim.current_frame == 0 &&
+        (sim.ecs_world == null || sim.ecs_world.views == 0);
+}
+
+// Validate the caller's bytes before publishing the handle. The lease owns
+// the store's copy until simulation disposal, including across worker joins.
+fn simulation_install_asset(T: type, store: IntgineImmutableAssetStore*, data: u8*, length: usize,
+    schema: Sha256Digest*, validate: function(bool, AssetBytesView),
+    lease: IntgineImmutableAssetLease(T)*, handle: IntgineImmutableAsset(T)*): bool {
+    var payload: AssetBytesView;
+    if handle.id != 0 || lease.id.value != 0 || length > 2147483647 ||
+        !asset_open(data, length, sizeof(T), schema, &payload) || !validate(payload) ||
+        !intgine_immutable_asset_lease_acquire(T, store, &schema.bytes[0], payload.data, payload.length,
+            sizeof(T), lease) { return false; }
+    *handle = intgine_immutable_asset_lease_asset(T, *lease);
+    return true;
+}
+
+fn simulation_animation_library_valid(payload: AssetBytesView): bool {
+    var library: AnimationAssetLibrary;
+    if !read_animation_library(payload, &library) { return false; }
+    var previous: i64 = 0;
+    for (var i: usize = 0; i < library.count; ++i) {
+        var clip: AnimationAssetClip;
+        var table: u8*;
+        if !animation_asset_clip_at(library, i, &clip) || clip.key == 0 || (i != 0 && clip.key <= previous) ||
+            clip.duration <= 0 || clip.duration > AnimationLibraryBuilderMaximumFrames ||
+            clip.tracks.length > AnimationLibraryBuilderMaximumTracks ||
+            !asset_span(payload, clip.tracks, sizeof(PackedTrack), &table) { return false; }
+        previous = clip.key;
+        for (var j: i32 = 0; j < clip.tracks.length; ++j) {
+            var track: AnimationAssetTrack;
+            if !read_animation_asset_track(library, clip, convert(usize, j), &track) ||
+                !animation_track_data_valid(&track, clip.duration) { return false; }
+        }
+    }
+    return true;
+}
+
+fn intgine_simulation_load_animations(W: type, sim: IntgineSimulation(W)*,
+    store: IntgineImmutableAssetStore*, encoded: u8*, length: usize): bool {
+    var schema = animation_asset_schema();
+    return simulation_can_load_asset(sim) && simulation_install_asset(AnimationLibrary, store, encoded, length,
+        &schema, simulation_animation_library_valid, &sim.animation_lease, &sim.animations);
+}
+
+fn simulation_mesh_valid(payload: AssetBytesView): bool {
+    var mesh: NavigationView;
+    return navigation_view_open(payload, &mesh);
+}
+
+fn intgine_simulation_load_navigation(W: type, sim: IntgineSimulation(W)*,
+    store: IntgineImmutableAssetStore*, bundle: NavigationBytes): bool {
+    if !simulation_can_load_asset(sim) || !intgine_simulation_has_started(sim) { return false; }
+    var selected: NavigationBytes;
+    var schema = navigation_asset_schema();
+    return navigation_find_mesh(bundle, navigation_start_mode(sim.start_data.game_mode), sim.start_data.match_mode, &selected) &&
+        simulation_install_asset(NavigationMesh, store, selected.data, selected.length, &schema,
+            simulation_mesh_valid, &sim.navigation_lease, &sim.navigation);
+}

@@ -40,6 +40,22 @@ fn standalone_scene(): void {
     }
 }
 
+fn authored_level_scene(): void {
+    var document = "{\"formatVersion\":8,\"core\":{},\"levels\":{\"7\":{\"prefabs\":[{\"prefabId\":\"Fixture\",\"entityIndex\":11,\"cloneRootEntityIndex\":11,\"filter\":{\"gameModes\":0,\"matchFormats\":0},\"json\":\"{\\\"flags\\\":1,\\\"components\\\":[{\\\"type\\\":\\\"Transform\\\"}]}\"}],\"entities\":[{\"entityIndex\":12,\"cloneRootEntityIndex\":11,\"sourceEntityIndex\":11,\"json\":\"{\\\"flags\\\":1,\\\"components\\\":[{\\\"type\\\":\\\"Transform\\\"}]}\"}]}}}";
+    var sim: Simulation(GameplayWorld) = default;
+    if intgine_replay_open_authored_level(&sim, document, strlen(document), 7, 1, 2) || sim.world.store != null {
+        trap("undersized authored world stayed open", 1);
+    }
+    if !intgine_replay_open_authored_level(&sim, document, strlen(document), 7, 4, 2) { trap("cannot open authored level", 1); }
+    defer intgine_world_close(&sim);
+    if sim.started || sim.entities.free_count != 2 || !sim.entities.alive[2] || !sim.entities.alive[3] ||
+        sim.entities.enabled[2] || !sim.entities.enabled[3] || sim.entities.flags[3] != 1 ||
+        !crude_transform_store_has(&sim.world.transforms, gameplay_scene_handle(&sim, 3)) ||
+        intgine_replay_open_authored_level(&sim, document, strlen(document), 7, 4, 2) {
+        trap("authored level lost unstarted entity state", 1);
+    }
+}
+
 fn prefab_scene(): void {
     var sim: Simulation(GameplayWorld) = default;
     if !intgine_world_open(&sim, 16, 2) { trap("cannot open prefab scene", 1); }
@@ -87,5 +103,6 @@ fn prefab_scene(): void {
         enabled_component(node, world.contacts.pickups.matches) == null { trap("clone lost its rows", 1); }
 }
 
+authored_level_scene();
 standalone_scene();
 prefab_scene();

@@ -1,0 +1,60 @@
+import tower;
+import ..benchmarks.intgine.record_input;
+import library.platform;
+
+// A partial final frame can be a shorter query. Its reply buffer stays in
+// scope across ticks, and the heap allocation is released after the last read.
+struct FramedInput { frame: u8[57]; query: u8[48]; }
+
+fn read_or_answer(input: FramedInput*): bool {
+    var size = countof(input.frame);
+    var data = &input.frame[0];
+    var first = platform_read(0, data, size);
+    if first < 0 { trap("Cannot read frame", 1); }
+    if first == 0 { return false; }
+    if convert(usize, first) == size { return true; }
+    var offset = convert(usize, first);
+    while offset < size {
+        var n = platform_read(0, data + offset, size - offset);
+        if n < 0 { trap("Cannot read frame", 1); }
+        if n == 0 {
+            if offset != countof(input.query) { trap("Incomplete frame", 1); }
+            copy(&input.query[0], data, offset);
+            if platform_write(1, &input.query[0], offset) != convert(i64, offset) { trap("Cannot write query reply", 1); }
+            return false;
+        }
+        offset += convert(usize, n);
+    }
+    return true;
+}
+
+fn run_framed_cleanup(finish: function(void, u8*, bool)): void {
+    var marker: u32;
+    var header: u8[192];
+    if !read_input_record(bits(u8*, &marker), sizeof(u32)) { return; }
+    if marker != 827475785 && marker != 826492745 { trap("Invalid frame marker", 1); }
+    if !read_input_record(&header[0], countof(header)) { trap("Missing frame header", 1); }
+    var scratch = alloc(u8, 40);
+    if scratch == null { trap("Cannot allocate frame scratch", 1); }
+    defer free(scratch);
+    scratch[0] = header[0];
+    scratch[1] = header[1];
+    var value = scratch[0];
+    var input: FramedInput;
+    var entered = false;
+    while read_or_answer(&input) {
+        entered = true;
+        fill(scratch, input.frame[0], 40);
+        copy(&input.frame[2], &input.frame[0], 31);
+        copy(&input.frame[0], &input.frame[1], 32);
+        copy(scratch + 1, &input.frame[0], 32);
+        value ^= scratch[0];
+        value ^= input.frame[56];
+        if marker == 826492745 {
+            if platform_write(2, &value, 1) != 1 || platform_write(2, scratch, 40) != 40 {
+                trap("Cannot write frame result", 1);
+            }
+        }
+    }
+    finish(scratch, entered);
+}

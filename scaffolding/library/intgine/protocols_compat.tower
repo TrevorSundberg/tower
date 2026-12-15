@@ -54,6 +54,58 @@ fn server_layout_authenticator_name(): u8* { return "TachyonTacticsMatchResultAu
 fn server_layout_slot_manifest_file(): u8* { return "manifest.json"; }
 fn server_layout_slot_count(): i32 { return 20; }
 
+// The standalone deployment tools use these Windows path literals on every host.
+fn server_layout_matchmaking_service_exe(): u8* { return "TachyonTacticsMatchmakingService.exe"; }
+fn server_layout_relay_server_exe(): u8* { return "TachyonTacticsRelayServer.exe"; }
+fn server_layout_authenticator_exe(): u8* { return "TachyonTacticsMatchResultAuthenticator.exe"; }
+fn server_layout_root_dir(): u8* { return "C:\\TachyonTactics"; }
+fn server_layout_matchmaking_service_dir(): u8* { return "C:\\TachyonTactics\\MatchmakingService"; }
+fn server_layout_relay_server_dir(): u8* { return "C:\\TachyonTactics\\Server"; }
+fn server_layout_authenticator_dir(): u8* { return "C:\\TachyonTactics\\MatchResultAuthenticator"; }
+fn server_layout_router_dir(): u8* { return "C:\\TachyonTactics\\Router"; }
+fn server_layout_shared_state_dir(): u8* { return "C:\\TachyonTactics\\MatchmakingState"; }
+fn server_layout_active_games_path(): u8* { return "C:\\TachyonTactics\\MatchmakingState\\activeGames.json"; }
+fn server_layout_player_routing_path(): u8* { return "C:\\TachyonTactics\\MatchmakingState\\playerRouting.json"; }
+fn server_layout_squad_routing_path(): u8* { return "C:\\TachyonTactics\\MatchmakingState\\squadRouting.json"; }
+fn server_layout_last_git_hash_path(): u8* { return "C:\\TachyonTactics\\MatchmakingState\\lastGitHash.txt"; }
+fn server_layout_dropbox_dir(): u8* { return "B:\\Dropbox\\TachyonTactics"; }
+fn server_layout_mirror_log_dir(): u8* { return "B:\\Dropbox\\TachyonTactics\\Logs"; }
+
+fn server_layout_is_server_machine(machine: u8*): bool {
+    if machine == null { return false; }
+    var name = server_layout_machine_name();
+    var i: usize = 0;
+    while name[i] != 0 {
+        var letter = machine[i];
+        if letter >= 65 && letter <= 90 { letter += 32; }
+        if letter != name[i] { return false; }
+        ++i;
+    }
+    return machine[i] == 0;
+}
+
+// Slot names are borrowed UTF-8 strings. The reference compares only the
+// first UTF-16 character, using invariant uppercase, and accepts suffixes.
+fn server_slot_from_index(index: i32): u8* {
+    if index < 0 || index >= server_layout_slot_count() { return null; }
+    var slots: u8*[20] = {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J",
+        "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T"};
+    return slots[convert(usize, index)];
+}
+fn server_slot_index_of(slot: u8*): i32 {
+    if slot == null { return -1; }
+    var first = slot[0];
+    if first >= 97 && first <= 116 { return convert(i32, first) - 97; }
+    if first >= 65 && first <= 84 { return convert(i32, first) - 65; }
+    // U+017F is the only non-ASCII character whose invariant uppercase
+    // falls in the supported A through T range.
+    if first == 197 && slot[1] == 191 { return 18; }
+    return -1;
+}
+fn server_slot_matchmaker_port(index: i32): i32 {
+    return bits(i32, bits(u32, index) + convert(u32, matchmaker_address_port() + 1));
+}
+
 var SeqSendIntervalMilliseconds: i32 = 2000;
 var SeqMaxRetryIntervalMilliseconds: i32 = 60000;
 var SeqMaxEventsPerRequest: i32 = 500;

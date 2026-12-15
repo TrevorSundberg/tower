@@ -83,23 +83,26 @@ fn replay_load_row(scene: ReplayScene*, sim: Simulation(GameplayWorld)*, n: Repl
     var source = replay_map(scene,n.source);
     return source >= -1 && intgine_assets_register_scene_entity(sim,n.slot,json.data,json.length,n.enabled,root,source,parent);
 }
-fn replay_start_scene(scene: ReplayScene*, sim: Simulation(GameplayWorld)*, start: MatchStart*, format: CrudeMatchFormat): bool {
-    if !prepare_replay_nodes(scene,sim,start.game_mode,format) || !install_replay_clips(scene,sim) { return false; }
+fn replay_register_nodes(scene: ReplayScene*, sim: Simulation(GameplayWorld)*, controller: CrudeEntityHandle*): bool {
     for (var i: usize = 0; i < scene.prefabs.length; ++i) { if !replay_load_row(scene,sim,&scene.prefabs.data[i],true) { return false; } }
-    var controller: CrudeEntityHandle = default;
     var found = false;
     for (var i: usize = 0; i < scene.entities.length; ++i) {
         var e = &scene.entities.data[i];
         if !replay_load_row(scene,sim,e,false) { return false; }
-        if found || !e.included || !sim.entities.enabled[e.slot] { continue; }
+        if controller == null || found || !e.included || !sim.entities.enabled[e.slot] { continue; }
         var handle = gameplay_scene_handle(sim,e.slot);
         var node = simulation_node(&sim.world.nodes,handle);
         if node != null && enabled_component(node,sim.world.contacts.pickups.matches) != null {
-            controller = handle;
+            *controller = handle;
             found = true;
         }
     }
-    if !found || !intgine_world_start(sim,start,&controller) { return false; }
+    return controller == null || found;
+}
+fn replay_start_scene(scene: ReplayScene*, sim: Simulation(GameplayWorld)*, start: MatchStart*, format: CrudeMatchFormat): bool {
+    var controller: CrudeEntityHandle = default;
+    if !prepare_replay_nodes(scene,sim,start.game_mode,format) || !install_replay_clips(scene,sim) ||
+        !replay_register_nodes(scene,sim,&controller) || !intgine_world_start(sim,start,&controller) { return false; }
     var nav = json_field_folded(&scene.manifest,scene.level,"navigation");
     if nav == scene.manifest.tokens.length || json_kind(&scene.manifest,nav) == 110 { return true; }
     return replay_blob(&scene.manifest,nav,&scene.nav) && intgine_world_set_navigation(sim,scene.nav.data,scene.nav.length);
@@ -155,6 +158,22 @@ fn select_replay_level(scene: ReplayScene*, manifest: u8*, length: usize, level:
     digits[size] = 0;
     scene.level = json_field_folded(j,json_field_folded(j,0,"levels"),&digits[0]);
     return json_kind(j,scene.level) == 123 ? SceneSelection.Selected : SceneSelection.MissingLevel;
+}
+
+// Register the selected level section into a new unstarted world. The section
+// owns its prefab and entity records independently of the common match setup.
+export fn intgine_replay_open_authored_level(sim: Simulation(GameplayWorld)*, manifest: u8*, length: usize,
+    level: i32, capacity: usize, workers: usize): bool {
+    if sim == null || sim.world.store != null || manifest == null || level < 0 { return false; }
+    var scene: ReplayScene = default;
+    defer clear_replay_scene(&scene);
+    if select_replay_level(&scene, manifest, length, level) != SceneSelection.Selected { return false; }
+    scene.core = scene.manifest.tokens.length;
+    if !intgine_world_open(sim, capacity, workers) { return false; }
+    if prepare_replay_nodes(&scene, sim, CrudeGameMode.None, CrudeMatchFormat.None) &&
+        replay_register_nodes(&scene, sim, null) { return true; }
+    intgine_world_close(sim);
+    return false;
 }
 
 // Resolve the recorded roster and level settings before opening a live guest.

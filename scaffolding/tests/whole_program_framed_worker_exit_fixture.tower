@@ -1,0 +1,13 @@
+import tower;
+import library.platform;
+import native_opcodes.framed_cleanup;
+import native_opcodes.worker_byte;
+
+// The loop may be empty, grow, shrink and grow again. Observe the last
+// frame through a worker which runs after the loop in every revision.
+fn finish_on_worker(scratch: u8*, entered: bool): void {
+    if entered { scratch[1] = scratch[0]; }
+    change_on_worker(scratch + 1);
+    if platform_write(1, scratch + 1, 1) != 1 { trap("Missing worker output", 1); }
+}
+run_framed_cleanup(finish_on_worker);

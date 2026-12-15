@@ -99,7 +99,7 @@ export fn intgine_bots_begin_round(sim: Simulation(GameplayWorld)*, round: i32):
 }
 
 fn bot_signed_input(controller: BotController*, axis: CrudeBotInputAxis*, direction: FixedQ32): FixedQ32 {
-    var desired: FixedQ32 = {raw: (direction.raw + FixedQ32Unit) / 2};
+    var desired = fixed_q32_half_even(fixed_q32_add(direction, fixed_q32_from_int(1)));
     var value = bot_controller_step(controller, axis, desired);
     return {raw: value.raw * 2 - FixedQ32Unit};
 }

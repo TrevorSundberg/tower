@@ -1,0 +1,15 @@
+import tower;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(handle: void*): void;
+
+fn change_byte(argument: void*): void* {
+    *bits(u8*, argument) ^= 63;
+    return null;
+}
+
+fn change_on_worker(value: u8*): void {
+    var worker = work_thread_start(bits(void*, value), change_byte);
+    if worker == null { trap("Cannot start byte worker", 1); }
+    work_thread_close(worker);
+}

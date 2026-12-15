@@ -26,6 +26,17 @@ if intgine_layout_primitive_size(i64) != sizeof(i64) ||
     trap("primitive layout metadata changed", 1);
 }
 
+var carry = false;
+if fixed64_add_overflow_helper(3, 7, &carry) != 10 || carry ||
+    fixed64_add_overflow_helper(Fixed64MaxRaw, 1, &carry) != Fixed64MinRaw || !carry ||
+    fixed64_add_overflow_helper(0, 0, &carry) != 0 || !carry {
+    trap("fixed partial sum carry", 1);
+}
+carry = false;
+if fixed64_add_overflow_helper(Fixed64MinRaw, -1, &carry) != Fixed64MaxRaw || !carry {
+    trap("fixed minimum partial sum", 1);
+}
+
 var packed_fields: IntgineLayoutField[3] = {
     {offset: offsetof(Packed, a), size: sizeof(u8)},
     {offset: offsetof(Packed, b), size: sizeof(u8)},

@@ -1,8 +1,19 @@
 import tower;
 import asset_bytes;
+import ...library.intgine.animation_compat as animation;
+import ...library.intgine.immutable_asset_compat;
 import gameplay.animation_asset;
+import gameplay.animation_asset_writer;
+import ...library.bytes;
+import ...library.bytes_types;
 import gameplay.animation_value_types;
 import reference_trace;
+import ...library.intgine.simulation_compat as sim;
+import ...library.intgine.simulation_assets;
+import ...host.work_portable;
+import ...host.memory;
+import ...library.entities;
+import standalone_lifecycle;
 import ...library.sha256;
 
 fn observe_clip(trace: ReferenceTrace*, library: AnimationAssetLibrary, key: i64): void {
@@ -55,6 +66,41 @@ var asset: AssetBytesView;
 if !asset_open(&bytes[0], countof(bytes), sizeof(AssetRange), &schema, &asset) { trap("unreadable original asset", 1); }
 var library: AnimationAssetLibrary;
 if !read_animation_library(asset, &library) { trap("invalid original clip table", 1); }
+// Consume the same image through the typed asset held by generic worlds.
+var store = intgine_immutable_asset_store_open();
+if store == null { trap("cannot open animation store", 1); }
+defer intgine_immutable_asset_store_close(store);
+struct Scene { frame: i32; }
+var scene: sim.IntgineSimulation(Scene) = default;
+var source_clip: AnimationAssetClip;
+var source_track: AnimationAssetTrack;
+if !find_animation_clip(library, -2, &source_clip) || !read_animation_asset_track(library, source_clip, 0, &source_track) {
+    trap("missing animation for generic scene", 1);
+}
+var clip_source: AnimationClipSource = {key: source_clip.key, duration: source_clip.duration, tracks: &source_track, track_count: 1};
+var encoded: ByteBuffer = default;
+defer bytes_dispose(&encoded);
+if !intgine_animation_encode_library(&clip_source, 1, &encoded) || !sim.intgine_simulation_initialize(&scene, 8) ||
+    intgine_simulation_load_animations(&scene, store, &bytes[0], countof(bytes)) ||
+    !intgine_simulation_load_animations(&scene, store, encoded.data, encoded.length) ||
+    intgine_simulation_load_animations(&scene, store, encoded.data, encoded.length) {
+    trap("animation image installation", 1);
+}
+bytes_dispose(&encoded);
+var handle = scene.animations;
+var root: animation.AnimationLibrary;
+var retained: IntgineImmutablePayload = default;
+defer intgine_immutable_payload_close(&retained);
+if !intgine_immutable_asset_read_root(store, &schema.bytes[0], handle, &root) ||
+    root.clips.length != 1 || !intgine_immutable_payload_open(store, &schema.bytes[0], handle, &retained) {
+    trap("cannot retain typed animation library", 1);
+}
+sim.intgine_simulation_dispose(&scene);
+var released: IntgineImmutablePayload = default;
+var held_library: AnimationAssetLibrary;
+if intgine_immutable_payload_open(store, &schema.bytes[0], handle, &released) ||
+    !read_animation_library(retained.bytes, &held_library) || !find_animation_clip(held_library, -2, &source_clip) ||
+    !read_animation_asset_track(held_library, source_clip, 0, &source_track) || source_track.samples[0] != 47 { trap("retained animation library lifetime", 1); }
 var keys: i64[11] = {-9223372036854775808, -9223372036854775807, -3, -2, -1, 0, 16, 17, 18, 9223372036854775806, 9223372036854775807};
 var trace = reference_trace("INTGINE_ANIMATION_ASSET_TRACE");
 for (var i: usize = 0; i < countof(keys); ++i) { observe_clip(&trace, library, keys[i]); }

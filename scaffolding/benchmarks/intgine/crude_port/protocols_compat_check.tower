@@ -19,6 +19,22 @@ require(RelayClientInputsHeaderBytes == 7 && RelayServerInputsHeaderBytes == 8 &
     RelayClientAckBytes == 6 && RelayServerAckBytes == 5 && RelayPacketMaxBytes == 1400, "packet sizes");
 require(strcmp(server_layout_machine_name(), "server") == 0 && server_layout_slot_count() == 20 &&
     strcmp(server_layout_slot_manifest_file(), "manifest.json") == 0, "server layout");
+require(server_layout_is_server_machine("SeRvEr") && !server_layout_is_server_machine("serv") &&
+    !server_layout_is_server_machine("servers") && !server_layout_is_server_machine(null), "server machine name");
+require(strcmp(server_layout_squad_routing_path(), "C:\\TachyonTactics\\MatchmakingState\\squadRouting.json") == 0 &&
+    strcmp(server_layout_relay_server_exe(), "TachyonTacticsRelayServer.exe") == 0, "deployment paths");
+for (var index: i32 = 0; index < server_layout_slot_count(); ++index) {
+    var name = server_slot_from_index(index);
+    if name == null || name[0] != convert(u8, 65 + index) || name[1] != 0 ||
+        server_slot_index_of(name) != index || server_slot_matchmaker_port(index) != 45001 + index {
+        trap("server slot mapping", 1);
+    }
+}
+var long_s: u8[3] = {197, 191, 0};
+require(server_slot_index_of(null) == -1 && server_slot_index_of("") == -1 && server_slot_index_of("U") == -1 &&
+    server_slot_index_of("t-suffix") == 19 && server_slot_index_of(&long_s[0]) == 18 &&
+    server_slot_from_index(-1) == null && server_slot_from_index(20) == null &&
+    server_slot_matchmaker_port(-1) == 45000, "slot boundaries");
 require(SeqSendIntervalMilliseconds == 2000 && SeqMaxRetryIntervalMilliseconds == 60000 &&
     SeqMaxEventsPerRequest == 500 && SeqMaxRequestCharacters == 256 * 1024 &&
     SeqMaxFieldCharacters == 32 * 1024 && SeqRequestTimeoutMilliseconds == 10000, "seq limits");

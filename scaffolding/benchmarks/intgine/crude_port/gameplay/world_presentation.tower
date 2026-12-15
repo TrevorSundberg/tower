@@ -306,7 +306,7 @@ export fn intgine_present_match(sim: Simulation(GameplayWorld)*, out: PresentedM
         between_rounds_seconds: session.settings.intermission_seconds};
     var state: PresentedMatch = {phase: convert(i32, session.phase), round: session.round,
         mode: session.game, scores: session.scores, ..default};
-    if !clock_try_remaining_ms(&clock, sim.frame, &state.remaining_ms) ||
+    if !clock_try_remaining_ms(&clock, sim.world.presentation.current_frame, &state.remaining_ms) ||
         !gameplay_points_to_win(&session.settings, session.game, sim.start.match_mode, &state.points_to_win) { return false; }
     var round = session.phase == MatchPhase.BetweenRounds ? session.round + 1 : clock_parameter_round(&clock);
     state.sudden = gameplay_sudden(&session.settings, &sim.start, session.game, round);

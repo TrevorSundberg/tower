@@ -64,13 +64,8 @@ export fn intgine_animation_bind(world: GameplayWorld*, key: i64, clip: Animatio
 
 fn bind_asset_track(world: GameplayWorld*, duration: i32, source: AnimationAssetTrack*, fields: layouts.AnimationFieldBinding*,
     field_count: usize, result: AnimationTrackView*): bool {
-    if source.binding < 0 || convert(usize, source.binding) >= AnimationTargetSlots ||
-        bits(u8, source.kind) > bits(u8, AnimationValueKind.ComponentEnabled) ||
-        !animation_allows_blend(source.kind, source.blend) { return false; }
+    if !animation_track_data_valid(source, duration) { return false; }
     var size = animation_sample_size(source.kind);
-    if source.sample_bytes != size && (source.sample_bytes % size != 0 || source.sample_bytes / size != convert(usize, duration + 1)) {
-        return false;
-    }
     var track: AnimationTrackView = {binding: convert(usize, source.binding), kind: source.kind, blend: source.blend,
         samples: source.samples, sample_bytes: source.sample_bytes, ..default};
     if track.kind == AnimationValueKind.EntityEnabled { *result = track; return true; }

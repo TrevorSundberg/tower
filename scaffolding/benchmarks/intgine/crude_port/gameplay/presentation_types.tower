@@ -19,7 +19,8 @@ struct PresentationHistory {
     // One-based positions in the dense destroyed list, indexed by source slot.
     destroyed_positions: vector(usize);
     entities: CrudeEntityStore*;
-    frame: i32*;
+    // The frame being presented stays available after the input cursor advances.
+    current_frame: i32;
 }
 
 struct PresentationTransform { x: f32; z: f32; rotation_y_degrees: f32; }

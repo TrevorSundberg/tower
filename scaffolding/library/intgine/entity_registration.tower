@@ -1,0 +1,27 @@
+import tower;
+import constants;
+
+// A setup record borrows both strings for the duration of the call. Without
+// a prefab name the row describes an instance in the scene.
+struct RegisteredEntity {
+    slot: i32; parent: i32; root: i32; source: i32; enabled: bool;
+    prefab_name: u8*; json: u8*; length: usize;
+}
+
+// The recovery stream reserves a parent outside the ordinary slot range.
+var RegisteredReplacement: i32 = -2;
+fn registered_replacement(slot: i32, json: u8*, length: usize, enabled: bool): RegisteredEntity {
+    return {slot: slot, parent: RegisteredReplacement, root: slot, source: slot,
+        enabled: enabled, prefab_name: null, json: json, length: length};
+}
+
+// The same constraints apply before encoding a row or applying it directly.
+fn registration_valid(row: RegisteredEntity*, capacity: usize, started: bool): bool {
+    if row == null || row.slot < 0 || convert(usize, row.slot) >= capacity ||
+        (row.length != 0 && row.json == null) { return false; }
+    if row.parent == RegisteredReplacement {
+        return !started && row.prefab_name == null && row.root == row.slot && row.source == row.slot;
+    }
+    return (row.prefab_name == null || row.prefab_name[0] != 0) && row.parent != row.slot &&
+        (row.parent == IntgineInvalidIndex || (row.parent >= 0 && convert(usize, row.parent) < capacity));
+}

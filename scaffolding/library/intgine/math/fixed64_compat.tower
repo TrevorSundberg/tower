@@ -119,6 +119,16 @@ fn fixed64_less_than_epsilon(value: Fixed64): bool { return fixed_q32_abs(value)
 fn fixed64_fuzzy_equal(a: Fixed64, b: Fixed64, fraction: Fixed64): bool {
     return fixed_q32_fuzzy_component_equal(a,b,fraction);
 }
+// Accumulate the carry into the sign bit, as used by the partial-product
+// addition in the standalone FixedMath API. The raw sum always wraps.
+fn fixed64_add_overflow_helper(x: i64, y: i64, overflow: bool*): i64 {
+    var a = bits(u64, x);
+    var b = bits(u64, y);
+    var sum = a + b;
+    var carry = ((a ^ b ^ sum) >> 63) != 0;
+    *overflow = *overflow || carry || (x == Fixed64MinRaw && y == -1);
+    return bits(i64, sum);
+}
 fn fixed64_fast_add(a: Fixed64, b: Fixed64): Fixed64 { return {raw: a.raw + b.raw}; }
 fn fixed64_fast_subtract(a: Fixed64, b: Fixed64): Fixed64 { return {raw: a.raw - b.raw}; }
 fn fixed64_fast_multiply(a: Fixed64, b: Fixed64): Fixed64 { return fixed_q32_fast_multiply(a,b); }

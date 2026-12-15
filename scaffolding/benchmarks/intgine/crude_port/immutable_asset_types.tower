@@ -21,3 +21,8 @@ struct ImmutableAssetStore {
     next_id: i64;
     records: ImmutableAssetRecord*;
 }
+
+fn ImmutableArray(T: type): type {
+    struct Array { offset: i32; length: i32; }
+    return Array;
+}

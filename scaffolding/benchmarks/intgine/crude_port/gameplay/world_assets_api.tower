@@ -8,3 +8,7 @@ extern fn intgine_assets_register_prefab(sim: Simulation(GameplayWorld)*, name: 
     length: usize, default_enabled: bool, parent: i32, root: i32): bool;
 extern fn intgine_assets_register_scene_entity(sim: Simulation(GameplayWorld)*, slot: i32, bytes: u8*,
     length: usize, enabled: bool, root: i32, source: i32, parent: i32): bool;
+
+// Zero-initialize the owner. Close a successfully opened world with intgine_world_close.
+extern fn intgine_replay_open_authored_level(sim: Simulation(GameplayWorld)*, manifest: u8*, length: usize,
+    level: i32, capacity: usize, workers: usize): bool;

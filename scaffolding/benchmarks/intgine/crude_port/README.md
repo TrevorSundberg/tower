@@ -1,6 +1,6 @@
 # Intgine standalone port
 
-The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`. These modules are importable through ordinary Tower entry points. The complete world update, standalone native ABI and whole-game tick comparison are still in progress.
+The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`. These modules are importable through ordinary Tower entry points. The project builds a match-stream CLI, a replay CLI and a native archive. The engine parity audit below lists the completed forward-match comparisons and the outstanding full-game recovery checks.
 
 | Tower module | Behavior |
 | --- | --- |
@@ -208,8 +208,9 @@ field share lifecycle callbacks, enable handling and the worker pool.
 
 Build a member catalog with
 `intgine_world_build_schema(sim.rows, &fields[0], countof(fields), &reflection)`.
-Start with a zeroed `IntgineWorldSchema`. The catalog borrows kind handles
-and declared names, and owns the member paths. Release it with
+Start with a zeroed `IntgineWorldSchema`. The schema copies the field table
+and owns the member paths. It borrows kind handles, declared names and
+record layouts. Keep them alive and unchanged until calling
 `intgine_world_schema_dispose(&reflection)` before releasing the kinds.
 Component IDs follow the field table. Each component's `first` and `count`
 select its members in `reflection.catalog.members`. Packed records use
@@ -223,6 +224,36 @@ out-of-range writes. Raw fixed-point values use `i64`. A field marked
 `read_only` protects its entire subtree from member edits. Set `flags` on
 the enum layout for a flags descriptor. Disabled rows remain accessible.
 A missing row, expired generation or active ECS view rejects access.
+
+For component membership, use the component ID from the same catalog.
+`intgine_world_has_component(&sim, &reflection, id, component)` includes
+disabled rows. With the same arguments, `intgine_world_add_component`
+initializes defaults and uses the bound entity's enabled state. It leaves
+`Awake` for the caller after authoring. `intgine_world_remove_component`
+invokes the destroy callback before releasing the row. Duplicate additions
+and missing removals return false without invoking callbacks.
+
+Use `intgine_world_default_json(&reflection, component, &json)` on the
+coordinator to generate a single component object. It initializes a
+temporary payload, leaves the ECS untouched and replaces the output
+buffer on success. Release the result with `bytes_dispose(&json)`.
+
+Import `library.intgine.entity_registration` and use
+`intgine_world_register_entity(&sim, &reflection, &row)` for a
+`RegisteredEntity` from the standalone setup stream. It binds the slot
+and reads the declared components. The caller can release the JSON
+and prefab name after the call. An empty span supplies an empty entity.
+A failure during component loading can leave earlier rows applied.
+
+- A named prefab uses its slot as its source. The template remains
+  disabled. Its default enable bit controls the child in the new subtree.
+- A scene row uses the supplied source and root. Its enable bit and
+  parent decide initial membership. It runs `Awake` in document order.
+  Both scene and prefab rows accept a parent slot that will be loaded
+  later. Register them at frame zero.
+- A row from `registered_replacement(slot, json, length, enabled)`
+  detaches the slot and resets its root and source before start data.
+  This operation defers `Awake`.
 
 The same descriptor works before opening a world. Use
 `intgine_create_default_record_json("Binding", lifecycle, &layout, &json)`
@@ -695,6 +726,11 @@ The live input interface is in `gameplay.live_runtime_api`. It takes a retained 
 
 The project also builds a sibling `-replay` executable. Set `INTGINE_REPLAY_MANIFEST` to the exported scene manifest and pass one recorded match as JSON on standard input. The executable writes its match result as JSON on standard output. The library exposes the same forward playback through `match_replay_api.tower`, with a caller-selected ECS worker count and optional diagnostic sink. The port currently has compile and link evidence for this path. Comparison with original recordings is pending.
 
+For forward playback of a directory recording, set `INTGINE_REPLAY_DIRECTORY`
+to the directory described below and run `intgine-replay`. It reads the
+manifest and player input files from that directory, advances the same
+four-lane ECS world, and writes the same result JSON as the stdin command.
+
 ### Play a directory recording through Temporal
 
 Build [the recorded example](#linking-the-recorded-example-on-linux-x64).
@@ -834,6 +870,10 @@ A finish callback receives the complete subtree map and the clone frame.
 Components that own external resources need their own copy and lifetime operations.
 
 A host with multiple simulations can open one store with `intgine_immutable_open` and pass it to each `intgine_world_open_with_assets`. Each world retains the store. A single-world caller can use `intgine_world_open` to create a private store. Matching navigation and animation payloads share bytes within a store. Clip descriptors retain their world-specific ECS bindings. Replacing or closing a world releases its leases. Release the host's own store reference with `intgine_immutable_close`.
+
+Generic simulations import `library.intgine.simulation_assets`. After initialization and before the first tick, call `intgine_simulation_load_animations` with an encoded animation library. For navigation, set the start data first and pass the complete mesh bundle to `intgine_simulation_load_navigation`. Each loader validates the asset and installs it once. A failed load leaves the handle available for a retry. The simulation holds its own leases until disposal.
+
+To read a clip's samples or a mesh's nested tables, open an `IntgineImmutablePayload` with the matching store, schema and typed handle. Its byte view retains the packed image across simulation disposal. Close it with `intgine_immutable_payload_close` after the last read.
 
 ## Reading a scheduled frame
 
@@ -1058,23 +1098,26 @@ llvm-objcopy-19 --wildcard '--keep-global-symbol=tw_native_*' '--keep-global-sym
 
 Localizing the guest's `work_thread_entry` keeps its recorded jobs
 separate from the host worker pool, which resolves its entry dynamically.
-Allow extra memory for the full guest. On a Linux x64 machine limited
-to 42.5 GiB, the ordinary guest `llc-19` process ran out of memory.
-With Debian's `libtcmalloc-minimal4` 2.10, the same step completed in
-about 40 minutes using a private, disk-backed allocation file. For that
-configuration, give only the `llc-19` invocation for `guest.bc` these
-environment variables. Point the prefix at a private directory on a
-local disk with at least 96 GiB free.
+The Linux x64 recovery tool partitions the initial recording function
+when it exceeds 65,536 basic blocks. Each internal function handles up
+to 2,048 original blocks. The caller keeps the stack slots and passes
+live values between functions in a private allocation for that call.
+This happens after instrumentation so the opcode sites and repair
+functions stay intact. The full module is still large. Run LLVM verification
+and native code generation one at a time.
 
-| Variable | Value |
-| --- | --- |
-| `LD_PRELOAD` | `/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4` |
-| `TCMALLOC_MEMFS_MALLOC_PATH` | Absolute file prefix inside the scratch directory |
-| `TCMALLOC_MEMFS_LIMIT_MB` | `98304` |
+The Linux x64 recorded entry built at `f466a8ca3` reserved about 45 MiB
+on the calling thread's stack. Its first call faulted with an 8 MiB
+stack. A 128 MiB process stack allowed the initial recording to complete.
+To run the example from a shell with that limit, use this command.
 
-The allocator releases the backing file when the compiler exits.
-This separate build covers compilation and linking. Executing the
-match and comparing corrected values with C# remain open.
+```sh
+(ulimit -s 131072 && exec "$out/recorded-scene")
+```
+
+On that build, appending the first captured tick returned
+`Changed native branch requires a new path`. Full-match incremental
+corrections remain open.
 
 ## Standalone diagnostics
 
@@ -1144,15 +1187,15 @@ until `intgine_runtime_close`. A borrowed network world stays with its owner.
 
 ## Engine parity audit
 
-The reference revision is pinned above. The archived live-match comparison ran two 2,400-tick games with C# coordinating the match and consuming collision results from Tower. A fresh match in which Tower drives each tick still needs an oracle for states, ordered events, poses, and contacts. The standalone spring DLL and its Unity-style import tests exercise their own ABI.
+The reference revision is pinned above. The archived live-match comparison ran two 2,400-tick games with C# coordinating the match and consuming collision results from Tower. A private per-frame comparison now runs the C# and Tower worlds independently. The recovery stream reserves its initial event ring, event delivery buffer, input timeline and ECS collision scratch space at setup. A native allocation trace of the stock one- and two-tick inputs confirmed that the first two ticks used the reserved storage. Later frames can grow these buffers as needed. With generated movement and firing inputs, every captured byte matched for the first 1,200 frames of each of the seven eligible levels at one, two and four Tower workers. Captures include match state, entity identity and hierarchy, poses, health, weapons, ammunition, pickups, ordered events and contacts. The eighth level declares an empty match-format mask. Its two authored entities load through `intgine_replay_open_authored_level`, which opens the level section in an unstarted world. The caller closes the world with `intgine_world_close`. The standalone capacity fixture also matched the enabled and total counts of all 17 ECS component types on each of its six playable maps. The standalone spring DLL and its Unity-style import tests exercise their own ABI.
 
-| Area | Running today | Remaining comparison |
+| Area | Verified on the standalone port | Remaining comparison |
 | --- | --- | --- |
-| Simulation | Generic Tower tick, match/gameplay systems and binary observations for individual modules | Finish the remaining game rules, expose the native match ABI and compare full recorded games. |
-| Entities | Stable generations, prefab mappings, hierarchy, registered ECS rows, enabled ordering and leaf retirement | Migrate remaining hand-maintained component stores, then measure dynamic world growth under a real match. |
-| Physics | Fixed-point collision, ordered sweeps and contact publication run in Tower. Disjoint workers sort collider groups in the persistent collision test and the ECS circle path. | Compare the threaded full-match schedule with C# on recorded input. |
-| Prediction | Temporal input repair and event delivery run in dedicated fixtures | Repair a persistent match through instrumented operations and check the corrected effects. |
-| Performance | Managed spring and Tower hierarchy workloads have repeatable measurements | Time complete matching C# and Tower games on the same idle host and report peak memory. |
+| Simulation | Across 32 configurations from the original bot fixtures, C# and Tower matched the observed state on all 1,020,319 forward frames at one, two and four Tower workers. | Repeat the comparison with archived player inputs and late authority. |
+| Entities | All 17 gameplay component registrations match the managed names and order. Their enabled and total population peaks matched in the six sustained-fire scenarios. | Exercise component lifetimes and registration through full recorded-match correction. |
+| Physics and navigation | Ordered contacts matched in forward play. Baking the 19 eligible shipped level and mode combinations produced the same 20,011,158 bytes as the managed fixture. | Compare the corrected projectile contacts for the recorded-map tests. |
+| Prediction | Reduced native opcode fixtures check frame appends, edits, deletion and output against fresh runs. | The full stock guest still needs to accept a first tick and repair late inputs through the same session. |
+| Performance | Forward and corrected behavior have separate measurement fixtures. | Run the original performance workloads on both engines after full recovery correctness is established. |
 
 The archived Release coverage run exercised 5,375 of 8,831 sequence points, 2,961 of 5,183 branches and 819 of 1,429 methods. Those counts describe 77 observed groups in the reference. They do not measure the percentage of the engine ported. The original standalone project, assets and recordings stay outside this repository.
 
@@ -1290,3 +1333,11 @@ row. `match_place_player_at_spawn` applies the selected map point's world pose
 to an existing player. A missing point places the player at the origin and
 returns `SpawnLookup.Missing`. Invalid map ownership returns
 `SpawnLookup.Invalid` before writing the player pose.
+
+A host moving a swept point discontinuously can call
+`intgine_physics_teleport_swept_point` with its generation handle and a
+world-space pose. The next collision pass sweeps from the resulting world
+position, including parent rotation. `intgine_physics_reset_sweep` clears
+the previous hit and starts a new segment at the current world pose.
+Both calls require a transform and an attached swept-point component.
+Call them between updates after joining scheduled work.

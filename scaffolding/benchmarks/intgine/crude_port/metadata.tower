@@ -23,7 +23,7 @@ fn crude_filter_everything(): CrudeFilterDefinition {
 
 fn crude_filter_matches(value: CrudeFilterDefinition, mode: CrudeGameMode, match_mode: i32): bool {
     if mode != CrudeGameMode.None && !crude_game_mode_is_single(mode) { trap("filter requires one game mode", 1); }
-    var format = match_mode == 0 ? bits(CrudeMatchFormat, 0) : crude_match_mode_format(match_mode);
+    var format = match_mode == 0 ? CrudeMatchFormat.None : crude_match_mode_format(match_mode);
     return intgine_filter_matches({game_modes: bits(u32, value.game_modes), match_formats: bits(u32, value.match_formats)},
         bits(u32, mode), bits(u32, format));
 }

@@ -2,6 +2,7 @@ import tower;
 import match_replay_types;
 import roster_text;
 import ...library.intgine.authored_json;
+import ...library.intgine.filter_definition;
 import replay_json;
 import abstractions;
 import selection;
@@ -125,13 +126,14 @@ struct ReplayWalk {
 fn replay_filter(s: ReplayScene*, n: ReplayNode*, mode: CrudeGameMode, format: CrudeMatchFormat, catalog: AssetCatalog*): bool {
     n.eligibility = 2;
     if !read_scene_node(s,n,catalog) { return false; }
-    if (n.games & convert(i32,mode)) == 0 || (n.formats & convert(i32,format)) == 0 { return true; }
+    var filter: IntgineFilterDefinition = {game_modes: bits(u32, n.games), match_formats: bits(u32, n.formats)};
+    if !intgine_filter_matches(filter, bits(u32, mode), bits(u32, format)) { return true; }
     var flags: i32;
     if !replay_integer(&n.json,0,"flags",0,&flags) { return false; }
-    if ((flags & convert(i32, CrudeEntityGenerator)) != 0 && mode != CrudeGameMode.DestroyTheGenerator) ||
+    if mode != CrudeGameMode.None && (((flags & convert(i32, CrudeEntityGenerator)) != 0 && mode != CrudeGameMode.DestroyTheGenerator) ||
         ((flags & convert(i32, CrudeEntityHill)) != 0 && mode != CrudeGameMode.KingOfTheHill) ||
         ((flags & convert(i32, CrudeEntityFlagPickup)) != 0 && mode != CrudeGameMode.CaptureTheFlag) ||
-        ((flags & convert(i32, CrudeEntityPylon)) != 0 && mode != CrudeGameMode.Pylons) { return true; }
+        ((flags & convert(i32, CrudeEntityPylon)) != 0 && mode != CrudeGameMode.Pylons)) { return true; }
     n.eligibility = 3; return true;
 }
 fn replay_eligible(walk: ReplayWalk*, node: ReplayNode*): bool {

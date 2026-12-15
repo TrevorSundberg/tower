@@ -4,6 +4,7 @@ import ...library.bytes;
 import ...library.bytes_types;
 import ...library.libc as libc;
 import ...library.intgine.constants;
+import ...library.intgine.entity_registration as registration;
 import match_start;
 import gameplay.animation_types;
 import gameplay.presentation_types;
@@ -58,16 +59,10 @@ struct RecoverySceneHeader { level: i32; length: u32; }
 
 // Borrow these spans only while opening a guest. A null prefab name
 // selects a scene entity. start_after counts rows preceding SetStartData.
-struct RegisteredEntity {
-    slot: i32; parent: i32; root: i32; source: i32; enabled: bool;
-    prefab_name: u8*; json: u8*; length: usize;
-}
-// A replacement always roots the entity at its own slot. Reserve a parent
-// outside the valid -1..MaxEntities-1 range to keep existing rows intact.
-var RegisteredReplacement: i32 = -2;
+var RegisteredEntity: type = registration.RegisteredEntity;
+var RegisteredReplacement: i32 = registration.RegisteredReplacement;
 fn registered_replacement(slot: i32, json: u8*, length: usize, enabled: bool): RegisteredEntity {
-    return {slot: slot, parent: RegisteredReplacement, root: slot, source: slot,
-        enabled: enabled, prefab_name: null, json: json, length: length};
+    return registration.registered_replacement(slot, json, length, enabled);
 }
 struct RegisteredScene {
     rows: RegisteredEntity*; count: usize; start_after: usize;
@@ -100,15 +95,11 @@ fn append_animation_sources(wire: ByteBuffer*, clips: AnimationSourceDocument*, 
 }
 fn append_registration(wire: ByteBuffer*, row: RegisteredEntity*, started: bool): bool {
     var limit: usize = 4294967295;
-    var capacity = convert(i32, IntgineMaxEntities);
-    if row.slot < 0 || row.slot >= capacity || row.length > limit || (row.length != 0 && row.json == null) { return false; }
-    if row.parent == RegisteredReplacement {
-        if started || row.prefab_name != null || row.root != row.slot || row.source != row.slot { return false; }
-    } else if row.parent < -1 || row.parent >= capacity || row.parent == row.slot { return false; }
+    if !registration.registration_valid(row, convert(usize, IntgineMaxEntities), started) || row.length > limit { return false; }
     var name: usize = 0;
     if row.prefab_name != null {
         name = libc.strlen(row.prefab_name);
-        if name == 0 || name >= limit { return false; }
+        if name >= limit { return false; }
         ++name;
     }
     var record: RegisteredRow = {slot: row.slot, parent: row.parent, root: row.root, source: row.source,

@@ -1,0 +1,52 @@
+import tower;
+import authored_json;
+import authored_visit;
+import simulation_entities;
+
+enum AuthoredLoadMode: u8 { Entity, Prefab, Scene, Replacement }
+struct AuthoredEntityHeader { flags: u8; enabled: bool; }
+
+// A parent can be loaded later. Check the entire chain before unlinking
+// anything, including links through slots with no bound ECS owner yet.
+fn authored_parent_valid(entities: CrudeEntityStore*, slot: i32, parent: i32): bool {
+    if slot < 0 || convert(usize, slot) >= entities.capacity { return false; }
+    var remaining = entities.capacity;
+    while parent != CrudeEntityInvalidIndex {
+        if parent < 0 || convert(usize, parent) >= entities.capacity || parent == slot || remaining == 0 {
+            return false;
+        }
+        --remaining;
+        parent = entities.parents[parent];
+    }
+    return true;
+}
+
+fn link_authored_parent(entities: CrudeEntityStore*, slot: i32, parent: i32): void {
+    if entities.parents[slot] == parent { return; }
+    crude_entity_store_unlink(entities, slot);
+    if parent >= 0 { attach_entity_child(entities, slot, parent); }
+}
+
+// Registration overrides the serialized enabled field. A disabled template
+// retains its authored default for cloning. The ordinary entity loader reads
+// the field from JSON, with an enabled default when omitted.
+fn read_authored_header(entities: CrudeEntityStore*, parent: i32, default_enabled: bool, mode: AuthoredLoadMode,
+    bytes: u8*, length: usize, json: AuthoredJson*, header: AuthoredEntityHeader*): bool {
+    if length == 0 && mode != AuthoredLoadMode.Entity {
+        bytes = "{\"components\":[]}";
+        length = asset_text_length(bytes);
+    }
+    if !json_document(json, bytes, length) || json_kind(json, 0) != 123 ||
+        json_kind(json, json_field(json, 0, "components")) != 91 { return false; }
+    var valid = true;
+    var root: AuthoredField = {json: json, valid: &valid, ..default};
+    var flags: u8 = 0;
+    authored_byte(authored_member(root, "flags"), &flags);
+    if !valid || flags >= 64 { return false; }
+    var enabled = true;
+    if mode == AuthoredLoadMode.Entity { authored_bool(authored_member(root, "enabled"), &enabled); }
+    else { enabled = mode != AuthoredLoadMode.Prefab && default_enabled && (parent < 0 || entities.enabled[parent]); }
+    if !valid { return false; }
+    *header = {flags: flags, enabled: enabled};
+    return true;
+}

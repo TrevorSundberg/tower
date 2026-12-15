@@ -1,0 +1,252 @@
+// Lower the Linux x64 recovery recorder after instrumentation, when the
+// opcode sites, callback order and control-flow joins are already fixed.
+// Keep repair functions and the public recording entry's ABI unchanged.
+import tower;
+import bindings;
+import import_bindings;
+import native_value_index;
+import .library.vector;
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMCountBasicBlocks(f: void*): u32;
+extern fn LLVMGetModuleContext(module: void*): void*;
+extern fn LLVMGetModuleDataLayout(module: void*): void*;
+extern fn LLVMSetSuccessor(term: void*, idx: u32, dest: void*): void;
+extern fn LLVMSetOperand(i: void*, idx: u32, v: void*): void;
+extern fn LLVMRemoveBasicBlockFromParent(block: void*): void;
+extern fn LLVMAppendExistingBasicBlock(f: void*, block: void*): void;
+extern fn LLVMInstructionRemoveFromParent(i: void*): void;
+extern fn LLVMInsertIntoBuilder(b: void*, i: void*): void;
+
+extern fn LLVMBuildSwitch(b: void*, v: void*, fallback: void*, n: u32): void*;
+extern fn LLVMAddCase(inst: void*, value: void*, block: void*): void;
+extern fn LLVMReplaceAllUsesWith(old: void*, value: void*): void;
+extern fn LLVMInstructionEraseFromParent(i: void*): void;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMIsAInstruction(v: void*): void*;
+extern fn LLVMIsAConstantInt(v: void*): void*;
+extern fn LLVMBuildArrayMalloc(b: void*, ty: void*, n: void*, name: u8*): void*;
+extern fn LLVMBuildFree(b: void*, ptr: void*): void*;
+extern fn LLVMBuildPhi(b: void*, ty: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, vs: void**, bs: void**, n: u32): void;
+
+struct Part { func: void*; choose: void*; }
+struct Split {
+    ctx: void*; mod: void*; layout: void*; b: void*; byte: void*; word: void*; wide: void*; ptr: void*;
+    session: void*; root: void*; start: void*; size: u64;
+    blocks: vector(void*); parts: vector(Part);
+    ids: NativeValueIndex; published: NativeValueIndex; slots: NativeValueIndex;
+}
+var ReturnOp: u32 = 1;
+var StackAllocationOp: u32 = 26;
+var PhiOp: u32 = 44;
+var InternalLinkage: u32 = 8;
+var BlocksPerFunction: usize = 2048;
+fn number(s: Split*, v: usize): void* { return LLVMConstInt(s.word, convert(u64, v), 0); }
+fn put(map: NativeValueIndex*, key: void*, value: usize): void {
+    if !native_index_add(map, key, bits(void*, value+1)) { trap("Cannot allocate native recorder index", 1); }
+}
+fn get(map: NativeValueIndex*, key: void*): usize {
+    var k = native_index_get(map, key); if k == null { trap("Unknown recorder block or local", 1); }
+    return bits(usize, k)-1;
+}
+fn slot(s: Split*, ty: void*): usize {
+    var off = s.size; s.size += (LLVMABISizeOfType(s.layout, ty)+15)&~convert(u64, 15);
+    return convert(usize, off);
+}
+fn address(s: Split*, base: void*, off: usize): void* {
+    var i = LLVMConstInt(s.wide, convert(u64, off), 0);
+    return LLVMBuildGEP2(s.b, s.byte, base, &i, 1, "");
+}
+fn save(s: Split*, base: void*, off: usize, value: void*): void {
+    LLVMSetAlignment(LLVMBuildStore(s.b, value, address(s, base, off)), 1);
+}
+fn load_value(s: Split*, base: void*, off: usize, ty: void*): void* {
+    var inst = LLVMBuildLoad2(s.b, ty, address(s, base, off), "");
+    LLVMSetAlignment(inst, 1); return inst;
+}
+fn publish(s: Split*, id: usize): void {
+    var block = s.blocks.data[id];
+    if native_index_get(&s.published, block) != null { return; }
+    put(&s.published, block, id);
+    LLVMAddCase(s.parts.data[id/BlocksPerFunction].choose, number(s, id), block);
+}
+// Move intact blocks into contiguous groups. A part switch accepts only
+// actual cross-group destinations, plus the original entry.
+fn partition(s: Split*): void {
+    var args: void*[3] = { s.ptr, s.ptr, s.word};
+    var ty = LLVMFunctionType(s.word, &args[0], 3, 0);
+    var b = s.b;
+    var block = LLVMGetFirstBasicBlock(s.root);
+    while block != null {
+        var next = LLVMGetNextBasicBlock(block);
+        var id = s.blocks.length;
+        if id%BlocksPerFunction == 0 {
+            var f = LLVMAddFunction(s.mod, "tower.cold.part", ty);
+            LLVMSetLinkage(f, InternalLinkage);
+            var start = LLVMAppendBasicBlockInContext(s.ctx, f, "dispatch");
+            var invalid = LLVMAppendBasicBlockInContext(s.ctx, f, "invalid");
+            LLVMPositionBuilderAtEnd(b, invalid); LLVMBuildUnreachable(b);
+            LLVMPositionBuilderAtEnd(b, start);
+            var p: Part = { func: f, choose: LLVMBuildSwitch(b, LLVMGetParam(f, 2), invalid, 0)};
+            if !vector_push(&s.parts, p) { trap("Cannot retain native recorder function", 1); }
+        }
+        put(&s.ids, block, id);
+        if !vector_push(&s.blocks, block) { trap("Cannot retain native recorder block", 1); }
+        LLVMRemoveBasicBlockFromParent(block);
+        LLVMAppendExistingBasicBlock(s.parts.data[id/BlocksPerFunction].func, block);
+        block = next;
+    }
+    s.start = LLVMAppendBasicBlockInContext(s.ctx, s.root, "start");
+    publish(s, 0);
+}
+// Use one incoming storage slot per phi. All old values are read at
+// block entry, before writing successor slots. This preserves parallel
+// copies even on self edges and loops that exchange two values.
+fn separate_phis(s: Split*): void {
+    foreach (var block in &s.blocks) {
+        var first = LLVMGetFirstInstruction(block);
+        if LLVMGetInstructionOpcode(first) != PhiOp { continue; }
+        var point = first;
+        while LLVMGetInstructionOpcode(point) == PhiOp { point = LLVMGetNextInstruction(point); }
+        // Keep an insertion point before all back-edge stores, even if the
+        // first non-phi instruction is itself the terminator.
+        LLVMPositionBuilderBefore(s.b, point);
+        point = LLVMBuildAlloca(s.b, s.byte, "");
+        var phi = first;
+        while LLVMGetInstructionOpcode(phi) == PhiOp {
+            var next = LLVMGetNextInstruction(phi);
+            var ty = LLVMTypeOf(phi); var off = slot(s, ty);
+            for (var n: u32 = 0; n < LLVMCountIncoming(phi); ++n) {
+                var pred = LLVMGetIncomingBlock(phi, n);
+                LLVMPositionBuilderBefore(s.b, LLVMGetBasicBlockTerminator(pred));
+                save(s, LLVMGetParam(LLVMGetBasicBlockParent(pred), 1), off, LLVMGetIncomingValue(phi, n));
+            }
+            LLVMPositionBuilderBefore(s.b, point);
+            var incoming = load_value(s, LLVMGetParam(LLVMGetBasicBlockParent(block), 1), off, ty);
+            LLVMReplaceAllUsesWith(phi, incoming);
+            LLVMInstructionEraseFromParent(phi);
+            phi = next;
+        }
+        LLVMInstructionEraseFromParent(point);
+    }
+}
+// A new dispatcher edge may bypass a definition even when its use is
+// in the same group. Carry every value used outside its defining block.
+// The inlined recorder has fixed stack slots. They live across calls.
+fn spill(s: Split*): void {
+    foreach (var block in &s.blocks) {
+        var base = LLVMGetParam(LLVMGetBasicBlockParent(block), 1);
+        var inst = LLVMGetFirstInstruction(block);
+        while inst != null {
+            var next = LLVMGetNextInstruction(inst);
+            if LLVMGetInstructionOpcode(inst) == StackAllocationOp {
+                if LLVMIsAConstantInt(LLVMGetOperand(inst, 0)) == null { trap("dynamic alloca", 1); }
+                LLVMInstructionRemoveFromParent(inst);
+                LLVMPositionBuilderAtEnd(s.b, s.start);
+                LLVMInsertIntoBuilder(s.b, inst);
+                put(&s.slots, inst, slot(s, s.ptr));
+            } else {
+                for (var use = LLVMGetFirstUse(inst); use != null; use = LLVMGetNextUse(use)) {
+                    if LLVMGetInstructionParent(LLVMGetUser(use)) != block {
+                        var off = slot(s, LLVMTypeOf(inst));
+                        put(&s.slots, inst, off);
+                        if next == null { trap("terminator result", 1); }
+                        LLVMPositionBuilderBefore(s.b, next); save(s, base, off, inst);
+                        break;
+                    }
+                }
+            }
+            inst = next;
+        }
+    }
+}
+fn rewrite(s: Split*): void {
+    foreach (var block in &s.blocks) {
+        var f = LLVMGetBasicBlockParent(block);
+        var base = LLVMGetParam(f, 1);
+        for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            var n = convert(u32, LLVMGetNumOperands(inst));
+            for (var i: u32 = 0; i < n; ++i) {
+                var v = LLVMGetOperand(inst, i);
+                if v == s.session { LLVMSetOperand(inst, i, LLVMGetParam(f, 0)); }
+                else if LLVMIsAInstruction(v) != null && LLVMGetInstructionParent(v) != block {
+                    LLVMPositionBuilderBefore(s.b, inst);
+                    LLVMSetOperand(inst, i, load_value(s, base, get(&s.slots, v), LLVMTypeOf(v)));
+                }
+            }
+        }
+        var term = LLVMGetBasicBlockTerminator(block);
+        if LLVMGetInstructionOpcode(term) == ReturnOp {
+            LLVMPositionBuilderBefore(s.b, term);
+            LLVMBuildRet(s.b, number(s, s.blocks.length));
+            LLVMInstructionEraseFromParent(term);
+            continue;
+        }
+        for (var i: u32 = 0; i < LLVMGetNumSuccessors(term); ++i) {
+            var dest = LLVMGetSuccessor(term, i);
+            if LLVMGetBasicBlockParent(dest) == f { continue; }
+            var id = get(&s.ids, dest);
+            publish(s, id);
+            var ret = LLVMAppendBasicBlockInContext(s.ctx, f, "handoff");
+            LLVMPositionBuilderAtEnd(s.b, ret);
+            LLVMBuildRet(s.b, number(s, id));
+            LLVMSetSuccessor(term, i, ret);
+        }
+    }
+}
+// The wrapper owns one frame per call. It never participates in a repair.
+// A returned block number continues execution, with block count marking exit.
+fn root_body(s: Split*): void {
+    var b = s.b; var f = s.root;
+    LLVMPositionBuilderAtEnd(b, s.start);
+    var frame = LLVMBuildArrayMalloc(b, s.byte, LLVMConstInt(s.wide, s.size+16, 0), "");
+    for (var inst = LLVMGetFirstInstruction(s.start); inst != null; inst = LLVMGetNextInstruction(inst)) {
+        if LLVMGetInstructionOpcode(inst) == StackAllocationOp { save(s, frame, get(&s.slots, inst), inst); }
+    }
+    var loop_block = LLVMAppendBasicBlockInContext(s.ctx, f, "loop");
+    var done = LLVMAppendBasicBlockInContext(s.ctx, f, "done");
+    var choose_block = LLVMAppendBasicBlockInContext(s.ctx, f, "choose");
+    LLVMBuildBr(b, loop_block);
+    LLVMPositionBuilderAtEnd(b, done); LLVMBuildFree(b, frame); LLVMBuildRetVoid(b);
+    LLVMPositionBuilderAtEnd(b, loop_block);
+    var id = LLVMBuildPhi(b, s.word, "");
+    var zero = number(s, 0);
+    LLVMAddIncoming(id, &zero, &s.start, 1);
+    LLVMBuildCondBr(b, LLVMBuildICmp(b, 32, id, number(s, s.blocks.length), ""), done, choose_block);
+    LLVMPositionBuilderAtEnd(b, choose_block);
+    var choose = LLVMBuildSwitch(b, LLVMBuildUDiv(b, id, number(s, BlocksPerFunction), ""), done, 0);
+    for (var i: usize = 0; i < s.parts.length; ++i) {
+        var p = s.parts.data[i].func;
+        var step = LLVMAppendBasicBlockInContext(s.ctx, f, "part");
+        LLVMAddCase(choose, number(s, i), step);
+        LLVMPositionBuilderAtEnd(b, step);
+        var args: void*[3] = { s.session, frame, id};
+        var next = LLVMBuildCall2(b, LLVMGlobalGetValueType(p), p, &args[0], 3, "");
+        LLVMBuildBr(b, loop_block);
+        LLVMAddIncoming(id, &next, &step, 1);
+    }
+}
+// Small recorders retain their original CFG.
+fn split_record(m: void*): bool {
+    var f = LLVMGetNamedFunction(m, "tower_native_record_v1");
+    if f == null { return false; }
+    if LLVMCountBasicBlocks(f) <= 65536 { return true; }
+    var c = LLVMGetModuleContext(m);
+    var s: Split = { mod: m, ctx: c, layout: LLVMGetModuleDataLayout(m), b: LLVMCreateBuilderInContext(c),
+        root: f, session: LLVMGetParam(f, 0), ptr: LLVMPointerTypeInContext(c, 0),
+        byte: LLVMIntTypeInContext(c, 8), word: LLVMIntTypeInContext(c, 32), wide: LLVMIntTypeInContext(c, 64), ..default };
+    defer {
+        LLVMDisposeBuilder(s.b);
+        vector_dispose(&s.parts);
+        vector_dispose(&s.blocks);
+        native_index_dispose(&s.ids);
+        native_index_dispose(&s.published);
+        native_index_dispose(&s.slots);
+    }
+    partition(&s);
+    separate_phis(&s);
+    spill(&s);
+    rewrite(&s);
+    root_body(&s);
+    return true;
+}

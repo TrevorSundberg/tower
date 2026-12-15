@@ -45,9 +45,25 @@ fn event_dispatch_add(state: EventDispatch*, event: CrudeEvent): void {
     if event.frame > state.completed_frame && !vector_push(&state.events, event) { trap("cannot append event", 1); }
 }
 
+fn begin_wire_frame(sink: EventWireSink*, frame: i32): void {
+    if sink.begin_frame != null { sink.begin_frame(sink.context, frame); }
+}
+
+fn add_wire_event(sink: EventWireSink*, event: CrudeEvent*): void {
+    if sink.add_event != null {
+        var wire = event_wire(event);
+        sink.add_event(sink.context, &wire);
+    }
+}
+
+fn event_dispatch_capture(state: EventDispatch*, store: CrudeEventStore*, frame: i32, sink: EventWireSink): bool {
+    return event_dispatch_capture_with(state, store, frame, &sink, begin_wire_frame, add_wire_event);
+}
+
 // After the tick joins, read the logical order of the ring. An empty
 // replacement frame still withdraws its previous speculative events.
-fn event_dispatch_capture(state: EventDispatch*, store: CrudeEventStore*, frame: i32, sink: EventWireSink): bool {
+fn event_dispatch_capture_with(Context: type, state: EventDispatch*, store: CrudeEventStore*, frame: i32,
+    context: Context*, begin_frame: function(void, Context*, i32), add_event: function(void, Context*, CrudeEvent*)): bool {
     if state == null || store == null || !store.initialized || frame < 0 { return false; }
     var through = store.count;
     var event: CrudeEvent;
@@ -63,13 +79,10 @@ fn event_dispatch_capture(state: EventDispatch*, store: CrudeEventStore*, frame:
         --first;
     }
     event_dispatch_begin(state, frame);
-    if sink.begin_frame != null { sink.begin_frame(sink.context, frame); }
+    begin_frame(context, frame);
     for (var i = first; i < through; ++i) {
         if !crude_event_store_try_get(store, i, &event) { return false; }
-        if sink.add_event != null {
-            var wire = event_wire(&event);
-            sink.add_event(sink.context, &wire);
-        }
+        add_event(context, &event);
         event_dispatch_add(state, event);
     }
     return true;

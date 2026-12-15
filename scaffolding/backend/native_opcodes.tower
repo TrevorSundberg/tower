@@ -54,6 +54,12 @@ var NativeLLVMFreeze: u32 = 68;
 
 struct NativeRepairLink { entry: void*; publish: void*; consumer_site: usize; }
 
+// Group large modules by the original instruction site. The public callback
+// keeps its ABI and loops across groups without growing the guest stack.
+var NativeRepairRegionSites: usize = 1024;
+struct NativeRepairRegion { entry:void*; dispatch:void*; completed:void*; invalid:void*; done:void*; }
+struct NativeRepairRouter { entry:void*; dispatch:void*; site:void*; done:void*; }
+
 struct NativeLowering {
     b: Backend*;
     session: void*;
@@ -96,10 +102,10 @@ struct NativeLowering {
     sites: NativeValueIndex;
     switch_targets: NativeValueIndex;
     replaced: vector(void*);
-    repair: void*;
-    dispatch: void*;
-    completed: void*;
-    result_invalid: void*;
+    region: NativeRepairRegion;
+    regions: vector(NativeRepairRegion);
+    router: NativeRepairRouter;
+    next_repair: void*;
     links: vector(NativeRepairLink);
 }
 
@@ -108,7 +114,7 @@ struct NativeLowering {
 fn native_repair_slot(t: NativeLowering*, builder: void*, index: u32): void* {
     var ptr = t.b.pointer_type;
     var i = LLVMConstInt(t.b.i32,convert(u64,index),0);
-    var at = LLVMBuildGEP2(builder,ptr,LLVMGetParam(t.repair,1),&i,1,"");
+    var at = LLVMBuildGEP2(builder,ptr,LLVMGetParam(t.region.entry,1),&i,1,"");
     return LLVMBuildLoad2(builder,ptr,at,"");
 }
 
@@ -121,11 +127,11 @@ fn native_repair_input(t: NativeLowering*, builder: void*, index: u32, type: voi
 fn native_repair_result(t: NativeLowering*, builder: void*, value: void*): void* {
     var type = LLVMTypeOf(value);
     var required = LLVMConstInt(t.b.size_type,LLVMStoreSizeOfType(t.b.layout,type),0);
-    var publish = LLVMAppendBasicBlockInContext(t.b.context,t.repair,"publish");
-    var fits = LLVMBuildICmp(builder,35,LLVMGetParam(t.repair,3),required,"");
-    LLVMBuildCondBr(builder,fits,publish,t.result_invalid);
+    var publish = LLVMAppendBasicBlockInContext(t.b.context,t.region.entry,"publish");
+    var fits = LLVMBuildICmp(builder,35,LLVMGetParam(t.region.entry,3),required,"");
+    LLVMBuildCondBr(builder,fits,publish,t.region.invalid);
     LLVMPositionBuilderAtEnd(builder,publish);
-    LLVMBuildStore(builder,required,LLVMGetParam(t.repair,4));
+    LLVMBuildStore(builder,required,LLVMGetParam(t.region.entry,4));
     var target = native_repair_slot(t,builder,0);
     if LLVMGetTypeKind(type) == TemporalIntegerType {
         var width = LLVMGetIntTypeWidth(type);
@@ -134,19 +140,21 @@ fn native_repair_result(t: NativeLowering*, builder: void*, value: void*): void*
         }
     }
     LLVMSetAlignment(LLVMBuildStore(builder,value,target),1);
-    LLVMBuildBr(builder,t.completed);
+    LLVMBuildBr(builder,t.region.completed);
     return publish;
 }
 
-fn native_repair_loop(t: NativeLowering*, next: void*): void* {
+fn native_repair_region(t: NativeLowering*, index:usize): void {
     var b = t.b;
+    var split = t.regions.length != 0;
     var params: void*[5] = {b.i32,b.pointer_type,b.pointer_type,b.size_type,b.pointer_type};
-    var f = LLVMAddFunction(b.module,"tower.repair",LLVMFunctionType(LLVMVoidTypeInContext(b.context),&params[0],5,0));
+    var result = split ? b.i32 : LLVMVoidTypeInContext(b.context);
+    var f = LLVMAddFunction(b.module,split ? "tower.repair.region" : "tower.repair",LLVMFunctionType(result,&params[0],5,0));
     LLVMSetLinkage(f,TemporalInternalLinkage);
-    t.repair = f;
+    t.region.entry = f;
     var entry = LLVMAppendBasicBlockInContext(b.context,f,"entry");
     var select = LLVMAppendBasicBlockInContext(b.context,f,"dispatch");
-    t.completed = LLVMAppendBasicBlockInContext(b.context,f,"completed");
+    t.region.completed = LLVMAppendBasicBlockInContext(b.context,f,"completed");
     var more = LLVMAppendBasicBlockInContext(b.context,f,"advance");
     var done = LLVMAppendBasicBlockInContext(b.context,f,"done");
     var invalid = LLVMAppendBasicBlockInContext(b.context,f,"invalid");
@@ -155,26 +163,79 @@ fn native_repair_loop(t: NativeLowering*, next: void*): void* {
     LLVMPositionBuilderAtEnd(builder,select);
     var site = LLVMBuildPhi(builder,b.i32,"site");
     var first = LLVMGetParam(f,0); LLVMAddIncoming(site,&first,&entry,1);
-    t.dispatch = LLVMBuildSwitch(builder,site,invalid,0);
-    LLVMAddCase(t.dispatch,LLVMConstNull(b.i32),done);
-    t.result_invalid = invalid;
+    var outside = split ? LLVMAppendBasicBlockInContext(b.context,f,"outside") : invalid;
+    t.region.dispatch = LLVMBuildSwitch(builder,site,outside,0);
+    LLVMAddCase(t.region.dispatch,LLVMConstNull(b.i32),done);
+    t.region.invalid = invalid;
     LLVMPositionBuilderAtEnd(builder,invalid);
     // A zero byte count rejects an unknown site or an undersized view.
     LLVMBuildStore(builder,LLVMConstNull(b.size_type),LLVMGetParam(f,4));
-    LLVMBuildRetVoid(builder);
-    LLVMPositionBuilderAtEnd(builder,done); LLVMBuildRetVoid(builder);
-    LLVMPositionBuilderAtEnd(builder,t.completed);
+    if split { LLVMBuildRet(builder,LLVMConstNull(b.i32)); } else { LLVMBuildRetVoid(builder); }
+    LLVMPositionBuilderAtEnd(builder,done);
+    if split {
+        LLVMBuildRet(builder,LLVMConstNull(b.i32));
+        LLVMPositionBuilderAtEnd(builder,outside);
+        var region = LLVMBuildUDiv(builder,site,LLVMConstInt(b.i32,convert(u64,NativeRepairRegionSites),0),"");
+        var handoff = LLVMAppendBasicBlockInContext(b.context,f,"handoff");
+        LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,region,LLVMConstInt(b.i32,convert(u64,index),0),""),invalid,handoff);
+        LLVMPositionBuilderAtEnd(builder,handoff); LLVMBuildRet(builder,site);
+    } else { LLVMBuildRetVoid(builder); }
+    t.region.done = done;
+    LLVMPositionBuilderAtEnd(builder,t.region.completed);
     var state = LLVMGetParam(f,2);
     LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,state,LLVMConstNull(b.pointer_type),""),done,more);
     LLVMPositionBuilderAtEnd(builder,more);
-    var another = native_call(builder,next,&state,1);
+    var another = native_call(builder,t.next_repair,&state,1);
     LLVMAddIncoming(site,&another,&more,1); LLVMBuildBr(builder,select);
-    return done;
+    if !split { t.router.entry = f; return; }
+    t.regions.data[index] = t.region;
+    var route = LLVMAppendBasicBlockInContext(b.context,t.router.entry,"region");
+    LLVMAddCase(t.router.dispatch,LLVMConstInt(b.i32,convert(u64,index),0),route);
+    LLVMPositionBuilderAtEnd(builder,route);
+    var args: void*[5] = {t.router.site,LLVMGetParam(t.router.entry,1),LLVMGetParam(t.router.entry,2),
+        LLVMGetParam(t.router.entry,3),LLVMGetParam(t.router.entry,4)};
+    var ready = native_call(builder,f,&args[0],5);
+    LLVMAddIncoming(t.router.site,&ready,&route,1);
+    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,ready,LLVMConstNull(b.i32),""),t.router.done,LLVMGetInstructionParent(t.router.dispatch));
+}
+
+fn native_repair_router(t:NativeLowering*, sites:usize): bool {
+    if sites < NativeRepairRegionSites { native_repair_region(t,0); return true; }
+    var count = sites/NativeRepairRegionSites+1;
+    if !vector_reserve(&t.regions,count) { return false; }
+    t.regions.length=count;
+    fill(t.regions.data,0,count*sizeof(NativeRepairRegion));
+    var b=t.b;
+    var params:void*[5]={b.i32,b.pointer_type,b.pointer_type,b.size_type,b.pointer_type};
+    var f=LLVMAddFunction(b.module,"tower.repair",LLVMFunctionType(LLVMVoidTypeInContext(b.context),&params[0],5,0));
+    LLVMSetLinkage(f,TemporalInternalLinkage);
+    t.router.entry=f;
+    var entry=LLVMAppendBasicBlockInContext(b.context,f,"entry");
+    var dispatch=LLVMAppendBasicBlockInContext(b.context,f,"dispatch");
+    var invalid=LLVMAppendBasicBlockInContext(b.context,f,"invalid");
+    t.router.done=LLVMAppendBasicBlockInContext(b.context,f,"done");
+    var builder=LLVMCreateBuilderInContext(b.context); defer LLVMDisposeBuilder(builder);
+    LLVMPositionBuilderAtEnd(builder,entry); LLVMBuildBr(builder,dispatch);
+    LLVMPositionBuilderAtEnd(builder,dispatch);
+    t.router.site=LLVMBuildPhi(builder,b.i32,"site");
+    var first=LLVMGetParam(f,0); LLVMAddIncoming(t.router.site,&first,&entry,1);
+    var index=LLVMBuildUDiv(builder,t.router.site,LLVMConstInt(b.i32,convert(u64,NativeRepairRegionSites),0),"");
+    t.router.dispatch=LLVMBuildSwitch(builder,index,invalid,convert(u32,count));
+    LLVMPositionBuilderAtEnd(builder,invalid);
+    LLVMBuildStore(builder,LLVMConstNull(b.size_type),LLVMGetParam(f,4));
+    LLVMBuildRetVoid(builder);
+    LLVMPositionBuilderAtEnd(builder,t.router.done); LLVMBuildRetVoid(builder);
+    return true;
 }
 
 fn native_repair_case(t: NativeLowering*, builder: void*, site: void*): void* {
-    var block = LLVMAppendBasicBlockInContext(t.b.context,t.repair,"operation");
-    LLVMAddCase(t.dispatch,LLVMConstInt(t.b.i32,LLVMConstIntGetZExtValue(site),0),block);
+    if t.regions.length != 0 {
+        var index = convert(usize,LLVMConstIntGetZExtValue(site))/NativeRepairRegionSites;
+        if t.regions.data[index].entry == null { native_repair_region(t,index); }
+        else { t.region=t.regions.data[index]; }
+    }
+    var block = LLVMAppendBasicBlockInContext(t.b.context,t.region.entry,"operation");
+    LLVMAddCase(t.region.dispatch,LLVMConstInt(t.b.i32,LLVMConstIntGetZExtValue(site),0),block);
     if t.links.length != 0 { t.links.data[convert(usize,LLVMConstIntGetZExtValue(site))-1].entry = block; }
     LLVMPositionBuilderAtEnd(builder,block);
     return block;
@@ -194,7 +255,7 @@ fn native_switch_block(t: NativeLowering*, inst: void*, site: void*): void* {
         if target == null {
             var site = native_index_get(&t.switch_targets,successor);
             if site == null { native_refuse(b,inst); return null; }
-            target = LLVMAppendBasicBlockInContext(b.context,t.repair,"successor");
+            target = LLVMAppendBasicBlockInContext(b.context,t.region.entry,"successor");
             LLVMPositionBuilderAtEnd(builder,target);
             native_repair_result(t,builder,LLVMConstInt(b.i32,LLVMConstIntGetZExtValue(site),0));
             if !backend_associate(&targets,successor,target) { backend_resource_fail(b,WorkBudgetError.Memory); return null; }
@@ -204,7 +265,7 @@ fn native_switch_block(t: NativeLowering*, inst: void*, site: void*): void* {
             branch = LLVMBuildSwitch(builder,selector,target,count-1);
         } else { LLVMAddCase(branch,LLVMGetOperand(inst,i*2),target); }
     }
-    return t.repair;
+    return t.router.entry;
 }
 
 fn native_call(builder: void*, func: void*, args: void**, count: u32): void* {
@@ -326,8 +387,8 @@ fn native_site_block(t: NativeLowering*, inst: void*, site: void*, kind: NativeO
     } }
     var publish = native_repair_result(t,builder,result);
     if t.links.length != 0 { t.links.data[convert(usize,LLVMConstIntGetZExtValue(site))-1].publish = publish; }
-    if slot != null { *slot = t.repair; }
-    return t.repair;
+    if slot != null { *slot = t.router.entry; }
+    return t.router.entry;
 }
 
 fn native_refuse(b: Backend*, inst: void*): bool {
@@ -584,25 +645,31 @@ fn native_plan_repair_links(t: NativeLowering*, instructions: vector(void*)*): b
     return true;
 }
 
-fn native_link_repair_cases(t: NativeLowering*, next: void*, done: void*): void {
+fn native_link_repair_cases(t: NativeLowering*): void {
     var b = t.b;
     var builder = LLVMCreateBuilderInContext(b.context); defer LLVMDisposeBuilder(builder);
-    var select = LLVMGetInstructionParent(t.dispatch);
-    var site = LLVMGetFirstInstruction(select);
-    var state = LLVMGetParam(t.repair,2);
     for (var i: usize = 0; i+1 < t.links.length; i++) {
         var link = &t.links.data[i];
         if link.consumer_site == 0 { continue; }
         var target = t.links.data[link.consumer_site-1].entry;
         if link.publish == null || target == null { continue; }
-        var advance = LLVMAppendBasicBlockInContext(b.context,t.repair,"chain");
+        if t.regions.length != 0 {
+            var source_region=(i+1)/NativeRepairRegionSites;
+            if source_region != link.consumer_site/NativeRepairRegionSites { continue; }
+            t.region=t.regions.data[source_region];
+        }
+        var select=LLVMGetInstructionParent(t.region.dispatch);
+        var site=LLVMGetFirstInstruction(select);
+        var state=LLVMGetParam(t.region.entry,2);
+        var done=t.region.done;
+        var advance = LLVMAppendBasicBlockInContext(b.context,t.region.entry,"chain");
         LLVMInstructionEraseFromParent(LLVMGetBasicBlockTerminator(link.publish));
         LLVMPositionBuilderAtEnd(builder,link.publish);
         LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,state,LLVMConstNull(b.pointer_type),""),done,advance);
         LLVMPositionBuilderAtEnd(builder,advance);
         // This publishes the result, checks convergence and binds the actual
         // next occurrence's live-ins, even on a different visit to this site.
-        var ready = native_call(builder,next,&state,1);
+        var ready = native_call(builder,t.next_repair,&state,1);
         var consumer_site = LLVMConstInt(b.i32,convert(u64,link.consumer_site),0);
         LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,ready,consumer_site,""),target,select);
         LLVMAddIncoming(site,&ready,&advance,1);
@@ -1420,14 +1487,56 @@ fn native_opcode_sources(b: Backend*, instructions: vector(void*)*): bool {
     return true;
 }
 
+// A small move involving a local buffer can use ordinary versioned loads and
+// stores. Read the complete source first so both directions of overlap retain
+// memmove semantics. Never access a byte beyond the original constant count.
+fn native_expand_local_move(t: NativeLowering*, call: void*, key: u32): void {
+    if native_memory_intrinsic(t,call) != NativeOpcode.Move || LLVMGetNumOperandBundles(call) != 0 { return; }
+    var count = LLVMGetOperand(call,2);
+    if LLVMIsAConstantInt(count) == null { return; }
+    var size = LLVMConstIntGetZExtValue(count);
+    if size == 0 || size > 4*sizeof(u64) { return; }
+    var target = LLVMGetOperand(call,0);
+    var source = LLVMGetOperand(call,1);
+    var b = t.b;
+    if LLVMTypeOf(target) != b.pointer_type || LLVMTypeOf(source) != b.pointer_type
+        || (!temporal_stack_address(source) && !temporal_stack_address(target)) { return; }
+    LLVMPositionBuilderBefore(b.builder,call);
+    var span = LLVMGetMetadata(call,key);
+    // At most three whole words and a 4, 2, 1 byte tail for a 31-byte copy.
+    var words: void*[6];
+    var destinations: void*[6];
+    var n: usize = 0;
+    for (var offset:u64=0; offset<size;) {
+        var width:u64 = sizeof(u64);
+        while width>size-offset { width/=2; }
+        var index = LLVMConstInt(b.size_type,offset,0);
+        var from = offset==0 ? source : LLVMBuildGEP2(b.builder,b.i8,source,&index,1,"");
+        destinations[n] = offset==0 ? target : LLVMBuildGEP2(b.builder,b.i8,target,&index,1,"");
+        words[n] = LLVMBuildLoad2(b.builder,LLVMIntTypeInContext(b.context,convert(u32,width*8)),from,"");
+        LLVMSetAlignment(words[n],1);
+        if span != null { LLVMSetMetadata(words[n],key,span); }
+        offset += width;
+        n++;
+    }
+    for (var i:usize=0;i<n;i++) {
+        var store = LLVMBuildStore(b.builder,words[i],destinations[i]);
+        LLVMSetAlignment(store,1);
+        if span != null { LLVMSetMetadata(store,key,span); }
+    }
+    LLVMInstructionEraseFromParent(call);
+}
+
 // LLVM can combine adjacent literal stores into one fixed vector store.
 // Expose the same target bytes as an immutable source of one memory transfer.
-fn native_literal_stores(b: Backend*, entry: void*): void {
+fn native_recorded_memory(t: NativeLowering*, entry: void*): void {
+    var b = t.b;
     var key = temporal_source_key(b);
     for (var block = LLVMGetFirstBasicBlock(entry); block != null; block = LLVMGetNextBasicBlock(block)) {
         for (var inst = LLVMGetFirstInstruction(block); inst != null;) {
             var next = LLVMGetNextInstruction(inst);
-            if LLVMGetInstructionOpcode(inst) == TemporalStore && LLVMGetVolatile(inst) == 0 && LLVMGetOrdering(inst) == 0 {
+            if LLVMIsACallInst(inst) != null { native_expand_local_move(t,inst,key); }
+            else if LLVMGetInstructionOpcode(inst) == TemporalStore && LLVMGetVolatile(inst) == 0 && LLVMGetOrdering(inst) == 0 {
                 var value = LLVMGetOperand(inst,0);
                 if LLVMIsAConstantDataVector(value) != null {
                     var type = LLVMTypeOf(value);
@@ -1993,7 +2102,7 @@ fn native_opcode_lower(b: Backend*): bool {
             use = next_use;
         }
     }
-    native_literal_stores(b,entry);
+    native_recorded_memory(&t,entry);
     var instructions: vector(void*) = default;
     defer vector_dispose(&instructions);
     var blocks: vector(NativeControlBlock) = default;
@@ -2037,7 +2146,9 @@ fn native_opcode_lower(b: Backend*): bool {
         backend_fail(b,"Temporal module exceeds the 32-bit instruction site limit"); return false;
     }
     var next_repair = LLVMAddFunction(b.module,hooks[14],LLVMFunctionType(b.i32,&params[0],1,0));
-    var repair_done = native_repair_loop(&t,next_repair);
+    t.next_repair=next_repair;
+    defer vector_dispose(&t.regions);
+    if !native_repair_router(&t,instructions.length) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
     if !native_plan_repair_links(&t,&instructions) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
     var other_traps=false;
     if conditional && (!native_prepare_joins(&t,&blocks,false,&other_traps) || (other_traps && !native_prepare_joins(&t,&blocks,true,&other_traps))) {
@@ -2097,12 +2208,13 @@ fn native_opcode_lower(b: Backend*): bool {
             ordinal++;
         }
     }
-    native_link_repair_cases(&t,next_repair,repair_done);
+    native_link_repair_cases(&t);
     if !native_opcode_sources(b,&instructions) { return false; }
     native_literal_lookup(&t);
     foreach (var inst in &t.replaced) { LLVMInstructionEraseFromParent(inst); }
+    // Repair descriptors describe guest edges before cancellation polls split their blocks.
+    if !native_emit_entries(b.context,b.module) { backend_fail(b,"Cannot emit temporal repair entries"); return false; }
     if t.worker_step != null && !native_worker_checkpoints(&t,func,&blocks) { return false; }
     if b.x64_gnu { scalar_float_finish_scopes(b); }
-    if !native_emit_entries(b.context,b.module) { backend_fail(b,"Cannot emit temporal repair entries"); return false; }
     return true;
 }
