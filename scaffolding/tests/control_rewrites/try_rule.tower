@@ -1,0 +1,43 @@
+import tower;
+
+[contextual][keyword] token EnclosingResultProperty = /return_type/;
+parse CoreEnclosingResultType = 'context_of' '(' ')' '.' EnclosingResultProperty;
+parse CoreStorageType = 'storage_type' '(' $type:CoreType ')';
+parse CoreType |= CoreEnclosingResultType | CoreStorageType;
+parse TowerExpression |= CoreEnclosingResultType | CoreStorageType;
+
+parse Statement |= 'try_like' $value:TowerExpression ';' => run {
+    var returned = run_result_type();
+    if !checked_info(returned).valid || !checked_info(returned).is_scalar {
+        report(checked_output(), "try requires an enclosing function that returns a scalar error value");
+    }
+    if checked_info(returned).is_enum {
+        replace { { var code: context_of().return_type = $value;
+            if convert(storage_type(context_of().return_type), code) != 0 { return code; } else {} } };
+    }
+    replace { { var code: context_of().return_type = $value;
+        if code != default(decltype(code)) { return code; } else {} } };
+};
+
+enum ErrorCode: u16 { Good, Bad }
+fn value(return_type: i32): i32 { try_like return_type; return 0; }
+fn result(n: ErrorCode): ErrorCode { try_like n; return ErrorCode.Good; }
+fn pointer(n: u8*): u8* { try_like n; return null; }
+fn literal(): u64 { try_like 18446744073709551615; return 0; }
+fn next(state: i32*): i32 { *state += 1; return *state; }
+fn guarded(state: i32*): i32 { defer { *state += 10; } try_like next(state); return 0; }
+fn pair(left: i32*, right: i32*): i32 {
+    defer { *right += 2; *left += *right; }
+    try_like next(right);
+    return 0;
+}
+fn peer(state: i32*): void { defer { *state += 1; } }
+print(value(3));
+print(result(ErrorCode.Bad) == ErrorCode.Bad);
+print(pointer(null) == null);
+print(literal());
+var state: i32 = 1;
+print(guarded(&state));
+print(state);
+var other = 1;
+print(pair(&state, &other)); peer(&other); print(state); print(other);

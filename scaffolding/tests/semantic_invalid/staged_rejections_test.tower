@@ -141,6 +141,7 @@ test() {
     check_fixture_rejection("tests/semantic_invalid/run_report.tower", "run_report.expected", 198, 6, 17);
     check_fixture_rejection("tests/semantic_invalid/run_emitted_check.tower", "run_emitted_check.expected", 236, 6, 1);
     check_fixture_rejection("tests/semantic_invalid/run_hole_shape.tower", "run_hole_shape.expected", 144, 4, 35);
+    check_fixture_rejection("tests/semantic_invalid/run_operand_range.tower", "run_operand_range.expected", 247, 7, 13);
     check_fixture_rejection("tests/semantic_invalid/run_hole_runtime.tower", "run_hole_runtime.expected", 124, 4, 12);
     check_fixture_rejection("tests/semantic_invalid/run_wrong_result.tower", "run_wrong_result.expected", 117, 5, 23);
     check_fixture_rejection("tests/semantic_invalid/syntax_operand_rule.tower", "syntax_operand_rule.expected", 22, 2, 9);

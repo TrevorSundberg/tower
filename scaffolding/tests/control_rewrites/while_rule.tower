@@ -1,11 +1,12 @@
 import tower;
 
-parse Statement |= 'repeat_while' $condition:CoreOperand $body:CoreBlock
+parse Statement |= 'repeat_while' $condition:CoreValue $body:CoreBlock
     => run {
-        if syntax_info(condition).is_immediate {
-            replace { loop { if $condition $body else { break; } } };
+        var operand: syntax(CoreOperand) = condition;
+        if syntax_info(operand).is_immediate {
+            replace { loop { if $operand $body else { break; } } };
         }
-        replace { loop { var guard: bool = $condition; if guard $body else { break; } } };
+        replace { loop { var guard: bool = $operand; if guard $body else { break; } } };
     };
 
 fn repeat(keep: bool, count: i32): i32 {

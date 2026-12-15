@@ -33,3 +33,8 @@ print(guarded(true));
 print(guarded(false));
 project_block witness { print(53); }
 print_branch 59 { refuse_body { print(never); } }
+expect_byte comptime(250 + 5);
+ignore_expression not_in_scope;
+var item = 50;
+two_names item;
+print(item);

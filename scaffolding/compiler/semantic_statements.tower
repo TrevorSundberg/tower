@@ -541,7 +541,7 @@ fn sem_statement(c: SemanticContext*, n: void*, depth: u32): u32 {
     if c.run_definitions != null && c.current == c.program.root && c.entity_stage == null {
         var action = sem_run_handler(c, n);
         while action != null {
-            n = sem_run_module_statement(c, n, action);
+            n = sem_run_module_statement(c, n, action, depth);
             if n == null || !sem_ok(c) { return FlowStop; }
             action = sem_run_handler(c, n);
         }
@@ -1205,7 +1205,7 @@ fn sem_run(c: SemanticContext*): void {
         if step59 && !sem_type_binding(c, n) {
             var action = sem_run_handler(c, n);
             if action != null {
-                n = sem_run_module_statement(c, n, action);
+                n = sem_run_module_statement(c, n, action, 0);
                 if n == null || !sem_ok(c) { return; }
                 statements.data[i] = n;
             }

@@ -1,0 +1,7 @@
+import tower;
+parse Statement |= 'expect_byte' $value:CoreOperand ';' => run {
+    var operand = checked_operand(value, u8);
+    if !checked_info(operand).constant { report(value, "Expected a literal"); }
+    replace { print(1); };
+};
+expect_byte 256;

@@ -127,10 +127,13 @@ struct IMContext {
     checked_site: usize;
     checked_capture_kind: void*;
     build_syntax: bool;
+    run_result_type: void*;
+    run_block_depth: u32;
     waiting_syntax: bool;
     syntax_request: void*;
     syntax_arguments: work_vector(u64);
     syntax_reply: u64;
+    syntax_reply_ready: bool;
     checked_nodes: work_vector(void*);
     checked_index: work_vector(IMEntry);
     check_reported: bool;

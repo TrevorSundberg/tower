@@ -1,5 +1,6 @@
 import tower;
 import semantic_run_quotes;
+import checked_reflection;
 import .library.work_budget_types;
 import semantic_context_types;
 import semantic_evaluation_types;
@@ -461,6 +462,9 @@ export fn sem_evaluation_start(c: SemanticContext*, result: SemanticEvaluation*,
         // until the returned tree has passed ordinary checking.
         result.invocation.context.checked_active = true;
         result.invocation.context.build_syntax = true;
+        var context = bits(RunQuoteWork*, result.run_work);
+        result.invocation.context.run_result_type = context.result_type;
+        result.invocation.context.run_block_depth = context.depth;
         result.invocation.context.checked_site = sem_get(result.subject).start;
         result.invocation.context.checked_capture_kind = c.program.modules.capture_kind;
     }
@@ -558,6 +562,9 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
             sem_require(result != null);
             result.ticket = ticket;
             if !sem_phase_evaluation_admit(c, result, &result.ticket) { continue; }
+            if !sem_run_inspection_resume(c, result) && !result.invocation.state.failed {
+                sem_evaluation_stop(c, result); break;
+            }
             batch.data[count++] = result;
         }
         if !sem_ok(c) || !work_ok(&c.queries) {
@@ -655,7 +662,12 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
             } else {
                 var waiting = invocation.context.waiting;
                 if invocation.context.waiting_syntax {
-                    if !sem_run_make_syntax(c, result) { sem_evaluation_stop(c, result); }
+                    var dependency: usize = 0;
+                    var operation = sem_get(invocation.context.syntax_request).op;
+                    var ok = operation == SyntaxBuildOperation ? sem_run_make_syntax(c, result)
+                        : operation == SyntaxFreshNameOperation ? sem_run_fresh_name(c, result) : sem_run_inspection(c, result, &dependency);
+                    if !ok && !invocation.state.failed || !sem_ok(c) { sem_evaluation_stop(c, result); }
+                    else if dependency != 0 { sem_require(work_suspend(&c.queries, &result.ticket, dependency)); }
                     else { sem_require(work_yield(&c.queries, &result.ticket)); }
                 } else if invocation.context.waiting_type {
                     var dependency = sem_type_execution_request(c, result.subject,

@@ -1,5 +1,6 @@
 import tower;
 import component_kinds;
+import checked_reflection;
 import foundation_tags;
 import foundation_types;
 import frontend_revision_types;
@@ -7,6 +8,9 @@ import interpreter_context_types;
 import semantic_context;
 import semantic_context_types;
 import semantic_evaluation_types;
+import semantic_evaluation;
+import semantic_declaration_types;
+import semantic_declarations;
 import semantic_modules;
 import semantic_run_rules;
 import semantic_support;
@@ -27,6 +31,7 @@ extern fn syntax_run_render(version: SyntaxVersion*, rule: SyntaxExpansionRule*,
     normalize: bool, origins: vector(SyntaxPiece)*, result: SyntaxExpansionResult*): bool;
 extern fn interpreter_syntax_locate(invocation: IMInvocation*, kind: void*, identity: u64, located: SyntaxCaptureEntity*): bool;
 extern fn interpreter_syntax_supply(invocation: IMInvocation*, entity: SyntaxCaptureEntity*): bool;
+extern fn interpreter_supply_inspection(invocation: IMInvocation*, node: void*): bool;
 
 struct RunQuotePlan {
     version: SyntaxVersion*;
@@ -40,6 +45,7 @@ struct RunQuotePlan {
 struct RunQuoteValue {
     capture: CapturedSyntax;
     capture_origins: SyntaxCaptureOrigins;
+    revision: FrontendRevision*;
     plan: RunQuotePlan*;
     inputs: vector(SyntaxCaptureEntity);
     origins: vector(SyntaxPiece);
@@ -48,11 +54,18 @@ struct RunQuoteValue {
 
 struct RunQuoteWork {
     trace: void*;
+    result_type: void*;
+    depth: u32;
+    lexical: SemanticBodyScope;
+    inspection: SemanticDeclaration*;
+    inspected: vector(RunCheckedInput);
     values: vector(RunQuoteValue*);
     returned: SyntaxCaptureEntity;
     nodes: usize;
     replacements: usize;
 }
+
+struct RunCheckedInput { identity: u64; typed: bool; requested_type: FoundationType; value: void*; }
 
 var RunSyntaxNamespace: u64 = 2147483648;
 
@@ -66,6 +79,7 @@ fn sem_run_quote_dispose(job: SemanticEvaluation*): void {
         v.origins.dispose();
     }
     work.values.dispose();
+    work.inspected.dispose();
     syntax_trace_release(work.trace);
     job.run_work = null;
 }
@@ -152,6 +166,7 @@ fn sem_run_make_syntax(c: SemanticContext*, job: SemanticEvaluation*): bool {
     *v = default;
     if !work.values.push(v) { sem_type_resource(c, job.run_site, WorkBudgetError.Memory); return false; }
     v.plan = plan;
+    v.revision = plan.version.grammar;
     var values: vector(void*) = default;
     defer values.dispose();
     foreach (var id in &context.syntax_arguments) {
@@ -188,6 +203,120 @@ fn sem_run_value(work: RunQuoteWork*, located: SyntaxCaptureEntity*): RunQuoteVa
     if index >= convert(u64, work.values.length) { return null; }
     var v = work.values.data[convert(usize, index)];
     return &v.capture == located.root ? v : null;
+}
+
+// A repeated binding needs a new mark even when many instances are introduced
+// in one lexical block. The supplied token, not an arbitrary string, supplies
+// the spelling. Splices of the returned handle all share that particular mark.
+fn sem_run_fresh_name(c: SemanticContext*, job: SemanticEvaluation*): bool {
+    var work = bits(RunQuoteWork*, job.run_work);
+    if work == null || work.values.length >= 4096 { sem_fail(c, job.run_site, "Run syntax value limit exceeded"); return false; }
+    var hint: SyntaxCaptureEntity = default;
+    if !interpreter_syntax_locate(&job.invocation, c.program.modules.capture_kind, job.invocation.context.syntax_arguments.data[0], &hint) {
+        sem_fail(c, job.run_site, "Unknown identifier handle"); return false;
+    }
+    var leaf = syntax_entity_narrow(hint.entity, "Identifier", hint.root);
+    if leaf == null { sem_fail(c, job.run_site, "fresh_identifier requires an Identifier token"); return false; }
+    hint.entity = leaf;
+    var start: usize = 0;
+    var end: usize = 0;
+    if !syntax_entity_span(&hint, &start, &end) { sem_fail(c, job.run_site, "Identifier source span is unavailable"); return false; }
+    var v = bits(RunQuoteValue*, sem_allocate(c, sizeof(RunQuoteValue)));
+    if v == null { return false; }
+    *v = default;
+    if !work.values.push(v) { sem_type_resource(c, job.run_site, WorkBudgetError.Memory); return false; }
+    var error = WorkBudgetError.None;
+    var trace = syntax_expansion_trace_result("fresh_identifier", start, end, job.run_site, &error);
+    if trace == null { sem_type_resource(c, job.run_site, error); return false; }
+    defer syntax_trace_release(trace);
+    bits(SyntaxExpansion*, trace).computed = true;
+    var made: SyntaxExpansionResult = {generated_nodes: work.nodes, ..default};
+    defer syntax_expansion_result_dispose(&made);
+    var kind = compiler_world_type_existing(compiler_node_world(job.run_site), CompilerParserMatch);
+    if !syntax_run_output(kind, leaf, leaf, trace, false, &made) {
+        if made.resource_error != WorkBudgetError.None { sem_type_resource(c, job.run_site, made.resource_error); }
+        else { sem_fail(c, job.run_site, made.error.data ?? "Cannot create fresh identifier"); }
+        return false;
+    }
+    work.nodes = made.generated_nodes + made.copied_nodes;
+    var earlier = sem_run_value(work, &hint);
+    v.revision = earlier == null ? sem_syntax_revision(c, leaf) : earlier.revision;
+    v.capture = {tree: made.root, source: hint.root.source, start: start, end: end, tokens: hint.root.tokens,
+        token_count: hint.root.token_count, origins: &v.capture_origins,
+        identity: (RunSyntaxNamespace + convert(u64, work.values.length)) << 32, ..default};
+    v.code = made.root;
+    entity_retain(v.code);
+    var name: SyntaxCaptureEntity = {entity: made.root, root: &v.capture};
+    if interpreter_syntax_supply(&job.invocation, &name) { return true; }
+    if job.invocation.state.storage_error != WorkBudgetError.None { sem_type_resource(c, job.run_site, job.invocation.state.storage_error); }
+    else { sem_fail(c, job.run_site, "Cannot publish fresh identifier to the run invocation"); }
+    return false;
+}
+
+// Executed reflection asks for an ordinary declaration query. Capture binding
+// itself never forces a generic instantiation, reads a caller frame, or runs
+// the value's effects. A saved lexical scope stays live while its body waits.
+fn sem_run_inspection(c: SemanticContext*, job: SemanticEvaluation*, dependency: usize*): bool {
+    var work = bits(RunQuoteWork*, job.run_work);
+    var m = &job.invocation;
+    var op = sem_get(m.context.syntax_request);
+    var explicit = op.op == SyntaxInspectOperation;
+    var id = m.context.syntax_arguments.data[0];
+    var requested_type: FoundationType = default;
+    if explicit && !interpreter_type_result(m, m.context.syntax_arguments.data[1], &requested_type, op.start) { return false; }
+    foreach (var &known in &work.inspected) {
+        if known.identity == id && known.typed == explicit && (!explicit || semantic_type_equal(&requested_type, &known.requested_type)) {
+            return interpreter_supply_inspection(m, known.value);
+        }
+    }
+    var actual: SyntaxCaptureEntity = default;
+    if !interpreter_syntax_locate(m, c.program.modules.capture_kind, id, &actual) {
+        sem_fail(c, job.run_site, "Cannot inspect an unknown syntax handle"); return false;
+    }
+    actual = syntax_original_piece(actual);
+    var built = sem_run_value(work, &actual);
+    var revision = built == null ? sem_syntax_revision(c, actual.entity) : built.revision;
+    if revision == null { sem_fail(c, job.run_site, "Syntax inspection requires the defining grammar"); return false; }
+    var label = sem_label(actual.entity);
+    var view = sem_syntax_view(revision, label, sem_length(label)) ?? sem_syntax_token_entity(revision, actual.entity);
+    var expression = sem_captured_expression(c, revision, actual.entity, view);
+    if !sem_ok(c) { return false; }
+    if expression == null { sem_fail(c, job.run_site, "Only expression syntax has a checked operand"); return false; }
+    actual.entity = expression;
+    var copy = sem_run_code(c, job, actual, 0);
+    if copy == null { return false; }
+    defer entity_release(copy);
+    var error = entity_attach_result(copy, job.run_site, null);
+    if error != WorkBudgetError.None { sem_type_resource(c, job.run_site, error); return false; }
+    var previous = c.declaration_subjects;
+    var isolated = c.declaration_isolated;
+    var subjects: vector(void*) = default;
+    c.declaration_subjects = &subjects;
+    c.declaration_isolated = true;
+    defer { c.declaration_subjects = previous; c.declaration_isolated = isolated; subjects.dispose(); }
+    var type = explicit ? sem_type_copy(c, &requested_type) : null;
+    if !sem_ok(c) { return false; }
+    var request = sem_expression_add_result(c, copy, type, &work.lexical, SemanticExpressionMode.Inspect);
+    if request == null { return false; }
+    sem_declaration_discover(c);
+    if !sem_ok(c) { return false; }
+    if !work.inspected.push(init(RunCheckedInput){identity: id, typed: explicit, requested_type: requested_type, value: null}) {
+        sem_type_resource(c, job.run_site, WorkBudgetError.Memory); return false;
+    }
+    work.inspection = request;
+    *dependency = request.query;
+    return true;
+}
+
+fn sem_run_inspection_resume(c: SemanticContext*, job: SemanticEvaluation*): bool {
+    if job.run_work == null { return true; }
+    var work = bits(RunQuoteWork*, job.run_work);
+    if work.inspection == null { return true; }
+    var value = work.inspection.value;
+    if value == null { sem_fail(c, job.run_site, "Inspection producer did not publish an operand"); return false; }
+    work.inspected.data[work.inspected.length - 1].value = value;
+    work.inspection = null;
+    return interpreter_supply_inspection(&job.invocation, value);
 }
 
 // A returned projection may omit most of the constructed syntax. Normalize

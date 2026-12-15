@@ -10,6 +10,8 @@ import semantic_context;
 import semantic_evaluation;
 import semantic_expressions;
 import semantic_known_bindings;
+import semantic_modules;
+import syntax_types;
 import semantic_source_bindings;
 import semantic_support;
 import semantic_types;
@@ -66,9 +68,16 @@ fn sem_known_query_check(c: SemanticContext*, subject: void*, ok: bool): bool {
 
 fn sem_known_candidate(subject: void*): bool {
     var value = sem_get(subject);
-    return value != null && value.kind == KDeclare && value.value != null
+    var eligible = value != null && value.kind == KDeclare && value.value != null
         && value.type.pointers == 0 && !semantic_aggregate(&value.type)
         && !semantic_enum(&value.type) && sem_known_surface(sem_member(subject, "value"));
+    if !eligible { return false; }
+    // The expansion deliberately materialized this private Foundation local.
+    // Leave it like sem_control_local rather than replacing its executable
+    // reads with optional constants. Caller bindings spliced through a hole
+    // and explicit requests for a staged value keep their ordinary policies.
+    var mark = bits(SyntaxExpansion*, sem_lexical_mark(sem_member(subject, "name")));
+    return mark == null || !mark.computed;
 }
 
 // Avoid attaching analysis metadata to Foundation-only reconstructions. The

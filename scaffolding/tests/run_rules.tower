@@ -60,3 +60,20 @@ fn branch_pair(value: syntax(CoreOperand), spare: syntax(CoreBlock)): syntax(Bra
 }
 parse Statement |= 'print_branch' $value:CoreOperand $spare:CoreBlock
     => run { var pair = branch_pair(value, spare); replace { $(pair.chosen) }; };
+
+parse Statement |= 'expect_byte' $value:CoreOperand ';' => run {
+    var operand = checked_operand(value, u8);
+    if !checked_info(operand).constant || checked_info(operand).bits != 255 {
+        report(value, "Expected the byte value 255");
+    }
+    replace { print(67); };
+};
+parse Statement |= 'ignore_expression' $unused:CoreOperand ';' => run { replace { print(71); }; };
+
+parse Statement |= 'two_names' $out:Identifier ';' => run {
+    var hint = syntax(Identifier, item);
+    var left = fresh_identifier(hint);
+    var right = fresh_identifier(left);
+    if left == right || left == hint { report(out, "Fresh variables shared an identity"); }
+    replace { { var $left = 2; var $right = 3; $out += $left * 10 + $right; } };
+};

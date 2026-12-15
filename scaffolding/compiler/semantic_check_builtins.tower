@@ -24,6 +24,11 @@ fn sem_run_body(body: void*): bool {
     return parsed != null && parsed.kind == SyntaxKind.RunTemplate;
 }
 
+fn sem_run_definition(node: void*): bool {
+    var data = bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
+    return data != null && data.is_definition && sem_run_body(data.check_body);
+}
+
 fn sem_register_run_definition(c: SemanticContext*, fn_entity: void*): void {
     var data = bits(SyntaxCheckData*, compiler_node_get(fn_entity, CompilerSyntaxCheck));
     if data == null || !sem_run_body(data.check_body) { return; }
@@ -70,7 +75,7 @@ fn sem_run_actual(c: SemanticContext*, node: void*): void* {
 fn sem_checked_builtin_name(name: u8*): bool {
     return name == "checked_info" || name == "checked_output" || name == "checked_item"
         || name == "checked_parameter" || name == "checked_local" || name == "checked_attribute"
-        || name == "report";
+        || name == "report" || name == "run_result_type" || name == "run_block_depth" || name == "checked_operand" || name == "fresh_identifier";
 }
 
 fn sem_checked_shadowed(c: SemanticContext*, site: void*, name: u8*): bool {
@@ -138,6 +143,46 @@ fn sem_checked_call(c: SemanticContext*, n: void*, name: u8*, args: vector(void*
         value.op = convert(u32, CheckedProperty.Output);
         value.binding = null;
         value.type = sem_type_value(c, SChecked, 0, null);
+        return true;
+    }
+    if name == "run_result_type" || name == "run_block_depth" {
+        if args.length != 0 { sem_fail(c, n, sem_cat(c, name, " takes no arguments")); return true; }
+        value.kind = KSyntaxProperty;
+        value.op = name == "run_result_type" ? CheckedProperty.RunResultType : CheckedProperty.RunBlockDepth;
+        value.binding = null;
+        value.type = sem_type_value(c, name == "run_result_type" ? SChecked : SUSize, 0, null);
+        return true;
+    }
+    if name == "checked_operand" {
+        if args.length != 2 { sem_fail(c, n, "checked_operand requires a syntax handle and an expected type"); return true; }
+        var syntax_value = sem_operand(c, args.data[0], null);
+        if !sem_ok(c) || syntax_value == null { return true; }
+        if sem_get(syntax_value).type.scalar != SSyntax || sem_get(syntax_value).type.pointers != 0 {
+            sem_fail(c, args.data[0], "checked_operand requires a syntax handle"); return true;
+        }
+        var type_value = sem_operand(c, args.data[1], sem_type_new(c, SType, 0, null));
+        if !sem_ok(c) || type_value == null { return true; }
+        value.kind = KSyntaxProperty;
+        value.op = SyntaxInspectOperation;
+        value.binding = null;
+        value.type = sem_type_value(c, SChecked, 0, null);
+        sem_push_checked(c, &value.items, syntax_value);
+        if sem_ok(c) { sem_push_checked(c, &value.items, type_value); }
+        return true;
+    }
+    if name == "fresh_identifier" {
+        if args.length != 1 { sem_fail(c, n, "fresh_identifier requires one syntax(Identifier) value"); return true; }
+        var hint = sem_operand(c, args.data[0], null);
+        if hint == null || !sem_ok(c) { return true; }
+        var type = &sem_get(hint).type;
+        if type.scalar != SSyntax || type.pointers != 0 || type.record == null || bits(SyntaxRuleView*, type.record).name != "Identifier" {
+            sem_fail(c, args.data[0], "fresh_identifier requires one syntax(Identifier) value"); return true;
+        }
+        value.kind = KSyntaxProperty;
+        value.op = SyntaxFreshNameOperation;
+        value.binding = null;
+        value.type = *type;
+        sem_push_checked(c, &value.items, hint);
         return true;
     }
     if name == "checked_item" || name == "checked_parameter" || name == "checked_local" || name == "checked_attribute" {

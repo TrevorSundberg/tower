@@ -20,10 +20,16 @@ extern fn entity_id(entity: void*): usize;
 extern fn sem_match(node: void*): ParserMatchData*;
 extern fn semantic_size(type: FoundationType*): usize;
 extern fn semantic_alignment(type: FoundationType*): usize;
+extern fn semantic_integer(type: FoundationType*): bool;
 extern fn sem_get(node: void*): FoundationNode*;
 
 enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Child,
-    Narrow, Selects, Name, Rule, Immediate, Invalid }
+    Narrow, Selects, Name, Rule, Immediate, Integer, Invalid }
+
+fn syntax_property_needs_type(property: u32): bool {
+    return property <= convert(u32, SyntaxProperty.Extent) || property == convert(u32, SyntaxProperty.Immediate)
+        || property == convert(u32, SyntaxProperty.Integer);
+}
 
 struct CapturedSyntax {
     tree: void*;
@@ -31,6 +37,7 @@ struct CapturedSyntax {
     start: usize;
     end: usize;
     projection: bool;
+    run_input: bool;
     typed: bool;
     immediate: bool;
     expression_type: FoundationType;
@@ -99,6 +106,7 @@ fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type:
     if property == SyntaxProperty.SourceEnd { *bits_value = convert(u64, capture.end); return true; }
     if !capture.typed { return false; }
     if property == SyntaxProperty.Immediate { *bits_value = convert(u64, capture.immediate); return true; }
+    if property == SyntaxProperty.Integer { *bits_value = convert(u64, semantic_integer(&capture.expression_type)); return true; }
     if property == SyntaxProperty.StaticType { *type = &capture.expression_type; return true; }
     if property == SyntaxProperty.LayoutType { *type = &capture.layout_type; return true; }
     var layout = &capture.layout_type;

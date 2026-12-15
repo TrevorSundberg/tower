@@ -322,6 +322,17 @@ an emitted replacement. A `check { … }` after the run inspects its checked
 output, and `report(site, text)` can reject it. Neither hook produces a proof.
 See [the nested rule fixture](../scaffolding/tests/run_rules.tower).
 
+In a statement `run`, `fresh_identifier(hint)` takes a `syntax(Identifier)`
+and returns a new identifier with the same spelling. Splicing that handle
+twice gives a declaration and a use of the same name. Calling
+`fresh_identifier` twice gives two distinct names, even in one block.
+An unused operand capture is not checked. `syntax_info(e).static_type`
+asks for its type in the caller's scope; `checked_operand(e, T)` checks it
+with expected type `T` and returns a `checked_node`. For example, a rule
+can read `checked_info(node).constant` and `.bits` to compare integer
+patterns without executing the caller's runtime expression. If the operand
+explicitly requests `comptime`, reading its bits waits for that stage.
+
 `syntax(Rule)` is a value type indexed by a grammar rule visible at the
 declaration. A local initializer, argument, field initializer or return with
 an expected syntax type can capture the corresponding subtree. An inferred

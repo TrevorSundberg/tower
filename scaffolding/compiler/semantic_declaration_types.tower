@@ -8,7 +8,7 @@ import semantic_constructor_types;
 import .library.vector;
 import .library.work_graph;
 
-enum SemanticExpressionMode: u32 { Value, Operand, Initializer, Discard, AssignmentTarget }
+enum SemanticExpressionMode: u32 { Value, Operand, Initializer, Discard, AssignmentTarget, Inspect }
 enum SemanticDeclarationAdmission: u32 { None, Pending, Ready, InferencePending, InferenceReady }
 
 struct SemanticDeclaration {

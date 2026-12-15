@@ -1365,6 +1365,20 @@ fn sem_expression_check(c: SemanticContext*, result: SemanticDeclaration*): void
     c.integer_arguments ||= result.integer_argument;
     defer { c.integer_arguments = previous; }
     match result.expression_mode {
+        SemanticExpressionMode.Inspect => {
+            var previous_place = c.type_query_operand;
+            var previous_mode = c.unevaluated;
+            // A type/layout projection never demands an explicit stage. A
+            // checked node can expose that stage's value, so retain its real
+            // producer, without making it an independent evaluation root.
+            c.unevaluated = result.expected_type == null;
+            c.evaluation_depth++;
+            c.type_query_operand = sem_surface_unwrap(result.subject);
+            result.value = sem_operand(c, c.type_query_operand, result.expected_type);
+            c.evaluation_depth--;
+            c.type_query_operand = previous_place;
+            c.unevaluated = previous_mode;
+        }
         SemanticExpressionMode.Operand => { result.value = sem_operand(c, result.subject, result.expected_type); }
         SemanticExpressionMode.Initializer => { result.value = sem_initial_value(c, result.subject, result.expected_type); }
         SemanticExpressionMode.Discard => { result.value = sem_surface_discard(c, result.subject); }

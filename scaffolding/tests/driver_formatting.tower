@@ -41,11 +41,19 @@ fn driver_test_formatting(compiler: u8*, library: u8*): void {
 // the immediate condition of the infinite loop. Runtime output alone misses
 // an extra or missing snapshot of either nonconstant guard.
 fn format_control_rewrite(compiler: u8*, library: u8*): void {
+    var loops: u8*[2] = {"while_original.tower", "while_rule.tower"};
+    var exits: u8*[2] = {"try_original.tower", "try_rule.tower"};
+    var matches: u8*[2] = {"match_original.tower", "match_rule.tower"};
+    format_control_pair(compiler, library, &loops[0], countof(loops));
+    format_control_pair(compiler, library, &exits[0], countof(exits));
+    format_control_pair(compiler, library, &matches[0], countof(matches));
+}
+
+fn format_control_pair(compiler: u8*, library: u8*, variants: u8**, count: usize): void {
     var path: ByteBuffer = default;
     defer bytes_dispose(&path);
-    var variants: u8*[2] = {"while_original.tower", "while_rule.tower"};
     var widths: u8*[2] = {"1", "4"};
-    for (var v = 0 .. countof(variants)) {
+    for (var v = 0 .. count) {
         path.length = 0;
         driver_check(driver_text(&path, library) && driver_text(&path, "/tests/control_rewrites/")
             && driver_text(&path, variants[v]) && host_text_terminate(&path), "control fixture path");

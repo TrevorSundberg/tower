@@ -235,6 +235,14 @@ fn template_remap_node(input: SyntaxTemplateRemap*, node: void*, revision: Synta
                 label = syntax_emission_capture_name(destination, helper.source);
                 var missing = label == null;
                 if missing {
+                    // A quoted rule can be unreachable from Statement. Its
+                    // named list is still a parser entity, but a helper with
+                    // the same local number in the executable table is not it.
+                    if input.preserve_unreachable {
+                        data.rule = lr_none() - 1;
+                        data.id = SyntaxTokenId.End;
+                        return true;
+                    }
                     return false;
                 }
             }

@@ -1,0 +1,24 @@
+import tower;
+
+fn next(calls: i32*): i32 { *calls += 1; return *calls; }
+fn choose(calls: i32*): i32 {
+    var subject = 30;
+    match next(calls) {
+        -1 | 0 | 1 => { var hit = 4; return subject + hit; }
+        2 => { return 22; }
+        _ => { return 0; }
+    }
+}
+var calls = 0;
+print(choose(&calls)); print(choose(&calls)); print(choose(&calls)); print(calls);
+
+enum Color: u8 { Red, Blue }
+fn enum_case(color: Color): i32 {
+    match color { Color.Blue => { return 8; } Color.Red => { return 6; } _ => { return 0; } }
+}
+fn wide(n: u64): bool { match n { 18446744073709551615 => { return true; } _ => { return false; } } }
+fn signed(n: i8): i32 { match n { -128 => { return 12; } _ => { return 0; } } }
+fn boolean(b: bool): i32 { match b { false => { return 2; } _ => { return 1; } } }
+fn only_default(n: i32): i32 { match n { _ => { return n; } } }
+print(enum_case(Color.Blue)); print(wide(18446744073709551615)); print(signed(-128));
+print(boolean(false)); print(only_default(17));

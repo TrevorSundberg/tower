@@ -14,6 +14,7 @@ import semantic_modules;
 import semantic_support;
 import semantic_syntax_values;
 import semantic_run_quotes;
+import semantic_body_work;
 import semantic_types;
 import syntax_expansion_types;
 import syntax_reflection;
@@ -54,7 +55,7 @@ fn sem_run_version(c: SemanticContext*, site: void*, revision: FrontendRevision*
 // The coordinator borrows the defining function and caller's lexical scope
 // to build an ordinary staged call. Evaluation owns its own frame and may
 // suspend for a helper body, just like an explicit comptime expression.
-fn sem_run_start(c: SemanticContext*, site: void*, entry: SyntaxCheckEntry*): void* {
+fn sem_run_start(c: SemanticContext*, site: void*, entry: SyntaxCheckEntry*, depth: u32): void* {
     var slot = sem_find(c.run_definitions, null, entry.alternative);
     if slot == null || slot.value == null { sem_fail(c, site, "Run function is unavailable"); return null; }
     var handler = sem_get(slot.value);
@@ -71,7 +72,7 @@ fn sem_run_start(c: SemanticContext*, site: void*, entry: SyntaxCheckEntry*): vo
         var tree = entry.replaced && i < entry.captures.length ? entry.captures.data[i] : sem_member(site, sem_name(param));
         if tree == null { sem_fail(c, site, "Missing syntax capture for run function"); return null; }
         var view = bits(SyntaxRuleView*, param.type.record);
-        var value = sem_capture_entity(c, call, tree, revision, view, &param.type);
+        var value = sem_capture_handle(c, call, tree, revision, view, &param.type, false);
         if value == null || !sem_push_checked(c, &code.items, value) { return null; }
     }
     sem_get(stage).start = sem_node_offset(c, site);
@@ -84,10 +85,18 @@ fn sem_run_start(c: SemanticContext*, site: void*, entry: SyntaxCheckEntry*): vo
     if work == null { return null; }
     *work = default;
     job.run_work = bits(void*, work);
+    work.depth = depth;
+    sem_body_save(c, &work.lexical);
+    if c.current != c.program.root {
+        work.result_type = sem_type_entity(c, &sem_get(c.current).type, site);
+        if work.result_type == null { return null; }
+    }
     var action = bits(SyntaxNode*, compiler_node_get(entry.check_body, CompilerSyntax));
     var error = WorkBudgetError.None;
     work.trace = syntax_expansion_trace_result(sem_label(site), action.start, action.end, site, &error);
     if work.trace == null { sem_type_resource(c, site, error); return null; }
+    // This newly created trace has not yet been shared with any worker.
+    bits(SyntaxExpansion*, work.trace).computed = true;
     return staged;
 }
 
@@ -102,7 +111,7 @@ fn sem_run_statement_output(c: SemanticContext*, site: void*, entry: SyntaxCheck
     var revision = sem_syntax_revision(c, site);
     var wanted = sem_syntax_view(revision, "Statement", 9);
     var built = sem_run_value(work, &result);
-    var supplied_revision = built == null ? sem_syntax_revision(c, result.entity) : built.plan.version.grammar;
+    var supplied_revision = built == null ? sem_syntax_revision(c, result.entity) : built.revision;
     var label = sem_label(result.entity);
     var supplied = supplied_revision == null ? null : sem_syntax_view(supplied_revision, label, sem_length(label));
     if !sem_rule_accepts(c, revision, wanted, supplied) { sem_fail(c, site, "Run function must produce a Statement here"); return null; }
@@ -118,9 +127,9 @@ fn sem_run_statement_output(c: SemanticContext*, site: void*, entry: SyntaxCheck
     return checked_input;
 }
 
-fn sem_run_module_statement(c: SemanticContext*, site: void*, action: SyntaxCheckEntry*): void* {
+fn sem_run_module_statement(c: SemanticContext*, site: void*, action: SyntaxCheckEntry*, depth: u32): void* {
     if c.run_outputs.count >= 4096 { sem_fail(c, site, "Run expansion limit exceeded (4096 module applications)"); return null; }
-    var stage = sem_run_start(c, site, action);
+    var stage = sem_run_start(c, site, action, depth);
     if stage == null || !sem_ok(c) { return null; }
     // The called handler may itself suspend at a local declaration. Service
     // that producer as well as evaluation, without demanding unrelated stages.

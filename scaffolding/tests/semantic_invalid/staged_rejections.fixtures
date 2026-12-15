@@ -49,6 +49,7 @@ syntax_hole_value
 run_report
 run_emitted_check
 run_hole_shape
+run_operand_range
 run_hole_runtime
 run_wrong_result
 syntax_declared_parse

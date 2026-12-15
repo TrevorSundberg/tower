@@ -26,6 +26,8 @@ import .library.temporal_region;
 
 extern fn compiler_node_world(node: void*): void*;
 extern fn compiler_world_work_budget(world: void*): WorkBudget*;
+extern fn semantic_aggregate(type: FoundationType*): bool;
+extern fn semantic_enum(type: FoundationType*): bool;
 
 var InterpreterFinishValuePhase: usize = 4;
 var InterpreterFinishAddressPhase: usize = 5;
@@ -74,8 +76,7 @@ fn ix_local_binding(m: IMExecution*, binding: void*): bool {
         && function.locals.data[local.index] == binding;
 }
 
-fn ix_pending(m: IMExecution*, node: void*): bool {
-    if node == null { return false; }
+fn ix_pending_stage(m: IMExecution*, node: void*): bool {
     var component = entity_component_get(node, m.context.dependency_kind);
     if component != null {
         var dependency = bits(IMDependency*, entity_component_data(component));
@@ -89,6 +90,12 @@ fn ix_pending(m: IMExecution*, node: void*): bool {
             return false;
         }
     }
+    return false;
+}
+
+fn ix_pending(m: IMExecution*, node: void*): bool {
+    if node == null { return false; }
+    if ix_pending_stage(m, node) { return true; }
     var n = im_cached_node(m.state, node);
     var input = ix_value_input(m, n, false);
     if !ix_ok(m) { return false; }
@@ -790,18 +797,41 @@ export fn interpreter_syntax_supply(invocation: IMInvocation*, entity: SyntaxCap
     var id = entity.root.identity;
     if !ix_syntax_remember(&m, id, entity) { return false; }
     invocation.context.syntax_reply = id;
+    invocation.context.syntax_reply_ready = true;
     return true;
+}
+
+fn ix_take_syntax_reply(m: IMExecution*, node: void*, offset: usize): u64 {
+    if m.context.syntax_request != node { ix_fail(m, "Stale syntax query reply", offset); return 0; }
+    var reply = m.context.syntax_reply;
+    m.context.syntax_request = null;
+    m.context.syntax_reply_ready = false;
+    return reply;
+}
+
+export fn interpreter_supply_inspection(invocation: IMInvocation*, checked: void*): bool {
+    var m: IMExecution = {state: &invocation.state, context: &invocation.context};
+    var op = sem_get(m.context.syntax_request);
+    var node = sem_get(checked);
+    if op == null || node == null { ix_fail(&m, "Missing checked syntax operand", 0); return false; }
+    if op.op == SyntaxInspectOperation { m.context.syntax_reply = ix_checked_intern(&m, checked, op.start); }
+    else {
+        var row: CapturedSyntax = {typed: true, immediate: node.constant, expression_type: node.type,
+            layout_type: node.kind == KTypeReference ? node.element : node.type, ..default};
+        var type: FoundationType* = null;
+        var value: u64 = 0;
+        if !syntax_capture_fact(&row, convert(SyntaxProperty, op.op), &type, &value) {
+            ix_fail(&m, "Requested property is unavailable on the captured syntax", op.start); return false;
+        }
+        m.context.syntax_reply = type == null ? value : ix_type_reference(&m, type, op.start);
+    }
+    m.context.syntax_reply_ready = ix_ok(&m);
+    return m.context.syntax_reply_ready;
 }
 
 fn ix_build_syntax(m: IMExecution*, node: void*, n: FoundationNode*, offset: usize): u64 {
     if m.context == null || !m.context.build_syntax || !ix_strict(m) { ix_fail(m, "Constructing syntax requires a grammar run", offset); return 0; }
-    if m.context.syntax_reply != 0 {
-        if m.context.syntax_request != node { ix_fail(m, "Stale syntax construction reply", offset); return 0; }
-        var reply = m.context.syntax_reply;
-        m.context.syntax_request = null;
-        m.context.syntax_reply = 0;
-        return reply;
-    }
+    if m.context.syntax_reply_ready { return ix_take_syntax_reply(m, node, offset); }
     var args = &m.context.syntax_arguments;
     var error = args.reserve_result(m.state.budget, n.items.length);
     if error != WorkBudgetError.None { m.state.storage_error = error; ix_fail(m, "Cannot allocate syntax construction arguments", offset); return 0; }
@@ -942,6 +972,11 @@ fn ix_checked_property(m: IMExecution*, n: FoundationNode*, offset: usize): u64 
         return 0;
     }
     var prop = convert(CheckedProperty, n.op);
+    if prop == CheckedProperty.RunResultType || prop == CheckedProperty.RunBlockDepth {
+        if !m.context.build_syntax { ix_fail(m, "Result context requires an active grammar run", offset); return 0; }
+        if prop == CheckedProperty.RunBlockDepth { return convert(u64, m.context.run_block_depth); }
+        return ix_checked_intern(m, m.context.run_result_type, offset);
+    }
     if prop == CheckedProperty.Output {
         return m.context.checked_root;
     }
@@ -977,7 +1012,11 @@ fn ix_checked_property(m: IMExecution*, n: FoundationNode*, offset: usize): u64 
         ix_fail(m, "Checked-tree query requires a valid checked_node", offset);
         return 0;
     }
+    if m.context.build_syntax && m.context.dependency_kind != null && prop != CheckedProperty.StaticType
+        && (ix_pending_stage(m, entity) || !ix_ok(m)) { return 0; }
     var node = sem_get(entity);
+    if prop == CheckedProperty.IsScalar { return convert(u64, node.type.pointers != 0 || node.type.scalar != SVoid && !semantic_aggregate(&node.type)); }
+    if prop == CheckedProperty.IsEnum { return convert(u64, node.type.pointers == 0 && semantic_enum(&node.type)); }
     if prop == CheckedProperty.Kind { return convert(u64, node.kind); }
     if prop == CheckedProperty.Op { return convert(u64, node.op); }
     if prop == CheckedProperty.StaticType { return ix_type_reference(m, &node.type, offset); }
@@ -1310,9 +1349,12 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
         return ix_type_reference(m, &n.element, offset);
     }
     if n.kind == KSyntaxProperty {
-        if n.op == SyntaxBuildOperation { return ix_build_syntax(m, node, n, offset); }
+        if syntax_staged_arguments(n.op) { return ix_build_syntax(m, node, n, offset); }
         if n.op >= CheckedPropertyBase {
             return ix_checked_property(m, n, offset);
+        }
+        if m.context != null && m.context.build_syntax && m.context.syntax_reply_ready && syntax_property_needs_type(n.op) {
+            return ix_take_syntax_reply(m, node, offset);
         }
         var id = ix_read(m, n.value, offset);
         var property = convert(SyntaxProperty, n.op);
@@ -1327,6 +1369,14 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
         }
         var located: SyntaxCaptureEntity = default;
         if ix_ok(m) && ix_syntax_locate(m, n.binding, id, &located) {
+            if m.context != null && m.context.build_syntax && syntax_property_needs_type(n.op) {
+                m.context.syntax_arguments.length = 0;
+                var error = m.context.syntax_arguments.push_result(m.state.budget, id);
+                if error != WorkBudgetError.None { m.state.storage_error = error; ix_fail(m, "Cannot reserve syntax inspection", offset); return 0; }
+                m.context.syntax_request = node;
+                m.context.waiting_syntax = true;
+                return 0;
+            }
             if property == SyntaxProperty.Text { return ix_stage_syntax_text(m, &located, offset); }
             if property == SyntaxProperty.Name || property == SyntaxProperty.Rule { return ix_stage_syntax_label(m, &located, property, offset); }
             var index: usize = 0;
@@ -1921,7 +1971,7 @@ fn ix_needs(m: IMExecution*, node: void*, offset: usize): bool {
     result = im_or(result, test);
     test = n.kind == KReallocate;
     result = im_or(result, test);
-    test = n.kind == KSyntaxProperty && n.op >= CheckedPropertyBase;
+    test = n.kind == KSyntaxProperty && (n.op >= CheckedPropertyBase || m.context != null && m.context.build_syntax && syntax_property_needs_type(n.op));
     result = im_or(result, test);
     result = im_or(result, ix_needs(m, n.left, offset));
     result = im_or(result, ix_needs(m, n.right, offset));
@@ -2152,7 +2202,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                 continue;
             }
             ix_queue(m, task.node, InterpreterFinishValuePhase, offset);
-            if n.kind == KCall || n.kind == KSyntaxProperty && n.op == SyntaxBuildOperation {
+            if n.kind == KCall || n.kind == KSyntaxProperty && syntax_staged_arguments(n.op) {
                 var i = n.items.length;
                 loop {
                     if i == 0 {
@@ -2235,7 +2285,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                         // FinishValue; completing its children cannot evaluate the parent.
                         var result = ix_evaluate_uncached(m, task.node, n, task.offset);
                         if m.state.opcodes != null && ix_ok(m) { im_record_value(m.state, task.node, n, result); }
-                        if m.context != null && (m.context.waiting_type || m.context.waiting_syntax) {
+                        if m.context != null && (m.context.waiting_type || m.context.waiting_syntax || m.context.waiting != null) {
                             if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
                             m.state.steps--;
                             break;

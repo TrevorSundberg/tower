@@ -763,6 +763,23 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
         if c.context_type == null { sem_fail(c, query, "This expression requires an expected type"); return null; }
         return sem_type_copy(c, c.context_type);
     }
+    if sem_is(query, "CoreEnclosingResultType") {
+        var body = c.current == null || c.current == c.program.root ? null : sem_member(c.current, "body");
+        var inside = query;
+        while inside != null && inside != body { inside = sem_parent(inside); }
+        if inside == null { sem_fail(c, query, "Result type requires an enclosing function body"); return null; }
+        sem_query_input(c, c.current, SemanticQuery.Declaration);
+        return sem_type_copy(c, &sem_get(c.current).type);
+    }
+    if sem_is(query, "CoreStorageType") {
+        var input = sem_member(query, "type");
+        if input == null { sem_fail(c, query, "Storage type requires a type operand"); return null; }
+        var source = sem_type(c, input);
+        if source == null || !sem_ok(c) { return null; }
+        var storage = sem_type_copy(c, source);
+        if storage != null && storage.pointers == 0 && semantic_enum(storage) { storage.record = null; }
+        return storage;
+    }
     if sem_is(query, "CoreExpressionType") {
         var expression = sem_query_expression(c, sem_member(query, "value"));
         if !sem_ok(c) || expression == null {

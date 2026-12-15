@@ -1013,7 +1013,7 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
     if action != null {
         if result.run_stage == null {
             if ++result.run_count > 4096 { sem_fail(c, node, "Run expansion limit exceeded (4096 per function)"); }
-            else { result.run_stage = sem_run_start(c, node, action); }
+            else { result.run_stage = sem_run_start(c, node, action, cursor.depth + 1); }
             if sem_ok(c) && result.run_stage != null {
                 // Seal the evaluation's preparation before suspension demands
                 // its dependency chain; registration does not run the stage.
@@ -1949,6 +1949,41 @@ fn sem_body_prefix(c: SemanticContext*, result: SemanticBodyWork*): void {
     }
 }
 
+// A rewrite can suspend an earlier function until after an independent peer.
+// Insert that function's captures as a group. Within each group keep the
+// cleanup's encounter order, including two parameters used in reverse order.
+fn sem_body_publish_captures(c: SemanticContext*, result: SemanticBodyWork*): void {
+    if result.captures.length == 0 || !sem_ok(c) { return; }
+    if c.defer_bindings == null {
+        c.defer_bindings = sem_table(c);
+        if !sem_ok(c) { return; }
+        c.defer_order = sem_list(c);
+        if !sem_ok(c) { return; }
+    }
+    var order = c.defer_order;
+    var end = order.length;
+    var insert = end;
+    if result.run_count != 0 {
+        for (var i = 0 .. end) {
+            if sem_find(c.defer_bindings, null, order.data[i]).number > result.ordinal { insert = i; break; }
+        }
+    }
+    var count: usize = 0;
+    foreach (var binding in &result.captures) {
+        var entry = sem_state(c, c.defer_bindings, binding);
+        if entry == null { return; }
+        if entry.value != null { continue; }
+        if !sem_push_checked(c, order, binding) { return; }
+        entry.value = binding;
+        entry.number = result.ordinal;
+        result.captures.data[count++] = binding;
+    }
+    if count != 0 && insert < end {
+        copy(order.data + insert + count, order.data + insert, (end - insert) * sizeof(void*));
+        copy(order.data + insert, result.captures.data, count * sizeof(void*));
+    }
+}
+
 fn sem_body_publish(c: SemanticContext*, result: SemanticBodyWork*): void {
     // All stages in this worker batch have already published. Continuations
     // exclusively own their lexical payloads between dispatches; the compilation
@@ -1973,21 +2008,7 @@ fn sem_body_publish(c: SemanticContext*, result: SemanticBodyWork*): void {
     c.count += result.count;
     c.surface_expressions ||= result.surface;
     c.has_defer ||= result.has_defer;
-    for(var j: usize = 0; j < result.captures.length && sem_ok(c); j++) {
-        if c.defer_bindings == null {
-            c.defer_bindings = sem_table(c);
-            if !sem_ok(c) { break; }
-            c.defer_order = sem_list(c);
-            if !sem_ok(c) { break; }
-        }
-        var captured = result.captures.data[j];
-        var entry = sem_state(c, c.defer_bindings, captured);
-        if !sem_ok(c) { break; }
-        if entry.value == null {
-            entry.value = captured;
-            sem_push_checked(c, c.defer_order, captured);
-        }
-    }
+    sem_body_publish_captures(c, result);
     for (var j = 0 .. result.evaluations.length) {
         var evaluation = bits(SemanticEvaluation*, result.evaluations.data[j]);
         sem_push_checked(c, &c.evaluation_jobs, bits(void*, evaluation));

@@ -438,7 +438,7 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         return sem_surface_expected(c, n, expected_type);
     }
     if sem_is(n, "CoreRequiredValue") { return sem_required_operand(c, n, sem_member(n, "value"), expected_type); }
-    if sem_is(n, "CoreExpressionType") || sem_is(n, "CoreExpectedType") {
+    if sem_is(n, "CoreExpressionType") || sem_is(n, "CoreExpectedType") || sem_is(n, "CoreEnclosingResultType") || sem_is(n, "CoreStorageType") {
         var type = sem_type(c, n);
         if !sem_ok(c) || type == null { return n; }
         var value = sem_node_result(c, n, KTypeReference);

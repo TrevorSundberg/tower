@@ -4,6 +4,7 @@ import tower;
 import semantic_attributes;
 import semantic_checks;
 import semantic_run_rules;
+import semantic_check_builtins;
 import semantic_run_quotes;
 import semantic_syntax_values;
 import semantic_shader_call;
@@ -216,11 +217,23 @@ export fn semantic_compile_budget(program: SemanticProgram*, roots: void**, base
     // Parallel parser and grammar work between declarations shifts the store's
     // entity ids, but each declaration's tree is parsed sequentially. Syntax
     // identities count from their tree's root, numbered in compilation order.
+    var public_root: usize = 0;
+    var handler_root: usize = 0;
+    var private_roots: usize = 1073741824;
     for(var i: usize = 0; i < count && sem_ok(c); i++) {
         var entry = sem_state(c, c.syntax_anchors, roots[i]);
         if entry == null { return; }
         entry.value = roots[i];
-        entry.number = i;
+        // A run function is private compiler work. Giving it an ordinary
+        // ordinal changes every following public syntax handle by 2^32.
+        var fn_node = sem_unwrap(sem_child(roots[i], 0));
+        if fn_node != null && sem_run_definition(fn_node) {
+            if handler_root >= private_roots - 1 { sem_fail(c, fn_node, "Too many run syntax roots"); return; }
+            entry.number = private_roots + handler_root++;
+        } else {
+            if public_root >= private_roots - 1 { sem_fail(c, roots[i], "Too many source syntax roots"); return; }
+            entry.number = public_root++;
+        }
     }
     sem_observe(c, GrammarPhase.SemanticRun, true, 0, 0);
     sem_run(c);

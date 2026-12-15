@@ -239,6 +239,11 @@ fn sem_syntax_identity(c: SemanticContext*, tree: void*, identity: u64*): bool {
 // original parsed entity even when the enclosing expression is a DSL form.
 fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: FrontendRevision*,
     supplied: SyntaxRuleView*, result_type: FoundationType*): void* {
+    return sem_capture_handle(c, node, tree, revision, supplied, result_type, true);
+}
+
+fn sem_capture_handle(c: SemanticContext*, node: void*, tree: void*, revision: FrontendRevision*,
+    supplied: SyntaxRuleView*, result_type: FoundationType*, inspect: bool): void* {
     var id: u64 = 0;
     if !sem_syntax_identity(c, tree, &id) { sem_fail(c, tree, "Syntax identity exceeds the snapshot limit"); return null; }
     var result = sem_surface_constant(c, node, result_type, id);
@@ -250,6 +255,7 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
     var span = sem_match(tree);
     row.tree = tree;
     row.identity = id;
+    row.run_input = !inspect;
     row.start = sem_node_offset(c, tree);
     row.end = row.start + (span == null ? convert(usize, 0) : span.length);
     row.source = c.source;
@@ -260,7 +266,7 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
     }
     // A token capture has text and a span but no expression type; its
     // identifier, for example, need not name anything.
-    var expression = sem_syntax_token(supplied) ? null : sem_captured_expression(c, revision, tree, supplied);
+    var expression = !inspect || sem_syntax_token(supplied) ? null : sem_captured_expression(c, revision, tree, supplied);
     if expression != null {
         if sem_operand_denotes_type(c, expression) {
             var type = sem_type(c, expression);
@@ -452,6 +458,7 @@ fn sem_syntax_property_name(name: u8*): SyntaxProperty {
     if name == "alignment" { return SyntaxProperty.Alignment; }
     if name == "is_array" { return SyntaxProperty.IsArray; }
     if name == "is_immediate" { return SyntaxProperty.Immediate; }
+    if name == "is_integer" { return SyntaxProperty.Integer; }
     if name == "extent" { return SyntaxProperty.Extent; }
     if name == "source_start" { return SyntaxProperty.SourceStart; }
     if name == "source_end" { return SyntaxProperty.SourceEnd; }
@@ -483,7 +490,8 @@ fn sem_syntax_property(c: SemanticContext*, node: void*, expected_type: Foundati
     var result = sem_node_result(c, node, KSyntaxProperty);
     if result == null { return null; }
     var type_result = property == SyntaxProperty.StaticType || property == SyntaxProperty.LayoutType;
-    result.type = sem_type_value(c, type_result ? SType : (property == SyntaxProperty.IsArray || property == SyntaxProperty.Immediate ? SBool : SUSize), 0, null);
+    var boolean = property == SyntaxProperty.IsArray || property == SyntaxProperty.Immediate || property == SyntaxProperty.Integer;
+    result.type = sem_type_value(c, type_result ? SType : (boolean ? SBool : SUSize), 0, null);
     if sem_syntax_text_property(property) { result.type = sem_type_value(c, SU8, 1, null); }
     result.value = value;
     result.op = property;
@@ -788,7 +796,7 @@ struct SyntaxLookupRecord { key: u64; index: u64; value: u64; }
 
 fn sem_syntax_table_eligible(property: SyntaxProperty): bool {
     return property != SyntaxProperty.StaticType && property != SyntaxProperty.LayoutType && !sem_syntax_text_property(property)
-        && property != SyntaxProperty.IsArray && property != SyntaxProperty.Immediate;
+        && property != SyntaxProperty.IsArray && property != SyntaxProperty.Immediate && property != SyntaxProperty.Integer;
 }
 
 fn sem_syntax_record_before(a: SyntaxLookupRecord*, b: SyntaxLookupRecord*): bool {
@@ -1274,7 +1282,9 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     if !sem_ok(c) || visited == null { return; }
     for (var i: usize = 0; i < captures && sem_ok(c); i++) {
         var capture = syntax_capture_at(registry, i);
-        if !capture.projection { sem_syntax_reach(c, capture, capture.tree, names, items, units, walks, true, visited, entities, roots); }
+        if !capture.projection && !capture.run_input && !sem_syntax_erased_handler(c, capture.tree) {
+            sem_syntax_reach(c, capture, capture.tree, names, items, units, walks, true, visited, entities, roots);
+        }
     }
     if !sem_syntax_lookup_budget(c, kind, registry, count, entities, roots, runtime) { return; }
     var helpers: void*[SyntaxProperty.Invalid] = default;

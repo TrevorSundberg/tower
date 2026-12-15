@@ -7,6 +7,12 @@ var CheckedPropertyBase: u32 = 256;
 // An executed syntax constructor suspends the strict interpreter. Its inputs
 // have been evaluated; only the coordinator may create parser entities.
 var SyntaxBuildOperation: u32 = 512;
+var SyntaxInspectOperation: u32 = 513;
+var SyntaxFreshNameOperation: u32 = 514;
+
+fn syntax_staged_arguments(op: u32): bool {
+    return op == SyntaxBuildOperation || op == SyntaxInspectOperation || op == SyntaxFreshNameOperation;
+}
 
 enum CheckedProperty: u32 {
     Output = 256,
@@ -48,7 +54,11 @@ enum CheckedProperty: u32 {
     ReportOffset = 292,
     ReportNode = 293,
     ReportSyntax = 294,
-    Invalid = 295
+    RunResultType = 295,
+    IsScalar = 296,
+    IsEnum = 297,
+    RunBlockDepth = 298,
+    Invalid = 299
 }
 
 fn checked_name_equal(a: u8*, b: u8*): bool {
@@ -63,6 +73,8 @@ fn checked_name_equal(a: u8*, b: u8*): bool {
 
 fn checked_property_lookup(name: u8*): CheckedProperty {
     if checked_name_equal(name, "valid") { return CheckedProperty.Valid; }
+    if checked_name_equal(name, "is_scalar") { return CheckedProperty.IsScalar; }
+    if checked_name_equal(name, "is_enum") { return CheckedProperty.IsEnum; }
     if checked_name_equal(name, "kind") { return CheckedProperty.Kind; }
     if checked_name_equal(name, "op") { return CheckedProperty.Op; }
     if checked_name_equal(name, "static_type") { return CheckedProperty.StaticType; }
@@ -97,7 +109,7 @@ fn checked_property_lookup(name: u8*): CheckedProperty {
 }
 
 fn checked_property_scalar(prop: CheckedProperty): u32 {
-    if prop == CheckedProperty.Valid || prop == CheckedProperty.Constant || prop == CheckedProperty.Indirect
+    if prop == CheckedProperty.Valid || prop == CheckedProperty.IsScalar || prop == CheckedProperty.IsEnum || prop == CheckedProperty.Constant || prop == CheckedProperty.Indirect
         || prop == CheckedProperty.External || prop == CheckedProperty.Exported || prop == CheckedProperty.Global {
         return SBool;
     }

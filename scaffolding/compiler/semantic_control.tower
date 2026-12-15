@@ -6,6 +6,7 @@ import foundation_tags;
 import semantic_context;
 import semantic_expressions;
 import semantic_statements;
+import semantic_check_builtins;
 import semantic_support;
 import semantic_types;
 import semantic_values;
@@ -74,6 +75,10 @@ fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): voi
                 sem_put(c, c.control_names, name, node);
             } else {
                 if !c.program.test_mode && terminal != null && terminal.label.data == "TowerTest" { continue; }
+                // A computed rule's function and its private quotes do not
+                // contribute names to the program it emits. Captured caller
+                // names remain in the original source tree.
+                if terminal != null && terminal.label.data == "CoreFunction" && sem_run_definition(node) { continue; }
                 var i: usize = 0;
                 var count = sem_child_count(node);
                 loop {
