@@ -434,7 +434,7 @@ fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {
             cursor.labeled = true;
             cursor.flow = FlowNext;
         }
-        var next = sem_statement(c, at, cursor.depth + 1);
+        var next = sem_statement_in(c, at, cursor.depth + 1, cursor.subject);
         sem_block_accept(c, cursor, at, next);
     } else if !sem_is(at, "{") && !sem_is(at, "}") {
         sem_fail(c, at, "Malformed CoreBlock tree");
@@ -465,17 +465,26 @@ export fn sem_block(c: SemanticContext*, n: void*, depth: u32): u32 {
 
 // The ordinary recursive checker and worker continuations share these phases.
 // Cursors are private scheduling state; the same entities carry all semantics.
-fn sem_if_begin(c: SemanticContext*, n: void*): bool {
-    return sem_if_begin_value(c, n, null);
-}
-
-fn sem_if_begin_value(c: SemanticContext*, n: void*, condition: void*): bool {
+fn sem_if_begin_value(c: SemanticContext*, n: void*, condition: void*, block: void*): bool {
     if !sem_shape(c, n, "condition") || !sem_shape(c, n, "body") {
         return false;
     }
-    condition ??= sem_control_expression(c, sem_member(n, "condition"),
-        sem_type_new(c, SBool, 0, null), SemanticExpressionMode.Operand);
+    var source = sem_member(n, "condition");
+    var materialize = sem_is(source, "CoreValue");
+    condition ??= sem_control_expression(c, source,
+        sem_type_new(c, SBool, 0, null), materialize ? SemanticExpressionMode.Value : SemanticExpressionMode.Operand);
     if !sem_ok(c) { return false; }
+    // A user rule can accept a full value in this operand slot. Snapshot it
+    // once at the lexical cursor; leave immediates visible to flow analysis.
+    // A top-level branch has no block cursor: ordinary module lowering owns
+    // its expression prefix. The new entity must not extend a parser block's
+    // ordered syntax children while the cursor is still traversing them.
+    if materialize && block != null && !sem_get(condition).constant {
+        var captured = sem_control_local_at(c, block, condition, n);
+        if captured == null { return false; }
+        condition = sem_control_read(c, n, captured);
+        if condition == null { return false; }
+    }
     var value = sem_node_result(c, n, KIf);
     if value == null { return default; }
     value.value = condition;
@@ -538,6 +547,10 @@ fn sem_declaration_finish(c: SemanticContext*, n: void*): void {
 }
 
 fn sem_statement(c: SemanticContext*, n: void*, depth: u32): u32 {
+    return sem_statement_in(c, n, depth, null);
+}
+
+fn sem_statement_in(c: SemanticContext*, n: void*, depth: u32, block: void*): u32 {
     if c.run_definitions != null && c.current == c.program.root && c.entity_stage == null {
         var action = sem_run_handler(c, n);
         while action != null {
@@ -578,7 +591,7 @@ fn sem_statement(c: SemanticContext*, n: void*, depth: u32): u32 {
         var flow = discarded ? sem_expression_statement(c, n, prepared) : sem_call_statement(c, n, prepared);
         return sem_statement_complete(c, n, flow);
     }
-    return sem_statement_complete(c, n, sem_statement_impl(c, n, depth));
+    return sem_statement_complete(c, n, sem_statement_impl(c, n, depth, block));
 }
 
 fn sem_statement_complete(c: SemanticContext*, n: void*, flow: u32): u32 {
@@ -751,7 +764,7 @@ fn sem_assignment_value(c: SemanticContext*, n: void*, prepared: void*): u32 {
     return FlowNext;
 }
 
-fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
+fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32, block: void*): u32 {
     var label_call = sem_control_call(c, n, "label");
     if label_call != null {
         var direct = depth == 1;
@@ -836,7 +849,7 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32): u32 {
     } else if kind == "CoreBlock" {
         return sem_block(c, n, depth);
     } else if kind == "CoreIf" {
-        if !sem_if_begin(c, n) {
+        if !sem_if_begin_value(c, n, null, block) {
             return FlowNext;
         }
         var value = sem_get(n);

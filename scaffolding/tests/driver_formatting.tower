@@ -96,4 +96,23 @@ fn check_appendix_positions(compiler: u8*, library: u8*): void {
         && driver_test_compile(compiler, "appendix_client.tower", "foundation", "appendix-after.tower", "--jobs", "1") == 1,
         "reject a runtime statement in a grammar appendix");
     driver_test_read("driver stderr.txt", "Only grammar declarations may follow source_appendix", false);
+    var grouped: ByteBuffer = default; defer bytes_dispose(&grouped);
+    path.length = 0;
+    driver_check(driver_text(&path, library) && driver_text(&path, dir) && driver_text(&path, "appendix_group.tower")
+        && host_text_terminate(&path) && driver_read_file(path.data, &grouped), "read grouped grammar");
+    // The new alternative expands to the original print. The helper emitted
+    // by children() exposes any change to the compiler's reserved names.
+    var call = strstr(client.data, "print(31);");
+    driver_check(call != null, "appendix extension call");
+    client.length = bits(usize, call) - bits(usize, client.data);
+    driver_check(driver_write_file("appendix_language.tower", grouped.data, grouped.length)
+        && driver_text(&client, "show 31;\n") && driver_write_file("appendix_client.tower", client.data, client.length)
+        && driver_test_compile(compiler, "appendix_client.tower", "foundation", "appendix-group.tower", "--jobs", "4") == 0,
+        "compile provider code after a group of grammar declarations");
+    driver_test_same_file("appendix-before.tower", "appendix-group.tower");
+    driver_check(driver_text(&grouped, "fn broken(): bool { return 3; }\n")
+        && driver_write_file("appendix_language.tower", grouped.data, grouped.length)
+        && driver_test_compile(compiler, "appendix_client.tower", "foundation", "appendix-group.tower", "--jobs", "1") == 1,
+        "report a diagnostic after resuming the physical document");
+    driver_test_read("driver stderr.txt", "appendix_language.tower:9:28: An integer literal needs an integer type", false);
 }

@@ -57,6 +57,7 @@ struct SyntaxNode {
     append: bool;
     contextual: bool;
     terminal_set: bool;
+    appendix: bool;
     repetition: u8;
     items: vector(void*);
     replacement: void*;
@@ -83,6 +84,9 @@ struct SyntaxExpansion {
     definition_start: usize;
     definition_end: usize;
     previous: SyntaxExpansion*;
+    // Only a linear, input-preserving appendix replacement has one. Own the
+    // immutable grammar alternative, never the invocation or its output tree.
+    source_alternative: void*;
 }
 
 struct SyntaxOrigin {

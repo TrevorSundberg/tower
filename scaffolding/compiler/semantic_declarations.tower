@@ -2303,11 +2303,11 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
     var index: usize = 0;
     {
         var ticket: WorkTicket;
-        while batch.length < SemanticPreparationWindow && (sem_work_take_query(c, &ticket, DeclarationQuery)
-            || sem_work_take_query(c, &ticket, ExpressionQuery)
-            || sem_work_take_query(c, &ticket, ArrayTypeQuery)
-            || sem_work_take_query(c, &ticket, SemanticQuery.IntegerArgument)
-            || sem_work_take_query(c, &ticket, TypeConstructionQuery)) {
+        while batch.length < SemanticPreparationWindow && (sem_frontier_take(c, &ticket, DeclarationQuery)
+            || sem_frontier_take(c, &ticket, ExpressionQuery)
+            || sem_frontier_take(c, &ticket, ArrayTypeQuery)
+            || sem_frontier_take(c, &ticket, SemanticQuery.IntegerArgument)
+            || sem_frontier_take(c, &ticket, TypeConstructionQuery)) {
             var subject = work_task(&c.queries, ticket.task).subject;
             var result = sem_declaration_state_result(c, subject);
             if result == null { return SemanticPumpResult.Failed; }

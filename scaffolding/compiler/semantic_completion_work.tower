@@ -17,8 +17,10 @@ fn sem_work_resource(c: SemanticContext*, subject: void*, error: WorkBudgetError
 }
 
 fn sem_work_query(c: SemanticContext*, subject: void*, ok: bool): bool {
-    if !ok { sem_work_resource(c, subject, sem_query_error(c)); }
-    return sem_query_check(c, subject, ok);
+    if ok { return true; }
+    // Cancel once at the join, then record the syntax owner's offset even
+    // when this producer has no Foundation operation yet.
+    return sem_work_resource(c, subject, sem_query_cancel_failure(c));
 }
 
 fn sem_work_push(T: type, c: SemanticContext*, subject: void*, values: vector(T)*, value: T): bool {
@@ -32,6 +34,23 @@ fn sem_work_finish(c: SemanticContext*, subject: void*, ticket: WorkTicket*, suc
     return sem_completion_ticket(c, subject, ticket, &needed)
         && (success || sem_completion_failure(c, subject))
         && sem_work_query(c, subject, work_finish(&c.queries, ticket, success));
+}
+
+// Keep declarations, generic copies and staged values from an older wave
+// in their original queue slots until the current syntax is available.
+// Newly requested handlers and operand inspections use the same access checks.
+fn sem_frontier_take(c: SemanticContext*, ticket: WorkTicket*, query: u32): bool {
+    if !sem_ok(c) { return false; }
+    if c.expansion_frontier == 0 { return sem_work_take_query(c, ticket, query); }
+    for (var i = c.queries.head .. c.queries.ready.length) {
+        var id = c.queries.ready.data[i];
+        if id <= c.expansion_frontier { continue; }
+        var task = work_task(&c.queries, id);
+        if task.query != query { continue; }
+        if work_take_task(&c.queries, ticket, id) { return true; }
+        if !sem_work_query(c, task.subject, work_ok(&c.queries)) { return false; }
+    }
+    return false;
 }
 
 // Selection remains WorkGraph's ordinary query take. Only on denial inspect

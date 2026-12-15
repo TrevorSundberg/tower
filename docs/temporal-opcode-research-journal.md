@@ -227742,6 +227742,54 @@ checkpoints, and integrated the pin before the next clean qualification.
 
 The `[source_appendix]` grammar attribute splits a module's source map at a real parser boundary. The normal prefix stays in place; the coordinator lays out each suffix once after the ordinary modules. Both virtual intervals resolve to their real physical file bytes. Under all three experimental control rewrites the exported offset is back to `33665`, and all 17 trap offsets in the syntax snapshot match exactly. A diagnostic from a new rule still points inside the defining file in the native CLI and the browser transport. Seven of the ten frozen outputs now match the shipping prelude byte-for-byte at both widths. Generic specialization order is still open. The [proposal progress log](research/stronghold-proofs-proposal.md#15-progress-log) records the file/worker lifetime contract, complete-output comparisons, timings, and remaining fixtures.
 
+### 2026-12-15 — Stronghold Step 2, scheduling a suspended rewrite
+
+The appendix change landed as `eec7f3ee4`. The local hook passed tree
+`2488750b790e202d85ac0a7a46677a1434592bde` on `c1e66027a` in 12m41s
+with archive SHA-256 `2073e8398299f3a3894b42de10c9a5591acb6a2c5db51098bb939a39919bd3f2`.
+The next experiment on `04ffb6262` compares full Foundation from the
+published Linux compiler and the Release candidate at one and four workers.
+The two callers in `tests/control_rewrites/while_{original,rule}.tower`
+reproduce reversed generic declarations when the first caller suspends.
+The scheduler now keeps the rewriting caller's place until its pending
+work joins. Both callers emit the same declarations, bindings and names
+in the two variants. A grouped source appendix also keeps later text
+in the same file at its old addresses, so a rule can apply to its own
+module. The provider and importing client compare equal at both widths.
+
+The [Stronghold progress log](research/stronghold-proofs-proposal.md#15-progress-log)
+records the broader differential, failures, measurements and remaining
+adoption work. The new [byte successor example](../scaffolding/examples/checked_successor.tower)
+uses a checked constant and a syntax hole to demonstrate the difference
+between arithmetic on mathematical naturals and incrementing a bounded
+value. General proofs of program properties remain future work.
+
+The first qualification on `17d35554a` stopped before commit. The
+first-edit objects exceeded the existing size limit by 3,136 bytes.
+Removing a duplicate failure report at the query join reduced the
+WebAssembly semantics object by 13,403 bytes, retaining the syntax
+owner's location. Query smoke and the 18-case control comparison
+passed at one and four workers. The linked log gives the measurements.
+The package contract is unchanged.
+
+The second attempt on tree `d664043d3` lost its Git parent during a
+terminal restart. Its isolated recipe continued. The smaller semantics
+object passed packaging. Native tests (79), ASan, TSan, bootstrap
+comparison, WASI, both opcode targets, Node and Playwright (216 passed,
+one skipped) finished. The 900 s timeout stopped the platform lane at
+101/128 Ninja steps. No commit or receipt resulted. After the processes
+drained, the platform lane was assigned four workers on executors with
+at least 14 jobs. This keeps the overall job setting and every check.
+The previous two workers took about 200 seconds for just the first
+101 steps of rebuilding the deterministic Intgine executables.
+
+An earlier activation of the helper grammar exposed a second naming
+case. A new alternative has no former spelling. Counting its keyword
+alongside ordinary source identifiers changed the next helper name in
+the grouped provider test. Restricting the spelling recovery to rule
+redefinitions restored the exact Foundation output, including for
+counted loops. The linked Stronghold log records the tests and profiles.
+
 ### 2026-12-15 — Distinct output writers for split UTF-8 edits
 
 The previous Fast packed continuation change landed as `c1e66027a` after a

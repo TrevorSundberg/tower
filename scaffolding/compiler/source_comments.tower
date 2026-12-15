@@ -151,7 +151,7 @@ fn source_comment_append(n: FoundationNode*, source: u8*, first: usize, last: us
     sem_require(bytes_append(&n.comments, "*/\n", 3));
 }
 
-export fn semantic_source_comments(root: void*, source: u8*, spans: usize*, count: usize, base: usize, length: usize): void {
+export fn semantic_source_comments(root: void*, source: u8*, spans: usize*, count: usize, base: usize, length: usize, prefix: usize, resume: usize): void {
     if count == 0 {
         return;
     }
@@ -160,7 +160,8 @@ export fn semantic_source_comments(root: void*, source: u8*, spans: usize*, coun
     var limit = base + length;
     source_comment_targets(root, base, limit, &targets);
     source_comment_sort(&targets);
-    source_comments_attach(root, &targets, source, spans, count, base, limit);
+    // IDE requests inspect the physical document without joining intervals.
+    source_comments_attach(root, &targets, source, spans, count, base, limit, prefix, resume, false);
     targets.dispose();
 }
 
@@ -181,10 +182,12 @@ export fn semantic_modules_comments(root: void*, modules: void**, bases: usize*,
         }
         // A module that emits nothing here, such as one holding only grammar
         // and uninstantiated generics, has comments about code not in the output.
-        var limit = bases[i] + frontend_module_source_prefix(current);
+        var prefix = frontend_module_source_prefix(current);
+        var resume = frontend_module_source_resume(current);
+        var limit = bases[i] + prefix + (frontend_module_size(current) - resume);
         if !source_comments_emitted(&targets, bases[i], limit) { continue; }
         source_comments_attach(root, &targets, frontend_module_source(current), spans, count,
-            bases[i], limit);
+            bases[i], limit, prefix, resume, true);
     }
 }
 
@@ -199,7 +202,8 @@ fn source_comments_emitted(targets: vector(void*)*, base: usize, limit: usize): 
     return left < targets.length && sem_get(targets.data[left]).start < limit;
 }
 
-fn source_comments_attach(root: void*, targets: vector(void*)*, source: u8*, spans: usize*, count: usize, base: usize, limit: usize): void {
+fn source_comments_attach(root: void*, targets: vector(void*)*, source: u8*, spans: usize*, count: usize,
+    base: usize, limit: usize, prefix: usize, resume: usize, joined: bool): void {
     var i: usize = 0;
     loop {
         var done = i == count;
@@ -208,8 +212,10 @@ fn source_comments_attach(root: void*, targets: vector(void*)*, source: u8*, spa
         }
         var next = i + 1;
         // Grammar-only appendix comments remain on their grammar entities.
-        if spans[next] > limit - base { i += 2; continue; }
-        var boundary = base + spans[next];
+        if spans[next] > prefix && spans[i] < resume { i += 2; continue; }
+        var local = spans[next];
+        if joined && spans[i] >= resume { local -= resume - prefix; }
+        var boundary = base + local;
         var left: usize = 0;
         var right = targets.length;
         loop {

@@ -788,13 +788,35 @@ fn sem_source_base(c: SemanticContext*, n: void*): usize {
     return 0;
 }
 
-fn sem_offset(c: SemanticContext*, n: void*): usize {
-    var m: ParserMatchData* = sem_match(n);
-    var at: usize = sem_source_base(c, n);
-    if m != null {
-        at = at + m.start;
+// Module prefix bases are unique and ordered by publication, including for
+// separate entry fragments with the same path. No pointer is biased backwards.
+fn sem_source_layout(c: SemanticContext*, base: usize): FrontendSourceAppendix* {
+    var sections = c.source_appendices;
+    if sections == null { return null; }
+    var low: usize = 0;
+    var high = sections.length;
+    while low < high {
+        var mid = low + (high - low) / 2;
+        var piece = &sections.data[mid];
+        if base == piece.prefix_base { return piece; }
+        if base < piece.prefix_base { high = mid; } else { low = mid + 1; }
     }
-    return at;
+    return null;
+}
+
+fn sem_joined_offset(c: SemanticContext*, base: usize, local: usize): usize {
+    var layout = sem_source_layout(c, base);
+    if layout != null && local >= layout.first {
+        if local < layout.resume || layout.resume == layout.file_length { return layout.base + (local - layout.first); }
+        return base + layout.first + (local - layout.resume);
+    }
+    return base + local;
+}
+
+fn sem_offset(c: SemanticContext*, n: void*): usize {
+    var m = sem_match(n);
+    var base = sem_source_base(c, n);
+    return m == null ? base : sem_joined_offset(c, base, m.start);
 }
 
 // Position text for diagnostics that name other source nodes, such as the
@@ -802,21 +824,14 @@ fn sem_offset(c: SemanticContext*, n: void*): usize {
 // with every imported grammar edit; the line and column within the node's
 // own file stay readable and stable.
 export fn sem_position_text(c: SemanticContext*, n: void*): u8* {
-    var at: usize = sem_offset(c, n);
+    var m = sem_match(n);
+    var at: usize = m == null ? 0 : m.start;
     var line: u64 = 1;
     var column: u64 = 1;
-    var i = sem_source_base(c, n);
-    var source = c.source;
-    // The bytes before an appendix in the joined image belong to other
-    // modules. Count physical lines from the start of its own snapshot.
-    if c.source_appendices != null {
-        foreach (var &piece in c.source_appendices) {
-            if at >= piece.base && at - piece.base <= piece.length {
-                source = piece.text; at = piece.first + (at - piece.base); i = 0;
-                break;
-            }
-        }
-    }
+    var base = sem_source_base(c, n);
+    var layout = sem_source_layout(c, base);
+    var source = layout == null ? c.source + base : layout.text;
+    var i: usize = 0;
     while i < at && source[i] != 0 {
         if source[i] == 10 {
             line++;

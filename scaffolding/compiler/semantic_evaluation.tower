@@ -3,6 +3,7 @@ import semantic_run_quotes;
 import checked_reflection;
 import .library.work_budget_types;
 import semantic_context_types;
+import semantic_completion_work;
 import semantic_evaluation_types;
 import semantic_execution_work;
 import semantic_capture_work;
@@ -555,7 +556,7 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
         sem_require(view != null);
         var count: usize = 0;
         var ticket: WorkTicket;
-        while count < SemanticPreparationWindow && work_take_query(&c.queries, &ticket, EvaluationQuery) {
+        while count < SemanticPreparationWindow && sem_frontier_take(c, &ticket, EvaluationQuery) {
             var task = work_task(&c.queries, ticket.task);
             sem_require(task.query == EvaluationQuery);
             var result = sem_evaluation_get(c, task.subject);

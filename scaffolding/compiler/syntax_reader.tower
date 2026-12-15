@@ -593,8 +593,12 @@ fn syntax_reader_apply_attributes(reader: SyntaxReader*, owner: SyntaxNode*, exp
             continue;
         }
         if kind == GrammarAttributeKind.SourceAppendix {
-            if owner.kind != SyntaxKind.Rule || attribute.items.length != 0 || appendix {
-                return syntax_reader_fail(reader, "source_appendix marks one parse declaration and takes no arguments");
+            if owner.kind != SyntaxKind.Rule || appendix { return syntax_reader_fail(reader, "source_appendix marks one parse declaration"); }
+            if attribute.items.length != 0 {
+                var arg = syntax_reader_attribute_node(reader, attribute.items.data[0]);
+                if attribute.items.length != 1 || arg.kind != SyntaxKind.AttributeName || !grammar_attribute_equal(&arg.text, "group") {
+                    return syntax_reader_fail(reader, "Expected source_appendix or source_appendix(group)");
+                }
             }
             appendix = true;
             continue;

@@ -48,7 +48,7 @@ extern fn syntax_read_import(session: void*): void;
 
 extern fn syntax_capture_comments(session: void*, module: FrontendModule*): void;
 
-extern fn semantic_source_comments(root: void*, source: u8*, spans: usize*, count: usize, base: usize, length: usize): void;
+extern fn semantic_source_comments(root: void*, source: u8*, spans: usize*, count: usize, base: usize, length: usize, prefix: usize, resume: usize): void;
 
 extern fn syntax_get_error(session: void*): u8*;
 
@@ -163,7 +163,9 @@ struct FrontendModule {
     grammar: ModuleGrammar;
     root_grammars: vector(FrontendRevision*);
     source_prefix: usize;
-    appendix_root_begin: usize;
+    source_resume: usize;
+    grammar_end: usize;
+    appendix_group: bool;
     state: u32;
     body: bool;
     companion: bool;
@@ -577,6 +579,7 @@ fn module_new_result(graph: ModuleGraph*, name: u8*, text: u8*, length: usize): 
     value.graph = graph;
     value.source = syntax_source_create(name, text, length);
     value.source_prefix = length;
+    value.source_resume = length;
     if value.source == null { entity_release(entity); module_clone_memory(graph); return null; }
     graph.entities.data[graph.entities.length++] = entity;
     value.state = ModuleLoading;
@@ -1803,7 +1806,8 @@ export fn frontend_module_comments(module: FrontendModule*, count: usize*): usiz
 }
 
 export fn frontend_module_attach_comments(module: FrontendModule*, root: void*, base: usize): void {
-    semantic_source_comments(root, module.source.text.data, module.comments.data, module.comments.length, base, module.source_prefix);
+    semantic_source_comments(root, module.source.text.data, module.comments.data, module.comments.length,
+        base, module.source.text.length, module.source_prefix, module.source_resume);
 }
 
 export fn frontend_module_count(module: FrontendModule*): usize {
@@ -1823,7 +1827,7 @@ export fn frontend_module_size(module: FrontendModule*): usize {
 }
 
 export fn frontend_module_source_prefix(module: FrontendModule*): usize { return module.source_prefix; }
-export fn frontend_module_appendix_root_begin(module: FrontendModule*): usize { return module.appendix_root_begin; }
+export fn frontend_module_source_resume(module: FrontendModule*): usize { return module.source_resume; }
 
 export fn frontend_module_roots(module: FrontendModule*): usize {
     return module.roots.length;
@@ -2144,7 +2148,9 @@ fn module_clone(graph: ModuleGraph*, source: FrontendModule*): FrontendModule* {
     var result = module_new_result(graph, source.source.name.data, source.source.text.data, source.source.text.length);
     if result == null { return null; }
     result.source_prefix = source.source_prefix;
-    result.appendix_root_begin = source.appendix_root_begin;
+    result.source_resume = source.source_resume;
+    result.grammar_end = source.grammar_end;
+    result.appendix_group = source.appendix_group;
     if source.instance.length != 0 && !node_text_set(&result.instance, source.instance.data) { module_clone_memory(graph); return null; }
     i = 0;
     for(; i != source.dependencies.length; i++) {

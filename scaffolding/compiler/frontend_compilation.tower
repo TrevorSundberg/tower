@@ -63,7 +63,7 @@ extern fn frontend_module_comments(module: void*, count: usize*): usize*;
 
 extern fn frontend_module_size(module: void*): usize;
 extern fn frontend_module_source_prefix(module: void*): usize;
-extern fn frontend_module_appendix_root_begin(module: void*): usize;
+extern fn frontend_module_source_resume(module: void*): usize;
 
 extern fn frontend_module_roots(module: void*): usize;
 
@@ -84,7 +84,7 @@ extern fn frontend_module_attach_comments(module: void*, root: void*, base: usiz
 
 extern fn semantic_modules_comments(root: void*, modules: void**, bases: usize*, module_count: usize): void;
 
-fn frontend_source_piece(program: SemanticProgram*, source: vector(u8)*, module: void*, first: usize, length: usize): bool {
+fn frontend_source_piece(program: SemanticProgram*, source: vector(u8)*, module: void*, first: usize, length: usize, separator: bool): bool {
     var base = source.length;
     var bytes = frontend_module_size(module);
     if first > bytes || length > bytes - first { return sem_module_error(program, WorkBudgetError.Invalid, base); }
@@ -94,7 +94,7 @@ fn frontend_source_piece(program: SemanticProgram*, source: vector(u8)*, module:
     if base > limit || length > limit - base {
         frontend_compile_error(program, "Compilation source map exceeds 32-bit offsets"); return false;
     }
-    if !bytes_append(source, frontend_module_source(module) + first, length) || !source.push(10) {
+    if !bytes_append(source, frontend_module_source(module) + first, length) || separator && !source.push(10) {
         return sem_module_error(program, WorkBudgetError.Memory, base);
     }
     return true;
@@ -218,13 +218,14 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
             sem_require(published_bases.push(base));
             var length = frontend_module_size(current);
             var prefix = frontend_module_source_prefix(current);
-            if !frontend_source_piece(program, &source, current, 0, prefix) { break; }
+            var resume = frontend_module_source_resume(current);
+            if !frontend_source_piece(program, &source, current, 0, prefix, resume == length) { break; }
+            if resume < length && !frontend_source_piece(program, &source, current, resume, length - resume, true) { break; }
             var n: usize = 0;
             var trees = frontend_module_roots(current);
             if prefix < length {
                 var piece: FrontendSourceAppendix = { module: current, text: frontend_module_source(current),
-                    first: prefix, length: length - prefix, root_begin: roots.length + frontend_module_appendix_root_begin(current),
-                    root_end: roots.length + trees, ..default };
+                    first: prefix, length: resume - prefix, prefix_base: base, resume: resume, file_length: length, ..default };
                 if !appendices.push(piece) { sem_module_error(program, WorkBudgetError.Memory, base); break; }
             }
             loop {
@@ -265,16 +266,24 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
     // Publish the entire deduplicated closure only after the last parse.
     for (var i: usize = 0; i < published.length && sem_module_ok(program); i++) {
         var module = published.data[i];
-        var error = frontend_module_position_range(module, published_bases.data[i], 0, frontend_module_source_prefix(module));
+        var prefix = frontend_module_source_prefix(module);
+        var resume = frontend_module_source_resume(module);
+        var length = frontend_module_size(module);
+        // Consumers accept a diagnostic at the end of a range. At the
+        // shared boundary prefer the first real byte of the resumed source.
+        var error = WorkBudgetError.None;
+        if resume < length {
+            error = frontend_module_position_range(module, published_bases.data[i] + prefix, resume, length - resume);
+        }
+        if error == WorkBudgetError.None { error = frontend_module_position_range(module, published_bases.data[i], 0, prefix); }
         if error != WorkBudgetError.None { sem_module_error(program, error, published_bases.data[i]); }
     }
     foreach (var &piece in &appendices) {
         if !sem_module_ok(program) { break; }
         piece.base = source.length;
-        if !frontend_source_piece(program, &source, piece.module, piece.first, piece.length) { break; }
+        if !frontend_source_piece(program, &source, piece.module, piece.first, piece.length, true) { break; }
         var error = frontend_module_position_range(piece.module, piece.base, piece.first, piece.length);
         if error != WorkBudgetError.None { sem_module_error(program, error, piece.base); break; }
-        for (var i = piece.root_begin .. piece.root_end) { bases.data[i] = piece.base - piece.first; }
     }
     if program.resource.error == WorkBudgetError.None && program.error.length == 0 {
         sem_require(source.push(0));

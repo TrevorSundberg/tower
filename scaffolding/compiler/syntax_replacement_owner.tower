@@ -328,6 +328,19 @@ export fn syntax_replacement_freeze_result(value: SyntaxReplacementOwner*, error
         rule.check_body = entry.check_body;
         rule.alternative = entry.alternative;
         var alt = bits(SyntaxNode*, entity_component_data(entity_component_get(entry.alternative, value.kind)));
+        // For a replacement that forwards every named input, its source
+        // vocabulary is the forwarded trees plus the fixed literal terms.
+        // Optional/discarded unlabelled input cannot be reconstructed this way.
+        rule.source_vocabulary = alt != null && alt.appendix && entry.tree != null;
+        if rule.source_vocabulary {
+            foreach (var term_entity in &alt.items) {
+                var term = bits(SyntaxNode*, entity_component_data(entity_component_get(term_entity, value.kind)));
+                if term == null || term.terminal_set || (term.literal ? term.repetition != 0 : term.capture.length == 0) {
+                    rule.source_vocabulary = false; break;
+                }
+            }
+            foreach (var &capture in &entry.captures) { if capture.uses == 0 { rule.source_vocabulary = false; } }
+        }
         var action = alt == null ? null : alt.replacement;
         var body = action == null ? null : bits(SyntaxNode*, entity_component_data(entity_component_get(action, value.kind)));
         rule.run_body = body != null && body.kind == SyntaxKind.RunTemplate ? action : null;

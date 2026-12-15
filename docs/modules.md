@@ -164,6 +164,22 @@ Grammar activation, file scope and declaration checking order do not change.
 The source map records the physical file and starting byte for each interval,
 so a diagnostic from a rule body still points into the file that defines it.
 
+Use `[source_appendix(group)]` when the module itself needs the grammar before
+its last statement. The group starts at the same `[` and includes consecutive
+grammar declarations. When ordinary code follows, its original interval resumes
+immediately after the last grammar semicolon, including any whitespace and
+comments there. For example, inserting the group just before an existing
+newline keeps the following code and its importers at their original addresses.
+The new rules are available to that code. See the
+[provider fixture](../scaffolding/tests/control_rewrites/appendix_group.tower).
+
+When a static replacement redefines an existing rule in an appendix and
+forwards all its inputs, the compiler can still reserve the original
+literal spellings for generated names. New rules and alternatives added
+with `|=` use the names in the expansion. In the provider fixture the
+redefined loop preserves `while`, while `show 31;` reserves the same
+names as `print(31);`.
+
 Compilation parser sessions are now exclusive leases owned by their module graph.
 Asking the same module for its session again preserves its cursor and grammar;
 another active module gets a different session. Each environment retains at most

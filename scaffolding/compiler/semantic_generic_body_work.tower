@@ -1,5 +1,6 @@
 import tower;
 import semantic_context_types;
+import semantic_completion_work;
 import compiler_kernel;
 import semantic_generic_body_types;
 import generic_body_types;
@@ -152,10 +153,8 @@ fn sem_generic_body_failure(c: SemanticContext*, subject: void*): bool {
 // Demand only bodies that ordinary checked calls require. Signature-only
 // decltype use leaves the body descendants unmaterialized. A source window
 // bounds retained work independently of the host's worker capacity.
-fn sem_generic_bodies(c: SemanticContext*, next: usize): void {
+fn sem_generic_bodies(c: SemanticContext*, next: usize, end: usize): void {
     var requested = false;
-    var end = next + BodyPreparationWindow;
-    if end > c.program.functions.length { end = c.program.functions.length; }
     for(var i = next; i < end; i++) {
         var subject = c.program.functions.data[i];
         if !sem_body_needed(c, subject) || !generic_body_pending(c.generics, subject) { continue; }
@@ -196,7 +195,7 @@ export fn sem_generic_copies_execute(c: SemanticContext*): bool {
     }
     var ticket: WorkTicket;
     while batch.length < SemanticPreparationWindow
-        && work_take_query(&c.queries, &ticket, SemanticQuery.GenericBody) {
+        && sem_frontier_take(c, &ticket, SemanticQuery.GenericBody) {
         var result = sem_generic_body_work(c, work_task(&c.queries, ticket.task).subject);
         if result == null { return false; }
         result.ticket = ticket;

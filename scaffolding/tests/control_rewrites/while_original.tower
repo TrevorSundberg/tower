@@ -8,3 +8,17 @@ fn repeat(keep: bool, count: i32): i32 {
 }
 
 print(repeat(true, 4));
+
+// A suspended rewrite in the first caller must keep its place relative to
+// the independent specialization in the second caller.
+fn first(T: type, x: T): T { return x; }
+fn second(T: type, x: T): T { return x; }
+
+fn loop_user(x: i32): i32 {
+    while x != 0 { return first(x); }
+    return 0;
+}
+
+fn later_user(x: i32): i32 { return second(x); }
+print(loop_user(21));
+print(later_user(34));

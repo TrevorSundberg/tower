@@ -197,6 +197,9 @@ struct SemanticContext {
     control_reserved: SemanticTable*;
     control_prefix: u8*;
     entity_stage: void*;
+    template_names: SemanticTable*;
+    // Last task admitted before the current body wave started computing syntax.
+    expansion_frontier: usize;
     scope: SemanticScope*;
     labels: SemanticTable*;
     type_arguments: vector(void*);

@@ -264,6 +264,22 @@ All syntax in this section is proposed. Every keyword below is an ordinary
 
 ### 3.1 Contracts that explain themselves
 
+**Who proves the arithmetic?** The logic library would define natural
+numbers and establish the basic arithmetic laws once. A caller could
+write `2` directly. For example, if the library defines `2` as the
+successor of `1`, unfolding that definition settles the equality.
+An identity such as `n + 0 == n` can use a shared lemma. Any automation
+that relies on a lemma must still provide a derivation the checker accepts.
+
+The interesting question for a programmer is whether the operation in
+the program agrees with the one in the claim. The mathematical successor
+of 255 is 256. A wrapping byte increment gives 0. To justify using the
+mathematical result for a byte `x`, we need evidence that `x < 255`.
+A guard, a caller's contract or a loop invariant might provide it.
+The runnable [byte successor example](../../scaffolding/examples/checked_successor.tower)
+uses today's grammar hooks to check a known input at compile time.
+Proving the bound for a variable is a later roadmap check.
+
 ```tower
 import tower;
 import stronghold.contracts;
@@ -1398,3 +1414,189 @@ The native driver compares a provider/caller pair before and after the appendix 
 On the same Xeon and CPUs 0–3, one warmup then three alternating pairs under `/usr/bin/time` (`--emit foundation --jobs 1` or `4`, explicit Bedrock/Foundation). For `position`, shipping compiler/prelude → trial compiler/all three rules: wall 1.03 → 2.17 s / 1.45 → 3.54 s; median user/system 0.93/0.10 → 2.04/0.12 and 1.68/0.12 → 4.57/0.27; maximum RSS 101,728 → 108,388 and 114,416 → 122,720 KiB. For `syntax_snapshot_member`, wall 1.71 → 2.81 / 2.50 → 4.63 s; maximum RSS 118,696 → 127,436 and 137,128 → 146,180 KiB. On the larger `semantics_checks` control with the **shipping prelude in both arms**, wall 10.00 → 9.94 / 10.36 → 10.48 s; maximum RSS 950,524 → 950,560 and 969,616 → 970,708 KiB. All timed outputs compared equal. Absolute source addresses are no longer the blocker in this trial; the next check is public specialization order under staged suspension.
 
 **Qualification and next experiment.** Tree `1b741dffe6` on `c1e66027a` passed the bootstrap comparison, WASI and Playwright (216 passed, one configured skip), but timed out at 900 s with 103/128 platform targets built. No receipt or commit was produced. In a separate compiler experiment, a static `while` with a `CoreValue` conditional slot matches the early-return and generic-order oracles. Counting unused synthetic handlers against the 256-entry public body window independently reordered generic instances even when **no** new `run` executed. Excluding those idle slots restored the compiler and simulation outputs under static `while` with the `try` rule. With the computed `match` active, the simulation still matches but the compiler unit does not: the first `maxof(u64)` demand changes from `semantic_decimal_magnitude:26` to `sem_type_execution_pump:234`. These are results from unshipped probes, not acceptance of the full prelude.
+
+**2026-12-15 — scheduling control rewrites.** The trailing appendix landed
+as `eec7f3ee4`. For a wider differential, the frozen `a199134b4` checkout
+and Linux bootstrap produced 264 successful programs and 11 rejections
+across 275 control-bearing inputs. The first broader trial changed 14
+successful outputs and introduced three grammar conflicts. A deterministic
+result across worker counts alone would have missed every one.
+
+The [two callers](../../scaffolding/tests/control_rewrites/while_rule.tower)
+isolate what happened to specializations. The first function suspends to
+expand a loop. The second asks for `second(i32)` before the first can ask
+for `first(i32)`. Simply pausing the second body left both declaration
+and generic copy work free to advance. The last difference in
+`tests/syntax_expansion.tower` came from an unrelated array length
+evaluation advancing during a pattern rewrite. Its effect showed up as
+a reversal of two `work_vector_iterate_next` specializations.
+
+The coordinator records the query count after the joined body wave.
+During an expansion it services newly requested producers on the same
+work graph and holds earlier independent work in place. It releases
+that restriction on a stalled wave so an older dependency can finish
+before cycle diagnosis. Workers keep their existing lexical cursors.
+Idle synthetic functions no longer spend public body window slots.
+Cleanup capture names retain their place across a suspended expansion.
+A static branch with a `CoreValue` condition materializes a nonconstant
+once and leaves an immediate visible to flow analysis. For a template
+that forwards every named input, retained grammar terms preserve source
+spellings while generated names remain reserved against collisions.
+
+The grouped appendix starts before the prelude's first ordinary function,
+so its own uses of `while` also use the rule. The physical snapshot stays
+intact. Its ordinary portions join without a separator, then its grammar
+bytes follow all the ordinary modules. The provider fixture checks a
+nonconstant loop, a comment with a multibyte character, both source
+offsets and a post-group diagnostic at line 8, column 28.
+
+At `04ffb6262`, native Release `tower-lr-work-tests` passed `type-smoke`,
+`control-smoke` and `query-smoke`. The paired loop fixtures now agree at
+one and four workers. The first grouped differential fixed the 14 known
+differences but exposed one more in `body_continuation`. Inspecting the
+match initializer from the outer run requested a generic too early.
+Checking the bound subject at its first use avoided that second request.
+
+**Integrated trial on `17d35554a`.** The reduced match test has a
+module call to `caller(1)` which requests `earlier(i32)`. Looking at
+`identity(x)` in the outer run of a different function reversed the two
+specializations. The old rule reproduced the reversal with one and four
+workers. The revised [rule fixture](../../scaffolding/tests/control_rewrites/match_rules.tower)
+checks the local, including in a default-only match. Keeping the helper
+alternatives under `TowerMatch` also preserved all six suggestions in
+the `while_braces` diagnostic. Extending `Statement` directly had changed
+the last one from `<=>` to `&&`.
+
+In the detached `a199134b4` tree, select the inputs from `scaffolding/`
+with `git grep -lz -w -e while -e try -e match -- 'tests/*.tower'`.
+The published reference was made with the Linux pin `a2ce156aeb8d`.
+The trial compiler was `e9dd8babfd6f9157d390ebd48bb9df97b5206768e0e98c5ee2d8dd3fcfda9c6c`.
+The prelude `ea1f01e7295b08c645b25e4fc949764b69bc57897b1a71cb77cb586dd795bea7`
+places the static loop and computed exit and match rules after line 216.
+The trial patch and results are in
+`~/.cache/tower/stronghold-step2/turn/{controls-on-a199134b4.patch,shared-matrix}`.
+The trial also moved five type projection declarations out of
+`tests/control_rewrites/try_rule.tower` into the prelude. Leaving both
+copies in scope produced a real reduce/reduce conflict. This fixture's
+program and its original reference output were retained. The other 274
+inputs were unchanged.
+
+At both worker counts all **264** emitted Foundation files matched the
+original bytes and all **11** rejections matched the original status and
+stderr. Cross-worker comparisons were also exact. The driver and both
+checked-successor tests passed, as did the 16 focused CTests for hooks,
+hygiene, syntax holes, run blocks, counted loops, diagnostics, borrowed
+iteration and operators. Both interpreters printed `2` then `255`.
+Changing the last input to 255 was rejected at 19:17. A runtime input
+was rejected at 19:46 in its separate variant. The two worker counts
+agreed on both errors.
+
+**Timing.** Linux x86-64, Xeon E5-2697A v4, LLVM 19 Release, same
+frozen files and paths, `taskset -c 0-3` and `/usr/bin/time -f '%e %U %S %M'`
+with the Foundation command above and `--timings`. One warmup then three
+alternating rounds per width. Each cell gives median wall, user and
+system seconds and maximum RSS in KiB. The broad comparison used other
+physical cores on the same machine during most samples, then finished
+during the four-worker compiler unit. Treat small differences cautiously.
+
+| Input / workers | Published | Compiler change only | Compiler and all three rules |
+| --- | --- | --- | --- |
+| position / 1 | 1.38, 1.24, 0.13, 101440 | 1.38, 1.26, 0.11, 101848 | 4.16, 3.76, 0.39, 111576 |
+| position / 4 | 1.93, 2.11, 0.14, 115580 | 1.85, 2.06, 0.14, 117116 | 6.47, 8.21, 0.30, 126528 |
+| semantics_checks / 1 | 13.07, 12.02, 1.00, 950520 | 12.91, 11.90, 0.96, 949688 | 22.86, 20.90, 2.00, 1120344 |
+| semantics_checks / 4 | 13.25, 16.09, 1.39, 973520 | 11.26, 13.87, 1.29, 972664 | 23.10, 30.59, 2.06, 1142788 |
+
+All 48 timed outputs compared equal to their respective one-worker
+reference. The final four-worker round resumed after an interruption
+with all four input hashes rechecked. Four workers did not recover
+the extra cost of the rules. The frontend test executable linked after
+rebuilding. On CPU 5 its serial `iteration-cold` and `iteration-installed`
+profiles both returned canonical hash `12327181662554410148` over 1083
+bytes with either prelude. With the same compiler the cold run went
+from 1.23 to 6.50 seconds, 84252 to 86884 KiB maximum RSS, 718744 to
+2072881 allocations and 16393767 to 18026283 peak ledger bytes.
+The installed run went from 1.61 to 6.28 seconds, 84476 to 88368 KiB,
+769361 to 2123524 allocations and 16648519 to 18281144 peak ledger bytes.
+These are single runs on a shared host, useful for locating the work.
+The cold profile showed 540 LR table builds versus 200, with 5.11 s
+in table construction. Moving the static loop rule to the end of the
+group reduced that to 506 builds. A scratch probe initially lacked
+`foundation_syntax` and was repeated with the complete root modules.
+
+**Packaging check.** The first qualification on `17d35554a` stopped at
+4,459,584 bytes for the 25 first-edit objects, 3,136 over the 4,456,448
+byte contract. Native, ASan and TSan completed. The hook did not commit.
+On a failed query the scheduler recorded the owner's location, cancelled
+the graph, then attempted to report the same failure again. The revised
+path cancels once and reports the first failure at the original location.
+With the same Release compiler, explicit Bedrock and Foundation paths,
+`compiler/units/semantics_checks.tower --jobs 1 --library --target wasm32-unknown-unknown --emit object --optimized-ir FILE`
+went from 1,163,037 to 1,149,634 bytes. Calls to `sem_offset` in the IR
+fell from 291 to 198. One build per variant took 24.87/23.93/0.93 s
+and 1,165,832 KiB versus 23.71/22.84/0.87 s and 1,163,188 KiB. The
+first probe lacked module paths. An overbroad scratch edit failed to
+compile at an unrelated call site and was discarded.
+
+Query smoke passed again. All eleven negative cases and seven positive
+cases matched the original reference at both widths with the three
+experimental rules. One further pair of runs per input with the shipped
+prelude and the preceding timing command also matched in full.
+
+| Input / workers | Before single report | After single report |
+| --- | --- | --- |
+| position / 1 | 0.98, 0.91, 0.07, 101948 | 1.08, 0.97, 0.11, 101932 |
+| position / 4 | 1.40, 1.62, 0.13, 114472 | 1.41, 1.66, 0.08, 114136 |
+| semantics_checks / 1 | 10.49, 9.61, 0.87, 949368 | 12.35, 11.40, 0.94, 950536 |
+| semantics_checks / 4 | 11.93, 14.48, 1.35, 969536 | 10.92, 13.55, 1.27, 965888 |
+
+**Earlier helper definitions.** An initial forward reference left
+`Statement` incomplete. Parsing handlers before enabling functions failed
+at `fn`, and a stand-alone semicolon had no execution semantics. A
+`TowerBody` wrapper failed for the same reason. A temporary reset of
+`Statement` worked but duplicated the counted loop grammar. Increasing
+the template cache from 6 to 32 did not reduce table builds in the
+ledger test. None of these experiments is in the shipping compiler.
+
+Defining the helper rules while the prelude still uses its minimal
+statement grammar brought the table count down. It moved both counted
+`for` extensions inside the grouped appendix. The syntax snapshot test
+then emitted `vg_232` in place of `vg_233`. Factoring out the range
+delimiter changed a syntax handle and the `while_braces` suggestions.
+The smaller [provider](../../scaffolding/tests/control_rewrites/appendix_group.tower)
+and [client](../../scaffolding/tests/control_rewrites/appendix_client.tower)
+reproduce the naming problem directly. Early scratch versions nested
+a syntax capture in an operand and used the reserved word `token` for
+the local. Capturing into `word` makes the compiler emit the helper.
+Using the extension `show 31;` changed `vg_110` to `vg_111` relative to
+`print(31);`. Only redefinitions can recover an earlier vocabulary.
+Ordinary additions now keep the names from their expansion.
+
+The full driver and successor tests passed. One pair of Release builds
+on CPUs 0–3 with the shipping prelude, explicit resources and
+`--emit foundation` compared the stopped recipe's compiler with the
+revised one. The larger unit matched in all four runs. Each client
+matched its expected version and the revised output matched the direct
+call. In the same units as above, for 1 then 4 workers,
+
+| Input / workers | Before | After |
+| --- | --- | --- |
+| grouped client / 1 | 1.50, 1.32, 0.17, 107124 | 1.61, 1.43, 0.16, 106936 |
+| grouped client / 4 | 2.13, 2.54, 0.17, 121952 | 2.08, 2.51, 0.15, 121616 |
+| semantics_checks / 1 | 10.77, 9.91, 0.85, 948932 | 10.98, 10.10, 0.87, 949916 |
+| semantics_checks / 4 | 10.94, 13.62, 1.30, 967700 | 10.60, 13.23, 1.27, 966308 |
+
+With the revised compiler, the original three-rule trial, earlier helper
+declarations and a single handler dispatching on four match forms took
+540, 303 and 259 cold table builds. On CPU 6, one cold run per variant
+took 3.36, 1.72 and 1.39 s with 2,072,880, 1,165,605 and 1,010,609
+allocations. Peak ledger bytes rose from 18,026,283 to 18,102,208 and
+18,673,151. Installed runs took 3.34, 1.73 and 1.43 s. All six hashes
+were `12327181662554410148`. The two faster variants passed the snapshot,
+continuation, language control and missing braces probes at one worker.
+They still need the full differential. Scratch files and logs are under
+`~/.cache/tower/stronghold-step2/turn/{ordered.tower,bundle.tower,rename}`.
+
+Step 2 remains open. The grouped rules are experimental. Qualify and
+pin the compiler before changing the shipped prelude. The additional
+grammar revisions repeatedly prepare templates, so investigate that
+cost before adopting the three rules across the compiler.

@@ -33,6 +33,8 @@ import semantic_flow;
 import semantic_generic_body_work;
 import semantic_work_ids;
 import semantic_completion_work;
+import syntax_types;
+import component_kinds;
 import .library.vector;
 import .library.work_vector;
 import .library.work_vector_types;
@@ -54,6 +56,7 @@ extern fn entity_stage_discard(stage: void*): void;
 // their own lexical cursors; this component owns only the derived admission
 // window and deterministic publication frontier between pump invocations.
 struct SemanticBodyPipeline {
+    capture_sequence: usize;
     kind: void*;
     next: usize;
     evaluation: usize;
@@ -278,7 +281,9 @@ struct SemanticBodyWork {
     preparation: usize;
     preparation_generation: u64;
     run_stage: void*;
+    expanding: bool;
     run_count: usize;
+    capture_epoch: usize;
     preparation_phase: SemanticBodyPreparation;
     declaration: SemanticDeclaration*;
     bound_declaration: void*;
@@ -801,7 +806,7 @@ fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, p
     }
     if branch {
         frame.kind = SemanticBodyBlockKind.IfThen;
-        if !sem_if_begin_value(c, node, result.prepared_value) {
+        if !sem_if_begin_value(c, node, result.prepared_value, cursor.subject) {
             result.blocks.length--;
             return true;
         }
@@ -1632,7 +1637,7 @@ fn sem_body_initializers_start(c: SemanticContext*, batch: SemanticBodyWork**, c
             var source = sem_member(header, condition ? "condition" : (matching ? "value" : "source"));
             var expected_type = condition ? sem_type_new(c, SBool, 0, null) : null;
             if !sem_ok(c) { return; }
-            var mode = branch || iteration ? SemanticExpressionMode.Operand : SemanticExpressionMode.Value;
+            var mode = iteration || branch && !sem_is(source, "CoreValue") ? SemanticExpressionMode.Operand : SemanticExpressionMode.Value;
             result.initialization = sem_expression_add_result(c, source, expected_type, &result.lexical, mode);
         if result.initialization == null { return; }
             initializers++;
@@ -1949,9 +1954,30 @@ fn sem_body_prefix(c: SemanticContext*, result: SemanticBodyWork*): void {
     }
 }
 
-// A rewrite can suspend an earlier function until after an independent peer.
-// Insert that function's captures as a group. Within each group keep the
-// cleanup's encounter order, including two parameters used in reverse order.
+// Preserve a group's place at its joined source frontier while an elaborator
+// builds syntax. Another actual source dependency ends that reservation. A
+// body without a run keeps its ordinary completion order. These numbers only
+// order printed names, never work tickets or the bindings used by cleanup.
+fn sem_body_capture_epoch(c: SemanticContext*, result: SemanticBodyWork*): void {
+    if c.run_definitions == null || !sem_ok(c) { return; }
+    result.expanding = false;
+    if !result.done {
+        var node = sem_run_actual(c, sem_unwrap(result.stop));
+        result.expanding = sem_run_handler(c, node) != null;
+        if !result.expanding {
+            if result.capture_epoch != 0 {
+                var origin = bits(SyntaxOrigin*, compiler_node_get(node, CompilerSyntaxOrigin));
+                if origin == null || !origin.generated { result.capture_epoch = 0; }
+            }
+            return;
+        }
+    } else if result.captures.length == 0 { return; }
+    if result.capture_epoch != 0 { return; }
+    var state = sem_bodies_state(c);
+    if state.capture_sequence == maxof(usize) { sem_work_resource(c, result.subject, WorkBudgetError.Exhausted); return; }
+    result.capture_epoch = ++state.capture_sequence;
+}
+
 fn sem_body_publish_captures(c: SemanticContext*, result: SemanticBodyWork*): void {
     if result.captures.length == 0 || !sem_ok(c) { return; }
     if c.defer_bindings == null {
@@ -1965,7 +1991,7 @@ fn sem_body_publish_captures(c: SemanticContext*, result: SemanticBodyWork*): vo
     var insert = end;
     if result.run_count != 0 {
         for (var i = 0 .. end) {
-            if sem_find(c.defer_bindings, null, order.data[i]).number > result.ordinal { insert = i; break; }
+            if sem_find(c.defer_bindings, null, order.data[i]).number > result.capture_epoch { insert = i; break; }
         }
     }
     var count: usize = 0;
@@ -1975,7 +2001,7 @@ fn sem_body_publish_captures(c: SemanticContext*, result: SemanticBodyWork*): vo
         if entry.value != null { continue; }
         if !sem_push_checked(c, order, binding) { return; }
         entry.value = binding;
-        entry.number = result.ordinal;
+        entry.number = result.capture_epoch;
         result.captures.data[count++] = binding;
     }
     if count != 0 && insert < end {
@@ -2008,6 +2034,7 @@ fn sem_body_publish(c: SemanticContext*, result: SemanticBodyWork*): void {
     c.count += result.count;
     c.surface_expressions ||= result.surface;
     c.has_defer ||= result.has_defer;
+    sem_body_capture_epoch(c, result);
     sem_body_publish_captures(c, result);
     for (var j = 0 .. result.evaluations.length) {
         var evaluation = bits(SemanticEvaluation*, result.evaluations.data[j]);
@@ -2082,7 +2109,7 @@ fn sem_body_lease(c: SemanticContext*, result: SemanticBodyWork*, pending: work_
 // Structural publication still needs a barrier, but worker-sized sub-batches
 // need not idle behind one slow body. Freeze the descriptor as well as the graph:
 // a worker must never copy c while the coordinator changes c.workers counters.
-fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): usize {
+fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize): usize {
     if !sem_ok(c) { return 0; }
     var running: work_vector(SemanticBodyWork*) = default;
     var lease_nodes: work_vector(void*) = default;
@@ -2100,9 +2127,10 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
         running.dispose();
         lease_nodes.dispose();
     }
-    for(var i: usize = 0; i < count && i <= failed && running.length < BodyPreparationWindow; i++) {
+    for(var i: usize = 0; i < count && running.length < BodyPreparationWindow; i++) {
         var result = batch[i];
         if result.done { continue; }
+        if c.expansion_frontier != 0 && !sem_body_expansion_job(c, result) { continue; }
         if !work_take_task(&c.queries, &result.ticket, work_find(&c.queries, result.subject, BodyQuery, 0)) {
             if !sem_work_query(c, result.subject, work_ok(&c.queries)) { return 0; }
             continue;
@@ -2209,10 +2237,42 @@ fn sem_bodies(c: SemanticContext*): void {
         }
         if declarations == SemanticPumpResult.Progress || values == SemanticPumpResult.Progress || layouts != 0
             || bodies == SemanticPumpResult.Progress { continue; }
+        // An inspection may depend on a producer that predates this wave.
+        // Let it progress before deciding the dependency graph is cyclic.
+        if c.expansion_frontier != 0 {
+            c.expansion_frontier = 0;
+            foreach (var result in &state.window) { result.expanding = false; }
+            continue;
+        }
         sem_body_pipeline_finish(c);
         break;
     }
     sem_body_prune(c);
+}
+
+fn sem_body_window_end(c: SemanticContext*, next: usize): usize {
+    // An installed, undemanded run function is absent from the public program.
+    // It must not move an ordinary caller across a signature-admission window.
+    // A demanded handler still spends one slot, just as any other producer.
+    var count = c.program.functions.length;
+    if count - next <= BodyPreparationWindow { return count; }
+    var end = next + BodyPreparationWindow;
+    foreach (var handler in &c.run_functions) {
+        var at = sem_get(handler).index;
+        if at >= end { break; }
+        if at >= next && c.program.functions.data[at] == handler && !sem_body_pending(c, handler) {
+            end++;
+            if end == count { break; }
+        }
+    }
+    return end;
+}
+
+// A staged replacement is part of the current lexical step. While it
+// computes, admit its demanded executable dependencies, but don't let an
+// unrelated caller request the next specialization ahead of the expansion.
+fn sem_body_expansion_job(c: SemanticContext*, result: SemanticBodyWork*): bool {
+    return result.expanding || work_find(&c.queries, result.subject, SemanticQuery.ExecutableFunction, 0) != 0;
 }
 
 export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
@@ -2238,24 +2298,23 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     }
     var suffix_start = state.next;
     var inside_suffix = suffix_start > 1 && suffix_start < c.program.functions.length;
-    if state.next >= c.program.functions.length {
+    if c.expansion_frontier == 0 && state.next >= c.program.functions.length {
         state.next = 1;
         while state.next < c.program.functions.length && !sem_body_pending(c, c.program.functions.data[state.next]) {
             state.next++;
         }
     }
-    if state.next < c.program.functions.length && sem_ok(c) {
+    if c.expansion_frontier == 0 && state.next < c.program.functions.length && sem_ok(c) {
         if c.workers.count == 0 && !sem_workers_open(c) { return SemanticPumpResult.Failed; }
-        sem_generic_bodies(c, state.next);
+        var end = sem_body_window_end(c, state.next);
+        sem_generic_bodies(c, state.next, end);
         if !sem_ok(c) {
             return SemanticPumpResult.Failed;
         }
-        var prepared: usize = 0;
         // Source windows and continuation rounds do not depend on pool width.
         // Hold diagnostics until every earlier body finishes, including errors
         // found in a later structural boundary after a later body has failed.
-        while state.next < c.program.functions.length && prepared < BodyPreparationWindow {
-            prepared++;
+        while state.next < end {
             var subject = c.program.functions.data[state.next];
             if !sem_body_pending(c, subject) {
                 state.next++;
@@ -2278,7 +2337,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
         }
         // Register waiting headers once, retaining their receipts across pumps.
         // Advancing a bounded admission window is progress.
-        progress ||= state.next < c.program.functions.length && prepared == BodyPreparationWindow;
+        progress ||= state.next < c.program.functions.length && state.next == end;
     }
     var batch = state.window.data;
     var count = state.window.length;
@@ -2294,24 +2353,29 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     // A later producer can unblock an earlier consumer even after another
     // body has failed. Retain diagnostics while servicing that dependency.
     sem_observe(c, GrammarPhase.BodyWave, true, count, 0);
-    sem_body_wave(c, batch, count, count);
+    sem_body_wave(c, batch, count);
     sem_observe(c, GrammarPhase.BodyWave, false, count, 0);
     if !sem_ok(c) || !work_ok(&c.queries) { return SemanticPumpResult.Failed; }
     // Release every worker claim before any coordinator continuation publishes
     // types or registers new producers. Waiting bodies retain their ECS cursor.
+    var expanding = false;
     for (var i = 0 .. count) {
         var result = batch[i];
+        expanding ||= c.body_roots && result.expanding && !result.done;
         if result.ticket.task == 0 { continue; }
         progress = true;
         if !result.done { sem_body_suspend(c, result); }
         if !sem_ok(c) { return SemanticPumpResult.Failed; }
         result.ticket.task = 0;
     }
+    if !expanding { c.expansion_frontier = 0; }
+    else if c.expansion_frontier == 0 { c.expansion_frontier = c.queries.tasks.length; }
     var preparing: vector(SemanticBodyWork*) = default;
     defer preparing.dispose();
     for (var i = 0 .. count) {
         var result = batch[i];
         if result.done || result.preparation == 0 { continue; }
+        if expanding && !sem_body_expansion_job(c, result) { continue; }
         var status = work_task(&c.queries, result.preparation).state;
         if status == WorkState.Failed {
             if !sem_declaration_failure(c, result.preparation) {
@@ -2332,7 +2396,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     var failure: SemanticBodyWork* = null;
     for (var i = 0 .. count) {
         var result = batch[i];
-        if !result.done && result.preparation != 0 {
+        if !result.done && result.preparation != 0 && (!expanding || sem_body_expansion_job(c, result)) {
             if result.preparation_phase == SemanticBodyPreparation.Fallback
                 && work_task(&c.queries, result.preparation).state == WorkState.Ready
                 && work_access_available(&c.queries, work_task(&c.queries, result.preparation)) {

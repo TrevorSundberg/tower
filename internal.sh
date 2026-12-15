@@ -383,8 +383,9 @@ site: site-inputs $(if $(strip $(site_deps)),compiler-project script-image threa
 # Release the packaged browser suite before starting the independent opcode matrices.
 opcode-targets: $(if $(strip $(site_deps)),site)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" opcode-targets "$$LINENO" "$$BASH_COMMAND"' ERR; check_opcode_targets
+# Independent fixture builds can use more of the executor after native-check joins.
 platforms: $(core_dep)
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 check_platforms
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget >= 14 ? 4 : 2)) check_platforms
 # Windows consumes towerc, runtime_bind and the differential driver from the
 # native build. Apple uses private source checkouts and neither reads the site.
 handoffs: site

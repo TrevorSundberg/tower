@@ -333,6 +333,12 @@ can read `checked_info(node).constant` and `.bits` to compare integer
 patterns without executing the caller's runtime expression. If the operand
 explicitly requests `comptime`, reading its bits waits for that stage.
 
+Run [checked_successor.tower](../scaffolding/examples/checked_successor.tower)
+to see `checked_operand`, `report` and a syntax hole together. The example
+prints `2` and `255`. Change the last input to `255` and the rule rejects
+the increment at the input's source location. This checks one known byte.
+It cannot establish a bound on arbitrary runtime inputs.
+
 `syntax(Rule)` is a value type indexed by a grammar rule visible at the
 declaration. A local initializer, argument, field initializer or return with
 an expected syntax type can capture the corresponding subtree. An inferred

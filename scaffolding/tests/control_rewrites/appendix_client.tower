@@ -2,4 +2,6 @@ import tower;
 import appendix_language;
 print(original_position());
 print(source_offset());
+fn children(): usize { var word = syntax(Identifier, example); return syntax_info(word).child_count; }
+print(31);
 at_definition;

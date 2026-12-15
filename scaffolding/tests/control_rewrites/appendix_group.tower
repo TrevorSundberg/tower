@@ -1,0 +1,8 @@
+import tower;
+import library.testing;
+[source_appendix(group)] parse CoreIf |= 'if' 'snapshot' $condition:CoreValue $body:CoreBlock 'else' $otherwise:CoreBlock;
+parse Statement |= 'show' $input:TowerExpression ';' => replace { print($input); };
+parse TowerWhile = 'while' $condition:CoreValue $body:CoreBlock
+    => replace { loop { if snapshot $condition $body else { break; } } };
+// A UTF-8 prefix: café.
+fn original_position(): u32 { var once = true; while once { once = false; } return source_offset(); }

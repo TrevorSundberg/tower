@@ -22,7 +22,7 @@ struct FrontendSource {
 // their usual ordering; only their byte addresses use the deferred interval.
 struct FrontendSourceAppendix {
     module: void*; text: u8*; first: usize; length: usize; base: usize;
-    root_begin: usize; root_end: usize;
+    prefix_base: usize; resume: usize; file_length: usize;
 }
 
 // A fixed receipt survives optional diagnostic recovery. The owning pipeline

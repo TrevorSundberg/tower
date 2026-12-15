@@ -10,10 +10,19 @@ parse MatchBoundary = 'begin_match' '(' $value:CoreValue ')' | 'after_match' $te
 // Keep signed literal tokens together for contextual range checking.
 parse TowerExpression |= 'pattern_operand' '(' $value:TowerMatchLiteral ')';
 
+// Inspect the local after binding its initializer. Probing the incoming
+// expression from the outer run can request a generic ahead of its turn.
+parse TowerMatch = 'validate_subject' $subject:CoreLocation ',' $next:Statement => run {
+    if !syntax_info(subject).is_integer && syntax_info(subject).static_type != bool {
+        report(checked_output(), "match requires an integer or bool subject");
+    }
+    replace { $next };
+};
+
 // Check one comparison when the checker reaches its declaration. Checking
 // every key in the outer run would give a later pattern priority over an
 // earlier arm's ill-typed body.
-parse Statement |= 'compare_pattern' $name:Identifier $subject:CoreLocation ',' $current:MatchKey
+parse TowerMatch |= 'compare_pattern' $name:Identifier $subject:CoreLocation ',' $current:MatchKey
                    $site:TowerMatchLiteral ',' $history:MatchHistory $earlier:MatchKeys ';' => run {
     var type = syntax_info(subject).static_type;
     var key = checked_operand(current.expr, type);
@@ -31,10 +40,10 @@ parse Statement |= 'compare_pattern' $name:Identifier $subject:CoreLocation ',' 
 
 // Only build the next arm's header. The remaining bodies stay input syntax
 // until their branch is reached; no quotation contains an expanded suffix.
-parse Statement |= 'continue_match' $subject:Identifier $boundary:MatchBoundary $cases:MatchCases $history:MatchHistory => run {
+parse TowerMatch |= 'continue_match' $subject:Identifier $boundary:MatchBoundary $cases:MatchCases $history:MatchHistory => run {
     var i = syntax_info(history.arms).child_count;
     if i == syntax_info(cases.arms).child_count {
-        if i == 0 { replace { { var $subject = $(boundary.value); $(cases.fallback.body) } }; }
+        if i == 0 { replace { { var $subject = $(boundary.value); validate_subject $subject, $(cases.fallback.body) } }; }
         replace { if $(boundary.test) $(boundary.body) else { $(cases.fallback.body) } };
     }
     var earlier = syntax(MatchKeys, []);
@@ -73,14 +82,11 @@ parse Statement |= 'continue_match' $subject:Identifier $boundary:MatchBoundary 
     free(patterns);
     var history_next = syntax(MatchHistory, [ $(history.arms) $earlier ]);
     var next = syntax(Statement, continue_match $subject after_match $selected $(arm.body) $cases $history_next);
-    if i == 0 { replace { { var $subject = $(boundary.value); $(steps.first) $(steps.items) $next } }; }
+    if i == 0 { replace { { var $subject = $(boundary.value); validate_subject $subject, $(steps.first) $(steps.items) $next } }; }
     replace { if $(boundary.test) $(boundary.body) else { $(steps.first) $(steps.items) $next } };
 };
 
-parse TowerMatch = 'match' $value:CoreValue '{' $arms:TowerMatchArm* $fallback:TowerMatchDefault '}' => run {
-    if !syntax_info(value).is_integer && syntax_info(value).static_type != bool {
-        report(checked_output(), "match requires an integer or bool subject");
-    }
+parse TowerMatch |= 'match' $value:CoreValue '{' $arms:TowerMatchArm* $fallback:TowerMatchDefault '}' => run {
     var count = syntax_info(arms).child_count;
     if count > 128 { report(checked_output(), "match supports at most 128 arms"); }
     if run_block_depth() + count + 3 > 128 { report(checked_output(), "match lowering exceeds Foundation block nesting limit of 128"); }

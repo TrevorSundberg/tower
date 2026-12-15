@@ -9,6 +9,7 @@ import syntax_nodes;
 import syntax_reader;
 import syntax_validation;
 import syntax_expansion_types;
+import syntax_types;
 import .library.vector;
 import .library.work_budget_types;
 
@@ -400,6 +401,10 @@ fn expansion_instantiate(state: ExpansionState*, rule: SyntaxExpansionRule*, inv
     if trace == null {
         expansion_memory(state);
         return null;
+    }
+    if rule.source_vocabulary {
+        entity_retain(rule.alternative);
+        bits(SyntaxExpansion*, trace).source_alternative = rule.alternative;
     }
     if !state.traces.push(trace) {
         syntax_trace_release(trace);

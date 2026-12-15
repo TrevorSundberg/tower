@@ -2,7 +2,7 @@ import tower;
 import library.testing;
 
 // A UTF-8 prefix: café.
-fn original_position(): u32 { return source_offset(); }
+fn original_position(): u32 { var once = true; while once { once = false; } return source_offset(); }
 [source_appendix] parse Statement |= 'at_definition' ';' => run {
     var witness = syntax(Identifier, here);
     report(witness, "rule definition site");

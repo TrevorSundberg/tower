@@ -709,7 +709,15 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
                 if grammar_attribute_kind(&syntax_session_node(attribute).name) == GrammarAttributeKind.SourceAppendix {
                     if module.source_prefix != module.source.text.length { return syntax_session_fail_static(value, "Duplicate source appendix"); }
                     module.source_prefix = start;
-                    module.appendix_root_begin = module.roots.length;
+                    module.appendix_group = syntax_session_node(attribute).items.length != 0;
+                }
+            }
+            if module.source_prefix < module.source.text.length && module.source_resume == module.source.text.length {
+                // Only a redefinition has a previous spelling to preserve.
+                // New alternatives reserve names from their expansion as usual.
+                var rule_node = syntax_session_node(construct);
+                if !rule_node.append && syntax_revision_rule(value.pins.grammar, rule_node.name.data, rule_node.name.length) != null {
+                    foreach (var alt in &rule_node.items) { syntax_session_node(alt).appendix = true; }
                 }
             }
         }
@@ -717,6 +725,10 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
         if !syntax_session_declare(value, construct, declarations) { return null; }
     }
     if value.declaration {
+        if !value.formatting && value.inputs.module != null {
+            var module = bits(FrontendModule*, value.inputs.module);
+            if module.appendix_group && module.source_resume == module.source.text.length { module.grammar_end = value.cursor; }
+        }
         var declaration = syntax_session_node(construct);
         declaration.start = start;
         declaration.end = value.cursor;
@@ -759,9 +771,12 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
     } else {
         if !value.formatting && value.inputs.module != null {
             var module = bits(FrontendModule*, value.inputs.module);
-            if module.source_prefix < module.source.text.length {
-                value.error_offset = start;
-                return syntax_session_fail_static(value, "Only grammar declarations may follow source_appendix");
+            if module.source_prefix < module.source.text.length && module.source_resume == module.source.text.length {
+                if module.appendix_group { module.source_resume = module.grammar_end; }
+                else {
+                    value.error_offset = start;
+                    return syntax_session_fail_static(value, "Only grammar declarations may follow source_appendix");
+                }
             }
         }
         value.declarations_only = false;

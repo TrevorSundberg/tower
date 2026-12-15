@@ -430,7 +430,7 @@ fn language_grammar_details(q: CompletionQuery*, leaf: void*, node: void*): void
             description = "Sets binding strength and associativity for eligible parser conflicts. Larger levels bind more tightly; it does not reorder execution.";
         }
         if attribute == GrammarAttributeKind.SourceAppendix {
-            description = "Places this trailing grammar section after ordinary module text in the compilation source map.";
+            description = "Maps grammar after ordinary source text. Use source_appendix(group) to resume at the next statement.";
         }
         language_string(q, "description", description);
         return;

@@ -249,6 +249,7 @@ export fn syntax_nodes_equal_result(left: void*, right: void*, kind: void*, loca
         same &&= x.append == y.append;
         same &&= x.contextual == y.contextual;
         same &&= x.terminal_set == y.terminal_set;
+        same &&= x.appendix == y.appendix;
         same &&= x.repetition == y.repetition;
         same &&= x.items.length == y.items.length;
         same &&= x.attributes.length == y.attributes.length;

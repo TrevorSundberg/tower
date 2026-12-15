@@ -1,4 +1,6 @@
 import tower;
+import syntax_types;
+import component_kinds;
 import semantic_context_types;
 import semantic_declaration_types;
 import semantic_declarations;
@@ -45,12 +47,41 @@ export fn sem_control_names(c: SemanticContext*): void {
     sem_control_names_from(c, &c.program.root, 1);
 }
 
+fn sem_control_source_words(c: SemanticContext*, trace: SyntaxExpansion*, seen: SemanticTable**): bool {
+    var appendix = false;
+    while trace != null {
+        var alternative = trace.source_alternative;
+        if alternative != null {
+            appendix = true;
+            if *seen == null { *seen = sem_table(c); }
+            if !sem_ok(c) { return false; }
+            var entry = sem_state(c, *seen, alternative);
+            if entry == null { return false; }
+            if entry.value == null {
+                entry.value = alternative;
+                var sequence = bits(SyntaxNode*, compiler_node_get(alternative, CompilerSyntax));
+                foreach (var term_entity in &sequence.items) {
+                    var term = bits(SyntaxNode*, compiler_node_get(term_entity, CompilerSyntax));
+                    if !term.literal { continue; }
+                    var word = sem_text(c, term.text.data, term.text.length);
+                    if !sem_ok(c) { return false; }
+                    sem_decode_identifier(word);
+                    sem_put(c, c.control_names, word, term_entity);
+                }
+            }
+        }
+        trace = trace.previous;
+    }
+    return appendix;
+}
+
 fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): void {
     var missing = c.control_names == null;
     if missing {
         c.control_names = sem_table(c);
         if !sem_ok(c) { return; }
         var pending = sem_list(c);
+        var source_words: SemanticTable* = null;
         if !sem_ok(c) { return; }
         for (var i = 0 .. count) {
             if !sem_push_checked(c, pending, roots[i]) { return; }
@@ -63,6 +94,15 @@ fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): voi
             pending.length--;
             var node = pending.data[pending.length];
             var terminal = sem_match(node);
+            var introduced = false;
+            if c.source_appendices != null && terminal != null {
+                var origin = bits(SyntaxOrigin*, compiler_node_get(node, CompilerSyntaxOrigin));
+                if origin != null {
+                    introduced = sem_control_source_words(c, origin.expansion, &source_words) && origin.generated;
+                    foreach (var splice in &origin.splices) { sem_control_source_words(c, splice, &source_words); }
+                    if !sem_ok(c) { return; }
+                }
+            }
             var leaf = terminal != null;
             leaf &&= terminal.rule == maxof(usize);
             if leaf {
@@ -72,7 +112,11 @@ fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): voi
                 var name = sem_text(c, terminal.label.data, terminal.label.length);
                 if !sem_ok(c) { return; }
                 sem_decode_identifier(name);
-                sem_put(c, c.control_names, name, node);
+                if introduced {
+                    c.template_names ??= sem_table(c);
+                    if !sem_ok(c) { return; }
+                    sem_put(c, c.template_names, name, node);
+                } else { sem_put(c, c.control_names, name, node); }
             } else {
                 if !c.program.test_mode && terminal != null && terminal.label.data == "TowerTest" { continue; }
                 // A computed rule's function and its private quotes do not
@@ -111,6 +155,7 @@ fn sem_control_name(c: SemanticContext*): u8* {
         var name = sem_cat(c, prefix, sem_decimal(c, convert(u64, index)));
         if !sem_ok(c) { return default; }
         var exists = sem_lookup_table(c.control_names, name) != null;
+        if !exists && c.template_names != null { exists = sem_lookup_table(c.template_names, name) != null; }
         if !exists && c.control_reserved != null {
             exists = sem_lookup_table(c.control_reserved, name) != null;
         }
@@ -165,6 +210,10 @@ fn sem_control_literal(c: SemanticContext*, parent: void*, bit: u64): void* {
 }
 
 export fn sem_control_local(c: SemanticContext*, block: void*, initial: void*): void* {
+    return sem_control_local_at(c, block, initial, block);
+}
+
+fn sem_control_local_at(c: SemanticContext*, block: void*, initial: void*, parent: void*): void* {
     if !sem_ok(c) { return null; }
     var initializer = sem_get(initial);
     var explicit_source = initializer.kind == KBits ||
@@ -174,12 +223,12 @@ export fn sem_control_local(c: SemanticContext*, block: void*, initial: void*): 
         if operand != null && operand.constant {
             // Keep a bitcast/enum conversion's source literal type in compilable
             // Foundation, including magnitudes that cannot default to i32.
-            var source = sem_control_local(c, block, initializer.value);
+            var source = sem_control_local_at(c, block, initializer.value, parent);
             initializer.value = sem_control_read(c, initial, source);
             if !sem_ok(c) { return null; }
         }
     }
-    var entity = sem_control_node(c, block, KDeclare);
+    var entity = sem_control_node(c, parent, KDeclare);
     if entity == null { return default; }
     var value = sem_get(entity);
     if !sem_set_name(c, value, sem_control_name(c)) { return default; }

@@ -22,3 +22,11 @@ fn boolean(b: bool): i32 { match b { false => { return 2; } _ => { return 1; } }
 fn only_default(n: i32): i32 { match n { _ => { return n; } } }
 print(enum_case(Color.Blue)); print(wide(18446744073709551615)); print(signed(-128));
 print(boolean(false)); print(only_default(17));
+
+// The call to earlier must be specialized before the match subject.
+fn earlier(T: type, x: T): T { return x; }
+fn caller(T: type, x: T): T { return earlier(x); }
+fn identity(T: type, x: T): T { return x; }
+fn use_match(x: i32): i32 { match identity(x) { _ => { return 7; } } }
+print(caller(1));
+print(use_match(2));

@@ -19,6 +19,7 @@ struct SyntaxExpansionRule {
     check_body: void*;
     run_body: void*;
     alternative: void*;
+    source_vocabulary: bool;
 }
 
 struct SyntaxExpansionInput {

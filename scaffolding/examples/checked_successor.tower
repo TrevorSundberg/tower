@@ -1,0 +1,19 @@
+import tower;
+import library.checked;
+
+// A small compile-time check for a known byte. Try changing 254 to 255.
+// A variable whose value is only known at runtime needs a different check.
+parse Statement |= 'print_successor' $input:TowerExpression ';' => run {
+    var byte = checked_operand(input, u8);
+    if !checked_info(byte).constant {
+        report(input, "Expected a compile-time byte");
+    }
+    if checked_info(byte).bits == 255 {
+        report(input, "The successor of 255 does not fit in a byte");
+    }
+    var addition = syntax(TowerExpression, $input + 1);
+    replace { { var next: u8 = $addition; print(next); } };
+};
+
+print_successor 1;
+print_successor 254;
