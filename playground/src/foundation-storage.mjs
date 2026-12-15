@@ -2,6 +2,8 @@ const normalized = source => source.replaceAll('\r', '');
 // Exact content identity of the bundled module before struct support. Older
 // playground versions saved even unmodified defaults without a baseline key.
 const legacyDefaults = new Map([
+  // The original script descriptor grammar predates run and check templates.
+  ['bedrock', new Set(['3a64e4027c45ffe7742a7ff58abab617b5399de5101664b030c0e075d038d259'])],
   ['foundation', new Set(['3c33bbb4e094c4982f21e9c8d33af988c4b130be4deee75b67958153aa956e33'])],
   // The stock range-loop releases used the compiler's former decltype production.
   ['tower', new Set([

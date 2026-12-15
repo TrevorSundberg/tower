@@ -178,7 +178,9 @@ fn syntax_version_build_reusing(world: void*, source: FrontendRevision*, bedrock
     }
     diagnostic.fallback = "Unable to allocate lexical indexes";
     if !syntax_version_lexicon_result(value, &diagnostic.resource_error) { return null; }
-    var templates = reuse != null && table.budget == null ? syntax_world_template_structures(world, bedrock) : null;
+    // Finite ledgers must keep their headroom for the next grammar.
+    var templates = reuse != null && (table.budget == null || table.budget.bytes == maxof(usize))
+        ? syntax_world_template_structures(world, bedrock) : null;
     if !syntax_version_replacements(value, diagnostic, templates) { return null; }
     diagnostic.fallback = "";
     published = true;

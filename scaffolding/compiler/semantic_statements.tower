@@ -637,52 +637,6 @@ export fn sem_exit(c: SemanticContext*, owner: void*, keyword: void*, returned: 
     return exit;
 }
 
-// `try VALUE;` keeps the value in a local and returns it unless it is the
-// type's zero value, which error enums name None.
-fn sem_try(c: SemanticContext*, n: void*): u32 {
-    if !sem_shape(c, n, "value") { return FlowNext; }
-    var function = &sem_get(c.current).type;
-    if c.current == c.program.root || function.pointers == 0 && (function.scalar == SVoid || semantic_aggregate(function)) {
-        sem_fail(c, n, "try requires an enclosing function that returns a scalar error value");
-        return FlowNext;
-    }
-    var result = sem_control_expression(c, sem_member(n, "value"), function, SemanticExpressionMode.Operand);
-    if !sem_ok(c) { return FlowNext; }
-    if sem_node_result(c, n, KBlock) == null { return FlowStop; }
-    var local = sem_control_local(c, n, result);
-    if local == null { return FlowStop; }
-    var zero = sem_control_node(c, n, KOperand);
-    var compare = sem_control_node(c, n, KBinary);
-    var exit = sem_control_node(c, n, KReturn);
-    var taken = sem_control_node(c, n, KBlock);
-    if zero == null || compare == null || exit == null || taken == null { return FlowStop; }
-    // An enum compares through its representation, so the zero needs no member.
-    var tested = sem_control_read(c, compare, local);
-    var representation = *function;
-    if function.pointers == 0 && semantic_enum(function) {
-        representation.record = null;
-        var widened = sem_control_node(c, compare, KConvert);
-        if widened == null { return FlowStop; }
-        sem_set_type(&sem_get(widened).type, &representation);
-        sem_get(widened).value = tested;
-        tested = widened;
-    }
-    sem_set_type(&sem_get(zero).type, &representation);
-    sem_get(zero).constant = true;
-    var test = sem_get(compare);
-    test.op = ONe;
-    test.left = tested;
-    test.right = zero;
-    sem_set_type(&test.type, sem_type_new(c, SBool, 0, null));
-    sem_get(exit).value = sem_control_read(c, exit, local);
-    sem_set_type(&sem_get(exit).type, function);
-    if !sem_ok(c) { return FlowStop; }
-    var flow = sem_statement_complete(c, exit, FlowReturn);
-    if !sem_ok(c) || !sem_push_checked(c, &sem_get(taken).items, exit) { return FlowStop; }
-    sem_control_branch(c, n, compare, taken);
-    return FlowNext | flow;
-}
-
 fn sem_expression_statement(c: SemanticContext*, n: void*, prepared: void*): u32 {
     c.surface_expressions = true;
     var value = sem_node_result(c, n, SurfaceDiscard);
@@ -800,17 +754,8 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32, block: void*): 
     if !sem_ok(c) {
         return 1;
     }
-    if sem_is(n, "TowerMatch") {
-        return sem_control_match(c, n, depth);
-    }
-    if sem_is(n, "TowerWhile") {
-        return sem_control_while(c, n, depth);
-    }
     if sem_is(n, "TowerDefer") {
         return sem_defer_register(c, n, depth);
-    }
-    if sem_is(n, "TowerExitStatement") {
-        return sem_try(c, n);
     }
     if sem_is(n, "TowerForeach") {
         return sem_iteration(c, n, depth);

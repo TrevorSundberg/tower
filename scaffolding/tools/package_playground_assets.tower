@@ -190,6 +190,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "structs", "Structs")
         && playground_example(&json, source, root, "memory", "Memory")
         && playground_example(&json, source, root, "replacements", "Replacements")
+        && playground_example(&json, source, root, "checked_successor", "Checked successor")
+        && playground_example(&json, source, root, "checked_capacity", "Checked capacity")
         && playground_example(&json, source, root, "tokens", "Tokens")
         && playground_project(&json, source, "stdin", "stdin", "Standard input", "program", "Hello, Tower!\n", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), false, null)
         && playground_project(&json, source, "editable_program", "script_import", "Editable script", "program", "", &script[0], sizeof(decltype(script)) / sizeof(u8*), false, null)

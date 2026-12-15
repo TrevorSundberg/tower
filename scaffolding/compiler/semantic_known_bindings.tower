@@ -16,6 +16,7 @@ import interpreter_context_types;
 import compiler_kernel;
 import semantic_known_work;
 import semantic_capture_work;
+import semantic_source_bindings;
 import semantic_work_ids;
 import .library.vector;
 import .library.work_graph;
@@ -146,7 +147,9 @@ fn sem_known_inputs(c: SemanticContext*, expression: void*, pending: vector(void
 }
 
 export fn sem_known_infer(c: SemanticContext*): void {
-    if !sem_ok(c) || c.editor != null || !sem_known_needed(c) { return; }
+    if !sem_ok(c) || c.editor != null { return; }
+    var expanded = c.run_outputs != null && c.run_outputs.count != 0;
+    if !expanded && !sem_known_needed(c) { return; }
     defer { if !sem_ok(c) { sem_query_cancel_failure(c); } }
     // Absence of writes is a whole-program fact. One joined proof query records
     // that prerequisite without a functions-times-bindings dependency cross product.
@@ -184,12 +187,22 @@ export fn sem_known_infer(c: SemanticContext*): void {
     }
     foreach(var job in &scans) {
         foreach(var declaration in &job.mutations) {
+            if expanded && c.source_binding_proof != 0 {
+                // A run can emit a write or take an address absent from its
+                // input. Check the resolved declaration, including shadows.
+                var source = sem_source_binding(c, declaration);
+                if source != null && source.immutable {
+                    var input = bits(IMValueInput*, entity_component_data(entity_component_get(declaration, c.value_inputs)));
+                    if input != null && input.capture_query != 0 {
+                        sem_fail(c, declaration, "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer");
+                        return;
+                    }
+                    source.immutable = false;
+                }
+            }
             var binding = sem_known_binding(c, declaration);
             if binding != null { binding.immutable = false; }
         }
-    }
-    if c.known_bindings == null {
-        return;
     }
     var scan_kind = kind;
     kind = sem_known_kind(c);
@@ -217,6 +230,7 @@ export fn sem_known_infer(c: SemanticContext*): void {
     var proof_ticket: WorkTicket = default;
     if !sem_known_query_check(c, c.program.root, work_take_task(&c.queries, &proof_ticket, proof)
         && work_finish(&c.queries, &proof_ticket, true)) { return; }
+    if c.known_bindings == null { return; }
     // Reuse the per-function candidate components after mutation/order facts
     // publish. Each worker owns its eligibility scratch and candidate output.
     foreach(var job in &scans) { job.action = SemanticKnownAction.Inputs; }

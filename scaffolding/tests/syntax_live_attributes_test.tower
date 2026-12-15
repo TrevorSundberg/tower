@@ -75,6 +75,8 @@ fn attribute_editor_labels(): void {
         "Editor tree labels string attribute arguments");
     assert(strcmp(syntax_kind_name(convert(u32, SyntaxKind.AttributeInteger)), "attribute integer") == 0,
         "Editor tree labels integer attribute arguments");
+    assert(strcmp(syntax_kind_name(convert(u32, SyntaxKind.RunTemplate)), "run template") == 0,
+        "Editor tree labels computed grammar replacements");
 }
 
 fn attribute_lexical_roundtrips(): void {

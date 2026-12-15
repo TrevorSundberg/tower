@@ -72,9 +72,9 @@ fn template_build_text(text: vector(u8)*): u8* { return text.data ?? ""; }
 var TemplateAttemptFailed: u32 = 0;
 var TemplateAttemptReady: u32 = 1;
 var TemplateAttemptGrammarConflict: u32 = 2;
-// One grammar revision commonly alternates expression, type and statement
-// replacements with different typed holes. The prepare pass owns this cache.
-var TemplateStructureSlots: usize = 6;
+// The standard prelude cycles through nine different replacement grammars.
+// Keep a complete pass so the next editor request can reuse its first table.
+var TemplateStructureSlots: usize = 9;
 
 fn template_build_error(owner: void*, message: u8*): u32 {
     syntax_replacement_error(owner, message);
@@ -212,8 +212,8 @@ export fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateT
     if table is null { return template_product_error(product, resource_error, "Unable to allocate replacement parser"); }
     // A finite ledger must have the same headroom for a different next grammar.
     // Names, rule order, holes, terminals and parser profile are checked at lookup.
-    if structures != null && table.budget == null {
-        if structures.world == null { *structures = {world: world, limit: TemplateStructureSlots, ..default}; }
+    if structures != null && (table.budget == null || table.budget.bytes == maxof(usize)) {
+        if structures.world == null { *structures = {world: world, budget: table.budget, limit: TemplateStructureSlots, ..default}; }
         table.reuse = structures;
     }
     if table is not null { table.trace = entity_member_index(grammar.kinds.`match`, "parser.trace") != maxof(usize); }

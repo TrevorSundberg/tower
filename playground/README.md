@@ -295,6 +295,15 @@ imports Foundation, and user/compiler files import the grammar they need.
 Files without imports start from the same declaration seed as Bedrock itself;
 they do not implicitly acquire Foundation's executable syntax or standard types.
 
+Choose **Checked successor** to see a `run` rule check a byte before
+generating an addition. Run it to print `2` and `255`. Change the last
+input from `254` to `255` and run again to see the error at that input.
+
+Choose **Checked capacity** to see how a syntax hole keeps the caller's
+binding. Two decrements leave the local counter at `1` and the outer
+capacity at `2`. Uncomment the last line to see why the outer capacity
+must stay fixed once it determines an array type.
+
 Choose **Replacements** to try `=> replace { ... }` in the real
 WASM compiler. The example expands `increment`, an `add_one` chain, nested
 `foreach` forms into Loop trees, and repeated statement captures. The tree pane

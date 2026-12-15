@@ -118,6 +118,13 @@ fn completion_attach(q: CompletionQuery*, root: void*, base: usize): bool {
     return true;
 }
 
+// sem_module_graph already linked ordinary roots with their pinned grammar.
+// Replacing that link would lose the revision needed to check a run result.
+fn completion_link_missing(q: CompletionQuery*, root: void*, owner: void*, base: usize): bool {
+    var kind = q.program.modules.owner_kind;
+    return entity_component_get(root, kind) != null || sem_module_link(&q.program, root, kind, owner, base);
+}
+
 fn completion_parse(q: CompletionQuery*, source: u8*, mode: u32, future: bool): bool {
     if q.resource_error != WorkBudgetError.None { return false; }
     var first_root = q.roots.length;
@@ -189,13 +196,13 @@ fn completion_parse(q: CompletionQuery*, source: u8*, mode: u32, future: bool): 
         if owner == null || !sem_module_position(&q.program, parsed_module, base) { return false; }
         var root_index: usize = 0;
         for(; root_index < entries.length; root_index++) {
-            if !sem_module_link(&q.program, entries.data[root_index], q.program.modules.owner_kind, owner, base) { return false; }
+            if !completion_link_missing(q, entries.data[root_index], owner, base) { return false; }
         }
         // Grammar declarations also carry a definition scope for replacement
         // inspection, without modifying cached template trees.
         root_index = first_root;
         for(; root_index < q.roots.length; root_index++) {
-            if !sem_module_link(&q.program, q.roots.data[root_index], q.program.modules.owner_kind, owner, base) { return false; }
+            if !completion_link_missing(q, q.roots.data[root_index], owner, base) { return false; }
         }
     }
     // Only the entry's actual import closure contributes external declarations.

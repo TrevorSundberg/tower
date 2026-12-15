@@ -52,6 +52,8 @@ run_hole_shape
 run_operand_range
 run_hole_runtime
 run_wrong_result
+run_capture_write
+run_capture_address
 syntax_declared_parse
 syntax_child_range
 layout_range_float

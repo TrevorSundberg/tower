@@ -1,6 +1,7 @@
 import tower;
 import execution_support;
 import .compiler.foundation_types;
+import .compiler.syntax_view;
 import .compiler.semantic_program_types;
 import .library.vector;
 import .compiler.foundation_tags;
@@ -21,11 +22,36 @@ fn execution_graph_id(nodes: vector(void*)*, node: void*): u64 {
     return 0;
 }
 fn execution_graph_edge(hash: u64*, nodes: vector(void*)*, node: void*): void { execution_graph_word(hash, execution_graph_id(nodes, node)); }
-fn execution_graph_type(hash: u64*, nodes: vector(void*)*, type: FoundationType*): void {
+// The record of a syntax type is a rule view owned by a pinned grammar,
+// not an entity. Number those views in revision order and verify ownership
+// before reading any data from the edge.
+fn execution_graph_syntax(hash: u64*, program: SemanticProgram*, view: SyntaxRuleView*): void {
+    var ordinal: u64 = 0;
+    foreach (var revision in &program.syntax_revisions) {
+        ordinal++;
+        if view == &revision.any_view { execution_graph_word(hash, ordinal); return; }
+        for (var group = 0 .. 3) {
+            var views = group == 0 ? &revision.rules : (group == 1 ? &revision.token_views : &revision.list_views);
+            foreach (var &candidate in views) {
+                ordinal++;
+                if view == candidate {
+                    execution_graph_word(hash, ordinal);
+                    execution_graph_text(hash, view.name, view.name_length);
+                    execution_graph_word(hash, convert(u64, view.count));
+                    return;
+                }
+            }
+        }
+    }
+    execution_check(false, "syntax type belongs to a pinned grammar revision");
+}
+
+fn execution_graph_type(hash: u64*, program: SemanticProgram*, nodes: vector(void*)*, type: FoundationType*): void {
     execution_graph_word(hash, convert(u64, type.scalar));
     execution_graph_word(hash, convert(u64, type.pointers));
     execution_graph_word(hash, convert(u64, type.pointer_bytes));
-    execution_graph_edge(hash, nodes, type.record);
+    if type.scalar == SSyntax { execution_graph_syntax(hash, program, bits(SyntaxRuleView*, type.record)); }
+    else { execution_graph_edge(hash, nodes, type.record); }
 }
 fn execution_graph_list(hash: u64*, nodes: vector(void*)*, list: vector(void*)*): void {
     execution_graph_word(hash, convert(u64, list.length));
@@ -74,8 +100,8 @@ fn execution_graph_hash_builtins(program: SemanticProgram*, first_omitted_scalar
         execution_graph_word(&hash, convert(u64, node.kind));
         execution_graph_word(&hash, convert(u64, node.op));
         execution_graph_text(&hash, node.name.data, node.name.length);
-        execution_graph_type(&hash, &nodes, &node.type);
-        execution_graph_type(&hash, &nodes, &node.element);
+        execution_graph_type(&hash, program, &nodes, &node.type);
+        execution_graph_type(&hash, program, &nodes, &node.element);
         execution_graph_edge(&hash, &nodes, node.binding);
         execution_graph_edge(&hash, &nodes, node.left);
         execution_graph_edge(&hash, &nodes, node.right);

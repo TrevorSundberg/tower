@@ -1,6 +1,8 @@
 import tower;
 import library.testing;
 import parser_fixture_setup;
+import .compiler.component_kinds;
+import .host.syntax_baseline_api;
 import syntax_live_support;
 import syntax_live_support_test;
 import .compiler.syntax_session_types;
@@ -12,6 +14,7 @@ import storage_api;
 import utility_checks;
 
 extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn compiler_world_type(world: void*, kind: u32): void*;
 
 fn live_shared_seed_token(): void {
     var allocations: LiveAllocations;
@@ -181,6 +184,24 @@ fn live_invalid_replacements(): void {
     }
 }
 
+fn live_run_revision(): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    // The tiny grammar only needs the generated function signature. There
+    // is no semantic execution in this reader test.
+    var prefix = "parse Statement = 'fn' Identifier '(' ')' ':' 'syntax' '(' ')' '{' '}' | Identifier ';';";
+    var rule = "parse Statement |= 'show' ';' => run {};";
+    live_join(&source, prefix, rule, "show;");
+    var session = live_open(source.data);
+    defer syntax_destroy(bits(void*, session));
+    live_declarations(session, 2);
+    live_join(&source, prefix, rule, "show; show;");
+    syntax_reset(bits(void*, session), source.data, null);
+    live_declarations(session, 2);
+    assert(session.cache.index.hits >= 1 && session.cache.index.builds == 1,
+        "Reuse the unchanged prefix and bind the new run alternative after editing its call");
+}
+
 fn live_recursive_replacement(): void {
     var allocations: LiveAllocations;
     live_allocations(&allocations);
@@ -204,6 +225,8 @@ fn live_seed_cases(): void {
 }
 
 fn live_replacement_cases(): void {
+    // The host world retains the handler component type across sessions.
+    assert(compiler_world_type(compiler_host_world(), CompilerSyntaxCheck) != null, "Register run metadata");
     var allocations: LiveAllocations;
     live_allocations(&allocations);
     defer live_released(&allocations);
@@ -211,6 +234,7 @@ fn live_replacement_cases(): void {
     live_repeated_capture();
     live_named_replacement();
     live_invalid_replacements();
+    live_run_revision();
     live_recursive_replacement();
 }
 

@@ -1,11 +1,5 @@
 import tower;
 
-[contextual][keyword] token EnclosingResultProperty = /return_type/;
-parse CoreEnclosingResultType = 'context_of' '(' ')' '.' EnclosingResultProperty;
-parse CoreStorageType = 'storage_type' '(' $type:CoreType ')';
-parse CoreType |= CoreEnclosingResultType | CoreStorageType;
-parse TowerExpression |= CoreEnclosingResultType | CoreStorageType;
-
 parse Statement |= 'try_like' $value:TowerExpression ';' => run {
     var returned = run_result_type();
     if !checked_info(returned).valid || !checked_info(returned).is_scalar {

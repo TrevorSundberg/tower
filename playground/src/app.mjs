@@ -1484,6 +1484,10 @@ $('file').onchange = async () => {
   try {
     const next = await importProject(file);
     await migrateStockGpuShaders(next, exampleSources);
+    // A ZIP can pair the current prelude with an older stock grammar.
+    // Ignore its baseline here so a custom grammar is kept even on first open.
+    if (next.builtins.tower === bundledBuiltins.tower)
+      next.builtins.bedrock = await selectFoundation(bundledBedrock, next.builtins.bedrock, null, {moduleName:'bedrock'});
     if (ticket !== documentLoadId) return;
     upgradeBrowserProvider(next, bundledBuiltins);
     projects.push(next); selectProject(next.id);

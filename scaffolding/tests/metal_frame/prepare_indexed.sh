@@ -15,6 +15,14 @@ printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
 tar xzf "$archive" -C "$stage"
 driver=$stage/tower-linux-x64/towerc
 (cd "$(dirname "$driver")" && sha256sum --quiet -c SHA256SUMS)
+# The archived shader compiler reads its own language version. Its unpacked
+# inputs disappear with the stage, so track their verified supplier in Make.
+language=$stage/tower-linux-x64/share/tower
+supplier="distributions/handoffs/metal.sha256 $archive"
+pin_maps=("$driver" "$supplier")
+while IFS= read -r -d '' module; do
+    pin_maps+=("$module" "$supplier")
+done < <(find "$language" -type f -name '*.tower' -print0)
 common=(--foundation scaffolding/foundation.tower --jobs 1)
 catalog=(--providers scaffolding/library/graphics/providers/catalog.tower)
 mac=("${common[@]}" --target arm64-apple-macos11 --emit object)
@@ -30,12 +38,12 @@ for p in 3_23 1_7; do
     group=${p%_*} binding=${p#*_}
     dir=$out/$p
     mkdir -p "$dir"
-    "$driver" "$src/static/select.tower" "${common[@]}" "${catalog[@]}" --emit shader --symbol selected_words \
+    "$driver" "$src/static/select.tower" --foundation "$language/foundation.tower" --jobs 1 "${catalog[@]}" --emit shader --symbol selected_words \
         --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$sdk" --shader-stage compute --shader-asset words \
         --indexed-storage "$group:$binding" --depfile "$dir/shader.d" -o "$dir/words.spv"
     if [[ -n ${3:-} ]]; then
         # Track the verified compiler's persistent supplier and the selected SDK.
-        "$3" "$dir/shader.d" "$driver" "distributions/handoffs/metal.sha256 $archive" \
+        "$3" "$dir/shader.d" "${pin_maps[@]}" \
             "$sdk/bin/" '$(or $(SPIRV_SDK),/usr)/bin/' "$PWD/" ''
     fi
     "$sdk/bin/spirv-val" --target-env vulkan1.1 "$dir/words.spv"

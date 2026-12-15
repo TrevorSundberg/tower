@@ -65,6 +65,7 @@ export fn syntax_kind_name(kind: u32): u8* {
         SyntaxKind.Template => {
             return "template";
         }
+        SyntaxKind.RunTemplate => { return "run template"; }
         SyntaxKind.Import => {
             return "import";
         }

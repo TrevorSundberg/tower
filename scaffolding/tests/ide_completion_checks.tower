@@ -91,6 +91,8 @@ fn ide_completion_checks(): void {
     q_case(&f, "completion: Tower control flow and lexical scopes");
     q_labels(&f, "import tower; var value: i32 = 1; var valid: bool = true; while va|", "valid");
     q_labels(&f, "import tower; var value: i32 = 1; var valid: bool = true; match value { 1 => { var flag: bool = va|; } _ => {} }", "valid");
+    q_labels(&f, "import tower; fn f(value: i32, valid: bool): void { match value { 1 => { var flag: bool = va|; } _ => {} } }", "valid");
+    q_labels(&f, "import tower; fn f(valid: bool): bool { try va|; return false; }", "valid");
     q_offer(&f, "import tower; while true { var local:i32 = 1; loc|", "local", true);
     q_case(&f, "completion: for header visibility and expected types");
     q_labels(&f, "import tower; var valid: bool; var value: i32; for (; va|; ) {}", "valid");

@@ -254,10 +254,11 @@ export fn syntax_nodes_equal_result(left: void*, right: void*, kind: void*, loca
         same &&= x.items.length == y.items.length;
         same &&= x.attributes.length == y.attributes.length;
         if locations {
-            if x.kind == SyntaxKind.Template || x.kind == SyntaxKind.RunTemplate {
-                same &&= x.start == y.start;
-                same &&= x.end == y.end;
-            }
+            // A compiled run handler is keyed by the declaring alternative.
+            // Reparsed bodies have fresh owners even at the same coordinates.
+            // Identical entities already returned above.
+            if x.kind == SyntaxKind.RunTemplate { same = false; }
+            if x.kind == SyntaxKind.Template { same &&= x.start == y.start && x.end == y.end; }
         }
         if !same {
             result = 0;

@@ -14,13 +14,16 @@ import .library.vector;
 import .library.work_budget_types;
 
 extern fn frontend_revision_release(revision: FrontendRevision*): void;
+extern fn compiler_world_work_budget(world: void*): WorkBudget*;
 extern fn parser_table_grammar(table: void*): void*;
 
 export fn syntax_run_version(world: void*, source: FrontendRevision*, diagnostic: SyntaxVersionDiagnostic*): SyntaxVersion* {
     var seed = syntax_world_revision(world, SyntaxSeedBaseline);
     if seed == null { diagnostic.resource_error = WorkBudgetError.Memory; return null; }
     defer frontend_revision_release(seed);
-    return syntax_version_build(world, source, seed, diagnostic);
+    var budget = compiler_world_work_budget(world);
+    if budget != null && budget.bytes != maxof(usize) { return syntax_version_build(world, source, seed, diagnostic); }
+    return syntax_version_build_reusing(world, source, seed, diagnostic, syntax_world_structures(world, seed));
 }
 
 export fn syntax_run_render(version: SyntaxVersion*, rule: SyntaxExpansionRule*, site: void*, trace: void*,

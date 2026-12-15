@@ -282,12 +282,14 @@ if(TARGET towerc)
   set(output_cases generation-layout-frontier generic-cast-inference generic-pointer-alias type-return-dependencies
     type_numeric_composition nominal_wrapper_known numeric_wrapper_minimal numeric_wrapper_known token_text hygiene syntax_holes run_blocks)
   foreach(workers IN ITEMS 1 4)
-    add_test(NAME tower-checked-successor-${workers}
-      COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"
-        "-DTOWER_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/checked_successor.tower"
-        "-DTOWER_EXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/checked_successor.expected"
-        "-DTOWER_WORKERS=${workers}" "-DTOWER_RESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/TowerTestOutput.cmake")
+    foreach(example IN ITEMS successor capacity)
+      add_test(NAME tower-checked-${example}-${workers}
+        COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"
+          "-DTOWER_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/checked_${example}.tower"
+          "-DTOWER_EXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/checked_${example}.expected"
+          "-DTOWER_WORKERS=${workers}" "-DTOWER_RESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/TowerTestOutput.cmake")
+    endforeach()
     tower_companion_test(tower-fixture-diagnostics tests/fixture_diagnostics.tower ${workers})
     tower_companion_test(tower-borrowed-foreach tests/iteration_parallel_unit.tower ${workers})
     foreach(fixture IN ITEMS operators null_operators compound_operators)

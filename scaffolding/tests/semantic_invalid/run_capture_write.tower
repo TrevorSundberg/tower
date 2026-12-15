@@ -1,0 +1,15 @@
+import tower;
+
+// Reusing a prelude rule name grants no exemption from the capture check.
+parse TowerMatch = 'touch' $dst:CoreLocation ';' => run {
+    replace { $dst = 7; };
+};
+
+fn buffer(T: type, size: usize): type {
+    struct Result { data: T[size]; }
+    return Result;
+}
+var size: usize = 2;
+var value: buffer(i32, size);
+fn change(): void { touch size; }
+change();

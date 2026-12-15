@@ -78,13 +78,6 @@ fn sem_source_bind(c: SemanticContext*, node: void*): void {
 
 fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, depth: usize): void {
     if node == null || !sem_ok(c) { return; }
-    if c.run_definitions != null {
-        var actual = sem_run_actual(c, node);
-        if actual != node { sem_source_scan(c, job, actual, depth); return; }
-        // Even a redefinition of a familiar statement can emit different
-        // writes. An unevaluated run must never establish immutability.
-        if sem_run_handler(c, node) != null { job.binding_incomplete = true; return; }
-    }
     // A token's label is its spelling. For example, the identifier in
     // syntax(Statement) names a rule without introducing a statement.
     var span = sem_match(node);
@@ -104,21 +97,26 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
     // and address-taking operations have no effect on this lexical scope.
     if sem_is(node, "CoreSyntaxCapture") { return; }
     if depth > SourceBindingDepthLimit { job.binding_incomplete = true; return; }
-    if sem_is(node, "Statement") {
-        node = sem_unwrap(node);
+    var statement = sem_is(node, "Statement");
+    if statement { node = sem_unwrap(node); }
+    if c.run_definitions != null {
+        // The run result is keyed by the selected alternative, including
+        // alternatives reached through a one-child Statement wrapper.
+        node = sem_run_actual(c, node);
+    }
+    if statement {
         if sem_function_syntax(node) { return; }
-        // Extension statements need an explicit binding/effect contract before
-        // they can establish early immutability. Preserve the local-proof
-        // admission rule even though global and local captures share this scan.
+        // Pending runs contribute lexical captures now. The joined scan of
+        // their checked output must validate all early captures before use
+        // by the compiled program. Other extension forms remain conservative.
         if !sem_is(node, "CoreBlock") && !sem_is(node, "CoreDeclare")
             && !sem_is(node, "CoreIf") && !sem_is(node, "CoreLoop")
-            && !sem_is(node, "TowerWhile") && !sem_is(node, "TowerFor")
-            && !sem_is(node, "TowerForeach") && !sem_is(node, "TowerMatch")
+            && !sem_is(node, "TowerFor") && !sem_is(node, "TowerForeach")
             && !sem_is(node, "TowerDefer") && !sem_is(node, "CoreAssign")
             && !sem_is(node, "TowerExpressionStatement") && !sem_is(node, "CoreCallStatement")
             && !sem_is(node, "CoreReturn") && !sem_is(node, "CoreBreak")
             && !sem_is(node, "CoreContinue") && !sem_is(node, "CoreStruct")
-            && !sem_is(node, "CoreEnum") && !sem_is(node, "TowerExitStatement") {
+            && !sem_is(node, "CoreEnum") && sem_run_handler(c, node) == null {
             job.binding_incomplete = true;
         }
     }

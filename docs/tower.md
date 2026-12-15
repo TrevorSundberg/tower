@@ -339,6 +339,13 @@ prints `2` and `255`. Change the last input to `255` and the rule rejects
 the increment at the input's source location. This checks one known byte.
 It cannot establish a bound on arbitrary runtime inputs.
 
+[checked_capacity.tower](../scaffolding/examples/checked_capacity.tower)
+uses a `run` rule to decrement a local counter. The program prints `1` for
+the counter and `2` for the outer array capacity. The two variables have
+the same spelling. The compiler checks which declaration the expansion
+writes to. Uncomment the last line to see it reject a write to the capacity
+already used in a type. Taking that variable's address also prevents capture.
+
 `syntax(Rule)` is a value type indexed by a grammar rule visible at the
 declaration. A local initializer, argument, field initializer or return with
 an expected syntax type can capture the corresponding subtree. An inferred
@@ -1048,6 +1055,12 @@ whose every branch returns, including a final `else`, needs no later `return`.
 
 ## Match and loops
 
+The [prelude](../scaffolding/tower.tower) defines both statements.
+The `while` replacement puts the condition at the head of a `loop` and
+breaks when it is false. The `match` rule uses `run` to bind the subject
+to a fresh name, check patterns against its type and build nested
+conditionals. Spliced arm bodies keep their original lexical bindings.
+
 ```tower
 import tower;
 
@@ -1327,11 +1340,16 @@ try write(&out, bytes);                 // returns the error unless it is zero
   returns it unless it is the type's zero value, which error enums such as
   `WorkBudgetError` name `None`. The function must return a scalar.
 
-Pending cleanup runs before each exit, exactly as for the statements they
-spell. Both are plain grammar rules in `tower.tower` that the checker expands
-to a conditional, a local and the existing `return`, so they add no expansion
-templates. `try` is a reserved word. Conditional exits use an ordinary
-`if CONDITION { return VALUE; }`; Tower has no postfix `if` or `unless`.
+Pending cleanup runs before each exit. The `try` rule in
+[`tower.tower`](../scaffolding/tower.tower) uses `run_result_type()` to
+check the enclosing function's result. The generated local uses
+`context_of().return_type`, so the operand gets the expected type even
+when it is a literal. For enums the rule compares the underlying integer
+to zero. The early exit is an ordinary `return`. See the
+[scalar, enum, pointer and cleanup examples](../scaffolding/tests/control_rewrites/try_original.tower).
+
+`try` is a reserved word. Write other conditional exits as
+`if CONDITION { return VALUE; }`.
 
 ## Copying fixed arrays
 
@@ -1387,9 +1405,9 @@ pointees. Growth invalidates borrowed element addresses. No implicit copy, move,
 element destruction, garbage collection or exceptions are introduced.
 
 Recoverable errors will use ordinary `result(T, E)` values after tagged payload,
-aggregate-return and ownership contracts exist. The proposed `try` sugar will be
-normal branching and early return with specified cleanup. It is not implemented
-by the current boolean collection API.
+aggregate-return and ownership contracts exist. The current scalar `try`
+returns on a nonzero value. Check boolean collection operations that
+return `true` on success with an explicit conditional.
 
 The playground has **Match** and **Collections** examples. Imported library files
 appear in the builtin tree and can be opened or edited there.

@@ -225,7 +225,7 @@ fn sem_body_prune_items(c: SemanticContext*, items: vector(void*)*): void {
 }
 
 enum SemanticBodyBlockKind: u32 {
-    Lexical, IfThen, IfElse, Loop, While, For, Foreach, Defer, Match
+    Lexical, IfThen, IfElse, Loop, For, Foreach, Defer
 }
 
 struct SemanticBodyBlock {
@@ -236,7 +236,6 @@ struct SemanticBodyBlock {
     loop_state: SemanticLoopCursor;
     iteration_state: SemanticIterationCursor;
     defer_state: SemanticDeferCursor;
-    match_state: SemanticMatchCursor;
 }
 
 struct SemanticBodyBoundary {
@@ -516,32 +515,6 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
             }
         } else {
             scan.length = 0;
-            if sem_is(node, "TowerMatch") {
-                var arms = sem_collect(c, sem_member(node, "arms"), "TowerMatchArm");
-                if !sem_ok(c) { return; }
-                var fallback = sem_member(sem_member(node, "fallback"), "body");
-                var resumable = sem_is(fallback, "CoreBlock");
-                foreach(var arm in arms) {
-                    scan.length = 0;
-                    resumable &&= sem_is(sem_member(arm, "body"), "CoreBlock")
-                    && sem_body_tree(c, sem_member(arm, "patterns"), &scan, names);
-                }
-                if !resumable {
-                    // Unusual grammar extensions can construct types in a
-                    // pattern. Keep those ordered with the preceding bodies.
-                    sem_body_boundary(c, result, source, false);
-                    continue;
-                }
-                scan.length = 0;
-                if !sem_body_tree(c, sem_member(node, "value"), &scan, names) {
-                    sem_body_boundary(c, result, source, true);
-                }
-                if !sem_push_checked(c, &pending, fallback) { return; }
-                for(var i = arms.length; i != 0;) {
-                    if !sem_push_checked(c, &pending, sem_member(arms.data[--i], "body")) { return; }
-                }
-                continue;
-            }
             if sem_is(node, "TowerDefer") && sem_is(sem_member(node, "body"), "CoreBlock") {
                 if !sem_push_checked(c, &pending, sem_member(node, "body")) { return; }
                 continue;
@@ -567,17 +540,13 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
                 if !sem_push_checked(c, &pending, sem_member(node, "body")) { return; }
                 continue;
             }
-            var while_loop = sem_is(node, "TowerWhile");
-            var for_loop = sem_is(node, "TowerFor");
-            if(while_loop || for_loop) && sem_is(sem_member(node, "body"), "CoreBlock") {
+            if sem_is(node, "TowerFor") && sem_is(sem_member(node, "body"), "CoreBlock") {
                 scan.length = 0;
                 var ready = sem_body_tree(c, sem_member(node, "condition"), &scan, names);
-                if for_loop {
-                    scan.length = 0;
-                    ready &&= sem_body_tree(c, sem_member(node, "initial"), &scan, names);
-                    scan.length = 0;
-                    ready &&= sem_body_tree(c, sem_member(node, "step"), &scan, names);
-                }
+                scan.length = 0;
+                ready &&= sem_body_tree(c, sem_member(node, "initial"), &scan, names);
+                scan.length = 0;
+                ready &&= sem_body_tree(c, sem_member(node, "step"), &scan, names);
                 if !ready {
                     sem_body_boundary(c, result, source, true);
                 }
@@ -715,14 +684,6 @@ fn sem_body_close_block(c: SemanticContext*, result: SemanticBodyWork*): void {
     var frame = &result.blocks.data[result.blocks.length -1];
     var subject = frame.subject;
     var flow = sem_block_finish(c, &frame.cursor);
-    if frame.kind == SemanticBodyBlockKind.Match {
-        if sem_control_match_advance(c, &frame.match_state, flow) {
-            var state = &frame.match_state;
-            sem_block_begin(c, state.body, state.depth + convert(u32, state.index) + 1, &frame.cursor);
-            return;
-        }
-        flow = frame.match_state.flow;
-    }
     if frame.kind == SemanticBodyBlockKind.Defer {
         flow = sem_defer_finish(c, subject, &frame.defer_state, flow);
     }
@@ -749,10 +710,6 @@ fn sem_body_close_block(c: SemanticContext*, result: SemanticBodyWork*): void {
             c.loops--;
             flow = sem_loop_finish(flow);
         }
-        SemanticBodyBlockKind.While => {
-            c.loops--;
-            flow = sem_control_while_finish(c, subject, &frame.loop_state, flow);
-        }
         SemanticBodyBlockKind.For => {
             c.loops--;
             flow = sem_control_for_finish(c, subject, &frame.loop_state, flow);
@@ -774,12 +731,10 @@ fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, p
     var branch = node != null && sem_is(node, "CoreIf") && sem_member(node, "condition") != null && sem_is(sem_member(node, "body"), "CoreBlock")
     && sem_else_block(sem_member(node, "otherwise"));
     var looping = node != null && sem_is(node, "CoreLoop") && sem_is(sem_member(node, "body"), "CoreBlock");
-    var while_loop = node != null && sem_is(node, "TowerWhile") && sem_is(sem_member(node, "body"), "CoreBlock");
     var for_loop = node != null && sem_is(node, "TowerFor") && sem_is(sem_member(node, "body"), "CoreBlock");
     var iteration = node != null && sem_is(node, "TowerForeach") && sem_is(sem_member(node, "body"), "CoreBlock");
     var deferred_block = node != null && sem_is(node, "TowerDefer") && sem_is(sem_member(node, "body"), "CoreBlock");
-    var matching = node != null && sem_is(node, "TowerMatch");
-    if !(lexical || branch || looping || while_loop || for_loop || iteration || deferred_block || matching) || cursor.depth >= ControlBlockNestingLimit {
+    if !(lexical || branch || looping || for_loop || iteration || deferred_block) || cursor.depth >= ControlBlockNestingLimit {
         return false;
     }
 
@@ -794,16 +749,6 @@ fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, p
     *frame = default;
     frame.subject = node;
     var body = node;
-    if matching {
-        frame.kind = SemanticBodyBlockKind.Match;
-        if !sem_control_match_value(c, node, depth, &frame.match_state, result.prepared_value) {
-            result.blocks.length--;
-            sem_block_accept(c, sem_body_cursor(result), node, FlowNext);
-            return true;
-        }
-        body = frame.match_state.body;
-        depth++;
-    }
     if branch {
         frame.kind = SemanticBodyBlockKind.IfThen;
         if !sem_if_begin_value(c, node, result.prepared_value, cursor.subject) {
@@ -819,13 +764,9 @@ fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, p
         body = value.body;
         c.loops++;
     }
-    if while_loop || for_loop || iteration || deferred_block {
+    if for_loop || iteration || deferred_block {
         var begun = false;
-        if while_loop {
-            frame.kind = SemanticBodyBlockKind.While;
-            begun = sem_control_while_value(c, node, &frame.loop_state, result.prepared_value);
-            depth++;
-        } else if for_loop {
+        if for_loop {
             frame.kind = SemanticBodyBlockKind.For;
             if prepared != null {
                 frame.loop_state = *prepared;
@@ -1626,18 +1567,16 @@ fn sem_body_initializers_start(c: SemanticContext*, batch: SemanticBodyWork**, c
             }
             if cursor.depth >= ControlBlockNestingLimit { continue; }
             var branch = sem_is(header, "CoreIf");
-            var condition = branch || sem_is(header, "TowerWhile");
-            var matching = sem_is(header, "TowerMatch");
             var iteration = sem_is(header, "TowerForeach");
-            if !condition && !matching && !iteration { continue; }
+            if !branch && !iteration { continue; }
             // Preserve the iteration checker's structural rejection order.
             if iteration && (cursor.depth + 1 > IterationSourceDepthLimit
                 || result.lexical.labels != null && result.lexical.labels.count != 0) { continue; }
             result.expression_header = header;
-            var source = sem_member(header, condition ? "condition" : (matching ? "value" : "source"));
-            var expected_type = condition ? sem_type_new(c, SBool, 0, null) : null;
+            var source = sem_member(header, branch ? "condition" : "source");
+            var expected_type = branch ? sem_type_new(c, SBool, 0, null) : null;
             if !sem_ok(c) { return; }
-            var mode = iteration || branch && !sem_is(source, "CoreValue") ? SemanticExpressionMode.Operand : SemanticExpressionMode.Value;
+            var mode = iteration || !sem_is(source, "CoreValue") ? SemanticExpressionMode.Operand : SemanticExpressionMode.Value;
             result.initialization = sem_expression_add_result(c, source, expected_type, &result.lexical, mode);
         if result.initialization == null { return; }
             initializers++;
@@ -1967,7 +1906,10 @@ fn sem_body_capture_epoch(c: SemanticContext*, result: SemanticBodyWork*): void 
         if !result.expanding {
             if result.capture_epoch != 0 {
                 var origin = bits(SyntaxOrigin*, compiler_node_get(node, CompilerSyntaxOrigin));
-                if origin == null || !origin.generated { result.capture_epoch = 0; }
+                // Static replacements inside a spliced body (for example an
+                // assertion) were already source dependencies before the run.
+                // Only the computed expansion's own steps retain its place.
+                if origin == null || !origin.generated || !origin.expansion.computed { result.capture_epoch = 0; }
             }
             return;
         }
@@ -2147,8 +2089,6 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize): 
                 && !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, frame.loop_state.block)) { return 0; }
             if frame.iteration_state.iteration != null
                 && !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, frame.iteration_state.iteration)) { return 0; }
-            if frame.match_state.block != null
-                && !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, frame.match_state.block)) { return 0; }
         }
     }
     var active = running.length;

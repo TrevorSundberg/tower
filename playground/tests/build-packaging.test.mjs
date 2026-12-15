@@ -109,6 +109,12 @@ test('deployment bundles remove stale backends, require complete packs and check
     assert.equal(new Set(ids).size, ids.length, 'every project has a unique dropdown value');
     assert.ok(!ids.includes('example:tests'));
     assert.equal(catalog.find(p => p.id === 'example:pong')?.name, 'Pong');
+    for (const [stem, name] of [['checked_successor', 'Checked successor'], ['checked_capacity', 'Checked capacity']]) {
+      const file = stem + '.tower';
+      const text = await readFile(path.join(repository, 'scaffolding/examples', file), 'utf8');
+      assert.deepEqual(catalog.find(p => p.id === 'example:' + stem), {id:'example:' + stem, name, files:[{path:file, text}]});
+      assert.equal(await readFile(path.join(dist, file), 'utf8'), text);
+    }
     assert.deepEqual(archived.map(p => p.id), ['example:gpu_indirect','example:gpu_vertex_color','example:gpu_perspective']);
     assert.ok(archived.every(p => p.archived && !ids.includes(p.id)));
     const stdin = catalog.find(project => project.id === 'example:stdin');

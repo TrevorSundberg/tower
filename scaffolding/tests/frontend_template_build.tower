@@ -144,7 +144,7 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
     var structures: ParserStructureCache = default;
     defer parser_structure_cache_dispose(&structures);
     utility_check(syntax_replacement_attempt_reusing(owner, "Statement", &structures) == 1, syntax_replacement_diagnostic(owner));
-    utility_check(structures.entries.length == convert(usize, cacheable), "only the unbudgeted preparation pins its table");
+    utility_check(structures.entries.length == convert(usize, cacheable), "only preparations without a byte limit pin their table");
     var entry = cacheable ? structures.entries.data[0] : null;
     utility_check(syntax_replacement_resource_error(owner) == WorkBudgetError.None, "valid template has no resource error");
     frontend_template_failure_tests(version, alternatives[0], capture, cacheable);
@@ -189,19 +189,25 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
     utility_check(syntax_inspection_capture(&session, body, 1) is null, "inspection rejects capture past end");
 }
 
+fn frontend_template_budget_test(limit: usize, cacheable: bool): void {
+    var budget: WorkBudget = default;
+    utility_check(work_budget_init(&budget, 1, limit, 1), "template test budget");
+    var second: void* = null;
+    utility_check(compiler_world_create_result(1, &budget, &second) == WorkBudgetError.None, "budgeted template world");
+    utility_check(second is not null, "independent budgeted world");
+    frontend_template_world_tests(second, cacheable);
+    utility_check(frontend_world_clear(second) && compiler_world_dispose(second), "second world releases all leases");
+    utility_check(budget.live == 0 && budget.used_lanes == 0 && budget.used_bytes == 0 && work_budget_dispose(&budget),
+        "template preparation releases the budget");
+}
+
 fn frontend_template_build_tests(): void {
     var baseline = tower_test_buffer_count();
     var first = compiler_world_create();
-    var budget: WorkBudget = default;
-    utility_check(work_budget_init(&budget, 1, ~convert(usize, 0), 1), "template test budget");
-    var second: void* = null;
-    utility_check(compiler_world_create_result(1, &budget, &second) == WorkBudgetError.None, "budgeted template world");
-    utility_check(first is not null && second is not null, "two independent worlds");
+    utility_check(first != null, "unbudgeted template world");
     frontend_template_world_tests(first, true);
-    frontend_template_world_tests(second, false);
+    frontend_template_budget_test(maxof(usize) - 1, false);
+    frontend_template_budget_test(maxof(usize), true);
     utility_check(frontend_world_clear(first) && compiler_world_dispose(first), "first world releases all leases");
-    utility_check(frontend_world_clear(second) && compiler_world_dispose(second), "second world releases all leases");
-    utility_check(budget.live == 0 && budget.used_lanes == 0 && budget.used_bytes == 0 && work_budget_dispose(&budget),
-        "template preparation releases the finite budget");
     utility_check(tower_test_buffer_count() == baseline, "all template allocations released");
 }

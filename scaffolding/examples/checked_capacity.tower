@@ -1,0 +1,31 @@
+import tower;
+import library.checked;
+
+// Choose an unsigned counter at the call site. Both holes refer to the
+// caller's binding, even if another scope uses the same spelling.
+parse Statement |= 'consume_one' $counter:CoreLocation ';' => run {
+    if syntax_info(counter).static_type != usize {
+        report(counter, "Expected a usize counter");
+    }
+    replace { if $counter != 0 { $counter -= 1; } else {} };
+};
+
+fn buffer(T: type, capacity: usize): type {
+    struct Buffer { data: T[capacity]; }
+    return Buffer;
+}
+
+var capacity: usize = 2;
+var bytes: buffer(u8, capacity);
+
+fn consume_local(): void {
+    var capacity: usize = 3;
+    consume_one capacity;
+    consume_one capacity;
+    print(capacity);
+}
+consume_local();
+print(capacity);
+
+// Uncommenting this line would write to the size used in the buffer type.
+// consume_one capacity;

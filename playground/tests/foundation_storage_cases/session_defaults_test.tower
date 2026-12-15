@@ -24,6 +24,21 @@ test() {
     var kept = select_module(bundled, edit.data, bundled, null, "tower");
     defer free(kept);
     assert(backend_equal(kept, edit.data), "Keep user grammar edits");
+    // On ZIP import a current prelude can be paired with the archived script
+    // grammar. A personal grammar must remain editable byte for byte.
+    var archived = storage_source("script_bedrock");
+    defer free(archived);
+    var current = storage_source("bedrock");
+    defer free(current);
+    var refreshed = select_module(current, archived, null, null, "bedrock");
+    defer free(refreshed);
+    assert(backend_equal(refreshed, current), "Refresh the archived stock grammar for run templates");
+    var custom: vector(u8);
+    defer vector_dispose(&custom);
+    assert(backend_text(&custom, archived) && backend_text(&custom, "\nparse Personal = 'mine';\n"));
+    var retained = select_module(current, custom.data, null, null, "bedrock");
+    defer free(retained);
+    assert(backend_equal(retained, custom.data), "Keep archived custom grammar edits");
     var old_types = storage_source("types_before_arithmetic_flags");
     defer free(old_types);
     var upgraded_types = select_module(bundled, old_types, bundled, null, "types");
