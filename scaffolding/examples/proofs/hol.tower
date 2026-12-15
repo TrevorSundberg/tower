@@ -1,0 +1,16 @@
+import hol_syntax;
+
+rule natural_induction(P: nat -> prop):
+    P(0), forall k: nat, P(k) implies P(k + 1)
+    gives forall n: nat, P(n);
+
+law triangle_zero(): triangle(0) == 0;
+law triangle_next(k): triangle(k + 1) == (k + 1) + triangle(k);
+law zero_mul(a): 0 * a == 0;
+law mul_zero(a): a * 0 == 0;
+law mul_add(a, b, c): a * (b + c) == a * b + a * c;
+law add_mul(a, b, c): (a + b) * c == a * c + b * c;
+law mul_comm(a, b): a * b == b * a;
+law add_comm(a, b): a + b == b + a;
+law add_assoc(a, b, c): (a + b) + c == a + (b + c);
+law one_add_one(): 1 + 1 == 2;

@@ -1,0 +1,9 @@
+import ..examples.proofs.cornerstone;
+
+[precedence(20, left)] parse Formula |= $left:Formula 'and' $right:Formula;
+judgment Holds = $claim:Formula 'holds';
+rule first(A, B): A and B holds gives A holds;
+
+proof wrong(P, Q): P and Q holds gives Q holds {
+    Q holds by first;
+}

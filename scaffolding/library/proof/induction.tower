@@ -1,0 +1,110 @@
+import tower;
+import ..compiler.cornerstone;
+import ..compiler.hol_terms;
+import ..compiler.hol_replay;
+import .vector;
+
+// The tactic proposes a chain. A bad choice here causes a diagnostic,
+// never a new law. The checker replays paths from the original theorem.
+fn propose(p: NatProof*, calc: Calculation*, law: usize, reverse: bool, path: usize, ih: NatEquation*): bool {
+    var args: NatSubstitution = default;
+    var line: Rewrite = { law: law, reverse: reverse, path: path, ..default };
+    var from = calc.steps.length == 0 ? calc.initial : calc.steps.data[calc.steps.length - 1].result;
+    line.result = nat_at(p, from, path, &line, ih, &args);
+    return line.result != 0 && line.result != from && calc.steps.push(line);
+}
+
+fn by_computing(p: NatProof*, calc: Calculation*, target: usize): bool {
+    for (var round = 0 .. 16) {
+        var from = calc.steps.length == 0 ? calc.initial : calc.steps.data[calc.steps.length - 1].result;
+        if from == target { return true; }
+        var progress = false;
+        for (var path = 1 .. 16) {
+            if propose(p, calc, nat_law(p, "triangle_zero"), false, path, null)
+                || propose(p, calc, nat_law(p, "mul_zero"), false, path, null)
+                || propose(p, calc, nat_law(p, "zero_mul"), false, path, null)
+                || propose(p, calc, nat_law(p, "one_add_one"), false, path, null) {
+                progress = true;
+                break;
+            }
+        }
+        if !progress { return false; }
+    }
+    return false;
+}
+
+// Factor a common right operand and put the two factors in goal order.
+fn by_algebra(p: NatProof*, calc: Calculation*): bool {
+    return propose(p, calc, nat_law(p, "add_mul"), true, 1, null)
+        && propose(p, calc, nat_law(p, "add_comm"), false, 2, null)
+        && propose(p, calc, nat_law(p, "mul_comm"), false, 1, null);
+}
+
+fn unfold_once(p: NatProof*, calc: Calculation*): bool {
+    return propose(p, calc, nat_law(p, "triangle_next"), false, 3, null)
+        && propose(p, calc, nat_law(p, "mul_add"), false, 1, null);
+}
+
+fn nat_derive(p: NatProof*, decl: void*, proof: Induction*, site: void**): bool {
+    var outer: Schema = default;
+    var local: Schema = default;
+    defer schema_dispose(&outer);
+    defer schema_dispose(&local);
+    proof.name = proof_label(proof_member(decl, "name"));
+    *site = proof_member(decl, "on");
+    var variable = proof_member(decl, "variable");
+    var subject = proof_label(variable);
+    if subject == null || proof.name == null || !outer.variables.push(variable)
+        || !text_equal(proof_label(proof_member(decl, "on")), subject)
+        || !nat_read_eq(p, &outer, proof_member(decl, "goal"), &proof.goal)
+        || !nat_cases(p, &proof.goal, &proof.base, &proof.step) { return false; }
+    var base: NatEquation = default;
+    *site = proof_member(decl, "base");
+    if !nat_read_eq(p, &outer, proof_member(decl, "base"), &base)
+        || base.left != nat_intern(p, NatForm.Variable, 0, 0)
+        || base.right != nat_intern(p, NatForm.Zero, 0, 0) { return false; }
+    proof.value = nat_literal(p, proof_member(decl, "value"));
+    proof.zero_left.initial = proof.base.left;
+    proof.zero_right.initial = proof.base.right;
+    if proof.value == 0 || !by_computing(p, &proof.zero_left, proof.value)
+        || !by_computing(p, &proof.zero_right, proof.value) { return false; }
+
+    var succ = proof_member(decl, "successor");
+    *site = succ;
+    var next = proof_member(succ, "right");
+    var binder = proof_member(proof_member(next, "left"), "atom");
+    proof.binder = proof_label(binder);
+    var ih: NatEquation = default;
+    if binder == null || text_equal(proof.binder, subject) || !local.variables.push(binder)
+        || !text_equal(proof_label(proof_member(proof_member(succ, "left"), "atom")), subject)
+        || nat_read(p, &local, next, 32) != nat_intern(p, NatForm.Add, base.left, nat_intern(p, NatForm.One, 0, 0)) { return false; }
+    *site = proof_member(decl, "hypothesis");
+    if !nat_read_eq(p, &local, *site, &ih)
+        || ih.left != proof.goal.left || ih.right != proof.goal.right { return false; }
+    var left = &proof.successor_left;
+    var right = &proof.successor_right;
+    *site = proof_member(decl, "first");
+    left.initial = nat_read(p, &local, proof_member(decl, "first"), 32);
+    right.initial = proof.step.right;
+    if left.initial != proof.step.left { return false; }
+
+    var chain: vector(void*) = default;
+    defer chain.dispose();
+    if !proof_list(proof_member(decl, "chain"), &chain) { return false; }
+    var last = left.initial;
+    foreach (var link in &chain) {
+        *site = link;
+        var why = proof_member(link, "reason");
+        if proof_label(proof_member(why, "unfold")) == "triangle" {
+            if !unfold_once(p, left) { return false; }
+        } else if text_equal(proof_label(proof_member(why, "hypothesis")), proof.binder) {
+            if !propose(p, left, p.laws.length, false, 3, &ih) { return false; }
+        } else if proof_label(proof_member(why, "method")) == "algebra" {
+            if !by_algebra(p, left) { return false; }
+        } else { return false; }
+        last = nat_read(p, &local, proof_member(link, "target"), 32);
+        if last == 0 || last != left.steps.data[left.steps.length - 1].result { return false; }
+    }
+    if last == right.initial { return true; }
+    return propose(p, right, nat_law(p, "add_assoc"), false, 3, null) && by_computing(p, right, last);
+}

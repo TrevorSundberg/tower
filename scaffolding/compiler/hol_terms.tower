@@ -1,0 +1,181 @@
+import tower;
+import cornerstone;
+import .library.vector;
+
+// The kernel owns the finite set of distinct subterms in this replay.
+// An integer in a certificate names a local entry. Zero is never a term.
+// The world owns the term components. Do not retain component addresses
+// across registration, additions or cleanup.
+enum NatForm: u8 { Zero, One, Two, Variable, Add, Mul, Triangle }
+struct NatNode { form: NatForm; left: usize; right: usize; }
+struct NatEquation { left: usize; right: usize; }
+
+struct NatLaw {
+    name: u8*;
+    arity: usize;
+    body: NatEquation;
+}
+
+struct NatProof {
+    kind: void*;
+    terms: vector(void*);
+    laws: vector(NatLaw);
+    induction: void*;
+}
+
+fn nat_start(p: NatProof*, anchor: void*): bool {
+    p.kind = entity_create_related(anchor);
+    return p.kind != null && entity_register(p.kind, sizeof(NatNode), alignof(NatNode), 0);
+}
+
+fn nat_close(p: NatProof*): void {
+    foreach (var handle in &p.terms) { entity_release(handle); }
+    if p.kind != null { entity_release(p.kind); }
+    p.laws.dispose();
+    p.terms.dispose();
+}
+
+fn nat_node(p: NatProof*, id: usize): NatNode {
+    if id == 0 || id > p.terms.length { trap("Invalid proof term index", 0); }
+    var component = entity_component_get(p.terms.data[id - 1], p.kind);
+    return *bits(NatNode*, entity_component_data(component));
+}
+
+fn nat_intern(p: NatProof*, form: NatForm, left: usize, right: usize): usize {
+    if form == NatForm.Triangle || form == NatForm.Add || form == NatForm.Mul {
+        if left == 0 || left > p.terms.length || right > p.terms.length
+            || (form == NatForm.Triangle) != (right == 0) { return 0; }
+    }
+    for (var i = 0 .. p.terms.length) {
+        var node = nat_node(p, i + 1);
+        if node.form == form && node.left == left && node.right == right { return i + 1; }
+    }
+    if p.terms.length >= 4096 { return 0; }
+    var handle = entity_create_related(p.kind);
+    if handle == null { return 0; }
+    var component = entity_component_add(handle, p.kind);
+    if component != null {
+        var data = bits(NatNode*, entity_component_data(component));
+        data.form = form; data.left = left; data.right = right;
+        if p.terms.push(handle) { return p.terms.length; }
+    }
+    entity_release(handle);
+    return 0;
+}
+
+fn nat_literal(p: NatProof*, leaf: void*): usize {
+    var value = proof_label(leaf);
+    if value == "0" { return nat_intern(p, NatForm.Zero, 0, 0); }
+    if value == "1" { return nat_intern(p, NatForm.One, 0, 0); }
+    if value == "2" { return nat_intern(p, NatForm.Two, 0, 0); }
+    return 0;
+}
+
+// Only local binders can be mentioned. Distinct names are checked before
+// translating names to ordinals. The sort is fixed by the grammar.
+fn nat_read(p: NatProof*, vars: Schema*, term: void*, depth: usize): usize {
+    if term == null || depth == 0 || proof_label(term) != "NatTerm" { return 0; }
+    var inner = proof_member(term, "inner");
+    if inner != null { return nat_read(p, vars, inner, depth - 1); }
+    var atom = proof_member(term, "atom");
+    if atom != null {
+        var i = schema_variable(vars, proof_label(atom));
+        if i == maxof(usize) { return 0; }
+        return nat_intern(p, NatForm.Variable, i, 0);
+    }
+    var literal = proof_member(term, "literal");
+    if literal != null { return nat_literal(p, literal); }
+    var callee = proof_member(term, "function");
+    if callee != null {
+        if proof_label(callee) != "triangle" { return 0; }
+        return nat_intern(p, NatForm.Triangle, nat_read(p, vars, proof_member(term, "argument"), depth - 1), 0);
+    }
+    if entity_child_count(term) != 3 { return 0; }
+    var op = proof_label(entity_child_at(term, 1));
+    if op != "*" && op != "+" { return 0; }
+    var left = nat_read(p, vars, proof_member(term, "left"), depth - 1);
+    var right = nat_read(p, vars, proof_member(term, "right"), depth - 1);
+    return nat_intern(p, op == "*" ? NatForm.Mul : NatForm.Add, left, right);
+}
+
+fn nat_read_eq(p: NatProof*, vars: Schema*, eq: void*, out: NatEquation*): bool {
+    if proof_label(eq) != "Equation" { return false; }
+    out.left = nat_read(p, vars, proof_member(eq, "left"), 32);
+    out.right = nat_read(p, vars, proof_member(eq, "right"), 32);
+    return out.left != 0 && out.right != 0;
+}
+
+fn nat_law(p: NatProof*, name: u8*): usize {
+    for (var i = 0 .. p.laws.length) {
+        if text_equal(p.laws.data[i].name, name) { return i; }
+    }
+    return maxof(usize);
+}
+
+// This is the one higher-order primitive admitted by this fragment.
+// Check all uses of P, the independently bound naturals and the two
+// constructors. Accept alpha-renaming, never capture by spelling.
+fn nat_induction_rule(p: NatProof*, stmt: void*): bool {
+    if p.induction != null || proof_label(stmt) != "InductionRule"
+        || proof_label(proof_member(stmt, "zero")) != "0"
+        || proof_label(proof_member(stmt, "one")) != "1" { return false; }
+    var name = proof_label(proof_member(stmt, "name"));
+    var predicate = proof_label(proof_member(stmt, "property"));
+    var local = proof_label(proof_member(stmt, "local"));
+    var bound = proof_label(proof_member(stmt, "bound"));
+    if name == null || nat_law(p, name) != maxof(usize)
+        || text_equal(predicate, local) || text_equal(predicate, bound)
+        || !text_equal(predicate, proof_label(proof_member(stmt, "base")))
+        || !text_equal(predicate, proof_label(proof_member(stmt, "assume")))
+        || !text_equal(predicate, proof_label(proof_member(stmt, "next")))
+        || !text_equal(predicate, proof_label(proof_member(stmt, "conclusion")))
+        || !text_equal(local, proof_label(proof_member(stmt, "predecessor")))
+        || !text_equal(local, proof_label(proof_member(stmt, "argument")))
+        || !text_equal(bound, proof_label(proof_member(stmt, "subject"))) { return false; }
+    p.induction = stmt;
+    return true;
+}
+
+fn nat_declare(p: NatProof*, stmt: void*): bool {
+    if proof_label(stmt) == "InductionRule" { return nat_induction_rule(p, stmt); }
+    var law: NatLaw = default;
+    law.name = proof_label(proof_member(stmt, "name"));
+    if proof_label(stmt) != "Law" || law.name == null || nat_law(p, law.name) != maxof(usize) { return false; }
+    if p.induction != null && text_equal(law.name, proof_label(proof_member(p.induction, "name"))) { return false; }
+    var vars: Schema = default;
+    defer schema_dispose(&vars);
+    var names = proof_member(stmt, "vars");
+    if names == null || (entity_child_count(names) != 0 && !proof_list(names, &vars.variables)) { return false; }
+    law.arity = vars.variables.length;
+    if law.arity > 3 { return false; }
+    for (var i = 0 .. law.arity) {
+        if schema_variable(&vars, proof_label(vars.variables.data[i])) != i { return false; }
+    }
+    return nat_read_eq(p, &vars, proof_member(stmt, "equation"), &law.body) && p.laws.push(law);
+}
+
+struct NatSubstitution { value: usize[3]; }
+
+fn nat_match(p: NatProof*, pattern: usize, value: usize, args: NatSubstitution*, depth: usize): bool {
+    if depth == 0 || pattern == 0 || value == 0 { return false; }
+    var node = nat_node(p, pattern);
+    if node.form == NatForm.Variable {
+        if node.left >= 3 { return false; }
+        if args.value[node.left] == 0 { args.value[node.left] = value; }
+        return args.value[node.left] == value;
+    }
+    var other = nat_node(p, value);
+    return node.form == other.form
+        && (node.left == 0 || nat_match(p, node.left, other.left, args, depth - 1))
+        && (node.right == 0 || nat_match(p, node.right, other.right, args, depth - 1));
+}
+
+fn nat_substitute(p: NatProof*, term: usize, args: NatSubstitution*, depth: usize): usize {
+    if depth == 0 || term == 0 { return 0; }
+    var node = nat_node(p, term);
+    if node.form == NatForm.Variable { return node.left < 3 ? args.value[node.left] : 0; }
+    if node.left == 0 { return term; }
+    var left = nat_substitute(p, node.left, args, depth - 1);
+    var right = node.right == 0 ? 0 : nat_substitute(p, node.right, args, depth - 1);
+    return nat_intern(p, node.form, left, right);
+}

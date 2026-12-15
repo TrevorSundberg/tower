@@ -1,0 +1,12 @@
+import bedrock;
+
+parse Formula = $atom:Identifier;
+parse Names = $head:Identifier | $prev:Names ',' $head:Identifier;
+parse Judgment = 'judgment' $name:Identifier '=' '$' $hole:Identifier ':' $sort:Identifier $mark:String ';';
+parse Claim = $value:Formula 'holds';
+parse Claims = $head:Claim | $prev:Claims ',' $head:Claim;
+parse Rule = 'rule' $name:Identifier '(' $vars:Names ')' ':' $inputs:Claims 'gives' $result:Claim ';';
+parse Step = $fact:Claim 'by' $rule:Identifier ';';
+parse Steps = $head:Step | $prev:Steps $head:Step;
+parse Proof = 'proof' $name:Identifier '(' $vars:Names ')' ':' $inputs:Claims 'gives' $result:Claim '{' $steps:Steps '}';
+parse Statement = Judgment | Rule | Proof;

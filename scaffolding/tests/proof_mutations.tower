@@ -1,0 +1,105 @@
+import tower;
+import utility_checks;
+import .compiler.cornerstone;
+import .compiler.hol_terms;
+import .compiler.hol_replay;
+import .library.vector;
+
+// Perturb the successful record after search. Exercise the kernel directly,
+// keeping syntax and tactics out of the rejection path. A rejected prefix
+// must leave no usable facts behind for the next replay.
+fn schema_rejected(p: ProofContext*, record: vector(Derivation)*): bool {
+    return proof_replay(p, record) == null && p.known.length == 0;
+}
+
+fn check_schema_mutations(p: ProofContext*, record: vector(Derivation)*): bool {
+    if record.length != 3 || record.data[0].inputs.length != 1 || record.data[1].inputs.length != 1
+        || record.data[2].inputs.length != 2 { return false; }
+    // The Lean audit also tries the other projection with this premise.
+    var original = record.data[0].rule;
+    record.data[0].rule = record.data[1].rule;
+    if !schema_rejected(p, record) { puts("Accepted wrong projection"); return false; }
+    record.data[0].rule = original;
+    for (var i = 0 .. record.length) {
+        var line = &record.data[i];
+        var rule = line.rule;
+        line.rule = maxof(usize);
+        if !schema_rejected(p, record) { puts("Accepted undeclared rule"); return false; }
+        line.rule = rule;
+        var bound = line.inputs.length;
+        line.inputs.length--;
+        if !schema_rejected(p, record) { puts("Accepted missing premise"); return false; }
+        line.inputs.length = bound;
+        for (var j = 0 .. bound) {
+            var input = line.inputs.data[j];
+            line.inputs.data[j] = p.theorem.premises.length + i;
+            if !schema_rejected(p, record) { puts("Accepted self-reference"); return false; }
+            line.inputs.data[j] = input;
+        }
+        var term = line.conclusion;
+        line.conclusion = record.data[(i + 1) % record.length].conclusion;
+        if !schema_rejected(p, record) { puts("Accepted changed conclusion"); return false; }
+        line.conclusion = term;
+    }
+    var pair = &record.data[2].inputs;
+    var prior = pair.data[0];
+    pair.data[0] = pair.data[1];
+    if !schema_rejected(p, record) { puts("Accepted repeated input"); return false; }
+    pair.data[0] = prior;
+    record.length--;
+    if !schema_rejected(p, record) { puts("Accepted incomplete proof"); return false; }
+    record.length++;
+    return true;
+}
+
+fn check_nat_mutations(p: NatProof*, goal: NatEquation*, proof: Induction*): bool {
+    var sides: Calculation*[4] = {&proof.zero_left, &proof.zero_right,
+        &proof.successor_left, &proof.successor_right};
+    for (var side = 0 .. 4) {
+        var calc = sides[side];
+        if calc.steps.length == 0 { return false; }
+        var start = calc.initial;
+        calc.initial = calc.steps.data[0].result;
+        if induction_check(p, goal, proof) { puts("Accepted altered starting expression"); return false; }
+        calc.initial = start;
+        for (var i = 0 .. calc.steps.length) {
+            var line = &calc.steps.data[i];
+            var saved = *line;
+            line.path = 0;
+            if induction_check(p, goal, proof) { puts("Accepted empty path"); return false; }
+            line.path = saved.path * 2;
+            if induction_check(p, goal, proof) { puts("Accepted different focus"); return false; }
+            *line = saved;
+            line.law = p.laws.length + 1;
+            if induction_check(p, goal, proof) { puts("Accepted unknown law"); return false; }
+            *line = saved;
+            line.result = i == 0 ? start : calc.steps.data[i - 1].result;
+            if induction_check(p, goal, proof) { puts("Accepted changed result"); return false; }
+            *line = saved;
+            line.reverse = !saved.reverse;
+            // Commutativity can be used backwards with exchanged arguments.
+            var symmetric = line.law == nat_law(p, "add_comm") || line.law == nat_law(p, "mul_comm");
+            if induction_check(p, goal, proof) != symmetric {
+                puts("Unexpected result reversing a rewrite"); return false;
+            }
+            *line = saved;
+        }
+        calc.steps.length--;
+        if induction_check(p, goal, proof) { puts("Accepted missing final rewrite"); return false; }
+        calc.steps.length++;
+    }
+    var first = &proof.zero_left.steps.data[0];
+    var saved = first.law;
+    first.law = p.laws.length;
+    if induction_check(p, goal, proof) { puts("Accepted hypothesis at zero"); return false; }
+    first.law = saved;
+    // Replaying the chain with the local hypothesis omitted must fail.
+    var left = &proof.successor_left;
+    if nat_replay(p, left, proof.step.left, left.steps.data[left.steps.length - 1].result, null) {
+        puts("Accepted induction step with no hypothesis"); return false;
+    }
+    proof.goal.right = proof.goal.left;
+    if induction_check(p, goal, proof) { puts("Accepted changed theorem"); return false; }
+    proof.goal.right = goal.right;
+    return true;
+}

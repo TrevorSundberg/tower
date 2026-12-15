@@ -293,6 +293,7 @@ if(TOWER_PARSER_ONLY)
   include(cmake/TowerLRGrammarTests.cmake)
   include(cmake/TowerLRAnalysisTests.cmake)
   if(NOT CMAKE_CROSSCOMPILING)
+    include(cmake/TowerProofTests.cmake)
     # Selected native cases encode the driver's --jobs argument in the test
     # name. Charge that width to CTest. Keep the aggregate fixtures exclusive.
     get_property(core_tests DIRECTORY PROPERTY TESTS)

@@ -1,0 +1,260 @@
+import tower;
+import component_kinds;
+import parser_types;
+import .library.vector;
+
+// The reader retains all statement roots until replay and export finish.
+// These references borrow immutable ParserMatchData in that same world.
+extern fn compiler_node_get(node: void*, kind: u32): void*;
+extern fn entity_child_count(parent: void*): usize;
+extern fn entity_child_at(parent: void*, index: usize): void*;
+extern fn entity_member_index(parent: void*, name: u8*): usize;
+extern fn entity_create_related(anchor: void*): void*;
+extern fn entity_release(node: void*): usize;
+extern fn entity_register(kind: void*, size: usize, alignment: usize, lifecycle: usize): bool;
+extern fn entity_component_add(node: void*, kind: void*): void*;
+extern fn entity_component_get(node: void*, kind: void*): void*;
+extern fn entity_component_data(component: void*): void*;
+
+fn proof_member(node: void*, role: u8*): void* {
+    if node == null { return null; }
+    var i = entity_member_index(node, role);
+    return i < entity_child_count(node) ? entity_child_at(node, i) : null;
+}
+
+fn proof_label(node: void*): u8* {
+    if node == null { return null; }
+    var span = bits(ParserMatchData*, compiler_node_get(node, CompilerParserMatch));
+    return span == null ? null : span.label.data;
+}
+
+fn proof_offset(node: void*): usize {
+    if node == null { return 0; }
+    var span = bits(ParserMatchData*, compiler_node_get(node, CompilerParserMatch));
+    return span == null ? 0 : span.start;
+}
+
+fn proof_list(node: void*, items: vector(void*)*): bool {
+    while node != null {
+        var head = proof_member(node, "head");
+        if head == null || !items.push(head) { return false; }
+        node = proof_member(node, "prev");
+    }
+    for (var i = 0 .. items.length / 2) {
+        var last = items.length - 1 - i;
+        var swap = items.data[i];
+        items.data[i] = items.data[last];
+        items.data[last] = swap;
+    }
+    return items.length != 0;
+}
+
+struct Schema {
+    name: u8*;
+    variables: vector(void*);
+    premises: vector(void*);
+    conclusion: void*;
+}
+
+fn schema_dispose(rule: Schema*): void {
+    rule.variables.dispose();
+    rule.premises.dispose();
+}
+
+fn schema_variable(rule: Schema*, name: u8*): usize {
+    if name == null { return maxof(usize); }
+    for (var i = 0 .. rule.variables.length) {
+        if text_equal(proof_label(rule.variables.data[i]), name) { return i; }
+    }
+    return maxof(usize);
+}
+
+var FormulaDepth: usize = 128;
+
+// Binder-free terms. Every leaf must be declared. A binary node's middle
+// token is the constructor, independent of notation and source coordinates.
+fn formula_valid(rule: Schema*, term: void*, depth: usize): bool {
+    if term == null || depth == 0 || proof_label(term) != "Formula" { return false; }
+    var atom = proof_member(term, "atom");
+    if atom != null {
+        return entity_child_count(term) == 1 && entity_child_count(atom) == 0
+            && schema_variable(rule, proof_label(atom)) != maxof(usize);
+    }
+    return entity_child_count(term) == 3 && entity_child_count(entity_child_at(term, 1)) == 0
+        && proof_member(term, "left") == entity_child_at(term, 0)
+        && proof_member(term, "right") == entity_child_at(term, 2)
+        && formula_valid(rule, entity_child_at(term, 0), depth - 1)
+        && formula_valid(rule, entity_child_at(term, 2), depth - 1);
+}
+
+fn claim_term(claim: void*): void* {
+    if claim == null || proof_label(claim) != "Claim" || entity_child_count(claim) != 2
+        || proof_label(entity_child_at(claim, 1)) != "holds" { return null; }
+    return proof_member(claim, "value");
+}
+
+fn schema_read(rule: Schema*, declaration: void*): bool {
+    rule.name = proof_label(proof_member(declaration, "name"));
+    if rule.name == null || !proof_list(proof_member(declaration, "vars"), &rule.variables)
+        || !proof_list(proof_member(declaration, "inputs"), &rule.premises) { return false; }
+    for (var i = 0 .. rule.variables.length) {
+        var name = proof_label(rule.variables.data[i]);
+        if name == null || schema_variable(rule, name) != i { return false; }
+    }
+    for (var i = 0 .. rule.premises.length) {
+        var value = claim_term(rule.premises.data[i]);
+        if !formula_valid(rule, value, FormulaDepth) { return false; }
+        rule.premises.data[i] = value;
+    }
+    rule.conclusion = claim_term(proof_member(declaration, "result"));
+    return formula_valid(rule, rule.conclusion, FormulaDepth);
+}
+
+// A rule variable ranges over whole caller terms. A previously bound term
+// is compared literally, even if its atoms have the same names as rule
+// variables. Substitution is simultaneous.
+fn formula_match(rule: Schema*, pattern: void*, value: void*, bindings: void**): bool {
+    var atom = proof_member(pattern, "atom");
+    if atom != null {
+        if rule == null {
+            var leaf = proof_member(value, "atom");
+            return leaf != null && text_equal(proof_label(atom), proof_label(leaf));
+        }
+        var index = schema_variable(rule, proof_label(atom));
+        if index == maxof(usize) { return false; }
+        if bindings[index] == null { bindings[index] = value; return true; }
+        return formula_match(null, bindings[index], value, null);
+    }
+    return entity_child_count(value) == 3
+        && text_equal(proof_label(entity_child_at(pattern, 1)), proof_label(entity_child_at(value, 1)))
+        && formula_match(rule, entity_child_at(pattern, 0), entity_child_at(value, 0), bindings)
+        && formula_match(rule, entity_child_at(pattern, 2), entity_child_at(value, 2), bindings);
+}
+
+struct Derivation {
+    rule: usize;
+    inputs: vector(usize);
+    conclusion: void*;
+}
+
+struct ProofContext {
+    rules: vector(Schema*);
+    theorem: Schema;
+    fact_kind: void*;
+    known: vector(void*);
+}
+
+// Only the compiler can create this component. The caller supplies local
+// ordinals, never a component or a pointer to a fact. The statement roots
+// outlive the proof and the proof owns every handle until export completes.
+struct CheckedFact {
+    term: void*;
+    rule: usize;
+}
+
+fn proof_begin(context: ProofContext*, anchor: void*): bool {
+    if context.fact_kind != null { return false; }
+    context.fact_kind = entity_create_related(anchor);
+    return context.fact_kind != null &&
+        entity_register(context.fact_kind, sizeof(CheckedFact), alignof(CheckedFact), 0);
+}
+
+fn proof_publish(context: ProofContext*, term: void*, rule: usize): void* {
+    var handle = entity_create_related(context.fact_kind);
+    if handle == null { return null; }
+    var component = entity_component_add(handle, context.fact_kind);
+    if component != null {
+        var data = bits(CheckedFact*, entity_component_data(component));
+        data.term = term;
+        data.rule = rule;
+        if context.known.push(handle) { return handle; }
+    }
+    entity_release(handle);
+    return null;
+}
+
+fn proof_term(context: ProofContext*, id: usize): void* {
+    if id >= context.known.length { return null; }
+    var component = entity_component_get(context.known.data[id], context.fact_kind);
+    if component == null { return null; }
+    return bits(CheckedFact*, entity_component_data(component)).term;
+}
+
+fn proof_reset(context: ProofContext*): void {
+    foreach (var handle in &context.known) { entity_release(handle); }
+    context.known.length = 0;
+}
+
+fn proof_dispose(context: ProofContext*): void {
+    proof_reset(context);
+    if context.fact_kind != null { entity_release(context.fact_kind); }
+    foreach (var rule in &context.rules) { schema_dispose(rule); free(rule); }
+    context.rules.dispose();
+    schema_dispose(&context.theorem);
+    context.known.dispose();
+}
+
+fn rule_number(context: ProofContext*, name: u8*): usize {
+    if name == null { return maxof(usize); }
+    for (var i = 0 .. context.rules.length) {
+        if text_equal(context.rules.data[i].name, name) { return i; }
+    }
+    return maxof(usize);
+}
+
+fn declare_rule(context: ProofContext*, declaration: void*): bool {
+    var rule = alloc(Schema, 1);
+    if rule == null { return false; }
+    *rule = default;
+    if schema_read(rule, declaration) && rule_number(context, rule.name) == maxof(usize)
+        && context.rules.push(rule) { return true; }
+    schema_dispose(rule);
+    free(rule);
+    return false;
+}
+
+// Search may supply its own tentative terms. The checker reads only checked
+// facts, rebuilds the substitution and verifies the entire conclusion.
+fn schema_matches(context: ProofContext*, step: Derivation*, tentative: vector(void*)*): bool {
+    if step.rule >= context.rules.length || !formula_valid(&context.theorem, step.conclusion, FormulaDepth) { return false; }
+    var rule = context.rules.data[step.rule];
+    if step.inputs.length != rule.premises.length { return false; }
+    var bindings = alloc(void*, rule.variables.length);
+    if bindings == null { return false; }
+    defer free(bindings);
+    fill(bindings, 0, rule.variables.length * sizeof(void*));
+    for (var i = 0 .. step.inputs.length) {
+        var id = step.inputs.data[i];
+        var premise: void* = null;
+        if tentative == null { premise = proof_term(context, id); }
+        else if id < tentative.length { premise = tentative.data[id]; }
+        if premise == null || !formula_match(rule, rule.premises.data[i], premise, bindings) { return false; }
+    }
+    return formula_match(rule, rule.conclusion, step.conclusion, bindings);
+}
+
+fn cornerstone_check(context: ProofContext*, step: Derivation*): void* {
+    if !schema_matches(context, step, null) { return null; }
+    return proof_publish(context, step.conclusion, step.rule);
+}
+
+fn proof_complete(context: ProofContext*): bool {
+    return context.known.length > context.theorem.premises.length &&
+        formula_match(null, context.theorem.conclusion, proof_term(context, context.known.length - 1), null);
+}
+
+// The proof boundary fixes all premises from the theorem declaration.
+// No user line can introduce an extra assumption.
+fn proof_replay(context: ProofContext*, steps: vector(Derivation)*): void* {
+    if context.known.length != 0 || context.fact_kind == null { return null; }
+    var success = false;
+    defer { if !success { proof_reset(context); } }
+    foreach (var term in &context.theorem.premises) {
+        if proof_publish(context, term, maxof(usize)) == null { return null; }
+    }
+    for (var i = 0 .. steps.length) {
+        if cornerstone_check(context, &steps.data[i]) == null { return null; }
+    }
+    success = proof_complete(context);
+    return success ? context.known.data[context.known.length - 1] : null;
+}

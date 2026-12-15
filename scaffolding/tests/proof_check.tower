@@ -1,0 +1,303 @@
+import tower;
+import editor_world;
+import frontend_units;
+import .compiler.cornerstone;
+import .compiler.hol_terms;
+import .compiler.hol_replay;
+import .library.proof.induction;
+import proof_lean_nat;
+import proof_mutations;
+import .library.vector;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+extern fn syntax_get_revision(session: void*): usize;
+extern fn syntax_get_error(session: void*): u8*;
+extern fn syntax_get_error_offset(session: void*): usize;
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+
+fn fact(i: usize): void { lean_text("h"); lean_index(i); }
+
+struct ProofSource { path: u8*; text: ByteBuffer; }
+
+fn reject(source: ProofSource*, offset: usize, message: u8*): bool {
+    var row: usize = 1;
+    var column: usize = 1;
+    for (var i: usize = 0; i < offset && i < source.text.length; ++i) {
+        if source.text.data[i] == *"\n" { row++; column = 1; }
+        else { column++; }
+    }
+    lean_text(source.path); lean_text(":"); lean_index(row); lean_text(":"); lean_index(column);
+    lean_text(": "); puts(message);
+    return false;
+}
+
+fn lean_formula(schema: Schema*, term: void*): bool {
+    var atom = proof_member(term, "atom");
+    if atom != null {
+        lean_text("p"); lean_index(schema_variable(schema, proof_label(atom)));
+        return true;
+    }
+    var op = proof_label(entity_child_at(term, 1));
+    lean_text("(");
+    if !lean_formula(schema, entity_child_at(term, 0)) { return false; }
+    if op == "and" { lean_text(" ∧ "); }
+    else if op == "implies" { lean_text(" → "); }
+    else { return false; }
+    if !lean_formula(schema, entity_child_at(term, 2)) { return false; }
+    lean_text(")");
+    return true;
+}
+
+// Never place unchecked identifier text into an exported Lean file.
+fn safe_identifier(name: u8*): bool {
+    if name == null || *name == 0 { return false; }
+    for (var i: usize = 0; name[i] != 0; i++) {
+        var c = name[i];
+        if (c >= *"A" && c <= *"Z") || (c >= *"a" && c <= *"z") || c == *"_"
+            || (i != 0 && c >= *"0" && c <= *"9") { continue; }
+        return false;
+    }
+    return true;
+}
+
+fn lean_header(schema: Schema*, name: u8*): bool {
+    if !safe_identifier(name) { return false; }
+    lean_text("theorem "); lean_text(name); lean_text(" (");
+    for (var i = 0 .. schema.variables.length) { lean_text("p"); lean_index(i); lean_text(" "); }
+    lean_text(": Prop) ");
+    for (var i = 0 .. schema.premises.length) {
+        lean_text("("); fact(i); lean_text(" : ");
+        if !lean_formula(schema, schema.premises.data[i]) { return false; }
+        lean_text(") ");
+    }
+    lean_text(": ");
+    if !lean_formula(schema, schema.conclusion) { return false; }
+    puts(" := by");
+    return true;
+}
+
+// The logic's names do not become Lean axioms. Check each rule body
+// against its translated schema, then apply it to explicit premise IDs.
+fn lean_rule(rule: Schema*): bool {
+    var name = rule.name;
+    if !lean_header(rule, name) { return false; }
+    var first = rule.premises.data[0];
+    if rule.premises.length == 1 && entity_child_count(first) == 3 && proof_label(entity_child_at(first, 1)) == "and" {
+        if formula_match(null, entity_child_at(first, 0), rule.conclusion, null) { puts("  exact And.left h0"); }
+        else if formula_match(null, entity_child_at(first, 2), rule.conclusion, null) { puts("  exact And.right h0"); }
+        else { return false; }
+    } else if rule.premises.length == 2 {
+        if entity_child_count(rule.conclusion) == 3 && proof_label(entity_child_at(rule.conclusion, 1)) == "and"
+            && formula_match(null, entity_child_at(rule.conclusion, 0), first, null)
+            && formula_match(null, entity_child_at(rule.conclusion, 2), rule.premises.data[1], null) {
+            puts("  exact And.intro h0 h1");
+        } else if entity_child_count(first) == 3 && proof_label(entity_child_at(first, 1)) == "implies"
+            && formula_match(null, entity_child_at(first, 0), rule.premises.data[1], null)
+            && formula_match(null, entity_child_at(first, 2), rule.conclusion, null) {
+            puts("  exact h0 h1");
+        } else { return false; }
+    } else { return false; }
+    return true;
+}
+
+// Search in lexical order. A failed combination cannot publish a fact.
+fn find_step(context: ProofContext*, step: Derivation*, tentative: vector(void*)*): bool {
+    if step.rule >= context.rules.length { return false; }
+    var rule = context.rules.data[step.rule];
+    if tentative.length == 0 { return false; }
+    for (var i = 0 .. rule.premises.length) {
+        if !step.inputs.push(0) { return false; }
+    }
+    var attempts: usize = 65536;
+    while attempts != 0 {
+        attempts--;
+        if schema_matches(context, step, tentative) { return true; }
+        var i = step.inputs.length;
+        loop {
+            if i == 0 { return false; }
+            i--;
+            if ++step.inputs.data[i] < tentative.length { break; }
+            step.inputs.data[i] = 0;
+        }
+    }
+    return false;
+}
+
+fn lean_application(rule: Schema*, step: Derivation*): void {
+    lean_text(rule.name);
+    for (var i = 0 .. rule.variables.length) { lean_text(" _"); }
+    foreach (var id in &step.inputs) { lean_text(" "); fact(id); }
+}
+
+fn check_proof(context: ProofContext*, declaration: void*, source: ProofSource*, mutate: bool): bool {
+    var schema = &context.theorem;
+    if !schema_read(schema, declaration) || rule_number(context, schema.name) != maxof(usize)
+        || !proof_begin(context, declaration) { return reject(source, proof_offset(declaration), "Invalid theorem schema"); }
+    var tentative: vector(void*) = default;
+    defer tentative.dispose();
+    foreach (var premise in &schema.premises) {
+        if !tentative.push(premise) { return false; }
+    }
+    var steps: vector(void*) = default;
+    defer steps.dispose();
+    var record: vector(Derivation) = default;
+    defer {
+        for (var i = 0 .. record.length) { record.data[i].inputs.dispose(); }
+        record.dispose();
+    }
+    if !proof_list(proof_member(declaration, "steps"), &steps) { return false; }
+    foreach (var line in &steps) {
+        var step: Derivation = {
+            rule: rule_number(context, proof_label(proof_member(line, "rule"))),
+            conclusion: claim_term(proof_member(line, "fact")), ..default
+        };
+        if step.rule == maxof(usize) {
+            return reject(source, proof_offset(proof_member(line, "rule")), "Unknown inference rule");
+        }
+        if !find_step(context, &step, &tentative) || !tentative.push(step.conclusion) || !record.push(step) {
+            step.inputs.dispose();
+            return reject(source, proof_offset(line), "Could not derive the stated claim from earlier facts");
+        }
+    }
+    if mutate && !check_schema_mutations(context, &record) { return false; }
+    if proof_replay(context, &record) == null {
+        return reject(source, proof_offset(declaration), "Derivation does not establish the theorem");
+    }
+    foreach (var rule in &context.rules) {
+        if !lean_rule(rule) { return false; }
+    }
+    if !lean_header(schema, schema.name) { return false; }
+    if mutate {
+        lean_text("  fail_if_success have bad : ");
+        if !lean_formula(schema, record.data[0].conclusion) { return false; }
+        lean_text(" := ");
+        lean_application(context.rules.data[record.data[1].rule], &record.data[0]);
+        puts("");
+    }
+    for (var j = 0 .. record.length) {
+        var step = &record.data[j];
+        lean_text("  have "); fact(schema.premises.length + j); lean_text(" : ");
+        if !lean_formula(schema, step.conclusion) { return false; }
+        lean_text(" := "); lean_application(context.rules.data[step.rule], step);
+        puts("");
+    }
+    lean_text("  exact "); fact(context.known.length - 1); puts("");
+    if mutate { lean_text("#print axioms "); puts(schema.name); }
+    return true;
+}
+
+fn replay(roots: vector(void*)*, source: ProofSource*, mutate: bool): bool {
+    var context: ProofContext = default;
+    defer proof_dispose(&context);
+    var judgment = false;
+    var complete = false;
+    foreach (var root in roots) {
+        if complete || entity_child_count(root) != 1 { return false; }
+        var statement = entity_child_at(root, 0);
+        if entity_child_count(statement) != 1 { return false; }
+        var declaration = entity_child_at(statement, 0);
+        var kind = proof_label(declaration);
+        if !judgment {
+            if kind != "Judgment" || proof_label(proof_member(declaration, "name")) != "Holds"
+                || proof_label(proof_member(declaration, "sort")) != "Formula"
+                || proof_label(proof_member(declaration, "mark")) != "'holds'" { return false; }
+            judgment = true;
+        } else if kind == "Rule" {
+            if !declare_rule(&context, declaration) {
+                return reject(source, proof_offset(declaration), "Invalid or duplicate rule schema");
+            }
+        } else if kind == "Proof" {
+            if !check_proof(&context, declaration, source, mutate) { return false; }
+            complete = true;
+        } else { return false; }
+    }
+    return complete;
+}
+
+fn check_file(root: u8*, path: u8*, theorem: u8*, logic: NatProof*, mutate: bool): bool {
+    var resource: vector(u8) = default;
+    var bedrock: ByteBuffer = default;
+    var source: ProofSource = {path: path, ..default};
+    defer resource.dispose();
+    defer bytes_dispose(&bedrock);
+    defer bytes_dispose(&source.text);
+    units_path(root, "/bedrock.tower", &resource);
+    if !driver_read_file(resource.data, &bedrock) || strlen(bedrock.data) != bedrock.length {
+        return reject(&source, 0, "Cannot read Bedrock grammar from resource root");
+    }
+    if !driver_read_file(path, &source.text) { return reject(&source, 0, "Cannot read proof source"); }
+    if strlen(source.text.data) != source.text.length {
+        return reject(&source, strlen(source.text.data), "Unexpected NUL byte in proof source");
+    }
+    var world = compiler_world_create_workers(1);
+    if world == null { return reject(&source, 0, "Cannot create proof world"); }
+    defer units_check(frontend_world_clear(world) && compiler_world_dispose(world), "cleanup");
+    var env = frontend_modules_create();
+    if env == null { return reject(&source, 0, "Cannot create module environment"); }
+    defer frontend_modules_destroy(env);
+    units_check(frontend_modules_bind_world(env, world), "world");
+    frontend_modules_configure(env, path, root);
+    editor_world_install(world, env, bedrock.data, false);
+    var session = bits(void*, syntax_session_open(world, env, source.text.data, null, 0));
+    if session == null { return false; }
+    defer syntax_destroy(session);
+    var roots: vector(void*) = default;
+    defer {
+        foreach (var node in &roots) { entity_release(node); }
+        roots.dispose();
+    }
+    loop {
+        var before = syntax_get_revision(session);
+        var node = syntax_next(session);
+        if node == null { break; }
+        if before != syntax_get_revision(session) { entity_release(node); }
+        else if !roots.push(node) { entity_release(node); return false; }
+    }
+    if syntax_get_error(session)[0] != 0 {
+        return reject(&source, syntax_get_error_offset(session), syntax_get_error(session));
+    }
+    if theorem != null {
+        var p: NatProof = default;
+        defer nat_close(&p);
+        if roots.length == 0 || !nat_start(&p, roots.data[0]) { return false; }
+        foreach (var node in &roots) {
+            if entity_child_count(node) != 1 || entity_child_count(entity_child_at(node, 0)) != 1
+                || !nat_declare(&p, entity_child_at(entity_child_at(node, 0), 0)) {
+                return reject(&source, proof_offset(node), "Invalid or duplicate law");
+            }
+        }
+        return check_file(root, theorem, null, &p, mutate);
+    }
+    if logic == null { return replay(&roots, &source, mutate); }
+    if logic.induction == null { return reject(&source, 0, "Logic has no induction rule"); }
+    if roots.length != 1 || entity_child_count(roots.data[0]) != 1 { return false; }
+    var statement = entity_child_at(roots.data[0], 0);
+    if entity_child_count(statement) != 1 { return false; }
+    var decl = entity_child_at(statement, 0);
+    var proof: Induction = default;
+    defer induction_close(&proof);
+    var site = decl;
+    if proof_label(decl) != "Induction" || !nat_derive(logic, decl, &proof, &site) {
+        return reject(&source, proof_offset(site), "Could not establish this induction step");
+    }
+    var context: ProofContext = default;
+    defer proof_dispose(&context);
+    var goal = proof.goal;
+    if mutate && !check_nat_mutations(logic, &goal, &proof) { return false; }
+    if cornerstone_induction(&context, logic, decl, &proof) == null {
+        return reject(&source, proof_offset(decl), "Induction does not establish the theorem");
+    }
+    return safe_identifier(proof.name) && lean_induction(logic, &proof, mutate);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var mutate = argc > 1 && argv[1] == "--mutations";
+    if mutate { argc--; argv++; }
+    if argc != 3 && argc != 4 {
+        puts("usage: tower-proof-check [--mutations] RESOURCE_ROOT [LOGIC] PROOF");
+        return 2;
+    }
+    if !check_file(argv[1], argv[2], argc == 4 ? argv[3] : null, null, mutate) { puts("-- derivation rejected"); return 1; }
+    return 0;
+}

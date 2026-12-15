@@ -1,0 +1,11 @@
+import ..examples.proofs.hol;
+
+theorem circular(n: nat)
+    shows 2 * triangle(n) == n * (n + 1)
+proof by induction on n {
+    when n == 0:
+        both sides are 0, by computing;
+    when n == k + 1, knowing 2 * triangle(k + 1) == (k + 1) * (k + 2):
+        2 * triangle(k + 1)
+            == (k + 1) * (k + 2) because of what we know about k;
+}

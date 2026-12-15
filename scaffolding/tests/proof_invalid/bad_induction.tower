@@ -1,0 +1,5 @@
+import ..examples.proofs.hol_syntax;
+
+rule circular(P: nat -> prop):
+    P(0), forall k: nat, P(n) implies P(k + 1)
+    gives forall n: nat, P(n);

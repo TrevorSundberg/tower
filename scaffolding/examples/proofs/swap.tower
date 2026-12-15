@@ -1,0 +1,18 @@
+import bedrock;
+import cornerstone;
+
+parse Formula = $atom:Identifier;
+[precedence(20, left)] parse Formula |= $left:Formula 'and' $right:Formula;
+[precedence(10, right)] parse Formula |= $left:Formula 'implies' $right:Formula;
+judgment Holds = $claim:Formula 'holds';
+
+rule both(A, B):        A holds, B holds              gives A and B holds;
+rule left_part(A, B):   A and B holds                 gives A holds;
+rule right_part(A, B):  A and B holds                 gives B holds;
+rule use(A, B):         A implies B holds, A holds    gives B holds;
+
+proof swap(P, Q): P and Q holds gives Q and P holds {
+    Q holds            by right_part;
+    P holds            by left_part;
+    Q and P holds      by both;
+}

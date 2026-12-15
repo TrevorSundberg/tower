@@ -227844,6 +227844,37 @@ The ZIP loader recognizes the original stock digest and preserves edits.
 The focused grammar resource test, four storage cases and four browser
 checks passed. The Stronghold log records the tree and timings.
 
+#### 2026-12-15 — local qualification and the two Bedrock proof examples
+
+The control matrix passed at one and four workers. The unchanged
+second candidate passed full local qualification on `326c5ace4` in
+870.197 s and reached main as `c60aeafb1`. Jenkins #664 timed out in
+the thread lane and four browser cases. All twelve single-worker browser
+reruns passed. Jenkins #665 retries the original commit. Publication
+requires a successful job and a matching receipt. See
+[the Stronghold log](research/stronghold-proofs-proposal.md#15-progress-log)
+for measured costs, failures and local log paths.
+
+The next check used the [two proposal examples](../scaffolding/examples/proofs/README.md).
+The native proof driver runs the ordinary Bedrock module reader and
+pins statement roots in a compiler world. Schema replay reads syntax
+members and earlier fact ordinals. The natural-number logic world owns
+interned `NatNode` components, the theorem world owns the syntax of
+the claim and `CheckedFact` components. No component address is retained
+across insertion. Search and the calculation tactic propose records.
+Replay checks the claimed property again and issues a local handle.
+Export is the last consumer. The driver releases facts, terms and
+roots before closing their worlds. The logic stays live until the
+nested theorem check returns.
+
+The Clang 19 parser-only build passed five native tests and two
+optional Lean audits. Replay rejected 80 bad changes and accepted both
+valid commutativity reversals. The Lean exports derive the logic rules
+and report no axioms. This evidence covers the two examples and the
+specified fragment. It does not settle the Lean-compatible module.
+The next check needs an independent meaning of Foundation with the
+same fixture inputs and observable transcripts as graph execution.
+
 #### Earlier qualification history for the ordering changes
 
 The first qualification on `17d35554a` stopped before commit. The

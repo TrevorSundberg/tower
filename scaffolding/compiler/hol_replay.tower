@@ -1,0 +1,128 @@
+import tower;
+import cornerstone;
+import hol_terms;
+import .library.vector;
+
+// A path ends at 1. Below it, low bits select left (0) or right (1)
+// while descending. An equality can be used in either direction.
+struct Rewrite {
+    law: usize; reverse: bool; path: usize; result: usize;
+}
+
+struct Calculation {
+    initial: usize;
+    steps: vector(Rewrite);
+}
+
+struct Induction {
+    goal: NatEquation;
+    binder: u8*;
+    name: u8*;
+    base: NatEquation;
+    step: NatEquation;
+    value: usize;
+    zero_left: Calculation;
+    zero_right: Calculation;
+    successor_left: Calculation;
+    successor_right: Calculation;
+}
+
+fn induction_close(proof: Induction*): void {
+    proof.zero_left.steps.dispose();
+    proof.zero_right.steps.dispose();
+    proof.successor_left.steps.dispose();
+    proof.successor_right.steps.dispose();
+}
+
+fn nat_instance(p: NatProof*, law: NatLaw*, reverse: bool, term: usize, args: NatSubstitution*): usize {
+    var pattern = reverse ? law.body.right : law.body.left;
+    var result = reverse ? law.body.left : law.body.right;
+    if !nat_match(p, pattern, term, args, 32) { return 0; }
+    for (var i = 0 .. law.arity) { if args.value[i] == 0 { return 0; } }
+    return nat_substitute(p, result, args, 32);
+}
+
+fn nat_at(p: NatProof*, term: usize, path: usize, rewrite: Rewrite*, hypothesis: NatEquation*, args: NatSubstitution*): usize {
+    if path == 0 || term == 0 || term > p.terms.length { return 0; }
+    if path == 1 {
+        if rewrite.law < p.laws.length {
+            return nat_instance(p, &p.laws.data[rewrite.law], rewrite.reverse, term, args);
+        }
+        // The induction hypothesis is rigid. In particular k cannot
+        // be instantiated with k+1, nor can the base case use it.
+        if rewrite.law != p.laws.length || hypothesis == null { return 0; }
+        var source = rewrite.reverse ? hypothesis.right : hypothesis.left;
+        if source != term { return 0; }
+        return rewrite.reverse ? hypothesis.left : hypothesis.right;
+    }
+    var node = nat_node(p, term);
+    if node.form != NatForm.Add && node.form != NatForm.Mul && node.form != NatForm.Triangle { return 0; }
+    if path % 2 == 0 {
+        node.left = nat_at(p, node.left, path / 2, rewrite, hypothesis, args);
+        if node.left == 0 { return 0; }
+    } else {
+        node.right = nat_at(p, node.right, path / 2, rewrite, hypothesis, args);
+        if node.right == 0 { return 0; }
+    }
+    return nat_intern(p, node.form, node.left, node.right);
+}
+
+// Only the checker introduces hypotheses. Neither endpoint of a
+// calculation nor its list of intermediate terms is trusted.
+fn nat_replay(p: NatProof*, calc: Calculation*, initial: usize, target: usize, ih: NatEquation*): bool {
+    if initial == 0 || target == 0 || calc.initial != initial { return false; }
+    var term = initial;
+    for (var i = 0 .. calc.steps.length) {
+        var line = &calc.steps.data[i];
+        var args: NatSubstitution = default;
+        term = nat_at(p, term, line.path, line, ih, &args);
+        if term == 0 || term != line.result { return false; }
+    }
+    return term == target;
+}
+
+fn nat_specialize(p: NatProof*, predicate: NatEquation*, argument: usize, result: NatEquation*): bool {
+    var env: NatSubstitution = default;
+    env.value[0] = argument;
+    result.left = nat_substitute(p, predicate.left, &env, 32);
+    result.right = nat_substitute(p, predicate.right, &env, 32);
+    return result.left != 0 && result.right != 0;
+}
+
+fn nat_cases(p: NatProof*, predicate: NatEquation*, zero: NatEquation*, step: NatEquation*): bool {
+    var n = nat_intern(p, NatForm.Variable, 0, 0);
+    var z = nat_intern(p, NatForm.Zero, 0, 0);
+    var one = nat_intern(p, NatForm.One, 0, 0);
+    var successor = nat_intern(p, NatForm.Add, n, one);
+    return n != 0 && z != 0 && successor != 0
+        && nat_specialize(p, predicate, z, zero) && nat_specialize(p, predicate, successor, step);
+}
+
+// Apply natural induction to the property P = fun n => lhs n = rhs n.
+// Recompute P 0 and P (k+1) from the statement. The only assumption in
+// the step is P k. Its bound variable occupies slot 0 in the new scope.
+fn induction_check(p: NatProof*, goal: NatEquation*, proof: Induction*): bool {
+    var base: NatEquation = default;
+    var step: NatEquation = default;
+    if p.induction == null || goal.left != proof.goal.left || goal.right != proof.goal.right
+        || !nat_cases(p, goal, &base, &step) { return false; }
+    var left = &proof.successor_left;
+    var last = left.steps.length == 0 ? left.initial : left.steps.data[left.steps.length - 1].result;
+    return nat_replay(p, &proof.zero_left, base.left, proof.value, null)
+        && nat_replay(p, &proof.zero_right, base.right, proof.value, null)
+        && nat_replay(p, left, step.left, last, goal)
+        && nat_replay(p, &proof.successor_right, step.right, last, goal);
+}
+
+// Only the original statement can supply the property to be certified.
+// A separate context has exactly one inference rule (induction, ordinal
+// zero). The exported fact includes the binder as well as the equation.
+fn cornerstone_induction(context: ProofContext*, p: NatProof*, statement: void*, proof: Induction*): void* {
+    if proof_label(statement) != "Induction" || !proof_begin(context, statement) { return null; }
+    var variable = proof_member(statement, "variable");
+    var goal: NatEquation = default;
+    if variable == null || !context.theorem.variables.push(variable)
+        || !nat_read_eq(p, &context.theorem, proof_member(statement, "goal"), &goal)
+        || !induction_check(p, &goal, proof) { return null; }
+    return proof_publish(context, statement, 0);
+}

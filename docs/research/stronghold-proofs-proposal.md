@@ -1893,4 +1893,86 @@ cases passed in 3.86 s. All four affected Chromium checks passed in
 59.9 s on the rebuilt UI with the same release assets and three workers.
 See `turn/{qualification8,budget14,storage1,legacy1}.log`.
 
-The next roadmap check is Cornerstone and the HOL module.
+**2026-12-15 — control rules and two examples on main.** Commit
+`c60aeafb1`, tree `d970a99f87111d5431b8cce0de2aafd239caec4d` on
+`326c5ace4714ae5f4f2077c089152cd0df072f59`. The first full run on that
+tree reached 192 browser passes before the local deadline. The next
+run on the same tree with verified build inputs passed in 870,197 ms.
+ASan took 60 s, TSan 297 s, native language 173 s (79 tests), WASI
+39 s, Node 516 s, bootstrap comparison 528 s and Playwright 731 s
+(217 passed, one existing mobile skip). The stages overlap.
+See `turn/qualification{9,10}.log`.
+
+Jenkins #664 on that revision failed after 1,096,152 ms. The thread
+lane exited 124. The browser suite passed 213, skipped one and failed
+four. Reload was still parsing at 45 s. LLVM warmup and two Base64
+checks still showed “Updating…” at the 10 s assertion limit. Each
+passed three isolated desktop runs on the qualified tree with tracing,
+one worker and all backends required. See `turn/{jenkins664,reload1,
+warmLLVM1,base64focused1}.log`. These runs distinguish a load-sensitive
+failure from a reliably reproducible one. They do not qualify a release.
+Jenkins #665 is a rerun of the same revision without test or budget
+changes. The public receipt still named `326c5ace4` at the retry.
+
+### Roadmap step 3 — Cornerstone and the HOL file (named checks passed locally)
+
+**2026-12-15.** The [examples and commands](../../scaffolding/examples/proofs/README.md)
+exercise the literal §3.6 file and §3.2 theorem body. Both compare
+byte-for-byte to the fences above. The latter file imports the logic.
+No production compiler or Playground dependency on the proof driver
+or Lean is required.
+
+* The 569 lines in `compiler/{cornerstone,hol_terms,hol_replay}.tower`
+  implement schema matching, local term interning and replay. The
+  parser supplies immutable syntax entities. Rule application checks
+  earlier fact ordinals, a consistent substitution and the complete
+  conclusion. A failed replay discards the prefix. Only a successful
+  replay issues a theorem handle.
+* `examples/proofs/hol.tower` declares natural induction over a predicate
+  of type `nat -> prop` and ten equations. The checker validates the
+  binders, substitutes zero and successor into the original property
+  and admits the rigid predecessor hypothesis only in the step.
+  The tactic in `library/proof/induction.tower` proposes eleven rewrites
+  across four calculations. Replay checks the law, substitution, direction,
+  subterm and resulting term of each. This covers the natural-number
+  fragment used here. A general HOL elaborator and a ring tactic remain
+  outside this experiment.
+* The two parser-only CTests with `--mutations` rejected 16 invalid
+  propositional records and 64 invalid induction changes. Two further
+  reversals correctly succeeded since commutativity works both ways.
+  An earlier test expected every reversal to fail. Three additional
+  fixtures check the exit status, location and message for a wrong
+  projection, a misbound induction rule and a circular hypothesis.
+  A separate source sweep rejected 8 + 10 + 7 changes to the proof,
+  calculation and logic, and accepted three consistent renamings.
+* Lean 4.37.0 (`8ace68f13a4e75a6379035dc8cb6366221ca8c1d`) checked
+  both generated proof terms, including the declared rules and laws.
+  Both `#print axioms` queries reported no dependencies. The audit also
+  required rejection of a wrong projection and replacing the hypothesis
+  with reflexivity. The initial direct use of Lean's `Nat.add_mul`
+  pulled in propositional extensionality. Deriving it from commutativity
+  and left distributivity removed that dependency. A Lean audit is an
+  explicit additional check. In unaudited runs the chosen grammar and
+  logic declarations are trusted inputs.
+
+A fresh Linux x64 bootstrap build with Clang 19.1.7, Ninja,
+RelWithDebInfo and four build jobs took 48 s including all seven tests
+(1.25 s in CTest). For a new driver there is no pre-feature execution
+baseline. With one worker pinned to CPU 30 on a Xeon E5-2697A v4,
+five warm exports including mutations after a warm-up gave median
+wall/user/system seconds and maximum RSS in KiB as follows. The
+comparison is with the previous local driver before changing missing
+grammar handling to a source diagnostic. Each pair exported identical
+bytes. The driver is serial. No parallel scaling claim follows.
+
+| Input | Earlier | Clean build |
+| --- | --- | --- |
+| swap | 0.05/0.05/0.00, 9644 | 0.05/0.04/0.00, 9512 |
+| triangle | 0.10/0.09/0.00, 16276 | 0.10/0.09/0.00, 16052 |
+
+Logs under `~/.cache/tower/stronghold-step2/turn` are
+`proofbuild21.log`, `proofcorpus22.log` and `proofperf22.log`.
+The audit exports under `~/.cache/tower/stronghold-step3/clang19`
+have SHA-256 prefixes `9b860930c3b193be` and `4f0f62d5ee943271`.
+Next is §12.4, executable Foundation semantics versus every graph
+interpreter fixture transcript.

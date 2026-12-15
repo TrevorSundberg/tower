@@ -1,0 +1,30 @@
+import bedrock;
+
+// The natural-number fragment. A property is an equation with one free
+// argument. Its induction instance substitutes throughout both sides.
+token Numeral = /[0-9]+/;
+parse NatTerm = $atom:Identifier | $literal:Numeral | '(' $inner:NatTerm ')'
+              | $function:Identifier '(' $argument:NatTerm ')';
+[precedence(30, left)] parse NatTerm |= $left:NatTerm '*' $right:NatTerm;
+[precedence(20, left)] parse NatTerm |= $left:NatTerm '+' $right:NatTerm;
+parse Equation = $left:NatTerm '==' $right:NatTerm;
+parse Parameters = | $head:Identifier | $prev:Parameters ',' $head:Identifier;
+parse Law = 'law' $name:Identifier '(' $vars:Parameters ')' ':' $equation:Equation ';';
+// Predicate variables have simple function type nat -> prop. Successor
+// introduces a local variable and the conclusion binds a fresh variable.
+parse InductionRule = 'rule' $name:Identifier '(' $property:Identifier ':' 'nat' '->' 'prop' ')' ':'
+  $base:Identifier '(' $zero:Numeral ')' ','
+  'forall' $local:Identifier ':' 'nat' ',' $assume:Identifier '(' $predecessor:Identifier ')'
+       'implies' $next:Identifier '(' $argument:Identifier '+' $one:Numeral ')'
+  'gives' 'forall' $bound:Identifier ':' 'nat' ',' $conclusion:Identifier '(' $subject:Identifier ')' ';';
+parse Why = 'because' $unfold:Identifier 'unfolds' 'once'
+          | 'because' 'of' 'what' 'we' 'know' 'about' $hypothesis:Identifier
+          | 'by' $method:Identifier;
+parse Link = '==' $target:NatTerm $reason:Why;
+parse Chain = $head:Link | $prev:Chain $head:Link;
+parse Induction = 'theorem' $name:Identifier '(' $variable:Identifier ':' 'nat' ')'
+  'shows' $goal:Equation 'proof' 'by' 'induction' 'on' $on:Identifier '{'
+    'when' $base:Equation ':' 'both' 'sides' 'are' $value:Numeral ',' 'by' 'computing' ';'
+    'when' $successor:Equation ',' 'knowing' $hypothesis:Equation ':'
+      $first:NatTerm $chain:Chain ';' '}';
+parse Statement = Law | Induction | InductionRule;
