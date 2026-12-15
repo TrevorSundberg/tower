@@ -1,0 +1,36 @@
+import tower;
+import .library.vector;
+import .library.intgine.authored_json;
+import lean.terms;
+import lean.reader;
+import lean.kernel;
+import lean.bignum;
+
+fn lean_check(data: u8*, length: usize, maxdepth: u32): LeanResult {
+    var k: Kernel = default;
+    defer dispose_kernel(&k);
+    defer drop_nats(&k,0);
+    if lean_read(&k,data,length,maxdepth,false) { replay_lane(&k,0,1); }
+    return k.result;
+}
+
+fn lean_read(k: Kernel*, data: u8*, length: usize, maxdepth: u32, trace: bool): bool {
+    var j: AuthoredJson = default;
+    defer j.tokens.dispose();
+    if !init_kernel(k) { return false; }
+    k.maxdepth = maxdepth;
+    k.trace = trace;
+    for (var start: usize = 0; start < length;) {
+        var end = start;
+        while end < length && data[end] != 10 { ++end; }
+        ++k.result.line;
+        if !json_document(&j, &data[start], end - start) {
+            reject(k, "invalid JSON");
+            break;
+        }
+        if !read_row(k,&j) { break; }
+        start = end + 1;
+    }
+    if k.result.line == 0 { reject(k,"empty export"); }
+    return k.result.status == 0;
+}

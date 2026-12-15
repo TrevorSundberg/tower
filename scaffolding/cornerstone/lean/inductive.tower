@@ -1,0 +1,206 @@
+import tower;
+import terms;
+import spine;
+import universe;
+import substitute;
+import kernel;
+
+struct Family {
+    head: u32; params: u32; indices: u32; level: u32; major: u32; motive: u32;
+    minors: u32; applied: u32; rec: u32;
+    large: bool; recursive: bool; reflexive: bool; singleton: bool;
+}
+
+fn unannotated(k: Kernel*, ty: u32): u32 {
+    while at(k,ty).tag == Form.App {
+        var e = at(k,ty); var h = at(k,e.a); var a = k.anonymous;
+        if h.tag == Form.Const && (has_label(k,h.a,a,"outParam") || has_label(k,h.a,a,"semiOutParam")) {
+            ty = e.b; continue;
+        }
+        if h.tag == Form.App && at(k,h.a).tag == Form.Const {
+            var name = at(k,h.a).a;
+            if has_label(k,name,a,"optParam") || has_label(k,name,a,"autoParam") { ty = h.b; continue; }
+        }
+        break;
+    }
+    return ty;
+}
+fn bind_local(k: Kernel*, list: u32, ty: u32): u32 {
+    return cons(k,local_term(k,unannotated(k,ty)),list);
+}
+
+fn valid_result(k: Kernel*, d: Decl*, f: Family*, ty: u32): bool {
+    if skip_args(k,ty,d.nindices) != f.head { return false; }
+    for (var i: u32 = 0; i < d.nindices; ++i) {
+        if occurs(k,argument(k,ty,i),d.name) { return false; }
+    }
+    return true;
+}
+
+fn positive(k: Kernel*, d: Decl*, f: Family*, ty: u32): bool {
+    if !occurs(k,ty,d.name) { return true; }
+    f.recursive = true;
+    if at(k,ty).tag == Form.Pi { f.reflexive = true; }
+    while occurs(k,ty,d.name) && k.result.status == 0 {
+        ty = head_normal(k,ty,true);
+        if !occurs(k,ty,d.name) { return true; }
+        var e = at(k,ty);
+        if e.tag != Form.Pi { return valid_result(k,d,f,ty); }
+        if occurs(k,e.a,d.name) { return false; }
+        ty = open_body(k,e.b,local_term(k,e.a));
+    }
+    return k.result.status == 0;
+}
+
+fn ctor_body(k: Kernel*, f: Family*, d: Decl*, ctor: Decl*, fields: u32*): u32 {
+    var ty = ctor.ty;
+    for (var i: u32 = 0; i < d.nparams; ++i) {
+        var param = at(k,chain(k,f.params,d.nparams-i-1)).a;
+        var e = at(k,ty);
+        if e.tag != Form.Pi || !convertible(k,e.a,at(k,param).a) {
+            reject(k,"constructor parameter mismatch"); return 0;
+        }
+        ty = open_body(k,e.b,param);
+    }
+    *fields = 0;
+    var count: u32 = 0;
+    while at(k,ty).tag == Form.Pi {
+        var e = at(k,ty);
+        *fields = bind_local(k,*fields,e.a);
+        ty = open_body(k,e.b,at(k,*fields).a); ++count;
+    }
+    if count != ctor.nfields || !valid_result(k,d,f,ty) { reject(k,"invalid constructor result"); return 0; }
+    return ty;
+}
+
+fn check_ctor(k: Kernel*, f: Family*, d: Decl*, ctor: Decl*, may_prop: bool): bool {
+    if loose(k,ctor.ty) != 0 { return reject(k,"open constructor type"); }
+    type_level(k,ctor.ty);
+    var fields: u32 = 0;
+    var result = ctor_body(k,f,d,ctor,&fields);
+    if k.result.status != 0 { return false; }
+    for (var p = fields; p != 0; p = at(k,p).b) {
+        var field = at(k,p).a;
+        var ty = at(k,field).a;
+        var level = type_level(k,ty);
+        if !level_equal(k,f.level,k.zero) && !level_equal(k,maximum(k,f.level,level,false),f.level) {
+            return reject(k,"constructor field universe exceeds result");
+        }
+        if !positive(k,d,f,ty) { return reject(k,"non-positive recursive field"); }
+        if may_prop && !level_equal(k,level,k.zero) {
+            var exposed = false;
+            for (var i: u32 = 0; i < d.nindices; ++i) {
+                if argument(k,result,i) == field { exposed = true; }
+            }
+            if !exposed { f.large = false; }
+        }
+    }
+    return k.result.status == 0;
+}
+
+// The minor premise receives all fields, then one induction hypothesis
+// per recursive field. A function field contributes a pointwise hypothesis.
+// The computation rule supplies the corresponding recursive calls.
+fn derive_case(k: Kernel*, f: Family*, d: Decl*, ctor: Decl*, rule: bool, minor: u32): u32 {
+    var fields: u32 = 0;
+    var result = ctor_body(k,f,d,ctor,&fields);
+    if k.result.status != 0 { return 0; }
+    var base: u32 = 0;
+    if rule { base = args_apply(k,minor,fields); }
+    else {
+        var c = node(k,Form.Const,ctor.name,param_levels(k,d.params),0);
+        var value = args_apply(k,args_apply(k,c,f.params),fields);
+        base = apply_term(k,apply_tail(k,f.motive,result,d.nindices),value);
+    }
+    var ih: u32 = 0;
+    for (var i: u32 = 0; i < ctor.nfields && k.result.status == 0; ++i) {
+        var field = at(k,chain(k,fields,ctor.nfields-1-i)).a;
+        var ty = at(k,field).a;
+        if !occurs(k,ty,d.name) { continue; }
+        var extra: u32 = 0;
+        ty = head_normal(k,ty,true);
+        while at(k,ty).tag == Form.Pi {
+            var e = at(k,ty);
+            extra = bind_local(k,extra,e.a);
+            ty = head_normal(k,open_body(k,e.b,at(k,extra).a),true);
+        }
+        if !valid_result(k,d,f,ty) { continue; }
+        var h = apply_tail(k,rule ? f.applied : f.motive,ty,d.nindices);
+        h = apply_term(k,h,args_apply(k,field,extra));
+        if rule { base = apply_term(k,base,telescope(k,Form.Lam,extra,h)); }
+        else { ih = bind_local(k,ih,telescope(k,Form.Pi,extra,h)); }
+    }
+    if rule { return telescope(k,Form.Lam,fields,base); }
+    return telescope(k,Form.Pi,fields,telescope(k,Form.Pi,ih,base));
+}
+
+fn close_rec(k: Kernel*, f: Family*, form: Form, body: u32): u32 {
+    var result = telescope(k,form,f.minors,body);
+    result = node(k,form,at(k,f.motive).a,close_body(k,result,f.motive),0);
+    return telescope(k,form,f.params,result);
+}
+
+fn check_family(k: Kernel*, d: Decl*): bool {
+    var f: Family = default;
+    var rec = lookup(k,d.recursor);
+    if rec == null || loose(k,d.ty) != 0 { return reject(k,"open inductive type"); }
+    type_level(k,d.ty);
+    var ty = head_normal(k,d.ty,true);
+    var n: u32 = 0;
+    while at(k,ty).tag == Form.Pi {
+        var e = at(k,ty);
+        var v = local_term(k,unannotated(k,e.a));
+        if n < d.nparams { f.params = cons(k,v,f.params); }
+        else { f.indices = cons(k,v,f.indices); }
+        ty = head_normal(k,open_body(k,e.b,v),true); ++n;
+    }
+    if n < d.nparams || n-d.nparams != d.nindices || at(k,ty).tag != Form.Sort {
+        return reject(k,"inductive parameters, indices or sort");
+    }
+    f.level = at(k,ty).a;
+    f.head = args_apply(k,node(k,Form.Const,d.name,param_levels(k,d.params),0),f.params);
+    var origin: Region = { params: d.params, ..default };
+    var may_prop = universe_value(k,f.level,origin) == 0;
+    f.large = !may_prop || rec.nfields <= 1;
+    k.checking = d.name;
+    for (var list = d.ctors; list != 0; list = at(k,list).b) {
+        var ctor = lookup(k,at(k,list).a);
+        if ctor == null || !check_ctor(k,&f,d,ctor,may_prop) { return false; }
+        if rec.nfields == 1 && ctor.nfields == 0 && level_equal(k,f.level,k.zero) { f.singleton = true; }
+    }
+    if d.recursive != f.recursive || d.reflexive != f.reflexive || rec.singleton != f.singleton {
+        return reject(k,"inconsistent recursion or singleton elimination flag");
+    }
+    var elim = k.zero;
+    if f.large {
+        if rec.params == 0 || at(k,rec.params).b != d.params { return reject(k,"recursor universe parameters"); }
+        elim = node(k,Form.Param,at(k,rec.params).a,0,0);
+    } else if rec.params != d.params { return reject(k,"large elimination of a proposition"); }
+    f.major = local_term(k,args_apply(k,f.head,f.indices));
+    var motive_ty = node(k,Form.Pi,at(k,f.major).a,sort_term(k,elim),0);
+    f.motive = local_term(k,telescope(k,Form.Pi,f.indices,motive_ty));
+    for (var list = d.ctors; list != 0; list = at(k,list).b) {
+        var ctor = lookup(k,at(k,list).a);
+        if ctor == null { return false; }
+        f.minors = bind_local(k,f.minors,derive_case(k,&f,d,ctor,false,0));
+    }
+    var conclusion = apply_term(k,args_apply(k,f.motive,f.indices),f.major);
+    var body = node(k,Form.Pi,at(k,f.major).a,close_body(k,conclusion,f.major),0);
+    var derived_ty = close_rec(k,&f,Form.Pi,telescope(k,Form.Pi,f.indices,body));
+    if rec.ty != derived_ty { return reject(k,"recursor type mismatch"); }
+    f.rec = node(k,Form.Const,rec.name,param_levels(k,rec.params),0);
+    f.applied = args_apply(k,apply_term(k,args_apply(k,f.rec,f.params),f.motive),f.minors);
+    for (var list = d.ctors; list != 0; list = at(k,list).b) {
+        var ctor = lookup(k,at(k,list).a);
+        if ctor == null { return false; }
+        var minor = at(k,chain(k,f.minors,rec.nfields-1-ctor.ordinal)).a;
+        var rhs = derive_case(k,&f,d,ctor,true,minor);
+        if ctor.rhs != close_rec(k,&f,Form.Lam,rhs) { return reject(k,"recursor computation rule mismatch"); }
+        ctor.state = 2;
+    }
+    k.params = rec.params;
+    type_level(k,rec.ty);
+    if k.result.status != 0 { return false; }
+    d.state = 2; rec.state = 2; k.result.count += 2 + convert(usize,rec.nfields);
+    return true;
+}

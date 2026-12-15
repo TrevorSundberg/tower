@@ -1,0 +1,174 @@
+import tower;
+import ..library.vector;
+import ..library.intgine.authored_json;
+import terms;
+import read;
+import group_reader;
+
+fn list_contains(k: Kernel*, list: u32, x: u32): bool {
+    while list != 0 {
+        var e = at(k,list);
+        if e.a == x { return true; }
+        list = e.b;
+    }
+    return false;
+}
+
+fn read_decl(k: Kernel*, j: AuthoredJson*, i: usize, kind: Kind): bool {
+    var d: Decl = { kind: kind, line: k.result.line, ..default };
+    d.name = name_id(k,j,json_field(j,i,"name"));
+    d.ty = term_id(k,j,json_field(j,i,"type"));
+    d.params = read_list(k,j,json_field(j,i,"levelParams"),&k.names);
+    if k.result.status != 0 { return false; }
+    if !extend(k,&k.byName,convert(usize,d.name)+1) { return false; }
+    if k.byName.data[d.name] != 0 { return reject(k,"duplicate declaration"); }
+    for (var p = d.params; p != 0; p = at(k,p).b) {
+        if list_contains(k,at(k,p).b,at(k,p).a) { return reject(k,"duplicate universe parameter"); }
+    }
+    if kind == Kind.Def || kind == Kind.Theorem || kind == Kind.Opaque {
+        d.value = term_id(k,j,json_field(j,i,"value"));
+        read_list(k,j,json_field(j,i,"all"),&k.names);
+    }
+    if kind == Kind.Def {
+        var safety = json_field(j,i,"safety");
+        if json_named(j,safety,"unsafe") || json_named(j,safety,"partial") { d.kind = Kind.Hidden; }
+        else if !json_named(j,safety,"safe") { return reject(k,"invalid definition safety"); }
+    } else if kind != Kind.Theorem && kind != Kind.Quot {
+        var flag = json_kind(j,json_field(j,i,"isUnsafe"));
+        if flag == 116 { d.kind = Kind.Hidden; }
+        else if flag != 102 { return reject(k,"invalid unsafe flag"); }
+    }
+    if kind == Kind.Quot {
+        var tag = json_field(j,i,"kind");
+        if json_named(j,tag,"type") { d.ordinal = 0; k.quot = d.name; }
+        else if json_named(j,tag,"ctor") { d.ordinal = 1; k.mk = d.name; }
+        else if json_named(j,tag,"lift") { d.ordinal = 2; }
+        else if json_named(j,tag,"ind") { d.ordinal = 3; }
+        else { return reject(k,"unknown quotient operation"); }
+    }
+    if k.result.status != 0 { return false; }
+    if !k.defs.reserve(k.defs.length+1) { return decline(k,"declaration storage"); }
+    k.defs.data[k.defs.length++] = d;
+    k.byName.data[d.name] = convert(u32,k.defs.length);
+    if has_label(k,d.name,k.anonymous,"Nat") { k.nat = d.name; }
+    if has_label(k,d.name,k.anonymous,"Eq") { k.eq = d.name; }
+    if has_label(k,d.name,k.anonymous,"Bool") { k.boolean = d.name; }
+    if has_label(k,d.name,k.anonymous,"String") { k.string = d.name; }
+    if has_label(k,d.name,k.nat,"zero") { k.nat_zero = d.name; }
+    if has_label(k,d.name,k.nat,"succ") { k.nat_succ = d.name; }
+    return true;
+}
+
+fn get_flag(k: Kernel*, j: AuthoredJson*, i: usize, field: u8*): bool {
+    var flag = json_kind(j,json_field(j,i,field));
+    if flag != 116 && flag != 102 { reject(k,"missing boolean"); }
+    return flag == 116;
+}
+
+fn read_family(k: Kernel*, j: AuthoredJson*, root: usize): bool {
+    var types = json_field(j,root,"types");
+    var ctors = json_field(j,root,"ctors");
+    var recs = json_field(j,root,"recs");
+    if json_kind(j,types) != 91 || json_kind(j,ctors) != 91 || json_kind(j,recs) != 91
+        || j.tokens.data[types].next == types+1 { return reject(k,"invalid inductive group"); }
+    var i = types+1;
+    var base = k.defs.length;
+    if !read_decl(k,j,i,Kind.Inductive) { return false; }
+    var d = k.defs.data[base];
+    if d.kind == Kind.Hidden { return decline(k,"unsafe inductive"); }
+    var group = read_list(k,j,json_field(j,i,"all"),&k.names);
+    for (var t = i; t < j.tokens.data[types].next; t = j.tokens.data[t].next) {
+        if group == 0 || at(k,group).a != name_id(k,j,json_field(j,t,"name"))
+            || read_list(k,j,json_field(j,t,"all"),&k.names) != read_list(k,j,json_field(j,i,"all"),&k.names) {
+            return reject(k,"invalid mutual group");
+        }
+        group = at(k,group).b;
+    }
+    if group != 0 { return reject(k,"foreign mutual member"); }
+    if j.tokens.data[i].next != j.tokens.data[types].next || number(k,j,json_field(j,i,"numNested")) != 0 {
+        return read_group(k,j,base,types,ctors,recs);
+    }
+    d.nparams = number(k,j,json_field(j,i,"numParams"));
+    d.nindices = number(k,j,json_field(j,i,"numIndices"));
+    d.ctors = read_list(k,j,json_field(j,i,"ctors"),&k.names);
+    d.recursive = get_flag(k,j,i,"isRec"); d.reflexive = get_flag(k,j,i,"isReflexive");
+    var members = d.ctors; var n: u32 = 0;
+    for (var c = ctors+1; c < j.tokens.data[ctors].next; c = j.tokens.data[c].next) {
+        if !read_decl(k,j,c,Kind.Constructor) { return false; }
+        var ctor = &k.defs.data[k.defs.length-1];
+        ctor.ordinal = number(k,j,json_field(j,c,"cidx"));
+        ctor.nfields = number(k,j,json_field(j,c,"numFields"));
+        ctor.nparams = number(k,j,json_field(j,c,"numParams"));
+        ctor.parent = name_id(k,j,json_field(j,c,"induct"));
+        if ctor.kind == Kind.Hidden || members == 0 || at(k,members).a != ctor.name || ctor.ordinal != n
+            || ctor.parent != d.name || ctor.nparams != d.nparams || ctor.params != d.params {
+            return reject(k,"invalid constructor membership");
+        }
+        ++n; members = at(k,members).b;
+    }
+    if members != 0 { return reject(k,"missing constructor"); }
+    var r = recs+1;
+    if r == j.tokens.data[recs].next || j.tokens.data[r].next != j.tokens.data[recs].next {
+        return reject(k,"wrong number of recursors");
+    }
+    if !read_decl(k,j,r,Kind.Recursor) { return false; }
+    var rec = &k.defs.data[k.defs.length-1];
+    d.recursor = rec.name; rec.parent = d.name; rec.singleton = get_flag(k,j,r,"k");
+    rec.motives = 1; rec.target = d.name;
+    rec.nparams = d.nparams; rec.nindices = d.nindices; rec.nfields = n;
+    if rec.kind == Kind.Hidden || !has_label(k,rec.name,d.name,"rec")
+        || read_list(k,j,json_field(j,r,"all"),&k.names) != read_list(k,j,json_field(j,i,"all"),&k.names)
+        || number(k,j,json_field(j,r,"numParams")) != d.nparams
+        || number(k,j,json_field(j,r,"numIndices")) != d.nindices
+        || number(k,j,json_field(j,r,"numMotives")) != 1
+        || number(k,j,json_field(j,r,"numMinors")) != n { return reject(k,"invalid recursor header"); }
+    var rules = json_field(j,r,"rules");
+    if json_kind(j,rules) != 91 { return reject(k,"expected rules"); }
+    var index: u32 = 0;
+    for (var a = rules+1; a < j.tokens.data[rules].next; a = j.tokens.data[a].next) {
+        if index == n { return reject(k,"extra rule"); }
+        var ctor = &k.defs.data[base+1+convert(usize,index)];
+        if name_id(k,j,json_field(j,a,"ctor")) != ctor.name || number(k,j,json_field(j,a,"nfields")) != ctor.nfields {
+            return reject(k,"wrong rule constructor or field count");
+        }
+        ctor.rhs = term_id(k,j,json_field(j,a,"rhs")); ++index;
+    }
+    if index != n { return reject(k,"missing rule"); }
+    k.defs.data[base] = d;
+    return k.result.status == 0;
+}
+
+fn read_row(k: Kernel*, j: AuthoredJson*): bool {
+    if json_kind(j,0) != 123 || j.tokens.length < 3 { return reject(k,"expected export record"); }
+    if !unique_fields(k,j) { return false; }
+    if k.result.line == 1 {
+        var meta = json_field(j,0,"meta");
+        if meta == j.tokens.length { return reject(k,"missing export metadata"); }
+        var format = json_field(j,meta,"format");
+        return json_named(j,json_field(j,format,"version"),"3.1.0") || decline(k,"unsupported export version");
+    }
+    var next = j.tokens.data[2].next;
+    if next == j.tokens.length {
+        if json_named(j,1,"def") { return read_decl(k,j,2,Kind.Def); }
+        if json_named(j,1,"thm") { return read_decl(k,j,2,Kind.Theorem); }
+        if json_named(j,1,"opaque") { return read_decl(k,j,2,Kind.Opaque); }
+        if json_named(j,1,"axiom") { return read_decl(k,j,2,Kind.Axiom); }
+        if json_named(j,1,"quot") { return read_decl(k,j,2,Kind.Quot); }
+        if json_named(j,1,"inductive") { return read_family(k,j,2); }
+        return decline(k,"unknown declaration");
+    }
+    if j.tokens.data[next+1].next != j.tokens.length { return reject(k,"bad record arity"); }
+    var key: usize = 1;
+    if json_named(j,key,"ie") || json_named(j,key,"il") || json_named(j,key,"in") {
+        key = next; next = 1;
+    }
+    var idx = number(k,j,next+1);
+    if json_named(j,next,"ie") {
+        var e = read_expr(k,j,key);
+        if e == 0 { return decline(k,"unknown expression"); }
+        return bind_index(k,&k.expressions,idx,e);
+    }
+    if json_named(j,next,"il") { return bind_index(k,&k.levels,idx,read_level(k,j,key)); }
+    if json_named(j,next,"in") { return bind_index(k,&k.names,idx,read_name(k,j,key)); }
+    return reject(k,"unknown record index");
+}

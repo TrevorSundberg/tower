@@ -228356,6 +228356,250 @@ The first separate sanitizer configure lacked the bootstrap path,
 and the tools build requires the `tower-tools` target. Both were
 corrected before collecting results.
 
+#### 2026-12-15 — Scoped row release and first Lean export replays
+
+Local runs 22 and 23 exhausted the 900 s local release window.
+The latter completed 219 browser cases and package validation but
+did not issue a receipt. After both drained, the same tree
+`8a84e7703a051712e3dc9dee7c2408d5551f73cd` on
+`e3bb0a5589dc7d12e9a1dc4670c528ebdd9b90a4` passed the tracked
+hook in 859141 ms. Archive SHA-256
+`2ec521327f35708b68aaf45035b9b3a790c195795844032943ef5b2687728873`.
+Verified the tree, parent and origin before publishing `45b2e4c50`.
+Logs in `~/.cache/tower/stronghold-step2/turn/qualification{22,23,24}.log`.
+
+Jenkins #672 passed on that commit (1152872 ms, 93 native tests,
+219 browser passes and one skip). Both opcode differential runs
+passed. The [Pages workflow](https://github.com/TrevorSundberg/tower/actions/runs/49605592889)
+published the matching archive, SHA-256
+`ac863b974604df914ef90bdd96aeefbbc5fc6013b40f909db8c1e2c49ace3495`.
+Compared the workflow artifact's receipt and examples.json byte for
+byte with tower-lang.org. Matched all 21 file entries from Sum,
+Sort and Scoped row access to this checkout. Ran contracts.spec.mjs
+with TOWER_TEST_URL=https://tower-lang.org, TOWER_REQUIRE_BACKENDS=1
+and two Chromium workers. Both passed in 22.9 s, including the
+picker change to Scoped row access. The catalog has 25 projects
+including Checked successor and Checked capacity. See `jenkins672.log`,
+`pages672readback.log` and `live672.log`.
+
+Step 8 is experimental. Read the
+[NDJSON specification](https://lean-lang.org/doc/reference/latest/External-Kernels/),
+the [Arena](https://arena.lean-lang.org/), its tests at
+[279d59dd](https://github.com/leanprover/lean-kernel-arena/tree/279d59ddc7170232c45ee3a14d067e11d1fa86e2),
+LeanExport's parser, LeanChecker and the v4.36 kernel's
+`type_checker.cpp` and `inductive.cpp`. The Arena results now list
+278 cases. The [published bundle](https://arena.lean-lang.org/lean-arena-tests.tar.gz)
+has exactly the proposal's 140 accept and 98 reject cases. The 30
+either outcomes and ten large files are separate. Verified the bundle
+(`a4996cd23626bae08d7a317401648b26be70e495c73228110526c407a3923012`)
+and each uncompressed SHA-256 against results.json. The independent
+Lean 4.37 oracle using `leanchecker --from-export` on each file
+agreed on 238/238. Recorded raw return codes in `leanArena1.log`.
+
+For Mathlib followed the Arena's mathlib.yaml with Lean v4.36.0
+`611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9` and mathlib4
+`fc4f59e577feb1a4956671bc04ac18aaaf8cd842`. Used
+`lake exe cache get` and `lake env leanexport Mathlib`. The export
+took 959 s, peak 13715484 KiB. The entire 112081718-line file
+matches the Arena at 6326141213 bytes and SHA-256
+`f749dfd084fc0727d107c7aaded7d492cebfc0b517cfaa7337d8a7578a6c0dec`.
+Kept all inputs and binaries in `~/.cache/tower/stronghold-step8`.
+
+In a separate archive, compiled Tower's new checker with the pinned
+Linux bootstrap at one worker, then linked its object to the existing
+guest host and libgmp.so.10 with clang 19. Ran each file under
+`IN` pinned to one CPU with a 256 MiB stack. The first prototype
+accepted 31 positives and rejected 12 negatives. One intermediate
+version rejected 30 valid cases. Later versions fixed universe,
+elimination, quotient, nested constructor and UTF-8 handling. First
+full timed run (`s8arena1.log`) got 135 accepts, 95 rejections and
+8 declines. Five reached the nesting bound, three the reduction
+bound. A decline is never a rejection. Kept the unmodified exports.
+
+The sampler stopped in hash-table probing. Mixing neighboring
+term IDs independently reduced a 399898-line prefix from 33.10 to
+2.39 s with identical 11804114 reduction and traversal calls. The
+GF(3) test went from exceeding 65 s to 3.45 s, peak 3917076 KiB.
+The checker now reclaims derived nodes in reverse insertion order
+between top-level declarations, invalidating all dependent caches.
+The first full parse completed, then replay stopped at PrefixTreeNode.
+Beta-reducing a specialized field under binders fixed that point.
+The second run stopped at InfoTree's previously checked nested
+PersistentArrayNode. Isolated dependency probes also found a missing
+projection reduction on literal strings. These probes only diagnose
+failures. They cannot establish a result for an entire export. Reducing
+the full application before unfolding a partially applied arithmetic
+definition fixed a depth failure in a UTF-8 proof. The unchanged prefix
+through String.toByteArray_empty then passed, 24112 declarations in
+24.31 s. See `s8profile{1,2}.log`, `s8full{1,2}.log`, `s8ml6.log`.
+
+#### 2026-12-15 — Lean arithmetic, mutual families and large replay
+
+The two deepest magma cases needed about 130 and 664 million visits.
+Raised the per-declaration ceiling to 800 million. An explicit stack
+of pending additions keeps deep recursive inputs off the host stack.
+The six deep positive and negative cases in `s8deep1.log` then ran
+in 2.7–8 s. Timed runs `s8arena2.log` and `s8arena3.log` gave 140
+accepts and 98 rejections with no timeouts. For each run the command
+was `IN="$input" /usr/bin/time -f "time %e rss %M" timeout -k 4 "$seconds" ./checker`.
+Used each Arena timeout, 60 s by default. Kept per-file reports,
+including the reason for each rejection. The integrated CMake binary
+in `s8arena4.log` gave the same 238 statuses as the independent oracle
+after sorting by file. Its SHA-256 was
+`8f01007da528cf69ff8e6dac97dd0fe3773d22dc71a8d40cc8d1cb0f99e1bffd`.
+
+The first integrated malformed-record test exposed duplicate JSON
+fields. Compare decoded keys including escapes at every object depth.
+Added a separate illegal universe conversion between two sorts because
+the Arena imax example already fails its inductive elimination flags.
+For a positive external example, `examples/proofs/successor.tower`
+emits the equation between 2 and the successor of 1 with `rfl`.
+Lean 4.37 reports no axioms. `leanexport Successor -- two_is_next`
+emits 201 lines. Both kernels accept all 14 declarations then reject
+the mutation of literal 2 to 3 at the last declaration. Mutating
+after elaboration ensures the faulty term reaches both kernels.
+
+Full replay 3 reached line 12915321, 88270 declarations in 497 s,
+10792252 KiB. Enumerating zero patterns of all universe parameters
+failed on 18 parameters. Only zero tests in the second argument of
+`imax` can alter the active branches. Within a region the maximum
+of constants and shifted variables is determined by its minimum
+and each unbounded variable's offset. The new comparison enumerates
+only relevant guards. Replayed 21 targeted cases. Full replay 4
+reached line 20867551 and 135278 declarations in 729.42 s,
+10786460 KiB. Bound indices for each mutual motive and instantiated
+them in recursive hypotheses and computation rules. A diagnostic run
+of just four indexed groups and their dependencies passed 569
+declarations (`s8groups2.log`).
+
+Tested parallel checking in the single-threaded Linux driver. Fork
+after reading the stream, with copy-on-write inputs, private term
+pools and an anonymous shared result array. Every process checks
+the inductive groups and primitives. Assign ordinary declarations by
+index modulo width. A declaration can be assumed locally only after
+its index has been reached. A forward reference always forces the
+ordinary recursive check, so the process responsible for the earliest
+member of a cycle encounters the cycle. Join every child before using
+the results or releasing the input. Only unanimous complete success
+can accept. The API for in-process users runs serially. A valid
+forward reference, a cycle, and a bad independent definition owned by
+a child agree at one, two and four processes. Both successor outputs
+agree byte for byte at one and four. See `s8cm8.log`.
+
+The serial CMake run and initial eight-process experiment both
+exhausted the term table on line 25635154 after 164026 declarations
+(1197.19 s and 871.58 s, `s8full5.log` and `s8parallel2.log`).
+The coordinator's position gives no lower bound on the other
+processes. The final error is reported only after draining them.
+Comparing partial applications with different functions or different
+arities forced unfolding a recursor on a large numeral such as
+65536 in `Char.utf8Size_le_of_le`. Reduce those applications intact
+first. The integrated checker again matched all 238 cases (`s8arena5.log`).
+
+Separately built four larger cases with the Arena's Lean 4.36
+`Test.lean` module, `lake build Test` and `lake env leanexport Test`
+(with `-- countermodel` for the string tests). Matched all four
+hashes in results.json. Both string-table examples passed. Initially
+`Init` and `Std` reached the nesting limit. Fixing the partial
+applications and comparing arguments when unfolding exposes a common
+head handled `Int32.instRxcHasSize_eq`, but also triggered a depth
+failure in `toMilliseconds` on the rational 86400 / 86400000.
+Running the same dependency slice before and after demonstrated the
+regression. Limit the new comparison to different starting heads.
+Full `Init` (6495296 lines, 59979 declarations) and `Std` (10611507
+lines, 103885 declarations) passed at four workers in 17.57 s and
+32.16 s. See `s8large1.log`, `s8extra{1,2,3,4}.log` and
+`s8limit{2,3,4,5,6,7,8,9,10}.log`. The single-declaration probes
+and instrumented depth abort were confined to the scratch archive.
+
+#### 2026-12-15 — Stronghold §12.8, whole applications and replay evidence
+
+The earlier eight-process run `s8parallel3.log` declined after 305229
+declarations at line 52910782 in 658.09 s. Two workers filled the
+term table on the generated proofs for `Polynomial.Bivariate.swap`.
+Re-exported the declaration alone with its dependencies from the same
+Mathlib tree using `lake env leanexport Mathlib.Algebra.Polynomial.Bivariate -- Polynomial.Bivariate.swap`.
+Also exported `SheafOfModules.pushforward_assoc` from
+`Mathlib.Algebra.Category.ModuleCat.Sheaf.PushforwardContinuous`.
+Recursively comparing partial functions unfolded two different
+algebra homomorphisms on every prefix. Compare the function heads
+once and the arguments in order. This avoids revisiting all those
+prefixes. Both reduced exports then passed, 6800 and 5039 declarations
+in 3.48 and 8.26 s using even a 40 million visit diagnostic ceiling.
+See `s8hard1.log`, `s8swap{1,2,3,4}.log`, `s8push1.log`.
+
+The full CTest `s8parallel4.log` then reported one exhausted worker
+at line 89911250 after 534816 declarations, 489.88 s including the
+hash check and drain. Re-exported `Char.isLower_toUpper_eq_false`
+from `Batteries.Data.Char.AsciiCasing`. A generated arithmetic proof
+compares expressions evaluated in two different variable environments.
+Unfolding their integer divisions by 4294967296 reached the depth
+limit. Merely raising the number of speculative steps from 12 to
+40 still failed. Eagerly following all newly exposed function
+arguments regressed the polynomial case. The final version tries
+congruence first on matching definitions, then if both expose a
+Boolean recursor compares the selected operations before expanding
+open arithmetic. This only returns true on equality, leaving the
+ordinary comparison in place on a miss. All three reduced exports
+passed again. See `s8ascii{1..12}.log`.
+
+Integrated the optional tests and documented the commands in
+[the checker README](../scaffolding/cornerstone/README.md).
+Used Linux x86-64, Clang 19.1.7, Ninja, RelWithDebInfo, the repository
+bootstrap, parser-only configuration and the system GMP 6 runtime.
+The clean builds matched the corresponding integrated checker
+byte for byte. Running the tests without the kernel still passed
+the previous three independent Lean audits in 2.61 s. For the
+incremental link check, used a copy of GMP to avoid touching system
+libraries. CMake initially added a RUNPATH to the private directory
+and the binary comparison detected this. Disabled that path for
+the experiment, touched each of the checker object, host runtime
+object and GMP library separately. Each caused one relink and then
+no work. Restored the system path and normal CMake settings.
+Feeding the small ASCII export to either of the pinned CMake
+tests failed at digest validation. See `s8clean1.log`,
+`s8links{1,2}.log`, `s8badARENA.log`, `s8badMATHLIB.log`.
+
+The binary for `s8parallel5`, `s8cross3`, `s8extra6` and `s8arena9`
+has SHA-256 `e2ace1c5ab990f8522d9705f082b98c28d7a80175a22b2c0c1017a76b5b3be3b`.
+The 12 proof tests passed in 8.49 s including Lean elaboration,
+axiom reports and Tower replay of the generated proofs at one and
+four workers. The conjunction, induction and temporal exports are
+134, 3129 and 209921 lines. Independent execution of the three
+focused external proofs took 0.44, 4.06 and 10.21 s. The four
+larger Arena positives took 1.34, 5.41, 15.61 and 27.82 s at four
+workers. At one worker the original 238 tests all matched the oracle
+with their individual timeouts, including 98 rejections. The logs
+are in `~/.cache/tower/stronghold-step2/turn`. Inputs, binaries and
+per-file outputs are in `~/.cache/tower/stronghold-step8`.
+
+#### 2026-12-15 — Both §12.8 checks passed
+
+The clean build produced the same checker digest given above.
+With `TOWER_LEAN_KERNEL=ON` and `TOWER_LEAN_ARENA` pointing to the
+unchanged bundle, ran `ctest -V --no-tests=error -R '^tower-proof-lean-arena$'`
+with `TOWER_LEAN_JOBS=4` pinned to CPUs 12–15. The 140 accepts and
+98 rejections matched the single-worker run and Lean. No declines,
+crashes or timeouts. CTest took 168.91 s in `s8arena10.log`.
+
+Set `TOWER_LEAN_MATHLIB` to the full pinned Mathlib export, then
+used `TOWER_LEAN_JOBS=8 TOWER_LEAN_PROGRESS=1 nice -n 18 taskset -c 2-9`
+with `ctest -V --no-tests=error -R '^tower-proof-lean-mathlib$'`.
+Tower accepted through line 112081718 after 739167 declarations.
+The verdict came after all workers exited. CTest took 481.89 s including
+the digest check, within the 4120 s replay limit. GNU time reported
+10798576 KiB maximum RSS for a single process. That is not the sum
+over workers. See `s8parallel5.log`. This and the Arena results cover
+the proposal's pinned corpus. Five other large cases and 30 with
+either outcome on the wider results page remain outside this run.
+
+For an independent check on the additional files, ran the v4.36.0
+`leanchecker --from-export` on each of `ascii`, `swap`, `push`,
+`magma-string-n4`, `magma-string-pair-n9`, `Init` and `Std`.
+Lean accepted all seven, in 1.39, 5.94, 13.13, 7.08, 16.94,
+135.67 and 142.46 s respectively (`s8ref1.log`). These runs overlapped
+other work. They compare judgments and are unsuitable for ranking speed.
+
 #### Earlier qualification history for the ordering changes
 
 The first qualification on `17d35554a` stopped before commit. The

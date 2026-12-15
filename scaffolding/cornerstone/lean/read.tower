@@ -1,0 +1,164 @@
+import tower;
+import ..library.vector;
+import ..library.intgine.authored_json;
+import terms;
+import ..compiler.utf8;
+import bignum;
+
+// The export schema uses ASCII keys. Compare their decoded spelling so
+// an escape cannot shadow a field after another consumer read it.
+fn different_fields(j: AuthoredJson*, a: usize, b: usize): bool {
+    var x = j.tokens.data[a].start+1;
+    var y = j.tokens.data[b].start+1;
+    var end_x = j.tokens.data[a].end-1;
+    var end_y = j.tokens.data[b].end-1;
+    while x < end_x && y < end_y {
+        if json_char(j,&x) != json_char(j,&y) { return true; }
+    }
+    return x != end_x || y != end_y;
+}
+
+fn unique_fields(k: Kernel*, j: AuthoredJson*): bool {
+    for (var obj = 0 .. j.tokens.length) {
+        if json_kind(j,obj) != 123 { continue; }
+        var stop = j.tokens.data[obj].next;
+        for (var i = obj+1; i < stop; i = j.tokens.data[i+1].next) {
+            for (var earlier = obj+1; earlier < i; earlier = j.tokens.data[earlier+1].next) {
+                if !different_fields(j,earlier,i) { return reject(k,"duplicate field"); }
+            }
+        }
+    }
+    return true;
+}
+
+fn number(k: Kernel*, j: AuthoredJson*, i: usize): u32 {
+    var n: i64 = 0;
+    if !json_integer(j, i, 0, 4294967294, &n) { reject(k, "expected unsigned index"); return 0; }
+    return convert(u32, n);
+}
+
+fn ref_id(k: Kernel*, j: AuthoredJson*, v: vector(u32)*, i: usize): u32 {
+    var id = number(k,j,i);
+    if convert(usize,id) >= v.length || v.data[id] == 0 { reject(k, "unbound export reference"); return 0; }
+    return v.data[id];
+}
+fn name_id(k: Kernel*, j: AuthoredJson*, i: usize): u32 { return ref_id(k,j,&k.names,i); }
+fn level_id(k: Kernel*, j: AuthoredJson*, i: usize): u32 { return ref_id(k,j,&k.levels,i); }
+fn term_id(k: Kernel*, j: AuthoredJson*, i: usize): u32 { return ref_id(k,j,&k.expressions,i); }
+
+fn bind_index(k: Kernel*, v: vector(u32)*, i: u32, val: u32): bool {
+    if k.result.status != 0 || !extend(k,v,convert(usize,i)+1) { return false; }
+    if v.data[i] != 0 { return reject(k,"duplicate export index"); }
+    v.data[i] = val;
+    return true;
+}
+
+fn text_node(k: Kernel*, j: AuthoredJson*, i: usize, tag: Form, prefix: u32): u32 {
+    if json_kind(j,i) != 34 { reject(k,"expected string"); return 0; }
+    var span = j.tokens.data[i];
+    var pos = span.start+1;
+    var start = k.text.length;
+    if start+span.end-pos > 2147483647 || !k.text.reserve(start+span.end-pos) { return capacity_error(k); }
+    while pos < span.end-1 {
+        var escaped = j.bytes[pos] == 92;
+        var c = json_char(j,&pos);
+        if c < 0 { reject(k,"invalid encoded character"); return 0; }
+        if tag == Form.Nat && (c < 48 || c > 57) { reject(k,"expected natural number"); return 0; }
+        if escaped && c >= 128 {
+            if c >= 55296 && c <= 56319 {
+                if span.end-pos <= 6 || j.bytes[pos] != 92 { reject(k,"expected low surrogate"); return 0; }
+                var low = json_char(j,&pos);
+                if low < 56320 || low > 57343 { reject(k,"expected low surrogate"); return 0; }
+                c = 65536 + 1024*(c-55296) + low-56320;
+            }
+            var n = tower_utf8_encode(convert(u32,c), &k.text.data[k.text.length], k.text.capacity-k.text.length);
+            if n == 0 { reject(k,"invalid scalar"); return 0; }
+            k.text.length += n;
+            continue;
+        }
+        k.text.data[k.text.length++] = convert(u8,c);
+    }
+    if tag == Form.Nat && k.text.length == start { reject(k,"empty number"); return 0; }
+    while tag == Form.Nat && k.text.length > start+1 && k.text.data[start] == 48 { ++start; }
+    if tag == Form.Nat && k.text.length-start >= 20 { return parse_big(k,start); }
+    for (var i = start; i < k.text.length;) {
+        var scalar: u32 = 0;
+        var n = tower_utf8_decode(&k.text.data[i],k.text.length-i,&scalar);
+        if n == 0 { reject(k,"invalid UTF-8"); return 0; }
+        i += n;
+    }
+    return node(k, tag, prefix, convert(u32,start), convert(u32,k.text.length-start));
+}
+
+fn read_list(k: Kernel*, j: AuthoredJson*, i: usize, ids: vector(u32)*): u32 {
+    if json_kind(j,i) != 91 { reject(k,"expected list"); return 0; }
+    var end = j.tokens.data[i].next;
+    var list: u32 = 0;
+    while end > i+1 {
+        --end;
+        var item = ref_id(k,j,ids,end);
+        list = node(k, Form.Pair, item, list, 0);
+    }
+    return list;
+}
+
+fn read_name(k: Kernel*, j: AuthoredJson*, key: usize): u32 {
+    var i = key+1;
+    var pre = name_id(k,j,json_field(j,i,"pre"));
+    if json_named(j,key,"str") { return text_node(k,j,json_field(j,i,"str"),Form.Str,pre); }
+    if json_named(j,key,"num") { return node(k,Form.Num,pre,number(k,j,json_field(j,i,"i")),0); }
+    reject(k,"unknown name form"); return 0;
+}
+
+fn read_level(k: Kernel*, j: AuthoredJson*, key: usize): u32 {
+    var i = key+1;
+    if json_named(j,key,"succ") { return node(k,Form.Succ,level_id(k,j,i),0,0); }
+    if json_named(j,key,"param") { return node(k,Form.Param,name_id(k,j,i),0,0); }
+    if json_kind(j,i) == 91 && j.tokens.data[i].next == i+3 {
+        var a = level_id(k,j,i+1); var b = level_id(k,j,i+2);
+        if json_named(j,key,"max") { return node(k,Form.Max,a,b,0); }
+        if json_named(j,key,"imax") { return node(k,Form.IMax,a,b,0); }
+    }
+    reject(k,"unknown universe form"); return 0;
+}
+
+fn read_expr(k: Kernel*, j: AuthoredJson*, key: usize): u32 {
+    var i = key+1;
+    if json_named(j,key,"app") {
+        var f = term_id(k,j,json_field(j,i,"fn"));
+        return node(k,Form.App,f,term_id(k,j,json_field(j,i,"arg")),0);
+    }
+    if json_named(j,key,"bvar") { return node(k,Form.Bound,number(k,j,i),0,0); }
+    if json_named(j,key,"sort") { return node(k,Form.Sort,level_id(k,j,i),0,0); }
+    if json_named(j,key,"const") {
+        var name = name_id(k,j,json_field(j,i,"name"));
+        return node(k,Form.Const,name,read_list(k,j,json_field(j,i,"us"),&k.levels),0);
+    }
+    if json_named(j,key,"lam") || json_named(j,key,"forallE") || json_named(j,key,"letE") {
+        name_id(k,j,json_field(j,i,"name"));
+        var ty = term_id(k,j,json_field(j,i,"type"));
+        var body = term_id(k,j,json_field(j,i,"body"));
+        if json_named(j,key,"letE") {
+            var flag = json_kind(j,json_field(j,i,"nondep"));
+            if flag != 102 && flag != 116 { reject(k,"invalid let flag"); return 0; }
+            return node(k,Form.Let,ty,term_id(k,j,json_field(j,i,"value")),body);
+        }
+        var info = json_field(j,i,"binderInfo");
+        if !json_named(j,info,"default") && !json_named(j,info,"implicit")
+            && !json_named(j,info,"strictImplicit") && !json_named(j,info,"instImplicit") {
+            reject(k,"invalid binder info"); return 0;
+        }
+        return node(k,json_named(j,key,"lam") ? Form.Lam : Form.Pi,ty,body,0);
+    }
+    if json_named(j,key,"proj") {
+        var ty = name_id(k,j,json_field(j,i,"typeName"));
+        var idx = number(k,j,json_field(j,i,"idx"));
+        return node(k,Form.Proj,ty,idx,term_id(k,j,json_field(j,i,"struct")));
+    }
+    if json_named(j,key,"natVal") { return text_node(k,j,i,Form.Nat,0); }
+    if json_named(j,key,"strVal") { return text_node(k,j,i,Form.String,0); }
+    if json_named(j,key,"mdata") && json_kind(j,json_field(j,i,"data")) == 123 {
+        return term_id(k,j,json_field(j,i,"expr"));
+    }
+    return 0;
+}

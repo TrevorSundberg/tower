@@ -1,0 +1,46 @@
+import tower;
+import .host.driver_map_posix;
+import .cornerstone.lean.terms;
+import .cornerstone.lean.kernel;
+import tool_process_linux;
+
+// The command is single-threaded at fork. Child processes inherit an
+// immutable copy of the parsed input and own independent reduction pools.
+// Only the result slots are shared. Reasons are static strings in this
+// executable. Wait for every writer before inspecting or releasing them.
+fn run_lanes(k: Kernel*, jobs: usize): void {
+    if jobs == 0 || jobs > 8 { decline(k,"invalid worker count"); return; }
+    if jobs == 1 { replay_lane(k,0,1); return; }
+    var pids: i32[8] = default;
+    var size = jobs * sizeof(LeanResult);
+    var read_write: i32 = 3; var shared_anon: i32 = 33;
+    var mem = mmap(null,size,read_write,shared_anon,-1,0);
+    if bits(usize,mem) == maxof(usize) { decline(k,"worker result storage"); return; }
+    defer munmap(mem,size);
+    var results = bits(LeanResult*,mem);
+    var launched: usize = 1;
+    while launched < jobs {
+        var pid = fork();
+        if pid < 0 { decline(k,"worker launch failed"); break; }
+        if pid == 0 {
+            replay_lane(k,launched,jobs);
+            results[launched] = k.result;
+            _exit(0);
+        }
+        pids[launched++] = pid;
+    }
+    if launched == jobs { replay_lane(k,0,jobs); }
+    var complete = launched == jobs;
+    for (var i = 1 .. launched) {
+        var status = tool_process_wait(pids[i]);
+        if status.kind != ToolProcessKind.Exited || status.exit_code != 0 { complete = false; }
+    }
+    if !complete { decline(k,"worker interrupted"); return; }
+    for (var i = 1 .. jobs) {
+        var r = results[i];
+        if r.status != 0 && (k.result.status == 0 || r.line < k.result.line) { k.result = r; }
+        if k.result.status == 0 && (r.reason == null || r.line != k.result.line || r.count != k.result.count) {
+            decline(k,"inconsistent replay coverage"); return;
+        }
+    }
+}

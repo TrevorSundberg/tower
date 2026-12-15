@@ -1,0 +1,342 @@
+import tower;
+import ..library.vector;
+import terms;
+import universe;
+import substitute;
+import inductive;
+import structure;
+import spine;
+import literal;
+import quotient;
+import bignum;
+import group;
+import lazy;
+
+fn lookup(k: Kernel*, name: u32): Decl* {
+    if convert(usize,name) >= k.byName.length || k.byName.data[name] == 0 {
+        reject(k,"unknown declaration"); return null;
+    }
+    return &k.defs.data[k.byName.data[name]-1];
+}
+
+fn sort_term(k: Kernel*, level: u32): u32 { return node(k,Form.Sort,level,0,0); }
+fn apply_term(k: Kernel*, f: u32, x: u32): u32 { return node(k,Form.App,f,x,0); }
+
+fn head_normal(k: Kernel*, id: u32, delta: bool): u32 {
+    if id == 0 || k.result.status != 0 { return 0; }
+    var tag = at(k,id).tag;
+    if tag != Form.Let && tag != Form.App && tag != Form.Const && tag != Form.Proj { return id; }
+    var cache = delta ? &k.reductions : &k.heads;
+    var old = cached(cache,id,k.params,k.checking,0);
+    if old != 0 { return old; }
+    var result = delta && k.depth >= 1024 && tag == Form.App ? deep_head(k,id) : reduce_head(k,id,delta,false);
+    if k.result.status == 0 { remember(cache,id,k.params,k.checking,0,result); }
+    return result;
+}
+// Work on the entire application. Unfolding a partial application first
+// could expand the recursive definition of Nat.sub before the second
+// argument is visible to the literal evaluator.
+fn reduce_head(k: Kernel*, id: u32, delta: bool, single: bool): u32 {
+    if !enter(k) { return 0; }
+    defer leave(k);
+    var head = app_head(k,id);
+    var h = at(k,head);
+    var n = arity(k,id);
+    var red = head;
+    if h.tag == Form.Let { red = open_body(k,h.c,h.b); }
+    if h.tag == Form.Proj { red = projection(k,h,delta); }
+    if h.tag == Form.Const {
+        var d = lookup(k,h.a);
+        if d == null { return 0; }
+        if delta && n == 2 {
+            var result = binary_nat(k,id,h.a);
+            if result != 0 { return result; }
+        }
+        if delta && n == 1 && h.a == k.nat_succ {
+            var v: u64 = 0;
+            var pred = head_normal(k,at(k,id).b,true);
+            if read_nat(k,pred,&v) && v != maxof(u64) { return natural(k,v+1); }
+            if at(k,pred).tag == Form.Wide || v == maxof(u64) { return step_wide(k,pred,true); }
+        }
+        if delta && d.kind == Kind.Def { red = levels(k,d.value,d.params,h.b); }
+        if d.kind == Kind.Recursor || (d.kind == Kind.Quot && d.ordinal >= 2) {
+            var need = d.nparams+d.motives+d.nfields+d.nindices+1;
+            if d.kind == Kind.Quot { need = d.ordinal == 2 ? 6 : 5; }
+            if n < need { return id; }
+            var app = skip_args(k,id,n-need);
+            red = d.kind == Kind.Quot ? reduce_quot(k,app,d) : reduce_rec(k,app,d,h.b,delta);
+            if red == app { return id; }
+            n -= need;
+        }
+    }
+    var used: u32 = 0;
+    while used < n && at(k,red).tag == Form.Lam {
+        red = at(k,red).b; ++used;
+    }
+    if used > 0 {
+        n -= used;
+        red = open_many(k,red,skip_args(k,id,n),used);
+    }
+    if red == head && used == 0 { return id; }
+    var next = apply_tail(k,red,id,n);
+    return single ? next : head_normal(k,next,delta);
+}
+
+// The left input of an addition can be another suspended computation.
+// Store pending additions explicitly when the normal reducer is deep.
+// A stuck input still takes the ordinary unfold path.
+fn deep_head(k: Kernel*, id: u32): u32 {
+    var pending: vector(u32) = default;
+    defer pending.dispose();
+    var cur = id;
+    while k.result.status == 0 {
+        var old = cached(&k.reductions,cur,k.params,k.checking,0);
+        if old == 0 {
+            var app = at(k,cur);
+            if app.tag == Form.App {
+                var f = at(k,app.a);
+                if f.tag == Form.App && at(k,f.a).tag == Form.Const && has_label(k,at(k,f.a).a,k.nat,"add") {
+                    if !pending.push(cur) { return capacity_error(k); }
+                    cur = f.b; continue;
+                }
+            }
+            var next = reduce_head(k,cur,true,true);
+            if next != cur { cur = next; continue; }
+        } else { cur = old; }
+        if pending.length == 0 { return cur; }
+        --pending.length;
+        var orig = pending.data[pending.length];
+        var app = at(k,orig); var f = at(k,app.a);
+        remember(&k.reductions,f.b,k.params,k.checking,0,cur);
+        var folded = binary_nat(k,orig,at(k,f.a).a);
+        if folded == 0 {
+            cur = reduce_head(k,orig,true,false);
+        } else { cur = folded; }
+        if k.result.status == 0 { remember(&k.reductions,orig,k.params,k.checking,0,cur); }
+    }
+    return 0;
+}
+
+fn is_prop(k: Kernel*, ty: u32): bool {
+    var s = at(k,head_normal(k,infer(k,ty),true));
+    return s.tag == Form.Sort && level_equal(k,s.a,k.zero);
+}
+
+fn same_levels(k: Kernel*, a: u32, b: u32): bool {
+    while a != 0 && b != 0 {
+        var x = at(k,a); var y = at(k,b);
+        if !level_equal(k,x.a,y.a) { return false; }
+        a = x.b; b = y.b;
+    }
+    return a == b;
+}
+
+fn congruent(k: Kernel*, a: u32, b: u32): bool {
+    var x = at(k,a); var y = at(k,b);
+    if x.tag != y.tag { return false; }
+    if x.tag == Form.Sort { return level_equal(k,x.a,y.a); }
+    if x.tag == Form.Const { return x.a == y.a && same_levels(k,x.b,y.b); }
+    if x.tag == Form.Proj { return x.a == y.a && x.b == y.b && convertible(k,x.c,y.c); }
+    if x.tag == Form.Pi || x.tag == Form.Lam {
+        if !convertible(k,x.a,y.a) { return false; }
+        var v = local_term(k,x.a);
+        return convertible(k,open_body(k,x.b,v),open_body(k,y.b,v));
+    }
+    if x.tag == Form.App {
+        // Comparing partial applications of unrelated functions can force
+        // a recursor on a large numeral before its arguments are known.
+        // In that case reduce both complete applications first.
+        var u = app_head(k,a); var v = app_head(k,b);
+        var n = arity(k,a);
+        if n != arity(k,b) || (at(k,u).tag == Form.Const && at(k,v).tag == Form.Const && at(k,u).a != at(k,v).a) { return false; }
+        if !convertible(k,u,v) { return false; }
+        for (var j: u32 = 0; j < n; ++j) {
+            if !convertible(k,argument(k,a,n-1-j),argument(k,b,n-1-j)) { return false; }
+        }
+        return true;
+    }
+    return false;
+}
+
+fn convertible(k: Kernel*, a: u32, b: u32): bool {
+    if a == b { return true; }
+    if k.result.status != 0 { return false; }
+    var old = cached(&k.equal,a,b,k.params,k.checking);
+    if old != 0 { return old == 1; }
+    var result = compare_terms(k,a,b);
+    if k.result.status == 0 { remember(&k.equal,a,b,k.params,k.checking,result ? 1 : 2); }
+    return result;
+}
+fn compare_terms(k: Kernel*, a: u32, b: u32): bool {
+    if !enter(k) { return false; }
+    defer leave(k);
+    var x = head_normal(k,a,false); var y = head_normal(k,b,false);
+    if x == y || cheap_statement(k,x,y) || congruent(k,x,y) || branch_join(k,x,y) { return true; }
+    var left = at(k,x); var right = at(k,y);
+    if left.tag == Form.String && right.tag == Form.String { return false; }
+    if left.tag == Form.String { return convertible(k,expand_string(k,left),y); }
+    if right.tag == Form.String { return convertible(k,x,expand_string(k,right)); }
+    if left.tag == Form.Nat && right.tag == Form.Nat { return false; }
+    if left.tag == Form.Wide && right.tag == Form.Wide { return __gmpz_cmp(&k.big.data[left.a],&k.big.data[right.a]) == 0; }
+    if (left.tag == Form.Nat || right.tag == Form.Nat) && (left.tag == Form.Wide || right.tag == Form.Wide) {
+        var l: u64 = 0; var r: u64 = 0;
+        return read_nat(k,x,&l) && read_nat(k,y,&r) && l == r;
+    }
+    if left.tag == Form.Nat && right.tag == Form.Const && right.a == k.nat_zero { return x == natural(k,0); }
+    if right.tag == Form.Nat && left.tag == Form.Const && left.a == k.nat_zero { return y == natural(k,0); }
+    // Only proofs of the same proposition are interchangeable.
+    if left.tag != Form.Sort && left.tag != Form.Pi {
+        var t = infer(k,x);
+        if is_prop(k,t) {
+            var u = infer(k,y);
+            if convertible(k,t,u) { return true; }
+        }
+    }
+    var dx = head_normal(k,x,true); var dy = head_normal(k,y,true);
+    if dx != x || dy != y { return convertible(k,dx,dy); }
+    if left.tag == Form.Lam || right.tag == Form.Lam {
+        if right.tag == Form.Lam { return left.tag != Form.Lam && convertible(k,y,x); }
+        var ty = at(k,head_normal(k,infer(k,y),true));
+        if ty.tag != Form.Pi || !convertible(k,left.a,ty.a) { return false; }
+        var v = local_term(k,left.a);
+        return convertible(k,open_body(k,left.b,v),apply_term(k,y,v));
+    }
+    if left.tag == Form.Sort || right.tag == Form.Sort || left.tag == Form.Pi || right.tag == Form.Pi { return false; }
+    return try_structure(k,x,y);
+}
+
+fn type_level(k: Kernel*, id: u32): u32 {
+    var s = at(k,head_normal(k,infer(k,id),true));
+    if s.tag != Form.Sort { reject(k,"expected a type"); return 0; }
+    return s.a;
+}
+
+fn infer(k: Kernel*, id: u32): u32 {
+    if k.result.status != 0 { return 0; }
+    var old = cached(&k.types,id,k.params,k.checking,0);
+    if old != 0 { return old; }
+    var ty = infer_uncached(k,id);
+    if k.result.status == 0 { remember(&k.types,id,k.params,k.checking,0,ty); }
+    return ty;
+}
+fn infer_uncached(k: Kernel*, id: u32): u32 {
+    if !enter(k) { return 0; }
+    defer leave(k);
+    var e = at(k,id);
+    if e.tag == Form.Free { return e.a; }
+    if e.tag == Form.Nat || e.tag == Form.Wide { return literal_type(k,k.nat); }
+    if e.tag == Form.String { return literal_type(k,k.string); }
+    if e.tag == Form.Proj { return infer_projection(k,e); }
+    if e.tag == Form.Sort {
+        if !level_valid(k,e.a,k.params) { return 0; }
+        return sort_term(k,node(k,Form.Succ,e.a,0,0));
+    }
+    if e.tag == Form.Const {
+        var d = lookup(k,e.a);
+        if d == null { return 0; }
+        if d.kind == Kind.Hidden { reject(k,"unsafe or partial dependency"); return 0; }
+        if !check_decl(k,d) { return 0; }
+        var p = d.params; var args = e.b;
+        while p != 0 && args != 0 {
+            if !level_valid(k,at(k,args).a,k.params) { return 0; }
+            p = at(k,p).b; args = at(k,args).b;
+        }
+        if p != args { reject(k,"wrong universe arity"); return 0; }
+        return levels(k,d.ty,d.params,e.b);
+    }
+    if e.tag == Form.Lam || e.tag == Form.Pi {
+        var u = type_level(k,e.a);
+        var v = local_term(k,e.a);
+        var body = open_body(k,e.b,v);
+        if e.tag == Form.Lam {
+            var ty = infer(k,body);
+            return node(k,Form.Pi,e.a,close_body(k,ty,v),0);
+        }
+        return sort_term(k,maximum(k,u,type_level(k,body),true));
+    }
+    if e.tag == Form.App {
+        var fn_type = at(k,head_normal(k,infer(k,e.a),true));
+        if fn_type.tag != Form.Pi { reject(k,"application of non-function"); return 0; }
+        if !convertible(k,infer(k,e.b),fn_type.a) { reject(k,"argument type mismatch"); return 0; }
+        return open_body(k,fn_type.b,e.b);
+    }
+    if e.tag == Form.Let {
+        type_level(k,e.a);
+        if !convertible(k,infer(k,e.b),e.a) { reject(k,"let type mismatch"); return 0; }
+        return infer(k,open_body(k,e.c,e.b));
+    }
+    if e.tag == Form.Bound { reject(k,"loose bound variable"); return 0; }
+    decline(k,"unsupported term"); return 0;
+}
+
+fn restore_context(k: Kernel*, params: u32, line: usize, checking: u32): void {
+    k.checking = checking;
+    k.params = params;
+    if k.result.status == 0 { k.result.line = line; }
+}
+
+fn check_decl(k: Kernel*, d: Decl*): bool {
+    if d.state == 2 { return true; }
+    if d.kind == Kind.Inductive && (d.name == k.checking || (d.group != 0 && d.group == k.checking)) { return true; }
+    if d.kind == Kind.Inductive && d.group != 0 && d.group != d.name {
+        var root = lookup(k,d.group);
+        return root != null && check_decl(k,root) && d.state == 2;
+    }
+    if d.kind == Kind.Constructor || d.kind == Kind.Recursor {
+        var parent = lookup(k,d.parent);
+        return parent != null && check_decl(k,parent) && d.state == 2;
+    }
+    if d.state == 1 { return reject(k,"cyclic declaration"); }
+    if !enter(k) { return false; }
+    defer leave(k);
+    var old = k.params; var line = k.result.line;
+    var checking = k.checking;
+    defer restore_context(k,old,line,checking);
+    k.checking = 0;
+    k.result.line = d.line; k.params = d.params; d.state = 1;
+    if d.kind == Kind.Inductive && d.group != 0 { return check_group(k,d); }
+    if d.kind == Kind.Inductive { return check_family(k,d); }
+    if d.kind == Kind.Quot { return check_quot(k,d); }
+    if d.kind == Kind.Hidden { d.state = 2; return true; }
+    if loose(k,d.ty) != 0 || loose(k,d.value) != 0 { return reject(k,"loose bound variable"); }
+    var u = type_level(k,d.ty);
+    if k.result.status != 0 { return false; }
+    if d.kind == Kind.Theorem && !level_equal(k,u,k.zero) { return reject(k,"theorem is not a proposition"); }
+    if d.kind != Kind.Axiom && !convertible(k,infer(k,d.value),d.ty) { return reject(k,"declaration type mismatch"); }
+    if k.result.status != 0 { return false; }
+    d.state = 2; ++k.result.count; return true;
+}
+
+extern fn dprintf(fd: i32, format: u8*, index: usize, total: usize, line: usize): i32;
+
+fn finish_lane(k: Kernel*, lane: usize): void {
+    if k.trace && k.result.status != 0 {
+        dprintf(2,"worker %zu stopped before record %zu at line %zu\n",lane,k.result.count,k.result.line);
+    }
+}
+
+fn replay_lane(k: Kernel*, lane: usize, lanes: usize): void {
+    defer finish_lane(k,lane);
+    if !init_caches(k) { return; }
+    var keep = k.nodes.length; var text = k.text.length; var big = k.big.length;
+    for (var i = 0 .. k.defs.length) {
+        if k.trace && lane == 0 && i % 5000 == 0 {
+            dprintf(2,"coordinator at record %zu of %zu before input line %zu\n",i,k.defs.length,k.defs.data[i].line);
+        }
+        k.budget = 800000000;
+        var d = &k.defs.data[i];
+        // All lanes install inductives, recursors and primitives. For
+        // ordinary entries only the owning lane has to establish the
+        // declaration. Publish it locally only when walking past it.
+        // In particular a forward reference always checks its dependency
+        // recursively, even on a different lane. The lane owning the
+        // earliest member of a cycle therefore sees the whole cycle.
+        if d.state == 0 && i % lanes != lane &&
+            (d.kind == Kind.Theorem || d.kind == Kind.Def || d.kind == Kind.Opaque || d.kind == Kind.Axiom) {
+            d.state = 2; ++k.result.count;
+        } else if !check_decl(k,d) { decline(k,"incomplete replay"); return; }
+        if k.nodes.length - keep >= 2000000 || k.big.length > big+4096 {
+            rewind_terms(k,keep); k.text.length = text; drop_nats(k,big);
+        }
+    }
+}

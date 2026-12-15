@@ -1,0 +1,98 @@
+import tower;
+import terms;
+import universe;
+
+// Open binders with closed locals and close them by identity. No value
+// supplied by an export can mention a local. Substituting universes is
+// simultaneous, so a range can itself refer to a parameter of the domain.
+enum Rewrite: u32 { Open, Close, Levels, Many }
+struct Subst { mode: Rewrite; target: u32; value: u32; offset: u32; }
+
+fn replace_term(k: Kernel*, id: u32, r: Subst): u32 {
+    if id == 0 || ((r.mode == Rewrite.Open || r.mode == Rewrite.Many) && loose(k,id) <= r.offset) { return id; }
+    if r.mode == Rewrite.Close && id < r.target { return id; }
+    if k.result.status != 0 { return 0; }
+    var key = r.mode == Rewrite.Levels ? 2 : (r.offset << 2) | convert(u32,r.mode);
+    var hit = cached(&k.changes,id,r.target,r.value,key);
+    if hit != 0 { return hit; }
+    var result = rewritten(k,id,r);
+    if k.result.status == 0 { remember(&k.changes,id,r.target,r.value,key,result); }
+    return result;
+}
+fn rewritten(k: Kernel*, id: u32, r: Subst): u32 {
+    if !enter(k) { return 0; }
+    defer leave(k);
+    var e = at(k,id);
+    if e.tag == Form.Bound {
+        if r.mode == Rewrite.Many && e.a >= r.offset {
+            var i = e.a-r.offset;
+            if i >= r.target { return node(k,Form.Bound,e.a-r.target,0,0); }
+            var args = r.value;
+            while i > 0 { args = at(k,args).a; --i; }
+            return at(k,args).b;
+        }
+        if r.mode != Rewrite.Open || e.a < r.offset { return id; }
+        if e.a == r.offset { return r.value; }
+        return node(k,Form.Bound,e.a-1,0,0);
+    }
+    if e.tag == Form.Free {
+        if r.mode == Rewrite.Close && id == r.target { return node(k,Form.Bound,r.offset,0,0); }
+        return id;
+    }
+    if e.tag == Form.Lam || e.tag == Form.Pi || e.tag == Form.Let {
+        var ty = replace_term(k,e.a,r);
+        var v: u32 = 0;
+        if e.tag == Form.Let { v = replace_term(k,e.b,r); }
+        ++r.offset;
+        var body = replace_term(k,e.tag == Form.Let ? e.c : e.b,r);
+        if e.tag == Form.Let { return node(k,e.tag,ty,v,body); }
+        return node(k,e.tag,ty,body,0);
+    }
+    if e.tag == Form.Proj { return node(k,e.tag,e.a,e.b,replace_term(k,e.c,r)); }
+    if e.tag == Form.App || e.tag == Form.Pair {
+        var a = replace_term(k,e.a,r); var b = replace_term(k,e.b,r);
+        if a == e.a && b == e.b { return id; }
+        return node(k,e.tag,a,b,0);
+    }
+    if r.mode != Rewrite.Levels { return id; }
+    if e.tag == Form.Sort || e.tag == Form.Succ { return node(k,e.tag,replace_term(k,e.a,r),0,0); }
+    if e.tag == Form.Max || e.tag == Form.IMax {
+        return maximum(k,replace_term(k,e.a,r),replace_term(k,e.b,r),e.tag == Form.IMax);
+    }
+    if e.tag == Form.Const { return node(k,e.tag,e.a,replace_term(k,e.b,r),0); }
+    if e.tag == Form.Param {
+        var p = r.target; var u = r.value;
+        while p != 0 && u != 0 {
+            if at(k,p).a == e.a { return at(k,u).a; }
+            p = at(k,p).b; u = at(k,u).b;
+        }
+        reject(k,"unbound level in substitution"); return 0;
+    }
+    return id;
+}
+
+fn open_body(k: Kernel*, body: u32, value: u32): u32 {
+    var r: Subst = { mode: Rewrite.Open, value: value, ..default };
+    return replace_term(k,body,r);
+}
+// 'args' is the applied lambda. The last argument supplies index zero.
+// Do all beta substitutions at once so intermediate functions need
+// neither a full traversal nor a new handle for each remaining binder.
+fn open_many(k: Kernel*, body: u32, args: u32, n: u32): u32 {
+    if n == 1 { return open_body(k,body,at(k,args).b); }
+    var r: Subst = { mode: Rewrite.Many, target: n, value: args, ..default };
+    return replace_term(k,body,r);
+}
+fn close_body(k: Kernel*, body: u32, local: u32): u32 {
+    var r: Subst = { mode: Rewrite.Close, target: local, ..default };
+    return replace_term(k,body,r);
+}
+fn levels(k: Kernel*, body: u32, params: u32, args: u32): u32 {
+    if params == 0 && args == 0 { return body; }
+    var r: Subst = { mode: Rewrite.Levels, target: params, value: args, ..default };
+    return replace_term(k,body,r);
+}
+fn local_term(k: Kernel*, ty: u32): u32 {
+    ++k.locals;
+    return node(k,Form.Free,ty,k.locals,0);
+}

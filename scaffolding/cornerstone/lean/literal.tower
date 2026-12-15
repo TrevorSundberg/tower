@@ -1,0 +1,206 @@
+import tower;
+import ..library.vector;
+import terms;
+import kernel;
+import spine;
+import bignum;
+import ..compiler.utf8;
+
+fn named_decl(k: Kernel*, parent: u32, label: u8*): u32 {
+    for (var i = 0 .. k.defs.length) {
+        var d = &k.defs.data[i];
+        if has_label(k,d.name,parent,label) {
+            if d.kind != Kind.Hidden && check_decl(k,d) { return d.name; }
+            break;
+        }
+    }
+    decline(k,"missing literal dependency"); return 0;
+}
+
+fn expand_string(k: Kernel*, e: Expr): u32 {
+    var ch = named_decl(k,k.anonymous,"Char");
+    var list = named_decl(k,k.anonymous,"List");
+    var to_char = node(k,Form.Const,named_decl(k,ch,"ofNat"),0,0);
+    var of_list = node(k,Form.Const,named_decl(k,k.string,"ofList"),0,0);
+    var ty = node(k,Form.Const,ch,0,0);
+    var u = cons(k,k.zero,0);
+    var nil = node(k,Form.Const,named_decl(k,list,"nil"),u,0);
+    var link = node(k,Form.Const,named_decl(k,list,"cons"),u,0);
+    var result = apply_term(k,nil,ty);
+    var end = convert(usize,e.b)+convert(usize,e.c);
+    while end > convert(usize,e.b) && k.result.status == 0 {
+        var start = end-1;
+        while start > convert(usize,e.b) && (k.text.data[start] & 192) == 128 { --start; }
+        var scalar: u32 = 0;
+        if tower_utf8_decode(&k.text.data[start],end-start,&scalar) != end-start {
+            reject(k,"invalid scalar"); return 0;
+        }
+        var elem = apply_term(k,to_char,natural(k,convert(u64,scalar)));
+        result = apply_term(k,apply_term(k,apply_term(k,link,ty),elem),result);
+        end = start;
+    }
+    return apply_term(k,of_list,result);
+}
+
+fn literal_type(k: Kernel*, name: u32): u32 {
+    if name == 0 { reject(k,"literal type missing"); return 0; }
+    var d = lookup(k,name);
+    if d == null || !check_decl(k,d) || d.kind != Kind.Inductive || d.nparams != 0 || d.nindices != 0
+        || d.params != 0 || d.ty != sort_term(k,node(k,Form.Succ,k.zero,0,0)) {
+        reject(k,"invalid literal type"); return 0;
+    }
+    var ty = node(k,Form.Const,name,0,0);
+    if name == k.nat {
+        var z = lookup(k,k.nat_zero); var s = lookup(k,k.nat_succ);
+        if z == null || s == null || z.parent != name || s.parent != name || z.ty != ty
+            || z.ordinal != 0 || s.ordinal != 1 || s.ty != node(k,Form.Pi,ty,ty,0)
+            || chain(k,d.ctors,2) != 0 { reject(k,"invalid Nat constructors"); return 0; }
+    }
+    return ty;
+}
+
+// Keep literals as decimal strings. Only evaluate an operation in a word
+// when its inputs and result are representable. In particular 2^64 as
+// a shift distance must never turn into a zero distance.
+fn read_nat(k: Kernel*, id: u32, out: u64*): bool {
+    var e = at(k,id); *out = 0;
+    if e.tag == Form.Const && e.a == k.nat_zero { return true; }
+    if e.tag == Form.Wide {
+        if k.big.data[e.a].used > 1 { return false; }
+        *out = __gmpz_get_ui(&k.big.data[e.a]); return true;
+    }
+    if e.tag != Form.Nat { return false; }
+    for (var i: u32 = 0; i < e.c; ++i) {
+        var digit = convert(u64,k.text.data[e.b+i])-48;
+        if *out > (maxof(u64)-digit)/10 { return false; }
+        *out = *out*10 + digit;
+    }
+    return true;
+}
+
+fn natural(k: Kernel*, n: u64): u32 {
+    var offset = k.text.length;
+    if offset > 2147483600 || !k.text.reserve(offset+20) { return capacity_error(k); }
+    var i = offset+20;
+    loop {
+        --i; k.text.data[i] = convert(u8,n%10)+48; n /= 10;
+        if n == 0 { break; }
+    }
+    var count = offset+20-i;
+    for (var j = 0 .. count) { k.text.data[offset+j] = k.text.data[i+j]; }
+    var e = node(k,Form.Nat,0,convert(u32,offset),convert(u32,count));
+    if at(k,e).b == convert(u32,offset) { k.text.length += count; }
+    return e;
+}
+
+fn boolean_value(k: Kernel*, value: bool): u32 {
+    var d = lookup(k,k.boolean);
+    if d == null || d.kind != Kind.Inductive || d.ctors == 0 || !check_decl(k,d) { return 0; }
+    var target = at(k,chain(k,d.ctors,value ? 1 : 0)).a;
+    if !has_label(k,target,d.name,value ? "true" : "false") { return 0; }
+    return node(k,Form.Const,target,0,0);
+}
+
+fn limb_source(k: Kernel*, id: u32, temp: BigNat*): BigNat* {
+    var e = at(k,id);
+    if e.tag == Form.Wide { return &k.big.data[e.a]; }
+    var n: u64 = 0;
+    if !read_nat(k,id,&n) { return null; }
+    __gmpz_set_ui(temp,n);
+    return temp;
+}
+
+fn wide_nat(k: Kernel*, x: u32, y: u32, name: u32): u32 {
+    var old = k.big.length;
+    var z = new_nat(k);
+    if z == null { return 0; }
+    var aa: BigNat = default; var bb: BigNat = default;
+    __gmpz_init(&aa); __gmpz_init(&bb);
+    defer __gmpz_clear(&aa);
+    defer __gmpz_clear(&bb);
+    var a = limb_source(k,x,&aa); var b = limb_source(k,y,&bb);
+    if a == null || b == null { drop_nats(k,old); return 0; }
+    var prefix = k.nat;
+    var limit: u64 = 16777216;
+    var bits_a = convert(u64,__gmpz_sizeinbase(a,2));
+    var n = b.used > 1 ? maxof(u64) : __gmpz_get_ui(b);
+    if has_label(k,name,prefix,"beq") || has_label(k,name,prefix,"ble") {
+        var cmp = __gmpz_cmp(a,b);
+        drop_nats(k,old);
+        return boolean_value(k,cmp == 0 || (cmp < 0 && has_label(k,name,prefix,"ble")));
+    }
+    if has_label(k,name,prefix,"add") { __gmpz_add(z,a,b); }
+    else if has_label(k,name,prefix,"sub") { if __gmpz_cmp(a,b) >= 0 { __gmpz_sub(z,a,b); } }
+    else if has_label(k,name,prefix,"mul") { __gmpz_mul(z,a,b); }
+    else if has_label(k,name,prefix,"div") { if b.used != 0 { __gmpz_tdiv_q(z,a,b); } }
+    else if has_label(k,name,prefix,"mod") {
+        if b.used == 0 { drop_nats(k,old); return x; }
+        __gmpz_tdiv_r(z,a,b);
+    }
+    else if has_label(k,name,prefix,"gcd") { __gmpz_gcd(z,a,b); }
+    else if has_label(k,name,prefix,"land") { __gmpz_and(z,a,b); }
+    else if has_label(k,name,prefix,"lor") { __gmpz_ior(z,a,b); }
+    else if has_label(k,name,prefix,"xor") { __gmpz_xor(z,a,b); }
+    else if has_label(k,name,prefix,"shiftRight") { if n < bits_a { __gmpz_tdiv_q_2exp(z,a,n); } }
+    else if has_label(k,name,prefix,"shiftLeft") {
+        if a.used != 0 {
+            if n > limit-bits_a { decline(k,"shift result limit"); return 0; }
+            __gmpz_mul_2exp(z,a,n);
+        }
+    }
+    else if has_label(k,name,prefix,"pow") {
+        if n > limit/bits_a { decline(k,"power result limit"); return 0; }
+        __gmpz_pow_ui(z,a,n);
+    } else { drop_nats(k,old); return 0; }
+    if z.used <= 1 {
+        var small = __gmpz_get_ui(z);
+        drop_nats(k,old); return natural(k,small);
+    }
+    if __gmpz_sizeinbase(z,2) > convert(usize,limit) { decline(k,"natural bit limit"); return 0; }
+    return big_term(k);
+}
+
+fn expand_nat(k: Kernel*, id: u32): u32 {
+    var n: u64 = 0;
+    if !read_nat(k,id,&n) {
+        var pred = step_wide(k,id,false);
+        return apply_term(k,node(k,Form.Const,k.nat_succ,0,0),pred);
+    }
+    if n == 0 { return node(k,Form.Const,k.nat_zero,0,0); }
+    return apply_term(k,node(k,Form.Const,k.nat_succ,0,0),natural(k,n-1));
+}
+
+fn binary_nat(k: Kernel*, id: u32, name: u32): u32 {
+    var op = at(k,name);
+    if k.nat == 0 || op.tag != Form.Str || op.a != k.nat { return 0; }
+    var add = has_label(k,name,k.nat,"add"); var sub = has_label(k,name,k.nat,"sub");
+    var mul = has_label(k,name,k.nat,"mul"); var div = has_label(k,name,k.nat,"div");
+    var modulo = has_label(k,name,k.nat,"mod"); var pow = has_label(k,name,k.nat,"pow");
+    var left = has_label(k,name,k.nat,"shiftLeft"); var right = has_label(k,name,k.nat,"shiftRight");
+    var eq = has_label(k,name,k.nat,"beq"); var le = has_label(k,name,k.nat,"ble");
+    var land = has_label(k,name,k.nat,"land"); var lor = has_label(k,name,k.nat,"lor");
+    var xor_op = has_label(k,name,k.nat,"xor"); var gcd = has_label(k,name,k.nat,"gcd");
+    if !add && !sub && !mul && !div && !modulo && !pow && !left && !right && !eq && !le && !land && !lor && !xor_op && !gcd { return 0; }
+    var a: u64 = 0; var b: u64 = 0;
+    var x = head_normal(k,argument(k,id,1),true);
+    if !read_nat(k,x,&a) && at(k,x).tag != Form.Wide { return 0; }
+    var y = head_normal(k,argument(k,id,0),true);
+    if !read_nat(k,y,&b) || at(k,x).tag == Form.Wide { return wide_nat(k,x,y,name); }
+    if eq || le { return boolean_value(k,eq ? a == b : a <= b); }
+    if add && maxof(u64)-a >= b { return natural(k,a+b); }
+    if sub { return natural(k,a < b ? 0 : a-b); }
+    if mul && (b == 0 || a <= maxof(u64)/b) { return natural(k,a*b); }
+    if div { return natural(k,b == 0 ? 0 : a/b); }
+    if modulo { return natural(k,b == 0 ? a : a%b); }
+    if left && a == 0 { return natural(k,0); }
+    if left && b < 64 && a <= (maxof(u64) >> b) { return natural(k,a << b); }
+    if right { return natural(k,b >= 64 ? 0 : a >> b); }
+    if land { return natural(k,a & b); }
+    if lor { return natural(k,a | b); }
+    if xor_op { return natural(k,a ^ b); }
+    if gcd {
+        while b != 0 { var rem = a%b; a = b; b = rem; }
+        return natural(k,a);
+    }
+    return wide_nat(k,x,y,name);
+}

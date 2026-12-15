@@ -1,0 +1,72 @@
+import tower;
+import terms;
+import spine;
+import kernel;
+import substitute;
+
+// Rebuild each primitive's type. In particular the compatibility premise
+// relates f a and f b in the codomain, not the type of representatives.
+fn pi_var(k: Kernel*, x: u32, body: u32): u32 {
+    return node(k,Form.Pi,at(k,x).a,close_body(k,body,x),0);
+}
+fn arrow(k: Kernel*, a: u32, b: u32): u32 { return node(k,Form.Pi,a,b,0); }
+fn app2(k: Kernel*, f: u32, x: u32, y: u32): u32 { return apply_term(k,apply_term(k,f,x),y); }
+
+fn genuine_eq(k: Kernel*): bool {
+    var d = lookup(k,k.eq);
+    if d == null || d.kind != Kind.Inductive || d.params == 0 || at(k,d.params).b != 0
+        || d.nparams != 2 || d.nindices != 1 || d.ctors == 0 || at(k,d.ctors).b != 0 || !check_decl(k,d) { return false; }
+    var us = param_levels(k,d.params);
+    var a = local_term(k,sort_term(k,at(k,us).a));
+    var x = local_term(k,a);
+    var ctor = lookup(k,at(k,d.ctors).a);
+    var eq = apply_term(k,node(k,Form.Const,d.name,us,0),a);
+    return d.ty == pi_var(k,a,arrow(k,a,arrow(k,a,sort_term(k,k.zero))))
+        && ctor != null && ctor.ty == pi_var(k,a,pi_var(k,x,app2(k,eq,x,x)));
+}
+
+fn check_quot(k: Kernel*, d: Decl*): bool {
+    if d.params == 0 || !genuine_eq(k) { return reject(k,"quotient requires equality"); }
+    var us = param_levels(k,d.params);
+    var u = at(k,us).a; var rest = at(k,us).b;
+    if (d.ordinal == 2) != (rest != 0) || at(k,rest).b != 0 { return reject(k,"quotient universe arity"); }
+    var a = local_term(k,sort_term(k,u));
+    var prop = sort_term(k,k.zero);
+    var r = local_term(k,arrow(k,a,arrow(k,a,prop)));
+    var levels_u = cons(k,u,0);
+    var q = app2(k,node(k,Form.Const,k.quot,levels_u,0),a,r);
+    var result = sort_term(k,u);
+    var label: u8* = "Quot";
+    if d.ordinal == 1 { label = "mk"; result = arrow(k,a,q); }
+    if d.ordinal == 2 {
+        label = "lift";
+        var b = local_term(k,sort_term(k,at(k,rest).a));
+        var f = local_term(k,arrow(k,a,b));
+        var x = local_term(k,a); var y = local_term(k,a);
+        var eq = apply_term(k,node(k,Form.Const,k.eq,rest,0),b);
+        var same = app2(k,eq,apply_term(k,f,x),apply_term(k,f,y));
+        var respects = pi_var(k,x,pi_var(k,y,arrow(k,app2(k,r,x,y),same)));
+        result = pi_var(k,b,pi_var(k,f,arrow(k,respects,arrow(k,q,b))));
+    }
+    if d.ordinal == 3 {
+        label = "ind";
+        var p = local_term(k,arrow(k,q,prop));
+        var x = local_term(k,a); var y = local_term(k,q);
+        var mk = app2(k,node(k,Form.Const,k.mk,levels_u,0),a,r);
+        var step = pi_var(k,x,apply_term(k,p,apply_term(k,mk,x)));
+        result = pi_var(k,p,arrow(k,step,pi_var(k,y,apply_term(k,p,y))));
+    }
+    if !has_label(k,d.name,d.ordinal == 0 ? k.anonymous : k.quot,label)
+        || d.ty != pi_var(k,a,pi_var(k,r,result)) { return reject(k,"invalid quotient primitive"); }
+    type_level(k,d.ty);
+    if k.result.status != 0 { return false; }
+    d.state = 2; ++k.result.count; return true;
+}
+
+fn reduce_quot(k: Kernel*, id: u32, d: Decl*): u32 {
+    if d.ordinal < 2 || arity(k,id) != (d.ordinal == 2 ? 6 : 5) { return id; }
+    var value = head_normal(k,at(k,id).b,true);
+    var h = at(k,app_head(k,value));
+    if h.tag != Form.Const || h.a != k.mk || arity(k,value) != 3 { return id; }
+    return apply_term(k,argument(k,id,d.ordinal == 2 ? 2 : 1),at(k,value).b);
+}

@@ -18,9 +18,29 @@ if(NOT status STREQUAL "0")
   file(READ "${output}" detail)
   message(FATAL_ERROR "Proof export failed (${status})\n${detail}")
 endif()
-execute_process(COMMAND "${LEAN}" "${output}" RESULT_VARIABLE status
+set(compile_args)
+if(REPLAY)
+  set(compile_args -o "${THEOREM}.olean")
+endif()
+execute_process(COMMAND "${LEAN}" ${compile_args} "${output}" RESULT_VARIABLE status
   OUTPUT_VARIABLE report ERROR_VARIABLE diagnostics OUTPUT_STRIP_TRAILING_WHITESPACE)
 if(NOT status STREQUAL "0" OR NOT report STREQUAL expected)
   message(FATAL_ERROR "Lean audit failed (${status})\n${report}\n${diagnostics}")
 endif()
 message(STATUS "${report}")
+if(REPLAY)
+  set(names "${THEOREM}")
+  if(THEOREM STREQUAL "four_parts")
+    list(APPEND names next_revision atomic_publication)
+  endif()
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env "LEAN_PATH=${CMAKE_CURRENT_BINARY_DIR}"
+    "${EXPORTER}" "${THEOREM}" -- ${names}
+    OUTPUT_FILE "${THEOREM}.ndjson" COMMAND_ERROR_IS_FATAL ANY)
+  foreach(jobs IN ITEMS 1 4)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "IN=${THEOREM}.ndjson"
+      "TOWER_LEAN_JOBS=${jobs}" "${REPLAY}"
+      OUTPUT_FILE "${THEOREM}.${jobs}.tower.out" COMMAND_ERROR_IS_FATAL ANY)
+  endforeach()
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files
+    "${THEOREM}.1.tower.out" "${THEOREM}.4.tower.out" COMMAND_ERROR_IS_FATAL ANY)
+endif()

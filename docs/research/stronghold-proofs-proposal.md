@@ -1,6 +1,8 @@
 # Proofs as a library: Cornerstone, contracts and a provable Stronghold
 
-Status: proposal, 2026-12-13; [implementation evidence](#15-progress-log) starts with step 1. Syntax marked
+Proposed on 2026-12-13. As of 2026-12-15 the [progress log](#15-progress-log)
+records passing checks for all eight [roadmap steps](#12-roadmap), with
+the supported fragments and trust assumptions for each. Syntax marked
 "proposed" is not accepted Tower source. Statements about current Tower cite
 files at `84d5b03d`. Statements about other systems are summarized under
 [Research notes](#13-research-notes) with their sources. This builds on the
@@ -2226,3 +2228,56 @@ function pointer supplied outside `admit` carries no checked guarantee.
 The existing compiler ECS and arbitrary Tower applications have no
 new global safety guarantee. Opaque callees and recursive effects are
 outside the supported fragment.
+
+**Release.** Jenkins #672 passed on `45b2e4c50`. The
+[Playground](https://tower-lang.org/) project picker includes **Checked
+successor**, **Checked capacity**, **Sum contract**, **Sort contract**
+and **Scoped row access**. The deployed files matched the release
+archive, and the public browser checks for the contracts and scoped
+access ran each example on all three backends.
+
+### Roadmap step 8 — Lean kernel replay
+
+**Reproducing the comparison.** See the
+[build and test instructions](../../scaffolding/cornerstone/README.md).
+The native [successor example](../../scaffolding/examples/proofs/successor.tower)
+asks whether `2 = Nat.succ 1`. Both sides compute to the same value.
+Lean checks `rfl` with no axioms. The test changes 2 to 3 in the
+elaborated export. Tower and Lean reject the final declaration.
+The proof of the triangle formula already illustrates the different
+case of proving an identity for **every** natural number by induction.
+The Playground's Checked successor concerns a bounded byte. Its
+compile-time check rejects 255 because the result would overflow.
+
+The [independent Tower module](../../scaffolding/cornerstone/lean.tower)
+reads the file named by `IN`. It checks dependent function types,
+universe constraints, definitions, inductive families and computation
+rules. The [driver](../../scaffolding/tools/check_lean.tower) reports
+accept, reject or decline. The kernel checks proof terms. The Lean
+parser, elaborator and tactic engine stay outside it. This logic
+does not extend the rules of the HOL file. Its trust boundary
+includes the input axioms, primitive encodings, replay implementation,
+Tower toolchain, Linux driver and GMP arithmetic.
+
+With Lean 4.37 and the checker enabled, the three earlier proof
+audits now return Lean's elaborated terms to Tower for replay at
+one and four workers. The `swap` and `triangle_formula` exports
+contain 9 and 106 declarations respectively. The temporal export
+contains 3489 declarations for `four_parts`, `next_revision` and
+`atomic_publication` and their dependencies. Their axiom reports
+are unchanged. The [journal](../temporal-opcode-research-journal.md)
+records the experiments, fixes and resource limits.
+
+**Roadmap check passed locally on 2026-12-15.** Tower matched Lean 4.37
+on all 238 exports in the [Lean Kernel Arena bundle](https://arena.lean-lang.org/lean-arena-tests.tar.gz)
+at both one and four workers. It accepted 140 and rejected 98, with
+no declines. The full [Mathlib v4.36.0 export](https://github.com/leanprover/lean-kernel-arena/blob/279d59ddc7170232c45ee3a14d067e11d1fa86e2/tests/mathlib.yaml)
+matched the Arena digest. Tower accepted the 6,326,141,213-byte file
+through line 112,081,718 after checking 739,167 declarations. The
+eight-worker test took 481.89 seconds including digest validation.
+
+Those are the two checks specified here. The [Arena results](https://arena.lean-lang.org/)
+also list 30 cases allowing either outcome and ten large inputs
+outside the bundle. Of the ten, we ran Mathlib, Init, Std and two
+string-table tests. These measurements are local and establish
+agreement on the tested files. They do not establish general soundness.

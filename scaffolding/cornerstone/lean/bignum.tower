@@ -1,0 +1,63 @@
+import tower;
+import ..library.vector;
+import terms;
+
+// GMP 6 ABI, LP64. All numbers here are nonnegative. An initialized
+// value belongs to exactly one table slot until that slot is cleared.
+extern fn __gmpz_init(x: BigNat*): void;
+extern fn __gmpz_clear(x: BigNat*): void;
+extern fn __gmpz_set_ui(x: BigNat*, n: u64): void;
+extern fn __gmpz_sub_ui(z: BigNat*, x: BigNat*, n: u64): void;
+extern fn __gmpz_add_ui(z: BigNat*, x: BigNat*, n: u64): void;
+extern fn __gmpz_get_ui(x: BigNat*): u64;
+extern fn __gmpz_set_str(x: BigNat*, str: u8*, base: i32): i32;
+extern fn __gmpz_add(z: BigNat*, x: BigNat*, y: BigNat*): void;
+extern fn __gmpz_sub(z: BigNat*, x: BigNat*, y: BigNat*): void;
+extern fn __gmpz_mul(z: BigNat*, x: BigNat*, y: BigNat*): void;
+extern fn __gmpz_gcd(z: BigNat*, x: BigNat*, y: BigNat*): void;
+extern fn __gmpz_pow_ui(z: BigNat*, x: BigNat*, n: u64): void;
+extern fn __gmpz_mul_2exp(z: BigNat*, x: BigNat*, shift: u64): void;
+extern fn __gmpz_tdiv_q_2exp(z: BigNat*, x: BigNat*, shift: u64): void;
+extern fn __gmpz_and(z: BigNat*, x: BigNat*, y: BigNat*): void;
+extern fn __gmpz_ior(z: BigNat*, x: BigNat*, y: BigNat*): void;
+extern fn __gmpz_xor(z: BigNat*, x: BigNat*, y: BigNat*): void;
+extern fn __gmpz_tdiv_r(z: BigNat*, x: BigNat*, y: BigNat*): void;
+extern fn __gmpz_tdiv_q(z: BigNat*, x: BigNat*, y: BigNat*): void;
+extern fn __gmpz_cmp(x: BigNat*, y: BigNat*): i32;
+extern fn __gmpz_sizeinbase(x: BigNat*, base: i32): usize;
+
+fn drop_nats(k: Kernel*, keep: usize): void {
+    while k.big.length > keep { --k.big.length; __gmpz_clear(&k.big.data[k.big.length]); }
+}
+fn new_nat(k: Kernel*): BigNat* {
+    if !k.big.reserve(k.big.length+1) { decline(k,"natural storage"); return null; }
+    var z = &k.big.data[k.big.length++];
+    __gmpz_init(z);
+    return z;
+}
+fn big_term(k: Kernel*): u32 {
+    return node(k,Form.Wide,convert(u32,k.big.length-1),0,0);
+}
+
+fn step_wide(k: Kernel*, id: u32, forward: bool): u32 {
+    var e = at(k,id);
+    var z = new_nat(k);
+    if z == null { return 0; }
+    if e.tag == Form.Wide {
+        if forward { __gmpz_add_ui(z,&k.big.data[e.a],1); }
+        else { __gmpz_sub_ui(z,&k.big.data[e.a],1); }
+    } else {
+        __gmpz_set_ui(z,maxof(u64)); __gmpz_add_ui(z,z,1);
+    }
+    return big_term(k);
+}
+
+fn parse_big(k: Kernel*, start: usize): u32 {
+    if k.text.length-start > 4000000 { decline(k,"natural input bit limit"); return 0; }
+    var z = new_nat(k);
+    if z == null { return 0; }
+    if !k.text.push(convert(u8,0)) { return capacity_error(k); }
+    if __gmpz_set_str(z,&k.text.data[start],10) != 0 { reject(k,"invalid natural"); return 0; }
+    k.text.length = start;
+    return big_term(k);
+}

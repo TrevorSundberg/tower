@@ -1,0 +1,124 @@
+import tower;
+import terms;
+import kernel;
+import spine;
+import substitute;
+import literal;
+
+fn one_constructor(k: Kernel*, d: Decl*): bool {
+    return d.kind == Kind.Inductive && d.ctors != 0 && at(k,d.ctors).b == 0;
+}
+fn structure_type(k: Kernel*, d: Decl*): bool {
+    return one_constructor(k,d) && d.nindices == 0 && !d.recursive;
+}
+
+fn infer_projection(k: Kernel*, e: Expr): u32 {
+    var ty = head_normal(k,infer(k,e.c),true);
+    var h = at(k,app_head(k,ty));
+    if h.tag != Form.Const || h.a != e.a { reject(k,"projection type mismatch"); return 0; }
+    var d = lookup(k,h.a);
+    if d == null || !one_constructor(k,d) || arity(k,ty) != d.nparams+d.nindices {
+        reject(k,"expected a structure"); return 0;
+    }
+    var c = lookup(k,at(k,d.ctors).a);
+    if c == null || e.b >= c.nfields { reject(k,"projection field index"); return 0; }
+    var field = levels(k,c.ty,c.params,h.b);
+    for (var i: u32 = 0; i < d.nparams; ++i) {
+        var v = argument(k,ty,d.nparams+d.nindices-i-1);
+        field = open_body(k,at(k,field).b,v);
+    }
+    var proof = is_prop(k,ty);
+    for (var i: u32 = 0; i < e.b; ++i) {
+        var binder = at(k,field);
+        if proof && loose(k,binder.b) != 0 && !is_prop(k,binder.a) {
+            reject(k,"dependent projection through data in a proof"); return 0;
+        }
+        field = open_body(k,binder.b,node(k,Form.Proj,e.a,i,e.c));
+    }
+    var target = at(k,field).a;
+    if proof && !is_prop(k,target) { reject(k,"projection of data from a proof"); return 0; }
+    return target;
+}
+
+fn projection(k: Kernel*, e: Expr, delta: bool): u32 {
+    var value = head_normal(k,e.c,delta);
+    if delta && e.a == k.string && at(k,value).tag == Form.String {
+        value = head_normal(k,expand_string(k,at(k,value)),true);
+    }
+    var head = at(k,app_head(k,value));
+    if head.tag == Form.Const {
+        var ctor = lookup(k,head.a);
+        if ctor != null && ctor.kind == Kind.Constructor && ctor.parent == e.a
+            && e.b < ctor.nfields && arity(k,value) == ctor.nparams+ctor.nfields {
+            return argument(k,value,ctor.nfields-1-e.b);
+        }
+    }
+    return node(k,Form.Proj,e.a,e.b,value);
+}
+
+fn expand_structure(k: Kernel*, d: Decl*, ty: u32, term: u32): u32 {
+    var ctor = lookup(k,at(k,d.ctors).a);
+    if ctor == null { return 0; }
+    var h = at(k,app_head(k,ty));
+    var f = node(k,Form.Const,ctor.name,h.b,0);
+    f = apply_tail(k,f,skip_args(k,ty,d.nindices),d.nparams);
+    for (var i: u32 = 0; i < ctor.nfields; ++i) {
+        f = apply_term(k,f,node(k,Form.Proj,d.name,i,term));
+    }
+    return f;
+}
+
+fn try_structure(k: Kernel*, x: u32, y: u32): bool {
+    var ty = head_normal(k,infer(k,x),true);
+    var h = at(k,app_head(k,ty));
+    if h.tag != Form.Const { return false; }
+    var d = lookup(k,h.a);
+    if d == null || !structure_type(k,d) { return false; }
+    var ctor = lookup(k,at(k,d.ctors).a);
+    if ctor == null || !convertible(k,ty,infer(k,y)) { return false; }
+    if ctor.nfields == 0 { return true; }
+    var hx = at(k,app_head(k,x)); var hy = at(k,app_head(k,y));
+    var left = hx.tag == Form.Const && hx.a == ctor.name;
+    var right = hy.tag == Form.Const && hy.a == ctor.name;
+    if left == right { return false; }
+    if left { return convertible(k,x,expand_structure(k,d,ty,y)); }
+    return convertible(k,expand_structure(k,d,ty,x),y);
+}
+
+fn reduce_rec(k: Kernel*, id: u32, r: Decl*, us: u32, delta: bool): u32 {
+    var prefix = r.nparams+r.motives+r.nfields;
+    if arity(k,id) != prefix+r.nindices+1 { return id; }
+    var major = at(k,id).b;
+    var value = head_normal(k,major,delta);
+    if (at(k,value).tag == Form.Nat || at(k,value).tag == Form.Wide) && r.target == k.nat { value = expand_nat(k,value); }
+    var h = at(k,app_head(k,value));
+    var ctor: Decl* = null;
+    if h.tag == Form.Const {
+        var c = lookup(k,h.a);
+        if c != null && c.kind == Kind.Constructor && c.parent == r.target { ctor = c; }
+    }
+    if ctor == null && delta {
+        var d = lookup(k,r.target);
+        if d == null || (!r.singleton && !structure_type(k,d)) { return id; }
+        var ty = head_normal(k,infer(k,major),true);
+        var head = at(k,app_head(k,ty));
+        if head.tag != Form.Const || head.a != d.name { return id; }
+        if !r.singleton && is_prop(k,ty) { return id; }
+        value = expand_structure(k,d,ty,major);
+        if r.singleton && !convertible(k,infer(k,value),ty) { return id; }
+        ctor = lookup(k,at(k,d.ctors).a);
+    }
+    if ctor == null || arity(k,value) != ctor.nparams+ctor.nfields { return id; }
+    var rule = ctor.rhs;
+    if r.group != 0 {
+        rule = 0;
+        for (var list = r.rules; list != 0; list = at(k,list).b) {
+            var item = at(k,at(k,list).a);
+            if item.a == ctor.name { rule = item.b; break; }
+        }
+        if rule == 0 { reject(k,"missing reduction rule"); return 0; }
+    }
+    var rhs = levels(k,rule,r.params,us);
+    var args = skip_args(k,id,r.nindices+1);
+    return apply_tail(k,apply_tail(k,rhs,args,prefix),value,ctor.nfields);
+}

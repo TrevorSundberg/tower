@@ -62,11 +62,62 @@ tower_proof_rejection(stale_request "7:9" "Could not establish the temporal inva
 # The ordinary native suite needs no network or Lean installation. When an
 # auditor is requested, a missing binary or a failed recheck is a test failure.
 set(TOWER_LEAN_EXECUTABLE "" CACHE FILEPATH "Lean 4 executable for the independent proof audit")
+option(TOWER_LEAN_KERNEL "Build the independent Lean export reader and checker on Linux x64" OFF)
+set(TOWER_LEAN_ARENA "" CACHE FILEPATH "Pinned lean-arena-tests.tar.gz for offline replay")
+set(TOWER_LEAN_MATHLIB "" CACHE FILEPATH "Pinned complete Mathlib.ndjson for offline replay")
+if((TOWER_LEAN_ARENA OR TOWER_LEAN_MATHLIB) AND NOT TOWER_LEAN_KERNEL)
+  message(FATAL_ERROR "Set TOWER_LEAN_KERNEL=ON to run the requested Lean export tests")
+endif()
+if(TOWER_LEAN_KERNEL)
+  if(NOT proof_triple MATCHES "^x86_64-.*linux.*gnu")
+    message(FATAL_ERROR "The Lean checker currently uses the Linux x86-64 GMP 6 ABI")
+  endif()
+  find_library(TOWER_GMP_LIBRARY NAMES libgmp.so.10 REQUIRED)
+  tower_guest_runtime(host-library "${proof_triple}" posix OFF UNINSTRUMENTED)
+  get_property(proof_runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
+  function(tower_lean_program name source)
+    tower_runtime_object(${name} "${proof_root}/${source}.tower" "${proof_triple}")
+    add_executable(${name} "${${name}_OBJECT}" "${proof_runtime}")
+    set_target_properties(${name} PROPERTIES LINKER_LANGUAGE C)
+  endfunction()
+  tower_lean_program(tower-check-lean tools/check_lean)
+  target_link_libraries(tower-check-lean PRIVATE "${TOWER_GMP_LIBRARY}")
+  tower_lean_program(tower-lean-successor examples/proofs/successor)
+  tower_lean_program(tower-lean-reader tests/lean_reader)
+  target_link_libraries(tower-lean-reader PRIVATE "${TOWER_GMP_LIBRARY}")
+  add_test(NAME tower-proof-lean-reader COMMAND tower-lean-reader)
+  foreach(suite IN ITEMS ARENA MATHLIB)
+    if(TOWER_LEAN_${suite})
+      string(TOLOWER "${suite}" label)
+      add_test(NAME tower-proof-lean-${label}
+        COMMAND "${CMAKE_COMMAND}" "-D${suite}=${TOWER_LEAN_${suite}}"
+          "-DCHECKER=$<TARGET_FILE:tower-check-lean>"
+          -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanReplay.cmake")
+      set_tests_properties(tower-proof-lean-${label} PROPERTIES RUN_SERIAL TRUE TIMEOUT 4300)
+    endif()
+  endforeach()
+  if(TOWER_LEAN_EXECUTABLE)
+    get_filename_component(lean_bin "${TOWER_LEAN_EXECUTABLE}" DIRECTORY)
+    tower_lean_program(tower-lean-mutation tests/lean_successor)
+    target_link_libraries(tower-lean-mutation PRIVATE "${TOWER_GMP_LIBRARY}")
+    add_test(NAME tower-proof-lean-successor
+      COMMAND "${CMAKE_COMMAND}" "-DLEAN=${TOWER_LEAN_EXECUTABLE}"
+        "-DEXAMPLE=$<TARGET_FILE:tower-lean-successor>"
+        "-DMUTATE=$<TARGET_FILE:tower-lean-mutation>"
+        "-DCHECKER=$<TARGET_FILE:tower-check-lean>"
+        "-DEXPORTER=${lean_bin}/leanexport" "-DORACLE=${lean_bin}/leanchecker"
+        -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanSuccessor.cmake")
+  endif()
+endif()
 if(TOWER_LEAN_EXECUTABLE)
+  set(lean_replay_args)
+  if(TOWER_LEAN_KERNEL)
+    set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
+  endif()
   foreach(theorem IN ITEMS swap triangle_formula four_parts)
     add_test(NAME tower-proof-lean-${theorem}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
         "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}" "-DTHEOREM=${theorem}"
-        -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+        ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   endforeach()
 endif()

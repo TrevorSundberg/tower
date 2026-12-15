@@ -1,0 +1,103 @@
+import tower;
+import .library.libc;
+import .library.bytes;
+import .library.bytes_types;
+import .cornerstone.lean;
+import .cornerstone.lean.terms;
+import .cornerstone.lean.bignum;
+import .tools.lean_replay_linux;
+
+fn replay_input(input: u8*, jobs: usize): LeanResult {
+    var k: Kernel = default;
+    defer dispose_kernel(&k);
+    defer drop_nats(&k,0);
+    if lean_read(&k,input,strlen(input),1024,false) { run_lanes(&k,jobs); }
+    return k.result;
+}
+
+// A : Type := B, where B has not appeared yet. Edit B from Prop to
+// A, then remove the forward reference and break B on a child lane.
+fn check_dependency(first: u8, second: u8, status: i32, reason: u8*): bool {
+    var lines: u8*[10] = {
+        "{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n",
+        "{\"in\":1,\"str\":{\"pre\":0,\"str\":\"A\"}}\n",
+        "{\"in\":2,\"str\":{\"pre\":0,\"str\":\"B\"}}\n",
+        "{\"il\":1,\"succ\":0}\n",
+        "{\"ie\":0,\"sort\":0}\n",
+        "{\"ie\":1,\"sort\":1}\n",
+        "{\"ie\":2,\"const\":{\"name\":1,\"us\":[]}}\n",
+        "{\"ie\":3,\"const\":{\"name\":2,\"us\":[]}}\n",
+        "{\"def\":{\"all\":[1],\"name\":1,\"levelParams\":[],\"type\":1,\"safety\":\"safe\",\"hints\":\"abbrev\",\"value\":0}}\n",
+        "{\"def\":{\"all\":[2],\"name\":2,\"levelParams\":[],\"type\":1,\"safety\":\"safe\",\"hints\":\"abbrev\",\"value\":0}}\n"
+    };
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    for (var i = 0 .. countof(lines)) {
+        if !bytes_append(&input,lines[i],strlen(lines[i])) { return false; }
+        if i >= 8 { input.data[input.length-4] = i == 8 ? first : second; }
+    }
+    if !bytes_push(&input,0) { return false; }
+    for (var jobs: usize = 1; jobs <= 4; jobs *= 2) {
+        var r = replay_input(input.data,jobs);
+        if r.status != status || r.line != 10 || strcmp(r.reason,reason) != 0 ||
+            (status == 0 && r.count != 2) {
+            puts(input.data); puts(r.reason); return false;
+        }
+    }
+    return true;
+}
+
+fn expect_result(input: u8*, status: i32, line: usize, why: u8*): bool {
+    var result = lean_check(input,strlen(input),1024);
+    if result.status == status && result.line == line && strcmp(result.reason,why) == 0 { return true; }
+    puts(input);
+    puts(result.reason);
+    return false;
+}
+
+// Build an identity between two sorts, without an inductive declaration
+// or recursor flags that could independently account for a rejection.
+fn check_universes(): bool {
+    var lines: u8*[14] = {
+        "{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n",
+        "{\"in\":1,\"str\":{\"pre\":0,\"str\":\"u\"}}\n",
+        "{\"in\":2,\"str\":{\"pre\":0,\"str\":\"v\"}}\n",
+        "{\"in\":3,\"str\":{\"pre\":0,\"str\":\"down\"}}\n",
+        "{\"il\":1,\"param\":1}\n",
+        "{\"il\":2,\"param\":2}\n",
+        "{\"il\":3,\"imax\":[1,2]}\n",
+        "{\"il\":4,\"succ\":3}\n",
+        "{\"ie\":0,\"sort\":3}\n",
+        "{\"ie\":1,\"sort\":4}\n",
+        "{\"ie\":2,\"bvar\":0}\n",
+        "{\"ie\":3,\"lam\":{\"type\":1,\"name\":0,\"binderInfo\":\"default\",\"body\":2}}\n",
+        "{\"ie\":4,\"forallE\":{\"type\":1,\"name\":0,\"binderInfo\":\"default\",\"body\":0}}\n",
+        "{\"def\":{\"all\":[3],\"name\":3,\"levelParams\":[1,2],\"type\":4,\"value\":3,\"hints\":\"abbrev\",\"safety\":\"safe\"}}\n"
+    };
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    for (var i = 0 .. countof(lines)) {
+        if !bytes_append(&input,lines[i],strlen(lines[i])) { return false; }
+    }
+    if !bytes_push(&input,0) { return false; }
+    return expect_result(input.data,1,14,"declaration type mismatch");
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if !check_universes()
+        || !check_dependency(51,48,0,"checked")
+        || !check_dependency(51,50,1,"cyclic declaration")
+        || !check_dependency(48,49,1,"declaration type mismatch")
+        || !expect_result("",1,0,"empty export")
+        || !expect_result("{",1,1,"invalid JSON")
+        || !expect_result("{\"meta\":{\"format\":{\"version\":\"4\"}}}",2,1,"unsupported export version")
+        || !expect_result("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"ie\":0,\"sort\":1}",1,2,"unbound export reference")
+        || !expect_result("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"ie\":0,\"sort\":0}\n{\"ie\":0,\"sort\":0}",1,3,"duplicate export index")
+        || !expect_result("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"strVal\":\"\\ud800\",\"ie\":0}",1,2,"expected low surrogate")
+        || !expect_result("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"ie\":3,\"sort\":0,\"sort\":0}",1,2,"duplicate field")
+        || !expect_result("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"ie\":1,\"const\":{\"name\":0,\"us\":[],\"name\":0}}",1,2,"duplicate field")
+        || !expect_result("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"ie\":1,\"const\":{\"name\":0,\"us\":[],\"\\u006eame\":0}}",1,2,"duplicate field") {
+        return 1;
+    }
+    return 0;
+}

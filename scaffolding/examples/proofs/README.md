@@ -1,4 +1,14 @@
-# Three proofs from Bedrock
+# Proof examples
+
+[successor.tower](successor.tower) is the smallest example for the
+[Lean-compatible checker](../../cornerstone/README.md). Run it to emit
+`theorem two_is_next : (2 : Nat) = Nat.succ 1 := rfl`. The kernel computes
+that both sides agree. No arithmetic lemma or axiom is needed here.
+The triangle example below proves a statement about every
+`n` by induction. A checked successor on a bounded Tower word also
+needs evidence that it will fit.
+
+## Three proofs from Bedrock
 
 Start with [swap.tower](swap.tower). It defines the syntax of conjunction,
 declares two projection rules and an introduction rule, and uses them to

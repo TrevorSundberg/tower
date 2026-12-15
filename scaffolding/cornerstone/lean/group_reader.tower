@@ -1,0 +1,108 @@
+import tower;
+import ..library.intgine.authored_json;
+import terms;
+import reader;
+import read;
+import spine;
+
+fn member_index(k: Kernel*, group: u32, name: u32): u32 {
+    var ordinal: u32 = 0;
+    for (var p = group; p != 0; p = at(k,p).b) {
+        ++ordinal;
+        if at(k,p).a == name { return ordinal; }
+    }
+    return 0;
+}
+
+// Return the one-based position in the motive list. Auxiliary recursors
+// have a public name derived from the first type and creation order.
+fn rec_position(k: Kernel*, group: u32, name: u32, nested: u32): u32 {
+    var e = at(k,name); var pos = member_index(k,group,e.a);
+    if pos == 0 || e.tag != Form.Str { return 0; }
+    if has_label(k,name,e.a,"rec") { return pos; }
+    if pos != 1 || e.c < 5 || e.c > 12 { return 0; }
+    var data = &k.text.data[e.b];
+    if data[0] != 114 || data[1] != 101 || data[2] != 99 || data[3] != 95 || data[4] == 48 { return 0; }
+    var num: u32 = 0;
+    for (var i: u32 = 4; i < e.c; ++i) {
+        if data[i] < 48 || data[i] > 57 { return 0; }
+        num = num*10+convert(u32,data[i])-48;
+    }
+    if num > nested { return 0; }
+    for (var p = group; p != 0; p = at(k,p).b) { ++num; }
+    return num;
+}
+
+fn read_group(k: Kernel*, j: AuthoredJson*, base: usize, types: usize, ctors: usize, recs: usize): bool {
+    var group = read_list(k,j,json_field(j,types+1,"all"),&k.names);
+    var first = at(k,group).a;
+    var n: u32 = 0;
+    var nested = number(k,j,json_field(j,types+1,"numNested"));
+    if nested >= 64 { return decline(k,"large mutual group"); }
+    for (var i = types+1; i < j.tokens.data[types].next; i = j.tokens.data[i].next) {
+        if i != types+1 && !read_decl(k,j,i,Kind.Inductive) { return false; }
+        var d = &k.defs.data[k.defs.length-1];
+        d.nparams = number(k,j,json_field(j,i,"numParams"));
+        d.nindices = number(k,j,json_field(j,i,"numIndices"));
+        d.nested = number(k,j,json_field(j,i,"numNested"));
+        d.ctors = read_list(k,j,json_field(j,i,"ctors"),&k.names);
+        d.recursive = get_flag(k,j,i,"isRec"); d.reflexive = get_flag(k,j,i,"isReflexive");
+        d.group = first; d.members = group;
+        if d.kind == Kind.Hidden || d.nested != nested || d.nparams != k.defs.data[base].nparams
+            || d.params != k.defs.data[base].params { return reject(k,"inconsistent family parameters"); }
+        ++n;
+    }
+    if n+nested > 64 { return decline(k,"large mutual group"); }
+    var c = ctors+1;
+    for (var pos: u32 = 0; pos < n; ++pos) {
+        var d = k.defs.data[base+convert(usize,pos)];
+        var index: u32 = 0;
+        for (var p = d.ctors; p != 0; p = at(k,p).b) {
+            if c >= j.tokens.data[ctors].next || !read_decl(k,j,c,Kind.Constructor) { return reject(k,"missing group constructor"); }
+            var ctor = &k.defs.data[k.defs.length-1];
+            ctor.ordinal = number(k,j,json_field(j,c,"cidx"));
+            ctor.nfields = number(k,j,json_field(j,c,"numFields"));
+            ctor.nparams = number(k,j,json_field(j,c,"numParams"));
+            ctor.parent = name_id(k,j,json_field(j,c,"induct"));
+            if ctor.ordinal != index || ctor.name != at(k,p).a || ctor.parent != d.name || ctor.kind == Kind.Hidden
+                || ctor.nparams != d.nparams || ctor.params != d.params { return reject(k,"bad group constructor"); }
+            ++index; c = j.tokens.data[c].next;
+        }
+    }
+    if c != j.tokens.data[ctors].next { return reject(k,"orphan group constructor"); }
+    var seen: u64 = 0;
+    var count: u32 = 0;
+    for (var r = recs+1; r < j.tokens.data[recs].next; r = j.tokens.data[r].next) {
+        if !read_decl(k,j,r,Kind.Recursor) { return false; }
+        var rec = &k.defs.data[k.defs.length-1];
+        rec.parent = first; rec.group = first;
+        var pos = rec_position(k,group,rec.name,nested);
+        if pos == 0 || pos > n+nested { return reject(k,"foreign recursor"); }
+        var bit: u64 = 1; bit <<= convert(u64,pos-1);
+        if (bit & seen) != 0 { return reject(k,"duplicate group recursor"); }
+        seen |= bit; ++count;
+        rec.ordinal = pos-1;
+        rec.nparams = number(k,j,json_field(j,r,"numParams"));
+        rec.nindices = number(k,j,json_field(j,r,"numIndices"));
+        rec.motives = number(k,j,json_field(j,r,"numMotives"));
+        rec.nfields = number(k,j,json_field(j,r,"numMinors"));
+        if rec.kind != Kind.Recursor || rec.nparams != k.defs.data[base].nparams || rec.motives != n+nested
+            || get_flag(k,j,r,"k") || read_list(k,j,json_field(j,r,"all"),&k.names) != group {
+            return reject(k,"group recursor header");
+        }
+        var rules = json_field(j,r,"rules");
+        if json_kind(j,rules) != 91 { return reject(k,"group rules"); }
+        var items: u32 = 0;
+        for (var a = rules+1; a < j.tokens.data[rules].next; a = j.tokens.data[a].next) {
+            var ctor = name_id(k,j,json_field(j,a,"ctor"));
+            var fields = number(k,j,json_field(j,a,"nfields"));
+            var rhs = term_id(k,j,json_field(j,a,"rhs"));
+            items = cons(k,node(k,Form.Pair,ctor,rhs,fields),items);
+        }
+        for (var p = items; p != 0; p = at(k,p).b) { rec.rules = cons(k,at(k,p).a,rec.rules); }
+    }
+    if count != n+nested { return reject(k,"missing auxiliary recursor"); }
+    k.defs.data[base].nfields = n;
+    k.defs.data[base].recursor = convert(u32,k.defs.length)-count;
+    return k.result.status == 0;
+}

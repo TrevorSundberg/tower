@@ -1,0 +1,35 @@
+import tower;
+import .library.libc;
+import .library.vector;
+import .host.driver_mapped_file;
+import .host.driver_map_posix;
+import .cornerstone.lean;
+
+// Modify the elaborated theorem, so the invalid term reaches both
+// kernels without being rejected first by Lean's surface elaborator.
+extern fn write(fd: i32, data: u8*, count: usize): i64;
+export fn main(argc: i32, argv: u8**): i32 {
+    var file: DriverMappedFile = default;
+    if argc != 2 || !driver_platform_map(argv[1],&file) { return 1; }
+    defer driver_platform_unmap(&file);
+    var good = lean_check(file.data,file.length,1024);
+    if good.status != 0 || good.count == 0 { return 1; }
+    var copy: vector(u8) = default;
+    defer copy.dispose();
+    if !copy.reserve(file.length) { return 1; }
+    var key = "\"natVal\":\"2\"";
+    var n = strlen(key);
+    var changes: usize = 0;
+    for (var i = 0 .. file.length) {
+        copy.data[i] = file.data[i];
+        if i+1 >= n && memcmp(&file.data[i+1-n],key,n) == 0 {
+            copy.data[i-1] = 51;
+            ++changes;
+        }
+    }
+    if changes != 1 { return 1; }
+    var bad = lean_check(copy.data,file.length,1024);
+    if bad.status != 1 || bad.line != good.line || bad.count+1 != good.count
+        || strcmp(bad.reason,"declaration type mismatch") != 0 { return 1; }
+    return write(1,copy.data,file.length) == convert(i64,file.length) ? 0 : 1;
+}

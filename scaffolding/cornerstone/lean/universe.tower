@@ -1,0 +1,96 @@
+import tower;
+import terms;
+import reader;
+
+// Universes denote functions Nat^n -> Nat. For a fixed pattern of zero
+// parameters, every imax branch is fixed. The result is a max of constants
+// and x_i + offsets. Its minimum and the offset for each unbounded coordinate
+// uniquely determine that function on the entire orthant.
+struct Region { params: u32; positive: u64; high: u32; }
+
+fn universe_value(k: Kernel*, id: u32, r: Region): u64 {
+    if !enter(k) { return 0; }
+    defer leave(k);
+    var e = at(k,id);
+    if e.tag == Form.Zero { return 0; }
+    if e.tag == Form.Succ { return universe_value(k,e.a,r)+1; }
+    if e.tag == Form.Param {
+        if e.a == r.high { return 4294967296; }
+        var bit: u64 = 1;
+        for (var p = r.params; p != 0; p = at(k,p).b) {
+            if at(k,p).a == e.a {
+                return (bit & r.positive) == 0 ? 0 : 1;
+            }
+            bit <<= 1;
+        }
+        return 0;
+    }
+    var b = universe_value(k,e.b,r);
+    if e.tag == Form.IMax && b == 0 { return 0; }
+    var a = universe_value(k,e.a,r);
+    return a > b ? a : b;
+}
+
+fn level_valid(k: Kernel*, id: u32, params: u32): bool {
+    if !enter(k) { return false; }
+    defer leave(k);
+    var e = at(k,id);
+    if e.tag == Form.Zero { return true; }
+    if e.tag == Form.Param { return list_contains(k,params,e.a) || reject(k,"unbound universe parameter"); }
+    if e.tag == Form.Succ { return level_valid(k,e.a,params); }
+    return (e.tag == Form.Max || e.tag == Form.IMax) && level_valid(k,e.a,params) && level_valid(k,e.b,params);
+}
+
+// Only a zero test in the right operand of imax can change which
+// contributions are active. A successor is always positive. Other
+// variables range freely over all naturals in every region.
+fn level_support(k: Kernel*, id: u32, test: bool, guards: u32*, vars: u32*): void {
+    if !enter(k) { return; }
+    defer leave(k);
+    var e = at(k,id);
+    if e.tag == Form.Param {
+        if !list_contains(k,k.params,e.a) { reject(k,"unbound universe parameter"); return; }
+        if !list_contains(k,*vars,e.a) { *vars = node(k,Form.Pair,e.a,*vars,0); }
+        if test && !list_contains(k,*guards,e.a) { *guards = node(k,Form.Pair,e.a,*guards,0); }
+    }
+    if e.tag == Form.Succ { level_support(k,e.a,false,guards,vars); }
+    if e.tag == Form.Max || e.tag == Form.IMax {
+        level_support(k,e.a,e.tag == Form.Max && test,guards,vars);
+        level_support(k,e.b,e.tag == Form.IMax || test,guards,vars);
+    }
+}
+
+fn level_equal(k: Kernel*, a: u32, b: u32): bool {
+    if a == b { return true; }
+    var r: Region = default;
+    var vars: u32 = 0;
+    level_support(k,a,false,&r.params,&vars);
+    level_support(k,b,false,&r.params,&vars);
+    var count: u64 = 1;
+    for (var p = r.params; p != 0; p = at(k,p).b) {
+        if count >= 65536 { return decline(k,"universe comparison limit"); }
+        count *= 2;
+    }
+    for (r.positive = 0; r.positive < count; ++r.positive) {
+        r.high = 0;
+        if universe_value(k,a,r) != universe_value(k,b,r) || k.result.status != 0 { return false; }
+        for (var p = vars; p != 0; p = at(k,p).b) {
+            r.high = at(k,p).a;
+            var bit: u64 = 1;
+            for (var g = r.params; g != 0; g = at(k,g).b) {
+                if at(k,g).a == r.high { break; }
+                bit <<= 1;
+            }
+            if bit != count && (bit & r.positive) == 0 { continue; }
+            if universe_value(k,a,r) != universe_value(k,b,r) { return false; }
+        }
+    }
+    return k.result.status == 0;
+}
+
+fn maximum(k: Kernel*, a: u32, b: u32, conditional: bool): u32 {
+    if a == k.zero || a == b { return b; }
+    if b == k.zero { return conditional ? b : a; }
+    if at(k,b).tag == Form.Succ { conditional = false; }
+    return node(k,conditional ? Form.IMax : Form.Max,a,b,0);
+}

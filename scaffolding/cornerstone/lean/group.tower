@@ -1,0 +1,250 @@
+import tower;
+import terms;
+import kernel;
+import spine;
+import inductive;
+import substitute;
+import universe;
+import group_reader;
+
+// An entry names an original datatype or a closed specialization of a
+// previously checked container. No temporary constant is ever visible to
+// the input. Matching by the whole application keeps its parameters rigid.
+struct Member { decl: Decl*; rec: Decl*; ty: u32; indices: u32; motive: u32; applied: u32; }
+struct Group {
+    entries: Member[64]; count: u32; total: u32; primary: u32; common: u32; params: u32;
+    level: u32; motives: u32; minors: u32; nminors: u32; recparams: u32; recursive: bool;
+}
+
+fn group_occurs(k: Kernel*, g: Group*, ty: u32): bool {
+    for (var i: u32 = 0; i < g.primary; ++i) {
+        if occurs(k,ty,g.entries[i].decl.name) { return true; }
+    }
+    return false;
+}
+
+fn specialize_group(k: Kernel*, g: Group*, ty: u32, args: u32, n: u32): u32 {
+    for (var i: u32 = 0; i < n; ++i) {
+        var e = at(k,ty);
+        var v = argument(k,args,n-i-1);
+        if e.tag != Form.Pi || v == 0 || !convertible(k,e.a,infer(k,v)) {
+            reject(k,"group parameter type mismatch"); return 0;
+        }
+        ty = open_body(k,e.b,v);
+    }
+    return ty;
+}
+
+// The common parameters must be unchanged. Each constructor and
+// recursive field can supply its own tuple of non-recursive indices.
+fn group_result(k: Kernel*, g: Group*, m: Member*, ty: u32): bool {
+    if skip_args(k,ty,m.decl.nindices) != m.ty { return false; }
+    for (var i: u32 = 0; i < m.decl.nindices; ++i) {
+        if group_occurs(k,g,argument(k,ty,i)) { return false; }
+    }
+    return true;
+}
+
+fn group_member(k: Kernel*, g: Group*, ty: u32, extra: u32*, result: u32*): u32 {
+    if !group_occurs(k,g,ty) { return 0; }
+    // A container parameter can be a family. Specializing it introduces
+    // beta redexes in the field type, including under function binders.
+    ty = head_normal(k,ty,false);
+    while at(k,ty).tag == Form.Pi {
+        var binder = at(k,ty);
+        if group_occurs(k,g,binder.a) { reject(k,"negative group parameter"); return 0; }
+        *extra = bind_local(k,*extra,binder.a);
+        ty = head_normal(k,open_body(k,binder.b,at(k,*extra).a),false);
+    }
+    *result = ty;
+    for (var i: u32 = 0; i < g.count; ++i) {
+        if group_result(k,g,&g.entries[i],ty) { return i+1; }
+    }
+    if !group_occurs(k,g,ty) { return 0; }
+    var head = at(k,app_head(k,ty));
+    if head.tag != Form.Const || g.count == g.total { reject(k,"non-positive group field"); return 0; }
+    var d = lookup(k,head.a);
+    if d == null || d.kind != Kind.Inductive || d.nindices != 0
+        || d.nparams != arity(k,ty) || !check_decl(k,d) { decline(k,"unsupported nested family"); return 0; }
+    if !level_equal(k,type_level(k,ty),g.level) { reject(k,"nested universe mismatch"); return 0; }
+    var entry = &g.entries[g.count];
+    entry.decl = d; entry.ty = ty;
+    ++g.count;
+    return g.count;
+}
+
+fn group_fields(k: Kernel*, g: Group*, member: Member*, c: Decl*, locals: u32*, discover: bool): u32 {
+    var ty = levels(k,c.ty,c.params,at(k,app_head(k,member.ty)).b);
+    if discover && member.decl.group == k.checking { type_level(k,ty); }
+    ty = specialize_group(k,g,ty,member.ty,c.nparams);
+    var n: u32 = 0;
+    while at(k,ty).tag == Form.Pi {
+        var dom = at(k,ty).a;
+        if discover {
+            var field_level = type_level(k,dom);
+            if !level_equal(k,g.level,k.zero) && !level_equal(k,maximum(k,field_level,g.level,false),g.level) {
+                reject(k,"group field universe"); return 0;
+            }
+            var extra: u32 = 0; var result: u32 = 0;
+            if group_member(k,g,dom,&extra,&result) != 0 { g.recursive = true; }
+        }
+        *locals = bind_local(k,*locals,dom);
+        ty = open_body(k,at(k,ty).b,at(k,*locals).a); ++n;
+    }
+    if n != c.nfields || !group_result(k,g,member,ty) || k.result.status != 0 {
+        reject(k,"group constructor result"); return 0;
+    }
+    return ty;
+}
+
+fn group_case(k: Kernel*, g: Group*, m: Member*, c: Decl*, minor: u32): u32 {
+    var fields: u32 = 0;
+    var result = group_fields(k,g,m,c,&fields,false);
+    if result == 0 { return 0; }
+    var body: u32 = 0;
+    if minor != 0 { body = args_apply(k,minor,fields); }
+    else {
+        var cn = node(k,Form.Const,c.name,at(k,app_head(k,m.ty)).b,0);
+        var value = args_apply(k,apply_tail(k,cn,m.ty,c.nparams),fields);
+        body = apply_term(k,apply_tail(k,m.motive,result,m.decl.nindices),value);
+    }
+    var hypotheses: u32 = 0;
+    for (var i: u32 = 0; i < c.nfields; ++i) {
+        var v = at(k,chain(k,fields,c.nfields-i-1)).a;
+        var extra: u32 = 0;
+        var field_ty: u32 = 0;
+        var pos = group_member(k,g,at(k,v).a,&extra,&field_ty);
+        if pos == 0 { continue; }
+        var other = &g.entries[pos-1];
+        var motive = apply_tail(k,minor != 0 ? other.applied : other.motive,field_ty,other.decl.nindices);
+        var ih = apply_term(k,motive,args_apply(k,v,extra));
+        if minor != 0 { body = apply_term(k,body,telescope(k,Form.Lam,extra,ih)); }
+        else { hypotheses = bind_local(k,hypotheses,telescope(k,Form.Pi,extra,ih)); }
+    }
+    if minor != 0 { return telescope(k,Form.Lam,fields,body); }
+    return telescope(k,Form.Pi,fields,telescope(k,Form.Pi,hypotheses,body));
+}
+fn group_close(k: Kernel*, g: Group*, form: Form, body: u32): u32 {
+    body = telescope(k,form,g.minors,body);
+    body = telescope(k,form,g.motives,body);
+    return telescope(k,form,g.params,body);
+}
+
+fn derive_group(k: Kernel*, g: Group*, root: Decl*): bool {
+    var total = g.total;
+    var origin: Region = { params: root.params, ..default };
+    var elim = k.zero;
+    g.recparams = g.entries[0].rec.params;
+    if universe_value(k,g.level,origin) != 0 {
+        if g.recparams == 0 || at(k,g.recparams).b != root.params { return reject(k,"mutual universe parameters"); }
+        elim = node(k,Form.Param,at(k,g.recparams).a,0,0);
+    } else if g.recparams != root.params { return reject(k,"large elimination of mutual proposition"); }
+    for (var i: u32 = 0; i < total; ++i) {
+        var m = &g.entries[i];
+        if m.rec.params != g.recparams || m.rec.nindices != m.decl.nindices || m.rec.nfields != g.nminors {
+            return reject(k,"mutual recursor arity");
+        }
+        m.rec.target = m.decl.name;
+        var domain = args_apply(k,m.ty,m.indices);
+        m.motive = local_term(k,telescope(k,Form.Pi,m.indices,node(k,Form.Pi,domain,sort_term(k,elim),0)));
+        g.motives = cons(k,m.motive,g.motives);
+    }
+    for (var i: u32 = 0; i < total; ++i) {
+        var m = &g.entries[i];
+        for (var list = m.decl.ctors; list != 0; list = at(k,list).b) {
+            var c = lookup(k,at(k,list).a);
+            if c == null { return false; }
+            g.minors = bind_local(k,g.minors,group_case(k,g,m,c,0));
+        }
+    }
+    for (var i: u32 = 0; i < total; ++i) {
+        var m = &g.entries[i];
+        var domain = args_apply(k,m.ty,m.indices);
+        var v = local_term(k,domain);
+        var conclusion = apply_term(k,args_apply(k,m.motive,m.indices),v);
+        var final_ty = telescope(k,Form.Pi,m.indices,node(k,Form.Pi,domain,close_body(k,conclusion,v),0));
+        if m.rec.ty != group_close(k,g,Form.Pi,final_ty) { return reject(k,"group recursor type"); }
+        var r = node(k,Form.Const,m.rec.name,param_levels(k,g.recparams),0);
+        m.applied = args_apply(k,args_apply(k,args_apply(k,r,g.params),g.motives),g.minors);
+    }
+    var pos = g.nminors;
+    for (var i: u32 = 0; i < total; ++i) {
+        var m = &g.entries[i];
+        var rules = m.rec.rules;
+        for (var list = m.decl.ctors; list != 0; list = at(k,list).b) {
+            var c = lookup(k,at(k,list).a);
+            var rule = at(k,at(k,rules).a);
+            if c == null || rules == 0 || rule.a != c.name || rule.c != c.nfields {
+                return reject(k,"group rule constructor or field count");
+            }
+            --pos;
+            var minor = at(k,chain(k,g.minors,pos)).a;
+            var body = group_case(k,g,m,c,minor);
+            if rule.b != group_close(k,g,Form.Lam,body) { return reject(k,"group computation rule"); }
+            rules = at(k,rules).b;
+            if i < g.primary { c.state = 2; ++k.result.count; }
+        }
+        if rules != 0 { return reject(k,"extra group rule"); }
+    }
+    return k.result.status == 0;
+}
+
+fn check_group(k: Kernel*, root: Decl*): bool {
+    var g: Group = { primary: root.nfields, count: root.nfields, total: root.nfields+root.nested, ..default };
+    var names = root.members;
+    for (var i: u32 = 0; i < g.total; ++i) {
+        var rec = &k.defs.data[root.recursor+i];
+        g.entries[rec.ordinal].rec = rec;
+    }
+    for (var i: u32 = 0; i < g.primary; ++i) {
+        var m = &g.entries[i];
+        var d = lookup(k,at(k,names).a);
+        if d == null { return false; }
+        m.decl = d;
+        type_level(k,d.ty);
+        var ty = d.ty;
+        var head = node(k,Form.Const,d.name,param_levels(k,d.params),0);
+        if i == 0 {
+            for (var j: u32 = 0; j < d.nparams; ++j) {
+                var e = at(k,ty);
+                if e.tag != Form.Pi { return reject(k,"missing group parameter"); }
+                g.params = bind_local(k,g.params,e.a);
+                ty = open_body(k,e.b,at(k,g.params).a);
+            }
+        }
+        m.ty = args_apply(k,head,g.params);
+        if i != 0 { ty = specialize_group(k,&g,ty,m.ty,d.nparams); }
+        for (var j: u32 = 0; j < d.nindices; ++j) {
+            var index = at(k,ty);
+            if index.tag != Form.Pi { return reject(k,"missing group index"); }
+            m.indices = bind_local(k,m.indices,index.a);
+            ty = open_body(k,index.b,at(k,m.indices).a);
+        }
+        var s = at(k,head_normal(k,ty,true));
+        if s.tag != Form.Sort || (i != 0 && !level_equal(k,g.level,s.a)) { return reject(k,"mutual family sort"); }
+        g.level = s.a;
+        names = at(k,names).b;
+    }
+    k.checking = root.name;
+    for (var i: u32 = 0; i < g.count; ++i) {
+        var m = &g.entries[i];
+        for (var list = m.decl.ctors; list != 0; list = at(k,list).b) {
+            var c = lookup(k,at(k,list).a); var fields: u32 = 0;
+            if c == null || group_fields(k,&g,m,c,&fields,true) == 0 { return false; }
+            ++g.nminors;
+        }
+    }
+    if g.count != g.total { return reject(k,"incorrect nested family count"); }
+    if !derive_group(k,&g,root) { return false; }
+    k.params = g.recparams;
+    for (var i: u32 = 0; i < g.total; ++i) {
+        var m = &g.entries[i];
+        type_level(k,m.rec.ty);
+        if i < g.primary {
+            if m.decl.recursive != g.recursive { return reject(k,"group recursion flag"); }
+            m.decl.state = 2; ++k.result.count;
+        }
+        m.rec.state = 2; ++k.result.count;
+    }
+    return k.result.status == 0;
+}

@@ -1,0 +1,108 @@
+import tower;
+import terms;
+import spine;
+import kernel;
+import substitute;
+
+// Speculatively unfold only the head, leaving arguments suspended.
+// All shortcuts are positive. Failure to find a common term here says
+// nothing about definitional inequality.
+fn head_step(k: Kernel*, id: u32): u32 {
+    if !enter(k) { return 0; }
+    defer leave(k);
+    var h = at(k,app_head(k,id));
+    if h.tag == Form.Proj {
+        var changed = head_step(k,h.c);
+        if changed == h.c { return id; }
+        var proj = node(k,Form.Proj,h.a,h.b,changed);
+        return head_normal(k,apply_tail(k,proj,id,arity(k,id)),false);
+    }
+    if h.tag != Form.Const { return id; }
+    var d = lookup(k,h.a);
+    if d == null { return id; }
+    if d.kind == Kind.Recursor {
+        var size = arity(k,id);
+        var n = d.nparams+d.motives+d.nfields+d.nindices+1;
+        if size < n { return id; }
+        var major_app = at(k,skip_args(k,id,size-n));
+        var major = d.target == k.boolean ? head_normal(k,major_app.b,true) : head_step(k,major_app.b);
+        if major == major_app.b { return id; }
+        var changed = apply_term(k,major_app.a,major);
+        return head_normal(k,apply_tail(k,changed,id,size-n),false);
+    }
+    if d.kind != Kind.Def { return id; }
+    var v = levels(k,d.value,d.params,h.b);
+    return head_normal(k,apply_tail(k,v,id,arity(k,id)),false);
+}
+
+// Both sides can have the same head at different unfolding depths.
+// Compare the complete argument lists at that point, before reducing
+// any recursive definition in the common head.
+fn same_function(k: Kernel*, x: u32, y: u32): bool {
+    if x == y { return true; }
+    if at(k,x).tag != Form.App || app_head(k,x) != app_head(k,y) || arity(k,x) != arity(k,y) { return false; }
+    var head = at(k,app_head(k,x));
+    if head.tag != Form.Const { return false; }
+    var d = lookup(k,head.a);
+    if d == null || d.kind != Kind.Def { return false; }
+    while x != y {
+        var a = at(k,x); var b = at(k,y);
+        if a.tag != Form.App || b.tag != Form.App || !convertible(k,a.b,b.b) { return false; }
+        x = a.a; y = b.a;
+    }
+    return true;
+}
+fn cheap_join(k: Kernel*, x: u32, y: u32): bool {
+    var l = x; var r = y;
+    for (var i: u32 = 0; i < 12; ++i) {
+        var a = head_step(k,l);
+        if a == r || a == y || (a != l && same_function(k,a,y)) { return true; }
+        var b = head_step(k,r);
+        if a == b || b == l || b == x || (b != r && same_function(k,x,b)) { return true; }
+        if a == l && b == r { return false; }
+        l = a; r = b;
+    }
+    return false;
+}
+
+// When two projections are exposed, in particular projections used
+// as functions, give either side the chance to expose a constructor
+// before comparing any irrelevant fields of the two structures.
+fn cheap_statement(k: Kernel*, x: u32, y: u32): bool {
+    var a = at(k,app_head(k,x));
+    var b = at(k,app_head(k,y));
+    if a.tag == Form.Const && b.tag == Form.Const && a.a == b.a {
+        return false;
+    }
+    if a.tag == Form.Const || b.tag == Form.Const || a.tag == Form.Proj || b.tag == Form.Proj {
+        return cheap_join(k,x,y);
+    }
+    return false;
+}
+
+fn boolean_head(k: Kernel*, x: u32): bool {
+    var h = at(k,app_head(k,x));
+    if h.tag != Form.Const { return false; }
+    var d = lookup(k,h.a);
+    return d != null && d.kind == Kind.Recursor && d.target == k.boolean;
+}
+
+// Different environments can compute the same linear expression.
+// If both applications branch on a Boolean, expose the selected
+// arithmetic operations and compare their arguments before reducing
+// arithmetic on open terms. This is a sufficient test only.
+fn branch_join(k: Kernel*, x: u32, y: u32): bool {
+    var h = app_head(k,x);
+    if h != app_head(k,y) || at(k,h).tag != Form.Const || x == h || y == h { return false; }
+    var d = lookup(k,at(k,h).a);
+    if d == null || d.kind != Kind.Def { return false; }
+    var l = head_step(k,x); var r = head_step(k,y);
+    if !boolean_head(k,l) || !boolean_head(k,r) { return false; }
+    for (var i: u32 = 0; i < 12; ++i) {
+        var a = head_step(k,l); var b = head_step(k,r);
+        if a == l && b == r { break; }
+        if same_function(k,a,b) { return true; }
+        l = a; r = b;
+    }
+    return false;
+}

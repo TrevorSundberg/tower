@@ -1,0 +1,71 @@
+import tower;
+import terms;
+import substitute;
+
+// Reversed lists keep the innermost binder and last argument at the head.
+fn cons(k: Kernel*, a: u32, b: u32): u32 { return node(k,Form.Pair,a,b,0); }
+fn telescope(k: Kernel*, form: Form, vars: u32, body: u32): u32 {
+    while vars != 0 && k.result.status == 0 {
+        var v = at(k,vars);
+        body = node(k,form,at(k,v.a).a,close_body(k,body,v.a),0);
+        vars = v.b;
+    }
+    return body;
+}
+fn args_apply(k: Kernel*, f: u32, args: u32): u32 {
+    if args == 0 { return f; }
+    if !enter(k) { return 0; }
+    defer leave(k);
+    var arg = at(k,args);
+    return node(k,Form.App,args_apply(k,f,arg.b),arg.a,0);
+}
+fn chain(k: Kernel*, list: u32, distance: u32): u32 {
+    while distance > 0 && list != 0 { list = at(k,list).b; --distance; }
+    return list;
+}
+fn param_levels(k: Kernel*, params: u32): u32 {
+    if params == 0 || !enter(k) { return 0; }
+    defer leave(k);
+    var p = at(k,params);
+    return cons(k,node(k,Form.Param,p.a,0,0),param_levels(k,p.b));
+}
+fn argument(k: Kernel*, id: u32, from_end: u32): u32 {
+    while at(k,id).tag == Form.App {
+        if from_end == 0 { return at(k,id).b; }
+        --from_end; id = at(k,id).a;
+    }
+    return 0;
+}
+fn skip_args(k: Kernel*, id: u32, n: u32): u32 {
+    while n != 0 && at(k,id).tag == Form.App { id = at(k,id).a; --n; }
+    return n == 0 ? id : 0;
+}
+fn app_head(k: Kernel*, id: u32): u32 {
+    while at(k,id).tag == Form.App { id = at(k,id).a; }
+    return id;
+}
+fn arity(k: Kernel*, id: u32): u32 {
+    var n: u32 = 0;
+    while at(k,id).tag == Form.App { id = at(k,id).a; ++n; }
+    return n;
+}
+fn apply_tail(k: Kernel*, f: u32, id: u32, n: u32): u32 {
+    if n == 0 { return f; }
+    if !enter(k) { return 0; }
+    defer leave(k);
+    var e = at(k,id);
+    if e.tag != Form.App { reject(k,"missing application argument"); return 0; }
+    return node(k,Form.App,apply_tail(k,f,e.a,n-1),e.b,0);
+}
+
+fn occurs(k: Kernel*, id: u32, name: u32): bool {
+    if !enter(k) { return true; }
+    defer leave(k);
+    var e = at(k,id);
+    if e.tag == Form.Const { return e.a == name; }
+    if e.tag == Form.Proj { return occurs(k,e.c,name); }
+    if e.tag == Form.App || e.tag == Form.Lam || e.tag == Form.Pi || e.tag == Form.Let {
+        return occurs(k,e.a,name) || occurs(k,e.b,name) || (e.tag == Form.Let && occurs(k,e.c,name));
+    }
+    return false;
+}
