@@ -1,0 +1,125 @@
+import tower;
+import library.checked;
+import obligations;
+import graph;
+import order;
+
+// Recognize the entire checked pass, including all temporary bindings.
+// The list view is fixed for the duration of the call. As with a normal
+// indexed load, its storage must be valid and disjoint from the view.
+fn projection(block: checked_node, at: usize, view: checked_node, name: u8*): bool {
+    var base = checked_item(block, at);
+    var target = checked_item(block, at + 1);
+    if !copied_from(base, view) || !node_kind(target, CheckedKind.Declare) { return false; }
+    var field = checked_info(target).value;
+    return node_kind(field, CheckedKind.Field) && checked_info(field).indirect
+        && same_word(checked_info(field).name, name) && local_read(checked_info(field).left, base);
+}
+
+fn step_by_one(expr: checked_node, op: CheckedOp, base: checked_node): bool {
+    return node_kind(expr, CheckedKind.Binary) && checked_info(expr).op == convert(u32, op)
+        && local_read(checked_info(expr).left, base) && number_is(checked_info(expr).right, 1);
+}
+
+fn adjust(block: checked_node, at: usize, dest: checked_node, op: CheckedOp): bool {
+    var pointer = checked_item(block, at);
+    var address = checked_info(pointer).value;
+    var old = checked_item(block, at + 1);
+    var next = checked_item(block, at + 2);
+    var store = checked_item(block, at + 3);
+    return node_kind(pointer, CheckedKind.Declare) && node_kind(address, CheckedKind.Address)
+        && local_read(checked_info(address).value, dest)
+        && node_kind(old, CheckedKind.Declare) && dereference(checked_info(old).value, pointer)
+        && node_kind(next, CheckedKind.Declare) && step_by_one(checked_info(next).value, op, old)
+        && node_kind(store, CheckedKind.Assign) && dereference(checked_info(store).target, pointer)
+        && local_read(checked_info(store).value, next);
+}
+
+// A read copies the indexed value. A write takes its address and
+// stores precisely the opposite element saved before either write.
+fn element_access(block: checked_node, at: usize, view: checked_node, i: checked_node,
+                  previous: bool, write_back: bool, other: checked_node): bool {
+    if !projection(block, at, view, "data") { return false; }
+    var data = checked_item(block, at + 1);
+    var index = checked_item(block, at + 2);
+    if !copied_from(index, i) { return false; }
+    var next = at + 3;
+    if previous {
+        var sub = checked_item(block, next++);
+        if !node_kind(sub, CheckedKind.Declare) || !step_by_one(checked_info(sub).value, CheckedOp.Sub, index) { return false; }
+        index = sub;
+    }
+    var place = checked_item(block, next++);
+    if !node_kind(place, CheckedKind.Declare) { return false; }
+    var access = checked_info(place).value;
+    if write_back {
+        if !node_kind(access, CheckedKind.Address) { return false; }
+        access = checked_info(access).value;
+    }
+    if !node_kind(access, CheckedKind.Index) || !checked_info(access).indirect
+        || !local_read(checked_info(access).left, data) || !local_read(checked_info(access).right, index) { return false; }
+    var value = checked_item(block, next++);
+    if !write_back { return copied_from(value, place); }
+    var store = checked_item(block, next);
+    return copied_from(value, other) && node_kind(store, CheckedKind.Assign)
+        && dereference(checked_info(store).target, place) && local_read(checked_info(store).value, value);
+}
+
+fn compare_exchange(body: checked_node, view: checked_node, i: checked_node): bool {
+    if !exact_block(body, 19) || !element_access(body, 0, view, i, true, false, i)
+        || !element_access(body, 6, view, i, false, false, i) { return false; }
+    var x = checked_item(body, 5);
+    var y = checked_item(body, 10);
+    var left = checked_item(body, 11);
+    var right = checked_item(body, 12);
+    var test = checked_item(body, 13);
+    var branch = checked_item(body, 14);
+    if !copied_from(left, x) || !copied_from(right, y) || !node_kind(test, CheckedKind.Declare)
+        || !binary_is(checked_info(test).value, CheckedOp.Gt, left, right)
+        || !node_kind(branch, CheckedKind.If) || !local_read(checked_info(branch).value, test)
+        || checked_info(checked_info(branch).otherwise).valid { return false; }
+    var swap = checked_info(branch).body;
+    return exact_block(swap, 13) && element_access(swap, 0, view, i, true, true, y)
+        && element_access(swap, 7, view, i, false, true, x) && adjust(body, 15, i, CheckedOp.Add);
+}
+
+fn guarded_loop(repeat: checked_node, lhs: checked_node, rhs: checked_node, inner: bool): bool {
+    if !node_kind(repeat, CheckedKind.Loop) { return false; }
+    var body = checked_info(repeat).body;
+    if !exact_block(body, inner ? 6 : 5) { return false; }
+    var left = checked_item(body, 0);
+    if !copied_from(left, lhs) { return false; }
+    var at: usize = inner ? 2 : 1;
+    var test = checked_item(body, at++);
+    if !node_kind(test, CheckedKind.Declare) { return false; }
+    var condition = checked_info(test).value;
+    if inner {
+        var right = checked_item(body, 1);
+        if !copied_from(right, rhs) || !binary_is(condition, CheckedOp.Lt, left, right) { return false; }
+    } else if !step_by_one(condition, CheckedOp.Gt, left) { return false; }
+    var saved = checked_item(body, at++);
+    var flag = checked_item(body, at++);
+    var branch = checked_item(body, at);
+    if !copied_from(saved, test) || !copied_from(flag, saved)
+        || !node_kind(branch, CheckedKind.If) || !local_read(checked_info(branch).value, flag) { return false; }
+    var exit = checked_info(branch).otherwise;
+    return exact_block(exit, 1) && node_kind(checked_item(exit, 0), CheckedKind.Break);
+}
+
+fn sort_passes(routine: checked_node): bool {
+    if !node_kind(routine, CheckedKind.Function) || checked_info(routine).external
+        || checked_info(routine).parameter_count != 1 { return false; }
+    var view = checked_parameter(routine, 0);
+    var block = checked_info(routine).body;
+    if !exact_block(block, 4) || !projection(block, 0, view, "length") { return false; }
+    var limit = checked_item(block, 2);
+    var repeat = checked_item(block, 3);
+    if !copied_from(limit, checked_item(block, 1)) || !guarded_loop(repeat, limit, limit, false) { return false; }
+    var outer = checked_info(checked_item(checked_info(repeat).body, 4)).body;
+    if !exact_block(outer, 6) || !adjust(outer, 2, limit, CheckedOp.Sub) { return false; }
+    var i = checked_item(outer, 0);
+    var inner = checked_item(outer, 1);
+    if !node_kind(i, CheckedKind.Declare) || !number_is(checked_info(i).value, 1)
+        || checked_info(i).static_type != usize || !guarded_loop(inner, i, limit, true) { return false; }
+    return compare_exchange(checked_info(checked_item(checked_info(inner).body, 5)).body, view, i) && pass_induction();
+}

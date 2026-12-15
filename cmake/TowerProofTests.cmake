@@ -13,6 +13,26 @@ add_test(NAME tower-proof-swap COMMAND tower-proof-check --mutations
 add_test(NAME tower-proof-triangle COMMAND tower-proof-check --mutations
   "${proof_root}" "${proof_examples}/hol.tower" "${proof_examples}/triangle.tower")
 
+# The parser-only Linux CI build already owns a verified host compiler.
+# Replay with that compiler, the current grammar and only the recorded bytes.
+if(TARGET tower-selected-test-count)
+  function(tower_contract_test name source count)
+    set(entry "${proof_root}/${source}.tower")
+    set(noun tests)
+    if(count EQUAL 1)
+      set(noun test)
+    endif()
+    add_test(NAME tower-contract-${name}-jobs-1 COMMAND tower-selected-test-count
+      "${count} ${noun} passed for ${entry}" "${TOWER_BOOTSTRAP_COMPILER}"
+      --test "${entry}" --test-details --jobs 1 --bedrock "${proof_root}/bedrock.tower"
+      --foundation "${proof_root}/foundation.tower")
+  endfunction()
+  tower_contract_test(certificates stronghold/bounds_test 3)
+  tower_contract_test(reject tests/contracts/invalid_test 11)
+  tower_contract_test(sum examples/sum_contract_test 1)
+  tower_contract_test(sort examples/sort_contract_test 1)
+endif()
+
 # A parse error, crash or failure in the exporter cannot substitute for
 # rejecting the intended proof step.
 function(tower_proof_rejection name location message)

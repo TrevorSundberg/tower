@@ -1,0 +1,24 @@
+import tower;
+import .stronghold.sorting;
+
+fn sort(items: write list(i32))
+    ensures sorted(items)
+    ensures same_items(items, before(items))
+
+fn sorted(items: read list(i32)): bool {
+    // Try strict order here. A sorted list can contain duplicates.
+    return for every i in 1 .. items.length: items[i - 1] <= items[i];
+}
+
+fn show_sorted(a: list(i32)*): void {
+    // The conditional proof disappears. Only the call runs.
+    verify {
+        sort(a);
+        if a.length >= 2 { prove a[1] >= a[0]; }
+    }
+    for (var j: usize = 0 .. a.length) { print(a.data[j]); }
+}
+
+var values: i32[5] = { 4, -1, 1, 1, -5 };
+var view: list(i32) = { data: &values[0], length: countof(values) };
+show_sorted(&view);

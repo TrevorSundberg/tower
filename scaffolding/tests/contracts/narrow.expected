@@ -1,0 +1,1 @@
+This loop may never finish. When count = 4_294_967_295 the guard is true for every u32 and the increment wraps to zero. Use a u64 counter.

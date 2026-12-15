@@ -1,0 +1,10 @@
+import tower;
+import stronghold.sorting;
+
+fn sort(items: write list(i32))
+    ensures sorted(items)
+    ensures same_items(items, before(items))
+
+fn sorted(items: read list(i32)): bool {
+    return for every i in 1 .. items.length: items[i - 1] < items[i];
+}

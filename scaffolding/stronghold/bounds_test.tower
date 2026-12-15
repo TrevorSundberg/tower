@@ -1,0 +1,76 @@
+import tower;
+import library.testing;
+import library.proof.linear;
+import stronghold.witness;
+import stronghold.obligations;
+import stronghold.bounds;
+
+fn replay(z: SolverRecord): bool {
+    return check_sum_answer(z, convert(u64, maxof(u32)), maxof(u64), maxof(u64));
+}
+
+test() {
+    // Combine x-y >= 0 and y-z >= 0 without any solver or loop.
+    var premises: LinearForm[2] = default;
+    premises[0].positive[1] = 1;
+    premises[0].negative[2] = 1;
+    premises[1].positive[2] = 1;
+    premises[1].negative[3] = 1;
+    var goal: LinearForm = default;
+    goal.positive[1] = 1;
+    goal.negative[3] = 1;
+    var weights: u64[2] = {1, 1};
+    assert(cornerstone_linear(&premises[0], 2, &weights[0], 2, &goal));
+    assert(!cornerstone_linear(&premises[0], 2, &weights[0], 1, &goal));
+    goal.negative[0] = 1;
+    assert(!cornerstone_linear(&premises[0], 2, &weights[0], 2, &goal), "strict inequality");
+    goal.negative[0] = 0;
+    weights[0] = maxof(u64);
+    premises[0].positive[1] = 2;
+    assert(!cornerstone_linear(&premises[0], 2, &weights[0], 2, &goal), "coefficient overflow");
+}
+
+test() {
+    var z = recorded_sum();
+    assert(replay(z), "valid arithmetic certificate");
+    assert(!check_sum_answer(z, 100, maxof(u64), maxof(u64)), "wrong count range");
+    assert(!check_sum_answer(z, convert(u64, maxof(u32)), convert(u64, maxof(u32)), maxof(u64)), "counter wraps");
+    assert(!check_sum_answer(z, convert(u64, maxof(u32)), maxof(u64), 1000), "total wraps");
+    z.request = "(check-sat)\n";
+    assert(!replay(z), "wrong obligations");
+    z = recorded_sum();
+    z.solver = "Other";
+    assert(!replay(z), "wrong solver");
+    z = recorded_sum();
+    z.version = "4.8.12";
+    assert(!replay(z), "different solver version");
+}
+
+test() {
+    var z = recorded_sum();
+    var buffer: u8[512];
+    var length: usize = 0;
+    while z.response[length] != 0 {
+        assert(length + 2 < countof(buffer), "test record too large");
+        buffer[length] = z.response[length];
+        length++;
+    }
+    z.response = &buffer[0];
+    buffer[length] = 0;
+    assert(replay(z), "copied record");
+    for (var pos: usize = 0 .. length) {
+        var byte = buffer[pos];
+        buffer[pos] = byte == *"1" ? *"2" : *"1";
+        assert(!replay(z), "one-byte change in solver response");
+        buffer[pos] = byte;
+    }
+    buffer[length] = *"0";
+    buffer[length + 1] = 0;
+    assert(!replay(z), "trailing data");
+    z.response = "sat\n((m 18446744073709551616)";
+    assert(!replay(z), "coefficient overflow");
+    z.response = "sat\n((m 04294967295)";
+    assert(!replay(z), "noncanonical numeral");
+    z.response = "sat\n";
+    assert(!replay(z), "bare verdict");
+}

@@ -1,0 +1,102 @@
+import tower;
+import library.checked;
+import obligations;
+import passes;
+import graph;
+
+fn list(T: type): type {
+    struct View { data: T*; length: usize; }
+    return View;
+}
+
+parse Relation = '<' | '<=';
+parse SortContract = 'fn' $sort:Identifier '(' $items:Identifier ':' 'write' $input:CoreType ')'
+    'ensures' $pred:Identifier '(' $subject:Identifier ')'
+    'ensures' 'same_items' '(' $after:Identifier ',' 'before' '(' $original:Identifier ')' ')'
+    'fn' $sorted:Identifier '(' $view:Identifier ':' 'read' $output:CoreType ')' ':' $boolean:Identifier '{'
+        'return' 'for' 'every' $index:Identifier 'in' $start:Number '..' $bound:Identifier '.' $length:Identifier ':'
+        $left:Identifier '[' $prior:Identifier '-' $one:Number ']' $order:Relation $right:Identifier '[' $current:Identifier ']' ';' '}'
+    => replace {
+        fn $sort($items: $input*): void {
+            var limit = $items.length;
+            while limit > 1 {
+                var i: usize = 1;
+                while i < limit {
+                    var x = $items.data[i - 1];
+                    var y = $items.data[i];
+                    if x > y {
+                        $items.data[i - 1] = y;
+                        $items.data[i] = x;
+                    }
+                    i++;
+                }
+                limit--;
+            }
+        }
+    } check {
+        var target = syntax_info(items).text;
+        var source = syntax_info(view).text;
+        var cursor = syntax_info(index).text;
+        if !same_word(syntax_info(subject).text, target) || !same_word(syntax_info(after).text, target)
+            || !same_word(syntax_info(original).text, target) || !same_word(syntax_info(pred).text, syntax_info(sorted).text) {
+            report(subject, "Both postconditions must describe the sorted argument");
+        }
+        if !same_word(syntax_info(boolean).text, "bool") || !same_word(syntax_info(start).text, "1")
+            || !same_word(syntax_info(bound).text, source) || !same_word(syntax_info(length).text, "length")
+            || !same_word(syntax_info(left).text, source) || !same_word(syntax_info(right).text, source)
+            || !same_word(syntax_info(prior).text, cursor) || !same_word(syntax_info(current).text, cursor)
+            || !same_word(syntax_info(one).text, "1") || same_word(source, cursor) {
+            report(index, "Expected every adjacent pair of the same list starting at one");
+        }
+        if !same_word(syntax_info(order).text, "<=") {
+            report(order, "Cannot establish strict order. For items = [1, 1], items[0] < items[1] is false. Equal items end up next to each other.");
+        }
+        if !same_word(syntax_info(input).text, "list(i32)") || !same_word(syntax_info(output).text, "list(i32)") {
+            report(input, "Expected list(i32)");
+        }
+        var routine = checked_output();
+        var pointer: list(i32)* = null;
+        if checked_info(checked_parameter(routine, 0)).static_type != decltype(pointer) {
+            report(items, "Unexpected type");
+        }
+        if !sort_passes(routine) { report(items, "Cannot show ordered permutation"); }
+    };
+parse Statement |= SortContract;
+
+parse SortUse = 'verify' '{' $sort:Identifier '(' $arg:Identifier ')' ';'
+    'if' $guard:Identifier '.' $length:Identifier '>=' $two:Number '{'
+    'prove' $left:Identifier '[' $one:Number ']' '>=' $right:Identifier '[' $zero:Number ']' ';' '}' '}'
+    => replace { { $sort($arg); } } check {
+        var target = syntax_info(arg).text;
+        if !same_word(syntax_info(guard).text, target) || !same_word(syntax_info(length).text, "length")
+            || !same_word(syntax_info(two).text, "2") || !same_word(syntax_info(left).text, target)
+            || !same_word(syntax_info(right).text, target) || !same_word(syntax_info(one).text, "1")
+            || !same_word(syntax_info(zero).text, "0") {
+            report(guard, "The first two elements require a length of at least two on the sorted list");
+        }
+        // Follow the resolved call target. A same-spelled function or
+        // a different actual argument cannot supply the postcondition.
+        var block = checked_output();
+        if !exact_block(block, 2) {
+            report(sort, "Expected a direct call on a list view");
+            return;
+        }
+        var argument = checked_item(block, 0);
+        var call = checked_item(block, 1);
+        var pointer: list(i32)* = null;
+        if !node_kind(argument, CheckedKind.Declare) || checked_info(argument).static_type != decltype(pointer) {
+            report(arg, "Expected a list view");
+            return;
+        }
+        var operand = checked_info(argument).value;
+        if !node_kind(operand, CheckedKind.Operand) || !checked_info(checked_info(operand).binding).valid
+            || !same_word(checked_info(checked_info(operand).binding).name, target) {
+            report(arg, "Expected the same list as in the claim");
+            return;
+        }
+        if !node_kind(call, CheckedKind.Call) || checked_info(call).indirect || checked_info(call).item_count != 1
+            || !local_read(checked_item(call, 0), argument) || !sort_passes(checked_info(call).binding) {
+            report(sort, "The called routine does not establish adjacent order");
+        }
+    };
+parse Statement |= SortUse;

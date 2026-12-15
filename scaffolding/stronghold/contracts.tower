@@ -1,0 +1,47 @@
+import tower;
+import library.checked;
+import sum;
+import obligations;
+
+parse Recurrence = 'fn' $name:Identifier '(' $parameter:Identifier ':' 'nat' ')' ':' 'nat' '{'
+    'if' $test:Identifier '==' $zero:Number '{' 'return' $base:Number ';' '}'
+    'return' $head:Identifier '+' $call:Identifier '(' $tail:Identifier '-' $one:Number ')' ';' '}';
+
+[contextual][keyword] token EnsuresClause = /ensures/;
+[contextual][keyword] token KeepsClause = /keeps/;
+parse Invariant = KeepsClause $subject:Identifier '==' $function:Identifier '(' $index:Identifier '-' $step:Number ')';
+parse ContractPost = EnsuresClause $result:Identifier '==' $function:Identifier '(' $argument:Identifier ')';
+
+// A recurrence is local to the contract immediately following it.
+// It contributes no machine code or callable runtime definition.
+parse ContractFunction = $definition:Recurrence 'fn' $name:Identifier '(' $params:CoreParameters ')' ':' $type:CoreType
+    $post:ContractPost '{' $start:CoreDeclare
+    'for' '(' $initial:TowerForInitial $condition:TowerForCondition ';' $step:TowerForStep ')'
+        $keep:Invariant $body:CoreBlock $finish:CoreReturn '}'
+    => replace { fn $name($params): $type { $start for ($initial $condition; $step) $body $finish } }
+    check {
+        var n = syntax_info(definition.parameter).text;
+        var series = syntax_info(definition.name).text;
+        if !same_word(syntax_info(definition.zero).text, "0") || !same_word(syntax_info(definition.base).text, "0")
+            || !same_word(syntax_info(definition.one).text, "1") || !same_word(syntax_info(definition.test).text, n)
+            || !same_word(syntax_info(definition.head).text, n) || !same_word(syntax_info(definition.tail).text, n)
+            || !same_word(syntax_info(definition.call).text, series) || same_word(n, series) {
+            report(definition, "Expected zero at zero and the current term plus the preceding sum");
+        }
+        check_sum(checked_output(), condition, step, body, finish);
+        var fn_node = checked_output();
+        var count = checked_parameter(fn_node, 0);
+        var outer = checked_info(fn_node).body;
+        var total = checked_item(outer, 0);
+        var index = checked_item(checked_item(outer, 1), 0);
+        if !same_word(syntax_info(post.result).text, "result") || !same_word(syntax_info(post.function).text, series)
+            || !same_word(syntax_info(post.argument).text, checked_info(count).name) {
+            report(post, "Expected the triangular number of the count parameter");
+        }
+        if !same_word(syntax_info(keep.subject).text, checked_info(total).name)
+            || !same_word(syntax_info(keep.function).text, series) || !same_word(syntax_info(keep.index).text, checked_info(index).name)
+            || !same_word(syntax_info(keep.step).text, "1") {
+            report(keep, "Expected the sum of the preceding terms");
+        }
+    };
+parse Statement |= ContractFunction;

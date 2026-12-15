@@ -1,0 +1,134 @@
+import tower;
+import library.checked;
+import graph;
+import obligations;
+import bounds;
+import witness;
+
+// The address, old value, optional term, sum and store must refer to
+// the very same bindings. No second use of the source text is involved.
+fn adds_to(block: checked_node, start: usize, dest: checked_node, term: checked_node, increment: bool): bool {
+    var address = checked_item(block, start);
+    var previous = checked_item(block, start + 1);
+    if !node_kind(address, CheckedKind.Declare) { return false; }
+    var pointer = checked_info(address).value;
+    if !node_kind(pointer, CheckedKind.Address)
+        || !local_read(checked_info(pointer).value, dest)
+        || !node_kind(previous, CheckedKind.Declare) || !dereference(checked_info(previous).value, address) { return false; }
+    var index = start + 2;
+    var operand = checked_item(block, index);
+    if !increment {
+        if !node_kind(operand, CheckedKind.Declare) || !local_read(checked_info(operand).value, term) { return false; }
+        index++;
+        if checked_info(term).static_type != checked_info(dest).static_type {
+            var widened = checked_item(block, index++);
+            if !widens_count(widened, operand) { return false; }
+            operand = widened;
+        }
+    }
+    var result = checked_item(block, index);
+    if !node_kind(result, CheckedKind.Declare) { return false; }
+    var sum = checked_info(result).value;
+    if !node_kind(sum, CheckedKind.Binary)
+        || checked_info(sum).op != convert(u32, CheckedOp.Add) || !local_read(checked_info(sum).left, previous) { return false; }
+    var rhs = checked_info(sum).right;
+    if increment ? !number_is(rhs, 1) : !local_read(rhs, operand) { return false; }
+    var store = checked_item(block, index + 1);
+    return node_kind(store, CheckedKind.Assign) && dereference(checked_info(store).target, address)
+        && local_read(checked_info(store).value, result);
+}
+
+
+// Inspect the entire implicit conversion, including the argument and
+// returned local. A name or attribute alone says nothing about its effect.
+fn widens_count(node: checked_node, bound: checked_node): bool {
+    if !node_kind(node, CheckedKind.Declare) { return false; }
+    var call = checked_info(node).value;
+    if !node_kind(call, CheckedKind.Call) || checked_info(call).item_count != 1
+        || !local_read(checked_item(call, 0), bound) || checked_info(call).static_type != u64 { return false; }
+    var callee = checked_info(call).binding;
+    if !node_kind(callee, CheckedKind.Function) || checked_info(callee).external
+        || checked_info(callee).parameter_count != 1 || checked_info(call).indirect { return false; }
+    var parameter = checked_parameter(callee, 0);
+    var body = checked_info(callee).body;
+    if checked_info(parameter).static_type != u32 || !exact_block(body, 3) { return false; }
+    var source = checked_item(body, 0);
+    var wide = checked_item(body, 1);
+    var result = checked_item(body, 2);
+    if !copied_from(source, parameter) || !node_kind(wide, CheckedKind.Declare) { return false; }
+    var conversion = checked_info(wide).value;
+    return node_kind(conversion, CheckedKind.Convert) && checked_info(conversion).static_type == u64
+        && local_read(checked_info(conversion).value, source)
+        && node_kind(result, CheckedKind.Return) && local_read(checked_info(result).value, wide);
+}
+
+fn inclusive_guard(block: checked_node, counter: checked_node, count: checked_node, wide: bool): bool {
+    var current = checked_item(block, 0);
+    var bound = checked_item(block, 1);
+    if !copied_from(current, counter) || !copied_from(bound, count) { return false; }
+    var at: usize = 2;
+    if wide {
+        var widened = checked_item(block, at++);
+        if !widens_count(widened, bound) { return false; }
+        bound = widened;
+    }
+    var test = checked_item(block, at++);
+    var saved = checked_item(block, at++);
+    var decision = checked_item(block, at++);
+    var branch = checked_item(block, at);
+    if !node_kind(test, CheckedKind.Declare) || !binary_is(checked_info(test).value, CheckedOp.Le, current, bound)
+        || !copied_from(saved, test) || !copied_from(decision, saved) || !node_kind(branch, CheckedKind.If)
+        || !local_read(checked_info(branch).value, decision) { return false; }
+    var exit = checked_info(branch).otherwise;
+    return exact_block(exit, 1) && node_kind(checked_item(exit, 0), CheckedKind.Break);
+}
+
+fn check_sum(fn_node: checked_node, guard: syntax(TowerForCondition), step: syntax(TowerForStep),
+             update: syntax(CoreBlock), finish: syntax(CoreReturn)): void {
+    if !node_kind(fn_node, CheckedKind.Function) || checked_info(fn_node).parameter_count != 1 {
+        report(fn_node, "Expected a single count parameter"); return;
+    }
+    var count = checked_parameter(fn_node, 0);
+    var body = checked_info(fn_node).body;
+    if !exact_block(body, 4) { report(fn_node, "Expected initialization, iteration and return"); return; }
+    var total = checked_item(body, 0);
+    var outer = checked_item(body, 1);
+    if !node_kind(total, CheckedKind.Declare) || !number_is(checked_info(total).value, 0) || !exact_block(outer, 2) {
+        report(total, "The initial sum must be zero"); return;
+    }
+    var counter = checked_item(outer, 0);
+    var repeat = checked_item(outer, 1);
+    if !node_kind(counter, CheckedKind.Declare) || !number_is(checked_info(counter).value, 1)
+        || !node_kind(repeat, CheckedKind.Loop) { report(outer, "The first summand must be one"); return; }
+    var iteration = checked_info(repeat).body;
+    var wide = checked_info(counter).static_type == u64;
+    if checked_info(count).static_type != u32 || checked_info(total).static_type != u64
+        || checked_info(fn_node).static_type != u64 || (!wide && checked_info(counter).static_type != u32) {
+        report(fn_node, "Unsupported widths for the sum contract"); return;
+    }
+    var branch: usize = wide ? 6 : 5;
+    if !exact_block(iteration, branch + 5) || !inclusive_guard(iteration, counter, count, wide) {
+        report(guard, "Cannot show that the loop visits exactly the integers from one through count"); return;
+    }
+    if !adds_to(iteration, branch + 1, counter, counter, true) {
+        report(step, "This step does not advance the counter by one"); return;
+    }
+    var condition = checked_item(iteration, branch);
+    var work = checked_info(condition).body;
+    if !exact_block(work, wide ? 5 : 6) || !adds_to(work, 0, total, counter, false) {
+        report(update, "This update does not preserve the sum"); return;
+    }
+    var temp = checked_item(body, 2);
+    var result = checked_item(body, 3);
+    if !node_kind(temp, CheckedKind.Declare) || !local_read(checked_info(temp).value, total)
+        || !node_kind(result, CheckedKind.Return) || !local_read(checked_info(result).value, temp) {
+        report(finish, "The function must return the accumulated sum"); return;
+    }
+    if !wide {
+        report(guard, "This loop may never finish. When count = 4_294_967_295 the guard is true for every u32 and the increment wraps to zero. Use a u64 counter.");
+        return;
+    }
+    if !check_sum_answer(recorded_sum(), convert(u64, maxof(u32)), maxof(u64), maxof(u64)) {
+        report(guard, "Arithmetic certificate rejected");
+    }
+}

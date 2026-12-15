@@ -22,7 +22,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       'playground/scripts/serve.mjs', 'playground/src', 'playground/index.html',
       'playground/style.css', 'playground/CNAME', 'playground/licenses', 'scaffolding/examples', 'scaffolding/bedrock.tower',
       'scaffolding/builtin_modules.txt', 'scaffolding/foundation.tower', 'scaffolding/foundation_syntax.tower', 'scaffolding/types.tower',
-      'scaffolding/tower.tower', 'scaffolding/library', 'scaffolding/backend/foreign_grammar.tower']) {
+      'scaffolding/tower.tower', 'scaffolding/library', 'scaffolding/stronghold', 'scaffolding/backend/foreign_grammar.tower']) {
       await mkdir(path.dirname(path.join(fixture, name)), {recursive:true});
       await cp(path.join(repository, name), path.join(fixture, name), {recursive:true});
     }
@@ -114,6 +114,17 @@ test('deployment bundles remove stale backends, require complete packs and check
       const text = await readFile(path.join(repository, 'scaffolding/examples', file), 'utf8');
       assert.deepEqual(catalog.find(p => p.id === 'example:' + stem), {id:'example:' + stem, name, files:[{path:file, text}]});
       assert.equal(await readFile(path.join(dist, file), 'utf8'), text);
+    }
+    for (const [id, modules] of [
+      ['sum_contract', ['contracts', 'graph', 'sum', 'obligations', 'bounds', 'witness']],
+      ['sort_contract', ['sorting', 'graph', 'passes', 'obligations', 'order']],
+    ]) {
+      const project = catalog.find(p => p.id === 'example:' + id);
+      const paths = [`examples/${id}.tower`, ...modules.map(name => `stronghold/${name}.tower`)];
+      if (id === 'sum_contract') paths.push('library/proof/linear.tower');
+      assert.deepEqual(project.files.map(file => file.path), paths);
+      for (const file of project.files)
+        assert.equal(file.text, await readFile(path.join(repository, 'scaffolding', file.path), 'utf8'));
     }
     assert.deepEqual(archived.map(p => p.id), ['example:gpu_indirect','example:gpu_vertex_color','example:gpu_perspective']);
     assert.ok(archived.every(p => p.archived && !ids.includes(p.id)));

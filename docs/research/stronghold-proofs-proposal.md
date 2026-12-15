@@ -264,6 +264,12 @@ All syntax in this section is proposed. Every keyword below is an ordinary
 
 ### 3.1 Contracts that explain themselves
 
+Try the [sum](../../scaffolding/examples/sum_contract.tower) and
+[sort](../../scaffolding/examples/sort_contract.tower) examples.
+The [guide](../../scaffolding/stronghold/README.md) describes the two
+supported contract forms, offline checks, trust assumptions and
+intentional failure cases. This section describes the intended design.
+
 **Who proves the arithmetic?** The logic library would define natural
 numbers and establish the basic arithmetic laws once. A caller could
 write `2` directly. For example, if the library defines `2` as the
@@ -2076,3 +2082,57 @@ in isolation. The full local release passed on the second run against
 the identical tree. Jenkins #667 reproduced a separate browser timeout
 in the desktop reload workflow. See the project journal for the logs,
 tested tree, limitations and timings.
+
+### Roadmap step 5 — replaying the §3.1 examples
+
+**Publication of earlier examples.** On 2026-12-15 Jenkins #668
+passed on `2f1f09c5f`. The [public catalog](https://tower-lang.org/examples.json)
+then contained [Checked successor](https://tower-lang.org/checked_successor.tower)
+and [Checked capacity](https://tower-lang.org/checked_capacity.tower).
+Both ran on all three backends in the public Playground. Neither is
+a general proof of a variable bound.
+
+**What runs locally.** The two new projects include ordinary Tower
+grammar and check modules. The [sum](../../scaffolding/stronghold/contracts.tower)
+checks the two equations of the adjacent natural-number definition,
+both clauses, actual parameter and local bindings, implicit widening,
+guard, break edge, accumulator update, increment and returned value.
+If the guard covers every counter value, the diagnostic points at
+the condition. On a u64 counter, the check discharges the word bounds
+before using the mathematical recurrence. At the loop head
+`total = triangle(i-1)` and `1 <= i <= count+1`. The initial state
+satisfies both. The update unfolds the successor equation, and
+`count+1-i` drops by one. At exit `i = count+1`.
+
+The [record](../../scaffolding/stronghold/witness.tower) contains
+Z3 4.8.12.0, the complete QF_LIA request and its 130-byte answer.
+The solver synthesizes nonnegative multipliers. Each of the three
+goals in [bounds.tower](../../scaffolding/stronghold/bounds.tower)
+is built independently of the submitted weights. The [linear
+rule](../../scaffolding/library/proof/linear.tower) verifies the
+combination for every coefficient, including the constant term.
+It fails closed on overflow. The recorder links libz3 explicitly.
+Ordinary compilation, the browser and CTest read just the recorded
+input. Rerunning the recorder produced identical bytes.
+
+The [sort](../../scaffolding/stronghold/sorting.tower) declaration
+generates a bounded shrinking pass over a list view. The checker
+follows the resolved target, including both reads and both writes of
+the exchange. The [order argument](../../scaffolding/stronghold/order.tower)
+checks each threshold case of its prefix and suffix invariants.
+Equal keys rule out strict order. A caller can use the fact for
+the first pair under a length guard. Only the call remains in that
+block. Seven isolated mutations to the generated algorithm failed
+at the sorted parameter, including a comparison reversal, writing
+one element twice and iterating past the bound.
+
+**Limits.** This is a specialized checker for §3.1. It relies on the
+staged evaluator and checked graph, the loop rules and valid list
+storage. The arithmetic rule is a standalone replay judgment.
+No arbitrary claim is published as a Cornerstone fact by a grammar
+hook. Connecting these judgments to general HOL proofs about the
+executable model, inferring arbitrary invariants and enforcing access
+permissions go beyond these tests. The earlier Lean audits still
+cover the §3.2 and §3.6 proofs. They do not audit the contract hooks.
+The offline contract target must run in the complete CI recipe before
+advancing to §12.6.

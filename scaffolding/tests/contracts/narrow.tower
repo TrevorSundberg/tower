@@ -1,0 +1,19 @@
+import tower;
+import stronghold.contracts;
+
+fn triangle(n: nat): nat {
+    if n == 0 { return 0; }
+    return n + triangle(n - 1);
+}
+
+fn sum_to(count: u32): u64
+    ensures result == triangle(count)
+{
+    var total: u64 = 0;
+    for (var i: u32 = 1; i <= count; i++)
+        keeps total == triangle(i - 1)
+    {
+        total += i;
+    }
+    return total;
+}

@@ -1,0 +1,11 @@
+narrow
+bad_base
+bad_add
+bad_invariant
+bad_post
+bad_guard
+bad_step
+strict
+bad_before
+unguarded
+wrong_call

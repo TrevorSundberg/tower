@@ -1,0 +1,48 @@
+// Both imports grant the child compiler access to its grammar dependencies.
+import stronghold.contracts;
+import stronghold.sorting;
+import library.test_rejections;
+
+test() {
+    check_fixture_rejection("tests/contracts/narrow.tower", "narrow.expected", 250, 13, 26);
+}
+
+test() {
+    check_fixture_rejection("tests/contracts/bad_base.tower", "bad_base.expected", 44, 4, 1);
+}
+
+test() {
+    check_fixture_rejection("tests/contracts/bad_add.tower", "bad_add.expected", 310, 15, 5);
+}
+
+test() {
+    check_fixture_rejection("tests/contracts/bad_invariant.tower", "bad_invariant.expected", 275, 14, 9);
+}
+
+test() {
+    check_fixture_rejection("tests/contracts/bad_post.tower", "bad_post.expected", 165, 10, 5);
+}
+
+test() {
+    check_fixture_rejection("tests/contracts/bad_guard.tower", "bad_guard.expected", 250, 13, 26);
+}
+
+test() {
+    check_fixture_rejection("tests/contracts/bad_step.tower", "bad_step.expected", 262, 13, 38);
+}
+
+test() {
+    check_fixture_rejection("tests/contracts/strict.tower", "strict.expected", 245, 9, 59);
+}
+
+test() {
+    check_fixture_rejection("tests/contracts/bad_before.tower", "bad_before.expected", 93, 5, 20);
+}
+
+test() {
+    check_fixture_rejection("tests/contracts/unguarded.tower", "unguarded.expected", 416, 17, 8);
+}
+
+test() {
+    check_fixture_rejection("tests/contracts/wrong_call.tower", "wrong_call.expected", 432, 17, 5);
+}

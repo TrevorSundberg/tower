@@ -1,0 +1,22 @@
+import tower;
+
+struct SolverRecord {
+    solver: u8*;
+    version: u8*;
+    request: u8*;
+    response: u8*;
+}
+
+// Synthesize linear combinations for the inclusive u32 summation
+// bound. The solver finds the multipliers, the checker recomputes
+// each coefficient using the widths of the checked function.
+fn sum_query(): u8* {
+    return "(set-logic QF_LIA)\n(declare-const m Int)\n(declare-const next Int)\n(declare-const limit Int)\n(declare-const p Int)\n(declare-const g Int)\n(declare-const b Int)\n(declare-const s Int)\n(declare-const u Int)\n(declare-const v Int)\n(assert (= m 4294967295))\n(assert (= next (+ m 1)))\n(assert (<= next 18446744073709551615))\n(assert (= limit (* 4294967295 m)))\n(assert (<= limit 18446744073709551615))\n(assert (and (>= p 0) (>= g 0) (>= b 0) (>= s 0) (>= u 0) (>= v 0)))\n(assert (= p 1))\n(assert (= (- (* 4294967295 p) g) (- 4294967295 1)))\n(assert (= (- g b) 0))\n(assert (= (* 4294967295 (- b p)) 0))\n(assert (= s 1))\n(assert (= (- (* 4294967295 s) u) (- 1)))\n(assert (= (- u v) 0))\n(assert (= (* 4294967295 (- v s)) limit))\n(check-sat)\n(get-value (m next limit p g b s u v))\n";
+}
+
+fn same_word(a: u8*, b: u8*): bool {
+    if a == null || b == null { return false; }
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}

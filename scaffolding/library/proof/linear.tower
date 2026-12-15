@@ -1,0 +1,36 @@
+import tower;
+
+// A linear judgment is an integer affine form >= 0. Slot zero denotes
+// the constant 1. Slots 1..3 are independent integer variables. The
+// coefficient in each slot is positive[k] - negative[k]. No coefficient
+// needs to fit in a signed machine word.
+struct LinearForm {
+    positive: u64[4];
+    negative: u64[4];
+}
+
+fn accumulate(acc: u64*, weight: u64, term: u64): bool {
+    if weight == 0 { return true; }
+    if term > (maxof(u64) - *acc) / weight { return false; }
+    *acc += weight * term;
+    return true;
+}
+
+// Inference rule for nonnegative linear combinations. The caller owns
+// the premises and the goal. A derivation supplies only natural weights,
+// one per premise, never the proposition it is meant to establish.
+// Move the goal to the opposite side and check each coefficient exactly.
+// Reject overflow even if later terms could have cancelled the excess.
+fn cornerstone_linear(premises: LinearForm*, length: usize, weights: u64*, count: usize, goal: LinearForm*): bool {
+    if count != length || goal == null || (count != 0 && (premises == null || weights == null)) { return false; }
+    for (var k: usize = 0 .. countof(goal.positive)) {
+        var plus = goal.negative[k];
+        var minus = goal.positive[k];
+        for (var j: usize = 0 .. count) {
+            if !accumulate(&plus, weights[j], premises[j].positive[k])
+                || !accumulate(&minus, weights[j], premises[j].negative[k]) { return false; }
+        }
+        if plus != minus { return false; }
+    }
+    return true;
+}

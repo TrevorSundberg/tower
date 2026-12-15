@@ -1,0 +1,10 @@
+import library.test_fixtures;
+import .stronghold.contracts;
+
+test() {
+    var actual = fixture_stdout("sum_contract.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("sum_contract.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "Wrong triangular sums");
+}

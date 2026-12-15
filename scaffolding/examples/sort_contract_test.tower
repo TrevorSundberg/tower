@@ -1,0 +1,10 @@
+import library.test_fixtures;
+import .stronghold.sorting;
+
+test() {
+    var actual = fixture_stdout("sort_contract.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("sort_contract.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "Wrong ordered list or lost duplicate");
+}

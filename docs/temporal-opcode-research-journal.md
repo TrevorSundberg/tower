@@ -227985,6 +227985,88 @@ same original text runs at the start. The syntax-only reload test in
 Logs are `reload5before.log`, `reload5after.log` and `reload5storage.log`.
 These measure the browser test, with identical compiler and app bytes.
 
+Jenkins #667 finished with 214 passes, one unsupported mobile case
+and three timeouts. The other two tests waited on the Windows download
+and first Base64 output. They passed unchanged locally and in #668.
+Tree `c2b97c573aeda28d124b702a0e0a6e25c736fd9e` on `e3be190cd`
+passed full qualification in 845 s including commit. Playwright took
+703 s with 217 passed and one unsupported mobile skip. Local archive
+SHA-256 was `03ef569bcb6f191111310f1580ec05ad77db8d1ba375fefbe1dafdc664557f61`.
+See `qualification15.log`. Commit `2f1f09c5f` passed Jenkins #668 in
+1040.908 s. Reload took 33.7 s on desktop and 18.5 s on mobile.
+The [Pages run](https://github.com/TrevorSundberg/tower/actions/runs/49562436674)
+published SHA-256 `ef09e772730f1836ccf1148e00614172007c2334b659e9a9c0d1823d3f34532f`.
+Direct Jenkins artifact access returned 404 through the team API.
+Downloaded the Pages artifact and compared its receipt and catalog
+byte-for-byte to the live ones. Both example files and both catalog
+texts matched the sources. Desktop Chromium against tower-lang.org
+ran the checked successor (2, 255) and capacity (1, 2) examples in
+11.1 and 9.8 s with all three backends agreeing. Logs are
+`jenkins668.log`, `pages668readback.log` and `live668play.log`.
+
+#### 2026-12-15 — Stronghold §12.5 contract examples and offline certificates
+
+Started from `2f1f09c5f`. See the [scope and proof argument](research/stronghold-proofs-proposal.md#roadmap-step-5--replaying-the-31-examples)
+and the [runnable guide](../scaffolding/stronghold/README.md). The
+compiler and bootstrap are unchanged. Used the x64 Linux bootstrap,
+Clang 19 and libz3 4.8.12.0 for the explicit acquisition only. The
+recorder regenerated the same 1142-byte Tower record twice, SHA-256
+`0f163ce11739cd2ba0d1f9aec345ba484fe62d0cf9293cf20c8bdaa41e6ff161`.
+The linear rule takes goals and weights separately and checks all
+coefficients. The second example checks the compare/exchange pass
+and the caller's use in a guarded proof. Raw list storage validity
+is an assumption. The checker covers two induction patterns and
+rejects other shapes. It has no generic proof search or borrow checker.
+
+Trials in `~/.cache/tower/stronghold-step5` exposed several failure
+modes. A standalone loop clause could escape the contract, so the
+sum grammar consumes the definition, declaration and both clauses
+together. A contextual nat token lost to the ordinary type grammar.
+Using the grammar literal let the ordinary function rule remain
+unchanged. Comparing text pointers broke renamed parameters. Compare
+their bytes and check the actual lowered operand identities. Before
+diagnosing wraparound, check the body including the u32 to u64
+conversion. An early break cannot justify the same counterexample.
+Seven edits to the sort expansion were all rejected in `sortmutate5.log`.
+
+The first child test lacked the grammar imports in its fixture
+snapshot. The direct companion now imports both. The next trials
+found a reserved local name, the singular one-test summary and a
+top-level proof block omitted by test mode. Keep the caller in a
+function and check the block before reading its children. A browser
+assertion incorrectly searched the imported checker functions for
+proof code. Examine the emitted user functions and the erased call
+block instead. The failed logs are `contractchild1.log`,
+`contractoffline1.log`, `contractoffline2.log` and `contractbrowser1.log`
+under `~/.cache/tower/stronghold-step2/turn`.
+
+Configured the Clang 19 parser build with the previous Lean 4.37
+audit, built `tower-selected-test-count` and `tower-proof-check`,
+then used four CTest slots with `-R '^tower-(proof|contract)-'`.
+All 11 passed in 30.05/42.32/1.60 s wall/user/system with 340480 KiB
+peak. This includes the 11 child diagnostics, the two exact outputs,
+linear transitivity, range and record tests (one mutation at every
+response byte) and the two existing Lean audits. The updated asset
+packager passed the Node packaging test. With two Playwright workers,
+the desktop sum and mobile sort checks passed in 12.5 and 12.0 s
+against the local package with the qualified reactors. See
+`contractoffline5.log` and `contractpack5.log`.
+
+Pinned the bootstrap to CPUs 24–27. Ran each example with `--interpret`,
+`--interpret-fast` and `--emit foundation` at one and four jobs.
+Both outputs matched their expected files. Both Foundation files
+matched byte-for-byte at both job counts and both target widths.
+One sample per configuration in `ctmatrix6.log`, with the other
+focused runs overlapping. Values are wall/user/system seconds and
+peak RSS KiB. Four jobs cost more on these small inputs.
+
+| Example and target | One job | Four jobs |
+| --- | --- | --- |
+| Sum x86_64 | 2.48/2.33/0.14, 120324 | 3.68/4.94/0.22, 134216 |
+| Sum wasm32 | 2.42/2.21/0.20, 119844 | 3.65/4.94/0.20, 139608 |
+| Sort x86_64 | 2.43/2.25/0.17, 122120 | 3.43/4.65/0.19, 140736 |
+| Sort wasm32 | 2.32/2.09/0.22, 121436 | 3.51/4.67/0.18, 141504 |
+
 #### Earlier qualification history for the ordering changes
 
 The first qualification on `17d35554a` stopped before commit. The

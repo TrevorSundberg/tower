@@ -1,0 +1,30 @@
+import tower;
+
+// A comparison sort commutes with thresholding. At any integer cut t,
+// replace each input x by the bit [x > t]. A violation of x <= y would
+// survive the cut t = y. Bit counts for every cut determine all integer
+// multiplicities. We can therefore check the two postconditions using
+// the following finite induction cases.
+//
+// The inner loop carries the maximum of its processed prefix at i-1.
+// The outer loop keeps an ordered suffix whose least element is at
+// least the maximum still to process. For an empty suffix, use true
+// as the upper bound. The pass puts its maximum just before the suffix.
+// The counters 1 <= i < limit <= length and limit > 1 respectively
+// justify both indexed accesses, the increment and the decrement.
+// Their decreasing variants are limit - i and limit - 1.
+fn pass_induction(): bool {
+    for (var bits: u32 = 0 .. 16) {
+        var prior = (bits >> 3) & 1;
+        var x = (bits >> 2) & 1;
+        var y = (bits >> 1) & 1;
+        var suffix = bits & 1;
+        if prior > x || x > suffix || y > suffix { continue; }
+        // The checked comparison swaps precisely on x > y. If the
+        // bits tie, either order of the integers gives the same bits.
+        var left = x > y ? y : x;
+        var right = x > y ? x : y;
+        if left + right != x + y || prior > right || left > right || right > suffix { return false; }
+    }
+    return true;
+}

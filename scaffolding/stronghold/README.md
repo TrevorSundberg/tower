@@ -1,0 +1,100 @@
+# Stronghold contract examples
+
+Run these commands from the repository root on Linux x64. The checked-in
+compiler reads the current grammar and the recorded solver answer.
+
+```sh
+cd scaffolding
+for example in sum_contract sort_contract
+do
+  ../bootstrap/linux-x64/towerc "examples/$example.tower" --jobs 1 \
+    --bedrock "$PWD/bedrock.tower" --foundation "$PWD/foundation.tower" --interpret
+done
+```
+
+In the Playground, choose **Sum contract** or **Sort contract**.
+The example project includes its checking modules. Code changes in
+those modules can change which claims are accepted.
+
+## Sum the integers from one through a count
+
+[Sum contract](../examples/sum_contract.tower) prints `0`, `1` and
+`55`. Try changing `i: u64` to `i: u32`. At the largest input every
+counter value passes the guard, including zero after the increment
+wraps. You get a diagnostic at the guard before execution.
+
+The recurrence in the example defines a mathematical function local
+to the following contract. Its base case gives the initial value.
+The [hook](contracts.tower) matches the variables of that recurrence,
+the postcondition and the invariant to the parameters and local bindings
+of the [checked loop](sum.tower). One pass adds the next term and
+advances the counter. The remaining count decreases by one. On exit
+the counter is exactly one past the count, so the invariant gives
+the postcondition even when the loop never ran.
+
+The instruction that adds the next term operates on machine words.
+To justify the mathematical step, [bounds.tower](bounds.tower) builds
+three linear inequalities from the initial values, guard and types.
+The [linear rule](../library/proof/linear.tower) replays the weights
+in [witness.tower](witness.tower) against separate goals for the
+counter, preservation of the bound and capacity of the accumulator.
+Changing a weight or the request invalidates the certificate. A solver
+verdict alone cannot discharge an inequality.
+
+## Keep duplicates when sorting
+
+[Sort contract](../examples/sort_contract.tower) prints `-5`, `-1`,
+`1`, `1` and `4`. Change `<=` to `<` in `sorted` to see why strict
+order conflicts with preserving every item of `[1, 1]`.
+
+The [declaration](sorting.tower) supplies the implementation for this
+specific sorting contract. The [checker](passes.tower) inspects the
+two loops, reads, signed comparison and exchanges, including both store
+addresses. A pass leaves the greatest remaining element at the start
+of the ordered suffix. [order.tower](order.tower) checks the finite
+induction cases after mapping each number to the bit indicating whether
+it exceeds an arbitrary threshold. A reversed pair would stay reversed
+at the lower value's threshold. The two output bits have the same sum
+as the two input bits at every threshold.
+
+The caller's `verify` block checks the actual callee and the guarded
+claim about its first two elements. In executable Foundation that
+block contains just the call and its argument temporary. The module
+listing can still contain unused checking functions.
+
+## Scope and audit
+
+These are specialized rules for the two programs in §3.1. They reject
+unsupported recurrences, lowered loops and claim shapes. The checker
+trusts the typed Foundation graph, Tower's staged evaluator, the
+unfolding and induction rules above and the correspondence between
+the checked instructions and those rules. It does not yet produce
+a general HOL derivation for an arbitrary function body. The list
+view must point at valid initialized storage disjoint from its own
+descriptor for the entire call. The syntax `read` and `write` here
+describes that contract. Borrow enforcement is a later roadmap step.
+
+The Linux parser test suite runs the two examples, rejects
+[invalid contracts](../tests/contracts/invalid_test.tower) and checks
+[altered records](bounds_test.tower) offline. In the
+[proof build](../examples/proofs/README.md#run-the-checks), build
+`tower-selected-test-count` and run `ctest --test-dir build/proofs
+--no-tests=error -R '^tower-contract-' --output-on-failure`.
+
+Only the optional recorder links Z3. To audit the record, use Z3
+4.8.12.0 and Clang 19. From the repository root run
+
+```sh
+cd scaffolding
+out=$(mktemp -d)
+../bootstrap/linux-x64/towerc tools/record_contract.tower --jobs 1 \
+  --bedrock "$PWD/bedrock.tower" --foundation "$PWD/foundation.tower" \
+  --library --emit object -o "$out/record.o"
+clang-19 "$out/record.o" -lz3 -o "$out/record"
+"$out/record" "$out/witness.tower"
+cmp stronghold/witness.tower "$out/witness.tower"
+```
+
+The recorder checks the answer before opening the output. Preserve
+the solver identity, complete request and response together. A change
+to the solver or the query needs an explicit review and new replay.

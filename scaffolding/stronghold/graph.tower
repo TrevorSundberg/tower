@@ -1,0 +1,32 @@
+import tower;
+import library.checked;
+
+fn node_kind(node: checked_node, kind: CheckedKind): bool {
+    return checked_info(node).valid && checked_info(node).kind == convert(u32, kind);
+}
+
+fn exact_block(block: checked_node, size: usize): bool {
+    return node_kind(block, CheckedKind.Block) && checked_info(block).item_count == size;
+}
+
+fn local_read(expr: checked_node, local: checked_node): bool {
+    return node_kind(expr, CheckedKind.Operand) && !checked_info(expr).constant
+        && checked_info(local).valid && checked_info(expr).binding == local;
+}
+
+fn number_is(expr: checked_node, bits_wanted: u64): bool {
+    return node_kind(expr, CheckedKind.Operand) && checked_info(expr).constant && checked_info(expr).bits == bits_wanted;
+}
+
+fn binary_is(expr: checked_node, op: CheckedOp, left: checked_node, right: checked_node): bool {
+    return node_kind(expr, CheckedKind.Binary) && convert(u32, op) == checked_info(expr).op
+        && local_read(checked_info(expr).left, left) && local_read(checked_info(expr).right, right);
+}
+
+fn dereference(expr: checked_node, address: checked_node): bool {
+    return node_kind(expr, CheckedKind.Load) && local_read(checked_info(expr).value, address);
+}
+
+fn copied_from(node: checked_node, local: checked_node): bool {
+    return node_kind(node, CheckedKind.Declare) && local_read(checked_info(node).value, local);
+}

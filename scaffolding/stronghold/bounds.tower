@@ -1,0 +1,97 @@
+import tower;
+import obligations;
+import .library.proof.linear;
+
+// A certificate is a nonnegative linear combination of three slacks.
+// Suppose the invariant 0 <= total <= (i - 1)*m holds, and i <= count <= m.
+// A = (i - 1)*m - total, B = count - i, C = m - count.
+// Check p*A + g*B + b*C = i*m - (total+i), the next invariant.
+// Check s*A + u*B + v*C = limit - (total+i), the machine bound.
+// Compare positive coefficients separately to avoid signed overflow.
+// This checker accepts no products before bounding them.
+struct SumCertificate {
+    maximum: u64; next: u64; limit: u64;
+    p: u64; g: u64; b: u64;
+    s: u64; u: u64; v: u64;
+}
+
+fn sum_bounds(z: SumCertificate, count_max: u64, index_max: u64, total_max: u64): bool {
+    var m = z.maximum;
+    if m == 0 || m != count_max || m > maxof(u64) / m { return false; }
+    if z.next != m + 1 || z.next > index_max || z.limit != m * m || z.limit > total_max { return false; }
+
+    // Coordinates are (1, i, count, total). The checked entry i=1,
+    // total=0 makes A zero. At the head, i-1 terms have been summed.
+    var given: LinearForm[3] = default;
+    given[0].positive[1] = m;  // A: m*i - m - total
+    given[0].negative[0] = m;
+    given[0].negative[3] = 1;
+    given[1].positive[2] = 1;  // B: count - i
+    given[1].negative[1] = 1;
+    given[2].positive[0] = m;  // C: m - count
+    given[2].negative[2] = 1;
+
+    // B + C bounds the counter. B is exactly the next rank
+    // count+1-(i+1). The initial rank is count. A failed inclusive
+    // guard then forces i = count+1, including for an empty loop.
+    var counter: LinearForm = default;
+    counter.positive[0] = m;
+    counter.negative[1] = 1;
+    var advance: u64[3] = {0, 1, 1};
+    if !cornerstone_linear(&given[0], countof(given), &advance[0], countof(advance), &counter) { return false; }
+
+    // Substitute total+i and i+1 in A. Check separately that the
+    // unsigned addition implementing the recurrence cannot wrap.
+    var preserve: LinearForm = default;
+    preserve.positive[1] = m - 1;
+    preserve.negative[3] = 1;
+    var step: u64[3] = { z.p, z.g, z.b };
+    var capacity: LinearForm = default;
+    capacity.positive[0] = z.limit;
+    capacity.negative[1] = 1;
+    capacity.negative[3] = 1;
+    var bound: u64[3] = { z.s, z.u, z.v };
+    return cornerstone_linear(&given[0], countof(given), &step[0], countof(step), &preserve)
+        && cornerstone_linear(&given[0], countof(given), &bound[0], countof(bound), &capacity);
+}
+
+struct AnswerCursor { text: u8*; index: usize; }
+
+fn literal(c: AnswerCursor*, spelling: u8*): bool {
+    for (var i: usize = 0; spelling[i] != 0; i++) {
+        if c.text[c.index] != spelling[i] { return false; }
+        c.index++;
+    }
+    return true;
+}
+
+fn coefficient(c: AnswerCursor*, key: u8*, result: u64*): bool {
+    if !literal(c, key) { return false; }
+    var start = c.index;
+    var value: u64 = 0;
+    loop {
+        var digit = c.text[c.index];
+        if digit < *"0" || digit > *"9" { break; }
+        var n = convert(u64, digit - *"0");
+        if value > (maxof(u64) - n) / 10 { return false; }
+        value = value * 10 + n;
+        c.index++;
+    }
+    if start == c.index || (c.index - start > 1 && c.text[start] == *"0") || !literal(c, ")") { return false; }
+    *result = value;
+    return true;
+}
+
+fn check_sum_answer(record: SolverRecord, count_max: u64, index_max: u64, total_max: u64): bool {
+    if record.solver == null || record.version == null || record.request == null || record.response == null
+        || !same_word(record.solver, "Z3") || !same_word(record.version, "4.8.12.0")
+        || !same_word(record.request, sum_query()) { return false; }
+    var c: AnswerCursor = { text: record.response, index: 0 };
+    var z: SumCertificate = default;
+    if !coefficient(&c, "sat\n((m ", &z.maximum) || !coefficient(&c, "\n (next ", &z.next)
+        || !coefficient(&c, "\n (limit ", &z.limit) || !coefficient(&c, "\n (p ", &z.p)
+        || !coefficient(&c, "\n (g ", &z.g) || !coefficient(&c, "\n (b ", &z.b)
+        || !coefficient(&c, "\n (s ", &z.s) || !coefficient(&c, "\n (u ", &z.u)
+        || !coefficient(&c, "\n (v ", &z.v) || !literal(&c, ")\n") || c.text[c.index] != 0 { return false; }
+    return sum_bounds(z, count_max, index_max, total_max);
+}
