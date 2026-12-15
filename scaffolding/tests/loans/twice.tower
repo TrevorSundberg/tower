@@ -1,0 +1,7 @@
+import tower;
+import stronghold.access;
+fn mix(a: u32*, b: u32*): void { *a += *b; }
+system advance(position: write u32, velocity: read u32) {
+    var other = position;
+    mix(position, other);
+}

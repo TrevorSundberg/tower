@@ -1,0 +1,6 @@
+import tower;
+import stronghold.access;
+var leak: u32* = null;
+system advance(position: write u32, velocity: read u32) {
+    leak = position;
+}

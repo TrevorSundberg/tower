@@ -1,0 +1,5 @@
+import tower;
+import stronghold.access;
+
+fn recurse(word: u32*): void { recurse(word); }
+system bad(a: read u32, b: read u32) { recurse(a); }

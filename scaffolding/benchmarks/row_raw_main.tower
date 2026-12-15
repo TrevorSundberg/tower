@@ -1,0 +1,5 @@
+import tower;
+import row_dispatch;
+import row_raw;
+
+export fn main(argc: i32, argv: u8**): i32 { return row_benchmark(integrate, exchange); }

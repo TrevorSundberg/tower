@@ -1,0 +1,11 @@
+import tower;
+import stronghold.admission;
+
+fn impostor(a: u32*, b: u32*, count: usize): u32 {
+    if count != 0 { *a = *b; }
+    return 0;
+}
+
+fn launch(): void {
+    admit job = impostor;
+}

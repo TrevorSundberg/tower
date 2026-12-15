@@ -1,0 +1,5 @@
+import tower;
+import stronghold.batch;
+
+fn raw(a: u32*, b: u32*): void { *b += *a; }
+batch update = raw(Write, Read);

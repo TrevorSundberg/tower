@@ -33,6 +33,13 @@ if(TARGET tower-selected-test-count)
   tower_contract_test(reject tests/contracts/invalid_test 11)
   tower_contract_test(sum examples/sum_contract_test 1)
   tower_contract_test(sort examples/sort_contract_test 1)
+  tower_contract_test(rows examples/row_access_test 1)
+  tower_contract_test(loans tests/loans/invalid_test 13)
+endif()
+
+if(proof_triple MATCHES "^x86_64-.*linux.*gnu")
+  include("${CMAKE_CURRENT_LIST_DIR}/TowerRowTests.cmake")
+  tower_row_tests("${proof_triple}")
 endif()
 
 # A parse error, crash or failure in the exporter cannot substitute for

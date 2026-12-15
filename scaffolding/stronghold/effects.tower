@@ -1,0 +1,186 @@
+import tower;
+import library.checked;
+import library.vector;
+import graph;
+
+struct RowEffect {
+    reads: bool[2];
+    writes: bool[2];
+}
+
+// Origin 0 is an initialized scalar. 1 and 2 denote loans from the two
+// parameters. Only the checked binding of a parameter or local can carry
+// such an origin. User code cannot write the analysis table.
+struct RowBinding { node: checked_node; origin: usize; }
+struct RowScope {
+    locals: vector(RowBinding);
+    effect: RowEffect;
+}
+struct RowSummary { routine: checked_node; effect: RowEffect; }
+struct RowGraph {
+    active: vector(checked_node);
+    summaries: vector(RowSummary);
+}
+
+fn row_error(site: checked_node, message: u8*): bool {
+    report(site, message);
+    return false;
+}
+
+fn row_bind(scope: RowScope*, node: checked_node, origin: usize): bool {
+    var local: RowBinding = {node:node, origin:origin};
+    return scope.locals.push(local) || row_error(node, "Cannot record row binding");
+}
+
+fn row_origin(scope: RowScope*, operand: checked_node): usize {
+    if !node_kind(operand, CheckedKind.Operand) { return 3; }
+    if checked_info(operand).constant {
+        return checked_info(operand).static_type == u32 ? 0 : 3;
+    }
+    var binding = checked_info(operand).binding;
+    foreach (var &local in &scope.locals) {
+        if local.node == binding { return local.origin; }
+    }
+    return 3;
+}
+
+fn row_read(scope: RowScope*, address: checked_node, write: bool): bool {
+    var origin = row_origin(scope, address);
+    if origin == 0 || origin > 2 {
+        return row_error(address, "A row access must refer to a live parameter");
+    }
+    if write { scope.effect.writes[origin - 1] = true; }
+    else { scope.effect.reads[origin - 1] = true; }
+    return true;
+}
+
+fn row_call(graph: RowGraph*, scope: RowScope*, call: checked_node): bool {
+    var routine = checked_info(call).binding;
+    if checked_info(call).indirect || !node_kind(routine, CheckedKind.Function) || checked_info(routine).external {
+        return row_error(call, "A row may call only a direct helper with a checked body");
+    }
+    var count = checked_info(call).item_count;
+    if count != checked_info(routine).parameter_count || count > 2 {
+        return row_error(call, "Expected a helper with at most two arguments");
+    }
+    var callee: RowEffect = default;
+    if !row_summary(graph, routine, &callee) { return false; }
+    var loans: usize[2] = default;
+    for (var i = 0 .. count) {
+        var origin = row_origin(scope, checked_item(call, i));
+        if origin > 2 { return row_error(call, "Only initialized words and scoped loans may enter a helper"); }
+        loans[i] = origin;
+        if origin == 0 { continue; }
+        if i == 1 && origin == loans[0] && (callee.writes[0] || callee.writes[1]) {
+            return row_error(call, "Both arguments borrow the same word and one writes it");
+        }
+        if callee.reads[i] { scope.effect.reads[origin - 1] = true; }
+        if callee.writes[i] { scope.effect.writes[origin - 1] = true; }
+    }
+    return true;
+}
+
+fn row_local(scope: RowScope*, node: checked_node): bool {
+    if checked_info(node).global { return row_error(node, "A row cannot capture global storage"); }
+    var value = checked_info(node).value;
+    if !checked_info(value).valid { return row_error(node, "Initialize the word before borrowing or reading it"); }
+    if node_kind(value, CheckedKind.Address) {
+        return row_error(node, "A row cannot take a new address or store a loan outside the row");
+    }
+    if node_kind(value, CheckedKind.Call) {
+        return row_error(node, "A row helper must return void and cannot return a loan");
+    }
+    var pointer: u32* = null;
+    if checked_info(node).static_type == decltype(pointer) {
+        var origin = row_origin(scope, value);
+        if origin < 1 || origin > 2 { return row_error(node, "A row loan cannot be fabricated or offset"); }
+        return row_bind(scope, node, origin);
+    }
+    if checked_info(node).static_type != u32 {
+        return row_error(node, "A row local must hold a word or a scoped word loan");
+    }
+    if node_kind(value, CheckedKind.Load) {
+        if !row_read(scope, checked_info(value).value, false) { return false; }
+    } else if node_kind(value, CheckedKind.Binary) {
+        var op = checked_info(value).op;
+        var wrapping = op == convert(u32, CheckedOp.Add) || op == convert(u32, CheckedOp.Sub)
+            || op == convert(u32, CheckedOp.Mul) || op == convert(u32, CheckedOp.And)
+            || op == convert(u32, CheckedOp.Or) || op == convert(u32, CheckedOp.Xor);
+        if !wrapping || row_origin(scope, checked_info(value).left) != 0 || row_origin(scope, checked_info(value).right) != 0 {
+            return row_error(node, "Expected wrapping arithmetic on initialized words");
+        }
+    } else if row_origin(scope, value) != 0 {
+        return row_error(node, "A row can read only initialized words from its own scope");
+    }
+    return row_bind(scope, node, 0);
+}
+
+fn row_block(graph: RowGraph*, scope: RowScope*, block: checked_node): bool {
+    if !node_kind(block, CheckedKind.Block) { return row_error(block, "Expected a row body"); }
+    var before = scope.locals.length;
+    defer { scope.locals.length = before; }
+    for (var i = 0 .. checked_info(block).item_count) {
+        var node = checked_item(block, i);
+        if node_kind(node, CheckedKind.Declare) {
+            if !row_local(scope, node) { return false; }
+        } else if node_kind(node, CheckedKind.Block) {
+            if !row_block(graph, scope, node) { return false; }
+        } else if node_kind(node, CheckedKind.Assign) {
+            var target = checked_info(node).target;
+            if !node_kind(target, CheckedKind.Load) || row_origin(scope, checked_info(node).value) != 0 {
+                return row_error(node, "A row can store only a word through a live loan");
+            }
+            if !row_read(scope, checked_info(target).value, true) { return false; }
+        } else if node_kind(node, CheckedKind.Call) {
+            if !row_call(graph, scope, node) { return false; }
+        } else if node_kind(node, CheckedKind.Return) {
+            if checked_info(checked_info(node).value).valid {
+                return row_error(node, "A loan cannot leave its row through a return value");
+            }
+        } else if node_kind(node, CheckedKind.Free) || node_kind(node, CheckedKind.Reallocate) {
+            return row_error(node, "Only the owner may release or resize storage after the join");
+        } else {
+            return row_error(node, "This operation is outside scoped row access");
+        }
+    }
+    return true;
+}
+
+fn row_summary(graph: RowGraph*, routine: checked_node, result: RowEffect*): bool {
+    foreach (var &saved in &graph.summaries) {
+        if saved.routine == routine { *result = saved.effect; return true; }
+    }
+    foreach (var active in &graph.active) {
+        if active == routine { return row_error(routine, "Recursive helpers need an access summary"); }
+    }
+    if graph.active.length >= 32 || !graph.active.push(routine) {
+        return row_error(routine, "Row call graph exceeds the checked depth");
+    }
+    defer { graph.active.length--; }
+    var scope: RowScope = default;
+    defer scope.locals.dispose();
+    var word: u32* = null;
+    if checked_info(routine).parameter_count > 2 || checked_info(routine).static_type != void {
+        return row_error(routine, "A row helper must return void and take at most two arguments");
+    }
+    for (var i = 0 .. checked_info(routine).parameter_count) {
+        var param = checked_parameter(routine, i);
+        var loan = checked_info(param).static_type == decltype(word);
+        if !loan && checked_info(param).static_type != u32 { return row_error(param, "Expected a word or a word loan"); }
+        if !row_bind(&scope, param, loan ? i + 1 : 0) { return false; }
+    }
+    var body = checked_info(routine).body;
+    if !node_kind(body, CheckedKind.Block) { return row_error(routine, "A row helper needs a checked body"); }
+    if !row_block(graph, &scope, body) { return false; }
+    var saved: RowSummary = {routine:routine, effect:scope.effect};
+    if !graph.summaries.push(saved) { return row_error(routine, "Cannot record row access summary"); }
+    *result = scope.effect;
+    return true;
+}
+
+fn infer_row(entry: checked_node, result: RowEffect*): bool {
+    var graph: RowGraph = default;
+    defer graph.active.dispose();
+    defer graph.summaries.dispose();
+    return row_summary(&graph, entry, result);
+}

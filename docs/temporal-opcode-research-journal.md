@@ -228195,6 +228195,167 @@ implementation evidence separate from the theorem. Next is the
 2026-11-21 revised Stronghold order, beginning with scoped access,
 structural effects and owned buffers.
 
+#### 2026-12-15 — Step 6 qualification and the permit fixture
+
+On `f561207ce0399f87d9d6a94fb1907f1f460f043d`, the effective index
+had tree `6cb9d5494c09f8e043e4d523251930ef43d6ac24`. The first
+commit attempt encountered a transient index lock before qualification.
+The next ran into the hard local limit at 193 browser passes. No commit.
+After draining, pulling again and comparing the identical tree, the
+tracked pre-commit recipe passed in 869,615 ms (90 native tests,
+219 Playwright passes and one configured skip). The pre-push hook
+verified archive `a3fbb3df1319ec59e0c8791d774838856766d6fda56be876b2f4a1c341cb06ea`
+before publishing `e3bb0a558`. See `qualification{19,20,21}.log` in
+`~/.cache/tower/stronghold-step2/turn` on the Linux x64 executor.
+
+Jenkins #671 passed all 90 native checks including temporal replay
+and the stale request rejection, and both temporal differentials.
+The desktop test that withholds the UI execution permit failed at
+11.3 s with all panes empty, status "Tower is parsing…" and execution
+"Updating…". Reproduced the setup failure on a local packaged site
+by holding only the HTTP response for `/worker.js` for 11.4 s. The
+10 s initial parse assertion expired at execution.spec.mjs:31 before
+the existing 30 s wait for the functions example could start. Moved
+that wait before checking parse completion for the executable fixture.
+The same delay then passed (20.0 s test time). The 30 s total budget,
+three held worker replies, obsolete ID checks, worker identities and
+all three factorial outputs are unchanged. Node 22.23.5, locked
+Chromium, one desktop worker, `permitbefore.log` and `permitafter.log`.
+
+The same Jenkins run later reported the mobile sort project still
+updating after a 12.6 s parse, with no pane ready at the 25 s
+execution assertion. The desktop sum took 26.7 s. Use the existing
+45 s cold execution window for proof projects and share the sum
+session with row access via the picker. The two desktop programs
+still have their own filename, input, Foundation and exact output
+checks. Kept the mobile sort coverage. With two local workers the
+permit and three separately opened projects took 27.9 s. The same
+checks with the shared desktop session passed in 29.3 s. The
+additional picker coverage costs one fewer cold browser session.
+See `rowbrowser{3,4}.log`. The recipe deadline remains unchanged.
+
+#### 2026-12-15 — Stronghold §12.7, scoped row access
+
+Followed the 2026-11-21 revised order. Wrote the
+[access contract](../scaffolding/stronghold/access.md) first in an
+isolated archive. A system sees two initialized u32 references. The
+hook follows resolved Foundation bindings including compiler-created
+copies and aliases. Effects flow back from direct calls, with one
+memo table per traversal. A batch rechecks its callee, loop, both
+indexed addresses and the two permission bits. The guard and exact
+increment bind a small Cornerstone linear certificate to the loop.
+An admission hook checks a resolved function reference on import.
+No analyzer depends on a function's name or the result of an
+untrusted permission query. Arbitrary raw callers, linking opaque
+binaries, arbitrary control flow inside a row and recursive effects
+lie outside the guarantee.
+
+Next connected the summaries to WorkGraph and WorkPool. Each job
+needs both readiness and its range permissions. The graph compares
+different tasks, so an overlap between arguments must be checked
+before splitting. A write anywhere in such an overlap rejects the
+whole acquisition. The owner uses an arena of slots and nested
+vectors with private initialized prefixes. Each independently
+allocated column supplies one conflict identity. A moved owner
+invalidates the source. Slot generations never wrap. A trusted
+coordinator must use unique world identities, keep its stores
+private, use the admitted entries and drain every worker before
+discarding a failed world. Membership, release, moves and nested
+growth require a quiescent world including pending jobs. This first
+table example leaves the production compiler ECS unchanged.
+
+The working pair is [position plus velocity and an exchange of two
+halves](../scaffolding/examples/row_operations.tower). The baseline
+in [row_raw](../scaffolding/benchmarks/row_raw.tower) shares the ABI,
+word layout, admission, partitions, scheduling, clock and joins.
+Compiled both benchmark mains with bootstrap Linux x64
+`3ec1608817041205519d2a2034b074e6ce1578427c2e32d338cd6274505857b1`,
+current grammar, `--library --target x86_64-pc-linux-gnu` with normal
+optimization. LLVM 19.1.7 linked the same row-host and guest runtime.
+Inspecting `--emit llvm-optimized` and objdump showed vector and
+scalar loops, a vectorization alias check outside the body, no
+per-element calls, allocation, synchronization or reference counts.
+The swap machine instructions were identical. Four SIMD loads in
+the update used the opposite order of the input pointers. No other
+instructions differed. Each program checked every output word.
+
+Linux Xeon E5-2697A v4, CPUs 0–3. Warmup, then five alternating
+pairs. Median batch wall times in ms over the indicated rounds.
+CPU is process time in ms for the sample at that wall median. Each
+round includes admission, scheduling, execution and join on the
+same pool. Initial construction and final validation are outside.
+
+| Operation | Words | Rounds | Lanes | Raw wall / CPU | Checked wall / CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Position | 64 | 2000 | 1 | 0.378 / 0.446 | 0.384 / 0.449 |
+| Position | 64 | 2000 | 4 | 11.809 / 32.021 | 11.821 / 32.294 |
+| Swap | 64 | 2000 | 1 | 0.379 / 0.381 | 0.377 / 0.379 |
+| Swap | 64 | 2000 | 4 | 11.896 / 32.505 | 11.859 / 32.329 |
+| Position | 1048576 | 256 | 1 | 108.451 / 108.440 | 107.513 / 107.488 |
+| Position | 1048576 | 256 | 4 | 54.023 / 187.018 | 53.882 / 186.398 |
+| Swap | 1048576 | 256 | 1 | 139.706 / 139.696 | 138.745 / 138.729 |
+| Swap | 1048576 | 256 | 4 | 67.572 / 237.802 | 67.333 / 232.588 |
+
+Peak process RSS was 13,636 / 13,660 KiB raw / checked over measured
+runs. Each pair has the same two live column allocations or one
+split allocation and reuses graph capacity. Extra lanes cost roughly
+30 times as much for 64 words. Keep tiny batches serial. At a million
+words the checked update reached about 5.0 billion rows/s using 3.46
+CPU seconds per wall second on four lanes. This measures the two
+workloads, not a general guarantee about the ECS.
+
+Object compilation, one warmup then three alternating pairs at each
+width, wall/user/system seconds at median wall and maximum RSS KiB.
+At one worker raw took 2.41/2.23/0.17 and 147368, checked took
+4.30/3.94/0.35 and 204612. At four workers raw took 3.51/4.54/0.23
+and 167516, checked took 6.71/9.09/0.39 and 220292. All repetitions
+including both widths produced byte-identical objects per variant.
+The checked variant imports more grammar and inspects each routine
+at declaration, batch generation and admission. In the earlier
+version without explicit admission the one-worker checked median
+was 3.68 s. Reusing summaries across hooks would need stable
+graph identities and invalidation. Kept the independent check.
+The full logs and object comparisons are in `rowbench{2,3,4}.log`
+and `~/.cache/tower/stronghold-step7`.
+
+Rejections follow the measurements in the acceptance inventory.
+The first isolated mutants used the wrong relative import. Corrected
+the paths and widened the integer in a pointer forgery so it reaches
+the loan checker. Replaced long examples by minimal siblings.
+The compiler now checks exact file, byte, line, column and message
+for twelve rejections including a forged batch, an escaping borrow,
+read-only write via a helper, aliasing and premature release. A
+thirteenth test deletes each premise of the arithmetic proof.
+The native test covers same-word reads, crossing a split, wrong
+world, absent column, generation reuse, partial cleanup, exhausted
+generation, overflow, conflicting tasks and independent dependencies.
+It rejects moving, releasing the arena, changing membership or growing
+a nested vector before join. Verified zero writes after failed
+acquisition and a one-byte graph budget failure. Two semaphore-gated
+jobs must overlap on a threaded pool. Also checked 520 dispatches
+over lengths 1–65, one to four lanes, including untouched suffixes.
+
+All 17 focused CTests including the three Lean audits passed in
+31.06/73.97/3.03 s, peak RSS 373644 KiB. Repeated the overlap and
+split fixture ten times each under ASan with leak detection and
+TSan. Link maps showed `compiler_buffer_allocate` in tower-row-pool.o,
+`work_thread_entry` and `work_thread_open` in row-host.o. Confirmed
+instrumented accesses inside integrate, exchange, row_parallel and
+row_owner in both LLVM outputs. No startup failures. This profile
+offers address and thread instrumentation only. The scheduler
+`query-smoke` check passed. Existing release frontend iteration-cold
+and iteration-installed ran in 1.40/1.30/0.09 and 1.32/1.22/0.09 s,
+90532 and 88544 KiB, as smoke checks on unchanged compiler inputs.
+The example's one- and four-worker Foundation matched per target
+(`1b4eef8f…` x86-64, `11531124…` Wasm). Local packager and Chromium
+checked the seven editable files and all three outputs. See
+`rowctest3.log`, `rowinstrument4.log`, `rowextra1.log` and
+`rowbrowser2.log`. Initial standalone linking lacked the guest
+runtime's symbol bindings. Used the existing CMake runtime builder.
+The first separate sanitizer configure lacked the bootstrap path,
+and the tools build requires the `tower-tools` target. Both were
+corrected before collecting results.
+
 #### Earlier qualification history for the ordering changes
 
 The first qualification on `17d35554a` stopped before commit. The

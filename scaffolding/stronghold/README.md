@@ -1,20 +1,34 @@
-# Stronghold contract examples
+# Stronghold examples
 
 Run these commands from the repository root on Linux x64. The checked-in
 compiler reads the current grammar and the recorded solver answer.
 
 ```sh
 cd scaffolding
-for example in sum_contract sort_contract
+for example in sum_contract sort_contract row_access
 do
   ../bootstrap/linux-x64/towerc "examples/$example.tower" --jobs 1 \
     --bedrock "$PWD/bedrock.tower" --foundation "$PWD/foundation.tower" --interpret
 done
 ```
 
-In the Playground, choose **Sum contract** or **Sort contract**.
+In the Playground, choose **Sum contract**, **Sort contract** or
+**Scoped row access**.
 The example project includes its checking modules. Code changes in
 those modules can change which claims are accepted.
+
+## Borrow two columns
+
+[Scoped row access](../examples/row_access.tower) adds each velocity
+to its position and then swaps two halves of a separate buffer.
+The output is `12, 24, 36` followed by `3, 4, 1, 2`. Edit
+[row_operations.tower](../examples/row_operations.tower) and change
+`position: write` to `position: read`. The checker follows the call
+to `increment` and points out which column needs write access.
+
+The example supplies disjoint storage directly. For dynamic acquisition,
+read [the coordinator contract](access.md) and the
+[threaded example and tests](../tests/row_pool.tower).
 
 ## Sum the integers from one through a count
 

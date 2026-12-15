@@ -28,6 +28,9 @@ test.beforeEach(async ({ page, request }, info) => {
   const preference = project && await page.addInitScript(id => localStorage.setItem('tower-project-selected-v1', id), project);
   await page.goto('/');
   await preference?.dispose();
+  // The permit fixture opens an executable project on a cold parser.
+  // Wait for its first matching execution before inspecting the status.
+  if (project) await expect(page.locator('#execution-status')).toContainText('backends match', {timeout:30000});
   await expect(page.locator('#status')).toContainText('Complete');
 });
 
@@ -409,7 +412,6 @@ test('superseded compilation cannot execute while waiting for its UI permit', {
   tag:'@desktop-only', annotation:{type:'initialProject', description:'example:functions'},
 }, async({page})=>{
   await expect(page.locator('#filename')).toHaveText('functions.tower');
-  await expect(page.locator('#execution-status')).toContainText('backends match', {timeout:30000});
   const workers=page.workers().filter(worker=>worker.url().includes('execution-worker'));
   expect(workers).toHaveLength(3);
   for(const worker of workers) await worker.evaluate(()=>{

@@ -159,6 +159,9 @@ fn playground_examples(root: u8*, source: u8*): bool {
         "stronghold/bounds.tower", "stronghold/witness.tower", "library/proof/linear.tower"};
     var sort_files: u8*[6] = {"examples/sort_contract.tower", "stronghold/sorting.tower",
         "stronghold/graph.tower", "stronghold/passes.tower", "stronghold/obligations.tower", "stronghold/order.tower"};
+    var row_files: u8*[7] = {"examples/row_access.tower", "examples/row_operations.tower",
+        "stronghold/access.tower", "stronghold/batch.tower", "stronghold/effects.tower",
+        "stronghold/graph.tower", "library/proof/linear.tower"};
     var script: u8*[3] = {"main.tower", "scripts/score.tower", "scripts/points.tower"};
     var editable: u8*[5] = {"live/app.tower", "live/select.tower", "controls.tower", "packet.tower", "cases.tower"};
     var pong_imports: PlaygroundShaderImports = {requested_frames: true, ..default};
@@ -203,6 +206,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
             &sum_files[0], countof(sum_files), false, null)
         && playground_project(&json, source, "..", "sort_contract", "Sort contract", "program", "",
             &sort_files[0], countof(sort_files), false, null)
+        && playground_project(&json, source, "..", "row_access", "Scoped row access", "program", "",
+            &row_files[0], countof(row_files), false, null)
         && playground_example(&json, source, root, "tokens", "Tokens")
         && playground_project(&json, source, "stdin", "stdin", "Standard input", "program", "Hello, Tower!\n", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), false, null)
         && playground_project(&json, source, "editable_program", "script_import", "Editable script", "program", "", &script[0], sizeof(decltype(script)) / sizeof(u8*), false, null)

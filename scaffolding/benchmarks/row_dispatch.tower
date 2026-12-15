@@ -1,0 +1,69 @@
+import tower;
+import .stronghold.dispatch;
+import .stronghold.regions;
+import .library.work_pool;
+import .host.memory;
+
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+export fn work_kernel_execute(payload: void*): void { row_kernel_execute(payload); }
+
+fn now_ns(clock: i32): usize {
+    var stamp: usize[2];
+    if clock_gettime(clock, &stamp[0]) != 0 { trap("clock_gettime failed", 0); }
+    return stamp[0] * 1000000000 + stamp[1];
+}
+
+fn measure(pool: WorkPool*, kernel: RowKernel, swap: bool, count: usize, rounds: usize, lanes: usize): bool {
+    var world: RowWorld = default;
+    if !row_open(&world, 1, 1) { return false; }
+    defer row_dispose(&world);
+    var id: RowHandle = default;
+    if !row_claim(&world, 0, swap ? 1 : 2, &id) { return false; }
+    var column: usize = swap ? 0 : 1;
+    for (var j: usize = 0 .. count) {
+        if !row_append(&world, id, 0, convert(u32, j)) { return false; }
+    }
+    for (var j: usize = 0 .. count) {
+        if !row_append(&world, id, column, convert(u32, 2 * j + 1)) { return false; }
+    }
+    var plan: RowPlan = {first:row_interval(id, 0, 0), second:row_interval(id, column, swap ? count : 0), count:count};
+    if !row_parallel(&world, plan, kernel, pool, lanes) { return false; }
+    // Each round includes validation, scheduling, worker handoff, job
+    // execution, join and retirement. Input construction is outside.
+    var cpu = now_ns(2);
+    var start = now_ns(1);
+    for (var i: usize = 0 .. rounds) {
+        if !row_parallel(&world, plan, kernel, pool, lanes) { return false; }
+    }
+    var elapsed = now_ns(1) - start;
+    cpu = now_ns(2) - cpu;
+    var left = row_address(&world, plan.first, count);
+    var right = row_address(&world, plan.second, count);
+    for (var j: usize = 0 .. count) {
+        var x = convert(u32, j);
+        var y = convert(u32, 2 * j + 1);
+        if swap {
+            if rounds % 2 != 0 || left[j] != y || right[j] != x { return false; }
+        } else if left[j] != x + y * convert(u32, rounds + 1) || right[j] != y { return false; }
+    }
+    printf(swap ? "buffer %zu %zu %zu %zu %zu\n" : "columns %zu %zu %zu %zu %zu\n",
+        lanes, count, rounds, elapsed, cpu);
+    return true;
+}
+
+fn row_benchmark(update: RowKernel, swap: RowKernel): i32 {
+    var pool: WorkPool = default;
+    if !work_pool_open(&pool, 3) { return 1; }
+    defer work_pool_close(&pool);
+    if !pool.threaded || pool.count != 3 { return 2; }
+    for (var pass: usize = 0 .. 2) {
+        var lanes: usize = pass == 0 ? 1 : 4;
+        if !measure(&pool, update, false, 64, 2000, lanes)
+            || !measure(&pool, swap, true, 64, 2000, lanes)
+            || !measure(&pool, update, false, 1048576, 256, lanes)
+            || !measure(&pool, swap, true, 1048576, 256, lanes) { return 3; }
+    }
+    return 0;
+}

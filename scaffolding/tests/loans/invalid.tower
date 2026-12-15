@@ -1,0 +1,3 @@
+import tower;
+
+// The companion tests compile the listed row operations in isolation.

@@ -1,0 +1,28 @@
+import tower;
+import library.checked;
+import graph;
+import effects;
+
+parse LoanMode = 'read' | 'write';
+parse RowOperation = 'system' $name:Identifier '(' $left:Identifier ':' $a:LoanMode $one:CoreType ','
+    $right:Identifier ':' $b:LoanMode $two:CoreType ')' $body:CoreBlock
+    => replace { fn $name($left: $one*, $right: $two*): void $body }
+    check {
+        var entry = checked_output();
+        var pointer: u32* = null;
+        if !node_kind(entry, CheckedKind.Function) || checked_info(entry).parameter_count != 2
+            || checked_info(checked_parameter(entry, 0)).static_type != decltype(pointer)
+            || checked_info(checked_parameter(entry, 1)).static_type != decltype(pointer) {
+            report(name, "Expected two word columns");
+            return;
+        }
+        var summary: RowEffect = default;
+        if !infer_row(entry, &summary) { report(name, "Cannot establish scoped row access"); return; }
+        if syntax_info(a).text != "write" && summary.writes[0] {
+            report(a, "The first column is read-only but the row operation writes it");
+        }
+        if syntax_info(b).text != "write" && summary.writes[1] {
+            report(b, "The second column is read-only but the row operation writes it");
+        }
+    };
+parse Statement |= RowOperation;

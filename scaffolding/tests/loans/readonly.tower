@@ -1,0 +1,9 @@
+import tower;
+import stronghold.access;
+
+fn update(word: u32*, delta: u32): void { *word += delta; }
+
+system advance(position: write u32, velocity: read u32) {
+    var other = velocity;
+    update(other, *position);
+}

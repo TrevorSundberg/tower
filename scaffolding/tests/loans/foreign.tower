@@ -1,0 +1,5 @@
+import tower;
+import stronghold.access;
+
+extern fn save(word: u32*): void;
+system bad(a: read u32, b: read u32) { save(a); }

@@ -24,6 +24,8 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # These Tower fixtures include their own production transport when needed.
   # Share the ordinary object/runtime rules so sanitizer mode covers both.
   if(work_triple MATCHES "^x86_64-.*linux")
+    include("${CMAKE_CURRENT_LIST_DIR}/TowerRowTests.cmake")
+    tower_row_tests("${work_triple}")
     tower_runtime_object(temporal-pool-fixture
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_history_pool.tower" "${work_triple}")
     tower_runtime_object(temporal-handoff-fixture

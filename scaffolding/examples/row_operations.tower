@@ -1,0 +1,14 @@
+import tower;
+import .stronghold.access;
+import .stronghold.batch;
+
+fn increment(position: u32*, speed: u32): void { *position += speed; }
+system step_position(position: write u32, velocity: read u32) { increment(position, *velocity); }
+batch integrate = step_position(Write, Read);
+
+system exchange_words(a: write u32, b: write u32) {
+    var temp = *a;
+    *a = *b;
+    *b = temp;
+}
+batch exchange = exchange_words(Write, Write);

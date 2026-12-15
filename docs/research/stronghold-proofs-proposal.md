@@ -2182,3 +2182,47 @@ Connecting either JavaScript evaluator or a native runtime to this
 specification requires a separate refinement argument. See the
 [journal](../temporal-opcode-research-journal.md) for axiom dependencies,
 mutations and measurements.
+
+**Qualification.** The complete local recipe passed on `e3bb0a558`.
+In Jenkins #671 the temporal proof and stale-request rejection both
+passed as part of the 90 native tests.
+
+### Roadmap step 7 — scoped row access
+
+**First checked fragment, 2026-12-15.** The [scope and coordinator
+contract](../../scaffolding/stronghold/access.md) describes two word
+columns, nested storage, initialized prefixes, moves and cleanup.
+Try [Scoped row access](../../scaffolding/examples/row_access.tower)
+with its [operations](../../scaffolding/examples/row_operations.tower).
+The first batch updates positions through a helper. The second
+exchanges disjoint parts of one buffer.
+
+The `system` hook checks local loan origins and the effects of direct
+callees. The `batch` hook matches the expanded traversal, reconstructs
+both actual arguments and checks the declared permissions against the
+resolved operation. Cornerstone proves the counter step cannot wrap.
+`admit` checks the imported graph again when binding a kernel. A forged
+batch with the same function type and a false read-only answer fails.
+The trusted coordinator checks world, generation, presence, initialized
+range and aliasing once per acquisition. It maps the verified access
+set to [work graph](../../scaffolding/library/work_graph.tower) requests
+and joins the [workers](../../scaffolding/stronghold/dispatch.tower)
+before publishing completion. Dynamic conflicts within one job also
+need a check because the graph enforces conflicts between jobs.
+
+The [native fixture](../../scaffolding/tests/row_pool.tower) exercises
+the coordinator, structural exclusion, stale handles, an allocation
+failure, two overlapping job lifetimes and 520 split batches.
+[Diagnostic tests](../../scaffolding/tests/loans/invalid_test.tower)
+check twelve invalid programs and the counter proof. Both optimized
+loops vectorized and neither acquired a per-word safety check. The
+extra analysis costs compile time. See the [journal](../temporal-opcode-research-journal.md)
+for the comparison with raw Tower.
+
+This is an opt-in language for straight-line row operations. The trust
+boundary includes a single coordinator and its table store, external
+world identities, allocator, scheduler and raw host entry. A raw
+function pointer supplied outside `admit` carries no checked guarantee.
+The existing compiler ECS and arbitrary Tower applications have no
+new global safety guarantee. Opaque callees and recursive effects are
+outside the supported fragment.

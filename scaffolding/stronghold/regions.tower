@@ -1,0 +1,142 @@
+import tower;
+import library.vector;
+import library.work_graph;
+import library.work_arena;
+import library.work_arena_types;
+
+// Trusted coordinator. Each slot owns its backing stores. Within this
+// world a slot is the structural conflict domain for every nested vector.
+// Only this coordinator issues identities, allocates and releases storage.
+struct RowOwner {
+    generation: u64;
+    live: bool;
+    components: usize;
+    columns: vector(u32)[2];
+}
+struct RowWorld {
+    identity: u64;
+    arena: WorkArena;
+    owners: RowOwner*;
+    capacity: usize;
+    graph: WorkGraph;
+}
+struct RowHandle { world: u64; slot: usize; generation: u64; }
+struct Interval { owner: RowHandle; column: usize; first: usize; }
+
+fn row_open(world: RowWorld*, identity: u64, capacity: usize): bool {
+    if identity == 0 || world.identity != 0 || capacity == 0 || capacity > maxof(usize) / sizeof(RowOwner)
+        || !work_arena_init(&world.arena, null, 4096) { return false; }
+    var size = capacity * sizeof(RowOwner);
+    var storage = work_arena_allocate(&world.arena, size, alignof(RowOwner));
+    if storage == null {
+        work_arena_dispose(&world.arena);
+        return false;
+    }
+    world.owners = bits(RowOwner*, storage);
+    fill(world.owners, 0, size);
+    world.capacity = capacity;
+    world.identity = identity;
+    work_init(&world.graph, 1, identity);
+    return true;
+}
+
+fn row_owner(world: RowWorld*, id: RowHandle): RowOwner* {
+    if id.world == 0 || id.world != world.identity || id.slot >= world.capacity || !work_ok(&world.graph) { return null; }
+    var owner = &world.owners[id.slot];
+    if !owner.live || owner.generation != id.generation { return null; }
+    return owner;
+}
+
+// One coordinator runs all synchronous structural operations. Keep a
+// world-wide structural phase until every declared job has joined. This
+// protects pending consumers too, even before their tickets are ready.
+fn row_idle(world: RowWorld*): bool {
+    if world.identity == 0 || !work_ok(&world.graph) || world.graph.running != 0 { return false; }
+    for (var i: usize = 0 .. world.graph.tasks.length) {
+        if world.graph.tasks.data[i].state != WorkState.Succeeded { return false; }
+    }
+    return true;
+}
+
+fn row_claim(world: RowWorld*, slot: usize, columns: usize, output: RowHandle*): bool {
+    if !row_idle(world) || slot >= world.capacity || columns < 1 || columns > 2 { return false; }
+    var owner = &world.owners[slot];
+    if owner.live || owner.generation + 1 == 0 { return false; }
+    owner.generation++;
+    owner.live = true;
+    owner.components = columns;
+    *output = {world:world.identity, slot:slot, generation:owner.generation};
+    return true;
+}
+
+fn row_append(world: RowWorld*, id: RowHandle, column: usize, word: u32): bool {
+    var owner = row_owner(world, id);
+    return owner != null && column < owner.components && row_idle(world) && owner.columns[column].push(word);
+}
+
+fn row_clear(owner: RowOwner*): void {
+    for (var i: usize = 0 .. owner.components) { owner.columns[i].dispose(); }
+    owner.components = 0;
+    owner.live = false;
+}
+
+fn row_release(world: RowWorld*, id: RowHandle): bool {
+    var owner = row_owner(world, id);
+    if owner == null || !row_idle(world) { return false; }
+    row_clear(owner);
+    return true;
+}
+
+fn row_move(world: RowWorld*, source: RowHandle, destination: usize, result: RowHandle*): bool {
+    var owner = row_owner(world, source);
+    if owner == null || !row_claim(world, destination, owner.components, result) { return false; }
+    var target = &world.owners[destination];
+    for (var i: usize = 0 .. owner.components) { vector_move(&target.columns[i], &owner.columns[i]); }
+    row_clear(owner);
+    return true;
+}
+
+// Private construction publishes the handle only on exact completion.
+// A short input exercises partial cleanup without requiring an allocator fault.
+fn row_build(world: RowWorld*, slot: usize, source: u32*, available: usize,
+             required: usize, result: RowHandle*): bool {
+    var id: RowHandle = default;
+    if (source == null && available != 0) || !row_claim(world, slot, 1, &id) { return false; }
+    var owner = &world.owners[slot];
+    var complete = false;
+    defer { if !complete { row_clear(owner); } }
+    for (var i: usize = 0 .. required) {
+        if i >= available || !row_append(world, id, 0, source[i]) { return false; }
+    }
+    complete = true;
+    *result = id;
+    return true;
+}
+
+fn row_close(world: RowWorld*): bool {
+    if !row_idle(world) { return false; }
+    row_dispose(world);
+    return true;
+}
+
+// Also the final cleanup path after a failed batch. The pool must have
+// drained before discarding any incomplete or poisoned world.
+fn row_dispose(world: RowWorld*): void {
+    if world.graph.running != 0 { trap("Join row workers before releasing the arena", 0); }
+    for (var i: usize = 0 .. world.capacity) { row_clear(&world.owners[i]); }
+    work_dispose(&world.graph);
+    work_arena_dispose(&world.arena);
+    *world = default;
+}
+
+fn row_interval(id: RowHandle, column: usize, first: usize): Interval {
+    return {owner:id, column:column, first:first};
+}
+
+fn row_address(world: RowWorld*, view: Interval, count: usize): u32* {
+    var owner = row_owner(world, view.owner);
+    if owner == null || view.column >= owner.components || count == 0 { return null; }
+    var words = &owner.columns[view.column];
+    if view.first >= words.length || count > words.length - view.first { return null; }
+    return words.data + view.first;
+}

@@ -118,10 +118,12 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const [id, modules] of [
       ['sum_contract', ['contracts', 'graph', 'sum', 'obligations', 'bounds', 'witness']],
       ['sort_contract', ['sorting', 'graph', 'passes', 'obligations', 'order']],
+      ['row_access', ['access', 'batch', 'effects', 'graph']],
     ]) {
       const project = catalog.find(p => p.id === 'example:' + id);
       const paths = [`examples/${id}.tower`, ...modules.map(name => `stronghold/${name}.tower`)];
-      if (id === 'sum_contract') paths.push('library/proof/linear.tower');
+      if (id === 'row_access') paths.splice(1, 0, 'examples/row_operations.tower');
+      if (id === 'sum_contract' || id === 'row_access') paths.push('library/proof/linear.tower');
       assert.deepEqual(project.files.map(file => file.path), paths);
       for (const file of project.files)
         assert.equal(file.text, await readFile(path.join(repository, 'scaffolding', file.path), 'utf8'));

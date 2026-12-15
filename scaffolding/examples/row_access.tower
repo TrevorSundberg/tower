@@ -1,0 +1,14 @@
+import tower;
+import row_operations;
+
+// Open row_operations.tower and try changing position to read or
+// passing velocity to increment. The row checker follows the helper.
+var positions: u32[3] = {10, 20, 30};
+var velocities: u32[3] = {2, 4, 6};
+integrate(&positions[0], &velocities[0], countof(positions));
+for (var i: usize = 0 .. countof(positions)) { print(positions[i]); }
+
+// Two disjoint halves of one initialized buffer.
+var words: u32[4] = {1, 2, 3, 4};
+exchange(&words[0], &words[2], 2);
+for (var i: usize = 0 .. countof(words)) { print(words[i]); }

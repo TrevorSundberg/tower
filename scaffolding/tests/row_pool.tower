@@ -1,0 +1,192 @@
+import tower;
+import .stronghold.admission;
+import .stronghold.dispatch;
+import .stronghold.regions;
+import .examples.row_operations;
+import .stronghold.access;
+import .stronghold.batch;
+import .library.work_graph;
+import .library.work_pool;
+import .library.work_budget;
+import .library.work_budget_types;
+import .host.memory;
+
+system inspect_pair(a: read u32, b: read u32) { var total = *a + *b; }
+batch readers = inspect_pair(Read, Read);
+
+export fn work_kernel_execute(payload: void*): void { row_kernel_execute(payload); }
+
+fn pair(a: RowHandle, x: usize, i: usize, b: RowHandle, y: usize, j: usize, count: usize): RowPlan {
+    return {first:row_interval(a, x, i), second:row_interval(b, y, j), count:count};
+}
+
+fn dynamic_checks(pool: WorkPool*): i32 {
+    admit rotate = exchange;
+    admit move_rows = integrate;
+    admit observe = readers;
+    var world: RowWorld = default;
+    if row_open(&world, 22, maxof(usize)) || !row_open(&world, 22, 2) { return 10; }
+    defer row_dispose(&world);
+    var data: u32[10] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    var buffer: RowHandle = default;
+    if row_build(&world, 0, &data[0], 4, 10, &buffer) || buffer.world != 0 || world.owners[0].live
+        || world.owners[0].columns[0].data != null { return 11; }
+    if !row_build(&world, 0, &data[0], 10, 10, &buffer) { return 12; }
+    var stale = buffer;
+    var foreign = buffer;
+    foreign.world++;
+    if !row_move(&world, stale, 1, &buffer) || row_release(&world, stale) || row_release(&world, foreign)
+        || row_owner(&world, stale) != null { return 13; }
+    var other: RowHandle = default;
+    if !row_claim(&world, 0, 2, &other) || other.generation == stale.generation
+        || row_address(&world, row_interval(other, 1, 0), 1) != null { return 14; }
+    var same = pair(buffer, 0, 2, buffer, 0, 2, 1);
+    if row_parallel(&world, same, rotate, pool, 4) || row_parallel(&world, same, move_rows, pool, 4)
+        || !row_parallel(&world, same, observe, pool, 4) { return 15; }
+    if row_parallel(&world, pair(buffer, 0, 0, buffer, 0, 4, 5), rotate, pool, 4)
+        || row_parallel(&world, pair(buffer, 0, 0, stale, 0, 1, 1), rotate, pool, 4)
+        || row_parallel(&world, pair(buffer, 0, 0, foreign, 0, 1, 1), rotate, pool, 4)
+        || row_parallel(&world, pair(buffer, 1, 0, buffer, 0, 1, 1), rotate, pool, 4)
+        || row_parallel(&world, pair(buffer, 0, 0, buffer, 0, 10, 1), rotate, pool, 4)
+        || row_parallel(&world, pair(buffer, 0, 1, buffer, 0, 2, maxof(usize)), rotate, pool, 4) { return 16; }
+    var view = row_address(&world, row_interval(buffer, 0, 0), 10);
+    for (var i: usize = 0 .. 10) { if view[i] != data[i] { return 17; } }
+    if !row_parallel(&world, pair(buffer, 0, 0, buffer, 0, 5, 5), rotate, pool, 4) { return 18; }
+    for (var i: usize = 0 .. 10) { if view[i] != data[(i + 5) % 10] { return 19; } }
+    if !row_release(&world, buffer) || row_release(&world, buffer) { return 20; }
+    world.owners[1].generation = maxof(u64);
+    if row_claim(&world, 1, 1, &buffer) { return 21; }
+    return 0;
+}
+
+fn scope_checks(pool: WorkPool*): i32 {
+    admit move_rows = integrate;
+    admit observe = readers;
+    var world: RowWorld = default;
+    if !row_open(&world, 23, 2) { return 30; }
+    defer row_dispose(&world);
+    var table: RowHandle = default;
+    if !row_claim(&world, 0, 2, &table) { return 31; }
+    for (var i: u32 = 0 .. 13) {
+        if !row_append(&world, table, 0, i) || !row_append(&world, table, 1, 3 * i) { return 32; }
+    }
+    var all = pair(table, 0, 0, table, 1, 0, 13);
+    var g = &world.graph;
+    var jobs: RowJob[3] = default;
+    var first = row_schedule(&world, all, move_rows, &jobs[0], 0);
+    var read_all = row_schedule(&world, all, observe, &jobs[1], 0);
+    var independent = pair(table, 1, 0, table, 1, 0, 13);
+    var dependent = row_schedule(&world, independent, observe, &jobs[2], first);
+    if first == 0 || read_all == 0 || dependent == 0 { return 33; }
+    var hold: WorkTicket = default;
+    var next: WorkTicket = default;
+    if row_release(&world, table) || !work_take_task(g, &hold, first)
+        || work_take_task(g, &next, read_all) || work_take_task(g, &next, dependent) { return 34; }
+    var moved: RowHandle = default;
+    if row_close(&world) || world.arena.first == null || row_release(&world, table) || row_move(&world, table, 1, &moved)
+        || row_claim(&world, 1, 1, &moved) || row_append(&world, table, 1, 77) { return 35; }
+    row_kernel_execute(bits(void*, &jobs[0]));
+    if !work_finish(g, &hold, true) || !work_take_task(g, &next, read_all)
+        || !work_take_task(g, &hold, dependent) { return 36; }
+    row_kernel_execute(bits(void*, &jobs[1]));
+    row_kernel_execute(bits(void*, &jobs[2]));
+    if !work_finish(g, &next, true) || !work_finish(g, &hold, true)
+        || !row_parallel(&world, all, move_rows, pool, 4) { return 37; }
+    var view = row_address(&world, all.first, 13);
+    for (var i: usize = 0 .. 13) { if view[i] != convert(u32, 7 * i) { return 38; } }
+    if !row_append(&world, table, 1, 77) || !row_close(&world) || world.arena.first != null { return 39; }
+    return 0;
+}
+
+// The batch observer brackets the actual executor call. Force two
+// admitted calls to overlap through a pair of one-shot semaphores.
+struct RowOverlap { signals: void*[2]; seen: bool[2]; }
+
+fn overlap_probe(context: void*, job: void*, index: usize, lanes: usize, start: bool): void {
+    if job == null || !start || index >= 2 { return; }
+    var probe = bits(RowOverlap*, context);
+    probe.seen[index] = true;
+    work_signal_post(probe.signals[index]);
+    work_signal_wait(probe.signals[1 - index]);
+}
+
+fn boundary_checks(pool: WorkPool*): i32 {
+    admit update = integrate;
+    var budget: WorkBudget = default;
+    if !work_budget_init(&budget, 1, 1, 1) { return 50; }
+    defer { if !work_budget_dispose(&budget) { trap("Leaked a row scheduling grant", 0); } }
+    var world: RowWorld = default;
+    if !row_open(&world, 25, 1) { return 51; }
+    defer row_dispose(&world);
+    var data: u32[4] = {10, 20, 1, 2};
+    var id: RowHandle = default;
+    if !row_build(&world, 0, &data[0], 4, 4, &id) { return 52; }
+    var plan = pair(id, 0, 0, id, 0, 2, 2);
+    var values = row_address(&world, plan.first, 4);
+    // No graph storage has been reserved yet. One byte cannot hold the
+    // first task. A failed request must leave every payload untouched.
+    world.graph.budget = &budget;
+    if row_parallel(&world, plan, update, pool, 2) || world.graph.resource_error != WorkBudgetError.Capacity
+        || pool.running != 0 || world.graph.running != 0 || values[0] != 10 || values[1] != 20 { return 53; }
+    if !pool.threaded { return 0; }
+    work_dispose(&world.graph);
+    work_init(&world.graph, 3, world.identity);
+    var probe: RowOverlap = default;
+    defer {
+        pool.observe = null;
+        pool.observation = null;
+        work_signal_close(probe.signals[0]);
+        work_signal_close(probe.signals[1]);
+    }
+    probe.signals[0] = work_signal_open();
+    probe.signals[1] = work_signal_open();
+    if probe.signals[0] == null || probe.signals[1] == null { return 54; }
+    pool.observation = bits(void*, &probe);
+    pool.observe = overlap_probe;
+    if !row_parallel(&world, plan, update, pool, 2) || !probe.seen[0] || !probe.seen[1]
+        || values[0] != 11 || values[1] != 22 { return 55; }
+    return 0;
+}
+
+// Reuse the same storage across many joins. Try each uneven boundary,
+// checking both the visited prefix and the untouched suffix after each pass.
+fn split_checks(pool: WorkPool*): i32 {
+    admit swap = exchange;
+    var world: RowWorld = default;
+    if !row_open(&world, 24, 1) { return 40; }
+    defer row_dispose(&world);
+    var buffer: RowHandle = default;
+    var data: u32[130];
+    for (var i: usize = 0 .. countof(data)) { data[i] = convert(u32, i); }
+    if !row_build(&world, 0, &data[0], 130, 130, &buffer) { return 41; }
+    var words = row_address(&world, row_interval(buffer, 0, 0), 130);
+    for (var lanes: usize = 1 .. 5) {
+        for (var n: usize = 1 .. 66) {
+            var plan = pair(buffer, 0, 0, buffer, 0, 65, n);
+            if !row_parallel(&world, plan, swap, pool, lanes) { return 42; }
+            for (var i: usize = 0 .. 65) {
+                if words[i] != data[i < n ? 65 + i : i] || words[65 + i] != data[i < n ? i : 65 + i] { return 43; }
+            }
+            if !row_parallel(&world, plan, swap, pool, lanes) { return 44; }
+            for (var i: usize = 0 .. 130) { if words[i] != data[i] { return 45; } }
+        }
+    }
+    return pool.running == 0 && row_idle(&world) ? 0 : 46;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var pool: WorkPool = default;
+    if !work_pool_open(&pool, 3) { return 1; }
+    defer work_pool_close(&pool);
+    var failure = dynamic_checks(&pool);
+    if failure != 0 { return failure; }
+    failure = scope_checks(&pool);
+    if failure != 0 { return failure; }
+    failure = split_checks(&pool);
+    if failure != 0 { return failure; }
+    failure = boundary_checks(&pool);
+    if failure != 0 { return failure; }
+    if pool.threaded && pool.peak != pool.count { return 47; }
+    print(pool.peak);
+    return 0;
+}

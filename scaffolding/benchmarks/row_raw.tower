@@ -1,0 +1,16 @@
+import tower;
+
+// Same batch ABI and admission protocol as examples/row_operations.
+fn integrate(left: u32*, right: u32*, count: usize): u32 {
+    for (var i: usize = 0 .. count) { left[i] += right[i]; }
+    return 1;
+}
+
+fn exchange(left: u32*, right: u32*, count: usize): u32 {
+    for (var i: usize = 0 .. count) {
+        var temp = left[i];
+        left[i] = right[i];
+        right[i] = temp;
+    }
+    return 3;
+}

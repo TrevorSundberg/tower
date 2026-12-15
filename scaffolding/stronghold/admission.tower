@@ -1,0 +1,18 @@
+import tower;
+import batch;
+import graph;
+import library.checked;
+
+// Only an inspected function body can issue a batch to the coordinator.
+// A function pointer from an arbitrary expression would lose that binding.
+parse RowAdmission = 'admit' $name:Identifier '=' $entry:Identifier ';'
+    => replace { var $name: function(u32, u32*, u32*, usize) = $entry; }
+    check {
+        var local = checked_output();
+        var ref = checked_info(local).value;
+        if !node_kind(local, CheckedKind.Declare) || !node_kind(ref, CheckedKind.FunctionReference)
+            || !check_batch(checked_info(ref).binding) {
+            report(entry, "The admitted kernel needs a checked batch body");
+        }
+    };
+parse Statement |= RowAdmission;

@@ -1,0 +1,6 @@
+import tower;
+import stronghold.access;
+system advance(position: write u32, velocity: read u32) {
+    var wrong = bits(u32*, convert(usize, 1));
+    *wrong = *velocity;
+}

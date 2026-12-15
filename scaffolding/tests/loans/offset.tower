@@ -1,0 +1,6 @@
+import tower;
+import stronghold.access;
+system advance(position: write u32, velocity: read u32) {
+    var past = position + 1;
+    *past = *velocity;
+}

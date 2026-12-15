@@ -1,0 +1,107 @@
+import tower;
+import library.work_graph;
+import library.work_pool;
+import regions;
+
+// A trusted entry links a generated batch to its world. An arbitrary
+// function pointer is never a permission supplied by untrusted row code.
+var RowKernel: type = function(u32, u32*, u32*, usize);
+struct RowJob {
+    run_rows: RowKernel;
+    first: u32*;
+    second: u32*;
+    count: usize;
+}
+struct RowPlan { first: Interval; second: Interval; count: usize; }
+struct RowWave {
+    payloads: RowJob[4];
+    pointers: void*[4];
+    tickets: WorkTicket[4];
+    taken: usize;
+}
+
+fn row_kernel_execute(payload: void*): void {
+    var job = bits(RowJob*, payload);
+    job.run_rows(job.first, job.second, job.count);
+}
+
+fn row_access(view: Interval, count: usize, write: bool): WorkAccess {
+    return {domain:convert(u64, view.owner.slot), component:convert(u64, view.column),
+        first:view.first, end:view.first + count, mode:write ? WorkAccessMode.Write : WorkAccessMode.Read, next:0};
+}
+
+fn row_pair(world: RowWorld*, plan: RowPlan, kernel: RowKernel, job: RowJob*, a: WorkAccess*, b: WorkAccess*): bool {
+    var first = row_address(world, plan.first, plan.count);
+    var second = row_address(world, plan.second, plan.count);
+    if first == null || second == null || kernel == null { return false; }
+    var mask = kernel(null, null, 0);
+    if mask > 3 { return false; }
+    *a = row_access(plan.first, plan.count, (mask & 1) != 0);
+    *b = row_access(plan.second, plan.count, (mask & 2) != 0);
+    if work_access_conflict(a, b) { return false; }
+    *job = {run_rows:kernel, first:first, second:second, count:plan.count};
+    return true;
+}
+
+fn row_schedule(world: RowWorld*, plan: RowPlan, kernel: RowKernel, job: RowJob*, after: usize): usize {
+    var a: WorkAccess = default;
+    var b: WorkAccess = default;
+    var g = &world.graph;
+    if after > g.tasks.length || !row_pair(world, plan, kernel, job, &a, &b) { return 0; }
+    var id = work_request(g, bits(void*, world), 1, convert(u64, g.tasks.length));
+    if id == 0 || !work_access(g, id, a.domain, a.component, a.first, plan.count, a.mode)
+        || !work_access(g, id, b.domain, b.component, b.first, plan.count, b.mode)
+        || (after != 0 && !work_depend(g, id, after)) || !work_seal(g, id) || !work_demand(g, id) { return 0; }
+    return id;
+}
+
+fn row_partition(plan: RowPlan, parts: usize, part: usize): RowPlan {
+    var width = plan.count / parts;
+    var more = plan.count % parts;
+    var offset = width * part + (part < more ? part : more);
+    plan.first.first += offset;
+    plan.second.first += offset;
+    plan.count = width + (part < more ? 1 : 0);
+    return plan;
+}
+
+fn row_join(world: RowWorld*, wave: RowWave*, success: bool): bool {
+    var ok = true;
+    for (var i: usize = 0 .. wave.taken) {
+        if !work_finish(&world.graph, &wave.tickets[i], success) { ok = false; }
+    }
+    wave.taken = 0;
+    // The pool has already joined. If a graph allocation failed, the
+    // invalidated graph can still carry running receipts. Retire them
+    // before discarding the world. Never replay a partially run batch.
+    if !ok || !success { work_cancel(&world.graph); }
+    return ok;
+}
+
+// Validate the entire pair before splitting. Checking each shard in
+// isolation could miss an overlap across a split. No worker can see
+// any payload until every ticket is held.
+fn row_parallel(world: RowWorld*, plan: RowPlan, kernel: RowKernel, pool: WorkPool*, lanes: usize): bool {
+    var wave: RowWave = default;
+    if lanes == 0 || lanes > countof(wave.payloads) || !row_idle(world) || pool == null || pool.running != 0 {
+        return false;
+    }
+    var a: WorkAccess = default;
+    var b: WorkAccess = default;
+    if !row_pair(world, plan, kernel, &wave.payloads[0], &a, &b) { return false; }
+    var g = &world.graph;
+    if g.revision + 1 == 0 || !work_reset(g, g.revision + 1, g.profile) { return false; }
+    var parts = plan.count < lanes ? plan.count : lanes;
+    for (var i: usize = 0 .. parts) {
+        var job = &wave.payloads[i];
+        var id = row_schedule(world, row_partition(plan, parts, i), kernel, job, 0);
+        if id == 0 || !work_take_task(g, &wave.tickets[i], id) {
+            row_join(world, &wave, false);
+            return false;
+        }
+        wave.pointers[i] = bits(void*, job);
+        wave.taken++;
+    }
+    var ok = work_pool_batch(pool, &wave.pointers[0], parts, 0, parts - 1);
+    return row_join(world, &wave, ok) && ok;
+}

@@ -1,0 +1,101 @@
+import tower;
+import library.checked;
+import graph;
+import effects;
+import .library.proof.linear;
+
+enum Loan: u32 { Read, Write }
+
+// The loop guard gives count - 1 - i >= 0. The type gives max - count
+// >= 0. Thus i + 1 <= max, including a full-width count. This is the
+// only arithmetic needed to keep successive iterations disjoint.
+fn row_successor(limit: u64, guard_weight: u64, width_weight: u64): bool {
+    var given: LinearForm[2] = default;
+    given[0].positive[1] = 1;
+    given[0].negative[0] = 1;
+    given[0].negative[2] = 1;
+    given[1].positive[0] = limit;
+    given[1].negative[1] = 1;
+    var goal: LinearForm = default;
+    goal.positive[0] = limit - 1;
+    goal.negative[2] = 1;
+    var weights: u64[2] = {guard_weight, width_weight};
+    return limit > 0 && cornerstone_linear(&given[0], 2, &weights[0], 2, &goal);
+}
+
+// A query with count zero yields the mask for admission. Check the same
+// resolved call that will execute on a nonempty range, including argument
+// order. Only the grammar below supplies the loop and the mask encoding.
+fn column_argument(body: checked_node, column: usize, view: checked_node, index: checked_node): bool {
+    var base = checked_item(body, 3 * column);
+    var row = checked_item(body, 3 * column + 1);
+    var place = checked_item(body, 3 * column + 2);
+    var address = checked_info(place).value;
+    var cell = checked_info(address).value;
+    return copied_from(base, view) && copied_from(row, index)
+        && node_kind(place, CheckedKind.Declare) && node_kind(address, CheckedKind.Address)
+        && node_kind(cell, CheckedKind.Index) && checked_info(cell).indirect
+        && local_read(checked_info(cell).left, base) && local_read(checked_info(cell).right, row)
+        && local_read(checked_item(checked_item(body, 6), column), place);
+}
+
+fn check_batch(routine: checked_node): bool {
+    var word: u32* = null;
+    if !node_kind(routine, CheckedKind.Function) || checked_info(routine).parameter_count != 3
+        || checked_info(routine).external || checked_info(routine).static_type != u32
+        || checked_info(checked_parameter(routine, 0)).static_type != decltype(word)
+        || checked_info(checked_parameter(routine, 1)).static_type != decltype(word) { return false; }
+    var body = checked_info(routine).body;
+    if !exact_block(body, 6) { return false; }
+    var outer = checked_item(body, 0);
+    if !exact_block(outer, 2) { return false; }
+    var index = checked_item(outer, 0);
+    var repeat = checked_item(outer, 1);
+    var iteration = checked_info(repeat).body;
+    var bound = checked_parameter(routine, 2);
+    if !node_kind(index, CheckedKind.Declare) || !number_is(checked_info(index).value, 0)
+        || checked_info(index).static_type != usize || checked_info(bound).static_type != usize
+        || !guarded_loop(repeat, index, bound, true, 4) || !adjust(iteration, 6, index, CheckedOp.Add)
+        || !row_successor(convert(u64, maxof(usize)), 1, 1) { return false; }
+    var step = checked_info(checked_item(iteration, 5)).body;
+    if !exact_block(step, 7) { return false; }
+    var call = checked_item(step, 6);
+    if !node_kind(call, CheckedKind.Call) || checked_info(call).indirect || checked_info(call).item_count != 2
+        || !column_argument(step, 0, checked_parameter(routine, 0), index)
+        || !column_argument(step, 1, checked_parameter(routine, 1), index) { return false; }
+    var entry = checked_info(call).binding;
+    if !node_kind(entry, CheckedKind.Function) || checked_info(entry).external
+        || checked_info(entry).parameter_count != 2
+        || checked_info(checked_parameter(entry, 0)).static_type != decltype(word)
+        || checked_info(checked_parameter(entry, 1)).static_type != decltype(word) { return false; }
+    var effect: RowEffect = default;
+    if !infer_row(entry, &effect) { return false; }
+    for (var i: usize = 0 .. 2) {
+        var decl = checked_item(body, i + 1);
+        var mode = checked_info(decl).value;
+        if !node_kind(decl, CheckedKind.Declare) || checked_info(decl).static_type != u32
+            || !node_kind(mode, CheckedKind.Convert) || !number_is(checked_info(mode).value, effect.writes[i] ? 1 : 0) {
+            return false;
+        }
+    }
+    var high = checked_item(body, 3);
+    var twice = checked_info(high).value;
+    var mask = checked_item(body, 4);
+    var result = checked_item(body, 5);
+    return node_kind(high, CheckedKind.Declare) && node_kind(twice, CheckedKind.Binary)
+        && checked_info(twice).op == convert(u32, CheckedOp.Mul)
+        && number_is(checked_info(twice).left, 2) && local_read(checked_info(twice).right, checked_item(body, 2))
+        && node_kind(mask, CheckedKind.Declare) && binary_is(checked_info(mask).value, CheckedOp.Add, checked_item(body, 1), high)
+        && node_kind(result, CheckedKind.Return) && local_read(checked_info(result).value, mask);
+}
+
+parse RowBatch = 'batch' $name:Identifier '=' $op:Identifier '(' $a:Identifier ',' $b:Identifier ')' ';'
+    => replace {
+        fn $name(left: u32*, right: u32*, count: usize): u32 {
+            for (var i: usize = 0 .. count) { $op(&left[i], &right[i]); }
+            return convert(u32, Loan.$a) + 2 * convert(u32, Loan.$b);
+        }
+    } check {
+        if !check_batch(checked_output()) { report(op, "Batch permissions must match the resolved row operation"); }
+    };
+parse Statement |= RowBatch;

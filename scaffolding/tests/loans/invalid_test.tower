@@ -1,0 +1,26 @@
+import tower;
+import library.testing;
+import stronghold.access;
+import stronghold.admission;
+import stronghold.batch;
+import library.test_rejections;
+
+test() { check_fixture_rejection("tests/loans/readonly.tower", "readonly.expected", 148, 6, 47); }
+test() { check_fixture_rejection("tests/loans/twice.tower", "twice.expected", 173, 6, 5); }
+test() { check_fixture_rejection("tests/loans/release.tower", "release.expected", 128, 5, 5); }
+test() { check_fixture_rejection("tests/loans/escape.tower", "escape.expected", 119, 4, 57); }
+test() { check_fixture_rejection("tests/loans/offset.tower", "offset.expected", 96, 3, 57); }
+test() { check_fixture_rejection("tests/loans/uninitialized.tower", "uninitialized.expected", 102, 4, 5); }
+test() { check_fixture_rejection("tests/loans/forge.tower", "forge.expected", 96, 3, 57); }
+test() { check_fixture_rejection("tests/loans/batch_mode.tower", "batch_mode.expected", 100, 5, 16); }
+test() { check_fixture_rejection("tests/loans/foreign.tower", "foreign.expected", 114, 5, 40); }
+test() { check_fixture_rejection("tests/loans/recursive.tower", "recursive.expected", 41, 4, 1); }
+test() { check_fixture_rejection("tests/loans/returns.tower", "returns.expected", 118, 5, 38); }
+test() { check_fixture_rejection("tests/loans/fake.tower", "fake.expected", 179, 10, 17); }
+
+test() {
+    assert(row_successor(4294967295, 1, 1));
+    assert(row_successor(maxof(u64), 1, 1));
+    assert(!row_successor(maxof(u64), 0, 1));
+    assert(!row_successor(maxof(u64), 1, 0));
+}

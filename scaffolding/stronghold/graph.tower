@@ -30,3 +30,45 @@ fn dereference(expr: checked_node, address: checked_node): bool {
 fn copied_from(node: checked_node, local: checked_node): bool {
     return node_kind(node, CheckedKind.Declare) && local_read(checked_info(node).value, local);
 }
+
+fn step_by_one(expr: checked_node, op: CheckedOp, base: checked_node): bool {
+    return node_kind(expr, CheckedKind.Binary) && checked_info(expr).op == convert(u32, op)
+        && local_read(checked_info(expr).left, base) && number_is(checked_info(expr).right, 1);
+}
+
+fn adjust(block: checked_node, at: usize, dest: checked_node, op: CheckedOp): bool {
+    var pointer = checked_item(block, at);
+    var address = checked_info(pointer).value;
+    var old = checked_item(block, at + 1);
+    var next = checked_item(block, at + 2);
+    var store = checked_item(block, at + 3);
+    return node_kind(pointer, CheckedKind.Declare) && node_kind(address, CheckedKind.Address)
+        && local_read(checked_info(address).value, dest)
+        && node_kind(old, CheckedKind.Declare) && dereference(checked_info(old).value, pointer)
+        && node_kind(next, CheckedKind.Declare) && step_by_one(checked_info(next).value, op, old)
+        && node_kind(store, CheckedKind.Assign) && dereference(checked_info(store).target, pointer)
+        && local_read(checked_info(store).value, next);
+}
+
+fn guarded_loop(repeat: checked_node, lhs: checked_node, rhs: checked_node, inner: bool, tail: usize): bool {
+    if !node_kind(repeat, CheckedKind.Loop) { return false; }
+    var body = checked_info(repeat).body;
+    if !exact_block(body, (inner ? 6 : 5) + tail) { return false; }
+    var left = checked_item(body, 0);
+    if !copied_from(left, lhs) { return false; }
+    var at: usize = inner ? 2 : 1;
+    var test = checked_item(body, at++);
+    if !node_kind(test, CheckedKind.Declare) { return false; }
+    var condition = checked_info(test).value;
+    if inner {
+        var right = checked_item(body, 1);
+        if !copied_from(right, rhs) || !binary_is(condition, CheckedOp.Lt, left, right) { return false; }
+    } else if !step_by_one(condition, CheckedOp.Gt, left) { return false; }
+    var saved = checked_item(body, at++);
+    var flag = checked_item(body, at++);
+    var branch = checked_item(body, at);
+    if !copied_from(saved, test) || !copied_from(flag, saved)
+        || !node_kind(branch, CheckedKind.If) || !local_read(checked_info(branch).value, flag) { return false; }
+    var exit = checked_info(branch).otherwise;
+    return exact_block(exit, 1) && node_kind(checked_item(exit, 0), CheckedKind.Break);
+}

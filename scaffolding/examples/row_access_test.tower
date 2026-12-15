@@ -1,0 +1,10 @@
+import library.test_fixtures;
+import row_operations;
+
+test() {
+    var actual = fixture_stdout("row_access.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("row_access.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "Wrong component update or buffer exchange");
+}
