@@ -9,6 +9,7 @@ import proof_lean_nat;
 import proof_mutations;
 import proof_prefix;
 import proof_lean_rows;
+import proof_lean_slots;
 import .library.vector;
 import .library.bytes_interface;
 import .library.bytes_types;
@@ -308,10 +309,12 @@ fn check_file(root: u8*, path: u8*, theorem: u8*, logic: NatProof*, mutate: bool
 export fn main(argc: i32, argv: u8**): i32 {
     var mutate = argc > 1 && argv[1] == "--mutations";
     if mutate { argc--; argv++; }
+    if argc == 4 && argv[2] == "--slots" { return lean_slots(argv[1], argv[3], mutate) ? 0 : 1; }
     if argc == 3 && argv[2] == "--row-policy" { lean_rows(mutate); return 0; }
     if argc != 3 && argc != 4 {
         puts("usage: tower-proof-check [--mutations] RESOURCE_ROOT [LOGIC] PROOF");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --row-policy");
+        puts("       tower-proof-check [--mutations] RESOURCE_ROOT --slots SOURCE");
         return 2;
     }
     if !check_file(argv[1], argv[2], argc == 4 ? argv[3] : null, null, mutate) { puts("-- derivation rejected"); return 1; }

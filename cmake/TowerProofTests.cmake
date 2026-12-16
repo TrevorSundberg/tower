@@ -12,6 +12,8 @@ add_test(NAME tower-proof-swap COMMAND tower-proof-check --mutations
   "${proof_root}" "${proof_examples}/swap.tower")
 add_test(NAME tower-proof-triangle COMMAND tower-proof-check --mutations
   "${proof_root}" "${proof_examples}/hol.tower" "${proof_examples}/triangle.tower")
+add_test(NAME tower-proof-slots COMMAND tower-proof-check --mutations
+  "${proof_root}" --slots "${proof_root}/examples/stronghold_counter.tower")
 add_test(NAME tower-proof-temporal COMMAND tower-proof-check --mutations
   "${proof_root}" "${proof_examples}/temporal.tower")
 
@@ -114,7 +116,7 @@ if(TOWER_LEAN_EXECUTABLE)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
-  foreach(theorem IN ITEMS swap triangle_formula four_parts row_safe)
+  foreach(theorem IN ITEMS swap triangle_formula four_parts row_safe program_slots)
     add_test(NAME tower-proof-lean-${theorem}
       COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
         "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}" "-DTHEOREM=${theorem}"

@@ -53,7 +53,7 @@ ctest --test-dir build/proofs --no-tests=error -R '^tower-proof-' --output-on-fa
 ```
 
 For the independent audit, configure with an absolute path to Lean 4
-(tested with 4.37.0). The four extra tests generate proofs, ask Lean
+(tested with 4.37.0). The five extra tests generate proofs, ask Lean
 to reject invalid alternatives, and check the output of
 `#print axioms`. No Mathlib download is needed.
 
@@ -131,3 +131,28 @@ storage for distinct columns and owners. The Tower comparisons, enumeration
 of pairs, job execution and lifetime of the backing storage still need a
 proof. The native `tower-row-pool` test compares the coordinator with the
 scheduler on all ordered mode pairs, varying owner, column and overlap.
+
+### Audit variable use in a Stronghold program
+
+From the repository root, compile the counter for both pointer widths and
+ask Lean to check the resulting scope traces.
+
+```sh
+build/proofs/tower-proof-check --mutations "$PWD/scaffolding" --slots \
+  "$PWD/scaffolding/examples/stronghold_counter.tower" > build/proofs/Slots.lean
+lean build/proofs/Slots.lean
+```
+
+The exporter observes the profile's own walk over typed Foundation.
+It numbers bindings by first appearance and records each parameter,
+completed declaration, variable use and scope exit. Lean proves by
+induction that successful replay requires a live binding with the same
+scalar tag, pointer depth and target width at every recorded use. It also
+checks that scope exits remove the expected binding and that the stack
+ends empty. The mutation test changes a type in the trace and separately
+changes an operand in the compiler's private world. Both must be rejected.
+
+Without `--mutations`, the command can audit a single source file with
+no variable uses. The proof trusts the frontend and event extraction.
+It describes the checker's traversal order. Relating that order to every
+runtime control path, storage location and callback target remains open.

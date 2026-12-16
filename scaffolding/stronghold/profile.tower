@@ -179,6 +179,21 @@ fn stronghold_symbol(f: FoundationNode*, exports: work_vector(void*)*): u8* {
 }
 
 fn stronghold_check_program(program: SemanticProgram*, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*): u8* {
+    return stronghold_walk(program, budget, at, exports, null);
+}
+
+// Audit the same walk as the driver. Bindings are world-local identities
+// and must be consumed before the semantic program is released.
+enum StrongholdAction: u32 { Initialize, Use, Retire }
+struct StrongholdEvent { action: StrongholdAction; binding: void*; operand: FoundationNode*; type: FoundationType; }
+
+struct StrongholdObserver {
+    context: void*;
+    record: function(bool, void*, WorkBudget*, StrongholdEvent*);
+}
+
+fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
+                   trace: StrongholdObserver*): u8* {
     var pending: work_vector(StrongholdVisit) = default;
     var live: work_vector(void*) = default;
     defer live.dispose();
@@ -206,6 +221,16 @@ fn stronghold_check_program(program: SemanticProgram*, budget: WorkBudget*, at: 
         var n = sem_get(node);
         if n == null { return missing; }
         if visit.leave {
+            if trace != null {
+                for (var i = live.length; i > visit.mark; i--) {
+                    var end: StrongholdEvent = {action:StrongholdAction.Retire, binding:live.data[i - 1], ..default};
+                    if !trace.record(trace.context, budget, &end) { return full; }
+                }
+                if n.kind == KDeclare {
+                    var declaration_event: StrongholdEvent = {action:StrongholdAction.Initialize, binding:node, type:n.type, ..default};
+                    if !trace.record(trace.context, budget, &declaration_event) { return full; }
+                }
+            }
             live.length = visit.mark;
             if n.kind == KDeclare && !live.push(budget, node) { return full; }
             continue;
@@ -241,9 +266,25 @@ fn stronghold_check_program(program: SemanticProgram*, budget: WorkBudget*, at: 
         var error = stronghold_operation(n);
         if error != null { return error; }
         if n.kind == KParameter && !live.push(budget, node) { return full; }
-        if n.kind == KOperand && !n.constant && !stronghold_live(&live, n.binding)
-            || n.kind == KLoad && !stronghold_live(&live, sem_get(n.value).binding) {
-            return "Stronghold cannot see an initialized value here. Initialize it before this use or pass it as an argument.";
+        if trace != null && n.kind == KParameter {
+            var param_event: StrongholdEvent = {action:StrongholdAction.Initialize, binding:node, type:n.type, ..default};
+            if !trace.record(trace.context, budget, &param_event) { return full; }
+        }
+        if n.kind == KOperand && !n.constant || n.kind == KLoad {
+            var operand = n.kind == KLoad ? sem_get(n.value) : n;
+            if !stronghold_live(&live, operand.binding) {
+                return "Stronghold cannot see an initialized value here. Initialize it before this use or pass it as an argument.";
+            }
+            var bound = sem_get(operand.binding);
+            if bound.type.scalar != operand.type.scalar || bound.type.pointers != operand.type.pointers
+                || bound.type.pointer_bytes != operand.type.pointer_bytes || bound.type.record != operand.type.record
+                || bound.type.denied_arithmetic != operand.type.denied_arithmetic {
+                return "Stronghold found a variable used with a different type. Convert its value explicitly.";
+            }
+            if trace != null {
+                var use_event: StrongholdEvent = {action:StrongholdAction.Use, binding:operand.binding, operand:operand, type:operand.type};
+                if !trace.record(trace.context, budget, &use_event) { return full; }
+            }
         }
         if n.kind == KBlock || n.kind == KFunction || n.kind == KDeclare || n.kind == KProgram {
             visit.leave = true;

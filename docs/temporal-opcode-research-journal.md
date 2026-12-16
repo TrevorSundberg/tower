@@ -231329,3 +231329,32 @@ release and check a 64-byte span reused for one word. The isolated
 stronghold-lifetimes suite then passed at both widths. This models owner
 access while a borrow exists. Access through a distinct borrower
 capability and the derivation of loans from admitted code remain open.
+
+### Stronghold typed variable replay, 2026-12-16
+
+The combined heap and row changes passed full local qualification on
+retry as c9cdf7129. Jenkins #699 selected that revision. The broad heap
+rerun passed the execution, Foundation round trip and package suites.
+
+The build checker now compares the type of each variable operand with
+its live binding, including the operand of a saved-address load. The
+optional observer records events in the same traversal for the proof
+driver. Putting a work vector of events directly in the production
+driver exceeded the bootstrap limit of 512 template specializations.
+Keeping the storage in the proof driver avoided that specialization
+without changing the limit. Ordinary builds install no observer.
+
+The counter produces 12 introductions, 15 uses and 12 matching retirements
+per target. Lean 4.37 proved scope membership for every successful replay
+and discharged the two concrete traces without axioms. The independent
+Tower checker accepted 166 declarations at line 6805, with identical
+one- and four-worker output. A changed type failed replay. Changing a
+typed operand in a private frontend world also failed the uninstrumented
+build checker. Both tower-driver-stronghold suites passed in 91.08 s.
+All 13 tower-proof- tests passed in 8.06 s, including the five optional
+Lean audits. See scaffolding/examples/proofs/README.md for reproduction.
+
+The theorem covers the scalar tag, pointer depth, target width and
+binding lifetime in the recorded traversal. Extraction completeness,
+nominal type metadata, callback signatures, control-flow correspondence,
+actual storage accesses and the full program safety theorem remain open.

@@ -1,0 +1,162 @@
+import tower;
+import frontend_units;
+import proof_lean_nat;
+import .stronghold.profile;
+import .compiler.foundation_tags;
+import .compiler.semantic_program_types;
+import .library.work_budget_types;
+import .library.vector;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+
+fn lean_scope_rules(): void {
+    puts("structure Slot where");
+    puts("  id : Nat");
+    puts("  scalar : Nat");
+    puts("  pointers : Nat");
+    puts("  width : Nat");
+    puts("inductive Event where");
+    puts("  | init (s : Slot)");
+    puts("  | use (s : Slot)");
+    puts("  | retire (id : Nat)");
+    puts("def lookupSlot (s : Slot) : List Slot → Bool");
+    puts("  | [] => false");
+    puts("  | t :: ts => if s.id = t.id then decide (s.scalar = t.scalar ∧ s.pointers = t.pointers ∧ s.width = t.width)");
+    puts("               else lookupSlot s ts");
+    puts("theorem found (s : Slot) (live : List Slot) (h : lookupSlot s live = true) : s ∈ live := by");
+    puts("  induction live with");
+    puts("  | nil => contradiction");
+    puts("  | cons t ts ih =>");
+    puts("    unfold lookupSlot at h");
+    puts("    split at h");
+    puts("    · rename_i same");
+    puts("      have fields := of_decide_eq_true h");
+    puts("      have eq : s = t := by");
+    puts("        cases s; cases t");
+    puts("        congr 1 <;> first | exact same | exact fields.1 | exact fields.2.1 | exact fields.2.2");
+    puts("      exact eq ▸ List.Mem.head _");
+    puts("    · exact List.Mem.tail _ (ih h)");
+    puts("def replaySlots : List Event → List Slot → Bool");
+    puts("  | [], [] => true");
+    puts("  | [], _ :: _ => false");
+    puts("  | .init s :: es, live => replaySlots es (s :: live)");
+    puts("  | .use s :: es, live => lookupSlot s live && replaySlots es live");
+    puts("  | .retire id :: es, t :: rest => decide (id = t.id) && replaySlots es rest");
+    puts("  | .retire _ :: _, [] => false");
+    puts("inductive Scoped : List Slot → List Event → Prop where");
+    puts("  | done : Scoped [] []");
+    puts("  | init : Scoped (s :: live) es → Scoped live (.init s :: es)");
+    puts("  | use : s ∈ live → Scoped live es → Scoped live (.use s :: es)");
+    puts("  | retire : Scoped live es → Scoped (s :: live) (.retire s.id :: es)");
+    puts("theorem slots_safe (es : List Event) (live : List Slot) (ok : replaySlots es live = true) : Scoped live es := by");
+    puts("  induction es generalizing live with");
+    puts("  | nil => cases live with");
+    puts("    | nil => exact .done");
+    puts("    | cons => contradiction");
+    puts("  | cons e es ih =>");
+    puts("    cases e with");
+    puts("    | init s => exact .init (ih _ ok)");
+    puts("    | use s =>");
+    puts("      have both : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
+    puts("      have h := both (lookupSlot s live) (replaySlots es live) ok");
+    puts("      exact .use (found s live h.1) (ih _ h.2)");
+    puts("    | retire id => cases live with");
+    puts("      | nil => contradiction");
+    puts("      | cons t ts =>");
+    puts("        have both : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
+    puts("        have h := both (decide (id = t.id)) (replaySlots es ts) ok");
+    puts("        have matchId := of_decide_eq_true h.1");
+    puts("        subst id");
+    puts("        exact .retire (ih _ h.2)");
+}
+
+// Allocate stable ordinals by first occurrence. Never serialize host
+// addresses, identifiers or source text into a proof.
+fn lean_trace(events: work_vector(StrongholdEvent)*, name: u8*, corrupt: bool): bool {
+    var ids: vector(void*) = default;
+    defer ids.dispose();
+    lean_text("def "); lean_text(name); puts(" : List Event := [");
+    var changed = false;
+    for (var i = 0 .. events.length) {
+        var e = &events.data[i];
+        if i != 0 { puts(","); }
+        var id: usize = 0;
+        while id < ids.length && ids.data[id] != e.binding { id++; }
+        if id == ids.length && !ids.push(e.binding) { return false; }
+        if e.action == StrongholdAction.Retire { lean_text("  .retire "); lean_index(id); continue; }
+        var use_slot = e.action == StrongholdAction.Use;
+        lean_text(use_slot ? "  .use ⟨" : "  .init ⟨");
+        lean_index(id); lean_text(", ");
+        var scalar = convert(usize, e.type.scalar);
+        if corrupt && use_slot && !changed { scalar++; changed = true; }
+        lean_index(scalar); lean_text(", ");
+        lean_index(convert(usize, e.type.pointers)); lean_text(", ");
+        lean_index(convert(usize, e.type.pointer_bytes)); lean_text("⟩");
+    }
+    puts("]");
+    if corrupt {
+        lean_text("example : replaySlots "); lean_text(name); puts(" [] = false := by decide");
+        return changed;
+    }
+    return true;
+}
+
+// Change one operand in the private typed world, then run the driver's
+// uninstrumented checker. Restore the node before releasing the world.
+fn lean_reject_retyped(program: SemanticProgram*, budget: WorkBudget*, events: work_vector(StrongholdEvent)*): bool {
+    foreach (var &event in events) {
+        if event.action != StrongholdAction.Use { continue; }
+        var operand = event.operand;
+        var original = operand.type.scalar;
+        operand.type.scalar = original == SI32 ? SU32 : SI32;
+        var at: usize = 0;
+        var problem = stronghold_check(program, budget, &at);
+        operand.type.scalar = original;
+        return problem == "Stronghold found a variable used with a different type. Convert its value explicitly.";
+    }
+    return false;
+}
+
+fn lean_record_slot(context: void*, budget: WorkBudget*, event: StrongholdEvent*): bool {
+    var events = bits(work_vector(StrongholdEvent)*, context);
+    return events.push(budget, *event);
+}
+
+fn lean_slots(root: u8*, path: u8*, mutate: bool): bool {
+    var bedrock: vector(u8) = default;
+    var foundation: vector(u8) = default;
+    var source: ByteBuffer = default;
+    defer bedrock.dispose();
+    defer foundation.dispose();
+    defer bytes_dispose(&source);
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    if !driver_read_file(path, &source) { return false; }
+    lean_scope_rules();
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock.data, foundation.data, root);
+        if batch == null { return false; }
+        defer frontend_units_close(batch);
+        if !frontend_units_source(batch, 1, path, source.data, source.length) { return false; }
+        while !frontend_units_step(batch, true) {}
+        var program = frontend_units_program(batch, 1);
+        if program == null || program.pointer_bytes != width { puts(frontend_units_error(batch)); return false; }
+        var events: work_vector(StrongholdEvent) = default;
+        defer events.dispose();
+        var at: usize = 0;
+        var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
+        var error = stronghold_walk(program, frontend_units_work_budget(batch), &at, null, &observer);
+        if error != null { puts(error); return false; }
+        if !lean_trace(&events, width == 4 ? "slots32" : "slots64", false) { return false; }
+        if mutate && !lean_reject_retyped(program, frontend_units_work_budget(batch), &events) { return false; }
+        if mutate && !lean_trace(&events, width == 4 ? "bad32" : "bad64", true) { return false; }
+    }
+    puts("theorem program_slots : Scoped [] slots32 ∧ Scoped [] slots64 := by");
+    puts("  exact ⟨slots_safe _ _ (by decide), slots_safe _ _ (by decide)⟩");
+    if mutate { puts("#print axioms program_slots"); }
+    return true;
+}
