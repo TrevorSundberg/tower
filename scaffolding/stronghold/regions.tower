@@ -80,9 +80,17 @@ fn row_clear(owner: RowOwner*): void {
     owner.live = false;
 }
 
+// Replay cleanup preconditions independently of the mutating release path.
+// A live handle may be retired only after every pending and running job has
+// joined, so no borrowed row can observe storage after its owner is cleared.
+fn row_release_certificate(world: RowWorld*, id: RowHandle): bool {
+    return row_owner(world, id) != null && row_idle(world);
+}
+
 fn row_release(world: RowWorld*, id: RowHandle): bool {
+    if !row_release_certificate(world, id) { return false; }
     var owner = row_owner(world, id);
-    if owner == null || !row_idle(world) { return false; }
+    if owner == null { return false; }
     row_clear(owner);
     return true;
 }

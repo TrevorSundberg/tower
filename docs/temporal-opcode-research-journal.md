@@ -231278,3 +231278,8 @@ and verified the six staged code and test files by SHA-256. Preparing
 the changed Windows and Apple inputs on a separate checkout with the
 hook's checkout_candidate and the ordinary package commands before a
 fresh full hook. These inputs still require verification in that hook.
+Cleanup now has an independent replay predicate as well. It requires a current
+generation and an idle work graph before clearing any owner columns. The row
+fixture checks that the certificate succeeds before release and fails for the
+retired handle afterward. This closes the scoped move-and-release evidence
+pair while general nested-resource cleanup remains open.

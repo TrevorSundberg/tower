@@ -63,7 +63,8 @@ fn dynamic_checks(pool: WorkPool*): i32 {
     for (var i: usize = 0 .. 10) { if view[i] != data[i] { return 17; } }
     if !row_parallel(&world, pair(buffer, 0, 0, buffer, 0, 5, 5), rotate, pool, 4) { return 18; }
     for (var i: usize = 0 .. 10) { if view[i] != data[(i + 5) % 10] { return 19; } }
-    if !row_release(&world, buffer) || row_release(&world, buffer) { return 20; }
+    if !row_release_certificate(&world, buffer) || !row_release(&world, buffer)
+        || row_release_certificate(&world, buffer) || row_release(&world, buffer) { return 20; }
     world.owners[1].generation = maxof(u64);
     if row_claim(&world, 1, 1, &buffer) { return 21; }
     return 0;
