@@ -5,11 +5,68 @@ import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
 import .library.vector;
+import .compiler.foundation_memory;
+
+extern fn semantic_size(t: FoundationType*): usize;
+extern fn semantic_alignment(t: FoundationType*): usize;
 
 // Project the admitted Foundation tree independently of the scope trace.
 // Branch conditions are unconstrained and each sequence may exit early.
 // A binding encloses only the statements after its initializer.
 fn lean_flow_rules(): void {
+    puts("def clearRange (s : Slot) : List Slot → Bool");
+    puts("  | [] => true");
+    puts("  | t :: ts => apart s.region t.region && clearRange s ts");
+    puts("def fresh (s : Slot) (l : List Slot) := valid s.region && clearRange s l");
+    puts("def covers (s : Slot) (byte : Nat) := addr s.region ≤ byte ∧ byte < limit s.region");
+    puts("theorem splitBool : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
+    puts("theorem disjoint {s l} (ok : clearRange s l = true) (byte : Nat) (inside : covers s byte) :");
+    puts("    ∀ t ∈ l, ¬ covers t byte := by");
+    puts("  induction l with");
+    puts("  | nil => intro t h; cases h");
+    puts("  | cons a rest ih =>");
+    puts("    have h := splitBool (apart s.region a.region) (clearRange s rest) ok");
+    puts("    intro t ht");
+    puts("    cases ht with");
+    puts("    | head =>");
+    puts("      intro other");
+    puts("      cases of_decide_eq_true h.1 with");
+    puts("      | inl left => exact Nat.not_lt_of_ge (Nat.le_trans left other.1) inside.2");
+    puts("      | inr right => exact Nat.not_lt_of_ge (Nat.le_trans right inside.1) other.2");
+    puts("    | tail _ member => exact ih h.2 t member");
+    puts("inductive Layout : List Slot → Prop where");
+    puts("  | empty : Layout []");
+    puts("  | push : fresh s l = true → Layout l → Layout (s :: l)");
+    puts("def Readable (s : Slot) (l : List Slot) : Prop :=");
+    puts("  valid s.region = true ∧ ∀ byte, covers s byte →");
+    puts("    byte < stackLimit ∧ (∀ t ∈ l, covers t byte → t = s)");
+    puts("theorem readable {s l} (live : Layout l) (member : s ∈ l) : Readable s l := by");
+    puts("  induction live with");
+    puts("  | empty => cases member");
+    puts("  | @push t rest ok _ ih =>");
+    puts("    have h := splitBool (valid t.region) (clearRange t rest) ok");
+    puts("    cases member with");
+    puts("    | head =>");
+    puts("      refine ⟨h.1, ?_⟩");
+    puts("      intro byte inside");
+    puts("      have bounds := of_decide_eq_true h.1");
+    puts("      have below := Nat.lt_of_lt_of_le inside.2 (Nat.le_trans bounds.2.2.2.2.1 bounds.2.2.2.2.2)");
+    puts("      refine ⟨below, ?_⟩");
+    puts("      · intro other mem hit");
+    puts("        cases mem with");
+    puts("        | head => rfl");
+    puts("        | tail _ m => exact False.elim (disjoint h.2 byte inside other m hit)");
+    puts("    | tail _ m =>");
+    puts("      have old := ih m");
+    puts("      refine ⟨old.1, ?_⟩");
+    puts("      intro byte inside");
+    puts("      have prev := old.2 byte inside");
+    puts("      have miss : ¬ covers t byte := fun hit => disjoint h.2 byte hit s m inside");
+    puts("      refine ⟨prev.1, ?_⟩");
+    puts("      · intro other mem hit");
+    puts("        cases mem with");
+    puts("        | head => exact False.elim (miss hit)");
+    puts("        | tail _ mem => exact prev.2 other mem hit");
     puts("inductive Flow where");
     puts("  | skip");
     puts("  | readSlot (s : Slot)");
@@ -20,7 +77,7 @@ fn lean_flow_rules(): void {
     puts("def checkFlow : Flow → List Slot → Bool");
     puts("  | .skip, _ => true");
     puts("  | .readSlot s, l => lookupSlot s l");
-    puts("  | .bind s body, l => checkFlow body (s :: l)");
+    puts("  | .bind s body, l => fresh s l && checkFlow body (s :: l)");
     puts("  | .seq a b, l => checkFlow a l && checkFlow b l");
     puts("  | .branch a b, l => checkFlow a l && checkFlow b l");
     puts("  | .loop body, l => checkFlow body l");
@@ -44,7 +101,7 @@ fn lean_flow_rules(): void {
     puts("  | cons e _ ih => exact congrArg (List.cons e) ih");
     puts("def runEvents : List Event → List Slot → Option (List Slot)");
     puts("  | [], l => some l");
-    puts("  | .init s :: es, l => runEvents es (s :: l)");
+    puts("  | .init s :: es, l => if fresh s l then runEvents es (s :: l) else none");
     puts("  | .use s :: es, l => if lookupSlot s l then runEvents es l else none");
     puts("  | .retire id :: es, t :: ts => if id = t.id then runEvents es ts else none");
     puts("  | .retire _ :: _, [] => none");
@@ -57,8 +114,10 @@ fn lean_flow_rules(): void {
     puts("    change (if lookupSlot _ l then runEvents tail l else none) = _");
     puts("    unfold checkFlow at ok; rw [ite_eq_left ok]");
     puts("  | @bind body es s _ ih =>");
-    puts("    change runEvents ((es ++ [.retire s.id]) ++ tail) (s :: l) = _");
-    puts("    rw [joinAssoc, ih _ ok]");
+    puts("    have h := splitBool (fresh s l) (checkFlow body (s :: l)) ok");
+    puts("    change (if fresh s l then runEvents ((es ++ [.retire s.id]) ++ tail) (s :: l) else none) = _");
+    puts("    rw [ite_eq_left h.1]");
+    puts("    rw [joinAssoc, ih _ h.2]");
     puts("    change (if s.id = s.id then runEvents tail l else none) = _");
     puts("    rw [ite_eq_left rfl]");
     puts("  | @seq a _ b _ _ _ x y =>");
@@ -75,7 +134,80 @@ fn lean_flow_rules(): void {
     puts("  have h := execute p [] ok []");
     puts("  rw [joinNil] at h");
     puts("  exact h");
-    puts("def AllPaths (f : Flow) := ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es");
+    puts("inductive SafeBytes : List Slot → List Event → Prop where");
+    puts("  | done : SafeBytes [] []");
+    puts("  | init : fresh s l = true → SafeBytes (s :: l) es → SafeBytes l (.init s :: es)");
+    puts("  | use : s ∈ l → Readable s l → SafeBytes l es → SafeBytes l (.use s :: es)");
+    puts("  | retire : SafeBytes l es → SafeBytes (s :: l) (.retire s.id :: es)");
+    puts("theorem byte_safe {es l} (live : Layout l) (ok : runEvents es l = some []) : SafeBytes l es := by");
+    puts("  induction es generalizing l with");
+    puts("  | nil => cases l with");
+    puts("    | nil => exact .done");
+    puts("    | cons => unfold runEvents at ok; cases ok");
+    puts("  | cons e es ih =>");
+    puts("    cases e with");
+    puts("    | init s =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · rename_i h; exact .init h (ih (.push h live) ok)");
+    puts("      · contradiction");
+    puts("    | use s =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · rename_i h; exact .use (found s l h) (readable live (found s l h)) (ih live ok)");
+    puts("      · contradiction");
+    puts("    | retire id => cases live with");
+    puts("      | empty => contradiction");
+    puts("      | push _ prev =>");
+    puts("        unfold runEvents at ok");
+    puts("        split at ok");
+    puts("        · rename_i h; subst id; exact .retire (ih prev ok)");
+    puts("        · contradiction");
+    puts("abbrev Bitmap := Nat → Bool");
+    puts("def markBytes (bits : Bitmap) (s : Slot) (v : Bool) : Bitmap :=");
+    puts("  fun byte => if addr s.region ≤ byte ∧ byte < limit s.region then v else bits byte");
+    puts("def Ready (bits : Bitmap) (l : List Slot) : Prop :=");
+    puts("  ∀ s ∈ l, ∀ byte, covers s byte → bits byte = true");
+    puts("inductive Initialized : Bitmap → List Slot → List Event → Prop where");
+    puts("  | done : Initialized bits [] []");
+    puts("  | init : Initialized (markBytes bits s true) (s :: l) es → Initialized bits l (.init s :: es)");
+    puts("  | use : (∀ byte, covers s byte → bits byte = true) → Initialized bits l es → Initialized bits l (.use s :: es)");
+    puts("  | retire : Initialized (markBytes bits s false) l es → Initialized bits (s :: l) (.retire s.id :: es)");
+    puts("theorem memory_safe {es l bits} (safe : SafeBytes l es) (live : Layout l)");
+    puts("    (ready : Ready bits l) : Initialized bits l es := by");
+    puts("  induction safe generalizing bits with");
+    puts("  | done => exact .done");
+    puts("  | @init s l es freshSlot _ ih =>");
+    puts("    apply Initialized.init");
+    puts("    apply ih (.push freshSlot live)");
+    puts("    intro t mem byte hit");
+    puts("    unfold markBytes");
+    puts("    split");
+    puts("    · rfl");
+    puts("    · rename_i miss");
+    puts("      cases mem with");
+    puts("      | head => exact False.elim (miss hit)");
+    puts("      | tail _ m => exact ready t m byte hit");
+    puts("  | @use l s es mem readable _ ih =>");
+    puts("    apply Initialized.use _ (ih live ready)");
+    puts("    intro byte hit");
+    puts("    exact ready s mem byte hit");
+    puts("  | @retire l es s _ ih =>");
+    puts("    cases live with");
+    puts("    | push ok prev =>");
+    puts("      apply Initialized.retire");
+    puts("      apply ih prev");
+    puts("      intro t mem byte hit");
+    puts("      unfold markBytes");
+    puts("      split");
+    puts("      · rename_i overlap");
+    puts("        have h := splitBool (valid s.region) (clearRange s l) ok");
+    puts("        exact False.elim (disjoint h.2 byte overlap t mem hit)");
+    puts("      · exact ready t (.tail _ mem) byte hit");
+    puts("theorem all_initialized {es} (safe : SafeBytes [] es) :");
+    puts("    Initialized (fun _ => false) [] es :=");
+    puts("  memory_safe safe .empty (by intro s m; cases m)");
+    puts("def AllPaths (f : Flow) := ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es");
     puts("theorem replay_ok (es : List Event) (l : List Slot) (ok : runEvents es l = some []) :");
     puts("    replaySlots es l = true := by");
     puts("  induction es generalizing l with");
@@ -84,7 +216,11 @@ fn lean_flow_rules(): void {
     puts("    | cons => unfold runEvents at ok; cases ok");
     puts("  | cons e es ih =>");
     puts("    cases e with");
-    puts("    | init s => exact ih (s :: l) ok");
+    puts("    | init s =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · exact ih (s :: l) ok");
+    puts("      · contradiction");
     puts("    | use s =>");
     puts("      unfold runEvents at ok");
     puts("      split at ok");
@@ -106,15 +242,28 @@ fn lean_flow_rules(): void {
     puts("theorem paths {f} (ok : checkFlow f [] = true) : AllPaths f := by");
     puts("  intro es p");
     puts("  have h := run_safe ok es p");
-    puts("  exact ⟨h, slots_safe _ _ (replay_ok es [] h)⟩");
+    puts("  exact ⟨h, slots_safe _ _ (replay_ok es [] h), byte_safe .empty h, all_initialized (byte_safe .empty h)⟩");
 }
 
+// Absolute addresses follow foundation_meaning and meaning_call.
+// Keep the unrounded extent for the stronger within-frame check.
+struct FlowFrame { base: usize; size: usize; }
 struct FlowExport {
+    root: FlowFrame;
+    frame: FlowFrame;
+    local_frame: FlowFrame;
     bindings: vector(void*);
     remaining: usize;
     depth: usize;
     loops: usize;
     local_slot: void*;
+}
+
+fn lean_region(frame: FlowFrame, binding: void*, t: FoundationType*): void {
+    lean_text(", ⟨"); lean_index(frame.base); lean_text(", ");
+    lean_index(sem_get(binding).byte_offset); lean_text(", ");
+    lean_index(semantic_size(t)); lean_text(", "); lean_index(semantic_alignment(t));
+    lean_text(", "); lean_index(frame.size); lean_text("⟩");
 }
 
 fn flow_slot(out: FlowExport*, binding: void*, t: FoundationType*): bool {
@@ -124,7 +273,11 @@ fn flow_slot(out: FlowExport*, binding: void*, t: FoundationType*): bool {
     if id == out.bindings.length && !out.bindings.push(binding) { return false; }
     lean_text("⟨"); lean_index(id); lean_text(", "); lean_index(convert(usize, t.scalar));
     lean_text(", "); lean_index(convert(usize, t.pointers)); lean_text(", ");
-    lean_index(convert(usize, t.pointer_bytes)); lean_text("⟩");
+    lean_index(convert(usize, t.pointer_bytes));
+    var frame = out.frame;
+    if sem_get(binding).global { frame = out.root; }
+    lean_region(frame, binding, t);
+    lean_text("⟩");
     return true;
 }
 
@@ -137,7 +290,7 @@ fn flow_block(out: FlowExport*, block: FoundationNode*): bool {
         close++;
         if n.kind == KDeclare {
             if n.value == null || !flow_node(out, n.value) { return false; }
-            if out.loops != 0 && out.local_slot == null { out.local_slot = item; }
+            if out.loops != 0 && out.local_slot == null { out.local_slot = item; out.local_frame = out.frame; }
             lean_text(" (.bind ");
             if !flow_slot(out, item, &n.type) { return false; }
             close++;
@@ -164,6 +317,11 @@ fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
 }
 
 fn flow_function(out: FlowExport*, callee: FoundationNode*): bool {
+    var caller = out.frame;
+    defer out.frame = caller;
+    out.frame.base = caller.base + meaning_align(caller.size);
+    out.frame.size = callee.frame_size;
+    if out.frame.base > MeaningStack || meaning_align(out.frame.size) > MeaningStack - out.frame.base { return false; }
     foreach (var param in &callee.parameters) {
         lean_text("(.bind ");
         if !flow_slot(out, param, &sem_get(param).type) { return false; }
@@ -230,6 +388,9 @@ fn flow_node(out: FlowExport*, node: void*): bool {
 fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool): bool {
     var out: FlowExport = {remaining:10000, ..default};
     defer out.bindings.dispose();
+    out.root = {base:MeaningBase, size:sem_get(program.root).frame_size};
+    if meaning_align(out.root.size) > MeaningStack - MeaningBase { return false; }
+    out.frame = out.root;
     lean_text("def "); lean_text(name); lean_text(" : Flow := ");
     // Independent entry points start without the module's globals.
     var roots: usize = 0;
@@ -246,6 +407,7 @@ fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool): bool {
     puts("");
     if mutate && out.local_slot != null {
         lean_text("example : checkFlow (.seq "); lean_text(name); lean_text(" (.readSlot ");
+        out.frame = out.local_frame;
         if !flow_slot(&out, out.local_slot, &sem_get(out.local_slot).type) { return false; }
         puts(")) [] = false := by decide");
     }

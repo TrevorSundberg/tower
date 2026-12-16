@@ -231384,3 +231384,33 @@ to lexical identities. A slot event does not prove the corresponding
 bytes are initialized or in bounds. The audit fails on unsupported
 indirect calls or exhausted inlining budgets. The compiler's admission
 policy is unchanged. See scaffolding/examples/proofs/README.md.
+
+### Stronghold frame layout and byte initialization, 2026-12-16
+
+Jenkins #701 succeeded on ca41106a5 after the script-import browser
+timeout in #700. Build #702 selected 7ca4024e9. Both local runs for
+7ca4024e9 passed the editable loops example on desktop and mobile.
+
+The production checker validates the ordered local table of each
+visited function and the root. It checks identity, index, alignment,
+extent and non-overlap before accepting offsets. Declaration and use
+checks now resolve the owning frame across nested visits. In a private
+world, changing a slot offset to maxof(usize), misaligning a word,
+overlapping slots or removing the local table caused rejection.
+Restoring the table and offsets restored acceptance.
+
+The audit uses the executable model's stack base, limit and frame
+rounding. It exports region metadata with each projected binding and
+use. Lean proves valid, disjoint live ranges and derives a separate
+initialization bitmap invariant by induction over events. A complete
+binding sets its bytes and retirement clears them. Every projected use
+requires all its bytes set. The proof assumes the projection and full
+initializer writes. It does not establish interpreter correspondence,
+pointer dereference safety or general program safety.
+
+Both driver suites passed in 93.60 s. All 15 tower-proof- tests passed
+in 15.00 s. Lean 4.37 reported no axioms for program_slots on the
+counter, nested loops and exported numbers fixture. Tower independently
+checked 454 declarations for each of the first two at one and four
+workers with identical replies (lines 23660 and 25149). See the proofs
+README for commands, model limits and trusted assumptions.

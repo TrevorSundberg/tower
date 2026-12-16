@@ -169,9 +169,19 @@ model, Lean proves the executable slot machine succeeds and restores its
 starting stack. A test appends a read of a loop local after its scope ends
 and requires rejection.
 
-This audit checks lexical initialization. It trusts the projection and
-does not prove actual byte initialization, pointer provenance or the
-correspondence of every runtime step. It fails on unsupported constructs
-including callbacks and recursive calls exceeding
-the inlining budget. The audit limits traversal to 128 nested nodes and
+The frame audit uses Foundation's byte offsets, type sizes and alignments.
+It places calls above the caller's rounded frame and resolves globals in
+the root frame. Lean checks every live slot fits its frame and each
+modeled read is aligned and has a unique live owner for each byte.
+A separate bitmap starts empty. Completing a binding marks its bytes
+initialized and retiring it clears them. Lean proves each modeled use
+reads only marked bytes. Mutation tests cover overlaps, misalignment,
+out-of-frame offsets and missing local tables.
+
+The proof trusts type layout and projection. In particular it assumes a
+completed initializer writes its whole slot. A saved pointer use checks
+the pointer slot itself. Proving the pointed-to access, actual interpreter
+writes and correspondence of every runtime step remains open. The audit
+fails on unsupported constructs including callbacks and recursive calls
+exceeding the inlining budget. The audit limits traversal to 128 nested nodes and
 10,000 visited nodes. These limits apply only to proof export.

@@ -7,6 +7,8 @@ import .library.work_vector_types;
 import .library.work_budget_types;
 import .library.vector;
 
+extern fn semantic_size(t: FoundationType*): usize;
+extern fn semantic_alignment(t: FoundationType*): usize;
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn sem_name(node: FoundationNode*): u8*;
 extern fn sem_equal(a: u8*, b: u8*): bool;
@@ -122,7 +124,7 @@ fn stronghold_operation(n: FoundationNode*): u8* {
 // A global can have an initializer and still be read by a function called
 // before initialization. Remember completed declarations in execution order.
 // Reach a function through the earliest call or as an independent export.
-struct StrongholdVisit { node: void*; leave: bool; mark: usize; }
+struct StrongholdVisit { node: void*; caller: FoundationNode*; leave: bool; mark: usize; }
 
 fn stronghold_visit(todo: work_vector(StrongholdVisit)*, budget: WorkBudget*, node: void*): bool {
     var visit: StrongholdVisit = {node:node, ..default};
@@ -134,6 +136,26 @@ fn stronghold_live(live: work_vector(void*)*, slot: void*): bool {
         if live.data[--i] == slot { return true; }
     }
     return false;
+}
+
+// sem_add_local appends in allocation order. Check that order before
+// trusting any offsets, including compiler-generated temporaries. Never
+// form offset + size until the subtraction check has succeeded.
+fn stronghold_frame(frame: FoundationNode*, at: usize*): u8* {
+    var end: usize = 0;
+    for (var i = 0 .. frame.locals.length) {
+        var slot = sem_get(frame.locals.data[i]);
+        if slot == null { return "Stronghold cannot find a variable in this frame."; }
+        var size = semantic_size(&slot.type);
+        var alignment = semantic_alignment(&slot.type);
+        if slot.index != i || slot.byte_offset < end || slot.byte_offset > frame.frame_size
+            || size > frame.frame_size - slot.byte_offset || alignment == 0 || slot.byte_offset % alignment != 0 {
+            *at = slot.start;
+            return "Stronghold found an invalid variable layout. Rebuild from source and check the declaration.";
+        }
+        end = slot.byte_offset + size;
+    }
+    return null;
 }
 
 // The driver owns the live semantic world until this walk and the selected
@@ -214,6 +236,7 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
         var f = sem_get(fn_node);
         if (f.exported || exports != null && f.external) && !stronghold_visit(&pending, budget, fn_node) { return full; }
     }
+    var frame = sem_get(program.root);
     while pending.length != 0 {
         var visit = pending.data[--pending.length];
         var node = visit.node;
@@ -221,6 +244,7 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
         var n = sem_get(node);
         if n == null { return missing; }
         if visit.leave {
+            if n.kind == KFunction { frame = visit.caller; }
             if trace != null {
                 for (var i = live.length; i > visit.mark; i--) {
                     var end: StrongholdEvent = {action:StrongholdAction.Retire, binding:live.data[i - 1], ..default};
@@ -263,6 +287,19 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
                 continue;
             }
         }
+        if n.kind == KProgram || n.kind == KFunction {
+            var layout_error = stronghold_frame(n, at);
+            if layout_error != null { return layout_error; }
+        }
+        if n.kind == KFunction {
+            visit.caller = frame;
+            frame = n;
+        }
+        if n.kind == KDeclare || n.kind == KParameter {
+            if n.global && frame.kind != KProgram || n.index >= frame.locals.length || frame.locals.data[n.index] != node {
+                return "Stronghold cannot locate this variable in its declaring frame.";
+            }
+        }
         var error = stronghold_operation(n);
         if error != null { return error; }
         if n.kind == KParameter && !live.push(budget, node) { return full; }
@@ -276,6 +313,10 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
                 return "Stronghold cannot see an initialized value here. Initialize it before this use or pass it as an argument.";
             }
             var bound = sem_get(operand.binding);
+            var owner = bound.global ? sem_get(program.root) : frame;
+            if bound.index >= owner.locals.length || owner.locals.data[bound.index] != operand.binding {
+                return "Stronghold cannot read a variable from another call frame. Pass its value as an argument.";
+            }
             if bound.type.scalar != operand.type.scalar || bound.type.pointers != operand.type.pointers
                 || bound.type.pointer_bytes != operand.type.pointer_bytes || bound.type.record != operand.type.record
                 || bound.type.denied_arithmetic != operand.type.denied_arithmetic {
