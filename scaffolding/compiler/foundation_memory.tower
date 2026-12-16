@@ -310,6 +310,7 @@ fn meaning_copy(m: Meaning*, dest: u64, source: u64, count: usize, copying: bool
         fill(m.memory.data + d, convert(u8, source & 255), count);
         fill(m.initialized.data + d, 1, count);
     }
+    meaning_heap_assert(m, offset);
 }
 
 fn meaning_read(m: Meaning*, address: u64, size: usize, offset: usize): u64 {
@@ -336,4 +337,5 @@ fn meaning_write(m: Meaning*, address: u64, size: usize, value: u64, offset: usi
         value /= 256;
     }
     fill(m.initialized.data + at, 1, size);
+    meaning_heap_assert(m, offset);
 }

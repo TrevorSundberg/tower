@@ -229672,3 +229672,12 @@ the expected first error and no output. The release lane selects the new
 CTest. Ordinary transcript mode remains separate. Pointer arithmetic,
 stack-object provenance, ownership, concurrency and mechanized proof of
 these rules are still open.
+
+### Mutation-boundary invariant assertions
+
+The heap preservation predicate is now asserted after successful byte stores and
+copies as well as at operation entry and after allocation transitions. This
+keeps the executable model's invariant true at every mutation boundary. The
+focused `tower-stronghold-lifetimes` release test still passes for both pointer
+widths. This strengthens the checked executable semantics only. It does not
+constitute the pending mechanized preservation proof or extend the CLI profile.
