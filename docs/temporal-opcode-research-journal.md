@@ -231095,3 +231095,74 @@ even if the graph would later serialize the conflicting jobs. The existing
 threaded row-pool suite covers uneven partitions and repeated joins. This is
 still executable evidence for the scoped coordinator rather than a mechanized
 race-freedom theorem for arbitrary Stronghold code.
+
+### 2026-12-16 17:37 UTC — Fast joins for literal LLVM branches
+
+The tracked commit and push hooks qualified 1cef66f90 on 39b525f58.
+Tree 0f3c0c691e8a6204d3134dabc4bab0d54e2ee587 took 895.11 s on the warm
+run after the first 900 s timeout. See build/logs/history-layout-72048c77/
+qual-0f3c0c691e-{164247,170317}.*. The second run passed the native,
+ASan, TSan, target and browser lanes (215 Playwright, 555 Node, three
+configured skips). The 43 compiled traces matched after normalizing
+timing and host addresses. The four newline digests gave 153 and zero
+repeat dispatches. The pre-push check verified local site archive
+6442fe9523df36f1c3b7e8f20b6837ce23446a18ccd89618126051c503b33a7c.
+Jenkins 690 on this SHA reported Error 124 in the thread lane at its
+core deadline. Queued the same revision again under item 3190.
+
+Evidence below is in release-1cef66f90/ under that log directory. With
+Node 22, clang 19 and the pinned bootstrap, ran a second deterministic
+ASCII series of 192 proposals per filter. extended/check-compiled.sh
+passed 1,152 total on x64 and Wasm for both Base64 variants and ROT13.
+The Playground worker comparison (extended.sh local local) passed 384
+with optimization, then failed on unoptimized ROT13 edit 5. Fast
+replaced occurrence 542 with 7907 and reported the previous text removed.
+The smaller 1!? to a!? prints n!? but Fast also marks the unchanged !?.
+The browser's 32-bit Foundation capture is extended/one.tower. Ran
+trace.tower against it with the same execution objects as the hook.
+Branches at packed PCs 489 and 662 had a synthetic exit as their join.
+The division check for % 26 uses a literal true condition in LLVM IR.
+Including its unreachable trap put every following write inside the arm.
+
+Discarded an experiment omitting all traps from Fast postdominance.
+It kept the three writes but failed the last-byte loop break dependency
+and the threaded Base64 editor run stalled at revision two. Instead,
+import_instructions.tower uses the existing bi_edge with the selected
+successor for a literal integer condition, preserving phi edge copies.
+Dynamic branches and Fast recording are unchanged. In the reduced test
+replacing the two literal guards with their jumps took 138 dispatches
+instead of 592 and preserved occurrences 542, 720 and 898 in both
+directions. Rebuilt the actual LLVM reactor with reimport.sh import2.
+All 768 proposals in import2.{opt,unopt}.jsonl passed on every pane,
+including exact write origins, previous effects, marks and repeat work.
+The added O0 sequence in the regular editor test fails against the
+original local archive (before-rot.log, extra [1,2) and [2,3) marks).
+It and the three Base64 editor cases passed against the candidate in
+37.5 seconds (after-rot.log). Full qualification remains required.
+
+### 2026-12-16 17:59 UTC — Publication and follow-up qualification
+
+Jenkins 690 finished with 215 browser passes and a core timeout. The
+same SHA passed 691 in 1026.63 s, including TSan in 313 s, 215 browser
+passes, 555 Node passes and three configured skips. Matched the live
+receipt for 1cef66f90 to the verified Pages bundle from run 49865680313.
+Archive 0de631ff99e28b24cb1938f4d5d0a872256c34b576ac3b920b3cd3e1ab133f5a.
+All 251 manifest entries matched the local package. Also fetched and
+verified both interpreter modules, the execution worker, the native
+opcode host and the LLVM reactor directly. Compared 192 live revisions
+with the original optimized local receipts and the staged site. All
+three JSONL files have SHA-256
+7fca400373a9ca90405e8d0e7297bb4f054ecb53b1cfd55419102f55e2d94bc4.
+Eight live Playwright cases passed including the [568,1028) removal
+and both Base64 modes. The receipt stayed unchanged. See proof-691.log,
+live-691.jsonl, live-focus-691.log and published-49865680313/. This
+release predates the O0 literal branch fix.
+
+The hook on tree 6b32339b22 timed out at 900 s with 162 browser passes,
+including the added regression. templates.test.mjs was cancelled and
+passed 16/16 separately. All 43 compiled traces agreed with 1cef66f90
+after normalizing timing and host addresses. The packaged LLVM module
+matched import2.wasm byte for byte. Finished checking platform and
+language inputs separately after all hook processes exited. See
+qual-6b32339b22-173743.*. Fast-forwarded to 92ae729d1 preserving
+both journal additions and rechecked both code files by SHA-256.

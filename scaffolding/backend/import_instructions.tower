@@ -630,7 +630,16 @@ fn bi_instruction(c: BackendImport*, instruction: void*, block: void*): void* {
     selected = op == 2;
     if selected {
         if LLVMGetNumSuccessors(instruction) == 2 {
-            var condition = bi_value(c, LLVMGetCondition(instruction));
+            // LLVM can leave a literal branch around a checked operation even
+            // at O0. Import its selected edge (including phi copies) so an
+            // unreachable trap cannot extend an enclosing replay guard.
+            var test = LLVMGetCondition(instruction);
+            if LLVMGetValueKind(test) == LLVMConstantIntegerValueKind {
+                var edge: u32 = LLVMConstIntGetZExtValue(test) == 0 ? 1 : 0;
+                bi_edge(c, block, LLVMGetSuccessor(instruction, edge));
+                return null;
+            }
+            var condition = bi_value(c, test);
             var outer = c.block;
             defer { c.block = outer; }
             var branch = bi_get(c, bi_if(c, condition));

@@ -266,6 +266,26 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     await setTemporal(true);
     fresh(await run('car', 'pne'));
 
+    // At O0 the modulo checks still have a constant edge to a trap.
+    // Switching letter classes must leave the three shared writes alive.
+    await targets.click();
+    await page.locator('#optimize').uncheck();
+    await targets.click();
+    graph = await run('1!?', '1!?');
+    fresh(graph);
+    const writes = () => Object.fromEntries(evidence.at(-1).replies.map(({backend,stream}) =>
+      [backend,stream.effects.map(effect => effect.occurrence)]));
+    const original = writes();
+    for (const [stdin, stdout] of [['a!?','n!?'], ['A!?','N!?'], ['1!?','1!?']]) {
+      const previous = graph;
+      graph = await run(stdin, stdout);
+      await repair(previous, graph, rot13, stdout, [[0,1]]);
+      expect(writes()).toEqual(original);
+    }
+    await targets.click();
+    await page.locator('#optimize').check();
+    await targets.click();
+
     await setTemporal(false);
     await paste(cumulative);
     await run('123', '136', false);
