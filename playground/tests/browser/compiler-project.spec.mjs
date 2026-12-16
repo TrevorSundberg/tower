@@ -76,6 +76,7 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
   await page.locator('#auto-rebuild-compiler').uncheck();
   const project = await savedProject(page);
   const file = project.files.find(f=>f.path===project.active);
+  expect(project.sourceBaseline[file.path]).toBe(file.text);
   await edit(page,'// saved browser edit\n'+file.text);
   await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
   await page.reload();

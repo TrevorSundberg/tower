@@ -14,7 +14,7 @@ if(!source || catalog.some(p=>['example:gpu_indirect','example:gpu_vertex_color'
 await page.addInitScript(()=>localStorage.setItem('tower-project-selected-v1','example:pong'));
 await page.goto('/');
 const box=page.locator('#frame-controls'), canvas=page.locator('#graphics-canvas');
-async function waitStatus(pattern,previous){await page.waitForFunction(([pattern,previous])=>{const s=document.querySelector('#frame-controls output').value;return s!==previous && new RegExp(pattern).test(s);},[pattern,previous],{timeout:55000});}
+async function waitStatus(pattern,previous){await page.waitForFunction(([pattern,previous])=>{const s=document.querySelector('#frame-controls output')?.value;return s!==undefined && s!==previous && new RegExp(pattern).test(s);},[pattern,previous],{timeout:55000});}
 async function edit(path,before,after){
   const previous=await box.locator('output').textContent();
   await page.locator('#file-tree button').evaluateAll((buttons,path)=>buttons.find(button=>button.title===path).click(),path);

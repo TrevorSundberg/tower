@@ -200,6 +200,8 @@ export async function projectStore() {
     const projects = await transaction('readonly', store => store.getAll());
     for (const project of projects) {
       revisions.set(project.id, project.storageRevision);
+      // IndexedDB preserves shared references. Separate the editable copy before migrations.
+      if (project.baseline === project.builtins) project.builtins = {...project.builtins};
       delete project.storageRevision;
     }
     return projects;
@@ -232,6 +234,27 @@ export async function projectStore() {
       }
     }
   }
+  // Stock projects are reproducible on the next load. Insert them together
+  // before opening the editor, without checkpointing them as pending edits.
+  async function installExamples(examples) {
+    if (!examples.length) return;
+    // A new example can serialize its identical built-ins and baseline once.
+    const snapshots = examples.map(project => {
+      const {builtins, baseline} = project;
+      const pristine = baseline && Object.keys(baseline).length === Object.keys(builtins).length &&
+        Object.keys(builtins).every(name => Object.hasOwn(baseline,name) && builtins[name] === baseline[name]);
+      return {...project, baseline:pristine ? builtins : baseline, storageRevision:crypto.randomUUID()};
+    });
+    const count = await transaction('readwrite', store => {
+      const check = store.count();
+      check.onsuccess = () => {
+        if (check.result) return; // Another tab installed its projects first.
+        for (const snapshot of snapshots) store.add(snapshot);
+      };
+      return check;
+    });
+    if (!count) for (const snapshot of snapshots) revisions.set(snapshot.id,snapshot.storageRevision);
+  }
   async function upgradeScriptProject(replacement) {
     let recovered, current;
     await transaction('readwrite', store => {
@@ -253,7 +276,7 @@ export async function projectStore() {
     }
     return [current,...(recovered ? [recovered] : [])];
   }
-  return {list, save, checkpoint, upgradeScriptProject};
+  return {list, save, checkpoint, installExamples, upgradeScriptProject};
 }
 
 // The first Tower file is the project entry. Tower resolves its import closure.

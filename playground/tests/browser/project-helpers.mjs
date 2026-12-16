@@ -91,15 +91,15 @@ export async function selectDocument(page, name) {
   if (await entry.count()) await entry.click();
   else await page.locator('#project-kind').selectOption('example:' + name.replace(/\.tower$/,''));
 }
-export async function savedProject(page) {
-  return page.evaluate(() => new Promise((resolve,reject) => {
+export async function savedProject(page, id) {
+  return page.evaluate(id => new Promise((resolve,reject) => {
     const open = indexedDB.open('tower-projects',1);
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
-      const db = open.result, request = db.transaction('projects').objectStore('projects').get(localStorage.getItem('tower-project-selected-v1'));
+      const db = open.result, request = db.transaction('projects').objectStore('projects').get(id ?? localStorage.getItem('tower-project-selected-v1'));
       request.onsuccess = () => {resolve(request.result); db.close();}; request.onerror = () => reject(request.error);
     };
-  }));
+  }), id);
 }
 export async function importLegacyScript(page) {
   const fixture = new URL('../../../scaffolding/tests/script_project_legacy/', import.meta.url);

@@ -1,0 +1,81 @@
+import tower;
+import .library.base64;
+
+// One reproducible sequence for both interpreters and both compiled targets.
+// Each output effect has a fixed width in these two filters. A surviving
+// ordinal must keep its own ID even when the input changes control flow.
+struct FilterImage {
+    input: u8[18];
+    size: usize;
+    output: u8[24];
+    length: usize;
+    writers: usize[24];
+}
+var FilterTrials: usize = 96;
+
+fn filter_edit(prior: FilterImage*, next: FilterImage*, trial: usize, width: usize): void {
+    *next = default;
+    var seed = (trial*25173+13849)&65535;
+    var keep = (seed >> 4)%(prior.size+1);
+    var length = seed%(countof(next.input)+1);
+    if trial%13 == 0 { length = 0; }
+    if trial%7 == 0 { length = prior.size; keep = prior.size; }
+    if keep > length { keep = length; }
+    next.size = length;
+    copy(&next.input[0],&prior.input[0],keep);
+    for (var i = keep; i < length; i++) {
+        seed = (seed*25173+13849)&65535;
+        next.input[i] = convert(u8,seed >> 8);
+    }
+    if width == 4 {
+        for (var i: usize = 0; i < length; i += 3) {
+            encode_group(&next.input[i],length-i < 3 ? length-i : 3,&next.output[next.length]);
+            next.length += 4;
+        }
+    } else {
+        next.length = length;
+        var letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        for (var i: usize = 0; i < length; i++) {
+            var byte = next.input[i];
+            next.output[i] = byte;
+            for (var j: usize = 0 .. 52) {
+                if byte == letters[j] { next.output[i] = letters[j < 26 ? (j+13)%26 : 26+(j+13)%26]; break; }
+            }
+        }
+    }
+}
+
+fn filter_mark(marks: usize*, at: usize, count: usize, id: usize, length: usize): bool {
+    if id == 0 || count == 0 || at > length || count > length-at { return false; }
+    for (var i = at; i < at+count; i++) {
+        if marks[i] != 0 { return false; }
+        marks[i] = id;
+    }
+    return true;
+}
+
+fn filter_receipt(prior: FilterImage*, next: FilterImage*, width: usize, marks: usize*, dispatch: usize*,
+    executed: usize, reads: usize): bool {
+    // A partial group takes an extra short read before the final empty one.
+    var expected_reads = width == 4 ? (next.size+2)/3+1+convert(usize,next.size%3!=0) : next.size+1;
+    if reads != expected_reads { return false; }
+    var identical = prior.size == next.size;
+    for (var i: usize = 0; identical && i < next.size; i++) { identical = prior.input[i] == next.input[i]; }
+    if identical != (executed == 0) { return false; }
+    for (var i: usize = 0; i < prior.length || i < next.length; i += width) {
+        var id = i < next.length ? next.writers[i/width] : prior.writers[i/width];
+        if id == 0 || (i < prior.length && prior.writers[i/width] != id) { return false; }
+        var changed = false;
+        for (var j = i; j < i+width; j++) {
+            var differs = j >= prior.length || j >= next.length || prior.output[j] != next.output[j];
+            if marks[j] != (differs ? id : 0) { return false; }
+            changed = changed || differs;
+        }
+        if changed && i < next.length {
+            var seen = false;
+            for (var j: usize = 0; j < executed; j++) { if dispatch[j] == id { seen = true; break; } }
+            if !seen { return false; }
+        }
+    }
+    return true;
+}

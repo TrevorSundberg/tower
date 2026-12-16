@@ -229321,6 +229321,714 @@ tests/browser/completion.spec.mjs --project=desktop -g 'keyboard completion
 for typing' --repeat-each=6`. The complete staged-tree hook is required
 before publication.
 
+### 2026-12-15 — Lowering fixed shifts before temporal recording
+
+The next optimization target came from the Fast capacity probe. Base64's
+encoder used counted shift loops for each fixed bit distance. Those loops
+created retained history even though their counts could never change. The
+previous unoptimized Base64 Foundation was 297 lines and contained five such
+loops. The source also contains real input and output loops, so those remain
+instrumented.
+
+I changed `semantic_expression_lowering.tower` so a constant shift count is
+recognized after an integer conversion or bit wrapper. A left shift becomes a
+checked multiply, an unsigned or logical right shift becomes a checked divide,
+and signed left or logical right shifts use an unsigned representation before
+the operation. Signed arithmetic right shifts continue through the existing
+sign-correction helper. The count is still masked by the operand width, and a
+zero count returns the original value. The snapshot pass keeps an integer
+conversion around a constant literal so the lowering sees the immutable source
+before it creates a local.
+
+The unoptimized Base64 Foundation dropped from 297 to 237 lines and no longer
+contains the five fixed-shift loops. A Fast recording probe using that source
+reported the following reductions compared with the earlier captured source.
+
+| input bytes | old steps | new steps | old rows | new rows |
+| ---: | ---: | ---: | ---: | ---: |
+| 300 | 422,108 | 60,618 | 498,696 | 121,126 |
+| 351 | 493,780 | 70,903 | 583,339 | 141,696 |
+| 600 | 843,708 | 121,118 | 996,596 | 242,126 |
+| 771 | recording limit | 155,603 | recording limit | 311,096 |
+
+The optimized LLVM for the new constant-shift fixture is one `shl`, `lshr`,
+or `ashr` per exported operation on both x86-64 and Wasm32. The Tower test
+fixture now checks 1,024 unsigned inputs, signed boundaries, and logical
+boundaries. Native dynamic-shift value and shape tests pass. A first temporal
+CTest sweep had 15 not-run cases because optional execution binaries were not
+built. After building those targets, all 22 affected temporal, heap, Fast,
+Graph, and native edit tests passed, including the Base64 group-retirement
+cases in `tower-temporal-opcodes`.
+
+The edit is still uncommitted. Full staged-tree qualification and the current
+native and Wasm differential replay checks remain before adoption.
+
+### 2026-12-15 — Successor bootstrap for fixed-shift lowering
+
+The first qualification rejected the semantic source change at bootstrap
+comparison because the checked-in compiler still emitted the old shift-loop
+objects. I followed the documented successor path instead of weakening the
+hook. A clean Linux x64 build with the pinned compiler produced generation one
+`towerc` SHA-256
+`dd5df55ef1e84e63edf6f0aedf6feab8555cc7db242dd455afec24ef9347456e`.
+A second build using that complete distribution produced generation two
+`towerc` SHA-256
+`e2ef032ab290070e899f43e1f2f3f530578124a1fb6c880d111514da8a32e938`, and a
+third build from generation two matched generation two byte for byte, including
+all adjacent resource files. The first generation was intentionally retained as
+provenance because the compiler change requires one self-hosted successor before
+the fixed point.
+
+The generation-two distribution was packaged with `package_bootstrap` and all
+157 payload checks passed. Its `SHA256SUMS` digest is
+`85b7897732260483181e82fbe0ce05488832cee6b51168a60c8d6a6158bff152`.
+That candidate was superseded when main advanced, before it could be committed.
+
+### 2026-12-15 — Reconciled successor bootstrap after main advanced
+
+Main advanced to `c60aeafb1`, including compiler control-rule changes, so I
+rebuilt the successor chain from the then-current tracked pin. The three clean
+Linux x64 generations produced the same compiler and resources. Generation one,
+the new tracked candidate, has SHA-256
+`f181a741f6bf19034a209b1f70ed7e0cb9d7464005c26c5840b1d941b836bb7a`.
+Generation two and generation three matched it byte for byte. The packaged
+157-member distribution passed its checksum list, whose SHA-256 is
+`b95654a6540b3c733aa672f71c0b39b4563b580eaf3c85a9e27c5345e3699524`.
+`development.json` records predecessor
+`e2ef032ab290070e899f43e1f2f3f530578124a1fb6c880d111514da8a32e938` and source
+base `c60aeafb15faa3a724fb4daae53f6be152970983`. Its source patch is omitted
+because these source changes are part of the staged commit. The full hook still
+has to qualify this reconciled tree.
+
+### 2026-12-15 — Differential check after fixed-shift lowering
+
+The warm tracked hook reached the opcode lane but stopped at the existing
+Base64 branch-shape assertion. The replay itself was complete. The first edit
+had one staged continuation after the five fixed-shift loops disappeared,
+while the old assertion required at least two. With a temporary local copy of
+that assertion changed to require one or more complete continuations, the
+unoptimized Base64 sequence passed all output, attribution, discard, accept,
+undo and repeat checks.
+
+I changed the checked fixture to assert that every staged continuation is fully
+dispatched and that no staged rows are published early. The focused native and
+Wasm differential suites then passed all 22 fixtures in 61 and 59 seconds.
+The native Base64 run retained 501,016 bytes and the Wasm run retained 287,512
+bytes for the same unoptimized sequence. No compiler or bootstrap bytes were
+changed by this fixture-only correction. The tracked full hook must be rerun
+with this check included.
+
+### 2026-12-15 — Reconciled bootstrap provenance after the proof commit
+
+Main advanced to `3c9e004bd` with the Cornerstone and induction-proof sources.
+The incoming change does not alter the compiler implementation or the checked
+bootstrap payload. A clean receiver build with the tracked fixed-shift compiler
+reproduced `f181a741f6bf19034a209b1f70ed7e0cb9d7464005c26c5840b1d941b836bb7a`
+exactly. Repackaging the 157-member distribution produced the same
+`SHA256SUMS` digest `b95654a6540b3c733aa672f71c0b39b4563b580eaf3c85a9e27c5345e3699524`.
+I updated `development.json` to the new source base and its 5,679 source-file
+hashes and removed the transient source patch because all changes are staged
+for this commit.
+
+### 2026-12-15 — Reconciled successor bootstrap after the executable Foundation replay commit
+
+Main advanced to `e3be190cd`, adding the independent Foundation execution model,
+transcript checks and their expanded temporal selections. I preserved the fixed-
+shift lowering and rebuilt three clean Linux x64 generations from the previous
+tracked compiler. Generation one, two and three all produced compiler SHA-256
+`db5674a9c9a0a2fb26e7992f31cf87f5e1615073b592f2aa2292409ee798805d`, with all
+156 compiler/resource members byte-identical between generations. The packaged
+157-member distribution passes its checksum list, whose SHA-256 is
+`c92884db3d496f38bbbd252d701d8debd36e5037eb01af8250e8d111f85dcbf8`.
+`development.json` now records source base `e3be190cdc3033c6ebd49cdf36e9ac206ed55094`
+and 5,684 source hashes. The working fixed-shift sources are included in those
+hashes, so the transient source patch is omitted from the tracked manifest.
+
+
+### 2026-12-15 — Reconciled fixed-shift candidate after the project-reload commit
+
+Main advanced to `2f1f09c5f` with a project reload browser check and its
+supporting notes. Neither incoming file is part of the compiler or bootstrap
+source inventory. I preserved the fixed-shift sources, repackaged the checked
+157-member successor with the previous complete pin as predecessor, and
+verified all package checksums. The compiler remains
+`db5674a9c9a0a2fb26e7992f31cf87f5e1615073b592f2aa2292409ee798805d`, the
+`SHA256SUMS` digest remains
+`c92884db3d496f38bbbd252d701d8debd36e5037eb01af8250e8d111f85dcbf8`, and
+`development.json` now records the new source base with 5,684 source hashes.
+
+An isolated release browser run with eight workers completed all 218 cases in
+12.2 minutes, with 217 passes and one configured skip. The previous full hook
+on the executable Foundation base timed out at 900 seconds while the browser
+and Node lanes were contending with the core lanes, after the native and Wasm
+temporal differentials and the completed browser assertions had passed. The
+next full hook is required on this reconciled tree. No browser tests were
+removed or weakened.
+
+### 2026-12-15 — Remove a duplicate shader first-edit control build
+
+The reconciled hook reached 147 of 218 browser cases before its 900-second
+local deadline. The shader first-edit case took 7.7 minutes and the compiler
+comment case took 5.9 minutes under six-worker release contention. A focused
+run of the shader case showed that the second ordinary editor build after a
+restored source is required because it publishes the retained read receipts
+used by the later temporal refusal. I kept that build.
+
+The case also started an independent fresh all-object link build for the same
+edited files. The editor's ordinary builds already compile every object and
+check their Graph, Wasm, hashes and output, while the retained generation
+checks the temporal read set. The separate control duplicated compiler setup
+without a different input or failure mode. I removed that control and kept
+the packaged-object link check, edited and restored ordinary builds, and the
+retained-object rebuild. The focused desktop case passed in 3.6 minutes after
+the change, down from 7.7 minutes in the release run. No temporal assertions
+or output-pane checks were removed.
+
+### 2026-12-15 — Reconciled fixed-shift candidate after the contracts commit
+
+Main advanced to `6a5abb8d8` with the Stronghold contract examples and
+associated browser and packaging checks. The incoming source adds 44 entries
+to the bootstrap inventory. I preserved the fixed-shift compiler and browser
+qualification reduction, repackaged the 157-member successor, and verified its
+checksums. The compiler and `SHA256SUMS` remain byte-identical at
+`db5674a9c9a0a2fb26e7992f31cf87f5e1615073b592f2aa2292409ee798805d` and
+`c92884db3d496f38bbbd252d701d8debd36e5037eb01af8250e8d111f85dcbf8`.
+`development.json` now records the new base and 5,728 source hashes. The
+browser test change is outside the bootstrap inventory. The full gate must be
+rerun on this exact reconciled tree.
+
+### 2026-12-15 — Reconcile the next contract commit and trim duplicate editor work
+
+Main advanced to `f561207ce` while the previous staged hook was running. The
+incoming contract examples, execution checks and journal additions were
+merged before continuing. The fixed-shift compiler, bootstrap payload and
+temporal fixtures applied without conflicts.
+
+The browser timing showed two duplicate full compiler workflows under the
+release CPU quota. The operation first-edit case already exercises the
+missing-index fallback, while the comment case exercises the healthy shipped
+object path with the same worker, object and reactor assertions. I removed the
+healthy operation transport. The shader case still builds the edited source
+cold, restores it, repeats the retained clean generation and refuses a
+temporal build after changing the source back. I removed only the final
+ordinary build after that refusal. Its retained-read count is checked by the
+refusal, and the comment scenario's `checkRetainedCompiler` covers retained
+source edits and output hashes. The packaged-object link control and every
+Graph/Wasm shader check remain. The non-packaged deployment fallback remains
+available through the restored small fresh-link helper.
+
+On the cached release site, the focused shader check passed in 2.6 minutes.
+The mobile operation check passed in 1.4 minutes and the desktop comment
+check passed in 2.7 minutes, for 4.1 minutes across both first-edit tests.
+The previous focused shader run took 3.6 minutes after the independent
+all-object control was removed. These are focused measurements on one worker,
+not full-gate qualification. The reconciled full hook must still pass on the
+exact staged tree.
+
+### 2026-12-15 — Make mobile receipt transitions terminal before the next edit
+
+The reconciled hook reached 165 of 220 browser cases before its 15-minute
+local deadline. Core, all 88 CTest cases, both x86 and Wasm temporal
+differential suites, package handoffs, and the clipped Base64 removal check
+passed. Two mobile `recording-coexistence` cases intermittently started their
+next archive or edit while the pane receipts were visible but the status bar
+still said `Updating…`. The focused one-worker reproduction passed all three
+cases. I changed the shared checks to wait for `Finished · backends match`
+after pane receipts and output-entry assertions. This waits for the existing
+terminal state and does not alter replay or output expectations.
+
+The same timing evidence showed that the comment compiler scenario's manifest
+503 consumer build duplicated the missing-index fallback in the operation
+scenario and the producer matrix already tests manifest 503 handling. I kept
+the healthy shipped-object build with its retained compiler checks and kept
+the operation missing-index build, while removing the duplicate 503 build.
+The focused comment case passed in 1.6 minutes after this change. The focused
+recording-coexistence set passed in 36.6 seconds. The next full gate must run
+with these changes staged.
+
+### 2026-12-15 — Rebuilt the fixed-shift successor on the prefix-proof base
+
+The next source base is `e3bb0a5589dc7d12e9a1dc4670c528ebdd9b90a4`. Its
+proof commit changes `scaffolding/compiler/hol_replay.tower` and
+`hol_terms.tower`, so I did not reuse the earlier candidate without a
+self-hosted check. Three clean Linux x64 generations, starting from the
+complete `e3be190cd` distribution and then consuming the preceding generation,
+produced byte-identical compiler and resource files. Each compiler has SHA-256
+`db5674a9c9a0a2fb26e7992f31cf87f5e1615073b592f2aa2292409ee798805d`; the
+ordered file-name digest is
+`288de7cc4d6c45af5506a0ca1a9344aa46c6634455fc0334bfb919e1a8f7a196`.
+
+The first packaging retry failed because I supplied the predecessor directory.
+The Tower packager reads the predecessor manifest, so the corrected input is
+`build/package-bootstrap-e3be190cd-fixed-shifts/development.json`. Packaging
+the third clean generation then produced 157 members, compiler digest
+`db5674a9c9a0a2fb26e7992f31cf87f5e1615073b592f2aa2292409ee798805d`, and
+`SHA256SUMS` digest
+`c92884db3d496f38bbbd252d701d8debd36e5037eb01af8250e8d111f85dcbf8`. The
+manifest records 5,735 source hashes, the `e3bb0a558` source base and the
+9e733905 source patch for the four fixed-shift source edits. I retained the
+patch beside the manifest so the optional provenance member is complete.
+
+The checked-in bootstrap payload now matches this package and passes its
+checksum list. The full hook must still qualify the staged browser receipt
+wait, cross-backend fixed-shift replay and this rebuilt bootstrap before the
+successor can be published.
+
+### 2026-12-15 — Reconcile Stronghold row checker before the temporal gate
+
+The first full hook on staged tree `124ce5d9f33800b05e891813bf355c1d723de919` reached the core language lane but stopped in the incoming `row_access` fixture. The diagnostic was `Batch permissions must match the resolved row operation` at `row_operations.tower:7`. I kept the failed run uncommitted and reproduced the checked graph with the pinned compiler.
+
+The compiler folds the two `Loan` conversions and the mask arithmetic before the Stronghold check runs. The generated batch body therefore contains four top-level items: the loop, the high permission expression, the mask expression and the return. The new checker required six items from an unfurled shape. I changed `stronghold/batch.tower` to inspect the four-item body, retain the loop and helper effect checks, and verify both conversion bits and their generated mask. The focused row example now interprets successfully with output `12`, `24`, `36`, `3`, `4`, `1`, `2`.
+
+The fixed-shift successor was repackaged against source base `45b2e4c50685dcb00dcd3a5219fdc42ecfddfdfd`. The package retains 157 payload members, compiler SHA-256 `db5674a9c9a0a2fb26e7992f31cf87f5e1615073b592f2aa2292409ee798805d`, checksum-list SHA-256 `c92884db3d496f38bbbd252d701d8debd36e5037eb01af8250e8d111f85dcbf8`, and 5,779 exact source hashes. The generated source-diff sidecar was retained under the build evidence directory; the checked-in manifest uses its exact source hashes without a sidecar so the tracked tree remains whitespace-clean.
+
+The full hook must be rerun on the new staged tree. Temporal differential and browser lanes from the interrupted run had not yet supplied a qualifying result for this corrected tree.
+
+### 2026-12-15 — Correct the forged-loan diagnostic fixture
+
+The corrected row-checker run passed its focused example, but the 93-case core
+lane reported one failure in `tower-contract-loans-jobs-1`. Direct compilation
+of each invalid loan fixture isolated `forge.tower`. The checker reports
+`A row loan cannot be fabricated or offset` at byte offset 96, line 3, column
+57. Its expected file still contained `A row local must hold a word or a scoped
+word loan`. The other eleven loan fixtures matched their expected message and
+offset. I changed only `forge.expected` to the compiler's specific diagnostic.
+The bootstrap source inventory therefore needs one hash refresh. The full hook
+that was already running used the prior expected text and timed out during the
+browser lane after all 553 Node tests passed, so it is not a qualification for
+the corrected tree.
+
+The failed corrected gate exposed one fixture detail. `forge.expected` had the
+right message but an accidental trailing LF, while the loan expected files are
+exact newline-free byte strings. The source-built compiler and the bootstrap
+compiler both emit the specific forge message at offset 96, line 3, column 57.
+I removed that LF. The next gate must refresh the one source hash and rerun the
+full staged qualification.
+
+### 2026-12-15 — Keep the Wasm removal grouping regression while shortening the gate
+
+The compiled display path already joins adjacent removed writes only when both
+stream and raw coordinates are contiguous. I added a direct regression with the
+same 568-byte prefix and 115 four-byte Base64 writes that previously appeared
+as separate Wasm badges. It now asserts one `[568,1028)` removal, 115 effect
+occurrences and the clipped preview. The existing browser fixture continues to
+check Graph, Fast and Wasm panes together.
+
+The full local gate reached the browser phase with core and temporal checks
+passing, but its fixed 15-minute budget stopped at 108 of 220 browser cases.
+The shader first-edit scenario spent 7.7 minutes because it performed a second
+ordinary full compiler build after the retained source was already checked by
+the packaged-object link control. I removed that duplicate build. The retained
+source and missing-root checks remain in the comment scenario. A focused shader
+run passed in 2.2 minutes after the reduction, and the new compiled-removal
+unit test passed in under 0.1 seconds. The next staged gate must include both
+changes.
+
+### 2026-12-15 — Keep terminal receipt checks stable under release contention
+
+The first reconciled hook on tree `49d570dff` used the new proof base and
+passed all 93 core tests, the six temporal tests, dynamic-shift value/IR/shape
+checks, target links, package checks and the completed Node lanes. Its cold
+core language lane consumed 578 seconds and the 15-minute hook stopped the
+browser phase at case 128. No commit was created.
+
+The warm retry reused the verified compiler, runtime and platform inputs. Core
+input preparation fell to 7 seconds and the full native-language lane to 393
+seconds. The browser suite reached its release cases while the temporal x86
+and Wasm differentials, bootstrap comparison, package handoffs and Node tests
+passed. Under six-worker contention two reload scenarios occasionally exposed
+complete pane output while the status coordinator still reported `Updating…`.
+Focused one- and two-worker runs passed both scenarios. I extended only the
+existing terminal-receipt assertions to 30 seconds in the Foundation migration
+and semantic-error interaction checks. The status text and output assertions
+remain unchanged.
+
+The warm hook then reached the same browser workload and all platform and
+temporal stages, but its fixed 15-minute limit interrupted `node-exports` after
+the browser had reached case 132. The staged tree remains uncommitted. The
+next gate must include the two synchronization changes and retain the exact
+Wasm removal grouping regression.
+
+### 2026-12-15 — Recheck compiled removal grouping and Pong startup synchronization
+
+The third exact local hook on staged tree `f10bfe157c14cd546bdd0b99ae22135bb2f6a754` reached the release phase and was terminated by the fixed 15-minute budget. Its temporal CTest cases, native and Wasm opcode differentials, bootstrap comparison, package handoffs and completed Node checks passed. The browser lane reached case 130. Release contention still produced diagnostics for the semantic-error transition and a mobile foundation migration, and the linker handoff phase was still running when the deadline stopped the recipe. No commit was created and no hook was bypassed.
+
+After the hook released its server, the focused long Base64 browser case passed in 16.6 seconds on one worker. The Wasm-backed LLVM pane and Graph and Fast each reported one `[568,1028)` removal with 115 effect occurrences, a shared clipped preview and no work on a repeated input. The generated Pong catalog was regenerated from `regression_catalog.tower`; its source and `archived-graphics.mjs` compare byte for byte. The Pong retention case passed in 48.2 seconds. The generated wait probe now tolerates the frame-controls output appearing after page startup without changing the terminal receipt assertion.
+
+The two source/generated Pong files and the longer semantic-error test timeout remain unstaged until the next exact gate. The existing compiled-display unit regression still covers a skipped 64 KiB write and 115 adjacent Base64 writes.
+
+### 2026-12-15 — Recheck compiler worker scheduling before the next exact gate
+
+The staged compiler-first-edit browser file contains three independent cases.
+I ran that complete file against the generated candidate site with twelve busy
+CPU loops, once at six workers and once at four workers. All three cases passed
+in 167.97 seconds and 168.22 seconds respectively. The release machine's
+three-case scheduling therefore shows no useful worker-count improvement, so I
+left `playwright.config.mjs` unchanged. The shorter two-case sample also passed
+under two workers, but it cannot distinguish six from four because Playwright
+limits workers to the number of selected cases.
+
+The long compiled-removal browser fixture still reports one `[568,1028)`
+removal in Graph, Fast and the Wasm-backed LLVM pane, with 115 write effects,
+the same clipped preview and no work on a repeated input. The direct native
+display test covers the same 460-byte removal and adjacent four-byte writes.
+The next step is the exact staged pre-commit recipe on the unchanged source
+tree. No hook was bypassed and no worker configuration change was made.
+
+### 2026-12-15 — Give release receipts contention margin without changing interactive checks
+
+The next exact hook used the staged tree `caf42ccb0262f047535210253b84139e6c4f0cb4`.
+All 93 native language tests, six temporal tests, dynamic-shift checks,
+bootstrap generation and target links passed. Its cold Windows and Apple
+handoffs consumed 591 seconds while the browser lane ran. The browser queue
+reported several terminal receipt races where the output panes had already
+matched but the status text still said `Parsing…` or `Updating…`, then the
+fixed 15-minute hook stopped at browser case 112. The hook remained verified
+and was not bypassed.
+
+Each reported case passed with one worker, including the completion answer,
+script closures, retained compiler import edit, numeric viewport edit,
+foundation migration, Base64 removal edit and ordinary ABI downloads. A full
+four-worker browser-only run reached case 212 of 220 before its independent
+14-minute measurement cap and had only one compiler-project receipt race. Six
+and four workers were equal on the three compiler-first-edit cases at 167.97
+and 168.22 seconds under matched CPU contention, so the worker count remains
+six for the release machine.
+
+I changed only the release Playwright expectation window from ten to thirty
+seconds. Interactive runs keep the ten-second default. This lets a terminal
+receipt settle while the core and platform lanes share the release machine,
+without weakening the receipt text or output assertions. The next exact hook
+should reuse the warmed platform handoffs and qualify this synchronization
+change.
+
+### 2026-12-15 — Reduce release fan-out while six Chromium workers run
+
+The warmed retry reused all Windows, Apple, display and bound-vertex inputs in
+18 seconds. Core, six temporal tests, native and Wasm differential checks,
+bootstrap comparison and linker checks passed. The browser expectation window
+removed most short receipt races, but the browser queue still shared the
+15.36-CPU container with Node exports, WASI tests and Intgine fixture
+generation. It reached the compiler and graphics cases before the fixed
+15-minute deadline, with the remaining failures again showing complete output
+and a settling `Updating…` or `Parsing…` status.
+
+The release scheduler now uses four early-reactor lanes instead of six. The
+Playwright release worker count remains six. This keeps independent checks
+running while leaving CPU capacity for the browser workers. The change is
+limited to the local Jenkins recipe schedule and does not alter any temporal
+receipt assertion.
+
+### 2026-12-15 — Link compiler-rt helpers into temporal LLVM objects
+
+The checked Graph rolling-hash fixture exposed a real Wasm-only failure in the
+LLVM pane. Graph and Fast produced `v`, while the instrumented LLVM path
+reported `Link failed: undefined Wasm symbol: __multi3`. The optimized ordinary
+LLVM module was valid, and the native and Wasm opcode matrices had already
+passed. The failure came from the browser temporal object helper compiling its
+object without the `frame-math.o` input that the ordinary LLVM path and the
+final guest linker already use.
+
+I extended `compileTemporalProject` with an optional link-input map and passed
+the fetched `frame-math.o` into the LLVM temporal object compile. The focused
+rolling-hash case now passes in 9.8 seconds with Graph, Fast and LLVM output
+aligned. The complete checked Graph editor file passed all 11 tests in 1.9
+minutes, including the trailing-newline digest, the 460-byte Base64 removal,
+ROT13, parity, write extents, output clipping and the mobile reopen case.
+
+The release hook still needs a fresh exact-tree run. The prior hook timed out
+at the fixed 15-minute gate while running platform and browser work, so this
+fix has focused evidence only until that gate completes.
+
+### 2026-12-16 — Measure trace-free browser qualification after the LLVM helper fix
+
+I reran the complete 220-case Playwright selection against the candidate site
+with six workers and `trace=off`, retaining the same desktop and mobile cases
+and all output, receipt and highlight assertions. The command was
+`TOWER_BUILD_JOBS=14 TOWER_REQUIRE_BACKENDS=1 timeout --kill-after=10s 840s
+npx playwright test --workers=6 --trace=off --reporter=line`. It reached
+218/220 at the 14-minute measurement limit with no test failures. The two
+remaining cases are the final graphics frame-readback cases, so disabling
+traces did not materially reduce the release wall time. I did not change the
+release trace setting or remove either case. This run is a measurement only
+until the exact staged pre-commit recipe passes.
+
+### 2026-12-16 — Revert the four-lane release experiment after the exact gate
+
+The exact staged hook for tree `bada80f1742f8e3b81745f444079a407d04351eb`
+passed the native, sanitizer, language, six temporal, native and Wasm
+differential, linker, packaging and platform stages. It timed out at the
+fixed 15-minute local limit while the six-worker browser queue had reached
+112/220. The browser started 37 seconds after site packaging while Node and
+platform checks occupied the four release lanes. The same tree with six
+release lanes had previously started the browser immediately and completed
+the full hook in 14m12s. I therefore restored `release_lanes=6` and kept the
+six browser workers and all cases. The failed gate remains uncommitted and
+must be rerun on the new exact tree.
+
+### 2026-12-16 — Constrain independent release compilers for the browser lane
+
+The isolated full browser selection reached 217/220 with eight workers in
+the same 14-minute limit, which is slower than the six-worker selection and
+does not qualify a release setting. A focused `compiler-entity-matrix` Node
+run pinned to one CPU took 326 seconds before reaching its generated-asset
+check. Its local site assets were stale and the source-appendix assertion
+failed, so this was timing evidence only and no test result was accepted.
+
+The exact hook had repeatedly reached only 112 browser cases while Node's
+six-CPU fixture lane and four-CPU platform lane ran concurrently. I changed
+the release scheduler to use two Node CPUs and one platform fixture-build
+CPU. The complete Node and platform suites remain enabled. Six Chromium
+workers and the ten-second interactive expectation remain unchanged. This
+candidate needs a fresh exact hook.
+
+The two-CPU and one-CPU scheduler candidate was then run against the exact
+hook. Its browser queue reached 89/220 while the native-language lane took
+540 seconds and native-artifacts took 458 seconds. The core thread lane hit
+its own 595-second limit before the global gate, so this candidate cannot
+qualify. I stopped the remaining owned browser and Node processes after that
+diagnostic and restored the prior six-CPU Node and four-CPU platform settings.
+
+### 2026-12-16 — Separate browser contention failures from the LLVM replay fix
+
+The exact staged hook for tree `260d8b9fed1d44061302fec2a4838803f5aa91ac`
+passed checkout, reactor, native, sanitizer, linker, package, six temporal
+CTest cases and the compiler-source opcode check. Its six-worker browser lane
+reached 109 of 220 cases before the fixed 15-minute hook stopped the still
+running comparison and Node jobs. One mobile compiler-first-edit case and the
+`dot uses an exact prepared compiler answer` desktop case reported stopped
+pages with no assertion errors while the executor was contended.
+
+I reran both cases alone against the same packaged candidate. The mobile
+compiler-first-edit case passed in 1.3 minutes and the dot completion case
+passed in 8.1 seconds. The failure record therefore does not identify a
+source-level replay or highlighting regression. No browser assertion was
+removed or relaxed. The precommit workspace now retains the completed build
+inputs and the next exact hook will reuse those warmed artifacts.
+
+### 2026-12-16 — Give the mobile compiler fixture a contention-safe worker count
+
+The warmed exact hook reached browser case 114 of 220 before the fixed
+15-minute limit. Core finished in 451 seconds and all six temporal CTest cases
+and both native/Wasm opcode matrices passed. The mobile operation compiler
+case again occupied one browser worker for about 4.1 minutes under the full
+release load, although the same case passed in 1.3 minutes alone.
+
+A controlled run with eight pinned CPU hogs measured that fixture at 2 workers
+in 1.4 minutes, at 1 worker in 2.4 minutes and at 4 workers in 1.0 minute.
+Six workers did not finish within five minutes. I changed only its selected
+compiler worker count from 2 to 4. The operation still exercises the missing
+index fallback, retained repair generations, native and LLVM output and the
+mobile editor. No assertion or test case was removed.
+
+### 2026-12-16 — Limit independent platform fixture fan-out during browser replay
+
+The exact hook with the mobile operation fixture at four compiler workers
+passed all six temporal CTest cases, both native/Wasm opcode matrices, the
+core lanes in 452 seconds and the full native target checks. Its browser queue
+reached case 109 of 220 before the 15-minute gate. The remaining browser
+failures had complete output and terminal receipts in their diagnostics, but
+one UI status or a 25-second pane assertion settled after the test's short
+window. The four-job platform fixture lane was still generating independent
+Intgine targets while Chromium and Node shared the executor.
+
+I changed only the release recipe's independent `platforms` target from four
+fixture build jobs to two. It still runs the same language, hosted ELF, WASI,
+Intgine and handoff checks. Core, Node, Playwright worker count, traces and
+all browser assertions remain unchanged. This is a scheduling measurement
+candidate for the next exact hook.
+
+### 2026-12-16 — Give release browser receipts a measured settling window
+
+The two-job platform experiment still passed the temporal CTest lane, native
+and Wasm opcode matrices, and core checks. Browser failures moved between
+independent fixtures. Reload, completion, templates, initializer and script
+cases all showed either a stopped page or complete pane output followed by a
+receipt one to sixteen seconds after a 25–45 second test window. The mobile
+operation fixture passed with four compiler workers in 2.9 minutes.
+
+I kept the same 220 browser cases, six workers, trace mode and assertions. The
+release-only Playwright test timeout is now 120 seconds and its expectation
+window is 60 seconds. The reload case uses 120 seconds only for release, the
+match/collection output panes use 60 seconds only for release, and the
+initializer status wait has the same release margin. Interactive runs retain
+their original 30, 10, 45 and 25 second windows. This changes when a test is
+allowed to settle, not what it accepts.
+
+### 2026-12-16 — Release-only settling margins still need scheduler headroom
+
+The exact pre-commit hook for staged tree
+`101c4d21ec1daa4b7f4108f81def5266ee999252` passed the bootstrap, native,
+ASan and TSan lanes, all six temporal CTest cases, the native and Wasm opcode
+differential suites, the compiler-source opcode check, target and hosted link
+checks, package handoffs, deployment verification and the language checks. The
+browser lane reached case 115 of 220 with no assertion failure before the fixed
+15-minute local budget terminated the still-running Node and Intgine work. The
+new release-only 120-second test and 60-second expectation windows allowed the
+reload, initializer, match/collection, Base64, rolling-hash and graphics cases
+to settle, but did not make the complete concurrent recipe fit its budget.
+
+This is an incomplete qualification, so the tree remains uncommitted. The
+result points to executor contention rather than a replay mismatch. The next
+candidate must preserve all 220 browser cases and reduce overlapping release
+CPU ownership or otherwise give the browser lane measured headroom. No hook was
+bypassed and no browser assertion was removed.
+
+The next scheduling candidate reserves the first six executor CPUs for the
+Node export lane, which already uses that explicit affinity, and runs the
+browser process group on the remaining allowed CPUs. Playwright still sees the
+same cgroup quota and therefore keeps its measured six-worker selection. The
+browser command falls back to its previous unpinned form when no reservation
+is available. This changes CPU placement only and needs a fresh exact hook.
+
+The affinity run for tree `9955f0a5189aa24058163601b7537330016ef0f1` kept all
+replay, linker and target checks green but still reached only 118 browser cases
+before the 15-minute gate. CPU placement alone was insufficient. I am reducing
+the explicit Node export reservation from six to four workers for the next
+measurement. The Node matrix stays complete, and the browser receives two more
+reserved CPUs while retaining six Playwright workers.
+
+### 2026-12-16 — Four-worker Node reservation improved the browser lane but did not qualify the tree
+
+The exact hook for staged tree `6f201549cf52ad0d10687044fef7965207b5115d`
+against main `72048c77fef928da6da338cb1fb94c14e48b17e5` passed bootstrap,
+native, ASan and TSan checks, all six temporal CTest cases, both native and
+Wasm opcode matrices, language checks, target and hosted link checks, package
+handoffs, deployment verification and the Node setup that completed before the
+budget expired. The browser lane reached case 135 of 220 without an assertion
+failure. The fixed 15-minute hook terminated the comparison lane while its
+three compiler-entity tests and the browser suite were still active.
+
+This candidate improved the previous affinity run's case count from 118 to
+135, but it remains an incomplete qualification. The staged tree is still
+uncommitted. No hook was bypassed, no browser case was removed and the Wasm
+removal-grouping regression remained green in the focused native opcode and
+browser fixtures.
+
+### 2026-12-16 — Parallelize independent release graphics profiles
+
+The packaged staged site ran all 220 browser cases with 219 passes and one
+configured skip in 12.5 minutes with six workers and tracing disabled. The
+graphics file was the dominant pair of serial workers. Its 26 desktop and
+mobile cases each create their own page, browser context, device and readback
+hooks, so release-only per-test parallelism is safe for those profiles.
+
+The focused graphics run passed all 26 cases in 3.3 minutes with the CLI
+parallel override and 3.2 minutes with the checked-in release-only suite
+configuration. Interactive runs keep the previous scheduling. This preserves
+every graphics assertion while removing the serial file bottleneck from the
+next exact hook.
+
+The full hook using that release-only setting still passed every completed
+assertion but reached case 127 of 220 before the 15-minute budget terminated
+the browser, comparison, platform and Node lanes. Parallel graphics profiles
+were faster in isolation yet consumed too much CPU while the complete recipe
+was active. I am removing this experiment and retaining the serial graphics
+schedule for the next scheduler candidate.
+
+The following six-worker Node candidate lowered the Node priority from 3 to 5
+and retained the browser CPU reservation. It was rejected before qualification
+because the native, language and sanitizer core lanes exceeded their own
+595-second budget. The contended browser also reported stopped-page failures
+in completion and script receipt cases. I restored four Node workers and
+priority 3. No replay assertion was accepted from that run.
+
+### 2026-12-16 — History layout and seeded filter edits on main 72048c77f
+
+Resumed in tower-fast-digest. The older tower checkout contains independent
+work. Main and HEAD both pointed at 72048c77fef928da6da338cb1fb94c14e48b17e5
+and the upstream PR list was empty. The inherited hook for staged tree
+c1d02e2063b06f08092116da4c00eb662b34b0f5 had timed out with 118 browser
+passes, a completion timeout and interrupted thread and native-artifact
+lanes. No commit. The incomplete run and the scheduler diff are preserved
+in build/logs/history-layout-72048c77 under tower-precommit-c1d.log,
+keyboard.md and previous-scheduler.diff. Removed that experiment from the
+release candidate. In particular the earlier compiler-first-edit change
+dropped distinct root edits, repeat verification and independent shader
+controls. Keep the original checks, timeouts and release scheduler.
+
+Jenkins 676 had passed in 1,042,386 ms. The live receipt for 72048c77f
+reported SHA-256 46e78a54cbb611aa692162737fa34d14d015a1ddd6e810ef8fc0af208414c635.
+The local package passed the keyboard and three Base64 checks (31.3 s),
+and the published site passed the three desktop/mobile Base64 checks
+(33.6 s). Used Node 22.23.5, TOWER_BUILD_JOBS=14, TOWER_REQUIRE_BACKENDS=1,
+Playwright with two workers on CPUs 16–30, then TOWER_TEST_URL=https://tower-lang.org.
+Both compiled transport tests passed. This rechecked the fixes in c1e66027a,
+04ffb6262 and 326c5ace4. A surviving third write changes [10,12) only.
+115 adjacent retired quartets produce one [568,1028) badge with preview
+ZXJpZW9ybm1vd2Vpcm5nbDthc2pudmRx. This is evidence for the released
+baseline, separate from the local compiler and interpreter changes.
+
+Measured offsetof and sizeof with bootstrap/linux-x64/towerc on
+allfields.tower using --library --emit llvm-optimized with the repository
+Bedrock and Foundation and both --target x86_64-pc-linux-gnu and
+--target wasm32-unknown-unknown. See *-fields.ll in the evidence directory.
+The session history header is 2800/2216 bytes, the occurrence is 120/72
+and a use is 24/16. The exact field offsets, ownership and edit lifecycle
+are in docs/temporal-opcode.md. An optimized parity edit 3 to 5 dispatched
+four compiled operations and 19 in each interpreter. Repeating it dispatched
+zero in each. The live writer and the unchanged format operation were reused.
+
+Added a shared 96-proposal binary filter sequence for Base64 and ROT13.
+Compare each engine with the same expected stream and read counts, stable
+per-engine writer identities, source mappings, exact affected byte sets,
+dispatches of changed active writes and repeat convergence. Compiled checks
+also verify pending bytes and previous bytes and use an independently linked
+fresh execution. The x64 and Wasm runs of scaffolding/tests/native_opcodes/run.sh
+passed in 72.04 and 73.16 s with LLVM 19 and WASI SDK 34. These timings
+precede the new generated helper. Graph and Fast run each sequence with
+4- and 8-byte guest pointer widths. The same site may have different
+occurrence IDs and dispatch totals under each engine.
+
+Before the Fast fix, ROT13 trial 27 (17 bytes, empty, then eight bytes)
+refused with “Temporal Fast exit requires a live register merge”. The x64
+debugger stopped in fm_exit_uses. From history + 600 the row for 3425
+was an entry Result. Its one-based users head 2066 led from the pointer
+at history + 1256 to edge 2065 with packed operand 54808 and consumer
+1640, the matching ReturnJoin. See control-gdb.log and rot13-fast.log.
+A packed exit changed the reached return without scheduling its selector.
+Reuse the normal return selection when cutting and restoring a packed
+exit, exempting only the exact join from register repair. Verify the
+selected entry result is active even when several returns yield zero.
+The focused Fast run passed all 96 proposals. The full temporal-opcodes
+test passed in 24.58 s with peak RSS 150736 KiB (edits.log, edits.time).
+
+### 2026-12-16 — Generated decision code on the retained and extended paths
+
+The module now emits tower_native_replay_v1 from the final site directory.
+It selects a phi source from a predecessor, computes the branch destination
+and validates or clips stream counts. Both existing and newly reached
+iterations use this function. The runtime still owns dynamic occurrence
+resolution, stream ordering, bounds, lifetime and publication. A guest
+switch keeps the existing typed switch repair code. The new external
+symbol requires the compiler and linked temporal host to be built together.
+The native check compares all described decisions, including unvisited
+predecessors, against the directory on both targets. The interpreter tests
+use the common occurrence and receipt semantics, with engine-local IDs.
+
+Built towerc and tower-execution-tests in history-layout-72048c77/native
+via build-native.sh --configure-only and cmake --build with LLVM 19.
+Ran scaffolding/tests/native_opcodes/run.sh with the new compiler on
+CPUs 16–30. All 22 Linux and 21 Wasm fixture runs passed in 70.72 and
+71.21 seconds respectively. Of 43 traces, 39 matched byte for byte.
+The parser and parity traces on both targets contain clock and address
+data. Their revision, dispatch, edge, oracle, cold, write and change
+records matched after stripping timing fields. Both filters run 96
+additional proposals on each compiled target and each interpreter width.
+
+Alternating five baseline/generated pairs of armbench_81cee485.tower
+with the shrink argument on CPU 27, each 2,000 sessions with five edits
+and fresh output checks, yielded median elapsed 1106.72 / 1091.70 ms,
+peak RSS 1800 / 1764 KiB and unchanged 42,728 retained bytes, 286,000
+dispatches and 192,000 edges each. This includes cold work. Timing
+differences are within observed variation. The generated Base64 object
+grew from 23,744 to 26,304 bytes on x64 and 14,174 to 14,689 on Wasm.
+Raw logs, IR, executables and trial RSS in history-layout-72048c77 under
+baseline and generated. The unrelated Pong generator and its generated
+browser test were restored together to match main. Next gate is the
+unmodified tracked pre-commit hook, bounded to CPUs 16–30 as in the
+successful December 14 presubmit. No publication evidence for this tree yet.
+
 ## 2026-12-16 — Stronghold build profile, first admission tests
 
 The [new safety goal](research/stronghold-safety-goal.md) follows the
@@ -229447,6 +230155,148 @@ at page load. With byte-preserving removal of only the canceled-request
 preemption condition on a separate local server, the moved prefix assertion
 failed as expected. Evidence in operations/sweep-898ea887/677. Full recipe
 and loaded Jenkins timings are still needed.
+
+### 2026-12-16 — Write tables and merged LLVM stream calls
+
+The interrupted full hook on a8bc987a44 (72048c77f) left no commit.
+The tracked hook on 604ff8f7f4 (21fcdac35) reached the 900 s limit and
+reported a checked write extents browser failure. That test passed in the
+retry. The retry was interrupted and left no commit or verified receipt.
+Integrated f40a44b50 and kept its keyboard and worker checks intact.
+
+The linked guest now produces an ordered table for the displayed revision.
+It includes active empty writes and provisional inserts, skips dormant
+writes and reports combined display offsets. A stream move invalidates the
+table even at equal length. A byte-only repair can reuse it after the host
+checks affected writes and the receiver confirms the displayed revision.
+Graph, Fast and compiled receipts expose effects, stdout write count,
+stdoutEdges and per-write changes with previous source/offset/length/ID.
+Compiled byteChanges keeps the finer range records. IDs remain local to a
+recording. Raw instruction counts differ between backend lowerings.
+
+The new selected-stream test failed on both targets in metadata-tests.
+O2 sank the two trailing calls into one select and dropped the locations.
+During O2 the compiler now gives each eligible two-arm stdout/stderr pair
+a shared private name. It restores the original declaration before opcode
+lowering and emits both source triples at the merged site. The session
+uses the actual stream for each range. For branch_arms site 10 has
+[33723,33754) and [33794,33825) in the Linux module. The old and new
+ranges refer to different expressions even though the write keeps its ID.
+This targets direct trailing constant stream pairs, not arbitrary IR folds.
+
+Evidence under build/logs/history-layout-72048c77. Built towerc from the
+checked-in pin using LLVM 19.1.7. Ran scaffolding/tests/native_opcodes/run.sh
+on CPUs 4–12 with Node 22.23.5 and WASI SDK 34. All 22 Linux and 21 Wasm
+fixtures passed in 63.27/64.21 s (paired-tests), including pending versus
+published tables for both seeded filters and mixed stream moves and undo.
+The first local package omitted a threaded rebuild. Nine cases failed on
+source_appendix and I stopped the last case. Rebuilt build-threads.sh,
+verified its hash against the full build, repackaged with npm run build
+and ran the same ten Playwright cases with three workers. All passed in
+56.9 s (mixed2-browser.log), including explicit 460-byte preview, 115
+ordinals, UTF-8, empty writes, parity and optimized/unoptimized Base64.
+Both native-opcode-guest Node tests passed.
+
+In convergence/ ran five alternating Linux invocations of generated and
+paired-tests on CPU 14, each parity 12 14 500 and parser 41 83 500.
+These measure the retained dependency and change propagation techniques
+inspired by Adapton/Fumola and CEAL inside Tower, including test memory
+inspection. They do not run the other systems. Median parity repair wall
+ns before/after was 12212.5/12322 for 3 to 5 (four guest operations),
+20181/20182.5 for 3 to 4 (six) and 1784/1782 for repeat (zero). History
+7120 bytes, median peak RSS 2024/1996 KiB. Single-operand parser edits
+38354/38292 ns, two-sided 72476/72467 ns, repeated 1886.5/1874 ns.
+History 22576 bytes, RSS 2140/2116 KiB. No material speedup from the
+metadata work. Fresh oracles and dispatch checks remained enabled.
+Next qualification uses 16 physical cores on NUMA node 0 to avoid
+cross-socket traffic. Keep the hook, deadline and full inventory unchanged.
+
+### 2026-12-16 — Linker handoff after fixed shift lowering
+
+The full tracked hook on f40a44b50, tree 6e70984a21, timed out after
+183 browser passes. Native and Wasm differential suites passed. The linker
+handoff independently rejected all 14 Mach-O and PE images. No commit.
+CPU mask 16-31 spans two sockets on this host, correcting the earlier plan.
+
+With LLVM 19 and the accepted native CLI, ran check-macho-linker.sh
+--use-built-cli in two fresh output directories. All 14 images reproduced
+the hook's reported bytes both times. The control on f40a44b50 used the
+same native CLI with the previous runtime resources and predecessor
+bootstrap. It recovered all 14 original hashes. The raw and optimized
+program objects, archives and imports matched between generations. Only
+the runtime objects changed among inputs to the direct Mach-O links.
+Their external symbol lists matched, with __TEXT up 16 bytes on arm64
+and 48 on x64. Format, execution flags and driver checks passed. Refresh
+the 14 pins with the new runtime. All 12 independently published images
+still match their pins under check-published-linker.sh. Logs and inputs
+are under build/logs/history-layout-72048c77/macho-{control,new,repro}
+and published-link-check. Linux cross-link checks do not prove execution
+on macOS or Windows. Run the unchanged full hook again.
+
+### 2026-12-16 — Share warmed LLVM code with Fast
+
+On f40a44b50 the 35639f2183 hook parent exited on session interruption.
+Its recipe continued until the 900 s deadline with 182 browser passes,
+554 Node passes and two Node skips. Both differential suites (143/125 s),
+bootstrap comparison and the corrected linker handoffs (118 s) passed.
+No commit. Keep the next normal git commit in its own tmux session so
+an interrupted terminal cannot strand the recipe.
+
+The browser previously fetched tower-llvm.wasm.gz again for Fast even
+after a syntax-only warmup. The active LLVM worker now returns its compiled
+WebAssembly.Module. Fast can instantiate that code in its own worker.
+An explicitly selected compiler wins. The module reference is scoped to
+the worker and cold loads still work. No instance, memory, tape or output
+state crosses the boundary. Two-worker Playwright before and after in
+build/logs/history-layout-72048c77/warm-{before,after}.log confirmed one
+then zero additional requests in the desktop warmup test. The two warmup
+cases, cancellation and both Base64 edit modes passed in 31.5/30.1 s.
+One pair does not establish a replay speedup. Requalify all 220 cases.
+
+### 2026-12-16 — Wait for the displayed base on malformed byte edits
+
+The hook on 771a8eb0be caught a race in the browser write-extents case.
+Stopped the failed run and verified its private process session drained.
+The trace at build/logs/history-layout-72048c77/extents-fail/trace.zip
+showed Graph at 28 with previous revision 26 and two dispatches. Fast
+reported 28 with no previous revision and 111 dispatches. The fixture
+sent the second malformed input immediately after the Graph reply,
+cancelling slower workers before their first display. Both runs render
+the same text. Wait for the panel to settle after the source replacement
+and assert every pane's revision, predecessor, stdout edges, coordinates,
+stream classes and marks. Four repeated Playwright cases passed in
+23.7 s with two workers. The change preserves the ten-second expectation
+budget. Run the complete tracked gate on the revised fixture.
+
+### 2026-12-16 — Browser startup and independent filter histories
+
+The normal hook on feb373e0fc reached 200 browser passes before its 900 s
+limit. The write-extents repair, 460-byte case and LLVM reuse all passed.
+Node 554 passed and two skipped. Native/Wasm differential 139/114 s.
+Compared the test listing against the passed names and ran the remaining
+20 on that isolated package using --test-list. 19 passed and one mobile
+compiler build was skipped as configured in 44.9 s. This split run does
+not qualify the tree. See qual-feb373e0fc-081023.{log,remaining,diag.log}.
+
+Combine five identical blank-editor startups into five named steps on one
+page. Each opens its own project, verifies fresh history and preserves
+every edit, output, source, identity, refusal and dispatch assertion for
+parity, rolling hash, ROT13, renamed Base64 and disjoint write extents.
+Before/after one-worker wall time 43.1/19.2 s (group-{before,after}.log).
+The full inventory therefore has 216 cases. Keep the 90 s test deadline.
+
+Measured cold IndexedDB installation in five isolated Chromium contexts
+with automatic execution off. The editor opens the 25 examples before
+starting any temporal work. Install initial snapshots with distinct revision
+IDs in one transaction, checking the store is still empty before adding.
+Existing databases, pending writes and migrations retain the ordinary save
+path. Median example write interval 724 to 518 ms, navigation to Complete
+1577 to 1362 ms (stores-before.jsonl and stores-final.jsonl). Includes two
+subsequent example writes. The focused bundle used esbuild for app.js.
+Twelve browser cases passed including both profiles' storage and reload,
+migration, quota failure, the five filter programs, Base64 optimization
+modes and clipped removals (stores-focused.log). Full packaging and
+qualification still required.
 
 ## 2026-12-16 — Stronghold CLI and counter follow-up
 
@@ -229584,6 +230434,78 @@ concurrent load in separate build directories (boundary.log), including
 ordinary Foundation emission and denial on re-input for object emission.
 This tests the driver boundary. It proves no runtime safety property.
 
+### Temporal qualification on f40a44b50 and integration of 705e1c033
+
+The ordinary hook timed out on b916692db0 after 195 browser passes.
+Core completed in 369 s including ASan and TSan. Node passed 554 with two
+configured skips. Native and Wasm differential checks took 138 and 115 s.
+A diagnostic run on the isolated package covered the remaining browser
+cases in 1.3 min with 21 passes and one configured mobile skip, including
+one overlapping case. Split runs do not qualify the tree. The compiler
+profile is in build/logs/history-layout-72048c77/qual-b916692db0-083322.profile.json.
+Integrated 705e1c033, retaining both journal entries and browser suites.
+
+### Temporal release check on 705e1c033 and driver timings
+
+The tracked hook for 28f3da70c966c9562285bb08629b214350f26605 stopped
+native-artifacts at the core deadline and exited unsuccessfully at the
+outer timeout. Address and thread sanitizers completed in 280 and 517 s.
+The 93 language checks, 13 driver checks, six Temporal checks and compiler
+source opcode check passed. The desktop clipped Base64 case passed, among
+135 browser passes before timeout. No qualification or publication.
+
+The 13 driver tests took 308.81 s serially under build load. Stronghold
+and formatting use independent work directories. Dynamic shift and
+strict float declare their file dependencies as CTest fixtures. After
+the build exited, repeated the exact selection with ctest -j 3 in the
+isolated native build. All 13 passed in 72.05 s with summed test durations
+of 178.60 s. The unloaded run is evidence of overlap, not a controlled
+speedup. Cap concurrency at three within the existing native lane grant.
+No change to test selection, fixtures or deadlines. Logs in
+build/logs/history-layout-72048c77/qual-28f3da70c9-085630.log and
+graphics-prototype/drivers-3-091133.log under the same parent.
+
+A separate prototype reused the warmed module for shader compilation
+while re-instantiating memory and passing the digest of the decoded bytes.
+Five desktop checks passed on each package (LLVM warmup, edited draws,
+bound colors, ordinary graphics and forged or stale shader modules).
+The one pair measured 132.63 and 123.90 s with two workers. The largest
+case was around 1.1 minutes on both. This is too little evidence to
+expand the shader transport in this change. Kept the prototype out of
+the staged tree. Evidence in graphics-prototype/{baseline-091245,out-091457}
+under the directory above. Upstream Jenkins 679 passed for 705e1c033.
+
+### Temporal editor differential and scheduling results on 8813bf09dd
+
+The full hook ran the 13 driver cases in 103.29 s under load. The native
+artifacts lane completed in 412 s. Address, thread, language, source opcode
+and all six Temporal tests passed. The native and Wasm differential runs
+completed in 118 s and 115 s. Newline digest 153, one changed digit, zero
+guest operations on repeat. The hook timed out at 137 browser passes.
+Export cancellation on desktop and the mobile recording picker timed out
+under load. Saved both traces and repeated the same cases twice on every
+applicable profile against the packaged site. Six passed in 42.4 s.
+See build/logs/history-layout-72048c77/qual-8813bf09dd-091732{.log,.errors,.recheck.log}.
+None of these partial runs qualify the tree.
+
+Under that log directory, pane-edits/editor.tower maps the seeded binary
+generator to printable editor inputs and emits input/output pairs for
+Base64 and ROT13. Ran check.mjs using Node 22.23.5, Chromium, trace enabled,
+full project source, manual Execute, and all three panes on localhost.
+The deployment manifest, app, worker, host object and Wasm compilers
+matched this hook's site with cmp. An initial standalone run stopped during
+startup waiting for Complete at five seconds. Allowed 30 s in the standalone
+probe and used CPUs 4–11. The release timeouts are unchanged.
+
+093251.jsonl contains all 192 revisions and their displayed receipts.
+Each program passed 96 revisions including 14 repeats with zero dispatches.
+Compared output and marked bytes to the oracle, new step activity against
+the trace, retained write IDs within each engine, source spans, previous
+IDs, effects, read counts, stdout edges, changes, removed ranges and
+badges across engines. Base64 had 198 change ranges and 96 retired writes,
+ROT13 had 461 and 285. Distinct instruction counts are expected. Native
+LLVM uses the binary fixture suite rather than the browser adapter.
+
 ## 2026-12-16 — Stronghold profile publication and scalar heap model
 
 The two locally qualified profile commits shared one archive cache. Rechecking
@@ -229673,6 +230595,96 @@ CTest. Ordinary transcript mode remains separate. Pointer arithmetic,
 stack-object provenance, ownership, concurrency and mechanized proof of
 these rules are still open.
 
+### Integration of b73115ac6
+
+On 163b0e5a1e the regular hook verified existing platform inputs in 11 s.
+Core checks passed in 376 s, native and Wasm differential checks in 156
+and 142 s. The two previously failing browser cases and the clipped
+Base64 check passed under load. The language checks rebuilt 128 targets
+and passed in 468 s. The local deadline expired with 145 browser passes.
+No commit. Integrated b73115ac6, preserving its new lifetime test in
+the parallel driver selection. Verified the resulting tree changed only
+the eight upstream files relative to 163b0e5a1e. Snapshots and logs in
+build/logs/history-layout-72048c77/merge-b73115ac6 and qual-163b0e5a1e-093550.log
+in its parent directory.
+
+### Temporal on b73115ac6
+
+Cold tree c47c5ea53f59a52bd2e142f566868d7dbdd6e98a retained all 14 driver
+checks including Stronghold lifetimes (107.11 s). The six Temporal checks,
+compiler source opcodes and 93 language tests passed. Native and Wasm
+differential runs passed in 121 and 119 s. Four digest runs with the line
+feed returned 153 and zero repeat dispatches. The clipped Base64 browser
+case passed. The normal hook timed out with 133 browser passes.
+The only changed assets from the 192-revision probe were compiler/project.json
+and compiler/first-edit/index.json. Windows and Apple package inputs all
+verified in the subsequent standalone run on the same isolated tree.
+
+In build/logs/history-layout-72048c77/isolation-probe, compared the original
+isolation worker with direct same-origin fetches of Wasm binary assets.
+Node 22, three Playwright workers, desktop and mobile. All nine checks
+passed in each run. Baseline 35.5 s, direct 35.7 and 35.9 s, baseline
+35.8 s. No observed benefit. Left the service worker unchanged.
+
+### Temporal release attempt and the Pong status race, 2026-12-16
+
+On b73115ac6ade1bd81ab23e5e9d2b6ae879cb1661 the normal tracked commit hook
+for 2e4cee32a67439991f2e644d160f36752eda4732 used CPUs 16–31, Node 22.23.5
+and Clang 19.1.7. Logs in build/logs/history-layout-72048c77 under
+qual-2e4cee32a6-101216. All native, ASan and TSan lanes passed. The opcode
+differentials took 154 s native and 128 s Wasm. Package handoffs took 11 s,
+language checks 193 s, bootstrap comparison 533 s and Node 661 s (554 pass,
+two configured skips). Playwright ran six workers, seed 24296, beginning
+139 s after launch. Both optimization settings passed the Base64 editor
+case, as did clipped removals and both delayed replies. At 900 s the
+hook stopped with 182 passes and one Pong failure. No commit.
+
+The first wait in the generated Pong test dereferenced a missing output
+element before the replacement document was ready. The previous fix had
+been excluded as unrelated. This failure reproduces the need for it on
+the current base. Saved the trace under frontend-probe/pong/failure.
+In Chromium, predicate.mjs reproduced the exception with a missing element,
+then exercised the new predicate with a missing, stale and updated status.
+Regenerated archived-graphics.mjs using bootstrap/linux-x64/towerc on
+scaffolding/examples/pong/regression_catalog.tower --jobs 1 --interpret.
+The predicate alone changed. Kept the 55 s deadline and every check.
+
+Fast-forwarded to 5f074d1f401c1aa6c92296432db92f9c1cf676c0, retaining
+the upstream heap preservation predicate and journal section. Verified
+the 49 non-journal files using qual-2e4cee32a6-101216.beforemerge.
+
+In frontend-probe measured page-level reuse of the bundled portable or
+threaded WebAssembly.Module with a separate instance in each worker.
+The first prototype failed both module-error cases with an older owner
+that rejected the new request. With explicit capability negotiation,
+12 cases passed twice in 44.3 and 42.9 s. The unchanged controls before
+and after passed in 44.7 and 43.3 s. Node 22.23.5, Playwright, three
+workers, CPUs 16–31, same packaged assets apart from experiment bundles.
+Kept this experiment out. The timing ranges overlap and the additional
+worker protocol complicates cancellation and mixed-version deployments.
+
+With the baseline bundles restored, the regenerated Pong test passed
+twice in 32.5 s total on two desktop workers, CPUs 16–30. See
+frontend-probe/pong/results.log. The next full hook uses the same CPU
+mask as the December 14 passing run to stay below the 15.36 CPU quota.
+
+### Cold qualification on 5f074d1f4
+
+Tracked git commit, 14 build jobs, CPUs 16–30, Node 22.23.5 and LLVM 19.1.7
+on 6de71e88c235a211bb3f0943e7a99e12ab1f712b. The isolated checkout
+matched the index. Both sanitizer lanes passed, as did the 14 drivers,
+93 language tests, six Temporal tests, compiler-source opcodes, WASI
+and both differential suites (126 s native, 122 s Wasm). Both compiled
+targets returned 153 with the line feed and dispatched zero guest
+operations on repeat. Playwright began after 209 s. Pong and the short
+and clipped Base64 removals passed. The 900 s deadline expired after
+131 browser passes with no reported browser failures. No commit.
+Confirmed the hook process group exited. Started separate platform
+and language checks in the locked checkout after checking its tree.
+Evidence in build/logs/history-layout-72048c77/qual-6de71e88c2-103144.*
+including the standalone recovery commands. Only a new full hook run
+can qualify the next staged tree.
+
 ### Mutation-boundary invariant assertions
 
 The heap preservation predicate is now asserted after successful byte stores and
@@ -229681,6 +230693,34 @@ keeps the executable model's invariant true at every mutation boundary. The
 focused `tower-stronghold-lifetimes` release test still passes for both pointer
 widths. This strengthens the checked executable semantics only. It does not
 constitute the pending mechanized preservation proof or extend the CLI profile.
+
+### Saved script setup on the warm retry
+
+The standalone platform and language checks above completed in 150.81 and
+192.43 s respectively. All five variants verified. The full tracked retry on
+7bdc04ab188e45c1c114afe7be56b4953b5af95e with the same 5f074d1f4 base
+passed all core lanes, Linux and Wasm differential tests (154 / 133 s),
+bootstrap comparison (540 s), Node (554 passed, two skips, 693 s),
+linker handoffs, deployment and language checks. Playwright began at
+137 s, reached 176 passes and one failure before the local timeout. Pong
+and the clipped removal passed. No commit. See qual-7bdc04ab18-105233.*
+
+The failed desktop overlap trial had only a ForEach request and reply,
+no saved script host option and no guest command. The seed had loaded
+the real ZIP and verified the saved host. Playwright's storage restore
+awaits the IndexedDB add request, then closes the connection without
+waiting for the transaction completion event. This suggests a race.
+The trace cannot prove an abort. The fixture now copies the host into
+each fresh context via an explicit transaction, waits for completion,
+and reads it back through the saved selection before navigation.
+The real editor loads it, as before. No deadline or guest checks changed.
+In script-setup the initial server invocation via a symlink failed before
+testing. The direct server entry ran all three cases twice, six passes
+in 1.3 minutes with Node 22, three Playwright workers, CPUs 16–30,
+including guest generation ownership and comparison against a fresh page.
+Integrated 6221024751a93d5657bcc7cc2d104b5ea6a6a2d8, retaining the
+Stronghold invariant assertions and verifying the unchanged non-journal
+files against the previous index checksums before staging the fixture.
 
 ### Published mutation-boundary invariant receipt
 
@@ -229696,6 +230736,96 @@ This remains executable invariant evidence. A mechanized preservation theorem,
 ownership and borrow checking, race freedom, and a proof that the CLI profile
 admits only theorem-covered programs remain open.
 
+### 2026-12-16 — Script fixture, cold and warm release comparisons
+
+On base 622102475 and staged tree 3dfa5d05350a0d21b78ade5c6acd071be872ba72,
+normal tracked hooks, CPU 16–31 mask, 14 jobs, Node 22.23.5, LLVM 19.1.7.
+Evidence in build/logs/history-layout-72048c77/qual-3dfa5d0535-{110927,113354}.*.
+Cold run passed both revised editor fixtures, six Temporal tests, source
+opcodes and native language. TSan hit the 595 s core deadline. At the
+900 s outer limit 133 browser tests had passed. The Node entity test
+was interrupted. No commit. Separate locked package and language
+checks completed and the full standalone thread lane passed in 214 s.
+Warm retry on identical tree passed TSan in 359 s, ASan in 73 s,
+native and Wasm differential matrices in 160 and 125 s, and the entity
+matrix in 654.77 s. The Node thread determinism case timed out at 120 s
+(553 passes, one cancellation, two configured skips). The 900 s gate
+expired with 172 Playwright passes. Ran the remaining 46 listed cases
+on the same package under the workspace lock. 45 passed in 2.6 minutes,
+one configured mobile skip. Compared the sorted combined list against
+the full Playwright inventory, all 218 rows identical with no duplicates.
+This split diagnostic does not qualify a release. All four Node worker
+checks then passed in 63.47 s with phase logging and the unchanged
+timeout, 280 fixture compiles over 1/2/4/8 workers. The updated saved
+script fixture passed all three cases. Integrated 9b812eada and verified
+the only delta from the tested tree was 14 lines of upstream journal.
+
+### Shared Wasm view refresh in the compiler worker transport
+
+Investigated the 120 s Node cancellation without changing any timeout.
+The coordinator and each worker called memory.grow(0) before and after
+each semaphore wait, even for unchanged memory. Kept the failure check on
+every call and reused the heap transport's per-agent byte-length check
+at the wait boundary. Keep the check after taking the heap lock too.
+WebAssembly shared memory grows in pages. The refresh length comes from
+the actual grow result. No allocator, memory, table, or history is shared
+across independent execution sessions by this change.
+
+In build/logs/history-layout-72048c77/thread-probe, copied the verified
+portable and threaded reactors from 3dfa5d0535. Used Node 22.23.5,
+nice 3, CPUs 16–21, TOWER_REQUIRE_THREADS=1 TOWER_TEST_PHASES=1 node
+--test --test-reporter=spec playground/tests/compiler-threads.test.mjs.
+In changed / control / control / changed order, all four cases passed
+each time. Wall times from Node were 52.55 / 63.26 / 64.27 / 51.21 s,
+system CPU 8.59 / 26.75 / 27.97 / 8.98 s, peak RSS 562396 / 578396 /
+580308 / 564024 KiB and voluntary context switches 886698 / 4595975 /
+4642778 / 939431. These are worker transport measurements, not a guest
+replay speedup. In the cross-worker growth probe, 64 peer growth events
+and 6497 checks caused exactly 65 refreshes including the first one.
+The new transport regression against the actual work module failed the
+control (two refreshes instead of one), passed the candidate, and
+observed the peer's subsequent growth at both wait and heap boundaries.
+
+Factored the guard into a single local refresh function. The four existing
+worker checks passed again in 53.94 s (280 fixture compiles). The new host
+test passed separately in 50 ms. Rebundled the five affected browser worker
+entries over the earlier diagnostic package. The 12 focused desktop/mobile
+Playwright cases passed in 43.9 s with three workers. Covered both compiler
+modes, failure recovery, the trailing line feed, EOF, disjoint removals,
+both Base64 optimization settings and the 460-byte clipped preview. The
+full recipe must rebuild and verify all assets on the new tree.
+
+### 2026-12-16 — First install storage and release concurrency
+
+Tree 4cc8e2ae8737af3ec511da1606978e073798a702 on 9b812eada, tracked
+hook, 14 jobs, CPUs 16–31, LLVM 19 and Node 22.23.5. The local limit
+stopped Playwright after 194 passes. The remaining 23 passed with one
+configured skip in 1.3 min. Sorted names match the full 218-case list
+exactly. Node passed 555 with two skips. Both opcode differentials,
+sanitizers and bootstrap comparison passed. This split is diagnostic only.
+See build/logs/history-layout-72048c77/qual-4cc8e2ae87-115927.*.
+
+Under that log directory, socket/ab.log compares 12 packaged browser
+cases on 16–31 (30.4/32.4 s) and 1–31 stride two (31.1/32.7 s). Keep
+16–31. Compiling while decompressing the LLVM worker module took 388–421
+ms versus 481–516 ms buffered in stream/result2. No clear workflow gain
+(32.2/30.6 s). Earlier warmup took 32.9/35.7 s. Discard both prototypes.
+The two Node matrix tests passed in 299.71 s on CPUs 0–5 with phase
+measurements and emitted inputs in matrix/. The optimized and unoptimized
+Foundation texts differ. Both require their own Fast run.
+
+Use a shared object in the initial IndexedDB snapshot only for exactly
+equal builtins and baseline. Split the editable copy on read before
+migration and avoid normalizing exact matches. The initial prototype
+on stock data measured median first install 371 to 283 ms and navigation
+to Complete 1733 to 1545 ms across five new Chromium contexts per version
+(snapshot/times). The 12-case browser runs were still 32.3/34.0 s.
+The guarded version passed eight desktop/mobile cases in 44.6 s including
+a new edit and reload check against the pristine Bedrock baseline.
+Try seven Playwright workers for large Linux runners with at least 15
+CPUs and 64 GiB. Six left 24 cases at the deadline and eight previously
+increased contention. No change to inventory, timeouts or diagnostics.
+
 ### Independent heap invariant replay
 
 The checked-heap test now runs a separately implemented replay predicate after
@@ -229704,6 +230834,62 @@ length bounds, identity uniqueness, live-range disjointness, and memory versus
 initialization lengths from the final state. The transition predicate still
 runs after every mutation. This is an independent executable consistency
 check, not an inductive preservation theorem.
+
+### 2026-12-16 — Integrate independent Stronghold heap check
+
+Stopped the ordinary hook for 587220021957d5011991d25a6b3d0cdfadfe2565
+on 9b812eada after main advanced to 2a8609794. Driver 14/14, temporal
+6/6, ASan, source opcodes, handoffs and 20 Playwright cases passed by
+interruption. Saved qual-5872200219-122633.checkpoints and drained the
+remaining core process groups before the fast-forward. Verified every
+other staged file against its prior SHA-256 and kept both journal entries.
+
+### 2026-12-16 — Cold build and imported helper recording
+
+Tree bab45b647738ec2827d80a3f48c502e1e083a18d on 2a8609794. Same
+14-job tracked precommit, seven browser workers. Native 93/93,
+drivers 14/14, temporal 6/6, source opcodes and ASan passed. TSan
+timed out at its core deadline. The outer timeout ended the Node
+entity matrix during its 64-bit unoptimized reparse and Playwright
+after 160 passes including the 460-byte removal test. No commit.
+Logs in build/logs/history-layout-72048c77/qual-bab45b6477-123142.*.
+
+The mobile imported helper test started its ten-second stdout check
+immediately after setInputFiles. The failure trace captured Updating,
+Graph and LLVM at 10/21/7/9, Fast pending, no page errors. Wait for
+program.tower and the terminal cross-backend result before checking
+stdout and callback counts. Allow 30 seconds for that initial build
+within a 60-second case. No changes to the edit or attribution checks.
+Six repeats across three mobile workers on CPUs 0–6 passed in 32.5 s.
+Against the packaged site, 96 Base64 and 96 ROT13 editor proposals
+produced the same complete per-pane receipts as 093251.jsonl, including
+dispatches, write identities, source locations, effects, marks and
+removals. SHA-256 of recheck/panes.jsonl is
+7fca400373a9ca90405e8d0e7297bb4f054ecb53b1cfd55419102f55e2d94bc4.
+
+After the interrupted group exited, ran the platform handoffs, language
+suite and TSan under the checkout lock, at the same isolated tree. All
+passed separately in 155, 188 and 228 seconds. The standard hook still
+has to run all checks together on the revised test tree.
+
+### 2026-12-16 — Shared digest editor startup
+
+The warm hook for ec4cff022c7a4c4d1f8a783425f5d9ae4a0dc46e on 2a8609794
+passed both sanitizer lanes, the native and Wasm differentials in 163
+and 142 s, bootstrap comparison and all platform checks. The corrected
+mobile helper passed in 21.5 s. The deadline ended the entity matrix
+at LLVM executable source and Playwright after 183 passes. The other
+34 browser cases passed with one configured skip in 1.9 min. The
+combined sorted list matches all 218 cases with no duplicates. See
+qual-ec4cff022c-125640.*. Reverted the seven-worker experiment. Both
+browser and Node throughput regressed relative to the six-worker run.
+
+The Fast rolling hash across EOF, the top-level return and the trailing
+newline digest previously paid three cold starts. Keep all three as named
+steps with independent blank projects on one desktop page. Retain every
+edit, original suffix, retirement, dispatch and repeat assertion. Three
+copies passed in 16.0 s with three workers against the previous packaged
+site (recheck/digests.log). No other registration changes in this round.
 
 ### Executable borrow-permission slice
 
@@ -229718,6 +230904,61 @@ Stronghold lifetime suite passes at pointer widths 4 and 8. This is a runtime
 model and negative-test slice. It does not yet infer borrows from source,
 prove preservation, cover concurrency, or establish the profile theorem.
 
+### 2026-12-16 — Six workers on 2a8609794
+
+The hook on ad35a8b6c4b03a7391922d9071b897a7d6f7629b timed out after
+187 browser passes. The grouped digest, imported helper, both optimization
+modes, clipped Base64 and late replies passed. Native and Wasm replay
+differentials passed in 146 and 120 s. Node completed with 555 passes,
+two configured skips, no failures. Both sanitizer lanes, driver checks,
+language, bootstrap, platform packages and deployment verification passed.
+See qual-ad35a8b6c4-131542.checkpoints. Upstream aa0c19ed7 adds Stronghold
+borrow tracking. Drained the hook, fast-forwarded and verified all staged
+files except the combined journal against their previous SHA-256.
+
+### 2026-12-16 — Cold rebuild on aa0c19ed7
+
+The tracked hook on f2a87d1edbd4f3cfb49f167dec18828ea5ee0d97 passed
+all six temporal cases, both sanitizers, 93 native and 14 driver cases
+and both compiled temporal matrices (116 and 108 seconds). All four LF
+checks gave 153 with one changed digit and no guest work on repeat.
+137 browser passes before the 900 s interruption, including the clipped
+Base64 removal. The Windows cancellation case exhausted its 30 s test
+timer at the final download count. The trace recorded no failed output
+assertion and the deliberately revoked download URL was unavailable.
+See qual-f2a87d1edb-133119.failure.zip.
+
+Open the intended example directly in export, struct and highlighting
+tests. Keep the native switch back to memory, the cancellation while a
+real response is in flight, the successful replacement and all stale URL
+checks. Allow 60 seconds for the two cold compiler loads in cancellation.
+Eight export checks across two repeats passed in 42.9 s and the four
+struct and highlighting cases in 20.9 s. All 192 editor revisions on
+this newer package again matched the complete earlier receipts byte for
+byte (export/panes.jsonl versus pane-edits/093251.jsonl).
+
+### 2026-12-16 14:16 UTC — Fresh Playground storage and release checks
+
+The normal hook for 64dfc1daf2946525eb8987c74ccad50e5a14a6a5 on aa0c19ed7
+reached 181 browser passes at 900 s. Both sanitizers, the six native temporal
+tests, compiled native and Wasm differentials (152 and 127 s), Node (555
+passes, two skips), platform, bootstrap, language and deployment checks passed.
+The outstanding 35 browser cases on that same package produced 34 passes
+and one configured skip. Their union covers the 216-case inventory once.
+This split is diagnostic only. See build/logs/history-layout-72048c77/
+qual-64dfc1daf2-135208.{log,diag.log,combined,patch}.
+
+Defer saving the reproducible bundled compiler project until selected,
+preserving source baselines and refreshing existing saved projects. The
+new initial-storage assertion failed on both desktop and mobile controls.
+Ten candidate checks passed in 59 s including persistence, restore, storage
+failure, imported edits and clipped Base64. Five alternating fresh contexts
+per build gave median first analysis 1455 ms before and 1284 ms after
+(lazy/times and lazy/after.log). Leave nested compiler worker counts alone.
+Two and four workers ran the same 15 browser cases twice each in ABBA order,
+32.7/33.4/32.4/32.0 s (pool2/ab.log). Next try CPUs 8–31 for the unmodified
+hook so more physical cores can accept Chromium work alongside Node.
+
 ### Independent permission-certificate replay
 
 The final-state replay now rechecks the permission list independently of the
@@ -229730,6 +230971,78 @@ pointer widths 4 and 8. This is a small executable certificate checker. It does
 not yet infer permissions from source, prove the transition preservation lemma,
 or establish race freedom for concurrent executions.
 
+### 2026-12-16 14:42 UTC — Manual startup and qualification on 53d9031de
+
+The tracked hook on 4a0026751afa2eefbae36ff24896307af7c5125c reached
+138 browser passes before 900 seconds. CPUs 8–31 increased contention.
+The refusal case hit its 90 s timeout, then passed twice on the exact site
+in 34.0 and 33.6 s. Node passed 555 with two skips. Native and Wasm
+differentials passed in 169 and 140 s. All eight targeted browser checks
+passed and 192 independently driven revisions matched the previous pane
+receipts byte for byte. See build/logs/history-layout-72048c77/
+qual-4a0026751a-141610.{meta,log,repro.log,panes.jsonl}. Integrated
+53d9031de by fast-forward, checked every non-journal staged file by SHA-256.
+
+Profiled the 7.8 MB unoptimized 32-bit entity matrix reconstruction in
+the portable Wasm reactor (Node 24.22.3, CPUs 16–21). Early column lookup
+and borrowing each syntax label once passed the output oracle, with eight
+additional semantic checks for the latter. Neither consistently improved
+cold and warm compilation. Keep both out. See reparse/paired.log,
+reparse/early/profile.log and reparse/labels/check.log.
+
+Only start execution workers on manual sessions when the user requests
+execution, enables auto-execute or selects targets. Preserve automatic
+warmup on syntax-only documents in automatic mode. In five alternating
+fresh Chromium contexts each, the previous app fetched LLVM five times
+and the candidate zero before first analysis, median 1385 vs 1061 ms
+(CPUs 24–31, manual/times). Both previous Base64 profiles failed the new
+idle-worker assertion. Both updated profiles passed along with completion
+and auto-execute restore in 19.4 s. Fourteen checks on the same app passed
+including cancellation, source refusal, both graphics profiles and clipped
+Base64 (manual/{before,after,check}.log). Restore CPUs 16–31 for the hook.
+
+### 2026-12-16 16:00 UTC — Temporal requalification and Foundation warmup
+
+Tree a7710202c63993716b5785222508a483d32a5049 against 53d9031de
+timed out at 900 s in both normal hook runs. The warm run passed both
+sanitizers, the 93 native, 14 driver and six temporal checks, native and
+Wasm differentials (153 and 126 s), 555 Node cases with two skips and
+184 browser cases. Running the rest in that same checkout gave 31 passes
+and one configured skip. Compared the combined list against all 216
+Playwright entries. This split is diagnostic only. The packaged Playground
+passed 192 seeded input revisions with identical recorded pane receipts.
+Live Fast had a stale result on the ROT13 regrowth after an empty input.
+See build/logs/history-layout-72048c77/qual-a7710202c6-{144245,150350}.*.
+
+Integrated 7053795d8dbb8aad8d3e359bb9d6108700297127 by fast-forward.
+Only the Stronghold README changed. Verified all staged file hashes.
+Jenkins 688 passed for this upstream revision in 1114.738 s. Its browser
+suite took 924 s. It does not include the staged Temporal changes.
+
+In the same log directory under load/, profiled Node 22.23.5 and Chromium
+with CPUs 16–31 and six Playwright workers. The isolated profiler omitted
+foundation_syntax. Supply the packaged builtin-sources.json on initial
+load as the workers do. The all and warm inspector runs on tower.wasm
+both returned 720 and 721 for functions.tower on cold and warm execution.
+A template cache experiment with 64 slots in place of nine only cut table
+builds from 51 to 46. CPU placement trials did not find a stable winner.
+Disabling proactive hover in a diagnostic bundle cost 29.0 s for 11 checks
+against 27.9 s on the control, and retaining idle language workers across
+projects cost 28.1 s. Keep the original hover and cancellation behavior.
+
+The compiled panes consume Foundation from the shared frontend. Warm
+that grammar with a fixed Foundation program instead of importing all
+of Tower. Keep optimization, emission, linking and the private Wasm output
+check for 42. The desktop cold profile measured 1913 to 1184 ms for Wasm
+and 2153 to 1333 ms for native warmup. Eleven replay and startup cases
+passed in 28.0 s. Seven workflows including both syntax-only warmups,
+retained scripts, trip edits, rolling hash and compute passed in each of
+four alternating runs. Controls took 36.3 and 35.5 s, candidate 34.0 and
+34.3 s (real-*.log). Host cgroup CPU deltas for controls were 400 and
+384 seconds, candidate 379 and 379. Peak runner RSS in KiB was 207932
+and 207484 against 207796 and 206172. This is startup work and does not
+alter retained replay state. Full tracked qualification still required.
+
 ### Independent row-access certificate
 
 The Stronghold row coordinator now replays the access relation independently
@@ -229741,3 +231054,37 @@ overlapping read/write pair and a separated write range, and the focused
 `tower-row-pool` test passes. This strengthens the executable race-freedom
 evidence for the scoped ECS fragment. It is not yet a mechanized theorem for
 all Stronghold programs or arbitrary schedules.
+
+### 2026-12-16 16:42 UTC — Temporal qualification and IDE build inputs
+
+On 7053795d8, tree 1397c11a6d timed out at 900 s twice through the
+tracked hook. The first attempt reached 156 browser passes. Node was
+interrupted in llvm-execution, which then passed 52/52 separately. The
+warm run reached 208 browser passes. The remaining eight in the same
+isolated site gave seven passes and one configured skip in 22.6 s. The
+combined 216 names match the inventory. Node passed 555, skipped two.
+Both runs passed the native and Wasm differential checks. All 43 traces
+agree after removing timing and native address variation, including the
+newline digest 153 with zero guest operations on repeat. Neither run is
+a release pass. See build/logs/history-layout-72048c77/qual-1397c11a6d-
+{160101,162132}.* and the presubmit-1397c11a6d* evidence directory.
+
+Replayed 192 editor revisions, comparing all pane receipts with the
+prior local run. On live Jenkins 688, the 135 completed revisions agreed
+on output, marks and badges but LLVM lacked effects and edges. Twice
+on ROT13 regrowth after empty input, live Fast refused a live register
+merge and kept revision 88 while Graph and LLVM accepted 90. Locally
+revision 90 was visible on all three with 14 effects each. Integrated
+39b525f58 by fast-forward and verified every staged non-journal hash.
+
+On the warm build, selecting TOWER_IDE_TESTS and returning to release
+rewrote both generated source files. Ninja rebuilt the compiler IDE
+object twice and the script IDE object once. Give each import set its
+own source, object and depfile. Keep production names and the final
+relink. Under ide-variants/ run.sh, alternated build-wasm.sh --ide-test-only
+and --with-llvm -DTOWER_IDE_TESTS=OFF on CPUs 16–31 with six build jobs.
+The control took 16.31 + 15.02 s. The first new test object took 16.15 s.
+Two warm switches took 0.42 + 1.37 and 0.39 + 1.39 s. All three pairs
+matched the old IDE, production and script Wasm bytes separately with
+cmp. Checked ide_tests exports on each switch and ran npm run test:ide
+on the new IDE image. Full hook remains required.

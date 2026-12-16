@@ -40,6 +40,20 @@ test() {
     assert(shift_signed_int(-2147483647 - 1, 31) == -1 && shift_signed_int(-5, 33) == -3, "Signed int boundaries");
     assert(shift_signed_wide(-9223372036854775807 - 1, 63) == -1 && shift_signed_wide(-3, 64) == -3
         && shift_signed_wide(9223372036854775807, 63) == 0, "Signed wide boundaries");
+    for (var x: u32 = 0; x < 1024; x++) {
+        assert(constant_left_word(x) == x * 262144, "Constant left shift");
+        assert(constant_right_word(x * 262144) == x, "Constant right shift");
+    }
+    for (var x: u32 = 0; x < 256; x++) {
+        assert(constant_left_byte(convert(u8, x)) == convert(u8, x) * 8, "Narrow constant left shift");
+    }
+    assert(constant_masked_left(123456789) == 123456789 && constant_masked_right(bits(u32, -2147483648)) == 1,
+        "Constant shift count masking");
+    assert(constant_right_wide(convert(u64, 1) << 49) == convert(u64, 1) << 32, "Wide constant right shift");
+    assert(constant_signed_int(-1) == -1 && constant_signed_int(-2147483648) == -8192
+        && constant_signed_int(2147483647) == 8191, "Constant arithmetic shift");
+    assert(constant_logical_int(-1) == 16383 && constant_logical_int(-2147483648) == 8192
+        && constant_logical_int(2147483647) == 8191, "Constant logical shift");
     assert(floor_halves(-3, 0) == -3 && floor_halves(-3, 1) == -2 && floor_halves(-32768, 15) == -1
         && floor_halves(-3, 16) == -1 && floor_halves(32767, 17) == 0
         && floor_halves(-3, 65536) == -1 && floor_halves(32767, 65536) == 0, "Repeated floor division saturates by sign");

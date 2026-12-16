@@ -1,5 +1,174 @@
 # Temporal-Opcode Concept
 
+## Where whole-program history lives
+
+The recorder stores the execution of a program in ordinary process memory.
+A guest object keeps its target layout. Its pointers still address guest
+data. The runtime finds history through the session that is executing the
+program. Turning on recording enables interpreter hooks or an instrumented
+LLVM module. It does not install an operating-system watch on RAM.
+
+| Execution | Guest storage | Owner of the recording |
+| --- | --- | --- |
+| Graph | Byte offsets in `IMState.memory`, plus interpreter frames and values | `ExecutionGraphTemporal.accepted` points to a `GraphTemporalRun` containing `history`. The machine borrows `opcodes` during recording. |
+| Fast | The interpreter byte array plus packed instructions and virtual registers | The same run structure, with an instruction index and register producers from `FMRecording`. |
+| Native LLVM | Target globals, stack and heap in the process | `tw_native_open` allocates a `NativeGuestSession`. Its `run.history` owns separate buffers in that address space. The loaded module must outlive the session. |
+| Playground LLVM/Wasm | Offsets in the linked module's linear memory | The same compiled session lives inside that memory. The worker holds the returned offset and copies receipts and display bytes out. |
+
+For Graph and Fast, ordinary guest addresses index only the simulated
+memory array. In compiled code the recorder and guest share an address
+space. Separate allocations provide ownership, not a memory protection
+boundary. The recorder is outside the guest instrumentation pass, so
+growing a history buffer does not recursively record the recorder.
+
+See the [interpreter state](../scaffolding/compiler/interpreter_types.tower),
+[Graph and Fast runs](../scaffolding/compiler/execution_graph_temporal.tower),
+[compiled session](../scaffolding/host/native_opcode_entry.tower) and
+[Wasm link and transport](../playground/src/native-opcode-guest.mjs).
+
+### Static sites and dynamic records
+
+The nearest equivalent of a C++ virtual table is the compiled module's
+read-only [entry directory](../scaffolding/backend/native_opcode_entries.tower).
+A site number indexes a tag, width, three input fields and a pointer whose
+meaning depends on the tag. It can designate code, branch targets or a
+table of predecessor and incoming value pairs. A generated scalar repair
+takes the site and a short array of addresses. Slot zero points at the
+destination. Slots one through three point at the live inputs. The runtime
+checks the returned byte count.
+
+The generated `tower_native_replay_v1` takes a site number, selector,
+requested size and remaining size. For reads and writes the selector is
+the stream. For a conditional it is the predicate. For a phi it identifies
+the predecessor site. The helper returns a transfer size, successor site
+or packed source site. The runtime resolves that static source to the
+appropriate dynamic producer for [each visit](../scaffolding/host/native_opcode_extension.tower),
+checks allocation lifetimes and orders the effects. A jump table for a
+guest switch still uses the typed repair entry.
+
+One loop instruction has one static site and potentially thousands of
+occurrences. A site alone cannot identify the write to change. Graph uses
+checked nodes, Fast adds packed program counters, and compiled rows use
+module site numbers. The [history types](../scaffolding/compiler/temporal_opcode_types.tower)
+are shared. The instructions, occurrence numbers and dispatch counts are
+local to each execution.
+
+```text
+session
+  accepted run
+    history
+      rows.data[id - 1]          one ordinary occurrence
+      edges.data[first + i]      one incoming dependency
+      values.data + value_offset retained aggregate bytes
+      memory                     byte address to writer and version
+      order / positions          execution position <-> stable row ID
+    writes or effects            stream, producing occurrence and bytes
+  pending repair                 changed values, bindings, work queue and output
+```
+
+A [work vector](../scaffolding/library/work_vector_types.tower) embeds
+a data pointer, length, capacity and budget reservation. Its data lives in
+a separate contiguous allocation. A growing vector can move. Links between
+rows use IDs, so moving the allocation preserves them. The ID is one-based
+for ordinary rows. Tagged producers can instead name captured initial
+global words and input words added after recording. Execution order starts
+in ID order. Inserting visits can give a new high ID an earlier position.
+
+### Actual byte layout
+
+These are byte offsets from the beginning of a `TemporalOccurrence`, measured
+with Tower `offsetof` and `sizeof` on Linux x86-64 and wasm32. Use the ABI of
+the code that owns the history. A 64-bit interpreter can simulate a 32-bit
+program and still have 64-bit history pointers.
+
+The history header occupies 2,800 bytes on x64 and 2,216 on wasm32.
+These are offsets to embedded vector headers. Read the pointer at the
+offset before indexing the separately allocated elements.
+
+| History member | x64 | wasm32 |
+| --- | ---: | ---: |
+| rows | 600 | 480 |
+| values | 920 | 736 |
+| order | 1016 | 808 |
+| positions | 1096 | 872 |
+| edges | 1256 | 1000 |
+| memory | 1504 | 1200 |
+
+| Field | x64 | wasm32 | Meaning |
+| --- | ---: | ---: | --- |
+| value | 0 | 0 | Scalar result bits in a u64 |
+| value_offset, value_length | 8, 16 | 8, 12 | Span in the retained value buffer |
+| kind, dormant, taken_arm, known_arms | 24–27 | 16–19 | Operation and control flags |
+| users | 28 | 20 | Head of a reverse use list |
+| node, called | 32, 40 | 24, 28 | Backend-specific references |
+| invocation, control, previous_effect | 48, 56, 64 | 32, 36, 40 | Visit, controlling decision and effect order |
+| detail, address, extent | 72, 80, 88 | 44, 48, 52 | Operation-specific data |
+| first, count | 96, 100 | 56, 60 | Ordinarily the start and length of an operand slice |
+| allocation, operation | 104, 112 | 64, 68 | Lifetime and operation-specific binding |
+| **Total bytes** | **120** | **72** | Excludes all pointed-to storage |
+
+A `TemporalUse` costs 24 or 16 bytes respectively. It packs
+`(producer << 4) | lane` alongside the consumer ID and two 32-bit links.
+Lanes 0–7 select bytes and 8 selects the whole word. Following a producer's
+one-based use links tells the repair queue which consumers to wake. Zero
+ends the list. Packed input words can have separate lists for individual
+bytes. An aggregate projection can compare just its field.
+
+### What happens on an overlapping store
+
+Suppose occurrence 40 stores a little-endian word at address P, 41 loads
+it, 42 overwrites the second byte and 43 loads the word again.
+
+| Load | P | P+1 | P+2 | P+3 |
+| --- | --- | --- | --- | --- |
+| 41 | 40 lane 0 | 40 lane 1 | 40 lane 2 | 40 lane 3 |
+| 43 | 40 lane 0 | 42 lane 0 | 40 lane 2 | 40 lane 3 |
+
+An edit that changes only lane 1 of store 40 can wake 41. Store 42 shields
+43 from that change, assuming its own inputs stay fixed. If 42 moves or
+becomes inactive, 43 must find the writer reaching that byte again.
+Even an equal replacement value needs the new dependency. A new allocation
+at P gets a distinct birth ID so the address alone cannot identify a lifetime.
+
+The [writer map](../scaffolding/compiler/temporal_opcodes.tower) is sorted
+by tracked address. A `TemporalByteVersion` takes 24 bytes on x64 or 12
+on wasm32. Its packed source names the writer and lane. Mutable histories
+keep version links. After compiled recording, fixed writer sequences can
+be packed into slices or spans with common writer sequences. The map does
+not reserve a record for every address that could exist.
+
+### An edit after the program has returned
+
+In the [parity fixture](../scaffolding/tests/whole_program_parity_fixture.tower),
+changing stdin from `3` to `5` changes the loaded ASCII byte from 51 to 53.
+The range check succeeds again and the formatted result stays 49 (`1`).
+In one optimized trace the native and Wasm guests both dispatched rows
+14, 15, 16 and 18. Result 18 converged. Store 20 and the stdout write stayed
+reusable. That write was native occurrence 22 and Wasm occurrence 21.
+Repeating `5` dispatched zero guest operations. The runtime still validates
+the input and the revision.
+
+The [repair queue and edits](../scaffolding/compiler/temporal_opcode_repair.tower)
+belong to a pending revision. Readers resolve changed values there first,
+then use the accepted recording. Structural changes can require a private
+index copy on Graph or Fast, or new continuation records in compiled code.
+Accept publishes the candidate. Discard leaves the prior run usable.
+Dormant rows can survive for reuse. This gives one accepted execution and
+a pending edit, without saving a complete RAM image for every revision.
+The separate Graph checkpoint path can save interpreter state and nonzero
+4 KiB pages at reads. The opcode path skips those checkpoints.
+
+For Base64, `catdogxy` to `catdogxyz` changes the third write from `eHk=`
+to `eHl6`. Keeping the write ID lets the display mark just [10, 12).
+When 115 consecutive four-byte writes disappear at [568, 1028), one
+removal badge can retain all 115 IDs. The stream and the previous display
+must both be contiguous for visible removals to merge.
+
+Closing the session releases its buffers. In Wasm the allocator can reuse
+the space even if the linear memory stays at its high-water size. The
+retained-byte counters sum selected buffer capacities. Process RSS also
+includes code, guest memory, temporary repair storage and allocator costs.
+
 ## Direction: typed repair blocks
 
 Compile repair from the checked operations of the original function. A static
@@ -7,11 +176,11 @@ site identifies the code to execute. A dynamic occurrence identifies a
 particular call and loop visit, the producers of its live inputs, and storage
 for its results. The original activation may have returned before an edit.
 
-LLVM emits one repair function for the instrumented module. Each site has a
-basic block that reads its operands by address and stores the result using
-the original LLVM type. A wrapping `u32` add stores 32 bits. An `f32`
-multiply uses the compiled floating-point operation. These blocks share one
-entry address on native and Wasm targets.
+LLVM emits a repair entry for the instrumented module. Large modules can
+split the implementation into region functions. Each supported scalar site
+has a basic block that reads its operands by address and stores the result
+using the original LLVM type. A wrapping `u32` add stores 32 bits. An `f32`
+multiply uses the compiled floating-point operation.
 
 Some targets lower strict arithmetic and conversions to calls. The repair
 block clones the checked call and binds its one or two data operands.
@@ -151,11 +320,12 @@ control changes and the bulk-read parser.
 
 A backend must attribute a changed or removed output range to its own recorded write. An output diff or another backend’s trace does not identify that occurrence.
 
-Temporal-opcode is the idea that we can undo and redo changes made by a language opcode; go back in time and fast forward. In a typical undo/redo stack, when we undo back to a point and make a different change, that typically wipes out the redo future. However, temporal-opcode differs in that it rigorously tracks all load/store/operation dependencies in a way that we can know only exactly what was affected by changing the past, making fast forwarding take zero time if the change didn't affect the future. Similar to the butterfly effect, but with dependency tracking to minimize the changes that the butterfly wings could affect.
+## Conceptual examples
 
-A requirement of temporal-opcode is that all instructions are well defined and determanistic, there is no undefined behavior allowed.
-
-Also to note, this feature may not be always turned on as it potentially has performance implications, but to support the Tower compiler's minimal rebuild feature, the compiler itself (when written in Tower) would enable this feature to intstrument the opcode.
+The examples below illustrate dependency tracking. Replay needs deterministic
+operations and explicit observations of external inputs. Recording is optional
+because it costs time and space. An edit that leaves the computation unchanged
+can still cost time to validate even when it dispatches zero guest instructions.
 
 
 ## Reads / Loads

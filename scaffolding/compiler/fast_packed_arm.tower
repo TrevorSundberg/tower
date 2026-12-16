@@ -609,6 +609,12 @@ fn fm_exit_copies(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
 fn fm_exit_toggle(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, active: bool): void {
     var row = &h.rows.data[id-1];
     if opcode_dormant(row, r, id) != active { return; }
+    // Switching a loop exit can change the selected return even if both
+    // results are equal. Recompute the subscription on cut and restoration.
+    if row.kind == TemporalOpcode.Result {
+        var join = opcode_return_join(h,row.invocation);
+        if join != 0 { opcode_queue_flags(r,join,OpcodeValueDirty | OpcodeReturnDirty); }
+    }
     opcode_queue(r, id);
     var flags = opcode_flags(r,id);
     var already_toggled = (flags & OpcodeControlToggle) != 0;
@@ -662,6 +668,8 @@ fn fm_exit_uses(f: FMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*
         r.edges_checked++;
         if opcode_position(h, edge.consumer) < end { continue; }
         var consumer = &h.rows.data[edge.consumer-1];
+        if row.kind == TemporalOpcode.Result && consumer.kind == TemporalOpcode.ReturnJoin
+            && edge.consumer == opcode_return_join(h,row.invocation) { continue; }
         var range = opcode_recorded_range(consumer, edge.consumer);
         var first = convert(usize,consumer.first)+opcode_selection_prefix(consumer);
         if index >= first && index-first < range.length { continue; }

@@ -1,4 +1,5 @@
 import tower;
+import temporal_filter_edits;
 import execution_support;
 import execution_semantics;
 import execution_fixture_input;
@@ -329,6 +330,63 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
             execution_check(execution_text(&run.output, rotated[at]), "character class selection and unchanged tail");
             if at == 5 { execution_check(run.changes.length == 0 && run.repair.dispatched.length == 0, "identical mixed ROT13 input"); }
         }
+    }
+    opcode_filter_edits(&session,renamed ? 4 : 1);
+}
+
+fn opcode_filter_edits(session: ExecutionSession*, width: usize): void {
+    var prior: FilterImage = default;
+    execution_check(graph_test_begin(session,9,32,""), "Begin filter EOF");
+    graph_test_finish(session);
+    for (var trial: usize = 1; trial <= FilterTrials; trial++) {
+        var next: FilterImage;
+        filter_edit(&prior,&next,trial,width);
+        execution_check(execution_session_graph_begin(session,9,convert(u64,trial+32),
+            init(SourceSnapshot){data:&next.input[0],size:next.size}), "Begin filter edit");
+        graph_test_finish(session);
+        var run = session.graph_temporal.accepted;
+        // Many loop exits return the same zero. A stale selection can pass
+        // the output check today and refuse an unrelated edit later.
+        var h = &run.history;
+        var last = &h.rows.data[opcode_at(h,h.rows.length)-1];
+        if h.instructions.length != 0 && last.kind == TemporalOpcode.ReturnJoin {
+            var selected = opcode_edge_operand(h,convert(usize,last.first)).producer;
+            var result = &h.rows.data[selected-1];
+            execution_check(result.kind == TemporalOpcode.Result && !result.dormant && result.invocation == 0
+                && result.value == last.value, "Filter exit selects its live entry return");
+        }
+        execution_check(execution_bytes_equal(run.output.data,run.output.length,&next.output[0],next.length)
+            && run.input.cursor == next.size && run.writes.length == next.length/width, "Wrong filter output or stream extent");
+        for (var i: usize = 0 .. run.writes.length) {
+            var w = &run.writes.data[i];
+            execution_check(w.offset == i*width && w.length == width && w.stream == 1 && w.node != null, "Wrong filter effect");
+            next.writers[i] = w.occurrence;
+        }
+        var marks: usize[24] = default;
+        foreach (var &change in &run.changes) {
+            var at = change.ordinal*width;
+            if change.before {
+                execution_check(at+width <= prior.length && change.previous.occurrence == prior.writers[change.ordinal]
+                    && change.previous.stream == 1 && change.previous.offset == at && change.previous.length == width,
+                    "Wrong previous filter write");
+            }
+            if change.before && change.after {
+                execution_check(change.ranges_prepared && change.range_count != 0, "Missing filter byte ranges");
+                for (var j: usize = 0 .. change.range_count) {
+                    var range = run.output_ranges.data[change.first_range+j];
+                    execution_check(filter_mark(&marks[0],range.start,range.size,change.previous.occurrence,next.length),
+                        "Invalid or overlapping replacement ranges");
+                }
+            } else {
+                var w = change.after ? run.writes.data[change.ordinal] : change.previous;
+                execution_check(filter_mark(&marks[0],at,width,w.occurrence,change.after ? next.length : prior.length),
+                    "Invalid or overlapping added or removed writes");
+            }
+        }
+        var work = &run.repair.dispatched;
+        execution_check(filter_receipt(&prior,&next,width,&marks[0],work.data,work.length,run.input.reads.length),
+            "Filter receipt differs from expected work, effects or marks");
+        prior = next;
     }
 }
 

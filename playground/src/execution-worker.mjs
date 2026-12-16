@@ -55,11 +55,22 @@ async function runCompiledInput(session,event,timings,send) {
     const {view,reply} = compiledDisplay(session.guest,candidate,previous,id,session.sourceRevision);
     timings.outputProjection = performance.now()-painting;
     session.pending = view;
+    reuseDisplayedWrites(reply,event,displayed);
     send({...reply,supportsSplice:true,timings});
   } catch (error) {
     if (session.accepted) error.graphInputRejected = {version:2,acceptedRevision:session.accepted.id,sourceRevision:session.sourceRevision};
     else { session.guest.close(); session.guest = undefined; }
     throw error;
+  }
+}
+
+function reuseDisplayedWrites(reply,event,displayed) {
+  // Both fields refer to the same table. Only omit it if the receiver
+  // still owns the exact revision confirmed by the replay session.
+  if (displayed != null && event.data.retainedWriteTable === displayed &&
+      reply.opcodeReceipt.writeBase === displayed) {
+    delete reply.opcodeReceipt.writes;
+    delete reply.stream.effects;
   }
 }
 
@@ -73,14 +84,7 @@ async function runGraphInput(session,event,displayed,timings,send) {
       const reply = session.step(id,10000);
       if (reply) {
         timings.execute = performance.now() - start;
-        // The checked candidate grants reuse of the complete ordered table.
-        // Both fields in the reply refer to it. Leave the worker's retained
-        // display intact when the receiver already owns this exact table.
-        if (displayed != null && event.data.retainedWriteTable === displayed &&
-            reply.opcodeReceipt.writeBase === displayed) {
-          delete reply.opcodeReceipt.writes;
-          delete reply.stream.effects;
-        }
+        reuseDisplayedWrites(reply,event,displayed);
         send({...reply,supportsSplice:session.supportsSplice,timings});
         break;
       }
@@ -156,7 +160,10 @@ async function receive(event) {
     programRecording?.close(); programRecording = undefined; checkedScript = undefined; recordingKey = key;
   }
   if (command === 'warm') {
-    try { await warmCompiler('./tower-llvm.wasm.gz'); postMessage({warm:true}); }
+    try {
+      const module = await warmCompiler('./tower-llvm.wasm.gz');
+      postMessage({warm:true, module});
+    }
     catch (error) { postMessage({warm:true,error:error.message}); }
     return;
   }
@@ -339,7 +346,7 @@ async function receive(event) {
         if (!compiled) {
           fastLowering = undefined;
           send({phase:optimize?'Optimizing with LLVM…':'Lowering through LLVM…'});
-          const loaded = await getCompiler('./tower-llvm.wasm.gz');
+          const loaded = await getCompiler('./tower-llvm.wasm.gz', event.data.warmedLLVM);
           timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
           const at = performance.now();
           const target = pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown';
@@ -365,7 +372,7 @@ async function receive(event) {
         timings.package = performance.now() - packageStart;
         if (admitted || temporal) {
           if (download?.source !== ordinary.source || download.optimize !== optimize || download.pointerBytes !== pointerBytes) {
-            const {compiler} = await getCompiler('./tower-llvm.wasm.gz');
+            const {compiler} = await getCompiler('./tower-llvm.wasm.gz', event.data.warmedLLVM);
             const standalone = compiler.compile(ordinary.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
             if (standalone.status === 'error') throw Error(standalone.error);
             const pack = tower.prepareFoundationPackage(standalone.foundation,{pointerBytes,optimizationProfile:standalone.optimizationProfile});
@@ -498,7 +505,7 @@ async function receive(event) {
         send({phase:'Instrumenting LLVM…'});
         const start = performance.now();
         const object = loaded.compiler.compileTemporalProject({entry,files:drive,builtins:{...builtins,foundation,bedrock},library},
-          files?.[0]?.text ?? source,optimize);
+          files?.[0]?.text ?? source,optimize,'object',undefined,{'frame-math.o':compiledMath});
         if (object.status === 'error') { send({result:object,timings}); return; }
         const binary = linkOpcodeGuest(loaded.compiler,object.object,compiledHost,compiledMath);
         timings.instrument = performance.now()-start;

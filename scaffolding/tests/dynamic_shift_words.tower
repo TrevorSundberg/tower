@@ -9,6 +9,14 @@ export fn halve_repeatedly(x: u16, n: u32): u16 {
 export fn shift_signed_byte(x: i8, n: i64): i8 { return x >> n; }
 export fn shift_signed_int(x: i32, n: u8): i32 { return x >> n; }
 export fn shift_signed_wide(x: i64, n: u32): i64 { return x >> n; }
+export fn constant_left_word(x: u32): u32 { return x << 18; }
+export fn constant_right_word(x: u32): u32 { return x >> 18; }
+export fn constant_left_byte(x: u8): u8 { return x << 3; }
+export fn constant_masked_left(x: u32): u32 { return x << 32; }
+export fn constant_masked_right(x: u32): u32 { return x >> -1; }
+export fn constant_right_wide(x: u64): u64 { return x >> 17; }
+export fn constant_signed_int(x: i32): i32 { return x >> 18; }
+export fn constant_logical_int(x: i32): i32 { return x >>> 18; }
 export fn floor_halves(x: i16, n: u32): i16 {
     while n != 0 {
         var half = x / 2;

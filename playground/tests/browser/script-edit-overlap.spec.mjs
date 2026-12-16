@@ -7,7 +7,7 @@ import {importLegacyScript, savedProject} from './project-helpers.mjs';
 const test = base.extend({
   legacyState: [async ({browser}, use, info) => {
     const seed = await browser.newContext(info.project.use);
-    let state;
+    let state, project;
     try {
       // Copy only the saved host. The rest of the bundled project catalog,
       // including the editable compiler, is initialized by the application.
@@ -16,17 +16,32 @@ const test = base.extend({
       await expect(page.locator('#status')).toContainText('Complete');
       await importLegacyScript(page);
       await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
-      const project = await savedProject(page);
+      project = await savedProject(page);
       expect(project.name).toBe('Saved script host');
       state = await seed.storageState();
-      const origin = state.origins.find(entry => entry.origin === new URL(page.url()).origin);
-      origin.indexedDB = [{name:'tower-projects', version:1, stores:[
-        {name:'projects', keyPath:'id', autoIncrement:false, indexes:[], records:[{value:project}]},
-      ]}];
     } finally { await seed.close(); }
-    await use(state);
+    await use({state, project});
   }, {scope:'worker'}],
-  storageState: async ({legacyState}, use) => use(legacyState),
+  storageState: async ({legacyState}, use) => use(legacyState.state),
+  page: async ({page, legacyState}, use) => {
+    // A successful add request can still be rolled back when the temporary
+    // storage page closes. Commit the host before the editor opens its store.
+    await page.goto('/capabilities.json');
+    await page.evaluate(project => new Promise((resolve, reject) => {
+      const open = indexedDB.open('tower-projects', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('projects', {keyPath:'id'});
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result, tx = db.transaction('projects','readwrite');
+        tx.onabort = () => reject(tx.error);
+        tx.oncomplete = () => resolve();
+        tx.objectStore('projects').add(project);
+        db.close();
+      };
+    }), legacyState.project);
+    expect(await savedProject(page)).toEqual(legacyState.project);
+    await use(page);
+  },
 });
 
 // Keep the real Engine promise pending. Releasing a held reply calls its original

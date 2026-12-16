@@ -7,6 +7,8 @@ import .library.vector;
 
 extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
 extern fn LLVMConstArray2(element: void*, values: void**, count: u64): void*;
+extern fn LLVMBuildSwitch(builder: void*, value: void*, fallback: void*, cases: u32): void*;
+extern fn LLVMAddCase(branch: void*, value: void*, target: void*): void;
 
 fn entry_export(ctx:void*,m:void*,name:u8*,value:void*):void {
     var b = LLVMCreateBuilderInContext(ctx); defer LLVMDisposeBuilder(b);
@@ -62,6 +64,83 @@ fn native_deferred_end(step:void*, guard:void*):u64 {
         previous=site;
     }
     return 0;
+}
+
+// Compile the pure part of an effect or control transfer. A retained visit
+// and a new iteration use the same site numbers and predecessor pairs.
+// No guest addresses or pointers into a particular recording are embedded.
+fn native_replay_decisions(ctx:void*, m:void*, entries:vector(void*)*):void {
+    var b = LLVMCreateBuilderInContext(ctx); defer LLVMDisposeBuilder(b);
+    var word = LLVMIntTypeInContext(ctx,64);
+    var index = LLVMIntTypeInContext(ctx,32);
+    var params:void*[4] = {index,word,word,word};
+    var fn_type = LLVMFunctionType(word,&params[0],4,0);
+    var replay = LLVMAddFunction(m,"tower_native_replay_v1",fn_type);
+    var entry = LLVMAppendBasicBlockInContext(ctx,replay,"entry");
+    var invalid = LLVMAppendBasicBlockInContext(ctx,replay,"invalid");
+    var reject = LLVMConstInt(word,~convert(u64,0),0);
+    var zero = LLVMConstNull(word);
+    LLVMPositionBuilderAtEnd(b,invalid);
+    LLVMBuildRet(b,reject);
+    LLVMPositionBuilderAtEnd(b,entry);
+    var dispatch = LLVMBuildSwitch(b,LLVMGetParam(replay,0),invalid,0);
+    var selector = LLVMGetParam(replay,1);
+    var requested = LLVMGetParam(replay,2);
+    var remaining = LLVMGetParam(replay,3);
+    var read:void* = null;
+    var write:void* = null;
+    for (var i:usize=1; i<entries.length; i++) {
+        var fields = entries.data[i];
+        var tag = LLVMConstIntGetZExtValue(LLVMGetAggregateElement(fields,0));
+        if tag == 0 { continue; }
+        var kind = bits(NativeOpcode,tag-1);
+        var site = LLVMConstInt(index,convert(u64,i),0);
+        if kind == NativeOpcode.Read || kind == NativeOpcode.Write {
+            if kind == NativeOpcode.Read && read == null {
+                read = LLVMAppendBasicBlockInContext(ctx,replay,"read");
+                LLVMPositionBuilderAtEnd(b,read);
+                var fits = LLVMBuildICmp(b,36,requested,remaining,"");
+                var size = LLVMBuildSelect(b,fits,requested,remaining,"");
+                var stdin = LLVMBuildICmp(b,32,selector,zero,"");
+                LLVMBuildRet(b,LLVMBuildSelect(b,stdin,size,reject,""));
+            }
+            if kind == NativeOpcode.Write && write == null {
+                write = LLVMAppendBasicBlockInContext(ctx,replay,"write");
+                LLVMPositionBuilderAtEnd(b,write);
+                var offset = LLVMBuildSub(b,selector,LLVMConstInt(word,1,0),"");
+                var stream = LLVMBuildICmp(b,36,offset,LLVMConstInt(word,2,0),"");
+                LLVMBuildRet(b,LLVMBuildSelect(b,stream,requested,reject,""));
+            }
+            LLVMAddCase(dispatch,site,kind == NativeOpcode.Read ? read : write);
+            continue;
+        }
+        var phi = kind == NativeOpcode.Phi || kind == NativeOpcode.JoinPhi || kind == NativeOpcode.IncomingPhi;
+        var direct = kind == NativeOpcode.Branch && LLVMConstIntGetZExtValue(LLVMGetAggregateElement(fields,2)) == 0;
+        if !phi && !direct && kind != NativeOpcode.Conditional { continue; }
+        var block = LLVMAppendBasicBlockInContext(ctx,replay,phi ? "incoming" : "successor");
+        LLVMAddCase(dispatch,site,block);
+        LLVMPositionBuilderAtEnd(b,block);
+        var width = LLVMGetAggregateElement(fields,1);
+        var result = width;
+        if phi {
+            result = LLVMGetAggregateElement(fields,2);
+            // Match the first predecessor for repeated switch destinations.
+            for (var n = convert(u32,LLVMConstIntGetZExtValue(width)); n != 0; n--) {
+                var incoming = LLVMGetInitializer(LLVMGetAggregateElement(fields,5));
+                var from = LLVMGetAggregateElement(incoming,2*(n-1));
+                var source = LLVMGetAggregateElement(incoming,2*(n-1)+1);
+                var matches = LLVMBuildICmp(b,32,selector,LLVMBuildZExt(b,from,word,""),"");
+                result = LLVMBuildSelect(b,matches,source,result,"");
+            }
+        } else { if !direct {
+            var targets = LLVMGetInitializer(LLVMGetAggregateElement(fields,5));
+            // A guarded trap embeds the same target array as its first field.
+            if LLVMGetTypeKind(LLVMTypeOf(targets)) == 10 { targets = LLVMGetAggregateElement(targets,0); }
+            var taken = LLVMBuildICmp(b,33,selector,zero,"");
+            result = LLVMBuildSelect(b,taken,LLVMGetAggregateElement(targets,1),LLVMGetAggregateElement(targets,0),"");
+        } }
+        LLVMBuildRet(b,LLVMBuildZExt(b,result,word,""));
+    }
 }
 
 fn native_emit_entries(ctx:void*,m:void*):bool {
@@ -165,6 +244,7 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
         }
     }
     if entries.length == 0 && !vector_push(&entries,vacant) { return false; }
+    native_replay_decisions(ctx,m,&entries);
     var array = LLVMConstArray2(LLVMTypeOf(vacant),entries.data,convert(u64,entries.length));
     var global = LLVMAddGlobal(m,LLVMTypeOf(array),"tower.native.entries");
     LLVMSetInitializer(global,array); LLVMSetGlobalConstant(global,1); LLVMSetLinkage(global,TemporalInternalLinkage);

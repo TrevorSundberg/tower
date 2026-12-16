@@ -200,7 +200,10 @@ function warmSelectedTargets() {
       if (!data.warm) return;
       worker.removeEventListener('message',warmed); worker.removeEventListener('error',discard);
       if (data.error) discard();
-      else performance.measure('tower-'+backend+'-warm',{start:started,end:performance.now()});
+      else {
+        if (backend === 'llvm') worker.warmedLLVM = data.module;
+        performance.measure('tower-'+backend+'-warm',{start:started,end:performance.now()});
+      }
     };
     worker.addEventListener('message',warmed);
     worker.postMessage({compiler:compilerSelection(), command:'warm',targetKeys:selectedNativeKeys()});
@@ -632,11 +635,15 @@ function execute(freshProgram = true) {
   panel.replaceChildren();
   panel.hidden = !hasProjectRuntime();
   if (project.runtime === 'temporal' || (graphics && !frontendBackend)) runEditorProject(id);
+  // Borrow code only from this generation's live worker. Each backend owns
+  // its compiler instance, linear memory and retained execution separately.
+  const warmedLLVM = () => (idleExecutionWorkers.get('llvm') ?? runners.llvm?.worker)?.warmedLLVM;
   const dispatchDependents = formatted => {
     if (id !== executionId) return;
     for (const backend of backends) {
       const runner = runners[backend];
       if (!runner?.request || !runner.worker) continue;
+      if (backend === 'fast') runner.request.warmedLLVM = warmedLLVM();
       runner.worker.postMessage({...runner.request,formatted});
       runner.request = null;
     }
@@ -868,7 +875,10 @@ function execute(freshProgram = true) {
       request.entry = projectSources(project)[0].path;
       request.sourceRevision = computeSourceRevision;
     }
-    if (compute || backend === frontendBackend) worker.postMessage(request);
+    if (compute || backend === frontendBackend) {
+      if (backend === 'fast') request.warmedLLVM = warmedLLVM();
+      worker.postMessage(request);
+    }
     // Editing mutates project sources before the next compilation is admitted.
     // Installed reactor/link buffers are immutable; keep those borrowed until
     // postMessage rather than copying large compiler binaries an extra time.
@@ -1382,7 +1392,7 @@ $('record-script').onchange = $('trace-source').onchange = event => {
   scheduleAutoExecution();
 };
 $('tokens').onchange = () => renderTree();
-$('execute').onclick = () => { diagnosticDelay.reveal(); execute(); };
+$('execute').onclick = () => { diagnosticDelay.reveal(); warmSelectedTargets(); execute(); };
 $('cancel-execution').onclick = () => {
   if (compilerBuildTimer) cancelCompilerBuild('Compiler build cancelled');
   executedRevision = documentRevision;
@@ -1474,6 +1484,7 @@ $('clear-link-files').onclick = () => { linkInputs = {}; updateLinkFiles(); };
 $('auto-execute').onchange = () => {
   try { localStorage.setItem('tower-auto-execute-v1', String($('auto-execute').checked)); } catch {}
   if ($('auto-execute').checked) {
+    warmSelectedTargets();
     executedRevision = -1;
     if (!dirty && !result?.end) perform('analyze');
     else scheduleAutoExecution();
@@ -1519,7 +1530,9 @@ async function loadExampleProjects() {
     exampleSources.set(id, new Map(files.map(({path, text}) => [path, text])));
     if (files.length === 1) bundledExamples.set(files[0].path, files[0].text);
   }
+  let firstInstall = false;
   try { storage = await projectStore(); const saved = (await storage.list()).map(validateProject);
+    firstInstall = saved.length === 0;
     const retired = await Promise.all(saved.map(isRetiredExample));
     projects = saved.filter((_, i) => !retired[i]);
     // Old example IDs can contain personal edits. Keep those accessible without
@@ -1533,6 +1546,7 @@ async function loadExampleProjects() {
     }
   }
   catch (error) { $('project-storage').textContent = 'Browser storage unavailable: ' + error.message; }
+  const initialExamples = [];
   for (const example of installedExamples(projects, exampleProjects)) {
     const {id, name, files, stdin = '', runtime, temporalInput} = example;
     const saved = projects.find(p => p.id === id);
@@ -1555,9 +1569,12 @@ async function loadExampleProjects() {
     const initial = newProject(name, builtins, files);
     if (example.shaderPackage) initial.shaderPackage = example.shaderPackage;
     Object.assign(initial, {id, stdin, runtime, temporalInput}); projects.push(initial);
-    if (storage) try { await storage.save(initial); }
+    if (firstInstall) initialExamples.push(initial);
+    else if (storage) try { await storage.save(initial); }
     catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
   }
+  if (firstInstall) try { await storage.installExamples(initialExamples); }
+  catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
   return builtins;
 }
 
@@ -1588,16 +1605,18 @@ async function start() {
     for (const file of recipe.files) compilerSources.set(file.path,file.text);
     let compilerProject = projects.find(p => p.id === 'tower:compiler');
     if (!compilerProject) {
+      // The bundled project is reproducible. Opening it persists the first
+      // editable snapshot through selectFile, just like other projects.
       compilerProject = newProject('Tower Compiler', builtins, recipe.files);
       Object.assign(compilerProject,{id:'tower:compiler',compilerProject:true,library:'.'});
+      compilerProject.sourceBaseline = Object.fromEntries(compilerSources);
       projects.push(compilerProject);
     } else {
       refreshCompilerSources(compilerProject, recipe);
+      if (storage) try { await storage.save(compilerProject); }
+      catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
     }
-    compilerProject.sourceBaseline = Object.fromEntries(compilerSources);
     compilerBuildSnapshot = JSON.stringify(compilerProject.files);
-    if (storage) try { await storage.save(compilerProject); }
-    catch (error) { $('project-storage').textContent = 'Not saved: '+error.message; }
   }
   // One-time migration leaves localStorage documents intact as backup.
   try {
@@ -1666,7 +1685,8 @@ async function start() {
   selectProject(replacedStdinExamples.has(selected) ? 'example:base64' :
     projects.find(p => p.id === selected)?.id ?? 'example:foreach');
   clearCompiled(); clearInspection(); showTab('tree'); controls();
-  warmSelectedTargets();
+  // A saved manual session can edit and analyze without loading execution backends.
+  if ($('auto-execute').checked) warmSelectedTargets();
   await perform('analyze');
 }
 controls();

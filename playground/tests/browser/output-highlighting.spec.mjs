@@ -1,12 +1,11 @@
-import {selectDocument} from './project-helpers.mjs';
+import {openExample} from './project-helpers.mjs';
 import { test, expect } from './failure-diagnostics.mjs';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 import { outputText } from './output-text.mjs';
 
 test('source and Tower output use identical classes and colors for foundation tokens', async ({page},info) => {
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
-  await selectDocument(page, 'increment.tower');
+  await openExample(page, 'increment');
   await expect(page.locator('#execution-status')).toContainText('backends match');
   const colors=[], evidence=[];
   for(const id of ['editor','core-instructions','fast-disassembly']) {

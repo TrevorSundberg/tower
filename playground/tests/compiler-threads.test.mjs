@@ -1,4 +1,5 @@
 import {backendTextModules, testDataModules} from './backend_text_modules.mjs';
+import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {Worker} from 'node:worker_threads';
 import {readFileSync} from 'node:fs';
@@ -54,6 +55,28 @@ async function withPool(options, run) {
     await run(instance.exports, transport);
   } finally { transport.close(); }
 }
+
+test('compiler checks observe shared memory growth without refreshing unchanged views', {skip:!bytes}, async t => {
+  const module = await WebAssembly.compile(bytes);
+  const transport = await compilerThreads(module, {capacity:1});
+  try {
+    const peer = structuredClone(transport.memory);
+    const refresh = t.mock.method(transport.memory, 'grow');
+    const {work_host_check:check, work_host_heap_enter:enter, work_host_heap_leave:leave} = transport.env;
+    check();
+    const initial = refresh.mock.callCount();
+    check();
+    assert.equal(refresh.mock.callCount(), initial);
+    peer.grow(1);
+    check();
+    assert.equal(refresh.mock.callCount(), initial + 1);
+    peer.grow(1);
+    enter();
+    leave();
+    check();
+    assert.equal(refresh.mock.callCount(), initial + 2);
+  } finally { transport.close(); }
+});
 
 test('the Tower pool overlaps four distinct Wasm threads and reuses their jobs', {skip:!bytes, timeout:30000}, async () => {
   phase('pool:start');

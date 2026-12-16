@@ -15,11 +15,20 @@ export function compilerWorkerError(status, failures) {
   return null;
 }
 export function compilerHeap(memory, heap, check) {
+  // Each agent owns its view. A shared memory can only grow. Refresh on
+  // the first check after growth, including after acquiring the heap lock.
   let refreshed = 0;
+  const refresh = () => {
+    if (memory.buffer.byteLength !== refreshed) refreshed = memory.grow(0) * WASM_PAGE_BYTES;
+  };
   const release = () => {
     if (Atomics.exchange(heap, 0, HEAP_FREE) === HEAP_CONTENDED) Atomics.notify(heap, 0, 1);
   };
   return {
+    work_host_check: () => {
+      check();
+      refresh();
+    },
     work_host_heap_enter: () => {
       check();
       if (Atomics.compareExchange(heap, 0, HEAP_FREE, HEAP_LOCKED) !== HEAP_FREE) {
@@ -30,11 +39,7 @@ export function compilerHeap(memory, heap, check) {
           check();
         }
       }
-      // Refresh after acquisition: the previous owner may have grown memory.
-      // This is a platform compatibility primitive, not a Tower allocator.
-      try {
-        if (memory.buffer.byteLength !== refreshed) refreshed = memory.grow(0) * WASM_PAGE_BYTES;
-      }
+      try { refresh(); }
       catch (error) { release(); throw error; }
     },
     work_host_heap_leave: release,
@@ -137,7 +142,6 @@ export async function compilerThreads(module, {memory,
       handles[slot] = null;
     },
     work_host_capacity: () => closed ? 1 : capacity, work_host_entry: () => callback,
-    work_host_check: () => { check(); memory.grow(0); },
     work_host_time: () => BigInt(Date.now()) * 1000000n,
     ...compilerHeap(memory, heap, check)};
   const wasi = {'thread-spawn': argument => {

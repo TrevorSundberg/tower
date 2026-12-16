@@ -8,14 +8,15 @@ struct CompiledEntryStep {
 }
 extern fn tower_native_entries_v1(): CompiledEntryStep*;
 extern fn tower_native_entry_count_v1(): u32;
+// Stream and requested extent for I/O, condition or predecessor for control.
+// A rejected entry is distinct from EOF and a missing predecessor (both 0).
+extern fn tower_native_replay_v1(site:u32, selector:u64, requested:u64, remaining:u64): u64;
+var NativeReplayInvalid: u64 = ~convert(u64,0);
 var CompiledLiteralSite: usize = convert(usize,1) << 31;
 
-fn compiled_phi_input(step: CompiledEntryStep*, predecessor: usize): u32 {
-    var incoming = bits(u32*,step.callback);
-    for (var i:u32=0; i<step.width; i++) {
-        if convert(usize,incoming[2*i])==predecessor { return incoming[2*i+1]; }
-    }
-    return step.inputs[0];
+fn compiled_phi_input(site: usize, predecessor: usize): u32 {
+    var source = tower_native_replay_v1(convert(u32,site),convert(u64,predecessor),0,0);
+    return source == NativeReplayInvalid ? 0 : convert(u32,source);
 }
 
 // ABI between the post-optimization LLVM pass and a retained native session.
@@ -102,7 +103,13 @@ struct NativeConditionalTrap { targets: NativeConditionalTargets; message: u8*; 
 // The module owns this sorted table for its entire lifetime. The first
 // u32 is the number of triples, followed by site, start and end per entry.
 struct NativeOpcodeSource { site: u32; start: u32; end: u32; }
+// A sunk write has two adjacent triples with the same site in stdout,
+// stderr order. Lower bound also handles a single source for both streams.
 fn native_source_at(table: u32*, site: usize): NativeOpcodeSource* {
+    return native_stream_source(table,site,0);
+}
+
+fn native_stream_source(table: u32*, site: usize, stream: u32): NativeOpcodeSource* {
     if table == null || site == 0 { return null; }
     var entries = bits(NativeOpcodeSource*,table+1);
     var lo: usize = 0; var hi = convert(usize,*table);
@@ -110,5 +117,7 @@ fn native_source_at(table: u32*, site: usize): NativeOpcodeSource* {
         var mid = lo+(hi-lo)/2;
         if convert(usize,entries[mid].site) < site { lo = mid+1; } else { hi = mid; }
     }
-    return lo < convert(usize,*table) && convert(usize,entries[lo].site) == site ? entries+lo : null;
+    if lo >= convert(usize,*table) || convert(usize,entries[lo].site) != site { return null; }
+    if stream == 2 && lo+1 < convert(usize,*table) && entries[lo+1].site == entries[lo].site { lo++; }
+    return entries+lo;
 }

@@ -57,11 +57,19 @@ function observe() {
 }
 
 async function blank(page, text) {
+  await openCheckedEditor(page);
+  await newCheckedProject(page,text);
+}
+
+async function openCheckedEditor(page) {
   await page.addInitScript(observe);
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
+}
+
+async function newCheckedProject(page,text,name = 'Checked stdin') {
   await page.locator('#auto-execute').uncheck();
-  page.once('dialog', dialog => dialog.accept('Checked stdin'));
+  page.once('dialog', dialog => dialog.accept(name));
   await page.locator('#new-project').click();
   await expect(page.locator('#filename')).toHaveText('main.tower');
   const editor = page.getByRole('textbox', {name:'Tower source'});
@@ -146,14 +154,23 @@ async function checked(page,reply,{displayedMarks} = {}) {
 }
 
 async function checkTruncatedMarks(page,reply) {
-  if (reply.stream.outputChanges.length !== 4) return;
-  expect(reply.stream.outputChanges.map(({outputStart,outputEnd,textStart,textEnd}) =>
-    [outputStart,outputEnd,textStart,textEnd]))
-    .toEqual([[0,1,0,1],[2,3,0,1],[4,5,2,3],[6,7,2,3]]);
+  // The first Graph reply can arrive while Fast and Wasm are still compiling.
+  // All these inputs render identically, so text alone cannot identify the base.
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
   for (const selector of ['#execution-output','#fast-output','#llvm-output']) {
     const pane = page.locator(selector);
     const paneStream = JSON.parse(await pane.getAttribute('data-stream'));
+    expect(paneStream.revision,selector).toBe(reply.id);
+    expect(paneStream.previousRevision,selector).toBe(reply.stream.previousRevision);
+    expect(paneStream.stdoutEdges,selector).toEqual(reply.stream.stdoutEdges);
     const marks = pane.locator('mark');
+    if (reply.stream.outputChanges.length !== 4) {
+      await expect(marks).toHaveText(reply.stream.outputChanges.length ? ['�','|','�'] : []);
+      continue;
+    }
+    expect(paneStream.outputChanges.map(({outputStart,outputEnd,textStart,textEnd}) =>
+      [outputStart,outputEnd,textStart,textEnd]),selector)
+      .toEqual([[0,1,0,1],[2,3,0,1],[4,5,2,3],[6,7,2,3]]);
     await expect(marks).toHaveText(['�','�']);
     await expect(marks.nth(0)).toHaveClass(/stdout-change/);
     await expect(marks.nth(0)).not.toHaveClass(/stderr-change/);
@@ -216,91 +233,94 @@ async function occurrences(page,info,reply) {
   return work;
 }
 
-test('Fast repairs the rolling hash across EOF in a blank project', {tag:'@desktop-only'}, async ({page}) => {
-  await blank(page, digest);
-  const pane = page.locator('#fast-output');
-  const stepsByInput = new Map();
-  let previousRevision;
-  let previousStdin;
-  for (const [stdin, stdout] of [['AB','51\n'], ['AX','49\n'], ['AB','51\n'], ['ABC','50\n'],
-    ['A','49\n'], ['ABCD','50\n'], ['',''], ['A','49\n'], ['AB','51\n'], ['AB','51\n']]) {
-    await page.locator('#program-input').fill(stdin);
-    const count = await page.evaluate(() => window.graphEdits.length);
-    await page.locator('#execute').click();
-    await page.waitForFunction(count => window.graphEdits.length > count, count);
-    const revision = await page.evaluate(() => window.graphEdits.at(-1).id);
-    const receipt = () => pane.evaluate(el => JSON.parse(el.getAttribute('data-stream')));
-    await expect.poll(async () => (await receipt())?.revision).toBe(revision);
-    await expect(pane).toHaveJSProperty('textContent', stdout);
-    const stream = await receipt();
-    if (previousRevision !== undefined) {
-      expect(stream).toMatchObject({previousRevision, retained:true});
-      expect(stream.executionMode).toBe(stdin === previousStdin ? 'noop' : 'repair');
-    }
-    const activeSteps = stream.newSteps + stream.reusedSteps;
-    if (stepsByInput.has(stdin)) expect(activeSteps).toBe(stepsByInput.get(stdin));
-    else stepsByInput.set(stdin, activeSteps);
-    previousRevision = revision;
-    previousStdin = stdin;
-  }
-});
-
-test('a top-level return retires and restores the printed digest', {tag:'@desktop-only'}, async ({page},info) => {
-  await blank(page,bulkHash);
-  for (const [input,output,mark,removed] of [
-    ['','','',false], ['A','65\n','65\n',false], ['','','',true],
-    ['A','65\n','65\n',false], ['B','66\n','6',false], ['B','66\n','',false],
-  ]) {
-    const reply = await edit(page,info,input,output);
-    await expectBackendReceipts(page);
-    for (const id of ['execution-output','fast-output','llvm-output']) {
-      const pane = page.locator('#'+id);
-      await expect(pane.locator('mark.stdout-change')).toHaveText(mark ? [mark] : []);
-      const removal = page.locator('#'+id+' ~ .stdout-removal');
-      if (removed) await expect(removal).toHaveAttribute('title','Previous stdout bytes [0, 3)');
-      else await expect(removal).toHaveCount(0);
-    }
-    if (input === 'B' && !mark) {
-      expect(reply.stream.newSteps).toBe(0);
-      expect(reply.trace.rows).toHaveLength(0);
-    }
-  }
-});
-
-test('bulk digest with a trailing newline repairs every temporal backend', {tag:'@desktop-only'}, async ({page},info) => {
+test('Fast repairs the rolling hash across EOF, a top-level return and bulk digest with a trailing newline',{tag:'@desktop-only'},async ({page},info) => {
   test.setTimeout(90000);
-  await blank(page,bulkHash);
-  const original = '8geernjnjnjn2jnjjjjjjjjnjknknmooo\n';
-  const extended = '8geernjnjnjn2jnjjjjjjjjnjknknmooxx\n';
-  const first = await edit(page,info,original,'153\n');
-  await expectBackendReceipts(page);
-  expect(first.stream.executionMode).toBe('fresh');
-  await checked(page,first);
+  await openCheckedEditor(page);
+  await test.step('rolling hash',async () => {
+    await newCheckedProject(page,digest,'Rolling hash');
+    const pane = page.locator('#fast-output');
+    const stepsByInput = new Map();
+    let previousRevision;
+    let previousStdin;
+    for (const [stdin, stdout] of [['AB','51\n'], ['AX','49\n'], ['AB','51\n'], ['ABC','50\n'],
+      ['A','49\n'], ['ABCD','50\n'], ['',''], ['A','49\n'], ['AB','51\n'], ['AB','51\n']]) {
+      await page.locator('#program-input').fill(stdin);
+      const count = await page.evaluate(() => window.graphEdits.length);
+      await page.locator('#execute').click();
+      await page.waitForFunction(count => window.graphEdits.length > count, count);
+      const revision = await page.evaluate(() => window.graphEdits.at(-1).id);
+      const receipt = () => pane.evaluate(el => JSON.parse(el.getAttribute('data-stream')));
+      await expect.poll(async () => (await receipt())?.revision).toBe(revision);
+      await expect(pane).toHaveJSProperty('textContent', stdout);
+      const stream = await receipt();
+      if (previousRevision !== undefined) {
+        expect(stream).toMatchObject({previousRevision, retained:true});
+        expect(stream.executionMode).toBe(stdin === previousStdin ? 'noop' : 'repair');
+      }
+      const activeSteps = stream.newSteps + stream.reusedSteps;
+      if (stepsByInput.has(stdin)) expect(activeSteps).toBe(stepsByInput.get(stdin));
+      else stepsByInput.set(stdin, activeSteps);
+      previousRevision = revision;
+      previousStdin = stdin;
+    }
+  });
 
-  for (const [input,output,mark] of [
-    [original.slice(0,-1),'143\n','4'],
-    [original,'153\n','5'],
-    [extended,'122\n','22'],
-    [extended,'122\n',''],
-  ]) {
-    const reply = await edit(page,info,input,output);
+  await test.step('a top-level return retires and restores the printed digest',async () => {
+    await newCheckedProject(page,bulkHash,'Top-level return');
+    for (const [input,output,mark,removed] of [
+      ['','','',false], ['A','65\n','65\n',false], ['','','',true],
+      ['A','65\n','65\n',false], ['B','66\n','6',false], ['B','66\n','',false],
+    ]) {
+      const reply = await edit(page,info,input,output);
+      await expectBackendReceipts(page);
+      for (const id of ['execution-output','fast-output','llvm-output']) {
+        const pane = page.locator('#'+id);
+        await expect(pane.locator('mark.stdout-change')).toHaveText(mark ? [mark] : []);
+        const removal = page.locator('#'+id+' ~ .stdout-removal');
+        if (removed) await expect(removal).toHaveAttribute('title','Previous stdout bytes [0, 3)');
+        else await expect(removal).toHaveCount(0);
+      }
+      if (input === 'B' && !mark) {
+        expect(reply.stream.newSteps).toBe(0);
+        expect(reply.trace.rows).toHaveLength(0);
+      }
+    }
+  });
+
+  await test.step('bulk digest with a trailing newline repairs every temporal backend',async () => {
+    await newCheckedProject(page,bulkHash,'Trailing newline');
+    const original = '8geernjnjnjn2jnjjjjjjjjnjknknmooo\n';
+    const extended = '8geernjnjnjn2jnjjjjjjjjnjknknmooxx\n';
+    const first = await edit(page,info,original,'153\n');
     await expectBackendReceipts(page);
-    await checked(page,reply);
-    if (mark) {
-      expect(reply.stream).toMatchObject({executionMode:'repair',retained:true});
-      expect(reply.stream.outputChanges.map(({outputStart,outputEnd}) => [outputStart,outputEnd]))
-        .toEqual([[1,1+mark.length]]);
-    } else {
-      expect(reply.stream).toMatchObject({executionMode:'noop',newSteps:0,outputChanges:[]});
-      expect(reply.trace.rows).toHaveLength(0);
+    expect(first.stream.executionMode).toBe('fresh');
+    await checked(page,first);
+
+    for (const [input,output,mark] of [
+      [original.slice(0,-1),'143\n','4'],
+      [original,'153\n','5'],
+      [extended,'122\n','22'],
+      [extended,'122\n',''],
+    ]) {
+      const reply = await edit(page,info,input,output);
+      await expectBackendReceipts(page);
+      await checked(page,reply);
+      if (mark) {
+        expect(reply.stream).toMatchObject({executionMode:'repair',retained:true});
+        expect(reply.stream.outputChanges.map(({outputStart,outputEnd}) => [outputStart,outputEnd]))
+          .toEqual([[1,1+mark.length]]);
+      } else {
+        expect(reply.stream).toMatchObject({executionMode:'noop',newSteps:0,outputChanges:[]});
+        expect(reply.trace.rows).toHaveLength(0);
+      }
+      for (const id of ['execution-output','fast-output','llvm-output']) {
+        const pane = page.locator('#'+id);
+        await expect(pane).toHaveJSProperty('textContent',output);
+        await expect(pane.locator('mark.stdout-change')).toHaveText(mark ? [mark] : []);
+        await expect(page.locator('#'+id+' ~ .stdout-removal')).toHaveCount(0);
+      }
     }
-    for (const id of ['execution-output','fast-output','llvm-output']) {
-      const pane = page.locator('#'+id);
-      await expect(pane).toHaveJSProperty('textContent',output);
-      await expect(pane.locator('mark.stdout-change')).toHaveText(mark ? [mark] : []);
-      await expect(page.locator('#'+id+' ~ .stdout-removal')).toHaveCount(0);
-    }
-  }
+  });
 });
 
 test('blank editor repairs only the affected bulk expression subtree', {tag:'@desktop-only'}, async ({page},info) => {
@@ -384,7 +404,7 @@ test('blank editor repairs only the affected bulk expression subtree', {tag:'@de
   });
 });
 
-for (const [name, program, edits] of [
+const filterCases = [
   ['parity',parity,[['3','1',[0,1]],['5','1',[]],['4','0',[0,1]]]],
   ['rolling hash',rolling,[['','',[]],['a','v',[0,1]],['','',[],[[0,1]]],['','',[]],['abc',"v'W",[0,1,1,2,2,3]],
     ['a','v',[],[[1,2],[2,3]]],['abc',"v'W",[1,2,2,3]]]],
@@ -392,13 +412,23 @@ for (const [name, program, edits] of [
     ['bigs','ovtf',[3,4]],['big','ovt',[],[[3,4]]],['big','ovt',[]]]],
   ['renamed Base64 helper',base64.replaceAll('encode_group','encode_three'),[['cat','Y2F0',[0,4]],['car','Y2Fy',[3,4]]]],
   ['write extents',writes,[['abc','abc|!ABC',[0,3,3,4,5,8]],['a','a|!A',[]],['','|!',[]],['abc','abc|!ABC',[0,3,5,8]]]],
-]) test('blank editor checked '+name,{tag:'@desktop-only'},async ({page},info) => {
+];
+
+test('blank editor checked filters in separate projects',{tag:'@desktop-only'},async ({page},info) => {
   test.setTimeout(90000);
-  await blank(page,program);
+  await openCheckedEditor(page);
+  for (const [name,program,edits] of filterCases) await test.step(name,async () => {
+    await newCheckedProject(page,program,name);
+    await checkFilter(page,info,name,edits);
+  });
+});
+
+async function checkFilter(page,info,name,edits) {
   let previous;
   const writesByInput = new Map();
   for (const [stdin,output,edges,retired] of edits) {
     const reply = await edit(page,info,stdin,output);
+    if (!previous) expect(reply.stream.executionMode).toBe('fresh');
     await checked(page,reply);
     expect(reply.stream.stdoutEdges).toEqual(edges);
     const writes = reply.opcodeReceipt.writes;
@@ -433,6 +463,16 @@ for (const [name, program, edits] of [
       expect(called).toContain('parity');
       expect(called).not.toContain('format_parity');
       expect(reply.stream.outputChanges).toEqual([]);
+    }
+    if (name === 'write extents') {
+      const n = stdin.length;
+      for (const selector of ['#execution-output','#fast-output','#llvm-output']) {
+        const stream = JSON.parse(await page.locator(selector).getAttribute('data-stream'));
+        expect(stream.stdoutEdges,selector).toEqual(edges);
+        expect(stream.writes,selector).toBe(3);
+        expect(stream.effects.map(w => [w.stream,w.offset,w.length]),selector)
+          .toEqual([[1,0,n],[1,n,1],[2,n+1,1],[1,n+2,n]]);
+      }
     }
     if (name === 'write extents' && stdin === 'a') {
       const removed = reply.stream.stdoutRemovals;
@@ -521,7 +561,7 @@ for (const [name, program, edits] of [
       await info.attach('same-key receipt',{body:JSON.stringify(same),contentType:'application/json'});
     });
   }
-});
+}
 
 test('project ZIP reopens with its own checked Graph entry and stdin history', {tag:'@mobile-only'}, async ({page},info) => {
   test.setTimeout(120000);

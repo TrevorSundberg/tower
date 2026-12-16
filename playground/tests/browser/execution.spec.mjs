@@ -501,9 +501,8 @@ test('LLVM warms on a syntax-only document and the first program reuses that wor
   for (const id of ['execution-output','fast-output','llvm-output'])
     await expect(page.locator('#'+id)).toHaveJSProperty('textContent', '42\n');
   expect(page.workers()).toContain(warmed);
-  // The Wasm worker is reused; the independent fast runner loads its LLVM
-  // instance for the first time when there is an executable program.
-  expect(requests.filter(url=>url.includes('tower-llvm.wasm'))).toHaveLength(1);
+  // Fast instantiates the warmed module in its own worker without a second download.
+  expect(requests.filter(url=>url.includes('tower-llvm.wasm'))).toHaveLength(0);
   await expect(page.locator('#timings [data-label="LLVM load"]')).toContainText('(cached)');
 });
 

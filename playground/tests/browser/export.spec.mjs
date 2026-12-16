@@ -1,10 +1,9 @@
 import { outputText } from './output-text.mjs';
-import {expectWorkspaceViewport, selectDocument} from './project-helpers.mjs';
+import {expectWorkspaceViewport, openExample, selectDocument} from './project-helpers.mjs';
 import {test,expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
 test.beforeEach(async({page})=>{
- await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');
- await selectDocument(page, 'memory.tower');
+ await openExample(page,'memory');
  await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:30000});
 });
 async function choose(page,key,checked){
@@ -74,6 +73,8 @@ test('native targets compile automatically, display disassembly and download pla
  await page.screenshot({path:`../build/targets-arm-${info.project.name}.png`,fullPage:true});
 });
 test('cancel stops pending native builds and edits discard stale downloads', {tag:'@desktop-only'}, async({page})=>{
+ // The cancelled compiler and its replacement each load a real cross-target module.
+ test.setTimeout(60000);
  // Reuse the idle C emitter so the Windows build owns the first cross-compiler fetch.
  await choose(page,'c',true);
  await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/);

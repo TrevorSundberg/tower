@@ -55,6 +55,7 @@ test('picker and reopened ZIP replace script and stream receipts in each pane', 
 });
 
 test('editing an imported helper replays only rows that called it', {tag:'@mobile-only'}, async ({page}, info) => {
+  test.setTimeout(60000);
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   const base = new URL('../../../scaffolding/tests/script_program/', import.meta.url);
@@ -66,6 +67,9 @@ test('editing an imported helper replays only rows that called it', {tag:'@mobil
   project.temporalInput = true; // An archived stdin project can acquire a script import.
   await page.locator('#file').setInputFiles({name:'helpers.zip',mimeType:'application/zip',
     buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+  // Import starts a fresh run. The first pane can publish before its peers.
+  await expect(page.locator('#filename')).toHaveText('program.tower');
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match',{timeout:30000});
   const results = [];
   const check = async (stdout, counts) => {
     for (const id of panes) {

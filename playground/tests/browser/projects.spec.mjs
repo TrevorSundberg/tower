@@ -87,6 +87,7 @@ async function openReturningFareWorkspace(page, request) {
 for (const optimize of [true,false]) test('Base64 edits publish the recorded stdout changes · optimization '+optimize, {tag:optimize ? '@mobile-only' : '@desktop-only'}, async ({page,request}, info) => {
   test.setTimeout(120000);
   const fareSource = await openReturningFareWorkspace(page, request);
+  expect(page.workers().filter(worker => worker.url().endsWith('/execution-worker.js'))).toHaveLength(0);
   const input = page.locator('#program-input');
   await page.locator('#build-targets summary').click();
   await page.locator('#optimize').setChecked(optimize);
@@ -137,6 +138,10 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
         ids[ordinal] = change.occurrence;
       }
       expect(ids.length, selector).toBe(effects.length);
+      expect(stream.writes, selector).toBe(ids.length);
+      expect(stream.effects.map(w => [w.stream,w.offset,w.length,w.occurrence]), selector)
+        .toEqual(ids.map((id,i) => [1,i*4,4,id]));
+      expect(stream.effects.every(w => w.span?.file && w.span.end > w.span.start), selector).toBe(true);
       writeIds.set(selector,ids);
       await expect(pane.locator('mark.stdout-change')).toHaveText(
         expectedChanges.map(([start, end]) => encoded.slice(start, end)));
@@ -385,6 +390,7 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   const options = page.locator('#project-kind option');
   await expect.poll(() => options.evaluateAll(items => items.map(option => option.value).sort()))
     .toEqual([...exampleIds, 'tower:compiler'].sort());
+  expect(await savedProject(page, 'tower:compiler')).toBeUndefined();
   const lesson = {path:'foreach.tower', text:await (await request.get('/foreach.tower')).text()};
   await expectSavedFiles(page, lesson.path, [lesson]);
   await expectLibraries(page, ['bedrock']);
@@ -436,6 +442,9 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   expect(await outputText(page, 'editor')).toBe(bedrock);
   expect(execution.builtins.bedrock).toBe(bedrock);
   expect(execution.links).toEqual({});
+  const exampleBedrock = '// Example edit\n' + bedrock;
+  await edit(page, exampleBedrock);
+  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
   await expect(page.locator('#execution-output')).toBeEmpty();
   await page.locator('#project-kind').selectOption(ocean.id);
   await expect(page.locator('#filename')).toHaveText('bedrock.tower');
@@ -452,6 +461,13 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   await executeProject(page, '42\n');
   await page.screenshot({path:`../build/projects-${info.project.name}.png`});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('#project-kind').selectOption('example:execution');
+  await expect(page.locator('#filename')).toHaveText('bedrock.tower');
+  expect(await outputText(page, 'editor')).toBe(exampleBedrock);
+  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+  const reopened = await savedProject(page);
+  expect(reopened.baseline.bedrock).toBe(bedrock);
+  expect(reopened.builtins.bedrock).toBe(exampleBedrock);
 });
 test('whole project ZIP imports large files and exports every file and link input', {tag:'@desktop-only'}, async({page}) => {
   const builtins = {bedrock:await (await page.request.get('/bedrock.tower')).text(), foundation:await (await page.request.get('/foundation.tower')).text()};

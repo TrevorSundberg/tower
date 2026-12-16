@@ -53,8 +53,8 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     compileTemporalFoundation(project, source, optimize, target) {
       return this.compileTemporalProject(project, source, optimize, 'foundation', target);
     },
-    compileTemporalProject(project, source, optimize, emit = 'object', target) {
-      return modules.withProject(project,() => this.compile(source,{emit,target,optimize,executionProfile:'tower.temporal.opcodes.v1'}));
+    compileTemporalProject(project, source, optimize, emit = 'object', target, inputs = {}) {
+      return modules.withProject(project,() => this.compile(source,{emit,target,optimize,inputs,executionProfile:'tower.temporal.opcodes.v1'}));
     },
     dependencies: e.frontend_modules_used_count && e.frontend_modules_used_name ? modules.dependencies : undefined,
     scriptRoots: modules.scriptRoots,

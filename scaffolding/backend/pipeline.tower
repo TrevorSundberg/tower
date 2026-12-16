@@ -5,6 +5,7 @@ import context;
 import constant_dispatch;
 import range_switch;
 import native_opcodes;
+import .library.vector;
 import counted_shift;
 import narrowed_clamp;
 import ordered_bounds;
@@ -85,7 +86,14 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
                     tune_float_loop_width(b.context, b.module);
                 }
             }
+            var pairs: vector(NativeWritePair) = default; defer vector_dispose(&pairs);
+            if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 && !native_pair_writes(b,&pairs) {
+                LLVMDisposePassBuilderOptions(options); return false;
+            }
             error = LLVMRunPasses(b.module, "default<O2>", b.machine, options);
+            if error == null && pairs.length != 0 && !native_restore_writes(b,&pairs) {
+                LLVMDisposePassBuilderOptions(options); return false;
+            }
         }
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && has_constant_dispatch_pair(b.module) {
             // A single cleanup iteration may leave more folds for a later optimization pass.

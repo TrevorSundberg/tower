@@ -84,11 +84,11 @@ export async function loadCompilerWithBuiltins(input) {
   const [wasm, builtins] = await Promise.all([input, getCanonicalSources()]);
   return loadLLVM(wasm, undefined, builtins.foundation, undefined, builtins.bedrock, {tower:builtins.tower, builtins});
 }
-export async function getCompiler(url) {
+export async function getCompiler(url, warmedLLVM) {
   const start = performance.now();
   const cached = compilers.has(url);
   if (!compilers.has(url)) compilers.set(url, loadCompilerWithBuiltins(
-    selected[url.includes('cross') ? 'cross' : 'llvm'] ?? fetchBytes(url)));
+    (url.includes('cross') ? selected.cross : selected.llvm ?? warmedLLVM) ?? fetchBytes(url)));
   const pending = compilers.get(url);
   try {
     const compiler = await pending;
@@ -99,19 +99,22 @@ export async function getCompiler(url) {
   }
 }
 
+// The compiled backends consume Foundation from the shared frontend. Warm
+// that grammar without loading the surface syntax a second time.
 // Prime parsing, optimization, code generation and linking with fixed internal
-// source, never the editor contents. Wasm also instantiates/runs one small module.
+// source, never the editor contents. Wasm also instantiates and runs one small module.
 export function warmCompiler(url, options = {}) {
   const key = url + ':' + (options.target ?? 'wasm');
   if (!warmRuns.has(key)) {
     const pending = (async () => {
       const {compiler} = await getCompiler(url);
-      const compiled = compiler.compile('import tower; var warm: i32 = 42; print(warm);', options);
+      const compiled = compiler.compile('import foundation; var warm: i32 = 42; print(warm);', options);
       if (compiled.status === 'error') throw new Error(compiled.error);
       if (!options.target) {
         const result = await executeWasm(compiled);
         if (result.status !== 'done' || result.output !== '42\n') throw new Error('LLVM warm run failed');
       }
+      return compiler.module;
     })();
     warmRuns.set(key, pending);
     pending.catch(() => { if (warmRuns.get(key) === pending) warmRuns.delete(key); });

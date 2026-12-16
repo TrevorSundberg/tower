@@ -57,6 +57,15 @@ fn sem_lift_snapshot(c: SemanticContext*, block: void*, n: void*): void* {
     if value.constant {
         return n;
     }
+    // Preserve a conversion or bit reinterpretation around a literal. Its
+    // source has no runtime dependency, and keeping the wrapper lets a
+    // constant shift count remain visible to sem_lift_shift below.
+    if (value.kind == KConvert || value.kind == KBits) && value.value != null {
+        var source = sem_get(value.value);
+        if source != null && source.constant && semantic_integer(&value.type) && semantic_integer(&source.type) {
+            return n;
+        }
+    }
     if value.kind == KString {
         return n;
     }
@@ -211,6 +220,47 @@ fn sem_lift_shift(c: SemanticContext*, block: void*, left: void*, right: void*, 
     if !sem_ok(c) { return default; }
     var input = sem_get(left);
     var backwards = operation != SurfaceShiftLeft;
+    var count_type = sem_get(right);
+    var width = semantic_size(&input.type) *8;
+    var mask = convert(u64, width) -1;
+    // A fixed shift does not need the counted loop used for a dynamic count.
+    // Keep the count's language-level modulo-width behavior, then express the
+    // operation through the checked integer arithmetic already understood by
+    // every backend. This is especially important for temporal guests, where
+    // each lowered loop iteration would otherwise become retained history.
+    var fixed_count = count_type.kind == KOperand && count_type.constant;
+    var fixed_bits = count_type.bits;
+    // A literal widened to the left operand's unsigned type is represented by
+    // a checked KConvert wrapper. Its source is still an immutable constant,
+    // so retain the same single-operation lowering instead of treating the
+    // conversion as a dynamic count.
+    if !fixed_count && (count_type.kind == KConvert || count_type.kind == KBits) && count_type.value != null {
+        var source = sem_get(count_type.value);
+        fixed_count = source != null && source.constant;
+        if fixed_count { fixed_bits = source.bits; }
+    }
+    if fixed_count {
+        var count = fixed_bits & mask;
+        if count == 0 { return left; }
+        var distance = convert(u64, 1) << count;
+        if backwards && semantic_signed(&input.type) && operation == SurfaceShiftRight {
+            return sem_constant_signed_right(c, block, left, convert(u64, width), count);
+        }
+        if semantic_signed(&input.type) && operation != SurfaceShiftRight {
+            var raw_type = sem_type_copy(c, &input.type);
+            if !sem_ok(c) { return default; }
+            raw_type.scalar = semantic_unsigned_scalar(input.type.scalar);
+            var raw = sem_shift_bits(c, block, left, raw_type);
+            var divisor = sem_surface_constant(c, block, raw_type, distance);
+            if divisor == null { return default; }
+            var shifted = sem_lift_binary(c, block, operation == SurfaceShiftUnsigned ? ODiv : OMul,
+                raw, divisor, raw_type);
+            return sem_shift_bits(c, block, shifted, &input.type);
+        }
+        var factor = sem_surface_constant(c, block, &input.type, distance);
+        if factor == null { return default; }
+        return sem_lift_binary(c, block, backwards ? ODiv : OMul, left, factor, &input.type);
+    }
     if operation == SurfaceShiftUnsigned && semantic_signed(&input.type) {
         var type = sem_type_copy(c, &input.type);
         if !sem_ok(c) { return default; }
@@ -218,12 +268,6 @@ fn sem_lift_shift(c: SemanticContext*, block: void*, left: void*, right: void*, 
         var converted = sem_shift_bits(c, block, left, type);
         var shifted = sem_lift_shift(c, block, converted, right, SurfaceShiftRight);
         return sem_shift_bits(c, block, shifted, &input.type);
-    }
-    var count_type = sem_get(right);
-    var width = semantic_size(&input.type) *8;
-    var mask = convert(u64, width) -1;
-    if backwards && semantic_signed(&input.type) && count_type.kind == KOperand && count_type.constant {
-        return sem_constant_signed_right(c, block, left, convert(u64, width), count_type.bits & mask);
     }
     var count_mask = sem_surface_constant(c, block, &count_type.type, mask);
     if count_mask == null { return default; }

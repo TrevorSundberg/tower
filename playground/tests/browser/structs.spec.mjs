@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {expectWorkspaceViewport, selectDocument, revealDiagnostics} from './project-helpers.mjs';
+import {expectWorkspaceViewport, openExample, revealDiagnostics} from './project-helpers.mjs';
 import { test, expect } from './failure-diagnostics.mjs';
 async function setSource(page, text) {
   await page.locator('#editor').click({ position: { x: 80, y: 20 } });
@@ -10,9 +10,7 @@ async function setSource(page, text) {
 test('struct milestone executes automatically in both workers and round-trips visibly', async ({ page, isMobile }, info) => {
   test.setTimeout(60000);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/');
-  await selectDocument(page, 'structs.tower');
-  await expect(page.locator('#filename')).toHaveText('structs.tower');
+  await openExample(page, 'structs');
   async function expectStructResult() {
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
     for (const id of ['execution-output', 'fast-output', 'llvm-output']) {

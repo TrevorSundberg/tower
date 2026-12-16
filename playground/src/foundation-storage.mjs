@@ -62,7 +62,7 @@ function upgradeLegacyFoundation(bundled, saved, bedrock) {
 }
 
 export async function selectFoundation(bundled, saved, baseline, { bedrock, moduleName = 'foundation' } = {}) {
-  if (saved === null) return bundled;
+  if (saved === null || saved === bundled) return bundled;
   if (normalized(saved) === normalized(bundled) || (baseline !== null && normalized(saved) === normalized(baseline))) return bundled;
   // Recognized old defaults still upgrade if an older UI already overwrote the
   // baseline key while preserving the old document.

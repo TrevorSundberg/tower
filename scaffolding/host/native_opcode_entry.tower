@@ -5,6 +5,7 @@ import memory;
 import .backend.native_opcode_types;
 import .compiler.temporal_opcode_types;
 import .compiler.temporal_opcodes;
+import .compiler.temporal_opcode_repair;
 
 extern fn tower_native_record_v1(session: NativeOpcodeSession*): void;
 extern fn tower_native_sources_v1(): u32*;
@@ -196,7 +197,7 @@ export fn tw_native_write(owner: NativeGuestSession*, index: usize, result: Nati
     var effect = &owner.run.effects.data[index];
     var row = &owner.run.history.rows.data[effect.occurrence-1];
     *result = {occurrence:effect.occurrence,stream:effect.stream,offset:native_effect_offset(&owner.run,effect),
-        bytes:effect.bytes.data,size:effect.bytes.length,source:native_source_at(tower_native_sources_v1(),row.detail)};
+        bytes:effect.bytes.data,size:effect.bytes.length,source:native_stream_source(tower_native_sources_v1(),row.detail,effect.stream)};
     return true;
 }
 
@@ -223,6 +224,61 @@ export fn tw_native_display_base(owner: NativeGuestSession*, index: usize, resul
         index -= extension.writes.length;
     }
     return tw_native_write(owner,index,result);
+}
+
+// The display uses combined byte offsets, including stderr. Keep the old
+// table for data-only edits. An empty write still owns a position and ID.
+struct NativeDisplayEffect { occurrence:usize; stream:u32; offset:usize; length:usize; source:NativeOpcodeSource*; }
+
+export fn tw_native_same_writes(owner:NativeGuestSession*):bool {
+    if owner == null || owner.pending == 0 { return false; }
+    for (var part=owner.final_segment; part!=null; part=part.previous) {
+        if part.writes.length != 0 { return false; }
+    }
+    var run = &owner.run;
+    foreach (var &edit in &owner.preview.effects) {
+        var row = &run.history.rows.data[edit.occurrence-1];
+        var old = &run.effects.data[row.operation-1];
+        if old.stream != edit.stream || old.bytes.length != (edit.sparse ? edit.extent : edit.bytes.length)
+            || row.dormant != opcode_dormant(row,&owner.preview.repair,edit.occurrence) { return false; }
+    }
+    return true;
+}
+
+export fn tw_native_display_effects(owner:NativeGuestSession*, dest:NativeDisplayEffect*, count:usize):bool {
+    if owner == null || owner.receipt == 0 || (count != 0 && dest == null) { return false; }
+    var run = &owner.run;
+    var pending = owner.pending != 0;
+    var part = owner.final_segment == null ? null : &owner.extension;
+    var slot:usize=0; var changed:usize=0; var index:usize=0; var offset:usize=0;
+    for (var prior:usize=0; prior<=run.effects.length; prior++) {
+        while part != null && part.write_slot == slot {
+            foreach (var &write in &part.writes) {
+                if index >= count { return false; }
+                dest[index++] = {write.occurrence,write.stream,offset,write.bytes.length,native_stream_source(tower_native_sources_v1(),part.rows.data[write.occurrence-part.base-1].site,write.stream)};
+                offset += write.bytes.length;
+                slot++;
+            }
+            part = part.next;
+        }
+        if prior == run.effects.length { break; }
+        slot++;
+        var old = &run.effects.data[prior];
+        var id = old.occurrence;
+        var row = &run.history.rows.data[id-1];
+        var length = old.bytes.length;
+        var stream = old.stream;
+        if pending && changed < owner.preview.effects.length && owner.preview.effects.data[changed].occurrence == id {
+            var edit = &owner.preview.effects.data[changed++];
+            length = edit.sparse ? edit.extent : edit.bytes.length;
+            stream = edit.stream;
+        }
+        if opcode_dormant(row,pending ? &owner.preview.repair : null,id) { continue; }
+        if index >= count { return false; }
+        dest[index++] = {id,stream,offset,length,native_stream_source(tower_native_sources_v1(),row.detail,stream)};
+        offset += length;
+    }
+    return index == count && (!pending || changed == owner.preview.effects.length);
 }
 
 export fn tw_native_dispatch(owner: NativeGuestSession*, index: usize): usize {
@@ -262,16 +318,36 @@ export fn tw_native_other_prefix(owner: NativeGuestSession*, index: usize): usiz
 }
 
 export fn tw_native_location(owner: NativeGuestSession*, occurrence: usize): NativeOpcodeSource* {
+    return tw_native_stream_location(owner,occurrence,0);
+}
+
+// A move across streams has two ranges for one occurrence. The removal
+// belongs to the old arm even when the new arm has already run.
+export fn tw_native_stream_location(owner: NativeGuestSession*, occurrence: usize, stream: u32): NativeOpcodeSource* {
     if owner == null || occurrence == 0 { return null; }
     if occurrence > owner.run.history.rows.length {
         if owner.pending == 0 { return null; }
         var part = native_provisional_segment(owner,occurrence);
         if part == null { return null; }
-        return native_source_at(tower_native_sources_v1(),part.rows.data[occurrence-part.base-1].site);
+        var added = &part.rows.data[occurrence-part.base-1];
+        if stream == 0 && added.write_slot != 0 { stream = part.writes.data[added.write_slot-1].stream; }
+        return native_stream_source(tower_native_sources_v1(),added.site,stream);
     }
     var row = &owner.run.history.rows.data[occurrence-1];
     if opcode_is_recorder(row) { return null; }
-    return native_source_at(tower_native_sources_v1(),row.detail);
+    if stream == 0 && row.kind == TemporalOpcode.Write && row.operation != 0 {
+        stream = owner.run.effects.data[row.operation-1].stream;
+        if owner.pending != 0 {
+            var edits = &owner.preview.effects;
+            var lo: usize = 0; var hi = edits.length;
+            while lo < hi {
+                var mid = lo+(hi-lo)/2;
+                if opcode_precedes(&owner.run.history,edits.data[mid].occurrence,occurrence) { lo = mid+1; } else { hi = mid; }
+            }
+            if lo < edits.length && edits.data[lo].occurrence == occurrence { stream = edits.data[lo].stream; }
+        }
+    }
+    return native_stream_source(tower_native_sources_v1(),row.detail,stream);
 }
 
 export fn tw_native_change(owner: NativeGuestSession*, index: usize): NativeWriteRange* {

@@ -509,16 +509,15 @@ entry:
   %v4_45 = alloca ptr, align 8
   %v4_46 = alloca i64, align 8
   %v4_47 = alloca i64, align 8
-  %v4_48 = alloca i64, align 8
+  %v4_48 = alloca i32, align 4
   %v4_49 = alloca i32, align 4
   %v4_50 = alloca i32, align 4
   %v4_51 = alloca i32, align 4
-  %v4_52 = alloca i32, align 4
-  %v4_53 = alloca i64, align 8
-  %v4_54 = alloca i8, align 1
-  %v4_55 = alloca i64, align 8
-  %v4_56 = alloca i32, align 4
-  %v4_57 = alloca i64, align 8
+  %v4_52 = alloca i64, align 8
+  %v4_53 = alloca i8, align 1
+  %v4_54 = alloca i64, align 8
+  %v4_55 = alloca i32, align 4
+  %v4_56 = alloca i64, align 8
   store ptr %0, ptr %va4_0, align 1
   store ptr %layout, ptr %v4_0, align 1
   %1 = load ptr, ptr %va4_0, align 1
@@ -660,23 +659,21 @@ entry:
   %84 = getelementptr i8, ptr %layout, i64 16
   %85 = load i64, ptr %84, align 1
   store i64 %85, ptr %v4_47, align 1
+  %86 = getelementptr i8, ptr %layout, i64 0
+  %87 = load i32, ptr %86, align 1
+  store i32 %87, ptr %v4_48, align 1
+  %88 = load i32, ptr %v4_48, align 1
+  %89 = sub i32 %88, 1
+  store i32 %89, ptr %v4_49, align 1
+  %90 = load i32, ptr %v4_49, align 1
+  %91 = and i32 %90, 63
+  store i32 %91, ptr %v4_50, align 1
+  %92 = load i32, ptr %v4_50, align 1
+  store i32 %92, ptr %v4_51, align 1
   br i1 true, label %valid, label %error
 
 valid:                                            ; preds = %entry
-  store i64 1, ptr %v4_48, align 1
-  %86 = getelementptr i8, ptr %layout, i64 0
-  %87 = load i32, ptr %86, align 1
-  store i32 %87, ptr %v4_49, align 1
-  %88 = load i32, ptr %v4_49, align 1
-  %89 = sub i32 %88, 1
-  store i32 %89, ptr %v4_50, align 1
-  %90 = load i32, ptr %v4_50, align 1
-  %91 = and i32 %90, 63
-  store i32 %91, ptr %v4_51, align 1
-  %92 = load i32, ptr %v4_51, align 1
-  store i32 %92, ptr %v4_52, align 1
-  %93 = load i64, ptr %v4_48, align 1
-  store i64 %93, ptr %v4_53, align 1
+  store i64 1, ptr %v4_52, align 1
   br label %loop
 
 error:                                            ; preds = %entry
@@ -684,21 +681,21 @@ error:                                            ; preds = %entry
   unreachable
 
 loop:                                             ; preds = %if.end, %valid
-  %94 = load i32, ptr %v4_52, align 1
-  %95 = icmp eq i32 %94, 0
-  %96 = zext i1 %95 to i8
-  store i8 %96, ptr %v4_54, align 1
-  %97 = load i8, ptr %v4_54, align 1
-  %98 = icmp ne i8 %97, 0
-  br i1 %98, label %if.body, label %if.else
+  %93 = load i32, ptr %v4_51, align 1
+  %94 = icmp eq i32 %93, 0
+  %95 = zext i1 %94 to i8
+  store i8 %95, ptr %v4_53, align 1
+  %96 = load i8, ptr %v4_53, align 1
+  %97 = icmp ne i8 %96, 0
+  br i1 %97, label %if.body, label %if.else
 
 loop.end:                                         ; preds = %if.body
-  %99 = load i64, ptr %v4_47, align 1
-  %100 = load i64, ptr %v4_53, align 1
-  %101 = or i64 %99, %100
-  store i64 %101, ptr %v4_57, align 1
-  %102 = load i64, ptr %v4_57, align 1
-  ret i64 %102
+  %98 = load i64, ptr %v4_47, align 1
+  %99 = load i64, ptr %v4_52, align 1
+  %100 = or i64 %98, %99
+  store i64 %100, ptr %v4_56, align 1
+  %101 = load i64, ptr %v4_56, align 1
+  ret i64 %101
 
 if.body:                                          ; preds = %loop
   br label %loop.end
@@ -707,16 +704,16 @@ if.else:                                          ; preds = %loop
   br label %if.end
 
 if.end:                                           ; preds = %if.else
-  %103 = load i64, ptr %v4_53, align 1
-  %104 = mul i64 %103, 2
-  store i64 %104, ptr %v4_55, align 1
-  %105 = load i64, ptr %v4_55, align 1
-  store i64 %105, ptr %v4_53, align 1
-  %106 = load i32, ptr %v4_52, align 1
-  %107 = sub i32 %106, 1
-  store i32 %107, ptr %v4_56, align 1
-  %108 = load i32, ptr %v4_56, align 1
-  store i32 %108, ptr %v4_52, align 1
+  %102 = load i64, ptr %v4_52, align 1
+  %103 = mul i64 %102, 2
+  store i64 %103, ptr %v4_54, align 1
+  %104 = load i64, ptr %v4_54, align 1
+  store i64 %104, ptr %v4_52, align 1
+  %105 = load i32, ptr %v4_51, align 1
+  %106 = sub i32 %105, 1
+  store i32 %106, ptr %v4_55, align 1
+  %107 = load i32, ptr %v4_55, align 1
+  store i32 %107, ptr %v4_51, align 1
   br label %loop
 }
 
@@ -1006,213 +1003,207 @@ entry:
   %v6_44 = alloca ptr, align 8
   %v6_45 = alloca ptr, align 8
   %v6_46 = alloca i64, align 8
-  %v6_47 = alloca i64, align 8
+  %v6_47 = alloca i32, align 4
   %v6_48 = alloca i32, align 4
   %v6_49 = alloca i32, align 4
-  %v6_50 = alloca i32, align 4
-  %v6_51 = alloca i64, align 8
-  %v6_52 = alloca i8, align 1
-  %v6_53 = alloca i64, align 8
-  %v6_54 = alloca i32, align 4
+  %v6_50 = alloca i64, align 8
+  %v6_51 = alloca i8, align 1
+  %v6_52 = alloca i64, align 8
+  %v6_53 = alloca i32, align 4
+  %v6_54 = alloca i64, align 8
   %v6_55 = alloca i64, align 8
   %v6_56 = alloca i64, align 8
   %v6_57 = alloca i64, align 8
   %v6_58 = alloca i64, align 8
   %v6_59 = alloca i64, align 8
   %v6_60 = alloca i64, align 8
-  %v6_61 = alloca i64, align 8
+  %v6_61 = alloca ptr, align 8
   %v6_62 = alloca ptr, align 8
   %v6_63 = alloca ptr, align 8
-  %v6_64 = alloca ptr, align 8
+  %v6_64 = alloca i64, align 8
   %v6_65 = alloca i64, align 8
   %v6_66 = alloca i64, align 8
-  %v6_67 = alloca i64, align 8
-  %v6_68 = alloca i8, align 1
+  %v6_67 = alloca i8, align 1
+  %v6_68 = alloca ptr, align 8
   %v6_69 = alloca ptr, align 8
   %v6_70 = alloca ptr, align 8
   %v6_71 = alloca ptr, align 8
-  %v6_72 = alloca ptr, align 8
-  %v6_73 = alloca i64, align 8
+  %v6_72 = alloca i64, align 8
+  %v6_73 = alloca ptr, align 8
   %v6_74 = alloca ptr, align 8
-  %v6_75 = alloca ptr, align 8
+  %v6_75 = alloca i32, align 4
   %v6_76 = alloca i32, align 4
-  %v6_77 = alloca i32, align 4
+  %v6_77 = alloca i64, align 8
   %v6_78 = alloca i64, align 8
-  %v6_79 = alloca i64, align 8
-  %v6_80 = alloca i8, align 1
-  %v6_81 = alloca ptr, align 8
-  %v6_82 = alloca i64, align 8
-  %v6_83 = alloca i8, align 1
+  %v6_79 = alloca i8, align 1
+  %v6_80 = alloca ptr, align 8
+  %v6_81 = alloca i64, align 8
+  %v6_82 = alloca i8, align 1
+  %v6_83 = alloca i32, align 4
   %v6_84 = alloca i32, align 4
-  %v6_85 = alloca i32, align 4
-  %v6_86 = alloca [24 x i8], align 8
+  %v6_85 = alloca [24 x i8], align 8
+  %v6_86 = alloca ptr, align 8
   %v6_87 = alloca ptr, align 8
   %v6_88 = alloca ptr, align 8
   %v6_89 = alloca ptr, align 8
   %v6_90 = alloca ptr, align 8
   %v6_91 = alloca ptr, align 8
-  %v6_92 = alloca ptr, align 8
-  %v6_93 = alloca i8, align 1
+  %v6_92 = alloca i8, align 1
+  %v6_93 = alloca ptr, align 8
   %v6_94 = alloca ptr, align 8
   %v6_95 = alloca ptr, align 8
   %v6_96 = alloca ptr, align 8
-  %v6_97 = alloca ptr, align 8
-  %v6_98 = alloca i32, align 4
+  %v6_97 = alloca i32, align 4
+  %v6_98 = alloca ptr, align 8
   %v6_99 = alloca ptr, align 8
   %v6_100 = alloca ptr, align 8
   %v6_101 = alloca ptr, align 8
-  %v6_102 = alloca ptr, align 8
-  %v6_103 = alloca i64, align 8
+  %v6_102 = alloca i64, align 8
+  %v6_103 = alloca ptr, align 8
   %v6_104 = alloca ptr, align 8
   %v6_105 = alloca ptr, align 8
   %v6_106 = alloca ptr, align 8
-  %v6_107 = alloca ptr, align 8
-  %v6_108 = alloca i32, align 4
+  %v6_107 = alloca i32, align 4
+  %v6_108 = alloca ptr, align 8
   %v6_109 = alloca ptr, align 8
   %v6_110 = alloca ptr, align 8
   %v6_111 = alloca ptr, align 8
   %v6_112 = alloca ptr, align 8
-  %v6_113 = alloca ptr, align 8
-  %v6_114 = alloca i8, align 1
+  %v6_113 = alloca i8, align 1
+  %v6_114 = alloca ptr, align 8
   %v6_115 = alloca ptr, align 8
   %v6_116 = alloca ptr, align 8
   %v6_117 = alloca ptr, align 8
-  %v6_118 = alloca ptr, align 8
-  %v6_119 = alloca i32, align 4
+  %v6_118 = alloca i32, align 4
+  %v6_119 = alloca ptr, align 8
   %v6_120 = alloca ptr, align 8
   %v6_121 = alloca ptr, align 8
   %v6_122 = alloca ptr, align 8
-  %v6_123 = alloca ptr, align 8
-  %v6_124 = alloca i64, align 8
+  %v6_123 = alloca i64, align 8
+  %v6_124 = alloca ptr, align 8
   %v6_125 = alloca ptr, align 8
   %v6_126 = alloca ptr, align 8
   %v6_127 = alloca ptr, align 8
-  %v6_128 = alloca ptr, align 8
-  %v6_129 = alloca i32, align 4
-  %v6_130 = alloca i64, align 8
-  %v6_131 = alloca i8, align 1
-  %v6_132 = alloca ptr, align 8
+  %v6_128 = alloca i32, align 4
+  %v6_129 = alloca i64, align 8
+  %v6_130 = alloca i8, align 1
+  %v6_131 = alloca ptr, align 8
+  %v6_132 = alloca i64, align 8
   %v6_133 = alloca i64, align 8
   %v6_134 = alloca i64, align 8
-  %v6_135 = alloca i64, align 8
-  %v6_136 = alloca ptr, align 8
-  %v6_137 = alloca i64, align 8
+  %v6_135 = alloca ptr, align 8
+  %v6_136 = alloca i64, align 8
+  %v6_137 = alloca i32, align 4
   %v6_138 = alloca i32, align 4
   %v6_139 = alloca i32, align 4
-  %v6_140 = alloca i32, align 4
-  %v6_141 = alloca i64, align 8
-  %v6_142 = alloca i8, align 1
-  %v6_143 = alloca i64, align 8
+  %v6_140 = alloca i64, align 8
+  %v6_141 = alloca i8, align 1
+  %v6_142 = alloca i64, align 8
+  %v6_143 = alloca i32, align 4
   %v6_144 = alloca i32, align 4
   %v6_145 = alloca i32, align 4
   %v6_146 = alloca i32, align 4
-  %v6_147 = alloca i32, align 4
-  %v6_148 = alloca i64, align 8
-  %v6_149 = alloca i8, align 1
-  %v6_150 = alloca ptr, align 8
-  %v6_151 = alloca [24 x i8], align 8
+  %v6_147 = alloca i64, align 8
+  %v6_148 = alloca i8, align 1
+  %v6_149 = alloca ptr, align 8
+  %v6_150 = alloca [24 x i8], align 8
+  %v6_151 = alloca ptr, align 8
   %v6_152 = alloca ptr, align 8
   %v6_153 = alloca ptr, align 8
   %v6_154 = alloca ptr, align 8
   %v6_155 = alloca ptr, align 8
   %v6_156 = alloca ptr, align 8
-  %v6_157 = alloca ptr, align 8
-  %v6_158 = alloca i8, align 1
+  %v6_157 = alloca i8, align 1
+  %v6_158 = alloca ptr, align 8
   %v6_159 = alloca ptr, align 8
   %v6_160 = alloca ptr, align 8
   %v6_161 = alloca ptr, align 8
-  %v6_162 = alloca ptr, align 8
-  %v6_163 = alloca i32, align 4
+  %v6_162 = alloca i32, align 4
+  %v6_163 = alloca ptr, align 8
   %v6_164 = alloca ptr, align 8
   %v6_165 = alloca ptr, align 8
   %v6_166 = alloca ptr, align 8
-  %v6_167 = alloca ptr, align 8
-  %v6_168 = alloca i64, align 8
+  %v6_167 = alloca i64, align 8
+  %v6_168 = alloca ptr, align 8
   %v6_169 = alloca ptr, align 8
   %v6_170 = alloca ptr, align 8
   %v6_171 = alloca ptr, align 8
-  %v6_172 = alloca ptr, align 8
-  %v6_173 = alloca i32, align 4
+  %v6_172 = alloca i32, align 4
+  %v6_173 = alloca ptr, align 8
   %v6_174 = alloca ptr, align 8
   %v6_175 = alloca ptr, align 8
   %v6_176 = alloca ptr, align 8
   %v6_177 = alloca ptr, align 8
-  %v6_178 = alloca ptr, align 8
-  %v6_179 = alloca i8, align 1
+  %v6_178 = alloca i8, align 1
+  %v6_179 = alloca ptr, align 8
   %v6_180 = alloca ptr, align 8
   %v6_181 = alloca ptr, align 8
   %v6_182 = alloca ptr, align 8
-  %v6_183 = alloca ptr, align 8
-  %v6_184 = alloca i32, align 4
+  %v6_183 = alloca i32, align 4
+  %v6_184 = alloca ptr, align 8
   %v6_185 = alloca ptr, align 8
   %v6_186 = alloca ptr, align 8
   %v6_187 = alloca ptr, align 8
-  %v6_188 = alloca ptr, align 8
-  %v6_189 = alloca i64, align 8
+  %v6_188 = alloca i64, align 8
+  %v6_189 = alloca ptr, align 8
   %v6_190 = alloca ptr, align 8
   %v6_191 = alloca ptr, align 8
   %v6_192 = alloca ptr, align 8
-  %v6_193 = alloca ptr, align 8
-  %v6_194 = alloca i32, align 4
+  %v6_193 = alloca i32, align 4
+  %v6_194 = alloca i64, align 8
   %v6_195 = alloca i64, align 8
-  %v6_196 = alloca i64, align 8
+  %v6_196 = alloca i8, align 1
   %v6_197 = alloca i8, align 1
-  %v6_198 = alloca i8, align 1
-  %v6_199 = alloca ptr, align 8
+  %v6_198 = alloca ptr, align 8
+  %v6_199 = alloca i64, align 8
   %v6_200 = alloca i64, align 8
-  %v6_201 = alloca i32, align 4
+  %v6_201 = alloca ptr, align 8
   %v6_202 = alloca i32, align 4
-  %v6_203 = alloca i64, align 8
-  %v6_204 = alloca i8, align 1
-  %v6_205 = alloca i64, align 8
-  %v6_206 = alloca i32, align 4
+  %v6_203 = alloca i32, align 4
+  %v6_204 = alloca [24 x i8], align 8
+  %v6_205 = alloca ptr, align 8
+  %v6_206 = alloca ptr, align 8
   %v6_207 = alloca ptr, align 8
-  %v6_208 = alloca i32, align 4
-  %v6_209 = alloca i32, align 4
-  %v6_210 = alloca [24 x i8], align 8
-  %v6_211 = alloca ptr, align 8
+  %v6_208 = alloca ptr, align 8
+  %v6_209 = alloca ptr, align 8
+  %v6_210 = alloca ptr, align 8
+  %v6_211 = alloca i8, align 1
   %v6_212 = alloca ptr, align 8
   %v6_213 = alloca ptr, align 8
   %v6_214 = alloca ptr, align 8
   %v6_215 = alloca ptr, align 8
-  %v6_216 = alloca ptr, align 8
-  %v6_217 = alloca i8, align 1
+  %v6_216 = alloca i32, align 4
+  %v6_217 = alloca ptr, align 8
   %v6_218 = alloca ptr, align 8
   %v6_219 = alloca ptr, align 8
   %v6_220 = alloca ptr, align 8
-  %v6_221 = alloca ptr, align 8
-  %v6_222 = alloca i32, align 4
+  %v6_221 = alloca i64, align 8
+  %v6_222 = alloca ptr, align 8
   %v6_223 = alloca ptr, align 8
   %v6_224 = alloca ptr, align 8
   %v6_225 = alloca ptr, align 8
-  %v6_226 = alloca ptr, align 8
-  %v6_227 = alloca i64, align 8
+  %v6_226 = alloca i32, align 4
+  %v6_227 = alloca ptr, align 8
   %v6_228 = alloca ptr, align 8
   %v6_229 = alloca ptr, align 8
   %v6_230 = alloca ptr, align 8
   %v6_231 = alloca ptr, align 8
-  %v6_232 = alloca i32, align 4
+  %v6_232 = alloca i8, align 1
   %v6_233 = alloca ptr, align 8
   %v6_234 = alloca ptr, align 8
   %v6_235 = alloca ptr, align 8
   %v6_236 = alloca ptr, align 8
-  %v6_237 = alloca ptr, align 8
-  %v6_238 = alloca i8, align 1
+  %v6_237 = alloca i32, align 4
+  %v6_238 = alloca ptr, align 8
   %v6_239 = alloca ptr, align 8
   %v6_240 = alloca ptr, align 8
   %v6_241 = alloca ptr, align 8
-  %v6_242 = alloca ptr, align 8
-  %v6_243 = alloca i32, align 4
+  %v6_242 = alloca i64, align 8
+  %v6_243 = alloca ptr, align 8
   %v6_244 = alloca ptr, align 8
   %v6_245 = alloca ptr, align 8
   %v6_246 = alloca ptr, align 8
-  %v6_247 = alloca ptr, align 8
-  %v6_248 = alloca i64, align 8
-  %v6_249 = alloca ptr, align 8
-  %v6_250 = alloca ptr, align 8
-  %v6_251 = alloca ptr, align 8
-  %v6_252 = alloca ptr, align 8
-  %v6_253 = alloca i32, align 4
+  %v6_247 = alloca i32, align 4
   store i64 %0, ptr %raw, align 1
   store ptr %1, ptr %va6_0, align 1
   store ptr %2, ptr %va6_1, align 1
@@ -1353,20 +1344,18 @@ entry:
   %84 = load ptr, ptr %v6_43, align 1
   %85 = load i64, ptr %v6_46, align 1
   store i64 %85, ptr %84, align 1
+  %86 = getelementptr i8, ptr %layout, i64 0
+  %87 = load i32, ptr %86, align 1
+  store i32 %87, ptr %v6_47, align 1
+  %88 = load i32, ptr %v6_47, align 1
+  %89 = and i32 %88, 63
+  store i32 %89, ptr %v6_48, align 1
+  %90 = load i32, ptr %v6_48, align 1
+  store i32 %90, ptr %v6_49, align 1
   br i1 true, label %valid, label %error
 
 valid:                                            ; preds = %entry
-  store i64 1, ptr %v6_47, align 1
-  %86 = getelementptr i8, ptr %layout, i64 0
-  %87 = load i32, ptr %86, align 1
-  store i32 %87, ptr %v6_48, align 1
-  %88 = load i32, ptr %v6_48, align 1
-  %89 = and i32 %88, 63
-  store i32 %89, ptr %v6_49, align 1
-  %90 = load i32, ptr %v6_49, align 1
-  store i32 %90, ptr %v6_50, align 1
-  %91 = load i64, ptr %v6_47, align 1
-  store i64 %91, ptr %v6_51, align 1
+  store i64 1, ptr %v6_50, align 1
   br label %loop
 
 error:                                            ; preds = %entry
@@ -1374,107 +1363,107 @@ error:                                            ; preds = %entry
   unreachable
 
 loop:                                             ; preds = %if.end, %valid
-  %92 = load i32, ptr %v6_50, align 1
-  %93 = icmp eq i32 %92, 0
-  %94 = zext i1 %93 to i8
-  store i8 %94, ptr %v6_52, align 1
-  %95 = load i8, ptr %v6_52, align 1
-  %96 = icmp ne i8 %95, 0
-  br i1 %96, label %if.body, label %if.else
+  %91 = load i32, ptr %v6_49, align 1
+  %92 = icmp eq i32 %91, 0
+  %93 = zext i1 %92 to i8
+  store i8 %93, ptr %v6_51, align 1
+  %94 = load i8, ptr %v6_51, align 1
+  %95 = icmp ne i8 %94, 0
+  br i1 %95, label %if.body, label %if.else
 
 loop.end:                                         ; preds = %if.body
-  %97 = load i64, ptr %v6_51, align 1
-  store i64 %97, ptr %hidden, align 1
-  %98 = load i64, ptr %raw, align 1
+  %96 = load i64, ptr %v6_50, align 1
+  store i64 %96, ptr %hidden, align 1
+  %97 = load i64, ptr %raw, align 1
+  store i64 %97, ptr %v6_54, align 1
+  %98 = load i64, ptr %hidden, align 1
   store i64 %98, ptr %v6_55, align 1
-  %99 = load i64, ptr %hidden, align 1
-  store i64 %99, ptr %v6_56, align 1
-  %100 = load i64, ptr %v6_56, align 1
-  %101 = sub i64 %100, 1
-  store i64 %101, ptr %v6_57, align 1
-  %102 = load i64, ptr %v6_55, align 1
-  %103 = load i64, ptr %v6_57, align 1
-  %104 = and i64 %102, %103
-  store i64 %104, ptr %v6_58, align 1
-  %105 = load i64, ptr %v6_58, align 1
-  store i64 %105, ptr %fraction, align 1
-  %106 = load i64, ptr %raw, align 1
-  store i64 %106, ptr %v6_59, align 1
-  %107 = getelementptr i8, ptr %layout, i64 16
-  %108 = load i64, ptr %107, align 1
-  store i64 %108, ptr %v6_60, align 1
+  %99 = load i64, ptr %v6_55, align 1
+  %100 = sub i64 %99, 1
+  store i64 %100, ptr %v6_56, align 1
+  %101 = load i64, ptr %v6_54, align 1
+  %102 = load i64, ptr %v6_56, align 1
+  %103 = and i64 %101, %102
+  store i64 %103, ptr %v6_57, align 1
+  %104 = load i64, ptr %v6_57, align 1
+  store i64 %104, ptr %fraction, align 1
+  %105 = load i64, ptr %raw, align 1
+  store i64 %105, ptr %v6_58, align 1
+  %106 = getelementptr i8, ptr %layout, i64 16
+  %107 = load i64, ptr %106, align 1
+  store i64 %107, ptr %v6_59, align 1
+  %108 = load i64, ptr %v6_58, align 1
   %109 = load i64, ptr %v6_59, align 1
-  %110 = load i64, ptr %v6_60, align 1
-  %111 = and i64 %109, %110
-  store i64 %111, ptr %v6_61, align 1
-  %112 = load i64, ptr %v6_61, align 1
-  store i64 %112, ptr %exponent, align 1
-  store ptr %result, ptr %v6_62, align 1
+  %110 = and i64 %108, %109
+  store i64 %110, ptr %v6_60, align 1
+  %111 = load i64, ptr %v6_60, align 1
+  store i64 %111, ptr %exponent, align 1
+  store ptr %result, ptr %v6_61, align 1
+  %112 = load ptr, ptr %v6_61, align 1
+  store ptr %112, ptr %v6_62, align 1
   %113 = load ptr, ptr %v6_62, align 1
-  store ptr %113, ptr %v6_63, align 1
-  %114 = load ptr, ptr %v6_63, align 1
-  %115 = getelementptr i8, ptr %114, i64 0
-  store ptr %115, ptr %v6_64, align 1
-  %116 = load i64, ptr %raw, align 1
-  store i64 %116, ptr %v6_65, align 1
-  %117 = getelementptr i8, ptr %layout, i64 8
-  %118 = load i64, ptr %117, align 1
-  store i64 %118, ptr %v6_66, align 1
+  %114 = getelementptr i8, ptr %113, i64 0
+  store ptr %114, ptr %v6_63, align 1
+  %115 = load i64, ptr %raw, align 1
+  store i64 %115, ptr %v6_64, align 1
+  %116 = getelementptr i8, ptr %layout, i64 8
+  %117 = load i64, ptr %116, align 1
+  store i64 %117, ptr %v6_65, align 1
+  %118 = load i64, ptr %v6_64, align 1
   %119 = load i64, ptr %v6_65, align 1
-  %120 = load i64, ptr %v6_66, align 1
-  %121 = and i64 %119, %120
-  store i64 %121, ptr %v6_67, align 1
-  %122 = load i64, ptr %v6_67, align 1
-  %123 = icmp ne i64 %122, 0
-  %124 = zext i1 %123 to i8
-  store i8 %124, ptr %v6_68, align 1
-  %125 = load ptr, ptr %v6_64, align 1
-  %126 = load i8, ptr %v6_68, align 1
-  store i8 %126, ptr %125, align 1
-  %127 = load ptr, ptr %v6_62, align 1
-  store ptr %127, ptr %v6_69, align 1
-  %128 = load ptr, ptr %v6_69, align 1
-  %129 = getelementptr i8, ptr %128, i64 4
-  store ptr %129, ptr %v6_70, align 1
-  %130 = load ptr, ptr %v6_70, align 1
-  store i32 1, ptr %130, align 1
-  %131 = load ptr, ptr %v6_62, align 1
-  store ptr %131, ptr %v6_71, align 1
-  %132 = load ptr, ptr %v6_71, align 1
-  %133 = getelementptr i8, ptr %132, i64 8
-  store ptr %133, ptr %v6_72, align 1
-  %134 = load i64, ptr %fraction, align 1
-  store i64 %134, ptr %v6_73, align 1
-  %135 = load ptr, ptr %v6_72, align 1
-  %136 = load i64, ptr %v6_73, align 1
-  store i64 %136, ptr %135, align 1
-  %137 = load ptr, ptr %v6_62, align 1
-  store ptr %137, ptr %v6_74, align 1
-  %138 = load ptr, ptr %v6_74, align 1
-  %139 = getelementptr i8, ptr %138, i64 16
-  store ptr %139, ptr %v6_75, align 1
-  %140 = getelementptr i8, ptr %layout, i64 4
-  %141 = load i32, ptr %140, align 1
-  store i32 %141, ptr %v6_76, align 1
-  %142 = load i32, ptr %v6_76, align 1
-  %143 = sub i32 1, %142
-  store i32 %143, ptr %v6_77, align 1
-  %144 = load ptr, ptr %v6_75, align 1
-  %145 = load i32, ptr %v6_77, align 1
-  store i32 %145, ptr %144, align 1
-  %146 = load i64, ptr %exponent, align 1
-  store i64 %146, ptr %v6_78, align 1
-  %147 = getelementptr i8, ptr %layout, i64 16
-  %148 = load i64, ptr %147, align 1
-  store i64 %148, ptr %v6_79, align 1
+  %120 = and i64 %118, %119
+  store i64 %120, ptr %v6_66, align 1
+  %121 = load i64, ptr %v6_66, align 1
+  %122 = icmp ne i64 %121, 0
+  %123 = zext i1 %122 to i8
+  store i8 %123, ptr %v6_67, align 1
+  %124 = load ptr, ptr %v6_63, align 1
+  %125 = load i8, ptr %v6_67, align 1
+  store i8 %125, ptr %124, align 1
+  %126 = load ptr, ptr %v6_61, align 1
+  store ptr %126, ptr %v6_68, align 1
+  %127 = load ptr, ptr %v6_68, align 1
+  %128 = getelementptr i8, ptr %127, i64 4
+  store ptr %128, ptr %v6_69, align 1
+  %129 = load ptr, ptr %v6_69, align 1
+  store i32 1, ptr %129, align 1
+  %130 = load ptr, ptr %v6_61, align 1
+  store ptr %130, ptr %v6_70, align 1
+  %131 = load ptr, ptr %v6_70, align 1
+  %132 = getelementptr i8, ptr %131, i64 8
+  store ptr %132, ptr %v6_71, align 1
+  %133 = load i64, ptr %fraction, align 1
+  store i64 %133, ptr %v6_72, align 1
+  %134 = load ptr, ptr %v6_71, align 1
+  %135 = load i64, ptr %v6_72, align 1
+  store i64 %135, ptr %134, align 1
+  %136 = load ptr, ptr %v6_61, align 1
+  store ptr %136, ptr %v6_73, align 1
+  %137 = load ptr, ptr %v6_73, align 1
+  %138 = getelementptr i8, ptr %137, i64 16
+  store ptr %138, ptr %v6_74, align 1
+  %139 = getelementptr i8, ptr %layout, i64 4
+  %140 = load i32, ptr %139, align 1
+  store i32 %140, ptr %v6_75, align 1
+  %141 = load i32, ptr %v6_75, align 1
+  %142 = sub i32 1, %141
+  store i32 %142, ptr %v6_76, align 1
+  %143 = load ptr, ptr %v6_74, align 1
+  %144 = load i32, ptr %v6_76, align 1
+  store i32 %144, ptr %143, align 1
+  %145 = load i64, ptr %exponent, align 1
+  store i64 %145, ptr %v6_77, align 1
+  %146 = getelementptr i8, ptr %layout, i64 16
+  %147 = load i64, ptr %146, align 1
+  store i64 %147, ptr %v6_78, align 1
+  %148 = load i64, ptr %v6_77, align 1
   %149 = load i64, ptr %v6_78, align 1
-  %150 = load i64, ptr %v6_79, align 1
-  %151 = icmp eq i64 %149, %150
-  %152 = zext i1 %151 to i8
-  store i8 %152, ptr %v6_80, align 1
-  %153 = load i8, ptr %v6_80, align 1
-  %154 = icmp ne i8 %153, 0
-  br i1 %154, label %if.body1, label %if.else2
+  %150 = icmp eq i64 %148, %149
+  %151 = zext i1 %150 to i8
+  store i8 %151, ptr %v6_79, align 1
+  %152 = load i8, ptr %v6_79, align 1
+  %153 = icmp ne i8 %152, 0
+  br i1 %153, label %if.body1, label %if.else2
 
 if.body:                                          ; preds = %loop
   br label %loop.end
@@ -1483,393 +1472,393 @@ if.else:                                          ; preds = %loop
   br label %if.end
 
 if.end:                                           ; preds = %if.else
-  %155 = load i64, ptr %v6_51, align 1
-  %156 = mul i64 %155, 2
-  store i64 %156, ptr %v6_53, align 1
-  %157 = load i64, ptr %v6_53, align 1
-  store i64 %157, ptr %v6_51, align 1
-  %158 = load i32, ptr %v6_50, align 1
-  %159 = sub i32 %158, 1
-  store i32 %159, ptr %v6_54, align 1
-  %160 = load i32, ptr %v6_54, align 1
-  store i32 %160, ptr %v6_50, align 1
+  %154 = load i64, ptr %v6_50, align 1
+  %155 = mul i64 %154, 2
+  store i64 %155, ptr %v6_52, align 1
+  %156 = load i64, ptr %v6_52, align 1
+  store i64 %156, ptr %v6_50, align 1
+  %157 = load i32, ptr %v6_49, align 1
+  %158 = sub i32 %157, 1
+  store i32 %158, ptr %v6_53, align 1
+  %159 = load i32, ptr %v6_53, align 1
+  store i32 %159, ptr %v6_49, align 1
   br label %loop
 
 if.body1:                                         ; preds = %loop.end
-  %161 = getelementptr i8, ptr %result, i64 4
-  store ptr %161, ptr %v6_81, align 1
-  %162 = load i64, ptr %fraction, align 1
-  store i64 %162, ptr %v6_82, align 1
-  %163 = load i64, ptr %v6_82, align 1
-  %164 = icmp eq i64 %163, 0
-  %165 = zext i1 %164 to i8
-  store i8 %165, ptr %v6_83, align 1
-  store i32 0, ptr %v6_84, align 1
-  %166 = load i32, ptr %v6_84, align 1
-  %167 = zext i32 %166 to i64
-  %168 = icmp ule i64 %167, 4294967295
-  %169 = and i1 true, %168
-  br i1 %169, label %valid4, label %error5
+  %160 = getelementptr i8, ptr %result, i64 4
+  store ptr %160, ptr %v6_80, align 1
+  %161 = load i64, ptr %fraction, align 1
+  store i64 %161, ptr %v6_81, align 1
+  %162 = load i64, ptr %v6_81, align 1
+  %163 = icmp eq i64 %162, 0
+  %164 = zext i1 %163 to i8
+  store i8 %164, ptr %v6_82, align 1
+  store i32 0, ptr %v6_83, align 1
+  %165 = load i32, ptr %v6_83, align 1
+  %166 = zext i32 %165 to i64
+  %167 = icmp ule i64 %166, 4294967295
+  %168 = and i1 true, %167
+  br i1 %168, label %valid4, label %error5
 
 if.else2:                                         ; preds = %loop.end
   br label %if.end3
 
 if.end3:                                          ; preds = %if.else2
-  %170 = load i64, ptr %exponent, align 1
-  store i64 %170, ptr %v6_130, align 1
-  %171 = load i64, ptr %v6_130, align 1
-  %172 = icmp ne i64 %171, 0
-  %173 = zext i1 %172 to i8
-  store i8 %173, ptr %v6_131, align 1
-  %174 = load i8, ptr %v6_131, align 1
-  %175 = icmp ne i8 %174, 0
-  br i1 %175, label %if.body9, label %if.else10
+  %169 = load i64, ptr %exponent, align 1
+  store i64 %169, ptr %v6_129, align 1
+  %170 = load i64, ptr %v6_129, align 1
+  %171 = icmp ne i64 %170, 0
+  %172 = zext i1 %171 to i8
+  store i8 %172, ptr %v6_130, align 1
+  %173 = load i8, ptr %v6_130, align 1
+  %174 = icmp ne i8 %173, 0
+  br i1 %174, label %if.body9, label %if.else10
 
 valid4:                                           ; preds = %if.body1
-  store i32 %166, ptr %v6_85, align 1
-  %176 = load i8, ptr %v6_83, align 1
-  %177 = icmp ne i8 %176, 0
-  br i1 %177, label %if.body6, label %if.else7
+  store i32 %165, ptr %v6_84, align 1
+  %175 = load i8, ptr %v6_82, align 1
+  %176 = icmp ne i8 %175, 0
+  br i1 %176, label %if.body6, label %if.else7
 
 error5:                                           ; preds = %if.body1
   call void @tower_trap(ptr @2, i64 35332)
   unreachable
 
 if.body6:                                         ; preds = %valid4
-  store i32 2, ptr %v6_85, align 1
+  store i32 2, ptr %v6_84, align 1
   br label %if.end8
 
 if.else7:                                         ; preds = %valid4
-  store i32 3, ptr %v6_85, align 1
+  store i32 3, ptr %v6_84, align 1
   br label %if.end8
 
 if.end8:                                          ; preds = %if.else7, %if.body6
-  %178 = load ptr, ptr %v6_81, align 1
-  %179 = load i32, ptr %v6_85, align 1
-  store i32 %179, ptr %178, align 1
-  store ptr %v6_86, ptr %v6_87, align 1
-  store ptr %result, ptr %v6_88, align 1
-  %180 = load ptr, ptr %v6_87, align 1
-  store ptr %180, ptr %v6_89, align 1
-  %181 = load ptr, ptr %v6_89, align 1
-  %182 = getelementptr i8, ptr %181, i64 0
+  %177 = load ptr, ptr %v6_80, align 1
+  %178 = load i32, ptr %v6_84, align 1
+  store i32 %178, ptr %177, align 1
+  store ptr %v6_85, ptr %v6_86, align 1
+  store ptr %result, ptr %v6_87, align 1
+  %179 = load ptr, ptr %v6_86, align 1
+  store ptr %179, ptr %v6_88, align 1
+  %180 = load ptr, ptr %v6_88, align 1
+  %181 = getelementptr i8, ptr %180, i64 0
+  store ptr %181, ptr %v6_89, align 1
+  %182 = load ptr, ptr %v6_87, align 1
   store ptr %182, ptr %v6_90, align 1
-  %183 = load ptr, ptr %v6_88, align 1
-  store ptr %183, ptr %v6_91, align 1
-  %184 = load ptr, ptr %v6_91, align 1
-  %185 = getelementptr i8, ptr %184, i64 0
-  store ptr %185, ptr %v6_92, align 1
-  %186 = load ptr, ptr %v6_92, align 1
-  %187 = load i8, ptr %186, align 1
-  store i8 %187, ptr %v6_93, align 1
-  %188 = load ptr, ptr %v6_90, align 1
-  %189 = load i8, ptr %v6_93, align 1
-  store i8 %189, ptr %188, align 1
-  %190 = load ptr, ptr %v6_87, align 1
-  store ptr %190, ptr %v6_94, align 1
-  %191 = load ptr, ptr %v6_94, align 1
-  %192 = getelementptr i8, ptr %191, i64 4
+  %183 = load ptr, ptr %v6_90, align 1
+  %184 = getelementptr i8, ptr %183, i64 0
+  store ptr %184, ptr %v6_91, align 1
+  %185 = load ptr, ptr %v6_91, align 1
+  %186 = load i8, ptr %185, align 1
+  store i8 %186, ptr %v6_92, align 1
+  %187 = load ptr, ptr %v6_89, align 1
+  %188 = load i8, ptr %v6_92, align 1
+  store i8 %188, ptr %187, align 1
+  %189 = load ptr, ptr %v6_86, align 1
+  store ptr %189, ptr %v6_93, align 1
+  %190 = load ptr, ptr %v6_93, align 1
+  %191 = getelementptr i8, ptr %190, i64 4
+  store ptr %191, ptr %v6_94, align 1
+  %192 = load ptr, ptr %v6_87, align 1
   store ptr %192, ptr %v6_95, align 1
-  %193 = load ptr, ptr %v6_88, align 1
-  store ptr %193, ptr %v6_96, align 1
-  %194 = load ptr, ptr %v6_96, align 1
-  %195 = getelementptr i8, ptr %194, i64 4
-  store ptr %195, ptr %v6_97, align 1
-  %196 = load ptr, ptr %v6_97, align 1
-  %197 = load i32, ptr %196, align 1
-  store i32 %197, ptr %v6_98, align 1
-  %198 = load ptr, ptr %v6_95, align 1
-  %199 = load i32, ptr %v6_98, align 1
-  store i32 %199, ptr %198, align 1
-  %200 = load ptr, ptr %v6_87, align 1
-  store ptr %200, ptr %v6_99, align 1
-  %201 = load ptr, ptr %v6_99, align 1
-  %202 = getelementptr i8, ptr %201, i64 8
+  %193 = load ptr, ptr %v6_95, align 1
+  %194 = getelementptr i8, ptr %193, i64 4
+  store ptr %194, ptr %v6_96, align 1
+  %195 = load ptr, ptr %v6_96, align 1
+  %196 = load i32, ptr %195, align 1
+  store i32 %196, ptr %v6_97, align 1
+  %197 = load ptr, ptr %v6_94, align 1
+  %198 = load i32, ptr %v6_97, align 1
+  store i32 %198, ptr %197, align 1
+  %199 = load ptr, ptr %v6_86, align 1
+  store ptr %199, ptr %v6_98, align 1
+  %200 = load ptr, ptr %v6_98, align 1
+  %201 = getelementptr i8, ptr %200, i64 8
+  store ptr %201, ptr %v6_99, align 1
+  %202 = load ptr, ptr %v6_87, align 1
   store ptr %202, ptr %v6_100, align 1
-  %203 = load ptr, ptr %v6_88, align 1
-  store ptr %203, ptr %v6_101, align 1
-  %204 = load ptr, ptr %v6_101, align 1
-  %205 = getelementptr i8, ptr %204, i64 8
-  store ptr %205, ptr %v6_102, align 1
-  %206 = load ptr, ptr %v6_102, align 1
-  %207 = load i64, ptr %206, align 1
-  store i64 %207, ptr %v6_103, align 1
-  %208 = load ptr, ptr %v6_100, align 1
-  %209 = load i64, ptr %v6_103, align 1
-  store i64 %209, ptr %208, align 1
-  %210 = load ptr, ptr %v6_87, align 1
-  store ptr %210, ptr %v6_104, align 1
-  %211 = load ptr, ptr %v6_104, align 1
-  %212 = getelementptr i8, ptr %211, i64 16
+  %203 = load ptr, ptr %v6_100, align 1
+  %204 = getelementptr i8, ptr %203, i64 8
+  store ptr %204, ptr %v6_101, align 1
+  %205 = load ptr, ptr %v6_101, align 1
+  %206 = load i64, ptr %205, align 1
+  store i64 %206, ptr %v6_102, align 1
+  %207 = load ptr, ptr %v6_99, align 1
+  %208 = load i64, ptr %v6_102, align 1
+  store i64 %208, ptr %207, align 1
+  %209 = load ptr, ptr %v6_86, align 1
+  store ptr %209, ptr %v6_103, align 1
+  %210 = load ptr, ptr %v6_103, align 1
+  %211 = getelementptr i8, ptr %210, i64 16
+  store ptr %211, ptr %v6_104, align 1
+  %212 = load ptr, ptr %v6_87, align 1
   store ptr %212, ptr %v6_105, align 1
-  %213 = load ptr, ptr %v6_88, align 1
-  store ptr %213, ptr %v6_106, align 1
-  %214 = load ptr, ptr %v6_106, align 1
-  %215 = getelementptr i8, ptr %214, i64 16
-  store ptr %215, ptr %v6_107, align 1
-  %216 = load ptr, ptr %v6_107, align 1
-  %217 = load i32, ptr %216, align 1
-  store i32 %217, ptr %v6_108, align 1
-  %218 = load ptr, ptr %v6_105, align 1
-  %219 = load i32, ptr %v6_108, align 1
-  store i32 %219, ptr %218, align 1
-  store ptr %v6_86, ptr %v6_109, align 1
-  %220 = load ptr, ptr %va6_1, align 1
-  store ptr %220, ptr %v6_110, align 1
-  %221 = load ptr, ptr %v6_110, align 1
-  %222 = getelementptr i8, ptr %221, i64 0
+  %213 = load ptr, ptr %v6_105, align 1
+  %214 = getelementptr i8, ptr %213, i64 16
+  store ptr %214, ptr %v6_106, align 1
+  %215 = load ptr, ptr %v6_106, align 1
+  %216 = load i32, ptr %215, align 1
+  store i32 %216, ptr %v6_107, align 1
+  %217 = load ptr, ptr %v6_104, align 1
+  %218 = load i32, ptr %v6_107, align 1
+  store i32 %218, ptr %217, align 1
+  store ptr %v6_85, ptr %v6_108, align 1
+  %219 = load ptr, ptr %va6_1, align 1
+  store ptr %219, ptr %v6_109, align 1
+  %220 = load ptr, ptr %v6_109, align 1
+  %221 = getelementptr i8, ptr %220, i64 0
+  store ptr %221, ptr %v6_110, align 1
+  %222 = load ptr, ptr %v6_108, align 1
   store ptr %222, ptr %v6_111, align 1
-  %223 = load ptr, ptr %v6_109, align 1
-  store ptr %223, ptr %v6_112, align 1
-  %224 = load ptr, ptr %v6_112, align 1
-  %225 = getelementptr i8, ptr %224, i64 0
-  store ptr %225, ptr %v6_113, align 1
-  %226 = load ptr, ptr %v6_113, align 1
-  %227 = load i8, ptr %226, align 1
-  store i8 %227, ptr %v6_114, align 1
-  %228 = load ptr, ptr %v6_111, align 1
-  %229 = load i8, ptr %v6_114, align 1
-  store i8 %229, ptr %228, align 1
-  %230 = load ptr, ptr %va6_1, align 1
-  store ptr %230, ptr %v6_115, align 1
-  %231 = load ptr, ptr %v6_115, align 1
-  %232 = getelementptr i8, ptr %231, i64 4
+  %223 = load ptr, ptr %v6_111, align 1
+  %224 = getelementptr i8, ptr %223, i64 0
+  store ptr %224, ptr %v6_112, align 1
+  %225 = load ptr, ptr %v6_112, align 1
+  %226 = load i8, ptr %225, align 1
+  store i8 %226, ptr %v6_113, align 1
+  %227 = load ptr, ptr %v6_110, align 1
+  %228 = load i8, ptr %v6_113, align 1
+  store i8 %228, ptr %227, align 1
+  %229 = load ptr, ptr %va6_1, align 1
+  store ptr %229, ptr %v6_114, align 1
+  %230 = load ptr, ptr %v6_114, align 1
+  %231 = getelementptr i8, ptr %230, i64 4
+  store ptr %231, ptr %v6_115, align 1
+  %232 = load ptr, ptr %v6_108, align 1
   store ptr %232, ptr %v6_116, align 1
-  %233 = load ptr, ptr %v6_109, align 1
-  store ptr %233, ptr %v6_117, align 1
-  %234 = load ptr, ptr %v6_117, align 1
-  %235 = getelementptr i8, ptr %234, i64 4
-  store ptr %235, ptr %v6_118, align 1
-  %236 = load ptr, ptr %v6_118, align 1
-  %237 = load i32, ptr %236, align 1
-  store i32 %237, ptr %v6_119, align 1
-  %238 = load ptr, ptr %v6_116, align 1
-  %239 = load i32, ptr %v6_119, align 1
-  store i32 %239, ptr %238, align 1
-  %240 = load ptr, ptr %va6_1, align 1
-  store ptr %240, ptr %v6_120, align 1
-  %241 = load ptr, ptr %v6_120, align 1
-  %242 = getelementptr i8, ptr %241, i64 8
+  %233 = load ptr, ptr %v6_116, align 1
+  %234 = getelementptr i8, ptr %233, i64 4
+  store ptr %234, ptr %v6_117, align 1
+  %235 = load ptr, ptr %v6_117, align 1
+  %236 = load i32, ptr %235, align 1
+  store i32 %236, ptr %v6_118, align 1
+  %237 = load ptr, ptr %v6_115, align 1
+  %238 = load i32, ptr %v6_118, align 1
+  store i32 %238, ptr %237, align 1
+  %239 = load ptr, ptr %va6_1, align 1
+  store ptr %239, ptr %v6_119, align 1
+  %240 = load ptr, ptr %v6_119, align 1
+  %241 = getelementptr i8, ptr %240, i64 8
+  store ptr %241, ptr %v6_120, align 1
+  %242 = load ptr, ptr %v6_108, align 1
   store ptr %242, ptr %v6_121, align 1
-  %243 = load ptr, ptr %v6_109, align 1
-  store ptr %243, ptr %v6_122, align 1
-  %244 = load ptr, ptr %v6_122, align 1
-  %245 = getelementptr i8, ptr %244, i64 8
-  store ptr %245, ptr %v6_123, align 1
-  %246 = load ptr, ptr %v6_123, align 1
-  %247 = load i64, ptr %246, align 1
-  store i64 %247, ptr %v6_124, align 1
-  %248 = load ptr, ptr %v6_121, align 1
-  %249 = load i64, ptr %v6_124, align 1
-  store i64 %249, ptr %248, align 1
-  %250 = load ptr, ptr %va6_1, align 1
-  store ptr %250, ptr %v6_125, align 1
-  %251 = load ptr, ptr %v6_125, align 1
-  %252 = getelementptr i8, ptr %251, i64 16
+  %243 = load ptr, ptr %v6_121, align 1
+  %244 = getelementptr i8, ptr %243, i64 8
+  store ptr %244, ptr %v6_122, align 1
+  %245 = load ptr, ptr %v6_122, align 1
+  %246 = load i64, ptr %245, align 1
+  store i64 %246, ptr %v6_123, align 1
+  %247 = load ptr, ptr %v6_120, align 1
+  %248 = load i64, ptr %v6_123, align 1
+  store i64 %248, ptr %247, align 1
+  %249 = load ptr, ptr %va6_1, align 1
+  store ptr %249, ptr %v6_124, align 1
+  %250 = load ptr, ptr %v6_124, align 1
+  %251 = getelementptr i8, ptr %250, i64 16
+  store ptr %251, ptr %v6_125, align 1
+  %252 = load ptr, ptr %v6_108, align 1
   store ptr %252, ptr %v6_126, align 1
-  %253 = load ptr, ptr %v6_109, align 1
-  store ptr %253, ptr %v6_127, align 1
-  %254 = load ptr, ptr %v6_127, align 1
-  %255 = getelementptr i8, ptr %254, i64 16
-  store ptr %255, ptr %v6_128, align 1
-  %256 = load ptr, ptr %v6_128, align 1
-  %257 = load i32, ptr %256, align 1
-  store i32 %257, ptr %v6_129, align 1
-  %258 = load ptr, ptr %v6_126, align 1
-  %259 = load i32, ptr %v6_129, align 1
-  store i32 %259, ptr %258, align 1
+  %253 = load ptr, ptr %v6_126, align 1
+  %254 = getelementptr i8, ptr %253, i64 16
+  store ptr %254, ptr %v6_127, align 1
+  %255 = load ptr, ptr %v6_127, align 1
+  %256 = load i32, ptr %255, align 1
+  store i32 %256, ptr %v6_128, align 1
+  %257 = load ptr, ptr %v6_125, align 1
+  %258 = load i32, ptr %v6_128, align 1
+  store i32 %258, ptr %257, align 1
   ret void
 
 if.body9:                                         ; preds = %if.end3
-  %260 = getelementptr i8, ptr %result, i64 8
-  store ptr %260, ptr %v6_132, align 1
-  %261 = load ptr, ptr %v6_132, align 1
-  %262 = load i64, ptr %261, align 1
+  %259 = getelementptr i8, ptr %result, i64 8
+  store ptr %259, ptr %v6_131, align 1
+  %260 = load ptr, ptr %v6_131, align 1
+  %261 = load i64, ptr %260, align 1
+  store i64 %261, ptr %v6_132, align 1
+  %262 = load i64, ptr %hidden, align 1
   store i64 %262, ptr %v6_133, align 1
-  %263 = load i64, ptr %hidden, align 1
-  store i64 %263, ptr %v6_134, align 1
+  %263 = load i64, ptr %v6_132, align 1
   %264 = load i64, ptr %v6_133, align 1
-  %265 = load i64, ptr %v6_134, align 1
-  %266 = or i64 %264, %265
-  store i64 %266, ptr %v6_135, align 1
-  %267 = load ptr, ptr %v6_132, align 1
-  %268 = load i64, ptr %v6_135, align 1
-  store i64 %268, ptr %267, align 1
-  %269 = getelementptr i8, ptr %result, i64 16
-  store ptr %269, ptr %v6_136, align 1
-  %270 = load i64, ptr %exponent, align 1
-  store i64 %270, ptr %v6_137, align 1
-  %271 = getelementptr i8, ptr %layout, i64 0
-  %272 = load i32, ptr %271, align 1
-  store i32 %272, ptr %v6_138, align 1
-  %273 = load i32, ptr %v6_138, align 1
-  %274 = and i32 %273, 63
+  %265 = or i64 %263, %264
+  store i64 %265, ptr %v6_134, align 1
+  %266 = load ptr, ptr %v6_131, align 1
+  %267 = load i64, ptr %v6_134, align 1
+  store i64 %267, ptr %266, align 1
+  %268 = getelementptr i8, ptr %result, i64 16
+  store ptr %268, ptr %v6_135, align 1
+  %269 = load i64, ptr %exponent, align 1
+  store i64 %269, ptr %v6_136, align 1
+  %270 = getelementptr i8, ptr %layout, i64 0
+  %271 = load i32, ptr %270, align 1
+  store i32 %271, ptr %v6_137, align 1
+  %272 = load i32, ptr %v6_137, align 1
+  %273 = and i32 %272, 63
+  store i32 %273, ptr %v6_138, align 1
+  %274 = load i32, ptr %v6_138, align 1
   store i32 %274, ptr %v6_139, align 1
-  %275 = load i32, ptr %v6_139, align 1
-  store i32 %275, ptr %v6_140, align 1
-  %276 = load i64, ptr %v6_137, align 1
-  store i64 %276, ptr %v6_141, align 1
+  %275 = load i64, ptr %v6_136, align 1
+  store i64 %275, ptr %v6_140, align 1
   br label %loop12
 
 if.else10:                                        ; preds = %if.end3
-  %277 = load i64, ptr %fraction, align 1
-  store i64 %277, ptr %v6_148, align 1
-  %278 = load i64, ptr %v6_148, align 1
-  %279 = icmp eq i64 %278, 0
-  %280 = zext i1 %279 to i8
-  store i8 %280, ptr %v6_149, align 1
-  %281 = load i8, ptr %v6_149, align 1
-  %282 = icmp ne i8 %281, 0
-  br i1 %282, label %if.body21, label %if.else22
+  %276 = load i64, ptr %fraction, align 1
+  store i64 %276, ptr %v6_147, align 1
+  %277 = load i64, ptr %v6_147, align 1
+  %278 = icmp eq i64 %277, 0
+  %279 = zext i1 %278 to i8
+  store i8 %279, ptr %v6_148, align 1
+  %280 = load i8, ptr %v6_148, align 1
+  %281 = icmp ne i8 %280, 0
+  br i1 %281, label %if.body21, label %if.else22
 
 if.end11:                                         ; preds = %loop.end25, %valid19
-  store ptr %v6_210, ptr %v6_211, align 1
-  store ptr %result, ptr %v6_212, align 1
-  %283 = load ptr, ptr %v6_211, align 1
-  store ptr %283, ptr %v6_213, align 1
-  %284 = load ptr, ptr %v6_213, align 1
-  %285 = getelementptr i8, ptr %284, i64 0
-  store ptr %285, ptr %v6_214, align 1
-  %286 = load ptr, ptr %v6_212, align 1
-  store ptr %286, ptr %v6_215, align 1
-  %287 = load ptr, ptr %v6_215, align 1
-  %288 = getelementptr i8, ptr %287, i64 0
-  store ptr %288, ptr %v6_216, align 1
-  %289 = load ptr, ptr %v6_216, align 1
-  %290 = load i8, ptr %289, align 1
-  store i8 %290, ptr %v6_217, align 1
-  %291 = load ptr, ptr %v6_214, align 1
-  %292 = load i8, ptr %v6_217, align 1
-  store i8 %292, ptr %291, align 1
-  %293 = load ptr, ptr %v6_211, align 1
-  store ptr %293, ptr %v6_218, align 1
-  %294 = load ptr, ptr %v6_218, align 1
-  %295 = getelementptr i8, ptr %294, i64 4
-  store ptr %295, ptr %v6_219, align 1
-  %296 = load ptr, ptr %v6_212, align 1
-  store ptr %296, ptr %v6_220, align 1
-  %297 = load ptr, ptr %v6_220, align 1
-  %298 = getelementptr i8, ptr %297, i64 4
-  store ptr %298, ptr %v6_221, align 1
-  %299 = load ptr, ptr %v6_221, align 1
-  %300 = load i32, ptr %299, align 1
-  store i32 %300, ptr %v6_222, align 1
-  %301 = load ptr, ptr %v6_219, align 1
-  %302 = load i32, ptr %v6_222, align 1
-  store i32 %302, ptr %301, align 1
-  %303 = load ptr, ptr %v6_211, align 1
-  store ptr %303, ptr %v6_223, align 1
-  %304 = load ptr, ptr %v6_223, align 1
-  %305 = getelementptr i8, ptr %304, i64 8
-  store ptr %305, ptr %v6_224, align 1
-  %306 = load ptr, ptr %v6_212, align 1
-  store ptr %306, ptr %v6_225, align 1
-  %307 = load ptr, ptr %v6_225, align 1
-  %308 = getelementptr i8, ptr %307, i64 8
-  store ptr %308, ptr %v6_226, align 1
-  %309 = load ptr, ptr %v6_226, align 1
-  %310 = load i64, ptr %309, align 1
-  store i64 %310, ptr %v6_227, align 1
-  %311 = load ptr, ptr %v6_224, align 1
-  %312 = load i64, ptr %v6_227, align 1
-  store i64 %312, ptr %311, align 1
-  %313 = load ptr, ptr %v6_211, align 1
-  store ptr %313, ptr %v6_228, align 1
-  %314 = load ptr, ptr %v6_228, align 1
-  %315 = getelementptr i8, ptr %314, i64 16
-  store ptr %315, ptr %v6_229, align 1
-  %316 = load ptr, ptr %v6_212, align 1
-  store ptr %316, ptr %v6_230, align 1
-  %317 = load ptr, ptr %v6_230, align 1
-  %318 = getelementptr i8, ptr %317, i64 16
-  store ptr %318, ptr %v6_231, align 1
-  %319 = load ptr, ptr %v6_231, align 1
-  %320 = load i32, ptr %319, align 1
-  store i32 %320, ptr %v6_232, align 1
-  %321 = load ptr, ptr %v6_229, align 1
-  %322 = load i32, ptr %v6_232, align 1
-  store i32 %322, ptr %321, align 1
-  store ptr %v6_210, ptr %v6_233, align 1
-  %323 = load ptr, ptr %va6_1, align 1
-  store ptr %323, ptr %v6_234, align 1
-  %324 = load ptr, ptr %v6_234, align 1
-  %325 = getelementptr i8, ptr %324, i64 0
-  store ptr %325, ptr %v6_235, align 1
-  %326 = load ptr, ptr %v6_233, align 1
-  store ptr %326, ptr %v6_236, align 1
-  %327 = load ptr, ptr %v6_236, align 1
-  %328 = getelementptr i8, ptr %327, i64 0
-  store ptr %328, ptr %v6_237, align 1
-  %329 = load ptr, ptr %v6_237, align 1
-  %330 = load i8, ptr %329, align 1
-  store i8 %330, ptr %v6_238, align 1
-  %331 = load ptr, ptr %v6_235, align 1
-  %332 = load i8, ptr %v6_238, align 1
-  store i8 %332, ptr %331, align 1
-  %333 = load ptr, ptr %va6_1, align 1
-  store ptr %333, ptr %v6_239, align 1
-  %334 = load ptr, ptr %v6_239, align 1
-  %335 = getelementptr i8, ptr %334, i64 4
-  store ptr %335, ptr %v6_240, align 1
-  %336 = load ptr, ptr %v6_233, align 1
-  store ptr %336, ptr %v6_241, align 1
-  %337 = load ptr, ptr %v6_241, align 1
-  %338 = getelementptr i8, ptr %337, i64 4
-  store ptr %338, ptr %v6_242, align 1
-  %339 = load ptr, ptr %v6_242, align 1
-  %340 = load i32, ptr %339, align 1
-  store i32 %340, ptr %v6_243, align 1
-  %341 = load ptr, ptr %v6_240, align 1
-  %342 = load i32, ptr %v6_243, align 1
-  store i32 %342, ptr %341, align 1
-  %343 = load ptr, ptr %va6_1, align 1
-  store ptr %343, ptr %v6_244, align 1
-  %344 = load ptr, ptr %v6_244, align 1
-  %345 = getelementptr i8, ptr %344, i64 8
-  store ptr %345, ptr %v6_245, align 1
-  %346 = load ptr, ptr %v6_233, align 1
-  store ptr %346, ptr %v6_246, align 1
-  %347 = load ptr, ptr %v6_246, align 1
-  %348 = getelementptr i8, ptr %347, i64 8
-  store ptr %348, ptr %v6_247, align 1
-  %349 = load ptr, ptr %v6_247, align 1
-  %350 = load i64, ptr %349, align 1
-  store i64 %350, ptr %v6_248, align 1
-  %351 = load ptr, ptr %v6_245, align 1
-  %352 = load i64, ptr %v6_248, align 1
-  store i64 %352, ptr %351, align 1
-  %353 = load ptr, ptr %va6_1, align 1
-  store ptr %353, ptr %v6_249, align 1
-  %354 = load ptr, ptr %v6_249, align 1
-  %355 = getelementptr i8, ptr %354, i64 16
-  store ptr %355, ptr %v6_250, align 1
-  %356 = load ptr, ptr %v6_233, align 1
-  store ptr %356, ptr %v6_251, align 1
-  %357 = load ptr, ptr %v6_251, align 1
-  %358 = getelementptr i8, ptr %357, i64 16
-  store ptr %358, ptr %v6_252, align 1
-  %359 = load ptr, ptr %v6_252, align 1
-  %360 = load i32, ptr %359, align 1
-  store i32 %360, ptr %v6_253, align 1
-  %361 = load ptr, ptr %v6_250, align 1
-  %362 = load i32, ptr %v6_253, align 1
-  store i32 %362, ptr %361, align 1
+  store ptr %v6_204, ptr %v6_205, align 1
+  store ptr %result, ptr %v6_206, align 1
+  %282 = load ptr, ptr %v6_205, align 1
+  store ptr %282, ptr %v6_207, align 1
+  %283 = load ptr, ptr %v6_207, align 1
+  %284 = getelementptr i8, ptr %283, i64 0
+  store ptr %284, ptr %v6_208, align 1
+  %285 = load ptr, ptr %v6_206, align 1
+  store ptr %285, ptr %v6_209, align 1
+  %286 = load ptr, ptr %v6_209, align 1
+  %287 = getelementptr i8, ptr %286, i64 0
+  store ptr %287, ptr %v6_210, align 1
+  %288 = load ptr, ptr %v6_210, align 1
+  %289 = load i8, ptr %288, align 1
+  store i8 %289, ptr %v6_211, align 1
+  %290 = load ptr, ptr %v6_208, align 1
+  %291 = load i8, ptr %v6_211, align 1
+  store i8 %291, ptr %290, align 1
+  %292 = load ptr, ptr %v6_205, align 1
+  store ptr %292, ptr %v6_212, align 1
+  %293 = load ptr, ptr %v6_212, align 1
+  %294 = getelementptr i8, ptr %293, i64 4
+  store ptr %294, ptr %v6_213, align 1
+  %295 = load ptr, ptr %v6_206, align 1
+  store ptr %295, ptr %v6_214, align 1
+  %296 = load ptr, ptr %v6_214, align 1
+  %297 = getelementptr i8, ptr %296, i64 4
+  store ptr %297, ptr %v6_215, align 1
+  %298 = load ptr, ptr %v6_215, align 1
+  %299 = load i32, ptr %298, align 1
+  store i32 %299, ptr %v6_216, align 1
+  %300 = load ptr, ptr %v6_213, align 1
+  %301 = load i32, ptr %v6_216, align 1
+  store i32 %301, ptr %300, align 1
+  %302 = load ptr, ptr %v6_205, align 1
+  store ptr %302, ptr %v6_217, align 1
+  %303 = load ptr, ptr %v6_217, align 1
+  %304 = getelementptr i8, ptr %303, i64 8
+  store ptr %304, ptr %v6_218, align 1
+  %305 = load ptr, ptr %v6_206, align 1
+  store ptr %305, ptr %v6_219, align 1
+  %306 = load ptr, ptr %v6_219, align 1
+  %307 = getelementptr i8, ptr %306, i64 8
+  store ptr %307, ptr %v6_220, align 1
+  %308 = load ptr, ptr %v6_220, align 1
+  %309 = load i64, ptr %308, align 1
+  store i64 %309, ptr %v6_221, align 1
+  %310 = load ptr, ptr %v6_218, align 1
+  %311 = load i64, ptr %v6_221, align 1
+  store i64 %311, ptr %310, align 1
+  %312 = load ptr, ptr %v6_205, align 1
+  store ptr %312, ptr %v6_222, align 1
+  %313 = load ptr, ptr %v6_222, align 1
+  %314 = getelementptr i8, ptr %313, i64 16
+  store ptr %314, ptr %v6_223, align 1
+  %315 = load ptr, ptr %v6_206, align 1
+  store ptr %315, ptr %v6_224, align 1
+  %316 = load ptr, ptr %v6_224, align 1
+  %317 = getelementptr i8, ptr %316, i64 16
+  store ptr %317, ptr %v6_225, align 1
+  %318 = load ptr, ptr %v6_225, align 1
+  %319 = load i32, ptr %318, align 1
+  store i32 %319, ptr %v6_226, align 1
+  %320 = load ptr, ptr %v6_223, align 1
+  %321 = load i32, ptr %v6_226, align 1
+  store i32 %321, ptr %320, align 1
+  store ptr %v6_204, ptr %v6_227, align 1
+  %322 = load ptr, ptr %va6_1, align 1
+  store ptr %322, ptr %v6_228, align 1
+  %323 = load ptr, ptr %v6_228, align 1
+  %324 = getelementptr i8, ptr %323, i64 0
+  store ptr %324, ptr %v6_229, align 1
+  %325 = load ptr, ptr %v6_227, align 1
+  store ptr %325, ptr %v6_230, align 1
+  %326 = load ptr, ptr %v6_230, align 1
+  %327 = getelementptr i8, ptr %326, i64 0
+  store ptr %327, ptr %v6_231, align 1
+  %328 = load ptr, ptr %v6_231, align 1
+  %329 = load i8, ptr %328, align 1
+  store i8 %329, ptr %v6_232, align 1
+  %330 = load ptr, ptr %v6_229, align 1
+  %331 = load i8, ptr %v6_232, align 1
+  store i8 %331, ptr %330, align 1
+  %332 = load ptr, ptr %va6_1, align 1
+  store ptr %332, ptr %v6_233, align 1
+  %333 = load ptr, ptr %v6_233, align 1
+  %334 = getelementptr i8, ptr %333, i64 4
+  store ptr %334, ptr %v6_234, align 1
+  %335 = load ptr, ptr %v6_227, align 1
+  store ptr %335, ptr %v6_235, align 1
+  %336 = load ptr, ptr %v6_235, align 1
+  %337 = getelementptr i8, ptr %336, i64 4
+  store ptr %337, ptr %v6_236, align 1
+  %338 = load ptr, ptr %v6_236, align 1
+  %339 = load i32, ptr %338, align 1
+  store i32 %339, ptr %v6_237, align 1
+  %340 = load ptr, ptr %v6_234, align 1
+  %341 = load i32, ptr %v6_237, align 1
+  store i32 %341, ptr %340, align 1
+  %342 = load ptr, ptr %va6_1, align 1
+  store ptr %342, ptr %v6_238, align 1
+  %343 = load ptr, ptr %v6_238, align 1
+  %344 = getelementptr i8, ptr %343, i64 8
+  store ptr %344, ptr %v6_239, align 1
+  %345 = load ptr, ptr %v6_227, align 1
+  store ptr %345, ptr %v6_240, align 1
+  %346 = load ptr, ptr %v6_240, align 1
+  %347 = getelementptr i8, ptr %346, i64 8
+  store ptr %347, ptr %v6_241, align 1
+  %348 = load ptr, ptr %v6_241, align 1
+  %349 = load i64, ptr %348, align 1
+  store i64 %349, ptr %v6_242, align 1
+  %350 = load ptr, ptr %v6_239, align 1
+  %351 = load i64, ptr %v6_242, align 1
+  store i64 %351, ptr %350, align 1
+  %352 = load ptr, ptr %va6_1, align 1
+  store ptr %352, ptr %v6_243, align 1
+  %353 = load ptr, ptr %v6_243, align 1
+  %354 = getelementptr i8, ptr %353, i64 16
+  store ptr %354, ptr %v6_244, align 1
+  %355 = load ptr, ptr %v6_227, align 1
+  store ptr %355, ptr %v6_245, align 1
+  %356 = load ptr, ptr %v6_245, align 1
+  %357 = getelementptr i8, ptr %356, i64 16
+  store ptr %357, ptr %v6_246, align 1
+  %358 = load ptr, ptr %v6_246, align 1
+  %359 = load i32, ptr %358, align 1
+  store i32 %359, ptr %v6_247, align 1
+  %360 = load ptr, ptr %v6_244, align 1
+  %361 = load i32, ptr %v6_247, align 1
+  store i32 %361, ptr %360, align 1
   ret void
 
 loop12:                                           ; preds = %valid17, %if.body9
-  %363 = load i32, ptr %v6_140, align 1
-  %364 = icmp eq i32 %363, 0
-  %365 = zext i1 %364 to i8
-  store i8 %365, ptr %v6_142, align 1
-  %366 = load i8, ptr %v6_142, align 1
-  %367 = icmp ne i8 %366, 0
-  br i1 %367, label %if.body14, label %if.else15
+  %362 = load i32, ptr %v6_139, align 1
+  %363 = icmp eq i32 %362, 0
+  %364 = zext i1 %363 to i8
+  store i8 %364, ptr %v6_141, align 1
+  %365 = load i8, ptr %v6_141, align 1
+  %366 = icmp ne i8 %365, 0
+  br i1 %366, label %if.body14, label %if.else15
 
 loop.end13:                                       ; preds = %if.body14
-  %368 = load i64, ptr %v6_141, align 1
-  %369 = icmp ule i64 %368, 2147483647
-  %370 = and i1 true, %369
-  br i1 %370, label %valid19, label %error20
+  %367 = load i64, ptr %v6_140, align 1
+  %368 = icmp ule i64 %367, 2147483647
+  %369 = and i1 true, %368
+  br i1 %369, label %valid19, label %error20
 
 if.body14:                                        ; preds = %loop12
   br label %loop.end13
@@ -1878,19 +1867,19 @@ if.else15:                                        ; preds = %loop12
   br label %if.end16
 
 if.end16:                                         ; preds = %if.else15
-  %371 = load i64, ptr %v6_141, align 1
+  %370 = load i64, ptr %v6_140, align 1
   br i1 true, label %valid17, label %error18
 
 valid17:                                          ; preds = %if.end16
-  %372 = udiv i64 %371, 2
-  store i64 %372, ptr %v6_143, align 1
-  %373 = load i64, ptr %v6_143, align 1
-  store i64 %373, ptr %v6_141, align 1
-  %374 = load i32, ptr %v6_140, align 1
-  %375 = sub i32 %374, 1
-  store i32 %375, ptr %v6_144, align 1
-  %376 = load i32, ptr %v6_144, align 1
-  store i32 %376, ptr %v6_140, align 1
+  %371 = udiv i64 %370, 2
+  store i64 %371, ptr %v6_142, align 1
+  %372 = load i64, ptr %v6_142, align 1
+  store i64 %372, ptr %v6_140, align 1
+  %373 = load i32, ptr %v6_139, align 1
+  %374 = sub i32 %373, 1
+  store i32 %374, ptr %v6_143, align 1
+  %375 = load i32, ptr %v6_143, align 1
+  store i32 %375, ptr %v6_139, align 1
   br label %loop12
 
 error18:                                          ; preds = %if.end16
@@ -1898,18 +1887,18 @@ error18:                                          ; preds = %if.end16
   unreachable
 
 valid19:                                          ; preds = %loop.end13
-  %377 = trunc i64 %368 to i32
-  store i32 %377, ptr %v6_145, align 1
-  %378 = getelementptr i8, ptr %layout, i64 4
-  %379 = load i32, ptr %378, align 1
-  store i32 %379, ptr %v6_146, align 1
+  %376 = trunc i64 %367 to i32
+  store i32 %376, ptr %v6_144, align 1
+  %377 = getelementptr i8, ptr %layout, i64 4
+  %378 = load i32, ptr %377, align 1
+  store i32 %378, ptr %v6_145, align 1
+  %379 = load i32, ptr %v6_144, align 1
   %380 = load i32, ptr %v6_145, align 1
-  %381 = load i32, ptr %v6_146, align 1
-  %382 = sub i32 %380, %381
-  store i32 %382, ptr %v6_147, align 1
-  %383 = load ptr, ptr %v6_136, align 1
-  %384 = load i32, ptr %v6_147, align 1
-  store i32 %384, ptr %383, align 1
+  %381 = sub i32 %379, %380
+  store i32 %381, ptr %v6_146, align 1
+  %382 = load ptr, ptr %v6_135, align 1
+  %383 = load i32, ptr %v6_146, align 1
+  store i32 %383, ptr %382, align 1
   br label %if.end11
 
 error20:                                          ; preds = %loop.end13
@@ -1917,141 +1906,141 @@ error20:                                          ; preds = %loop.end13
   unreachable
 
 if.body21:                                        ; preds = %if.else10
-  %385 = getelementptr i8, ptr %result, i64 4
-  store ptr %385, ptr %v6_150, align 1
-  %386 = load ptr, ptr %v6_150, align 1
-  store i32 0, ptr %386, align 1
-  store ptr %v6_151, ptr %v6_152, align 1
-  store ptr %result, ptr %v6_153, align 1
-  %387 = load ptr, ptr %v6_152, align 1
-  store ptr %387, ptr %v6_154, align 1
-  %388 = load ptr, ptr %v6_154, align 1
-  %389 = getelementptr i8, ptr %388, i64 0
+  %384 = getelementptr i8, ptr %result, i64 4
+  store ptr %384, ptr %v6_149, align 1
+  %385 = load ptr, ptr %v6_149, align 1
+  store i32 0, ptr %385, align 1
+  store ptr %v6_150, ptr %v6_151, align 1
+  store ptr %result, ptr %v6_152, align 1
+  %386 = load ptr, ptr %v6_151, align 1
+  store ptr %386, ptr %v6_153, align 1
+  %387 = load ptr, ptr %v6_153, align 1
+  %388 = getelementptr i8, ptr %387, i64 0
+  store ptr %388, ptr %v6_154, align 1
+  %389 = load ptr, ptr %v6_152, align 1
   store ptr %389, ptr %v6_155, align 1
-  %390 = load ptr, ptr %v6_153, align 1
-  store ptr %390, ptr %v6_156, align 1
-  %391 = load ptr, ptr %v6_156, align 1
-  %392 = getelementptr i8, ptr %391, i64 0
-  store ptr %392, ptr %v6_157, align 1
-  %393 = load ptr, ptr %v6_157, align 1
-  %394 = load i8, ptr %393, align 1
-  store i8 %394, ptr %v6_158, align 1
-  %395 = load ptr, ptr %v6_155, align 1
-  %396 = load i8, ptr %v6_158, align 1
-  store i8 %396, ptr %395, align 1
-  %397 = load ptr, ptr %v6_152, align 1
-  store ptr %397, ptr %v6_159, align 1
-  %398 = load ptr, ptr %v6_159, align 1
-  %399 = getelementptr i8, ptr %398, i64 4
+  %390 = load ptr, ptr %v6_155, align 1
+  %391 = getelementptr i8, ptr %390, i64 0
+  store ptr %391, ptr %v6_156, align 1
+  %392 = load ptr, ptr %v6_156, align 1
+  %393 = load i8, ptr %392, align 1
+  store i8 %393, ptr %v6_157, align 1
+  %394 = load ptr, ptr %v6_154, align 1
+  %395 = load i8, ptr %v6_157, align 1
+  store i8 %395, ptr %394, align 1
+  %396 = load ptr, ptr %v6_151, align 1
+  store ptr %396, ptr %v6_158, align 1
+  %397 = load ptr, ptr %v6_158, align 1
+  %398 = getelementptr i8, ptr %397, i64 4
+  store ptr %398, ptr %v6_159, align 1
+  %399 = load ptr, ptr %v6_152, align 1
   store ptr %399, ptr %v6_160, align 1
-  %400 = load ptr, ptr %v6_153, align 1
-  store ptr %400, ptr %v6_161, align 1
-  %401 = load ptr, ptr %v6_161, align 1
-  %402 = getelementptr i8, ptr %401, i64 4
-  store ptr %402, ptr %v6_162, align 1
-  %403 = load ptr, ptr %v6_162, align 1
-  %404 = load i32, ptr %403, align 1
-  store i32 %404, ptr %v6_163, align 1
-  %405 = load ptr, ptr %v6_160, align 1
-  %406 = load i32, ptr %v6_163, align 1
-  store i32 %406, ptr %405, align 1
-  %407 = load ptr, ptr %v6_152, align 1
-  store ptr %407, ptr %v6_164, align 1
-  %408 = load ptr, ptr %v6_164, align 1
-  %409 = getelementptr i8, ptr %408, i64 8
+  %400 = load ptr, ptr %v6_160, align 1
+  %401 = getelementptr i8, ptr %400, i64 4
+  store ptr %401, ptr %v6_161, align 1
+  %402 = load ptr, ptr %v6_161, align 1
+  %403 = load i32, ptr %402, align 1
+  store i32 %403, ptr %v6_162, align 1
+  %404 = load ptr, ptr %v6_159, align 1
+  %405 = load i32, ptr %v6_162, align 1
+  store i32 %405, ptr %404, align 1
+  %406 = load ptr, ptr %v6_151, align 1
+  store ptr %406, ptr %v6_163, align 1
+  %407 = load ptr, ptr %v6_163, align 1
+  %408 = getelementptr i8, ptr %407, i64 8
+  store ptr %408, ptr %v6_164, align 1
+  %409 = load ptr, ptr %v6_152, align 1
   store ptr %409, ptr %v6_165, align 1
-  %410 = load ptr, ptr %v6_153, align 1
-  store ptr %410, ptr %v6_166, align 1
-  %411 = load ptr, ptr %v6_166, align 1
-  %412 = getelementptr i8, ptr %411, i64 8
-  store ptr %412, ptr %v6_167, align 1
-  %413 = load ptr, ptr %v6_167, align 1
-  %414 = load i64, ptr %413, align 1
-  store i64 %414, ptr %v6_168, align 1
-  %415 = load ptr, ptr %v6_165, align 1
-  %416 = load i64, ptr %v6_168, align 1
-  store i64 %416, ptr %415, align 1
-  %417 = load ptr, ptr %v6_152, align 1
-  store ptr %417, ptr %v6_169, align 1
-  %418 = load ptr, ptr %v6_169, align 1
-  %419 = getelementptr i8, ptr %418, i64 16
+  %410 = load ptr, ptr %v6_165, align 1
+  %411 = getelementptr i8, ptr %410, i64 8
+  store ptr %411, ptr %v6_166, align 1
+  %412 = load ptr, ptr %v6_166, align 1
+  %413 = load i64, ptr %412, align 1
+  store i64 %413, ptr %v6_167, align 1
+  %414 = load ptr, ptr %v6_164, align 1
+  %415 = load i64, ptr %v6_167, align 1
+  store i64 %415, ptr %414, align 1
+  %416 = load ptr, ptr %v6_151, align 1
+  store ptr %416, ptr %v6_168, align 1
+  %417 = load ptr, ptr %v6_168, align 1
+  %418 = getelementptr i8, ptr %417, i64 16
+  store ptr %418, ptr %v6_169, align 1
+  %419 = load ptr, ptr %v6_152, align 1
   store ptr %419, ptr %v6_170, align 1
-  %420 = load ptr, ptr %v6_153, align 1
-  store ptr %420, ptr %v6_171, align 1
-  %421 = load ptr, ptr %v6_171, align 1
-  %422 = getelementptr i8, ptr %421, i64 16
-  store ptr %422, ptr %v6_172, align 1
-  %423 = load ptr, ptr %v6_172, align 1
-  %424 = load i32, ptr %423, align 1
-  store i32 %424, ptr %v6_173, align 1
-  %425 = load ptr, ptr %v6_170, align 1
-  %426 = load i32, ptr %v6_173, align 1
-  store i32 %426, ptr %425, align 1
-  store ptr %v6_151, ptr %v6_174, align 1
-  %427 = load ptr, ptr %va6_1, align 1
-  store ptr %427, ptr %v6_175, align 1
-  %428 = load ptr, ptr %v6_175, align 1
-  %429 = getelementptr i8, ptr %428, i64 0
+  %420 = load ptr, ptr %v6_170, align 1
+  %421 = getelementptr i8, ptr %420, i64 16
+  store ptr %421, ptr %v6_171, align 1
+  %422 = load ptr, ptr %v6_171, align 1
+  %423 = load i32, ptr %422, align 1
+  store i32 %423, ptr %v6_172, align 1
+  %424 = load ptr, ptr %v6_169, align 1
+  %425 = load i32, ptr %v6_172, align 1
+  store i32 %425, ptr %424, align 1
+  store ptr %v6_150, ptr %v6_173, align 1
+  %426 = load ptr, ptr %va6_1, align 1
+  store ptr %426, ptr %v6_174, align 1
+  %427 = load ptr, ptr %v6_174, align 1
+  %428 = getelementptr i8, ptr %427, i64 0
+  store ptr %428, ptr %v6_175, align 1
+  %429 = load ptr, ptr %v6_173, align 1
   store ptr %429, ptr %v6_176, align 1
-  %430 = load ptr, ptr %v6_174, align 1
-  store ptr %430, ptr %v6_177, align 1
-  %431 = load ptr, ptr %v6_177, align 1
-  %432 = getelementptr i8, ptr %431, i64 0
-  store ptr %432, ptr %v6_178, align 1
-  %433 = load ptr, ptr %v6_178, align 1
-  %434 = load i8, ptr %433, align 1
-  store i8 %434, ptr %v6_179, align 1
-  %435 = load ptr, ptr %v6_176, align 1
-  %436 = load i8, ptr %v6_179, align 1
-  store i8 %436, ptr %435, align 1
-  %437 = load ptr, ptr %va6_1, align 1
-  store ptr %437, ptr %v6_180, align 1
-  %438 = load ptr, ptr %v6_180, align 1
-  %439 = getelementptr i8, ptr %438, i64 4
+  %430 = load ptr, ptr %v6_176, align 1
+  %431 = getelementptr i8, ptr %430, i64 0
+  store ptr %431, ptr %v6_177, align 1
+  %432 = load ptr, ptr %v6_177, align 1
+  %433 = load i8, ptr %432, align 1
+  store i8 %433, ptr %v6_178, align 1
+  %434 = load ptr, ptr %v6_175, align 1
+  %435 = load i8, ptr %v6_178, align 1
+  store i8 %435, ptr %434, align 1
+  %436 = load ptr, ptr %va6_1, align 1
+  store ptr %436, ptr %v6_179, align 1
+  %437 = load ptr, ptr %v6_179, align 1
+  %438 = getelementptr i8, ptr %437, i64 4
+  store ptr %438, ptr %v6_180, align 1
+  %439 = load ptr, ptr %v6_173, align 1
   store ptr %439, ptr %v6_181, align 1
-  %440 = load ptr, ptr %v6_174, align 1
-  store ptr %440, ptr %v6_182, align 1
-  %441 = load ptr, ptr %v6_182, align 1
-  %442 = getelementptr i8, ptr %441, i64 4
-  store ptr %442, ptr %v6_183, align 1
-  %443 = load ptr, ptr %v6_183, align 1
-  %444 = load i32, ptr %443, align 1
-  store i32 %444, ptr %v6_184, align 1
-  %445 = load ptr, ptr %v6_181, align 1
-  %446 = load i32, ptr %v6_184, align 1
-  store i32 %446, ptr %445, align 1
-  %447 = load ptr, ptr %va6_1, align 1
-  store ptr %447, ptr %v6_185, align 1
-  %448 = load ptr, ptr %v6_185, align 1
-  %449 = getelementptr i8, ptr %448, i64 8
+  %440 = load ptr, ptr %v6_181, align 1
+  %441 = getelementptr i8, ptr %440, i64 4
+  store ptr %441, ptr %v6_182, align 1
+  %442 = load ptr, ptr %v6_182, align 1
+  %443 = load i32, ptr %442, align 1
+  store i32 %443, ptr %v6_183, align 1
+  %444 = load ptr, ptr %v6_180, align 1
+  %445 = load i32, ptr %v6_183, align 1
+  store i32 %445, ptr %444, align 1
+  %446 = load ptr, ptr %va6_1, align 1
+  store ptr %446, ptr %v6_184, align 1
+  %447 = load ptr, ptr %v6_184, align 1
+  %448 = getelementptr i8, ptr %447, i64 8
+  store ptr %448, ptr %v6_185, align 1
+  %449 = load ptr, ptr %v6_173, align 1
   store ptr %449, ptr %v6_186, align 1
-  %450 = load ptr, ptr %v6_174, align 1
-  store ptr %450, ptr %v6_187, align 1
-  %451 = load ptr, ptr %v6_187, align 1
-  %452 = getelementptr i8, ptr %451, i64 8
-  store ptr %452, ptr %v6_188, align 1
-  %453 = load ptr, ptr %v6_188, align 1
-  %454 = load i64, ptr %453, align 1
-  store i64 %454, ptr %v6_189, align 1
-  %455 = load ptr, ptr %v6_186, align 1
-  %456 = load i64, ptr %v6_189, align 1
-  store i64 %456, ptr %455, align 1
-  %457 = load ptr, ptr %va6_1, align 1
-  store ptr %457, ptr %v6_190, align 1
-  %458 = load ptr, ptr %v6_190, align 1
-  %459 = getelementptr i8, ptr %458, i64 16
+  %450 = load ptr, ptr %v6_186, align 1
+  %451 = getelementptr i8, ptr %450, i64 8
+  store ptr %451, ptr %v6_187, align 1
+  %452 = load ptr, ptr %v6_187, align 1
+  %453 = load i64, ptr %452, align 1
+  store i64 %453, ptr %v6_188, align 1
+  %454 = load ptr, ptr %v6_185, align 1
+  %455 = load i64, ptr %v6_188, align 1
+  store i64 %455, ptr %454, align 1
+  %456 = load ptr, ptr %va6_1, align 1
+  store ptr %456, ptr %v6_189, align 1
+  %457 = load ptr, ptr %v6_189, align 1
+  %458 = getelementptr i8, ptr %457, i64 16
+  store ptr %458, ptr %v6_190, align 1
+  %459 = load ptr, ptr %v6_173, align 1
   store ptr %459, ptr %v6_191, align 1
-  %460 = load ptr, ptr %v6_174, align 1
-  store ptr %460, ptr %v6_192, align 1
-  %461 = load ptr, ptr %v6_192, align 1
-  %462 = getelementptr i8, ptr %461, i64 16
-  store ptr %462, ptr %v6_193, align 1
-  %463 = load ptr, ptr %v6_193, align 1
-  %464 = load i32, ptr %463, align 1
-  store i32 %464, ptr %v6_194, align 1
-  %465 = load ptr, ptr %v6_191, align 1
-  %466 = load i32, ptr %v6_194, align 1
-  store i32 %466, ptr %465, align 1
+  %460 = load ptr, ptr %v6_191, align 1
+  %461 = getelementptr i8, ptr %460, i64 16
+  store ptr %461, ptr %v6_192, align 1
+  %462 = load ptr, ptr %v6_192, align 1
+  %463 = load i32, ptr %462, align 1
+  store i32 %463, ptr %v6_193, align 1
+  %464 = load ptr, ptr %v6_190, align 1
+  %465 = load i32, ptr %v6_193, align 1
+  store i32 %465, ptr %464, align 1
   ret void
 
 if.else22:                                        ; preds = %if.else10
@@ -2061,90 +2050,57 @@ if.end23:                                         ; preds = %if.else22
   br label %loop24
 
 loop24:                                           ; preds = %if.end28, %if.end23
-  %467 = getelementptr i8, ptr %result, i64 8
-  %468 = load i64, ptr %467, align 1
+  %466 = getelementptr i8, ptr %result, i64 8
+  %467 = load i64, ptr %466, align 1
+  store i64 %467, ptr %v6_194, align 1
+  %468 = load i64, ptr %hidden, align 1
   store i64 %468, ptr %v6_195, align 1
-  %469 = load i64, ptr %hidden, align 1
-  store i64 %469, ptr %v6_196, align 1
+  %469 = load i64, ptr %v6_194, align 1
   %470 = load i64, ptr %v6_195, align 1
-  %471 = load i64, ptr %v6_196, align 1
-  %472 = icmp ult i64 %470, %471
-  %473 = zext i1 %472 to i8
-  store i8 %473, ptr %v6_197, align 1
-  %474 = load i8, ptr %v6_197, align 1
-  store i8 %474, ptr %vc40_0, align 1
-  %475 = load i8, ptr %vc40_0, align 1
-  store i8 %475, ptr %v6_198, align 1
-  %476 = load i8, ptr %v6_198, align 1
-  %477 = icmp ne i8 %476, 0
-  br i1 %477, label %if.body26, label %if.else27
+  %471 = icmp ult i64 %469, %470
+  %472 = zext i1 %471 to i8
+  store i8 %472, ptr %v6_196, align 1
+  %473 = load i8, ptr %v6_196, align 1
+  store i8 %473, ptr %vc40_0, align 1
+  %474 = load i8, ptr %vc40_0, align 1
+  store i8 %474, ptr %v6_197, align 1
+  %475 = load i8, ptr %v6_197, align 1
+  %476 = icmp ne i8 %475, 0
+  br i1 %476, label %if.body26, label %if.else27
 
 loop.end25:                                       ; preds = %if.else27
   br label %if.end11
 
 if.body26:                                        ; preds = %loop24
-  %478 = getelementptr i8, ptr %result, i64 8
-  store ptr %478, ptr %v6_199, align 1
-  %479 = load ptr, ptr %v6_199, align 1
-  %480 = load i64, ptr %479, align 1
-  store i64 %480, ptr %v6_200, align 1
-  store i32 1, ptr %v6_201, align 1
-  %481 = load i32, ptr %v6_201, align 1
-  store i32 %481, ptr %v6_202, align 1
-  %482 = load i64, ptr %v6_200, align 1
-  store i64 %482, ptr %v6_203, align 1
-  br label %loop29
+  %477 = getelementptr i8, ptr %result, i64 8
+  store ptr %477, ptr %v6_198, align 1
+  %478 = load ptr, ptr %v6_198, align 1
+  %479 = load i64, ptr %478, align 1
+  store i64 %479, ptr %v6_199, align 1
+  %480 = load i64, ptr %v6_199, align 1
+  %481 = mul i64 %480, 2
+  store i64 %481, ptr %v6_200, align 1
+  %482 = load ptr, ptr %v6_198, align 1
+  %483 = load i64, ptr %v6_200, align 1
+  store i64 %483, ptr %482, align 1
+  %484 = getelementptr i8, ptr %result, i64 16
+  store ptr %484, ptr %v6_201, align 1
+  %485 = load ptr, ptr %v6_201, align 1
+  %486 = load i32, ptr %485, align 1
+  store i32 %486, ptr %v6_202, align 1
+  %487 = load i32, ptr %v6_202, align 1
+  %488 = sub i32 %487, 1
+  store i32 %488, ptr %v6_203, align 1
+  %489 = load ptr, ptr %v6_201, align 1
+  %490 = load i32, ptr %v6_203, align 1
+  store i32 %490, ptr %489, align 1
+  br label %if.end28
 
 if.else27:                                        ; preds = %loop24
   br label %loop.end25
 
-if.end28:                                         ; preds = %loop.end30
+if.end28:                                         ; preds = %if.body26
   br label %loop24
-
-loop29:                                           ; preds = %if.end33, %if.body26
-  %483 = load i32, ptr %v6_202, align 1
-  %484 = icmp eq i32 %483, 0
-  %485 = zext i1 %484 to i8
-  store i8 %485, ptr %v6_204, align 1
-  %486 = load i8, ptr %v6_204, align 1
-  %487 = icmp ne i8 %486, 0
-  br i1 %487, label %if.body31, label %if.else32
-
-loop.end30:                                       ; preds = %if.body31
-  %488 = load ptr, ptr %v6_199, align 1
-  %489 = load i64, ptr %v6_203, align 1
-  store i64 %489, ptr %488, align 1
-  %490 = getelementptr i8, ptr %result, i64 16
-  store ptr %490, ptr %v6_207, align 1
-  %491 = load ptr, ptr %v6_207, align 1
-  %492 = load i32, ptr %491, align 1
-  store i32 %492, ptr %v6_208, align 1
-  %493 = load i32, ptr %v6_208, align 1
-  %494 = sub i32 %493, 1
-  store i32 %494, ptr %v6_209, align 1
-  %495 = load ptr, ptr %v6_207, align 1
-  %496 = load i32, ptr %v6_209, align 1
-  store i32 %496, ptr %495, align 1
-  br label %if.end28
-
-if.body31:                                        ; preds = %loop29
-  br label %loop.end30
-
-if.else32:                                        ; preds = %loop29
-  br label %if.end33
-
-if.end33:                                         ; preds = %if.else32
-  %497 = load i64, ptr %v6_203, align 1
-  %498 = mul i64 %497, 2
-  store i64 %498, ptr %v6_205, align 1
-  %499 = load i64, ptr %v6_205, align 1
-  store i64 %499, ptr %v6_203, align 1
-  %500 = load i32, ptr %v6_202, align 1
-  %501 = sub i32 %500, 1
-  store i32 %501, ptr %v6_206, align 1
-  %502 = load i32, ptr %v6_206, align 1
-  store i32 %502, ptr %v6_202, align 1
-  br label %loop29
 }
 
 define internal i64 @tower.fn.float_shift_jam(i64 %0, i32 %1) {
@@ -2162,28 +2118,27 @@ entry:
   %v7_7 = alloca i8, align 1
   %v7_8 = alloca i64, align 8
   %v7_9 = alloca i64, align 8
-  %v7_10 = alloca i64, align 8
+  %v7_10 = alloca i32, align 4
   %v7_11 = alloca i32, align 4
   %v7_12 = alloca i32, align 4
-  %v7_13 = alloca i32, align 4
-  %v7_14 = alloca i64, align 8
-  %v7_15 = alloca i8, align 1
-  %v7_16 = alloca i64, align 8
-  %v7_17 = alloca i32, align 4
+  %v7_13 = alloca i64, align 8
+  %v7_14 = alloca i8, align 1
+  %v7_15 = alloca i64, align 8
+  %v7_16 = alloca i32, align 4
+  %v7_17 = alloca i64, align 8
   %v7_18 = alloca i64, align 8
   %v7_19 = alloca i64, align 8
-  %v7_20 = alloca i64, align 8
+  %v7_20 = alloca i32, align 4
   %v7_21 = alloca i32, align 4
   %v7_22 = alloca i32, align 4
-  %v7_23 = alloca i32, align 4
-  %v7_24 = alloca i64, align 8
-  %v7_25 = alloca i8, align 1
-  %v7_26 = alloca i64, align 8
-  %v7_27 = alloca i32, align 4
-  %v7_28 = alloca i64, align 8
-  %v7_29 = alloca i8, align 1
+  %v7_23 = alloca i64, align 8
+  %v7_24 = alloca i8, align 1
+  %v7_25 = alloca i64, align 8
+  %v7_26 = alloca i32, align 4
+  %v7_27 = alloca i64, align 8
+  %v7_28 = alloca i8, align 1
+  %v7_29 = alloca i64, align 8
   %v7_30 = alloca i64, align 8
-  %v7_31 = alloca i64, align 8
   store i64 %0, ptr %value, align 1
   store i32 %1, ptr %count, align 1
   %2 = load i32, ptr %count, align 1
@@ -2237,29 +2192,27 @@ if.else2:                                         ; preds = %if.end
 if.end3:                                          ; preds = %if.else2
   %25 = load i64, ptr %value, align 1
   store i64 %25, ptr %v7_9, align 1
+  %26 = load i32, ptr %count, align 1
+  store i32 %26, ptr %v7_10, align 1
+  %27 = load i32, ptr %v7_10, align 1
+  %28 = and i32 %27, 63
+  store i32 %28, ptr %v7_11, align 1
+  %29 = load i32, ptr %v7_11, align 1
+  store i32 %29, ptr %v7_12, align 1
   br i1 true, label %valid4, label %error5
 
 valid:                                            ; preds = %if.body1
-  %26 = zext i8 %21 to i64
-  store i64 %26, ptr %v7_8, align 1
-  %27 = load i64, ptr %v7_8, align 1
-  ret i64 %27
+  %30 = zext i8 %21 to i64
+  store i64 %30, ptr %v7_8, align 1
+  %31 = load i64, ptr %v7_8, align 1
+  ret i64 %31
 
 error:                                            ; preds = %if.body1
   call void @tower_trap(ptr @5, i64 36070)
   unreachable
 
 valid4:                                           ; preds = %if.end3
-  store i64 1, ptr %v7_10, align 1
-  %28 = load i32, ptr %count, align 1
-  store i32 %28, ptr %v7_11, align 1
-  %29 = load i32, ptr %v7_11, align 1
-  %30 = and i32 %29, 63
-  store i32 %30, ptr %v7_12, align 1
-  %31 = load i32, ptr %v7_12, align 1
-  store i32 %31, ptr %v7_13, align 1
-  %32 = load i64, ptr %v7_10, align 1
-  store i64 %32, ptr %v7_14, align 1
+  store i64 1, ptr %v7_13, align 1
   br label %loop
 
 error5:                                           ; preds = %if.end3
@@ -2267,35 +2220,35 @@ error5:                                           ; preds = %if.end3
   unreachable
 
 loop:                                             ; preds = %if.end8, %valid4
-  %33 = load i32, ptr %v7_13, align 1
-  %34 = icmp eq i32 %33, 0
-  %35 = zext i1 %34 to i8
-  store i8 %35, ptr %v7_15, align 1
-  %36 = load i8, ptr %v7_15, align 1
-  %37 = icmp ne i8 %36, 0
-  br i1 %37, label %if.body6, label %if.else7
+  %32 = load i32, ptr %v7_12, align 1
+  %33 = icmp eq i32 %32, 0
+  %34 = zext i1 %33 to i8
+  store i8 %34, ptr %v7_14, align 1
+  %35 = load i8, ptr %v7_14, align 1
+  %36 = icmp ne i8 %35, 0
+  br i1 %36, label %if.body6, label %if.else7
 
 loop.end:                                         ; preds = %if.body6
-  %38 = load i64, ptr %v7_14, align 1
-  %39 = sub i64 %38, 1
-  store i64 %39, ptr %v7_18, align 1
-  %40 = load i64, ptr %v7_9, align 1
-  %41 = load i64, ptr %v7_18, align 1
-  %42 = and i64 %40, %41
-  store i64 %42, ptr %v7_19, align 1
-  %43 = load i64, ptr %v7_19, align 1
-  store i64 %43, ptr %lost, align 1
-  %44 = load i64, ptr %value, align 1
-  store i64 %44, ptr %v7_20, align 1
-  %45 = load i32, ptr %count, align 1
-  store i32 %45, ptr %v7_21, align 1
-  %46 = load i32, ptr %v7_21, align 1
-  %47 = and i32 %46, 63
+  %37 = load i64, ptr %v7_13, align 1
+  %38 = sub i64 %37, 1
+  store i64 %38, ptr %v7_17, align 1
+  %39 = load i64, ptr %v7_9, align 1
+  %40 = load i64, ptr %v7_17, align 1
+  %41 = and i64 %39, %40
+  store i64 %41, ptr %v7_18, align 1
+  %42 = load i64, ptr %v7_18, align 1
+  store i64 %42, ptr %lost, align 1
+  %43 = load i64, ptr %value, align 1
+  store i64 %43, ptr %v7_19, align 1
+  %44 = load i32, ptr %count, align 1
+  store i32 %44, ptr %v7_20, align 1
+  %45 = load i32, ptr %v7_20, align 1
+  %46 = and i32 %45, 63
+  store i32 %46, ptr %v7_21, align 1
+  %47 = load i32, ptr %v7_21, align 1
   store i32 %47, ptr %v7_22, align 1
-  %48 = load i32, ptr %v7_22, align 1
-  store i32 %48, ptr %v7_23, align 1
-  %49 = load i64, ptr %v7_20, align 1
-  store i64 %49, ptr %v7_24, align 1
+  %48 = load i64, ptr %v7_19, align 1
+  store i64 %48, ptr %v7_23, align 1
   br label %loop9
 
 if.body6:                                         ; preds = %loop
@@ -2305,39 +2258,39 @@ if.else7:                                         ; preds = %loop
   br label %if.end8
 
 if.end8:                                          ; preds = %if.else7
-  %50 = load i64, ptr %v7_14, align 1
-  %51 = mul i64 %50, 2
-  store i64 %51, ptr %v7_16, align 1
-  %52 = load i64, ptr %v7_16, align 1
-  store i64 %52, ptr %v7_14, align 1
-  %53 = load i32, ptr %v7_13, align 1
-  %54 = sub i32 %53, 1
-  store i32 %54, ptr %v7_17, align 1
-  %55 = load i32, ptr %v7_17, align 1
-  store i32 %55, ptr %v7_13, align 1
+  %49 = load i64, ptr %v7_13, align 1
+  %50 = mul i64 %49, 2
+  store i64 %50, ptr %v7_15, align 1
+  %51 = load i64, ptr %v7_15, align 1
+  store i64 %51, ptr %v7_13, align 1
+  %52 = load i32, ptr %v7_12, align 1
+  %53 = sub i32 %52, 1
+  store i32 %53, ptr %v7_16, align 1
+  %54 = load i32, ptr %v7_16, align 1
+  store i32 %54, ptr %v7_12, align 1
   br label %loop
 
 loop9:                                            ; preds = %valid14, %loop.end
-  %56 = load i32, ptr %v7_23, align 1
-  %57 = icmp eq i32 %56, 0
-  %58 = zext i1 %57 to i8
-  store i8 %58, ptr %v7_25, align 1
-  %59 = load i8, ptr %v7_25, align 1
-  %60 = icmp ne i8 %59, 0
-  br i1 %60, label %if.body11, label %if.else12
+  %55 = load i32, ptr %v7_22, align 1
+  %56 = icmp eq i32 %55, 0
+  %57 = zext i1 %56 to i8
+  store i8 %57, ptr %v7_24, align 1
+  %58 = load i8, ptr %v7_24, align 1
+  %59 = icmp ne i8 %58, 0
+  br i1 %59, label %if.body11, label %if.else12
 
 loop.end10:                                       ; preds = %if.body11
-  %61 = load i64, ptr %lost, align 1
-  store i64 %61, ptr %v7_28, align 1
-  %62 = load i64, ptr %v7_28, align 1
-  %63 = icmp ne i64 %62, 0
-  %64 = zext i1 %63 to i8
-  store i8 %64, ptr %v7_29, align 1
-  %65 = load i8, ptr %v7_29, align 1
-  %66 = zext i8 %65 to i64
-  %67 = icmp ule i64 %66, -1
-  %68 = and i1 true, %67
-  br i1 %68, label %valid16, label %error17
+  %60 = load i64, ptr %lost, align 1
+  store i64 %60, ptr %v7_27, align 1
+  %61 = load i64, ptr %v7_27, align 1
+  %62 = icmp ne i64 %61, 0
+  %63 = zext i1 %62 to i8
+  store i8 %63, ptr %v7_28, align 1
+  %64 = load i8, ptr %v7_28, align 1
+  %65 = zext i8 %64 to i64
+  %66 = icmp ule i64 %65, -1
+  %67 = and i1 true, %66
+  br i1 %67, label %valid16, label %error17
 
 if.body11:                                        ; preds = %loop9
   br label %loop.end10
@@ -2346,19 +2299,19 @@ if.else12:                                        ; preds = %loop9
   br label %if.end13
 
 if.end13:                                         ; preds = %if.else12
-  %69 = load i64, ptr %v7_24, align 1
+  %68 = load i64, ptr %v7_23, align 1
   br i1 true, label %valid14, label %error15
 
 valid14:                                          ; preds = %if.end13
-  %70 = udiv i64 %69, 2
-  store i64 %70, ptr %v7_26, align 1
-  %71 = load i64, ptr %v7_26, align 1
-  store i64 %71, ptr %v7_24, align 1
-  %72 = load i32, ptr %v7_23, align 1
-  %73 = sub i32 %72, 1
-  store i32 %73, ptr %v7_27, align 1
-  %74 = load i32, ptr %v7_27, align 1
-  store i32 %74, ptr %v7_23, align 1
+  %69 = udiv i64 %68, 2
+  store i64 %69, ptr %v7_25, align 1
+  %70 = load i64, ptr %v7_25, align 1
+  store i64 %70, ptr %v7_23, align 1
+  %71 = load i32, ptr %v7_22, align 1
+  %72 = sub i32 %71, 1
+  store i32 %72, ptr %v7_26, align 1
+  %73 = load i32, ptr %v7_26, align 1
+  store i32 %73, ptr %v7_22, align 1
   br label %loop9
 
 error15:                                          ; preds = %if.end13
@@ -2366,14 +2319,14 @@ error15:                                          ; preds = %if.end13
   unreachable
 
 valid16:                                          ; preds = %loop.end10
-  %75 = zext i8 %65 to i64
-  store i64 %75, ptr %v7_30, align 1
-  %76 = load i64, ptr %v7_24, align 1
-  %77 = load i64, ptr %v7_30, align 1
-  %78 = or i64 %76, %77
-  store i64 %78, ptr %v7_31, align 1
-  %79 = load i64, ptr %v7_31, align 1
-  ret i64 %79
+  %74 = zext i8 %64 to i64
+  store i64 %74, ptr %v7_29, align 1
+  %75 = load i64, ptr %v7_23, align 1
+  %76 = load i64, ptr %v7_29, align 1
+  %77 = or i64 %75, %76
+  store i64 %77, ptr %v7_30, align 1
+  %78 = load i64, ptr %v7_30, align 1
+  ret i64 %78
 
 error17:                                          ; preds = %loop.end10
   call void @tower_trap(ptr @8, i64 36003)
@@ -2470,200 +2423,174 @@ entry:
   %v8_72 = alloca i64, align 8
   %v8_73 = alloca ptr, align 8
   %v8_74 = alloca i64, align 8
-  %v8_75 = alloca i64, align 8
+  %v8_75 = alloca i32, align 4
   %v8_76 = alloca i32, align 4
   %v8_77 = alloca i32, align 4
-  %v8_78 = alloca i32, align 4
-  %v8_79 = alloca i64, align 8
-  %v8_80 = alloca i8, align 1
-  %v8_81 = alloca i64, align 8
-  %v8_82 = alloca i32, align 4
-  %v8_83 = alloca i64, align 8
+  %v8_78 = alloca i64, align 8
+  %v8_79 = alloca i8, align 1
+  %v8_80 = alloca i64, align 8
+  %v8_81 = alloca i32, align 4
+  %v8_82 = alloca i64, align 8
+  %v8_83 = alloca i32, align 4
   %v8_84 = alloca i32, align 4
   %v8_85 = alloca i32, align 4
-  %v8_86 = alloca i32, align 4
-  %v8_87 = alloca i64, align 8
-  %v8_88 = alloca i8, align 1
-  %v8_89 = alloca i64, align 8
+  %v8_86 = alloca i64, align 8
+  %v8_87 = alloca i8, align 1
+  %v8_88 = alloca i64, align 8
+  %v8_89 = alloca i32, align 4
   %v8_90 = alloca i32, align 4
   %v8_91 = alloca i32, align 4
-  %v8_92 = alloca i32, align 4
+  %v8_92 = alloca i64, align 8
   %v8_93 = alloca i64, align 8
   %v8_94 = alloca i64, align 8
-  %v8_95 = alloca i32, align 4
-  %v8_96 = alloca i32, align 4
-  %v8_97 = alloca i64, align 8
-  %v8_98 = alloca i8, align 1
+  %v8_95 = alloca i8, align 1
+  %v8_96 = alloca i8, align 1
+  %v8_97 = alloca ptr, align 8
+  %v8_98 = alloca i64, align 8
   %v8_99 = alloca i64, align 8
-  %v8_100 = alloca i32, align 4
-  %v8_101 = alloca i8, align 1
-  %v8_102 = alloca i8, align 1
-  %v8_103 = alloca ptr, align 8
+  %v8_100 = alloca ptr, align 8
+  %v8_101 = alloca i32, align 4
+  %v8_102 = alloca i32, align 4
+  %v8_103 = alloca i64, align 8
   %v8_104 = alloca i64, align 8
-  %v8_105 = alloca i64, align 8
-  %v8_106 = alloca ptr, align 8
+  %v8_105 = alloca i8, align 1
+  %v8_106 = alloca i8, align 1
   %v8_107 = alloca i32, align 4
   %v8_108 = alloca i32, align 4
-  %v8_109 = alloca i64, align 8
-  %v8_110 = alloca i64, align 8
-  %v8_111 = alloca i8, align 1
-  %v8_112 = alloca i8, align 1
-  %v8_113 = alloca i32, align 4
-  %v8_114 = alloca i32, align 4
-  %v8_115 = alloca i8, align 1
-  %v8_116 = alloca i8, align 1
-  %v8_117 = alloca ptr, align 8
-  %v8_118 = alloca i64, align 8
-  %v8_119 = alloca i32, align 4
-  %v8_120 = alloca i32, align 4
+  %v8_109 = alloca i8, align 1
+  %v8_110 = alloca i8, align 1
+  %v8_111 = alloca ptr, align 8
+  %v8_112 = alloca i64, align 8
+  %v8_113 = alloca i64, align 8
+  %v8_114 = alloca ptr, align 8
+  %v8_115 = alloca i32, align 4
+  %v8_116 = alloca i32, align 4
+  %v8_117 = alloca i32, align 4
+  %v8_118 = alloca i32, align 4
+  %v8_119 = alloca i8, align 1
+  %v8_120 = alloca ptr, align 8
   %v8_121 = alloca i64, align 8
-  %v8_122 = alloca i8, align 1
-  %v8_123 = alloca i64, align 8
+  %v8_122 = alloca i32, align 4
+  %v8_123 = alloca i32, align 4
   %v8_124 = alloca i32, align 4
-  %v8_125 = alloca ptr, align 8
-  %v8_126 = alloca i32, align 4
-  %v8_127 = alloca i32, align 4
+  %v8_125 = alloca i32, align 4
+  %v8_126 = alloca i64, align 8
+  %v8_127 = alloca ptr, align 8
   %v8_128 = alloca i32, align 4
-  %v8_129 = alloca i32, align 4
-  %v8_130 = alloca i8, align 1
-  %v8_131 = alloca ptr, align 8
-  %v8_132 = alloca i64, align 8
-  %v8_133 = alloca i32, align 4
-  %v8_134 = alloca i32, align 4
-  %v8_135 = alloca i32, align 4
+  %v8_129 = alloca i64, align 8
+  %v8_130 = alloca i32, align 4
+  %v8_131 = alloca i32, align 4
+  %v8_132 = alloca i32, align 4
+  %v8_133 = alloca i64, align 8
+  %v8_134 = alloca i8, align 1
+  %v8_135 = alloca i64, align 8
   %v8_136 = alloca i32, align 4
-  %v8_137 = alloca i64, align 8
-  %v8_138 = alloca ptr, align 8
-  %v8_139 = alloca i32, align 4
-  %v8_140 = alloca i64, align 8
-  %v8_141 = alloca i32, align 4
-  %v8_142 = alloca i32, align 4
-  %v8_143 = alloca i32, align 4
-  %v8_144 = alloca i64, align 8
-  %v8_145 = alloca i8, align 1
+  %v8_145 = alloca i64, align 8
   %v8_146 = alloca i64, align 8
-  %v8_147 = alloca i32, align 4
-  %v8_157 = alloca i64, align 8
+  %v8_147 = alloca i64, align 8
+  %v8_148 = alloca i64, align 8
+  %v8_149 = alloca i64, align 8
+  %v8_150 = alloca i64, align 8
+  %v8_151 = alloca i64, align 8
+  %v8_152 = alloca i8, align 1
+  %v8_153 = alloca i8, align 1
+  %v8_154 = alloca i64, align 8
+  %v8_155 = alloca i64, align 8
+  %v8_156 = alloca i8, align 1
+  %v8_157 = alloca i8, align 1
   %v8_158 = alloca i64, align 8
-  %v8_159 = alloca i32, align 4
-  %v8_160 = alloca i32, align 4
-  %v8_161 = alloca i64, align 8
-  %v8_162 = alloca i8, align 1
+  %v8_159 = alloca i64, align 8
+  %v8_160 = alloca i8, align 1
+  %v8_161 = alloca ptr, align 8
+  %v8_162 = alloca i64, align 8
   %v8_163 = alloca i64, align 8
-  %v8_164 = alloca i32, align 4
+  %v8_164 = alloca i64, align 8
   %v8_165 = alloca i64, align 8
   %v8_166 = alloca i64, align 8
-  %v8_167 = alloca i64, align 8
-  %v8_168 = alloca i64, align 8
-  %v8_169 = alloca i8, align 1
-  %v8_170 = alloca i8, align 1
-  %v8_171 = alloca i64, align 8
-  %v8_172 = alloca i64, align 8
-  %v8_173 = alloca i8, align 1
-  %v8_174 = alloca i8, align 1
-  %v8_175 = alloca i64, align 8
-  %v8_176 = alloca i64, align 8
-  %v8_177 = alloca i8, align 1
-  %v8_178 = alloca ptr, align 8
-  %v8_179 = alloca i64, align 8
-  %v8_180 = alloca i64, align 8
-  %v8_181 = alloca i64, align 8
-  %v8_182 = alloca i64, align 8
-  %v8_183 = alloca i32, align 4
-  %v8_184 = alloca i32, align 4
-  %v8_185 = alloca i64, align 8
-  %v8_186 = alloca i8, align 1
-  %v8_187 = alloca i64, align 8
-  %v8_188 = alloca i32, align 4
-  %v8_189 = alloca i8, align 1
+  %v8_167 = alloca i8, align 1
+  %v8_168 = alloca ptr, align 8
+  %v8_169 = alloca i64, align 8
+  %v8_170 = alloca i64, align 8
+  %v8_171 = alloca ptr, align 8
+  %v8_172 = alloca i32, align 4
+  %v8_173 = alloca i32, align 4
+  %v8_174 = alloca i32, align 4
+  %v8_175 = alloca i32, align 4
+  %v8_176 = alloca i8, align 1
+  %v8_177 = alloca i64, align 8
+  %v8_178 = alloca i8, align 1
+  %v8_179 = alloca [24 x i8], align 8
+  %v8_180 = alloca ptr, align 8
+  %v8_181 = alloca ptr, align 8
+  %v8_182 = alloca ptr, align 8
+  %v8_183 = alloca ptr, align 8
+  %v8_184 = alloca ptr, align 8
+  %v8_185 = alloca ptr, align 8
+  %v8_186 = alloca i32, align 4
+  %v8_187 = alloca ptr, align 8
+  %v8_188 = alloca ptr, align 8
+  %v8_189 = alloca ptr, align 8
   %v8_190 = alloca ptr, align 8
-  %v8_191 = alloca i64, align 8
-  %v8_192 = alloca i32, align 4
-  %v8_193 = alloca i32, align 4
-  %v8_194 = alloca i64, align 8
-  %v8_195 = alloca i8, align 1
+  %v8_191 = alloca i32, align 4
+  %v8_192 = alloca ptr, align 8
+  %v8_193 = alloca ptr, align 8
+  %v8_194 = alloca ptr, align 8
+  %v8_195 = alloca ptr, align 8
   %v8_196 = alloca i64, align 8
-  %v8_197 = alloca i32, align 4
+  %v8_197 = alloca ptr, align 8
   %v8_198 = alloca ptr, align 8
-  %v8_199 = alloca i32, align 4
-  %v8_200 = alloca i32, align 4
-  %v8_201 = alloca i32, align 4
-  %v8_202 = alloca i32, align 4
-  %v8_203 = alloca i8, align 1
+  %v8_199 = alloca ptr, align 8
+  %v8_200 = alloca ptr, align 8
+  %v8_201 = alloca i64, align 8
+  %v8_202 = alloca ptr, align 8
+  %v8_203 = alloca i64, align 8
   %v8_204 = alloca i64, align 8
-  %v8_205 = alloca i8, align 1
-  %v8_206 = alloca [24 x i8], align 8
+  %v8_205 = alloca i64, align 8
+  %v8_206 = alloca i8, align 1
   %v8_207 = alloca ptr, align 8
-  %v8_208 = alloca ptr, align 8
-  %v8_209 = alloca ptr, align 8
-  %v8_210 = alloca ptr, align 8
-  %v8_211 = alloca ptr, align 8
-  %v8_212 = alloca ptr, align 8
+  %v8_208 = alloca i32, align 4
+  %v8_209 = alloca i32, align 4
+  %v8_210 = alloca i32, align 4
+  %v8_211 = alloca i64, align 8
+  %v8_212 = alloca i32, align 4
   %v8_213 = alloca i32, align 4
-  %v8_214 = alloca ptr, align 8
-  %v8_215 = alloca ptr, align 8
-  %v8_216 = alloca ptr, align 8
-  %v8_217 = alloca ptr, align 8
+  %v8_214 = alloca i32, align 4
+  %v8_215 = alloca i64, align 8
+  %v8_216 = alloca i8, align 1
+  %v8_217 = alloca i64, align 8
   %v8_218 = alloca i32, align 4
-  %v8_219 = alloca ptr, align 8
-  %v8_220 = alloca ptr, align 8
-  %v8_221 = alloca ptr, align 8
-  %v8_222 = alloca ptr, align 8
+  %v8_219 = alloca i64, align 8
+  %v8_220 = alloca i64, align 8
+  %v8_221 = alloca i64, align 8
+  %v8_222 = alloca i64, align 8
   %v8_223 = alloca i64, align 8
-  %v8_224 = alloca ptr, align 8
-  %v8_225 = alloca ptr, align 8
-  %v8_226 = alloca ptr, align 8
+  %v8_224 = alloca i64, align 8
+  %v8_225 = alloca i8, align 1
+  %v8_226 = alloca [24 x i8], align 8
   %v8_227 = alloca ptr, align 8
-  %v8_228 = alloca i64, align 8
+  %v8_228 = alloca ptr, align 8
   %v8_229 = alloca ptr, align 8
-  %v8_230 = alloca i64, align 8
-  %v8_231 = alloca i64, align 8
-  %v8_232 = alloca i64, align 8
-  %v8_233 = alloca i8, align 1
+  %v8_230 = alloca ptr, align 8
+  %v8_231 = alloca ptr, align 8
+  %v8_232 = alloca ptr, align 8
+  %v8_233 = alloca i32, align 4
   %v8_234 = alloca ptr, align 8
-  %v8_235 = alloca i32, align 4
-  %v8_236 = alloca i32, align 4
-  %v8_237 = alloca i32, align 4
-  %v8_238 = alloca i64, align 8
-  %v8_239 = alloca i32, align 4
-  %v8_240 = alloca i32, align 4
-  %v8_241 = alloca i32, align 4
-  %v8_242 = alloca i64, align 8
-  %v8_243 = alloca i8, align 1
-  %v8_244 = alloca i64, align 8
-  %v8_245 = alloca i32, align 4
-  %v8_246 = alloca i64, align 8
-  %v8_247 = alloca i64, align 8
+  %v8_235 = alloca ptr, align 8
+  %v8_236 = alloca ptr, align 8
+  %v8_237 = alloca ptr, align 8
+  %v8_238 = alloca i32, align 4
+  %v8_239 = alloca ptr, align 8
+  %v8_240 = alloca ptr, align 8
+  %v8_241 = alloca ptr, align 8
+  %v8_242 = alloca ptr, align 8
+  %v8_243 = alloca i64, align 8
+  %v8_244 = alloca ptr, align 8
+  %v8_245 = alloca ptr, align 8
+  %v8_246 = alloca ptr, align 8
+  %v8_247 = alloca ptr, align 8
   %v8_248 = alloca i64, align 8
-  %v8_249 = alloca i64, align 8
+  %v8_249 = alloca ptr, align 8
   %v8_250 = alloca i64, align 8
-  %v8_251 = alloca i64, align 8
-  %v8_252 = alloca i8, align 1
-  %v8_253 = alloca [24 x i8], align 8
-  %v8_254 = alloca ptr, align 8
-  %v8_255 = alloca ptr, align 8
-  %v8_256 = alloca ptr, align 8
-  %v8_257 = alloca ptr, align 8
-  %v8_258 = alloca ptr, align 8
-  %v8_259 = alloca ptr, align 8
-  %v8_260 = alloca i32, align 4
-  %v8_261 = alloca ptr, align 8
-  %v8_262 = alloca ptr, align 8
-  %v8_263 = alloca ptr, align 8
-  %v8_264 = alloca ptr, align 8
-  %v8_265 = alloca i32, align 4
-  %v8_266 = alloca ptr, align 8
-  %v8_267 = alloca ptr, align 8
-  %v8_268 = alloca ptr, align 8
-  %v8_269 = alloca ptr, align 8
-  %v8_270 = alloca i64, align 8
-  %v8_271 = alloca ptr, align 8
-  %v8_272 = alloca ptr, align 8
-  %v8_273 = alloca ptr, align 8
-  %v8_274 = alloca ptr, align 8
-  %v8_275 = alloca i64, align 8
-  %v8_276 = alloca ptr, align 8
-  %v8_277 = alloca i64, align 8
   store i8 %0, ptr %negative, align 1
   store i32 %1, ptr %exponent, align 1
   store i64 %2, ptr %extended, align 1
@@ -2896,20 +2823,18 @@ if.else:                                          ; preds = %entry
   br label %if.end
 
 if.end:                                           ; preds = %if.else
+  %138 = getelementptr i8, ptr %layout, i64 0
+  %139 = load i32, ptr %138, align 1
+  store i32 %139, ptr %v8_75, align 1
+  %140 = load i32, ptr %v8_75, align 1
+  %141 = and i32 %140, 63
+  store i32 %141, ptr %v8_76, align 1
+  %142 = load i32, ptr %v8_76, align 1
+  store i32 %142, ptr %v8_77, align 1
   br i1 true, label %valid, label %error
 
 valid:                                            ; preds = %if.end
-  store i64 1, ptr %v8_75, align 1
-  %138 = getelementptr i8, ptr %layout, i64 0
-  %139 = load i32, ptr %138, align 1
-  store i32 %139, ptr %v8_76, align 1
-  %140 = load i32, ptr %v8_76, align 1
-  %141 = and i32 %140, 63
-  store i32 %141, ptr %v8_77, align 1
-  %142 = load i32, ptr %v8_77, align 1
-  store i32 %142, ptr %v8_78, align 1
-  %143 = load i64, ptr %v8_75, align 1
-  store i64 %143, ptr %v8_79, align 1
+  store i64 1, ptr %v8_78, align 1
   br label %loop
 
 error:                                            ; preds = %if.end
@@ -2917,27 +2842,27 @@ error:                                            ; preds = %if.end
   unreachable
 
 loop:                                             ; preds = %if.end3, %valid
-  %144 = load i32, ptr %v8_78, align 1
-  %145 = icmp eq i32 %144, 0
-  %146 = zext i1 %145 to i8
-  store i8 %146, ptr %v8_80, align 1
-  %147 = load i8, ptr %v8_80, align 1
-  %148 = icmp ne i8 %147, 0
-  br i1 %148, label %if.body1, label %if.else2
+  %143 = load i32, ptr %v8_77, align 1
+  %144 = icmp eq i32 %143, 0
+  %145 = zext i1 %144 to i8
+  store i8 %145, ptr %v8_79, align 1
+  %146 = load i8, ptr %v8_79, align 1
+  %147 = icmp ne i8 %146, 0
+  br i1 %147, label %if.body1, label %if.else2
 
 loop.end:                                         ; preds = %if.body1
-  %149 = load i64, ptr %v8_79, align 1
-  store i64 %149, ptr %hidden, align 1
-  %150 = load i64, ptr %hidden, align 1
-  store i64 %150, ptr %v8_83, align 1
-  store i32 3, ptr %v8_84, align 1
-  %151 = load i32, ptr %v8_84, align 1
-  %152 = and i32 %151, 63
+  %148 = load i64, ptr %v8_78, align 1
+  store i64 %148, ptr %hidden, align 1
+  %149 = load i64, ptr %hidden, align 1
+  store i64 %149, ptr %v8_82, align 1
+  store i32 3, ptr %v8_83, align 1
+  %150 = load i32, ptr %v8_83, align 1
+  %151 = and i32 %150, 63
+  store i32 %151, ptr %v8_84, align 1
+  %152 = load i32, ptr %v8_84, align 1
   store i32 %152, ptr %v8_85, align 1
-  %153 = load i32, ptr %v8_85, align 1
-  store i32 %153, ptr %v8_86, align 1
-  %154 = load i64, ptr %v8_83, align 1
-  store i64 %154, ptr %v8_87, align 1
+  %153 = load i64, ptr %v8_82, align 1
+  store i64 %153, ptr %v8_86, align 1
   br label %loop4
 
 if.body1:                                         ; preds = %loop
@@ -2947,38 +2872,38 @@ if.else2:                                         ; preds = %loop
   br label %if.end3
 
 if.end3:                                          ; preds = %if.else2
-  %155 = load i64, ptr %v8_79, align 1
-  %156 = mul i64 %155, 2
-  store i64 %156, ptr %v8_81, align 1
-  %157 = load i64, ptr %v8_81, align 1
-  store i64 %157, ptr %v8_79, align 1
-  %158 = load i32, ptr %v8_78, align 1
-  %159 = sub i32 %158, 1
-  store i32 %159, ptr %v8_82, align 1
-  %160 = load i32, ptr %v8_82, align 1
-  store i32 %160, ptr %v8_78, align 1
+  %154 = load i64, ptr %v8_78, align 1
+  %155 = mul i64 %154, 2
+  store i64 %155, ptr %v8_80, align 1
+  %156 = load i64, ptr %v8_80, align 1
+  store i64 %156, ptr %v8_78, align 1
+  %157 = load i32, ptr %v8_77, align 1
+  %158 = sub i32 %157, 1
+  store i32 %158, ptr %v8_81, align 1
+  %159 = load i32, ptr %v8_81, align 1
+  store i32 %159, ptr %v8_77, align 1
   br label %loop
 
 loop4:                                            ; preds = %if.end8, %loop.end
-  %161 = load i32, ptr %v8_86, align 1
-  %162 = icmp eq i32 %161, 0
-  %163 = zext i1 %162 to i8
-  store i8 %163, ptr %v8_88, align 1
-  %164 = load i8, ptr %v8_88, align 1
-  %165 = icmp ne i8 %164, 0
-  br i1 %165, label %if.body6, label %if.else7
+  %160 = load i32, ptr %v8_85, align 1
+  %161 = icmp eq i32 %160, 0
+  %162 = zext i1 %161 to i8
+  store i8 %162, ptr %v8_87, align 1
+  %163 = load i8, ptr %v8_87, align 1
+  %164 = icmp ne i8 %163, 0
+  br i1 %164, label %if.body6, label %if.else7
 
 loop.end5:                                        ; preds = %if.body6
-  %166 = load i64, ptr %v8_87, align 1
-  store i64 %166, ptr %normal, align 1
-  %167 = getelementptr i8, ptr %layout, i64 4
-  %168 = load i32, ptr %167, align 1
-  store i32 %168, ptr %v8_91, align 1
-  %169 = load i32, ptr %v8_91, align 1
-  %170 = sub i32 1, %169
-  store i32 %170, ptr %v8_92, align 1
-  %171 = load i32, ptr %v8_92, align 1
-  store i32 %171, ptr %minimum, align 1
+  %165 = load i64, ptr %v8_86, align 1
+  store i64 %165, ptr %normal, align 1
+  %166 = getelementptr i8, ptr %layout, i64 4
+  %167 = load i32, ptr %166, align 1
+  store i32 %167, ptr %v8_90, align 1
+  %168 = load i32, ptr %v8_90, align 1
+  %169 = sub i32 1, %168
+  store i32 %169, ptr %v8_91, align 1
+  %170 = load i32, ptr %v8_91, align 1
+  store i32 %170, ptr %minimum, align 1
   br label %loop9
 
 if.body6:                                         ; preds = %loop4
@@ -2988,201 +2913,251 @@ if.else7:                                         ; preds = %loop4
   br label %if.end8
 
 if.end8:                                          ; preds = %if.else7
-  %172 = load i64, ptr %v8_87, align 1
-  %173 = mul i64 %172, 2
-  store i64 %173, ptr %v8_89, align 1
-  %174 = load i64, ptr %v8_89, align 1
-  store i64 %174, ptr %v8_87, align 1
-  %175 = load i32, ptr %v8_86, align 1
-  %176 = sub i32 %175, 1
-  store i32 %176, ptr %v8_90, align 1
-  %177 = load i32, ptr %v8_90, align 1
-  store i32 %177, ptr %v8_86, align 1
+  %171 = load i64, ptr %v8_86, align 1
+  %172 = mul i64 %171, 2
+  store i64 %172, ptr %v8_88, align 1
+  %173 = load i64, ptr %v8_88, align 1
+  store i64 %173, ptr %v8_86, align 1
+  %174 = load i32, ptr %v8_85, align 1
+  %175 = sub i32 %174, 1
+  store i32 %175, ptr %v8_89, align 1
+  %176 = load i32, ptr %v8_89, align 1
+  store i32 %176, ptr %v8_85, align 1
   br label %loop4
 
-loop9:                                            ; preds = %if.end18, %loop.end5
-  %178 = load i64, ptr %extended, align 1
+loop9:                                            ; preds = %if.end13, %loop.end5
+  %177 = load i64, ptr %extended, align 1
+  store i64 %177, ptr %v8_92, align 1
+  %178 = load i64, ptr %normal, align 1
   store i64 %178, ptr %v8_93, align 1
-  %179 = load i64, ptr %normal, align 1
-  store i64 %179, ptr %v8_94, align 1
-  store i32 1, ptr %v8_95, align 1
-  %180 = load i32, ptr %v8_95, align 1
-  store i32 %180, ptr %v8_96, align 1
-  %181 = load i64, ptr %v8_94, align 1
-  store i64 %181, ptr %v8_97, align 1
-  br label %loop11
-
-loop.end10:                                       ; preds = %if.else17
-  br label %loop19
-
-loop11:                                           ; preds = %if.end15, %loop9
-  %182 = load i32, ptr %v8_96, align 1
-  %183 = icmp eq i32 %182, 0
+  %179 = load i64, ptr %v8_93, align 1
+  %180 = mul i64 %179, 2
+  store i64 %180, ptr %v8_94, align 1
+  %181 = load i64, ptr %v8_92, align 1
+  %182 = load i64, ptr %v8_94, align 1
+  %183 = icmp uge i64 %181, %182
   %184 = zext i1 %183 to i8
-  store i8 %184, ptr %v8_98, align 1
-  %185 = load i8, ptr %v8_98, align 1
-  %186 = icmp ne i8 %185, 0
-  br i1 %186, label %if.body13, label %if.else14
+  store i8 %184, ptr %v8_95, align 1
+  %185 = load i8, ptr %v8_95, align 1
+  store i8 %185, ptr %vc42_0, align 1
+  %186 = load i8, ptr %vc42_0, align 1
+  store i8 %186, ptr %v8_96, align 1
+  %187 = load i8, ptr %v8_96, align 1
+  %188 = icmp ne i8 %187, 0
+  br i1 %188, label %if.body11, label %if.else12
 
-loop.end12:                                       ; preds = %if.body13
-  %187 = load i64, ptr %v8_93, align 1
-  %188 = load i64, ptr %v8_97, align 1
-  %189 = icmp uge i64 %187, %188
-  %190 = zext i1 %189 to i8
-  store i8 %190, ptr %v8_101, align 1
-  %191 = load i8, ptr %v8_101, align 1
-  store i8 %191, ptr %vc42_0, align 1
-  %192 = load i8, ptr %vc42_0, align 1
-  store i8 %192, ptr %v8_102, align 1
-  %193 = load i8, ptr %v8_102, align 1
-  %194 = icmp ne i8 %193, 0
-  br i1 %194, label %if.body16, label %if.else17
+loop.end10:                                       ; preds = %if.else12
+  br label %loop14
 
-if.body13:                                        ; preds = %loop11
-  br label %loop.end12
+if.body11:                                        ; preds = %loop9
+  store ptr %extended, ptr %v8_97, align 1
+  %189 = load i64, ptr %extended, align 1
+  store i64 %189, ptr %v8_98, align 1
+  %190 = load i64, ptr %v8_98, align 1
+  %191 = call i64 @tower.fn.float_shift_jam(i64 %190, i32 1)
+  store i64 %191, ptr %v8_99, align 1
+  %192 = load ptr, ptr %v8_97, align 1
+  %193 = load i64, ptr %v8_99, align 1
+  store i64 %193, ptr %192, align 1
+  store ptr %exponent, ptr %v8_100, align 1
+  %194 = load ptr, ptr %v8_100, align 1
+  %195 = load i32, ptr %194, align 1
+  store i32 %195, ptr %v8_101, align 1
+  %196 = load i32, ptr %v8_101, align 1
+  %197 = add i32 %196, 1
+  store i32 %197, ptr %v8_102, align 1
+  %198 = load ptr, ptr %v8_100, align 1
+  %199 = load i32, ptr %v8_102, align 1
+  store i32 %199, ptr %198, align 1
+  br label %if.end13
 
-if.else14:                                        ; preds = %loop11
-  br label %if.end15
-
-if.end15:                                         ; preds = %if.else14
-  %195 = load i64, ptr %v8_97, align 1
-  %196 = mul i64 %195, 2
-  store i64 %196, ptr %v8_99, align 1
-  %197 = load i64, ptr %v8_99, align 1
-  store i64 %197, ptr %v8_97, align 1
-  %198 = load i32, ptr %v8_96, align 1
-  %199 = sub i32 %198, 1
-  store i32 %199, ptr %v8_100, align 1
-  %200 = load i32, ptr %v8_100, align 1
-  store i32 %200, ptr %v8_96, align 1
-  br label %loop11
-
-if.body16:                                        ; preds = %loop.end12
-  store ptr %extended, ptr %v8_103, align 1
-  %201 = load i64, ptr %extended, align 1
-  store i64 %201, ptr %v8_104, align 1
-  %202 = load i64, ptr %v8_104, align 1
-  %203 = call i64 @tower.fn.float_shift_jam(i64 %202, i32 1)
-  store i64 %203, ptr %v8_105, align 1
-  %204 = load ptr, ptr %v8_103, align 1
-  %205 = load i64, ptr %v8_105, align 1
-  store i64 %205, ptr %204, align 1
-  store ptr %exponent, ptr %v8_106, align 1
-  %206 = load ptr, ptr %v8_106, align 1
-  %207 = load i32, ptr %206, align 1
-  store i32 %207, ptr %v8_107, align 1
-  %208 = load i32, ptr %v8_107, align 1
-  %209 = add i32 %208, 1
-  store i32 %209, ptr %v8_108, align 1
-  %210 = load ptr, ptr %v8_106, align 1
-  %211 = load i32, ptr %v8_108, align 1
-  store i32 %211, ptr %210, align 1
-  br label %if.end18
-
-if.else17:                                        ; preds = %loop.end12
+if.else12:                                        ; preds = %loop9
   br label %loop.end10
 
-if.end18:                                         ; preds = %if.body16
+if.end13:                                         ; preds = %if.body11
   br label %loop9
 
-loop19:                                           ; preds = %if.end26, %loop.end10
-  %212 = load i64, ptr %extended, align 1
-  store i64 %212, ptr %v8_109, align 1
-  %213 = load i64, ptr %normal, align 1
-  store i64 %213, ptr %v8_110, align 1
-  %214 = load i64, ptr %v8_109, align 1
-  %215 = load i64, ptr %v8_110, align 1
-  %216 = icmp ult i64 %214, %215
-  %217 = zext i1 %216 to i8
-  store i8 %217, ptr %v8_111, align 1
-  %218 = load i8, ptr %v8_111, align 1
-  store i8 %218, ptr %v8_112, align 1
-  %219 = load i8, ptr %v8_111, align 1
-  %220 = icmp ne i8 %219, 0
-  br i1 %220, label %if.body21, label %if.else22
+loop14:                                           ; preds = %if.end21, %loop.end10
+  %200 = load i64, ptr %extended, align 1
+  store i64 %200, ptr %v8_103, align 1
+  %201 = load i64, ptr %normal, align 1
+  store i64 %201, ptr %v8_104, align 1
+  %202 = load i64, ptr %v8_103, align 1
+  %203 = load i64, ptr %v8_104, align 1
+  %204 = icmp ult i64 %202, %203
+  %205 = zext i1 %204 to i8
+  store i8 %205, ptr %v8_105, align 1
+  %206 = load i8, ptr %v8_105, align 1
+  store i8 %206, ptr %v8_106, align 1
+  %207 = load i8, ptr %v8_105, align 1
+  %208 = icmp ne i8 %207, 0
+  br i1 %208, label %if.body16, label %if.else17
 
-loop.end20:                                       ; preds = %if.else25
-  %221 = load i32, ptr %exponent, align 1
-  store i32 %221, ptr %v8_128, align 1
-  %222 = load i32, ptr %minimum, align 1
-  store i32 %222, ptr %v8_129, align 1
-  %223 = load i32, ptr %v8_128, align 1
-  %224 = load i32, ptr %v8_129, align 1
-  %225 = icmp slt i32 %223, %224
-  %226 = zext i1 %225 to i8
-  store i8 %226, ptr %v8_130, align 1
-  %227 = load i8, ptr %v8_130, align 1
-  %228 = icmp ne i8 %227, 0
-  br i1 %228, label %if.body32, label %if.else33
+loop.end15:                                       ; preds = %if.else20
+  %209 = load i32, ptr %exponent, align 1
+  store i32 %209, ptr %v8_117, align 1
+  %210 = load i32, ptr %minimum, align 1
+  store i32 %210, ptr %v8_118, align 1
+  %211 = load i32, ptr %v8_117, align 1
+  %212 = load i32, ptr %v8_118, align 1
+  %213 = icmp slt i32 %211, %212
+  %214 = zext i1 %213 to i8
+  store i8 %214, ptr %v8_119, align 1
+  %215 = load i8, ptr %v8_119, align 1
+  %216 = icmp ne i8 %215, 0
+  br i1 %216, label %if.body22, label %if.else23
 
-if.body21:                                        ; preds = %loop19
-  %229 = load i32, ptr %exponent, align 1
-  store i32 %229, ptr %v8_113, align 1
-  %230 = load i32, ptr %minimum, align 1
-  store i32 %230, ptr %v8_114, align 1
-  %231 = load i32, ptr %v8_113, align 1
-  %232 = load i32, ptr %v8_114, align 1
-  %233 = icmp sgt i32 %231, %232
-  %234 = zext i1 %233 to i8
-  store i8 %234, ptr %v8_115, align 1
-  %235 = load i8, ptr %v8_115, align 1
-  store i8 %235, ptr %v8_112, align 1
-  br label %if.end23
+if.body16:                                        ; preds = %loop14
+  %217 = load i32, ptr %exponent, align 1
+  store i32 %217, ptr %v8_107, align 1
+  %218 = load i32, ptr %minimum, align 1
+  store i32 %218, ptr %v8_108, align 1
+  %219 = load i32, ptr %v8_107, align 1
+  %220 = load i32, ptr %v8_108, align 1
+  %221 = icmp sgt i32 %219, %220
+  %222 = zext i1 %221 to i8
+  store i8 %222, ptr %v8_109, align 1
+  %223 = load i8, ptr %v8_109, align 1
+  store i8 %223, ptr %v8_106, align 1
+  br label %if.end18
 
-if.else22:                                        ; preds = %loop19
-  br label %if.end23
+if.else17:                                        ; preds = %loop14
+  br label %if.end18
 
-if.end23:                                         ; preds = %if.else22, %if.body21
-  %236 = load i8, ptr %v8_112, align 1
-  store i8 %236, ptr %vc42_1, align 1
-  %237 = load i8, ptr %vc42_1, align 1
-  store i8 %237, ptr %v8_116, align 1
-  %238 = load i8, ptr %v8_116, align 1
-  %239 = icmp ne i8 %238, 0
-  br i1 %239, label %if.body24, label %if.else25
+if.end18:                                         ; preds = %if.else17, %if.body16
+  %224 = load i8, ptr %v8_106, align 1
+  store i8 %224, ptr %vc42_1, align 1
+  %225 = load i8, ptr %vc42_1, align 1
+  store i8 %225, ptr %v8_110, align 1
+  %226 = load i8, ptr %v8_110, align 1
+  %227 = icmp ne i8 %226, 0
+  br i1 %227, label %if.body19, label %if.else20
 
-if.body24:                                        ; preds = %if.end23
-  store ptr %extended, ptr %v8_117, align 1
-  %240 = load ptr, ptr %v8_117, align 1
-  %241 = load i64, ptr %240, align 1
-  store i64 %241, ptr %v8_118, align 1
-  store i32 1, ptr %v8_119, align 1
-  %242 = load i32, ptr %v8_119, align 1
-  store i32 %242, ptr %v8_120, align 1
-  %243 = load i64, ptr %v8_118, align 1
-  store i64 %243, ptr %v8_121, align 1
+if.body19:                                        ; preds = %if.end18
+  store ptr %extended, ptr %v8_111, align 1
+  %228 = load ptr, ptr %v8_111, align 1
+  %229 = load i64, ptr %228, align 1
+  store i64 %229, ptr %v8_112, align 1
+  %230 = load i64, ptr %v8_112, align 1
+  %231 = mul i64 %230, 2
+  store i64 %231, ptr %v8_113, align 1
+  %232 = load ptr, ptr %v8_111, align 1
+  %233 = load i64, ptr %v8_113, align 1
+  store i64 %233, ptr %232, align 1
+  store ptr %exponent, ptr %v8_114, align 1
+  %234 = load ptr, ptr %v8_114, align 1
+  %235 = load i32, ptr %234, align 1
+  store i32 %235, ptr %v8_115, align 1
+  %236 = load i32, ptr %v8_115, align 1
+  %237 = sub i32 %236, 1
+  store i32 %237, ptr %v8_116, align 1
+  %238 = load ptr, ptr %v8_114, align 1
+  %239 = load i32, ptr %v8_116, align 1
+  store i32 %239, ptr %238, align 1
+  br label %if.end21
+
+if.else20:                                        ; preds = %if.end18
+  br label %loop.end15
+
+if.end21:                                         ; preds = %if.body19
+  br label %loop14
+
+if.body22:                                        ; preds = %loop.end15
+  store ptr %extended, ptr %v8_120, align 1
+  %240 = load i64, ptr %extended, align 1
+  store i64 %240, ptr %v8_121, align 1
+  %241 = load i32, ptr %minimum, align 1
+  store i32 %241, ptr %v8_122, align 1
+  %242 = load i32, ptr %exponent, align 1
+  store i32 %242, ptr %v8_123, align 1
+  %243 = load i32, ptr %v8_122, align 1
+  %244 = load i32, ptr %v8_123, align 1
+  %245 = sub i32 %243, %244
+  store i32 %245, ptr %v8_124, align 1
+  %246 = load i32, ptr %v8_124, align 1
+  %247 = sext i32 %246 to i64
+  %248 = icmp sge i64 %247, 0
+  %249 = icmp ule i64 %247, 4294967295
+  %250 = and i1 %248, %249
+  br i1 %250, label %valid25, label %error26
+
+if.else23:                                        ; preds = %loop.end15
+  br label %if.end24
+
+if.end24:                                         ; preds = %valid25, %if.else23
+  %251 = load i64, ptr %extended, align 1
+  store i64 %251, ptr %v8_129, align 1
+  store i32 3, ptr %v8_130, align 1
+  %252 = load i32, ptr %v8_130, align 1
+  %253 = and i32 %252, 63
+  store i32 %253, ptr %v8_131, align 1
+  %254 = load i32, ptr %v8_131, align 1
+  store i32 %254, ptr %v8_132, align 1
+  %255 = load i64, ptr %v8_129, align 1
+  store i64 %255, ptr %v8_133, align 1
   br label %loop27
 
-if.else25:                                        ; preds = %if.end23
-  br label %loop.end20
+valid25:                                          ; preds = %if.body22
+  store i32 %246, ptr %v8_125, align 1
+  %256 = load i64, ptr %v8_121, align 1
+  %257 = load i32, ptr %v8_125, align 1
+  %258 = call i64 @tower.fn.float_shift_jam(i64 %256, i32 %257)
+  store i64 %258, ptr %v8_126, align 1
+  %259 = load ptr, ptr %v8_120, align 1
+  %260 = load i64, ptr %v8_126, align 1
+  store i64 %260, ptr %259, align 1
+  store ptr %exponent, ptr %v8_127, align 1
+  %261 = load i32, ptr %minimum, align 1
+  store i32 %261, ptr %v8_128, align 1
+  %262 = load ptr, ptr %v8_127, align 1
+  %263 = load i32, ptr %v8_128, align 1
+  store i32 %263, ptr %262, align 1
+  br label %if.end24
 
-if.end26:                                         ; preds = %loop.end28
-  br label %loop19
+error26:                                          ; preds = %if.body22
+  call void @tower_trap(ptr @10, i64 36862)
+  unreachable
 
-loop27:                                           ; preds = %if.end31, %if.body24
-  %244 = load i32, ptr %v8_120, align 1
-  %245 = icmp eq i32 %244, 0
-  %246 = zext i1 %245 to i8
-  store i8 %246, ptr %v8_122, align 1
-  %247 = load i8, ptr %v8_122, align 1
-  %248 = icmp ne i8 %247, 0
-  br i1 %248, label %if.body29, label %if.else30
+loop27:                                           ; preds = %valid32, %if.end24
+  %264 = load i32, ptr %v8_132, align 1
+  %265 = icmp eq i32 %264, 0
+  %266 = zext i1 %265 to i8
+  store i8 %266, ptr %v8_134, align 1
+  %267 = load i8, ptr %v8_134, align 1
+  %268 = icmp ne i8 %267, 0
+  br i1 %268, label %if.body29, label %if.else30
 
 loop.end28:                                       ; preds = %if.body29
-  %249 = load ptr, ptr %v8_117, align 1
-  %250 = load i64, ptr %v8_121, align 1
-  store i64 %250, ptr %249, align 1
-  store ptr %exponent, ptr %v8_125, align 1
-  %251 = load ptr, ptr %v8_125, align 1
-  %252 = load i32, ptr %251, align 1
-  store i32 %252, ptr %v8_126, align 1
-  %253 = load i32, ptr %v8_126, align 1
-  %254 = sub i32 %253, 1
-  store i32 %254, ptr %v8_127, align 1
-  %255 = load ptr, ptr %v8_125, align 1
-  %256 = load i32, ptr %v8_127, align 1
-  store i32 %256, ptr %255, align 1
-  br label %if.end26
+  %269 = load i64, ptr %v8_133, align 1
+  store i64 %269, ptr %significand, align 1
+  %270 = load i64, ptr %extended, align 1
+  store i64 %270, ptr %v8_145, align 1
+  store i64 4, ptr %v8_146, align 1
+  %271 = load i64, ptr %v8_146, align 1
+  %272 = mul i64 %271, 2
+  store i64 %272, ptr %v8_147, align 1
+  %273 = load i64, ptr %v8_147, align 1
+  %274 = sub i64 %273, 1
+  store i64 %274, ptr %v8_148, align 1
+  %275 = load i64, ptr %v8_145, align 1
+  %276 = load i64, ptr %v8_148, align 1
+  %277 = and i64 %275, %276
+  store i64 %277, ptr %v8_149, align 1
+  %278 = load i64, ptr %v8_149, align 1
+  store i64 %278, ptr %remainder, align 1
+  %279 = load i64, ptr %remainder, align 1
+  store i64 %279, ptr %v8_150, align 1
+  store i64 4, ptr %v8_151, align 1
+  %280 = load i64, ptr %v8_150, align 1
+  %281 = load i64, ptr %v8_151, align 1
+  %282 = icmp ugt i64 %280, %281
+  %283 = zext i1 %282 to i8
+  store i8 %283, ptr %v8_152, align 1
+  %284 = load i8, ptr %v8_152, align 1
+  store i8 %284, ptr %v8_153, align 1
+  %285 = load i8, ptr %v8_152, align 1
+  %286 = icmp ne i8 %285, 0
+  br i1 %286, label %if.body34, label %if.else35
 
 if.body29:                                        ; preds = %loop27
   br label %loop.end28
@@ -3191,633 +3166,418 @@ if.else30:                                        ; preds = %loop27
   br label %if.end31
 
 if.end31:                                         ; preds = %if.else30
-  %257 = load i64, ptr %v8_121, align 1
-  %258 = mul i64 %257, 2
-  store i64 %258, ptr %v8_123, align 1
-  %259 = load i64, ptr %v8_123, align 1
-  store i64 %259, ptr %v8_121, align 1
-  %260 = load i32, ptr %v8_120, align 1
-  %261 = sub i32 %260, 1
-  store i32 %261, ptr %v8_124, align 1
-  %262 = load i32, ptr %v8_124, align 1
-  store i32 %262, ptr %v8_120, align 1
+  %287 = load i64, ptr %v8_133, align 1
+  br i1 true, label %valid32, label %error33
+
+valid32:                                          ; preds = %if.end31
+  %288 = udiv i64 %287, 2
+  store i64 %288, ptr %v8_135, align 1
+  %289 = load i64, ptr %v8_135, align 1
+  store i64 %289, ptr %v8_133, align 1
+  %290 = load i32, ptr %v8_132, align 1
+  %291 = sub i32 %290, 1
+  store i32 %291, ptr %v8_136, align 1
+  %292 = load i32, ptr %v8_136, align 1
+  store i32 %292, ptr %v8_132, align 1
   br label %loop27
 
-if.body32:                                        ; preds = %loop.end20
-  store ptr %extended, ptr %v8_131, align 1
-  %263 = load i64, ptr %extended, align 1
-  store i64 %263, ptr %v8_132, align 1
-  %264 = load i32, ptr %minimum, align 1
-  store i32 %264, ptr %v8_133, align 1
-  %265 = load i32, ptr %exponent, align 1
-  store i32 %265, ptr %v8_134, align 1
-  %266 = load i32, ptr %v8_133, align 1
-  %267 = load i32, ptr %v8_134, align 1
-  %268 = sub i32 %266, %267
-  store i32 %268, ptr %v8_135, align 1
-  %269 = load i32, ptr %v8_135, align 1
-  %270 = sext i32 %269 to i64
-  %271 = icmp sge i64 %270, 0
-  %272 = icmp ule i64 %270, 4294967295
-  %273 = and i1 %271, %272
-  br i1 %273, label %valid35, label %error36
-
-if.else33:                                        ; preds = %loop.end20
-  br label %if.end34
-
-if.end34:                                         ; preds = %valid35, %if.else33
-  %274 = load i64, ptr %extended, align 1
-  store i64 %274, ptr %v8_140, align 1
-  store i32 3, ptr %v8_141, align 1
-  %275 = load i32, ptr %v8_141, align 1
-  %276 = and i32 %275, 63
-  store i32 %276, ptr %v8_142, align 1
-  %277 = load i32, ptr %v8_142, align 1
-  store i32 %277, ptr %v8_143, align 1
-  %278 = load i64, ptr %v8_140, align 1
-  store i64 %278, ptr %v8_144, align 1
-  br label %loop37
-
-valid35:                                          ; preds = %if.body32
-  store i32 %269, ptr %v8_136, align 1
-  %279 = load i64, ptr %v8_132, align 1
-  %280 = load i32, ptr %v8_136, align 1
-  %281 = call i64 @tower.fn.float_shift_jam(i64 %279, i32 %280)
-  store i64 %281, ptr %v8_137, align 1
-  %282 = load ptr, ptr %v8_131, align 1
-  %283 = load i64, ptr %v8_137, align 1
-  store i64 %283, ptr %282, align 1
-  store ptr %exponent, ptr %v8_138, align 1
-  %284 = load i32, ptr %minimum, align 1
-  store i32 %284, ptr %v8_139, align 1
-  %285 = load ptr, ptr %v8_138, align 1
-  %286 = load i32, ptr %v8_139, align 1
-  store i32 %286, ptr %285, align 1
-  br label %if.end34
-
-error36:                                          ; preds = %if.body32
-  call void @tower_trap(ptr @10, i64 36862)
-  unreachable
-
-loop37:                                           ; preds = %valid42, %if.end34
-  %287 = load i32, ptr %v8_143, align 1
-  %288 = icmp eq i32 %287, 0
-  %289 = zext i1 %288 to i8
-  store i8 %289, ptr %v8_145, align 1
-  %290 = load i8, ptr %v8_145, align 1
-  %291 = icmp ne i8 %290, 0
-  br i1 %291, label %if.body39, label %if.else40
-
-loop.end38:                                       ; preds = %if.body39
-  %292 = load i64, ptr %v8_144, align 1
-  store i64 %292, ptr %significand, align 1
-  %293 = load i64, ptr %extended, align 1
-  store i64 %293, ptr %v8_157, align 1
-  store i64 4, ptr %v8_158, align 1
-  store i32 1, ptr %v8_159, align 1
-  %294 = load i32, ptr %v8_159, align 1
-  store i32 %294, ptr %v8_160, align 1
-  %295 = load i64, ptr %v8_158, align 1
-  store i64 %295, ptr %v8_161, align 1
-  br label %loop44
-
-if.body39:                                        ; preds = %loop37
-  br label %loop.end38
-
-if.else40:                                        ; preds = %loop37
-  br label %if.end41
-
-if.end41:                                         ; preds = %if.else40
-  %296 = load i64, ptr %v8_144, align 1
-  br i1 true, label %valid42, label %error43
-
-valid42:                                          ; preds = %if.end41
-  %297 = udiv i64 %296, 2
-  store i64 %297, ptr %v8_146, align 1
-  %298 = load i64, ptr %v8_146, align 1
-  store i64 %298, ptr %v8_144, align 1
-  %299 = load i32, ptr %v8_143, align 1
-  %300 = sub i32 %299, 1
-  store i32 %300, ptr %v8_147, align 1
-  %301 = load i32, ptr %v8_147, align 1
-  store i32 %301, ptr %v8_143, align 1
-  br label %loop37
-
-error43:                                          ; preds = %if.end41
+error33:                                          ; preds = %if.end31
   call void @tower_trap(ptr @11, i64 36461)
   unreachable
 
-loop44:                                           ; preds = %if.end48, %loop.end38
-  %302 = load i32, ptr %v8_160, align 1
-  %303 = icmp eq i32 %302, 0
-  %304 = zext i1 %303 to i8
-  store i8 %304, ptr %v8_162, align 1
-  %305 = load i8, ptr %v8_162, align 1
-  %306 = icmp ne i8 %305, 0
-  br i1 %306, label %if.body46, label %if.else47
+if.body34:                                        ; preds = %loop.end28
+  br label %if.end36
 
-loop.end45:                                       ; preds = %if.body46
-  %307 = load i64, ptr %v8_161, align 1
-  %308 = sub i64 %307, 1
-  store i64 %308, ptr %v8_165, align 1
-  %309 = load i64, ptr %v8_157, align 1
-  %310 = load i64, ptr %v8_165, align 1
-  %311 = and i64 %309, %310
-  store i64 %311, ptr %v8_166, align 1
-  %312 = load i64, ptr %v8_166, align 1
-  store i64 %312, ptr %remainder, align 1
-  %313 = load i64, ptr %remainder, align 1
-  store i64 %313, ptr %v8_167, align 1
-  store i64 4, ptr %v8_168, align 1
-  %314 = load i64, ptr %v8_167, align 1
-  %315 = load i64, ptr %v8_168, align 1
-  %316 = icmp ugt i64 %314, %315
-  %317 = zext i1 %316 to i8
-  store i8 %317, ptr %v8_169, align 1
-  %318 = load i8, ptr %v8_169, align 1
-  store i8 %318, ptr %v8_170, align 1
-  %319 = load i8, ptr %v8_169, align 1
-  %320 = icmp ne i8 %319, 0
-  br i1 %320, label %if.body49, label %if.else50
+if.else35:                                        ; preds = %loop.end28
+  %293 = load i64, ptr %remainder, align 1
+  store i64 %293, ptr %v8_154, align 1
+  store i64 4, ptr %v8_155, align 1
+  %294 = load i64, ptr %v8_154, align 1
+  %295 = load i64, ptr %v8_155, align 1
+  %296 = icmp eq i64 %294, %295
+  %297 = zext i1 %296 to i8
+  store i8 %297, ptr %v8_156, align 1
+  %298 = load i8, ptr %v8_156, align 1
+  store i8 %298, ptr %v8_157, align 1
+  %299 = load i8, ptr %v8_156, align 1
+  %300 = icmp ne i8 %299, 0
+  br i1 %300, label %if.body37, label %if.else38
 
-if.body46:                                        ; preds = %loop44
-  br label %loop.end45
+if.end36:                                         ; preds = %if.end39, %if.body34
+  %301 = load i8, ptr %v8_153, align 1
+  %302 = icmp ne i8 %301, 0
+  br i1 %302, label %if.body40, label %if.else41
 
-if.else47:                                        ; preds = %loop44
-  br label %if.end48
+if.body37:                                        ; preds = %if.else35
+  %303 = load i64, ptr %significand, align 1
+  store i64 %303, ptr %v8_158, align 1
+  %304 = load i64, ptr %v8_158, align 1
+  %305 = and i64 %304, 1
+  store i64 %305, ptr %v8_159, align 1
+  %306 = load i64, ptr %v8_159, align 1
+  %307 = icmp ne i64 %306, 0
+  %308 = zext i1 %307 to i8
+  store i8 %308, ptr %v8_160, align 1
+  %309 = load i8, ptr %v8_160, align 1
+  store i8 %309, ptr %v8_157, align 1
+  br label %if.end39
 
-if.end48:                                         ; preds = %if.else47
-  %321 = load i64, ptr %v8_161, align 1
-  %322 = mul i64 %321, 2
-  store i64 %322, ptr %v8_163, align 1
-  %323 = load i64, ptr %v8_163, align 1
-  store i64 %323, ptr %v8_161, align 1
-  %324 = load i32, ptr %v8_160, align 1
-  %325 = sub i32 %324, 1
-  store i32 %325, ptr %v8_164, align 1
-  %326 = load i32, ptr %v8_164, align 1
-  store i32 %326, ptr %v8_160, align 1
-  br label %loop44
+if.else38:                                        ; preds = %if.else35
+  br label %if.end39
 
-if.body49:                                        ; preds = %loop.end45
-  br label %if.end51
+if.end39:                                         ; preds = %if.else38, %if.body37
+  %310 = load i8, ptr %v8_157, align 1
+  store i8 %310, ptr %v8_153, align 1
+  br label %if.end36
 
-if.else50:                                        ; preds = %loop.end45
-  %327 = load i64, ptr %remainder, align 1
-  store i64 %327, ptr %v8_171, align 1
-  store i64 4, ptr %v8_172, align 1
-  %328 = load i64, ptr %v8_171, align 1
-  %329 = load i64, ptr %v8_172, align 1
-  %330 = icmp eq i64 %328, %329
-  %331 = zext i1 %330 to i8
-  store i8 %331, ptr %v8_173, align 1
-  %332 = load i8, ptr %v8_173, align 1
-  store i8 %332, ptr %v8_174, align 1
-  %333 = load i8, ptr %v8_173, align 1
-  %334 = icmp ne i8 %333, 0
-  br i1 %334, label %if.body52, label %if.else53
+if.body40:                                        ; preds = %if.end36
+  store ptr %significand, ptr %v8_161, align 1
+  %311 = load ptr, ptr %v8_161, align 1
+  %312 = load i64, ptr %311, align 1
+  store i64 %312, ptr %v8_162, align 1
+  %313 = load i64, ptr %v8_162, align 1
+  %314 = add i64 %313, 1
+  store i64 %314, ptr %v8_163, align 1
+  %315 = load ptr, ptr %v8_161, align 1
+  %316 = load i64, ptr %v8_163, align 1
+  store i64 %316, ptr %315, align 1
+  br label %if.end42
 
-if.end51:                                         ; preds = %if.end54, %if.body49
-  %335 = load i8, ptr %v8_170, align 1
-  %336 = icmp ne i8 %335, 0
-  br i1 %336, label %if.body55, label %if.else56
+if.else41:                                        ; preds = %if.end36
+  br label %if.end42
 
-if.body52:                                        ; preds = %if.else50
-  %337 = load i64, ptr %significand, align 1
-  store i64 %337, ptr %v8_175, align 1
-  %338 = load i64, ptr %v8_175, align 1
-  %339 = and i64 %338, 1
-  store i64 %339, ptr %v8_176, align 1
-  %340 = load i64, ptr %v8_176, align 1
-  %341 = icmp ne i64 %340, 0
-  %342 = zext i1 %341 to i8
-  store i8 %342, ptr %v8_177, align 1
-  %343 = load i8, ptr %v8_177, align 1
-  store i8 %343, ptr %v8_174, align 1
-  br label %if.end54
+if.end42:                                         ; preds = %if.else41, %if.body40
+  %317 = load i64, ptr %significand, align 1
+  store i64 %317, ptr %v8_164, align 1
+  %318 = load i64, ptr %hidden, align 1
+  store i64 %318, ptr %v8_165, align 1
+  %319 = load i64, ptr %v8_165, align 1
+  %320 = mul i64 %319, 2
+  store i64 %320, ptr %v8_166, align 1
+  %321 = load i64, ptr %v8_164, align 1
+  %322 = load i64, ptr %v8_166, align 1
+  %323 = icmp uge i64 %321, %322
+  %324 = zext i1 %323 to i8
+  store i8 %324, ptr %v8_167, align 1
+  %325 = load i8, ptr %v8_167, align 1
+  %326 = icmp ne i8 %325, 0
+  br i1 %326, label %if.body43, label %if.else44
 
-if.else53:                                        ; preds = %if.else50
-  br label %if.end54
+if.body43:                                        ; preds = %if.end42
+  store ptr %significand, ptr %v8_168, align 1
+  %327 = load ptr, ptr %v8_168, align 1
+  %328 = load i64, ptr %327, align 1
+  store i64 %328, ptr %v8_169, align 1
+  %329 = load i64, ptr %v8_169, align 1
+  br i1 true, label %valid46, label %error47
 
-if.end54:                                         ; preds = %if.else53, %if.body52
-  %344 = load i8, ptr %v8_174, align 1
-  store i8 %344, ptr %v8_170, align 1
-  br label %if.end51
+if.else44:                                        ; preds = %if.end42
+  br label %if.end45
 
-if.body55:                                        ; preds = %if.end51
-  store ptr %significand, ptr %v8_178, align 1
-  %345 = load ptr, ptr %v8_178, align 1
-  %346 = load i64, ptr %345, align 1
-  store i64 %346, ptr %v8_179, align 1
-  %347 = load i64, ptr %v8_179, align 1
-  %348 = add i64 %347, 1
-  store i64 %348, ptr %v8_180, align 1
-  %349 = load ptr, ptr %v8_178, align 1
-  %350 = load i64, ptr %v8_180, align 1
-  store i64 %350, ptr %349, align 1
-  br label %if.end57
+if.end45:                                         ; preds = %valid46, %if.else44
+  %330 = load i32, ptr %exponent, align 1
+  store i32 %330, ptr %v8_174, align 1
+  %331 = getelementptr i8, ptr %layout, i64 4
+  %332 = load i32, ptr %331, align 1
+  store i32 %332, ptr %v8_175, align 1
+  %333 = load i32, ptr %v8_174, align 1
+  %334 = load i32, ptr %v8_175, align 1
+  %335 = icmp sgt i32 %333, %334
+  %336 = zext i1 %335 to i8
+  store i8 %336, ptr %v8_176, align 1
+  %337 = load i8, ptr %v8_176, align 1
+  %338 = icmp ne i8 %337, 0
+  br i1 %338, label %if.body48, label %if.else49
 
-if.else56:                                        ; preds = %if.end51
-  br label %if.end57
+valid46:                                          ; preds = %if.body43
+  %339 = udiv i64 %329, 2
+  store i64 %339, ptr %v8_170, align 1
+  %340 = load ptr, ptr %v8_168, align 1
+  %341 = load i64, ptr %v8_170, align 1
+  store i64 %341, ptr %340, align 1
+  store ptr %exponent, ptr %v8_171, align 1
+  %342 = load ptr, ptr %v8_171, align 1
+  %343 = load i32, ptr %342, align 1
+  store i32 %343, ptr %v8_172, align 1
+  %344 = load i32, ptr %v8_172, align 1
+  %345 = add i32 %344, 1
+  store i32 %345, ptr %v8_173, align 1
+  %346 = load ptr, ptr %v8_171, align 1
+  %347 = load i32, ptr %v8_173, align 1
+  store i32 %347, ptr %346, align 1
+  br label %if.end45
 
-if.end57:                                         ; preds = %if.else56, %if.body55
-  %351 = load i64, ptr %significand, align 1
-  store i64 %351, ptr %v8_181, align 1
-  %352 = load i64, ptr %hidden, align 1
-  store i64 %352, ptr %v8_182, align 1
-  store i32 1, ptr %v8_183, align 1
-  %353 = load i32, ptr %v8_183, align 1
-  store i32 %353, ptr %v8_184, align 1
-  %354 = load i64, ptr %v8_182, align 1
-  store i64 %354, ptr %v8_185, align 1
-  br label %loop58
-
-loop58:                                           ; preds = %if.end62, %if.end57
-  %355 = load i32, ptr %v8_184, align 1
-  %356 = icmp eq i32 %355, 0
-  %357 = zext i1 %356 to i8
-  store i8 %357, ptr %v8_186, align 1
-  %358 = load i8, ptr %v8_186, align 1
-  %359 = icmp ne i8 %358, 0
-  br i1 %359, label %if.body60, label %if.else61
-
-loop.end59:                                       ; preds = %if.body60
-  %360 = load i64, ptr %v8_181, align 1
-  %361 = load i64, ptr %v8_185, align 1
-  %362 = icmp uge i64 %360, %361
-  %363 = zext i1 %362 to i8
-  store i8 %363, ptr %v8_189, align 1
-  %364 = load i8, ptr %v8_189, align 1
-  %365 = icmp ne i8 %364, 0
-  br i1 %365, label %if.body63, label %if.else64
-
-if.body60:                                        ; preds = %loop58
-  br label %loop.end59
-
-if.else61:                                        ; preds = %loop58
-  br label %if.end62
-
-if.end62:                                         ; preds = %if.else61
-  %366 = load i64, ptr %v8_185, align 1
-  %367 = mul i64 %366, 2
-  store i64 %367, ptr %v8_187, align 1
-  %368 = load i64, ptr %v8_187, align 1
-  store i64 %368, ptr %v8_185, align 1
-  %369 = load i32, ptr %v8_184, align 1
-  %370 = sub i32 %369, 1
-  store i32 %370, ptr %v8_188, align 1
-  %371 = load i32, ptr %v8_188, align 1
-  store i32 %371, ptr %v8_184, align 1
-  br label %loop58
-
-if.body63:                                        ; preds = %loop.end59
-  store ptr %significand, ptr %v8_190, align 1
-  %372 = load ptr, ptr %v8_190, align 1
-  %373 = load i64, ptr %372, align 1
-  store i64 %373, ptr %v8_191, align 1
-  store i32 1, ptr %v8_192, align 1
-  %374 = load i32, ptr %v8_192, align 1
-  store i32 %374, ptr %v8_193, align 1
-  %375 = load i64, ptr %v8_191, align 1
-  store i64 %375, ptr %v8_194, align 1
-  br label %loop66
-
-if.else64:                                        ; preds = %loop.end59
-  br label %if.end65
-
-if.end65:                                         ; preds = %loop.end67, %if.else64
-  %376 = load i32, ptr %exponent, align 1
-  store i32 %376, ptr %v8_201, align 1
-  %377 = getelementptr i8, ptr %layout, i64 4
-  %378 = load i32, ptr %377, align 1
-  store i32 %378, ptr %v8_202, align 1
-  %379 = load i32, ptr %v8_201, align 1
-  %380 = load i32, ptr %v8_202, align 1
-  %381 = icmp sgt i32 %379, %380
-  %382 = zext i1 %381 to i8
-  store i8 %382, ptr %v8_203, align 1
-  %383 = load i8, ptr %v8_203, align 1
-  %384 = icmp ne i8 %383, 0
-  br i1 %384, label %if.body73, label %if.else74
-
-loop66:                                           ; preds = %valid71, %if.body63
-  %385 = load i32, ptr %v8_193, align 1
-  %386 = icmp eq i32 %385, 0
-  %387 = zext i1 %386 to i8
-  store i8 %387, ptr %v8_195, align 1
-  %388 = load i8, ptr %v8_195, align 1
-  %389 = icmp ne i8 %388, 0
-  br i1 %389, label %if.body68, label %if.else69
-
-loop.end67:                                       ; preds = %if.body68
-  %390 = load ptr, ptr %v8_190, align 1
-  %391 = load i64, ptr %v8_194, align 1
-  store i64 %391, ptr %390, align 1
-  store ptr %exponent, ptr %v8_198, align 1
-  %392 = load ptr, ptr %v8_198, align 1
-  %393 = load i32, ptr %392, align 1
-  store i32 %393, ptr %v8_199, align 1
-  %394 = load i32, ptr %v8_199, align 1
-  %395 = add i32 %394, 1
-  store i32 %395, ptr %v8_200, align 1
-  %396 = load ptr, ptr %v8_198, align 1
-  %397 = load i32, ptr %v8_200, align 1
-  store i32 %397, ptr %396, align 1
-  br label %if.end65
-
-if.body68:                                        ; preds = %loop66
-  br label %loop.end67
-
-if.else69:                                        ; preds = %loop66
-  br label %if.end70
-
-if.end70:                                         ; preds = %if.else69
-  %398 = load i64, ptr %v8_194, align 1
-  br i1 true, label %valid71, label %error72
-
-valid71:                                          ; preds = %if.end70
-  %399 = udiv i64 %398, 2
-  store i64 %399, ptr %v8_196, align 1
-  %400 = load i64, ptr %v8_196, align 1
-  store i64 %400, ptr %v8_194, align 1
-  %401 = load i32, ptr %v8_193, align 1
-  %402 = sub i32 %401, 1
-  store i32 %402, ptr %v8_197, align 1
-  %403 = load i32, ptr %v8_197, align 1
-  store i32 %403, ptr %v8_193, align 1
-  br label %loop66
-
-error72:                                          ; preds = %if.end70
+error47:                                          ; preds = %if.body43
   call void @tower_trap(ptr @12, i64 37242)
   unreachable
 
-if.body73:                                        ; preds = %if.end65
-  %404 = getelementptr i8, ptr %layout, i64 16
-  %405 = load i64, ptr %404, align 1
-  store i64 %405, ptr %v8_204, align 1
-  %406 = load i8, ptr %negative, align 1
-  store i8 %406, ptr %v8_205, align 1
-  store ptr %v8_206, ptr %v8_207, align 1
-  store ptr %layout, ptr %v8_208, align 1
-  %407 = load ptr, ptr %v8_207, align 1
-  store ptr %407, ptr %v8_209, align 1
-  %408 = load ptr, ptr %v8_209, align 1
-  %409 = getelementptr i8, ptr %408, i64 0
-  store ptr %409, ptr %v8_210, align 1
-  %410 = load ptr, ptr %v8_208, align 1
-  store ptr %410, ptr %v8_211, align 1
-  %411 = load ptr, ptr %v8_211, align 1
-  %412 = getelementptr i8, ptr %411, i64 0
-  store ptr %412, ptr %v8_212, align 1
-  %413 = load ptr, ptr %v8_212, align 1
-  %414 = load i32, ptr %413, align 1
-  store i32 %414, ptr %v8_213, align 1
-  %415 = load ptr, ptr %v8_210, align 1
-  %416 = load i32, ptr %v8_213, align 1
-  store i32 %416, ptr %415, align 1
-  %417 = load ptr, ptr %v8_207, align 1
-  store ptr %417, ptr %v8_214, align 1
-  %418 = load ptr, ptr %v8_214, align 1
-  %419 = getelementptr i8, ptr %418, i64 4
-  store ptr %419, ptr %v8_215, align 1
-  %420 = load ptr, ptr %v8_208, align 1
-  store ptr %420, ptr %v8_216, align 1
-  %421 = load ptr, ptr %v8_216, align 1
-  %422 = getelementptr i8, ptr %421, i64 4
-  store ptr %422, ptr %v8_217, align 1
-  %423 = load ptr, ptr %v8_217, align 1
-  %424 = load i32, ptr %423, align 1
-  store i32 %424, ptr %v8_218, align 1
-  %425 = load ptr, ptr %v8_215, align 1
-  %426 = load i32, ptr %v8_218, align 1
-  store i32 %426, ptr %425, align 1
-  %427 = load ptr, ptr %v8_207, align 1
-  store ptr %427, ptr %v8_219, align 1
-  %428 = load ptr, ptr %v8_219, align 1
-  %429 = getelementptr i8, ptr %428, i64 8
-  store ptr %429, ptr %v8_220, align 1
-  %430 = load ptr, ptr %v8_208, align 1
-  store ptr %430, ptr %v8_221, align 1
-  %431 = load ptr, ptr %v8_221, align 1
-  %432 = getelementptr i8, ptr %431, i64 8
-  store ptr %432, ptr %v8_222, align 1
-  %433 = load ptr, ptr %v8_222, align 1
-  %434 = load i64, ptr %433, align 1
-  store i64 %434, ptr %v8_223, align 1
-  %435 = load ptr, ptr %v8_220, align 1
-  %436 = load i64, ptr %v8_223, align 1
-  store i64 %436, ptr %435, align 1
-  %437 = load ptr, ptr %v8_207, align 1
-  store ptr %437, ptr %v8_224, align 1
-  %438 = load ptr, ptr %v8_224, align 1
-  %439 = getelementptr i8, ptr %438, i64 16
-  store ptr %439, ptr %v8_225, align 1
-  %440 = load ptr, ptr %v8_208, align 1
-  store ptr %440, ptr %v8_226, align 1
-  %441 = load ptr, ptr %v8_226, align 1
-  %442 = getelementptr i8, ptr %441, i64 16
-  store ptr %442, ptr %v8_227, align 1
-  %443 = load ptr, ptr %v8_227, align 1
-  %444 = load i64, ptr %443, align 1
-  store i64 %444, ptr %v8_228, align 1
-  %445 = load ptr, ptr %v8_225, align 1
-  %446 = load i64, ptr %v8_228, align 1
-  store i64 %446, ptr %445, align 1
-  store ptr %v8_206, ptr %v8_229, align 1
-  %447 = load i64, ptr %v8_204, align 1
-  %448 = load i8, ptr %v8_205, align 1
-  %449 = load ptr, ptr %v8_229, align 1
-  %450 = call i64 @tower.fn.float_signed(i64 %447, i8 zeroext %448, ptr %449)
-  store i64 %450, ptr %v8_230, align 1
-  %451 = load i64, ptr %v8_230, align 1
-  ret i64 %451
+if.body48:                                        ; preds = %if.end45
+  %348 = getelementptr i8, ptr %layout, i64 16
+  %349 = load i64, ptr %348, align 1
+  store i64 %349, ptr %v8_177, align 1
+  %350 = load i8, ptr %negative, align 1
+  store i8 %350, ptr %v8_178, align 1
+  store ptr %v8_179, ptr %v8_180, align 1
+  store ptr %layout, ptr %v8_181, align 1
+  %351 = load ptr, ptr %v8_180, align 1
+  store ptr %351, ptr %v8_182, align 1
+  %352 = load ptr, ptr %v8_182, align 1
+  %353 = getelementptr i8, ptr %352, i64 0
+  store ptr %353, ptr %v8_183, align 1
+  %354 = load ptr, ptr %v8_181, align 1
+  store ptr %354, ptr %v8_184, align 1
+  %355 = load ptr, ptr %v8_184, align 1
+  %356 = getelementptr i8, ptr %355, i64 0
+  store ptr %356, ptr %v8_185, align 1
+  %357 = load ptr, ptr %v8_185, align 1
+  %358 = load i32, ptr %357, align 1
+  store i32 %358, ptr %v8_186, align 1
+  %359 = load ptr, ptr %v8_183, align 1
+  %360 = load i32, ptr %v8_186, align 1
+  store i32 %360, ptr %359, align 1
+  %361 = load ptr, ptr %v8_180, align 1
+  store ptr %361, ptr %v8_187, align 1
+  %362 = load ptr, ptr %v8_187, align 1
+  %363 = getelementptr i8, ptr %362, i64 4
+  store ptr %363, ptr %v8_188, align 1
+  %364 = load ptr, ptr %v8_181, align 1
+  store ptr %364, ptr %v8_189, align 1
+  %365 = load ptr, ptr %v8_189, align 1
+  %366 = getelementptr i8, ptr %365, i64 4
+  store ptr %366, ptr %v8_190, align 1
+  %367 = load ptr, ptr %v8_190, align 1
+  %368 = load i32, ptr %367, align 1
+  store i32 %368, ptr %v8_191, align 1
+  %369 = load ptr, ptr %v8_188, align 1
+  %370 = load i32, ptr %v8_191, align 1
+  store i32 %370, ptr %369, align 1
+  %371 = load ptr, ptr %v8_180, align 1
+  store ptr %371, ptr %v8_192, align 1
+  %372 = load ptr, ptr %v8_192, align 1
+  %373 = getelementptr i8, ptr %372, i64 8
+  store ptr %373, ptr %v8_193, align 1
+  %374 = load ptr, ptr %v8_181, align 1
+  store ptr %374, ptr %v8_194, align 1
+  %375 = load ptr, ptr %v8_194, align 1
+  %376 = getelementptr i8, ptr %375, i64 8
+  store ptr %376, ptr %v8_195, align 1
+  %377 = load ptr, ptr %v8_195, align 1
+  %378 = load i64, ptr %377, align 1
+  store i64 %378, ptr %v8_196, align 1
+  %379 = load ptr, ptr %v8_193, align 1
+  %380 = load i64, ptr %v8_196, align 1
+  store i64 %380, ptr %379, align 1
+  %381 = load ptr, ptr %v8_180, align 1
+  store ptr %381, ptr %v8_197, align 1
+  %382 = load ptr, ptr %v8_197, align 1
+  %383 = getelementptr i8, ptr %382, i64 16
+  store ptr %383, ptr %v8_198, align 1
+  %384 = load ptr, ptr %v8_181, align 1
+  store ptr %384, ptr %v8_199, align 1
+  %385 = load ptr, ptr %v8_199, align 1
+  %386 = getelementptr i8, ptr %385, i64 16
+  store ptr %386, ptr %v8_200, align 1
+  %387 = load ptr, ptr %v8_200, align 1
+  %388 = load i64, ptr %387, align 1
+  store i64 %388, ptr %v8_201, align 1
+  %389 = load ptr, ptr %v8_198, align 1
+  %390 = load i64, ptr %v8_201, align 1
+  store i64 %390, ptr %389, align 1
+  store ptr %v8_179, ptr %v8_202, align 1
+  %391 = load i64, ptr %v8_177, align 1
+  %392 = load i8, ptr %v8_178, align 1
+  %393 = load ptr, ptr %v8_202, align 1
+  %394 = call i64 @tower.fn.float_signed(i64 %391, i8 zeroext %392, ptr %393)
+  store i64 %394, ptr %v8_203, align 1
+  %395 = load i64, ptr %v8_203, align 1
+  ret i64 %395
 
-if.else74:                                        ; preds = %if.end65
-  br label %if.end75
+if.else49:                                        ; preds = %if.end45
+  br label %if.end50
 
-if.end75:                                         ; preds = %if.else74
+if.end50:                                         ; preds = %if.else49
   store i64 0, ptr %encoded, align 1
-  %452 = load i64, ptr %significand, align 1
-  store i64 %452, ptr %v8_231, align 1
-  %453 = load i64, ptr %hidden, align 1
-  store i64 %453, ptr %v8_232, align 1
-  %454 = load i64, ptr %v8_231, align 1
-  %455 = load i64, ptr %v8_232, align 1
-  %456 = icmp uge i64 %454, %455
-  %457 = zext i1 %456 to i8
-  store i8 %457, ptr %v8_233, align 1
-  %458 = load i8, ptr %v8_233, align 1
-  %459 = icmp ne i8 %458, 0
-  br i1 %459, label %if.body76, label %if.else77
+  %396 = load i64, ptr %significand, align 1
+  store i64 %396, ptr %v8_204, align 1
+  %397 = load i64, ptr %hidden, align 1
+  store i64 %397, ptr %v8_205, align 1
+  %398 = load i64, ptr %v8_204, align 1
+  %399 = load i64, ptr %v8_205, align 1
+  %400 = icmp uge i64 %398, %399
+  %401 = zext i1 %400 to i8
+  store i8 %401, ptr %v8_206, align 1
+  %402 = load i8, ptr %v8_206, align 1
+  %403 = icmp ne i8 %402, 0
+  br i1 %403, label %if.body51, label %if.else52
 
-if.body76:                                        ; preds = %if.end75
-  store ptr %encoded, ptr %v8_234, align 1
-  %460 = load i32, ptr %exponent, align 1
-  store i32 %460, ptr %v8_235, align 1
-  %461 = getelementptr i8, ptr %layout, i64 4
-  %462 = load i32, ptr %461, align 1
-  store i32 %462, ptr %v8_236, align 1
-  %463 = load i32, ptr %v8_235, align 1
-  %464 = load i32, ptr %v8_236, align 1
-  %465 = add i32 %463, %464
-  store i32 %465, ptr %v8_237, align 1
-  %466 = load i32, ptr %v8_237, align 1
-  %467 = sext i32 %466 to i64
-  %468 = icmp sge i64 %467, 0
-  %469 = icmp ule i64 %467, -1
-  %470 = and i1 %468, %469
-  br i1 %470, label %valid79, label %error80
+if.body51:                                        ; preds = %if.end50
+  store ptr %encoded, ptr %v8_207, align 1
+  %404 = load i32, ptr %exponent, align 1
+  store i32 %404, ptr %v8_208, align 1
+  %405 = getelementptr i8, ptr %layout, i64 4
+  %406 = load i32, ptr %405, align 1
+  store i32 %406, ptr %v8_209, align 1
+  %407 = load i32, ptr %v8_208, align 1
+  %408 = load i32, ptr %v8_209, align 1
+  %409 = add i32 %407, %408
+  store i32 %409, ptr %v8_210, align 1
+  %410 = load i32, ptr %v8_210, align 1
+  %411 = sext i32 %410 to i64
+  %412 = icmp sge i64 %411, 0
+  %413 = icmp ule i64 %411, -1
+  %414 = and i1 %412, %413
+  br i1 %414, label %valid54, label %error55
 
-if.else77:                                        ; preds = %if.end75
-  br label %if.end78
+if.else52:                                        ; preds = %if.end50
+  br label %if.end53
 
-if.end78:                                         ; preds = %loop.end82, %if.else77
-  %471 = load i64, ptr %encoded, align 1
-  store i64 %471, ptr %v8_246, align 1
-  %472 = load i64, ptr %significand, align 1
-  store i64 %472, ptr %v8_247, align 1
-  %473 = load i64, ptr %hidden, align 1
-  store i64 %473, ptr %v8_248, align 1
-  %474 = load i64, ptr %v8_248, align 1
-  %475 = sub i64 %474, 1
-  store i64 %475, ptr %v8_249, align 1
-  %476 = load i64, ptr %v8_247, align 1
-  %477 = load i64, ptr %v8_249, align 1
-  %478 = and i64 %476, %477
-  store i64 %478, ptr %v8_250, align 1
-  %479 = load i64, ptr %v8_246, align 1
-  %480 = load i64, ptr %v8_250, align 1
-  %481 = or i64 %479, %480
-  store i64 %481, ptr %v8_251, align 1
-  %482 = load i8, ptr %negative, align 1
-  store i8 %482, ptr %v8_252, align 1
-  store ptr %v8_253, ptr %v8_254, align 1
-  store ptr %layout, ptr %v8_255, align 1
-  %483 = load ptr, ptr %v8_254, align 1
-  store ptr %483, ptr %v8_256, align 1
-  %484 = load ptr, ptr %v8_256, align 1
-  %485 = getelementptr i8, ptr %484, i64 0
-  store ptr %485, ptr %v8_257, align 1
-  %486 = load ptr, ptr %v8_255, align 1
-  store ptr %486, ptr %v8_258, align 1
-  %487 = load ptr, ptr %v8_258, align 1
-  %488 = getelementptr i8, ptr %487, i64 0
-  store ptr %488, ptr %v8_259, align 1
-  %489 = load ptr, ptr %v8_259, align 1
-  %490 = load i32, ptr %489, align 1
-  store i32 %490, ptr %v8_260, align 1
-  %491 = load ptr, ptr %v8_257, align 1
-  %492 = load i32, ptr %v8_260, align 1
-  store i32 %492, ptr %491, align 1
-  %493 = load ptr, ptr %v8_254, align 1
-  store ptr %493, ptr %v8_261, align 1
-  %494 = load ptr, ptr %v8_261, align 1
-  %495 = getelementptr i8, ptr %494, i64 4
-  store ptr %495, ptr %v8_262, align 1
-  %496 = load ptr, ptr %v8_255, align 1
-  store ptr %496, ptr %v8_263, align 1
-  %497 = load ptr, ptr %v8_263, align 1
-  %498 = getelementptr i8, ptr %497, i64 4
-  store ptr %498, ptr %v8_264, align 1
-  %499 = load ptr, ptr %v8_264, align 1
-  %500 = load i32, ptr %499, align 1
-  store i32 %500, ptr %v8_265, align 1
-  %501 = load ptr, ptr %v8_262, align 1
-  %502 = load i32, ptr %v8_265, align 1
-  store i32 %502, ptr %501, align 1
-  %503 = load ptr, ptr %v8_254, align 1
-  store ptr %503, ptr %v8_266, align 1
-  %504 = load ptr, ptr %v8_266, align 1
-  %505 = getelementptr i8, ptr %504, i64 8
-  store ptr %505, ptr %v8_267, align 1
-  %506 = load ptr, ptr %v8_255, align 1
-  store ptr %506, ptr %v8_268, align 1
-  %507 = load ptr, ptr %v8_268, align 1
-  %508 = getelementptr i8, ptr %507, i64 8
-  store ptr %508, ptr %v8_269, align 1
-  %509 = load ptr, ptr %v8_269, align 1
-  %510 = load i64, ptr %509, align 1
-  store i64 %510, ptr %v8_270, align 1
-  %511 = load ptr, ptr %v8_267, align 1
-  %512 = load i64, ptr %v8_270, align 1
-  store i64 %512, ptr %511, align 1
-  %513 = load ptr, ptr %v8_254, align 1
-  store ptr %513, ptr %v8_271, align 1
-  %514 = load ptr, ptr %v8_271, align 1
-  %515 = getelementptr i8, ptr %514, i64 16
-  store ptr %515, ptr %v8_272, align 1
-  %516 = load ptr, ptr %v8_255, align 1
-  store ptr %516, ptr %v8_273, align 1
-  %517 = load ptr, ptr %v8_273, align 1
-  %518 = getelementptr i8, ptr %517, i64 16
-  store ptr %518, ptr %v8_274, align 1
-  %519 = load ptr, ptr %v8_274, align 1
-  %520 = load i64, ptr %519, align 1
-  store i64 %520, ptr %v8_275, align 1
-  %521 = load ptr, ptr %v8_272, align 1
-  %522 = load i64, ptr %v8_275, align 1
-  store i64 %522, ptr %521, align 1
-  store ptr %v8_253, ptr %v8_276, align 1
-  %523 = load i64, ptr %v8_251, align 1
-  %524 = load i8, ptr %v8_252, align 1
-  %525 = load ptr, ptr %v8_276, align 1
-  %526 = call i64 @tower.fn.float_signed(i64 %523, i8 zeroext %524, ptr %525)
-  store i64 %526, ptr %v8_277, align 1
-  %527 = load i64, ptr %v8_277, align 1
-  ret i64 %527
+if.end53:                                         ; preds = %loop.end57, %if.else52
+  %415 = load i64, ptr %encoded, align 1
+  store i64 %415, ptr %v8_219, align 1
+  %416 = load i64, ptr %significand, align 1
+  store i64 %416, ptr %v8_220, align 1
+  %417 = load i64, ptr %hidden, align 1
+  store i64 %417, ptr %v8_221, align 1
+  %418 = load i64, ptr %v8_221, align 1
+  %419 = sub i64 %418, 1
+  store i64 %419, ptr %v8_222, align 1
+  %420 = load i64, ptr %v8_220, align 1
+  %421 = load i64, ptr %v8_222, align 1
+  %422 = and i64 %420, %421
+  store i64 %422, ptr %v8_223, align 1
+  %423 = load i64, ptr %v8_219, align 1
+  %424 = load i64, ptr %v8_223, align 1
+  %425 = or i64 %423, %424
+  store i64 %425, ptr %v8_224, align 1
+  %426 = load i8, ptr %negative, align 1
+  store i8 %426, ptr %v8_225, align 1
+  store ptr %v8_226, ptr %v8_227, align 1
+  store ptr %layout, ptr %v8_228, align 1
+  %427 = load ptr, ptr %v8_227, align 1
+  store ptr %427, ptr %v8_229, align 1
+  %428 = load ptr, ptr %v8_229, align 1
+  %429 = getelementptr i8, ptr %428, i64 0
+  store ptr %429, ptr %v8_230, align 1
+  %430 = load ptr, ptr %v8_228, align 1
+  store ptr %430, ptr %v8_231, align 1
+  %431 = load ptr, ptr %v8_231, align 1
+  %432 = getelementptr i8, ptr %431, i64 0
+  store ptr %432, ptr %v8_232, align 1
+  %433 = load ptr, ptr %v8_232, align 1
+  %434 = load i32, ptr %433, align 1
+  store i32 %434, ptr %v8_233, align 1
+  %435 = load ptr, ptr %v8_230, align 1
+  %436 = load i32, ptr %v8_233, align 1
+  store i32 %436, ptr %435, align 1
+  %437 = load ptr, ptr %v8_227, align 1
+  store ptr %437, ptr %v8_234, align 1
+  %438 = load ptr, ptr %v8_234, align 1
+  %439 = getelementptr i8, ptr %438, i64 4
+  store ptr %439, ptr %v8_235, align 1
+  %440 = load ptr, ptr %v8_228, align 1
+  store ptr %440, ptr %v8_236, align 1
+  %441 = load ptr, ptr %v8_236, align 1
+  %442 = getelementptr i8, ptr %441, i64 4
+  store ptr %442, ptr %v8_237, align 1
+  %443 = load ptr, ptr %v8_237, align 1
+  %444 = load i32, ptr %443, align 1
+  store i32 %444, ptr %v8_238, align 1
+  %445 = load ptr, ptr %v8_235, align 1
+  %446 = load i32, ptr %v8_238, align 1
+  store i32 %446, ptr %445, align 1
+  %447 = load ptr, ptr %v8_227, align 1
+  store ptr %447, ptr %v8_239, align 1
+  %448 = load ptr, ptr %v8_239, align 1
+  %449 = getelementptr i8, ptr %448, i64 8
+  store ptr %449, ptr %v8_240, align 1
+  %450 = load ptr, ptr %v8_228, align 1
+  store ptr %450, ptr %v8_241, align 1
+  %451 = load ptr, ptr %v8_241, align 1
+  %452 = getelementptr i8, ptr %451, i64 8
+  store ptr %452, ptr %v8_242, align 1
+  %453 = load ptr, ptr %v8_242, align 1
+  %454 = load i64, ptr %453, align 1
+  store i64 %454, ptr %v8_243, align 1
+  %455 = load ptr, ptr %v8_240, align 1
+  %456 = load i64, ptr %v8_243, align 1
+  store i64 %456, ptr %455, align 1
+  %457 = load ptr, ptr %v8_227, align 1
+  store ptr %457, ptr %v8_244, align 1
+  %458 = load ptr, ptr %v8_244, align 1
+  %459 = getelementptr i8, ptr %458, i64 16
+  store ptr %459, ptr %v8_245, align 1
+  %460 = load ptr, ptr %v8_228, align 1
+  store ptr %460, ptr %v8_246, align 1
+  %461 = load ptr, ptr %v8_246, align 1
+  %462 = getelementptr i8, ptr %461, i64 16
+  store ptr %462, ptr %v8_247, align 1
+  %463 = load ptr, ptr %v8_247, align 1
+  %464 = load i64, ptr %463, align 1
+  store i64 %464, ptr %v8_248, align 1
+  %465 = load ptr, ptr %v8_245, align 1
+  %466 = load i64, ptr %v8_248, align 1
+  store i64 %466, ptr %465, align 1
+  store ptr %v8_226, ptr %v8_249, align 1
+  %467 = load i64, ptr %v8_224, align 1
+  %468 = load i8, ptr %v8_225, align 1
+  %469 = load ptr, ptr %v8_249, align 1
+  %470 = call i64 @tower.fn.float_signed(i64 %467, i8 zeroext %468, ptr %469)
+  store i64 %470, ptr %v8_250, align 1
+  %471 = load i64, ptr %v8_250, align 1
+  ret i64 %471
 
-valid79:                                          ; preds = %if.body76
-  %528 = sext i32 %466 to i64
-  store i64 %528, ptr %v8_238, align 1
-  %529 = getelementptr i8, ptr %layout, i64 0
-  %530 = load i32, ptr %529, align 1
-  store i32 %530, ptr %v8_239, align 1
-  %531 = load i32, ptr %v8_239, align 1
-  %532 = and i32 %531, 63
-  store i32 %532, ptr %v8_240, align 1
-  %533 = load i32, ptr %v8_240, align 1
-  store i32 %533, ptr %v8_241, align 1
-  %534 = load i64, ptr %v8_238, align 1
-  store i64 %534, ptr %v8_242, align 1
-  br label %loop81
+valid54:                                          ; preds = %if.body51
+  %472 = sext i32 %410 to i64
+  store i64 %472, ptr %v8_211, align 1
+  %473 = getelementptr i8, ptr %layout, i64 0
+  %474 = load i32, ptr %473, align 1
+  store i32 %474, ptr %v8_212, align 1
+  %475 = load i32, ptr %v8_212, align 1
+  %476 = and i32 %475, 63
+  store i32 %476, ptr %v8_213, align 1
+  %477 = load i32, ptr %v8_213, align 1
+  store i32 %477, ptr %v8_214, align 1
+  %478 = load i64, ptr %v8_211, align 1
+  store i64 %478, ptr %v8_215, align 1
+  br label %loop56
 
-error80:                                          ; preds = %if.body76
+error55:                                          ; preds = %if.body51
   call void @tower_trap(ptr @13, i64 37422)
   unreachable
 
-loop81:                                           ; preds = %if.end85, %valid79
-  %535 = load i32, ptr %v8_241, align 1
-  %536 = icmp eq i32 %535, 0
-  %537 = zext i1 %536 to i8
-  store i8 %537, ptr %v8_243, align 1
-  %538 = load i8, ptr %v8_243, align 1
-  %539 = icmp ne i8 %538, 0
-  br i1 %539, label %if.body83, label %if.else84
+loop56:                                           ; preds = %if.end60, %valid54
+  %479 = load i32, ptr %v8_214, align 1
+  %480 = icmp eq i32 %479, 0
+  %481 = zext i1 %480 to i8
+  store i8 %481, ptr %v8_216, align 1
+  %482 = load i8, ptr %v8_216, align 1
+  %483 = icmp ne i8 %482, 0
+  br i1 %483, label %if.body58, label %if.else59
 
-loop.end82:                                       ; preds = %if.body83
-  %540 = load ptr, ptr %v8_234, align 1
-  %541 = load i64, ptr %v8_242, align 1
-  store i64 %541, ptr %540, align 1
-  br label %if.end78
+loop.end57:                                       ; preds = %if.body58
+  %484 = load ptr, ptr %v8_207, align 1
+  %485 = load i64, ptr %v8_215, align 1
+  store i64 %485, ptr %484, align 1
+  br label %if.end53
 
-if.body83:                                        ; preds = %loop81
-  br label %loop.end82
+if.body58:                                        ; preds = %loop56
+  br label %loop.end57
 
-if.else84:                                        ; preds = %loop81
-  br label %if.end85
+if.else59:                                        ; preds = %loop56
+  br label %if.end60
 
-if.end85:                                         ; preds = %if.else84
-  %542 = load i64, ptr %v8_242, align 1
-  %543 = mul i64 %542, 2
-  store i64 %543, ptr %v8_244, align 1
-  %544 = load i64, ptr %v8_244, align 1
-  store i64 %544, ptr %v8_242, align 1
-  %545 = load i32, ptr %v8_241, align 1
-  %546 = sub i32 %545, 1
-  store i32 %546, ptr %v8_245, align 1
-  %547 = load i32, ptr %v8_245, align 1
-  store i32 %547, ptr %v8_241, align 1
-  br label %loop81
+if.end60:                                         ; preds = %if.else59
+  %486 = load i64, ptr %v8_215, align 1
+  %487 = mul i64 %486, 2
+  store i64 %487, ptr %v8_217, align 1
+  %488 = load i64, ptr %v8_217, align 1
+  store i64 %488, ptr %v8_215, align 1
+  %489 = load i32, ptr %v8_214, align 1
+  %490 = sub i32 %489, 1
+  store i32 %490, ptr %v8_218, align 1
+  %491 = load i32, ptr %v8_218, align 1
+  store i32 %491, ptr %v8_214, align 1
+  br label %loop56
 }
 
 define internal i64 @tower.fn.float_add_bits(i64 %0, i64 %1, ptr %2) {
@@ -8613,88 +8373,73 @@ entry:
   %v12_285 = alloca i8, align 1
   %v12_286 = alloca ptr, align 8
   %v12_287 = alloca i64, align 8
-  %v12_288 = alloca i32, align 4
-  %v12_289 = alloca i32, align 4
-  %v12_290 = alloca i64, align 8
-  %v12_291 = alloca i8, align 1
-  %v12_292 = alloca i64, align 8
-  %v12_293 = alloca i32, align 4
-  %v12_294 = alloca ptr, align 8
-  %v12_295 = alloca i32, align 4
+  %v12_288 = alloca i64, align 8
+  %v12_289 = alloca ptr, align 8
+  %v12_290 = alloca i32, align 4
+  %v12_291 = alloca i32, align 4
+  %v12_292 = alloca ptr, align 8
+  %v12_293 = alloca i64, align 8
+  %v12_294 = alloca i64, align 8
+  %v12_295 = alloca i64, align 8
   %v12_296 = alloca i32, align 4
-  %v12_297 = alloca ptr, align 8
-  %v12_298 = alloca i64, align 8
-  %v12_299 = alloca i64, align 8
-  %v12_300 = alloca i64, align 8
-  %v12_301 = alloca i32, align 4
-  %v12_302 = alloca i32, align 4
-  %v12_303 = alloca i32, align 4
-  %v12_304 = alloca i32, align 4
-  %v12_305 = alloca i8, align 1
-  %v12_306 = alloca i8, align 1
-  %v12_307 = alloca ptr, align 8
+  %v12_297 = alloca i32, align 4
+  %v12_298 = alloca i32, align 4
+  %v12_299 = alloca i32, align 4
+  %v12_300 = alloca i8, align 1
+  %v12_301 = alloca i8, align 1
+  %v12_302 = alloca ptr, align 8
+  %v12_303 = alloca i64, align 8
+  %v12_304 = alloca i64, align 8
+  %v12_305 = alloca ptr, align 8
+  %v12_306 = alloca i64, align 8
+  %v12_307 = alloca i64, align 8
   %v12_308 = alloca i64, align 8
-  %v12_309 = alloca i32, align 4
-  %v12_310 = alloca i32, align 4
-  %v12_311 = alloca i64, align 8
-  %v12_312 = alloca i8, align 1
+  %v12_309 = alloca i64, align 8
+  %v12_310 = alloca i8, align 1
+  %v12_311 = alloca ptr, align 8
+  %v12_312 = alloca i64, align 8
   %v12_313 = alloca i64, align 8
-  %v12_314 = alloca i32, align 4
+  %v12_314 = alloca i64, align 8
   %v12_315 = alloca ptr, align 8
   %v12_316 = alloca i64, align 8
-  %v12_317 = alloca i32, align 4
-  %v12_318 = alloca i32, align 4
-  %v12_319 = alloca i64, align 8
-  %v12_320 = alloca i8, align 1
-  %v12_321 = alloca i64, align 8
-  %v12_322 = alloca i32, align 4
+  %v12_317 = alloca i64, align 8
+  %v12_318 = alloca ptr, align 8
+  %v12_319 = alloca i32, align 4
+  %v12_320 = alloca i32, align 4
+  %v12_321 = alloca ptr, align 8
+  %v12_322 = alloca i64, align 8
   %v12_323 = alloca i64, align 8
-  %v12_324 = alloca i64, align 8
-  %v12_325 = alloca i8, align 1
-  %v12_326 = alloca ptr, align 8
-  %v12_327 = alloca i64, align 8
-  %v12_328 = alloca i64, align 8
+  %v12_324 = alloca i8, align 1
+  %v12_325 = alloca i64, align 8
+  %v12_326 = alloca i64, align 8
+  %v12_327 = alloca i8, align 1
+  %v12_328 = alloca i32, align 4
   %v12_329 = alloca i64, align 8
-  %v12_330 = alloca ptr, align 8
-  %v12_331 = alloca i64, align 8
-  %v12_332 = alloca i64, align 8
+  %v12_330 = alloca [24 x i8], align 8
+  %v12_331 = alloca ptr, align 8
+  %v12_332 = alloca ptr, align 8
   %v12_333 = alloca ptr, align 8
-  %v12_334 = alloca i32, align 4
-  %v12_335 = alloca i32, align 4
+  %v12_334 = alloca ptr, align 8
+  %v12_335 = alloca ptr, align 8
   %v12_336 = alloca ptr, align 8
-  %v12_337 = alloca i64, align 8
-  %v12_338 = alloca i64, align 8
-  %v12_339 = alloca i8, align 1
-  %v12_340 = alloca i64, align 8
-  %v12_341 = alloca i64, align 8
-  %v12_342 = alloca i8, align 1
-  %v12_343 = alloca i32, align 4
-  %v12_344 = alloca i64, align 8
-  %v12_345 = alloca [24 x i8], align 8
+  %v12_337 = alloca i32, align 4
+  %v12_338 = alloca ptr, align 8
+  %v12_339 = alloca ptr, align 8
+  %v12_340 = alloca ptr, align 8
+  %v12_341 = alloca ptr, align 8
+  %v12_342 = alloca i32, align 4
+  %v12_343 = alloca ptr, align 8
+  %v12_344 = alloca ptr, align 8
+  %v12_345 = alloca ptr, align 8
   %v12_346 = alloca ptr, align 8
-  %v12_347 = alloca ptr, align 8
+  %v12_347 = alloca i64, align 8
   %v12_348 = alloca ptr, align 8
   %v12_349 = alloca ptr, align 8
   %v12_350 = alloca ptr, align 8
   %v12_351 = alloca ptr, align 8
-  %v12_352 = alloca i32, align 4
+  %v12_352 = alloca i64, align 8
   %v12_353 = alloca ptr, align 8
-  %v12_354 = alloca ptr, align 8
-  %v12_355 = alloca ptr, align 8
-  %v12_356 = alloca ptr, align 8
-  %v12_357 = alloca i32, align 4
-  %v12_358 = alloca ptr, align 8
-  %v12_359 = alloca ptr, align 8
-  %v12_360 = alloca ptr, align 8
-  %v12_361 = alloca ptr, align 8
-  %v12_362 = alloca i64, align 8
-  %v12_363 = alloca ptr, align 8
-  %v12_364 = alloca ptr, align 8
-  %v12_365 = alloca ptr, align 8
-  %v12_366 = alloca ptr, align 8
-  %v12_367 = alloca i64, align 8
-  %v12_368 = alloca ptr, align 8
-  %v12_369 = alloca i64, align 8
+  %v12_354 = alloca i64, align 8
   store i64 %0, ptr %a, align 1
   store i64 %1, ptr %b, align 1
   store ptr %2, ptr %va12_0, align 1
@@ -9666,363 +9411,264 @@ if.body28:                                        ; preds = %if.end27
   %546 = load ptr, ptr %v12_286, align 1
   %547 = load i64, ptr %546, align 1
   store i64 %547, ptr %v12_287, align 1
-  store i32 1, ptr %v12_288, align 1
-  %548 = load i32, ptr %v12_288, align 1
-  store i32 %548, ptr %v12_289, align 1
-  %549 = load i64, ptr %v12_287, align 1
-  store i64 %549, ptr %v12_290, align 1
-  br label %loop
+  %548 = load i64, ptr %v12_287, align 1
+  %549 = mul i64 %548, 2
+  store i64 %549, ptr %v12_288, align 1
+  %550 = load ptr, ptr %v12_286, align 1
+  %551 = load i64, ptr %v12_288, align 1
+  store i64 %551, ptr %550, align 1
+  store ptr %exponent, ptr %v12_289, align 1
+  %552 = load ptr, ptr %v12_289, align 1
+  %553 = load i32, ptr %552, align 1
+  store i32 %553, ptr %v12_290, align 1
+  %554 = load i32, ptr %v12_290, align 1
+  %555 = sub i32 %554, 1
+  store i32 %555, ptr %v12_291, align 1
+  %556 = load ptr, ptr %v12_289, align 1
+  %557 = load i32, ptr %v12_291, align 1
+  store i32 %557, ptr %556, align 1
+  br label %if.end30
 
 if.else29:                                        ; preds = %if.end27
   br label %if.end30
 
-if.end30:                                         ; preds = %loop.end, %if.else29
+if.end30:                                         ; preds = %if.else29, %if.body28
   store i64 1, ptr %quotient, align 1
-  store ptr %remainder, ptr %v12_297, align 1
-  %550 = load ptr, ptr %v12_297, align 1
-  %551 = load i64, ptr %550, align 1
-  store i64 %551, ptr %v12_298, align 1
-  %552 = getelementptr i8, ptr %right, i64 8
-  %553 = load i64, ptr %552, align 1
-  store i64 %553, ptr %v12_299, align 1
-  %554 = load i64, ptr %v12_298, align 1
-  %555 = load i64, ptr %v12_299, align 1
-  %556 = sub i64 %554, %555
-  store i64 %556, ptr %v12_300, align 1
-  %557 = load ptr, ptr %v12_297, align 1
-  %558 = load i64, ptr %v12_300, align 1
-  store i64 %558, ptr %557, align 1
+  store ptr %remainder, ptr %v12_292, align 1
+  %558 = load ptr, ptr %v12_292, align 1
+  %559 = load i64, ptr %558, align 1
+  store i64 %559, ptr %v12_293, align 1
+  %560 = getelementptr i8, ptr %right, i64 8
+  %561 = load i64, ptr %560, align 1
+  store i64 %561, ptr %v12_294, align 1
+  %562 = load i64, ptr %v12_293, align 1
+  %563 = load i64, ptr %v12_294, align 1
+  %564 = sub i64 %562, %563
+  store i64 %564, ptr %v12_295, align 1
+  %565 = load ptr, ptr %v12_292, align 1
+  %566 = load i64, ptr %v12_295, align 1
+  store i64 %566, ptr %565, align 1
   store i32 0, ptr %bit, align 1
-  br label %loop34
-
-loop:                                             ; preds = %if.end33, %if.body28
-  %559 = load i32, ptr %v12_289, align 1
-  %560 = icmp eq i32 %559, 0
-  %561 = zext i1 %560 to i8
-  store i8 %561, ptr %v12_291, align 1
-  %562 = load i8, ptr %v12_291, align 1
-  %563 = icmp ne i8 %562, 0
-  br i1 %563, label %if.body31, label %if.else32
-
-loop.end:                                         ; preds = %if.body31
-  %564 = load ptr, ptr %v12_286, align 1
-  %565 = load i64, ptr %v12_290, align 1
-  store i64 %565, ptr %564, align 1
-  store ptr %exponent, ptr %v12_294, align 1
-  %566 = load ptr, ptr %v12_294, align 1
-  %567 = load i32, ptr %566, align 1
-  store i32 %567, ptr %v12_295, align 1
-  %568 = load i32, ptr %v12_295, align 1
-  %569 = sub i32 %568, 1
-  store i32 %569, ptr %v12_296, align 1
-  %570 = load ptr, ptr %v12_294, align 1
-  %571 = load i32, ptr %v12_296, align 1
-  store i32 %571, ptr %570, align 1
-  br label %if.end30
-
-if.body31:                                        ; preds = %loop
-  br label %loop.end
-
-if.else32:                                        ; preds = %loop
-  br label %if.end33
-
-if.end33:                                         ; preds = %if.else32
-  %572 = load i64, ptr %v12_290, align 1
-  %573 = mul i64 %572, 2
-  store i64 %573, ptr %v12_292, align 1
-  %574 = load i64, ptr %v12_292, align 1
-  store i64 %574, ptr %v12_290, align 1
-  %575 = load i32, ptr %v12_289, align 1
-  %576 = sub i32 %575, 1
-  store i32 %576, ptr %v12_293, align 1
-  %577 = load i32, ptr %v12_293, align 1
-  store i32 %577, ptr %v12_289, align 1
   br label %loop
 
-loop34:                                           ; preds = %if.end38, %if.end30
-  %578 = load i32, ptr %bit, align 1
-  store i32 %578, ptr %v12_301, align 1
-  %579 = getelementptr i8, ptr %layout, i64 0
-  %580 = load i32, ptr %579, align 1
-  store i32 %580, ptr %v12_302, align 1
-  store i32 3, ptr %v12_303, align 1
-  %581 = load i32, ptr %v12_302, align 1
-  %582 = load i32, ptr %v12_303, align 1
-  %583 = add i32 %581, %582
-  store i32 %583, ptr %v12_304, align 1
-  %584 = load i32, ptr %v12_301, align 1
-  %585 = load i32, ptr %v12_304, align 1
-  %586 = icmp ult i32 %584, %585
-  %587 = zext i1 %586 to i8
-  store i8 %587, ptr %v12_305, align 1
-  %588 = load i8, ptr %v12_305, align 1
-  store i8 %588, ptr %vc46_0, align 1
-  %589 = load i8, ptr %vc46_0, align 1
-  store i8 %589, ptr %v12_306, align 1
-  %590 = load i8, ptr %v12_306, align 1
-  %591 = icmp ne i8 %590, 0
-  br i1 %591, label %if.body36, label %if.else37
+loop:                                             ; preds = %if.end33, %if.end30
+  %567 = load i32, ptr %bit, align 1
+  store i32 %567, ptr %v12_296, align 1
+  %568 = getelementptr i8, ptr %layout, i64 0
+  %569 = load i32, ptr %568, align 1
+  store i32 %569, ptr %v12_297, align 1
+  store i32 3, ptr %v12_298, align 1
+  %570 = load i32, ptr %v12_297, align 1
+  %571 = load i32, ptr %v12_298, align 1
+  %572 = add i32 %570, %571
+  store i32 %572, ptr %v12_299, align 1
+  %573 = load i32, ptr %v12_296, align 1
+  %574 = load i32, ptr %v12_299, align 1
+  %575 = icmp ult i32 %573, %574
+  %576 = zext i1 %575 to i8
+  store i8 %576, ptr %v12_300, align 1
+  %577 = load i8, ptr %v12_300, align 1
+  store i8 %577, ptr %vc46_0, align 1
+  %578 = load i8, ptr %vc46_0, align 1
+  store i8 %578, ptr %v12_301, align 1
+  %579 = load i8, ptr %v12_301, align 1
+  %580 = icmp ne i8 %579, 0
+  br i1 %580, label %if.body31, label %if.else32
 
-loop.end35:                                       ; preds = %if.else37
-  store ptr %quotient, ptr %v12_336, align 1
-  %592 = load ptr, ptr %v12_336, align 1
-  %593 = load i64, ptr %592, align 1
-  store i64 %593, ptr %v12_337, align 1
-  %594 = load i64, ptr %remainder, align 1
-  store i64 %594, ptr %v12_338, align 1
-  %595 = load i64, ptr %v12_338, align 1
-  %596 = icmp ne i64 %595, 0
-  %597 = zext i1 %596 to i8
-  store i8 %597, ptr %v12_339, align 1
-  %598 = load i8, ptr %v12_339, align 1
-  %599 = zext i8 %598 to i64
-  %600 = icmp ule i64 %599, -1
-  %601 = and i1 true, %600
-  br i1 %601, label %valid, label %error
+loop.end:                                         ; preds = %if.else32
+  store ptr %quotient, ptr %v12_321, align 1
+  %581 = load ptr, ptr %v12_321, align 1
+  %582 = load i64, ptr %581, align 1
+  store i64 %582, ptr %v12_322, align 1
+  %583 = load i64, ptr %remainder, align 1
+  store i64 %583, ptr %v12_323, align 1
+  %584 = load i64, ptr %v12_323, align 1
+  %585 = icmp ne i64 %584, 0
+  %586 = zext i1 %585 to i8
+  store i8 %586, ptr %v12_324, align 1
+  %587 = load i8, ptr %v12_324, align 1
+  %588 = zext i8 %587 to i64
+  %589 = icmp ule i64 %588, -1
+  %590 = and i1 true, %589
+  br i1 %590, label %valid, label %error
 
-if.body36:                                        ; preds = %loop34
-  store ptr %remainder, ptr %v12_307, align 1
-  %602 = load ptr, ptr %v12_307, align 1
-  %603 = load i64, ptr %602, align 1
+if.body31:                                        ; preds = %loop
+  store ptr %remainder, ptr %v12_302, align 1
+  %591 = load ptr, ptr %v12_302, align 1
+  %592 = load i64, ptr %591, align 1
+  store i64 %592, ptr %v12_303, align 1
+  %593 = load i64, ptr %v12_303, align 1
+  %594 = mul i64 %593, 2
+  store i64 %594, ptr %v12_304, align 1
+  %595 = load ptr, ptr %v12_302, align 1
+  %596 = load i64, ptr %v12_304, align 1
+  store i64 %596, ptr %595, align 1
+  store ptr %quotient, ptr %v12_305, align 1
+  %597 = load ptr, ptr %v12_305, align 1
+  %598 = load i64, ptr %597, align 1
+  store i64 %598, ptr %v12_306, align 1
+  %599 = load i64, ptr %v12_306, align 1
+  %600 = mul i64 %599, 2
+  store i64 %600, ptr %v12_307, align 1
+  %601 = load ptr, ptr %v12_305, align 1
+  %602 = load i64, ptr %v12_307, align 1
+  store i64 %602, ptr %601, align 1
+  %603 = load i64, ptr %remainder, align 1
   store i64 %603, ptr %v12_308, align 1
-  store i32 1, ptr %v12_309, align 1
-  %604 = load i32, ptr %v12_309, align 1
-  store i32 %604, ptr %v12_310, align 1
-  %605 = load i64, ptr %v12_308, align 1
-  store i64 %605, ptr %v12_311, align 1
-  br label %loop39
+  %604 = getelementptr i8, ptr %right, i64 8
+  %605 = load i64, ptr %604, align 1
+  store i64 %605, ptr %v12_309, align 1
+  %606 = load i64, ptr %v12_308, align 1
+  %607 = load i64, ptr %v12_309, align 1
+  %608 = icmp uge i64 %606, %607
+  %609 = zext i1 %608 to i8
+  store i8 %609, ptr %v12_310, align 1
+  %610 = load i8, ptr %v12_310, align 1
+  %611 = icmp ne i8 %610, 0
+  br i1 %611, label %if.body34, label %if.else35
 
-if.else37:                                        ; preds = %loop34
-  br label %loop.end35
+if.else32:                                        ; preds = %loop
+  br label %loop.end
 
-if.end38:                                         ; preds = %if.end51
-  store ptr %bit, ptr %v12_333, align 1
-  %606 = load ptr, ptr %v12_333, align 1
-  %607 = load i32, ptr %606, align 1
-  store i32 %607, ptr %v12_334, align 1
-  %608 = load i32, ptr %v12_334, align 1
-  %609 = add i32 %608, 1
-  store i32 %609, ptr %v12_335, align 1
-  %610 = load ptr, ptr %v12_333, align 1
-  %611 = load i32, ptr %v12_335, align 1
-  store i32 %611, ptr %610, align 1
-  br label %loop34
+if.end33:                                         ; preds = %if.end36
+  store ptr %bit, ptr %v12_318, align 1
+  %612 = load ptr, ptr %v12_318, align 1
+  %613 = load i32, ptr %612, align 1
+  store i32 %613, ptr %v12_319, align 1
+  %614 = load i32, ptr %v12_319, align 1
+  %615 = add i32 %614, 1
+  store i32 %615, ptr %v12_320, align 1
+  %616 = load ptr, ptr %v12_318, align 1
+  %617 = load i32, ptr %v12_320, align 1
+  store i32 %617, ptr %616, align 1
+  br label %loop
 
-loop39:                                           ; preds = %if.end43, %if.body36
-  %612 = load i32, ptr %v12_310, align 1
-  %613 = icmp eq i32 %612, 0
-  %614 = zext i1 %613 to i8
-  store i8 %614, ptr %v12_312, align 1
-  %615 = load i8, ptr %v12_312, align 1
-  %616 = icmp ne i8 %615, 0
-  br i1 %616, label %if.body41, label %if.else42
-
-loop.end40:                                       ; preds = %if.body41
-  %617 = load ptr, ptr %v12_307, align 1
-  %618 = load i64, ptr %v12_311, align 1
-  store i64 %618, ptr %617, align 1
+if.body34:                                        ; preds = %if.body31
+  store ptr %remainder, ptr %v12_311, align 1
+  %618 = load ptr, ptr %v12_311, align 1
+  %619 = load i64, ptr %618, align 1
+  store i64 %619, ptr %v12_312, align 1
+  %620 = getelementptr i8, ptr %right, i64 8
+  %621 = load i64, ptr %620, align 1
+  store i64 %621, ptr %v12_313, align 1
+  %622 = load i64, ptr %v12_312, align 1
+  %623 = load i64, ptr %v12_313, align 1
+  %624 = sub i64 %622, %623
+  store i64 %624, ptr %v12_314, align 1
+  %625 = load ptr, ptr %v12_311, align 1
+  %626 = load i64, ptr %v12_314, align 1
+  store i64 %626, ptr %625, align 1
   store ptr %quotient, ptr %v12_315, align 1
-  %619 = load ptr, ptr %v12_315, align 1
-  %620 = load i64, ptr %619, align 1
-  store i64 %620, ptr %v12_316, align 1
-  store i32 1, ptr %v12_317, align 1
-  %621 = load i32, ptr %v12_317, align 1
-  store i32 %621, ptr %v12_318, align 1
-  %622 = load i64, ptr %v12_316, align 1
-  store i64 %622, ptr %v12_319, align 1
-  br label %loop44
+  %627 = load ptr, ptr %v12_315, align 1
+  %628 = load i64, ptr %627, align 1
+  store i64 %628, ptr %v12_316, align 1
+  %629 = load i64, ptr %v12_316, align 1
+  %630 = or i64 %629, 1
+  store i64 %630, ptr %v12_317, align 1
+  %631 = load ptr, ptr %v12_315, align 1
+  %632 = load i64, ptr %v12_317, align 1
+  store i64 %632, ptr %631, align 1
+  br label %if.end36
 
-if.body41:                                        ; preds = %loop39
-  br label %loop.end40
+if.else35:                                        ; preds = %if.body31
+  br label %if.end36
 
-if.else42:                                        ; preds = %loop39
-  br label %if.end43
+if.end36:                                         ; preds = %if.else35, %if.body34
+  br label %if.end33
 
-if.end43:                                         ; preds = %if.else42
-  %623 = load i64, ptr %v12_311, align 1
-  %624 = mul i64 %623, 2
-  store i64 %624, ptr %v12_313, align 1
-  %625 = load i64, ptr %v12_313, align 1
-  store i64 %625, ptr %v12_311, align 1
-  %626 = load i32, ptr %v12_310, align 1
-  %627 = sub i32 %626, 1
-  store i32 %627, ptr %v12_314, align 1
-  %628 = load i32, ptr %v12_314, align 1
-  store i32 %628, ptr %v12_310, align 1
-  br label %loop39
-
-loop44:                                           ; preds = %if.end48, %loop.end40
-  %629 = load i32, ptr %v12_318, align 1
-  %630 = icmp eq i32 %629, 0
-  %631 = zext i1 %630 to i8
-  store i8 %631, ptr %v12_320, align 1
-  %632 = load i8, ptr %v12_320, align 1
-  %633 = icmp ne i8 %632, 0
-  br i1 %633, label %if.body46, label %if.else47
-
-loop.end45:                                       ; preds = %if.body46
-  %634 = load ptr, ptr %v12_315, align 1
-  %635 = load i64, ptr %v12_319, align 1
-  store i64 %635, ptr %634, align 1
-  %636 = load i64, ptr %remainder, align 1
-  store i64 %636, ptr %v12_323, align 1
-  %637 = getelementptr i8, ptr %right, i64 8
-  %638 = load i64, ptr %637, align 1
-  store i64 %638, ptr %v12_324, align 1
-  %639 = load i64, ptr %v12_323, align 1
-  %640 = load i64, ptr %v12_324, align 1
-  %641 = icmp uge i64 %639, %640
-  %642 = zext i1 %641 to i8
-  store i8 %642, ptr %v12_325, align 1
-  %643 = load i8, ptr %v12_325, align 1
-  %644 = icmp ne i8 %643, 0
-  br i1 %644, label %if.body49, label %if.else50
-
-if.body46:                                        ; preds = %loop44
-  br label %loop.end45
-
-if.else47:                                        ; preds = %loop44
-  br label %if.end48
-
-if.end48:                                         ; preds = %if.else47
-  %645 = load i64, ptr %v12_319, align 1
-  %646 = mul i64 %645, 2
-  store i64 %646, ptr %v12_321, align 1
-  %647 = load i64, ptr %v12_321, align 1
-  store i64 %647, ptr %v12_319, align 1
-  %648 = load i32, ptr %v12_318, align 1
-  %649 = sub i32 %648, 1
-  store i32 %649, ptr %v12_322, align 1
-  %650 = load i32, ptr %v12_322, align 1
-  store i32 %650, ptr %v12_318, align 1
-  br label %loop44
-
-if.body49:                                        ; preds = %loop.end45
-  store ptr %remainder, ptr %v12_326, align 1
-  %651 = load ptr, ptr %v12_326, align 1
-  %652 = load i64, ptr %651, align 1
-  store i64 %652, ptr %v12_327, align 1
-  %653 = getelementptr i8, ptr %right, i64 8
-  %654 = load i64, ptr %653, align 1
-  store i64 %654, ptr %v12_328, align 1
-  %655 = load i64, ptr %v12_327, align 1
-  %656 = load i64, ptr %v12_328, align 1
-  %657 = sub i64 %655, %656
-  store i64 %657, ptr %v12_329, align 1
-  %658 = load ptr, ptr %v12_326, align 1
-  %659 = load i64, ptr %v12_329, align 1
-  store i64 %659, ptr %658, align 1
-  store ptr %quotient, ptr %v12_330, align 1
-  %660 = load ptr, ptr %v12_330, align 1
-  %661 = load i64, ptr %660, align 1
-  store i64 %661, ptr %v12_331, align 1
-  %662 = load i64, ptr %v12_331, align 1
-  %663 = or i64 %662, 1
-  store i64 %663, ptr %v12_332, align 1
-  %664 = load ptr, ptr %v12_330, align 1
-  %665 = load i64, ptr %v12_332, align 1
-  store i64 %665, ptr %664, align 1
-  br label %if.end51
-
-if.else50:                                        ; preds = %loop.end45
-  br label %if.end51
-
-if.end51:                                         ; preds = %if.else50, %if.body49
-  br label %if.end38
-
-valid:                                            ; preds = %loop.end35
-  %666 = zext i8 %598 to i64
-  store i64 %666, ptr %v12_340, align 1
-  %667 = load i64, ptr %v12_337, align 1
-  %668 = load i64, ptr %v12_340, align 1
-  %669 = or i64 %667, %668
-  store i64 %669, ptr %v12_341, align 1
-  %670 = load ptr, ptr %v12_336, align 1
-  %671 = load i64, ptr %v12_341, align 1
+valid:                                            ; preds = %loop.end
+  %633 = zext i8 %587 to i64
+  store i64 %633, ptr %v12_325, align 1
+  %634 = load i64, ptr %v12_322, align 1
+  %635 = load i64, ptr %v12_325, align 1
+  %636 = or i64 %634, %635
+  store i64 %636, ptr %v12_326, align 1
+  %637 = load ptr, ptr %v12_321, align 1
+  %638 = load i64, ptr %v12_326, align 1
+  store i64 %638, ptr %637, align 1
+  %639 = load i8, ptr %negative, align 1
+  store i8 %639, ptr %v12_327, align 1
+  %640 = load i32, ptr %exponent, align 1
+  store i32 %640, ptr %v12_328, align 1
+  %641 = load i64, ptr %quotient, align 1
+  store i64 %641, ptr %v12_329, align 1
+  store ptr %v12_330, ptr %v12_331, align 1
+  store ptr %layout, ptr %v12_332, align 1
+  %642 = load ptr, ptr %v12_331, align 1
+  store ptr %642, ptr %v12_333, align 1
+  %643 = load ptr, ptr %v12_333, align 1
+  %644 = getelementptr i8, ptr %643, i64 0
+  store ptr %644, ptr %v12_334, align 1
+  %645 = load ptr, ptr %v12_332, align 1
+  store ptr %645, ptr %v12_335, align 1
+  %646 = load ptr, ptr %v12_335, align 1
+  %647 = getelementptr i8, ptr %646, i64 0
+  store ptr %647, ptr %v12_336, align 1
+  %648 = load ptr, ptr %v12_336, align 1
+  %649 = load i32, ptr %648, align 1
+  store i32 %649, ptr %v12_337, align 1
+  %650 = load ptr, ptr %v12_334, align 1
+  %651 = load i32, ptr %v12_337, align 1
+  store i32 %651, ptr %650, align 1
+  %652 = load ptr, ptr %v12_331, align 1
+  store ptr %652, ptr %v12_338, align 1
+  %653 = load ptr, ptr %v12_338, align 1
+  %654 = getelementptr i8, ptr %653, i64 4
+  store ptr %654, ptr %v12_339, align 1
+  %655 = load ptr, ptr %v12_332, align 1
+  store ptr %655, ptr %v12_340, align 1
+  %656 = load ptr, ptr %v12_340, align 1
+  %657 = getelementptr i8, ptr %656, i64 4
+  store ptr %657, ptr %v12_341, align 1
+  %658 = load ptr, ptr %v12_341, align 1
+  %659 = load i32, ptr %658, align 1
+  store i32 %659, ptr %v12_342, align 1
+  %660 = load ptr, ptr %v12_339, align 1
+  %661 = load i32, ptr %v12_342, align 1
+  store i32 %661, ptr %660, align 1
+  %662 = load ptr, ptr %v12_331, align 1
+  store ptr %662, ptr %v12_343, align 1
+  %663 = load ptr, ptr %v12_343, align 1
+  %664 = getelementptr i8, ptr %663, i64 8
+  store ptr %664, ptr %v12_344, align 1
+  %665 = load ptr, ptr %v12_332, align 1
+  store ptr %665, ptr %v12_345, align 1
+  %666 = load ptr, ptr %v12_345, align 1
+  %667 = getelementptr i8, ptr %666, i64 8
+  store ptr %667, ptr %v12_346, align 1
+  %668 = load ptr, ptr %v12_346, align 1
+  %669 = load i64, ptr %668, align 1
+  store i64 %669, ptr %v12_347, align 1
+  %670 = load ptr, ptr %v12_344, align 1
+  %671 = load i64, ptr %v12_347, align 1
   store i64 %671, ptr %670, align 1
-  %672 = load i8, ptr %negative, align 1
-  store i8 %672, ptr %v12_342, align 1
-  %673 = load i32, ptr %exponent, align 1
-  store i32 %673, ptr %v12_343, align 1
-  %674 = load i64, ptr %quotient, align 1
-  store i64 %674, ptr %v12_344, align 1
-  store ptr %v12_345, ptr %v12_346, align 1
-  store ptr %layout, ptr %v12_347, align 1
-  %675 = load ptr, ptr %v12_346, align 1
-  store ptr %675, ptr %v12_348, align 1
-  %676 = load ptr, ptr %v12_348, align 1
-  %677 = getelementptr i8, ptr %676, i64 0
-  store ptr %677, ptr %v12_349, align 1
-  %678 = load ptr, ptr %v12_347, align 1
-  store ptr %678, ptr %v12_350, align 1
-  %679 = load ptr, ptr %v12_350, align 1
-  %680 = getelementptr i8, ptr %679, i64 0
-  store ptr %680, ptr %v12_351, align 1
-  %681 = load ptr, ptr %v12_351, align 1
-  %682 = load i32, ptr %681, align 1
-  store i32 %682, ptr %v12_352, align 1
-  %683 = load ptr, ptr %v12_349, align 1
-  %684 = load i32, ptr %v12_352, align 1
-  store i32 %684, ptr %683, align 1
-  %685 = load ptr, ptr %v12_346, align 1
-  store ptr %685, ptr %v12_353, align 1
-  %686 = load ptr, ptr %v12_353, align 1
-  %687 = getelementptr i8, ptr %686, i64 4
-  store ptr %687, ptr %v12_354, align 1
-  %688 = load ptr, ptr %v12_347, align 1
-  store ptr %688, ptr %v12_355, align 1
-  %689 = load ptr, ptr %v12_355, align 1
-  %690 = getelementptr i8, ptr %689, i64 4
-  store ptr %690, ptr %v12_356, align 1
-  %691 = load ptr, ptr %v12_356, align 1
-  %692 = load i32, ptr %691, align 1
-  store i32 %692, ptr %v12_357, align 1
-  %693 = load ptr, ptr %v12_354, align 1
-  %694 = load i32, ptr %v12_357, align 1
-  store i32 %694, ptr %693, align 1
-  %695 = load ptr, ptr %v12_346, align 1
-  store ptr %695, ptr %v12_358, align 1
-  %696 = load ptr, ptr %v12_358, align 1
-  %697 = getelementptr i8, ptr %696, i64 8
-  store ptr %697, ptr %v12_359, align 1
-  %698 = load ptr, ptr %v12_347, align 1
-  store ptr %698, ptr %v12_360, align 1
-  %699 = load ptr, ptr %v12_360, align 1
-  %700 = getelementptr i8, ptr %699, i64 8
-  store ptr %700, ptr %v12_361, align 1
-  %701 = load ptr, ptr %v12_361, align 1
-  %702 = load i64, ptr %701, align 1
-  store i64 %702, ptr %v12_362, align 1
-  %703 = load ptr, ptr %v12_359, align 1
-  %704 = load i64, ptr %v12_362, align 1
-  store i64 %704, ptr %703, align 1
-  %705 = load ptr, ptr %v12_346, align 1
-  store ptr %705, ptr %v12_363, align 1
-  %706 = load ptr, ptr %v12_363, align 1
-  %707 = getelementptr i8, ptr %706, i64 16
-  store ptr %707, ptr %v12_364, align 1
-  %708 = load ptr, ptr %v12_347, align 1
-  store ptr %708, ptr %v12_365, align 1
-  %709 = load ptr, ptr %v12_365, align 1
-  %710 = getelementptr i8, ptr %709, i64 16
-  store ptr %710, ptr %v12_366, align 1
-  %711 = load ptr, ptr %v12_366, align 1
-  %712 = load i64, ptr %711, align 1
-  store i64 %712, ptr %v12_367, align 1
-  %713 = load ptr, ptr %v12_364, align 1
-  %714 = load i64, ptr %v12_367, align 1
-  store i64 %714, ptr %713, align 1
-  store ptr %v12_345, ptr %v12_368, align 1
-  %715 = load i8, ptr %v12_342, align 1
-  %716 = load i32, ptr %v12_343, align 1
-  %717 = load i64, ptr %v12_344, align 1
-  %718 = load ptr, ptr %v12_368, align 1
-  %719 = call i64 @tower.fn.float_pack(i8 zeroext %715, i32 %716, i64 %717, ptr %718)
-  store i64 %719, ptr %v12_369, align 1
-  %720 = load i64, ptr %v12_369, align 1
-  ret i64 %720
+  %672 = load ptr, ptr %v12_331, align 1
+  store ptr %672, ptr %v12_348, align 1
+  %673 = load ptr, ptr %v12_348, align 1
+  %674 = getelementptr i8, ptr %673, i64 16
+  store ptr %674, ptr %v12_349, align 1
+  %675 = load ptr, ptr %v12_332, align 1
+  store ptr %675, ptr %v12_350, align 1
+  %676 = load ptr, ptr %v12_350, align 1
+  %677 = getelementptr i8, ptr %676, i64 16
+  store ptr %677, ptr %v12_351, align 1
+  %678 = load ptr, ptr %v12_351, align 1
+  %679 = load i64, ptr %678, align 1
+  store i64 %679, ptr %v12_352, align 1
+  %680 = load ptr, ptr %v12_349, align 1
+  %681 = load i64, ptr %v12_352, align 1
+  store i64 %681, ptr %680, align 1
+  store ptr %v12_330, ptr %v12_353, align 1
+  %682 = load i8, ptr %v12_327, align 1
+  %683 = load i32, ptr %v12_328, align 1
+  %684 = load i64, ptr %v12_329, align 1
+  %685 = load ptr, ptr %v12_353, align 1
+  %686 = call i64 @tower.fn.float_pack(i8 zeroext %682, i32 %683, i64 %684, ptr %685)
+  store i64 %686, ptr %v12_354, align 1
+  %687 = load i64, ptr %v12_354, align 1
+  ret i64 %687
 
-error:                                            ; preds = %loop.end35
+error:                                            ; preds = %loop.end
   call void @tower_trap(ptr @23, i64 40640)
   unreachable
 }
@@ -11919,16 +11565,14 @@ entry:
   %v15_2 = alloca i8, align 1
   %v15_3 = alloca i64, align 8
   %v15_4 = alloca i64, align 8
-  %v15_5 = alloca i64, align 8
-  %v15_6 = alloca i64, align 8
+  %v15_5 = alloca i32, align 4
+  %v15_6 = alloca i32, align 4
   %v15_7 = alloca i32, align 4
-  %v15_8 = alloca i32, align 4
-  %v15_9 = alloca i32, align 4
+  %v15_8 = alloca i64, align 8
+  %v15_9 = alloca i8, align 1
   %v15_10 = alloca i64, align 8
-  %v15_11 = alloca i8, align 1
+  %v15_11 = alloca i32, align 4
   %v15_12 = alloca i64, align 8
-  %v15_13 = alloca i32, align 4
-  %v15_14 = alloca i64, align 8
   store i32 %0, ptr %width, align 1
   %1 = load i32, ptr %width, align 1
   store i32 %1, ptr %v15_0, align 1
@@ -11947,19 +11591,23 @@ if.body:                                          ; preds = %entry
   br i1 true, label %valid, label %error
 
 if.else:                                          ; preds = %entry
+  %8 = load i32, ptr %width, align 1
+  store i32 %8, ptr %v15_5, align 1
+  %9 = load i32, ptr %v15_5, align 1
+  %10 = and i32 %9, 63
+  store i32 %10, ptr %v15_6, align 1
+  %11 = load i32, ptr %v15_6, align 1
+  store i32 %11, ptr %v15_7, align 1
   br i1 true, label %valid1, label %error2
 
 if.end:                                           ; preds = %loop.end, %valid
-  %8 = load i64, ptr %v15_3, align 1
-  ret i64 %8
+  %12 = load i64, ptr %v15_3, align 1
+  ret i64 %12
 
 valid:                                            ; preds = %if.body
-  store i64 0, ptr %v15_4, align 1
-  %9 = load i64, ptr %v15_4, align 1
-  %10 = xor i64 -1, %9
-  store i64 %10, ptr %v15_5, align 1
-  %11 = load i64, ptr %v15_5, align 1
-  store i64 %11, ptr %v15_3, align 1
+  store i64 -1, ptr %v15_4, align 1
+  %13 = load i64, ptr %v15_4, align 1
+  store i64 %13, ptr %v15_3, align 1
   br label %if.end
 
 error:                                            ; preds = %if.body
@@ -11967,16 +11615,7 @@ error:                                            ; preds = %if.body
   unreachable
 
 valid1:                                           ; preds = %if.else
-  store i64 1, ptr %v15_6, align 1
-  %12 = load i32, ptr %width, align 1
-  store i32 %12, ptr %v15_7, align 1
-  %13 = load i32, ptr %v15_7, align 1
-  %14 = and i32 %13, 63
-  store i32 %14, ptr %v15_8, align 1
-  %15 = load i32, ptr %v15_8, align 1
-  store i32 %15, ptr %v15_9, align 1
-  %16 = load i64, ptr %v15_6, align 1
-  store i64 %16, ptr %v15_10, align 1
+  store i64 1, ptr %v15_8, align 1
   br label %loop
 
 error2:                                           ; preds = %if.else
@@ -11984,20 +11623,20 @@ error2:                                           ; preds = %if.else
   unreachable
 
 loop:                                             ; preds = %if.end5, %valid1
-  %17 = load i32, ptr %v15_9, align 1
-  %18 = icmp eq i32 %17, 0
-  %19 = zext i1 %18 to i8
-  store i8 %19, ptr %v15_11, align 1
-  %20 = load i8, ptr %v15_11, align 1
-  %21 = icmp ne i8 %20, 0
-  br i1 %21, label %if.body3, label %if.else4
+  %14 = load i32, ptr %v15_7, align 1
+  %15 = icmp eq i32 %14, 0
+  %16 = zext i1 %15 to i8
+  store i8 %16, ptr %v15_9, align 1
+  %17 = load i8, ptr %v15_9, align 1
+  %18 = icmp ne i8 %17, 0
+  br i1 %18, label %if.body3, label %if.else4
 
 loop.end:                                         ; preds = %if.body3
-  %22 = load i64, ptr %v15_10, align 1
-  %23 = sub i64 %22, 1
-  store i64 %23, ptr %v15_14, align 1
-  %24 = load i64, ptr %v15_14, align 1
-  store i64 %24, ptr %v15_3, align 1
+  %19 = load i64, ptr %v15_8, align 1
+  %20 = sub i64 %19, 1
+  store i64 %20, ptr %v15_12, align 1
+  %21 = load i64, ptr %v15_12, align 1
+  store i64 %21, ptr %v15_3, align 1
   br label %if.end
 
 if.body3:                                         ; preds = %loop
@@ -12007,16 +11646,16 @@ if.else4:                                         ; preds = %loop
   br label %if.end5
 
 if.end5:                                          ; preds = %if.else4
-  %25 = load i64, ptr %v15_10, align 1
-  %26 = mul i64 %25, 2
-  store i64 %26, ptr %v15_12, align 1
-  %27 = load i64, ptr %v15_12, align 1
-  store i64 %27, ptr %v15_10, align 1
-  %28 = load i32, ptr %v15_9, align 1
-  %29 = sub i32 %28, 1
-  store i32 %29, ptr %v15_13, align 1
-  %30 = load i32, ptr %v15_13, align 1
-  store i32 %30, ptr %v15_9, align 1
+  %22 = load i64, ptr %v15_8, align 1
+  %23 = mul i64 %22, 2
+  store i64 %23, ptr %v15_10, align 1
+  %24 = load i64, ptr %v15_10, align 1
+  store i64 %24, ptr %v15_8, align 1
+  %25 = load i32, ptr %v15_7, align 1
+  %26 = sub i32 %25, 1
+  store i32 %26, ptr %v15_11, align 1
+  %27 = load i32, ptr %v15_11, align 1
+  store i32 %27, ptr %v15_7, align 1
   br label %loop
 }
 
@@ -12071,91 +11710,80 @@ entry:
   %v16_33 = alloca i8, align 1
   %v16_34 = alloca i64, align 8
   %v16_35 = alloca i64, align 8
-  %v16_36 = alloca i32, align 4
-  %v16_37 = alloca i32, align 4
+  %v16_36 = alloca i64, align 8
+  %v16_37 = alloca i64, align 8
   %v16_38 = alloca i64, align 8
   %v16_39 = alloca i8, align 1
-  %v16_40 = alloca i64, align 8
-  %v16_41 = alloca i32, align 4
+  %v16_40 = alloca i8, align 1
+  %v16_41 = alloca i64, align 8
   %v16_42 = alloca i64, align 8
   %v16_43 = alloca i64, align 8
-  %v16_44 = alloca i8, align 1
-  %v16_45 = alloca i8, align 1
+  %v16_44 = alloca i64, align 8
+  %v16_45 = alloca i64, align 8
   %v16_46 = alloca i64, align 8
   %v16_47 = alloca i64, align 8
-  %v16_48 = alloca i64, align 8
+  %v16_48 = alloca i8, align 1
   %v16_49 = alloca i64, align 8
   %v16_50 = alloca i64, align 8
-  %v16_51 = alloca i64, align 8
-  %v16_52 = alloca i64, align 8
-  %v16_53 = alloca i64, align 8
-  %v16_54 = alloca i8, align 1
+  %v16_51 = alloca i8, align 1
+  %v16_52 = alloca i8, align 1
+  %v16_53 = alloca ptr, align 8
+  %v16_54 = alloca i64, align 8
   %v16_55 = alloca i64, align 8
-  %v16_56 = alloca i64, align 8
-  %v16_57 = alloca i8, align 1
-  %v16_58 = alloca i8, align 1
-  %v16_59 = alloca ptr, align 8
-  %v16_60 = alloca i64, align 8
+  %v16_56 = alloca ptr, align 8
+  %v16_57 = alloca i32, align 4
+  %v16_58 = alloca i32, align 4
+  %v16_59 = alloca i32, align 4
+  %v16_60 = alloca i32, align 4
   %v16_61 = alloca i32, align 4
   %v16_62 = alloca i32, align 4
-  %v16_63 = alloca i64, align 8
+  %v16_63 = alloca i32, align 4
   %v16_64 = alloca i8, align 1
   %v16_65 = alloca i64, align 8
-  %v16_66 = alloca i32, align 4
-  %v16_67 = alloca ptr, align 8
+  %v16_66 = alloca i64, align 8
+  %v16_67 = alloca i32, align 4
   %v16_68 = alloca i32, align 4
   %v16_69 = alloca i32, align 4
-  %v16_70 = alloca i32, align 4
-  %v16_71 = alloca i32, align 4
+  %v16_70 = alloca i64, align 8
+  %v16_71 = alloca i64, align 8
   %v16_72 = alloca i32, align 4
   %v16_73 = alloca i32, align 4
   %v16_74 = alloca i32, align 4
-  %v16_75 = alloca i8, align 1
-  %v16_76 = alloca i64, align 8
+  %v16_75 = alloca i32, align 4
+  %v16_76 = alloca i32, align 4
   %v16_77 = alloca i64, align 8
-  %v16_78 = alloca i32, align 4
-  %v16_79 = alloca i32, align 4
+  %v16_78 = alloca i8, align 1
+  %v16_79 = alloca i64, align 8
   %v16_80 = alloca i32, align 4
-  %v16_81 = alloca i64, align 8
-  %v16_82 = alloca i64, align 8
+  %v16_81 = alloca i8, align 1
+  %v16_82 = alloca i32, align 4
   %v16_83 = alloca i32, align 4
-  %v16_84 = alloca i32, align 4
-  %v16_85 = alloca i32, align 4
-  %v16_86 = alloca i32, align 4
-  %v16_87 = alloca i32, align 4
-  %v16_88 = alloca i64, align 8
-  %v16_89 = alloca i8, align 1
-  %v16_90 = alloca i64, align 8
-  %v16_91 = alloca i32, align 4
-  %v16_92 = alloca i8, align 1
-  %v16_93 = alloca i32, align 4
-  %v16_94 = alloca i32, align 4
-  %v16_95 = alloca i64, align 8
-  %v16_96 = alloca [24 x i8], align 8
-  %v16_97 = alloca ptr, align 8
+  %v16_84 = alloca i64, align 8
+  %v16_85 = alloca [24 x i8], align 8
+  %v16_86 = alloca ptr, align 8
+  %v16_87 = alloca ptr, align 8
+  %v16_88 = alloca ptr, align 8
+  %v16_89 = alloca ptr, align 8
+  %v16_90 = alloca ptr, align 8
+  %v16_91 = alloca ptr, align 8
+  %v16_92 = alloca i32, align 4
+  %v16_93 = alloca ptr, align 8
+  %v16_94 = alloca ptr, align 8
+  %v16_95 = alloca ptr, align 8
+  %v16_96 = alloca ptr, align 8
+  %v16_97 = alloca i32, align 4
   %v16_98 = alloca ptr, align 8
   %v16_99 = alloca ptr, align 8
   %v16_100 = alloca ptr, align 8
   %v16_101 = alloca ptr, align 8
-  %v16_102 = alloca ptr, align 8
-  %v16_103 = alloca i32, align 4
+  %v16_102 = alloca i64, align 8
+  %v16_103 = alloca ptr, align 8
   %v16_104 = alloca ptr, align 8
   %v16_105 = alloca ptr, align 8
   %v16_106 = alloca ptr, align 8
-  %v16_107 = alloca ptr, align 8
-  %v16_108 = alloca i32, align 4
-  %v16_109 = alloca ptr, align 8
-  %v16_110 = alloca ptr, align 8
-  %v16_111 = alloca ptr, align 8
-  %v16_112 = alloca ptr, align 8
-  %v16_113 = alloca i64, align 8
-  %v16_114 = alloca ptr, align 8
-  %v16_115 = alloca ptr, align 8
-  %v16_116 = alloca ptr, align 8
-  %v16_117 = alloca ptr, align 8
-  %v16_118 = alloca i64, align 8
-  %v16_119 = alloca ptr, align 8
-  %v16_120 = alloca i64, align 8
+  %v16_107 = alloca i64, align 8
+  %v16_108 = alloca ptr, align 8
+  %v16_109 = alloca i64, align 8
   store i64 %0, ptr %raw, align 1
   store i32 %1, ptr %integer_width, align 1
   store i8 %2, ptr %signed, align 1
@@ -12267,217 +11895,241 @@ if.body:                                          ; preds = %entry
   store i64 %64, ptr %v16_34, align 1
   %65 = load i64, ptr %mask, align 1
   store i64 %65, ptr %v16_35, align 1
-  store i32 1, ptr %v16_36, align 1
-  %66 = load i32, ptr %v16_36, align 1
-  store i32 %66, ptr %v16_37, align 1
-  %67 = load i64, ptr %v16_35, align 1
-  store i64 %67, ptr %v16_38, align 1
-  br label %loop
+  %66 = load i64, ptr %v16_35, align 1
+  br i1 true, label %valid, label %error
 
 if.else:                                          ; preds = %entry
   br label %if.end
 
-if.end:                                           ; preds = %loop.end, %if.else
-  %68 = load i8, ptr %v16_33, align 1
-  store i8 %68, ptr %negative, align 1
-  %69 = load i8, ptr %negative, align 1
-  store i8 %69, ptr %v16_45, align 1
-  store i64 0, ptr %v16_46, align 1
-  %70 = load i8, ptr %v16_45, align 1
-  %71 = icmp ne i8 %70, 0
-  br i1 %71, label %if.body4, label %if.else5
+if.end:                                           ; preds = %valid, %if.else
+  %67 = load i8, ptr %v16_33, align 1
+  store i8 %67, ptr %negative, align 1
+  %68 = load i8, ptr %negative, align 1
+  store i8 %68, ptr %v16_40, align 1
+  store i64 0, ptr %v16_41, align 1
+  %69 = load i8, ptr %v16_40, align 1
+  %70 = icmp ne i8 %69, 0
+  br i1 %70, label %if.body1, label %if.else2
 
-loop:                                             ; preds = %valid, %if.body
-  %72 = load i32, ptr %v16_37, align 1
-  %73 = icmp eq i32 %72, 0
-  %74 = zext i1 %73 to i8
-  store i8 %74, ptr %v16_39, align 1
-  %75 = load i8, ptr %v16_39, align 1
-  %76 = icmp ne i8 %75, 0
-  br i1 %76, label %if.body1, label %if.else2
-
-loop.end:                                         ; preds = %if.body1
+valid:                                            ; preds = %if.body
+  %71 = udiv i64 %66, 2
+  store i64 %71, ptr %v16_36, align 1
+  %72 = load i64, ptr %v16_36, align 1
+  %73 = add i64 %72, 1
+  store i64 %73, ptr %v16_37, align 1
+  %74 = load i64, ptr %v16_34, align 1
+  %75 = load i64, ptr %v16_37, align 1
+  %76 = and i64 %74, %75
+  store i64 %76, ptr %v16_38, align 1
   %77 = load i64, ptr %v16_38, align 1
-  %78 = add i64 %77, 1
-  store i64 %78, ptr %v16_42, align 1
-  %79 = load i64, ptr %v16_34, align 1
-  %80 = load i64, ptr %v16_42, align 1
-  %81 = and i64 %79, %80
-  store i64 %81, ptr %v16_43, align 1
-  %82 = load i64, ptr %v16_43, align 1
-  %83 = icmp ne i64 %82, 0
-  %84 = zext i1 %83 to i8
-  store i8 %84, ptr %v16_44, align 1
-  %85 = load i8, ptr %v16_44, align 1
-  store i8 %85, ptr %v16_33, align 1
+  %78 = icmp ne i64 %77, 0
+  %79 = zext i1 %78 to i8
+  store i8 %79, ptr %v16_39, align 1
+  %80 = load i8, ptr %v16_39, align 1
+  store i8 %80, ptr %v16_33, align 1
   br label %if.end
 
-if.body1:                                         ; preds = %loop
-  br label %loop.end
-
-if.else2:                                         ; preds = %loop
-  br label %if.end3
-
-if.end3:                                          ; preds = %if.else2
-  %86 = load i64, ptr %v16_38, align 1
-  br i1 true, label %valid, label %error
-
-valid:                                            ; preds = %if.end3
-  %87 = udiv i64 %86, 2
-  store i64 %87, ptr %v16_40, align 1
-  %88 = load i64, ptr %v16_40, align 1
-  store i64 %88, ptr %v16_38, align 1
-  %89 = load i32, ptr %v16_37, align 1
-  %90 = sub i32 %89, 1
-  store i32 %90, ptr %v16_41, align 1
-  %91 = load i32, ptr %v16_41, align 1
-  store i32 %91, ptr %v16_37, align 1
-  br label %loop
-
-error:                                            ; preds = %if.end3
+error:                                            ; preds = %if.body
   call void @tower_trap(ptr @35, i64 43935)
   unreachable
 
-if.body4:                                         ; preds = %if.end
-  br i1 true, label %valid7, label %error8
+if.body1:                                         ; preds = %if.end
+  %81 = load i64, ptr %raw, align 1
+  store i64 %81, ptr %v16_42, align 1
+  br i1 true, label %valid4, label %error5
 
-if.else5:                                         ; preds = %if.end
-  %92 = load i64, ptr %raw, align 1
-  store i64 %92, ptr %v16_52, align 1
-  %93 = load i64, ptr %v16_52, align 1
-  store i64 %93, ptr %v16_46, align 1
-  br label %if.end6
+if.else2:                                         ; preds = %if.end
+  %82 = load i64, ptr %raw, align 1
+  store i64 %82, ptr %v16_46, align 1
+  %83 = load i64, ptr %v16_46, align 1
+  store i64 %83, ptr %v16_41, align 1
+  br label %if.end3
 
-if.end6:                                          ; preds = %valid7, %if.else5
-  %94 = load i64, ptr %v16_46, align 1
-  store i64 %94, ptr %magnitude, align 1
-  %95 = load i64, ptr %magnitude, align 1
-  store i64 %95, ptr %v16_53, align 1
-  %96 = load i64, ptr %v16_53, align 1
-  %97 = icmp eq i64 %96, 0
-  %98 = zext i1 %97 to i8
-  store i8 %98, ptr %v16_54, align 1
-  %99 = load i8, ptr %v16_54, align 1
-  %100 = icmp ne i8 %99, 0
-  br i1 %100, label %if.body9, label %if.else10
+if.end3:                                          ; preds = %valid4, %if.else2
+  %84 = load i64, ptr %v16_41, align 1
+  store i64 %84, ptr %magnitude, align 1
+  %85 = load i64, ptr %magnitude, align 1
+  store i64 %85, ptr %v16_47, align 1
+  %86 = load i64, ptr %v16_47, align 1
+  %87 = icmp eq i64 %86, 0
+  %88 = zext i1 %87 to i8
+  store i8 %88, ptr %v16_48, align 1
+  %89 = load i8, ptr %v16_48, align 1
+  %90 = icmp ne i8 %89, 0
+  br i1 %90, label %if.body6, label %if.else7
 
-valid7:                                           ; preds = %if.body4
-  store i64 0, ptr %v16_47, align 1
-  %101 = load i64, ptr %raw, align 1
-  store i64 %101, ptr %v16_48, align 1
-  %102 = load i64, ptr %v16_47, align 1
-  %103 = load i64, ptr %v16_48, align 1
-  %104 = sub i64 %102, %103
-  store i64 %104, ptr %v16_49, align 1
-  %105 = load i64, ptr %mask, align 1
-  store i64 %105, ptr %v16_50, align 1
-  %106 = load i64, ptr %v16_49, align 1
-  %107 = load i64, ptr %v16_50, align 1
-  %108 = and i64 %106, %107
-  store i64 %108, ptr %v16_51, align 1
-  %109 = load i64, ptr %v16_51, align 1
-  store i64 %109, ptr %v16_46, align 1
-  br label %if.end6
+valid4:                                           ; preds = %if.body1
+  %91 = load i64, ptr %v16_42, align 1
+  %92 = sub i64 0, %91
+  store i64 %92, ptr %v16_43, align 1
+  %93 = load i64, ptr %mask, align 1
+  store i64 %93, ptr %v16_44, align 1
+  %94 = load i64, ptr %v16_43, align 1
+  %95 = load i64, ptr %v16_44, align 1
+  %96 = and i64 %94, %95
+  store i64 %96, ptr %v16_45, align 1
+  %97 = load i64, ptr %v16_45, align 1
+  store i64 %97, ptr %v16_41, align 1
+  br label %if.end3
 
-error8:                                           ; preds = %if.body4
+error5:                                           ; preds = %if.body1
   call void @tower_trap(ptr @36, i64 43935)
   unreachable
 
-if.body9:                                         ; preds = %if.end6
+if.body6:                                         ; preds = %if.end3
   ret i64 0
 
-if.else10:                                        ; preds = %if.end6
+if.else7:                                         ; preds = %if.end3
+  br label %if.end8
+
+if.end8:                                          ; preds = %if.else7
+  store i32 0, ptr %exponent, align 1
+  %98 = load i64, ptr %magnitude, align 1
+  store i64 %98, ptr %v16_49, align 1
+  %99 = load i64, ptr %v16_49, align 1
+  store i64 %99, ptr %scan, align 1
+  br label %loop
+
+loop:                                             ; preds = %if.end11, %if.end8
+  %100 = load i64, ptr %scan, align 1
+  store i64 %100, ptr %v16_50, align 1
+  %101 = load i64, ptr %v16_50, align 1
+  %102 = icmp ugt i64 %101, 1
+  %103 = zext i1 %102 to i8
+  store i8 %103, ptr %v16_51, align 1
+  %104 = load i8, ptr %v16_51, align 1
+  store i8 %104, ptr %vc50_0, align 1
+  %105 = load i8, ptr %vc50_0, align 1
+  store i8 %105, ptr %v16_52, align 1
+  %106 = load i8, ptr %v16_52, align 1
+  %107 = icmp ne i8 %106, 0
+  br i1 %107, label %if.body9, label %if.else10
+
+loop.end:                                         ; preds = %if.else10
+  %108 = getelementptr i8, ptr %layout, i64 0
+  %109 = load i32, ptr %108, align 1
+  store i32 %109, ptr %v16_59, align 1
+  store i32 3, ptr %v16_60, align 1
+  %110 = load i32, ptr %v16_59, align 1
+  %111 = load i32, ptr %v16_60, align 1
+  %112 = add i32 %110, %111
+  store i32 %112, ptr %v16_61, align 1
+  %113 = load i32, ptr %v16_61, align 1
+  store i32 %113, ptr %precision, align 1
+  %114 = load i32, ptr %exponent, align 1
+  store i32 %114, ptr %v16_62, align 1
+  %115 = load i32, ptr %precision, align 1
+  store i32 %115, ptr %v16_63, align 1
+  %116 = load i32, ptr %v16_62, align 1
+  %117 = load i32, ptr %v16_63, align 1
+  %118 = icmp ugt i32 %116, %117
+  %119 = zext i1 %118 to i8
+  store i8 %119, ptr %v16_64, align 1
+  store i64 0, ptr %v16_65, align 1
+  %120 = load i8, ptr %v16_64, align 1
+  %121 = icmp ne i8 %120, 0
+  br i1 %121, label %if.body14, label %if.else15
+
+if.body9:                                         ; preds = %loop
+  store ptr %scan, ptr %v16_53, align 1
+  %122 = load ptr, ptr %v16_53, align 1
+  %123 = load i64, ptr %122, align 1
+  store i64 %123, ptr %v16_54, align 1
+  %124 = load i64, ptr %v16_54, align 1
+  br i1 true, label %valid12, label %error13
+
+if.else10:                                        ; preds = %loop
+  br label %loop.end
+
+if.end11:                                         ; preds = %valid12
+  br label %loop
+
+valid12:                                          ; preds = %if.body9
+  %125 = udiv i64 %124, 2
+  store i64 %125, ptr %v16_55, align 1
+  %126 = load ptr, ptr %v16_53, align 1
+  %127 = load i64, ptr %v16_55, align 1
+  store i64 %127, ptr %126, align 1
+  store ptr %exponent, ptr %v16_56, align 1
+  %128 = load ptr, ptr %v16_56, align 1
+  %129 = load i32, ptr %128, align 1
+  store i32 %129, ptr %v16_57, align 1
+  %130 = load i32, ptr %v16_57, align 1
+  %131 = add i32 %130, 1
+  store i32 %131, ptr %v16_58, align 1
+  %132 = load ptr, ptr %v16_56, align 1
+  %133 = load i32, ptr %v16_58, align 1
+  store i32 %133, ptr %132, align 1
   br label %if.end11
 
-if.end11:                                         ; preds = %if.else10
-  store i32 0, ptr %exponent, align 1
-  %110 = load i64, ptr %magnitude, align 1
-  store i64 %110, ptr %v16_55, align 1
-  %111 = load i64, ptr %v16_55, align 1
-  store i64 %111, ptr %scan, align 1
-  br label %loop12
+error13:                                          ; preds = %if.body9
+  call void @tower_trap(ptr @37, i64 44280)
+  unreachable
 
-loop12:                                           ; preds = %if.end16, %if.end11
-  %112 = load i64, ptr %scan, align 1
-  store i64 %112, ptr %v16_56, align 1
-  %113 = load i64, ptr %v16_56, align 1
-  %114 = icmp ugt i64 %113, 1
-  %115 = zext i1 %114 to i8
-  store i8 %115, ptr %v16_57, align 1
-  %116 = load i8, ptr %v16_57, align 1
-  store i8 %116, ptr %vc50_0, align 1
-  %117 = load i8, ptr %vc50_0, align 1
-  store i8 %117, ptr %v16_58, align 1
-  %118 = load i8, ptr %v16_58, align 1
-  %119 = icmp ne i8 %118, 0
-  br i1 %119, label %if.body14, label %if.else15
+if.body14:                                        ; preds = %loop.end
+  %134 = load i64, ptr %magnitude, align 1
+  store i64 %134, ptr %v16_66, align 1
+  %135 = load i32, ptr %exponent, align 1
+  store i32 %135, ptr %v16_67, align 1
+  %136 = load i32, ptr %precision, align 1
+  store i32 %136, ptr %v16_68, align 1
+  %137 = load i32, ptr %v16_67, align 1
+  %138 = load i32, ptr %v16_68, align 1
+  %139 = sub i32 %137, %138
+  store i32 %139, ptr %v16_69, align 1
+  %140 = load i64, ptr %v16_66, align 1
+  %141 = load i32, ptr %v16_69, align 1
+  %142 = call i64 @tower.fn.float_shift_jam(i64 %140, i32 %141)
+  store i64 %142, ptr %v16_70, align 1
+  %143 = load i64, ptr %v16_70, align 1
+  store i64 %143, ptr %v16_65, align 1
+  br label %if.end16
 
-loop.end13:                                       ; preds = %if.else15
-  %120 = getelementptr i8, ptr %layout, i64 0
-  %121 = load i32, ptr %120, align 1
-  store i32 %121, ptr %v16_70, align 1
-  store i32 3, ptr %v16_71, align 1
-  %122 = load i32, ptr %v16_70, align 1
-  %123 = load i32, ptr %v16_71, align 1
-  %124 = add i32 %122, %123
-  store i32 %124, ptr %v16_72, align 1
-  %125 = load i32, ptr %v16_72, align 1
-  store i32 %125, ptr %precision, align 1
-  %126 = load i32, ptr %exponent, align 1
-  store i32 %126, ptr %v16_73, align 1
-  %127 = load i32, ptr %precision, align 1
-  store i32 %127, ptr %v16_74, align 1
-  %128 = load i32, ptr %v16_73, align 1
-  %129 = load i32, ptr %v16_74, align 1
-  %130 = icmp ugt i32 %128, %129
-  %131 = zext i1 %130 to i8
-  store i8 %131, ptr %v16_75, align 1
-  store i64 0, ptr %v16_76, align 1
-  %132 = load i8, ptr %v16_75, align 1
-  %133 = icmp ne i8 %132, 0
-  br i1 %133, label %if.body24, label %if.else25
-
-if.body14:                                        ; preds = %loop12
-  store ptr %scan, ptr %v16_59, align 1
-  %134 = load ptr, ptr %v16_59, align 1
-  %135 = load i64, ptr %134, align 1
-  store i64 %135, ptr %v16_60, align 1
-  store i32 1, ptr %v16_61, align 1
-  %136 = load i32, ptr %v16_61, align 1
-  store i32 %136, ptr %v16_62, align 1
-  %137 = load i64, ptr %v16_60, align 1
-  store i64 %137, ptr %v16_63, align 1
+if.else15:                                        ; preds = %loop.end
+  %144 = load i64, ptr %magnitude, align 1
+  store i64 %144, ptr %v16_71, align 1
+  %145 = load i32, ptr %precision, align 1
+  store i32 %145, ptr %v16_72, align 1
+  %146 = load i32, ptr %exponent, align 1
+  store i32 %146, ptr %v16_73, align 1
+  %147 = load i32, ptr %v16_72, align 1
+  %148 = load i32, ptr %v16_73, align 1
+  %149 = sub i32 %147, %148
+  store i32 %149, ptr %v16_74, align 1
+  %150 = load i32, ptr %v16_74, align 1
+  %151 = and i32 %150, 63
+  store i32 %151, ptr %v16_75, align 1
+  %152 = load i32, ptr %v16_75, align 1
+  store i32 %152, ptr %v16_76, align 1
+  %153 = load i64, ptr %v16_71, align 1
+  store i64 %153, ptr %v16_77, align 1
   br label %loop17
 
-if.else15:                                        ; preds = %loop12
-  br label %loop.end13
+if.end16:                                         ; preds = %loop.end18, %if.body14
+  %154 = load i64, ptr %v16_65, align 1
+  store i64 %154, ptr %extended, align 1
+  %155 = load i8, ptr %negative, align 1
+  store i8 %155, ptr %v16_81, align 1
+  %156 = load i32, ptr %exponent, align 1
+  store i32 %156, ptr %v16_82, align 1
+  %157 = load i32, ptr %v16_82, align 1
+  %158 = zext i32 %157 to i64
+  %159 = icmp ule i64 %158, 2147483647
+  %160 = and i1 true, %159
+  br i1 %160, label %valid22, label %error23
 
-if.end16:                                         ; preds = %loop.end18
-  br label %loop12
-
-loop17:                                           ; preds = %valid22, %if.body14
-  %138 = load i32, ptr %v16_62, align 1
-  %139 = icmp eq i32 %138, 0
-  %140 = zext i1 %139 to i8
-  store i8 %140, ptr %v16_64, align 1
-  %141 = load i8, ptr %v16_64, align 1
-  %142 = icmp ne i8 %141, 0
-  br i1 %142, label %if.body19, label %if.else20
+loop17:                                           ; preds = %if.end21, %if.else15
+  %161 = load i32, ptr %v16_76, align 1
+  %162 = icmp eq i32 %161, 0
+  %163 = zext i1 %162 to i8
+  store i8 %163, ptr %v16_78, align 1
+  %164 = load i8, ptr %v16_78, align 1
+  %165 = icmp ne i8 %164, 0
+  br i1 %165, label %if.body19, label %if.else20
 
 loop.end18:                                       ; preds = %if.body19
-  %143 = load ptr, ptr %v16_59, align 1
-  %144 = load i64, ptr %v16_63, align 1
-  store i64 %144, ptr %143, align 1
-  store ptr %exponent, ptr %v16_67, align 1
-  %145 = load ptr, ptr %v16_67, align 1
-  %146 = load i32, ptr %145, align 1
-  store i32 %146, ptr %v16_68, align 1
-  %147 = load i32, ptr %v16_68, align 1
-  %148 = add i32 %147, 1
-  store i32 %148, ptr %v16_69, align 1
-  %149 = load ptr, ptr %v16_67, align 1
-  %150 = load i32, ptr %v16_69, align 1
-  store i32 %150, ptr %149, align 1
+  %166 = load i64, ptr %v16_77, align 1
+  store i64 %166, ptr %v16_65, align 1
   br label %if.end16
 
 if.body19:                                        ; preds = %loop17
@@ -12487,191 +12139,99 @@ if.else20:                                        ; preds = %loop17
   br label %if.end21
 
 if.end21:                                         ; preds = %if.else20
-  %151 = load i64, ptr %v16_63, align 1
-  br i1 true, label %valid22, label %error23
-
-valid22:                                          ; preds = %if.end21
-  %152 = udiv i64 %151, 2
-  store i64 %152, ptr %v16_65, align 1
-  %153 = load i64, ptr %v16_65, align 1
-  store i64 %153, ptr %v16_63, align 1
-  %154 = load i32, ptr %v16_62, align 1
-  %155 = sub i32 %154, 1
-  store i32 %155, ptr %v16_66, align 1
-  %156 = load i32, ptr %v16_66, align 1
-  store i32 %156, ptr %v16_62, align 1
+  %167 = load i64, ptr %v16_77, align 1
+  %168 = mul i64 %167, 2
+  store i64 %168, ptr %v16_79, align 1
+  %169 = load i64, ptr %v16_79, align 1
+  store i64 %169, ptr %v16_77, align 1
+  %170 = load i32, ptr %v16_76, align 1
+  %171 = sub i32 %170, 1
+  store i32 %171, ptr %v16_80, align 1
+  %172 = load i32, ptr %v16_80, align 1
+  store i32 %172, ptr %v16_76, align 1
   br label %loop17
 
-error23:                                          ; preds = %if.end21
-  call void @tower_trap(ptr @37, i64 44280)
-  unreachable
+valid22:                                          ; preds = %if.end16
+  store i32 %157, ptr %v16_83, align 1
+  %173 = load i64, ptr %extended, align 1
+  store i64 %173, ptr %v16_84, align 1
+  store ptr %v16_85, ptr %v16_86, align 1
+  store ptr %layout, ptr %v16_87, align 1
+  %174 = load ptr, ptr %v16_86, align 1
+  store ptr %174, ptr %v16_88, align 1
+  %175 = load ptr, ptr %v16_88, align 1
+  %176 = getelementptr i8, ptr %175, i64 0
+  store ptr %176, ptr %v16_89, align 1
+  %177 = load ptr, ptr %v16_87, align 1
+  store ptr %177, ptr %v16_90, align 1
+  %178 = load ptr, ptr %v16_90, align 1
+  %179 = getelementptr i8, ptr %178, i64 0
+  store ptr %179, ptr %v16_91, align 1
+  %180 = load ptr, ptr %v16_91, align 1
+  %181 = load i32, ptr %180, align 1
+  store i32 %181, ptr %v16_92, align 1
+  %182 = load ptr, ptr %v16_89, align 1
+  %183 = load i32, ptr %v16_92, align 1
+  store i32 %183, ptr %182, align 1
+  %184 = load ptr, ptr %v16_86, align 1
+  store ptr %184, ptr %v16_93, align 1
+  %185 = load ptr, ptr %v16_93, align 1
+  %186 = getelementptr i8, ptr %185, i64 4
+  store ptr %186, ptr %v16_94, align 1
+  %187 = load ptr, ptr %v16_87, align 1
+  store ptr %187, ptr %v16_95, align 1
+  %188 = load ptr, ptr %v16_95, align 1
+  %189 = getelementptr i8, ptr %188, i64 4
+  store ptr %189, ptr %v16_96, align 1
+  %190 = load ptr, ptr %v16_96, align 1
+  %191 = load i32, ptr %190, align 1
+  store i32 %191, ptr %v16_97, align 1
+  %192 = load ptr, ptr %v16_94, align 1
+  %193 = load i32, ptr %v16_97, align 1
+  store i32 %193, ptr %192, align 1
+  %194 = load ptr, ptr %v16_86, align 1
+  store ptr %194, ptr %v16_98, align 1
+  %195 = load ptr, ptr %v16_98, align 1
+  %196 = getelementptr i8, ptr %195, i64 8
+  store ptr %196, ptr %v16_99, align 1
+  %197 = load ptr, ptr %v16_87, align 1
+  store ptr %197, ptr %v16_100, align 1
+  %198 = load ptr, ptr %v16_100, align 1
+  %199 = getelementptr i8, ptr %198, i64 8
+  store ptr %199, ptr %v16_101, align 1
+  %200 = load ptr, ptr %v16_101, align 1
+  %201 = load i64, ptr %200, align 1
+  store i64 %201, ptr %v16_102, align 1
+  %202 = load ptr, ptr %v16_99, align 1
+  %203 = load i64, ptr %v16_102, align 1
+  store i64 %203, ptr %202, align 1
+  %204 = load ptr, ptr %v16_86, align 1
+  store ptr %204, ptr %v16_103, align 1
+  %205 = load ptr, ptr %v16_103, align 1
+  %206 = getelementptr i8, ptr %205, i64 16
+  store ptr %206, ptr %v16_104, align 1
+  %207 = load ptr, ptr %v16_87, align 1
+  store ptr %207, ptr %v16_105, align 1
+  %208 = load ptr, ptr %v16_105, align 1
+  %209 = getelementptr i8, ptr %208, i64 16
+  store ptr %209, ptr %v16_106, align 1
+  %210 = load ptr, ptr %v16_106, align 1
+  %211 = load i64, ptr %210, align 1
+  store i64 %211, ptr %v16_107, align 1
+  %212 = load ptr, ptr %v16_104, align 1
+  %213 = load i64, ptr %v16_107, align 1
+  store i64 %213, ptr %212, align 1
+  store ptr %v16_85, ptr %v16_108, align 1
+  %214 = load i8, ptr %v16_81, align 1
+  %215 = load i32, ptr %v16_83, align 1
+  %216 = load i64, ptr %v16_84, align 1
+  %217 = load ptr, ptr %v16_108, align 1
+  %218 = call i64 @tower.fn.float_pack(i8 zeroext %214, i32 %215, i64 %216, ptr %217)
+  store i64 %218, ptr %v16_109, align 1
+  %219 = load i64, ptr %v16_109, align 1
+  ret i64 %219
 
-if.body24:                                        ; preds = %loop.end13
-  %157 = load i64, ptr %magnitude, align 1
-  store i64 %157, ptr %v16_77, align 1
-  %158 = load i32, ptr %exponent, align 1
-  store i32 %158, ptr %v16_78, align 1
-  %159 = load i32, ptr %precision, align 1
-  store i32 %159, ptr %v16_79, align 1
-  %160 = load i32, ptr %v16_78, align 1
-  %161 = load i32, ptr %v16_79, align 1
-  %162 = sub i32 %160, %161
-  store i32 %162, ptr %v16_80, align 1
-  %163 = load i64, ptr %v16_77, align 1
-  %164 = load i32, ptr %v16_80, align 1
-  %165 = call i64 @tower.fn.float_shift_jam(i64 %163, i32 %164)
-  store i64 %165, ptr %v16_81, align 1
-  %166 = load i64, ptr %v16_81, align 1
-  store i64 %166, ptr %v16_76, align 1
-  br label %if.end26
-
-if.else25:                                        ; preds = %loop.end13
-  %167 = load i64, ptr %magnitude, align 1
-  store i64 %167, ptr %v16_82, align 1
-  %168 = load i32, ptr %precision, align 1
-  store i32 %168, ptr %v16_83, align 1
-  %169 = load i32, ptr %exponent, align 1
-  store i32 %169, ptr %v16_84, align 1
-  %170 = load i32, ptr %v16_83, align 1
-  %171 = load i32, ptr %v16_84, align 1
-  %172 = sub i32 %170, %171
-  store i32 %172, ptr %v16_85, align 1
-  %173 = load i32, ptr %v16_85, align 1
-  %174 = and i32 %173, 63
-  store i32 %174, ptr %v16_86, align 1
-  %175 = load i32, ptr %v16_86, align 1
-  store i32 %175, ptr %v16_87, align 1
-  %176 = load i64, ptr %v16_82, align 1
-  store i64 %176, ptr %v16_88, align 1
-  br label %loop27
-
-if.end26:                                         ; preds = %loop.end28, %if.body24
-  %177 = load i64, ptr %v16_76, align 1
-  store i64 %177, ptr %extended, align 1
-  %178 = load i8, ptr %negative, align 1
-  store i8 %178, ptr %v16_92, align 1
-  %179 = load i32, ptr %exponent, align 1
-  store i32 %179, ptr %v16_93, align 1
-  %180 = load i32, ptr %v16_93, align 1
-  %181 = zext i32 %180 to i64
-  %182 = icmp ule i64 %181, 2147483647
-  %183 = and i1 true, %182
-  br i1 %183, label %valid32, label %error33
-
-loop27:                                           ; preds = %if.end31, %if.else25
-  %184 = load i32, ptr %v16_87, align 1
-  %185 = icmp eq i32 %184, 0
-  %186 = zext i1 %185 to i8
-  store i8 %186, ptr %v16_89, align 1
-  %187 = load i8, ptr %v16_89, align 1
-  %188 = icmp ne i8 %187, 0
-  br i1 %188, label %if.body29, label %if.else30
-
-loop.end28:                                       ; preds = %if.body29
-  %189 = load i64, ptr %v16_88, align 1
-  store i64 %189, ptr %v16_76, align 1
-  br label %if.end26
-
-if.body29:                                        ; preds = %loop27
-  br label %loop.end28
-
-if.else30:                                        ; preds = %loop27
-  br label %if.end31
-
-if.end31:                                         ; preds = %if.else30
-  %190 = load i64, ptr %v16_88, align 1
-  %191 = mul i64 %190, 2
-  store i64 %191, ptr %v16_90, align 1
-  %192 = load i64, ptr %v16_90, align 1
-  store i64 %192, ptr %v16_88, align 1
-  %193 = load i32, ptr %v16_87, align 1
-  %194 = sub i32 %193, 1
-  store i32 %194, ptr %v16_91, align 1
-  %195 = load i32, ptr %v16_91, align 1
-  store i32 %195, ptr %v16_87, align 1
-  br label %loop27
-
-valid32:                                          ; preds = %if.end26
-  store i32 %180, ptr %v16_94, align 1
-  %196 = load i64, ptr %extended, align 1
-  store i64 %196, ptr %v16_95, align 1
-  store ptr %v16_96, ptr %v16_97, align 1
-  store ptr %layout, ptr %v16_98, align 1
-  %197 = load ptr, ptr %v16_97, align 1
-  store ptr %197, ptr %v16_99, align 1
-  %198 = load ptr, ptr %v16_99, align 1
-  %199 = getelementptr i8, ptr %198, i64 0
-  store ptr %199, ptr %v16_100, align 1
-  %200 = load ptr, ptr %v16_98, align 1
-  store ptr %200, ptr %v16_101, align 1
-  %201 = load ptr, ptr %v16_101, align 1
-  %202 = getelementptr i8, ptr %201, i64 0
-  store ptr %202, ptr %v16_102, align 1
-  %203 = load ptr, ptr %v16_102, align 1
-  %204 = load i32, ptr %203, align 1
-  store i32 %204, ptr %v16_103, align 1
-  %205 = load ptr, ptr %v16_100, align 1
-  %206 = load i32, ptr %v16_103, align 1
-  store i32 %206, ptr %205, align 1
-  %207 = load ptr, ptr %v16_97, align 1
-  store ptr %207, ptr %v16_104, align 1
-  %208 = load ptr, ptr %v16_104, align 1
-  %209 = getelementptr i8, ptr %208, i64 4
-  store ptr %209, ptr %v16_105, align 1
-  %210 = load ptr, ptr %v16_98, align 1
-  store ptr %210, ptr %v16_106, align 1
-  %211 = load ptr, ptr %v16_106, align 1
-  %212 = getelementptr i8, ptr %211, i64 4
-  store ptr %212, ptr %v16_107, align 1
-  %213 = load ptr, ptr %v16_107, align 1
-  %214 = load i32, ptr %213, align 1
-  store i32 %214, ptr %v16_108, align 1
-  %215 = load ptr, ptr %v16_105, align 1
-  %216 = load i32, ptr %v16_108, align 1
-  store i32 %216, ptr %215, align 1
-  %217 = load ptr, ptr %v16_97, align 1
-  store ptr %217, ptr %v16_109, align 1
-  %218 = load ptr, ptr %v16_109, align 1
-  %219 = getelementptr i8, ptr %218, i64 8
-  store ptr %219, ptr %v16_110, align 1
-  %220 = load ptr, ptr %v16_98, align 1
-  store ptr %220, ptr %v16_111, align 1
-  %221 = load ptr, ptr %v16_111, align 1
-  %222 = getelementptr i8, ptr %221, i64 8
-  store ptr %222, ptr %v16_112, align 1
-  %223 = load ptr, ptr %v16_112, align 1
-  %224 = load i64, ptr %223, align 1
-  store i64 %224, ptr %v16_113, align 1
-  %225 = load ptr, ptr %v16_110, align 1
-  %226 = load i64, ptr %v16_113, align 1
-  store i64 %226, ptr %225, align 1
-  %227 = load ptr, ptr %v16_97, align 1
-  store ptr %227, ptr %v16_114, align 1
-  %228 = load ptr, ptr %v16_114, align 1
-  %229 = getelementptr i8, ptr %228, i64 16
-  store ptr %229, ptr %v16_115, align 1
-  %230 = load ptr, ptr %v16_98, align 1
-  store ptr %230, ptr %v16_116, align 1
-  %231 = load ptr, ptr %v16_116, align 1
-  %232 = getelementptr i8, ptr %231, i64 16
-  store ptr %232, ptr %v16_117, align 1
-  %233 = load ptr, ptr %v16_117, align 1
-  %234 = load i64, ptr %233, align 1
-  store i64 %234, ptr %v16_118, align 1
-  %235 = load ptr, ptr %v16_115, align 1
-  %236 = load i64, ptr %v16_118, align 1
-  store i64 %236, ptr %235, align 1
-  store ptr %v16_96, ptr %v16_119, align 1
-  %237 = load i8, ptr %v16_92, align 1
-  %238 = load i32, ptr %v16_94, align 1
-  %239 = load i64, ptr %v16_95, align 1
-  %240 = load ptr, ptr %v16_119, align 1
-  %241 = call i64 @tower.fn.float_pack(i8 zeroext %237, i32 %238, i64 %239, ptr %240)
-  store i64 %241, ptr %v16_120, align 1
-  %242 = load i64, ptr %v16_120, align 1
-  ret i64 %242
-
-error33:                                          ; preds = %if.end26
+error23:                                          ; preds = %if.end16
   call void @tower_trap(ptr @38, i64 43935)
   unreachable
 }
@@ -13819,36 +13379,30 @@ entry:
   %v18_120 = alloca i8, align 1
   %v18_121 = alloca i64, align 8
   %v18_122 = alloca i64, align 8
-  %v18_123 = alloca i32, align 4
-  %v18_124 = alloca i32, align 4
+  %v18_123 = alloca i64, align 8
+  %v18_124 = alloca i8, align 1
   %v18_125 = alloca i64, align 8
-  %v18_126 = alloca i8, align 1
+  %v18_126 = alloca i64, align 8
   %v18_127 = alloca i64, align 8
-  %v18_128 = alloca i32, align 4
-  %v18_129 = alloca i8, align 1
-  %v18_130 = alloca i64, align 8
-  %v18_131 = alloca i64, align 8
-  %v18_132 = alloca i64, align 8
-  %v18_133 = alloca i64, align 8
-  %v18_134 = alloca i64, align 8
+  %v18_128 = alloca i64, align 8
+  %v18_129 = alloca i64, align 8
+  %v18_130 = alloca i8, align 1
+  %v18_131 = alloca i8, align 1
+  %v18_132 = alloca i8, align 1
+  %v18_133 = alloca i8, align 1
+  %v18_134 = alloca i8, align 1
   %v18_135 = alloca i8, align 1
   %v18_136 = alloca i8, align 1
-  %v18_137 = alloca i8, align 1
+  %v18_137 = alloca i64, align 8
   %v18_138 = alloca i8, align 1
-  %v18_139 = alloca i8, align 1
+  %v18_139 = alloca ptr, align 8
   %v18_140 = alloca i8, align 1
-  %v18_141 = alloca i8, align 1
+  %v18_141 = alloca i64, align 8
   %v18_142 = alloca i64, align 8
-  %v18_143 = alloca i8, align 1
-  %v18_144 = alloca ptr, align 8
-  %v18_145 = alloca i8, align 1
+  %v18_143 = alloca i64, align 8
+  %v18_144 = alloca i64, align 8
+  %v18_145 = alloca i64, align 8
   %v18_146 = alloca i64, align 8
-  %v18_147 = alloca i64, align 8
-  %v18_148 = alloca i64, align 8
-  %v18_149 = alloca i64, align 8
-  %v18_150 = alloca i64, align 8
-  %v18_151 = alloca i64, align 8
-  %v18_152 = alloca i64, align 8
   store i64 %0, ptr %raw, align 1
   store i32 %1, ptr %width, align 1
   store i32 %2, ptr %integer_width, align 1
@@ -14359,208 +13913,173 @@ error27:                                          ; preds = %if.end25
 if.body28:                                        ; preds = %if.end9
   %254 = load i64, ptr %mask, align 1
   store i64 %254, ptr %v18_122, align 1
-  store i32 1, ptr %v18_123, align 1
-  %255 = load i32, ptr %v18_123, align 1
-  store i32 %255, ptr %v18_124, align 1
-  %256 = load i64, ptr %v18_122, align 1
-  store i64 %256, ptr %v18_125, align 1
-  br label %loop31
+  %255 = load i64, ptr %v18_122, align 1
+  br i1 true, label %valid31, label %error32
 
 if.else29:                                        ; preds = %if.end9
-  %257 = load i64, ptr %mask, align 1
-  store i64 %257, ptr %v18_132, align 1
-  %258 = load i64, ptr %v18_132, align 1
-  store i64 %258, ptr %v18_121, align 1
+  %256 = load i64, ptr %mask, align 1
+  store i64 %256, ptr %v18_127, align 1
+  %257 = load i64, ptr %v18_127, align 1
+  store i64 %257, ptr %v18_121, align 1
   br label %if.end30
 
-if.end30:                                         ; preds = %valid38, %if.else29
-  %259 = load i64, ptr %v18_121, align 1
-  store i64 %259, ptr %limit, align 1
-  %260 = load i64, ptr %magnitude, align 1
-  store i64 %260, ptr %v18_133, align 1
-  %261 = load i64, ptr %limit, align 1
-  store i64 %261, ptr %v18_134, align 1
-  %262 = load i64, ptr %v18_133, align 1
-  %263 = load i64, ptr %v18_134, align 1
-  %264 = icmp ugt i64 %262, %263
-  %265 = zext i1 %264 to i8
-  store i8 %265, ptr %v18_135, align 1
-  %266 = load i8, ptr %v18_135, align 1
-  store i8 %266, ptr %v18_136, align 1
-  %267 = load i8, ptr %v18_135, align 1
-  %268 = icmp ne i8 %267, 0
-  br i1 %268, label %if.body40, label %if.else41
+if.end30:                                         ; preds = %valid33, %if.else29
+  %258 = load i64, ptr %v18_121, align 1
+  store i64 %258, ptr %limit, align 1
+  %259 = load i64, ptr %magnitude, align 1
+  store i64 %259, ptr %v18_128, align 1
+  %260 = load i64, ptr %limit, align 1
+  store i64 %260, ptr %v18_129, align 1
+  %261 = load i64, ptr %v18_128, align 1
+  %262 = load i64, ptr %v18_129, align 1
+  %263 = icmp ugt i64 %261, %262
+  %264 = zext i1 %263 to i8
+  store i8 %264, ptr %v18_130, align 1
+  %265 = load i8, ptr %v18_130, align 1
+  store i8 %265, ptr %v18_131, align 1
+  %266 = load i8, ptr %v18_130, align 1
+  %267 = icmp ne i8 %266, 0
+  br i1 %267, label %if.body35, label %if.else36
 
-loop31:                                           ; preds = %valid36, %if.body28
-  %269 = load i32, ptr %v18_124, align 1
-  %270 = icmp eq i32 %269, 0
-  %271 = zext i1 %270 to i8
-  store i8 %271, ptr %v18_126, align 1
-  %272 = load i8, ptr %v18_126, align 1
-  %273 = icmp ne i8 %272, 0
-  br i1 %273, label %if.body33, label %if.else34
+valid31:                                          ; preds = %if.body28
+  %268 = udiv i64 %255, 2
+  store i64 %268, ptr %v18_123, align 1
+  %269 = getelementptr i8, ptr %value, i64 0
+  %270 = load i8, ptr %269, align 1
+  store i8 %270, ptr %v18_124, align 1
+  %271 = load i8, ptr %v18_124, align 1
+  %272 = zext i8 %271 to i64
+  %273 = icmp ule i64 %272, -1
+  %274 = and i1 true, %273
+  br i1 %274, label %valid33, label %error34
 
-loop.end32:                                       ; preds = %if.body33
-  %274 = getelementptr i8, ptr %value, i64 0
-  %275 = load i8, ptr %274, align 1
-  store i8 %275, ptr %v18_129, align 1
-  %276 = load i8, ptr %v18_129, align 1
-  %277 = zext i8 %276 to i64
-  %278 = icmp ule i64 %277, -1
-  %279 = and i1 true, %278
-  br i1 %279, label %valid38, label %error39
-
-if.body33:                                        ; preds = %loop31
-  br label %loop.end32
-
-if.else34:                                        ; preds = %loop31
-  br label %if.end35
-
-if.end35:                                         ; preds = %if.else34
-  %280 = load i64, ptr %v18_125, align 1
-  br i1 true, label %valid36, label %error37
-
-valid36:                                          ; preds = %if.end35
-  %281 = udiv i64 %280, 2
-  store i64 %281, ptr %v18_127, align 1
-  %282 = load i64, ptr %v18_127, align 1
-  store i64 %282, ptr %v18_125, align 1
-  %283 = load i32, ptr %v18_124, align 1
-  %284 = sub i32 %283, 1
-  store i32 %284, ptr %v18_128, align 1
-  %285 = load i32, ptr %v18_128, align 1
-  store i32 %285, ptr %v18_124, align 1
-  br label %loop31
-
-error37:                                          ; preds = %if.end35
+error32:                                          ; preds = %if.body28
   call void @tower_trap(ptr @42, i64 45608)
   unreachable
 
-valid38:                                          ; preds = %loop.end32
-  %286 = zext i8 %276 to i64
-  store i64 %286, ptr %v18_130, align 1
-  %287 = load i64, ptr %v18_125, align 1
-  %288 = load i64, ptr %v18_130, align 1
-  %289 = add i64 %287, %288
-  store i64 %289, ptr %v18_131, align 1
-  %290 = load i64, ptr %v18_131, align 1
-  store i64 %290, ptr %v18_121, align 1
+valid33:                                          ; preds = %valid31
+  %275 = zext i8 %271 to i64
+  store i64 %275, ptr %v18_125, align 1
+  %276 = load i64, ptr %v18_123, align 1
+  %277 = load i64, ptr %v18_125, align 1
+  %278 = add i64 %276, %277
+  store i64 %278, ptr %v18_126, align 1
+  %279 = load i64, ptr %v18_126, align 1
+  store i64 %279, ptr %v18_121, align 1
   br label %if.end30
 
-error39:                                          ; preds = %loop.end32
+error34:                                          ; preds = %valid31
   call void @tower_trap(ptr @43, i64 45608)
   unreachable
 
-if.body40:                                        ; preds = %if.end30
-  br label %if.end42
+if.body35:                                        ; preds = %if.end30
+  br label %if.end37
 
-if.else41:                                        ; preds = %if.end30
-  %291 = load i8, ptr %signed, align 1
-  store i8 %291, ptr %v18_137, align 1
-  %292 = load i8, ptr %v18_137, align 1
-  %293 = icmp eq i8 0, %292
-  %294 = zext i1 %293 to i8
-  store i8 %294, ptr %v18_138, align 1
-  %295 = load i8, ptr %v18_138, align 1
-  store i8 %295, ptr %v18_139, align 1
-  %296 = load i8, ptr %v18_138, align 1
-  %297 = icmp ne i8 %296, 0
-  br i1 %297, label %if.body43, label %if.else44
+if.else36:                                        ; preds = %if.end30
+  %280 = load i8, ptr %signed, align 1
+  store i8 %280, ptr %v18_132, align 1
+  %281 = load i8, ptr %v18_132, align 1
+  %282 = icmp eq i8 0, %281
+  %283 = zext i1 %282 to i8
+  store i8 %283, ptr %v18_133, align 1
+  %284 = load i8, ptr %v18_133, align 1
+  store i8 %284, ptr %v18_134, align 1
+  %285 = load i8, ptr %v18_133, align 1
+  %286 = icmp ne i8 %285, 0
+  br i1 %286, label %if.body38, label %if.else39
 
-if.end42:                                         ; preds = %if.end48, %if.body40
-  %298 = load i8, ptr %v18_136, align 1
-  %299 = icmp ne i8 %298, 0
-  br i1 %299, label %if.body49, label %if.else50
+if.end37:                                         ; preds = %if.end43, %if.body35
+  %287 = load i8, ptr %v18_131, align 1
+  %288 = icmp ne i8 %287, 0
+  br i1 %288, label %if.body44, label %if.else45
 
-if.body43:                                        ; preds = %if.else41
-  %300 = getelementptr i8, ptr %value, i64 0
-  %301 = load i8, ptr %300, align 1
-  store i8 %301, ptr %v18_140, align 1
-  %302 = load i8, ptr %v18_140, align 1
-  store i8 %302, ptr %v18_139, align 1
-  br label %if.end45
+if.body38:                                        ; preds = %if.else36
+  %289 = getelementptr i8, ptr %value, i64 0
+  %290 = load i8, ptr %289, align 1
+  store i8 %290, ptr %v18_135, align 1
+  %291 = load i8, ptr %v18_135, align 1
+  store i8 %291, ptr %v18_134, align 1
+  br label %if.end40
 
-if.else44:                                        ; preds = %if.else41
-  br label %if.end45
+if.else39:                                        ; preds = %if.else36
+  br label %if.end40
 
-if.end45:                                         ; preds = %if.else44, %if.body43
-  %303 = load i8, ptr %v18_139, align 1
-  store i8 %303, ptr %v18_141, align 1
-  %304 = load i8, ptr %v18_139, align 1
-  %305 = icmp ne i8 %304, 0
-  br i1 %305, label %if.body46, label %if.else47
+if.end40:                                         ; preds = %if.else39, %if.body38
+  %292 = load i8, ptr %v18_134, align 1
+  store i8 %292, ptr %v18_136, align 1
+  %293 = load i8, ptr %v18_134, align 1
+  %294 = icmp ne i8 %293, 0
+  br i1 %294, label %if.body41, label %if.else42
 
-if.body46:                                        ; preds = %if.end45
-  %306 = load i64, ptr %magnitude, align 1
-  store i64 %306, ptr %v18_142, align 1
-  %307 = load i64, ptr %v18_142, align 1
-  %308 = icmp ne i64 %307, 0
-  %309 = zext i1 %308 to i8
-  store i8 %309, ptr %v18_143, align 1
-  %310 = load i8, ptr %v18_143, align 1
-  store i8 %310, ptr %v18_141, align 1
-  br label %if.end48
+if.body41:                                        ; preds = %if.end40
+  %295 = load i64, ptr %magnitude, align 1
+  store i64 %295, ptr %v18_137, align 1
+  %296 = load i64, ptr %v18_137, align 1
+  %297 = icmp ne i64 %296, 0
+  %298 = zext i1 %297 to i8
+  store i8 %298, ptr %v18_138, align 1
+  %299 = load i8, ptr %v18_138, align 1
+  store i8 %299, ptr %v18_136, align 1
+  br label %if.end43
 
-if.else47:                                        ; preds = %if.end45
-  br label %if.end48
+if.else42:                                        ; preds = %if.end40
+  br label %if.end43
 
-if.end48:                                         ; preds = %if.else47, %if.body46
-  %311 = load i8, ptr %v18_141, align 1
-  store i8 %311, ptr %v18_136, align 1
-  br label %if.end42
+if.end43:                                         ; preds = %if.else42, %if.body41
+  %300 = load i8, ptr %v18_136, align 1
+  store i8 %300, ptr %v18_131, align 1
+  br label %if.end37
 
-if.body49:                                        ; preds = %if.end42
+if.body44:                                        ; preds = %if.end37
   ret i64 0
 
-if.else50:                                        ; preds = %if.end42
-  br label %if.end51
+if.else45:                                        ; preds = %if.end37
+  br label %if.end46
 
-if.end51:                                         ; preds = %if.else50
-  %312 = load ptr, ptr %ok, align 1
-  store ptr %312, ptr %v18_144, align 1
-  %313 = load ptr, ptr %v18_144, align 1
-  store i8 1, ptr %313, align 1
-  %314 = getelementptr i8, ptr %value, i64 0
-  %315 = load i8, ptr %314, align 1
-  store i8 %315, ptr %v18_145, align 1
-  store i64 0, ptr %v18_146, align 1
-  %316 = load i8, ptr %v18_145, align 1
-  %317 = icmp ne i8 %316, 0
-  br i1 %317, label %if.body52, label %if.else53
+if.end46:                                         ; preds = %if.else45
+  %301 = load ptr, ptr %ok, align 1
+  store ptr %301, ptr %v18_139, align 1
+  %302 = load ptr, ptr %v18_139, align 1
+  store i8 1, ptr %302, align 1
+  %303 = getelementptr i8, ptr %value, i64 0
+  %304 = load i8, ptr %303, align 1
+  store i8 %304, ptr %v18_140, align 1
+  store i64 0, ptr %v18_141, align 1
+  %305 = load i8, ptr %v18_140, align 1
+  %306 = icmp ne i8 %305, 0
+  br i1 %306, label %if.body47, label %if.else48
 
-if.body52:                                        ; preds = %if.end51
-  br i1 true, label %valid55, label %error56
+if.body47:                                        ; preds = %if.end46
+  %307 = load i64, ptr %magnitude, align 1
+  store i64 %307, ptr %v18_142, align 1
+  br i1 true, label %valid50, label %error51
 
-if.else53:                                        ; preds = %if.end51
-  %318 = load i64, ptr %magnitude, align 1
-  store i64 %318, ptr %v18_150, align 1
-  %319 = load i64, ptr %v18_150, align 1
-  store i64 %319, ptr %v18_146, align 1
-  br label %if.end54
+if.else48:                                        ; preds = %if.end46
+  %308 = load i64, ptr %magnitude, align 1
+  store i64 %308, ptr %v18_144, align 1
+  %309 = load i64, ptr %v18_144, align 1
+  store i64 %309, ptr %v18_141, align 1
+  br label %if.end49
 
-if.end54:                                         ; preds = %valid55, %if.else53
-  %320 = load i64, ptr %mask, align 1
-  store i64 %320, ptr %v18_151, align 1
-  %321 = load i64, ptr %v18_146, align 1
-  %322 = load i64, ptr %v18_151, align 1
-  %323 = and i64 %321, %322
-  store i64 %323, ptr %v18_152, align 1
-  %324 = load i64, ptr %v18_152, align 1
-  ret i64 %324
+if.end49:                                         ; preds = %valid50, %if.else48
+  %310 = load i64, ptr %mask, align 1
+  store i64 %310, ptr %v18_145, align 1
+  %311 = load i64, ptr %v18_141, align 1
+  %312 = load i64, ptr %v18_145, align 1
+  %313 = and i64 %311, %312
+  store i64 %313, ptr %v18_146, align 1
+  %314 = load i64, ptr %v18_146, align 1
+  ret i64 %314
 
-valid55:                                          ; preds = %if.body52
-  store i64 0, ptr %v18_147, align 1
-  %325 = load i64, ptr %magnitude, align 1
-  store i64 %325, ptr %v18_148, align 1
-  %326 = load i64, ptr %v18_147, align 1
-  %327 = load i64, ptr %v18_148, align 1
-  %328 = sub i64 %326, %327
-  store i64 %328, ptr %v18_149, align 1
-  %329 = load i64, ptr %v18_149, align 1
-  store i64 %329, ptr %v18_146, align 1
-  br label %if.end54
+valid50:                                          ; preds = %if.body47
+  %315 = load i64, ptr %v18_142, align 1
+  %316 = sub i64 0, %315
+  store i64 %316, ptr %v18_143, align 1
+  %317 = load i64, ptr %v18_143, align 1
+  store i64 %317, ptr %v18_141, align 1
+  br label %if.end49
 
-error56:                                          ; preds = %if.body52
+error51:                                          ; preds = %if.body47
   call void @tower_trap(ptr @44, i64 45608)
   unreachable
 }
@@ -19907,50 +19426,50 @@ entry:
   %v56_108 = alloca ptr, align 8
   %v56_109 = alloca i32, align 4
   %v56_110 = alloca i64, align 8
-  %v56_111 = alloca i64, align 8
+  %v56_111 = alloca i32, align 4
   %v56_112 = alloca i32, align 4
   %v56_113 = alloca i32, align 4
   %v56_114 = alloca i32, align 4
   %v56_115 = alloca i32, align 4
-  %v56_116 = alloca i32, align 4
-  %v56_117 = alloca i64, align 8
-  %v56_118 = alloca i8, align 1
-  %v56_119 = alloca i64, align 8
-  %v56_120 = alloca i32, align 4
-  %v56_121 = alloca ptr, align 8
+  %v56_116 = alloca i64, align 8
+  %v56_117 = alloca i8, align 1
+  %v56_118 = alloca i64, align 8
+  %v56_119 = alloca i32, align 4
+  %v56_120 = alloca ptr, align 8
+  %v56_121 = alloca i64, align 8
   %v56_122 = alloca i64, align 8
   %v56_123 = alloca i64, align 8
-  %v56_124 = alloca i64, align 8
+  %v56_124 = alloca i32, align 4
   %v56_125 = alloca i32, align 4
-  %v56_126 = alloca i32, align 4
+  %v56_126 = alloca i8, align 1
   %v56_127 = alloca i8, align 1
-  %v56_128 = alloca i8, align 1
+  %v56_128 = alloca i32, align 4
   %v56_129 = alloca i32, align 4
-  %v56_130 = alloca i32, align 4
+  %v56_130 = alloca i8, align 1
   %v56_131 = alloca i8, align 1
-  %v56_132 = alloca i8, align 1
+  %v56_132 = alloca i32, align 4
   %v56_133 = alloca i32, align 4
-  %v56_134 = alloca i32, align 4
+  %v56_134 = alloca i8, align 1
   %v56_135 = alloca i8, align 1
-  %v56_136 = alloca i8, align 1
+  %v56_136 = alloca i32, align 4
   %v56_137 = alloca i32, align 4
-  %v56_138 = alloca i32, align 4
+  %v56_138 = alloca i8, align 1
   %v56_139 = alloca i8, align 1
   %v56_140 = alloca i8, align 1
-  %v56_141 = alloca i8, align 1
+  %v56_141 = alloca i64, align 8
   %v56_142 = alloca i64, align 8
   %v56_143 = alloca i64, align 8
-  %v56_144 = alloca i32, align 4
-  %v56_145 = alloca i32, align 4
-  %v56_146 = alloca i64, align 8
-  %v56_147 = alloca i8, align 1
-  %v56_148 = alloca i64, align 8
-  %v56_149 = alloca i32, align 4
-  %v56_150 = alloca i8, align 1
-  %v56_151 = alloca i8, align 1
+  %v56_144 = alloca i8, align 1
+  %v56_145 = alloca i8, align 1
+  %v56_146 = alloca ptr, align 8
+  %v56_147 = alloca ptr, align 8
+  %v56_148 = alloca ptr, align 8
+  %v56_149 = alloca i64, align 8
+  %v56_150 = alloca i64, align 8
+  %v56_151 = alloca i64, align 8
   %v56_152 = alloca ptr, align 8
-  %v56_153 = alloca ptr, align 8
-  %v56_154 = alloca ptr, align 8
+  %v56_153 = alloca i64, align 8
+  %v56_154 = alloca i64, align 8
   %v56_155 = alloca i64, align 8
   %v56_156 = alloca i64, align 8
   %v56_157 = alloca i64, align 8
@@ -19958,49 +19477,43 @@ entry:
   %v56_159 = alloca i64, align 8
   %v56_160 = alloca i64, align 8
   %v56_161 = alloca i64, align 8
-  %v56_162 = alloca i64, align 8
+  %v56_162 = alloca ptr, align 8
   %v56_163 = alloca i64, align 8
-  %v56_164 = alloca ptr, align 8
-  %v56_165 = alloca i64, align 8
+  %v56_164 = alloca i8, align 1
+  %v56_165 = alloca ptr, align 8
   %v56_166 = alloca i64, align 8
   %v56_167 = alloca i64, align 8
   %v56_168 = alloca ptr, align 8
   %v56_169 = alloca i64, align 8
-  %v56_170 = alloca i8, align 1
-  %v56_171 = alloca ptr, align 8
-  %v56_172 = alloca i64, align 8
-  %v56_173 = alloca i64, align 8
-  %v56_174 = alloca ptr, align 8
-  %v56_175 = alloca i64, align 8
-  %v56_176 = alloca i64, align 8
-  %v56_177 = alloca i64, align 8
-  %v56_178 = alloca i8, align 1
-  %v56_179 = alloca i8, align 1
+  %v56_170 = alloca i64, align 8
+  %v56_171 = alloca i64, align 8
+  %v56_172 = alloca i8, align 1
+  %v56_173 = alloca i8, align 1
+  %v56_174 = alloca i64, align 8
+  %v56_175 = alloca i8, align 1
+  %v56_176 = alloca i8, align 1
+  %v56_177 = alloca ptr, align 8
+  %v56_178 = alloca i64, align 8
+  %v56_179 = alloca i64, align 8
   %v56_180 = alloca i64, align 8
-  %v56_181 = alloca i8, align 1
-  %v56_182 = alloca i8, align 1
-  %v56_183 = alloca ptr, align 8
-  %v56_184 = alloca i64, align 8
+  %v56_181 = alloca ptr, align 8
+  %v56_182 = alloca i64, align 8
+  %v56_183 = alloca i8, align 1
+  %v56_184 = alloca ptr, align 8
   %v56_185 = alloca i64, align 8
   %v56_186 = alloca i64, align 8
-  %v56_187 = alloca ptr, align 8
-  %v56_188 = alloca i64, align 8
-  %v56_189 = alloca i8, align 1
-  %v56_190 = alloca ptr, align 8
+  %v56_187 = alloca i64, align 8
+  %v56_188 = alloca ptr, align 8
+  %v56_189 = alloca ptr, align 8
+  %v56_190 = alloca i64, align 8
   %v56_191 = alloca i64, align 8
   %v56_192 = alloca i64, align 8
   %v56_193 = alloca i64, align 8
-  %v56_194 = alloca ptr, align 8
+  %v56_194 = alloca i8, align 1
   %v56_195 = alloca ptr, align 8
-  %v56_196 = alloca i64, align 8
+  %v56_196 = alloca ptr, align 8
   %v56_197 = alloca i64, align 8
   %v56_198 = alloca i64, align 8
-  %v56_199 = alloca i64, align 8
-  %v56_200 = alloca i8, align 1
-  %v56_201 = alloca ptr, align 8
-  %v56_202 = alloca ptr, align 8
-  %v56_203 = alloca i64, align 8
-  %v56_204 = alloca i64, align 8
   store ptr %0, ptr %output, align 1
   store i64 %1, ptr %capacity, align 1
   store i32 %2, ptr %kind, align 1
@@ -20264,17 +19777,17 @@ if.else20:                                        ; preds = %if.end12
 
 if.end21:                                         ; preds = %if.end27, %if.end24
   %126 = load i64, ptr %capacity, align 1
-  store i64 %126, ptr %v56_198, align 1
+  store i64 %126, ptr %v56_192, align 1
   %127 = load i64, ptr %length, align 1
-  store i64 %127, ptr %v56_199, align 1
-  %128 = load i64, ptr %v56_198, align 1
-  %129 = load i64, ptr %v56_199, align 1
+  store i64 %127, ptr %v56_193, align 1
+  %128 = load i64, ptr %v56_192, align 1
+  %129 = load i64, ptr %v56_193, align 1
   %130 = icmp uge i64 %128, %129
   %131 = zext i1 %130 to i8
-  store i8 %131, ptr %v56_200, align 1
-  %132 = load i8, ptr %v56_200, align 1
+  store i8 %131, ptr %v56_194, align 1
+  %132 = load i8, ptr %v56_194, align 1
   %133 = icmp ne i8 %132, 0
-  br i1 %133, label %if.body97, label %if.else98
+  br i1 %133, label %if.body92, label %if.else93
 
 if.body22:                                        ; preds = %if.body19
   %134 = getelementptr i8, ptr %buffer, i64 0
@@ -20336,24 +19849,24 @@ if.else26:                                        ; preds = %if.else20
   %158 = icmp ne i8 %157, 0
   br i1 %158, label %if.body41, label %if.else42
 
-if.end27:                                         ; preds = %loop.end93, %loop.end
+if.end27:                                         ; preds = %loop.end88, %loop.end
   %159 = load i64, ptr %length, align 1
-  store i64 %159, ptr %v56_193, align 1
-  %160 = load i64, ptr %v56_193, align 1
+  store i64 %159, ptr %v56_187, align 1
+  %160 = load i64, ptr %v56_187, align 1
   %161 = mul i64 %160, 1
   %162 = getelementptr i8, ptr %buffer, i64 %161
-  store ptr %162, ptr %v56_194, align 1
-  %163 = load ptr, ptr %v56_194, align 1
+  store ptr %162, ptr %v56_188, align 1
+  %163 = load ptr, ptr %v56_188, align 1
   store i8 10, ptr %163, align 1
-  store ptr %length, ptr %v56_195, align 1
-  %164 = load ptr, ptr %v56_195, align 1
+  store ptr %length, ptr %v56_189, align 1
+  %164 = load ptr, ptr %v56_189, align 1
   %165 = load i64, ptr %164, align 1
-  store i64 %165, ptr %v56_196, align 1
-  %166 = load i64, ptr %v56_196, align 1
+  store i64 %165, ptr %v56_190, align 1
+  %166 = load i64, ptr %v56_190, align 1
   %167 = add i64 %166, 1
-  store i64 %167, ptr %v56_197, align 1
-  %168 = load ptr, ptr %v56_195, align 1
-  %169 = load i64, ptr %v56_197, align 1
+  store i64 %167, ptr %v56_191, align 1
+  %168 = load ptr, ptr %v56_189, align 1
+  %169 = load i64, ptr %v56_191, align 1
   store i64 %169, ptr %168, align 1
   br label %if.end21
 
@@ -20575,24 +20088,21 @@ if.end49:                                         ; preds = %if.else48, %if.body
   br i1 true, label %valid50, label %error51
 
 valid50:                                          ; preds = %if.end49
-  store i64 0, ptr %v56_110, align 1
-  %256 = load i64, ptr %v56_110, align 1
-  %257 = xor i64 -1, %256
-  store i64 %257, ptr %v56_111, align 1
-  store i32 64, ptr %v56_112, align 1
-  %258 = load i32, ptr %width, align 1
-  store i32 %258, ptr %v56_113, align 1
-  %259 = load i32, ptr %v56_112, align 1
+  store i64 -1, ptr %v56_110, align 1
+  store i32 64, ptr %v56_111, align 1
+  %256 = load i32, ptr %width, align 1
+  store i32 %256, ptr %v56_112, align 1
+  %257 = load i32, ptr %v56_111, align 1
+  %258 = load i32, ptr %v56_112, align 1
+  %259 = sub i32 %257, %258
+  store i32 %259, ptr %v56_113, align 1
   %260 = load i32, ptr %v56_113, align 1
-  %261 = sub i32 %259, %260
+  %261 = and i32 %260, 63
   store i32 %261, ptr %v56_114, align 1
   %262 = load i32, ptr %v56_114, align 1
-  %263 = and i32 %262, 63
-  store i32 %263, ptr %v56_115, align 1
-  %264 = load i32, ptr %v56_115, align 1
-  store i32 %264, ptr %v56_116, align 1
-  %265 = load i64, ptr %v56_111, align 1
-  store i64 %265, ptr %v56_117, align 1
+  store i32 %262, ptr %v56_115, align 1
+  %263 = load i64, ptr %v56_110, align 1
+  store i64 %263, ptr %v56_116, align 1
   br label %loop52
 
 error51:                                          ; preds = %if.end49
@@ -20600,43 +20110,43 @@ error51:                                          ; preds = %if.end49
   unreachable
 
 loop52:                                           ; preds = %valid57, %valid50
-  %266 = load i32, ptr %v56_116, align 1
-  %267 = icmp eq i32 %266, 0
-  %268 = zext i1 %267 to i8
-  store i8 %268, ptr %v56_118, align 1
-  %269 = load i8, ptr %v56_118, align 1
-  %270 = icmp ne i8 %269, 0
-  br i1 %270, label %if.body54, label %if.else55
+  %264 = load i32, ptr %v56_115, align 1
+  %265 = icmp eq i32 %264, 0
+  %266 = zext i1 %265 to i8
+  store i8 %266, ptr %v56_117, align 1
+  %267 = load i8, ptr %v56_117, align 1
+  %268 = icmp ne i8 %267, 0
+  br i1 %268, label %if.body54, label %if.else55
 
 loop.end53:                                       ; preds = %if.body54
-  %271 = load i64, ptr %v56_117, align 1
-  store i64 %271, ptr %mask, align 1
-  store ptr %value, ptr %v56_121, align 1
-  %272 = load ptr, ptr %v56_121, align 1
-  %273 = load i64, ptr %272, align 1
-  store i64 %273, ptr %v56_122, align 1
-  %274 = load i64, ptr %mask, align 1
-  store i64 %274, ptr %v56_123, align 1
-  %275 = load i64, ptr %v56_122, align 1
-  %276 = load i64, ptr %v56_123, align 1
-  %277 = and i64 %275, %276
-  store i64 %277, ptr %v56_124, align 1
-  %278 = load ptr, ptr %v56_121, align 1
-  %279 = load i64, ptr %v56_124, align 1
-  store i64 %279, ptr %278, align 1
-  %280 = load i32, ptr %kind, align 1
-  store i32 %280, ptr %v56_125, align 1
-  store i32 12, ptr %v56_126, align 1
-  %281 = load i32, ptr %v56_125, align 1
-  %282 = load i32, ptr %v56_126, align 1
-  %283 = icmp eq i32 %281, %282
-  %284 = zext i1 %283 to i8
-  store i8 %284, ptr %v56_127, align 1
-  %285 = load i8, ptr %v56_127, align 1
-  store i8 %285, ptr %v56_128, align 1
-  %286 = load i8, ptr %v56_127, align 1
-  %287 = icmp ne i8 %286, 0
-  br i1 %287, label %if.body59, label %if.else60
+  %269 = load i64, ptr %v56_116, align 1
+  store i64 %269, ptr %mask, align 1
+  store ptr %value, ptr %v56_120, align 1
+  %270 = load ptr, ptr %v56_120, align 1
+  %271 = load i64, ptr %270, align 1
+  store i64 %271, ptr %v56_121, align 1
+  %272 = load i64, ptr %mask, align 1
+  store i64 %272, ptr %v56_122, align 1
+  %273 = load i64, ptr %v56_121, align 1
+  %274 = load i64, ptr %v56_122, align 1
+  %275 = and i64 %273, %274
+  store i64 %275, ptr %v56_123, align 1
+  %276 = load ptr, ptr %v56_120, align 1
+  %277 = load i64, ptr %v56_123, align 1
+  store i64 %277, ptr %276, align 1
+  %278 = load i32, ptr %kind, align 1
+  store i32 %278, ptr %v56_124, align 1
+  store i32 12, ptr %v56_125, align 1
+  %279 = load i32, ptr %v56_124, align 1
+  %280 = load i32, ptr %v56_125, align 1
+  %281 = icmp eq i32 %279, %280
+  %282 = zext i1 %281 to i8
+  store i8 %282, ptr %v56_126, align 1
+  %283 = load i8, ptr %v56_126, align 1
+  store i8 %283, ptr %v56_127, align 1
+  %284 = load i8, ptr %v56_126, align 1
+  %285 = icmp ne i8 %284, 0
+  br i1 %285, label %if.body59, label %if.else60
 
 if.body54:                                        ; preds = %loop52
   br label %loop.end53
@@ -20645,19 +20155,19 @@ if.else55:                                        ; preds = %loop52
   br label %if.end56
 
 if.end56:                                         ; preds = %if.else55
-  %288 = load i64, ptr %v56_117, align 1
+  %286 = load i64, ptr %v56_116, align 1
   br i1 true, label %valid57, label %error58
 
 valid57:                                          ; preds = %if.end56
-  %289 = udiv i64 %288, 2
-  store i64 %289, ptr %v56_119, align 1
-  %290 = load i64, ptr %v56_119, align 1
-  store i64 %290, ptr %v56_117, align 1
-  %291 = load i32, ptr %v56_116, align 1
-  %292 = sub i32 %291, 1
-  store i32 %292, ptr %v56_120, align 1
-  %293 = load i32, ptr %v56_120, align 1
-  store i32 %293, ptr %v56_116, align 1
+  %287 = udiv i64 %286, 2
+  store i64 %287, ptr %v56_118, align 1
+  %288 = load i64, ptr %v56_118, align 1
+  store i64 %288, ptr %v56_116, align 1
+  %289 = load i32, ptr %v56_115, align 1
+  %290 = sub i32 %289, 1
+  store i32 %290, ptr %v56_119, align 1
+  %291 = load i32, ptr %v56_119, align 1
+  store i32 %291, ptr %v56_115, align 1
   br label %loop52
 
 error58:                                          ; preds = %if.end56
@@ -20668,367 +20178,334 @@ if.body59:                                        ; preds = %loop.end53
   br label %if.end61
 
 if.else60:                                        ; preds = %loop.end53
-  %294 = load i32, ptr %kind, align 1
-  store i32 %294, ptr %v56_129, align 1
-  store i32 13, ptr %v56_130, align 1
-  %295 = load i32, ptr %v56_129, align 1
-  %296 = load i32, ptr %v56_130, align 1
-  %297 = icmp eq i32 %295, %296
-  %298 = zext i1 %297 to i8
-  store i8 %298, ptr %v56_131, align 1
-  %299 = load i8, ptr %v56_131, align 1
-  store i8 %299, ptr %v56_128, align 1
+  %292 = load i32, ptr %kind, align 1
+  store i32 %292, ptr %v56_128, align 1
+  store i32 13, ptr %v56_129, align 1
+  %293 = load i32, ptr %v56_128, align 1
+  %294 = load i32, ptr %v56_129, align 1
+  %295 = icmp eq i32 %293, %294
+  %296 = zext i1 %295 to i8
+  store i8 %296, ptr %v56_130, align 1
+  %297 = load i8, ptr %v56_130, align 1
+  store i8 %297, ptr %v56_127, align 1
   br label %if.end61
 
 if.end61:                                         ; preds = %if.else60, %if.body59
-  %300 = load i8, ptr %v56_128, align 1
-  store i8 %300, ptr %v56_132, align 1
-  %301 = load i8, ptr %v56_128, align 1
-  %302 = icmp ne i8 %301, 0
-  br i1 %302, label %if.body62, label %if.else63
+  %298 = load i8, ptr %v56_127, align 1
+  store i8 %298, ptr %v56_131, align 1
+  %299 = load i8, ptr %v56_127, align 1
+  %300 = icmp ne i8 %299, 0
+  br i1 %300, label %if.body62, label %if.else63
 
 if.body62:                                        ; preds = %if.end61
   br label %if.end64
 
 if.else63:                                        ; preds = %if.end61
-  %303 = load i32, ptr %kind, align 1
-  store i32 %303, ptr %v56_133, align 1
-  store i32 0, ptr %v56_134, align 1
-  %304 = load i32, ptr %v56_133, align 1
-  %305 = load i32, ptr %v56_134, align 1
-  %306 = icmp eq i32 %304, %305
-  %307 = zext i1 %306 to i8
-  store i8 %307, ptr %v56_135, align 1
-  %308 = load i8, ptr %v56_135, align 1
-  store i8 %308, ptr %v56_132, align 1
+  %301 = load i32, ptr %kind, align 1
+  store i32 %301, ptr %v56_132, align 1
+  store i32 0, ptr %v56_133, align 1
+  %302 = load i32, ptr %v56_132, align 1
+  %303 = load i32, ptr %v56_133, align 1
+  %304 = icmp eq i32 %302, %303
+  %305 = zext i1 %304 to i8
+  store i8 %305, ptr %v56_134, align 1
+  %306 = load i8, ptr %v56_134, align 1
+  store i8 %306, ptr %v56_131, align 1
   br label %if.end64
 
 if.end64:                                         ; preds = %if.else63, %if.body62
-  %309 = load i8, ptr %v56_132, align 1
-  store i8 %309, ptr %v56_136, align 1
-  %310 = load i8, ptr %v56_132, align 1
-  %311 = icmp ne i8 %310, 0
-  br i1 %311, label %if.body65, label %if.else66
+  %307 = load i8, ptr %v56_131, align 1
+  store i8 %307, ptr %v56_135, align 1
+  %308 = load i8, ptr %v56_131, align 1
+  %309 = icmp ne i8 %308, 0
+  br i1 %309, label %if.body65, label %if.else66
 
 if.body65:                                        ; preds = %if.end64
   br label %if.end67
 
 if.else66:                                        ; preds = %if.end64
-  %312 = load i32, ptr %kind, align 1
-  store i32 %312, ptr %v56_137, align 1
-  store i32 6, ptr %v56_138, align 1
-  %313 = load i32, ptr %v56_137, align 1
-  %314 = load i32, ptr %v56_138, align 1
-  %315 = icmp eq i32 %313, %314
-  %316 = zext i1 %315 to i8
-  store i8 %316, ptr %v56_139, align 1
-  %317 = load i8, ptr %v56_139, align 1
-  store i8 %317, ptr %v56_136, align 1
+  %310 = load i32, ptr %kind, align 1
+  store i32 %310, ptr %v56_136, align 1
+  store i32 6, ptr %v56_137, align 1
+  %311 = load i32, ptr %v56_136, align 1
+  %312 = load i32, ptr %v56_137, align 1
+  %313 = icmp eq i32 %311, %312
+  %314 = zext i1 %313 to i8
+  store i8 %314, ptr %v56_138, align 1
+  %315 = load i8, ptr %v56_138, align 1
+  store i8 %315, ptr %v56_135, align 1
   br label %if.end67
 
 if.end67:                                         ; preds = %if.else66, %if.body65
-  %318 = load i8, ptr %v56_136, align 1
-  store i8 %318, ptr %signed, align 1
-  %319 = load i8, ptr %signed, align 1
-  store i8 %319, ptr %v56_140, align 1
-  %320 = load i8, ptr %v56_140, align 1
-  store i8 %320, ptr %v56_141, align 1
-  %321 = load i8, ptr %v56_140, align 1
-  %322 = icmp ne i8 %321, 0
-  br i1 %322, label %if.body68, label %if.else69
+  %316 = load i8, ptr %v56_135, align 1
+  store i8 %316, ptr %signed, align 1
+  %317 = load i8, ptr %signed, align 1
+  store i8 %317, ptr %v56_139, align 1
+  %318 = load i8, ptr %v56_139, align 1
+  store i8 %318, ptr %v56_140, align 1
+  %319 = load i8, ptr %v56_139, align 1
+  %320 = icmp ne i8 %319, 0
+  br i1 %320, label %if.body68, label %if.else69
 
 if.body68:                                        ; preds = %if.end67
-  %323 = load i64, ptr %value, align 1
-  store i64 %323, ptr %v56_142, align 1
-  %324 = load i64, ptr %mask, align 1
-  store i64 %324, ptr %v56_143, align 1
-  store i32 1, ptr %v56_144, align 1
-  %325 = load i32, ptr %v56_144, align 1
-  store i32 %325, ptr %v56_145, align 1
-  %326 = load i64, ptr %v56_143, align 1
-  store i64 %326, ptr %v56_146, align 1
-  br label %loop71
+  %321 = load i64, ptr %value, align 1
+  store i64 %321, ptr %v56_141, align 1
+  %322 = load i64, ptr %mask, align 1
+  store i64 %322, ptr %v56_142, align 1
+  %323 = load i64, ptr %v56_142, align 1
+  br i1 true, label %valid71, label %error72
 
 if.else69:                                        ; preds = %if.end67
   br label %if.end70
 
-if.end70:                                         ; preds = %loop.end72, %if.else69
-  %327 = load i8, ptr %v56_141, align 1
-  store i8 %327, ptr %negative, align 1
-  %328 = load i8, ptr %negative, align 1
-  store i8 %328, ptr %v56_151, align 1
-  %329 = load i8, ptr %v56_151, align 1
-  %330 = icmp ne i8 %329, 0
-  br i1 %330, label %if.body78, label %if.else79
+if.end70:                                         ; preds = %valid71, %if.else69
+  %324 = load i8, ptr %v56_140, align 1
+  store i8 %324, ptr %negative, align 1
+  %325 = load i8, ptr %negative, align 1
+  store i8 %325, ptr %v56_145, align 1
+  %326 = load i8, ptr %v56_145, align 1
+  %327 = icmp ne i8 %326, 0
+  br i1 %327, label %if.body73, label %if.else74
 
-loop71:                                           ; preds = %valid76, %if.body68
-  %331 = load i32, ptr %v56_145, align 1
-  %332 = icmp eq i32 %331, 0
-  %333 = zext i1 %332 to i8
-  store i8 %333, ptr %v56_147, align 1
-  %334 = load i8, ptr %v56_147, align 1
-  %335 = icmp ne i8 %334, 0
-  br i1 %335, label %if.body73, label %if.else74
-
-loop.end72:                                       ; preds = %if.body73
-  %336 = load i64, ptr %v56_142, align 1
-  %337 = load i64, ptr %v56_146, align 1
-  %338 = icmp ugt i64 %336, %337
-  %339 = zext i1 %338 to i8
-  store i8 %339, ptr %v56_150, align 1
-  %340 = load i8, ptr %v56_150, align 1
-  store i8 %340, ptr %v56_141, align 1
+valid71:                                          ; preds = %if.body68
+  %328 = udiv i64 %323, 2
+  store i64 %328, ptr %v56_143, align 1
+  %329 = load i64, ptr %v56_141, align 1
+  %330 = load i64, ptr %v56_143, align 1
+  %331 = icmp ugt i64 %329, %330
+  %332 = zext i1 %331 to i8
+  store i8 %332, ptr %v56_144, align 1
+  %333 = load i8, ptr %v56_144, align 1
+  store i8 %333, ptr %v56_140, align 1
   br label %if.end70
 
-if.body73:                                        ; preds = %loop71
-  br label %loop.end72
-
-if.else74:                                        ; preds = %loop71
-  br label %if.end75
-
-if.end75:                                         ; preds = %if.else74
-  %341 = load i64, ptr %v56_146, align 1
-  br i1 true, label %valid76, label %error77
-
-valid76:                                          ; preds = %if.end75
-  %342 = udiv i64 %341, 2
-  store i64 %342, ptr %v56_148, align 1
-  %343 = load i64, ptr %v56_148, align 1
-  store i64 %343, ptr %v56_146, align 1
-  %344 = load i32, ptr %v56_145, align 1
-  %345 = sub i32 %344, 1
-  store i32 %345, ptr %v56_149, align 1
-  %346 = load i32, ptr %v56_149, align 1
-  store i32 %346, ptr %v56_145, align 1
-  br label %loop71
-
-error77:                                          ; preds = %if.end75
+error72:                                          ; preds = %if.body68
   call void @tower_trap(ptr @81, i64 69647)
   unreachable
 
-if.body78:                                        ; preds = %if.end70
-  %347 = getelementptr i8, ptr %buffer, i64 0
-  store ptr %347, ptr %v56_152, align 1
-  %348 = load ptr, ptr %v56_152, align 1
-  store i8 45, ptr %348, align 1
-  store ptr %length, ptr %v56_153, align 1
-  %349 = load ptr, ptr %v56_153, align 1
-  store i64 1, ptr %349, align 1
-  store ptr %value, ptr %v56_154, align 1
-  store i64 0, ptr %v56_155, align 1
-  %350 = load i64, ptr %value, align 1
-  store i64 %350, ptr %v56_156, align 1
-  %351 = load i64, ptr %v56_155, align 1
-  %352 = load i64, ptr %v56_156, align 1
-  %353 = sub i64 %351, %352
-  store i64 %353, ptr %v56_157, align 1
-  %354 = load ptr, ptr %v56_154, align 1
-  %355 = load i64, ptr %v56_157, align 1
-  store i64 %355, ptr %354, align 1
-  store ptr %value, ptr %v56_158, align 1
-  %356 = load ptr, ptr %v56_158, align 1
-  %357 = load i64, ptr %356, align 1
-  store i64 %357, ptr %v56_159, align 1
-  %358 = load i64, ptr %mask, align 1
-  store i64 %358, ptr %v56_160, align 1
-  %359 = load i64, ptr %v56_159, align 1
-  %360 = load i64, ptr %v56_160, align 1
-  %361 = and i64 %359, %360
-  store i64 %361, ptr %v56_161, align 1
-  %362 = load ptr, ptr %v56_158, align 1
-  %363 = load i64, ptr %v56_161, align 1
-  store i64 %363, ptr %362, align 1
-  br label %if.end80
+if.body73:                                        ; preds = %if.end70
+  %334 = getelementptr i8, ptr %buffer, i64 0
+  store ptr %334, ptr %v56_146, align 1
+  %335 = load ptr, ptr %v56_146, align 1
+  store i8 45, ptr %335, align 1
+  store ptr %length, ptr %v56_147, align 1
+  %336 = load ptr, ptr %v56_147, align 1
+  store i64 1, ptr %336, align 1
+  store ptr %value, ptr %v56_148, align 1
+  store i64 0, ptr %v56_149, align 1
+  %337 = load i64, ptr %value, align 1
+  store i64 %337, ptr %v56_150, align 1
+  %338 = load i64, ptr %v56_149, align 1
+  %339 = load i64, ptr %v56_150, align 1
+  %340 = sub i64 %338, %339
+  store i64 %340, ptr %v56_151, align 1
+  %341 = load ptr, ptr %v56_148, align 1
+  %342 = load i64, ptr %v56_151, align 1
+  store i64 %342, ptr %341, align 1
+  store ptr %value, ptr %v56_152, align 1
+  %343 = load ptr, ptr %v56_152, align 1
+  %344 = load i64, ptr %343, align 1
+  store i64 %344, ptr %v56_153, align 1
+  %345 = load i64, ptr %mask, align 1
+  store i64 %345, ptr %v56_154, align 1
+  %346 = load i64, ptr %v56_153, align 1
+  %347 = load i64, ptr %v56_154, align 1
+  %348 = and i64 %346, %347
+  store i64 %348, ptr %v56_155, align 1
+  %349 = load ptr, ptr %v56_152, align 1
+  %350 = load i64, ptr %v56_155, align 1
+  store i64 %350, ptr %349, align 1
+  br label %if.end75
 
-if.else79:                                        ; preds = %if.end70
-  br label %if.end80
+if.else74:                                        ; preds = %if.end70
+  br label %if.end75
 
-if.end80:                                         ; preds = %if.else79, %if.body78
+if.end75:                                         ; preds = %if.else74, %if.body73
   store i64 0, ptr %count, align 1
-  br label %loop81
+  br label %loop76
 
-loop81:                                           ; preds = %if.end91, %if.end80
-  %364 = load i64, ptr %value, align 1
-  store i64 %364, ptr %v56_162, align 1
-  %365 = load i64, ptr %v56_162, align 1
-  br i1 true, label %valid83, label %error84
+loop76:                                           ; preds = %if.end86, %if.end75
+  %351 = load i64, ptr %value, align 1
+  store i64 %351, ptr %v56_156, align 1
+  %352 = load i64, ptr %v56_156, align 1
+  br i1 true, label %valid78, label %error79
 
-loop.end82:                                       ; preds = %if.body89
-  br label %loop92
+loop.end77:                                       ; preds = %if.body84
+  br label %loop87
 
-valid83:                                          ; preds = %loop81
-  %366 = urem i64 %365, 10
-  store i64 %366, ptr %v56_163, align 1
-  %367 = load i64, ptr %v56_163, align 1
-  store i64 %367, ptr %digit, align 1
-  store ptr %digit, ptr %v56_164, align 1
-  %368 = load i64, ptr %digit, align 1
-  store i64 %368, ptr %v56_165, align 1
-  %369 = load i64, ptr %v56_165, align 1
-  %370 = add i64 %369, 48
-  store i64 %370, ptr %v56_166, align 1
-  %371 = load ptr, ptr %v56_164, align 1
-  %372 = load i64, ptr %v56_166, align 1
-  store i64 %372, ptr %371, align 1
-  %373 = load i64, ptr %count, align 1
-  store i64 %373, ptr %v56_167, align 1
-  %374 = load i64, ptr %v56_167, align 1
-  %375 = mul i64 %374, 1
-  %376 = getelementptr i8, ptr %digits1, i64 %375
-  store ptr %376, ptr %v56_168, align 1
-  %377 = load i64, ptr %digit, align 1
-  store i64 %377, ptr %v56_169, align 1
-  %378 = load i64, ptr %v56_169, align 1
-  %379 = icmp ule i64 %378, 255
-  %380 = and i1 true, %379
-  br i1 %380, label %valid85, label %error86
+valid78:                                          ; preds = %loop76
+  %353 = urem i64 %352, 10
+  store i64 %353, ptr %v56_157, align 1
+  %354 = load i64, ptr %v56_157, align 1
+  store i64 %354, ptr %digit, align 1
+  store ptr %digit, ptr %v56_158, align 1
+  %355 = load i64, ptr %digit, align 1
+  store i64 %355, ptr %v56_159, align 1
+  %356 = load i64, ptr %v56_159, align 1
+  %357 = add i64 %356, 48
+  store i64 %357, ptr %v56_160, align 1
+  %358 = load ptr, ptr %v56_158, align 1
+  %359 = load i64, ptr %v56_160, align 1
+  store i64 %359, ptr %358, align 1
+  %360 = load i64, ptr %count, align 1
+  store i64 %360, ptr %v56_161, align 1
+  %361 = load i64, ptr %v56_161, align 1
+  %362 = mul i64 %361, 1
+  %363 = getelementptr i8, ptr %digits1, i64 %362
+  store ptr %363, ptr %v56_162, align 1
+  %364 = load i64, ptr %digit, align 1
+  store i64 %364, ptr %v56_163, align 1
+  %365 = load i64, ptr %v56_163, align 1
+  %366 = icmp ule i64 %365, 255
+  %367 = and i1 true, %366
+  br i1 %367, label %valid80, label %error81
 
-error84:                                          ; preds = %loop81
+error79:                                          ; preds = %loop76
   call void @tower_trap(ptr @82, i64 70394)
   unreachable
 
-valid85:                                          ; preds = %valid83
-  %381 = trunc i64 %378 to i8
-  store i8 %381, ptr %v56_170, align 1
-  %382 = load ptr, ptr %v56_168, align 1
-  %383 = load i8, ptr %v56_170, align 1
-  store i8 %383, ptr %382, align 1
-  store ptr %count, ptr %v56_171, align 1
-  %384 = load ptr, ptr %v56_171, align 1
-  %385 = load i64, ptr %384, align 1
-  store i64 %385, ptr %v56_172, align 1
-  %386 = load i64, ptr %v56_172, align 1
-  %387 = add i64 %386, 1
-  store i64 %387, ptr %v56_173, align 1
-  %388 = load ptr, ptr %v56_171, align 1
-  %389 = load i64, ptr %v56_173, align 1
-  store i64 %389, ptr %388, align 1
-  store ptr %value, ptr %v56_174, align 1
-  %390 = load i64, ptr %value, align 1
-  store i64 %390, ptr %v56_175, align 1
-  %391 = load i64, ptr %v56_175, align 1
-  br i1 true, label %valid87, label %error88
+valid80:                                          ; preds = %valid78
+  %368 = trunc i64 %365 to i8
+  store i8 %368, ptr %v56_164, align 1
+  %369 = load ptr, ptr %v56_162, align 1
+  %370 = load i8, ptr %v56_164, align 1
+  store i8 %370, ptr %369, align 1
+  store ptr %count, ptr %v56_165, align 1
+  %371 = load ptr, ptr %v56_165, align 1
+  %372 = load i64, ptr %371, align 1
+  store i64 %372, ptr %v56_166, align 1
+  %373 = load i64, ptr %v56_166, align 1
+  %374 = add i64 %373, 1
+  store i64 %374, ptr %v56_167, align 1
+  %375 = load ptr, ptr %v56_165, align 1
+  %376 = load i64, ptr %v56_167, align 1
+  store i64 %376, ptr %375, align 1
+  store ptr %value, ptr %v56_168, align 1
+  %377 = load i64, ptr %value, align 1
+  store i64 %377, ptr %v56_169, align 1
+  %378 = load i64, ptr %v56_169, align 1
+  br i1 true, label %valid82, label %error83
 
-error86:                                          ; preds = %valid83
+error81:                                          ; preds = %valid78
   call void @tower_trap(ptr @83, i64 70394)
   unreachable
 
-valid87:                                          ; preds = %valid85
-  %392 = udiv i64 %391, 10
-  store i64 %392, ptr %v56_176, align 1
-  %393 = load ptr, ptr %v56_174, align 1
-  %394 = load i64, ptr %v56_176, align 1
-  store i64 %394, ptr %393, align 1
-  %395 = load i64, ptr %value, align 1
-  store i64 %395, ptr %v56_177, align 1
-  %396 = load i64, ptr %v56_177, align 1
-  %397 = icmp eq i64 %396, 0
-  %398 = zext i1 %397 to i8
-  store i8 %398, ptr %v56_178, align 1
-  %399 = load i8, ptr %v56_178, align 1
-  store i8 %399, ptr %done2, align 1
-  %400 = load i8, ptr %done2, align 1
-  store i8 %400, ptr %v56_179, align 1
-  %401 = load i8, ptr %v56_179, align 1
-  %402 = icmp ne i8 %401, 0
-  br i1 %402, label %if.body89, label %if.else90
+valid82:                                          ; preds = %valid80
+  %379 = udiv i64 %378, 10
+  store i64 %379, ptr %v56_170, align 1
+  %380 = load ptr, ptr %v56_168, align 1
+  %381 = load i64, ptr %v56_170, align 1
+  store i64 %381, ptr %380, align 1
+  %382 = load i64, ptr %value, align 1
+  store i64 %382, ptr %v56_171, align 1
+  %383 = load i64, ptr %v56_171, align 1
+  %384 = icmp eq i64 %383, 0
+  %385 = zext i1 %384 to i8
+  store i8 %385, ptr %v56_172, align 1
+  %386 = load i8, ptr %v56_172, align 1
+  store i8 %386, ptr %done2, align 1
+  %387 = load i8, ptr %done2, align 1
+  store i8 %387, ptr %v56_173, align 1
+  %388 = load i8, ptr %v56_173, align 1
+  %389 = icmp ne i8 %388, 0
+  br i1 %389, label %if.body84, label %if.else85
 
-error88:                                          ; preds = %valid85
+error83:                                          ; preds = %valid80
   call void @tower_trap(ptr @84, i64 70394)
   unreachable
 
-if.body89:                                        ; preds = %valid87
-  br label %loop.end82
+if.body84:                                        ; preds = %valid82
+  br label %loop.end77
 
-if.else90:                                        ; preds = %valid87
-  br label %if.end91
+if.else85:                                        ; preds = %valid82
+  br label %if.end86
 
-if.end91:                                         ; preds = %if.else90
-  br label %loop81
+if.end86:                                         ; preds = %if.else85
+  br label %loop76
 
-loop92:                                           ; preds = %if.end96, %loop.end82
-  %403 = load i64, ptr %count, align 1
-  store i64 %403, ptr %v56_180, align 1
-  %404 = load i64, ptr %v56_180, align 1
-  %405 = icmp ne i64 %404, 0
-  %406 = zext i1 %405 to i8
-  store i8 %406, ptr %v56_181, align 1
-  %407 = load i8, ptr %v56_181, align 1
-  store i8 %407, ptr %vc90_0, align 1
-  %408 = load i8, ptr %vc90_0, align 1
-  store i8 %408, ptr %v56_182, align 1
-  %409 = load i8, ptr %v56_182, align 1
-  %410 = icmp ne i8 %409, 0
-  br i1 %410, label %if.body94, label %if.else95
+loop87:                                           ; preds = %if.end91, %loop.end77
+  %390 = load i64, ptr %count, align 1
+  store i64 %390, ptr %v56_174, align 1
+  %391 = load i64, ptr %v56_174, align 1
+  %392 = icmp ne i64 %391, 0
+  %393 = zext i1 %392 to i8
+  store i8 %393, ptr %v56_175, align 1
+  %394 = load i8, ptr %v56_175, align 1
+  store i8 %394, ptr %vc90_0, align 1
+  %395 = load i8, ptr %vc90_0, align 1
+  store i8 %395, ptr %v56_176, align 1
+  %396 = load i8, ptr %v56_176, align 1
+  %397 = icmp ne i8 %396, 0
+  br i1 %397, label %if.body89, label %if.else90
 
-loop.end93:                                       ; preds = %if.else95
+loop.end88:                                       ; preds = %if.else90
   br label %if.end27
 
-if.body94:                                        ; preds = %loop92
-  store ptr %count, ptr %v56_183, align 1
-  %411 = load ptr, ptr %v56_183, align 1
-  %412 = load i64, ptr %411, align 1
-  store i64 %412, ptr %v56_184, align 1
-  %413 = load i64, ptr %v56_184, align 1
-  %414 = sub i64 %413, 1
-  store i64 %414, ptr %v56_185, align 1
-  %415 = load ptr, ptr %v56_183, align 1
-  %416 = load i64, ptr %v56_185, align 1
-  store i64 %416, ptr %415, align 1
-  %417 = load i64, ptr %length, align 1
-  store i64 %417, ptr %v56_186, align 1
-  %418 = load i64, ptr %v56_186, align 1
-  %419 = mul i64 %418, 1
-  %420 = getelementptr i8, ptr %buffer, i64 %419
-  store ptr %420, ptr %v56_187, align 1
-  %421 = load i64, ptr %count, align 1
-  store i64 %421, ptr %v56_188, align 1
-  %422 = load i64, ptr %v56_188, align 1
-  %423 = mul i64 %422, 1
-  %424 = getelementptr i8, ptr %digits1, i64 %423
-  %425 = load i8, ptr %424, align 1
-  store i8 %425, ptr %v56_189, align 1
-  %426 = load ptr, ptr %v56_187, align 1
-  %427 = load i8, ptr %v56_189, align 1
-  store i8 %427, ptr %426, align 1
-  br label %if.end96
+if.body89:                                        ; preds = %loop87
+  store ptr %count, ptr %v56_177, align 1
+  %398 = load ptr, ptr %v56_177, align 1
+  %399 = load i64, ptr %398, align 1
+  store i64 %399, ptr %v56_178, align 1
+  %400 = load i64, ptr %v56_178, align 1
+  %401 = sub i64 %400, 1
+  store i64 %401, ptr %v56_179, align 1
+  %402 = load ptr, ptr %v56_177, align 1
+  %403 = load i64, ptr %v56_179, align 1
+  store i64 %403, ptr %402, align 1
+  %404 = load i64, ptr %length, align 1
+  store i64 %404, ptr %v56_180, align 1
+  %405 = load i64, ptr %v56_180, align 1
+  %406 = mul i64 %405, 1
+  %407 = getelementptr i8, ptr %buffer, i64 %406
+  store ptr %407, ptr %v56_181, align 1
+  %408 = load i64, ptr %count, align 1
+  store i64 %408, ptr %v56_182, align 1
+  %409 = load i64, ptr %v56_182, align 1
+  %410 = mul i64 %409, 1
+  %411 = getelementptr i8, ptr %digits1, i64 %410
+  %412 = load i8, ptr %411, align 1
+  store i8 %412, ptr %v56_183, align 1
+  %413 = load ptr, ptr %v56_181, align 1
+  %414 = load i8, ptr %v56_183, align 1
+  store i8 %414, ptr %413, align 1
+  br label %if.end91
 
-if.else95:                                        ; preds = %loop92
-  br label %loop.end93
+if.else90:                                        ; preds = %loop87
+  br label %loop.end88
 
-if.end96:                                         ; preds = %if.body94
-  store ptr %length, ptr %v56_190, align 1
-  %428 = load ptr, ptr %v56_190, align 1
-  %429 = load i64, ptr %428, align 1
-  store i64 %429, ptr %v56_191, align 1
-  %430 = load i64, ptr %v56_191, align 1
-  %431 = add i64 %430, 1
-  store i64 %431, ptr %v56_192, align 1
-  %432 = load ptr, ptr %v56_190, align 1
-  %433 = load i64, ptr %v56_192, align 1
-  store i64 %433, ptr %432, align 1
-  br label %loop92
+if.end91:                                         ; preds = %if.body89
+  store ptr %length, ptr %v56_184, align 1
+  %415 = load ptr, ptr %v56_184, align 1
+  %416 = load i64, ptr %415, align 1
+  store i64 %416, ptr %v56_185, align 1
+  %417 = load i64, ptr %v56_185, align 1
+  %418 = add i64 %417, 1
+  store i64 %418, ptr %v56_186, align 1
+  %419 = load ptr, ptr %v56_184, align 1
+  %420 = load i64, ptr %v56_186, align 1
+  store i64 %420, ptr %419, align 1
+  br label %loop87
 
-if.body97:                                        ; preds = %if.end21
-  %434 = load ptr, ptr %output, align 1
-  store ptr %434, ptr %v56_201, align 1
-  %435 = getelementptr i8, ptr %buffer, i64 0
-  store ptr %435, ptr %v56_202, align 1
-  %436 = load i64, ptr %length, align 1
-  store i64 %436, ptr %v56_203, align 1
-  %437 = load ptr, ptr %v56_201, align 1
-  %438 = load ptr, ptr %v56_202, align 1
-  %439 = load i64, ptr %v56_203, align 1
-  call void @llvm.memmove.p0.p0.i64(ptr align 1 %437, ptr align 1 %438, i64 %439, i1 false)
-  %440 = load i64, ptr %length, align 1
-  store i64 %440, ptr %v56_204, align 1
-  %441 = load i64, ptr %v56_204, align 1
-  ret i64 %441
+if.body92:                                        ; preds = %if.end21
+  %421 = load ptr, ptr %output, align 1
+  store ptr %421, ptr %v56_195, align 1
+  %422 = getelementptr i8, ptr %buffer, i64 0
+  store ptr %422, ptr %v56_196, align 1
+  %423 = load i64, ptr %length, align 1
+  store i64 %423, ptr %v56_197, align 1
+  %424 = load ptr, ptr %v56_195, align 1
+  %425 = load ptr, ptr %v56_196, align 1
+  %426 = load i64, ptr %v56_197, align 1
+  call void @llvm.memmove.p0.p0.i64(ptr align 1 %424, ptr align 1 %425, i64 %426, i1 false)
+  %427 = load i64, ptr %length, align 1
+  store i64 %427, ptr %v56_198, align 1
+  %428 = load i64, ptr %v56_198, align 1
+  ret i64 %428
 
-if.else98:                                        ; preds = %if.end21
-  br label %if.end99
+if.else93:                                        ; preds = %if.end21
+  br label %if.end94
 
-if.end99:                                         ; preds = %if.else98
+if.end94:                                         ; preds = %if.else93
   ret i64 0
 }
 

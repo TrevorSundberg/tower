@@ -46,7 +46,7 @@ fn check_batch(routine: checked_node): bool {
         || checked_info(checked_parameter(routine, 0)).static_type != decltype(word)
         || checked_info(checked_parameter(routine, 1)).static_type != decltype(word) { return false; }
     var body = checked_info(routine).body;
-    if !exact_block(body, 6) { return false; }
+    if !exact_block(body, 4) { return false; }
     var outer = checked_item(body, 0);
     if !exact_block(outer, 2) { return false; }
     var index = checked_item(outer, 0);
@@ -70,23 +70,24 @@ fn check_batch(routine: checked_node): bool {
         || checked_info(checked_parameter(entry, 1)).static_type != decltype(word) { return false; }
     var effect: RowEffect = default;
     if !infer_row(entry, &effect) { return false; }
-    for (var i: usize = 0 .. 2) {
-        var decl = checked_item(body, i + 1);
-        var mode = checked_info(decl).value;
-        if !node_kind(decl, CheckedKind.Declare) || checked_info(decl).static_type != u32
-            || !node_kind(mode, CheckedKind.Convert) || !number_is(checked_info(mode).value, effect.writes[i] ? 1 : 0) {
-            return false;
-        }
-    }
-    var high = checked_item(body, 3);
-    var twice = checked_info(high).value;
-    var mask = checked_item(body, 4);
-    var result = checked_item(body, 5);
-    return node_kind(high, CheckedKind.Declare) && node_kind(twice, CheckedKind.Binary)
-        && checked_info(twice).op == convert(u32, CheckedOp.Mul)
-        && number_is(checked_info(twice).left, 2) && local_read(checked_info(twice).right, checked_item(body, 2))
-        && node_kind(mask, CheckedKind.Declare) && binary_is(checked_info(mask).value, CheckedOp.Add, checked_item(body, 1), high)
-        && node_kind(result, CheckedKind.Return) && local_read(checked_info(result).value, mask);
+    var high = checked_item(body, 1);
+    var high_value = checked_info(high).value;
+    var mask = checked_item(body, 2);
+    var mask_value = checked_info(mask).value;
+    var result = checked_item(body, 3);
+    if !node_kind(high, CheckedKind.Declare) || !node_kind(high_value, CheckedKind.Binary)
+        || checked_info(high_value).op != convert(u32, CheckedOp.Mul)
+        || !number_is(checked_info(high_value).left, 2) { return false; }
+    var high_mode = checked_info(high_value).right;
+    if !node_kind(high_mode, CheckedKind.Convert)
+        || !number_is(checked_info(high_mode).value, effect.writes[1] ? 1 : 0) { return false; }
+    if !node_kind(mask, CheckedKind.Declare) || !node_kind(mask_value, CheckedKind.Binary)
+        || checked_info(mask_value).op != convert(u32, CheckedOp.Add) { return false; }
+    var mask_mode = checked_info(mask_value).left;
+    if !node_kind(mask_mode, CheckedKind.Convert)
+        || !number_is(checked_info(mask_mode).value, effect.writes[0] ? 1 : 0)
+        || !local_read(checked_info(mask_value).right, high) { return false; }
+    return node_kind(result, CheckedKind.Return) && local_read(checked_info(result).value, mask);
 }
 
 parse RowBatch = 'batch' $name:Identifier '=' $op:Identifier '(' $a:Identifier ',' $b:Identifier ')' ';'

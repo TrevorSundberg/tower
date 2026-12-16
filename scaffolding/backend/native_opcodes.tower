@@ -19,6 +19,7 @@ import .host.runtime_output_tags;
 
 extern fn strlen(text: u8*): usize;
 extern fn LLVMInstructionClone(inst: void*): void*;
+extern fn LLVMGetNamedGlobal(module: void*, name: u8*): void*;
 extern fn LLVMIsAGlobalVariable(value: void*): void*;
 extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
 extern fn LLVMInstructionRemoveFromParent(inst: void*): void;
@@ -1456,26 +1457,106 @@ fn native_literal_lookup(t: NativeLowering*): void {
     }
 }
 
+// O2 can sink the two trailing writes of a diamond into one call with
+// a selected stream. Use a distinct declaration per pair during O2 so
+// neither instruction order nor guessed source coordinates identify it.
+struct NativeWritePair { stdout: void*; stderr: void*; }
+
+fn native_pair_name(name: vector(u8)*, index: usize): bool {
+    name.length = 0;
+    return backend_text(name,"tower.private.write.pair.") && backend_decimal(name,convert(u64,index));
+}
+
+fn native_pair_writes(b: Backend*, pairs: vector(NativeWritePair)*): bool {
+    var write = LLVMGetNamedFunction(b.module,"platform_write");
+    if write == null || LLVMIsDeclaration(write) == 0 { return true; }
+    var name: vector(u8) = default; defer vector_dispose(&name);
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var branch = LLVMGetBasicBlockTerminator(block);
+            if LLVMGetInstructionOpcode(branch) != TemporalBranch || LLVMGetNumSuccessors(branch) != 2 { continue; }
+            var calls: void*[2] = default;
+            var spans: void*[2] = default;
+            var join: void* = null;
+            for (var arm: u32 = 0; arm < 2; arm++) {
+                var child = LLVMGetSuccessor(branch,arm);
+                var term = LLVMGetBasicBlockTerminator(child);
+                if !native_only_entry(child,branch) || LLVMGetInstructionOpcode(term) != TemporalBranch
+                    || LLVMGetNumSuccessors(term) != 1 || (arm != 0 && LLVMGetSuccessor(term,0) != join) { break; }
+                join = LLVMGetSuccessor(term,0);
+                var call = LLVMGetPreviousInstruction(term);
+                if call == null || LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != write
+                    || LLVMGetNumArgOperands(call) != 3 || LLVMGetNumOperands(call) != 4
+                    || LLVMIsAConstantInt(LLVMGetOperand(call,0)) == null { break; }
+                var stream = LLVMConstIntGetZExtValue(LLVMGetOperand(call,0));
+                if stream != 1 && stream != 2 { break; }
+                calls[stream-1] = call;
+                spans[stream-1] = LLVMGetMetadata(call,temporal_source_key(b));
+            }
+            if spans[0] == null || spans[1] == null { continue; }
+            if !native_pair_name(&name,pairs.length) || !vector_push(pairs,init(NativeWritePair){spans[0],spans[1]}) {
+                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+            }
+            if LLVMGetNamedFunction(b.module,name.data) != null || LLVMGetNamedGlobal(b.module,name.data) != null {
+                backend_fail(b,"Reserved temporal write pair symbol"); return false;
+            }
+            var pair = LLVMAddFunction(b.module,name.data,LLVMGlobalGetValueType(write));
+            LLVMSetOperand(calls[0],3,pair);
+            LLVMSetOperand(calls[1],3,pair);
+        }
+    }
+    return true;
+}
+
+fn native_stderr_key(b: Backend*): u32 {
+    var key = "tower.temporal.stderr";
+    return LLVMGetMDKindIDInContext(b.context,key,convert(u32,strlen(key)));
+}
+
+fn native_restore_writes(b: Backend*, pairs: vector(NativeWritePair)*): bool {
+    var name: vector(u8) = default; defer vector_dispose(&name);
+    for (var i: usize = 0; i < pairs.length; i++) {
+        if !native_pair_name(&name,i) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+        var pair = LLVMGetNamedFunction(b.module,name.data);
+        if pair == null { continue; }
+        var write = LLVMGetNamedFunction(b.module,"platform_write") ?? LLVMAddFunction(b.module,"platform_write",LLVMGlobalGetValueType(pair));
+        while LLVMGetFirstUse(pair) != null {
+            var call = LLVMGetUser(LLVMGetFirstUse(pair));
+            if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != pair { return native_refuse(b,call); }
+            LLVMSetOperand(call,3,write);
+            var stream = LLVMIsAConstantInt(LLVMGetOperand(call,0));
+            var span = &pairs.data[i];
+            LLVMSetMetadata(call,temporal_source_key(b),stream != null && LLVMConstIntGetZExtValue(stream) == 2 ? span.stderr : span.stdout);
+            if stream == null { LLVMSetMetadata(call,native_stderr_key(b),span.stderr); }
+        }
+        LLVMDeleteFunction(pair);
+    }
+    return true;
+}
+
 fn native_opcode_sources(b: Backend*, instructions: vector(void*)*): bool {
     var words: vector(void*) = default; defer vector_dispose(&words);
     if !vector_push(&words,LLVMConstNull(b.i32)) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
     var key = temporal_source_key(b);
+    var alternate = native_stderr_key(b);
     for (var i: usize = 0; i < instructions.length; i++) {
-        var span = LLVMGetMetadata(instructions.data[i],key);
-        if span == null { continue; }
-        if LLVMGetMDNodeNumOperands(span) != 2 { return native_refuse(b,instructions.data[i]); }
-        var coordinates: void*[2];
-        LLVMGetMDNodeOperands(span,&coordinates[0]);
-        if LLVMIsAConstantInt(coordinates[0]) == null || LLVMIsAConstantInt(coordinates[1]) == null {
-            return native_refuse(b,instructions.data[i]);
+        for (var which: usize = 0; which < 2; which++) {
+            var span = LLVMGetMetadata(instructions.data[i],which == 0 ? key : alternate);
+            if span == null { continue; }
+            if LLVMGetMDNodeNumOperands(span) != 2 { return native_refuse(b,instructions.data[i]); }
+            var coordinates: void*[2];
+            LLVMGetMDNodeOperands(span,&coordinates[0]);
+            if LLVMIsAConstantInt(coordinates[0]) == null || LLVMIsAConstantInt(coordinates[1]) == null {
+                return native_refuse(b,instructions.data[i]);
+            }
+            var start = LLVMConstIntGetZExtValue(coordinates[0]);
+            var end = LLVMConstIntGetZExtValue(coordinates[1]);
+            if start >= end || end > convert(u64,~convert(u32,0)) || i >= convert(usize,~convert(u32,0)) {
+                return native_refuse(b,instructions.data[i]);
+            }
+            if !vector_push(&words,LLVMConstInt(b.i32,convert(u64,i+1),0)) || !vector_push(&words,LLVMConstInt(b.i32,start,0))
+                || !vector_push(&words,LLVMConstInt(b.i32,end,0)) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
         }
-        var start = LLVMConstIntGetZExtValue(coordinates[0]);
-        var end = LLVMConstIntGetZExtValue(coordinates[1]);
-        if start >= end || end > convert(u64,~convert(u32,0)) || i >= convert(usize,~convert(u32,0)) {
-            return native_refuse(b,instructions.data[i]);
-        }
-        if !vector_push(&words,LLVMConstInt(b.i32,convert(u64,i+1),0)) || !vector_push(&words,LLVMConstInt(b.i32,start,0))
-            || !vector_push(&words,LLVMConstInt(b.i32,end,0)) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
     }
     words.data[0] = LLVMConstInt(b.i32,convert(u64,(words.length-1)/3),0);
     var values = LLVMConstArray2(b.i32,words.data,convert(u64,words.length));
@@ -2029,7 +2110,7 @@ fn native_opcode_lower(b: Backend*): bool {
             native_join_conditional_inputs(b,term,0); native_join_conditional_inputs(b,term,1);
         }
     }
-    var hooks: u8*[16] = {"tower_native_record_v1","tower_native_operand_v1","tower_native_step_v2","tower_native_global_v1","tower_native_constant_v1","tower_native_stack_v1","tower_native_initialized_v1","tower_native_sources_v1","tower_native_join_v1","tower_native_successor_v1","tower_native_incoming_v1","tower_native_lookup_literal_v1","tower_native_entries_v1","tower_native_entry_count_v1","tower_native_next_repair_v2","tower_native_operand_bytes_v1"};
+    var hooks: u8*[17] = {"tower_native_record_v1","tower_native_operand_v1","tower_native_step_v2","tower_native_global_v1","tower_native_constant_v1","tower_native_stack_v1","tower_native_initialized_v1","tower_native_sources_v1","tower_native_join_v1","tower_native_successor_v1","tower_native_incoming_v1","tower_native_lookup_literal_v1","tower_native_entries_v1","tower_native_entry_count_v1","tower_native_next_repair_v2","tower_native_operand_bytes_v1","tower_native_replay_v1"};
     foreach (var symbol in &hooks) {
         if LLVMGetNamedFunction(b.module, symbol) != null { backend_fail(b,"Reserved native opcode symbol"); return false; }
     }

@@ -2289,7 +2289,7 @@ fn native_resolve_join(s: NativeOpcodeSession*, c: NativeCandidate*, binding: Na
             if selected==0 && row.detail<convert(usize,tower_native_entry_count_v1()) {
                 var step=&tower_native_entries_v1()[row.detail];
                 if step.tag!=convert(u32,NativeOpcode.IncomingPhi)+1 && !compiled_predecessors { return false; }
-                var input=convert(usize,compiled_phi_input(step,pred.detail));
+                var input=convert(usize,compiled_phi_input(row.detail,pred.detail));
                 var site=input & ~CompiledLiteralSite;
                 var directory = native_sites_at(s,id);
                 if site==0 || site>directory.length { return false; }
@@ -2347,7 +2347,7 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
         if row.kind == TemporalOpcode.Constant || row.kind == TemporalOpcode.InputWord || row.kind == TemporalOpcode.InputByte { continue; }
         if row.kind == TemporalOpcode.Forward && decision.address != 0 && row.detail < convert(usize,tower_native_entry_count_v1()) {
             var step = &tower_native_entries_v1()[row.detail];
-            if step.tag == convert(u32,NativeOpcode.JoinPhi)+1 && compiled_phi_input(step,decision.detail) != 0 {
+            if step.tag == convert(u32,NativeOpcode.JoinPhi)+1 && compiled_phi_input(row.detail,decision.detail) != 0 {
                 var slot = native_join_slot(c,&s.joined_values,s.joins_unordered,id);
                 if slot != s.joined_values.length {
                     var join_entry = s.joined_values.data[slot].entry;
@@ -3220,9 +3220,11 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
         }
         if !reached {
             if row.address != 0 {
-                var targets = bits(NativeConditionalTargets*,row.address);
-                c.refused_from = convert(usize,value == 0 ? targets.on_false : targets.on_true);
-                c.refused_to = convert(usize,target == 0 ? targets.on_false : targets.on_true);
+                var from = tower_native_replay_v1(convert(u32,row.detail),value,0,0);
+                var to = tower_native_replay_v1(convert(u32,row.detail),target,0,0);
+                if from == NativeReplayInvalid || to == NativeReplayInvalid { return "Missing compiled branch destinations"; }
+                c.refused_from = convert(usize,from);
+                c.refused_to = convert(usize,to);
             } else { if row.called != null {
                 c.refused_from = convert(usize,value); c.refused_to = convert(usize,target);
             } }
@@ -3231,11 +3233,11 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
         value = target;
     }
     if row.kind == TemporalOpcode.ReadCount {
-        if args[0] != 0 { return "Native temporal read requires stdin"; }
         var length = opcode_candidate_value(h,r,s.length_source);
         var start = native_cursor_before(s,c,row.invocation,&c.repair.edges_checked);
         var remaining = length > convert(u64,start) ? length-convert(u64,start) : 0;
-        var count = args[2] < remaining ? args[2] : remaining;
+        var count = tower_native_replay_v1(convert(u32,row.detail),args[0],args[2],remaining);
+        if count == NativeReplayInvalid { return "Native temporal read requires stdin"; }
         var end = start+convert(usize,count);
         var old = native_span(s,null,id);
         var next: NativeWriterSpan = {writer:id,start:start,address:convert(usize,args[1]),extent:convert(usize,count),..default};
@@ -3358,10 +3360,12 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
     if row.kind == TemporalOpcode.Print || row.kind == TemporalOpcode.Write {
         var current = &s.effects.data[row.operation-1];
         var writing = row.kind == TemporalOpcode.Write;
-        if writing && args[0] != 1 && args[0] != 2 { return "Native temporal write requires stdout or stderr"; }
+        if writing {
+            value = tower_native_replay_v1(convert(u32,row.detail),args[0],args[2],0);
+            if value == NativeReplayInvalid { return "Native temporal write requires stdout or stderr"; }
+        }
         if writing && args[2] > convert(u64,OpcodeEdgeLimit-3) { return "Native write exceeds the operand index"; }
-        var extent = convert(usize,args[2]);
-        if writing { value = args[2]; }
+        var extent = convert(usize,writing ? value : args[2]);
         var stream = writing ? convert(u32,args[0]) : current.stream;
         if id <= s.last_borrowed_write && (extent != row.extent || stream != current.stream) {
             return "Native fixed write changed its stream or width on the recorded path";

@@ -4,6 +4,7 @@ import {locateOutputChanges, removedBytePreview, sourceFileOffset} from './offse
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const methods = ['open','close','record','splice','image','accept','discard','problem',
+  'same_writes','display_effects','stream_location',
   'metrics','write','write_slots','display_base','display_slots','next_write','next_recorded','dispatch','location','change','other_prefix','previous_bytes','preview_bytes'].map(name => 'tw_native_'+name);
 
 function wasmWord(n, name, minimum = 0) {
@@ -116,6 +117,14 @@ export function compiledDisplay(guest, receipt, previous, id, sourceRevision) {
     view = {intervals,visited:0,bytes:patches.length ? patchBytes(previous.bytes,patches,intervals ? previous.bytes.length : total) : previous.bytes};
   }
   view.id = id;
+  view.writes = guest.displayEffects(stats.writes,previous?.writes);
+  const reused = previous && previous.writes === view.writes;
+  view.ordinals = reused ? previous.ordinals : new Map();
+  view.stdoutCount = reused ? previous.stdoutCount : 0;
+  if (!reused) view.writes.forEach((w,i) => {
+    view.ordinals.set(w.occurrence,i);
+    if (w.stream === 1) view.stdoutCount++;
+  });
   view.text = view.bytes === previous?.bytes ? previous.text : decoder.decode(view.bytes);
   for (const c of ranges) {
     const start = visibleOffset(view.intervals,c.position);
@@ -127,7 +136,7 @@ export function compiledDisplay(guest, receipt, previous, id, sourceRevision) {
       const displayEnd = last === undefined ? undefined : last+1;
       const previousRemoval = removals.at(-1);
       const effect = {start:c.oldStart,end:c.oldStart+c.oldLength,stream:c.stream,
-        occurrence:c.occurrence,site:c.span};
+        ordinal:previous.ordinals.get(c.occurrence),occurrence:c.occurrence,site:c.span};
       // Omitting a whole write at the display limit can make disjoint stream
       // ranges appear adjacent. Require both coordinates to join.
       if (displayStart !== undefined && previousRemoval?.displayEnd === displayStart &&
@@ -152,18 +161,53 @@ export function compiledDisplay(guest, receipt, previous, id, sourceRevision) {
   }
   locateOutputChanges(view.bytes,view.text,outputChanges);
   const stdoutRemovals = removals.filter(change => change.stream === 1);
+  // Project the same per-write fields as the Graph receipt. A stream
+  // move supplies two byte ranges but only one write. Empty calls may
+  // enter or leave the trace without producing any byte range.
+  const changed = new Map(), stdoutEdges = [];
+  function effect(id) {
+    if (changed.has(id)) return changed.get(id);
+    const before = previous?.ordinals.get(id), after = view.ordinals.get(id);
+    const row = {ordinal:after ?? before,before:before !== undefined,after:after !== undefined};
+    if (row.before) {
+      const old = previous.writes[before];
+      Object.assign(row,{previousStream:old.stream,previousOffset:old.offset,previousLength:old.length,
+        previousOccurrence:id,previousSpan:old.span});
+    }
+    if (row.after && view.writes[after].stream === 2) row.stderrEdges = [];
+    changed.set(id,row);
+    return row;
+  }
+  if (!reused) {
+    for (const w of previous?.writes ?? []) if (!view.ordinals.has(w.occurrence)) effect(w.occurrence);
+    for (const w of view.writes) {
+      const prior = previous?.ordinals.get(w.occurrence);
+      if (prior === undefined || previous.writes[prior].stream !== w.stream ||
+          previous.writes[prior].length !== w.length) effect(w.occurrence);
+    }
+  }
+  for (const range of ranges) effect(range.occurrence);
+  for (const mark of outputChanges) {
+    const edges = mark.stream === 2 ? effect(mark.occurrence).stderrEdges : stdoutEdges;
+    edges.push(mark.outputStart,mark.outputEnd);
+  }
+  const effectChanges = [...changed.values()];
+  if (!reused) effectChanges.sort((a,b) => a.ordinal-b.ordinal);
   const stream = {mode:'wholeProgramTemporal',backend:'llvm',version:2,executionMode:previous ? stats.executed ? 'repair' : 'noop' : 'fresh',
     revision:id,sourceRevision,previousRevision:previous?.id,retained:!!previous,newSteps:stats.executed,
-    reusedSteps:stats.occurrences-stats.executed,reads:stats.reads,writes:stats.writes,bytes:stdout,previousBytes:previous ? stats.stdoutBytes : 0,
+    reusedSteps:stats.occurrences-stats.executed,reads:stats.reads,writes:view.stdoutCount,effects:view.writes,
+    bytes:stdout,previousBytes:previous ? stats.stdoutBytes : 0,
     displayBytes:view.bytes.length,historyBytes:stats.history,recorderRowsChecked:stats.inspected,consumerEdgesChecked:stats.edges,
     validatedInputBytes:stats.validated,presentationWritesInspected:view.visited,outputChanges,outputRemovals:removals,
     stdoutRemovals,stdoutRemoval:stdoutRemovals[0],
-    effectChanges:ranges.map(({occurrence,stream,oldStart,oldLength,newStart,newLength,span}) =>
+    stdoutEdges,effectChanges,byteChanges:ranges.map(({occurrence,stream,oldStart,oldLength,newStart,newLength,span}) =>
       ({occurrence,stream,oldStart,oldLength,newStart,newLength,span}))};
   const call = {id:1,occurrence:1,name:'compiled entry',mode:previous ? 'replay' : 'full'};
   const trace = {revision:id,opcodeVersion:2,mapped:true,calls:dispatch.length ? [call] : [],
     rows:dispatch.map(({span,occurrence})=>({span,occurrence,invocation:1,event:'opcode',count:1})),omitted:stats.executed-dispatch.length};
-  return {view,reply:{stream,trace,opcodeReceipt:{revision:sourceRevision},result:{status:'done',error:'',output:view.text,
+  const opcodeReceipt = {revision:sourceRevision,writes:view.writes};
+  if (reused) opcodeReceipt.writeBase = previous.id;
+  return {view,reply:{stream,trace,opcodeReceipt,result:{status:'done',error:'',output:view.text,
     steps:stats.executed,outputTruncated:total>displayLimit}}};
 }
 
@@ -233,6 +277,17 @@ export async function openOpcodeGuest(binary, sourceMap) {
   if (!owner) throw Error('Cannot open compiled temporal session');
   return {
     writeAt,
+    displayEffects(count,previous) {
+      if (previous && e.tw_native_same_writes(owner)) return previous;
+      // NativeDisplayEffect is five wasm32 words. Include empty writes.
+      const p = buffer(Math.max(1,wasmWord(count*20,'effect table size')));
+      check(e.tw_native_display_effects(owner,p,count),'Cannot read compiled effect table');
+      const rows = words(p,count*5);
+      return Array.from({length:count},(_,i) => {
+        const j = i*5;
+        return {occurrence:rows[j],stream:rows[j+1],offset:rows[j+2],length:rows[j+3],span:location(rows[j+4])};
+      });
+    },
     writeSlots:() => e.tw_native_display_slots(owner) >>> 0,
     record(id, input, traceLimit = 4096, collectWrites = true) {
       wasmWord(id,'revision',1);
@@ -289,7 +344,7 @@ export async function openOpcodeGuest(binary, sourceMap) {
         changes.push({occurrence,stream,oldStart,oldLength,newStart,newLength,bytes:memory().slice(p,p+newLength),
           oldPreview:removed ? memory().slice(removed,removed+Math.min(oldLength,32)) : undefined,
           otherPrefix:e.tw_native_other_prefix(owner,i) >>> 0,
-          span:location(e.tw_native_location(owner,occurrence))});
+          span:location(e.tw_native_stream_location(owner,occurrence,stream))});
       }
       return {stats,dispatch,changes};
     },

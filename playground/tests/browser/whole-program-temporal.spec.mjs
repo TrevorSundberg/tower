@@ -426,6 +426,11 @@ test('blank project attributes short and clipped Base64 removals to the previous
       expect(new Set(oldWrites.map(write => write.occurrence)).size).toBe(count);
       for (const write of oldWrites) expect(write.occurrence).toBeGreaterThan(0);
       const retired = removals[0].effects;
+      expect(retired.map(effect => effect.ordinal)).toEqual(oldWrites.map(w => w.outputStart/4));
+      if (input === prefix) {
+        expect(removals[0]).toMatchObject({start:568,end:1028,displayStart:568,displayEnd:1028,
+          preview:'ZXJpZW9ybm1vd2Vpcm5nbDthc2pudmRx',clipped:true});
+      }
       for (const effect of retired) expect(effect.site).toMatchObject(writeSite);
       expect(retired.map(({start,end,occurrence}) => [start,end,occurrence])).toEqual(
         oldWrites.map(({outputStart,outputEnd,occurrence}) => [outputStart,outputEnd,occurrence]));

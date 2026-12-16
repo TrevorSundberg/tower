@@ -1422,8 +1422,10 @@ uses a stripped, gzipped LLVM asset to reduce cold network transfer. Parser trac
 is guarded before evaluating debug-format arguments, so disabled tracing does no
 state-dump formatting work.
 
-Selected backends preload in their reusable workers even on syntax-only documents.
-A fixed internal program warms LLVM parsing, optimization, emission and linking;
+In automatic mode, selected backends preload even on syntax-only documents.
+A saved manual session starts these workers on Execute, a target change,
+or switching automatic execution back on.
+A fixed Foundation program warms LLVM parsing, optimization, emission and linking.
 Wasm also runs that program privately. No editor source executes during warming,
 and no warm output replaces the displayed program results. Real requests queue
 behind initialization in the same worker; cancellation terminates that worker.

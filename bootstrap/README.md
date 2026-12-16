@@ -6,7 +6,16 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The Linux x64 development pin from `0e3faca6c` preserves lexical ordering
+The Linux x64 development pin built from source base `45b2e4c50` lowers fixed
+integer shifts before temporal recording and carries the independent Foundation
+replay fixtures plus the current row-access sources. Its SHA-256 is
+`db5674a9c9a0a2fb26e7992f31cf87f5e1615073b592f2aa2292409ee798805d`.
+Three LLVM 19.1.7 builds, each using the preceding complete distribution,
+produced byte-identical compiler and resource files. The package contains 157
+members and its `SHA256SUMS` SHA-256 is
+`c92884db3d496f38bbbd252d701d8debd36e5037eb01af8250e8d111f85dcbf8`.
+
+The previous Linux x64 development pin from `0e3faca6c` preserves lexical ordering
 across suspended rewrites and source addresses across grouped syntax rules.
 Its SHA-256 is `3ec1608817041205519d2a2034b074e6ce1578427c2e32d338cd6274505857b1`.
 Three LLVM 19.1.7 builds and a fresh receiver at the same lexical source path

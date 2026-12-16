@@ -546,6 +546,17 @@ fn opcode_call_detail(r: TemporalOpcodeRepair*, id: usize, previous: usize): usi
     return entry == null ? previous : entry.value;
 }
 
+// A packed entry can acquire a return join at the end of its recording.
+// Nested calls keep the join on the individual invocation.
+fn opcode_return_join(h: TemporalOpcodeHistory*, invocation: usize): usize {
+    if invocation != 0 { return h.rows.data[invocation-1].operation; }
+    if h.instructions.length != 0 {
+        var last = opcode_at(h,h.rows.length);
+        if h.rows.data[last-1].kind == TemporalOpcode.ReturnJoin { return last; }
+    }
+    return h.entry_return_join;
+}
+
 // A consumer outside either straight-line arm must have selected a memory
 // version that can be rebound when its producer disappears.
 fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: usize, enabled: bool, taken: bool): u8* {
@@ -576,11 +587,7 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
             || (h.instructions.length != 0 && kind == TemporalOpcode.Result);
         var invocation = row.invocation;
         var whole_call = invocation != 0 && (opcode_flags(r,invocation) & OpcodeControlToggle) != 0;
-        var join = returning ? (invocation == 0 ? h.entry_return_join : h.rows.data[invocation-1].operation) : 0;
-        if returning && invocation == 0 && h.instructions.length != 0 {
-            var last = opcode_at(h,h.rows.length);
-            if h.rows.data[last-1].kind == TemporalOpcode.ReturnJoin { join = last; }
-        }
+        var join = returning ? opcode_return_join(h,invocation) : 0;
         var supported = kind == TemporalOpcode.Address || kind == TemporalOpcode.Load || kind == TemporalOpcode.Store
             || kind == TemporalOpcode.Convert || kind == TemporalOpcode.Binary || kind == TemporalOpcode.Print || kind == TemporalOpcode.Write || kind == TemporalOpcode.Guard
             || (kind == TemporalOpcode.Constant && row.node != null)
@@ -619,10 +626,7 @@ fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard:
         }
         if opcode_is_transfer(row) { supported = true; }
         if !supported { r.refused_node = row.node; return "Temporal repair requires a new control path"; }
-        if join != 0 {
-            opcode_queue(r, join);
-            opcode_set_flags(r, join, opcode_flags(r, join) | OpcodeReturnDirty);
-        }
+        if join != 0 { opcode_queue_flags(r,join,OpcodeValueDirty | OpcodeReturnDirty); }
         if row.called != null && !opcode_changed_call(h, r, i+1) { return "Cannot retain changed temporal call site"; }
         var next = convert(usize,row.users);
         while next != 0 {

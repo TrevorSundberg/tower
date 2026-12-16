@@ -14,8 +14,7 @@ if (process.env.TOWER_PROFILE_REACTOR) {
   const {loadTower,runToEnd} = await import('../src/tower-host.mjs');
   const reactor = await readFile(process.env.TOWER_PROFILE_REACTOR);
   const assets = resolve(process.env.TOWER_PROFILE_ASSETS ?? fileURLToPath(new URL('../dist/',import.meta.url)));
-  const builtins = Object.fromEntries(await Promise.all(['bedrock','foundation','tower'].map(async name =>
-    [name,await readFile(join(assets,name+'.tower'),'utf8')])));
+  const builtins = JSON.parse(await readFile(join(assets,'builtin-sources.json'),'utf8'));
   const sourceName = process.env.TOWER_PROFILE_SOURCE ?? 'functions.tower';
   const source = await readFile(join(assets,sourceName),'utf8');
   const samplingPhase = process.env.TOWER_PROFILE_CPU_PHASE ?? 'all';
@@ -29,7 +28,7 @@ if (process.env.TOWER_PROFILE_REACTOR) {
     await post('Profiler.enable');
     if (samplingPhase === 'all') await post('Profiler.start');
     let at = performance.now();
-    tower = await loadTower(reactor,undefined,builtins.foundation,undefined,builtins.bedrock,{tower:builtins.tower});
+    tower = await loadTower(reactor,undefined,builtins.foundation,undefined,builtins.bedrock,{tower:builtins.tower,builtins});
     phases.push({phase:'initialize',ms:performance.now()-at});
     for (const phase of ['cold','warm']) {
       if (samplingPhase === 'warm' && phase === 'warm') await post('Profiler.start');

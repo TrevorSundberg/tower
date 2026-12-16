@@ -408,7 +408,7 @@ fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuatio
                 var saved=native_join_slot(c,&s.joined_values,s.joins_unordered,id);
                 recorded_join=returning || (saved<s.joined_values.length && s.joined_values.data[saved].guard==guard && s.joined_values.data[saved].entry==c.refused_from);
                 if !recorded_join && saved==s.joined_values.length && landing.count==1 {
-                    var input=convert(usize,compiled_phi_input(&tower_native_entries_v1()[site],decision_row.detail));
+                    var input=convert(usize,compiled_phi_input(site,decision_row.detail));
                     var source_site=input & ~CompiledLiteralSite;
                     var directory=native_sites_at(s,guard);
                     if source_site!=0 && source_site<=directory.length {
@@ -540,7 +540,8 @@ fn native_sibling_jump(steps:CompiledEntryStep*,guard:usize,taken:u32,other:u32)
     for (var site=join;site<landing;site++) {
         var phi=&steps[site];
         if phi.tag!=convert(u32,NativeOpcode.JoinPhi)+1 || phi.width!=2 || convert(usize,phi.inputs[1])!=guard
-            || compiled_phi_input(phi,convert(usize,active))==0 || compiled_phi_input(phi,convert(usize,sibling))==0 { return 0; }
+            || compiled_phi_input(convert(usize,site),convert(usize,active))==0
+            || compiled_phi_input(convert(usize,site),convert(usize,sibling))==0 { return 0; }
     }
     return sibling;
 }
@@ -684,7 +685,7 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
                 break;
             }
             if id==0 { c.problem="Missing retained predecessor at this join"; return false; }
-            var input=compiled_phi_input(d,pred);
+            var input=compiled_phi_input(pc,pred);
             if input==0 || h.rows.data[id-1].detail!=pc { c.problem="Missing retained phi predecessor"; return false; }
             var source=entry_definition(s,c,run,frontier,input,0);
             if source==0 { return false; }
@@ -755,7 +756,7 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
         var phi=kind==NativeOpcode.Phi || kind==NativeOpcode.JoinPhi || kind==NativeOpcode.IncomingPhi;
         if phi {
             if kind==NativeOpcode.IncomingPhi { phi_origin=block_entry; }
-            var site=compiled_phi_input(d,pred);
+            var site=compiled_phi_input(pc,pred);
             if !(site!=0) { c.problem="Missing incoming edge"; return false; }
             value=entry_operand(s,c,run,frontier,site,&run.data);
             if c.problem!=null { return false; }
@@ -798,23 +799,27 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
                     c.problem_offset = failure.offset;
                     return false;
                 }
-                value=args[0]; next=convert(usize,value!=0?targets.on_true:targets.on_false);
+                value=args[0];
+                next=convert(usize,tower_native_replay_v1(convert(u32,pc),value,0,0));
             } else { if kind==NativeOpcode.Branch {
-                if d.inputs[0]==0 {next=convert(usize,d.width);}
+                if d.inputs[0]==0 {next=convert(usize,tower_native_replay_v1(convert(u32,pc),0,0,0));}
                 else {
                     if !(d.callback!=null) { c.problem="Missing switch target function"; return false; }
                     if !native_repair_one(d.callback,pc,&args[0],&value) { c.problem = "Invalid compiled switch result"; return false; }
                     next=convert(usize,value);
                 }
             } else { if kind==NativeOpcode.Read || kind==NativeOpcode.Write {
-                var stream=convert(usize,args[0]); var ptr=convert(usize,args[1]); var size=convert(usize,args[2]);
+                var stream=convert(usize,args[0]); var ptr=convert(usize,args[1]);
+                if kind==NativeOpcode.Read && run.cursor>length { c.problem="Invalid read cursor"; return false; }
+                var remaining=kind==NativeOpcode.Read ? length-run.cursor : 0;
+                value=tower_native_replay_v1(convert(u32,pc),args[0],args[2],convert(u64,remaining));
+                if value==NativeReplayInvalid { c.problem="Invalid entry stream"; return false; }
+                var size=convert(usize,value);
                 address=ptr;
                 if kind==NativeOpcode.Read {
-                    if !(stream==0 && run.cursor<=length) { c.problem="Invalid read cursor"; return false; }
-                    if size>length-run.cursor {size=convert(usize,length)-run.cursor;}
                     if !(native_observe_to(s,c,run.cursor+size)) { c.problem=c.problem ?? "Cannot observe added input"; return false; }
                     if !(work_vector_push(&run.data,s.history.budget,opcode_word(s.length_source))) { c.problem="Cannot retain length"; return false; }
-                } else { if !(stream==1 || stream==2) { c.problem="Unknown write stream"; return false; } }
+                }
                 allocation = kind == NativeOpcode.Read ? writable_extent(s,c,run,ptr,size) : defined_extent(s,c,run,ptr,size);
                 if c.problem!=null { return false; }
                 for (var j:usize=0;j<size;j++) {
@@ -831,7 +836,6 @@ fn enter(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, limit:us
                     }
                 }
                 if kind==NativeOpcode.Read { run.cursor+=size; written_size=size; }
-                value=convert(u64,size);
             } else { if kind==NativeOpcode.Fill {
                 address = convert(usize, args[0]);
                 value = args[1] & 255;
