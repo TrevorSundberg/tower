@@ -40,7 +40,7 @@ fi
 if [[ $suffix = linux-x64 ]]; then
     "$tc" scaffolding/host/work_linux.tower --library "${flags[@]}" -o "$work/frame-worker.o"
 fi
-for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_move base64 base64_unoptimized rot13 rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
+for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_move base64 base64_unoptimized rot13 rot13_unoptimized rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
     option=
@@ -71,6 +71,7 @@ for fixture in bulk_expression parity branch_arms typed_blocks loop_exit heap_mo
         loop_exit) args=(revisions ABC AXC A ABC ABC);;
         heap_move) args=(heap);;
         rot13) args=(extension);;
+        rot13_unoptimized) args=(extension restore-write); source=scaffolding/tests/whole_program_rot13_fixture.tower; option=--no-optimize;;
         bulk_hash) args=(extension bulk-hash);;
         bulk_hash_unoptimized) args=(extension bulk-hash); source=scaffolding/tests/whole_program_bulk_hash_fixture.tower; option=--no-optimize;;
         rolling_hash) args=(extension rolling);;

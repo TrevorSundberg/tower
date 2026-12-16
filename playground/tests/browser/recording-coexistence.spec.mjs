@@ -24,7 +24,9 @@ test('picker and reopened ZIP replace script and stream receipts in each pane', 
   async function checkStream(text, mode) {
     for (const id of panes) {
       const pane = page.locator('#'+id);
-      await expect(pane).toHaveJSProperty('textContent',Buffer.from(text).toString('base64'));
+      // The first pane also waits for the cold worker and the initial build.
+      await expect(pane).toHaveJSProperty('textContent',Buffer.from(text).toString('base64'),
+        observations.length ? {} : {timeout:20000});
       expect(await pane.getAttribute('data-generation')).toBeNull();
       if (id === 'execution-output') {
         const receipt = async () => JSON.parse(await pane.getAttribute('data-stream'));

@@ -231180,3 +231180,101 @@ an unexhausted destination generation before any vector ownership changes. The
 row-pool fixture checks both successful transfer and rejection of the stale
 source after transfer. This is executable ownership evidence and does not yet
 cover arbitrary containers or a mechanized ownership-preservation theorem.
+
+### 2026-12-16 19:13 UTC — Restoring a write from a newly entered arm
+
+The unchanged full local recipe for tree ab749504e1 on 92ae729d1
+passed in 889.28 s. The tracked push hook verified the same base and
+tree for 558195800. All 43 compiled fixture traces agreed with the
+previous release after removing timing and address differences. The
+local packaged editor passed 994 revisions, including both optimization
+modes. The portable and threaded workers agreed on 802 shared revisions.
+Jenkins 693 timed out on the first mobile Base64 output assertion in
+the picker and ZIP test while all three panes still showed Updating.
+The same SHA is running on 694. With two CPUs and two workers, the
+first assertion took 8.99–9.77 s of 10 s. Allowed 20 s only for the
+first cold result. All four retests passed, two after 10 s. Left the
+30 s case and full recipe limits unchanged. See trace-two.log,
+trace-writer.log and their Playwright traces under
+build/logs/history-layout-72048c77/release-1cef66f90/.
+
+A separate Linux file-watcher and splice comparison exposed incorrect
+accepted bytes for unoptimized ROT13 on both x64 and Wasm. Reduced
+to recording punctuation (!), accepting empty input and then entering
+V. Both previews showed I (73). Accept copied zero. Write 139 read
+from the new store 237 while the recording contained only 208 rows.
+See release-splice/red.log and regression-*.log. The host now updates
+stream lengths before inserting segments and defers sparse copies
+when there are pending producer links. It resolves the write slot
+again after installing the producers. No new retained fields.
+
+Added a public session regression covering removal, discarded preview,
+splice acceptance, a repeat and another repair. Both old targets failed
+the accepted-byte assertion. The fixed targets passed, including the
+96 binary filter edits on unoptimized ROT13. Out-of-tree probes built
+with the same LLVM 19 fixture objects and Tower host (writer/run.sh)
+passed 2,048 proposals per target and variant for Base64 and ROT13
+with and without optimization, and optimized rolling hash. Checked
+dispatch order, previous bytes, previews, accepted output against a
+fresh run, identities and changed or retired ranges. The watcher
+passed another 2,054 proposals per variant with real file edits.
+All five variants agreed on range and removal totals across targets.
+The 1,000-cycle Base64 shrink/repeat/restore runs on 558195800 kept
+the same retained capacity as one cycle on both targets and settings
+(long/longrun.log). Repeating on this change, then checking the
+full local qualification, Jenkins and published package.
+
+### 2026-12-16 19:33 UTC — Published comparison and main integration
+
+Jenkins 694 passed 558195800 with 215 Playwright and 555 Node passes.
+It waited about 344 s for an executor and took about 956 s on it.
+Compared the live receipt and the verified publisher artifact from
+Pages 49882343704. SHA-256 of the Jenkins archive was
+cfb86b0bb6fd6c73695b9b278bd7fd1028da2683deff8811aa7ab73c8bbfc4b5.
+All 251 assets matched. The exact Wasm module Chromium compiled on the
+live site reproduced the zero byte on entering V and j after EOF. The
+first candidate restored I and w at occurrence 138, with zero dispatches
+on repeats. The DOM alone matched even on the faulty package. The
+worker probe opens another instance of the same linked module and checks
+accepted bytes through tw_native_write. Tested 802 revisions in both
+modes combined and the 12-step regression with direct worker reads,
+plus 192 more revisions checking the panes. Four more 1,000-cycle runs
+had unchanged retained capacities and dispatch counts. See module/,
+writer-long/ and cold-proof-1.log under release-1cef66f90/.
+
+No commit from tree 14e91fb089. The thread lane hit its deadline, and
+the 900 s limit interrupted the compiler matrix after 138 browser passes.
+Reran the three checksum-matched sanitizer programs on an isolated copy
+of that tree in 230.82 s and the matrix in 225.43 s. Both passed. All
+five handoffs verified. Logs in qual-14e91fb089-191345.*.
+Fast-forwarded to a6c631c0a with both journal additions and verified
+all six code and test files by SHA-256. Full gate required again.
+
+### 2026-12-16 20:12 UTC — Restored writes and ownership transfer integration
+
+Both full runs on a6c631c0a, tree 8219ae03bc, timed out locally. The
+first stopped at 155 Playwright passes. After the last process exited,
+the platform and language checks passed separately in 129 and 177 s.
+The warm hook passed both sanitizer lanes, 93 native, 14 driver, six
+temporal, 555 Node and 212 browser tests. Three browser checks remained
+at 900 s. Neither run qualified. Logs in build/logs/history-layout-72048c77/
+qual-8219ae03bc-{193438,195453}.*. Each run produced 45 traces. Relative
+to 558195800, 39 matched exactly. In four, compare.mjs matched pointers
+by allocation row and offset and ignored timings. Both new traces say
+restored_write_edits=5. Digest with LF returned 153 and repeating it ran
+zero guest operations on both targets with both optimization settings.
+
+A further nine paired 100-cycle trials per target in writer-long/trials/
+preserved all 414,000 removed write identities and the retained capacity.
+Native median shrink/repeat/restore went from 1.521/0.093/5.315 ms to
+1.513/0.094/5.348 ms. Wasm went from 2.764/0.133/8.260 to
+2.701/0.136/8.356 ms. Median peak RSS in KiB went from 6,336 to 6,340
+and 78,796 to 78,076. CPU 8, platform build running on CPUs 16-31.
+These differences are too small to justify a speed claim.
+
+Stopped the next attempt before Playwright because main moved. Reaped
+the release and all remaining core process groups, integrated cf3b7a06d
+and verified the six staged code and test files by SHA-256. Preparing
+the changed Windows and Apple inputs on a separate checkout with the
+hook's checkout_candidate and the ordinary package commands before a
+fresh full hook. These inputs still require verification in that hook.

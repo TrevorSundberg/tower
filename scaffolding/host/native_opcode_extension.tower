@@ -1673,5 +1673,10 @@ fn native_accept_extension(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
     }
     for (var part = first; part != null; part = part.next) { native_publish_segment(s,c,part); }
     foreach (var edge in &c.inserted_uses) { opcode_link_use(&s.history,edge); }
+    if c.inserted_uses.length != 0 {
+        foreach (var &effect in &c.effects) {
+            if effect.sparse { native_publish_sparse_write(s,c,effect); }
+        }
+    }
     return true;
 }

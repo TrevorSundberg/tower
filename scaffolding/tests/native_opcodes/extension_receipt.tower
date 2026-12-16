@@ -437,6 +437,44 @@ fn check_rolling(owner: NativeGuestSession*): void {
     }
 }
 
+// The unoptimized uppercase arm adds a new store feeding the original write.
+// Preview, publication and the next repair must all see that store's byte.
+fn check_restored_write(owner: NativeGuestSession*): void {
+    var original: NativeGuestWrite;
+    check(tw_native_record(owner,1,"!",1) && tw_native_write(owner,0,&original),"Cannot record punctuation");
+    check(tw_native_image(owner,1,2,"",0),"Cannot retire punctuation");
+    var removed = tw_native_change(owner,0);
+    check(removed != null && removed.occurrence == original.occurrence && removed.old_start == 0 &&
+        removed.old_length == 1 && removed.new_length == 0 && *tw_native_previous_bytes(owner,0) == 33,
+        "Wrong retired punctuation");
+    check(tw_native_accept(owner,2),"Cannot accept empty input");
+    for (var revision: u32 = 3; revision <= 4; revision++) {
+        check(revision == 3 ? tw_native_image(owner,2,revision,"V",1) : tw_native_splice(owner,2,revision,0,0,"V",1),
+            "Cannot restore the write on the uppercase arm");
+        var m: NativeGuestMetrics;
+        var mark = tw_native_change(owner,0);
+        var byte: u8 = 0;
+        check(tw_native_metrics(owner,&m) && m.changes == 1 && mark != null && mark.stream == 1 &&
+            mark.occurrence == original.occurrence && mark.old_start == 0 && mark.old_length == 0 &&
+            mark.new_start == 0 && mark.new_length == 1 && tw_native_preview_bytes(owner,revision,0,&byte,1) &&
+            byte == 73,"Wrong restored write preview");
+        if revision == 3 {
+            check(tw_native_discard(owner,revision),"Cannot discard restored write");
+            compare(owner,"");
+        } else {
+            check(tw_native_accept(owner,revision),"Cannot publish restored write");
+            compare(owner,"V");
+        }
+    }
+    var repeat: NativeGuestMetrics;
+    check(tw_native_image(owner,4,5,"V",1) && tw_native_metrics(owner,&repeat) && repeat.executed == 0 &&
+        repeat.changes == 0 && tw_native_accept(owner,5),"Repeat repaired a restored write");
+    check(tw_native_image(owner,5,6,"W",1) && tw_native_accept(owner,6),"Cannot edit restored write");
+    var edited: NativeGuestWrite;
+    check(tw_native_write(owner,0,&edited) && edited.occurrence == original.occurrence,"Replaced restored write");
+    compare(owner,"W");
+}
+
 fn check_letter_arms(from_eof: bool): void {
     var owner = tw_native_open();
     check(owner != null,"Cannot allocate ROT13 session");
@@ -900,6 +938,11 @@ fn check_extension(argc: i32, argv: u8**): i32 {
     defer tw_native_close(owner);
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
+    if argc == 2 && strcmp(argv[1],"restore-write")==0 {
+        check_restored_write(owner);
+        printf("restored_write_edits=5\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
     if argc == 2 && strcmp(argv[1],"fill-suffix")==0 {
         var input: u8[3]={0,65,40};
         check(tw_native_record(owner,1,&input[0],3),"Cannot record fill bypass");

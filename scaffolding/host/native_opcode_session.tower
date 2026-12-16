@@ -4243,6 +4243,23 @@ fn native_publish_exit(s: NativeOpcodeSession*, c: NativeCandidate*): void {
     }
 }
 
+fn native_publish_sparse_write(s: NativeOpcodeSession*, c: NativeCandidate*, effect: NativePreparedEffect*): void {
+    var h = &s.history;
+    var row = &h.rows.data[effect.occurrence-1];
+    var current = &s.effects.data[row.operation-1];
+    var word_bytes = native_write_word_bytes(h,row);
+    for (var i: usize = 0; i < effect.range_count; i++) {
+        var range = &c.ranges.data[effect.first_range+i];
+        var start = range.old_start-effect.old_offset;
+        if range.new_length == 0 { continue; }
+        if native_immutable(h,row.allocation) {
+            copy(current.bytes.data+start,bits(u8*,row.address)+start,range.new_length);
+        } else {
+            native_copy_write(h,null,row,word_bytes,start,current.bytes.data+start,range.new_length);
+        }
+    }
+}
+
 fn native_accept(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
     if !native_reserve_publication(s,c) { return false; }
     if c.fixed_output_prefix < s.fixed_output_prefix {
@@ -4451,17 +4468,10 @@ fn native_accept(s: NativeOpcodeSession*, c: NativeCandidate*): bool {
             }
         }
         if effect.sparse {
-            var row = &h.rows.data[effect.occurrence-1];
-            var word_bytes = native_write_word_bytes(h,row);
-            for (var i: usize = 0; i < effect.range_count; i++) {
-                var range = &c.ranges.data[effect.first_range+i];
-                var start = range.old_start-effect.old_offset;
-                if native_immutable(h,row.allocation) {
-                    if range.new_length != 0 { copy(current.bytes.data+start,bits(u8*,row.address)+start,range.new_length); }
-                } else {
-                    native_copy_write(h,null,row,word_bytes,start,current.bytes.data+start,range.new_length);
-                }
-            }
+            // Inserted stores can already be operands of a restored write.
+            // Publish its length now for stream indexing, but only read its
+            // bytes once native_accept_extension has installed those rows.
+            if c.inserted_uses.length == 0 { native_publish_sparse_write(s,c,effect); }
             current.bytes.length = size;
             continue;
         }
