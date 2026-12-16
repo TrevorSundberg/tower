@@ -24,6 +24,11 @@ direct calls, fixed callbacks and simple control flow. It rejects
 operations outside its rules, including most pointer uses. A passing
 build does not yet establish the [safety theorem](../../docs/research/stronghold-safety-goal.md).
 
+Stronghold is intended to infer routine facts for you. You do not write
+proof terms for ordinary arithmetic, lifetime endings or worker joins.
+When a fact cannot be established automatically, the diagnostic names the
+conflicting uses and the safe change that would make the operation admissible.
+
 ## Link two checked source files
 
 On Linux x64, build the [caller](../examples/stronghold_units/main.tower)
@@ -137,7 +142,9 @@ the checked instructions and those rules. It does not yet produce
 a general HOL derivation for an arbitrary function body. The list
 view must point at valid initialized storage disjoint from its own
 descriptor for the entire call. The syntax `read` and `write` here
-describes that contract. Borrow enforcement is a later roadmap step.
+describes that contract. Scoped row borrowing and access enforcement are
+implemented here. General-purpose inference for arbitrary pointers,
+collections and foreign interfaces remains a later roadmap requirement.
 
 The Linux parser test suite runs the two examples, rejects
 [invalid contracts](../tests/contracts/invalid_test.tower) and checks
