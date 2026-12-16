@@ -53,6 +53,21 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         driver_message(1, help, "", false);
         return 2;
     }
+    if options.stronghold {
+        if options.cc_explicit || options.linker[0] != 0 || options.sysroot[0] != 0 {
+            driver_error("Stronghold needs the configured toolchain. Remove --cc, --linker and --sysroot.", "");
+            return 1;
+        }
+        var supported = driver_same(options.emit, "exe") || driver_same(options.emit, "object")
+            || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized")
+            || driver_same(options.emit, "foundation");
+        if !supported || options.fast || options.test_mode != DriverTestMode.None || options.link_executable
+            || options.link_count != 0 || options.unit_count != 0 || options.providers != null
+            || options.symbol != null || options.execution_profile != null || driver_same(options.target, "roku") {
+            driver_error("Stronghold needs a single source program. Use --interpret or emit Foundation, LLVM, object or executable output.", "");
+            return 1;
+        }
+    }
     if options.providers == null && (options.api != null || options.webidl) {
         driver_error("--api and --webidl require --providers", ""); return 1;
     }

@@ -229320,3 +229320,108 @@ desktop repetitions using `bash playground/scripts/check-release-browser.sh
 tests/browser/completion.spec.mjs --project=desktop -g 'keyboard completion
 for typing' --repeat-each=6`. The complete staged-tree hook is required
 before publication.
+
+## 2026-12-16 — Stronghold build profile, first admission tests
+
+The [new safety goal](research/stronghold-safety-goal.md) follows the
+owner's nine checks in order. It includes the full compiler self-build,
+fast ECS, threading and novice use. The earlier §12 results establish
+the smaller examples only. Start from 72048c77f on main. The first
+unmet check is the build profile.
+
+Read driver_entry, driver_prepare, driver_compile, semantic_lifecycle,
+type_objects, foundation_nodes and foundation_meaning. The native driver
+owns the execution session and compiler world. After expansion and
+semantic checks, driver_compile_program borrows the completed program
+before dispatch to the consumer. For example sem_lift_target takes the
+address of x before evaluating the right hand side of x = next(x).
+The resulting compiler-created KDeclare, its KAddress initializer and
+the KLoad reached from the assignment are all in that world. The new
+policy reads CompilerFoundation through sem_get and keeps only
+request-local work vectors charged to the world budget. The driver
+reports the first rejection before emission and closes the session.
+No user-supplied hook decides whether to run the profile.
+
+Local Linux x64 Release build with the pinned bootstrap and LLVM 19.
+Under ~/.cache/tower/stronghold-profile, build1.log through build3.log
+record cmake --build ~/.cache/tower/native --target towerc -j 6.
+The initial rule rejected ordinary counter updates through a saved
+address. Permit a direct saved scalar slot, disallow pointer mutation
+and unrestricted pointer uses. The next version accepted a call
+reading a global before initialization (compare2.log). Track completed
+declarations and lexical scope on the work stack. Check exports before
+initializers. The full third sweep was interrupted. The focused run
+in order3.log rejects the early read and indirect call and prints 17
+and 42 for the initialized program and counter. The new counter also
+compiled at four workers. The compiler driver itself stops at argv
+(driver_entry.tower line 74), which requires a host memory contract.
+No self-hosting or soundness claim follows from these checks.
+
+Ran cmake --build ~/.cache/tower/native --target tower-driver-tests
+-j 6 and ctest --test-dir ~/.cache/tower/native -R '^tower-driver-stronghold$'
+--no-tests=error --output-on-failure. First corpus passed in 19.48 s
+(tests1.log). Compared emitted Foundation at one and four workers to
+ordinary compilation, edited an imported dependency and exercised
+initializers, raw Foundation, generic calls, exported functions,
+computed syntax with an empty check, indirect calls and a pointer
+cast. Explicit --link and --unit failed but --linker /bin/true
+returned success (modes.log). Disallow explicit toolchain overrides
+and reject separate script packages pending verified boundaries.
+The installed toolchain, platform runtime, static type checker and
+compile-time evaluator remain trusted. Later work must cover admitted
+callback targets, checked links, program evidence and its semantics.
+
+Extended the driver tests with precompiled inputs and build option
+rejections. The profile test and existing numeric option test passed
+in 22.08 s (tests2.log). Added support for private, fixed callbacks
+whose targets enter as resolved function references. Visit the target
+on reference creation, even if called through parameters. Reject null,
+opaque, mutable and caller-supplied export callbacks. Initial probes in
+cb4.log and cbbad4.log showed the generated address for a callback
+assignment pointed at bedrock.tower. Use the underlying place to
+attribute the rejection instead. Rebuilt both executables and ran
+ctest --test-dir ~/.cache/tower/native --no-tests=error -R
+'^tower-driver-(stronghold|float-options)$' --output-on-failure.
+Both passed in 30.22 s (tests3.log). Compared --interpret and
+--emit exe for trial/counter.tower and trial/callback.tower at
+--jobs 1 and 4 with --profile stronghold. All eight executions
+printed 42. The documented example command also printed 42.
+These are development builds. Full qualification is still pending.
+
+The backend partition uses the semantic function table. Match each
+visited function to the exact table entry and use a budgeted byte per
+function for cycle detection. Share foundation_execution_reference
+with lowering. Rebuilt tower-driver-tests and repeated the two focused
+tests above (tests4.log, 33.94 s total). The new cases compile ordinary
+bytecode from a program with a print before a missing initializer.
+Under --profile stronghold --interpret both that package and the
+original source failed with empty stdout. A callback passed through
+a private parameter printed 42 both from source and after reading back
+the emitted Foundation. The profile remains experimental. These tests
+establish neither a theorem nor compiler self-hosting.
+
+Local full qualification of 24600dc9f6e6f61d627d7c05c14ef9203657d21c
+on 72048c77f timed out (exit 124, 900 s including checkout,
+qualification4.log). The example build reached 54/128. No commit.
+The native core lane selected 11 tests by name, omitting the new
+driver test despite its focused label. Include tower-driver-stronghold
+in that selection and repeat the entire recipe on the new tree.
+
+The clean run of 2d098a2b4 on the same base included the new test
+(35.57 s, 12/12 in that group). The commit process was interrupted.
+The surviving recipe stopped near the 900 s deadline with 44/128
+Intgine fixtures built and browser tests unfinished (qualification5.log).
+Neither run printed the hook's verified build input retention message.
+The input check compares the CI scripts as well as compiler sources.
+
+The static artifact dispatcher also discovers private selectors through
+bound metadata, independently of executable calls. In trial/artifact.tower
+a private selector returning twice passed --emit foundation, while
+--emit object reached provider selection. Run the existing discovery
+before any checked consumer and refuse requests at their declaration
+before selector invocation or target tools. Retain ordinary generation.
+Rebuilt tower-driver-tests and repeated the same two focused tests.
+Both passed (38.86 s, tests6.log), covering Foundation and object
+output and interpretation. Replaying the old artifact.foundation under
+the profile now reports line 110, the private selector. Include the raw
+round trip in the suite. No generator is trusted by this change.

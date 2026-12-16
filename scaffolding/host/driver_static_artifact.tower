@@ -299,6 +299,16 @@ fn driver_artifact_request(request: DriverRequest*, program: SemanticProgram*, e
     return driver_shader_artifact(request, program, entity, entry, reference.binding, stage, storage, artifact, tools, backend);
 }
 
+// An attribute can select a private function independently of runtime calls.
+// Stop before invoking the selector or running any target tools.
+fn driver_artifact_allowed(request: DriverRequest*, declaration: void*): bool {
+    if !request.options.stronghold { return true; }
+    var input = &request.text[DriverSourceText];
+    driver_report("Stronghold cannot check a generated target artifact yet. Remove the artifact request.",
+        sem_get(declaration).start, input.data, input.length, request.options.source, request.modules);
+    return false;
+}
+
 fn driver_static_artifacts(request: DriverRequest*, program: SemanticProgram*, backend: void*, requested: bool*): bool {
     var tools: ShaderTools = default;
     defer bytes_dispose(&tools.library_env);
@@ -312,6 +322,7 @@ fn driver_static_artifacts(request: DriverRequest*, program: SemanticProgram*, b
             var error = graphics ? graphics_requests(program, f, &stages) : parameter_shader_requests(program, f, &stages);
             if error == null {
                 foreach (var &stage in &stages) {
+                    if !driver_artifact_allowed(request, stage.destination) { return false; }
                     *requested = true;
                     var kind = stage.stage == WordShaderStage.Compute ? TargetArtifactKind.WordComputeShader
                         : stage.stage == WordShaderStage.Vertex ? TargetArtifactKind.VertexStagePackage : TargetArtifactKind.FragmentStagePackage;
@@ -330,6 +341,7 @@ fn driver_static_artifacts(request: DriverRequest*, program: SemanticProgram*, b
             var declaration = sem_get(entity);
             var value = foundation_attribute_get(declaration, record);
             if value == null { continue; }
+            if !driver_artifact_allowed(request, entity) { return false; }
             *requested = true;
             var error = driver_artifact_request(request, program, entity, value, indexed, &tools, backend);
             if error != null {

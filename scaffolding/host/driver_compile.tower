@@ -7,6 +7,7 @@ import .compiler.component_kinds;
 import driver_api;
 import driver_execution;
 import driver_checked_source;
+import .stronghold.profile;
 import .compiler.execution_session;
 import .compiler.execution_package;
 import driver_request;
@@ -76,7 +77,21 @@ fn driver_compile_execution_report(state: DriverCompilation*): void {
 }
 
 fn driver_compile_program(state: DriverCompilation*): bool {
-    return driver_execution_checked(state.request, &state.execution, state.text, state.length, state.width);
+    if !driver_execution_checked(state.request, &state.execution, state.text, state.length, state.width) { return false; }
+    if state.request.options.stronghold {
+        if frontend_modules_script_count(state.request.modules) != 0 || uses_script_library(state.request.modules) {
+            driver_error("Stronghold cannot check a separately loaded script. Import its source directly.", "");
+            return false;
+        }
+        var at: usize = 0;
+        var reason = stronghold_check(&state.execution.program, compiler_world_work_budget(state.request.world), &at);
+        if reason != null { driver_compile_report(state, reason, at); return false; }
+        // Check metadata roots for every consumer, including Foundation output
+        // and interpretation. Stronghold stops discovery before generation.
+        var requested = false;
+        if !driver_static_artifacts(state.request, &state.execution.program, state.backend, &requested) { return false; }
+    }
+    return true;
 }
 
 fn driver_compile_backend(state: DriverCompilation*, target: u8*, codegen: BackendCodegen): bool {
@@ -423,7 +438,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         driver_error("Cannot configure backend IR retention after lowering", ""); return 1;
     }
     var requested = false;
-    if !driver_static_artifacts(state.request, program, state.backend, &requested) { return 1; }
+    if !options.stronghold && !driver_static_artifacts(state.request, program, state.backend, &requested) { return 1; }
     if options.providers != null && !requested && !driver_provider_loaded(state.request) { return 1; }
     if options.shader_tools != null && !requested { driver_error("--shader-tools requires a shader request", ""); return 1; }
     var binding = state.request.shader_accessor;
@@ -593,6 +608,9 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     }
     if shader && state.packaged { driver_error(options.target, " requires Tower source"); return 1; }
     if state.packaged {
+        if options.stronghold {
+            driver_error("Stronghold needs the source program to check this bytecode.", ""); return 1;
+        }
         if options.execution_profile != null {
             driver_error("Temporal scalar lowering requires Tower source input", "");
             return 1;

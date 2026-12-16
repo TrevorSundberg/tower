@@ -1,0 +1,208 @@
+import tower;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import .compiler.semantic_program_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn foundation_execution_item(parent: FoundationNode*, child: FoundationNode*): bool;
+extern fn foundation_execution_reference(node: FoundationNode*): void*;
+
+// sem_lift_target saves &x before evaluating the right side of x = f().
+// Allow only an immutable address of a scalar slot. Pointer assignments,
+// copies, arguments, returns, arithmetic and nested addresses stay forbidden.
+fn stronghold_slot(address: FoundationNode*): bool {
+    if address.kind != KAddress || address.type.pointers != 1 || address.value == null { return false; }
+    var place = sem_get(address.value);
+    if place.kind != KOperand || place.constant || place.binding == null || place.type.pointers != 0
+        || place.type.scalar == SFunction { return false; }
+    var slot = sem_get(place.binding);
+    return (slot.kind == KDeclare && slot.value != null || slot.kind == KParameter)
+        && slot.type.scalar == address.type.scalar && slot.type.pointers == 0;
+}
+
+fn stronghold_saved_slot(n: FoundationNode*): bool {
+    return n.kind == KDeclare && n.type.pointers == 1 && n.value != null && stronghold_slot(sem_get(n.value));
+}
+
+// Check every callback body when its reference enters the program. The only
+// other sources are copies from initialized slots and private parameters.
+// Exports cannot introduce a callback and no integer can create one.
+fn stronghold_callback(value: FoundationNode*): bool {
+    return value != null && value.type.scalar == SFunction && value.type.pointers == 0
+        && (value.kind == KFunctionReference || value.kind == KOperand && !value.constant && value.binding != null);
+}
+
+// Policy is linked into the build tool. A source module cannot replace it.
+// Admission is an experimental restriction on typed Foundation.
+// There is no safety theorem yet.
+fn stronghold_operation(n: FoundationNode*): u8* {
+    var kind = n.kind;
+    if kind == KProgram || kind == KBlock || kind == KType { return null; }
+    if kind == KFunction && (n.external || n.body == null) {
+        return "Stronghold needs a checked body for this function. An external declaration cannot establish what it accesses.";
+    }
+    if kind == KFunction && n.exported {
+        foreach (var param in &n.parameters) {
+            if sem_get(param).type.scalar == SFunction {
+                return "Stronghold cannot check callbacks supplied by another program. Pass the data instead.";
+            }
+        }
+    }
+    if kind == KCall && n.value != null {
+        if n.script_call || n.binding != null || !stronghold_callback(sem_get(n.value)) {
+            return "Stronghold needs a callback from a checked function.";
+        }
+    } else if kind == KCall || kind == KFunctionReference {
+        if n.indirect || n.script_call || n.binding == null || sem_get(n.binding) == null || sem_get(n.binding).kind != KFunction {
+            return "Stronghold cannot see which function this calls. Call a checked function directly.";
+        }
+    }
+    if kind == KDeclare && n.value == null {
+        return "Stronghold needs an initial value here. Give this variable a value when declaring it.";
+    }
+    if kind == KBits || kind == KCopy || kind == KFill {
+        return "Stronghold cannot verify the type of these raw bytes. Use a typed assignment or conversion.";
+    }
+    if kind == KAssign && n.target != null && sem_get(n.target).type.pointers != 0 {
+        return "Stronghold cannot change which variable this address refers to. Assign the new value to the variable itself.";
+    }
+    if stronghold_saved_slot(n) || stronghold_slot(n) { return null; }
+    if kind == KLoad && n.value != null {
+        var ref = sem_get(n.value);
+        if ref.kind == KOperand && !ref.constant && ref.binding != null && stronghold_saved_slot(sem_get(ref.binding)) {
+            return null;
+        }
+    }
+    if n.type.pointers != 0 || kind == KAddress || kind == KLoad || kind == KIndex
+        || kind == KAllocate || kind == KReallocate || kind == KFree {
+        return "Stronghold cannot establish who owns this memory or how long it lives. Pass the value directly if possible.";
+    }
+    var s = n.type.scalar;
+    if s == SFunction {
+        if kind == KParameter || stronghold_callback(n)
+            || kind == KDeclare && stronghold_callback(sem_get(n.value)) { return null; }
+        return "Stronghold needs a named, checked function here. Null and computed callbacks are unsupported.";
+    }
+    if !(s == SI32 || s == SU32 || s == SBool || s == SVoid || s == SU8 || s == SI64
+        || s == SU64 || s == SUSize || s == SI8 || s == SI16 || s == SU16) {
+        return "Stronghold currently checks only integers and booleans in this build.";
+    }
+    if kind == KBinary && (n.op == ODiv || n.op == ORem) {
+        return "Stronghold needs evidence that this division is defined for every input.";
+    }
+    if kind == KFunction || kind == KParameter || kind == KDeclare || kind == KAssign
+        || kind == KOperand || kind == KBinary || kind == KConvert || kind == KCall
+        || kind == KIf || kind == KLoop || kind == KBreak || kind == KContinue
+        || kind == KReturn || kind == KPrint { return null; }
+    return "Stronghold has no safety rule for this operation yet.";
+}
+
+// A global can have an initializer and still be read by a function called
+// before initialization. Remember completed declarations in execution order.
+// Reach a function through the earliest call or as an independent export.
+struct StrongholdVisit { node: void*; leave: bool; mark: usize; }
+
+fn stronghold_visit(todo: work_vector(StrongholdVisit)*, budget: WorkBudget*, node: void*): bool {
+    var visit: StrongholdVisit = {node:node, ..default};
+    return todo.push(budget, visit);
+}
+
+fn stronghold_live(live: work_vector(void*)*, slot: void*): bool {
+    for (var i = live.length; i != 0;) {
+        if live.data[--i] == slot { return true; }
+    }
+    return false;
+}
+
+// The driver owns the live semantic world until this walk and the selected
+// consumer finish. Borrow its components read-only. Recheck every invocation,
+// including exported functions that the top-level statements never call.
+fn stronghold_check(program: SemanticProgram*, budget: WorkBudget*, at: usize*): u8* {
+    var pending: work_vector(StrongholdVisit) = default;
+    var live: work_vector(void*) = default;
+    defer live.dispose();
+    var visited: work_vector(u8) = default;
+    defer pending.dispose();
+    defer visited.dispose();
+    var full = "Stronghold ran out of space while checking this program.";
+    var missing = "Stronghold could not find a required part of this program.";
+    if program.root == null || program.functions.length == 0 || program.functions.data[0] != program.root { return missing; }
+    if !visited.reserve(budget, program.functions.length) { return full; }
+    visited.length = program.functions.length;
+    fill(visited.data, 0, visited.length);
+    if !stronghold_visit(&pending, budget, program.root) { return full; }
+    // Exports may run before any top-level code. Check them with no globals
+    // in scope, before the first call from a module initializer.
+    foreach (var fn_node in &program.functions) {
+        if fn_node == null || sem_get(fn_node) == null { return missing; }
+        if sem_get(fn_node).exported && !stronghold_visit(&pending, budget, fn_node) { return full; }
+    }
+    while pending.length != 0 {
+        var visit = pending.data[--pending.length];
+        var node = visit.node;
+        if node == null { return missing; }
+        var n = sem_get(node);
+        if n == null { return missing; }
+        if visit.leave {
+            live.length = visit.mark;
+            if n.kind == KDeclare && !live.push(budget, node) { return full; }
+            continue;
+        }
+        *at = n.start;
+        if n.kind == KDeclare && n.value != null {
+            var value = sem_get(n.value);
+            if value.start != 0 { *at = value.start; }
+            if value.kind == KAddress && value.value != null {
+                var dest = sem_get(value.value);
+                if dest.start != 0 { *at = dest.start; }
+                if dest.type.scalar == SFunction {
+                    return "Stronghold needs the callback to stay fixed. Choose the function when declaring this variable.";
+                }
+            }
+            if value.kind == KBits || value.kind == KFunctionReference {
+                var cause = stronghold_operation(value);
+                if cause != null { return cause; }
+            }
+        }
+        if n.kind == KType { continue; }
+        if n.kind == KFunction {
+            // Use the same function identity as backend_execution_partition.
+            if n.index >= visited.length || program.functions.data[n.index] != node { return missing; }
+            if visited.data[n.index] != 0 { continue; }
+            visited.data[n.index] = 1;
+        }
+        var error = stronghold_operation(n);
+        if error != null { return error; }
+        if n.kind == KParameter && !live.push(budget, node) { return full; }
+        if n.kind == KOperand && !n.constant && !stronghold_live(&live, n.binding)
+            || n.kind == KLoad && !stronghold_live(&live, sem_get(n.value).binding) {
+            return "Stronghold cannot see an initialized value here. Initialize it before this use or pass it as an argument.";
+        }
+        if n.kind == KBlock || n.kind == KFunction || n.kind == KDeclare || n.kind == KProgram {
+            visit.leave = true;
+            visit.mark = live.length;
+            if !pending.push(budget, visit) { return full; }
+        }
+        var reference = foundation_execution_reference(n);
+        if reference != null && !stronghold_visit(&pending, budget, reference) { return full; }
+        if n.otherwise != null && !stronghold_visit(&pending, budget, n.otherwise) { return full; }
+        if n.body != null && !stronghold_visit(&pending, budget, n.body) { return full; }
+        if n.target != null && !stronghold_visit(&pending, budget, n.target) { return full; }
+        // KLoad above already resolved the exact operand and checked its
+        // binding. No other use of a stored pointer is accepted.
+        if n.kind != KLoad && n.value != null && !stronghold_visit(&pending, budget, n.value) { return full; }
+        if n.right != null && !stronghold_visit(&pending, budget, n.right) { return full; }
+        if n.left != null && !stronghold_visit(&pending, budget, n.left) { return full; }
+        for (var i = n.items.length; i != 0;) {
+            var item = n.items.data[--i];
+            if item == null || sem_get(item) == null { return missing; }
+            if foundation_execution_item(n, sem_get(item)) && !stronghold_visit(&pending, budget, item) { return full; }
+        }
+        foreach (var param in &n.parameters) { if !stronghold_visit(&pending, budget, param) { return full; } }
+    }
+    return null;
+}

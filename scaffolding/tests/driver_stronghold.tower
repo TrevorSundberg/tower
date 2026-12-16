@@ -1,0 +1,114 @@
+import tower;
+import driver;
+import driver_units;
+import .host.driver_support;
+import .host.driver_platform;
+
+// Each call starts a real compiler. The same filenames survive dependency edits.
+fn profile_build(compiler: u8*, entry: u8*, jobs: u8*, checked: bool, out: u8*, reason: u8*): void {
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", compiler);
+    driver_argument(&args, "", entry);
+    driver_argument(&args, "", "--jobs");
+    driver_argument(&args, "", jobs);
+    if checked {
+        driver_argument(&args, "", "--profile");
+        driver_argument(&args, "", "stronghold");
+    }
+    driver_platform_remove(out);
+    driver_argument(&args, "", "--emit");
+    driver_argument(&args, "", "foundation");
+    driver_argument(&args, "", "-o");
+    driver_argument(&args, "", out);
+    driver_check(args.ok, "Prepare Stronghold arguments");
+    var status = driver_test_capture_status(&args);
+    driver_check(status == (reason == null ? 0 : 1), entry);
+    driver_check(driver_platform_exists(out) == (reason == null), out);
+    if reason != null { driver_test_read("driver stderr.txt", reason, false); }
+}
+
+fn profile_reject(compiler: u8*, text: u8*, reason: u8*): void {
+    driver_units_fixture("unsafe.tower", text);
+    profile_build(compiler, "unsafe.tower", "1", false, "ordinary.foundation", null);
+    profile_build(compiler, "unsafe.tower", "4", true, "denied.foundation", reason);
+}
+
+fn profile_refuse(compiler: u8*, input: u8*, flag: u8*, value: u8*, message: u8*): void {
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    var words: u8*[6] = {compiler, "--profile", "stronghold", input, "-o", "refused.out"};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    if flag != null { driver_argument(&args, "", flag); }
+    if value != null { driver_argument(&args, "", value); }
+    driver_platform_remove("refused.out");
+    driver_check(args.ok && driver_test_capture_status(&args) == 1, message);
+    driver_test_read("driver stderr.txt", message, false);
+    driver_check(!driver_platform_exists("refused.out"), "No output after profile rejection");
+}
+
+fn profile_execution(compiler: u8*, source: u8*, reason: u8*): void {
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    var words: u8*[5] = {compiler, source, "--interpret", "--profile", "stronghold"};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    driver_check(args.ok && driver_test_capture_status(&args) == (reason == null ? 0 : 1), source);
+    driver_test_read("driver stdout.txt", reason == null ? "42\n" : "", true);
+    if reason != null { driver_test_read("driver stderr.txt", reason, false); }
+}
+
+fn driver_test_stronghold(compiler: u8*): void {
+    driver_units_fixture("helper.tower", "import tower; fn next(x:i32):i32 { return x + 1; }");
+    driver_units_fixture("counter.tower", "import tower; import helper; var x=10; while x < 42 { x = next(x); } print(x);");
+    profile_build(compiler, "counter.tower", "1", false, "ordinary.foundation", null);
+    profile_build(compiler, "counter.tower", "1", true, "one.foundation", null);
+    profile_build(compiler, "counter.tower", "4", true, "four.foundation", null);
+    driver_test_same_file("one.foundation", "four.foundation");
+    driver_test_same_file("ordinary.foundation", "four.foundation");
+    var single = "Stronghold needs a single source program";
+    profile_refuse(compiler, "counter.tower", "--link", "extra.o", single);
+    profile_refuse(compiler, "counter.tower", "--unit", "helper.tower", single);
+    profile_refuse(compiler, "counter.tower", "--link-executable", null, single);
+    profile_refuse(compiler, "counter.tower", "--interpret-fast", null, single);
+    profile_refuse(compiler, "counter.tower", "--test", null, single);
+    profile_refuse(compiler, "counter.tower", "--linker", "other", "Stronghold needs the configured toolchain");
+    profile_refuse(compiler, "counter.tower", "--profile", "raw", "Unexpected argument: --profile");
+    driver_units_fixture("unchecked.tower", "import tower; print(42); var x:i32; print(x);");
+    var package: DriverArguments = default;
+    driver_arguments_init(&package);
+    defer driver_arguments_dispose(&package);
+    var words: u8*[6] = {compiler, "unchecked.tower", "--emit", "bytecode", "-o", "cached.towerbc"};
+    foreach (var word in &words) { driver_argument(&package, "", word); }
+    driver_platform_remove("cached.towerbc");
+    driver_check(package.ok && driver_test_capture_status(&package) == 0
+        && driver_platform_exists("cached.towerbc"), "Build a real ordinary Tower package");
+    profile_execution(compiler, "cached.towerbc", "Stronghold needs the source program");
+    profile_execution(compiler, "unchecked.tower", "Stronghold needs an initial value");
+    driver_units_fixture("helper.tower", "import tower; fn next(x:i32):i32 { var missing:i32; return missing; }");
+    profile_build(compiler, "counter.tower", "4", true, "denied.foundation", "helper.tower:1:");
+    driver_units_fixture("helper.tower", "import tower; var missing:i32; print(missing); fn next(x:i32):i32 { return x + 1; }");
+    profile_build(compiler, "counter.tower", "1", true, "denied.foundation", "helper.tower:1:15: Stronghold");
+    var initial = "Stronghold needs an initial value";
+    var artifact = "Stronghold cannot check a generated target artifact";
+    profile_reject(compiler, "import tower; import library.target_artifact; extern fn get_bytes(size:usize*):u8*; fn twice(x:u32):u32{return x+x;} [target_artifact(TargetArtifactKind.WordComputeShader,get_bytes)] fn select_twice():function(u32,u32){return twice;} print(42);", artifact);
+    profile_execution(compiler, "unsafe.tower", artifact);
+    profile_execution(compiler, "ordinary.foundation", artifact);
+    profile_refuse(compiler, "unsafe.tower", "--emit", "object", artifact);
+    profile_reject(compiler, "import tower; export fn unused():i32 { var x:i32; return x; }", initial);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", initial);
+    profile_reject(compiler, "import tower; fn use(T:type):T { var x:T; return x; } print(use(i32));", initial);
+    profile_reject(compiler, "import tower; parse Statement |= 'allow' $code:CoreBlock => run { replace { $code }; } check { }; allow { var x:i32; print(x); }", initial);
+    profile_reject(compiler, "import tower; fn read():i32{return x;} print(read()); var x:i32=17;", "Initialize it before this use");
+    driver_units_fixture("callback.tower", "import tower; fn twice(x:i32):i32{return x*2;} fn apply(f:function(i32,i32), x:i32):i32{return f(x);} print(apply(twice,21));");
+    profile_build(compiler, "callback.tower", "4", true, "checked_callback.foundation", null);
+    profile_execution(compiler, "callback.tower", null);
+    profile_execution(compiler, "checked_callback.foundation", null);
+    profile_reject(compiler, "import tower; fn get():i32{var x:i32; return x;} var f:function(i32)=get; print(f());", initial);
+    profile_reject(compiler, "import tower; export fn invoke(f:function(i32)):i32{return f();}", "Stronghold cannot check callbacks");
+    profile_reject(compiler, "import tower; var f:function(i32)=null; print(f());", "Stronghold needs a named, checked function");
+    profile_reject(compiler, "import tower; fn get():i32{return 21;} var action:function(i32)=get; action=null; print(action());", "Stronghold needs the callback to stay fixed");
+    profile_reject(compiler, "import tower; var a:usize=0; var p=bits(u32*,a);", "Stronghold cannot verify the type");
+}

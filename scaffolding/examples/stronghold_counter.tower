@@ -1,0 +1,12 @@
+import tower;
+
+// Build with --profile stronghold. Try removing "= 10" and compile again.
+fn next_number(value: i32): i32 {
+    return value + 1;
+}
+
+var count: i32 = 10;
+while count < 42 {
+    count = next_number(count);
+}
+print(count);

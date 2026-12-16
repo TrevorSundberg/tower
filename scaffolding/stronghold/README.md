@@ -1,5 +1,24 @@
 # Stronghold examples
 
+## Try the experimental build profile
+
+Use a compiler built from this checkout. From the repository root,
+with `BUILD` set to your native build directory, run
+
+```sh
+"$BUILD/towerc" scaffolding/examples/stronghold_counter.tower --profile stronghold --interpret
+```
+
+The [counter](../examples/stronghold_counter.tower) prints 42. Remove
+`= 10` to see the compiler explain where the starting value is missing.
+The profile checks the expanded program even without a Stronghold
+import. It currently covers initialized integer and boolean variables,
+direct calls, fixed callbacks and simple control flow. It rejects
+operations outside its rules, including most pointer uses. A passing
+build does not yet establish the [safety theorem](../../docs/research/stronghold-safety-goal.md).
+
+## Run the earlier library checks
+
 Run these commands from the repository root on Linux x64. The checked-in
 compiler reads the current grammar and the recorded solver answer.
 

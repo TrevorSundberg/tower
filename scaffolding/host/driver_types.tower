@@ -61,6 +61,7 @@ struct DriverOptions {
     test_rule: TestFileRule;
     profile: BackendExecutionProfile;
     execution_profile: u8*;
+    stronghold: bool;
     providers: u8*;
     api: u8*;
     webidl: bool;
