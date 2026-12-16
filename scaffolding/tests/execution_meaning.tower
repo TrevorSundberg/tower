@@ -156,6 +156,22 @@ export fn meaning_lifetimes(width: usize): void {
     var word: FoundationType = { scalar: SUSize, pointer_bytes: convert(u32, width), ..default };
     var first = meaning_heap_array(&m, &word, 1, 1);
     meaning_check(meaning_heap_store(&m, first, &word, 42, 2), "fresh write");
+    meaning_check(meaning_borrow_shared(&m, first, width, 20), "first shared borrow");
+    meaning_check(meaning_borrow_shared(&m, first, width, 21), "second shared borrow");
+    var borrow_probe = m;
+    meaning_check(!meaning_borrow_exclusive(&borrow_probe, first, width, 22)
+        && borrow_probe.undefined == "Conflicting borrow", "shared borrow blocks exclusive access");
+    meaning_check(meaning_end_borrow(&m, first, width, false, 23), "end first shared borrow");
+    meaning_check(meaning_end_borrow(&m, first, width, false, 24), "end second shared borrow");
+    meaning_check(meaning_borrow_exclusive(&m, first, width, 25), "exclusive borrow");
+    meaning_check(meaning_end_borrow(&m, first, width, true, 26), "end exclusive borrow");
+    var lease: Meaning = { width: width, ..default };
+    meaning_extend(&lease, MeaningBase);
+    var held = meaning_heap_array(&lease, &word, 1, 27);
+    meaning_check(meaning_borrow_exclusive(&lease, held, width, 28), "held exclusive borrow");
+    meaning_release(&lease, held.address, 29);
+    meaning_check(lease.undefined == "Allocation has active borrow", "release rejects active borrow");
+    meaning_close(&lease);
     var grown = meaning_resize_pointer(&m, first, 16, 3);
     meaning_check(grown.address == first.address && grown.identity != first.identity, "renew in place");
     var stale = "Expired or missing allocation identity";

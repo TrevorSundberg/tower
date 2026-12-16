@@ -20,6 +20,12 @@ struct MeaningExtent {
 // or recover it by looking up the current occupant of a pointer's address.
 struct MeaningPointer { identity: u64; address: u64; }
 struct MeaningSlot { address: u64; pointer: MeaningPointer; }
+struct MeaningBorrow {
+    identity: u64;
+    address: u64;
+    length: usize;
+    exclusive: bool;
+}
 struct MeaningLiteral { node: void*; address: usize; }
 struct Meaning {
     width: usize;
@@ -33,6 +39,7 @@ struct Meaning {
     last_identity: u64;
     checked_heap: bool;
     slots: vector(MeaningSlot);
+    borrows: vector(MeaningBorrow);
     strings: vector(MeaningLiteral);
     functions: vector(void*);
     types: vector(FoundationType);
@@ -58,6 +65,7 @@ var MeaningBase: usize = 16;
 
 fn meaning_close(m: Meaning*): void {
     m.slots.dispose();
+    m.borrows.dispose();
     m.memory.dispose(); m.initialized.dispose();
     m.blocks.dispose(); m.strings.dispose(); m.functions.dispose(); m.types.dispose();
     bytes_dispose(&m.output);
@@ -103,8 +111,39 @@ fn meaning_heap_invariant(m: Meaning*): bool {
     return true;
 }
 
+// Active permissions are ranges tied to the allocation identity. Shared
+// borrows may overlap each other, while an exclusive borrow must be alone.
+// Keep this separate from the storage predicate so the later proof can state
+// the ownership and memory lemmas independently.
+fn meaning_access_invariant(m: Meaning*): bool {
+    for (var i = 0 .. m.borrows.length) {
+        var current = &m.borrows.data[i];
+        var found = false;
+        for (var k = 0 .. m.blocks.length) {
+            var span = &m.blocks.data[k];
+            if span.live && span.identity == current.identity
+                && current.address >= convert(u64, span.start)
+                && current.address - convert(u64, span.start) <= convert(u64, span.length)
+                && current.length <= span.length - convert(usize, current.address - convert(u64, span.start)) {
+                found = true;
+                break;
+            }
+        }
+        if !found { return false; }
+        if (current.exclusive) {
+            for (var j = 0 .. m.borrows.length) {
+                if (i == j) { continue; }
+                var other = &m.borrows.data[j];
+                if (other.identity == current.identity && other.address < current.address + current.length
+                    && current.address < other.address + other.length) { return false; }
+            }
+        }
+    }
+    return true;
+}
+
 fn meaning_heap_assert(m: Meaning*, at: usize): bool {
-    if meaning_heap_invariant(m) { return true; }
+    if meaning_heap_invariant(m) && meaning_access_invariant(m) { return true; }
     meaning_fail(m, MeaningOutcome.Undefined, "Heap invariant violated", at);
     return false;
 }
@@ -135,7 +174,7 @@ fn meaning_heap_replay(m: Meaning*): bool {
         }
         previous_end = current.start + current.capacity;
     }
-    return true;
+    return meaning_access_invariant(m);
 }
 
 fn meaning_align(size: usize): usize { return (size + 15) & ~convert(usize, 15); }
@@ -211,6 +250,14 @@ fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
         meaning_undefined(m, "Invalid free", offset);
         meaning_fail(m, MeaningOutcome.Undefined, "Invalid allocation passed to free", offset);
         return;
+    }
+    var identity = v.data[i].identity;
+    for (var borrow = 0 .. m.borrows.length) {
+        if (m.borrows.data[borrow].identity == identity) {
+            meaning_undefined(m, "Allocation has active borrow", offset);
+            meaning_fail(m, MeaningOutcome.Undefined, "Allocation has active borrow", offset);
+            return;
+        }
     }
     v.data[i].live = false;
     v.data[i].identity = 0;
@@ -307,6 +354,52 @@ fn meaning_heap_access(m: Meaning*, pointer: MeaningPointer, size: usize, alignm
     }
     meaning_undefined(m, "Expired or missing allocation identity", at);
     return null;
+}
+
+fn meaning_borrow_overlaps(a: MeaningBorrow*, b: MeaningBorrow*): bool {
+    return a.identity == b.identity && a.address < b.address + b.length
+        && b.address < a.address + a.length;
+}
+
+fn meaning_borrow_shared(m: Meaning*, pointer: MeaningPointer, size: usize, at: usize): bool {
+    if meaning_heap_access(m, pointer, size, 1, true, at) == null { return false; }
+    var requested: MeaningBorrow = { identity: pointer.identity, address: pointer.address, length: size, exclusive: false };
+    for (var i = 0 .. m.borrows.length) {
+        var active = &m.borrows.data[i];
+        if active.exclusive && meaning_borrow_overlaps(&requested, active) {
+            meaning_undefined(m, "Exclusive borrow is active", at);
+            return false;
+        }
+    }
+    if !m.borrows.push(requested) { meaning_resource(m); return false; }
+    return meaning_heap_assert(m, at);
+}
+
+fn meaning_borrow_exclusive(m: Meaning*, pointer: MeaningPointer, size: usize, at: usize): bool {
+    if meaning_heap_access(m, pointer, size, 1, false, at) == null { return false; }
+    var requested: MeaningBorrow = { identity: pointer.identity, address: pointer.address, length: size, exclusive: true };
+    for (var i = 0 .. m.borrows.length) {
+        if meaning_borrow_overlaps(&requested, &m.borrows.data[i]) {
+            meaning_undefined(m, "Conflicting borrow", at);
+            return false;
+        }
+    }
+    if !m.borrows.push(requested) { meaning_resource(m); return false; }
+    return meaning_heap_assert(m, at);
+}
+
+fn meaning_end_borrow(m: Meaning*, pointer: MeaningPointer, size: usize, exclusive: bool, at: usize): bool {
+    for (var i = 0 .. m.borrows.length) {
+        var active = &m.borrows.data[i];
+        if active.identity == pointer.identity && active.address == pointer.address
+            && active.length == size && active.exclusive == exclusive {
+            for (var j = i + 1 .. m.borrows.length) { m.borrows.data[j - 1] = m.borrows.data[j]; }
+            m.borrows.length--;
+            return meaning_heap_assert(m, at);
+        }
+    }
+    meaning_undefined(m, "Unknown borrow", at);
+    return false;
 }
 
 fn meaning_range(m: Meaning*, address: u64, count: usize, offset: usize): bool {

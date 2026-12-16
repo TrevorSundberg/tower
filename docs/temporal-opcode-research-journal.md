@@ -229704,3 +229704,16 @@ length bounds, identity uniqueness, live-range disjointness, and memory versus
 initialization lengths from the final state. The transition predicate still
 runs after every mutation. This is an independent executable consistency
 check, not an inductive preservation theorem.
+
+### Executable borrow-permission slice
+
+The checked heap model now carries active borrow ranges keyed by allocation
+identity. Shared borrows may overlap one another. An exclusive borrow rejects
+any overlapping active borrow, and releasing an allocation with an active borrow
+produces a checked undefined result without changing the allocation table.
+Borrow end removes exactly the matching identity, address, length and mode.
+The heap invariant replay also validates that every active borrow remains inside
+its live allocation and that exclusive ranges do not overlap. The focused
+Stronghold lifetime suite passes at pointer widths 4 and 8. This is a runtime
+model and negative-test slice. It does not yet infer borrows from source,
+prove preservation, cover concurrency, or establish the profile theorem.
