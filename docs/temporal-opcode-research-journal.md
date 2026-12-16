@@ -229681,3 +229681,17 @@ keeps the executable model's invariant true at every mutation boundary. The
 focused `tower-stronghold-lifetimes` release test still passes for both pointer
 widths. This strengthens the checked executable semantics only. It does not
 constitute the pending mechanized preservation proof or extend the CLI profile.
+
+### Published mutation-boundary invariant receipt
+
+Commit `6221024751a93d5657bcc7cc2d104b5ea6a6a2d8` adds heap-invariant
+assertions after successful byte stores and copies. Its exact-tree local
+qualification passed all core lanes, the focused `tower-stronghold-lifetimes`
+suite, temporal heap tests, target-pack and packaging checks, and 221 browser
+tests with one expected skip. Jenkins `#682` independently passed the same
+revision. The live receipt now reports revision
+`6221024751a93d5657bcc7cc2d104b5ea6a6a2d8` and archive SHA-256
+`8fed9e4a42eef4c7244fbdb0d233bafd6531ca1fe7275156c38a3a45b2620bb0`.
+This remains executable invariant evidence. A mechanized preservation theorem,
+ownership and borrow checking, race freedom, and a proof that the CLI profile
+admits only theorem-covered programs remain open.
