@@ -314,6 +314,13 @@ if (( budget >= 12 )); then
     node_deps='site-inputs compiler-project script-image threaded'
     release_goals=(reactors browser native-language handoffs core comparison node-exports ide-tests platforms deployment wasi opcode-targets)
     browser_dep=
+    # The Node compiler matrices and Chromium first-edit tests together
+    # exceeded 20 GiB before counting the native lanes and the host.
+    memory_bytes=$(node -p 'Math.min(require("node:os").totalmem(), process.constrainedMemory() || Infinity)')
+    if (( memory_bytes < 32 * 1024 ** 3 )); then
+      echo "Running browser checks after Node exports ($memory_bytes bytes available to the build host)"
+      browser_dep=node-exports
+    fi
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget

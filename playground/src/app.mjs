@@ -336,7 +336,10 @@ function standaloneScript(path) {
 function hasProjectRuntime() {
   return project?.runtime === 'temporal' || project?.runtime === 'graphics';
 }
-function scheduleAutoExecution() {
+// The picker can send several changes while moving to a single backend.
+// Stop obsolete work immediately, but compile only the settled selection.
+const targetPickerDelayMs = 200;
+function scheduleAutoExecution(delayMs = 0) {
   clearTimeout(autoTimer); autoTimer = 0;
   if (project?.compilerProject) return;
   if (!$('auto-execute').checked || dirty || executedRevision === documentRevision) return;
@@ -361,7 +364,7 @@ function scheduleAutoExecution() {
     if (revision !== documentRevision || dirty || !$('auto-execute').checked) return;
     if (editor.composing) { scheduleAutoExecution(); return; }
     execute(false);
-  }, editor.composing ? compositionRetryMs : 0);
+  }, editor.composing ? compositionRetryMs : delayMs);
 }
 let sourceTrace;
 let preferredTraceBackend = 'interpreter';
@@ -1414,7 +1417,7 @@ for(const [key,target] of Object.entries(targetChoices)) {
       }
     }
     try {localStorage.setItem(targetSelectionKey,JSON.stringify(selectedTargets));}catch{}
-    stopExecution('Targets changed'); clearCompiled(); updateColumns(); executedRevision=-1; warmSelectedTargets(); scheduleAutoExecution();
+    stopExecution('Targets changed'); clearCompiled(); updateColumns(); executedRevision=-1; warmSelectedTargets(); scheduleAutoExecution(targetPickerDelayMs);
   };
 }
 updateColumns();
@@ -1436,12 +1439,12 @@ targetMenuLayout.observe(document.querySelector('.execution-heading'));
 try { $('optimize').checked = localStorage.getItem('tower-optimize-v1') !== 'false'; } catch {}
 $('optimize').onchange = () => {
   try { localStorage.setItem('tower-optimize-v1',String($('optimize').checked)); } catch {}
-  stopExecution('Optimization changed'); clearCompiled(); executedRevision=-1; scheduleAutoExecution();
+  stopExecution('Optimization changed'); clearCompiled(); executedRevision=-1; scheduleAutoExecution(targetPickerDelayMs);
 };
 try { $('preserve-comments').checked = localStorage.getItem('tower-comments-v1') !== 'false'; } catch {}
 $('preserve-comments').onchange = () => {
   try { localStorage.setItem('tower-comments-v1',String($('preserve-comments').checked)); } catch {}
-  stopExecution('Comments changed'); clearCompiled(); executedRevision=-1; scheduleAutoExecution();
+  stopExecution('Comments changed'); clearCompiled(); executedRevision=-1; scheduleAutoExecution(targetPickerDelayMs);
 };
 $('link-files').onclick = () => $('link-input').click();
 function updateLinkFiles() {

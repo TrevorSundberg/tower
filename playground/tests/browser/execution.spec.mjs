@@ -343,14 +343,32 @@ test('factorial runs off-thread, supports independent targets and reuses idle wo
     expect(debugBytes.readUInt32LE(24)).toBe(2);
     await expect.poll(()=>outputText(page,'fast-disassembly')).toContain('fn factorial');
     await page.locator('#build-targets summary').click();
+    // Separate input events arrive before the user finishes picking targets.
+    // Keep real workers and count the requests sent across those events.
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()+1000)));
+    await page.evaluate(() => {
+      window.targetRuns = [];
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...args) {
+        if (message?.source && message.backend) window.targetRuns.push(message.backend);
+        return send.call(this, message, ...args);
+      };
+    });
     await page.locator('#optimize').check();
+    await page.clock.runFor(75);
     await expect(page.locator('#target-interpreter')).toBeChecked();
     await expect(page.locator('#target-fast')).toBeChecked();
     await expect.poll(()=>page.locator('.target-menu').evaluate(menu=>menu.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
     await page.locator('#target-interpreter').uncheck();
+    await page.clock.runFor(75);
     await page.locator('#target-wasm').uncheck();
+    await page.clock.runFor(75);
+    expect(await page.evaluate(() => window.targetRuns)).toEqual([]);
     await page.locator('#build-targets summary').click();
+    await page.clock.resume();
     await expect(page.locator('#execution-status')).toHaveText('Finished');
+    expect(await page.evaluate(() => window.targetRuns)).toEqual(['fast']);
     await expect(page.locator('#interpreter-column')).toBeHidden();
     await expect(page.locator('#wasm-column')).toBeHidden();
     await expect(page.locator('#fast-column')).toBeVisible();

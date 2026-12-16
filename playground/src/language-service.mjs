@@ -11,16 +11,16 @@ export class LanguageService {
     let task;
     const promise = new Promise((resolve, reject) => { task = {id:++this.id, key, payload, resolve, reject}; });
     this.queued.set(key, task);
-    if (key === 'complete' && this.active?.key === 'document' && !this.active.preemption) {
-      const document = this.active;
-      // Wasm calls are synchronous. Give a small inspection a chance to finish,
-      // but never let a large import closure monopolize the interactive worker.
-      document.preemption = setTimeout(() => {
-        document.preemption = null;
-        if (this.active !== document || !this.queued.has('complete')) return;
-        clearTimeout(document.timer); this.worker.terminate(); this.worker = null;
-        this.active = null; document.resolve(null); this.pump();
-      }, 16);
+    const active = this.active;
+    if (key === 'complete' && active && (active.key === 'document' || active.canceled) && !active.preemption) {
+      // Wasm calls are synchronous. Keep the warm worker for quick replies,
+      // but a canceled prefix must not monopolize it until the query timeout.
+      active.preemption = setTimeout(() => {
+        active.preemption = null;
+        if (this.active !== active || !this.queued.has('complete')) return;
+        clearTimeout(active.timer); this.worker.terminate(); this.worker = null;
+        this.active = null; active.resolve(null); this.pump();
+      }, active.key === 'document' ? 16 : 150);
     }
     this.pump();
     return {promise, cancel: () => {

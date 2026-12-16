@@ -56,8 +56,8 @@ async function openEditor(page) {
   await expect(page.locator('#auto-execute')).not.toBeChecked();
 }
 test('keyboard completion for typing, call arguments and inferred members', {tag:'@desktop-only'}, async ({page}) => {
-  // The three queries share one worker startup. Each result keeps its
-  // individual assertion deadline when the full release runs concurrently.
+  // Keep the editor open across queries, including the worker replacement.
+  // Each result retains its own assertion deadline during a full release.
   test.setTimeout(45000);
   await openEditor(page);
   // Exercise undo first on a fresh editor. Later fixtures replace the whole
@@ -72,6 +72,18 @@ test('keyboard completion for typing, call arguments and inferred members', {tag
     await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
     await page.keyboard.press('Tab'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
     await page.keyboard.press('ControlOrMeta+z'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'pri']);
+  });
+  await test.step('a canceled prefix cannot block suggestions for the current text', async () => {
+    await towerSource(page, '');
+    // A delayed answer for the first character must not hold the final prefix
+    // until the language service times out. Keep it at the worker boundary.
+    const first = await nextCompletion(page, 'import tower;\np', true);
+    await page.keyboard.type('p');
+    await expect.poll(() => first.evaluate(state => state.answer)).toContain('print');
+    await page.keyboard.type('ri');
+    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+    await first.evaluate(state => state.release());
+    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
   });
   await test.step('call suggestions follow parser state and the resolved parameter type', async () => {
     const editor = await towerSource(page, 'var value: i32 = 1; print(');

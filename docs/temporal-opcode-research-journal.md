@@ -229255,3 +229255,68 @@ isolated checkout. It finished the last 30 project steps and passed in
 82 seconds. The four focused browser checks for the newline digest,
 rolling hash, ROT13 and Base64 removals passed in 43.1 seconds with the
 mode cache key included. See `qual6.language.log` and `link4.log`.
+
+## 2026-12-15 22:45 UTC · Playground target selection
+
+Tower #673 on c55571a1f557 timed out waiting for the mobile factorial
+result after changing optimization and two backends. #674 passed on
+that same revision. Six unmodified local repetitions passed, so the
+timeout itself remains intermittent. With the clock controlled and
+clicks 75 ms apart the published app sent five worker requests before
+the final choice settled. Cancel obsolete work and update the controls
+immediately, then wait 200 ms after the last picker input to compile.
+Manual execution and source changes retain their previous timing.
+
+Using #674's verified site with only the app bundle varied, 12 mobile
+runs per version in ABBA order sent 60 versus 12 requests. Median time
+through the Fast-only result and download checks fell from 3689.5 ms to
+2974.5 ms on this host. The existing factorial test now checks zero
+intermediate requests and one final Fast request. The release browser
+script passed 8 focused repetitions and all 29 checks in execution,
+target-defaults, c-source, roku and compiler-threads. No assertion or
+timeout was relaxed. Keep full qualification evidence with operations
+run 04819c91.
+
+The first complete qualification attempt on 4a6619510d on Linux x64
+(i5-13600K, 29.75 GiB cgroup, Node 22.23.5, LLVM 19, 14 jobs, six browser
+workers) ran out of time. Six browser cases stalled, the restricted
+foreign library check timed out, and two Windows tooling cases failed.
+Memory and I/O stalls were severe, with zero recorded OOM kills. Rerunning
+`bash playground/scripts/check-platform-handoffs.sh` in the same detached
+checkout with two jobs passed all five package checks in 171.7 s. Retry the
+full hook with its verified input caches and measure memory throughout.
+The standalone run cannot qualify this tree.
+
+## 2026-12-16 · Playground completion and qualification memory
+
+The second run on be3cc7712d9c ended after 242 s. The last sample showed
+27,356 MiB anonymous and only 1,906 MiB available. Chromium used 11,894
+MiB RSS while the three concurrent Node compiler suites used 9,447 MiB
+and towerc used 3,708 MiB. The host restarted. No kernel record proves
+the cause. Running compiler-entities, compiler-entity-matrix and compiler-
+semantics separately from Chromium with Node 24 and concurrency two
+passed all 16 tests in 104.2 s at 9,942 MiB peak host anonymous memory.
+On hosts below 32 GiB, including a smaller cgroup limit, make the wide
+browser lane wait for Node exports. Keep all tests, budgets, affinities
+and browser workers. Compare peak memory and time on the full commit
+hook. Revert the dependency if it cannot qualify within the existing limit.
+
+Jenkins #675 on c55571a1f557 failed only on desktop keyboard suggestions.
+The screenshot showed the right text and caret after `pri` with no list.
+Six unchanged local runs passed. Holding the reply for `p` at the worker
+boundary and typing `ri` reproduced the 10 s timeout. Cancellation had
+resolved the old promise, but the old synchronous worker still occupied
+the service. Its timeout also rejected the waiting completion. This
+reproduces the symptom. The Jenkins artifact cannot establish which
+query, if any, stalled there.
+
+Allow a canceled query 150 ms to return on the warm worker when a new
+foreground completion needs it, then replace that worker. Leave the
+document grace at 16 ms. Preserve the original rapid typing exercise.
+With the revised app on Linux x64, Node 22.23.5, the held-reply version
+passed six times, then all 24 completion cases passed. Restoring the
+original sequence alongside the held-reply case passed another six
+desktop repetitions using `bash playground/scripts/check-release-browser.sh
+tests/browser/completion.spec.mjs --project=desktop -g 'keyboard completion
+for typing' --repeat-each=6`. The complete staged-tree hook is required
+before publication.
