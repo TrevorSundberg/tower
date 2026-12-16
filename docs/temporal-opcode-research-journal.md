@@ -231173,3 +231173,10 @@ valid uneven split and rejection of an empty partition request. This records
 the executable preservation condition needed before reasoning about parallel
 accesses. It remains scoped to the row coordinator and is not yet a general
 proof for arbitrary loops.
+
+The scoped ECS model now also replays ownership-transfer preconditions. A move
+requires a current source generation, an idle world, a vacant destination, and
+an unexhausted destination generation before any vector ownership changes. The
+row-pool fixture checks both successful transfer and rejection of the stale
+source after transfer. This is executable ownership evidence and does not yet
+cover arbitrary containers or a mechanized ownership-preservation theorem.

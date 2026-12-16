@@ -35,7 +35,8 @@ fn dynamic_checks(pool: WorkPool*): i32 {
     var stale = buffer;
     var foreign = buffer;
     foreign.world++;
-    if !row_move(&world, stale, 1, &buffer) || row_release(&world, stale) || row_release(&world, foreign)
+    if !row_move_certificate(&world, stale, 1) || !row_move(&world, stale, 1, &buffer)
+        || row_move_certificate(&world, stale, 1) || row_release(&world, stale) || row_release(&world, foreign)
         || row_owner(&world, stale) != null { return 13; }
     var other: RowHandle = default;
     if !row_claim(&world, 0, 2, &other) || other.generation == stale.generation

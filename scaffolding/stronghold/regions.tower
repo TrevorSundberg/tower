@@ -87,7 +87,18 @@ fn row_release(world: RowWorld*, id: RowHandle): bool {
     return true;
 }
 
+// Replay the ownership preconditions before moving a live owner. The source
+// must be current, the destination must be vacant, no worker may be pending,
+// and generation exhaustion must be rejected before any storage is transferred.
+fn row_move_certificate(world: RowWorld*, source: RowHandle, destination: usize): bool {
+    var owner = row_owner(world, source);
+    if owner == null || !row_idle(world) || destination >= world.capacity { return false; }
+    var target = &world.owners[destination];
+    return !target.live && target.generation + 1 != 0;
+}
+
 fn row_move(world: RowWorld*, source: RowHandle, destination: usize, result: RowHandle*): bool {
+    if !row_move_certificate(world, source, destination) { return false; }
     var owner = row_owner(world, source);
     if owner == null || !row_claim(world, destination, owner.components, result) { return false; }
     var target = &world.owners[destination];
