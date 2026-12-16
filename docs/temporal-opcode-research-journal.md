@@ -231166,3 +231166,10 @@ matched import2.wasm byte for byte. Finished checking platform and
 language inputs separately after all hook processes exited. See
 qual-6b32339b22-173743.*. Fast-forwarded to 92ae729d1 preserving
 both journal additions and rechecked both code files by SHA-256.
+The same replay now checks partition coverage. Every shard must be nonempty,
+its two half-open starts must telescope from the original plan, and the total
+row count must equal the requested count. The row-pool fixture checks both a
+valid uneven split and rejection of an empty partition request. This records
+the executable preservation condition needed before reasoning about parallel
+accesses. It remains scoped to the row coordinator and is not yet a general
+proof for arbitrary loops.

@@ -64,6 +64,25 @@ fn row_partition_certificate(plan: RowPlan, parts: usize, first_write: bool, sec
     return true;
 }
 
+// A permission certificate also has to account for every row exactly once.
+// Replay the half-open endpoints independently of row_partition so a future
+// checker can distinguish a disjoint split from a split that silently drops or
+// duplicates work.
+fn row_partition_coverage_certificate(plan: RowPlan, parts: usize): bool {
+    if parts == 0 || plan.count == 0 { return false; }
+    var total: usize = 0;
+    for (var i: usize = 0 .. parts) {
+        var shard = row_partition(plan, parts, i);
+        if shard.count == 0 || shard.count > plan.count || total > plan.count - shard.count
+            || plan.first.first > maxof(usize) - total
+            || plan.second.first > maxof(usize) - total
+            || shard.first.first != plan.first.first + total
+            || shard.second.first != plan.second.first + total { return false; }
+        total += shard.count;
+    }
+    return total == plan.count;
+}
+
 fn row_pair(world: RowWorld*, plan: RowPlan, kernel: RowKernel, job: RowJob*, a: WorkAccess*, b: WorkAccess*): bool {
     var first = row_address(world, plan.first, plan.count);
     var second = row_address(world, plan.second, plan.count);
@@ -126,7 +145,8 @@ fn row_parallel(world: RowWorld*, plan: RowPlan, kernel: RowKernel, pool: WorkPo
     var g = &world.graph;
     if g.revision + 1 == 0 || !work_reset(g, g.revision + 1, g.profile) { return false; }
     var parts = plan.count < lanes ? plan.count : lanes;
-    if !row_partition_certificate(plan, parts, a.mode == WorkAccessMode.Write,
+    if !row_partition_coverage_certificate(plan, parts)
+        || !row_partition_certificate(plan, parts, a.mode == WorkAccessMode.Write,
         b.mode == WorkAccessMode.Write) { return false; }
     for (var i: usize = 0 .. parts) {
         var job = &wave.payloads[i];
