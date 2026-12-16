@@ -229626,6 +229626,27 @@ theorem about admitted programs. General heap use remains outside the CLI
 profile. Keep the full transcript comparison and run the focused heap rules
 in the native release lane independently of the much longer execution suite.
 
+### Executable heap preservation predicate
+
+The scalar heap evaluator now checks a preservation predicate after allocation,
+in-place growth, relocation, release, load and store. It requires equal memory
+and initialization extents, address-ordered storage spans, capacity at least
+length, no capacity arithmetic overflow, nonzero unique identities for live
+spans, and no overlap between live object ranges. Violations become a checked
+Undefined result with source offset. The predicate is independent of target
+bytes and does not add hidden metadata to generated programs.
+
+The focused release CTest tower-stronghold-lifetimes passed in 1.80 s after
+this addition. It covers both pointer widths and the actual expanded
+Foundation programs, including a pointer returned through a function, stale
+aliases after reuse, stale writes and frees, realloc identity renewal,
+uninitialized tails, bounds, alignment, type mismatch, overflow and a
+callee freeing an assignment destination. This is an executable invariant
+check, not a mechanized preservation theorem. The remaining formal work is
+to define transition judgments over pointer provenance and ownership, prove
+that each admitted transition preserves this predicate, and connect the
+admission checker to those judgments.
+
 ### Checked scalar heap execution on actual Foundation
 
 The follow-up extends the model beyond the direct operations above. The

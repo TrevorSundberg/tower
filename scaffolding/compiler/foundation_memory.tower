@@ -79,6 +79,36 @@ fn meaning_resource(m: Meaning*): void {
     meaning_fail(m, MeaningOutcome.Resource, "Cannot grow Foundation model storage", 0);
 }
 
+// Executable preservation predicate for the heap state. The model calls this
+// after each mutating transition. It is replayable evidence for the later
+// mechanized proof and never accepts an invalid state as a successful run.
+fn meaning_heap_invariant(m: Meaning*): bool {
+    if m.memory.length != m.initialized.length { return false; }
+    var previous_end: usize = 0;
+    for (var i = 0 .. m.blocks.length) {
+        var current = &m.blocks.data[i];
+        if current.capacity < current.length || current.start < previous_end
+            || current.capacity > MeaningLimit - current.start { return false; }
+        if current.live && current.identity == 0 { return false; }
+        if current.live {
+            for (var j = 0 .. i) {
+                var prior = &m.blocks.data[j];
+                if prior.live && prior.identity == current.identity { return false; }
+                if prior.live && current.start < prior.start + prior.length
+                    && prior.start < current.start + current.length { return false; }
+            }
+        }
+        previous_end = current.start + current.capacity;
+    }
+    return true;
+}
+
+fn meaning_heap_assert(m: Meaning*, at: usize): bool {
+    if meaning_heap_invariant(m) { return true; }
+    meaning_fail(m, MeaningOutcome.Undefined, "Heap invariant violated", at);
+    return false;
+}
+
 fn meaning_align(size: usize): usize { return (size + 15) & ~convert(usize, 15); }
 
 fn meaning_extend(m: Meaning*, end: usize): bool {
@@ -132,6 +162,7 @@ fn meaning_alloc(m: Meaning*, count: usize): usize {
         slots.data[pos] = fresh;
         fill(m.initialized.data + next, 0, size);
     }
+    meaning_heap_assert(m, 0);
     return next;
 }
 
@@ -160,6 +191,7 @@ fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
         for (var j = i + 2; j < v.length; j++) { v.data[j-1] = v.data[j]; }
         v.length--;
     }
+    meaning_heap_assert(m, offset);
 }
 
 fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize {
@@ -180,6 +212,7 @@ fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize
         m.blocks.data[i].identity = identity;
         if count > old.length { fill(m.initialized.data + old.start + old.length, 0, count - old.length); }
         m.blocks.data[i].length = count;
+        meaning_heap_assert(m, offset);
         return old.start;
     }
     var at = meaning_alloc(m, count);
@@ -188,6 +221,7 @@ fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize
         copy(m.memory.data + at, m.memory.data + old.start, old.capacity);
         copy(m.initialized.data + at, m.initialized.data + old.start, old.length);
         meaning_release(m, address, offset);
+        meaning_heap_assert(m, offset);
     }
     return at;
 }
@@ -218,6 +252,7 @@ fn meaning_resize_pointer(m: Meaning*, pointer: MeaningPointer, size: usize, at:
 // The ordinary transcript model below still accepts raw numeric addresses.
 // Check the remaining length by subtraction so a wrapped end cannot pass.
 fn meaning_heap_access(m: Meaning*, pointer: MeaningPointer, size: usize, alignment: usize, read: bool, at: usize): MeaningExtent* {
+    if !meaning_heap_assert(m, at) { return null; }
     if m.outcome != MeaningOutcome.Running || m.undefined != null { return null; }
     foreach (var &span in &m.blocks) {
         if !span.live || span.identity != pointer.identity { continue; }
