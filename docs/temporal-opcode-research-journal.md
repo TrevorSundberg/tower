@@ -229583,3 +229583,71 @@ Rebuilt tower-driver-tests and ran ctest -R '^tower-driver-stronghold(-units)?$'
 concurrent load in separate build directories (boundary.log), including
 ordinary Foundation emission and denial on re-input for object emission.
 This tests the driver boundary. It proves no runtime safety property.
+
+## 2026-12-16 — Stronghold profile publication and scalar heap model
+
+The two locally qualified profile commits shared one archive cache. Rechecking
+the earlier tree during push hit the local deadline. Kept both originals on
+stronghold-local-qualification-832956344 and combined them into the same final
+tree d804d7aea838ce0e36c75e55b141cad20b5bba6d. The initial cold run timed
+out again. The full hook retry against f40a44b50 passed all five core lanes,
+both profile suites and local deployment checks. Playwright reported 221
+passed and one skipped. The pre-push hook verified local archive SHA-256
+371690b66fa0da9f6df40ae7a9f4b9923c698c859c3a0ce9a337703dd7289eb5.
+Pushed 705e1c033 to main. Jenkins #679 requested this revision. Local logs
+are in ~/.cache/tower/stronghold-profile/qualification17.log and publish16.log.
+
+Foundation's existing raw transcript model can reuse the address of a freed
+object. A numeric address alone then finds the new object. Added a monotonic
+per-execution identity to each successful allocation and resize, including
+in-place resize. A failed nonzero resize retains the old object. Exhausting
+identities stops the model before wraparound. The checked scalar array
+operations carry the identity separately from the address, check the
+allocation's Foundation element type, bounds, target alignment, boolean
+representation and byte initialization, and preserve the first invalid site.
+No identity bits are added to the target program. Ordinary execution keeps
+its raw address semantics for differential tests.
+
+Linux x64 LLVM 19. Rebuilt tower-execution-tests and ran ctest --test-dir
+~/.cache/tower/native --no-tests=error -R '^tower-execution$'
+--output-on-failure. The first run failed after 919.14 s because the test
+compared two diagnostic pointers. Reproduced with a Tower caller of
+meaning_lifetimes(4) and meaning_lifetimes(8), changed the assertion to
+compare text and site, then passed the execution suite in 966.64 s.
+After adding typed stores and loads the execution suite passed in 937.22 s
+(identity3.log). Tests include stale reads, writes and frees after address
+reuse, same-width type mismatch, in-place growth, relocation, uninitialized
+tails, misalignment, size overflow and identity exhaustion.
+
+The new operations are executable model rules. They do not yet propagate
+provenance through the Foundation evaluator's stack, aliases, calls or
+copies. They do not establish ownership, scheduling, race freedom or a
+theorem about admitted programs. General heap use remains outside the CLI
+profile. Keep the full transcript comparison and run the focused heap rules
+in the native release lane independently of the much longer execution suite.
+
+### Checked scalar heap execution on actual Foundation
+
+The follow-up extends the model beyond the direct operations above. The
+optional checked_heap evaluator now tracks allocation identities through
+typed pointer slots, indirect indexing and dereference, copied aliases,
+arguments, return values and scalar realloc. It retains the target's identity
+while evaluating an assignment and checks it again before storing. It stops
+on the first invalid operation and rejects unsupported foreign calls, raw
+transfers and unmodeled pointer producers. This option is for semantics
+tests only. It does not change CLI admission or instrument generated code.
+
+The first direct CTest passed in 0.02 s. Adding compiled inputs initially
+failed because the fixture used the bootstrap grammar path as its entry
+(identity6.log, undefined CoreEnumMember). Configuring execution_input.tower
+as in the existing suite fixed that. Rebuilt tower-execution-tests and ran
+ctest --test-dir ~/.cache/tower/native --no-tests=error
+-R '^tower-stronghold-lifetimes$' -V. The six-program test passed in 1.49 s.
+After adding resize, graph transcript comparison and a function that frees
+the destination while computing the right side, the ten programs passed at
+both widths in 1.65 s (identity9.log). For both valid programs compare the
+entire transcript including guest bytes. For eight invalid programs require
+the expected first error and no output. The release lane selects the new
+CTest. Ordinary transcript mode remains separate. Pointer arithmetic,
+stack-object provenance, ownership, concurrency and mechanized proof of
+these rules are still open.

@@ -8,7 +8,18 @@ import .library.bytes_interface;
 // Guest addresses are offsets, never host addresses. Bytes are a witness
 // for the raw runtime even when the portable meaning is undefined.
 enum MeaningOutcome: u8 { Running, Returned, Trap, Undefined, Unsupported, Resource }
-struct MeaningExtent { start: usize; capacity: usize; length: usize; live: bool; }
+struct MeaningExtent {
+    start: usize;
+    capacity: usize;
+    length: usize;
+    live: bool;
+    identity: u64;
+    element: FoundationType;
+}
+// Ghost state belongs to one execution. Never encode identity in guest bytes
+// or recover it by looking up the current occupant of a pointer's address.
+struct MeaningPointer { identity: u64; address: u64; }
+struct MeaningSlot { address: u64; pointer: MeaningPointer; }
 struct MeaningLiteral { node: void*; address: usize; }
 struct Meaning {
     width: usize;
@@ -19,6 +30,9 @@ struct Meaning {
     memory: vector(u8);
     initialized: vector(u8);
     blocks: vector(MeaningExtent);
+    last_identity: u64;
+    checked_heap: bool;
+    slots: vector(MeaningSlot);
     strings: vector(MeaningLiteral);
     functions: vector(void*);
     types: vector(FoundationType);
@@ -43,6 +57,7 @@ var MeaningLimit: usize = 268435456;
 var MeaningBase: usize = 16;
 
 fn meaning_close(m: Meaning*): void {
+    m.slots.dispose();
     m.memory.dispose(); m.initialized.dispose();
     m.blocks.dispose(); m.strings.dispose(); m.functions.dispose(); m.types.dispose();
     bytes_dispose(&m.output);
@@ -57,6 +72,7 @@ fn meaning_fail(m: Meaning*, outcome: MeaningOutcome, message: u8*, offset: usiz
 
 fn meaning_undefined(m: Meaning*, reason: u8*, offset: usize): void {
     if m.undefined == null { m.undefined = reason; m.site = offset; }
+    if m.checked_heap { meaning_fail(m, MeaningOutcome.Undefined, reason, offset); }
 }
 
 fn meaning_resource(m: Meaning*): void {
@@ -75,6 +91,15 @@ fn meaning_extend(m: Meaning*, end: usize): bool {
     return true;
 }
 
+fn meaning_fresh_identity(m: Meaning*): u64 {
+    if m.last_identity == maxof(u64) {
+        meaning_fail(m, MeaningOutcome.Resource, "Foundation allocation identities exhausted", 0);
+        return 0;
+    }
+    m.last_identity++;
+    return m.last_identity;
+}
+
 // Extents stay in address order. Allocation chooses the first fitting
 // free span. A zero-byte allocation still has a distinct identity.
 fn meaning_alloc(m: Meaning*, count: usize): usize {
@@ -89,7 +114,9 @@ fn meaning_alloc(m: Meaning*, count: usize): usize {
         pos++;
     }
     if size > MeaningLimit - next { return 0; }
-    var fresh: MeaningExtent = { start: next, capacity: size, length: count, live: true };
+    var identity = meaning_fresh_identity(m);
+    if identity == 0 { return 0; }
+    var fresh: MeaningExtent = { start: next, capacity: size, length: count, live: true, identity: identity, ..default };
     if pos == slots.length {
         if !meaning_extend(m, next + size) { return 0; }
         if !slots.push(fresh) { meaning_resource(m); return 0; }
@@ -126,6 +153,7 @@ fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
         return;
     }
     v.data[i].live = false;
+    v.data[i].identity = 0;
     if i > 0 && !v.data[i-1].live { i--; }
     while i + 1 < v.length && !v.data[i+1].live {
         v.data[i].capacity += v.data[i+1].capacity;
@@ -135,6 +163,7 @@ fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
 }
 
 fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize {
+    if m.outcome != MeaningOutcome.Running { return 0; }
     if address == 0 { return meaning_alloc(m, count); }
     if count == 0 { meaning_release(m, address, offset); return 0; }
     var i = meaning_find(m, address);
@@ -145,17 +174,75 @@ fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize
     }
     var old = m.blocks.data[i];
     if count <= old.capacity {
+        // A successful realloc ends the previous lifetime even in place.
+        var identity = meaning_fresh_identity(m);
+        if identity == 0 { return 0; }
+        m.blocks.data[i].identity = identity;
         if count > old.length { fill(m.initialized.data + old.start + old.length, 0, count - old.length); }
         m.blocks.data[i].length = count;
         return old.start;
     }
     var at = meaning_alloc(m, count);
     if at != 0 {
+        m.blocks.data[meaning_find(m, convert(u64, at))].element = old.element;
         copy(m.memory.data + at, m.memory.data + old.start, old.capacity);
         copy(m.initialized.data + at, m.initialized.data + old.start, old.length);
         meaning_release(m, address, offset);
     }
     return at;
+}
+
+fn meaning_new_pointer(m: Meaning*, size: usize): MeaningPointer {
+    if m.undefined != null { return default; }
+    var address = meaning_alloc(m, size);
+    if address == 0 { return default; }
+    var result: MeaningPointer = { identity: m.last_identity, address: convert(u64, address) };
+    return result;
+}
+
+// Zero size ends the lifetime. A failed nonzero resize leaves it intact.
+fn meaning_resize_pointer(m: Meaning*, pointer: MeaningPointer, size: usize, at: usize): MeaningPointer {
+    if m.outcome != MeaningOutcome.Running || m.undefined != null { return default; }
+    var index = meaning_find(m, pointer.address);
+    if index == m.blocks.length || m.blocks.data[index].identity != pointer.identity {
+        meaning_undefined(m, "Expected the base of a live allocation", at);
+        return default;
+    }
+    var address = meaning_resize(m, pointer.address, size, at);
+    if address == 0 { return default; }
+    var result: MeaningPointer = { identity: m.last_identity, address: convert(u64, address) };
+    return result;
+}
+
+// A checked heap access uses provenance captured at allocation or resize.
+// The ordinary transcript model below still accepts raw numeric addresses.
+// Check the remaining length by subtraction so a wrapped end cannot pass.
+fn meaning_heap_access(m: Meaning*, pointer: MeaningPointer, size: usize, alignment: usize, read: bool, at: usize): MeaningExtent* {
+    if m.outcome != MeaningOutcome.Running || m.undefined != null { return null; }
+    foreach (var &span in &m.blocks) {
+        if !span.live || span.identity != pointer.identity { continue; }
+        var start = convert(u64, span.start);
+        if size > span.length || pointer.address < start || pointer.address - start > convert(u64, span.length - size) {
+            meaning_undefined(m, "Outside allocation", at);
+            return null;
+        }
+        var address = convert(usize, pointer.address);
+        if alignment == 0 || (alignment & (alignment - 1)) != 0 || address % alignment != 0 {
+            meaning_undefined(m, "Misaligned access", at);
+            return null;
+        }
+        if read {
+            for (var i = 0 .. size) {
+                if m.initialized.data[address + i] == 0 {
+                    meaning_undefined(m, "Uninitialized read", at);
+                    return null;
+                }
+            }
+        }
+        return span;
+    }
+    meaning_undefined(m, "Expired or missing allocation identity", at);
+    return null;
 }
 
 fn meaning_range(m: Meaning*, address: u64, count: usize, offset: usize): bool {
@@ -171,7 +258,7 @@ fn meaning_range(m: Meaning*, address: u64, count: usize, offset: usize): bool {
         if span.live && start >= span.start && start + count <= span.start + span.length { return true; }
     }
     meaning_undefined(m, "Outside live storage", offset);
-    return true;
+    return !m.checked_heap;
 }
 
 // Transfer initialization state with raw bytes. Only scalar inspection
@@ -196,7 +283,10 @@ fn meaning_read(m: Meaning*, address: u64, size: usize, offset: usize): u64 {
     var result: u64 = 0;
     for (var i = size; i != 0; --i) {
         var at = convert(usize, address) + i - 1;
-        if m.initialized.data[at] == 0 { meaning_undefined(m, "Uninitialized read", offset); }
+        if m.initialized.data[at] == 0 {
+            meaning_undefined(m, "Uninitialized read", offset);
+            if m.checked_heap { return 0; }
+        }
         result = result * 256 + convert(u64, m.memory.data[at]);
     }
     return result;

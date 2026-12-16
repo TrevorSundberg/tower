@@ -20,6 +20,39 @@ extern fn compiler_world_dispose(world: void*): bool;
 extern fn sem_attach(node: void*, kind: u32): FoundationNode*;
 extern fn compiler_buffer_allocation_size(bytes: usize): usize;
 extern fn check_meaning_controls(root: void*, width: usize, graph: ExecutionTranscript*, uninitialized: bool): void;
+extern fn check_heap_program(root: void*, width: usize, reason: u8*, transcript: ExecutionTranscript*): void;
+extern fn meaning_lifetimes(width: usize): void;
+
+fn execution_heap_case(modules: void*, width: u32, source: u8*, reason: u8*): void {
+    var session: ExecutionSession = default;
+    execution_compile(&session, source, width, modules);
+    defer execution_close_checked(&session);
+    var transcript: ExecutionTranscript = default;
+    if reason == null {
+        execution_check(execution_session_start(&session), "heap graph starts");
+        execution_run(&session, 7, 12000);
+        transcript = execution_transcript(&session);
+    }
+    check_heap_program(session.program.root, convert(usize, width), reason, &transcript);
+}
+
+fn execution_heap_lifetimes(modules: void*): void {
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        meaning_lifetimes(convert(usize, width));
+        var stale = "Expired or missing allocation identity";
+        execution_heap_case(modules, width, "import tower; fn retire(p:i32*):i32 {free(p); return 1;} var p=alloc(i32,1); p[0]=retire(p); print(42);", stale);
+        execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); p[0]=42; var q=realloc(i32,p,16); print(q[0]); free(q);", null);
+        execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); p[0]=42; var q=realloc(i32,p,2); print(p[0]);", stale);
+        execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); p[0]=42; var q=realloc(i32,p,16); print(q[1]);", "Uninitialized read");
+        execution_heap_case(modules, width, "import tower; fn keep(p:i32*):i32* {return p;} var p=alloc(i32,2); p[1]=42; var q=keep(p); print(q[1]); free(p);", null);
+        execution_heap_case(modules, width, "import tower; fn read(p:i32*):i32 {return p[0];} var p=alloc(i32,2); p[0]=42; var old=p; free(p); var q=alloc(i32,2); q[0]=77; print(read(old));", stale);
+        execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); var old=p; free(p); var q=alloc(i32,1); old[0]=77; print(42);", stale);
+        execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); var old=p; free(p); var q=alloc(i32,1); free(old); print(42);", "Expected the base of a live allocation");
+        execution_heap_case(modules, width, "import tower; var p=alloc(i32,2); p[0]=42; print(p[1]);", "Uninitialized read");
+        execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); p[1]=42; print(42);", "Outside allocation");
+    }
+    puts("Stronghold scalar heap lifetimes passed at both pointer widths.");
+}
 
 var ExecutionHeapBudgetBytes: usize = 33554432;
 var ExecutionHeapStackBase: usize = 16;
@@ -235,6 +268,7 @@ fn execution_heap_budget_tests(width: u32): void {
 }
 
 fn execution_tests(modules: void*): void {
+    execution_heap_lifetimes(modules);
     execution_matrix(modules);
     execution_allocations(modules);
     execution_package_tests(modules);

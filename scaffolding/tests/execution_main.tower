@@ -61,6 +61,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var prediction = argc >= 3 && strcmp(argv[2], "intgine-prediction") == 0;
     execution_check(prediction || argc == 2 || argc == 3, "resource root and optional focused suite argument");
     var suite: u8* = argc >= 3 ? argv[2] : "all";
+    var lifetimes = strcmp(suite, "stronghold-lifetimes") == 0;
     if strcmp(suite, "body-type-reproduce") == 0 || strcmp(suite, "body-type-queries") == 0 { return module_body_type_checks(argv[1], suite); }
     var all = strcmp(suite, "all") == 0;
     if all { execution_check(module_body_type_checks(argv[1], "body-type-queries") == 0, "Module body type queries"); }
@@ -93,7 +94,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var heap = strcmp(suite, "heap-opcodes") == 0 || strcmp(suite, "heap-checkpoint") == 0
         || strcmp(suite, "heap-retirement") == 0 || strcmp(suite, "heap-checkpoint-retirement") == 0
         || strcmp(suite, "heap-fast") == 0 || strcmp(suite, "heap-fast-retirement") == 0;
-    execution_check(prediction || all || heap || opcodes || graph_temporal || forward || declarations || retained || known || bodies || type_smoke || capture_policy || editor || rejection || source_rejection || encoder_rejection || type_construction || type_staging || floating || oracle || negation || narrow || functions || semantics || core || core_static || attributes || aggregates || type_bindings, "known execution suite");
+    execution_check(lifetimes || prediction || all || heap || opcodes || graph_temporal || forward || declarations || retained || known || bodies || type_smoke || capture_policy || editor || rejection || source_rejection || encoder_rejection || type_construction || type_staging || floating || oracle || negation || narrow || functions || semantics || core || core_static || attributes || aggregates || type_bindings, "known execution suite");
     if all || editor { editor_observation_tests(argv[1]); }
     if editor { return 0; }
     if bodies || type_smoke || capture_policy {
@@ -122,6 +123,11 @@ export fn main(argc: i32, argv: u8**): i32 {
     execution_check(syntax_host_install(compiler_host_world(), request.text[DriverBedrockText].data, false, &result), "install Bedrock" );
     execution_check(syntax_host_install(compiler_host_world(), request.text[DriverFoundationText].data, true, &result), "install Foundation" );
     if prediction { return prediction_run(&request, argc, argv); }
+    if lifetimes {
+        execution_fixture_input(&request, "execution_input.tower");
+        execution_heap_lifetimes(request.modules);
+        return 0;
+    }
     if heap { return temporal_heap_oracle(&request, suite); }
     if all || opcodes { temporal_opcode_graph_tests(&request); }
     if opcodes { return 0; }

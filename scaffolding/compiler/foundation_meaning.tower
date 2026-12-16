@@ -7,6 +7,77 @@ import .library.vector;
 
 extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
 
+// Typed scalar arrays in the lifetime model. The allocation owns the
+// element description. A pointer cannot change it by requesting a new type.
+fn meaning_heap_scalar(m: Meaning*, t: FoundationType*): bool {
+    var s = t.scalar;
+    return (m.width == 4 || m.width == 8) && convert(usize, t.pointer_bytes) == m.width
+        && t.pointers == 0 && t.record == null && t.denied_arithmetic == 0
+        && (s == SBool || s == SUSize || s == SI8 || s == SU8 || s == SI16 || s == SU16
+            || s == SI32 || s == SU32 || s == SI64 || s == SU64);
+}
+
+fn meaning_heap_array(m: Meaning*, t: FoundationType*, count: u64, at: usize): MeaningPointer {
+    return meaning_heap_resize(m, default, t, count, at);
+}
+
+fn meaning_heap_resize(m: Meaning*, old: MeaningPointer, t: FoundationType*, count: u64, at: usize): MeaningPointer {
+    if m.outcome != MeaningOutcome.Running || m.undefined != null { return default; }
+    if !meaning_heap_scalar(m, t) {
+        meaning_fail(m, MeaningOutcome.Unsupported, "Expected a scalar element for this target", at);
+        return default;
+    }
+    var size = semantic_size(t);
+    var limit: u64 = m.width == 4 ? 4294967295 : maxof(u64);
+    if count > limit / convert(u64, size) || count > convert(u64, MeaningLimit / size) { return default; }
+    var bytes = convert(usize, count) * size;
+    if old.identity != 0 || old.address != 0 {
+        var index = meaning_find(m, old.address);
+        if index == m.blocks.length || m.blocks.data[index].identity != old.identity
+            || !semantic_type_equal(&m.blocks.data[index].element, t) {
+            meaning_undefined(m, "Expected the original live allocation and element type", at);
+            return default;
+        }
+        return meaning_resize_pointer(m, old, bytes, at);
+    }
+    var pointer = meaning_new_pointer(m, bytes);
+    if pointer.identity != 0 { m.blocks.data[meaning_find(m, pointer.address)].element = *t; }
+    return pointer;
+}
+
+fn meaning_scalar_access(m: Meaning*, pointer: MeaningPointer, t: FoundationType*, read: bool, at: usize): bool {
+    if !meaning_heap_scalar(m, t) {
+        meaning_fail(m, MeaningOutcome.Unsupported, "Expected a scalar element for this target", at);
+        return false;
+    }
+    var span = meaning_heap_access(m, pointer, semantic_size(t), semantic_alignment(t), read, at);
+    if span == null { return false; }
+    if span.element.pointer_bytes == t.pointer_bytes && semantic_type_equal(&span.element, t) { return true; }
+    meaning_undefined(m, "Wrong allocation element type", at);
+    return false;
+}
+
+fn meaning_heap_store(m: Meaning*, pointer: MeaningPointer, t: FoundationType*, bits_value: u64, at: usize): bool {
+    if !meaning_scalar_access(m, pointer, t, false, at) { return false; }
+    if bits_value > meaning_mask(t) || t.scalar == SBool && bits_value > 1 {
+        meaning_undefined(m, "Invalid scalar representation", at);
+        return false;
+    }
+    meaning_write(m, pointer.address, semantic_size(t), bits_value, at);
+    return m.outcome == MeaningOutcome.Running && m.undefined == null;
+}
+
+fn meaning_heap_load(m: Meaning*, pointer: MeaningPointer, t: FoundationType*, value: u64*, at: usize): bool {
+    if !meaning_scalar_access(m, pointer, t, true, at) { return false; }
+    var result = meaning_read(m, pointer.address, semantic_size(t), at);
+    if t.scalar == SBool && result > 1 {
+        meaning_undefined(m, "Invalid boolean representation", at);
+        return false;
+    }
+    *value = result;
+    return true;
+}
+
 fn meaning_parameter(a: FoundationType*, b: FoundationType*): bool {
     if semantic_type_equal(a, b) { return true; }
     var lhs = a.pointers != 0 || a.scalar == SFunction;
@@ -30,7 +101,67 @@ fn meaning_signature(definition: FoundationNode*, signature: FoundationNode*): b
 // statements. Each execution reads the checked entities but starts with its
 // own memory. No graph tasks, caches, bytecode or compiler result are inputs.
 enum MeaningControl: u8 { Next, Break, Continue, Return, Jump, Exhausted }
-struct MeaningFlow { control: MeaningControl; value: u64; label: void*; }
+struct MeaningFlow { control: MeaningControl; value: u64; identity: u64; label: void*; }
+
+// Pointer slots belong to the current activation. The guest still sees
+// target-width addresses. Only typed copies transfer the allocation identity.
+fn meaning_save_pointer(m: Meaning*, address: u64, pointer: MeaningPointer, at: usize): void {
+    if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return; }
+    meaning_write(m, address, m.width, pointer.address, at);
+    if m.outcome != MeaningOutcome.Running { return; }
+    foreach (var &slot in &m.slots) {
+        if slot.address == address { slot.pointer = pointer; return; }
+    }
+    var entry: MeaningSlot = { address: address, pointer: pointer };
+    if !m.slots.push(entry) { meaning_resource(m); }
+}
+
+fn meaning_heap_place(m: Meaning*, n: FoundationNode*, at: usize): MeaningPointer {
+    if n.kind == KLoad { return meaning_pointer(m, n.value, at); }
+    if n.kind != KIndex || !n.indirect {
+        meaning_fail(m, MeaningOutcome.Unsupported, "Expected an indirect scalar place", at);
+        return default;
+    }
+    var base = meaning_pointer(m, n.left, at);
+    var index = meaning_extend_sign(meaning_value(m, n.right, at), &sem_get(n.right).type);
+    var step = convert(u64, semantic_size(&n.type));
+    var limit: u64 = m.width == 4 ? 4294967295 : maxof(u64);
+    if step == 0 || base.address > limit || index > (limit - base.address) / step {
+        meaning_undefined(m, "Pointer offset overflow", at);
+        return default;
+    }
+    base.address += index * step;
+    return base;
+}
+
+fn meaning_pointer(m: Meaning*, node: void*, at: usize): MeaningPointer {
+    if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return default; }
+    var n = sem_get(node);
+    if n.kind == KOperand && !n.constant {
+        var address = meaning_place(m, node, at);
+        var bits_value = meaning_read(m, address, m.width, at);
+        foreach (var &slot in &m.slots) {
+            if slot.address == address && slot.pointer.address == bits_value { return slot.pointer; }
+        }
+        meaning_undefined(m, "Missing pointer provenance", at);
+        return default;
+    }
+    if n.kind == KAddress { return meaning_heap_place(m, sem_get(n.value), at); }
+    if n.kind == KAllocate || n.kind == KReallocate {
+        var old: MeaningPointer = default;
+        if n.kind == KReallocate { old = meaning_pointer(m, n.left, at); }
+        var count = meaning_value(m, n.right, at);
+        if m.fuel == 0 { return default; }
+        return meaning_heap_resize(m, old, &n.element, count, at);
+    }
+    if n.kind == KCall {
+        var result: MeaningPointer = default;
+        result.address = meaning_call(m, n, at, &result.identity);
+        return result;
+    }
+    meaning_fail(m, MeaningOutcome.Unsupported, "Unsupported pointer source in heap model", at);
+    return default;
+}
 
 fn meaning_place(m: Meaning*, node: void*, at: usize): u64 {
     if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return 0; }
@@ -69,7 +200,7 @@ fn meaning_literal(m: Meaning*, node: void*, n: FoundationNode*, at: usize): u64
     return convert(u64, start);
 }
 
-fn meaning_call(m: Meaning*, n: FoundationNode*, at: usize): u64 {
+fn meaning_call(m: Meaning*, n: FoundationNode*, at: usize, identity: u64*): u64 {
     var binding = n.binding;
     if n.value != null {
         var reference = meaning_value(m, n.value, at);
@@ -94,13 +225,17 @@ fn meaning_call(m: Meaning*, n: FoundationNode*, at: usize): u64 {
     var callee = sem_get(binding);
     var arguments: vector(u64) = default;
     defer arguments.dispose();
+    var identities: vector(u64) = default;
+    defer identities.dispose();
     foreach (var input in &n.items) {
-        var value = meaning_value(m, input, at);
+        var arg: MeaningPointer = default;
+        if m.checked_heap && sem_get(input).type.pointers != 0 { arg = meaning_pointer(m, input, at); }
+        else { arg.address = meaning_value(m, input, at); }
         if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return 0; }
-        if !arguments.push(value) { meaning_resource(m); return 0; }
+        if !arguments.push(arg.address) || m.checked_heap && !identities.push(arg.identity) { meaning_resource(m); return 0; }
     }
     if callee.external {
-        if m.foreign != null { return m.foreign(m, callee, arguments.data, arguments.length, at); }
+        if !m.checked_heap && m.foreign != null { return m.foreign(m, callee, arguments.data, arguments.length, at); }
         meaning_fail(m, MeaningOutcome.Unsupported, "No foreign meaning", at);
         return 0;
     }
@@ -116,19 +251,39 @@ fn meaning_call(m: Meaning*, n: FoundationNode*, at: usize): u64 {
     m.depth++;
     m.frame = m.stack;
     m.stack += size;
-    defer { m.stack = m.frame; m.frame = caller; m.depth--; }
+    var mark = m.slots.length;
+    defer { m.slots.length = mark; m.stack = m.frame; m.frame = caller; m.depth--; }
     fill(m.initialized.data + m.frame, 0, size);
     for (var i = 0 .. arguments.length) {
         var parameter = sem_get(callee.parameters.data[i]);
+        if m.checked_heap && parameter.type.pointers != 0 {
+            var arg: MeaningPointer = { identity: identities.data[i], address: arguments.data[i] };
+            meaning_save_pointer(m, convert(u64, m.frame + parameter.byte_offset), arg, at);
+            continue;
+        }
         meaning_write(m, convert(u64, m.frame + parameter.byte_offset), semantic_size(&parameter.type), arguments.data[i], at);
     }
     var flow = meaning_body(m, callee.body);
+    if identity != null { *identity = flow.identity; }
     return flow.value;
 }
 
 fn meaning_value(m: Meaning*, node: void*, at: usize): u64 {
     if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return 0; }
     var n = sem_get(node);
+    if m.checked_heap {
+        if n.type.pointers != 0 { return meaning_pointer(m, node, at).address; }
+        if n.kind == KLoad || n.kind == KIndex {
+            var pointer = meaning_heap_place(m, n, at);
+            var result: u64 = 0;
+            meaning_heap_load(m, pointer, &n.type, &result, at);
+            return result;
+        }
+        if n.kind == KBits || n.kind == KField {
+            meaning_fail(m, MeaningOutcome.Unsupported, "Unsupported raw heap expression", at);
+            return 0;
+        }
+    }
     if n.kind == KString { return meaning_literal(m, node, n, at); }
     if n.kind == KAddress { return meaning_place(m, n.value, at); }
     if n.kind == KOperand && n.constant { return n.bits; }
@@ -153,7 +308,7 @@ fn meaning_value(m: Meaning*, node: void*, at: usize): u64 {
         meaning_fail(m, MeaningOutcome.Trap, "Type construction requires compile-stage capability", at);
         return 0;
     }
-    if n.kind == KCall { return meaning_call(m, n, at); }
+    if n.kind == KCall { return meaning_call(m, n, at, null); }
     if n.kind == KSizeOf { return convert(u64, semantic_size(&n.element)); }
     if n.kind == KAlignOf { return convert(u64, semantic_alignment(&n.element)); }
     if n.kind == KAllocate || n.kind == KReallocate {
@@ -203,6 +358,17 @@ fn meaning_statement(m: Meaning*, node: void*, n: FoundationNode*): MeaningFlow 
     if kind == KDeclare || kind == KAssign {
         // A call on the right may mutate a variable used in the address.
         var target = kind == KDeclare ? node : n.target;
+        var place = sem_get(target);
+        if m.checked_heap && (place.kind == KLoad || place.kind == KIndex) {
+            var pointer = meaning_heap_place(m, place, at);
+            var value = meaning_value(m, n.value, at);
+            if m.fuel != 0 { meaning_heap_store(m, pointer, &place.type, value, at); }
+            return flow;
+        }
+        if m.checked_heap && place.kind != KDeclare && place.kind != KOperand {
+            meaning_fail(m, MeaningOutcome.Unsupported, "Unsupported heap assignment", at);
+            return flow;
+        }
         var address = meaning_place(m, target, at);
         var size = semantic_size(&sem_get(target).type);
         // Re-entering a declaration begins a new lifetime. Keep the raw
@@ -211,16 +377,30 @@ fn meaning_statement(m: Meaning*, node: void*, n: FoundationNode*): MeaningFlow 
             fill(m.initialized.data + convert(usize, address), 0, size);
         }
         if n.value != null {
+            if m.checked_heap && place.type.pointers != 0 {
+                var pointer = meaning_pointer(m, n.value, at);
+                meaning_save_pointer(m, address, pointer, at);
+                return flow;
+            }
             var value = meaning_value(m, n.value, at);
             if m.fuel != 0 { meaning_write(m, address, size, value, at); }
         }
     } else if kind == KPrint {
         var value = meaning_value(m, n.value, at);
-        if m.fuel != 0 { meaning_print(m, value, &sem_get(n.value).type); }
+        if m.fuel != 0 && (!m.checked_heap || m.outcome == MeaningOutcome.Running) { meaning_print(m, value, &sem_get(n.value).type); }
     } else if kind == KFree {
+        if m.checked_heap {
+            var pointer = meaning_pointer(m, n.left, at);
+            meaning_resize_pointer(m, pointer, 0, at);
+            return flow;
+        }
         var value = meaning_value(m, n.left, at);
         meaning_release(m, value, at);
     } else if kind == KCopy || kind == KFill {
+        if m.checked_heap {
+            meaning_fail(m, MeaningOutcome.Unsupported, "Raw memory transfer in heap model", at);
+            return flow;
+        }
         var dest = meaning_value(m, n.left, at);
         var source = meaning_value(m, n.right, at);
         var size = meaning_value(m, n.value, at);
@@ -245,8 +425,16 @@ fn meaning_statement(m: Meaning*, node: void*, n: FoundationNode*): MeaningFlow 
     else if kind == KJump { flow.control = MeaningControl.Jump; flow.label = n.binding; }
     else if kind == KReturn {
         flow.control = MeaningControl.Return;
-        if n.value != null { flow.value = meaning_value(m, n.value, at); }
+        if n.value != null && m.checked_heap && sem_get(n.value).type.pointers != 0 {
+            var pointer = meaning_pointer(m, n.value, at);
+            flow.value = pointer.address;
+            flow.identity = pointer.identity;
+        } else if n.value != null { flow.value = meaning_value(m, n.value, at); }
     } else if kind == KTrap {
+        if m.checked_heap {
+            meaning_fail(m, MeaningOutcome.Unsupported, "Raw trap message in heap model", at);
+            return flow;
+        }
         var message = meaning_value(m, n.left, at);
         var offset = meaning_value(m, n.right, at);
         meaning_trap(m, message, convert(usize, offset));

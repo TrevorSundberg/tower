@@ -1,6 +1,7 @@
 import tower;
 import execution_transcript;
 import .compiler.foundation_types;
+import .compiler.foundation_tags;
 import .compiler.foundation_meaning;
 import .compiler.foundation_memory;
 import .library.bytes_types;
@@ -136,6 +137,89 @@ export fn check_foundation_transcript(root: void*, width: usize, fuel: usize, gr
         puts(graph.error ?? "No graph error");
         exit(1);
     }
+}
+
+// Each rejected access gets a private diagnostic record. The shared guest
+// memory and allocation table are read-only during these checks.
+fn meaning_denied(m: Meaning*, pointer: MeaningPointer, size: usize, alignment: usize, reason: u8*): void {
+    var probe = *m;
+    meaning_check(meaning_heap_access(&probe, pointer, size, alignment, true, 17) == null, "invalid access accepted");
+    meaning_undefined(&probe, "later", 19);
+    meaning_check(probe.site == 17 && probe.undefined != null, "wrong first invalid heap location");
+    meaning_check(meaning_equal(probe.undefined, strlen(probe.undefined), reason, strlen(reason)), reason);
+}
+
+export fn meaning_lifetimes(width: usize): void {
+    var m: Meaning = { width: width, ..default };
+    defer meaning_close(&m);
+    meaning_check(meaning_extend(&m, MeaningBase), "reserve null address");
+    var word: FoundationType = { scalar: SUSize, pointer_bytes: convert(u32, width), ..default };
+    var first = meaning_heap_array(&m, &word, 1, 1);
+    meaning_check(meaning_heap_store(&m, first, &word, 42, 2), "fresh write");
+    var grown = meaning_resize_pointer(&m, first, 16, 3);
+    meaning_check(grown.address == first.address && grown.identity != first.identity, "renew in place");
+    var stale = "Expired or missing allocation identity";
+    meaning_denied(&m, first, width, width, stale);
+    meaning_denied(&m, grown, 16, width, "Uninitialized read");
+    var interior = grown;
+    interior.address++;
+    meaning_denied(&m, interior, width, width, "Misaligned access");
+    interior.address = width == 4 ? 4294967295 : maxof(u64);
+    meaning_denied(&m, interior, width, width, "Outside allocation");
+    meaning_denied(&m, grown, maxof(usize), 1, "Outside allocation");
+    var failed = meaning_resize_pointer(&m, grown, MeaningLimit + 1, 4);
+    meaning_check(failed.identity == 0 && meaning_heap_access(&m, grown, width, width, true, 5) != null, "failed resize preserves access");
+    var moved = meaning_resize_pointer(&m, grown, 32, 6);
+    var result: u64 = 0;
+    meaning_check(moved.address != grown.address && meaning_heap_load(&m, moved, &word, &result, 7)
+        && result == 42, "relocation preserves initialized prefix");
+    meaning_denied(&m, moved, 16, width, "Uninitialized read");
+    var reused = meaning_heap_array(&m, &word, 1, 8);
+    meaning_check(reused.address == grown.address && reused.identity != grown.identity, "reuse address");
+    meaning_check(meaning_heap_store(&m, reused, &word, 43, 9), "initialize replacement");
+    meaning_denied(&m, grown, width, width, stale);
+    var probe = m;
+    meaning_check(!meaning_heap_store(&probe, grown, &word, 99, 10) && probe.site == 10, "stale write");
+    var signed = word;
+    signed.scalar = width == 4 ? SI32 : SI64;
+    probe = m;
+    meaning_check(!meaning_heap_store(&probe, reused, &signed, 99, 10) && probe.site == 10, "same-size type change");
+    probe = m;
+    meaning_check(!meaning_heap_load(&probe, reused, &signed, &result, 10) && result == 42, "invalid read preserves result");
+    probe = m;
+    meaning_resize_pointer(&probe, grown, 0, 10);
+    meaning_check(probe.site == 10 && meaning_heap_load(&m, reused, &word, &result, 11) && result == 43, "replacement preserved");
+    meaning_resize_pointer(&m, reused, 0, 12);
+    meaning_denied(&m, reused, width, width, stale);
+    var empty = meaning_new_pointer(&m, 0);
+    meaning_denied(&m, empty, 1, 1, "Outside allocation");
+    var flag = word;
+    flag.scalar = SBool;
+    var boolean = meaning_heap_array(&m, &flag, 1, 12);
+    probe = m;
+    meaning_check(!meaning_heap_store(&probe, boolean, &flag, 2, 12) && probe.site == 12, "invalid boolean");
+    meaning_denied(&m, boolean, 1, 1, "Uninitialized read");
+    var before = m.last_identity;
+    var too_many = meaning_heap_array(&m, &word, width == 4 ? 1073741825 : 2305843009213693953, 12);
+    meaning_check(too_many.identity == 0 && before == m.last_identity, "element count overflow");
+    m.last_identity = maxof(u64);
+    var exhausted = meaning_resize_pointer(&m, moved, 16, 13);
+    meaning_check(exhausted.identity == 0 && m.outcome == MeaningOutcome.Resource
+        && m.blocks.data[meaning_find(&m, moved.address)].identity == moved.identity, "identity cannot wrap");
+}
+
+export fn check_heap_program(root: void*, width: usize, reason: u8*, transcript: ExecutionTranscript*): void {
+    var m: Meaning = { checked_heap: true, ..default };
+    defer meaning_close(&m);
+    foundation_meaning(&m, root, width, 12000);
+    if m.error != null && (reason == null || m.outcome != MeaningOutcome.Undefined) { puts(m.error); }
+    if reason == null {
+        meaning_check(m.outcome == MeaningOutcome.Returned && meaning_equal(m.output.data, m.output.length, "42\n", 3), "heap result");
+        meaning_check(meaning_difference(&m, transcript) == null, "checked heap differs from graph");
+        return;
+    }
+    meaning_check(m.outcome == MeaningOutcome.Undefined && m.undefined != null && m.site == m.offset
+        && meaning_equal(m.undefined, strlen(m.undefined), reason, strlen(reason)) && m.output.length == 0, reason);
 }
 
 // Mutate only private state or a local copy of the borrowed view. The
