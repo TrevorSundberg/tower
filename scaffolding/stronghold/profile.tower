@@ -8,6 +8,8 @@ import .library.work_budget_types;
 import .library.vector;
 
 extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(a: u8*, b: u8*): bool;
 extern fn foundation_execution_item(parent: FoundationNode*, child: FoundationNode*): bool;
 extern fn foundation_execution_reference(node: FoundationNode*): void*;
 
@@ -36,6 +38,20 @@ fn stronghold_callback(value: FoundationNode*): bool {
         && (value.kind == KFunctionReference || value.kind == KOperand && !value.constant && value.binding != null);
 }
 
+// Public names can carry foreign ABI declarations that the backend
+// interprets separately from the typed Foundation signature.
+fn stronghold_public_name(f: FoundationNode*): u8* {
+    var name = sem_name(f);
+    if name[0] == 0 { return "Stronghold needs a named public function."; }
+    for (var i: usize = 0; name[i] != 0; i++) {
+        var c = name[i];
+        if !(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95 || i != 0 && c >= 48 && c <= 57) {
+            return "Stronghold needs a plain function name here. Remove the foreign declaration or alias.";
+        }
+    }
+    return null;
+}
+
 // Policy is linked into the build tool. A source module cannot replace it.
 // Admission is an experimental restriction on typed Foundation.
 // There is no safety theorem yet.
@@ -46,6 +62,8 @@ fn stronghold_operation(n: FoundationNode*): u8* {
         return "Stronghold needs a checked body for this function. An external declaration cannot establish what it accesses.";
     }
     if kind == KFunction && n.exported {
+        var problem = stronghold_public_name(n);
+        if problem != null { return problem; }
         foreach (var param in &n.parameters) {
             if sem_get(param).type.scalar == SFunction {
                 return "Stronghold cannot check callbacks supplied by another program. Pass the data instead.";
@@ -122,6 +140,45 @@ fn stronghold_live(live: work_vector(void*)*, slot: void*): bool {
 // consumer finish. Borrow its components read-only. Recheck every invocation,
 // including exported functions that the top-level statements never call.
 fn stronghold_check(program: SemanticProgram*, budget: WorkBudget*, at: usize*): u8* {
+    return stronghold_check_program(program, budget, at, null);
+}
+
+// Each unit owns a separate world. Compare scalar representations across
+// worlds, never nominal record pointers or syntax text. All definitions in
+// the table are independently checked as export roots before any lowering.
+fn stronghold_scalar_abi(t: FoundationType*): bool {
+    var s = t.scalar;
+    return t.pointers == 0 && t.record == null && t.denied_arithmetic == 0
+        && (s == SI32 || s == SU32 || s == SI64 || s == SU64);
+}
+
+fn stronghold_symbol(f: FoundationNode*, exports: work_vector(void*)*): u8* {
+    if !stronghold_scalar_abi(&f.type) && !(f.type.pointers == 0 && f.type.scalar == SVoid) {
+        return "Stronghold needs a 32 or 64 bit integer result or void across units.";
+    }
+    foreach (var p in &f.parameters) {
+        if !stronghold_scalar_abi(&sem_get(p).type) {
+            return "Stronghold needs 32 or 64 bit integer arguments across units.";
+        }
+    }
+    var problem = stronghold_public_name(f);
+    if problem != null { return problem; }
+    var name = sem_name(f);
+    foreach (var entry in exports) {
+        var other = sem_get(entry);
+        if !sem_equal(name, sem_name(other)) { continue; }
+        if !f.external { return "Stronghold found two exports with this name. Rename one of them."; }
+        var mismatch = "Stronghold found a different signature in the exporting unit. Match argument and result types exactly.";
+        if other.type.scalar != f.type.scalar || other.parameters.length != f.parameters.length { return mismatch; }
+        for (var i: usize = 0; i < f.parameters.length; i++) {
+            if sem_get(f.parameters.data[i]).type.scalar != sem_get(other.parameters.data[i]).type.scalar { return mismatch; }
+        }
+        return null;
+    }
+    return f.external ? "Stronghold cannot find a checked export for this declaration. Add the defining source with --unit." : null;
+}
+
+fn stronghold_check_program(program: SemanticProgram*, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*): u8* {
     var pending: work_vector(StrongholdVisit) = default;
     var live: work_vector(void*) = default;
     defer live.dispose();
@@ -139,7 +196,8 @@ fn stronghold_check(program: SemanticProgram*, budget: WorkBudget*, at: usize*):
     // in scope, before the first call from a module initializer.
     foreach (var fn_node in &program.functions) {
         if fn_node == null || sem_get(fn_node) == null { return missing; }
-        if sem_get(fn_node).exported && !stronghold_visit(&pending, budget, fn_node) { return full; }
+        var f = sem_get(fn_node);
+        if (f.exported || exports != null && f.external) && !stronghold_visit(&pending, budget, fn_node) { return full; }
     }
     while pending.length != 0 {
         var visit = pending.data[--pending.length];
@@ -174,6 +232,11 @@ fn stronghold_check(program: SemanticProgram*, budget: WorkBudget*, at: usize*):
             if n.index >= visited.length || program.functions.data[n.index] != node { return missing; }
             if visited.data[n.index] != 0 { continue; }
             visited.data[n.index] = 1;
+            if n.external && exports != null {
+                var problem = stronghold_symbol(n, exports);
+                if problem != null { return problem; }
+                continue;
+            }
         }
         var error = stronghold_operation(n);
         if error != null { return error; }

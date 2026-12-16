@@ -93,6 +93,16 @@ export fn driver_link_input(link: DriverLink*, name: u8*): void {
     driver_argument(&link.inputs, "", name);
 }
 
+// Keep checked unit bytes owned by the internal linker. The generated
+// names are arguments only and never enter the list of files to reopen.
+fn driver_link_checked_unit(link: DriverLink*, ordinal: usize, data: u8*, length: usize): bool {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    return driver_link_uses_tower(link) && driver_text(&name, "stronghold-unit-")
+        && host_json_unsigned(&name, convert(u64, ordinal)) && driver_text(&name, ".o")
+        && host_text_terminate(&name) && backend_link_input_store(&link.generated, name.data, data, length);
+}
+
 fn driver_runtime_argument(args: DriverArguments*, root: u8*, target: u8*): void {
     var resource = driver_runtime_resource(target);
     if resource != null { driver_argument(args, root, resource); }
@@ -220,6 +230,9 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
         if link.sysroot[0] != 0 && !driver_link_uses_tower(link) {
             driver_argument(args, "--sysroot=", link.sysroot);
         }
+    }
+    foreach (var &input in &link.generated) {
+        if !driver_same(input.name.data, link.program.data) { driver_argument(args, "", input.name.data); }
     }
     for(var i: usize = 0; i < link.inputs.values.length; i++) {
         driver_argument(args, "", link.inputs.values.data[i]);

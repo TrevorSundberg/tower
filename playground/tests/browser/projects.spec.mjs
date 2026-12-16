@@ -46,6 +46,16 @@ async function executeProject(page, output) {
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
 }
+test('the Stronghold counter example is editable and runs on every backend', async ({page}) => {
+  await page.locator('#project-kind').selectOption('example:stronghold_counter');
+  await expect(page.locator('#filename')).toHaveText('stronghold_counter.tower');
+  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+  await executeProject(page, '42\n');
+  const source = await outputText(page, 'editor');
+  expect(source).toContain('while count < 42');
+  await edit(page, source.replace('while count < 42', 'while count < 43'));
+  await executeProject(page, '43\n');
+});
 async function openReturningFareWorkspace(page, request) {
   const snapshot = await savedProject(page);
   const text = 'import tower; print(896);';
@@ -368,7 +378,7 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   const catalog = await request.get('/examples.json');
   await expect(catalog).toBeOK();
   const exampleIds = (await catalog.json()).map(project => project.id);
-  expect(exampleIds).toEqual(expect.arrayContaining(['example:match', 'example:collections', 'example:stdin', 'example:script_import',
+  expect(exampleIds).toEqual(expect.arrayContaining(['example:match', 'example:collections', 'example:stdin', 'example:script_import', 'example:stronghold_counter',
     'example:base64', 'example:pong']));
   for (const retired of ['example:tests','example:fare','example:byte_inspector']) expect(exampleIds).not.toContain(retired);
   expect(new Set(exampleIds).size).toBe(exampleIds.length);

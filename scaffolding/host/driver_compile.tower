@@ -76,11 +76,15 @@ fn driver_compile_execution_report(state: DriverCompilation*): void {
     driver_execution_report(state.request, &state.execution);
 }
 
+extern fn frontend_modules_script_name(modules: void*, index: usize): u8*;
+
 fn driver_compile_program(state: DriverCompilation*): bool {
     if !driver_execution_checked(state.request, &state.execution, state.text, state.length, state.width) { return false; }
     if state.request.options.stronghold {
-        if frontend_modules_script_count(state.request.modules) != 0 || uses_script_library(state.request.modules) {
-            driver_error("Stronghold cannot check a separately loaded script. Import its source directly.", "");
+        var scripts = frontend_modules_script_count(state.request.modules);
+        if scripts != 0 || uses_script_library(state.request.modules) {
+            var path = scripts != 0 ? frontend_modules_script_name(state.request.modules, 0) : "library/script_import.tower";
+            driver_error("Stronghold cannot check a separately loaded script. Import the source directly instead of loading ", path);
             return false;
         }
         var at: usize = 0;
@@ -609,7 +613,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     if shader && state.packaged { driver_error(options.target, " requires Tower source"); return 1; }
     if state.packaged {
         if options.stronghold {
-            driver_error("Stronghold needs the source program to check this bytecode.", ""); return 1;
+            driver_error("Stronghold needs the source program to check this bytecode. Replace ", options.source); return 1;
         }
         if options.execution_profile != null {
             driver_error("Temporal scalar lowering requires Tower source input", "");
@@ -639,8 +643,10 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
         }
         state.width = backend_pointer_bytes(state.backend);
         if options.providers != null && !driver_bind_provider(state.request, state.width) { return 1; }
+        // Stronghold Fast builds its per-session cache from the admitted graph.
+        // Avoid replacing that graph with the LLVM round trip before execution.
         var normalize = driver_same(options.emit, "bytecode") || driver_same(options.emit, "brightscript")
-        ||(options.interpret && options.fast) ||(driver_same(options.emit, "c") && options.optimize);
+        || (options.interpret && options.fast && !options.stronghold) || (driver_same(options.emit, "c") && options.optimize);
         if normalize && !driver_compile_normalize(state) {
             return 1;
         }

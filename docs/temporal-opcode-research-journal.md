@@ -229447,3 +229447,139 @@ at page load. With byte-preserving removal of only the canceled-request
 preemption condition on a separate local server, the moved prefix assertion
 failed as expected. Evidence in operations/sweep-898ea887/677. Full recipe
 and loaded Jenkins timings are still needed.
+
+## 2026-12-16 — Stronghold CLI and counter follow-up
+
+After publishing 21fcdac35, the focused profile suite gained explicit
+bypass cases for --emit bytecode, --emit script-foundation and --providers.
+Each is rejected before output with the single-source diagnostic. The
+focused CTest passed on the native Release build in 37.15 s (tests7.log).
+A direct probe also confirmed --library remains an ordinary typed-library
+path rather than an alternate consumer, while unsafe source and generated
+metadata remain rejected. Full qualification is required before this
+follow-up can be committed.
+
+The follow-up qualification for 21fcdac35 plus alternate-consumer tests
+reached all core lanes, Stronghold, language, deployment, linker, hosted
+ELF and temporal checks, then exceeded the 900-second local hook budget
+while the browser/platform work was still active (qualification8.log,
+exit 124). This was a timeout, with no failed assertion. The packaging
+change for the editable Stronghold counter was tested separately with
+node --test playground/tests/build-packaging.test.mjs. It emitted and
+verified 26 catalog examples, including example:stronghold_counter, and
+passed in 9.45 s. The browser project list now asserts the new catalog ID
+and executes the example on all three backends.
+
+Correction to the preceding timeline. qualification8.log shows the
+Stronghold group passed but language checks and linker handoffs were
+still running at timeout. Hosted ELF had no completion record. The
+earlier tree 746587edb passed the entire local recipe (qualification7.log,
+219 browser passes, one skip, archive 87f03f814b6e5ee76237b64917f0c28bf7c9d99332ae7e23427ea7eb3bfefe2d).
+Jenkins #677 on 21fcdac35 passed tower-driver-stronghold in 37.80 s
+but hit the 45 s keyboard completion test deadline at completion.spec.mjs
+line 111. The public receipt still identified 72048c77f at 06:44 UTC.
+
+The first catalog tree ea00f1ac5 reached 38/128 Intgine fixtures before
+the local time limit (qualification9.log). Its desktop and mobile counter
+checks edited the first occurrence of "= 10" in a comment. Require an
+observable change by editing the loop limit and expecting 43 after 42.
+Explain the difference between ordinary Playground execution and native
+profile enforcement in the example. Repackaged a copy of the clean
+build's dist with package_playground_assets. Ran check-release-browser.sh
+against projects.spec.mjs and completion.spec.mjs with -g 'Stronghold
+counter|keyboard completion for typing' --repeat-each=2 --workers=2.
+All six passed in 30.5 s (browser10.log). No autocomplete timeout change.
+The focused Node packaging test passed in 9.05 s (catalog10.log).
+The native --profile stronghold --interpret command independently printed
+42 and 43 for the same source edit.
+
+## 2026-12-16 — Stronghold Fast and generated calls
+
+Inspected driver_compile_normalize, execution_session_fast and fm_prepare.
+The ordinary Fast CLI lowers through LLVM, serializes, then checks a
+replacement graph. The existing Fast compiler can instead build its
+instruction cache from the execution session's root. For Stronghold,
+check the source graph once and keep it through Fast preparation. Reject
+prebuilt bytecode, alternate output and IR requests on this path.
+Ordinary Fast keeps its existing normalization. Report the resolved
+script path or supplied bytecode path on rejection.
+
+Local Linux x64 Release, LLVM 19, logs in ~/.cache/tower/stronghold-profile.
+fast-probes.log records --timings --jobs 4 --profile stronghold
+--interpret-fast on counter, callback, recursive_callback and nested_generic.
+The last case generates a second grammar invocation, then a generic call
+whose declaration lacks an initializer. Source check hooks are empty.
+It rejects before the preceding print. fast-matrix.log compares
+--interpret and --interpret-fast with 1 and 4 jobs on wasm32-unknown-unknown
+and x86_64-pc-linux-gnu target layouts. Counter and recursive callback
+printed 42 in all 16 runs. All eight generated violations reported the
+same nested_generic.tower:2:25 declaration and exited 1. Both executions
+are host interpreters, so this comparison does not test native target code.
+
+The first CTest used an outdated driver after a source edit overlapped
+object generation. The output rejection was absent (fast1.log).
+Rebuilding the object during the standalone matrix failed to replace
+the in-use executable (fast2.log). Drained the matrix, linked and reran
+the tests (fast3.log, 76.70 s). Added script and bytecode file checks
+and rebuilt with cmake --build ~/.cache/tower/native --target
+tower-driver-tests -j 4. Repeated ctest --test-dir ~/.cache/tower/native
+--no-tests=error -R '^tower-driver-(stronghold|float-options)$'
+--output-on-failure. Both passed (fast4.log, 110.69 s under concurrent
+load), including the generated call and its raw Foundation round trip.
+This is experimental interpreter coverage. No proof of cache translation,
+profile soundness or performance follows from these tests.
+
+## 2026-12-16 — Stronghold source units
+
+The corrected browser test passed on desktop and mobile in the isolated
+075cd8800 run, which timed out at 25/128 Intgine fixtures
+(qualification10.log). Main advanced to f40a44b50. Integrated the new
+completion test and journal before combining the remaining work.
+
+The ordinary streaming driver can lower and retire a unit before peers
+finish. For --profile stronghold --unit on Linux GNU x64, complete all
+frontend work first. Collect unique, defined exports and compare each
+external declaration with the plain integer ABI of its definition,
+including argument order and signedness. Check each root and all exports
+in its own world, reject scripts and declaration metadata and pass the
+same programs into the existing standalone backend. Charge the backend
+against remaining capacity. Verify public symbol names and roles after
+lowering. Supply additional object bytes as owned internal linker inputs
+instead of reopening temporary files. Ordinary compilation keeps streaming.
+This retains more frontend state and uses linear export lookup, both
+pending measurement on larger workloads. The linker, runtime and backend
+remain trusted. No object-code correctness theorem has been established.
+
+Built tower-driver-tests with LLVM 19 on Linux x64. The initial units
+suite passed in 29.72 s (units2.log). After adding in-memory linking,
+a conflicting disk file, an unused unsafe export and a raw input case,
+ctest -R '^tower-driver-(stronghold(-units)?|float-options)$' -j2
+--no-tests=error --output-on-failure passed 3/3 in 58.25 s (units3.log).
+tower-driver-tests --units with the local towerc also exited 0.
+The examples/stronghold_units README command and ordinary invocation
+both printed 42 and produced the same executable SHA-256
+b6fc9e85e6af4b2f5781a11a543625312e6d4acbd7d0baeed1bca0e4aad0a02d.
+Changing the caller's i32 parameter to u32 failed at changed.tower:4:1.
+An additional three-file chain at four workers printed 42. Replacing the
+last definition with an uninitialized read rejected badleaf.tower:2:31
+before executable or depfile output. A one-byte unit budget also failed.
+These checks cover only this restricted source ABI.
+
+## 2026-12-16 — Stronghold public function names
+
+A single-source export with the quoted name c_name(void counter(void*))
+and a Tower i32-to-i32 body passed admission. LLVM defined i32 @counter(i32).
+The backend reads a foreign spelling separately from the typed signature.
+The source-unit checker already restricted public names. Share that rule
+with the single-program walk so even unused exports need plain names.
+This is a temporary restriction until foreign contracts are checked.
+
+Linux x64 LLVM 19, ~/.cache/tower/stronghold-profile/trial/boundary.tower,
+--emit llvm --profile stronghold --jobs 1 and 4 both stopped at 2:1
+with status 1 and no file. Ordinary LLVM matched the prior output with cmp.
+The alias_import.tower probe also stopped at helper.tower:1:34 in both runs.
+Rebuilt tower-driver-tests and ran ctest -R '^tower-driver-stronghold(-units)?$'
+-j2 --no-tests=error --output-on-failure. Both passed in 112.86 s under
+concurrent load in separate build directories (boundary.log), including
+ordinary Foundation emission and denial on re-input for object emission.
+This tests the driver boundary. It proves no runtime safety property.

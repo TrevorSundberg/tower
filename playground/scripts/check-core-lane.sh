@@ -60,7 +60,7 @@ if [[ $mode == native || $mode == native-inputs || $mode == native-artifacts ]];
     finish_lane 0
   fi
   cmake --build "$native" --target tower-driver-tests tower-format-tests tower-execution-tests tower-compiler-source-scans --parallel "${TOWER_BUILD_JOBS:-2}"
-  ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-driver-stronghold|tower-driver-dynamic-shift-.*|tower-graph-temporal|tower-strict-float-selector-.*)$' --no-tests=error --output-on-failure
+  ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-driver-stronghold(-units)?|tower-driver-dynamic-shift-.*|tower-graph-temporal|tower-strict-float-selector-.*)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R '^tower-temporal-(opcodes|heap-opcodes|heap-fast(-retirement)?|heap-checkpoint(-retirement)?)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R "^tower-compiler-source-opcodes$" --no-tests=error --output-on-failure
   if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then

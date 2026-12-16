@@ -1,0 +1,7 @@
+import tower;
+
+// Try changing the argument type to u32 and returning 42.
+// The build will flag the mismatch in main.tower before linking.
+export fn next_number(value: i32): i32 {
+    return value + 1;
+}

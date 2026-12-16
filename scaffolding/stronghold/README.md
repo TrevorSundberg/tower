@@ -7,15 +7,47 @@ with `BUILD` set to your native build directory, run
 
 ```sh
 "$BUILD/towerc" scaffolding/examples/stronghold_counter.tower --profile stronghold --interpret
+"$BUILD/towerc" scaffolding/examples/stronghold_counter.tower --profile stronghold --interpret-fast
 ```
 
 The [counter](../examples/stronghold_counter.tower) prints 42. Remove
-`= 10` to see the compiler explain where the starting value is missing.
+`= 10` from the declaration to see the compiler explain where the
+starting value is missing. Both interpreters check the expanded program
+before the first instruction. Fast builds a fresh instruction cache from
+that same graph, skipping the ordinary CLI's LLVM normalization pass.
+Use a separate build for LLVM output. Precompiled bytecode cannot stand
+in for source. The Playground runs the example as ordinary Tower.
+
 The profile checks the expanded program even without a Stronghold
 import. It currently covers initialized integer and boolean variables,
 direct calls, fixed callbacks and simple control flow. It rejects
 operations outside its rules, including most pointer uses. A passing
 build does not yet establish the [safety theorem](../../docs/research/stronghold-safety-goal.md).
+
+## Link two checked source files
+
+On Linux x64, build the [caller](../examples/stronghold_units/main.tower)
+and [definition](../examples/stronghold_units/numbers.tower) together.
+
+```sh
+"$BUILD/towerc" scaffolding/examples/stronghold_units/main.tower \
+  --profile stronghold --unit scaffolding/examples/stronghold_units/numbers.tower \
+  -o "$BUILD/stronghold_numbers"
+"$BUILD/stronghold_numbers"
+```
+
+The output is 42. Change the argument type in the caller from `i32` to
+`u32`. Stronghold rejects this build because the two files disagree
+about the type, even though both integers have the same size.
+
+Each `extern fn` needs exactly one matching export in the checked
+sources. Across files linked with `--unit`, use ordinary function names
+and plain 32-bit or 64-bit integers. A function can also return `void`.
+The driver checks every export, including unused ones, before lowering
+any unit. The internal linker receives the generated objects in memory.
+External objects, scripts and unit metadata remain unsupported.
+The current implementation retains all frontend programs until the
+backend finishes, which can increase peak memory.
 
 ## Run the earlier library checks
 

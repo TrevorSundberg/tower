@@ -1,0 +1,5 @@
+import tower;
+
+// The build must supply a checked definition with the same signature.
+extern fn next_number(value: i32): i32;
+print(next_number(41));

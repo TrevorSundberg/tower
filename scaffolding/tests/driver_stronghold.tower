@@ -50,14 +50,57 @@ fn profile_refuse(compiler: u8*, input: u8*, flag: u8*, value: u8*, message: u8*
 }
 
 fn profile_execution(compiler: u8*, source: u8*, reason: u8*): void {
+    profile_interpret(compiler, source, "--interpret", reason);
+    profile_interpret(compiler, source, "--interpret-fast", reason);
+}
+
+fn profile_interpret(compiler: u8*, source: u8*, mode: u8*, reason: u8*): void {
     var args: DriverArguments = default;
     driver_arguments_init(&args);
     defer driver_arguments_dispose(&args);
-    var words: u8*[5] = {compiler, source, "--interpret", "--profile", "stronghold"};
+    var words: u8*[5] = {compiler, source, mode, "--profile", "stronghold"};
     foreach (var word in &words) { driver_argument(&args, "", word); }
     driver_check(args.ok && driver_test_capture_status(&args) == (reason == null ? 0 : 1), source);
     driver_test_read("driver stdout.txt", reason == null ? "42\n" : "", true);
     if reason != null { driver_test_read("driver stderr.txt", reason, false); }
+}
+
+fn profile_unit(compiler: u8*, jobs: u8*, source: u8*, reason: u8*): void {
+    driver_units_fixture("provider.tower", source);
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    var words: u8*[10] = {compiler, "entry.tower", "--unit", "provider.tower", "--profile", "stronghold",
+        "--jobs", jobs, "-o", "unit_result"};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    driver_platform_remove("unit_result");
+    driver_check(args.ok && driver_test_capture_status(&args) == (reason == null ? 0 : 1), source);
+    driver_check(driver_platform_exists("unit_result") == (reason == null), "Stronghold unit output");
+    if reason != null { driver_test_read("driver stderr.txt", reason, false); return; }
+    var run: DriverArguments = default;
+    driver_arguments_init(&run);
+    defer driver_arguments_dispose(&run);
+    driver_argument(&run, "", "./unit_result");
+    driver_check(run.ok && driver_test_capture_status(&run) == 0, "Run checked source units");
+    driver_test_read("driver stdout.txt", "42\n", true);
+}
+
+fn driver_test_stronghold_units(compiler: u8*): void {
+    var provider = "import tower; export fn advance(x:i32):i32 {return x+1;}";
+    // A pre-existing disk object cannot replace a checked in-memory input.
+    driver_units_fixture("stronghold-unit-2.o", "untrusted");
+    driver_units_fixture("entry.tower", "import tower; extern fn advance(x:i32):i32; print(advance(41));");
+    profile_unit(compiler, "1", provider, null);
+    profile_unit(compiler, "4", provider, null);
+    driver_test_read("stronghold-unit-2.o", "untrusted", true);
+    profile_refuse(compiler, "entry.tower", "--unit", "stronghold-unit-2.o", "stronghold-unit-2.o");
+    profile_unit(compiler, "4", "import tower; export fn advance(x:i32):i32 {var missing:i32;return missing;}", "Stronghold needs an initial value");
+    driver_test_read("driver stderr.txt", "provider.tower:1:", false);
+    profile_unit(compiler, "1", "import tower; export fn advance(x:u32):i32 {return 42;}", "Stronghold found a different signature");
+    profile_unit(compiler, "4", "import tower; export fn other():i32 {return 42;}", "Stronghold cannot find a checked export");
+    profile_unit(compiler, "4", "import tower; export fn advance(x:i32):i32 {return x+1;} export fn unused():i32 {var y:i32; return y;}", "Stronghold needs an initial value");
+    driver_units_fixture("entry.tower", "import tower; export fn advance(x:i32):i32 {return x+1;} print(42);");
+    profile_unit(compiler, "4", provider, "Stronghold found two exports");
 }
 
 fn driver_test_stronghold(compiler: u8*): void {
@@ -68,11 +111,18 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_build(compiler, "counter.tower", "4", true, "four.foundation", null);
     driver_test_same_file("one.foundation", "four.foundation");
     driver_test_same_file("ordinary.foundation", "four.foundation");
-    var single = "Stronghold needs a single source program";
+    var single = "Stronghold needs checked source inputs";
     profile_refuse(compiler, "counter.tower", "--link", "extra.o", single);
-    profile_refuse(compiler, "counter.tower", "--unit", "helper.tower", single);
     profile_refuse(compiler, "counter.tower", "--link-executable", null, single);
-    profile_refuse(compiler, "counter.tower", "--interpret-fast", null, single);
+    profile_refuse(compiler, "counter.tower", "--interpret-fast", null, "Stronghold Fast executes checked Foundation directly");
+    profile_execution(compiler, "counter.tower", null);
+    driver_units_fixture("script_test.tower", "import tower; import script helper; print(42); print(helper.next(41));");
+    profile_build(compiler, "script_test.tower", "1", false, "script_test.foundation", null);
+    profile_execution(compiler, "script_test.tower", "Stronghold cannot check a separately loaded script");
+    driver_test_read("driver stderr.txt", "helper.tower", false);
+    profile_refuse(compiler, "counter.tower", "--emit", "bytecode", single);
+    profile_refuse(compiler, "counter.tower", "--emit", "script-foundation", single);
+    profile_refuse(compiler, "counter.tower", "--providers", "provider.tower", single);
     profile_refuse(compiler, "counter.tower", "--test", null, single);
     profile_refuse(compiler, "counter.tower", "--linker", "other", "Stronghold needs the configured toolchain");
     profile_refuse(compiler, "counter.tower", "--profile", "raw", "Unexpected argument: --profile");
@@ -86,6 +136,7 @@ fn driver_test_stronghold(compiler: u8*): void {
     driver_check(package.ok && driver_test_capture_status(&package) == 0
         && driver_platform_exists("cached.towerbc"), "Build a real ordinary Tower package");
     profile_execution(compiler, "cached.towerbc", "Stronghold needs the source program");
+    driver_test_read("driver stderr.txt", "cached.towerbc", false);
     profile_execution(compiler, "unchecked.tower", "Stronghold needs an initial value");
     driver_units_fixture("helper.tower", "import tower; fn next(x:i32):i32 { var missing:i32; return missing; }");
     profile_build(compiler, "counter.tower", "4", true, "denied.foundation", "helper.tower:1:");
@@ -99,7 +150,15 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_refuse(compiler, "unsafe.tower", "--emit", "object", artifact);
     profile_reject(compiler, "import tower; export fn unused():i32 { var x:i32; return x; }", initial);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", initial);
+    var plain = "Stronghold needs a plain function name";
+    profile_reject(compiler, "import tower; export fn `c_name(void counter(void*))`(x:i32):i32 {return x;} print(42);", plain);
+    profile_refuse(compiler, "unsafe.tower", "--emit", "llvm", plain);
+    profile_refuse(compiler, "ordinary.foundation", "--emit", "object", plain);
     profile_reject(compiler, "import tower; fn use(T:type):T { var x:T; return x; } print(use(i32));", initial);
+    // Neither generated statement comes from a captured source block.
+    profile_reject(compiler, "import tower; fn unchecked(T:type):T {var x:T;return x;} parse Statement |= 'unchecked_value' ';' => replace { print(unchecked(i32)); } check { }; parse Statement |= 'generate' ';' => run { replace { unchecked_value; }; } check { }; print(42); generate;", initial);
+    profile_execution(compiler, "unsafe.tower", initial);
+    profile_execution(compiler, "ordinary.foundation", initial);
     profile_reject(compiler, "import tower; parse Statement |= 'allow' $code:CoreBlock => run { replace { $code }; } check { }; allow { var x:i32; print(x); }", initial);
     profile_reject(compiler, "import tower; fn read():i32{return x;} print(read()); var x:i32=17;", "Initialize it before this use");
     driver_units_fixture("callback.tower", "import tower; fn twice(x:i32):i32{return x*2;} fn apply(f:function(i32,i32), x:i32):i32{return f(x);} print(apply(twice,21));");

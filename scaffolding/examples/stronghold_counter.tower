@@ -1,6 +1,7 @@
 import tower;
 
-// Build with --profile stronghold. Try removing "= 10" and compile again.
+// The Playground runs ordinary Tower. Change the loop limit to 43 and run again.
+// With towerc --profile stronghold, try removing "= 10" to see why it is needed.
 fn next_number(value: i32): i32 {
     return value + 1;
 }

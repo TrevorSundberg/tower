@@ -202,6 +202,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "replacements", "Replacements")
         && playground_example(&json, source, root, "checked_successor", "Checked successor")
         && playground_example(&json, source, root, "checked_capacity", "Checked capacity")
+        && playground_example(&json, source, root, "stronghold_counter", "Stronghold counter")
         && playground_project(&json, source, "..", "sum_contract", "Sum contract", "program", "",
             &sum_files[0], countof(sum_files), false, null)
         && playground_project(&json, source, "..", "sort_contract", "Sort contract", "program", "",

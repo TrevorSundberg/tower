@@ -10,6 +10,13 @@ import driver_depfile;
 import script_package;
 import driver_paths;
 import driver_timing;
+import .compiler.semantic_program_types;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .stronghold.profile;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
 import .library.vector;
 import .library.work_pool;
 import .library.bytes_types;
@@ -20,6 +27,12 @@ extern fn frontend_units_create_adaptive(count: usize, budget: usize, retained_b
 extern fn frontend_units_source(batch: void*, ordinal: usize, path: u8*, text: u8*, length: usize): bool;
 extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
 extern fn frontend_units_step(batch: void*, wait: bool): bool;
+extern fn frontend_units_program(batch: void*, ordinal: usize): SemanticProgram*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn frontend_units_work_budget(batch: void*): WorkBudget*;
+extern fn backend_units_create_bounded(frontend: void*, count: usize, budget: usize, retained: usize,
+    target: u8*, library: bool, optimize: bool): void*;
+extern fn backend_units_retain_ir(batch: void*, retain: bool): bool;
 extern fn frontend_units_failed(batch: void*): usize;
 extern fn frontend_units_cancelled(batch: void*): bool;
 extern fn frontend_units_error(batch: void*): u8*;
@@ -72,6 +85,73 @@ fn driver_units_report(batch: DriverUnits*, request: DriverRequest*, ordinal: us
     var input = &batch.inputs.data[ordinal - 1];
     driver_report(message, offset, input.data, input.length, driver_units_path(request.options, ordinal - 1),
         frontend_units_environment(batch.frontend, ordinal));
+}
+
+fn driver_units_frontend_ok(batch: DriverUnits*, request: DriverRequest*): bool {
+    if frontend_units_cancelled(batch.frontend) { driver_error("Compilation unit dispatch failed", ""); return false; }
+    var failed = frontend_units_failed(batch.frontend);
+    if failed == 0 { return true; }
+    driver_units_report(batch, request, failed, frontend_units_error(batch.frontend), frontend_units_error_offset(batch.frontend));
+    return false;
+}
+
+fn driver_units_check(batch: DriverUnits*, request: DriverRequest*, count: usize): bool {
+    var budget = frontend_units_work_budget(batch.frontend);
+    var exports: work_vector(void*) = default;
+    defer exports.dispose();
+    for (var ordinal: usize = 1; ordinal <= count; ordinal++) {
+        var program = frontend_units_program(batch.frontend, ordinal);
+        var modules = frontend_units_environment(batch.frontend, ordinal);
+        if program == null || modules == null || program.root == null || program.resource.error != WorkBudgetError.None {
+            driver_error("Stronghold needs a complete unit: ", driver_units_path(request.options, ordinal - 1)); return false;
+        }
+        if frontend_modules_script_count(modules) != 0 || uses_script_library(modules) {
+            driver_error("Stronghold cannot check scripts in ", driver_units_path(request.options, ordinal - 1)); return false;
+        }
+        foreach (var item in &sem_get(program.root).items) {
+            var declaration = sem_get(item);
+            if declaration.attributes.length != 0 {
+                driver_units_report(batch, request, ordinal, "Stronghold cannot check unit metadata yet.", declaration.start);
+                return false;
+            }
+        }
+        foreach (var entry in &program.functions) {
+            var f = sem_get(entry);
+            if !f.exported { continue; }
+            if f.kind != KFunction || f.external || f.body == null {
+                driver_units_report(batch, request, ordinal, "Stronghold needs a defined export.", f.start); return false;
+            }
+            var problem = stronghold_symbol(f, &exports);
+            if problem != null { driver_units_report(batch, request, ordinal, problem, f.start); return false; }
+            if !exports.push(budget, entry) { driver_error("Stronghold cannot retain the unit exports", ""); return false; }
+        }
+    }
+    for (var ordinal: usize = 1; ordinal <= count; ordinal++) {
+        var program = frontend_units_program(batch.frontend, ordinal);
+        var at: usize = 0;
+        var problem = stronghold_check_program(program, budget, &at, &exports);
+        if problem != null { driver_units_report(batch, request, ordinal, problem, at); return false; }
+    }
+    return true;
+}
+
+fn driver_units_symbols(batch: DriverUnits*, request: DriverRequest*, count: usize): bool {
+    for (var ordinal: usize = 1; ordinal <= count; ordinal++) {
+        var program = frontend_units_program(batch.frontend, ordinal);
+        var backend = backend_units_result(batch.backend, ordinal);
+        for (var i: usize = 1; i < program.functions.length; i++) {
+            var f = sem_get(program.functions.data[i]);
+            var external = false;
+            var exported = false;
+            var name = backend_link_symbol(backend, i, &external, &exported);
+            if name == null || external != f.external || exported != f.exported
+                || (external || exported) && !driver_same(name, sem_name(f)) {
+                driver_units_report(batch, request, ordinal, "Stronghold cannot verify the lowered unit symbol.", f.start);
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
@@ -134,29 +214,35 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
         }
         driver_request_configure_modules(request, frontend_units_environment(batch.frontend, i + 1), absolute.data);
     }
-    // Attach LLVM consumers before dispatch. The frontend and backend share
-    // one ready graph and pool; a completed unit can advance immediately.
-    batch.backend = backend_units_create(batch.frontend, count, budget, options.target, true, options.optimize);
+    if options.stronghold {
+        // No backend can consume or discard a program before the entire
+        // source batch passes. Hand the same finished worlds to LLVM.
+        while !frontend_units_step(batch.frontend, true) {}
+        if !driver_units_frontend_ok(&batch, request) || !driver_units_check(&batch, request, count) { return 1; }
+        var ledger = frontend_units_work_budget(batch.frontend);
+        if ledger.used_bytes >= ledger.bytes { driver_error("No remaining unit budget for lowering", ""); return 1; }
+        batch.backend = backend_units_create_bounded(batch.frontend, count, budget, ledger.bytes - ledger.used_bytes,
+            options.target, true, options.optimize);
+    } else {
+        // Ordinary units stream directly from the frontend to LLVM.
+        batch.backend = backend_units_create(batch.frontend, count, budget, options.target, true, options.optimize);
+    }
     if batch.backend == null || !backend_units_library(batch.backend, 1, false)
-        || !backend_units_link_only(batch.backend) {
+        || !(options.stronghold ? backend_units_retain_ir(batch.backend, false) : backend_units_link_only(batch.backend)) {
         driver_error("Unable to create backend units: check --unit-retained-bytes and allocation capacity", ""); return 1;
     }
     if !backend_units_set_numeric_semantics(batch.backend, options.numeric_semantics) {
         driver_error("Cannot configure numeric semantics for compilation units", ""); return 1;
     }
     while !backend_units_step(batch.backend, true) { }
-    if frontend_units_cancelled(batch.frontend) { driver_error("Compilation unit dispatch failed", ""); return 1; }
-    var failed = frontend_units_failed(batch.frontend);
-    if failed != 0 {
-        driver_units_report(&batch, request, failed, frontend_units_error(batch.frontend), frontend_units_error_offset(batch.frontend));
-        return 1;
-    }
+    if !driver_units_frontend_ok(&batch, request) { return 1; }
     if backend_units_cancelled(batch.backend) { driver_error("Backend unit dispatch failed", ""); return 1; }
-    failed = backend_units_failed(batch.backend);
+    var failed = backend_units_failed(batch.backend);
     if failed != 0 {
         driver_units_report(&batch, request, failed, backend_units_error(batch.backend), backend_units_error_offset(batch.backend));
         return 1;
     }
+    if options.stronghold && !driver_units_symbols(&batch, request, count) { return 1; }
     driver_timing_mark(timing, options.timings, "compile");
     var link = driver_link_open(options.target, options.cc, options.linker, options.sysroot, output,
         request.root, wasm, windows, timing, options.timings);
@@ -183,6 +269,12 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
             if exported { driver_link_export(link, name); }
         }
         if i != 0 {
+            if options.stronghold {
+                if !driver_link_checked_unit(link, ordinal, backend_bytes(backend), backend_size(backend)) {
+                    driver_error("Cannot retain checked object for ", driver_units_path(options, i)); return 1;
+                }
+                continue;
+            }
             var object: ByteBuffer = default;
             vector_push(&batch.objects, object);
             var path = &batch.objects.data[i - 1];
