@@ -1,0 +1,10 @@
+import tower;
+
+// All inputs are comparisons on validated half-open ranges. The proof
+// exporter enumerates this exact function over its entire input domain.
+fn row_compatible(same_owner: bool, structural: bool, same_column: bool,
+                  readers: bool, overlap: bool): bool {
+    if !same_owner { return true; }
+    if structural { return false; }
+    return !same_column || readers || !overlap;
+}

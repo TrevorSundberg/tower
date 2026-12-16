@@ -1,0 +1,76 @@
+import tower;
+import utility_checks;
+import proof_lean_nat;
+import .stronghold.row_policy;
+
+fn lean_rows(mutate: bool): void {
+    puts("def compatible : Bool → Bool → Bool → Bool → Bool → Bool");
+    for (var i: usize = 0 .. 32) {
+        var same = (i & 1) != 0;
+        var structure_access = (i & 2) != 0;
+        var column = (i & 4) != 0;
+        var reads = (i & 8) != 0;
+        var overlap = (i & 16) != 0;
+        var accepted = row_compatible(same, structure_access, column, reads, overlap);
+        lean_text("  | ");
+        lean_text(same ? "true, " : "false, ");
+        lean_text(structure_access ? "true, " : "false, ");
+        lean_text(column ? "true, " : "false, ");
+        lean_text(reads ? "true, " : "false, ");
+        lean_text(overlap ? "true => " : "false => ");
+        puts(accepted ? "true" : "false");
+    }
+    puts("structure Claim where");
+    puts("  owner : Nat");
+    puts("  column : Nat");
+    puts("  start : Nat");
+    puts("  stop : Nat");
+    puts("  structural : Bool");
+    puts("  readOnly : Bool");
+    puts("def check (a b : Claim) := compatible (decide (a.owner = b.owner))");
+    puts("  (a.structural || b.structural) (decide (a.column = b.column))");
+    puts("  (a.readOnly && b.readOnly) (decide (a.start < b.stop ∧ b.start < a.stop))");
+    puts("def Safe (a b : Claim) : Prop := a.owner = b.owner →");
+    puts("  (a.structural || b.structural) = false ∧");
+    puts("  (a.column = b.column → ∀ r, a.start ≤ r → r < a.stop → b.start ≤ r → r < b.stop →");
+    puts("    (a.readOnly && b.readOnly) = true)");
+    puts("theorem table : ∀ a b c d e : Bool, compatible a b c d e = true →");
+    puts("    a = true → b = false ∧ (c = true → e = true → d = true) := by decide");
+    puts("theorem pair_safe (a b : Claim) (ok : check a b = true) : Safe a b := by");
+    puts("  intro owner");
+    puts("  have h := table _ _ _ _ _ ok (decide_eq_true owner)");
+    puts("  refine ⟨h.1, ?_⟩");
+    puts("  intro column r al ah bl bh");
+    puts("  exact h.2 (decide_eq_true column) (decide_eq_true ⟨Nat.lt_of_le_of_lt al bh, Nat.lt_of_le_of_lt bl ah⟩)");
+    puts("theorem split (a b : Bool) (h : (a && b) = true) : a = true ∧ b = true := by");
+    puts("  revert h; cases a <;> cases b <;> decide");
+    puts("def against (a : Claim) : List Claim → Bool");
+    puts("  | [] => true");
+    puts("  | b :: rest => check a b && against a rest");
+    puts("theorem against_safe (a : Claim) (rest : List Claim) (ok : against a rest = true) :");
+    puts("    ∀ b ∈ rest, Safe a b := by");
+    puts("  induction rest with");
+    puts("  | nil => intro b hb; cases hb");
+    puts("  | cons c cs ih =>");
+    puts("    have h := split (check a c) (against a cs) ok");
+    puts("    intro b hb");
+    puts("    cases hb with");
+    puts("    | head => exact pair_safe a c h.1");
+    puts("    | tail _ member => exact ih h.2 b member");
+    puts("def replay : List Claim → Bool");
+    puts("  | [] => true");
+    puts("  | a :: rest => against a rest && replay rest");
+    puts("theorem row_safe (wave : List Claim) (ok : replay wave = true) : wave.Pairwise Safe := by");
+    puts("  induction wave with");
+    puts("  | nil => exact .nil");
+    puts("  | cons a rest ih =>");
+    puts("    have h := split (against a rest) (replay rest) ok");
+    puts("    exact .cons (against_safe a rest h.1) (ih h.2)");
+    if mutate {
+        puts("example : True := by");
+        puts("  fail_if_success have : compatible true true false false false = true := by decide");
+        puts("  fail_if_success have : compatible true false true false true = true := by decide");
+        puts("  trivial");
+        puts("#print axioms row_safe");
+    }
+}

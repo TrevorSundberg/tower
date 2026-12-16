@@ -53,7 +53,7 @@ ctest --test-dir build/proofs --no-tests=error -R '^tower-proof-' --output-on-fa
 ```
 
 For the independent audit, configure with an absolute path to Lean 4
-(tested with 4.37.0). The three extra tests generate proofs, ask Lean
+(tested with 4.37.0). The four extra tests generate proofs, ask Lean
 to reject invalid alternatives, and check the output of
 `#print axioms`. No Mathlib download is needed.
 
@@ -115,3 +115,19 @@ and valid literal conversions. The theorem covers the forward repair
 algorithm on those inputs. Host token authentication, parsing, the
 JavaScript and native implementations, and a bound on runtime require
 separate evidence.
+
+### Stronghold row permissions
+
+Run `"$tool" "$root" --row-policy` to inspect the Lean input for
+`tower-proof-lean-row_safe`. The exporter calls the same
+[policy](../../stronghold/row_policy.tower) as the coordinator for all 32
+Boolean inputs. Lean checks that every list accepted by the modeled
+all-pairs replay excludes structural access alongside any other claim
+on the same owner. If two claims cover the same row of the same column
+and owner, both must be readers. Lean 4.37 reports no axioms for this result.
+
+The theorem assumes truthful claims, stable owner identities and separate
+storage for distinct columns and owners. The Tower comparisons, enumeration
+of pairs, job execution and lifetime of the backing storage still need a
+proof. The native `tower-row-pool` test compares the coordinator with the
+scheduler on all ordered mode pairs, varying owner, column and overlap.

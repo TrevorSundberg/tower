@@ -231283,3 +231283,49 @@ generation and an idle work graph before clearing any owner columns. The row
 fixture checks that the certificate succeeds before release and fails for the
 retired handle afterward. This closes the scoped move-and-release evidence
 pair while general nested-resource cleanup remains open.
+
+### Stronghold row permission theorem, 2026-12-16
+
+Pushed the qualified cleanup commit 4b24f5717 on 984d06cef (tree
+1413fcb1b6650fa3d2e1fb5de713a6279a65397b). On that base found that
+row_access_certificate allowed structural changes across columns of one
+owner. The scheduler already rejected those pairs. The replay now rejects
+them and empty or reversed intervals. Native tower-row-pool passed 72
+ordered comparisons with the scheduler and the malformed interval checks.
+
+The new Tower exporter evaluates all 32 inputs of the production Boolean
+policy. Lean proves pair safety and lifts it by induction to arbitrary
+lists accepted by modeled all-pairs replay. The first draft used library
+lemmas that introduced three axioms. Direct induction and decidable
+equality eliminated them. All four tower-proof-lean- tests passed with
+Lean 4.37.0 in 2.90 seconds. TowerLeanAudit.cmake with leanexport and
+the cached stronghold-step3/clang19/tower-check-lean replayed row_safe
+at one and four workers with identical output (228 declarations, line
+8980). Flipping the same-owner structural result for distinct columns,
+non-readers and disjoint ranges to true in the generated Lean file
+made both the table proof and the negative test fail.
+
+This theorem excludes conflicting claims. It assumes correct projection
+and enumeration, distinct storage identities, valid lifetimes and faithful
+effects. Proving those links to the accepted Foundation program and the
+executing workers remains open. Lean audits require TOWER_LEAN_EXECUTABLE.
+
+Jenkins #698 succeeded in 1008.867 seconds. The live receipt reports
+4b24f5717b12f30d1b41cdb4b9670fe7f304ffa2. The row-only candidate
+509a6d8480d26165948aadf758b55b182bfe7bae hit the local hook timeout
+during packaging after 215 browser passes and one skip. No commit.
+Requalify the combined changes from scratch under the same hook.
+
+### Foundation heap permissions, 2026-12-16
+
+The scalar model now checks active permissions on each owner access and
+before resize can change identity or allocate replacement storage. Tests
+exercise adjacent writes, shared reads, conflicting access and zero,
+in-place and relocating resize with both modes and pointer widths. The
+transition and replay checks reject unissued identities and extents that
+wrap or exceed backing storage. The broader execution run exposed a free
+block retaining its former length across a split. Clear that length on
+release and check a 64-byte span reused for one word. The isolated
+stronghold-lifetimes suite then passed at both widths. This models owner
+access while a borrow exists. Access through a distinct borrower
+capability and the derivation of loans from admitted code remain open.

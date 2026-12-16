@@ -20,6 +20,32 @@ fn pair(a: RowHandle, x: usize, i: usize, b: RowHandle, y: usize, j: usize, coun
     return {first:row_interval(a, x, i), second:row_interval(b, y, j), count:count};
 }
 
+// Every ordered mode pair, same or different domain and column,
+// with either a shared row or exactly adjacent half-open intervals.
+fn policy_checks(sample: WorkAccess): bool {
+    var modes: WorkAccessMode[3] = {WorkAccessMode.Read, WorkAccessMode.Write, WorkAccessMode.Structure};
+    for (var i: usize = 0 .. 3) {
+        for (var j: usize = 0 .. 3) {
+            for (var flags: usize = 0 .. 8) {
+                var a = sample;
+                var b = sample;
+                a.mode = modes[i];
+                b.mode = modes[j];
+                if (flags & 1) != 0 { b.domain++; }
+                if (flags & 2) != 0 { b.component++; }
+                b.first = (flags & 4) != 0 ? a.end : a.end - 1;
+                b.end = b.first + 2;
+                if row_access_certificate(&a, &b) == work_access_conflict(&a, &b) { return false; }
+            }
+        }
+    }
+    var invalid = sample;
+    invalid.first = invalid.end;
+    if row_access_certificate(&sample, &invalid) { return false; }
+    invalid.first++;
+    return !row_access_certificate(&invalid, &sample);
+}
+
 fn dynamic_checks(pool: WorkPool*): i32 {
     admit rotate = exchange;
     admit move_rows = integrate;
@@ -47,6 +73,7 @@ fn dynamic_checks(pool: WorkPool*): i32 {
     var certificate_read = row_access(row_interval(buffer, 0, 0), 2, false);
     var certificate_write = row_access(row_interval(buffer, 0, 1), 2, true);
     var certificate_disjoint = row_access(row_interval(buffer, 0, 3), 2, true);
+    if !policy_checks(certificate_read) { return 56; }
     if row_access_certificate(&certificate_read, &certificate_write)
         || !row_access_certificate(&certificate_read, &certificate_disjoint) {
         return 15;

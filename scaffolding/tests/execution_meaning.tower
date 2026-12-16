@@ -149,12 +149,60 @@ fn meaning_denied(m: Meaning*, pointer: MeaningPointer, size: usize, alignment: 
     meaning_check(meaning_equal(probe.undefined, strlen(probe.undefined), reason, strlen(reason)), reason);
 }
 
+fn meaning_borrow_resize(width: usize, word: FoundationType*, size: usize, exclusive: bool): void {
+    var m: Meaning = { width: width, ..default };
+    defer meaning_close(&m);
+    meaning_extend(&m, MeaningBase);
+    var owner = meaning_heap_array(&m, word, 2, 30);
+    var second = owner;
+    second.address += convert(u64, width);
+    meaning_check(meaning_heap_store(&m, second, word, 42, 31), "initialize borrowed word");
+    if exclusive {
+        meaning_check(meaning_borrow_exclusive(&m, second, width, 32), "exclusive second word");
+        meaning_denied(&m, second, width, width, "Exclusive borrow is active");
+    } else {
+        meaning_check(meaning_borrow_shared(&m, second, width, 32), "shared second word");
+        var value: u64 = 0;
+        meaning_check(meaning_heap_load(&m, second, word, &value, 33) && value == 42, "shared read");
+    }
+    meaning_check(meaning_heap_store(&m, owner, word, 7, 34), "adjacent owner write");
+    var probe = m;
+    meaning_check(!meaning_heap_store(&probe, second, word, 99, 35)
+        && probe.undefined == "Conflicting borrow", "overlapping owner write");
+    var before = m.memory.length;
+    var resized = meaning_resize_pointer(&m, owner, size, 36);
+    meaning_check(resized.identity == 0 && m.undefined == "Allocation has active borrow"
+        && m.site == 36 && m.last_identity == owner.identity && m.memory.length == before
+        && m.blocks.length == 1 && m.blocks.data[0].identity == owner.identity
+        && m.blocks.data[0].length == 2 * width && m.borrows.length == 1
+        && m.memory.data[convert(usize, second.address)] == 42 && meaning_heap_replay(&m),
+        "blocked resize preserves storage, contents and permissions");
+}
+
 export fn meaning_lifetimes(width: usize): void {
     var m: Meaning = { width: width, ..default };
     defer meaning_close(&m);
     meaning_check(meaning_extend(&m, MeaningBase), "reserve null address");
     var word: FoundationType = { scalar: SUSize, pointer_bytes: convert(u32, width), ..default };
+    for (var mode: usize = 0 .. 2) {
+        meaning_borrow_resize(width, &word, 0, mode != 0);
+        meaning_borrow_resize(width, &word, width, mode != 0);
+        meaning_borrow_resize(width, &word, 32, mode != 0);
+    }
+    var large = meaning_new_pointer(&m, 64);
+    meaning_release(&m, large.address, 1);
     var first = meaning_heap_array(&m, &word, 1, 1);
+    meaning_check(m.blocks.length == 2 && m.blocks.data[1].length == 0 && meaning_heap_replay(&m), "split free tail has no live length");
+    var saved = m.blocks.data[0];
+    m.blocks.data[0].start = maxof(usize);
+    meaning_check(!meaning_heap_invariant(&m) && !meaning_heap_replay(&m), "wrapped extent");
+    m.blocks.data[0] = saved;
+    m.blocks.data[0].capacity = m.memory.length;
+    meaning_check(!meaning_heap_invariant(&m) && !meaning_heap_replay(&m), "extent exceeds storage");
+    m.blocks.data[0] = saved;
+    m.blocks.data[0].identity++;
+    meaning_check(!meaning_heap_invariant(&m) && !meaning_heap_replay(&m), "unissued identity");
+    m.blocks.data[0] = saved;
     meaning_check(meaning_heap_store(&m, first, &word, 42, 2), "fresh write");
     meaning_check(meaning_borrow_shared(&m, first, width, 20), "first shared borrow");
     meaning_check(meaning_borrow_shared(&m, first, width, 21), "second shared borrow");

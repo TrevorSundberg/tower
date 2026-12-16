@@ -91,13 +91,14 @@ fn meaning_resource(m: Meaning*): void {
 // after each mutating transition. It is replayable evidence for the later
 // mechanized proof and never accepts an invalid state as a successful run.
 fn meaning_heap_invariant(m: Meaning*): bool {
-    if m.memory.length != m.initialized.length { return false; }
+    if m.memory.length != m.initialized.length || m.memory.length > MeaningLimit { return false; }
     var previous_end: usize = 0;
     for (var i = 0 .. m.blocks.length) {
         var current = &m.blocks.data[i];
-        if current.capacity < current.length || current.start < previous_end
-            || current.capacity > MeaningLimit - current.start { return false; }
-        if current.live && current.identity == 0 { return false; }
+        if current.start < MeaningBase || current.start < previous_end || current.start > m.memory.length
+            || current.capacity == 0 || current.capacity > m.memory.length - current.start
+            || current.length > current.capacity { return false; }
+        if current.identity > m.last_identity || current.live != (current.identity != 0) { return false; }
         if current.live {
             for (var j = 0 .. i) {
                 var prior = &m.blocks.data[j];
@@ -154,13 +155,16 @@ fn meaning_heap_assert(m: Meaning*, at: usize): bool {
 // checker still runs after every mutation, while this pass re-derives the
 // conditions from the recorded extents and storage lengths.
 fn meaning_heap_replay(m: Meaning*): bool {
-    if m.memory.length != m.initialized.length { return false; }
+    if m.memory.length != m.initialized.length || m.memory.length > MeaningLimit { return false; }
     var previous_end: usize = 0;
     for (var i = 0 .. m.blocks.length) {
         var current = &m.blocks.data[i];
-        if current.capacity < current.length || current.start < previous_end
-            || current.capacity > MeaningLimit - current.start { return false; }
-        if current.live && current.identity == 0 { return false; }
+        if current.capacity == 0 || current.capacity > m.memory.length
+            || current.start > m.memory.length - current.capacity || current.start < MeaningBase
+            || current.start < previous_end || current.length > current.capacity { return false; }
+        if current.live {
+            if current.identity == 0 || current.identity > m.last_identity { return false; }
+        } else if current.identity != 0 { return false; }
         if current.live {
             for (var j = 0 .. i) {
                 var prior = &m.blocks.data[j];
@@ -176,7 +180,7 @@ fn meaning_heap_replay(m: Meaning*): bool {
     }
     // Replay permission evidence independently of the transition predicate.
     // A certificate is valid only when every range names a current allocation,
-    // remains inside its initialized extent, and exclusive ranges are pairwise
+    // remains inside its live extent, and exclusive ranges are pairwise
     // disjoint. Keep this logic separate so a future proof checker can consume
     // the recorded permission list without trusting the mutating checker.
     for (var i = 0 .. m.borrows.length) {
@@ -271,6 +275,18 @@ fn meaning_find(m: Meaning*, address: u64): usize {
     return m.blocks.length;
 }
 
+// Check before any allocation, copy or identity change, even in place.
+fn meaning_can_retire(m: Meaning*, identity: u64, offset: usize): bool {
+    for (var borrow = 0 .. m.borrows.length) {
+        if (m.borrows.data[borrow].identity == identity) {
+            meaning_undefined(m, "Allocation has active borrow", offset);
+            meaning_fail(m, MeaningOutcome.Undefined, "Allocation has active borrow", offset);
+            return false;
+        }
+    }
+    return true;
+}
+
 fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
     if address == 0 || m.outcome != MeaningOutcome.Running { return; }
     var i = meaning_find(m, address);
@@ -280,15 +296,9 @@ fn meaning_release(m: Meaning*, address: u64, offset: usize): void {
         meaning_fail(m, MeaningOutcome.Undefined, "Invalid allocation passed to free", offset);
         return;
     }
-    var identity = v.data[i].identity;
-    for (var borrow = 0 .. m.borrows.length) {
-        if (m.borrows.data[borrow].identity == identity) {
-            meaning_undefined(m, "Allocation has active borrow", offset);
-            meaning_fail(m, MeaningOutcome.Undefined, "Allocation has active borrow", offset);
-            return;
-        }
-    }
+    if !meaning_can_retire(m, v.data[i].identity, offset) { return; }
     v.data[i].live = false;
+    v.data[i].length = 0;
     v.data[i].identity = 0;
     if i > 0 && !v.data[i-1].live { i--; }
     while i + 1 < v.length && !v.data[i+1].live {
@@ -310,6 +320,7 @@ fn meaning_resize(m: Meaning*, address: u64, count: usize, offset: usize): usize
         return 0;
     }
     var old = m.blocks.data[i];
+    if !meaning_can_retire(m, old.identity, offset) { return 0; }
     if count <= old.capacity {
         // A successful realloc ends the previous lifetime even in place.
         var identity = meaning_fresh_identity(m);
@@ -371,6 +382,16 @@ fn meaning_heap_access(m: Meaning*, pointer: MeaningPointer, size: usize, alignm
             meaning_undefined(m, "Misaligned access", at);
             return null;
         }
+        // An allocation identity alone grants no right to use an
+        // exclusive borrow. Ordinary reads can share a read permission.
+        var request: MeaningBorrow = { identity: pointer.identity, address: pointer.address,
+            length: size, exclusive: !read };
+        foreach (var &active in &m.borrows) {
+            if (!read || active.exclusive) && meaning_borrow_overlaps(&request, active) {
+                meaning_undefined(m, read ? "Exclusive borrow is active" : "Conflicting borrow", at);
+                return null;
+            }
+        }
         if read {
             for (var i = 0 .. size) {
                 if m.initialized.data[address + i] == 0 {
@@ -393,13 +414,6 @@ fn meaning_borrow_overlaps(a: MeaningBorrow*, b: MeaningBorrow*): bool {
 fn meaning_borrow_shared(m: Meaning*, pointer: MeaningPointer, size: usize, at: usize): bool {
     if meaning_heap_access(m, pointer, size, 1, true, at) == null { return false; }
     var requested: MeaningBorrow = { identity: pointer.identity, address: pointer.address, length: size, exclusive: false };
-    for (var i = 0 .. m.borrows.length) {
-        var active = &m.borrows.data[i];
-        if active.exclusive && meaning_borrow_overlaps(&requested, active) {
-            meaning_undefined(m, "Exclusive borrow is active", at);
-            return false;
-        }
-    }
     if !m.borrows.push(requested) { meaning_resource(m); return false; }
     return meaning_heap_assert(m, at);
 }
@@ -407,12 +421,6 @@ fn meaning_borrow_shared(m: Meaning*, pointer: MeaningPointer, size: usize, at: 
 fn meaning_borrow_exclusive(m: Meaning*, pointer: MeaningPointer, size: usize, at: usize): bool {
     if meaning_heap_access(m, pointer, size, 1, false, at) == null { return false; }
     var requested: MeaningBorrow = { identity: pointer.identity, address: pointer.address, length: size, exclusive: true };
-    for (var i = 0 .. m.borrows.length) {
-        if meaning_borrow_overlaps(&requested, &m.borrows.data[i]) {
-            meaning_undefined(m, "Conflicting borrow", at);
-            return false;
-        }
-    }
     if !m.borrows.push(requested) { meaning_resource(m); return false; }
     return meaning_heap_assert(m, at);
 }

@@ -4,6 +4,8 @@ set(inputs "${ROOT}/examples/proofs/swap.tower")
 set(expected "'${THEOREM}' does not depend on any axioms")
 if(THEOREM STREQUAL "triangle_formula")
   set(inputs "${ROOT}/examples/proofs/hol.tower" "${ROOT}/examples/proofs/triangle.tower")
+elseif(THEOREM STREQUAL "row_safe")
+  set(inputs --row-policy)
 elseif(THEOREM STREQUAL "four_parts")
   set(inputs "${ROOT}/examples/proofs/temporal.tower")
   # UInt64 operations and the standard library data structures used by
