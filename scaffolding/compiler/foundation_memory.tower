@@ -109,6 +109,35 @@ fn meaning_heap_assert(m: Meaning*, at: usize): bool {
     return false;
 }
 
+// Independent replay predicate. Keep this implementation separate from
+// meaning_heap_invariant so a future proof-replay driver can audit the final
+// state without merely calling the transition check again. The transition
+// checker still runs after every mutation, while this pass re-derives the
+// conditions from the recorded extents and storage lengths.
+fn meaning_heap_replay(m: Meaning*): bool {
+    if m.memory.length != m.initialized.length { return false; }
+    var previous_end: usize = 0;
+    for (var i = 0 .. m.blocks.length) {
+        var current = &m.blocks.data[i];
+        if current.capacity < current.length || current.start < previous_end
+            || current.capacity > MeaningLimit - current.start { return false; }
+        if current.live && current.identity == 0 { return false; }
+        if current.live {
+            for (var j = 0 .. i) {
+                var prior = &m.blocks.data[j];
+                if prior.live && prior.identity == current.identity { return false; }
+                var current_end = current.start + current.length;
+                var prior_end = prior.start + prior.length;
+                if prior.live && current.start < prior_end && prior.start < current_end {
+                    return false;
+                }
+            }
+        }
+        previous_end = current.start + current.capacity;
+    }
+    return true;
+}
+
 fn meaning_align(size: usize): usize { return (size + 15) & ~convert(usize, 15); }
 
 fn meaning_extend(m: Meaning*, end: usize): bool {

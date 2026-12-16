@@ -229695,3 +229695,12 @@ revision. The live receipt now reports revision
 This remains executable invariant evidence. A mechanized preservation theorem,
 ownership and borrow checking, race freedom, and a proof that the CLI profile
 admits only theorem-covered programs remain open.
+
+### Independent heap invariant replay
+
+The checked-heap test now runs a separately implemented replay predicate after
+Foundation evaluation. It re-derives storage extent ordering, capacity and
+length bounds, identity uniqueness, live-range disjointness, and memory versus
+initialization lengths from the final state. The transition predicate still
+runs after every mutation. This is an independent executable consistency
+check, not an inductive preservation theorem.

@@ -212,6 +212,7 @@ export fn check_heap_program(root: void*, width: usize, reason: u8*, transcript:
     var m: Meaning = { checked_heap: true, ..default };
     defer meaning_close(&m);
     foundation_meaning(&m, root, width, 12000);
+    meaning_check(meaning_heap_replay(&m), "independent heap invariant replay");
     if m.error != null && (reason == null || m.outcome != MeaningOutcome.Undefined) { puts(m.error); }
     if reason == null {
         meaning_check(m.outcome == MeaningOutcome.Returned && meaning_equal(m.output.data, m.output.length, "42\n", 3), "heap result");
