@@ -229717,3 +229717,15 @@ its live allocation and that exclusive ranges do not overlap. The focused
 Stronghold lifetime suite passes at pointer widths 4 and 8. This is a runtime
 model and negative-test slice. It does not yet infer borrows from source,
 prove preservation, cover concurrency, or establish the profile theorem.
+
+### Independent permission-certificate replay
+
+The final-state replay now rechecks the permission list independently of the
+transition-time access invariant. It verifies that each recorded borrow names a
+live allocation, stays inside that allocation, and that exclusive ranges do not
+overlap any other active range. The lifetime fixture mutates the evidence with
+an out-of-bounds shared range and with overlapping exclusive and shared ranges,
+and requires replay to reject both states. The focused release suite passes at
+pointer widths 4 and 8. This is a small executable certificate checker. It does
+not yet infer permissions from source, prove the transition preservation lemma,
+or establish race freedom for concurrent executions.

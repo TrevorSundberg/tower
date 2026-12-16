@@ -165,6 +165,18 @@ export fn meaning_lifetimes(width: usize): void {
     meaning_check(meaning_end_borrow(&m, first, width, false, 24), "end second shared borrow");
     meaning_check(meaning_borrow_exclusive(&m, first, width, 25), "exclusive borrow");
     meaning_check(meaning_end_borrow(&m, first, width, true, 26), "end exclusive borrow");
+    var invalid: MeaningBorrow = { identity: first.identity, address: first.address,
+        length: width + 1, exclusive: false };
+    meaning_check(m.borrows.push(invalid), "record malformed borrow");
+    meaning_check(!meaning_heap_replay(&m), "replay rejects out-of-bounds borrow");
+    m.borrows.length--;
+    var exclusive: MeaningBorrow = { identity: first.identity, address: first.address,
+        length: width, exclusive: true };
+    var shared: MeaningBorrow = { identity: first.identity, address: first.address,
+        length: width, exclusive: false };
+    meaning_check(m.borrows.push(exclusive) && m.borrows.push(shared), "record conflicting permissions");
+    meaning_check(!meaning_heap_replay(&m), "replay rejects conflicting permissions");
+    m.borrows.length -= 2;
     var lease: Meaning = { width: width, ..default };
     meaning_extend(&lease, MeaningBase);
     var held = meaning_heap_array(&lease, &word, 1, 27);

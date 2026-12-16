@@ -174,7 +174,36 @@ fn meaning_heap_replay(m: Meaning*): bool {
         }
         previous_end = current.start + current.capacity;
     }
-    return meaning_access_invariant(m);
+    // Replay permission evidence independently of the transition predicate.
+    // A certificate is valid only when every range names a current allocation,
+    // remains inside its initialized extent, and exclusive ranges are pairwise
+    // disjoint. Keep this logic separate so a future proof checker can consume
+    // the recorded permission list without trusting the mutating checker.
+    for (var i = 0 .. m.borrows.length) {
+        var current = &m.borrows.data[i];
+        var found = false;
+        for (var k = 0 .. m.blocks.length) {
+            var span = &m.blocks.data[k];
+            if span.live && span.identity == current.identity
+                && current.address >= convert(u64, span.start)
+                && current.address - convert(u64, span.start) <= convert(u64, span.length)
+                && current.length <= span.length - convert(usize, current.address - convert(u64, span.start)) {
+                found = true;
+                break;
+            }
+        }
+        if !found { return false; }
+        if current.exclusive {
+            for (var j = 0 .. m.borrows.length) {
+                if i == j { continue; }
+                var other = &m.borrows.data[j];
+                if other.identity == current.identity
+                    && other.address < current.address + current.length
+                    && current.address < other.address + other.length { return false; }
+            }
+        }
+    }
+    return true;
 }
 
 fn meaning_align(size: usize): usize { return (size + 15) & ~convert(usize, 15); }
