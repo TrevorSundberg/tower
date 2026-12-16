@@ -229425,3 +229425,25 @@ Both passed (38.86 s, tests6.log), covering Foundation and object
 output and interpretation. Replaying the old artifact.foundation under
 the profile now reports line 110, the private selector. Include the raw
 round trip in the suite. No generator is trusted by this change.
+
+### 2026-12-16 06:43 UTC · Desktop completion in Jenkins #677
+
+On 21fcdac35 the grouped keyboard check exhausted 45 seconds at the last
+field-path assertion (ready). The ten-second assertion ran out of test
+time. #676 passed in 42.1 seconds. Neither timing proves a bad reply.
+The test also deliberately blocks a prefix reply to force a worker
+replacement. Move that step unchanged to the desktop run of the existing
+slow worker test. Both delays now share the same editor and the ordinary
+keyboard test keeps its original assertions. No timeout or project changed.
+
+On Linux x64 with Node 22, locked Chromium and the local Playground bundle,
+ran playwright test tests/browser/completion.spec.mjs --project=desktop
+--workers=1 --grep 'keyboard completion|slow first worker load' --repeat-each 3.
+The keyboard median changed from 6.211 to 4.637 s and the worker median
+from 3.052 to 5.561 s. This redistributes test time. The pair took more
+time here. All eight desktop and mobile tests in the file passed in 18.8 s.
+The first negative control corrupted the temporary JS bundle and failed
+at page load. With byte-preserving removal of only the canceled-request
+preemption condition on a separate local server, the moved prefix assertion
+failed as expected. Evidence in operations/sweep-898ea887/677. Full recipe
+and loaded Jenkins timings are still needed.

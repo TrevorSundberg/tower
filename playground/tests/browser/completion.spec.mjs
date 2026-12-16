@@ -56,7 +56,7 @@ async function openEditor(page) {
   await expect(page.locator('#auto-execute')).not.toBeChecked();
 }
 test('keyboard completion for typing, call arguments and inferred members', {tag:'@desktop-only'}, async ({page}) => {
-  // Keep the editor open across queries, including the worker replacement.
+  // Keep the editor open across ordinary queries. Worker replacement has its own test below.
   // Each result retains its own assertion deadline during a full release.
   test.setTimeout(45000);
   await openEditor(page);
@@ -72,18 +72,6 @@ test('keyboard completion for typing, call arguments and inferred members', {tag
     await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
     await page.keyboard.press('Tab'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
     await page.keyboard.press('ControlOrMeta+z'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'pri']);
-  });
-  await test.step('a canceled prefix cannot block suggestions for the current text', async () => {
-    await towerSource(page, '');
-    // A delayed answer for the first character must not hold the final prefix
-    // until the language service times out. Keep it at the worker boundary.
-    const first = await nextCompletion(page, 'import tower;\np', true);
-    await page.keyboard.type('p');
-    await expect.poll(() => first.evaluate(state => state.answer)).toContain('print');
-    await page.keyboard.type('ri');
-    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
-    await first.evaluate(state => state.release());
-    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
   });
   await test.step('call suggestions follow parser state and the resolved parameter type', async () => {
     const editor = await towerSource(page, 'var value: i32 = 1; print(');
@@ -220,7 +208,7 @@ test('dot uses an exact prepared compiler answer, including changed types and a 
   }
 });
 
-test('a slow first worker load does not let speculation discard the visible completion request',async({page})=>{
+test('a slow first worker load does not let speculation discard the visible completion request',async({page,hasTouch})=>{
   // The isolation service worker fetches the worker script. Route at the
   // context boundary before navigation so the first load is actually held.
   let loads = 0;
@@ -247,6 +235,20 @@ test('a slow first worker load does not let speculation discard the visible comp
   await expect(print).toHaveAttribute('aria-selected','true');
   await page.keyboard.press('Tab');
   await expect(page.locator('#editor .cm-line')).toHaveText(['import tower;', 'print']);
+  // Keep both worker delays on one page. The desktop prefix check forces
+  // a worker replacement, which previously consumed the keyboard test's budget.
+  if (!hasTouch) await test.step('a canceled prefix cannot block suggestions for the current text', async () => {
+    await towerSource(page, '');
+    // A delayed answer for the first character must not hold the final prefix
+    // until the language service times out. Keep it at the worker boundary.
+    const first = await nextCompletion(page, 'import tower;\np', true);
+    await page.keyboard.type('p');
+    await expect.poll(() => first.evaluate(state => state.answer)).toContain('print');
+    await page.keyboard.type('ri');
+    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+    await first.evaluate(state => state.release());
+    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+  });
 });
 
 test('returning to a file reuses the idle language worker with the edited project inputs', {tag:'@mobile-only'}, async ({page}) => {
