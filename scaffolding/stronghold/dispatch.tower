@@ -41,6 +41,29 @@ fn row_access_certificate(a: WorkAccess*, b: WorkAccess*): bool {
     return !(a.first < b.end && b.first < a.end);
 }
 
+// Replay every pair of partition claims before any ticket is issued. This
+// catches an arithmetic or partitioning error even if the graph would later
+// serialize the conflicting jobs. The checked row therefore has a certificate
+// for the whole wave, not only for each individual kernel call.
+fn row_partition_certificate(plan: RowPlan, parts: usize, first_write: bool, second_write: bool): bool {
+    if parts == 0 { return false; }
+    for (var i: usize = 0 .. parts) {
+        var left = row_partition(plan, parts, i);
+        var left_first = row_access(left.first, left.count, first_write);
+        var left_second = row_access(left.second, left.count, second_write);
+        for (var j: usize = i + 1 .. parts) {
+            var right = row_partition(plan, parts, j);
+            var right_first = row_access(right.first, right.count, first_write);
+            var right_second = row_access(right.second, right.count, second_write);
+            if !row_access_certificate(&left_first, &right_first)
+                || !row_access_certificate(&left_first, &right_second)
+                || !row_access_certificate(&left_second, &right_first)
+                || !row_access_certificate(&left_second, &right_second) { return false; }
+        }
+    }
+    return true;
+}
+
 fn row_pair(world: RowWorld*, plan: RowPlan, kernel: RowKernel, job: RowJob*, a: WorkAccess*, b: WorkAccess*): bool {
     var first = row_address(world, plan.first, plan.count);
     var second = row_address(world, plan.second, plan.count);
@@ -103,6 +126,8 @@ fn row_parallel(world: RowWorld*, plan: RowPlan, kernel: RowKernel, pool: WorkPo
     var g = &world.graph;
     if g.revision + 1 == 0 || !work_reset(g, g.revision + 1, g.profile) { return false; }
     var parts = plan.count < lanes ? plan.count : lanes;
+    if !row_partition_certificate(plan, parts, a.mode == WorkAccessMode.Write,
+        b.mode == WorkAccessMode.Write) { return false; }
     for (var i: usize = 0 .. parts) {
         var job = &wave.payloads[i];
         var id = row_schedule(world, row_partition(plan, parts, i), kernel, job, 0);

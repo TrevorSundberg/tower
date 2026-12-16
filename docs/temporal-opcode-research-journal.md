@@ -231088,3 +231088,10 @@ Two warm switches took 0.42 + 1.37 and 0.39 + 1.39 s. All three pairs
 matched the old IDE, production and script Wasm bytes separately with
 cmp. Checked ide_tests exports on each switch and ran npm run test:ide
 on the new IDE image. Full hook remains required.
+The row coordinator now also replays every pair of partition claims before
+issuing worker tickets. It checks both columns across every pair of shards,
+using the independent access certificate, so a bad split cannot be admitted
+even if the graph would later serialize the conflicting jobs. The existing
+threaded row-pool suite covers uneven partitions and repeated joins. This is
+still executable evidence for the scoped coordinator rather than a mechanized
+race-freedom theorem for arbitrary Stronghold code.
