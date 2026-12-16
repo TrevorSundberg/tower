@@ -30,6 +30,17 @@ fn row_access(view: Interval, count: usize, write: bool): WorkAccess {
         first:view.first, end:view.first + count, mode:write ? WorkAccessMode.Write : WorkAccessMode.Read, next:0};
 }
 
+// Independent certificate for two declared accesses. The work graph performs
+// the same admission check while it selects tasks. Keeping this replay beside
+// the Stronghold coordinator means a future proof checker can validate the
+// permission record without trusting the scheduler implementation.
+fn row_access_certificate(a: WorkAccess*, b: WorkAccess*): bool {
+    if a.domain != b.domain || a.component != b.component { return true; }
+    if a.mode == WorkAccessMode.Structure || b.mode == WorkAccessMode.Structure { return false; }
+    if a.mode == WorkAccessMode.Read && b.mode == WorkAccessMode.Read { return true; }
+    return !(a.first < b.end && b.first < a.end);
+}
+
 fn row_pair(world: RowWorld*, plan: RowPlan, kernel: RowKernel, job: RowJob*, a: WorkAccess*, b: WorkAccess*): bool {
     var first = row_address(world, plan.first, plan.count);
     var second = row_address(world, plan.second, plan.count);
@@ -38,7 +49,7 @@ fn row_pair(world: RowWorld*, plan: RowPlan, kernel: RowKernel, job: RowJob*, a:
     if mask > 3 { return false; }
     *a = row_access(plan.first, plan.count, (mask & 1) != 0);
     *b = row_access(plan.second, plan.count, (mask & 2) != 0);
-    if work_access_conflict(a, b) { return false; }
+    if work_access_conflict(a, b) || !row_access_certificate(a, b) { return false; }
     *job = {run_rows:kernel, first:first, second:second, count:plan.count};
     return true;
 }

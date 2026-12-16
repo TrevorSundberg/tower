@@ -229729,3 +229729,15 @@ and requires replay to reject both states. The focused release suite passes at
 pointer widths 4 and 8. This is a small executable certificate checker. It does
 not yet infer permissions from source, prove the transition preservation lemma,
 or establish race freedom for concurrent executions.
+
+### Independent row-access certificate
+
+The Stronghold row coordinator now replays the access relation independently
+of the work-graph conflict routine. Different owners or components are
+disjoint, two reads may overlap, structural access conflicts with every
+access, and a read/write or write/write pair must have disjoint half-open
+ranges. Admission requires both checks. The threaded row fixture exercises an
+overlapping read/write pair and a separated write range, and the focused
+`tower-row-pool` test passes. This strengthens the executable race-freedom
+evidence for the scoped ECS fragment. It is not yet a mechanized theorem for
+all Stronghold programs or arbitrary schedules.

@@ -41,6 +41,13 @@ fn dynamic_checks(pool: WorkPool*): i32 {
     if !row_claim(&world, 0, 2, &other) || other.generation == stale.generation
         || row_address(&world, row_interval(other, 1, 0), 1) != null { return 14; }
     var same = pair(buffer, 0, 2, buffer, 0, 2, 1);
+    var certificate_read = row_access(row_interval(buffer, 0, 0), 2, false);
+    var certificate_write = row_access(row_interval(buffer, 0, 1), 2, true);
+    var certificate_disjoint = row_access(row_interval(buffer, 0, 3), 2, true);
+    if row_access_certificate(&certificate_read, &certificate_write)
+        || !row_access_certificate(&certificate_read, &certificate_disjoint) {
+        return 15;
+    }
     if row_parallel(&world, same, rotate, pool, 4) || row_parallel(&world, same, move_rows, pool, 4)
         || !row_parallel(&world, same, observe, pool, 4) { return 15; }
     if row_parallel(&world, pair(buffer, 0, 0, buffer, 0, 4, 5), rotate, pool, 4)
