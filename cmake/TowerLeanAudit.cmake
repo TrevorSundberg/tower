@@ -15,7 +15,12 @@ elseif(THEOREM STREQUAL "four_parts")
   set(axioms "depends on axioms: [propext, Classical.choice, Quot.sound]")
   set(expected "'four_parts' ${axioms}\n'next_revision' ${axioms}\n'atomic_publication' ${axioms}")
 endif()
-set(output "${CMAKE_CURRENT_BINARY_DIR}/${THEOREM}.lean")
+set(module "${THEOREM}")
+if(SLOT_SOURCE)
+  set(module "control_slots")
+  set(inputs --slots "${SLOT_SOURCE}")
+endif()
+set(output "${CMAKE_CURRENT_BINARY_DIR}/${module}.lean")
 execute_process(COMMAND "${CHECKER}" --mutations "${ROOT}" ${inputs}
   OUTPUT_FILE "${output}" RESULT_VARIABLE status)
 if(NOT status STREQUAL "0")
@@ -24,7 +29,7 @@ if(NOT status STREQUAL "0")
 endif()
 set(compile_args)
 if(REPLAY)
-  set(compile_args -o "${THEOREM}.olean")
+  set(compile_args -o "${module}.olean")
 endif()
 execute_process(COMMAND "${LEAN}" ${compile_args} "${output}" RESULT_VARIABLE status
   OUTPUT_VARIABLE report ERROR_VARIABLE diagnostics OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -38,13 +43,13 @@ if(REPLAY)
     list(APPEND names next_revision atomic_publication)
   endif()
   execute_process(COMMAND "${CMAKE_COMMAND}" -E env "LEAN_PATH=${CMAKE_CURRENT_BINARY_DIR}"
-    "${EXPORTER}" "${THEOREM}" -- ${names}
-    OUTPUT_FILE "${THEOREM}.ndjson" COMMAND_ERROR_IS_FATAL ANY)
+    "${EXPORTER}" "${module}" -- ${names}
+    OUTPUT_FILE "${module}.ndjson" COMMAND_ERROR_IS_FATAL ANY)
   foreach(jobs IN ITEMS 1 4)
-    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "IN=${THEOREM}.ndjson"
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "IN=${module}.ndjson"
       "TOWER_LEAN_JOBS=${jobs}" "${REPLAY}"
-      OUTPUT_FILE "${THEOREM}.${jobs}.tower.out" COMMAND_ERROR_IS_FATAL ANY)
+      OUTPUT_FILE "${module}.${jobs}.tower.out" COMMAND_ERROR_IS_FATAL ANY)
   endforeach()
   execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files
-    "${THEOREM}.1.tower.out" "${THEOREM}.4.tower.out" COMMAND_ERROR_IS_FATAL ANY)
+    "${module}.1.tower.out" "${module}.4.tower.out" COMMAND_ERROR_IS_FATAL ANY)
 endif()

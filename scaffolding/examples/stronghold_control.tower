@@ -1,0 +1,25 @@
+import tower;
+
+// Count the odd numbers from 1 through limit. Each pass starts with
+// a fresh candidate. Skipping an even number ends that candidate's scope.
+fn count_odds(limit: i32): i32 {
+    if limit < 1 { return 0; }
+    var total: i32 = 0;
+    var next: i32 = 0;
+    while next < limit {
+        next = next + 1;
+        var candidate = next;
+        if (candidate & 1) == 0 { continue; }
+        total = total + 1;
+    }
+    return total;
+}
+
+var result = count_odds(0);
+var group: i32 = 0;
+while group < 2 {
+    group = group + 1;
+    var subtotal = count_odds(41);
+    result = result + subtotal;
+}
+print(result);

@@ -1,0 +1,253 @@
+import tower;
+import frontend_units;
+import proof_lean_nat;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import .library.vector;
+
+// Project the admitted Foundation tree independently of the scope trace.
+// Branch conditions are unconstrained and each sequence may exit early.
+// A binding encloses only the statements after its initializer.
+fn lean_flow_rules(): void {
+    puts("inductive Flow where");
+    puts("  | skip");
+    puts("  | readSlot (s : Slot)");
+    puts("  | bind (s : Slot) (body : Flow)");
+    puts("  | seq (a b : Flow)");
+    puts("  | branch (a b : Flow)");
+    puts("  | loop (body : Flow)");
+    puts("def checkFlow : Flow → List Slot → Bool");
+    puts("  | .skip, _ => true");
+    puts("  | .readSlot s, l => lookupSlot s l");
+    puts("  | .bind s body, l => checkFlow body (s :: l)");
+    puts("  | .seq a b, l => checkFlow a l && checkFlow b l");
+    puts("  | .branch a b, l => checkFlow a l && checkFlow b l");
+    puts("  | .loop body, l => checkFlow body l");
+    puts("inductive Path : Flow → List Event → Prop where");
+    puts("  | skip : Path .skip []");
+    puts("  | readSlot : Path (.readSlot s) [.use s]");
+    puts("  | bind : Path body es → Path (.bind s body) (.init s :: (es ++ [.retire s.id]))");
+    puts("  | seq : Path a xs → Path b ys → Path (.seq a b) (xs ++ ys)");
+    puts("  | exit : Path a xs → Path (.seq a b) xs");
+    puts("  | left : Path a xs → Path (.branch a b) xs");
+    puts("  | right : Path b ys → Path (.branch a b) ys");
+    puts("  | stop : Path (.loop body) []");
+    puts("  | step : Path body xs → Path (.loop body) ys → Path (.loop body) (xs ++ ys)");
+    puts("theorem joinAssoc (xs ys zs : List Event) : (xs ++ ys) ++ zs = xs ++ (ys ++ zs) := by");
+    puts("  induction xs with");
+    puts("  | nil => rfl");
+    puts("  | cons e _ ih => exact congrArg (List.cons e) ih");
+    puts("theorem joinNil (xs : List Event) : xs ++ [] = xs := by");
+    puts("  induction xs with");
+    puts("  | nil => rfl");
+    puts("  | cons e _ ih => exact congrArg (List.cons e) ih");
+    puts("def runEvents : List Event → List Slot → Option (List Slot)");
+    puts("  | [], l => some l");
+    puts("  | .init s :: es, l => runEvents es (s :: l)");
+    puts("  | .use s :: es, l => if lookupSlot s l then runEvents es l else none");
+    puts("  | .retire id :: es, t :: ts => if id = t.id then runEvents es ts else none");
+    puts("  | .retire _ :: _, [] => none");
+    puts("theorem execute {f es} (p : Path f es) (l : List Slot) (ok : checkFlow f l = true)");
+    puts("    (tail : List Event) : runEvents (es ++ tail) l = runEvents tail l := by");
+    puts("  have both : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
+    puts("  induction p generalizing l tail with");
+    puts("  | skip | stop => rfl");
+    puts("  | readSlot =>");
+    puts("    change (if lookupSlot _ l then runEvents tail l else none) = _");
+    puts("    unfold checkFlow at ok; rw [ite_eq_left ok]");
+    puts("  | @bind body es s _ ih =>");
+    puts("    change runEvents ((es ++ [.retire s.id]) ++ tail) (s :: l) = _");
+    puts("    rw [joinAssoc, ih _ ok]");
+    puts("    change (if s.id = s.id then runEvents tail l else none) = _");
+    puts("    rw [ite_eq_left rfl]");
+    puts("  | @seq a _ b _ _ _ x y =>");
+    puts("    have h := both (checkFlow a l) (checkFlow b l) ok");
+    puts("    rw [joinAssoc, x _ h.1, y _ h.2]");
+    puts("  | @exit a _ b _ x | @left a _ b _ x =>");
+    puts("    exact x l (both (checkFlow a l) (checkFlow b l) ok).1 tail");
+    puts("  | @right b _ a _ y =>");
+    puts("    exact y l (both (checkFlow a l) (checkFlow b l) ok).2 tail");
+    puts("  | step _ _ x y => rw [joinAssoc, x _ ok, y _ ok]");
+    puts("theorem run_safe {f} (ok : checkFlow f [] = true) :");
+    puts("    ∀ es, Path f es → runEvents es [] = some [] := by");
+    puts("  intro es p");
+    puts("  have h := execute p [] ok []");
+    puts("  rw [joinNil] at h");
+    puts("  exact h");
+    puts("def AllPaths (f : Flow) := ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es");
+    puts("theorem replay_ok (es : List Event) (l : List Slot) (ok : runEvents es l = some []) :");
+    puts("    replaySlots es l = true := by");
+    puts("  induction es generalizing l with");
+    puts("  | nil => cases l with");
+    puts("    | nil => rfl");
+    puts("    | cons => unfold runEvents at ok; cases ok");
+    puts("  | cons e es ih =>");
+    puts("    cases e with");
+    puts("    | init s => exact ih (s :: l) ok");
+    puts("    | use s =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · rename_i h");
+    puts("        unfold replaySlots");
+    puts("        rw [h, ih l ok]");
+    puts("        rfl");
+    puts("      · contradiction");
+    puts("    | retire id => cases l with");
+    puts("      | nil => contradiction");
+    puts("      | cons s rest =>");
+    puts("        unfold runEvents at ok");
+    puts("        split at ok");
+    puts("        · rename_i h");
+    puts("          unfold replaySlots");
+    puts("          rw [decide_eq_true h, ih rest ok]");
+    puts("          rfl");
+    puts("        · contradiction");
+    puts("theorem paths {f} (ok : checkFlow f [] = true) : AllPaths f := by");
+    puts("  intro es p");
+    puts("  have h := run_safe ok es p");
+    puts("  exact ⟨h, slots_safe _ _ (replay_ok es [] h)⟩");
+}
+
+struct FlowExport {
+    bindings: vector(void*);
+    remaining: usize;
+    depth: usize;
+    loops: usize;
+    local_slot: void*;
+}
+
+fn flow_slot(out: FlowExport*, binding: void*, t: FoundationType*): bool {
+    if binding == null { return false; }
+    var id: usize = 0;
+    while id < out.bindings.length && out.bindings.data[id] != binding { id++; }
+    if id == out.bindings.length && !out.bindings.push(binding) { return false; }
+    lean_text("⟨"); lean_index(id); lean_text(", "); lean_index(convert(usize, t.scalar));
+    lean_text(", "); lean_index(convert(usize, t.pointers)); lean_text(", ");
+    lean_index(convert(usize, t.pointer_bytes)); lean_text("⟩");
+    return true;
+}
+
+fn flow_block(out: FlowExport*, block: FoundationNode*): bool {
+    var close: usize = 0;
+    foreach (var item in &block.items) {
+        var n = sem_get(item);
+        if n.kind == KType || n.kind == KFunction { continue; }
+        lean_text("(.seq ");
+        close++;
+        if n.kind == KDeclare {
+            if n.value == null || !flow_node(out, n.value) { return false; }
+            if out.loops != 0 && out.local_slot == null { out.local_slot = item; }
+            lean_text(" (.bind ");
+            if !flow_slot(out, item, &n.type) { return false; }
+            close++;
+        } else if !flow_node(out, item) { return false; }
+        lean_text(" ");
+    }
+    lean_text(".skip");
+    for (var i: usize = 0 .. close) { lean_text(")"); }
+    return true;
+}
+
+fn flow_call(out: FlowExport*, call: FoundationNode*): bool {
+    if call.value != null || call.binding == null { return false; }
+    var callee = sem_get(call.binding);
+    if callee.body == null || callee.parameters.length != call.items.length { return false; }
+    foreach (var arg in &call.items) {
+        lean_text("(.seq ");
+        if !flow_node(out, arg) { return false; }
+        lean_text(" ");
+    }
+    if !flow_function(out, callee) { return false; }
+    foreach (var arg in &call.items) { lean_text(")"); }
+    return true;
+}
+
+fn flow_function(out: FlowExport*, callee: FoundationNode*): bool {
+    foreach (var param in &callee.parameters) {
+        lean_text("(.bind ");
+        if !flow_slot(out, param, &sem_get(param).type) { return false; }
+        lean_text(" ");
+    }
+    if !flow_node(out, callee.body) { return false; }
+    foreach (var param in &callee.parameters) { lean_text(")"); }
+    return true;
+}
+
+fn flow_node(out: FlowExport*, node: void*): bool {
+    // Bound inlining and fail the audit on incomplete projection.
+    if node == null || out.depth >= 128 || out.remaining == 0 { return false; }
+    out.depth++;
+    defer out.depth--;
+    out.remaining--;
+    var n = sem_get(node);
+    var k = n.kind;
+    if k == KProgram || k == KBlock { return flow_block(out, n); }
+    if k == KCall { return flow_call(out, n); }
+    if k == KOperand && !n.constant {
+        lean_text("(.readSlot ");
+        if !flow_slot(out, n.binding, &n.type) { return false; }
+        lean_text(")");
+        return true;
+    }
+    if k == KOperand || k == KBreak || k == KContinue || k == KReturn && n.value == null {
+        lean_text(".skip");
+        return true;
+    }
+    if k == KAddress || k == KLoad || k == KPrint || k == KReturn || k == KConvert {
+        return flow_node(out, n.value);
+    }
+    if k == KBinary || k == KAssign {
+        lean_text("(.seq ");
+        if !flow_node(out, k == KBinary ? n.left : n.target) { return false; }
+        lean_text(" ");
+        if !flow_node(out, k == KBinary ? n.right : n.value) { return false; }
+        lean_text(")");
+        return true;
+    }
+    if k == KLoop {
+        out.loops++;
+        defer out.loops--;
+        lean_text("(.loop ");
+        if !flow_node(out, n.body) { return false; }
+        lean_text(")");
+        return true;
+    }
+    if k == KIf {
+        lean_text("(.seq ");
+        if !flow_node(out, n.value) { return false; }
+        lean_text(" (.branch ");
+        if !flow_node(out, n.body) { return false; }
+        lean_text(" ");
+        if n.otherwise == null { lean_text(".skip"); }
+        else if !flow_node(out, n.otherwise) { return false; }
+        lean_text("))");
+        return true;
+    }
+    return false;
+}
+
+fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool): bool {
+    var out: FlowExport = {remaining:10000, ..default};
+    defer out.bindings.dispose();
+    lean_text("def "); lean_text(name); lean_text(" : Flow := ");
+    // Independent entry points start without the module's globals.
+    var roots: usize = 0;
+    foreach (var entry in &program.functions) {
+        var f = sem_get(entry);
+        if !f.exported { continue; }
+        lean_text("(.branch ");
+        if !flow_function(&out, f) { puts("Incomplete Stronghold export"); return false; }
+        lean_text(" ");
+        roots++;
+    }
+    if !flow_node(&out, program.root) { puts("Unsupported or incomplete Stronghold control flow"); return false; }
+    for (var i: usize = 0 .. roots) { lean_text(")"); }
+    puts("");
+    if mutate && out.local_slot != null {
+        lean_text("example : checkFlow (.seq "); lean_text(name); lean_text(" (.readSlot ");
+        if !flow_slot(&out, out.local_slot, &sem_get(out.local_slot).type) { return false; }
+        puts(")) [] = false := by decide");
+    }
+    return true;
+}

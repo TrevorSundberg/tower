@@ -231358,3 +231358,29 @@ The theorem covers the scalar tag, pointer depth, target width and
 binding lifetime in the recorded traversal. Extraction completeness,
 nominal type metadata, callback signatures, control-flow correspondence,
 actual storage accesses and the full program safety theorem remain open.
+
+### Stronghold scope safety along control paths, 2026-12-16
+
+Jenkins #700 selected ca41106a5. The next audit projects typed Foundation
+directly from the admitted world, independently of the linear observer.
+A declaration scopes the suffix after its initializer. Calls evaluate
+arguments then bind parameters. Exports are independent roots. The path
+relation allows either branch, arbitrary finite loop repetition and early
+exit after a sequence prefix. This overapproximates control choices.
+
+Lean proves by induction on paths that the executable event machine
+restores the starting stack for any continuation and that successful
+execution from empty to empty implies the earlier Scoped property. A
+read of a loop local appended outside its scope fails checkFlow. Both
+widths of stronghold_counter and stronghold_control passed with no axioms.
+Tower replayed 244 declarations per example with identical one- and
+four-worker output. The exported next_number fixture also passed Lean.
+All 15 tower-proof- tests passed in 12.85 seconds. Both Stronghold
+interpreters printed 42 for the new example. The Playground runs ordinary
+Tower and the browser test edits the limit to change the result to 40.
+
+The proof still trusts projection from Foundation, including the mapping
+to lexical identities. A slot event does not prove the corresponding
+bytes are initialized or in bounds. The audit fails on unsupported
+indirect calls or exhausted inlining budgets. The compiler's admission
+policy is unchanged. See scaffolding/examples/proofs/README.md.

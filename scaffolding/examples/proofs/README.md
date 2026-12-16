@@ -53,7 +53,7 @@ ctest --test-dir build/proofs --no-tests=error -R '^tower-proof-' --output-on-fa
 ```
 
 For the independent audit, configure with an absolute path to Lean 4
-(tested with 4.37.0). The five extra tests generate proofs, ask Lean
+(tested with 4.37.0). The six extra tests generate proofs, ask Lean
 to reject invalid alternatives, and check the output of
 `#print axioms`. No Mathlib download is needed.
 
@@ -154,5 +154,24 @@ changes an operand in the compiler's private world. Both must be rejected.
 
 Without `--mutations`, the command can audit a single source file with
 no variable uses. The proof trusts the frontend and event extraction.
-It describes the checker's traversal order. Relating that order to every
-runtime control path, storage location and callback target remains open.
+
+The same audit independently projects the typed tree into sequences,
+bindings, branches and loops. Try the [nested loop example](../stronghold_control.tower)
+in place of the counter. Both examples print 42. The Playground uses
+ordinary Tower. Select the Stronghold profile locally to check admission.
+
+Each branch can take either arm. Each sequence may stop early, and loops
+can repeat any finite number of times. The projection checks variable uses
+even in assignment targets and address expressions. Direct calls evaluate
+arguments before entering a fresh parameter scope. Every export is also
+checked as an independent entry without module globals. For every path in this
+model, Lean proves the executable slot machine succeeds and restores its
+starting stack. A test appends a read of a loop local after its scope ends
+and requires rejection.
+
+This audit checks lexical initialization. It trusts the projection and
+does not prove actual byte initialization, pointer provenance or the
+correspondence of every runtime step. It fails on unsupported constructs
+including callbacks and recursive calls exceeding
+the inlining budget. The audit limits traversal to 128 nested nodes and
+10,000 visited nodes. These limits apply only to proof export.

@@ -56,6 +56,14 @@ test('the Stronghold counter example is editable and runs on every backend', asy
   await edit(page, source.replace('while count < 42', 'while count < 43'));
   await executeProject(page, '43\n');
 });
+test('Stronghold loops and branches can be edited and run on every backend', async ({page}) => {
+  await page.locator('#project-kind').selectOption('example:stronghold_control');
+  await expect(page.locator('#filename')).toHaveText('stronghold_control.tower');
+  await executeProject(page, '42\n');
+  const source = await outputText(page, 'editor');
+  await edit(page, source.replace('count_odds(41)', 'count_odds(39)'));
+  await executeProject(page, '40\n');
+});
 async function openReturningFareWorkspace(page, request) {
   const snapshot = await savedProject(page);
   const text = 'import tower; print(896);';
