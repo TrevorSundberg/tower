@@ -1004,6 +1004,13 @@ can change its authored identity. The guest returns the JSON in a
 discarded preview, then accepts a separate command to preserve that
 operation across earlier input edits. The command stores only the slot.
 
+To inspect a completed world between input corrections, call
+`intgine_reflection_serialize_entity(sim, slot, &json)` after joining the
+workers. Keep the world stable during the call. It writes the same JSON
+as `intgine_reflection_save_entity` and preserves the clone root, source,
+default enabled state and pose history. Start with an empty `ByteBuffer`
+or reuse an owned one. Release it with `intgine_reflection_dispose_json`.
+
 Use `intgine_bridge_write_pose(reader, slot, local, transform)` to set a
 transform through the same live, recovery or network handle. Set `local`
 to true for parent space or false for world space. The call joins any

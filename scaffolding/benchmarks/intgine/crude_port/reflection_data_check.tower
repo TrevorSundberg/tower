@@ -11,6 +11,8 @@ import gameplay.match_data;
 import gameplay.world_types;
 import gameplay.world_reflection;
 import gameplay.world_reflection_api as api;
+import gameplay.presentation_types;
+import ...library.intgine.components;
 import gameplay.health;
 import gameplay.map_components;
 import switchable_components;
@@ -96,8 +98,25 @@ require(member_query(i64, 1, member.id, &query) && intgine_reflection_query(&sim
     reply.length == 0, "wrong member type accepted");
 require(member_query(i32, 0, member.id, &query) && intgine_reflection_query(&sim, &query, &reply) &&
     reply.length == 0, "absent member returned data");
+
+// A reader can inspect a disabled clone between two accepted input edits.
+// Saving the same JSON through the authoring API resets its origin and pose.
+sim.world.presentation.created = register_component(CreatedPose, sim.world.store);
+var pose = add_sim_component(node, sim.world.presentation.created, {frame: 37, ..default});
+ensure_sim_entity(&sim.entities, 1, 2, 3, false);
+var inspected: ByteBuffer = default;
+defer intgine_reflection_dispose_json(&inspected);
+require(api.intgine_reflection_serialize_entity(&sim, 1, &inspected) && inspected.length > 0 &&
+    inspected.data[inspected.length] == 0 && sim.entities.clone_roots[1] == 2 && sim.entities.sources[1] == 3 &&
+    !sim.entities.default_enabled[1] && !sim.entities.enabled[1] && pose.frame == 37, "inspection changed the clone");
+require(!api.intgine_reflection_serialize_entity(&sim, -1, &inspected) &&
+    !api.intgine_reflection_serialize_entity(&sim, 1, null) && api.intgine_reflection_save_entity(&sim, 1, &json) &&
+    bytes_compare(inspected.data, inspected.length, json.data, json.length) == 0 &&
+    sim.entities.clone_roots[1] == 1 && sim.entities.sources[1] == 1 && sim.entities.default_enabled[1] &&
+    !sim.entities.enabled[1] && pose.frame == -2, "save lost authored identity or changed the JSON");
 asset_catalog_dispose(&sim.world.asset_catalog);
 close_simulation_nodes(&sim.world.nodes);
+entity_release(sim.world.presentation.created.entity);
 release_switchable(&health);
 release_switchable(&owners);
 crude_entity_store_dispose(&sim.entities);

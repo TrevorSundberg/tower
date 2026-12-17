@@ -321,7 +321,7 @@ export fn intgine_reflection_create_default_json(component: i32, output: ByteBuf
 export fn intgine_reflection_default_json(sim: Simulation(GameplayWorld)*, component: i32, output: ByteBuffer*): bool {
     return reflection_world(sim) && intgine_reflection_create_default_json(component, output);
 }
-export fn intgine_reflection_save_entity(sim: Simulation(GameplayWorld)*, slot: i32, output: ByteBuffer*): bool {
+fn reflection_entity_json(sim: Simulation(GameplayWorld)*, slot: i32, output: ByteBuffer*, author: bool): bool {
     if !reflection_slot(sim, slot) || output == null { return false; }
     var node = reflection_node(sim, slot);
     var entity: AuthoredEntity = default;
@@ -348,8 +348,15 @@ export fn intgine_reflection_save_entity(sim: Simulation(GameplayWorld)*, slot: 
     }
     if sim.entities.alive[slot] && !sim.entities.enabled[slot] && !asset_text(&out, ",\"enabled\":false") { return false; }
     if !asset_text(&out, "}") || !finish_asset_json(&out, output) { return false; }
-    if count != 0 { editable_node(sim, slot); }
+    if author && count != 0 { editable_node(sim, slot); }
     return true;
+}
+// Inspection of a completed tick must preserve clone origins and pose history.
+export fn intgine_reflection_serialize_entity(sim: Simulation(GameplayWorld)*, slot: i32, output: ByteBuffer*): bool {
+    return reflection_entity_json(sim, slot, output, false);
+}
+export fn intgine_reflection_save_entity(sim: Simulation(GameplayWorld)*, slot: i32, output: ByteBuffer*): bool {
+    return reflection_entity_json(sim, slot, output, true);
 }
 export fn intgine_reflection_dispose_json(output: ByteBuffer*): void {
     if output != null { bytes_dispose(output); }

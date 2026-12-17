@@ -234859,3 +234859,60 @@ The original full recipe passed on f4c494d510 after a timeout, but
 upstream moved during the run. Fast-forwarded to e41843510, verified
 the proof files against the saved tree and rebuilt. The combined suite
 passed 15/15 in 19.80 seconds and both independent audits matched.
+
+### 2026-12-17 — Inspecting an entity between accepted corrections
+
+After e41843510 the scheduled interval check with four ECS readers
+finished all 51 comparisons. Of 266,642 visits, 195,716 followed a
+correction. The 17 component groups matched the standalone reference
+over 216,300,501 rows including disabled owners. The guest in this
+matrix runs on one lane.
+
+In a separate threaded game recording I submitted a late shot for the
+first of four predicted frames. Appending the last frame and a query
+together reached a worker return while the coordinator was still
+running. Including the query in a fixed length edit changed an allocation
+lifetime. Neither route passed. Recording the four rows with
+`tw_native_record_next` and applying the checked outgoing bytes from
+`tw_native_project_heap` let the coordinator inspect the completed world.
+
+An unchanged revision then executed zero instructions but exposed 384
+changed bytes in a two-worker trace. The inspection had called the
+authoring save operation. Like the standalone runtime it resets the
+clone root, source, default enabled state and pose history of an entity
+with components. The reference simulation inspector only serializes
+the entity. Both Tower entry points now share the same JSON encoder.
+Only save calls `editable_node`.
+
+I compiled `reflection_data_check.tower` for Linux x64 with Clang 19.
+The disabled clone kept its creation frame and origin during inspection.
+Save produced identical JSON and reset both. Routing inspection through
+the authoring path in a separate build failed the identity assertion.
+The first fixture build exposed an unreleased component registration.
+The fixture now releases it before disposing the store.
+
+I linked the updated reflection module into the earlier standalone
+archive for the four-frame test and used the intervals host from
+e41843510. At two and four workers both on-time and corrected runs
+matched 75,638 bytes. For each worker count the discard, accept,
+unchanged input, undo and redo sequence matched 378,190 bytes. All
+six comparisons passed in four runs. Inputs and captures remain private.
+The full standalone build with `INTGINE_EMIT_BITCODE=1` passed LLVM 19
+verification for both modules and a whole-archive link. It retained the
+299 existing Intgine exports and added the serializer. Its stock replay
+result matched the previous build. These checks do not establish
+variable length correction or threaded long-delay parity.
+
+On the fresh build I linked new drivers, the new archive and a guest
+instrumented from the same sources. All six comparisons passed again.
+I also recorded just the first three frames, accepted the late edit,
+checked every outgoing byte against the live allocation before applying
+the change, then closed the recorder and resumed with new workers.
+The fourth tick and the read-only query completed normally. Both worker
+counts matched all 75,638 bytes with on-time and delayed input.
+
+The local check on tree 674b4513b passed 95 native tests, both recorder
+targets, the language suite and 555 Node cases with two skips. Main
+advanced during the browser suite. I stopped this run after 120 browser
+passes, kept the Intgine patch identical and merged the two journal
+entries on f3d3254ea. The interrupted run does not qualify the new tree.
