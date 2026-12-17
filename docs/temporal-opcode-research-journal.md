@@ -231715,3 +231715,29 @@ stronghold-step3 native build. CTest -R '^tower-proof-' passed 15/15
 in 18.88 seconds. Both TowerLeanAudit.cmake runs with Lean 4.37 and
 REPLAY reported zero axioms. Tower checked 772 declarations per fixture
 at lines 64035 and 65668 with identical one- and four-worker results.
+
+### 2026-12-17 · Recomputing observed Foundation values
+
+Jenkins #716 passed b19a123a4 and the live receipt matched. The earlier
+order audit followed branch observations and relied on memory supplied by
+the interpreter for values. A separate traversal now computes values from
+the typed tree with its own stack of live cells. It handles the examples'
+i32 addition, bitwise AND, comparisons, Boolean equality, direct calls,
+saved addresses and scope exits. The destination index survives a call
+on the right even if the cell vector moves. Unsupported operations fail
+the fixture audit. No profile or ordinary Tower rules changed.
+
+The recorded events include address, width and value. Each interrupted
+counter run must match those fields in the complete run too. Changing
+both a store and its next read to the same incorrect value must fail,
+as must changing either alone, shifting an address or widening a read.
+Both examples passed at both pointer widths. This shares layout and the
+typed input with the interpreter. It does not prove expression evaluation
+or identify the full interpreter trace with a Lean path.
+
+With LLVM 19 on PATH, Ninja rebuilt tower-proof-check. Both focused
+slot tests passed in 3.57 seconds. The full CTest -R '^tower-proof-'
+suite passed 15/15 in 19.12 seconds. Lean 4.37 and TowerLeanAudit.cmake
+with REPLAY reported no axioms and identical one- and four-worker Tower
+results, 772 declarations at lines 64035 and 65668. These Lean results
+still concern the projected slot theorem.

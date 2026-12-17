@@ -1044,12 +1044,22 @@ struct AccessAudit {
     failed: bool;
 }
 
-// Branch decisions guide replay. The typed tree determines all expected
-// memory events without evaluating arithmetic or calling the interpreter.
+// The fixture checker computes values from the typed tree and live cells.
+// Observations are compared only after deriving the expected operation.
 enum TraceAction: u8 { Prepare, Read, Write, Then, Else }
-struct TraceEvent { action: TraceAction; node: void*; frame: usize; }
+struct TraceEvent {
+    action: TraceAction;
+    node: void*;
+    frame: usize;
+    address: u64;
+    size: usize;
+    value: u64;
+}
+struct TraceCell { binding: void*; address: u64; size: usize; value: u64; }
 struct TraceCursor {
     events: vector(TraceEvent)*;
+    cells: vector(TraceCell);
+    value: u64;
     index: usize;
     budget: usize;
     frame: usize;
@@ -1057,29 +1067,75 @@ struct TraceCursor {
     control: MeaningControl;
 }
 
-fn record_event(m: Meaning*, node: void*, action: TraceAction): void {
+fn record_event(m: Meaning*, node: void*, action: TraceAction, address: u64, size: usize, value: u64): void {
     var audit = bits(AccessAudit*, m.context);
-    var event: TraceEvent = {action:action, node:node, frame:m.frame};
+    var event: TraceEvent = {action:action, node:node, frame:m.frame, address:address, size:size, value:value};
     if !audit.events.push(event) { audit.failed = true; }
 }
 
 fn observe_branch(m: Meaning*, node: void*, taken: bool): void {
-    record_event(m, node, taken ? TraceAction.Then : TraceAction.Else);
+    record_event(m, node, taken ? TraceAction.Then : TraceAction.Else, 0, 0, 0);
 }
 
-fn consume_event(c: TraceCursor*, node: void*, action: TraceAction): bool {
+fn consume_event(c: TraceCursor*, node: void*, action: TraceAction, address: u64, size: usize, value: u64): bool {
     if c.index >= c.events.length { return false; }
     var event = c.events.data[c.index];
-    if event.action != action || event.node != node || event.frame != c.frame { return false; }
+    if event.action != action || event.node != node || event.frame != c.frame
+        || event.address != address || event.size != size || event.value != value { return false; }
     c.index++;
+    return true;
+}
+
+fn trace_storage(c: TraceCursor*, binding: void*, cell: TraceCell*): bool {
+    var slot = sem_get(binding);
+    var base = slot.global ? MeaningBase : c.frame;
+    var size = semantic_size(&slot.type);
+    if size == 0 || size > 8 || base > c.stack || slot.byte_offset > c.stack - base
+        || size > c.stack - base - slot.byte_offset { return false; }
+    cell.binding = binding;
+    cell.address = convert(u64, base + slot.byte_offset);
+    cell.size = size;
+    return true;
+}
+
+fn trace_bind(c: TraceCursor*, cell: TraceCell): bool {
+    foreach (var &old in &c.cells) {
+        if old.address < cell.address + convert(u64, cell.size)
+            && cell.address < old.address + convert(u64, old.size) { return false; }
+    }
+    return consume_event(c, cell.binding, TraceAction.Write, cell.address, cell.size, cell.value)
+        && c.cells.push(cell);
+}
+
+// Evaluate just the integer operations used by the audited examples.
+// Unknown operations must fail even when the transcript looks plausible.
+fn trace_binary(c: TraceCursor*, n: FoundationNode*): bool {
+    var t = &sem_get(n.left).type;
+    var right = &sem_get(n.right).type;
+    if t.pointers != 0 || right.pointers != 0 || right.scalar != t.scalar
+        || (t.scalar != SI32 && t.scalar != SBool) { return false; }
+    if t.scalar == SBool && n.op != OEq && n.op != ONe { return false; }
+    if !trace_node(c, n.left) { return false; }
+    var a = c.value;
+    if !trace_node(c, n.right) { return false; }
+    var b = c.value;
+    if n.op == OAdd { c.value = (a + b) & 4294967295; }
+    else if n.op == OAnd { c.value = a & b; }
+    else if n.op == OEq { c.value = convert(u64, a == b); }
+    else if n.op == ONe { c.value = convert(u64, a != b); }
+    else if n.op == OLt { c.value = convert(u64, bits(i32, convert(u32, a)) < bits(i32, convert(u32, b))); }
+    else { return false; }
     return true;
 }
 
 fn trace_call(c: TraceCursor*, call: FoundationNode*): bool {
     if call.binding == null || call.value != null { return false; }
     var callee = sem_get(call.binding);
+    var args: vector(u64) = default;
+    defer args.dispose();
+    if callee.parameters.length != call.items.length { return false; }
     foreach (var arg in &call.items) {
-        if !trace_node(c, arg) { return false; }
+        if !trace_node(c, arg) || !args.push(c.value) { return false; }
     }
     var caller = c.frame;
     defer { c.stack = c.frame; c.frame = caller; }
@@ -1087,20 +1143,39 @@ fn trace_call(c: TraceCursor*, call: FoundationNode*): bool {
     var size = meaning_align(callee.frame_size);
     if size > MeaningStack - c.stack { return false; }
     c.stack += size;
-    foreach (var param in &callee.parameters) {
-        if !consume_event(c, param, TraceAction.Write) { return false; }
+    var mark = c.cells.length;
+    defer c.cells.length = mark;
+    for (var i = 0 .. args.length) {
+        var cell: TraceCell = default;
+        cell.value = args.data[i];
+        if !trace_storage(c, callee.parameters.data[i], &cell) || !trace_bind(c, cell) { return false; }
     }
-    if !trace_node(c, callee.body) { return false; }
-    if c.control == MeaningControl.Return { c.control = MeaningControl.Next; }
-    return c.control == MeaningControl.Next;
+    if !trace_node(c, callee.body) || c.control != MeaningControl.Return { return false; }
+    c.control = MeaningControl.Next;
+    return true;
 }
 
 // The projection checks address formation for liveness. Only loading
 // a saved pointer to obtain that address actually reads memory.
-fn trace_place(c: TraceCursor*, node: void*): bool {
+fn trace_place(c: TraceCursor*, node: void*, index: usize*): bool {
     var n = sem_get(node);
-    if n.kind == KLoad { return trace_node(c, n.value); }
-    return n.kind == KOperand && !n.constant;
+    var cell: TraceCell = default;
+    if n.kind == KLoad {
+        if !trace_node(c, n.value) { return false; }
+        var saved = sem_get(sem_get(n.value).binding);
+        var target = sem_get(sem_get(saved.value).value).binding;
+        if !trace_storage(c, target, &cell) || cell.address != c.value { return false; }
+    } else if n.kind == KOperand && !n.constant {
+        if !trace_storage(c, n.binding, &cell) { return false; }
+    } else { return false; }
+    for (var i = 0 .. c.cells.length) {
+        var live = &c.cells.data[i];
+        if live.binding == cell.binding && live.address == cell.address && live.size == semantic_size(&n.type) {
+            *index = i;
+            return true;
+        }
+    }
+    return false;
 }
 
 fn trace_node(c: TraceCursor*, node: void*): bool {
@@ -1109,6 +1184,8 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
     var n = sem_get(node);
     var k = n.kind;
     if k == KBlock || k == KProgram {
+        var mark = c.cells.length;
+        defer c.cells.length = mark;
         foreach (var item in &n.items) {
             if sem_get(item).kind == KFunction || sem_get(item).kind == KType { continue; }
             if !trace_node(c, item) { return false; }
@@ -1116,22 +1193,43 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
         }
         return true;
     }
-    if k == KDeclare || k == KAssign {
-        if k == KDeclare {
-            if !consume_event(c, node, TraceAction.Prepare) { return false; }
-        } else if !trace_place(c, n.target) { return false; }
-        return trace_node(c, n.value) && consume_event(c, node, TraceAction.Write);
+    if k == KDeclare {
+        var cell: TraceCell = default;
+        if !trace_storage(c, node, &cell)
+            || !consume_event(c, node, TraceAction.Prepare, cell.address, cell.size, 0)
+            || !trace_node(c, n.value) { return false; }
+        cell.value = c.value;
+        return trace_bind(c, cell);
     }
-    if k == KAddress { return trace_place(c, n.value); }
-    if k == KOperand { return n.constant || consume_event(c, node, TraceAction.Read); }
-    if k == KLoad { return trace_place(c, node) && consume_event(c, node, TraceAction.Read); }
+    var index: usize = 0;
+    if k == KAssign {
+        // Calls can grow the cell vector. Retain an index across the RHS.
+        if !trace_place(c, n.target, &index) || !trace_node(c, n.value) || index >= c.cells.length { return false; }
+        var dest = &c.cells.data[index];
+        dest.value = c.value;
+        return consume_event(c, node, TraceAction.Write, dest.address, dest.size, dest.value);
+    }
+    if k == KAddress {
+        if !trace_place(c, n.value, &index) { return false; }
+        c.value = c.cells.data[index].address;
+        return true;
+    }
+    if k == KOperand && n.constant { c.value = n.bits; return true; }
+    if k == KOperand || k == KLoad {
+        if !trace_place(c, node, &index) { return false; }
+        var source = &c.cells.data[index];
+        c.value = source.value;
+        return consume_event(c, node, TraceAction.Read, source.address, source.size, source.value);
+    }
     if k == KCall { return trace_call(c, n); }
-    if k == KBinary { return trace_node(c, n.left) && trace_node(c, n.right); }
-    if k == KConvert || k == KPrint { return trace_node(c, n.value); }
+    if k == KBinary { return trace_binary(c, n); }
+    if k == KPrint { return trace_node(c, n.value); }
     if k == KIf {
         if !trace_node(c, n.value) { return false; }
-        if consume_event(c, node, TraceAction.Then) { return trace_node(c, n.body); }
-        return consume_event(c, node, TraceAction.Else) && (n.otherwise == null || trace_node(c, n.otherwise));
+        var taken = c.value != 0;
+        if !consume_event(c, node, taken ? TraceAction.Then : TraceAction.Else, 0, 0, 0) { return false; }
+        if taken { return trace_node(c, n.body); }
+        return n.otherwise == null || trace_node(c, n.otherwise);
     }
     if k == KLoop {
         loop {
@@ -1142,7 +1240,7 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
         }
     }
     if k == KReturn {
-        if n.value != null && !trace_node(c, n.value) { return false; }
+        if n.value == null || !trace_node(c, n.value) { return false; }
         c.control = MeaningControl.Return;
         return true;
     }
@@ -1156,12 +1254,45 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
 fn trace_matches(events: vector(TraceEvent)*, root: void*): bool {
     var c: TraceCursor = {events:events, budget:100000, frame:MeaningBase,
         stack:MeaningBase + meaning_align(sem_get(root).frame_size), ..default};
+    defer c.cells.dispose();
     return trace_node(&c, root) && c.index == events.length
         && (c.control == MeaningControl.Next || c.control == MeaningControl.Return);
 }
 
+// A write and its next read can agree with each other but disagree with
+// the expression that produced the write. Test each change independently
+// and the pair together, keeping the complete sequence of actions intact.
+fn reject_forged_values(events: vector(TraceEvent)*, root: void*): bool {
+    for (var i = 0 .. events.length) {
+        var store = &events.data[i];
+        if store.action != TraceAction.Write { continue; }
+        for (var j = i + 1 .. events.length) {
+            var load = &events.data[j];
+            if load.address != store.address { continue; }
+            if load.action != TraceAction.Read || load.size != store.size || load.value != store.value { break; }
+            var original = *load;
+            load.address++;
+            var shifted = trace_matches(events, root);
+            *load = original;
+            load.size++;
+            var widened = trace_matches(events, root);
+            *load = original;
+            load.value ^= 1;
+            var bad_read = trace_matches(events, root);
+            store.value ^= 1;
+            var pair = trace_matches(events, root);
+            *load = original;
+            var bad_write = trace_matches(events, root);
+            store.value ^= 1;
+            return !shifted && !widened && !bad_read && !pair && !bad_write;
+        }
+    }
+    return false;
+}
+
 fn check_order(events: vector(TraceEvent)*, root: void*): bool {
     if events.length < 2 || !trace_matches(events, root) { return false; }
+    if !reject_forged_values(events, root) { return false; }
     // The first conditional in each fixture has distinguishable arms.
     var tested_branch = false;
     foreach (var &event in events) {
@@ -1224,7 +1355,7 @@ fn pending_clear(audit: AccessAudit*, m: Meaning*, address: u64, size: usize): b
 }
 
 fn observe_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
-    record_event(m, node, TraceAction.Prepare);
+    record_event(m, node, TraceAction.Prepare, address, size, 0);
     var audit = bits(AccessAudit*, m.context);
     if !projected_slot(&audit.writes, m, node, address, size) || !pending_clear(audit, m, address, size) {
         audit.failed = true;
@@ -1248,7 +1379,7 @@ fn matches_access(entries: vector(ProjectedAccess)*, m: Meaning*, node: void*, a
 }
 
 fn observe_read(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
-    record_event(m, node, TraceAction.Read);
+    record_event(m, node, TraceAction.Read, address, size, value);
     var audit = bits(AccessAudit*, m.context);
     if !pending_clear(audit, m, address, size)
         || !matches_access(&audit.reads, m, node, address, size, value)
@@ -1267,7 +1398,7 @@ fn observe_read(m: Meaning*, node: void*, address: u64, size: usize, value: u64)
 }
 
 fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
-    record_event(m, node, TraceAction.Write);
+    record_event(m, node, TraceAction.Write, address, size, value);
     var audit = bits(AccessAudit*, m.context);
     var n = sem_get(node);
     if n.kind == KDeclare {
@@ -1322,7 +1453,8 @@ fn counter_boundary(audit: AccessAudit*, program: SemanticProgram*, fuel: usize,
     for (var i = 0 .. audit.events.length) {
         var observed = audit.events.data[i];
         var reference = full.data[i];
-        if observed.action != reference.action || observed.node != reference.node || observed.frame != reference.frame { return false; }
+        if observed.action != reference.action || observed.node != reference.node || observed.frame != reference.frame
+            || observed.address != reference.address || observed.size != reference.size || observed.value != reference.value { return false; }
     }
     if completed {
         if audit.pending.length != 0 { return false; }
@@ -1383,7 +1515,7 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
         return false;
     }
     if !check_order(&audit.events, program.root) {
-        puts("Foundation access order disagrees with the projected control flow");
+        puts("Foundation access or value replay failed, or accepted an altered trace");
         return false;
     }
     if fixture == WriteFixture.Counter {

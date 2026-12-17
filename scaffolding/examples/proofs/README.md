@@ -245,12 +245,21 @@ The read observer compares successful scalar loads with the projected
 node, frame, address and size. It checks each initialized byte against
 the returned value and verifies saved addresses against their targets.
 Read totals include temporary variables introduced by lowering.
-A second walk of the typed tree follows the recorded branch choices
-and compares each preparation, read and write in order by node and
-stack frame. Taking an address does not read the target bytes. An
-indirect assignment reads the saved address before its right-hand side.
-The walk consumes the whole trace and rejects reordered, truncated and
-wrong-frame traces. It trusts the recorded condition results.
+A second walk of the typed tree maintains its own live cells, evaluates
+the examples' integer and Boolean expressions and computes branch choices.
+It compares each preparation, read and write in order by node, frame,
+address, width and value. Taking an address does not read the target
+bytes. An indirect assignment reads the saved address before evaluating
+its right-hand side. Calls bind argument values and return results.
+Leaving a scope removes its cells.
+
+The tests change a store and its next load together to the same wrong
+value. The walk rejects this pair even though the two observations agree.
+Other mutations change a single value, branch, address, width, event
+order, frame or trace length. This is an executable comparison for two
+fixtures. It shares the typed tree and layout with Foundation. Unsupported
+operations such as conversions fail this comparison. Ordinary Tower and
+the Stronghold admission rules are unchanged.
 The counter test stops inside the second call, then repeats with one more
 unit of fuel. The temporary changes from unreadable to initialized while
 the counter still contains 11. To repeat, run the tower-proof-slots and
