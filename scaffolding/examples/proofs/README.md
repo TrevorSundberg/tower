@@ -298,7 +298,19 @@ exactly when inputsOK accepts the stream. Every successful prefix from
 empty memory supplies valid decoded cells for scalar evaluation.
 
 The original byte replay still covers arbitrary scalar inputs, including
-invalid Boolean representations. Only checkedRun establishes typed
-preservation. A well-typed but incorrect result can pass the input check.
-Deriving each supplied value from the actual expression, branch and call
-remains open. The CLI does not run this Lean replay.
+invalid Boolean representations. A well-typed but incorrect result can
+pass the input check alone.
+
+For each assignment in the exported flows, checkedAssignments requires
+the destination to name the exact target slot and the right-hand side
+to have its scalar type. Given typed memory in that scope, computeWrite
+evaluates the expression from decoded bytes. A failed store check stops
+the operation. On success Lean proves the target decodes to the computed
+result, other live values stay unchanged and memory remains typed.
+Feeding that result to checkedStep produces the same state, including
+the remaining input stream.
+
+This is a local assignment theorem. The examples lower call results
+to temporaries before assignment. The proof still needs to derive
+initializers, arguments, returns and branch choices across complete
+paths. The CLI does not run this Lean replay.

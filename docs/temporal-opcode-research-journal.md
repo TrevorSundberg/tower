@@ -234916,3 +234916,27 @@ targets, the language suite and 555 Node cases with two skips. Main
 advanced during the browser suite. I stopped this run after 120 browser
 passes, kept the Intgine patch identical and merged the two journal
 entries on f3d3254ea. The interrupted run does not qualify the new tree.
+
+### Stronghold scalar assignment values
+
+A well-typed stream can supply the wrong answer. The exported flow now
+checks every assignment's exact destination and scalar kind under its
+lexical scope. Given typed memory there, Lean proves the right side
+evaluates from decoded bytes. If the store check fails, computeWrite
+rejects it. Otherwise the result agrees with checkedStep supplied that
+value, preserves typed memory, the input stream and other live values,
+and decodes at the target to the computed result.
+
+The pointer example reads 41, adds one and stores 42 even with 999 at
+the head of the stream. Negative cases cover a different destination,
+a read outside its scope, a Boolean used as an integer and a missing
+scalar result. The 15 tower-proof tests passed in 20.37 seconds.
+Lean 4.37 reported no axioms for program_slots on both program and
+control exports. Tower replayed 878 declarations each at one and four
+workers using cmake/TowerLeanAudit.cmake.
+
+This result is local to assignments. Calls in the fixtures produce
+temporaries. Deriving initializers, parameters, returns and branch
+choices across whole executions and connecting replay to CLI admission
+remain open. This change leaves ordinary Tower and profile admission
+unchanged.

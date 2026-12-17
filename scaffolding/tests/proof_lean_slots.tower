@@ -232,6 +232,19 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
         puts("def firstCell : Slot := ⟨0, 0, 0, 4, ⟨16, 0, 4, 4, 16⟩, none⟩");
         puts("def otherCell : Slot := ⟨1, 0, 0, 4, ⟨16, 4, 4, 4, 16⟩, none⟩");
         puts("def saved : Slot := ⟨2, 0, 1, 4, ⟨16, 8, 4, 4, 16⟩, some (0, 16)⟩");
+        puts("def countMemory : Memory := ⟨[saved, firstCell], fun _ => true,");
+        puts("  store (store (fun _ => 0) firstCell 41) saved 16, fun _ => 999⟩");
+        puts("def increment := Flow.binary .add 0 0 (.deref saved firstCell) (.literal 0 1)");
+        puts("def computedCount := computeWrite countMemory (.indirect saved firstCell) increment firstCell");
+        puts("example : (match computedCount with");
+        puts("    | none => false");
+        puts("    | some q => decide (decode q.bytes firstCell = 42 ∧ decode q.bytes saved = 16 ∧ q.values 0 = 999)) = true := by decide");
+        puts("example : computeWrite countMemory (.address firstCell) (.literal 2 1) firstCell = none := by rfl");
+        puts("example : computeWrite countMemory (.address firstCell) (.readSlot otherCell) firstCell = none := by rfl");
+        puts("example : checkedAssignments (.assignment (.address otherCell) increment firstCell) = false := by decide");
+        puts("example : checkedAssignments (assign (some saved) firstCell (.literal 2 1)) = false := by decide");
+        puts("example : checkedAssignments (assign none firstCell .skip) = false := by decide");
+        puts("example : checkedAssignments (assign (some saved) firstCell increment) = true := by decide");
         puts("def flagCell : Slot := ⟨3, 2, 0, 4, ⟨16, 12, 1, 1, 16⟩, none⟩");
         puts("def sample (v : Values) : Memory := ⟨[], fun _ => false, fun _ => 0, v⟩");
         puts("def flagTrace := [Event.prepare flagCell, .init flagCell, .use flagCell, .write flagCell, .retire 3]");
@@ -344,7 +357,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
         if mutate && !lean_trace(program, &events, width == 4 ? "bad32" : "bad64", true) { return false; }
     }
     puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
-    puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide), paths (by decide)⟩");
+    puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide) (by decide), paths (by decide) (by decide)⟩");
     if mutate { puts("#print axioms program_slots"); }
     return true;
 }
