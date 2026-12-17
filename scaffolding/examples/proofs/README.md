@@ -301,7 +301,7 @@ The original byte replay still covers arbitrary scalar inputs, including
 invalid Boolean representations. A well-typed but incorrect result can
 pass the input check alone.
 
-For each assignment in the exported flows, checkedAssignments requires
+For each assignment in the exported flows, checkedStores requires
 the destination to name the exact target slot and the right-hand side
 to have its scalar type. Given typed memory in that scope, computeWrite
 evaluates the expression from decoded bytes. A failed store check stops
@@ -310,7 +310,18 @@ result, other live values stay unchanged and memory remains typed.
 Feeding that result to checkedStep produces the same state, including
 the remaining input stream.
 
-This is a local assignment theorem. The examples lower call results
-to temporaries before assignment. The proof still needs to derive
-initializers, arguments, returns and branch choices across complete
-paths. The CLI does not run this Lean replay.
+For a local initialized by a scalar expression or an address, startLocal
+checks the expression in the old scope and prepares fresh storage.
+An address must identify the declared target, including its slot ID,
+address, scalar type and pointer width. On success, the new slot decodes
+to the computed value. Lean proves agreement with replaying prepare and
+init, preservation of earlier cells and preservation of typed memory.
+The localChain test starts with 41, saves its address and reads through
+that pointer to initialize a third local to 42.
+
+The exported examples represent calls in initializers as an argument
+followed by a parameter binding. For that case the theorem covers
+initializing the parameter from the argument in the caller's scope.
+The result slot still needs a proof connecting it to the callee's
+return. These local rules also need to be composed across actual
+branches and loops. The CLI does not run this Lean replay.

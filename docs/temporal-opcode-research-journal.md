@@ -234984,3 +234984,27 @@ a select after checking its alternate input in an experimental build
 still left two distinct refusals in 19 of 40 runs. That experiment stays
 separate. The next check is to distinguish interleaved worker operations
 from the coordinator's own branch members before changing their activity.
+
+### Stronghold local initialization and call arguments
+
+Extended the per-scope store theorem to direct initializers and to
+the argument of a sequence followed by a parameter binding in both
+exported flows. Given typed memory in the caller's scope, startLocal
+checks freshness and evaluates the scalar expression or exact address
+before bringing the slot into scope. A failed input check stops the
+step. Success agrees with checkedRun on prepare and init supplied the
+computed value, extends the live list, preserves typed memory, old cell
+values and the input stream, and decodes to the computed value.
+
+The localChain example initializes 41, saves its address, then reads
+through it and adds one to initialize 42 while retaining input 999.
+Negative checks cover scope, reuse, scalar kinds, invalid Boolean
+values, addresses, missing bindings and argument type disagreement.
+All 15 tower-proof tests passed in 21.32 seconds. Lean 4.37 reported
+no axioms for program_slots for both example exports. Tower replayed
+897 declarations per export with matching one and four worker output
+via cmake/TowerLeanAudit.cmake.
+
+This proves the local parameter step for those call shapes. It does
+not derive the call's return into the caller's slot or prove execution
+across actual branches and loops. CLI admission is unchanged.
