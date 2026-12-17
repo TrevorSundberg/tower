@@ -233,6 +233,12 @@ The read observer compares successful scalar loads with the projected
 node, frame, address and size. It checks each initialized byte against
 the returned value and verifies saved addresses against their targets.
 Read totals include temporary variables introduced by lowering.
+A second walk of the typed tree follows the recorded branch choices
+and compares each preparation, read and write in order by node and
+stack frame. Taking an address does not read the target bytes. An
+indirect assignment reads the saved address before its right-hand side.
+The walk consumes the whole trace and rejects reordered, truncated and
+wrong-frame traces. It trusts the recorded condition results.
 The counter test stops inside the second call, then repeats with one more
 unit of fuel. The temporary changes from unreadable to initialized while
 the counter still contains 11. To repeat, run the tower-proof-slots and

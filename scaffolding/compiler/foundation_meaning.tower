@@ -424,6 +424,9 @@ fn meaning_statement(m: Meaning*, node: void*, n: FoundationNode*): MeaningFlow 
         } else { meaning_copy(m, dest, source, convert(usize, size), kind == KCopy, at); }
     } else if kind == KIf {
         var condition = meaning_value(m, n.value, at);
+        if m.after_condition != null && m.outcome == MeaningOutcome.Running && m.fuel != 0 {
+            m.after_condition(m, node, condition != 0);
+        }
         var branch = condition == 0 ? n.otherwise : n.body;
         if branch != null { return meaning_block(m, branch, 0); }
     } else if kind == KLoop {

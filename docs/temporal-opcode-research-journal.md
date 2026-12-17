@@ -231665,3 +231665,28 @@ passed in 17.49 seconds. Both Lean audits again reported zero axioms and
 both Tower worker counts agreed on 722 declarations. The preceding
 dec9259ee passed the full local recipe after a platform timeout and
 Jenkins #713 selected its exact revision.
+
+### 2026-12-17 · Ordered Foundation observations
+
+Jenkins #714 passed 28a2400ba and the live receipt matched. Its tests
+checked access membership and counts, which would allow reordering.
+The slot fixtures now collect preparations, scalar reads, scalar writes
+and branch decisions from Foundation. A second traversal of the typed
+tree consumes the sequence by action, node and frame. It follows the
+reported branches and handles argument order, parameter binding, return,
+break and continue. It checks the destination address before the right
+side and the store after it. The two counter interruptions must match
+strict prefixes of the complete run. Swapping a read and write while
+keeping counts intact, changing the first branch, moving a read to
+another frame and dropping the last event must each fail.
+
+The first build used the reserved word expected as an identifier.
+Renamed it and rebuilt tower-proof-check with Ninja. CTest -R
+'^tower-proof-' passed 15/15 in 17.50 seconds with the final mutations
+on both layouts. Lean 4.37 reported no axioms for the two program_slots
+audits and Tower accepted 722 declarations at one and four workers each.
+These are executable comparisons for counter and control. The traversal
+has a 100000-node budget and trusts branch decisions. The Lean projection
+includes logical slot uses for address formation and retirement events
+without corresponding byte accesses. A mechanized mapping from interpreter
+steps to projected paths, including those differences, remains open.

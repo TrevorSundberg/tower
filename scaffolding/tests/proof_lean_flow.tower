@@ -920,6 +920,7 @@ struct ProjectedAccess {
 }
 enum WriteFixture: u8 { None, Counter, Control }
 struct AccessAudit {
+    events: vector(TraceEvent);
     values: vector(u64);
     reads: vector(ProjectedAccess);
     read_count: usize;
@@ -935,6 +936,160 @@ struct AccessAudit {
     temporary_size: usize;
     destination: u64;
     failed: bool;
+}
+
+// Branch decisions guide replay. The typed tree determines all expected
+// memory events without evaluating arithmetic or calling the interpreter.
+enum TraceAction: u8 { Prepare, Read, Write, Then, Else }
+struct TraceEvent { action: TraceAction; node: void*; frame: usize; }
+struct TraceCursor {
+    events: vector(TraceEvent)*;
+    index: usize;
+    budget: usize;
+    frame: usize;
+    stack: usize;
+    control: MeaningControl;
+}
+
+fn record_event(m: Meaning*, node: void*, action: TraceAction): void {
+    var audit = bits(AccessAudit*, m.context);
+    var event: TraceEvent = {action:action, node:node, frame:m.frame};
+    if !audit.events.push(event) { audit.failed = true; }
+}
+
+fn observe_branch(m: Meaning*, node: void*, taken: bool): void {
+    record_event(m, node, taken ? TraceAction.Then : TraceAction.Else);
+}
+
+fn consume_event(c: TraceCursor*, node: void*, action: TraceAction): bool {
+    if c.index >= c.events.length { return false; }
+    var event = c.events.data[c.index];
+    if event.action != action || event.node != node || event.frame != c.frame { return false; }
+    c.index++;
+    return true;
+}
+
+fn trace_call(c: TraceCursor*, call: FoundationNode*): bool {
+    if call.binding == null || call.value != null { return false; }
+    var callee = sem_get(call.binding);
+    foreach (var arg in &call.items) {
+        if !trace_node(c, arg) { return false; }
+    }
+    var caller = c.frame;
+    defer { c.stack = c.frame; c.frame = caller; }
+    c.frame = c.stack;
+    var size = meaning_align(callee.frame_size);
+    if size > MeaningStack - c.stack { return false; }
+    c.stack += size;
+    foreach (var param in &callee.parameters) {
+        if !consume_event(c, param, TraceAction.Write) { return false; }
+    }
+    if !trace_node(c, callee.body) { return false; }
+    if c.control == MeaningControl.Return { c.control = MeaningControl.Next; }
+    return c.control == MeaningControl.Next;
+}
+
+// The projection counts computing an address as a slot use. Only loading
+// a saved pointer to obtain that address actually reads memory.
+fn trace_place(c: TraceCursor*, node: void*): bool {
+    var n = sem_get(node);
+    if n.kind == KLoad { return trace_node(c, n.value); }
+    return n.kind == KOperand && !n.constant;
+}
+
+fn trace_node(c: TraceCursor*, node: void*): bool {
+    if node == null || c.budget == 0 || c.control != MeaningControl.Next { return false; }
+    c.budget--;
+    var n = sem_get(node);
+    var k = n.kind;
+    if k == KBlock || k == KProgram {
+        foreach (var item in &n.items) {
+            if sem_get(item).kind == KFunction || sem_get(item).kind == KType { continue; }
+            if !trace_node(c, item) { return false; }
+            if c.control != MeaningControl.Next { break; }
+        }
+        return true;
+    }
+    if k == KDeclare || k == KAssign {
+        if k == KDeclare {
+            if !consume_event(c, node, TraceAction.Prepare) { return false; }
+        } else if !trace_place(c, n.target) { return false; }
+        return trace_node(c, n.value) && consume_event(c, node, TraceAction.Write);
+    }
+    if k == KAddress { return trace_place(c, n.value); }
+    if k == KOperand { return n.constant || consume_event(c, node, TraceAction.Read); }
+    if k == KLoad { return trace_place(c, node) && consume_event(c, node, TraceAction.Read); }
+    if k == KCall { return trace_call(c, n); }
+    if k == KBinary { return trace_node(c, n.left) && trace_node(c, n.right); }
+    if k == KConvert || k == KPrint { return trace_node(c, n.value); }
+    if k == KIf {
+        if !trace_node(c, n.value) { return false; }
+        if consume_event(c, node, TraceAction.Then) { return trace_node(c, n.body); }
+        return consume_event(c, node, TraceAction.Else) && (n.otherwise == null || trace_node(c, n.otherwise));
+    }
+    if k == KLoop {
+        loop {
+            if !trace_node(c, n.body) { return false; }
+            if c.control == MeaningControl.Return { return true; }
+            if c.control == MeaningControl.Break { c.control = MeaningControl.Next; return true; }
+            c.control = MeaningControl.Next;
+        }
+    }
+    if k == KReturn {
+        if n.value != null && !trace_node(c, n.value) { return false; }
+        c.control = MeaningControl.Return;
+        return true;
+    }
+    if k == KBreak || k == KContinue {
+        c.control = k == KBreak ? MeaningControl.Break : MeaningControl.Continue;
+        return true;
+    }
+    return false;
+}
+
+fn trace_matches(events: vector(TraceEvent)*, root: void*): bool {
+    var c: TraceCursor = {events:events, budget:100000, frame:MeaningBase,
+        stack:MeaningBase + meaning_align(sem_get(root).frame_size), ..default};
+    return trace_node(&c, root) && c.index == events.length
+        && (c.control == MeaningControl.Next || c.control == MeaningControl.Return);
+}
+
+fn check_order(events: vector(TraceEvent)*, root: void*): bool {
+    if events.length < 2 || !trace_matches(events, root) { return false; }
+    // The first conditional in each fixture has distinguishable arms.
+    var tested_branch = false;
+    foreach (var &event in events) {
+        if event.action != TraceAction.Then && event.action != TraceAction.Else { continue; }
+        var original = event.action;
+        event.action = original == TraceAction.Then ? TraceAction.Else : TraceAction.Then;
+        var changed = trace_matches(events, root);
+        event.action = original;
+        if changed { return false; }
+        tested_branch = true;
+        break;
+    }
+    if !tested_branch { return false; }
+    // Preserve membership and totals while moving a load across a store.
+    for (var i: usize = 1 .. events.length) {
+        if events.data[i-1].action == TraceAction.Read && events.data[i].action == TraceAction.Write {
+            var read = events.data[i-1];
+            events.data[i-1] = events.data[i];
+            events.data[i] = read;
+            var reordered = trace_matches(events, root);
+            events.data[i] = events.data[i-1];
+            events.data[i-1] = read;
+            if reordered { return false; }
+            events.data[i-1].frame++;
+            var moved = trace_matches(events, root);
+            events.data[i-1] = read;
+            if moved { return false; }
+            events.length--;
+            var truncated = trace_matches(events, root);
+            events.length++;
+            return !truncated;
+        }
+    }
+    return false;
 }
 
 fn projected_slot(entries: vector(ProjectedAccess)*, m: Meaning*, node: void*, address: u64, size: usize): bool {
@@ -963,6 +1118,7 @@ fn pending_clear(audit: AccessAudit*, m: Meaning*, address: u64, size: usize): b
 }
 
 fn observe_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
+    record_event(m, node, TraceAction.Prepare);
     var audit = bits(AccessAudit*, m.context);
     if !projected_slot(&audit.writes, m, node, address, size) || !pending_clear(audit, m, address, size) {
         audit.failed = true;
@@ -986,6 +1142,7 @@ fn matches_access(entries: vector(ProjectedAccess)*, m: Meaning*, node: void*, a
 }
 
 fn observe_read(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    record_event(m, node, TraceAction.Read);
     var audit = bits(AccessAudit*, m.context);
     if !pending_clear(audit, m, address, size)
         || !matches_access(&audit.reads, m, node, address, size, value)
@@ -1004,6 +1161,7 @@ fn observe_read(m: Meaning*, node: void*, address: u64, size: usize, value: u64)
 }
 
 fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    record_event(m, node, TraceAction.Write);
     var audit = bits(AccessAudit*, m.context);
     var n = sem_get(node);
     if n.kind == KDeclare {
@@ -1041,8 +1199,12 @@ fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64
 }
 
 fn counter_boundary(audit: AccessAudit*, program: SemanticProgram*, fuel: usize, completed: bool): bool {
-    var m: Meaning = {context:bits(void*, audit), after_prepare:observe_prepare, after_scalar_read:observe_read, after_scalar_write:observe_write, ..default};
+    var m: Meaning = {context:bits(void*, audit), after_condition:observe_branch,
+        after_prepare:observe_prepare, after_scalar_read:observe_read, after_scalar_write:observe_write, ..default};
     defer meaning_close(&m);
+    var full = audit.events;
+    audit.events = default;
+    defer { audit.events.dispose(); audit.events = full; }
     audit.count = 0;
     audit.remaining = 0;
     audit.pending.length = 0;
@@ -1050,6 +1212,12 @@ fn counter_boundary(audit: AccessAudit*, program: SemanticProgram*, fuel: usize,
     if audit.failed || m.outcome != MeaningOutcome.Running || m.fuel != 0 || m.undefined != null
         || audit.count != 1 || audit.remaining != (completed ? 1 : 0)
         || meaning_read(&m, audit.destination, 4, 0) != 11 || m.undefined != null { return false; }
+    if audit.events.length == 0 || audit.events.length >= full.length { return false; }
+    for (var i = 0 .. audit.events.length) {
+        var observed = audit.events.data[i];
+        var reference = full.data[i];
+        if observed.action != reference.action || observed.node != reference.node || observed.frame != reference.frame { return false; }
+    }
     if completed {
         if audit.pending.length != 0 { return false; }
     } else if audit.pending.length != 1 || audit.pending.data[0].address != audit.temporary
@@ -1069,6 +1237,7 @@ fn counter_boundary(audit: AccessAudit*, program: SemanticProgram*, fuel: usize,
 fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: WriteFixture): bool {
     // Derive the expected sequence from the source examples, independently
     // of the projected nodes and interpreter. Initializers are separate.
+    defer audit.events.dispose();
     defer audit.values.dispose();
     defer audit.pending.dispose();
     if fixture == WriteFixture.Counter {
@@ -1089,7 +1258,8 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
             if !audit.values.push(group * total) { return false; }
         }
     } else { return false; }
-    var m: Meaning = {context:bits(void*, audit), after_prepare:observe_prepare, after_scalar_read:observe_read, after_scalar_write:observe_write, ..default};
+    var m: Meaning = {context:bits(void*, audit), after_condition:observe_branch,
+        after_prepare:observe_prepare, after_scalar_read:observe_read, after_scalar_write:observe_write, ..default};
     defer meaning_close(&m);
     foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), 100000);
     // Both lowered fixtures capture one destination pointer per assignment.
@@ -1104,6 +1274,10 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
         lean_index(audit.read_count); lean_text(" reads, including "); lean_index(audit.pointer_reads); puts(" pointer reads");
         if m.error != null { puts(m.error); }
         if m.undefined != null { puts(m.undefined); }
+        return false;
+    }
+    if !check_order(&audit.events, program.root) {
+        puts("Foundation access order disagrees with the projected control flow");
         return false;
     }
     if fixture == WriteFixture.Counter {
