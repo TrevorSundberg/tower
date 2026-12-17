@@ -216,6 +216,18 @@ under a different identity cannot satisfy an old reference. Replay can
 continue from that state. This relies on stack order and the identities
 supplied by the projection.
 
+The Lean projection checks address formation without reading the target.
+An indirect destination reads the saved pointer. A dereference used as
+a value reads both the pointer and its target. The visible trace keeps
+preparations, initializations, reads and writes. It omits scope exits,
+which clear logical initialization bits and leave raw bytes alone.
+For every prefix, Lean proves that replaying this trace yields the same
+bytes and remaining input values as the checked memory model. Each
+visible read has a matching live, initialized slot in the checked replay
+and decodes the same value. Both models use the same little-endian
+operations and input values. Deriving those inputs and the trace from
+arbitrary Foundation executions remains open.
+
 A declaration first clears its initialization bits. The name enters
 scope only after the initializer finishes and stores the value. Lean
 checks that even temporary bindings inside the initializer avoid the

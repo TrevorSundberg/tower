@@ -231690,3 +231690,28 @@ has a 100000-node budget and trusts branch decisions. The Lean projection
 includes logical slot uses for address formation and retirement events
 without corresponding byte accesses. A mechanized mapping from interpreter
 steps to projected paths, including those differences, remains open.
+
+### 2026-12-17 · Observable reads in the slot proof
+
+Jenkins #715 passed 1e44b50ee. The live receipt matched. The earlier
+projection treated address computation as a read of the target bytes.
+Address formation now checks liveness without a read event. An indirect
+destination checks both live slots and their types and reads only the
+saved pointer before evaluating the right side. A value dereference
+still reads both slots. Lean examples exercise exact assignment paths
+and reject addresses without live targets.
+
+The visible trace drops retirement events. The eraseReplay theorem
+equates raw bytes and remaining input values after each prefix with
+the state from the checked memory replay. locateRead finds the original
+use for any visible read, including after scope exits. ReadRule gives
+the matching split, live slot, alignment, bounds, byte initialization
+and equal decoded value. Both machines share little-endian primitives,
+projected layouts and the supplied value stream. This does not yet
+derive a trace or its values from arbitrary Foundation execution.
+
+With LLVM 19 on PATH, rebuilt tower-proof-check with Ninja in the
+stronghold-step3 native build. CTest -R '^tower-proof-' passed 15/15
+in 18.88 seconds. Both TowerLeanAudit.cmake runs with Lean 4.37 and
+REPLAY reported zero axioms. Tower checked 772 declarations per fixture
+at lines 64035 and 65668 with identical one- and four-worker results.

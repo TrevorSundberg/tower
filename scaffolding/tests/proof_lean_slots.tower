@@ -232,6 +232,15 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
         puts("def firstCell : Slot := ⟨0, 0, 0, 4, ⟨16, 0, 4, 4, 16⟩, none⟩");
         puts("def otherCell : Slot := ⟨1, 0, 0, 4, ⟨16, 4, 4, 4, 16⟩, none⟩");
         puts("def saved : Slot := ⟨2, 0, 1, 4, ⟨16, 8, 4, 4, 16⟩, some (0, 16)⟩");
+        puts("example : checkFlow (.address firstCell) [] = false := by decide");
+        puts("example : checkFlow (.indirect saved firstCell) [saved] = false := by decide");
+        puts("example : Path (assign none firstCell .skip) [.write firstCell] :=");
+        puts("  .assignment .address .skip");
+        puts("example : Path (assign (some saved) firstCell (.readSlot otherCell))");
+        puts("    [.use saved, .use otherCell, .write firstCell] :=");
+        puts("  .assignment .indirect .readSlot");
+        puts("example : visible [.prepare firstCell, .init firstCell, .use firstCell, .retire 0] =");
+        puts("    [.clear firstCell, .initialize firstCell, .read firstCell] := rfl");
         puts("example : checkFlow (.deref saved firstCell) [saved, otherCell, firstCell] = true := by decide");
         puts("example : checkFlow (assign (some saved) firstCell (.bind otherCell (.readSlot otherCell))) [saved, firstCell] = true := by decide");
         puts("example : checkFlow (assign (some saved) otherCell .skip) [saved, otherCell, firstCell] = false := by decide");

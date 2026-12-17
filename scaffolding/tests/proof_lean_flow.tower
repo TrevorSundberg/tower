@@ -141,6 +141,8 @@ fn lean_flow_rules(): void {
     puts("        | tail _ mem => exact prev.2 other mem hit");
     puts("inductive Flow where");
     puts("  | skip");
+    puts("  | address (t : Slot)");
+    puts("  | indirect (p t : Slot)");
     puts("  | readSlot (s : Slot)");
     puts("  | deref (p t : Slot)");
     puts("  | assignment (dest rhs : Flow) (t : Slot)");
@@ -151,14 +153,14 @@ fn lean_flow_rules(): void {
     puts("  | loop (body : Flow)");
     puts("def destination (p : Option Slot) (t : Slot) : Flow :=");
     puts("  match p with");
-    puts("  | none => .readSlot t");
-    puts("  | some ref => .deref ref t");
+    puts("  | none => .address t");
+    puts("  | some ref => .indirect ref t");
     puts("def assign (p : Option Slot) (t : Slot) (rhs : Flow) : Flow :=");
     puts("  .assignment (destination p t) rhs t");
     puts("def avoids (s : Slot) : Flow → Bool");
     puts("  | .skip => true");
-    puts("  | .readSlot t => apart s.region t.region");
-    puts("  | .deref p t => apart s.region p.region && apart s.region t.region");
+    puts("  | .address t | .readSlot t => apart s.region t.region");
+    puts("  | .indirect p t | .deref p t => apart s.region p.region && apart s.region t.region");
     puts("  | .assignment d r t => apart s.region t.region && (avoids s d && avoids s r)");
     puts("  | .declare t r b => apart s.region t.region && (avoids s r && avoids s b)");
     puts("  | .bind t b => apart s.region t.region && avoids s b");
@@ -166,8 +168,8 @@ fn lean_flow_rules(): void {
     puts("  | .loop b => avoids s b");
     puts("def checkFlow : Flow → List Slot → Bool");
     puts("  | .skip, _ => true");
-    puts("  | .readSlot s, l => lookupSlot s l");
-    puts("  | .deref p t, l => pointsTo p t && (lookupSlot p l && lookupSlot t l)");
+    puts("  | .address s, l | .readSlot s, l => lookupSlot s l");
+    puts("  | .indirect p t, l | .deref p t, l => pointsTo p t && (lookupSlot p l && lookupSlot t l)");
     puts("  | .assignment d r t, l => checkFlow d l && (checkFlow r l && writable t l)");
     puts("  | .declare s r b, l => avoids s r && (fresh s l && (checkFlow r l && checkFlow b (s :: l)))");
     puts("  | .bind s body, l => fresh s l && checkFlow body (s :: l)");
@@ -175,8 +177,8 @@ fn lean_flow_rules(): void {
     puts("  | .branch a b, l => checkFlow a l && checkFlow b l");
     puts("  | .loop body, l => checkFlow body l");
     puts("def TypeSafe : Flow → Prop");
-    puts("  | .skip | .readSlot _ => True");
-    puts("  | .deref p t => p.pointers = 1 ∧ t.pointers = 0 ∧ p.scalar = t.scalar ∧ p.width = t.width");
+    puts("  | .skip | .address _ | .readSlot _ => True");
+    puts("  | .indirect p t | .deref p t => p.pointers = 1 ∧ t.pointers = 0 ∧ p.scalar = t.scalar ∧ p.width = t.width");
     puts("  | .assignment d r t => TypeSafe d ∧ TypeSafe r ∧ t.pointers = 0");
     puts("  | .declare _ r b | .seq r b | .branch r b => TypeSafe r ∧ TypeSafe b");
     puts("  | .bind _ b | .loop b => TypeSafe b");
@@ -189,8 +191,8 @@ fn lean_flow_rules(): void {
     puts("  exact (writeAllowed ok).2.1");
     puts("theorem types {f l} (ok : checkFlow f l = true) : TypeSafe f := by");
     puts("  induction f generalizing l with");
-    puts("  | skip | readSlot => trivial");
-    puts("  | deref p t => exact derefType (splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok).1");
+    puts("  | skip | address | readSlot => trivial");
+    puts("  | indirect p t | deref p t => exact derefType (splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok).1");
     puts("  | assignment d r t x y =>");
     puts("    have h := splitBool (checkFlow d l) (checkFlow r l && writable t l) ok");
     puts("    have rest := splitBool (checkFlow r l) (writable t l) h.2");
@@ -206,8 +208,8 @@ fn lean_flow_rules(): void {
     puts("    have h := splitBool (checkFlow a l) (checkFlow b l) ok");
     puts("    exact ⟨x h.1, y h.2⟩");
     puts("def Provenance : Flow → Prop");
-    puts("  | .skip | .readSlot _ => True");
-    puts("  | .deref p t => p.target = some (t.id, addr t.region) ∧ p.pointers = 1 ∧ t.pointers = 0 ∧");
+    puts("  | .skip | .address _ | .readSlot _ => True");
+    puts("  | .indirect p t | .deref p t => p.target = some (t.id, addr t.region) ∧ p.pointers = 1 ∧ t.pointers = 0 ∧");
     puts("      p.scalar = t.scalar ∧ p.width = t.width");
     puts("  | .assignment d r t => Provenance d ∧ Provenance r ∧ t.target = none ∧ t.pointers = 0");
     puts("  | .declare s r b => avoids s r = true ∧ Provenance r ∧ Provenance b");
@@ -215,8 +217,8 @@ fn lean_flow_rules(): void {
     puts("  | .seq a b | .branch a b => Provenance a ∧ Provenance b");
     puts("theorem targets {f l} (ok : checkFlow f l = true) : Provenance f := by");
     puts("  induction f generalizing l with");
-    puts("  | skip | readSlot => trivial");
-    puts("  | deref p t =>");
+    puts("  | skip | address | readSlot => trivial");
+    puts("  | indirect p t | deref p t =>");
     puts("    have h := splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok");
     puts("    unfold Provenance");
     puts("    exact of_decide_eq_true h.1");
@@ -237,6 +239,8 @@ fn lean_flow_rules(): void {
     puts("    exact ⟨x h.1, y h.2⟩");
     puts("inductive Path : Flow → List Event → Prop where");
     puts("  | skip : Path .skip []");
+    puts("  | address : Path (.address t) []");
+    puts("  | indirect : Path (.indirect p t) [.use p]");
     puts("  | readSlot : Path (.readSlot s) [.use s]");
     puts("  | deref : Path (.deref p t) [.use p, .use t]");
     puts("  | assignment : Path d xs → Path r ys → Path (.assignment d r t) (xs ++ (ys ++ [.write t]))");
@@ -269,10 +273,15 @@ fn lean_flow_rules(): void {
     puts("    (tail : List Event) : runEvents (es ++ tail) l = runEvents tail l := by");
     puts("  have both : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
     puts("  induction p generalizing l tail with");
-    puts("  | skip | stop => rfl");
+    puts("  | skip | address | stop => rfl");
     puts("  | readSlot =>");
     puts("    change (if lookupSlot _ l then runEvents tail l else none) = _");
     puts("    unfold checkFlow at ok; rw [ite_eq_left ok]");
+    puts("  | @indirect p t =>");
+    puts("    have h := splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok");
+    puts("    have look := splitBool (lookupSlot p l) (lookupSlot t l) h.2");
+    puts("    change (if lookupSlot p l then runEvents tail l else none) = _");
+    puts("    rw [ite_eq_left look.1]");
     puts("  | @deref p t =>");
     puts("    have h := splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok");
     puts("    have look := splitBool (lookupSlot p l) (lookupSlot t l) h.2");
@@ -750,15 +759,109 @@ fn lean_flow_rules(): void {
     puts("  have same := ref.symm.trans target.1");
     puts("  cases same");
     puts("  exact ⟨t, member, rfl, rfl, readable sound.1 member, sound.2.2 p mem _ _ ref, target.2⟩");
+    puts("inductive Access where");
+    puts("  | clear (s : Slot)");
+    puts("  | initialize (s : Slot)");
+    puts("  | read (s : Slot)");
+    puts("  | write (s : Slot)");
+    puts("def visible : List Event → List Access");
+    puts("  | [] => []");
+    puts("  | .prepare s :: es => .clear s :: visible es");
+    puts("  | .init s :: es => .initialize s :: visible es");
+    puts("  | .use s :: es => .read s :: visible es");
+    puts("  | .write s :: es => .write s :: visible es");
+    puts("  | .retire _ :: es => visible es");
+    puts("structure RawState where");
+    puts("  bytes : Bytes");
+    puts("  values : Values");
+    puts("def raw (q : Memory) : RawState := ⟨q.bytes, q.values⟩");
+    puts("def byteStep (q : RawState) : Access → RawState");
+    puts("  | .clear _ | .read _ => q");
+    puts("  | .initialize s => ⟨putLE q.bytes (addr s.region) (initialValue s (q.values 0)) s.region.size, fun i => q.values (i+1)⟩");
+    puts("  | .write s => ⟨putLE q.bytes (addr s.region) (q.values 0) s.region.size, fun i => q.values (i+1)⟩");
+    puts("def byteRun : List Access → RawState → RawState");
+    puts("  | [], q => q");
+    puts("  | a :: xs, q => byteRun xs (byteStep q a)");
+    puts("theorem eraseReplay {es q mid} (ok : executeMemory es q = some mid) :");
+    puts("    byteRun (visible es) (raw q) = raw mid := by");
+    puts("  induction es generalizing q with");
+    puts("  | nil => unfold executeMemory at ok; cases ok; rfl");
+    puts("  | cons e es ih =>");
+    puts("    rw [executeMemory] at ok");
+    puts("    cases h : advance q e with");
+    puts("    | none => rw [h] at ok; contradiction");
+    puts("    | some next =>");
+    puts("      rw [h] at ok");
+    puts("      have tail := ih (q := next) ok");
+    puts("      cases e with");
+    puts("      | prepare s | init s | use s | write s =>");
+    puts("        rw [advance] at h");
+    puts("        split at h");
+    puts("        · cases h; exact tail");
+    puts("        · contradiction");
+    puts("      | retire id =>");
+    puts("        rw [advance] at h");
+    puts("        split at h");
+    puts("        · contradiction");
+    puts("        · split at h");
+    puts("          · cases h; exact tail");
+    puts("          · contradiction");
     puts("def PrefixSafe (es : List Event) (q : Memory) :=");
     puts("  ∀ xs ys : List Event, es = xs ++ ys →");
-    puts("    ∃ mid, executeMemory xs q = some mid ∧ SoundMemory mid ∧ Resolved mid ∧ finished (executeMemory ys mid) = true");
+    puts("    ∃ mid, executeMemory xs q = some mid ∧ SoundMemory mid ∧ Resolved mid ∧ byteRun (visible xs) (raw q) = raw mid ∧ finished (executeMemory ys mid) = true");
     puts("theorem prefixes {es q} (sound : SoundMemory q) (ok : finished (executeMemory es q) = true) : PrefixSafe es q := by");
     puts("  intro xs ys eq");
     puts("  rw [eq] at ok");
     puts("  obtain ⟨mid, exec, rest⟩ := resumeMemory xs ys q ok");
     puts("  have safe := preserveMemory sound exec");
-    puts("  exact ⟨mid, exec, safe, resolved safe, rest⟩");
+    puts("  exact ⟨mid, exec, safe, resolved safe, eraseReplay exec, rest⟩");
+    puts("theorem consEqual {x y : Access} {a b : List Access} (h : x = y) (k : a = b) : x :: a = y :: b := by cases h; cases k; rfl");
+    puts("theorem locateRead {es : List Event} {xs ys : List Access} {s : Slot}");
+    puts("    (eq : visible es = xs ++ (.read s :: ys)) :");
+    puts("    ∃ before after, es = before ++ (.use s :: after) ∧ visible before = xs ∧ visible after = ys := by");
+    puts("  induction es generalizing xs with");
+    puts("  | nil => cases xs <;> contradiction");
+    puts("  | cons e es ih =>");
+    puts("    cases e with");
+    puts("    | retire id =>");
+    puts("      obtain ⟨a,b,join,left,right⟩ := ih eq");
+    puts("      exact ⟨.retire id :: a,b,congrArg (List.cons _) join,left,right⟩");
+    puts("    | use t =>");
+    puts("      cases xs with");
+    puts("      | nil =>");
+    puts("        change Access.read t :: visible es = Access.read s :: ys at eq");
+    puts("        cases eq");
+    puts("        exact ⟨[],es,rfl,rfl,rfl⟩");
+    puts("      | cons x xs =>");
+    puts("        change Access.read t :: visible es = x :: (xs ++ (.read s :: ys)) at eq");
+    puts("        obtain ⟨a,b,join,left,right⟩ := ih (List.cons.inj eq).2");
+    puts("        exact ⟨.use t :: a,b,congrArg (List.cons _) join,consEqual (List.cons.inj eq).1 left,right⟩");
+    puts("    | prepare t | init t | write t =>");
+    puts("      cases xs with");
+    puts("      | nil => rw [visible, List.nil_append] at eq; cases eq");
+    puts("      | cons x xs =>");
+    puts("        rw [visible, List.cons_append] at eq");
+    puts("        obtain ⟨a,b,join,left,right⟩ := ih (List.cons.inj eq).2");
+    puts("        refine ⟨_ :: a,b,congrArg (List.cons _) join,?_,right⟩");
+    puts("        exact consEqual (List.cons.inj eq).1 left");
+    puts("def ReadRule (es : List Event) (q : Memory) :=");
+    puts("  ∀ xs ys s, visible es = xs ++ (.read s :: ys) →");
+    puts("    ∃ before after mid, es = before ++ (.use s :: after) ∧ visible after = ys ∧ visible before = xs ∧ executeMemory before q = some mid ∧");
+    puts("      s ∈ mid.live ∧ Readable s mid.live ∧ (∀ i, covers s i → mid.bits i = true) ∧");
+    puts("      getLE (byteRun xs (raw q)).bytes (addr s.region) s.region.size =");
+    puts("        getLE mid.bytes (addr s.region) s.region.size");
+    puts("theorem visibleReads {es q} (safe : PrefixSafe es q) : ReadRule es q := by");
+    puts("  intro xs ys s eq");
+    puts("  obtain ⟨a,b,join,left,right⟩ := locateRead eq");
+    puts("  obtain ⟨mid,exec,sound,_,same,rest⟩ := safe a (.use s :: b) join");
+    puts("  rw [executeMemory, advance] at rest");
+    puts("  by_cases test : (lookupSlot s mid.live && marked mid.bits (addr s.region) s.region.size && agrees mid.bytes s) = true");
+    puts("  · have ok := test");
+    puts("    have mem := found s mid.live (splitBool _ _ (splitBool _ _ ok).1).1");
+    puts("    refine ⟨a,b,mid,join,right,left,exec,mem,readable sound.1 mem,sound.2.1 s mem,?_⟩");
+    puts("    rw [← left, same]");
+    puts("    rfl");
+    puts("  · rw [ite_eq_right test] at rest; contradiction");
     puts("def outside (s : Slot) : Event → Bool");
     puts("  | .retire _ => true");
     puts("  | .use t | .init t | .prepare t | .write t => apart s.region t.region");
@@ -771,7 +874,9 @@ fn lean_flow_rules(): void {
     puts("  | cons e xs ih => exact ⟨a.1, ih a.2⟩");
     puts("theorem isolated {s r es} (ok : avoids s r = true) (p : Path r es) : Separate s es := by");
     puts("  induction p with");
-    puts("  | skip | stop => trivial");
+    puts("  | skip | address | stop => trivial");
+    puts("  | @indirect p t =>");
+    puts("    exact ⟨(splitBool (apart s.region p.region) (apart s.region t.region) ok).1, trivial⟩");
     puts("  | readSlot => exact ⟨ok, trivial⟩");
     puts("  | @deref p t =>");
     puts("    have h := splitBool (apart s.region p.region) (apart s.region t.region) ok");
@@ -855,7 +960,7 @@ fn lean_flow_rules(): void {
     puts("theorem initializerSafe : InitializerRule := by");
     puts("  intro s r q mid xs ys ok path exec i hit");
     puts("  exact staysClear (isolated ok path) exec i hit (prepareClear q s i hit)");
-    puts("def AllPaths (f : Flow) := TypeSafe f ∧ Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es ∧ ∀ v, replayMemory es [] (fun _ => false) m v = true ∧ PrefixSafe es ⟨[], fun _ => false, m, v⟩");
+    puts("def AllPaths (f : Flow) := TypeSafe f ∧ Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es ∧ ∀ v, replayMemory es [] (fun _ => false) m v = true ∧ PrefixSafe es ⟨[], fun _ => false, m, v⟩ ∧ ReadRule es ⟨[], fun _ => false, m, v⟩");
     puts("theorem replay_ok (es : List Event) (l : List Slot) (ok : runEvents es l = some []) :");
     puts("    replaySlots es l = true := by");
     puts("  induction es generalizing l with");
@@ -906,7 +1011,8 @@ fn lean_flow_rules(): void {
     puts("  have okMemory := memory_progress h init saved v");
     puts("  have sound : SoundMemory ⟨[], fun _ => false, m, v⟩ :=");
     puts("    ⟨.empty, ⟨(by intro t mem; cases mem), (by intro t mem; cases mem)⟩⟩");
-    puts("  exact ⟨okMemory, prefixes sound okMemory⟩");
+    puts("  have prefixSafe := prefixes sound okMemory");
+    puts("  exact ⟨okMemory, prefixSafe, visibleReads prefixSafe⟩");
 }
 
 // The fixtures execute the same typed tree that supplied the Lean input.
@@ -989,7 +1095,7 @@ fn trace_call(c: TraceCursor*, call: FoundationNode*): bool {
     return c.control == MeaningControl.Next;
 }
 
-// The projection counts computing an address as a slot use. Only loading
+// The projection checks address formation for liveness. Only loading
 // a saved pointer to obtain that address actually reads memory.
 fn trace_place(c: TraceCursor*, node: void*): bool {
     var n = sem_get(node);
@@ -1487,7 +1593,15 @@ fn flow_node(out: FlowExport*, node: void*): bool {
         lean_text(")");
         return true;
     }
-    if k == KAddress || k == KPrint || k == KReturn || k == KConvert {
+    if k == KAddress {
+        var place = sem_get(n.value);
+        if place.kind != KOperand || place.constant { return false; }
+        lean_text("(.address ");
+        if !flow_slot(out, place.binding, &place.type) { return false; }
+        lean_text(")");
+        return true;
+    }
+    if k == KPrint || k == KReturn || k == KConvert {
         return flow_node(out, n.value);
     }
     if k == KAssign {
