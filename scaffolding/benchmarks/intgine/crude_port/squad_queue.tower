@@ -1,0 +1,176 @@
+import tower;
+import squad_roster;
+import roster_types;
+import replay_json;
+import selection;
+import abstractions;
+import ...library.intgine.selection_compat;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.libc;
+import ...library.vector;
+import ...library.work_gate;
+
+struct SquadRequest { mode: u8*; match_mode: i32; level: i32; game: i32; customizations: i64; }
+struct SquadRotation { gate: void*; next: usize; }
+struct SquadTicket { generation: u64; mode: i32; }
+
+fn squad_rotation_open(rotation: SquadRotation*): bool {
+    if rotation.gate != null { return false; }
+    rotation.gate = work_gate_open();
+    return rotation.gate != null;
+}
+fn squad_rotation_close(rotation: SquadRotation*): void {
+    if rotation.gate != null { work_gate_close(rotation.gate); }
+    *rotation = default;
+}
+
+// The host supplies a stable catalog and a nonnegative roll. Explicit level
+// requests do not move the shared rotation cursor.
+fn squad_level(rotation: SquadRotation*, catalog: vector(LevelCatalogEntry)*, request: SquadRequest*, roll: i32,
+    level: i32*, game: i32*): bool {
+    var mode = request.match_mode;
+    var wanted = crude_game_mode_from_id(request.game);
+    var available: usize = 0;
+    var selected: LevelCatalogEntry* = null;
+    foreach (var &entry in catalog) {
+        if entry.index == request.level { selected = entry; break; }
+        if entry.include_in_rotation && crude_level_is_playable(mode, level_catalog_modes(*entry)) { ++available; }
+    }
+    if selected == null {
+        if available == 0 || rotation.gate == null { return false; }
+        work_gate_enter(rotation.gate);
+        defer work_gate_leave(rotation.gate);
+        var start = rotation.next % available;
+        var best = available;
+        var slot: usize = 0;
+        var matched = false;
+        var prefer = crude_match_mode_selects_game_mode(mode) && crude_game_mode_is_selectable(wanted);
+        foreach (var &entry in catalog) {
+            var modes = level_catalog_modes(*entry);
+            if !entry.include_in_rotation || !crude_level_is_playable(mode, modes) { continue; }
+            var distance = (slot + available - start) % available;
+            var ok = !prefer || crude_mode_can_play_level(mode, wanted, modes);
+            if (ok && !matched) || (ok == matched && distance < best) {
+                selected = entry;
+                matched = ok;
+                best = distance;
+                rotation.next = (slot + 1) % available;
+            }
+            ++slot;
+        }
+    }
+    if selected == null { return false; }
+    var modes = level_catalog_modes(*selected);
+    if !crude_level_is_playable(mode, modes) { return false; }
+    var allow = crude_match_mode_selects_game_mode(mode) && crude_mode_can_play_level(mode, wanted, modes);
+    *level = selected.index;
+    *game = crude_game_mode_to_id(allow ? wanted : crude_select_game_mode_for_level(mode, modes, roll));
+    return true;
+}
+
+// The owner passes the active humans. Disconnection and return deadlines
+// are host concerns. No callbacks or socket operations run under this gate.
+fn squad_start(s: SquadQueue*, id: u8*, length: usize, request: SquadRequest*, rotation: SquadRotation*,
+    levels: vector(LevelCatalogEntry)*, roll: i32, ticket: SquadTicket*, out: ByteBuffer*): bool {
+    if s.gate == null || request.mode == null || roll < 0 { return false; }
+    var mode: i32;
+    if !squad_is_leader(s, id, length) { return squad_error(out, "Only the squad leader can start a match.", false, false); }
+    if !crude_match_mode_try_parse(request.mode, &mode) { return squad_error(out, "Invalid mode.", false, false); }
+    var ranked = crude_match_mode_is_ranked(mode);
+    if !ranked && !crude_customizations_valid({value:request.customizations}) {
+        return squad_error(out, "Invalid customizations.", false, false);
+    }
+    var format: CrudeMatchFormat;
+    if !crude_match_mode_try_format(request.match_mode, &format) || request.game < 0 || request.game > 6 {
+        return squad_error(out, "Invalid match settings.", false, false);
+    }
+    work_gate_enter(s.gate);
+    defer work_gate_leave(s.gate);
+    var humans = convert(i32, s.members.entries.length);
+    var bots = convert(i32, s.bots.entries.length);
+    if bots != 0 && (ranked || crude_match_mode_is_ranked(request.match_mode)) {
+        return squad_error(out, "Squads with bots can only queue private matches.", false, false);
+    }
+    var total = crude_match_mode_player_count(mode);
+    if ranked ? humans < 1 || humans > total / crude_match_mode_team_count(mode) : humans + bots != total {
+        return squad_error(out, "Invalid squad size for this mode.", false, false);
+    }
+    if s.searching { return squad_error(out, "The squad is already queued.", false, false); }
+    if s.returning { return squad_error(out, "The squad is already in a match.", false, false); }
+    var json: ByteBuffer = default;
+    defer bytes_dispose(&json);
+    if !replay_literal(&json, "{\"status\":\"match_started\",\"squadId\":") ||
+        !replay_quote(&json, s.id.data, s.id.length) || !replay_literal(&json, ",\"mode\":") ||
+        !replay_quote(&json, request.mode, strlen(request.mode)) || !bytes_push(&json, 125) { return false; }
+    var level: i32;
+    var game: i32;
+    if !squad_level(rotation, levels, request, roll, &level, &game) {
+        return squad_error(out, "No playable level for this mode.", false, false);
+    }
+    s.mode = mode;
+    s.match_mode = request.match_mode;
+    s.settings = request.customizations;
+    s.level = level;
+    s.game = game;
+    s.searching = true;
+    s.failed_members = 0;
+    ++s.generation;
+    *ticket = {generation:s.generation, mode:mode};
+    replay_commit(out, &json);
+    return true;
+}
+
+fn squad_cancel(s: SquadQueue*, id: u8*, length: usize, out: ByteBuffer*): bool {
+    if s.gate == null { return false; }
+    work_gate_enter(s.gate);
+    defer work_gate_leave(s.gate);
+    if !squad_is_leader(s, id, length) { return squad_error(out, "Only the squad leader can cancel matchmaking.", false, false); }
+    if !s.searching { return squad_error(out, "Squad is not currently searching.", false, false); }
+    var json: ByteBuffer = default;
+    defer bytes_dispose(&json);
+    if !replay_literal(&json, "{\"status\":\"match_cancelled\"}") { return false; }
+    s.searching = false;
+    s.mode = -1;
+    ++s.generation;
+    replay_commit(out, &json);
+    return true;
+}
+
+// A failed reservation may arrive after cancellation or a second start.
+// Return the bit set of human completions that must receive this error once.
+fn squad_relay_failed(s: SquadQueue*, generation: u64): u32 {
+    if s.gate == null { return 0; }
+    work_gate_enter(s.gate);
+    defer work_gate_leave(s.gate);
+    if !s.searching || s.generation != generation { return 0; }
+    var members = (convert(u32, 1) << convert(u32, s.members.entries.length)) - 1;
+    var pending = members & ~s.failed_members;
+    s.failed_members = members;
+    return pending;
+}
+fn squad_ticket_current(s: SquadQueue*, ticket: SquadTicket): bool {
+    if s.gate == null { return false; }
+    work_gate_enter(s.gate);
+    defer work_gate_leave(s.gate);
+    return s.searching && s.mode == ticket.mode && s.generation == ticket.generation && s.members.entries.length != 0;
+}
+struct WaitingSquad { squad: SquadQueue*; ticket: SquadTicket; }
+fn squad_prune(waiting: vector(WaitingSquad)*, mode: i32): void {
+    var kept: usize = 0;
+    for (var i: usize = 0; i < waiting.length; ++i) {
+        var item = waiting.data[i];
+        if item.ticket.mode == mode && squad_ticket_current(item.squad, item.ticket) { waiting.data[kept++] = item; }
+    }
+    waiting.length = kept;
+}
+
+// Reservation can block or cancel the queue. Only a failure for the
+// requesting generation can complete its humans with an error.
+fn squad_reserve_relay(s: SquadQueue*, generation: u64, context: void*, reserve: function(bool, void*), failed: u32*): bool {
+    *failed = 0;
+    if reserve == null { return false; }
+    if reserve(context) { return true; }
+    *failed = squad_relay_failed(s, generation);
+    return false;
+}

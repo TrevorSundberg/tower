@@ -1,0 +1,62 @@
+import tower;
+import ..host.native_opcode_serial;
+import ..library.bytes;
+
+fn require(ok: bool, reason: u8*): void { if !ok { trap(reason,1); } }
+
+fn record(prev: Serial*, current: Serial*, loan: Region*, mode: u8): void {
+    var packet: u8[sizeof(usize)+1];
+    copy(&packet[0],&loan.start,sizeof(usize));
+    packet[sizeof(usize)] = mode;
+    require(tw_native_record_next(prev,current,&packet[0],sizeof(packet),loan,1),
+        tw_native_problem(current) ?? "Could not record span");
+    var count: usize = 0;
+    var n: usize = 0;
+    require(tw_native_project_heap(current,1,loan,1,&count,null,0,&n) &&
+        count == (mode == 2 ? 0 : 1) && n == 0,"Wrong surviving regions");
+}
+
+fn check(grow: bool): void {
+    var early = tw_native_open();
+    var growth = tw_native_open();
+    var drop = tw_native_open();
+    defer tw_native_close(early);
+    defer tw_native_close(growth);
+    defer tw_native_close(drop);
+    var p = alloc(u8,193);
+    require(p != null && early != null && growth != null && drop != null,"Allocation failed");
+    for (var i: usize = 0; i < 193; ++i) { p[i] = convert(u8,i); }
+    var first: Region = {bits(usize,p),193};
+    var loan = first;
+    record(null,early,&loan,0);
+    require(loan.start == first.start && loan.size == first.size,"Missing first loan");
+    if grow { record(early,growth,&loan,1); }
+    var after = loan;
+    require(after.size == (grow ? 4097 : 193),"Wrong extent");
+    record(grow ? growth : early,drop,&loan,2);
+
+    // Encourage reuse before reading either history. The first guest
+    // touched a single byte. The rest must survive the later free too.
+    var replacement = alloc(u8,after.size);
+    require(replacement != null,"Missing replacement");
+    defer free(replacement);
+    fill(replacement,255,after.size);
+    var data: u8[4097];
+    require(!tw_native_read_heap(drop,1,after.start,&data[0],1),"Read after free");
+    require(tw_native_read_heap(early,1,first.start,&data[0],193),"Missing released loan");
+    for (var i: usize = 0; i < 193; ++i) {
+        require(data[i] == convert(u8,i),"Wrong initial loan byte");
+    }
+    if grow {
+        require(tw_native_read_heap(growth,1,after.start,&data[0],4097),"Missing grown loan");
+        for (var i: usize = 0; i < 4097; ++i) {
+            var want: u8 = i == 71 ? 37 : (i >= 193 ? 77 : convert(u8,i));
+            require(data[i] == want,"Wrong grown loan byte");
+        }
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    for (var i: usize = 0; i < 12; ++i) { check(false); check(true); }
+    return 0;
+}

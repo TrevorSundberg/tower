@@ -1,0 +1,22 @@
+import tower;
+import library.platform;
+import library.work_pool;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+
+fn change(job: void*): void { *bits(u8*, job) ^= 35; }
+
+fn start(slot: WorkSlot*, completion: void*): void {
+    *slot = {start: work_signal_open(), finished: work_signal_open(), completion: completion, execute: change, ..default};
+    if slot.start == null || slot.finished == null || slot.completion == null { trap("Cannot open worker signals", 1); }
+    slot.thread = work_thread_start(bits(void*, slot), work_pool_entry);
+    if slot.thread == null { trap("Cannot start worker", 1); }
+}
+
+fn finish(slot: WorkSlot*): void {
+    slot.job = null;
+    work_signal_post(slot.start);
+    work_thread_close(slot.thread);
+    work_signal_close(slot.start);
+    work_signal_close(slot.finished);
+}

@@ -1,0 +1,5 @@
+import tower;
+import native_opcodes.local_release;
+
+fn consume_byte(value: u8*): void { *value ^= 63; }
+check_local_release(consume_byte);

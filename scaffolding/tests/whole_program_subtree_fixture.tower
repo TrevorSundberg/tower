@@ -1,0 +1,40 @@
+import tower;
+import library.platform;
+import .library.intgine.simulation_entities;
+import .benchmarks.intgine.record_input;
+
+fn observe(result: u8*, value: CrudeEntityStore*, map: SubtreeCloneMap): void {
+    if map.count!=2 || map.slots!=40 || map.sources[0]!=0 || map.sources[1]!=1 { trap("Wrong copied subtree",1); }
+    var root=map.destination_by_source[0];
+    var child=map.destination_by_source[1];
+    if root!=2 || child!=3 || value.parents[child]!=root || map.destination_by_source[38]!=-1 {
+        trap("Invalid clone mapping",1);
+    }
+    result[0]=convert(u8,root);
+    result[1]=convert(u8,child);
+}
+
+fn visit(): void {
+    var value: CrudeEntityStore=default;
+    crude_entity_store_init(&value,40);
+    defer crude_entity_store_dispose(&value);
+    var root=crude_entity_store_create(&value);
+    var child=crude_entity_store_create(&value);
+    crude_entity_store_set_parent(&value,child,root);
+    // Returning these slots after the optional reservation fixes the IDs
+    // of both destinations while the number of live entities changes.
+    var hole1=crude_entity_store_create(&value);
+    var hole2=crude_entity_store_create(&value);
+    ensure_sim_entity(&value,39,39,39,true);
+    var image:u8[4];
+    if !read_input_record(&image[0],4) { trap("Missing flags",1); }
+    if image[0]!=0 { ensure_sim_entity(&value,38,38,38,true); }
+    crude_entity_store_destroy(&value,hole2);
+    crude_entity_store_destroy(&value,hole1);
+    var result:u8[4]=default;
+    var copy=crude_entity_store_clone_with(&value,root,&result[0],observe);
+    result[2]=convert(u8,crude_entity_store_live_count(&value));
+    result[3]=convert(u8,copy.generation);
+    platform_write(1,&result[0],4);
+}
+visit();

@@ -111,11 +111,12 @@ fn bot_suppression_point(actor: Bot*, mesh: NavigationMeshView*, viewer: Entity*
     var polygon = nav_find_polygon(mesh, position, convert(i32, actor.suppression_polygon));
     actor.suppression_polygon = convert(i16, polygon);
     if polygon < 0 { return false; }
+    // Suppression can search on every decision. Keep the visit bits local
+    // to this search and clear just the words used by the validated mesh.
+    var visited: u64[(MeshMaximumPolygons + 63) / 64];
     var words = (convert(usize, mesh.polygons.count) + 63) / 64;
-    var visited = alloc(u64, words);
-    if visited == null { trap("cannot allocate navigation visit flags", 1); }
-    defer free(visited);
-    fill(visited, 0, words * sizeof(u64));
+    if words > countof(visited) { return false; }
+    fill(&visited[0], 0, words * sizeof(u64));
     var pending: i32[64];
     var candidates: FixedVec2[4];
     var count: usize = 1;

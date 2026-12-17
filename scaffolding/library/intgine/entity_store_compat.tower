@@ -1,6 +1,7 @@
 import tower;
 import ..benchmarks.intgine.crude_port.entity_store as crude;
 import entity_identity as identity;
+import diagnostics;
 
 // The standalone C# EntityStore surface is backed by the simulation's stable
 // generation store.  The compiler's generic EntityStore has a different
@@ -93,6 +94,15 @@ fn intgine_entity_id(value: SimulationEntityStore*, index: i32): SimulationEntit
     if value == null || index < 0 || convert(usize, index) >= value.capacity { return default; }
     return {index: convert(usize, index), generation: value.generations[convert(usize, index)]};
 }
+// A dead slot still exposes its next generation. Only invalid indices
+// fail here. Optional parent lookups use intgine_entity_id instead.
+fn intgine_entity_id_required(value: SimulationEntityStore*, index: i32): SimulationEntityId {
+    if value == null || index < 0 || convert(usize, index) >= value.capacity {
+        intgine_index_out_of_range(index, false);
+    }
+    return intgine_entity_id(value, index);
+}
+
 fn intgine_entity_clone_root(value: SimulationEntityStore*, index: i32): i32 {
     if value == null || index < 0 || convert(usize, index) >= value.capacity { return SimulationEntityInvalidIndex; }
     return value.clone_roots[convert(usize, index)];

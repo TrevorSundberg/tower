@@ -1,0 +1,110 @@
+import tower;
+import inputs;
+import metadata;
+import roster_types;
+import ...library.vector;
+
+// One owner serializes the relay events. The simulation predicts missing
+// player inputs separately. Only committed human inputs are sent to peers.
+struct PendingRelayInput { frame: i32; input: SimulationInputs; }
+struct RelayLane {
+    bot: bool;
+    committed: vector(SimulationInputs);
+    pending: vector(PendingRelayInput);
+    last_fill: i32;
+    acknowledged: i32[CrudeMaxPlayers];
+}
+struct RelayHistory { count: i32; lanes: RelayLane[CrudeMaxPlayers]; }
+struct RelayRejoin { recipient: i32; last_frame: i32; server_frame: i32; input_size: i32; }
+var RelayDeadlineFrames: i32 = 135;
+var RelayMaxFills: i32 = 241;
+
+fn relay_history_open(history: RelayHistory*, players: i32, bots: i32): bool {
+    if history.count != 0 || players < 1 || players > CrudeMaxPlayers ||
+        bots < 0 || bots >= (1 << players) - 1 { return false; }
+    history.count = players;
+    for (var i: i32 = 0; i < players; ++i) {
+        var lane = &history.lanes[i];
+        lane.bot = (bots & (1 << i)) != 0;
+        lane.last_fill = -1;
+        for (var j: i32 = 0; j < CrudeMaxPlayers; ++j) { lane.acknowledged[j] = -1; }
+    }
+    return true;
+}
+fn relay_history_close(history: RelayHistory*): void {
+    for (var i: i32 = 0; i < history.count; ++i) {
+        vector_dispose(&history.lanes[i].committed);
+        vector_dispose(&history.lanes[i].pending);
+    }
+    *history = default;
+}
+fn relay_human(history: RelayHistory*, slot: i32): bool {
+    return slot >= 0 && slot < history.count && !history.lanes[slot].bot;
+}
+fn relay_authority(lane: RelayLane*): i32 {
+    return lane.committed.length == 0 ? -1 : convert(i32, lane.committed.length - 1);
+}
+
+// Keep the pending frames in descending order so a gap closing can drain
+// the next consecutive range without shifting the rest of the queue.
+fn relay_pending(lane: RelayLane*, frame: i32, value: SimulationInputs): bool {
+    if lane.bot || frame < 0 { return false; }
+    if frame <= relay_authority(lane) { return true; }
+    var p = &lane.pending;
+    var first: usize = 0;
+    var end = p.length;
+    while first < end {
+        var mid = first + (end - first) / 2;
+        if p.data[mid].frame > frame { first = mid + 1; } else { end = mid; }
+    }
+    if first < p.length && p.data[first].frame == frame { return true; }
+    if !vector_reserve(p, p.length + 1) { return false; }
+    for (var j = p.length; j > first; --j) { p.data[j] = p.data[j - 1]; }
+    p.data[first] = {frame:frame, input:value};
+    ++p.length;
+    return true;
+}
+fn relay_advance(lane: RelayLane*): bool {
+    if lane.bot { return false; }
+    var p = &lane.pending;
+    while p.length != 0 {
+        var next = &p.data[p.length - 1];
+        if convert(usize, next.frame) != lane.committed.length { break; }
+        if !vector_push(&lane.committed, next.input) { return false; }
+        --p.length;
+    }
+    return true;
+}
+fn relay_fill(lane: RelayLane*, through: i32, limit: i32): bool {
+    if !relay_advance(lane) { return false; }
+    var p = &lane.pending;
+    for (var i: i32 = 0; i < limit && relay_authority(lane) < through; ++i) {
+        var real = p.length != 0 && convert(usize, p.data[p.length - 1].frame) == lane.committed.length;
+        var value: SimulationInputs = default;
+        if real { value = p.data[p.length - 1].input; }
+        if !vector_push(&lane.committed, value) { return false; }
+        if real { --p.length; } else { lane.last_fill = relay_authority(lane); }
+    }
+    return true;
+}
+fn relay_deadline(history: RelayHistory*, server_frame: i32): bool {
+    if server_frame < -1 { return false; }
+    for (var i: i32 = 0; i < history.count; ++i) {
+        var lane = &history.lanes[i];
+        if !lane.bot && !relay_fill(lane, server_frame - RelayDeadlineFrames, RelayMaxFills) { return false; }
+    }
+    return true;
+}
+fn relay_rejoin(history: RelayHistory*, slot: i32, server_frame: i32, out: RelayRejoin*): bool {
+    if !relay_human(history, slot) || server_frame < -1 { return false; }
+    var self = &history.lanes[slot];
+    if server_frame > relay_authority(self) && !relay_fill(self, server_frame, 2147483647) { return false; }
+    var shared = relay_authority(self);
+    for (var i: i32 = 0; i < history.count; ++i) {
+        var lane = &history.lanes[i];
+        if !lane.bot && relay_authority(lane) < shared { shared = relay_authority(lane); }
+    }
+    for (var i: i32 = 0; i < history.count; ++i) { history.lanes[i].acknowledged[slot] = shared; }
+    *out = {recipient:slot, last_frame:shared, server_frame:server_frame, input_size:CrudeInputByteCount};
+    return true;
+}

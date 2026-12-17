@@ -8,6 +8,11 @@ defer intgine_entity_store_dispose(&store);
 
 var root = intgine_entity_create(&store, 0, 0, true);
 var child = intgine_entity_create(&store, 0, 1, true);
+var required = intgine_entity_id_required(&store, convert(i32, root.index));
+if required.index != root.index || required.generation != root.generation ||
+    intgine_entity_id(&store, -1).generation != 0 || intgine_entity_id(&store, 8).generation != 0 {
+    trap("checked and optional entity indices", 1);
+}
 var root_spawn = intgine_entity_spawn_id(&store, convert(i32, root.index));
 if !intgine_entity_is_alive(&store, convert(i32, root.index)) { trap("root must be alive", 1); }
 if !intgine_entity_set_parent(&store, child, convert(i32, root.index)) { trap("parent link", 1); }

@@ -1,0 +1,196 @@
+import tower;
+import ..host.native_opcode_serial;
+import ..library.bytes;
+import oracle;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+fn require(ok: bool, reason: u8*): void { if !ok { trap(reason,1); } }
+
+fn compare(s: Serial*): void {
+    var offset: usize[2] = default;
+    for (var i: usize = 0; i < s.old.effects.length; ++i) {
+        var write: Write;
+        require(tw_native_write(s,i,&write) && write.stream >= 1 && write.stream <= 2,"Missing write");
+        var out = write.stream == 1 ? &oracle_stdout : &oracle_stderr;
+        var start = &offset[write.stream-1];
+        require(*start == write.offset && write.size <= out.length-*start &&
+            bytes_compare(out.data+*start,write.size,write.bytes,write.size) == 0,"Serial output differs from fresh execution");
+        *start += write.size;
+    }
+    require(offset[0] == oracle_stdout.length && offset[1] == oracle_stderr.length &&
+        s.old.stats.reads == oracle_reads,"Incomplete serial execution");
+}
+
+fn project(s: Serial*, loan: Region*, want: usize): Edit {
+    var count: usize = 0;
+    var n: usize = 0;
+    var edit: Edit = default;
+    var cap: usize = loan == null ? 0 : 1;
+    require(tw_native_project_heap(s,s.accepted,loan,cap,&count,&edit,1,&n) && count == cap &&
+        n == want,"Incorrect outgoing heap");
+    return edit;
+}
+
+fn check_loan(s: Serial*): void {
+    // The direct edge and the store first supply identical bytes. Change
+    // the displaced input, expose it, then edit both sources separately.
+    var block: u8[14] = {1,11,3,4,5,6,7,8,9,10,11,12,13,14};
+    var ptr = &block[0];
+    var loan: Region = {bits(usize,ptr),sizeof(block)};
+    var packet: u8[sizeof(ptr)+1];
+    copy(&packet[0],&ptr,sizeof(ptr));
+    packet[sizeof(ptr)] = 11;
+    require(tw_native_record_next(null,s,&packet[0],sizeof(packet),&loan,1),"Missing loan");
+    project(s,&loan,0);
+    var later = tw_native_open();
+    defer tw_native_close(later);
+    packet[sizeof(ptr)] = 0;
+    require(tw_native_record_next(s,later,&packet[0],sizeof(packet),&loan,1),"Missing consumer");
+    project(later,&loan,0);
+    var edit: Edit = {bits(usize,ptr+1),11,23};
+    var values: u8[6] = {11,0,23,35,35,0};
+    var want: u8[6] = {11,23,23,35,35,47};
+    var previous: u8 = 11;
+    for (var i: usize = 0; i < countof(values); ++i) {
+        var rev = convert(u32,i+2);
+        packet[sizeof(ptr)] = values[i];
+        if i == 4 { edit.before = 23; edit.after = 47; }
+        require(tw_native_heap_image(s,rev-1,rev,&packet[0],sizeof(packet),&edit,i == 0 || i == 4 ? 1 : 0)
+            && tw_native_accept(s,rev),"Cannot switch writers");
+        var n: usize = want[i] == previous ? 0 : 1;
+        if n != 0 {
+            var count: usize = 19;
+            var size: usize = 17;
+            require(!tw_native_project_heap(s,rev,&loan,1,&count,null,0,&size) && count == 19 && size == 17,"Short output changed counts");
+        }
+        var out = project(s,&loan,n);
+        packet[sizeof(ptr)] = 0;
+        require(tw_native_heap_image(later,rev-1,rev,&packet[0],sizeof(packet),&out,n)
+            && tw_native_accept(later,rev),"Cannot forward change");
+        var exposed = project(later,&loan,n);
+        require(block[1] == previous && later.old.output.data[1] == want[i],"Unexpected publication");
+        if n != 0 {
+            require(exposed.address == edit.address && exposed.before == previous && exposed.after == want[i],"Wrong writer");
+            block[1] = exposed.after;
+        }
+        previous = want[i];
+    }
+    require(!tw_native_heap_image(s,7,8,&packet[0],sizeof(packet),&edit,1),"Accepted stale byte");
+    require(tw_native_heap_image(s,7,9,&packet[0],sizeof(packet),null,0) && tw_native_discard(s,9),"Lost state on rejection");
+}
+
+// The second interval covers the first interval's conditional byte.
+// A third interval writes another line. The physical loan always holds
+// the tail, including while a corrected byte is still in transit.
+fn check_history(s: Serial*): void {
+    var block: u8[193];
+    for (var i: usize = 0; i < countof(block); ++i) { block[i] = convert(u8,i); }
+    var ptr = &block[0];
+    var loan: Region = {bits(usize,ptr),sizeof(block)};
+    var packet: u8[sizeof(ptr)+1];
+    copy(&packet[0],&ptr,sizeof(ptr));
+    packet[sizeof(ptr)] = 0;
+    var data: u8[193];
+    require(tw_native_record_next(null,s,&packet[0],sizeof(packet),&loan,1),"Cannot record borrowed bytes");
+    require(!tw_native_read_heap(s,1,loan.start,&data[0],sizeof(data)),"Unprojected bytes visible");
+    project(s,&loan,0);
+    var later = tw_native_open();
+    var last = tw_native_open();
+    defer tw_native_close(later);
+    packet[sizeof(ptr)] = 91;
+    require(tw_native_record_next(s,later,&packet[0],sizeof(packet),&loan,1),"Missing overwrite");
+    project(later,&loan,0);
+    var shifted = &block[74];
+    copy(&packet[0],&shifted,sizeof(shifted));
+    packet[sizeof(ptr)] = 107;
+    require(tw_native_record_next(later,last,&packet[0],sizeof(packet),&loan,1),"Missing final interval");
+    project(last,&loan,0);
+    require(!tw_native_read_heap(s,2,loan.start,&data[0],1) &&
+        !tw_native_read_heap(s,1,loan.start+1,&data[0],sizeof(data)) &&
+        !tw_native_read_heap(s,1,loan.start+sizeof(data),&data[0],1) &&
+        !tw_native_read_heap(s,1,loan.start,null,1) && !tw_native_read_heap(s,1,loan.start,&data[0],0),
+        "Invalid accepted byte range");
+    require(tw_native_read_heap(s,1,loan.start,&data[0],sizeof(data)),"Cross-line read failed");
+    for (var i: usize = 0; i < countof(block); ++i) { require(data[i] == convert(u8,i),"Wrong initial byte"); }
+    // Exercise every starting alignment, including partial first and last lines.
+    for (var start: usize = 0; start < countof(data); ++start) {
+        var n = countof(data)-start;
+        require(tw_native_read_heap(s,1,loan.start+start,&data[0],n),"Missing suffix");
+        for (var i: usize = 0; i < n; ++i) {
+            require(data[i] == convert(u8,start+i),"Wrong suffix byte");
+        }
+    }
+    require(tw_native_read_heap(later,1,loan.start+1,&data[0],1) && data[0] == 91 &&
+        tw_native_read_heap(last,1,loan.start+1,&data[0],1) && data[0] == 91,"Lost overwrite");
+    require(block[75] == 107 && tw_native_read_heap(later,1,loan.start+75,&data[0],1) && data[0] == 75 &&
+        tw_native_read_heap(last,1,loan.start+75,&data[0],1) && data[0] == 107,"Wrong future overwrite");
+    copy(&packet[0],&ptr,sizeof(ptr));
+    packet[sizeof(ptr)] = 63;
+    require(tw_native_heap_image(s,1,2,&packet[0],sizeof(packet),null,0) &&
+        tw_native_read_heap(s,1,loan.start+1,&data[0],1) && data[0] == 1 &&
+        !tw_native_read_heap(s,2,loan.start+1,&data[0],1) && tw_native_discard(s,2) &&
+        tw_native_heap_image(s,1,3,&packet[0],sizeof(packet),null,0) && tw_native_accept(s,3),
+        "Preview changed the accepted byte");
+    require(!tw_native_read_heap(s,3,loan.start+1,&data[0],1),"Unprojected correction visible");
+    var changed = project(s,&loan,1);
+    require(!tw_native_read_heap(s,1,loan.start,&data[0],1) &&
+        tw_native_read_heap(s,3,loan.start+1,&data[0],1) && data[0] == 63 && block[1] == 91,
+        "Correction confused with the physical loan");
+    packet[sizeof(ptr)] = 91;
+    require(tw_native_heap_image(later,1,2,&packet[0],sizeof(packet),&changed,1) &&
+        tw_native_accept(later,2),"Cannot forward corrected byte");
+    project(later,&loan,0);
+    require(tw_native_read_heap(later,2,loan.start+1,&data[0],1) && data[0] == 91 &&
+        tw_native_read_heap(s,3,loan.start+1,&data[0],1) && data[0] == 63,"Lost earlier result");
+    tw_native_close(last);
+    require(!tw_native_read_heap(s,3,loan.start+75,&data[0],1) &&
+        !tw_native_read_heap(later,2,loan.start+75,&data[0],1),"Closed future loan exposed stale bytes");
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    require(argc == 2,"Specify a serial guest");
+    var s = tw_native_open();
+    require(s != null,"Missing serial host");
+    defer tw_native_close(s);
+    if strcmp(argv[1],"live_heap") == 0 {
+        check_loan(s);
+        var chain = tw_native_open();
+        defer tw_native_close(chain);
+        check_history(chain);
+        return 0;
+    }
+    defer bytes_dispose(&oracle_stdout);
+    defer bytes_dispose(&oracle_stderr);
+    var frames = strcmp(argv[1],"serial_frames") == 0;
+    var resize = strcmp(argv[1],"local_resize") == 0;
+    var typed = strcmp(argv[1],"typed_blocks") == 0;
+    var data: u8[196+57*4];
+    for (var i: usize = 0; i < 96; ++i) {
+        var n: usize = frames ? 196+57*((i*3)%5) : (resize ? 5 : (typed ? 16 : 12));
+        for (var j: usize = 0; j < n; j++) { data[j] = convert(u8,65+(j*j+i*(j+3))%6); }
+        if frames { data[5] = convert(u8,i%2); }
+        if resize { data[0] = convert(u8,i%2); data[1] = convert(u8,i%7); data[2] = convert(u8,i/2%4); }
+        if typed { data[3] = 63; fill(&data[13],0,3); data[12] = convert(u8,i%2 == 0 ? 1 : 239); }
+        if i == 0 {
+            require(tw_native_record_next(null,s,&data[0],n,null,0),tw_native_problem(s) ?? "Cannot record");
+        } else {
+            var base = s.accepted;
+            require(tw_native_heap_image(s,base,base+1,&data[0],n,null,0),tw_native_problem(s) ?? "Cannot preview");
+            compare(s);
+            require(tw_native_discard(s,base+1),"Cannot discard");
+            compare(s);
+            require(!tw_native_accept(s,base+1) && tw_native_heap_image(s,base,base+2,&data[0],n,null,0)
+                && tw_native_accept(s,base+2),"Retry failed");
+        }
+        project(s,null,0);
+        fresh(&data[0],n);
+        compare(s);
+        var rev = s.accepted+1;
+        var m: Receipt;
+        require(tw_native_heap_image(s,s.accepted,rev,&data[0],n,null,0) && tw_native_metrics(s,&m)
+            && m.executed == 0 && m.inspected == 0 && tw_native_accept(s,rev),"No-op dispatched work");
+        project(s,null,0);
+    }
+    return 0;
+}

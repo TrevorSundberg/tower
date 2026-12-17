@@ -1,0 +1,83 @@
+import tower;
+import circle_scene_fixture;
+import hill_scene_fixture;
+import switchable_components;
+import gameplay.collision_layers;
+import entity_store;
+import .fixed_point.fixed_q32;
+import ...host.memory;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+fn now_ns(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("clock failed", 1); }
+    return stamp[0] * 1000000000 + stamp[1];
+}
+
+var hill_text = getenv("INTGINE_HILL_PIECES");
+var reads_text = getenv("INTGINE_HILL_READS");
+var hill_pieces: usize = hill_text == null ? 8 : strtoul(hill_text, null, 10);
+var occupancy_reads: usize = reads_text == null ? 1 : strtoul(reads_text, null, 10);
+if hill_pieces > 8 || occupancy_reads > 2 || (hill_pieces == 0 && occupancy_reads != 0) {
+    trap("invalid hill workload inputs", 1);
+}
+
+var scene: HillScene = default;
+open_hill_scene(&scene, 400);
+var unit: i64 = 4294967296;
+var players: Member[240];
+for (var i: usize = 0; i < 240; ++i) {
+    var x = convert(i64, convert(i32, i % 15) - 7);
+    var member = add_member(&scene.circles, {position: {x: {raw: x * unit}, ..default}, ..default});
+    players[i] = member;
+    add_switchable(member.node, scene.players, default, true);
+    add_switchable(member.node, scene.owners, {player_index: convert(i16, i), team_index: 0, ..default}, true);
+    var body = add_switchable(member.node, scene.circles.sim.world.kinds.mobile, default, true);
+    *body = {radius: {raw: unit / 2}, filter: {
+        layer: PlayerTeam0, collides: 0, contacts: 0, separates: StaticLayer, ..default}, ..default};
+}
+for (var i: usize = 0; i < hill_pieces; ++i) {
+    var hill = add_member(&scene.circles, default);
+    crude_entity_store_set_flags(&scene.circles.sim.entities, hill.id, CrudeEntityHill);
+    var body = add_switchable(hill.node, scene.circles.sim.world.kinds.obstacle, default, true);
+    *body = {radius: {raw: 4 * unit}, layer: HillLayer, collides: LivePlayers};
+}
+for (var i: usize = 0; i < 100; ++i) {
+    var wall = add_member(&scene.circles, {position: {
+        x: {raw: (convert(i64, i) - 50) * unit}, y: {raw: 10 * unit}, ..default}, ..default});
+    var body = add_switchable(wall.node, scene.circles.sim.world.kinds.obstacle, default, true);
+    *body = {radius: {raw: unit / 2}, layer: StaticLayer, collides: LivePlayers};
+}
+
+var context: i32 = 0;
+var occupants: TeamScores = default;
+for (var warm: usize = 0; warm < 100; ++warm) {
+    circle_update(&scene.circles.sim.world, &scene.circles.sim);
+    for (var read: usize = 0; read < occupancy_reads; ++read) {
+        occupants = query_scene_hill(i32, &scene, &context, null);
+    }
+}
+var best: i64 = 9223372036854775807;
+for (var pass: usize = 0; pass < 5; ++pass) {
+    var begin = now_ns();
+    for (var frame: usize = 0; frame < 1000; ++frame) {
+        circle_update(&scene.circles.sim.world, &scene.circles.sim);
+        for (var read: usize = 0; read < occupancy_reads; ++read) {
+            occupants = query_scene_hill(i32, &scene, &context, null);
+        }
+    }
+    var elapsed = now_ns() - begin;
+    if pass > 0 && elapsed < best { best = elapsed; }
+}
+if occupants.points[0] != (hill_pieces == 0 ? 0 : 144) {
+    trap("hill occupant count mismatch", 1);
+}
+var digest: u64 = 0;
+for (var i: usize = 0; i < 240; ++i) {
+    digest = digest * 31 + convert(u64, players[i].id.index);
+}
+digest = digest * 31 + convert(u64, occupants.points[0]);
+print(best); print(digest); print(occupants.points[0]);
+close_hill_scene(&scene);

@@ -1,0 +1,14 @@
+import tower;
+import library.platform;
+
+// The write stays at the same address as the input grows. An appended
+// iteration can store a new byte that the original write never observed.
+fn rewrite(): void {
+    var input: u8[8];
+    var count = platform_read(0, &input[0], countof(input));
+    for (var i: i64 = 0; i < count; ++i) {
+        if input[i] != 65 { input[i] ^= 35; }
+    }
+    platform_write(1, &input[0], convert(usize, count));
+}
+rewrite();

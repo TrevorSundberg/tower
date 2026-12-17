@@ -1,0 +1,16 @@
+import tower;
+import library.platform;
+
+// Return the first qualifying byte. The unsuccessful search has its own
+// return, so the selected byte reaches the store through a loop exit.
+var bytes: u8[64];
+var count = platform_read(0, &bytes[0], 64);
+if count < 2 { return; }
+for (var i: usize = 1; i < convert(usize, count); ++i) {
+    var value = bytes[i];
+    if value >= bytes[0] {
+        bytes[0] = value;
+        platform_write(1, &bytes[0], 1);
+        return;
+    }
+}

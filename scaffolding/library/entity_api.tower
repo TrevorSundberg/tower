@@ -6,6 +6,10 @@ import work_budget_types;
 // The owning program links entities.tower once; this file owns no implementation.
 extern fn entity_store_create(): EntityStore*;
 extern fn entity_store_set_context(store: EntityStore*, context: void*): bool;
+extern fn entity_store_create_pooled(): EntityStore*;
+extern fn entity_store_reserve_descriptors(store: EntityStore*, available: usize): WorkBudgetError;
+extern fn entity_table_reserve_addition(owner: Entity*, added: Entity*, rows: usize, dest: EntityTable**): WorkBudgetError;
+extern fn entity_table_release_addition(dest: EntityTable**): void;
 extern fn entity_store_dispose(store: EntityStore*): bool;
 extern fn entity_create(store: EntityStore*): Entity*;
 // Required private receipt; coordinator-only mutation, no shared last-error.
@@ -41,5 +45,6 @@ extern fn entity_component_owner(component: EntityComponent*): Entity*;
 extern fn entity_component_type(component: EntityComponent*): Entity*;
 extern fn entity_id(entity: Entity*): usize;
 extern fn entity_query_at(type: Entity*, index: usize): EntityComponent*;
+extern fn entity_query_reserve_result(kind: Entity*, capacity: usize): WorkBudgetError;
 extern fn entity_query_count(type: Entity*): usize;
 extern fn entity_view_query(view: EntityView*, type: Entity*, first: usize, count: usize, result: EntityQuery*): bool;

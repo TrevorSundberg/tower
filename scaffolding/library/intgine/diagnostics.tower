@@ -1,4 +1,6 @@
 import tower;
+import .platform;
+import .decimal_text;
 
 // Numeric values are part of the standalone bridge ABI.
 enum IntgineProfileMarker: u8 {
@@ -16,6 +18,41 @@ struct IntgineLogSink {
     context: void*;
     message: function(void, void*, IntgineLogType, u8*, usize);
 }
+
+fn intgine_log_write(stream: u32, data: u8*, length: usize): void {
+    while length > 0 {
+        var wrote = platform_write(stream, data, length);
+        if wrote <= 0 { return; }
+        data += convert(usize, wrote);
+        length -= convert(usize, wrote);
+    }
+}
+
+// The callback borrows the message only until it returns.
+fn intgine_log_message(log: IntgineLogSink*, level: IntgineLogType, message: u8*, length: usize): void {
+    if log != null && log.message != null { log.message(log.context, level, message, length); return; }
+    var stream: u32 = level == IntgineLogType.Log ? 1 : 2;
+    if level == IntgineLogType.Warning { intgine_log_write(stream, "Warning: ", 9); }
+    if level == IntgineLogType.Error { intgine_log_write(stream, "Error: ", 7); }
+    intgine_log_write(stream, message, length);
+    intgine_log_write(stream, "\n", 1);
+}
+
+// Only the checked accessors construct a diagnostic. Keep the index
+// signed so negative inputs and both i32 limits are reported exactly.
+fn intgine_index_out_of_range(index: i32, dense: bool): void {
+    var prefix: u8* = dense ? "Dense index out of range " : "Entity index out of range ";
+    var message: u8[64];
+    var length: usize = 0;
+    while prefix[length] != 0 {
+        message[length] = prefix[length];
+        ++length;
+    }
+    length += decimal_signed(&message[length], convert(i64, index));
+    message[length] = 0;
+    trap(&message[0], 1);
+}
+
 var IntgineNativeProfileTicksPerSecond: i64 = 1000000000;
 struct IntgineProfileSink {
     context: void*;

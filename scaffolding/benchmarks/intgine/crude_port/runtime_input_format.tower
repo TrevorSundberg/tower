@@ -25,6 +25,7 @@ var CaptureSetupMagic: u32 = 876824393; // "IGC4".
 // Subsequent records begin with a u32 tag. IGQ1 is still a preview.
 // No seven-byte player input is reserved for a bridge command.
 var RecoveryCommands: u32 = 2147483648;
+var RecoveryFamilyMask: u32 = 16777215; // The three ASCII bytes before the version.
 var RecoveryTick: u32 = 0;
 var RecoveryWorldPose: u32 = 1;
 var RecoveryLocalPose: u32 = 2;
@@ -64,6 +65,17 @@ var RegisteredReplacement: i32 = registration.RegisteredReplacement;
 fn registered_replacement(slot: i32, json: u8*, length: usize, enabled: bool): RegisteredEntity {
     return registration.registered_replacement(slot, json, length, enabled);
 }
+// A recorded clone claims the next free slot in the same order as an
+// ordinary ECS clone. The caller supplies its expected root ID so later
+// rows cannot silently refer to a different instance.
+var RegisteredClone: i32 = -3;
+fn registered_clone(source: i32, destination: i32, enabled: bool): RegisteredEntity {
+    return {slot: destination, parent: RegisteredClone, root: destination, source: source, enabled: enabled, ..default};
+}
+fn valid_clone_record(slot: i32, root: i32, source: i32): bool {
+    return slot >= 0 && slot < IntgineMaxEntities && root == slot && source >= 0 &&
+        source < IntgineMaxEntities && source != slot;
+}
 struct RegisteredScene {
     rows: RegisteredEntity*; count: usize; start_after: usize;
     animations: AnimationSourceDocument*; animation_count: usize;
@@ -95,7 +107,11 @@ fn append_animation_sources(wire: ByteBuffer*, clips: AnimationSourceDocument*, 
 }
 fn append_registration(wire: ByteBuffer*, row: RegisteredEntity*, started: bool): bool {
     var limit: usize = 4294967295;
-    if !registration.registration_valid(row, convert(usize, IntgineMaxEntities), started) || row.length > limit { return false; }
+    if row != null && row.parent == RegisteredClone {
+        if !valid_clone_record(row.slot, row.root, row.source) || row.prefab_name != null || row.length != 0 { return false; }
+    } else {
+        if !registration.registration_valid(row, convert(usize, IntgineMaxEntities), started) || row.length > limit { return false; }
+    }
     var name: usize = 0;
     if row.prefab_name != null {
         name = libc.strlen(row.prefab_name);
@@ -115,10 +131,14 @@ fn recovery_stream_marker(data: u8*): u32 {
     return marker;
 }
 
+// The third byte selects event capture. Keep it independent from the
+// scene format so changing the sink preserves the world setup path.
 fn recovery_stream_header(data: u8*): bool {
     var marker = recovery_stream_marker(data) & ~RecoveryCommands;
-    return marker == RecoveryStreamMagic || marker == RecoverySceneMagic ||
-        marker == CaptureStreamMagic || marker == CaptureSceneMagic ||
-        marker == RecoveryRegisteredMagic || marker == CaptureRegisteredMagic ||
-        marker == RecoverySetupMagic || marker == CaptureSetupMagic;
+    var family = marker & RecoveryFamilyMask;
+    var version = marker >> 24;
+    var source = convert(u32, family == (RecoveryStreamMagic & RecoveryFamilyMask)) |
+        convert(u32, family == (CaptureStreamMagic & RecoveryFamilyMask));
+    return (source & convert(u32, version >= (RecoveryStreamMagic >> 24)) &
+        convert(u32, version <= (RecoverySetupMagic >> 24))) != 0;
 }

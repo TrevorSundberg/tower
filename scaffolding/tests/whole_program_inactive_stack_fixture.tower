@@ -1,0 +1,30 @@
+import tower;
+import library.platform;
+
+fn report(bytes: u8*): void {
+    var note: u8[3] = {bytes[5], bytes[3], bytes[7]};
+    platform_write(2, &note[0], countof(note));
+}
+
+// Shorten the search after hiding either report. The recorded lifetimes
+// of the temporary arrays follow the search on both paths.
+var data: u8[64];
+var size = platform_read(0, &data[0], countof(data));
+if size < 10 { trap("Need a key, controls and values", 1); }
+var i: usize = 2;
+loop {
+    var value = data[i];
+    if value >= data[0] {
+        data[i] = data[0];
+        data[0] = value;
+        break;
+    }
+    ++i;
+    if i == convert(usize,size) { trap("Missing value", 1); }
+}
+if data[1] == 65 { report(&data[0]); }
+if data[9] == 73 {
+    platform_write(2, &data[1], 1);
+    if data[2] != 0 { report(&data[0]); }
+}
+platform_write(1, &data[0], convert(usize,size));

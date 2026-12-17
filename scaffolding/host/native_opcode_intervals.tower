@@ -1,0 +1,280 @@
+import tower;
+import native_opcode_entry;
+import native_opcode_session;
+import native_opcode_extension;
+import .library.work_vector;
+import .library.work_vector_types;
+import memory;
+import .backend.native_opcode_types;
+import .compiler.temporal_opcode_types;
+import .compiler.temporal_opcodes;
+import .compiler.temporal_opcode_repair;
+
+fn native_projection_address(location: WrittenByte*): usize { return location.address; }
+
+fn native_projected_writer(h: TemporalOpcodeHistory*, lookup: NativeLookup*, list: work_vector(WrittenByte)*,
+        allocation: usize, address: usize): usize {
+    var scan = native_scan(h,lookup,list,address,native_projection_address);
+    var at = native_scan_before(&scan,list.length);
+    while at != 0 {
+        var item = &list.data[at-1];
+        if item.address == address && item.allocation == allocation { return item.writer; }
+        at = native_scan_before(&scan,at-1);
+    }
+    return 0;
+}
+
+struct NativeHeapProjection {
+    problem: u8*;
+    next: work_vector(WrittenByte);
+    withdrawn: NativeLookup;
+    live: u8*;
+    saved: NativeLookup;
+    output: NativeHeapEdit*;
+    capacity: usize;
+    writes: usize;
+    end: usize;
+    probes: usize;
+}
+
+// Compare the accepted writer to the byte held at the outgoing boundary.
+// Remember newly written addresses outside the frozen history, so removing
+// the write on a later edit also publishes the value it uncovers.
+fn native_project_byte(s: NativeOpcodeSession*, p: NativeHeapProjection*, allocation: usize, address: usize, frozen: TemporalOperand, extra: usize): void {
+    if p.problem != null { return; }
+    var h = &s.history;
+    if allocation == 0 || p.live[allocation-1] == 0 { return; }
+    var birth = &h.rows.data[allocation-1];
+    if address < birth.detail || address-birth.detail >= convert(usize,birth.value) { p.problem = "Byte outside owner"; return; }
+    var selected = native_recorded_writer(s,null,&p.saved,frozen,p.end,allocation,address,&p.probes);
+    if extra != 0 && selected.writer != extra { return; }
+    if extra != 0 && native_borrowed(s,allocation) {
+        // Materialize the incoming lane before publishing a new store.
+        // It may be selected if this store is removed on a later edit.
+        var origin = native_initial_operand(s,allocation,address);
+        if origin.producer == 0 || !work_vector_push(&p.next,h.budget,init(WrittenByte){allocation,address,extra,default,0}) {
+            p.problem = "Cannot retain projected writer"; return;
+        }
+    }
+    if extra != 0 && !native_borrowed(s,allocation) {
+        var tail = native_heap_tail(s,allocation);
+        if tail.birth == 0 || address < tail.start || birth.count != 1 || birth.operation != NativeHeapAllocation {
+            p.problem = "Missing exposed fresh allocation"; return;
+        }
+        var index = tail.base+(address-tail.start);
+        if index >= s.before.length { p.problem = "Exposed byte outside tail"; return; }
+        if !native_was_captured(s,index) {
+            var original: u8 = 0;
+            if !native_outgoing(s,address,&original) { p.problem = "Missing first byte"; return; }
+            native_capture_first(s,index,original);
+        }
+        if !work_vector_push(&p.next,h.budget,init(WrittenByte){allocation,address,extra,default,0}) {
+            p.problem = "Cannot retain fresh writer"; return;
+        }
+    }
+    var op = selected.operand;
+    if op.producer == 0 && selected.writer == 0 && extra == 0 && !native_borrowed(s,allocation) && birth.count == 1 &&
+        birth.address == 0 && birth.operation == NativeHeapAllocation && frozen.producer != 0 && frozen.producer <= h.rows.length &&
+        h.rows.data[frozen.producer-1].allocation == allocation {
+        var root = &h.rows.data[frozen.producer-1];
+        if !root.dormant {
+            if root.kind != TemporalOpcode.Store || root.address > address || address-root.address >= root.extent { p.problem = "Missing original store"; return; }
+            var moved = native_span(s,null,frozen.producer);
+            if moved.writer != frozen.producer || (moved.allocation == allocation && moved.address <= address && address-moved.address < moved.extent) {
+                p.problem = "Missing live writer"; return;
+            }
+        }
+        var key = opcode_edge_operand(h,convert(usize,birth.first)).producer;
+        if key != 0 && h.rows.data[key-1].kind == TemporalOpcode.Fixed &&
+            !h.rows.data[key-1].dormant {
+            var call = &h.rows.data[key-1];
+            if call.operation == convert(usize,NativeOpcode.Reallocate) {
+                if call.allocation != 0 {
+                    var prior = &h.rows.data[call.allocation-1];
+                    if prior.operation != NativeHeapAllocation || prior.value > convert(u64,address-birth.detail) { p.problem = "Expected realloc extension"; return; }
+                }
+            } else if call.operation != convert(usize,NativeOpcode.Allocate) { p.problem = "Requires allocator"; return; }
+            var tail = native_heap_tail(s,allocation);
+            if tail.birth == 0 || address < tail.start { p.problem = "Missing fresh owner"; return; }
+            var index = tail.base+(address-tail.start);
+            if index >= s.before.length || !native_was_captured(s,index) { p.problem = "Missing first overwrite"; return; }
+            var initial = s.before.data[index];
+            var old: u8 = 0;
+            if !native_outgoing(s,address,&old) { p.problem = "Unavailable outgoing byte"; return; }
+            if old == initial { return; }
+            if p.writes >= p.capacity { p.problem = "Delta capacity"; return; }
+            p.output[p.writes++] = {bits(u8*,address),old,initial};
+            return;
+        }
+    }
+    if op.producer == 0 {
+        p.problem = "No selected producer"; return;
+    }
+    if op.producer <= h.rows.length && h.rows.data[op.producer-1].dormant { p.problem = "Dead producer"; return; }
+    var value = opcode_projection(opcode_stored_value(h,op.producer),op.lane);
+    if value > 255 { p.problem = "Invalid byte"; return; }
+    var ptr = bits(u8*,address);
+    var cold: u8 = 0;
+    if !native_outgoing(s,address,&cold) { p.problem = "Unavailable outgoing byte"; return; }
+    if convert(u64,cold) == value { return; }
+    if p.writes >= p.capacity { p.problem = "Delta capacity"; return; }
+    p.output[p.writes++] = {ptr,cold,convert(u8,value)};
+}
+
+fn native_project_original(s: NativeOpcodeSession*, p: NativeHeapProjection*, address: usize, op: TemporalOperand): void {
+    if op.producer == 0 || op.producer > s.history.rows.length { p.problem = "Invalid cold writer"; return; }
+    native_project_byte(s,p,s.history.rows.data[op.producer-1].allocation,address,op,0);
+}
+
+// Collect changes against the next interval or the live loan at the
+// tail. On failure the caller must ignore both output buffers. The same
+// accepted revision can be retried with more space before any new edit.
+export fn tw_native_project_heap(owner: NativeGuestSession*, revision: u32,
+    regions: NativeHeapRegion*, maximum: usize, count: usize*,
+    dst: NativeHeapEdit*, max: usize, written: usize*): bool {
+    if owner == null || !owner.run.linked || owner.run.incomplete || owner.pending != 0 ||
+        revision == 0 || owner.accepted != revision || owner.projected == revision ||
+        count == null || written == null || count == written || (maximum != 0 && regions == null) ||
+        (max != 0 && dst == null) || maximum > ~convert(usize,0)/sizeof(NativeHeapRegion) ||
+        max > ~convert(usize,0)/sizeof(NativeHeapEdit) { return false; }
+    owner.preview.problem = null;
+    var incoming = bits(NativeHeapEdit*,owner.incoming.data);
+    var incoming_count = owner.incoming.length/sizeof(NativeHeapEdit);
+    var s = &owner.run;
+    var h = &s.history;
+    var last = opcode_at(h,h.rows.length);
+    var p: NativeHeapProjection = {end: last,output: dst,capacity: max,..default};
+    if owner.accepted > 1 {
+        p.live = alloc(u8,h.rows.length);
+        if p.live == null { owner.preview.problem = "Missing owner tags"; return false; }
+        fill(p.live,0,h.rows.length);
+    }
+    defer {
+        free(p.live);
+        work_vector_dispose(&p.saved.table);
+        work_vector_dispose(&p.withdrawn.table);
+        work_vector_dispose(&p.next);
+    }
+    var n: usize = 0;
+    foreach (var &r in &h.live) {
+        var row = &h.rows.data[r.birth-1];
+        if row.operation != NativeHeapAllocation { continue; }
+        if n == maximum { owner.preview.problem = "Region capacity"; return false; }
+        if r.start != row.detail || r.size != convert(usize,row.value) || row.dormant { owner.preview.problem = "Wrong physical extent"; return false; }
+        regions[n++] = {bits(u8*,r.start),r.size};
+        if p.live != null {
+            if opcode_allocation_at(h,r.start,last,null) != r.birth || opcode_allocation_at(h,r.start+r.size-1,last,null) != r.birth { owner.preview.problem = "Changed surviving region"; return false; }
+            p.live[r.birth-1] = 1;
+        }
+    }
+    if p.live == null {
+        *written = 0; *count = n; owner.projected = owner.accepted; return true;
+    }
+    foreach (var &range in &h.lifetimes) {
+        var birth = opcode_allocation_at(h,range.start,last,null);
+        if birth != 0 && h.rows.data[birth-1].operation == NativeHeapAllocation && p.live[birth-1] == 0 { owner.preview.problem = "New surviving heap"; return false; }
+    }
+    foreach (var &span in &h.frozen_spans) {
+        for (var i: usize = 0; i < span.length; ++i) { native_project_original(s,&p,span.address+i,opcode_span_source(span,i)); }
+    }
+    foreach (var &cell in &h.memory) { native_project_original(s,&p,cell.address,opcode_unpack_operand(cell.packed_source)); }
+    foreach (var &w in &s.writer_spans) {
+        if w.allocation == 0 || p.live[w.allocation-1] == 0 { continue; }
+        for (var i: usize = 0; i < w.extent; ++i) {
+            var address = w.address+i;
+            var frozen = opcode_frozen_version(h,address,last,&p.probes);
+            if frozen.producer != 0 && h.rows.data[frozen.producer-1].allocation == w.allocation { continue; }
+            native_project_byte(s,&p,w.allocation,address,frozen,w.writer);
+        }
+    }
+    // The history enumerates the original writers and the current
+    // explicit spans. An earlier explicit span can also disappear from
+    // both enumerations. Only propagate its newly exposed incoming byte.
+    if p.problem != null { owner.preview.problem = p.problem; return false; }
+    foreach (var &item in &owner.exposed) {
+        if p.live[item.allocation-1] == 0 { continue; }
+        var address = item.address;
+        var frozen = opcode_frozen_version(h,address,last,&p.probes);
+        if frozen.producer != 0 && h.rows.data[frozen.producer-1].allocation == item.allocation {
+            owner.preview.problem = "Unexpected frozen writer at a projected address"; return false;
+        }
+        var chosen = native_recorded_writer(s,null,&p.saved,default,last,item.allocation,address,&p.probes);
+        if chosen.writer == 0 && !native_borrowed(s,item.allocation) {
+            var tail = native_heap_tail(s,item.allocation);
+            if tail.birth == 0 || address < tail.start { owner.preview.problem = "Withdrawn fresh owner"; return false; }
+            var index = tail.base+(address-tail.start);
+            if index >= s.before.length || !native_was_captured(s,index) { owner.preview.problem = "Absent original byte"; return false; }
+            var original = s.before.data[index];
+            var old: u8 = 0;
+            if !native_outgoing(s,address,&old) { owner.preview.problem = "Unavailable outgoing byte"; return false; }
+            if old != original {
+                if p.writes >= p.capacity { owner.preview.problem = "Delta capacity"; return false; }
+                p.output[p.writes++] = {bits(u8*,address),old,original};
+            }
+            continue;
+        }
+        if chosen.writer != item.allocation { continue; }
+        if chosen.operand.producer < OpcodeInitialWord { owner.preview.problem = "Missing exposed initial version"; return false; }
+        native_project_byte(s,&p,item.allocation,address,frozen,0);
+    }
+    if p.problem != null { owner.preview.problem = p.problem; return false; }
+    for (var i: usize = 0; i < incoming_count; ++i) {
+        var address = bits(usize,incoming[i].address);
+        var birth = native_borrowed_owner(s,address);
+        if birth == 0 { owner.preview.problem = "No forwarded owner"; return false; }
+        if p.live[birth-1] == 0 { continue; }
+        var frozen = opcode_frozen_version(h,address,last,&p.probes);
+        if frozen.producer != 0 && h.rows.data[frozen.producer-1].allocation == birth { continue; }
+        var chosen = native_recorded_writer(s,null,&p.saved,default,last,birth,address,&p.probes);
+        if chosen.writer != birth { continue; }
+        var cold: u8 = 0;
+        if !native_outgoing(s,address,&cold) { owner.preview.problem = "Unavailable outgoing byte"; return false; }
+        var prior = native_projected_writer(h,&p.withdrawn,&owner.exposed,birth,address);
+        if prior != 0 {
+            var op = chosen.operand;
+            if op.producer < OpcodeInitialWord || opcode_projection(opcode_stored_value(h,op.producer),op.lane) != convert(u64,incoming[i].after) {
+                owner.preview.problem = "Newly exposed version differs from incoming edit"; return false;
+            }
+            continue;
+        }
+        if cold != incoming[i].before || p.writes >= max { owner.preview.problem = "Stale transitive byte"; return false; }
+        dst[p.writes++] = incoming[i];
+    }
+    var swap = owner.exposed;
+    owner.exposed = p.next;
+    p.next = swap;
+    owner.projected = owner.accepted;
+    *written = p.writes; *count = n;
+    return true;
+}
+
+// Record a subsequent interval against the live allocation set left by
+// its predecessor. Apply the outgoing changes from the latest accepted
+// revision to the loan before extending it. A discarded preview leaves
+// the last projection in force. Close a prefix in recording order. Closing
+// any later member invalidates further edits to the remaining prefix.
+export fn tw_native_record_next(prior: NativeGuestSession*, owner: NativeGuestSession*, input: u8*, length: usize,
+    regions: NativeHeapRegion*, count: usize): bool {
+    if owner == null || owner.latest != 0 || owner == prior || (input == null && length != 0) { return false; }
+    if prior != null {
+        if prior.pending != 0 || !prior.run.linked || prior.run.incomplete ||
+            prior.run.follows != null || prior.accepted == 0 || prior.projected != prior.accepted { return false; }
+        var at: usize = 0;
+        foreach (var &range in &prior.run.history.live) {
+            if prior.run.history.rows.data[range.birth-1].operation != NativeHeapAllocation { continue; }
+            if at == count || regions == null || range.start != bits(usize,regions[at].address)
+                || range.size != regions[at].size { return false; }
+            at++;
+        }
+        if at != count { return false; }
+    }
+    owner.run.linked = true;
+    if !tw_native_record_heap(owner,1,input,length,regions,count) {
+        // Execution may have written or released the predecessor's loan.
+        // Without a complete history there is no safe outgoing lookup.
+        if prior != null { native_invalidate_prefix(&prior.run); }
+        return false;
+    }
+    if prior != null { prior.run.follows = &owner.run; owner.run.prior = &prior.run; }
+    return true;
+}

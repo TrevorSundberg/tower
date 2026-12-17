@@ -1,0 +1,28 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+import .benchmarks.intgine.record_input;
+
+fn process(): void {
+    var state: u8[2];
+    if !read_input_record(&state[0],2) { trap("Missing state",1); }
+    var a=alloc(u8,4);
+    var b: u8* = null;
+    var sum:u8=state[0];
+    var key:u8=0;
+    loop {
+        var n = platform_read(0,&key,1);
+        if n < 0 { trap("Input error",1); }
+        if n == 0 { break; }
+        sum+=key;
+        if key==1 { platform_write(1,&state[0],1); }
+        if key==2 { b=alloc(u8,4); }
+        if key==3 { free(a); a=alloc(u8,8); }
+    }
+    if state[0]!=state[1] { state[1]+=sum; platform_write(1,&state[1],1); }
+    free(a);
+    free(b);
+    change_on_worker(&state[1]);
+    platform_write(1,&state[1],1);
+}
+process();

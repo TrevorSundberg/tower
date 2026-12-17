@@ -1,0 +1,5 @@
+import tower;
+import native_opcodes.slot_growth;
+import native_opcodes.worker_byte;
+
+check_slots(change_on_worker);

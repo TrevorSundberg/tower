@@ -14,7 +14,7 @@ The reference is the standalone C# solution at revision `5dee413fc366e7fd30d2958
 | `protocols_compat` | Pure Tower protocol, authenticator, relay, server-layout and Seq limits from the standalone abstractions, with immutable command and environment names. |
 | `native_metadata_compat` | Typed metadata slots keyed by value and context, and arrays with generation-checked handles. Keep the registry at a stable address until every job and handle finishes. Allocate and release on the coordinator with readers drained. |
 | `random`, `bot_axis`, `bot_controller` | Seeded input decisions, held targets, spring response, button hysteresis and changes in behavior during a match. |
-| `library.intgine.fixed_allocator`, `library.intgine.dynamic_array`, `allocator`, `containers`, `entity_store`, `library.intgine.entity_store_compat`, `library.intgine.entity_lifecycle_compat` | Arena and bounded-array operations, generation-checked entity handles, parent and sibling links, authored-enable state, subtree clone with creator/frame identity, immediate and deferred destruction, and enable restoration. The fixed allocator now lives in the reusable library with an explicit caller-owned arena. The generic inline `DynamicArray6<T>` now owns the former crude fixture facade and matches the managed `FixedArray6<T>` layout. The entity store uses a fixed capacity and one writer. The compatibility facade exposes the standalone C# `EntityStore` operations over the same ECS-backed generation store, including retained spawn identities for destroyed slots. Optional lifecycle rows now provide generation-checked created and destroyed transforms, retired entity state, dense destroyed-index lookup, subtree capture and lifecycle-aware destruction. Worlds without transform history do not allocate these rows. |
+| `library.intgine.fixed_allocator`, `library.intgine.dynamic_array`, `allocator`, `containers`, `entity_store`, `library.intgine.entity_store_compat`, `library.intgine.entity_lifecycle_compat` | Arena and bounded-array operations, generation-checked entity handles, parent and sibling links, authored-enable state, subtree clone with creator/frame identity, immediate and deferred destruction, and enable restoration. The fixed allocator now lives in the reusable library with an explicit caller-owned arena. The generic inline `DynamicArray6<T>` backs the crude fixture facade and stores six inline slots followed by a signed 16-bit count. A six-integer value occupies 26 bytes. Use `dynamic_array6_items` for a typed copy of all six slots. The entity store uses a fixed capacity and one writer. The compatibility facade exposes the standalone C# `EntityStore` operations over the same ECS-backed generation store, including retained spawn identities for destroyed slots. Optional lifecycle rows now provide generation-checked created and destroyed transforms, retired entity state, dense destroyed-index lookup, subtree capture and lifecycle-aware destruction. Worlds without transform history do not allocate these rows. |
 | `library.intgine.component_array_compat` | ECS-backed `ComponentArray<T>` compatibility with sparse membership, enabled dense-prefix indexing, capacity checks, default/awake/destroy lifecycle callbacks, raw clone remapping, load-time insertion, get-or-add, dense-index access, snapshot iteration and removal. Component payloads stay in ECS-owned allocations while type queries provide the C# dense ordering. |
 | `library.intgine.component_schema_compat` | Compile-time typed component schema values with enabled and total capacities plus lifecycle callbacks. Numeric capacity arguments are part of the schema type and are validated against Intgine limits. |
 | `library.intgine.component_metadata_compat` | ECS-independent `ComponentMetadata` schema records with sparse and enabled capacities, lifecycle callbacks, validated `i16` entity-reference offsets, and generation-map remapping. The crude caller now imports this library implementation instead of carrying a second metadata helper. |
@@ -92,6 +92,23 @@ uses transform history, call `intgine_simulation_enable_transforms` before
 binding owners. Keep the simulation and its store alive until all workers
 have joined. Dispose the simulation before disposing the store.
 
+The standalone gameplay world uses `entity_store_create_pooled()`. This
+store reuses empty component and buffer pages until disposal. It pools
+small coordinator indexes through 16 components and the first four rows
+of narrow tables. Workers with a lease keep the old index intact until
+publication or discard. Ordinary stores still release empty pages and
+budgeted stores keep separate receipts for index growth.
+
+For a known population, `entity_query_reserve_result(kind, capacity)`
+reserves space for component pointers. Call it on the coordinator
+after registration and before opening a view. It preserves row order,
+payload addresses and the enabled count. Setup streams use it for
+identity, transform, enable, prefab and map owner indexes. Spawn points
+and player clones share the map owner index. Its reservation is bounded
+by both the schema and the world capacity. Reserving timeline
+space for the countdown and prediction window leaves every frame
+unobserved until the simulation writes it.
+
 Use `intgine_simulation_bind_entity` to associate each authored identity with
 an ECS owner. Register plain value components with
 `intgine_simulation_register_authored` and their typed field visitor. This
@@ -135,7 +152,8 @@ for the entire update, the world callback and pending destruction.
 
 ### Fixed allocator offsets
 
-The simulation owns a zeroed `IntgineFixedAllocator`. The first call to
+Both the compatibility simulation and `Simulation(GameplayWorld)` own a
+zero-initialized `IntgineFixedAllocator`. The first call to
 `intgine_fixed_allocator_allocate_array(T, &sim.allocator, count)` acquires
 the 580,000-byte backing store and returns a byte offset. ECS storage uses
 its own pages. Offset zero stays reserved. Elements must be a multiple of
@@ -145,8 +163,11 @@ Use `intgine_fixed_allocator_index_type(T, &sim.allocator, base, index)`
 to borrow a row. Pass `u8` and a byte index for a member inside the array.
 The caller keeps the array length and element type. Bounds checks cover
 the occupied arena as a whole. Allocate on the coordinator, give workers
-disjoint indices, and join them before disposing the simulation. For a
-standalone allocator call `intgine_fixed_allocator_dispose` explicitly.
+disjoint indices, and join them before disposing the simulation.
+`intgine_world_close` releases the arena after entity retirement. A
+generic world releases it in `simulation_dispose`. For a standalone
+allocator call `intgine_fixed_allocator_dispose` explicitly. Rebuild
+Tower callers that embed the simulation by value after this layout change.
 
 ### Recording external inputs
 
@@ -331,6 +352,11 @@ transitive imports from exporting duplicate copies of the same functions.
 
 Set `INTGINE_EMIT_BITCODE=1` to produce `<executable>.bc` for the stream CLI and `<executable>-recovery.bc` for the native opcode session. The recovery entry requires the tagged match header and reads eight input lanes and an authority mask per tick. The build compiles the library units once for both bitcode entries, links each entry’s dependencies and verifies both modules with LLVM 19. The recovery module retains `tower_main` and `work_thread_entry`, and passes that worker function directly to the Linux thread launcher. A named pool can still request its own entry. Pass this ordinary module directly to the temporal backend for scalar optimization and instrumentation. Its gate, counting-signal and worker-capacity imports bind to the Linux host. Recording retains each gate’s lifetime and ordered acquisitions and releases, the post consumed by each successful wait, and the CPU capacity observed at each query. A correction that needs different synchronization bindings still requires recorder support. The compiler assigns sites to linked worker bodies and their arguments. For a callback loaded from a job slot, it compares the live function pointer with compatible stored targets, including player motion, bot controls and sweep ordering. The Linux recording host starts the compiled worker on a platform thread, retains its argument and SSA definitions, and records the join against its return.
 
+When linking a custom Linux executable that uses the named worker pool,
+export `work_thread_entry` for dynamic symbol lookup. For example, pass
+`-Wl,--export-dynamic` to the compiler driver. Exercise the executable with
+at least two workers to verify the lookup. A single worker can run inline.
+
 Query `intgine_runtime_version`, `intgine_runtime_max_entities` and
 `intgine_runtime_input_byte_count` before opening a live match. They
 describe the standalone runtime (version 5, 1,984 entity slots, seven
@@ -382,6 +408,17 @@ To replace the components of a slot during setup, add the result of
 its own source and root, and detaches it from its previous parent. The
 guest uses the same pre-start loader as `network_replace_entity`. Parent
 -2 is reserved for this operation. Ordinary scene roots still use -1.
+
+To clone a registered subtree, use
+`registered_clone(source, destination, enabled)` in the setup rows before
+or after start data. The source must already exist. The ECS chooses the
+next free slot for the clone. Supply that slot as `destination` so a change
+in allocation order fails registration before later rows can refer to the
+wrong instance. The recorded request reserves parent -3 and sets both slot
+and root to the expected destination. The resulting entities keep their
+normal ECS source and clone-root metadata. Omit the prefab name and payload.
+This encoding applies only to recorded registrations. See the subtree
+checks in `recorded_scene.tower`.
 
 ### Incremental startup
 
@@ -458,8 +495,11 @@ If supplying individual events yourself, call `intgine_dispatcher_begin_frame`
 and submit the ordered events with `intgine_dispatcher_add_event`.
 Dispatch with the highest contiguous authoritative frame, a borrowed
 context and a callback taking the context pointer and an `IntgineEvent`.
-Begin a revised frame even if it has no events. Once that frame becomes
-authoritative, the dispatcher can reject an outstanding prediction.
+Begin a revised frame even if it has no events. The frame marks where to
+remove old history. Replacement events carry their own frame numbers and
+can occur later. Submit them in order. Once the original frame becomes
+authoritative, the dispatcher rejects a missing prediction if its delivery
+mode requests a rejection. A moved event can then be delivered separately.
 Close the dispatcher after the last callback. See
 `event_data_compat_check.tower` for a custom payload correction.
 
@@ -790,7 +830,7 @@ The fixed-point trigonometry and quaternion code follows FixedMathSharp as distr
 
 The [session clock](../../../library/intgine/clock_sync.tower) takes monotonic timestamps from the host. Its request result identifies a timed-out request, and its status distinguishes stale replies, errors, scheduled starts and unsynchronized starts. The clock checker covers 10,304 transitions and compares its output with the pinned C# clock driven by the same counter readings. Set `INTGINE_CLOCK_SYNC_INPUTS=1` to emit the requests or `INTGINE_CLOCK_SYNC_TRACE=1` to emit the return values and clock state.
 
-The event dispatch checker covers the four delivery modes, repeated dispatch, and a frame correction that changes the source entity slot while preserving spawn identity. With `INTGINE_EVENT_TRACE=1` it writes the six packed deliveries to stdout. The historical matched managed output has SHA-256 `ebf9e30ace75f6a3e4d224be9d1086bf658beb701997f3c1252449547c62b43b`. That trace covers built-in events. A managed comparison of custom schemas and full simulation delivery remains open.
+The event dispatch checker covers the four delivery modes, repeated dispatch, an event moved to a later frame, and a frame correction that changes the source entity slot while preserving spawn identity. With `INTGINE_EVENT_TRACE=1` it writes the six packed deliveries to stdout. The historical matched managed output has SHA-256 `ebf9e30ace75f6a3e4d224be9d1086bf658beb701997f3c1252449547c62b43b`. That trace covers built-in events. A managed comparison of custom schemas and full simulation delivery remains open.
 
 The generic simulation fixture compares 1,025 original standalone updates on generated input with the Tower world callback, including entity generation reuse and 3,075 ordered events. The health fixture invokes the shipping gameplay health setters, and the clone and timeline fixtures compare the original subtree identities and lane observations. Set `INTGINE_WORLD_TRACE`, `INTGINE_HEALTH_TRACE`, `INTGINE_CLONE_TRACE` or `INTGINE_TIMELINE_TRACE` respectively to emit their binary observations. These checks leave whole-game tick equivalence and performance open.
 
@@ -972,7 +1012,17 @@ uses its preview table to check the slot in the accepted revision. The
 write takes effect before the next tick and leaves pending authority
 edits queued. Rebuild both host and guest for this operation.
 
-The first pose write or entity save sets bit 31 of the IGR or IGC marker and inserts an
+Call `intgine_runtime_open_commands` or `intgine_recovery_open_commands`
+to record tagged ticks from the start. Supply the match start and opcode
+module, plus the human mask for recovery. The last two arguments select
+a scene or a registration list. Pass null for both to use the default
+world. Supplying both is invalid. This form records a zero count of
+untagged frames, so a later pose write or save can append its command
+without replacing the recorded header. Incremental setup already uses
+this format.
+
+For an untagged stream, the first pose write or entity save sets bit 31
+of the IGR or IGC marker and inserts an
 i32 count of preceding untagged frames immediately after the marker.
 The original setup and those frames follow unchanged. Subsequent records
 start with a u32 tag. Zero precedes a complete tick. One and two precede
@@ -1096,6 +1146,115 @@ llvm-objcopy-19 --wildcard '--keep-global-symbol=tw_native_*' '--keep-global-sym
   --link /lib/x86_64-linux-gnu/libm.so.6 -o "$out/recorded-scene"
 ```
 
+To retain several input intervals over one live heap, use
+`scaffolding/host/native_opcode_intervals.tower` as the host library
+entry in the build above. The [interval API](../../../../docs/temporal-opcode.md#linking-recordings-that-share-a-heap)
+returns the byte changes to pass into the next recording. The stock
+scene uses one recording and needs only the ordinary entry.
+
+For a deliberately single-lane guest, use
+`scaffolding/host/native_opcode_serial.tower` instead. It keeps a dynamic
+visit record for each compiled site and reuses a visit only when its
+selected control path and consumed inputs still agree. Link the same
+instrumented guest and call `tw_native_record_next` for the first interval,
+then `tw_native_heap_image`, `tw_native_accept` or `tw_native_discard`, and
+`tw_native_project_heap` for later revisions. Pass the projected edits to
+the next interval and apply only the last interval's edits to the live
+heap. `scaffolding/benchmarks/intgine/crude_port/match_intervals.tower`
+contains the shared ECS input-window coordinator used by the standalone
+integration clients. Inside the observation callback, `tw_native_read_heap`
+can copy a component from the projected interval into a private buffer.
+Use the same interval and revision for every pointer and payload in the
+query. A direct pointer read can see a later tick in the live world.
+
+This host rejects threaded guest operations and scans the active trace for
+each changed interval. It is a correctness and integration path for
+single-lane matches. It has no performance qualification and does not
+replace `native_opcode_entry.tower` or the concurrent recovery host. The
+serial receipt tests cover discarded previews, retries, unchanged inputs,
+masked writes, borrowed storage growth, release and reuse of original
+bytes.
+
+For a gameplay match, load the scene and initialize the reflection catalog
+with `intgine_reflection_component_count`. Set the simulation, input stream
+and player lanes on a zero-initialized `MatchIntervals`. Call
+`prepare_match_intervals` once before collecting the heap regions. It
+reserves event and presentation buffers, component indexes and unused
+entity descriptors. A new projectile also acquires a creation pose. The
+window holds one reference to each destination table so that an edit can
+remove its last row without releasing the table. Preparation leaves the
+live entities, IDs, enabled rows and events unchanged. Keep the heap and
+simulation alive until the worker has joined and `close_match_intervals`
+has released the recordings and table references.
+
+Submit confirmed packets with `intgine_input_submit` or authoritative
+packets with `intgine_input_authoritative` before calling
+`advance_match_intervals`. The coordinator applies both kinds of change
+before the input ring retires a frame. If an advance fails, close the
+window and the match. Some changes may already be visible.
+
+To run the same advance on a worker, import `match_interval_worker`.
+Pass a zero-initialized `MatchIntervalWorker` and the window to
+`schedule_match_interval`. Until `complete_match_interval` returns, leave
+the job, window, simulation, input stream, callback and buffers at fixed
+addresses and exclusively available to that job. The observation callback
+runs on the job's thread. Check completion even when scheduling succeeds.
+`close_match_interval_worker` joins a pending job before releasing the
+pool. Platforms without a background worker execute the job inline.
+
+After joining, `gameplay.world_membership` can read component owners
+and their exposed fields without changing the recorded heap. Open a
+separate `MembershipWorkers` pool with `open_membership_workers`, and use
+`gameplay_membership_size` to size the flat array of `CrudeEntityHandle`
+values. Give `gameplay_membership` a `ComponentRange` per registered kind
+and a separate buffer for the handles. Keep both buffers disjoint from the
+world and keep the world unchanged from sizing through completion. Each
+range starts at `first`, contains `count` owners in ECS order and has
+`enabled` active rows at the front. Use the results only on success.
+For field values, use `gameplay_component_sizes` to get the number of
+owners and the number of `i64` values. Pass buffers for both, together
+with the ranges, to `gameplay_component_values`. A job reads one kind
+in dense order, including disabled rows. Within a range, row `r` starts
+at `first_value + r * members` in the value buffer. Members follow the
+reflection catalog order. Signed references retain their sign, fixed-point
+values keep their raw bits and booleans use zero or one. Keep all three
+output buffers separate. The call joins all jobs before returning.
+Call `close_membership_workers` when done.
+
+### Checking the input window on Linux x64
+
+The small `match_interval_scene` fixture links an instrumented two-lane
+accumulator, the serial host and the standalone archive. It covers direct
+confirmation, superseding authority at ring wrap, repeated correction,
+worker ownership and a failed observation. It also clones nine projectiles
+from a scene with two prefabs of the same layout and checks the table,
+pending poses and creation index for relocation. From the repository root, set
+`out` to the absolute directory containing `libintgine.a`. Use a compiler
+built from the same checkout so its instrumentation and host agree.
+
+```sh
+src=scaffolding/benchmarks/intgine/crude_port
+TOWER_BUILD_JOBS=4 bash playground/scripts/build_linux_x64.sh "$out/compiler"
+tc="$out/compiler/towerc"
+"$tc" scaffolding/tests/native_opcodes/configured/project.tower \
+  --target x86_64-pc-linux-gnu --cc clang-19 -o "$out/guest-builder"
+guest="$PWD/$src/match_interval_guest.tower"
+(cd "$out" && PATH="/usr/lib/llvm-19/bin:$PATH" TOWERC="$tc" TOWER_FIXTURE="$guest" ./guest-builder)
+opt-19 -passes=verify -disable-output "$out/retained.cells.ll"
+llvm-objcopy-19 --wildcard '--keep-global-symbol=tower_native_*' "$out/retained.o" "$out/guest.o"
+"$tc" scaffolding/host/native_opcode_serial.tower --library --emit object \
+  --target x86_64-pc-linux-gnu --cc clang-19 -o "$out/serial.o"
+llvm-objcopy-19 --wildcard '--keep-global-symbol=tw_native_*' \
+  '--keep-global-symbol=tower_native_*' "$out/serial.o" "$out/interval-host.o"
+"$tc" "$src/match_interval_scene.tower" --target x86_64-pc-linux-gnu \
+  --cc clang-19 --link "$out/guest.o" --link "$out/interval-host.o" \
+  --link "$out/libintgine.a" --link /lib/x86_64-linux-gnu/libm.so.6 \
+  -o "$out/interval-scene"
+"$out/interval-scene"
+```
+
+### Linking worker symbols
+
 Localizing the guest's `work_thread_entry` keeps its recorded jobs
 separate from the host worker pool, which resolves its entry dynamically.
 The Linux x64 recovery tool partitions the initial recording function
@@ -1115,9 +1274,10 @@ To run the example from a shell with that limit, use this command.
 (ulimit -s 131072 && exec "$out/recorded-scene")
 ```
 
-On that build, appending the first captured tick returned
-`Changed native branch requires a new path`. Full-match incremental
-corrections remain open.
+The first tick on that historical build returned
+`Changed native branch requires a new path`. The current recorder passes
+the stock scene and the authored input corrections in the parity audit
+below. Longer archived matches still need comparison.
 
 ## Standalone diagnostics
 
@@ -1139,7 +1299,42 @@ Profiling is optional. Supply begin and end callbacks and leave the clock fields
 
 ### Player profiles and relay rosters
 
-Import `roster_api` and `roster_types` for the standalone player-profile JSON and relay command-line formats. A profile owns its optional UTF-8 name and carries the same `BotSettings` used by a match-start slot. Use `intgine_roster_player_copy` for an independent copy. `intgine_roster_parse` takes either the squads format or the player-profiles format. Duplicate keys update their original slot. Names are URI-escaped in both the JSON and command-line forms. Start owners and output buffers at `default` and call the corresponding clear or dispose function when finished.
+Import `roster_api` and `roster_types` for the standalone player-profile JSON and relay command-line formats. A profile holds the same `BotSettings` used by a match-start slot, followed by one nullable pointer to an owned UTF-8 byte buffer. The pointer belongs to the Tower process. Pass the JSON or relay representation between runtimes. Use `intgine_roster_player_copy` for an independent copy. `intgine_roster_parse` takes either the squads format or the player-profiles format. Duplicate keys update their original slot. Names are URI-escaped in both the JSON and command-line forms. Start owners and output buffers at `default` and call the corresponding clear or dispose function when finished.
+
+### Standalone host operations
+
+On Linux x64, `intgine-replay --level-catalog` prints the level
+catalog from `TT_REPLAY_SCENE_DIR` or the `SceneManifests` directory
+next to the executable. The command reads its arguments and executable
+path through procfs. A caller using the cache should treat a failed
+refresh as an error even though the previous allocation stays live.
+
+For a matchmaker, import `squad_roster` and `squad_queue`. A successful
+`squad_open` transfers the human roster to the queue. Keep its address
+stable until all operations have completed. Hold on to the generation
+returned by a successful start while reserving the relay. A cancellation
+invalidates that generation. Call `squad_close` after the last user exits.
+
+For an assigned match, import `relay_session`, `relay_history` and
+`relay_wire`. A successful `relay_session_open` takes ownership of
+the profiles. Serialize calls for this session. Use endpoint zero for
+the connection handshake and a distinct nonzero handle per datagram
+endpoint. Call `relay_begin` when the human connections are ready.
+Feed packets to `relay_receive` and the current server frame to
+`relay_deadline`. On reconnect, `relay_rejoin` returns the last
+shared committed frame. Use `relay_packet` for each human sender and
+recipient. Free session storage with `relay_session_close`.
+
+The optional `relay_build` module chooses a build slot. Supply the
+active slot index, or -1 for a missing manifest or legacy root.
+The host owns locks, timers, directory access and atomic publication.
+Its scan callback sends one relative UTF-8 path and file body at a time
+to `relay_build_add`. Slot -1 designates the incoming build. A missing
+directory has zero files. A failed scan returns an error. A candidate
+is published only after its contents match a second scan of the source.
+Serialize updates per install root. Supply monotonic milliseconds to
+`relay_build_watch`, `relay_build_changed` and `relay_build_due`.
+Stop the schedule and drain host callbacks before releasing storage.
 
 ### Seq log shipping on Linux x64
 
@@ -1164,6 +1359,11 @@ including setup edits and preview ticket numbers. See `read_setup` in
 
 `intgine_recovery_input` copies a frame, player lane and input into the worker's queue. Set the target frame, then call `intgine_recovery_start`. Input producers can continue to enqueue while the worker runs. The coordinator polls `intgine_recovery_progress`, joins with `intgine_recovery_complete` and may start it again after more inputs arrive. Closing cancels the worker and joins it before releasing storage.
 
+The queue accepts requests before the worker checks the lane. A conflicting
+authoritative value for a previously confirmed frame leaves the original
+value in place. The worker processes later requests in the same batch,
+including future inputs that travel with the runtime on handoff.
+
 For stock and authored opcode guests, call `intgine_recovery_set_event_sink`
 before advancing the first frame. The worker queues a copy of each raw
 event and the frame numbers in publication order. Joining delivers those
@@ -1183,7 +1383,8 @@ handle accepts the ordinary `intgine_runtime_*` calls, including scheduled
 ticks and late corrections. Keep the module and callback contexts alive
 until `intgine_runtime_close`. A borrowed network world stays with its owner.
 
-`intgine_recovery_open_world` takes an exclusive borrow of a started, frame-zero network world for forward catch-up on complete human authority. `intgine_recovery_open_guest` takes the native opcode module for the matching level. The stock entry accepts the tagged recovery header followed by eight player lanes and their authority mask per frame. Correcting either an input value or its authority edits the accepted stdin of the same guest. `intgine_recovery_writes` visits its accepted effects after the worker finishes. `recovery_native_opcodes` binds to Tower's native recorder, splice, accept and effect APIs. The full instrumented stock-world module compiles and links with the Linux recording host. Tick-by-tick execution and corrections across worker boundaries still need verification.
+`intgine_recovery_open_world` takes an exclusive borrow of a started, frame-zero network world for forward catch-up on complete human authority. `intgine_recovery_open_guest` takes the native opcode module for the matching level. The stock entry accepts the tagged recovery header followed by eight player lanes and their authority mask per frame. Correcting either an input value or its authority edits the accepted stdin of the same guest. `intgine_recovery_writes` visits its accepted effects after the worker finishes. `recovery_native_opcodes` binds to Tower's native recorder, splice, accept and effect APIs. The instrumented stock world links with the Linux recording host. The
+tests below cover tick-by-tick edits, recovery and transfer back to live play.
 
 ## Engine parity audit
 
@@ -1191,11 +1392,195 @@ The reference revision is pinned above. The archived live-match comparison ran t
 
 | Area | Verified on the standalone port | Remaining comparison |
 | --- | --- | --- |
-| Simulation | Across 32 configurations from the original bot fixtures, C# and Tower matched the observed state on all 1,020,319 forward frames at one, two and four Tower workers. | Repeat the comparison with archived player inputs and late authority. |
-| Entities | All 17 gameplay component registrations match the managed names and order. Their enabled and total population peaks matched in the six sustained-fire scenarios. | Exercise component lifetimes and registration through full recorded-match correction. |
-| Physics and navigation | Ordered contacts matched in forward play. Baking the 19 eligible shipped level and mode combinations produced the same 20,011,158 bytes as the managed fixture. | Compare the corrected projectile contacts for the recorded-map tests. |
-| Prediction | Reduced native opcode fixtures check frame appends, edits, deletion and output against fresh runs. | The full stock guest still needs to accept a first tick and repair late inputs through the same session. |
+| Simulation | Across 32 configurations from the original bot fixtures, C# and Tower matched the observed state on all 1,020,319 forward frames at one, two and four Tower workers. Ten 3v3 late-input configurations matched at each of three delays. The original late-human setup also matched through five rounds at each delay. | Extend full-length delayed play to more game modes. |
+| Entities | All 17 gameplay component registrations match the managed names and order. Enabled and total population peaks matched in the six sustained-fire scenarios. The delayed input checks cover every dense owner and generation, 279 exposed members and the packed component records described below. | Repeat the intermediate component checks with concurrent recovery. |
+| Physics and navigation | Ordered contacts matched in forward play and on the delayed wall map. All 470 movement segments and 92 wall contacts matched the 1,200-tick map audit at one, two and four workers. Baking the 19 eligible shipped level and mode combinations produced the same 20,011,158 bytes as the managed fixture. | Qualify the threaded guest during delayed corrections. |
+| Prediction | All 13 recorded comparisons matched, including seven input cases, both projectile ID reuse cases, event replacement, the late shot, the thin-wall rewind and 234 ticks of direction changes. The stock recorded scene also passed. The single-lane guest matched 222,366 visits across the 48 delayed cases below. | Run the long corrections through the concurrent recovery host. |
+| Profiles | The public roster and replay functions matched 12 player profile cases and five saved replay cases, including older records with no profile. | Compare these fields in longer recorded matches. |
 | Performance | Forward and corrected behavior have separate measurement fixtures. | Run the original performance workloads on both engines after full recovery correctness is established. |
+
+The playback comparison also covered a 2,235-frame bot match and two
+3,000-frame matches with recorded human inputs, one with bots and one
+without. Each frame matched the managed reference at one, two and four
+workers. The checks included the ordered transform, player, bot, health
+and projectile rows, public bridge state, contacts and input authority.
+The comparison encoded fields in managed order to account for the
+different native layouts. It supplied archived inputs before each tick.
+
+The 29 bot stress cases exercise 438 rewinds across those 32 match
+configurations. They resubmit unchanged inputs. At each rewind the
+standalone test compared all eight lanes and three input masks for the
+194 retained frames. A recorded input reader supplied these frames to
+the live ECS world. A one-byte preview changed one output byte. After
+discarding it, replacing the window with Tower's generated inputs
+dispatched zero operations. The public state and component digests
+matched C# before and after each rewind at one, two and four workers.
+These checks cover unchanged inputs. The gameplay world ran outside the
+recorded input reader.
+
+A separate replay check used two independently initialized ECS worlds.
+One paused at the start of each 194-frame window while the other
+advanced. The paused world then executed the entire window and took
+over as the live world. Both checked the eight lanes and three masks
+against the same captured inputs before every step in the window.
+At each of one, two and four workers, all 84,972 replayed ticks matched
+the C# public state and event digests. The component digests agreed at
+the end of all 438 windows. The two worlds also agreed with C# at the
+end of each match. This checks execution from an independently reached
+state. Restoring an earlier state inside a running world is a separate
+operation.
+
+In the 3v3 late human input case, the public state and component digests
+matched at all 751 on-time ticks with one, two and four simulation workers.
+On the wall map both input lanes matched at all 1,200 on-time visits.
+The following delayed cases compare the observation emitted by the
+instrumented guest on each visit, including every correction. The bot
+cases also compare authority at each tick. The wall cases include
+projectile segments and wall hits.
+
+| Match | Delay in frames | Published ticks | Edits | Visits including corrections | Output bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bot | 1 | 751 | 13 | 764 | 4,711,944 |
+| Bot | 30 | 751 | 13 | 1,141 | 7,024,868 |
+| Bot | 100 | 751 | 12 | 1,941 | 12,019,068 |
+| Wall | 7 | 1,207 | 141 | 2,194 | 86,680 |
+| Wall | 120 | 1,320 | 141 | 18,240 | 718,224 |
+
+After each of the 4,780 advances the private comparison checked the live
+world against C#. It covered the public bridge, ordered contacts, retained
+events, spawn identities, generations, hierarchy, clone and source links,
+flags, pending destruction, and the enabled prefix and complete owner
+order of all 17 ECS kinds. A second check covered inputs, global state and
+enabled transforms, players, bots, health and projectiles. Intermediate
+corrections have the guest output check only.
+
+The same world bytes matched with one and two reader lanes after a direct
+advance and with four reader lanes after a scheduled advance. The reader
+pool runs after each join. Simulation and correction inside the instrumented
+guest still use a single lane.
+
+The five cases above populated 13 kinds. The two reflection APIs agreed
+on all 16,357,492 exposed values, including values on disabled rows.
+Two more levels exercised portals, animation runners and moving platforms.
+An additional fixture added a dynamic rectangle to a parented transform
+in level 0 with collisions disabled. At both 7 and 120 frames of delay,
+each added scene had 141 edits. The resulting eleven cases covered 12,361
+published ticks and 85,582 visits. All 41,794,298 field values matched
+with one or two reader lanes after direct advances and four reader lanes
+after scheduled advances. The same checks covered 4,727,127 enabled and
+4,817,470 disabled component rows across the eleven cases.
+
+A second, independently authored rectangle fixture enabled player contacts
+without separation. The ordered contact records matched for 1,427 contacts
+at delay 7 and 1,580 at delay 120. Across the two runs, 930 published
+ticks had multiple rectangle contacts. Both rectangle variants use edited
+scene data and are counted separately from the shipped levels.
+
+The full scheduled comparison used four reader lanes. Each worker read
+owners and field values together. The coordinator compared each value to
+the typed getter and then checked the ordered bytes against C#. The bot
+cases include the original late-human case and nine variants that reuse
+bot settings and modes from 3v3 stress reports 1 through 9. In each
+variant, human input replaces the sixth bot for 751 ticks. These are
+separate from the full all-bot runs. The two-player cases use the same
+generated movement and firing sequence on each of the seven playable
+levels, with Deathmatch on level 1 and Destroy the Generator elsewhere.
+
+| Scheduled comparison | Cases | Published ticks | Edits | Visits | Reflected values |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original bot and nine two-player scenes | 21 | 24,996 | 2,576 | 187,752 | 92,465,514 |
+| Nine additional bot configurations | 27 | 20,277 | 342 | 34,614 | 56,485,642 |
+| Total | 48 | 45,273 | 2,918 | 222,366 | 148,951,156 |
+
+All cases matched. Together they cover 17 component kinds and 279 exposed
+members. The workers read 16,531,856 enabled rows and 16,625,105 disabled
+rows. These totals count a row again on each tick it is present. The
+guest still executes one lane at a time. These checks establish
+correctness for the listed observations and do not measure speed.
+
+### Packed component checks and delayed matches through game end
+
+After each advance, a separate reader checked the packed C# record for
+every component in dense order, including disabled rows. Tower wrote
+fields in the managed layout, omitting native alignment gaps. For the
+two game system timeline handles the comparison used handle validity.
+The Tower reader resolved each key against its owner and generation.
+The managed reader checked for a nonzero handle. The five-round
+comparison below also checked the contents of both timelines.
+
+This exposed stale contact data on both dynamic collider types. The
+collision pass now clears all six slots of each enabled circle and
+rectangle before it adds new contacts. The regression in
+`collision_world_check.tower` starts with full buffers, checks every
+unused slot after each update and still checks the ordered live contacts.
+After the fix, all 48 cases above matched across 33,156,961 packed
+component records containing 979,560,876 payload bytes.
+
+The five-round 3v3 deathmatch used five bots and one human. The human
+input reverses horizontal direction every 60 frames. Both engines
+applied the last batch of authoritative inputs at tick 8,550. The game
+ended at tick 8,009 in all three runs, with team scores of 10 and 5.
+The remaining ticks check late inputs after game end.
+
+| Delay in frames | Published ticks | Edits | Visits including corrections | Guest output bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 8,551 | 143 | 8,694 | 74,891,708 |
+| 30 | 8,551 | 143 | 12,841 | 110,594,588 |
+| 100 | 8,551 | 142 | 22,741 | 196,023,716 |
+
+Guest output matched C# on all 44,276 visits. After each of the 25,653
+advances, the public state, events, ownership, exposed fields and packed
+records matched as well. These runs used the same scheduled worker,
+single-lane simulation and four reader lanes as the 48 shorter cases.
+Their totals are separate.
+
+After each tick the timeline reader checked the active match's eight
+player slots from the oldest frame due for confirmation through the
+current frame. On the last tick it checked the entire history from
+frame zero. At each slot it compared the presence flags, the seven input
+bytes and the two fixed-point position coordinates. A missing position
+and a stored zero position have distinct flags. All 9,326,696 slot
+observations matched, including 2,516,624 with no stored position.
+This total counts repeated reads of earlier frames.
+
+An additional comparison read each accepted visit, including the
+intermediate frames within a correction. The first interval reader
+matched the C# component stream in all 51 scheduled games above.
+There were 70,926 published ticks and 195,716 corrected visits over
+3,346 edits. The four readers compared 109,014,643 enabled rows and
+107,285,858 disabled rows, including their owners and 6,313,430,516
+payload bytes. The same timeline handle convention applies. The
+simulation ran on a single lane. These counts overlap the preceding
+checks and include repeated visits to the same frame.
+
+### Other recorded input checks
+
+Two first-round input corrections at delays of 135 and 194 frames
+matched the managed reference at ticks 361 and 420. The on-time and late
+runs compared every retained input, all 36 live entities and all 25 and
+28 events, respectively. These runs used an instrumented guest with a
+read-only state query.
+
+The detailed replay probe captured 612 bytes of predicted world and
+player state and another 612 bytes after changing frame zero. The full
+195-tick run matched C# on one CPU. A separate recording started with
+setup only. The runtime appended inputs for 1, 5, 10, 20 and 50 ticks
+and applied the same correction. The five-tick and longer cases ran
+with four CPUs available. Every snapshot matched.
+
+Thirteen additional authority comparisons covered a future input,
+four match modes, the oldest frame in the rewind window, incomplete
+recovery input and confirmed and rejected shots, kills and generator
+wins. The event checks compared delivery order and payloads. Replaying
+a confirmed kill left one point, and rejecting it removed the point.
+Rejecting the generator shot restored the round and generator health.
+
+Two-player and eight-player recovery runs compared transforms and event
+records at ticks 500, 695 and 706, with human input and with one bot.
+Each run corrected ten predicted frames in a single batch. Both worker
+handoffs matched at tick 700 and after eleven more live ticks. A separate
+recovery waited at tick 10 for missing authority, caught up to tick 500
+and requested a restart after a correction outside retained history.
 
 The archived Release coverage run exercised 5,375 of 8,831 sequence points, 2,961 of 5,183 branches and 819 of 1,429 methods. Those counts describe 77 observed groups in the reference. They do not measure the percentage of the engine ported. The original standalone project, assets and recordings stay outside this repository.
 
@@ -1240,6 +1625,15 @@ Compile `circle_worker_workload.tower` for a 1,024-mover and 1,024-obstacle ECS
 sort workload. Run it once with `INTGINE_CIRCLE_SERIAL=1` and once without
 that variable. Both runs must print the same digest. The elapsed value covers
 64 collision ticks after two warmups and includes the coordinator join.
+
+The standalone workload sources exercise bot input, fixed arrays, hill
+scoring and swept points. Their timings are exploratory. They use different
+sampling rules from the managed suite, and some inputs and operations
+differ. For example, the hill workload calls the circle update directly
+and the swept-point target rotation differs from the managed fixture.
+Before comparing speeds, finish correctness checks, align each workload's
+inputs and operations with the pinned C# test and verify its result. Use
+the same warmup, sampling and aggregation rules on both sides.
 
 The standalone bot input stage uses the movement worker pool. The coordinator resolves targets, paths and aim against the current ECS world. Each worker advances one bot’s movement axes, aim axes and shooting button with that bot’s own random state. The coordinator joins the workers and writes the resulting seven-byte inputs in ECS query order before the match records the frame. Single-lane worlds run the same control function on the coordinator.
 
@@ -1303,10 +1697,15 @@ first payload on a duplicate, and `find_sim_component` returns null for an
 absent owner or component. The enable and hierarchy paths use these accessors
 on the same ECS rows as the existing simulation component API.
 
-The world keeps the default prefab creator's frame and ordinal inline and
-allocates explicit creator sequences on demand. The generation-reuse check
-instantiates a second prefab from a recycled slot in the same frame. At
-65,536 slots the empty store reserved 3,211,448 bytes with the lazy sequence
+The world keeps the default prefab creator's frame and ordinal inline.
+Ordinary worlds allocate explicit creator sequences on demand. The recovery
+stream calls `reserve_creator_sequences` before registration so an edit can
+change the creator without relocating its counters. This reserves 15,872
+bytes for 1,984 slots. The reservation preserves existing ordinals. Creating
+an entity in a recycled slot resets that slot's counter.
+
+The generation-reuse check instantiates a second prefab from a recycled slot
+in the same frame. At 65,536 slots the empty store reserved 3,211,448 bytes with the lazy sequence
 table. The preceding compact-slot version reserved 3,735,736 bytes. With a
 creator at the highest slot, both reserved 4,260,024 bytes. These counts
 include the store header and its live requested allocations on Linux x64.
@@ -1333,6 +1732,11 @@ row. `match_place_player_at_spawn` applies the selected map point's world pose
 to an existing player. A missing point places the player at the origin and
 returns `SpawnLookup.Missing`. Invalid map ownership returns
 `SpawnLookup.Invalid` before writing the player pose.
+
+Player motion partitions the enabled rows in query order. Each remote
+worker gets at least two adjacent rows. The caller owns the last range
+and moves one or two players locally when the entire batch is that small.
+It waits for all submitted ranges before processing contacts.
 
 A host moving a swept point discontinuously can call
 `intgine_physics_teleport_swept_point` with its generation handle and a

@@ -115,9 +115,61 @@ fn copy_gameplay_prefab(sim: Simulation(GameplayWorld)*, entities: CrudeEntitySt
     var gameplay_prefab_schema: PrefabSchema(Simulation(GameplayWorld), 1) = {steps: {copy_gameplay_rows}};
     clone_prefab_components(sim, entities, map, &gameplay_prefab_schema, bind_gameplay_clone);
 }
+// The root starts enabled. Each child inherits its new parent's state
+// masked by the authored flag, independent of the live source state.
+fn clone_row_enabled(entities: CrudeEntityStore*, root: i32, slot: i32): bool {
+    while slot != root {
+        if !entities.default_enabled[slot] { return false; }
+        slot = entities.parents[slot];
+    }
+    return true;
+}
+
+fn report_clone_limit(world: GameplayWorld*, kind: Entity*): void {
+    var entity: AuthoredEntity = default;
+    authored_schema(world, &entity);
+    foreach (var &row in &entity.rows) {
+        if row.kind != kind { continue; }
+        var message: IntgineLogMessage = default;
+        log_append_text(&message, "Max number of components reached for Intgine.Components.");
+        log_append_text(&message, row.name);
+        send_log_message(&world.log, IntgineLogType.Exception, &message);
+        return;
+    }
+}
+
+// Check the whole request before claiming entity IDs or advancing a spawn
+// sequence. A kind with room for every source needs no membership probes.
+fn gameplay_clone_fits(world: GameplayWorld*, entities: CrudeEntityStore*, root: i32): bool {
+    var needed = prefab_source_count(entities, root);
+    if needed > entities.free_count { return false; }
+    var schema = world.prefab_schema.entity;
+    var kinds = entity_query_count(schema);
+    for (var i: usize = 0; i < kinds; ++i) {
+        var registration = entity_query_at(schema, i);
+        var layout = bits(PrefabRowLayout*, entity_component_data(registration));
+        if layout.maximum == 0 { continue; }
+        var kind = entity_component_owner(registration);
+        var total = entity_query_count(kind);
+        var active = entity_query_enabled_count(kind);
+        var limit = layout.enable.maximum_enabled;
+        if total + needed <= layout.maximum && active + needed <= limit { continue; }
+        for (var slot = root; slot >= 0; slot = next_subtree_slot(entities, root, slot, true)) {
+            var source = simulation_node(&world.nodes, {index: convert(usize, slot), generation: entities.generations[slot]});
+            if entity_component_get(source, kind) == null { continue; }
+            if ++total > layout.maximum || (clone_row_enabled(entities, root, slot) && ++active > limit) {
+                report_clone_limit(world, kind);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 export fn intgine_gameplay_clone(sim: Simulation(GameplayWorld)*, prefab: CrudeEntityHandle*, creator: CrudeEntityHandle*,
     result: CrudeEntityHandle*): bool {
-    if !crude_entity_store_is_valid(&sim.entities, *prefab) { return false; }
+    if !crude_entity_store_is_valid(&sim.entities, *prefab) ||
+        !gameplay_clone_fits(&sim.world, &sim.entities, convert(i32, prefab.index)) { return false; }
     *result = clone_prefab(&sim.entities, *prefab, *creator, sim.frame, sim, copy_gameplay_prefab);
     return true;
 }
@@ -141,7 +193,9 @@ fn retire_round_players(sim: Simulation(GameplayWorld)*): bool {
 fn spawn_round_character(sim: Simulation(GameplayWorld)*, session: MatchSession*, prefab: CrudeEntityHandle,
     actor: i32, team: i32, relative: i16, source_round: i32, pose: CrudeTransform, modifiers: SuddenModifiers): bool {
     var world = &sim.world;
-    var id = clone_prefab(&sim.entities, prefab, default, sim.frame, sim, copy_gameplay_prefab);
+    var creator: CrudeEntityHandle = default;
+    var id: CrudeEntityHandle;
+    if !intgine_gameplay_clone(sim, &prefab, &creator, &id) { return false; }
     crude_entity_store_set_enabled_with(&sim.entities, id, true, world, change_gameplay_membership);
     var node = simulation_node(&world.nodes, id);
     var player = enabled_component(node, world.players);

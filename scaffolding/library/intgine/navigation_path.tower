@@ -143,13 +143,15 @@ fn navigation_find_path(view: NavigationMeshView*, start: FixedVec2, destination
         nav_contains(view, path.source, start) && nav_can_walk_straight(view, start, end, path.source) {
         nav_add_corner(&path, end, 0); path.status = NavPathStatus.Complete; *result = path; return true;
     }
-    var local_corridor: i32[NavInlinePolygons];
+    // A path through the baked routing table needs at most one exit per
+    // polygon. Keep this small array separate from the route search heap.
+    var local_corridor: i32[NavRoutePolygonLimit];
     var corridor = &local_corridor[0];
-    if view.polygons.count > NavInlinePolygons {
+    if view.polygons.count > NavRoutePolygonLimit {
         corridor = alloc(i32, convert(usize, view.polygons.count));
         if corridor == null { return false; }
     }
-    defer { if view.polygons.count > NavInlinePolygons { free(corridor); } }
+    defer { if view.polygons.count > NavRoutePolygonLimit { free(corridor); } }
     var requested = path.target;
     var count = nav_get_corridor(view, &path, corridor);
     if count < 0 { return false; }

@@ -1,0 +1,152 @@
+// Link with the retained match_interval_guest, serial host and standalone archive.
+import tower;
+import match_intervals;
+import match_interval_worker;
+import simulation;
+import gameplay.world_types;
+import gameplay.world_api;
+import gameplay.world_scene;
+import gameplay.world_assets_api;
+import gameplay.world_roster_api;
+import gameplay.recovery_types;
+import gameplay.recovery_native_binding;
+import inputs;
+import match_start;
+import runtime_inputs;
+import runtime_input_api;
+import runtime_input_types;
+import ...host.memory;
+import ...host.work_dispatch;
+import ...host.work_linux;
+import ...library.entity_api;
+import ...library.intgine.entity_nodes;
+import ...library.intgine.simulation_entities;
+
+extern fn strlen(text: u8*): usize;
+
+struct Observations { first: i32; next: i32; repaired: i32; step: i32; initial: i32; stop: bool; }
+
+fn check_interval(context: void*, part: MatchInterval, changes: usize): bool {
+    var rows = bits(Observations*,context);
+    if rows.stop || part.frame != rows.next { return false; }
+    var id = tw_native_next_write(part.session,0);
+    var out: RecoveryWrite;
+    if id == 0 || !tw_native_write(part.session,id-1,&out) || tw_native_next_write(part.session,id) != 0 ||
+        out.size != 1 || out.stream != 1 || out.offset != 0 ||
+        out.bytes[0] != convert(u8,(rows.initial+(part.frame-rows.first+1)*rows.step)%256) { return false; }
+    if part.revision > 1 { ++rows.repaired; }
+    else if changes != 0 { return false; }
+    ++rows.next;
+    return true;
+}
+
+fn confirm(stream: MatchInputStream*, frame: i32, a: u8, b: u8): void {
+    var left: SimulationInputs = {horizontal:a,..default};
+    var right: SimulationInputs = {horizontal:b,..default};
+    if intgine_input_authoritative(stream,frame,0,&left) != FrameInputWrite.Changed ||
+        intgine_input_authoritative(stream,frame,1,&right) != FrameInputWrite.Changed {
+        trap("Cannot submit delayed lanes",1);
+    }
+}
+
+fn check_window(): void {
+    var sim: Simulation(GameplayWorld) = {started:true,..default};
+    var start: MatchStart = {match_mode:1,..default};
+    var stream: MatchInputStream = default;
+    if !intgine_input_open_recovery(&stream,&start) { trap("Cannot open interval input",1); }
+    defer intgine_input_close(&stream);
+    var loan: MatchRegion = {bits(u8*,&sim),sizeof(sim)};
+    var left: MatchByteEdit[8];
+    var right: MatchByteEdit[8];
+    var rows: Observations = default;
+    var window: MatchIntervals = {sim:&sim,input:&stream,lanes:2,context:&rows,observe:check_interval,
+        heap:{&loan,1,1,{&left[0],&right[0]},countof(left)},..default};
+    defer close_match_intervals(&window);
+    var worker: MatchIntervalWorker = default;
+    defer { if !close_match_interval_worker(&worker) { trap("Cannot close worker",1); } }
+    if complete_match_interval(&worker) || schedule_match_interval(&worker,null) { trap("Invalid job accepted",1); }
+    for (var frame: i32 = 0; frame < RuntimeRetainedInputFrames-1; ++frame) {
+        if !schedule_match_interval(&worker,&window) || schedule_match_interval(&worker,&window) ||
+            !complete_match_interval(&worker) || complete_match_interval(&worker) || sim.frame != frame+1 {
+            trap("Lost interval ownership",1);
+        }
+    }
+    if window.count != RuntimeRetainedInputFrames-1 || rows.next != window.count || rows.repaired != 0 {
+        trap("Unexpected initial recording",1);
+    }
+    // A confirmed packet can replace a prediction while authority is
+    // still pending. A later authority correction supersedes that packet.
+    var packet: PlayerSlots(SimulationInputs) = default;
+    packet.values[0].horizontal = 1;
+    packet.values[1].horizontal = 2;
+    rows = {step:3,..default};
+    if intgine_input_submit(&stream,0,&packet,3) != FrameInputWrite.Changed ||
+        !advance_match_intervals(&window) || rows.next != RuntimeRetainedInputFrames ||
+        rows.repaired != RuntimeRetainedInputFrames-1 || window.count != RuntimeRetainedInputFrames ||
+        stream.authority != -1 || sim.inputs.values[0].horizontal != convert(u8,(3*sim.frame)%256) {
+        trap("Confirmed packet left a stale prediction",1);
+    }
+    confirm(&stream,0,3,5);
+    rows = {step:8,..default};
+    if !schedule_match_interval(&worker,&window) || !close_match_interval_worker(&worker) ||
+        rows.next != sim.frame || rows.repaired != RuntimeRetainedInputFrames || window.first != 1 ||
+        stream.authority != 0 || sim.inputs.values[0].horizontal != convert(u8,(8*sim.frame)%256) {
+        trap("Correction lost at ring wrap",1);
+    }
+    confirm(&stream,1,0,0);
+    rows = {first:1,next:1,initial:8,..default};
+    if !advance_match_intervals(&window) || rows.repaired != RuntimeRetainedInputFrames ||
+        rows.next != sim.frame || window.first != 2 || stream.authority != 1 || sim.inputs.values[0].horizontal != 8 {
+        trap("Stale input after second correction",1);
+    }
+    confirm(&stream,2,1,1);
+    rows.stop = true;
+    if !schedule_match_interval(&worker,&window) || complete_match_interval(&worker) ||
+        !window.failed || schedule_match_interval(&worker,&window) { trap("Failed observation accepted",1); }
+}
+// A shot gains a creation pose. A correction can add the fifth shot or
+// take the last one out of the live table. Neither change may move the
+// table or the index of creation poses across the recording boundary.
+fn check_spawn_storage(): void {
+    var sim: Simulation(GameplayWorld) = default;
+    if !intgine_world_open(&sim, 32, 1) { trap("Cannot open shot scene",1); }
+    defer intgine_world_close(&sim);
+    var shot = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Projectile\"},{\"type\":\"SweptPointCollider\"}]}";
+    if !intgine_assets_register_prefab(&sim,"Shot",0,shot,strlen(shot),true,-1,0) ||
+        !intgine_assets_register_prefab(&sim,"Other",1,shot,strlen(shot),true,-1,1) {
+        trap("Cannot register shots",1);
+    }
+    var source = gameplay_scene_handle(&sim,0);
+    var start: MatchStart = {match_mode:1,..default};
+    if !intgine_world_start(&sim,&start,null) { trap("Cannot start shot scene",1); }
+    var w: MatchIntervals = {sim:&sim,..default};
+    defer close_match_intervals(&w);
+    var store = sim.world.store;
+    var next = store.next_id;
+    var poses = &sim.world.presentation;
+    var shots = sim.world.projectiles.row.entity;
+    if !prepare_match_intervals(&w) || w.shot_tables.length != 1 || prepare_match_intervals(&w) ||
+        store.next_id != next || entity_query_count(shots) != 2 || entity_query_count(poses.created.entity) != 0 ||
+        poses.pending.length != 0 { trap("Reservation changed membership",1); }
+    var table = w.shot_tables.data[0];
+    var rows = table.rows;
+    var created = poses.created.entity.layout.instances;
+    var pending = poses.pending.data;
+    var creator: CrudeEntityHandle = default;
+    for (var i: usize = 0; i < 9; ++i) {
+        var clone: CrudeEntityHandle;
+        if !intgine_gameplay_clone(&sim,&source,&creator,&clone) ||
+            simulation_node(&sim.world.nodes,clone).table != table ||
+            table.rows != rows || table.length != i+1 || poses.pending.data != pending ||
+            poses.pending.length != i+1 || poses.created.entity.layout.instances != created ||
+            entity_query_count(poses.created.entity) != i+1 {
+            trap("Spawn storage moved",1);
+        }
+    }
+    close_match_intervals(&w);
+    if table.pending != 0 || table.length != 9 || entity_query_count(shots) != 11 {
+        trap("Closing the window changed live shots",1);
+    }
+}
+check_spawn_storage();
+check_window();

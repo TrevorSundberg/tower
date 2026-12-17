@@ -29,9 +29,12 @@ input_set_shooting(&inputs, false);
 require(!input_is_shooting(inputs) && inputs.flags == 161, "other replay flags changed");
 var position = input_aim_world_position(inputs, {x: {raw: FixedQ32Min}, y: {raw: 3}});
 require(position.x.raw == FixedQ32Min && position.y.raw == 257 * step + 3, "absolute aim");
-for (var axis: i32 = -127; axis <= 127; ++axis) {
+for (var axis: i32 = -128; axis <= 127; ++axis) {
     var encoded = bits(u8, convert(i8, axis));
-    require(input_pack_axis(input_unpack_axis(encoded)) == encoded, "movement quantization");
+    var decoded = input_unpack_axis(encoded);
+    var exact = fixed_q32_divide(fixed_q32_from_int(axis), fixed_q32_from_int(convert(i32, InputAxisMax)));
+    require(decoded.raw == exact.raw, "movement axis rounding");
+    if axis != -128 { require(input_pack_axis(decoded) == encoded, "movement quantization"); }
 }
 inputs.horizontal = 128;
 require(input_movement(inputs).x.raw < -FixedQ32Unit, "raw replay axis -128");

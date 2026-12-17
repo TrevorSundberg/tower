@@ -1,0 +1,920 @@
+import tower;
+import .backend.native_opcode_types;
+import .library.vector;
+import .library.bytes;
+import .library.bytes_types;
+
+// Alternative link entry for serial intervals. The guest records one
+// execution. During validation we follow the selected control edges,
+// rebinding the active inputs of each visit. A pure operation with equal
+// inputs retains its result, even when a different visit supplied them.
+extern fn tower_native_record_v1(s: Serial*): void;
+extern fn tower_native_lookup_literal_v1(site: u64, value: u64*): u32;
+extern fn tower_native_sources_v1(): u32*;
+
+struct Region { start: usize; size: usize; }
+struct Edit { address: usize; before: u8; after: u8; }
+struct Receipt {
+    accepted: u32; pending: u32; occurrences: usize; executed: usize;
+    inspected: usize; edges: usize; validated: usize; history: usize;
+    writes: usize; changes: usize; stdout_bytes: usize; stderr_bytes: usize; reads: usize;
+}
+struct Write {
+    occurrence: usize; stream: u32; offset: usize;
+    bytes: u8*; size: usize; source: NativeOpcodeSource*;
+}
+struct Visit {
+    value: u64;
+    site: u32;
+    inputs: u32[3];
+    control: u32;
+    next: u32;
+}
+struct Effect { row: usize; stream: u32; offset: usize; start: usize; size: usize; }
+struct Binding { latest: u32; prior: u32; first: u32; }
+struct Root { site: usize; address: usize; size: usize; }
+enum Area: u32 { Loan, Constant, Stack, Fresh, Global }
+struct Span { start: usize; end: usize; kind: Area; generation: u32; }
+struct ByteUse { reader: u32; writer: u32; }
+var LineSize: usize = 64;
+struct Line {
+    base: usize;
+    owner: usize;
+    generation: u32;
+    known: u64;
+    before: u8[LineSize];
+    after: u8[LineSize];
+    source: u32[LineSize];
+}
+struct PageMap { lines: vector(Line); slots: vector(u32); }
+struct Trace {
+    visits: vector(Visit);
+    uses: vector(ByteUse);
+    pages: PageMap;
+    input: ByteBuffer;
+    output: ByteBuffer;
+    aggregates: ByteBuffer;
+    effects: vector(Effect);
+    live: vector(Span);
+    deltas: vector(Edit);
+    stats: Receipt;
+}
+struct Serial {
+    prior: Serial*;
+    follows: Serial*;
+    roots: vector(Root);
+    loans: vector(Region);
+    constants: vector(Region);
+    globals: vector(Region);
+    accepted: u32; pending: u32; latest: u32; projected: u32;
+    steps: CompiledEntryStep*;
+    sites: usize;
+    old: Trace; draft: Trace;
+    cursor: usize; pc: usize; pred: usize; phi: usize; control: u32;
+    map: Binding*;
+    literals: vector(u32);
+    locals: PageMap;
+    temp: ByteBuffer;
+    births: vector(usize);
+    scratch: vector(u8*);
+    problem: u8*;
+    returned: bool;
+    incomplete: bool;
+    unchanged: bool;
+    root: usize;
+    limit: usize;
+}
+
+fn fail(s: Serial*, reason: u8*): void {
+    if s.problem == null { s.problem = reason; }
+}
+
+fn clear_map(p: PageMap*): void {
+    vector_dispose(&p.lines);
+    vector_dispose(&p.slots);
+}
+
+fn dispose(t: Trace*): void {
+    vector_dispose(&t.visits);
+    vector_dispose(&t.uses);
+    clear_map(&t.pages);
+    bytes_dispose(&t.input);
+    bytes_dispose(&t.output);
+    bytes_dispose(&t.aggregates);
+    vector_dispose(&t.effects);
+    vector_dispose(&t.live);
+    vector_dispose(&t.deltas);
+    *t = default;
+}
+
+// Keep generations separate when realloc returns the same address or a
+// temporary allocation occupies an address released earlier in the tick.
+fn line_slot(p: PageMap*, base: usize, owner: usize, generation: u32): usize {
+    var key = base/LineSize ^ ((owner + convert(usize,generation))*2654435761);
+    var mask = p.slots.length-1;
+    var at = (key ^ (key>>16)) & mask;
+    while p.slots.data[at] != 0 {
+        var x = &p.lines.data[p.slots.data[at]-1];
+        if x.base == base && x.owner == owner && x.generation == generation { break; }
+        at = (at+1)&mask;
+    }
+    return at;
+}
+
+fn find_line(p: PageMap*, base: usize, owner: usize, generation: u32): Line* {
+    if p.slots.length == 0 { return null; }
+    var id = p.slots.data[line_slot(p,base,owner,generation)];
+    return id == 0 ? null : &p.lines.data[id-1];
+}
+
+fn get_line(p: PageMap*, base: usize, owner: usize, generation: u32): Line* {
+    if p.lines.length*2 >= p.slots.length {
+        var n = p.slots.length == 0 ? 256 : p.slots.length*2;
+        if !vector_reserve(&p.slots,n) { return null; }
+        p.slots.length = n;
+        fill(p.slots.data,0,n*sizeof(u32));
+        for (var i: usize = 0; i < p.lines.length; ++i) {
+            var x = &p.lines.data[i];
+            p.slots.data[line_slot(p,x.base,x.owner,x.generation)] = convert(u32,i+1);
+        }
+    }
+    var slot = &p.slots.data[line_slot(p,base,owner,generation)];
+    if *slot == 0 {
+        if p.lines.length == convert(usize,~convert(u32,0)) || !vector_reserve(&p.lines,p.lines.length+1) { return null; }
+        p.lines.data[p.lines.length++] = {base:base,owner:owner,generation:generation,..default};
+        *slot = convert(u32,p.lines.length);
+    }
+    return &p.lines.data[*slot-1];
+}
+
+fn span_index(t: Trace*, ptr: usize): usize {
+    var lo: usize = 0;
+    var hi = t.live.length;
+    while lo < hi {
+        var mid = (lo+hi)/2;
+        if t.live.data[mid].start <= ptr { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn claim(s: Serial*, start: usize, n: usize, kind: Area, generation: u32): void {
+    var t = &s.draft;
+    var at = span_index(t,start);
+    if start == 0 || start+n <= start || (at != 0 && t.live.data[at-1].end > start)
+        || (at < t.live.length && t.live.data[at].start < start+n) {
+        fail(s,"Empty or overlapping allocation"); return;
+    }
+    if !vector_reserve(&t.live,t.live.length+1) { fail(s,"Cannot retain live ranges"); return; }
+    for (var i = t.live.length; i > at; --i) { t.live.data[i] = t.live.data[i-1]; }
+    t.live.data[at] = {start,start+n,kind,generation};
+    t.live.length++;
+}
+
+fn lookup(t: Trace*, ptr: usize): Span* {
+    var at = span_index(t,ptr);
+    if at == 0 || t.live.data[at-1].end <= ptr { return null; }
+    return &t.live.data[at-1];
+}
+
+fn locate(s: Serial*, ptr: usize, size: usize): Span* {
+    var area = lookup(&s.draft,ptr);
+    if area == null || size > area.end-ptr { fail(s,"Access outside live storage"); return null; }
+    return area;
+}
+
+fn drop_span(s: Serial*, ptr: usize, stack: bool, size: usize): void {
+    var area = locate(s,ptr,1);
+    if area == null { return; }
+    if area.start != ptr || (stack ? (area.kind != Area.Stack || area.end-ptr != size)
+                                    : (area.kind != Area.Fresh && area.kind != Area.Loan)) {
+        fail(s,"Release does not match its allocation"); return;
+    }
+    var t = &s.draft;
+    for (var j = span_index(t,ptr); j < t.live.length; ++j) { t.live.data[j-1] = t.live.data[j]; }
+    t.live.length--;
+}
+
+fn survives(t: Trace*, owner: usize, generation: u32): bool {
+    var area = lookup(t,owner);
+    return area != null && area.start == owner && area.generation == generation
+        && (area.kind == Area.Loan || area.kind == Area.Fresh);
+}
+
+// The live loan belongs to the last interval. For a newly touched byte,
+// stop at the first overwrite (including a resize or release) on the way
+// to that loan. Never read an old physical pointer after its lifetime.
+fn original(s: Serial*, area: Span*, addr: usize): u8 {
+    var lane = addr%LineSize;
+    var bit = convert(u64,1)<<convert(u64,lane);
+    if s.accepted != 0 {
+        var generation = area.generation;
+        for (var part = s; part != null; part = part.follows) {
+            var line = find_line(&part.old.pages,addr-lane,area.start,generation);
+            if line != null && (line.known&bit) != 0 { return line.before[lane]; }
+            var active = lookup(&part.old,addr);
+            if active == null || active.start != area.start || active.generation != generation || active.end != area.end {
+                fail(s,"Byte left the retained heap"); return 0;
+            }
+            generation = 0;
+        }
+    }
+    return *bits(u8*,addr);
+}
+
+// A later load consumes these writers even when two stores wrote equal
+// bytes. Consecutive bytes from a single writer share one use.
+fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
+    if n == 0 || s.problem != null { return; }
+    var area = locate(s,addr,n);
+    if area == null { return; }
+    if area.kind == Area.Constant {
+        if writer != 0 { fail(s,"Write to immutable storage"); return; }
+        copy(buf,bits(u8*,addr),n);
+        return;
+    }
+    var stack = area.kind == Area.Stack;
+    var pages = stack ? &s.locals : &s.draft.pages;
+    var temporary = s.accepted != 0 && area.kind == Area.Fresh && !survives(&s.old,area.start,area.generation);
+    var reader = convert(u32,s.draft.visits.length+1);
+    var prior = ~convert(u32,0);
+    for (var done: usize = 0; done < n;) {
+        var a = addr+done;
+        var index = a%LineSize;
+        var line = get_line(pages,a-index,area.start,area.generation);
+        if line == null { fail(s,"Cannot retain byte versions"); return; }
+        var width = n-done < LineSize-index ? n-done : LineSize-index;
+        for (var j: usize = 0; j < width; ++j) {
+            var lane = index+j;
+            var mask = convert(u64,1)<<convert(u64,lane);
+            if (line.known&mask) == 0 {
+                if stack || temporary {
+                    if writer == 0 { fail(s,"Undefined local byte"); return; }
+                } else {
+                    var value = original(s,area,a+j);
+                    if s.problem != null { return; }
+                    line.before[lane] = value;
+                    line.after[lane] = value;
+                }
+                line.known |= mask;
+            }
+            if writer != 0 {
+                line.source[lane] = writer;
+                line.after[lane] = buf[done+j];
+            } else {
+                if prior != line.source[lane] && s.pc != 0 {
+                    prior = line.source[lane];
+                    if !vector_push(&s.draft.uses,init(ByteUse){reader,prior}) { fail(s,"Cannot retain load dependency"); return; }
+                }
+                buf[done+j] = line.after[lane];
+            }
+        }
+        done += width;
+    }
+}
+
+// Capture the prefix from the new allocation. The callback runs after
+// realloc, when the previous physical address may already be invalid.
+fn moved_prefix(s: Serial*, area: Span*, addr: usize, n: usize): void {
+    for (var i: usize = 0; i < n; ++i) {
+        var ptr = area.start+i;
+        var lane = ptr%LineSize;
+        var line = get_line(&s.draft.pages,ptr-lane,area.start,area.generation);
+        if line == null { fail(s,"Cannot retain resize prefix"); return; }
+        var mask = convert(u64,1)<<convert(u64,lane);
+        var b = *bits(u8*,addr+i);
+        if (line.known&mask) == 0 {
+            line.known |= mask;
+            line.before[lane] = b;
+            line.after[lane] = b;
+        } else if line.after[lane] != b { fail(s,"Resize changed prefix"); return; }
+    }
+}
+
+fn handle_heap(s: Serial*, kind: NativeOpcode, args: u64*, result: u64*, id: u32, reuse: bool): void {
+    var old = kind == NativeOpcode.Allocate ? 0 : convert(usize,args[0]);
+    var n: usize = 0;
+    var addr = convert(usize,*result);
+    if kind != NativeOpcode.Free {
+        var at: usize = kind == NativeOpcode.Allocate ? 0 : 1;
+        var width = convert(usize,args[at+1]);
+        if width == 0 || args[at] == 0 || args[at] > ~convert(usize,0)/width {
+            fail(s,"Invalid allocation size"); return;
+        }
+        n = convert(usize,args[at])*width;
+        if s.accepted != 0 && !reuse {
+            // A repair may introduce a temporary allocation. Publication
+            // checks that none of these regions survives the interval.
+            var p = alloc(u8,n);
+            if p == null || !vector_push(&s.scratch,p) { free(p); fail(s,"Missing temporary storage"); return; }
+            addr = bits(usize,p);
+            *result = convert(u64,addr);
+        }
+        if addr == 0 { fail(s,"Null allocation"); return; }
+    }
+    var moved: usize = 0;
+    if old != 0 {
+        var area = locate(s,old,1);
+        if area == null { return; }
+        if area.start != old || (area.kind != Area.Fresh && area.kind != Area.Loan) { fail(s,"Invalid allocation base"); return; }
+        var size = area.end-old;
+        moved = size < n ? size : n;
+        if area.kind == Area.Loan && size > n && kind != NativeOpcode.Free { fail(s,"Cannot shrink a loan"); return; }
+        if s.accepted == 0 && moved != 0 { moved_prefix(s,area,addr,moved); }
+        var retain = area.kind == Area.Loan ? size : moved;
+        if !bytes_reserve(&s.temp,retain) { fail(s,"Missing transfer buffer"); return; }
+        transfer(s,old,retain,s.temp.data,0);
+        drop_span(s,old,false,0);
+    }
+    if kind == NativeOpcode.Free || s.problem != null { return; }
+    var generation: u32 = 1;
+    foreach (var birth in &s.births) { if birth == addr { generation++; } }
+    if !vector_push(&s.births,addr) { fail(s,"Cannot track lifetime"); return; }
+    claim(s,addr,n,Area.Fresh,generation);
+    transfer(s,addr,moved,s.temp.data,id);
+}
+
+fn next_heap(t: Trace*, at: usize): usize {
+    while at < t.live.length && t.live.data[at].kind != Area.Loan && t.live.data[at].kind != Area.Fresh { ++at; }
+    return at;
+}
+
+fn same_regions(s: Serial*): bool {
+    var a = &s.old;
+    var b = &s.draft;
+    var j = next_heap(b,0);
+    for (var i = next_heap(a,0); i < a.live.length; i = next_heap(a,i+1)) {
+        if j == b.live.length { return false; }
+        var p = &a.live.data[i];
+        var q = &b.live.data[j];
+        if p.start != q.start || p.end != q.end || p.generation != q.generation { return false; }
+        j = next_heap(b,j+1);
+    }
+    return j == b.live.length;
+}
+
+// Seed just the byte lanes touched in previous revisions. This also
+// exposes the incoming byte when a conditional store disappears.
+fn seed(s: Serial*, delta: Edit*, count: usize): bool {
+    var t = &s.draft;
+    foreach (var &item in &s.old.pages.lines) {
+        if item.generation != 0 && !survives(&s.old,item.owner,item.generation) { continue; }
+        var line = get_line(&t.pages,item.base,item.owner,item.generation);
+        if line == null { fail(s,"Cannot seed input"); return false; }
+        line.known = item.known;
+        copy(&line.before[0],&item.before[0],LineSize);
+        copy(&line.after[0],&item.before[0],LineSize);
+    }
+    for (var i: usize = 0; i < count; i++) {
+        var edit = &delta[i];
+        var a = edit.address;
+        var region = locate(s,a,1);
+        if region == null || region.kind != Area.Loan || edit.before == edit.after { fail(s,"Invalid input edit"); return false; }
+        var b: u8 = 0;
+        transfer(s,a,1,&b,0);
+        if s.problem != null || b != edit.before { fail(s,"Stale input edit"); return false; }
+        var lane = a%LineSize;
+        var line = find_line(&t.pages,a-lane,region.start,0);
+        if line.source[lane] != 0 { fail(s,"Duplicate input edit"); return false; }
+        line.before[lane] = edit.after;
+        line.after[lane] = edit.after;
+        line.source[lane] = ~convert(u32,0);
+    }
+    foreach (var &item in &t.pages.lines) { fill(&item.source[0],0,sizeof(item.source)); }
+    return true;
+}
+
+fn projected(s: Serial*): bool {
+    var t = &s.draft;
+    if !same_regions(s) { fail(s,"Changed surviving region"); return false; }
+    foreach (var &line in &t.pages.lines) {
+        if !survives(t,line.owner,line.generation) { continue; }
+        var prior = find_line(&s.old.pages,line.base,line.owner,line.generation);
+        var span = lookup(t,line.owner);
+        var changes = line.known;
+        for (var i: usize = 0; changes != 0; ++i) {
+            if (changes&1) != 0 {
+                var mask = convert(u64,1)<<convert(u64,i);
+                var before = prior != null && (prior.known&mask) != 0 ? prior.after[i] : original(s,span,line.base+i);
+                if s.problem != null { return false; }
+                if before != line.after[i] && !vector_push(&t.deltas,init(Edit){line.base+i,before,line.after[i]}) {
+                    fail(s,"Cannot retain heap edit"); return false;
+                }
+            }
+            changes = changes>>1;
+        }
+    }
+    return true;
+}
+
+fn append(s: Serial*, v: Visit): u32 {
+    var t = &s.draft;
+    if t.visits.length >= s.limit || !vector_push(&t.visits,v) { fail(s,"Trace limit"); return 0; }
+    var id = convert(u32,t.visits.length);
+    if v.site != 0 {
+        var b = &s.map[v.site];
+        if b.latest != 0 { t.visits.data[b.latest-1].next = id; }
+        b.prior = b.latest;
+        b.latest = id;
+    }
+    return id;
+}
+
+fn source_id(s: Serial*, source: u32, phi: bool): u32 {
+    var site = convert(usize,source);
+    if (site&CompiledLiteralSite) != 0 {
+        site = site & ~CompiledLiteralSite;
+        if site < s.sites { fail(s,"Invalid literal index"); return 0; }
+        var index = site-s.sites;
+        var table = &s.literals;
+        if index >= table.length {
+            if !vector_reserve(table,index+1) { fail(s,"Cannot reserve literals"); return 0; }
+            fill(table.data+table.length,0,(index+1-table.length)*sizeof(u32));
+            table.length = index+1;
+        }
+        if table.data[index] == 0 {
+            var result: u64 = 0;
+            if tower_native_lookup_literal_v1(NativeLiteralSite|convert(u64,site),&result) != 1 {
+                fail(s,"Missing compiled literal"); return 0;
+            }
+            table.data[index] = append(s,{value:result,..default});
+        }
+        return table.data[index];
+    }
+    if site == 0 || site >= s.sites { fail(s,"Invalid producer site"); return 0; }
+    // All phis in a block select their operands on the incoming edge.
+    // Do not let an earlier phi from this visit shadow the prior visit.
+    var link = &s.map[site];
+    var id = phi && link.latest > s.phi ? link.prior : link.latest;
+    if id == 0 { fail(s,"Missing reaching definition"); }
+    return id;
+}
+
+fn execute(s: Serial*, d: CompiledEntryStep*, args: u64*, dest: u8*, size: usize): void {
+    if d.callback == null { fail(s,"Missing compiled entry"); return; }
+    var slots: void*[4] = {bits(void*,dest),bits(void*,args),bits(void*,args+1),bits(void*,args+2)};
+    var action = bits(function(void,u32,void**,void*,usize,usize*),d.callback);
+    var written: usize = 0;
+    action(convert(u32,s.pc),&slots[0],null,size,&written);
+    if written == 0 || written > size { fail(s,"Invalid compiled result"); }
+}
+
+fn scalar(s: Serial*, d: CompiledEntryStep*, observed: u64, args: u64*, old: Visit*, v: Visit*, reuse: bool): bool {
+    var layout = native_entry_width(d.width);
+    var pool = &s.draft.aggregates;
+    if native_width_is_aggregate(layout) {
+        var n = native_width_bytes(layout);
+        v.value = convert(u64,pool.length);
+        if n == 0 || !bytes_reserve(pool,pool.length+n) { fail(s,"Aggregate buffer"); return false; }
+        var dst = pool.data+pool.length;
+        if s.accepted == 0 { copy(dst,bits(u8*,convert(usize,observed)),n); }
+        else if reuse { copy(dst,s.old.aggregates.data+convert(usize,old.value),n); }
+        else { execute(s,d,args,dst,n); }
+        pool.length += n;
+        return reuse;
+    }
+    if native_is_projection(layout) {
+        var offset = convert(usize,args[0])+native_field_offset(layout);
+        var n = native_field_bytes(layout);
+        if n > sizeof(u64) || offset+n > pool.length { fail(s,"Missing projected bytes"); return false; }
+        args[0] = 0;
+        copy(&args[0],pool.data+offset,n);
+        // A field may have changed even when the offsets stayed equal.
+        reuse = old != null && args[0] == old.value;
+    }
+    if s.accepted == 0 { v.value = observed; }
+    else if reuse { v.value = old.value; }
+    else { execute(s,d,args,bits(u8*,&v.value),sizeof(v.value)); }
+    return reuse;
+}
+
+fn stream_step(s: Serial*, kind: NativeOpcode, args: u64*, id: u32): u64 {
+    var t = &s.draft;
+    var ptr = convert(usize,args[1]);
+    var value = tower_native_replay_v1(convert(u32,s.pc),args[0],args[2],convert(u64,t.input.length-s.cursor));
+    if value == NativeReplayInvalid || args[0] > 2 { fail(s,"Invalid stream"); return 0; }
+    var n = convert(usize,value);
+    if kind == NativeOpcode.Read {
+        if n != 0 {
+            transfer(s,ptr,n,t.input.data+s.cursor,id);
+            if s.accepted == 0 && s.problem == null { copy(bits(u8*,ptr),t.input.data+s.cursor,n); }
+        }
+        s.cursor += n;
+        t.stats.reads++;
+    } else {
+        var offset = args[0] == 1 ? &t.stats.stdout_bytes : &t.stats.stderr_bytes;
+        var effect: Effect = {convert(usize,id),convert(u32,args[0]),*offset,t.output.length,n};
+        if n > ~convert(usize,0)-t.output.length || !bytes_reserve(&t.output,t.output.length+n)
+            || !vector_push(&t.effects,effect) { fail(s,"Cannot retain output"); return 0; }
+        if n != 0 { transfer(s,ptr,n,t.output.data+t.output.length,0); }
+        t.output.length += n;
+        *offset += n;
+    }
+    return value;
+}
+
+// The previous visit is a candidate for reuse, never a source of control
+// or address authority. Rebuild dependencies even on equal-valued inputs.
+// Only the current guard, current phi predecessor and current byte versions
+// can choose a new producer. Skipped visits have no outgoing edges.
+fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
+    var t = &s.draft;
+    var pc = s.pc;
+    var d = &s.steps[pc];
+    var v: Visit = {site:convert(u32,pc),control:s.control,..default};
+    var old: Visit* = null;
+    var b = &s.map[pc];
+    if b.first != 0 { old = &s.old.visits.data[b.first-1]; b.first = old.next; }
+    var reuse = old != null;
+    var cold = s.accepted == 0;
+    var next = pc+1;
+    var phi = kind == NativeOpcode.Phi || kind == NativeOpcode.IncomingPhi || kind == NativeOpcode.JoinPhi;
+    var args: u64[3] = default;
+    var count: usize = kind == NativeOpcode.Conditional || phi ? 1 : countof(args);
+    for (var i: usize = 0; i < count; ++i) {
+        var src = phi ? compiled_phi_input(pc,s.pred) : d.inputs[i];
+        if src == 0 {
+            if phi { fail(s,"Missing phi input"); return 0; }
+            continue;
+        }
+        if kind == NativeOpcode.Select && i > 0 && i != (args[0] != 0 ? 1 : 2) { continue; }
+        var from = source_id(s,src,phi);
+        if from == 0 { return 0; }
+        v.inputs[i] = from;
+        args[i] = t.visits.data[from-1].value;
+        t.stats.edges++;
+        if reuse && (old.inputs[i] == 0 || s.old.visits.data[old.inputs[i]-1].value != args[i]) { reuse = false; }
+    }
+    // Only address operands fit in usize on wasm32. A scalar or a
+    // stored value can consume all 64 bits of the first operand.
+    var id = convert(u32,t.visits.length+1);
+    var size = convert(usize,d.width/8);
+    if kind == NativeOpcode.Scalar {
+        reuse = scalar(s,d,observed,&args[0],old,&v,reuse);
+    } else if phi {
+        v.value = reuse ? old.value : args[0];
+    } else if kind == NativeOpcode.Select {
+        v.value = reuse ? old.value : (args[0] != 0 ? args[1] : args[2]);
+    } else if kind == NativeOpcode.Load {
+        if size == 0 || size > sizeof(u64) { fail(s,"Load width"); return 0; }
+        transfer(s,convert(usize,args[0]),size,bits(u8*,&args[1]),0);
+        reuse = reuse && args[1] == old.value;
+        if cold {
+            if args[1] != observed { fail(s,"Load differs from captured bytes"); }
+            v.value = observed;
+        } else if reuse { v.value = old.value; }
+        else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); }
+    } else if kind == NativeOpcode.Store {
+        if size == 0 || size > sizeof(u64) { fail(s,"Store width"); return 0; }
+        v.value = reuse ? old.value : args[0];
+        transfer(s,convert(usize,args[1]),size,bits(u8*,&v.value),id);
+    } else if kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch {
+        if reuse { v.value = old.value; }
+        else if kind == NativeOpcode.Conditional || d.inputs[0] == 0 {
+            v.value = tower_native_replay_v1(convert(u32,pc),args[0],0,0);
+        } else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); }
+        next = convert(usize,v.value);
+        s.pred = pc;
+        s.phi = id;
+        s.control = id;
+    } else if kind == NativeOpcode.StackBegin {
+        claim(s,convert(usize,args[0]),convert(usize,d.width),Area.Stack,id);
+    } else if kind == NativeOpcode.StackEnd {
+        drop_span(s,convert(usize,args[0]),true,convert(usize,d.width));
+    } else if kind == NativeOpcode.Read || kind == NativeOpcode.Write {
+        reuse = false;
+        v.value = stream_step(s,kind,&args[0],id);
+    } else if kind == NativeOpcode.Move || kind == NativeOpcode.Fill {
+        var n = convert(usize,args[2]);
+        if !bytes_reserve(&s.temp,n) { fail(s,"Missing memory transfer buffer"); return 0; }
+        if kind == NativeOpcode.Fill { fill(s.temp.data,convert(u8,args[1]),n); }
+        else { transfer(s,convert(usize,args[1]),n,s.temp.data,0); }
+        transfer(s,convert(usize,args[0]),n,s.temp.data,id);
+        reuse = false;
+    } else if kind == NativeOpcode.Allocate || kind == NativeOpcode.Reallocate || kind == NativeOpcode.Free {
+        v.value = cold ? observed : (reuse ? old.value : 0);
+        handle_heap(s,kind,&args[0],&v.value,id,reuse);
+        reuse = false;
+    } else if kind == NativeOpcode.Return { s.returned = true; }
+    else { fail(s,"Unsupported serial operation"); return 0; }
+    if !reuse { t.stats.executed++; }
+    t.stats.occurrences++;
+    append(s,v);
+    s.pc = next;
+    return v.value;
+}
+
+// The compiler emits address declarations outside the entry table. Their
+// raw stack addresses are identifiers only. Repairs never access that stack.
+fn add_root(s: Serial*, root: Root): void {
+    if root.site != s.pc || root.site >= s.sites || s.map[root.site].latest != 0 {
+        fail(s,"Unexpected root"); return;
+    }
+    var id = append(s,{site:convert(u32,root.site),value:convert(u64,root.address),..default});
+    if root.size != 0 { claim(s,root.address,root.size,Area.Stack,id); }
+    s.pc++;
+}
+
+fn record_root(s: Serial*, site: u64, raw: u64, size: u64): void {
+    var root: Root = {convert(usize,site),convert(usize,raw),convert(usize,size)};
+    if !vector_push(&s.roots,root) { fail(s,"Missing root"); return; }
+    add_root(s,root);
+}
+
+export fn tower_native_constant_v1(s: Serial*, raw: u64, size: u64): void {
+    var r: Region = {convert(usize,raw),convert(usize,size)};
+    if !vector_push(&s.constants,r) { fail(s,"Missing constant"); return; }
+    claim(s,r.start,r.size,Area.Constant,0);
+}
+
+export fn tower_native_initialized_v1(s: Serial*, raw: u64, size: u64): void {
+    var r: Region = {convert(usize,raw),convert(usize,size)};
+    if !vector_push(&s.globals,r) { fail(s,"Missing initialized storage"); return; }
+    claim(s,r.start,r.size,Area.Global,0);
+    // Initialized globals are private to this invocation of the guest.
+    if !bytes_reserve(&s.temp,r.size) { fail(s,"Global initialization"); return; }
+    transfer(s,r.start,r.size,s.temp.data,0);
+}
+
+export fn tower_native_global_v1(s: Serial*, raw: u64, size: u64): void { fail(s,"Undefined global"); }
+export fn tower_native_failed_v1(s: Serial*): u32 { return s.problem == null ? 0 : 1; }
+export fn tower_native_thread_step_v1(s: Serial*, site: u64, kind: NativeOpcode, width: u64,
+    provider: void*, gate: u64, first: u64, second: u64, third: u64): u64 {
+    fail(s,"Worker requires the concurrent host"); return 0;
+}
+export fn tower_native_next_repair_v2(batch: void*): u32 { trap("Unexpected serial batch",1); return 0; }
+
+// Selection, predecessor and literal bindings come from the compiled
+// directory. No separately instrumented dormant arm runs on this host.
+export fn tower_native_incoming_v1(s: Serial*, site: u64, source: u64, value: u64): void {}
+export fn tower_native_join_v1(s: Serial*, site: u64): void {}
+export fn tower_native_successor_v1(s: Serial*, site: u64): void {}
+export fn tower_native_operand_v1(s: Serial*, site: u64, value: u64): u64 { return value; }
+export fn tower_native_operand_bytes_v1(s: Serial*, site: u64, raw: u64, size: u64): u64 { return raw; }
+
+export fn tower_native_stack_v1(s: Serial*, site: u64, event: NativeStackEvent, source: u64, raw: u64, size: u64): void {
+    if s.problem != null { return; }
+    if event == NativeStackEvent.Address { record_root(s,site,raw,size); return; }
+    if s.pc != site || site >= s.sites { fail(s,"Wrong stack site"); return; }
+    visit(s,event == NativeStackEvent.Begin ? NativeOpcode.StackBegin : NativeOpcode.StackEnd,0);
+}
+
+export fn tower_native_step_v3(s: Serial*, site: u64, kind: NativeOpcode, width: u64, callback: void*,
+    observed: u64, a: u64, b: u64, c: u64): u64 {
+    if s.problem != null { return 0; }
+    if kind == NativeOpcode.DeferredStore || kind == NativeOpcode.DeferredLoad || kind == NativeOpcode.DeferredBranch
+        || kind == NativeOpcode.DeferredScalar || kind == NativeOpcode.DeferredWrite || kind == NativeOpcode.DeferredPrint
+        || kind == NativeOpcode.DeferredFill || kind == NativeOpcode.DeferredCheck || kind == NativeOpcode.DeferredSelect { return 0; }
+    if kind == NativeOpcode.WorkerTarget { record_root(s,site,0,0); return 0; }
+    if site != s.pc || site >= s.sites || s.steps[s.pc].tag != convert(u32,kind)+1 {
+        fail(s,"Instruction differs from compiled entry"); return 0;
+    }
+    var value = visit(s,kind,observed);
+    if (kind == NativeOpcode.Select || kind == NativeOpcode.Store) && value != observed { fail(s,"Mismatched operand"); }
+    return value;
+}
+
+fn begin(s: Serial*, input: u8*, length: usize): bool {
+    s.steps = tower_native_entries_v1();
+    s.sites = convert(usize,tower_native_entry_count_v1());
+    if s.sites <= 1 || s.steps == null || !bytes_append(&s.draft.input,input,length) { return false; }
+    s.map = alloc(Binding,s.sites);
+    if s.map == null { return false; }
+    fill(s.map,0,s.sites*sizeof(Binding));
+    s.pc = 0;
+    s.pred = 0;
+    s.phi = 0;
+    s.control = 0;
+    s.cursor = 0;
+    s.returned = false;
+    s.root = 0;
+    foreach (var &r in &s.loans) { claim(s,r.start,r.size,Area.Loan,0); }
+    foreach (var &r in &s.constants) { claim(s,r.start,r.size,Area.Constant,0); }
+    foreach (var &r in &s.globals) { claim(s,r.start,r.size,Area.Global,0); }
+    return s.problem == null;
+}
+
+fn release_work(s: Serial*): void {
+    free(s.map);
+    s.map = null;
+    clear_map(&s.locals);
+    bytes_dispose(&s.temp);
+    vector_dispose(&s.births);
+    vector_dispose(&s.literals);
+    foreach (var p in &s.scratch) { free(p); }
+    vector_dispose(&s.scratch);
+}
+
+fn finish(s: Serial*): bool {
+    if s.problem != null || !s.returned { return false; }
+    var t = &s.draft;
+    t.stats.writes = t.effects.length;
+    t.stats.inspected = t.stats.occurrences;
+    t.stats.validated = t.stats.occurrences-t.stats.executed;
+    t.stats.edges += t.uses.length;
+    t.stats.history = sizeof(Serial)+t.visits.capacity*sizeof(Visit)+t.uses.capacity*sizeof(ByteUse)
+        + t.pages.lines.capacity*sizeof(Line)+t.pages.slots.capacity*sizeof(u32)
+        + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
+        + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+s.roots.capacity*sizeof(Root)
+        + (s.loans.capacity+s.constants.capacity+s.globals.capacity)*sizeof(Region);
+    return true;
+}
+
+fn invalidate(s: Serial*): void {
+    for (var part = s; part != null; part = part.prior) { part.incomplete = true; }
+}
+
+export fn tw_native_open(): Serial* {
+    var s = alloc(Serial,1);
+    if s != null { *s = {limit:convert(usize,~convert(u32,0))-1,..default}; }
+    return s;
+}
+
+export fn tw_native_close(s: Serial*): void {
+    if s == null { return; }
+    if s.prior != null { invalidate(s.prior); s.prior.follows = null; }
+    if s.follows != null { s.follows.prior = null; }
+    dispose(&s.draft);
+    dispose(&s.old);
+    vector_dispose(&s.loans);
+    vector_dispose(&s.constants);
+    vector_dispose(&s.globals);
+    vector_dispose(&s.roots);
+    free(s);
+}
+
+export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: usize, regions: Region*, count: usize): bool {
+    if s == null || s.latest != 0 || s == prior || (input == null && length != 0)
+        || (count != 0 && regions == null) || count > ~convert(usize,0)/sizeof(Region) { return false; }
+    if prior != null {
+        if prior.incomplete || prior.pending != 0 || prior.follows != null || prior.accepted == 0
+            || prior.projected != prior.accepted { return false; }
+        var j = next_heap(&prior.old,0);
+        for (var i: usize = 0; i < count; i++) {
+            if j == prior.old.live.length { return false; }
+            var r = &prior.old.live.data[j];
+            if r.start != regions[i].start || r.end-r.start != regions[i].size { return false; }
+            j = next_heap(&prior.old,j+1);
+        }
+        if j != prior.old.live.length { return false; }
+    }
+    s.latest = 1;
+    for (var i: usize = 0; i < count; ++i) { if !vector_push(&s.loans,regions[i]) { return false; } }
+    defer release_work(s);
+    if !begin(s,input,length) { return false; }
+    s.pc = 1;
+    tower_native_record_v1(s);
+    if !finish(s) { invalidate(prior); return false; }
+    s.old = s.draft;
+    s.draft = default;
+    s.accepted = 1;
+    s.prior = prior;
+    if prior != null { prior.follows = s; }
+    return true;
+}
+
+export fn tw_native_problem(s: Serial*): u8* { return s == null ? null : s.problem; }
+
+export fn tw_native_metrics(s: Serial*, m: Receipt*): bool {
+    if s == null || m == null || s.accepted == 0 { return false; }
+    *m = s.pending != 0 ? s.draft.stats : s.old.stats;
+    m.accepted = s.accepted;
+    m.pending = s.pending;
+    return true;
+}
+
+export fn tw_native_next_write(s: Serial*, previous: usize): usize {
+    return s != null && previous < s.old.effects.length ? previous+1 : 0;
+}
+
+export fn tw_native_write(s: Serial*, i: usize, r: Write*): bool {
+    if s == null || r == null || i >= s.old.effects.length { return false; }
+    var t = &s.old;
+    var x = &t.effects.data[i];
+    var site = t.visits.data[x.row-1].site;
+    *r = {x.row,x.stream,x.offset,t.output.data+x.start,x.size,native_stream_source(tower_native_sources_v1(),site,x.stream)};
+    return true;
+}
+
+export fn tw_native_accept(s: Serial*, revision: u32): bool {
+    if s == null || s.incomplete || revision == 0 || s.pending != revision { return false; }
+    if s.unchanged {
+        s.old.deltas.length = 0;
+        s.old.stats = s.draft.stats;
+    } else {
+        dispose(&s.old);
+        s.old = s.draft;
+    }
+    s.draft = default;
+    s.accepted = revision;
+    s.pending = 0;
+    return true;
+}
+
+export fn tw_native_discard(s: Serial*, revision: u32): bool {
+    if s == null || revision == 0 || s.pending != revision { return false; }
+    s.pending = 0;
+    dispose(&s.draft);
+    return true;
+}
+
+export fn tw_native_heap_image(s: Serial*, base: u32, revision: u32, input: u8*, length: usize, delta: Edit*, n: usize): bool {
+    if s == null || s.incomplete || base == 0 || s.projected != base || s.accepted != base
+        || revision <= s.latest || s.pending != 0 || (input == null && length != 0)
+        || (n != 0 && delta == null) || n > ~convert(usize,0)/sizeof(Edit) { return false; }
+    s.latest = revision;
+    s.problem = null;
+    var t = &s.draft;
+    s.unchanged = n == 0 && s.old.input.length == length && bytes_compare(s.old.input.data,length,input,length) == 0;
+    if s.unchanged {
+        t.stats = {occurrences:s.old.stats.occurrences,history:s.old.stats.history,writes:s.old.stats.writes,
+            stdout_bytes:s.old.stats.stdout_bytes,stderr_bytes:s.old.stats.stderr_bytes,reads:s.old.stats.reads,..default};
+        s.pending = revision;
+        return true;
+    }
+    defer {
+        release_work(s);
+        if s.pending == 0 { dispose(t); }
+    }
+    if !begin(s,input,length) || !vector_reserve(&t.visits,s.old.visits.length) || !seed(s,delta,n) { return false; }
+    for (var i = s.old.visits.length; i != 0; --i) { s.map[s.old.visits.data[i-1].site].first = convert(u32,i); }
+    s.pc = 1;
+    while s.problem == null && !s.returned {
+        if s.pc == 0 || s.pc >= s.sites { fail(s,"Invalid continuation"); break; }
+        var step = &s.steps[s.pc];
+        if step.tag == 0 {
+            if s.root >= s.roots.length { fail(s,"Unsupported new operation"); break; }
+            add_root(s,s.roots.data[s.root++]);
+        } else { visit(s,bits(NativeOpcode,convert(u64,step.tag-1)),0); }
+    }
+    if s.problem != null || !projected(s) || !finish(s) { return false; }
+    s.pending = revision;
+    return true;
+}
+
+export fn tw_native_project_heap(s: Serial*, revision: u32, regions: Region*, maximum: usize,
+    count: usize*, dst: Edit*, max: usize, written: usize*): bool {
+    if s == null || s.incomplete || s.accepted != revision || s.pending != 0 || s.projected == revision
+        || count == null || written == null || count == written || (maximum != 0 && regions == null)
+        || (max != 0 && dst == null) || s.old.deltas.length > max { return false; }
+    var at: usize = 0;
+    for (var i = next_heap(&s.old,0); i < s.old.live.length; i = next_heap(&s.old,i+1)) {
+        if at == maximum { return false; }
+        var r = &s.old.live.data[i];
+        regions[at++] = {r.start,r.end-r.start};
+    }
+    *count = at;
+    *written = s.old.deltas.length;
+    if *written != 0 { copy(dst,s.old.deltas.data,*written*sizeof(Edit)); }
+    s.projected = revision;
+    return true;
+}
+
+// Read one contiguous range as it stood at the end of a projected
+// interval. The caller keeps the chain stable and supplies private output.
+// For an untouched lane, the next interval that accessed it still has
+// its input value, including when a later allocation replaced the loan.
+export fn tw_native_read_heap(s: Serial*, revision: u32, address: usize, dst: u8*, size: usize): bool {
+    if s == null || s.incomplete || revision == 0 || revision != s.accepted ||
+        revision != s.projected || dst == null || size == 0 { return false; }
+    var area = lookup(&s.old,address);
+    if area == null || size > area.end-address ||
+        (area.kind != Area.Loan && area.kind != Area.Fresh) { return false; }
+    for (var done: usize = 0; done < size;) {
+        var ptr = address+done;
+        var first = ptr%LineSize;
+        var count = size-done < LineSize-first ? size-done : LineSize-first;
+        var missing = ~convert(u64,0) >> convert(u64,LineSize-count);
+        missing = missing << convert(u64,first);
+        var generation = area.generation;
+        for (var part = s; part != null; part = part.follows) {
+            var line = find_line(&part.old.pages,ptr-first,area.start,generation);
+            if line != null {
+                var mask = missing&line.known;
+                if mask != 0 {
+                    var data = part == s ? &line.after[0] : &line.before[0];
+                    for (var i: usize = 0; i < count; ++i) {
+                        if (mask&(convert(u64,1)<<convert(u64,first+i))) != 0 { dst[done+i] = data[first+i]; }
+                    }
+                    missing &= ~mask;
+                    if missing == 0 { break; }
+                }
+            }
+            // A successful linked recording captures every incoming
+            // byte before resizing or releasing a borrowed allocation.
+            if part != s {
+                var live = lookup(&part.old,ptr);
+                if live == null || live.kind != Area.Loan || live.generation != 0 ||
+                    live.start != area.start || live.end != area.end { return false; }
+            }
+            generation = 0;
+        }
+        if missing != 0 {
+            var src = bits(u8*,ptr);
+            for (var i: usize = 0; i < count; ++i) {
+                if (missing&(convert(u64,1)<<convert(u64,first+i))) != 0 { dst[done+i] = src[i]; }
+            }
+        }
+        done += count;
+    }
+    return true;
+}

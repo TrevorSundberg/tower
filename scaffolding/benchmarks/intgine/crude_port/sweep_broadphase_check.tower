@@ -92,6 +92,12 @@ fn check_swept_scene(reordered: bool): void {
             world.groups[i].receivers.capacity == 0, "empty groups allocated rows");
     }
     close_sweep_world(&world);
+    require(reserve_setup_sweep_rows(&world, entities.capacity), "reserve setup sweep groups");
+    var reserved: u8*[4];
+    for (var k: usize = 0; k < countof(reserved); ++k) {
+        reserved[k] = world.groups[k].columns.storage;
+        require(reserved[k]!=null && world.groups[k].columns.view.count==0 && world.groups[k].receivers.length==0, "reservation published an ECS row");
+    }
     var u = FixedQ32Unit;
     var bodies: Member[7] = default;
     for (var i: usize = 0; i < countof(bodies); ++i) { bodies[i] = add_member(&scene, default); }
@@ -185,6 +191,9 @@ fn check_swept_scene(reordered: bool): void {
         calls == 2 && world.views[0].count == 4 && world.views[1].count == 1 &&
         world.groups[0].columns.capacity_bytes == old_size && world.groups[0].columns.storage == old_storage,
         "reopening failed to reuse reserved storage across membership edits");
+    for (var k: usize=0; k<countof(reserved); ++k) {
+        require(world.groups[k].columns.storage==reserved[k], "gather replaced setup storage");
+    }
     dispose_sweep_world(&world);
     check_enabled_partition(scene.store);
     release_switchable(&point_kind);

@@ -4,6 +4,7 @@ import match_replay_types;
 import replay_manifest;
 import replay_animation;
 import replay_json;
+import replay_levels;
 import ...library.intgine.authored_json;
 import match_start;
 import ...library.intgine.simulation_limits;
@@ -148,10 +149,7 @@ fn replay_game_end(events: CrudeEventStore*, previous: i32*, ended: bool*, winne
 enum SceneSelection: u8 { InvalidManifest, MissingLevel, Selected }
 fn select_replay_level(scene: ReplayScene*, manifest: u8*, length: usize, level: i32): SceneSelection {
     var j = &scene.manifest;
-    j.relaxed = true;
-    var version: i32;
-    if !replay_document(j,manifest,length) || !json_i32_default(j,0,"formatVersion",0,&version) || version != 8 ||
-        json_kind(j,json_field_folded(j,0,"core")) != 123 { return SceneSelection.InvalidManifest; }
+    if !replay_manifest_header(j, manifest, length) { return SceneSelection.InvalidManifest; }
     scene.core = json_field_folded(j,0,"core");
     var digits: DecimalText;
     var size = decimal_signed(&digits[0],level);

@@ -57,10 +57,6 @@ fn read_replay_player(j: AuthoredJson*, i: usize, replay: MatchReplay*, separate
     p = default;
     return true;
 }
-fn replay_document(j: AuthoredJson*, data: u8*, length: usize): bool {
-    return data != null && tower_utf8_validate(data, length, 0) != 0 &&
-        json_document(j, data, length) && json_kind(j, 0) == 123;
-}
 export fn intgine_replay_read(data: u8*, length: usize, replay: MatchReplay*): bool {
     return read_match_replay(data, length, replay, false);
 }
@@ -93,9 +89,6 @@ fn read_match_replay(data: u8*, length: usize, replay: MatchReplay*, separate_fi
     }
     intgine_replay_clear(replay); *replay = next; next = default;
     return true;
-}
-fn replay_field_number(out: ByteBuffer*, name: u8*, value: i64): bool {
-    return replay_literal(out,",\"") && replay_literal(out,name) && replay_literal(out,"\":") && replay_number(out,value);
 }
 fn replay_write_text(out: ByteBuffer*, value: ByteBuffer*, is_null: bool): bool {
     return is_null ? replay_literal(out,"null") : replay_quote(out,value.data,value.length);

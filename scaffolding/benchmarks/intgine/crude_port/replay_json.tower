@@ -13,6 +13,13 @@ fn replay_number(out: ByteBuffer*, n: i64): bool {
     var size = decimal_signed(&digits[0], n);
     return bytes_append(out, &digits[0], size);
 }
+fn replay_document(j: AuthoredJson*, data: u8*, length: usize): bool {
+    return data != null && tower_utf8_validate(data, length, 0) != 0 &&
+        json_document(j, data, length) && json_kind(j, 0) == 123;
+}
+fn replay_field_number(out: ByteBuffer*, name: u8*, value: i64): bool {
+    return replay_literal(out,",\"") && replay_literal(out,name) && replay_literal(out,"\":") && replay_number(out,value);
+}
 fn replay_commit(out: ByteBuffer*, data: ByteBuffer*): void { bytes_dispose(out); *out = *data; *data = default; }
 fn replay_integer(j: AuthoredJson*, node: usize, field: u8*, fallback: i32, result: i32*): bool {
     var i = json_field(j, node, field);

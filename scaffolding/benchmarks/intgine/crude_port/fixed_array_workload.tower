@@ -1,0 +1,34 @@
+import tower;
+import ...library.intgine.fixed_array;
+
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+fn now_ns(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("clock failed", 1); }
+    return stamp[0] * 1000000000 + stamp[1];
+}
+
+var count: usize = 1000000;
+var indices = alloc(usize, count);
+if indices == null { trap("fixed array workload allocation failed", 1); }
+var random: u64 = 47173;
+for (var i: usize = 0; i < count; ++i) {
+    random = random * 6364136223846793005 + 1442695040888963407;
+    indices[i] = convert(usize, random % 6);
+}
+var values: FixedArray6(i32) = default;
+var best: i64 = 9223372036854775807;
+for (var pass: usize = 0; pass < 6; ++pass) {
+    var begin = now_ns();
+    for (var i: usize = 0; i < count; ++i) {
+        var index = indices[i];
+        fixed_array6_set(i32, &values, index, fixed_array6_get(i32, &values, index) + 1);
+    }
+    var elapsed = now_ns() - begin;
+    if pass > 0 && elapsed < best { best = elapsed; }
+}
+var total: i32 = 0;
+for (var i: usize = 0; i < 6; ++i) { total += fixed_array6_get(i32, &values, i); }
+free(indices);
+if total != 6000000 { trap("fixed array workload count mismatch", 1); }
+print(best); print(total);

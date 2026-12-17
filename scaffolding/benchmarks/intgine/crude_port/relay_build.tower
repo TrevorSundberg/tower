@@ -1,0 +1,126 @@
+import tower;
+import ...library.libc;
+import ...library.intgine.protocols_compat;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+import ...library.sha256;
+
+// The host supplies relative UTF-8 paths and file contents. A build
+// comparison includes every dependency, independent of enumeration order,
+// file times and which executable the host will eventually run.
+struct RelayBuildFile { name: ByteBuffer; size: usize; hash: Sha256Digest; }
+struct RelayBuild { files: vector(RelayBuildFile); executable: bool; }
+
+fn relay_build_clear(build: RelayBuild*): void {
+    foreach (var &file in &build.files) { bytes_dispose(&file.name); }
+    vector_dispose(&build.files);
+    *build = default;
+}
+
+fn relay_build_add(build: RelayBuild*, name: u8*, length: usize, data: u8*, size: usize): bool {
+    if name == null || length == 0 || (data == null && size != 0) { return false; }
+    var files = &build.files;
+    var lo: usize = 0;
+    var hi = files.length;
+    while lo < hi {
+        var mid = lo + (hi - lo) / 2;
+        var key = &files.data[mid].name;
+        var order = bytes_compare(key.data, key.length, name, length);
+        if order == 0 { return false; }
+        if order < 0 { lo = mid + 1; } else { hi = mid; }
+    }
+    var state: Sha256;
+    sha256_init(&state);
+    if !sha256_update(&state, data, size) || !vector_reserve(files, files.length + 1) { return false; }
+    var file: RelayBuildFile = {size:size, hash:sha256_finish(&state), ..default};
+    if !bytes_append(&file.name, name, length) { bytes_dispose(&file.name); return false; }
+    var exe = server_layout_relay_server_exe();
+    if bytes_compare(name, length, exe, strlen(exe)) == 0 { build.executable = true; }
+    for (var i = files.length; i > lo; --i) { files.data[i] = files.data[i - 1]; }
+    files.data[lo] = file;
+    ++files.length;
+    return true;
+}
+
+fn relay_build_matches(a: RelayBuild*, b: RelayBuild*): bool {
+    if !a.executable || !b.executable || a.files.length != b.files.length { return false; }
+    for (var i: usize = 0; i < a.files.length; ++i) {
+        var x = &a.files.data[i];
+        var y = &b.files.data[i];
+        if x.size != y.size || bytes_compare(x.name.data, x.name.length, y.name.data, y.name.length) != 0 ||
+            bytes_compare(&x.hash.bytes[0], 32, &y.hash.bytes[0], 32) != 0 { return false; }
+    }
+    return true;
+}
+
+struct RelayBuildSchedule {
+    running: bool;
+    closed: bool;
+    interval: i64;
+    check_at: i64;
+    change_at: i64;
+}
+
+fn relay_build_watch(s: RelayBuildSchedule*, now: i64, interval: i64): bool {
+    if s.closed || interval <= 0 || now < 0 { return false; }
+    s.running = true;
+    s.interval = interval;
+    s.check_at = now + interval;
+    return true;
+}
+fn relay_build_changed(s: RelayBuildSchedule*, now: i64): void {
+    if s.running && !s.closed { s.change_at = now + 2000; }
+}
+fn relay_build_due(s: RelayBuildSchedule*, now: i64): bool {
+    if !s.running || s.closed { return false; }
+    var due = false;
+    if now >= s.check_at { s.check_at = now + s.interval; due = true; }
+    if s.change_at != 0 && now >= s.change_at { s.change_at = 0; due = true; }
+    return due;
+}
+fn relay_build_stop(s: RelayBuildSchedule*): void { *s = {closed:true, ..default}; }
+
+// Only the host touches directories, probes file sharing, or atomically
+// replaces a manifest. A scan of slot -1 reads the incoming directory.
+// Serialize calls per install root and keep the callbacks live until return.
+struct RelayBuildHost {
+    context: void*;
+    scan: function(i32, void*, i32, RelayBuild*);
+    busy: function(i32, void*, i32);
+    copy_files: function(i32, void*, i32);
+    publish: function(i32, void*, i32);
+}
+enum RelayBuildResult: i32 { Stopped, Missing, Unchanged, Busy, Failed, Different, Activated }
+
+fn relay_build_update(s: RelayBuildSchedule*, host: RelayBuildHost*, active: i32): RelayBuildResult {
+    if s.closed { return RelayBuildResult.Stopped; }
+    if active < -1 || active >= server_layout_slot_count() || host.scan == null || host.busy == null ||
+        host.copy_files == null || host.publish == null { return RelayBuildResult.Failed; }
+    var source: RelayBuild = default;
+    var other: RelayBuild = default;
+    defer { relay_build_clear(&source); relay_build_clear(&other); }
+    if host.scan(host.context, -1, &source) != 1 { return RelayBuildResult.Failed; }
+    if !source.executable { return RelayBuildResult.Missing; }
+    if active >= 0 {
+        if host.scan(host.context, active, &other) != 1 { return RelayBuildResult.Failed; }
+        if relay_build_matches(&source, &other) { return RelayBuildResult.Unchanged; }
+    }
+    var slot = active;
+    for (var i: i32 = 0; i < server_layout_slot_count(); ++i) {
+        slot = (slot + 1) % server_layout_slot_count();
+        var busy = host.busy(host.context, slot);
+        if busy < 0 { return RelayBuildResult.Failed; }
+        if busy != 0 { continue; }
+        if host.copy_files(host.context, slot) != 1 { return RelayBuildResult.Failed; }
+        relay_build_clear(&source);
+        relay_build_clear(&other);
+        if host.scan(host.context, -1, &source) != 1 || host.scan(host.context, slot, &other) != 1 {
+            return RelayBuildResult.Failed;
+        }
+        if !relay_build_matches(&source, &other) { return RelayBuildResult.Different; }
+        if host.publish(host.context, slot) != 1 { return RelayBuildResult.Failed; }
+        return RelayBuildResult.Activated;
+    }
+    return RelayBuildResult.Busy;
+}

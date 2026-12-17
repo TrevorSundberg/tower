@@ -11,6 +11,7 @@ import ...library.entities;
 import .fixed_point.fixed_vec2;
 import gameplay.player;
 import inputs;
+import fixed_trig;
 import transform_store;
 import reference_trace;
 import .fixed_point.fixed_q32;
@@ -25,6 +26,15 @@ var axes: u8[7] = {0, 1, 127, 128, 129, 254, 255};
 var angles: InputAimBytes[5] = {{0, 0}, {255, 127}, {0, 128}, {1, 0}, {255, 255}};
 var positions: i64[6] = {0, -1, 2147483648, -FixedQ32Unit, FixedQ32Max - 1, FixedQ32Min + 1};
 var speeds: i64[4] = {2 * FixedQ32Unit + 1, 3 * FixedQ32Unit - 1, -FixedQ32Unit / 2, 71582788};
+var boundaries: i64[7] = {FixedQ32Min, -FixedQ32Unit, -1, 0, 1, FixedQ32Unit, FixedQ32Max};
+foreach (var component in &boundaries) {
+    var horizontal = intgine_atan2(default, {raw: component});
+    var vertical = intgine_atan2({raw: component}, default);
+    if horizontal.raw != (component < 0 ? FixedPiRaw : 0) ||
+        vertical.raw != (component == 0 ? 0 : (component < 0 ? -FixedHalfPiRaw : FixedHalfPiRaw)) {
+        trap("incorrect facing direction on an axis", 1);
+    }
+}
 var generate = getenv("INTGINE_MOTION_INPUT") != null;
 var trace = reference_trace("INTGINE_MOTION_TRACE");
 var store = entity_store_create();

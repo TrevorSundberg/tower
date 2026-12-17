@@ -1,0 +1,162 @@
+import tower;
+import world_types;
+import ....library.entity_api;
+import ....library.entity_types;
+import ....library.intgine.authored_catalog_types;
+import ....library.intgine.components;
+import ....library.intgine.entity_nodes;
+import ....library.intgine.simulation_entities;
+import ....library.work_pool;
+
+// Each range indexes the caller's flat handle buffer. Its first 'enabled'
+// handles are active. Both sections preserve ECS query order.
+// When values are requested, each owner's members are contiguous in
+// catalog order, starting at first_value + row * members.
+struct ComponentRange {
+    first: usize; enabled: usize; count: usize;
+    first_value: usize; members: usize;
+}
+struct ComponentSizes { owners: usize; values: usize; }
+
+struct MembershipJob {
+    nodes: SimulationNodes*;
+    kind: Entity*;
+    owners: CrudeEntityHandle*;
+    count: usize;
+    fields: AssetMember*;
+    members: usize;
+    values: i64*;
+}
+struct MembershipWorkers { pool: WorkPool; }
+
+// Match the public reflection getters, including signed object references.
+// The coordinator checks the descriptor widths and offsets before dispatch.
+fn component_scalar(field: AssetMember*, payload: u8*): i64 {
+    var data = payload + field.offset;
+    if field.kind == AssetValueKind.Int64 { return *bits(i64*,data); }
+    if field.kind == AssetValueKind.Byte { return convert(i64,*data); }
+    if field.kind == AssetValueKind.Bool { return *bits(bool*,data) ? 1 : 0; }
+    if field.width == sizeof(i16) { return convert(i64,*bits(i16*,data)); }
+    return convert(i64,*bits(i32*,data));
+}
+
+fn collect_component_owners(payload: void*): void {
+    var job = bits(MembershipJob*,payload);
+    for (var i: usize = 0; i < job.count; ++i) {
+        var cell = entity_query_at(job.kind,i);
+        var node = entity_component_owner(cell);
+        var owner = sim_component(node,job.nodes.identity);
+        job.owners[i] = *owner;
+        if job.members != 0 {
+            var data = entity_component_data(cell);
+            for (var j: usize = 0; j < job.members; ++j) {
+                job.values[i*job.members+j] = component_scalar(&job.fields[j],data);
+            }
+        }
+    }
+}
+
+fn open_membership_workers(workers: MembershipWorkers*, lanes: usize): bool {
+    return workers != null && workers.pool.count == 0 &&
+        work_pool_open_kernel(&workers.pool,lanes,collect_component_owners);
+}
+
+fn close_membership_workers(workers: MembershipWorkers*): void {
+    if workers != null { work_pool_close(&workers.pool); }
+}
+
+// Initialize the reflection catalog before lending the world to a recorder.
+// A standalone reader must leave even the recorded view allocator untouched.
+fn gameplay_membership_size(world: GameplayWorld*, size: usize*): bool {
+    var sizes: ComponentSizes;
+    if size == null || !gameplay_component_sizes(world,&sizes) { return false; }
+    *size = sizes.owners;
+    return true;
+}
+
+fn gameplay_component_sizes(world: GameplayWorld*, size: ComponentSizes*): bool {
+    if world == null || world.store == null || size == null || world.motion.pool.running != 0 { return false; }
+    var kinds = &world.asset_catalog.components;
+    if kinds.length == 0 || kinds.length > WorkPoolMaximumCapacity { return false; }
+    var total: ComponentSizes = default;
+    var maximum = ~convert(usize,0);
+    for (var i: usize = 0; i < kinds.length; ++i) {
+        var kind = kinds.data[i].kind;
+        if kind == null || kind.store != world.store || !kind.enabled_prefix { return false; }
+        var count = entity_query_count(kind);
+        var members = kinds.data[i].count;
+        if count > maximum-total.owners || (members != 0 && count > (maximum-total.values)/members) { return false; }
+        total.owners += count;
+        total.values += members*count;
+    }
+    *size = total;
+    return true;
+}
+
+fn component_fields_valid(catalog: AssetCatalog*): bool {
+    for (var i: usize = 0; i < catalog.components.length; ++i) {
+        var component = &catalog.components.data[i];
+        var size = component.kind.layout.data_size;
+        if component.first > catalog.members.length || component.count > catalog.members.length-component.first { return false; }
+        for (var j: usize = 0; j < component.count; ++j) {
+            var field = &catalog.members.data[component.first+j];
+            if field.component != convert(i32,i) || field.offset > size || field.width > size-field.offset { return false; }
+            if (field.kind == AssetValueKind.Int64 && field.width == sizeof(i64)) ||
+                (field.kind == AssetValueKind.Int32 && (field.width == sizeof(i32) || field.width == sizeof(i16))) ||
+                (field.kind == AssetValueKind.Byte && field.width == sizeof(u8)) ||
+                (field.kind == AssetValueKind.Bool && field.width == sizeof(bool)) { continue; }
+            return false;
+        }
+    }
+    return true;
+}
+
+fn gameplay_membership(world: GameplayWorld*, workers: MembershipWorkers*,
+    ranges: ComponentRange*, range_capacity: usize, owners: CrudeEntityHandle*, capacity: usize): bool {
+    return collect_gameplay_components(world,workers,ranges,range_capacity,owners,capacity,null,0,false);
+}
+
+// Call on the coordinator after joining the tick. Keep the world frozen
+// and all output buffers disjoint until return. Only use results on success.
+// Workers own separate output ranges and join before the buffers are read.
+fn gameplay_component_values(world: GameplayWorld*, workers: MembershipWorkers*,
+    ranges: ComponentRange*, range_capacity: usize, owners: CrudeEntityHandle*, capacity: usize,
+    values: i64*, value_capacity: usize): bool {
+    return collect_gameplay_components(world,workers,ranges,range_capacity,owners,capacity,values,value_capacity,true);
+}
+
+fn collect_gameplay_components(world: GameplayWorld*, workers: MembershipWorkers*,
+    ranges: ComponentRange*, range_capacity: usize, owners: CrudeEntityHandle*, capacity: usize,
+    values: i64*, value_capacity: usize, read_values: bool): bool {
+    var total: ComponentSizes;
+    if ranges == null || workers == null || workers.pool.count == 0 || workers.pool.running != 0 ||
+        !gameplay_component_sizes(world,&total) || total.owners > capacity || (total.owners != 0 && owners == null) { return false; }
+    if read_values && (total.values > value_capacity || (total.values != 0 && values == null) ||
+        !component_fields_valid(&world.asset_catalog)) { return false; }
+    var kinds = &world.asset_catalog.components;
+    if kinds.length > range_capacity { return false; }
+    var jobs: MembershipJob[WorkPoolMaximumCapacity];
+    var batch: void*[WorkPoolMaximumCapacity];
+    var n: usize = 0;
+    var first: usize = 0;
+    var offset: usize = 0;
+    for (var i: usize = 0; i < kinds.length; ++i) {
+        var component = &kinds.data[i];
+        var kind = component.kind;
+        var count = entity_query_count(kind);
+        var members: usize = read_values ? component.count : 0;
+        ranges[i] = {first,entity_query_enabled_count(kind),count,offset,members};
+        if count == 0 { continue; }
+        jobs[n] = {nodes:&world.nodes,kind:kind,owners:owners+first,count:count,..default};
+        if members != 0 {
+            jobs[n].fields = &world.asset_catalog.members.data[component.first];
+            jobs[n].members = members;
+            jobs[n].values = values+offset;
+            offset += count*members;
+        }
+        batch[n] = bits(void*,&jobs[n]);
+        ++n;
+        first += count;
+    }
+    return work_pool_batch(&workers.pool,&batch[0],n,0,workers.pool.count-1);
+}

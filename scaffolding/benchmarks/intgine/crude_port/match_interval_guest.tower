@@ -1,0 +1,18 @@
+// Minimal instrumented tick for match_interval_scene. It accumulates two
+// lanes in a field of the borrowed simulation, including across ring wrap.
+import tower;
+import simulation;
+import inputs;
+import gameplay.world_types;
+import ...library.platform;
+
+var sim: Simulation(GameplayWorld)*;
+var lanes: SimulationInputs[2];
+if platform_read(0,bits(u8*,&sim),sizeof(sim)) != convert(i64,sizeof(sim)) || sim == null ||
+    platform_read(0,bits(u8*,&lanes[0]),sizeof(lanes)) != convert(i64,sizeof(lanes)) {
+    trap("Missing interval input",1);
+}
+var total = &sim.inputs.values[0].horizontal;
+*total = convert(u8,(convert(i32,*total) + convert(i32,lanes[0].horizontal) + convert(i32,lanes[1].horizontal)) % 256);
+++sim.frame;
+if platform_write(1,total,1) != 1 { trap("Missing interval output",1); }

@@ -1,0 +1,28 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+import .benchmarks.intgine.record_input;
+
+fn process(): void {
+    var header:u8[4];
+    if !read_input_record(&header[0],4) { trap("No header",1); }
+    var scratch = alloc(u8,4);
+    if scratch == null { trap("No scratch",1); }
+    copy(scratch,&header[0],4);
+    var tag:u8[4];
+    while read_input_record(&tag[0],4) {
+        if tag[0]==1 {
+            if !read_input_record(scratch,4) { trap("No change",1); }
+            break;
+        }
+        if tag[0]!=2 { trap("Invalid command",1); }
+        platform_write(1,&tag[1],1);
+    }
+    header[0]=117;
+    if scratch[0]!=scratch[1] { platform_write(1,scratch+2,1); }
+    header[1]=scratch[3];
+    free(scratch);
+    change_on_worker(&header[0]);
+    platform_write(1,&header[0],2);
+}
+process();

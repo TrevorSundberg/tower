@@ -119,10 +119,14 @@ fn opcode_match_draw(guest: OpcodeMatch*, preview: RecoveryPreview*, slot: i32):
 fn opcode_match_commands(guest: OpcodeMatch*, inputs: MatchInputStream*): bool {
     if inputs.commands { return true; }
     var wire = &inputs.wire;
+    var extra = sizeof(RecoveryCommandHeader) - sizeof(u32);
+    // A null guest selects the protocol before the initial recording.
+    if guest == null && inputs.next_frame != 0 { return false; }
+    if !inputs.recovery_wire || wire.length < sizeof(u32) || wire.length > ~convert(usize, 0) - extra ||
+        !bytes_reserve(wire, wire.length + extra) { return false; }
     var header: RecoveryCommandHeader = {marker: recovery_stream_marker(wire.data) | RecoveryCommands,
         plain_frames: inputs.next_frame};
-    if !opcode_match_edit(guest, 0, sizeof(u32), bits(u8*, &header), sizeof(RecoveryCommandHeader)) { return false; }
-    var extra = sizeof(RecoveryCommandHeader) - sizeof(u32);
+    if guest != null && !opcode_match_edit(guest, 0, sizeof(u32), bits(u8*, &header), sizeof(RecoveryCommandHeader)) { return false; }
     for (var end = wire.length; end > sizeof(u32); --end) {
         wire.data[end - 1 + extra] = wire.data[end - 1];
     }

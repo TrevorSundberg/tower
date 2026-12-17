@@ -1,10 +1,13 @@
 import tower;
+import ...library.entity_api;
+import ...library.work_budget_types;
 import stock_level;
 import abstractions;
 import event_abi;
 import event_store;
 import event_dispatch;
 import gameplay.world_assets_api;
+import gameplay.world_roster_api;
 import gameplay.animation_types;
 import gameplay.world_animation_api;
 import gameplay.world_navigation_api;
@@ -24,6 +27,7 @@ import gameplay.world_events_api;
 import gameplay.world_playback_types;
 import gameplay.world_playback_api;
 import runtime_inputs;
+import runtime_input_types;
 import runtime_input_format;
 import replay_manifest;
 import metadata;
@@ -44,22 +48,69 @@ import ...library.intgine.diagnostics;
 import physics.sweep_world;
 import ...library.vector;
 import ...library.intgine.timeline;
+import ...library.intgine.entity_nodes;
 import ...library.intgine.timeline_owner;
 import ...library.intgine.event_store_compat;
 
 extern fn intgine_replay_start_scene(scene: ReplayScene*, sim: Simulation(GameplayWorld)*,
     start: MatchStart*, input: RecoverySceneInput*): bool;
 
+// These component indexes can each have a row per scene entity. Reserve
+// pointers only. Binding the identity still owns the first payload.
+fn reserve_stream_indexes(sim: Simulation(GameplayWorld)*): bool {
+    var capacity = sim.entities.capacity;
+    var world = &sim.world;
+    // Spawn points and player clones share the owner index. The first
+    // round can cross its initial capacity even in a two-player match.
+    var owners = &world.spawns.owners;
+    var slots = owners.maximum < capacity ? owners.maximum : capacity;
+    return reserve_simulation_node_slots(&world.nodes, capacity, capacity)
+        && entity_query_reserve_result(owners.row.entity, slots) == WorkBudgetError.None
+        && entity_query_reserve_result(world.nodes.identity.entity, capacity) == WorkBudgetError.None
+        && entity_query_reserve_result(world.transform_kind.row.entity, capacity) == WorkBudgetError.None
+        && entity_query_reserve_result(world.enable_schema.entity, capacity) == WorkBudgetError.None
+        && entity_query_reserve_result(world.prefab_schema.entity, capacity) == WorkBudgetError.None;
+}
+
 // A stream starts recording before any input frame is present. Only reserve
 // the working storage. The first real frame owns all observations and events.
-fn reserve_stream_world(sim: Simulation(GameplayWorld)*): bool {
+fn reserve_stream_timeline(sim: Simulation(GameplayWorld)*): bool {
     var world = &sim.world;
     var session = enabled_singleton(world.contacts.pickups.matches);
     if sim.started && session != null {
         var inputs = owned_timeline(&world.history.inputs, session.input_key);
-        if inputs != null && !timeline_reserve_write(inputs, 0) { return false; }
+        if inputs == null { return true; }
+        // Every tick records every lane, even during the countdown. Cover
+        // the opening and the first prediction window. Cap speculative
+        // storage when a level specifies an unusually long countdown.
+        var countdown: i32;
+        if !gameplay_frames(session.settings.pregame_seconds, &countdown) || countdown < 0 { return false; }
+        if countdown > 2 * RuntimeRetainedInputFrames { countdown = 2 * RuntimeRetainedInputFrames; }
+        var frames = convert(usize, countdown + RuntimeRetainedInputFrames);
+        if !timeline_reserve_frames(inputs, frames) { return false; }
+        var positions = owned_timeline(&world.history.positions, session.position_key);
+        if positions != null && !timeline_reserve_write(positions, frames * positions.lanes - 1) { return false; }
     }
-    return reserve_initial_sweep_rows(&world.sweeps, world.shapes);
+    return true;
+}
+
+fn reserve_stream_world(sim: Simulation(GameplayWorld)*, setup: bool, authored: bool): bool {
+    // A late input can cause a destruction that was absent from the prediction.
+    // The pose history holds at most one entry per slot. Reserve storage without
+    // publishing a pose, queuing a destruction or changing the live scene.
+    if authored {
+        var capacity = sim.entities.capacity;
+        var history = &sim.world.presentation;
+        if !vector_reserve(&sim.entities.destruction_queue, capacity) ||
+            !vector_reserve(&history.destroyed_positions, capacity) ||
+            !vector_reserve(&history.destroyed, capacity) { return false; }
+    }
+    // Scene playback and setup can both add colliders during recording.
+    // The sweep query still selects the active rows each frame.
+    var points = sim.world.contacts.pickups.ghosts.points.maximum;
+    if !reserve_stream_timeline(sim) || !vector_reserve(&sim.world.sweeps.points, points) { return false; }
+    if setup || authored { return reserve_setup_sweep_rows(&sim.world.sweeps, sim.entities.capacity); }
+    return reserve_initial_sweep_rows(&sim.world.sweeps, sim.world.shapes);
 }
 
 fn deliver_stream_event(context: EventDispatch*, event: CrudeEvent): void {
@@ -79,8 +130,11 @@ fn deliver_stream_events(reader: GameplayEventReader*, through: i32): bool {
 }
 
 // Keep diagnostics in a single tracked effect, distinct from raw events.
+struct StreamDiagnostics { frame: i32*; enabled: bool; }
 fn write_diagnostic(context: void*, level: IntgineLogType, message: u8*, length: usize): void {
-    var record: CaptureLog = {magic: CaptureLogMagic, frame: *bits(i32*, context), level: level, ..default};
+    var receiver = bits(StreamDiagnostics*, context);
+    if !receiver.enabled { return; }
+    var record: CaptureLog = {magic: CaptureLogMagic, frame: *receiver.frame, level: level, ..default};
     if length > countof(record.data) { trap("diagnostic exceeds capture capacity", 1); }
     record.length = convert(u16, length);
     if length != 0 { copy(&record.data[0], message, length); }
@@ -172,52 +226,56 @@ fn write_query_result(sim: Simulation(GameplayWorld)*, query: MatchQuery*): void
     }
 }
 
+// Keep the save command's scratch storage local to that command. A tick
+// and end of stream otherwise leave the reader through different lifetime ends.
+fn read_save_command(sim: Simulation(GameplayWorld)*): void {
+    var slot: i32;
+    var json: ByteBuffer = default;
+    defer intgine_reflection_dispose_json(&json);
+    if !read_input_record(bits(u8*, &slot), sizeof(i32)) ||
+        !intgine_reflection_save_entity(sim, slot, &json) { trap("Invalid Intgine save command", 1); }
+}
+
 // Each command affects the ECS at this boundary, before the next tick or
 // preview. A corrected history may no longer have a transform in this slot.
-fn read_command_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, queries: bool, setup: bool): bool {
-    var changed_setup = false;
-    defer {
-        if changed_setup && !reserve_stream_world(sim) { trap("Cannot reserve recovery frame storage", 1); }
-    }
-    var tag: u32;
-    while read_input_record(bits(u8*, &tag), sizeof(u32)) {
+fn read_command_frame(sim: Simulation(GameplayWorld)*, buffer: RecoveryReadBuffer*, queries: bool, setup: bool): bool {
+    var row = &buffer.frame;
+    while read_input_record(bits(u8*, &buffer.preview.query.magic), sizeof(u32)) {
+        var tag = buffer.preview.query.magic;
         if tag == RecoveryTick {
             if !read_input_record(bits(u8*, row), sizeof(RecoveryWireFrame)) { trap("Missing Intgine tick", 1); }
             return true;
         }
         if tag == MatchQueryMagic && queries {
-            var query: MatchQuery = {magic: tag, ..default};
-            var trailing: u8;
-            if !read_input_record(bits(u8*, &query) + sizeof(u32), sizeof(MatchQuery) - sizeof(u32)) {
+            var query = &buffer.preview.query;
+            if !read_input_record(bits(u8*, query) + sizeof(u32), sizeof(MatchQuery) - sizeof(u32)) {
                 trap("Incomplete Intgine preview", 1);
             }
             if navigation_query(query.field) {
-                var nav: NavigationQuery = {query: query, ..default};
+                var nav = &buffer.preview;
                 if !read_input_record(bits(u8*, &nav.settings), sizeof(NavigationSettings)) ||
-                    read_input_record(&trailing, 1) { trap("Invalid Intgine navigation tail", 1); }
-                write_navigation_result(sim, &nav);
+                    read_input_record(&buffer.trailing, 1) { trap("Invalid Intgine navigation tail", 1); }
+                write_navigation_result(sim, nav);
                 return false;
             }
-            if read_input_record(&trailing, 1) { trap("Invalid Intgine preview tail", 1); }
-            write_query_result(sim, &query);
+            if read_input_record(&buffer.trailing, 1) { trap("Invalid Intgine preview tail", 1); }
+            write_query_result(sim, query);
             return false;
         }
         if setup && tag >= RecoveryStart && tag <= RecoveryNavigation {
             if sim.frame != 0 || !read_setup_command(sim, tag) { trap("Invalid Intgine setup command", 1); }
-            changed_setup = true;
+            // Reserve while the new session is still part of setup. Appending a tick
+            // or query must leave the allocation on its original command.
+            if !reserve_stream_timeline(sim) { trap("Cannot reserve recovery frame storage", 1); }
             continue;
         }
         if tag == RecoverySaveEntity {
-            var slot: i32;
-            var json: ByteBuffer = default;
-            defer intgine_reflection_dispose_json(&json);
-            if !read_input_record(bits(u8*, &slot), sizeof(i32)) ||
-                !intgine_reflection_save_entity(sim, slot, &json) { trap("Invalid Intgine save command", 1); }
+            read_save_command(sim);
             continue;
         }
-        var pose: RecoveryPose;
+        var pose = &buffer.pose;
         if (tag != RecoveryWorldPose && tag != RecoveryLocalPose) ||
-            !read_input_record(bits(u8*, &pose) + sizeof(u32), sizeof(RecoveryPose) - sizeof(u32)) ||
+            !read_input_record(bits(u8*, pose) + sizeof(u32), sizeof(RecoveryPose) - sizeof(u32)) ||
             pose.slot < 0 || pose.slot > 32767 { trap("Invalid Intgine pose command", 1); }
         gameplay_write_pose(sim, pose.slot, tag == RecoveryLocalPose, &pose.value);
     }
@@ -226,7 +284,7 @@ fn read_command_frame(sim: Simulation(GameplayWorld)*, row: RecoveryWireFrame*, 
 
 // The stream owns the aligned query destination across ticks. A partial
 // record becomes a query only after EOF rules out a fragmented frame.
-struct RecoveryReadBuffer { frame: RecoveryWireFrame; preview: NavigationQuery; }
+struct RecoveryReadBuffer { frame: RecoveryWireFrame; preview: NavigationQuery; pose: RecoveryPose; trailing: u8; }
 
 fn read_recovery_frame(sim: Simulation(GameplayWorld)*, buffer: RecoveryReadBuffer*, queries: bool, plain_frames: i32, setup: bool): bool {
     var row = &buffer.frame;
@@ -234,7 +292,7 @@ fn read_recovery_frame(sim: Simulation(GameplayWorld)*, buffer: RecoveryReadBuff
     var size = sizeof(RecoveryWireFrame);
     if plain_frames >= 0 {
         if sim.frame < plain_frames { return read_input_record(data, size); }
-        return read_command_frame(sim, row, queries, setup);
+        return read_command_frame(sim, buffer, queries, setup);
     }
     if !queries { return read_input_record(data, size); }
     var first = platform_read(0, data, size);
@@ -300,6 +358,19 @@ fn register_stream_entity(sim: Simulation(GameplayWorld)*, input: RegistrationIn
     var length = convert(usize, row.length);
     var json = take_registration(input, length);
     if name == null || json == null { return false; }
+    if row.parent == RegisteredClone {
+        if row.name_length != 0 || length != 0 || !valid_clone_record(row.slot, row.root, row.source) ||
+            sim.entities.free_count == 0 || free_entity_slot_at(&sim.entities, sim.entities.free_count - 1) != convert(usize, row.slot) {
+            return false;
+        }
+        var source = gameplay_scene_handle(sim, row.source);
+        if !crude_entity_store_is_valid(&sim.entities, source) || source.index != convert(usize, row.source) { return false; }
+        var creator: CrudeEntityHandle = default;
+        var clone: CrudeEntityHandle;
+        if !intgine_gameplay_clone(sim, &source, &creator, &clone) || clone.index != convert(usize, row.slot) { return false; }
+        crude_entity_store_set_enabled_with(&sim.entities, clone, row.enabled != 0, &sim.world, change_gameplay_membership);
+        return true;
+    }
     if row.parent == RegisteredReplacement {
         return row.name_length == 0 && row.root == row.slot && row.source == row.slot &&
             intgine_assets_replace_entity(sim, row.slot, json, length, row.enabled != 0);
@@ -358,9 +429,10 @@ fn run_stock_stream(require_recovery_header: bool): void {
     if !read_input_record(&header[0], sizeof(u32)) { return; }
     var recovering = recovery_stream_header(&header[0]);
     var marker = recovery_stream_marker(&header[0]) & ~RecoveryCommands;
-    var setup = marker == RecoverySetupMagic || marker == CaptureSetupMagic;
+    var version = marker >> 24;
+    var setup = recovering && version == (RecoverySetupMagic >> 24);
     var plain_frames: i32 = -1;
-    var authored = marker == RecoverySceneMagic || marker == CaptureSceneMagic;
+    var authored = recovering && version == (RecoverySceneMagic >> 24);
     if require_recovery_header && !recovering { trap("expected recovery match header", 1); }
     if recovering && (recovery_stream_marker(&header[0]) & RecoveryCommands) != 0 {
         if !read_input_record(bits(u8*, &plain_frames), sizeof(i32)) || plain_frames < 0 {
@@ -380,15 +452,26 @@ fn run_stock_stream(require_recovery_header: bool): void {
     var scene: ReplayScene = default;
     defer clear_replay_scene(&scene);
     var sim: Simulation(GameplayWorld) = default;
+    var diagnostics: StreamDiagnostics = {frame: &sim.frame, enabled: false};
     if !intgine_world_open(&sim, DefaultSimulationEntityCapacity, 2) { trap("cannot open stream world", 1); }
     defer intgine_world_close(&sim);
-    var capturing = marker == CaptureStreamMagic || marker == CaptureSceneMagic ||
-        marker == CaptureRegisteredMagic || marker == CaptureSetupMagic;
-    if capturing {
-        var log: IntgineLogSink = {context: bits(void*, &sim.frame), message: write_diagnostic};
-        if !intgine_world_set_log(&sim.world, &log) { trap("cannot install capture diagnostics", 1); }
+    // An edit can change which entity spawns a prefab. Keep all creator
+    // counters at stable addresses even when the original used only the world.
+    if recovering && !reserve_creator_sequences(&sim.entities, sim.entities.capacity) {
+        trap("Cannot reserve recorded prefab counters", 1);
     }
-    if marker == RecoveryRegisteredMagic || marker == CaptureRegisteredMagic {
+    // Setup commands may bind sparse scene and prefab IDs in any order.
+    // Keep the pointer directory stable across registrations. Only bound
+    // slots extend its length or create ECS nodes.
+    if setup && !reserve_stream_indexes(&sim) {
+        trap("Cannot reserve stream entity slots", 1);
+    }
+    var capturing = recovering && (marker & RecoveryFamilyMask) == (CaptureStreamMagic & RecoveryFamilyMask);
+    // Installing a sink must not change which setup path owns the world.
+    diagnostics.enabled = capturing;
+    var log: IntgineLogSink = {context: bits(void*, &diagnostics), message: write_diagnostic};
+    if !intgine_world_set_log(&sim.world, &log) { trap("cannot install capture diagnostics", 1); }
+    if recovering && version == (RecoveryRegisteredMagic >> 24) {
         if !register_stream_level(&sim, &start) { trap("cannot register recovery level", 1); }
     } else if authored {
         var info: RecoverySceneHeader;
@@ -411,7 +494,8 @@ fn run_stock_stream(require_recovery_header: bool): void {
     defer intgine_events_close(&reader);
     if require_recovery_header || recovering {
         if (sim.events.allocated == 0 && !intgine_event_store_grow(CrudeEvent, &sim.events)) ||
-            !vector_reserve(&reader.dispatch.events, CrudeEventFirstAllocation) || !reserve_stream_world(&sim) {
+            !vector_reserve(&reader.dispatch.events, CrudeEventFirstAllocation) ||
+            !vector_reserve(&reader.dispatch.predictions, CrudeEventFirstAllocation) || !reserve_stream_world(&sim, setup, authored) {
             trap("Cannot reserve recovery frame storage", 1);
         }
         var humans: i32 = 0;

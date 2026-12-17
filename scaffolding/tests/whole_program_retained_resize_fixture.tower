@@ -1,0 +1,23 @@
+import tower;
+import library.platform;
+import .benchmarks.intgine.record_input;
+
+fn grow():void {
+    var data=alloc(u8,8);
+    if data==null || !read_input_record(data,4) {trap("missing header",1);}
+    // Only bytes 0..3 and 6 have a producer before the resize.
+    data[6]=data[1]^40;
+    var extra:u8;
+    platform_write(1,bits(u8*,&data),0);
+    if read_input_record(&extra,1) {
+        var next=realloc(u8,data,16);
+        if next==null {trap("missing extension",1);}
+        data=next;
+        data[15]=extra;
+        data[3]^=data[15];
+    }
+    if platform_write(1,data,4)!=4 {trap("missing result",1);}
+    if platform_write(2,data+6,1)!=1 {trap("missing tail",1);}
+    free(data);
+}
+grow();

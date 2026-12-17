@@ -1,6 +1,7 @@
 import tower;
 import ...library.intgine.dynamic_array;
 import ...library.intgine.fixed_array;
+import ...library.intgine.diagnostics;
 
 struct Lane { x: i32; y: i32; }
 var triple: FixedArray(Lane, 3) = default;
@@ -17,6 +18,16 @@ if sizeof(decltype(triple)) != 3 * sizeof(Lane) || sizeof(decltype(six)) != 6 * 
     trap("inline struct array layout or value copy", 1);
 }
 
+fn overflow(context: void*, level: IntgineLogType, text: u8*, length: usize): void {
+    var message = "DynamicArray6 is full";
+    if level != IntgineLogType.Error || length != 21 { trap("dynamic array overflow diagnostic", 1); }
+    for (var i: usize = 0; i < length; ++i) {
+        if text[i] != message[i] { trap("dynamic array overflow message", 1); }
+    }
+    var count = bits(i32*, context);
+    *count += 1;
+}
+
 var values: DynamicArray6(i32) = default;
 if dynamic_array6_count(i32, &values) != 0 || dynamic_array6_capacity() != 6 { trap("array initial state", 1); }
 if !dynamic_array6_try_add(i32, &values, 4) || !dynamic_array6_try_add(i32, &values, 8) {
@@ -30,4 +41,38 @@ if dynamic_array6_count(i32, &values) != 1 || dynamic_array6_get(i32, &values, 0
 }
 dynamic_array6_clear(i32, &values);
 if dynamic_array6_count(i32, &values) != 0 { trap("array clear", 1); }
+// Six elements precede a two-byte count, even when the next value's
+// first element lands at an unaligned address.
+var adjacent: DynamicArray6(i64)[2] = default;
+if sizeof(values) != 26 || sizeof(adjacent) != 100 { trap("dynamic array stride", 1); }
+var wide = &adjacent[1];
+for (var n: i64 = 1; n <= 6; ++n) { dynamic_array6_add(i64, wide, n << 34); }
+if dynamic_array6_try_add(i64, wide, 99) { trap("dynamic array overflow", 1); }
+var errors: i32 = 0;
+var log: IntgineLogSink = {context: bits(void*, &errors), message: overflow};
+dynamic_array6_add_with_log(i64, wide, 99, &log);
+if errors != 1 || wide.count != 6 { trap("dynamic array overflow changed the count", 1); }
+for (var i: usize = 0; i < 6; ++i) {
+    if dynamic_array6_get(i64, wide, i) != (convert(i64, i + 1) << 34) {
+        trap("dynamic array overflow changed an item", 1);
+    }
+}
+adjacent[0] = *wide;
+dynamic_array6_remove_at_swap_back(i64, wide, 1);
+dynamic_array6_remove(i64, wide, 0);
+dynamic_array6_remove_range(i64, wide, 1, 2);
+var items = dynamic_array6_items(i64, wide);
+if dynamic_array6_count(i64, wide) != 2 || dynamic_array6_get(i64, wide, 0) != (convert(i64, 6) << 34) ||
+    items.values[1] != (convert(i64, 5) << 34) || adjacent[0].count != 6 ||
+    dynamic_array6_get(i64, &adjacent[0], 1) != (convert(i64, 2) << 34) {
+    trap("dynamic array order or value copy", 1);
+}
+for (var i: usize = 2; i < 6; ++i) {
+    if items.values[i] != 0 { trap("dynamic array removed slot", 1); }
+}
+dynamic_array6_clear(i64, wide);
+items = dynamic_array6_items(i64, wide);
+for (var i: usize = 0; i < 6; ++i) {
+    if items.values[i] != 0 { trap("dynamic array cleared slot", 1); }
+}
 print(1);

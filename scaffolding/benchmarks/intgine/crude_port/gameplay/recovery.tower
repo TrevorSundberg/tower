@@ -157,24 +157,30 @@ export fn intgine_recovery_open_runtime(runtime: void**, human_mask: u8): void* 
 }
 
 export fn intgine_recovery_open_guest(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*): void* {
-    return open_recovery_guest(start, human_mask, module, null, null);
+    return open_recovery_guest(start, human_mask, module, null, null, false);
 }
 
 export fn intgine_recovery_open_scene(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void* {
     if scene == null { return null; }
-    return open_recovery_guest(start, human_mask, module, scene, null);
+    return open_recovery_guest(start, human_mask, module, scene, null, false);
 }
 
 export fn intgine_recovery_open_registered(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*, scene: RegisteredScene*): void* {
     if scene == null { return null; }
-    return open_recovery_guest(start, human_mask, module, null, scene);
+    return open_recovery_guest(start, human_mask, module, null, scene, false);
+}
+
+export fn intgine_recovery_open_commands(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*,
+    scene: RecoverySceneInput*, registrations: RegisteredScene*): void* {
+    if start == null || (scene != null && registrations != null) { return null; }
+    return open_recovery_guest(start, human_mask, module, scene, registrations, true);
 }
 
 fn open_recovery_guest(start: MatchStart*, human_mask: u8, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*,
-    registrations: RegisteredScene*): void* {
+    registrations: RegisteredScene*, commands: bool): void* {
     var r = allocate_recovery(start, human_mask, true, scene, registrations);
     if r == null { return null; }
-    if !opcode_match_open(&r.guest,&r.inputs,module) { intgine_recovery_close(bits(void*,r)); return null; }
+    if (commands && !opcode_match_commands(null, &r.inputs)) || !opcode_match_open(&r.guest,&r.inputs,module) { intgine_recovery_close(bits(void*,r)); return null; }
     return bits(void*, r);
 }
 
@@ -258,7 +264,11 @@ fn add_recovery_change(r: Recovery*, change: RecoveryChange*, repairs: InputRepa
             lanes.values[change.lane] = change.value;
             result = intgine_input_submit_with_repairs(&r.inputs, change.frame, &lanes, 1 << change.lane, repairs);
         }
-        if result == FrameInputWrite.Invalid || result == FrameInputWrite.Conflict { return RecoveryPhase.Failed; }
+        // The bridge rejects a second authoritative value and keeps the first.
+        // Recovery must still drain later changes before handing the runtime back.
+        if result == FrameInputWrite.Invalid || (!change.authoritative && result == FrameInputWrite.Conflict) {
+            return RecoveryPhase.Failed;
+        }
         return RecoveryPhase.Running;
     }
     // Descending frame order keeps the next frame at the end for removal.

@@ -289,6 +289,19 @@ fn recovered_scene(): void {
     if intgine_bridge_prepare_event(reader, &update) || update.payload.size != 0 {
         trap("state event accepted a different spawn", 1);
     }
+    // The bridge rejects a conflicting value for an authoritative lane. The
+    // recovery worker must keep that lane and process the next frame in order.
+    var conflict = input;
+    conflict.flags = 64;
+    if !replay_recovery_add_input(owner, target - 5, 0, &conflict, true) ||
+        !replay_recovery_add_input(owner, target, 0, &input, true) ||
+        !replay_recovery_add_input(owner, target, 1, &input, true) ||
+        !replay_recovery_set_target(owner, target + 1) || !replay_recovery_start(owner) ||
+        !replay_recovery_complete(owner, true) || !replay_recovery_progress(owner, &progress) ||
+        progress.phase != ReplayRecoveryPhase.CaughtUp || progress.current_frame != target + 1 ||
+        progress.authoritative_frame != target || progress.pending_inputs != 0 || capture.frames != target + 1 {
+        trap("duplicate authority interrupted recovery", 1);
+    }
     if !replay_recovery_add_input(owner, 1, 0, &input, true) ||
         !replay_recovery_start(owner) || !replay_recovery_complete(owner, true) ||
         !replay_recovery_progress(owner, &progress) || progress.phase != ReplayRecoveryPhase.NeedsRestart {

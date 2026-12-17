@@ -1,0 +1,36 @@
+import tower;
+import library.platform;
+
+var input: u8[3];
+var slots: u64*;
+var capacity: usize;
+
+fn ensure_slot(index: usize): u64* {
+    if index >= capacity {
+        var size = index+1;
+        var next = realloc(u64, slots, size);
+        if next == null { trap("Could not grow slots", 1); }
+        for (var i = capacity; i < size; ++i) { next[i] = 0; }
+        slots = next;
+        capacity = size;
+    }
+    return slots+index;
+}
+
+// A correction can skip a resize or introduce an earlier allocation.
+// Both paths share the last read and free before handing off the result.
+fn check_slots(consume: function(void, u8*)): void {
+    slots = null;
+    capacity = 0;
+    if platform_read(0, &input[0], 3) != 3 { trap("Missing slot record", 1); }
+    var first = convert(usize, input[0]&7);
+    var second = convert(usize, input[1]&7);
+    var payload = convert(u64, input[2]);
+    if first != 0 { *ensure_slot(first) = payload*0x0102030405060708; }
+    var selected = ensure_slot(second);
+    *selected += payload;
+    var result: u64[2] = {*selected, slots[first]};
+    free(slots);
+    consume(bits(u8*, &result[0]));
+    platform_write(1, bits(u8*, &result[0]), sizeof(result));
+}

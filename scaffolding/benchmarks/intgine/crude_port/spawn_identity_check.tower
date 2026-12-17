@@ -3,6 +3,33 @@ import ...library.intgine.simulation_entities;
 import reference_trace;
 import ...library.intgine.entity_identity as identity;
 
+fn check_creator_reservation(): void {
+    var store: CrudeEntityStore = default;
+    crude_entity_store_init(&store, 24);
+    defer crude_entity_store_dispose(&store);
+    var prefab = crude_entity_store_create(&store);
+    var first = crude_entity_store_create(&store);
+    var last = ensure_sim_entity(&store, 23, 23, 23, true);
+    if store.spawn_sequences != null { trap("unused creators allocated counters", 1); }
+    clone_prefab(CrudeEntityStore, &store, prefab, first, 12, null, null);
+    if !reserve_creator_sequences(&store, store.capacity) { trap("cannot reserve creator counters", 1); }
+    var rows = store.spawn_sequences;
+    if rows == null || store.spawn_sequence_capacity != 24 ||
+        reserve_creator_sequences(&store, 25) || !reserve_creator_sequences(&store, 1) {
+        trap("creator reservation bounds", 1);
+    }
+    var other = clone_prefab(CrudeEntityStore, &store, prefab, last, 12, null, null);
+    var same = clone_prefab(CrudeEntityStore, &store, prefab, first, 12, null, null);
+    var later = clone_prefab(CrudeEntityStore, &store, prefab, first, 13, null, null);
+    if store.spawn_sequences != rows ||
+        !identity.spawn_id_equals(store.spawn_ids[other.index], identity.spawn_id_spawn(store.spawn_ids[last.index], 12, 0)) ||
+        !identity.spawn_id_equals(store.spawn_ids[same.index], identity.spawn_id_spawn(store.spawn_ids[first.index], 12, 1)) ||
+        !identity.spawn_id_equals(store.spawn_ids[later.index], identity.spawn_id_spawn(store.spawn_ids[first.index], 13, 0)) {
+        trap("reservation changed creator or frame identity", 1);
+    }
+}
+
+check_creator_reservation();
 var store: CrudeEntityStore = default;
 crude_entity_store_init(&store, 8);
 var root = crude_entity_store_create(&store);

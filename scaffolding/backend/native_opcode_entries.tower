@@ -145,7 +145,7 @@ fn native_replay_decisions(ctx:void*, m:void*, entries:vector(void*)*):void {
 
 fn native_emit_entries(ctx:void*,m:void*):bool {
     var record = LLVMGetNamedFunction(m,"tower_native_record_v1");
-    var step = LLVMGetNamedFunction(m,"tower_native_step_v2");
+    var step = LLVMGetNamedFunction(m,"tower_native_step_v3");
     var stack = LLVMGetNamedFunction(m,"tower_native_stack_v1");
     var operand = LLVMGetNamedFunction(m,"tower_native_operand_v1");
     var operand_bytes = LLVMGetNamedFunction(m,"tower_native_operand_bytes_v1");
@@ -183,7 +183,9 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
             if !phi && kind != NativeOpcode.Scalar && kind != NativeOpcode.Load && kind != NativeOpcode.Select
                 && kind != NativeOpcode.Conditional && kind != NativeOpcode.Branch && kind != NativeOpcode.Store
                 && kind != NativeOpcode.Read && kind != NativeOpcode.Write && kind != NativeOpcode.Print
-                && kind != NativeOpcode.Fill && kind != NativeOpcode.Return { continue; }
+                && kind != NativeOpcode.SignalPost && kind != NativeOpcode.SignalWait && kind != NativeOpcode.SignalTry
+                && kind != NativeOpcode.Allocate && kind != NativeOpcode.Reallocate && kind != NativeOpcode.Free
+                && kind != NativeOpcode.Move && kind != NativeOpcode.Fill && kind != NativeOpcode.Return { continue; }
             var args: void*[6] = {LLVMConstInt(i32type,convert(u64,kind)+1,0),zero,zero,zero,zero,none};
             var width = LLVMConstIntGetZExtValue(LLVMGetOperand(i,3));
             if (kind == NativeOpcode.Scalar || kind == NativeOpcode.Select) && native_width_is_aggregate(width) {
@@ -191,7 +193,7 @@ fn native_emit_entries(ctx:void*,m:void*):bool {
                 width = (width & ~NativeAggregateWidthFlag) | convert(u64,NativeEntryAggregate);
             }
             args[1] = LLVMConstInt(i32type,width,0);
-            args[5] = LLVMGetOperand(i,4);
+            if !native_is_signal(kind) { args[5] = LLVMGetOperand(i,4); }
             var supported = true;
             if kind == NativeOpcode.Conditional { args[4] = LLVMConstInt(i32type,native_deferred_end(step,i),0); }
             if phi {

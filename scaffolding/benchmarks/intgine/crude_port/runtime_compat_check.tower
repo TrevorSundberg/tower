@@ -400,9 +400,23 @@ fn pose_discard(owner: void*, ticket: u32): bool {
     pose_ticket = 0;
     return true;
 }
+var tagged_from_open: bool = false;
+fn tagged_record(session: void*, revision: u32, data: u8*, length: usize): bool {
+    var header: RecoveryCommandHeader;
+    var start: MatchStart;
+    if revision != 1 || length != sizeof(RecoveryCommandHeader) + sizeof(MatchStart) { return false; }
+    copy(&header, data, sizeof(RecoveryCommandHeader));
+    if header.marker != (RecoveryStreamMagic | RecoveryCommands) || header.plain_frames != 0 ||
+        !match_start_read(data + sizeof(RecoveryCommandHeader), sizeof(MatchStart), &start) || start.version != 5 {
+        return false;
+    }
+    observed = {length: length, revision: revision, ..default};
+    return true;
+}
 fn pose_splice(owner: void*, previous: u32, next: u32, offset: usize, removed: usize, data: u8*, size: usize): bool {
     if pose_ticket != 0 || previous != observed.revision || next <= previous { fail(); }
     if offset == 0 {
+        if tagged_from_open { fail(); }
         var header: RecoveryCommandHeader;
         if removed != sizeof(u32) || size != sizeof(RecoveryCommandHeader) { fail(); }
         copy(&header, data, size);
@@ -437,10 +451,11 @@ fn pose_splice(owner: void*, previous: u32, next: u32, offset: usize, removed: u
             copy(&pose, data, size);
             if pose.slot != 7 || pose.tag != RecoveryLocalPose || pose.value.x != 3.5 { fail(); }
             if pose_reject { pose_reject = false; return false; }
-        } else if size != sizeof(RecoveryWireFrame) &&
+        } else if (tagged_from_open || size != sizeof(RecoveryWireFrame)) &&
             (size != sizeof(u32) + sizeof(RecoveryWireFrame) || recovery_stream_marker(data) != RecoveryTick) { fail(); }
     } else {
         var prefix = sizeof(RecoveryCommandHeader) + sizeof(MatchStart);
+        if tagged_from_open { prefix += sizeof(u32); }
         if removed != size || offset + removed != observed.length { fail(); }
         if offset == prefix {
             if size != sizeof(RecoveryWireFrame) + sizeof(RecoveryPose) || data[1] != 9 ||
@@ -455,12 +470,24 @@ fn pose_accept(owner: void*, ticket: u32): bool {
     observed.revision = ticket;
     return true;
 }
-fn check_pose_commands(): void {
+fn check_pose_commands(tagged: bool): void {
+    tagged_from_open = tagged;
+    pose_reject = true;
+    bake_calls = 0;
+    var saved_revision: u32 = tagged ? 12 : 13;
     var module: IntgineRuntimeOpcodeModule = {open: open_session, close: close_session, record: record,
         splice: pose_splice, accept: pose_accept, next_write: next_write, read_write: read_write};
     var preview: IntgineRuntimePreview = {change: pose_range, read: pose_read, discard: pose_discard};
     var start: MatchStart = {match_mode: 1, ..default};
-    var owner = runtime.intgine_runtime_open(&start, &module);
+    if tagged {
+        module.record = tagged_record;
+        var scene: RecoverySceneInput = default;
+        var rows: RegisteredScene = default;
+        if runtime.intgine_runtime_open_commands(null, &module, null, null) != null ||
+            runtime.intgine_runtime_open_commands(&start, &module, &scene, &rows) != null { fail(); }
+    }
+    var owner = tagged ? runtime.intgine_runtime_open_commands(&start, &module, null, null) :
+        runtime.intgine_runtime_open(&start, &module);
     defer intgine_runtime_dispose(owner);
     var move: IntgineRuntimeInputs = {horizontal: 9, ..default};
     var value: PresentationTransform = {x: 3.5, ..default};
@@ -471,11 +498,11 @@ fn check_pose_commands(): void {
         !intgine_runtime_finish_replay(owner) || !intgine_runtime_tick_once(owner) { fail(); }
     move.horizontal = 17;
     if runtime.intgine_runtime_authoritative_input(owner, 1, 0, bits(u8*, &move), sizeof(decltype(move))) != FrameInputWrite.Changed ||
-        !intgine_runtime_finish_replay(owner) || observed.revision != 11 { fail(); }
+        !intgine_runtime_finish_replay(owner) || observed.revision != saved_revision - 2 { fail(); }
     var saved: ByteBuffer = default;
     defer bytes_dispose(&saved);
     var length = observed.length;
-    if !runtime.intgine_runtime_save_entity(owner, &preview, 7, &saved) || observed.revision != 13 ||
+    if !runtime.intgine_runtime_save_entity(owner, &preview, 7, &saved) || observed.revision != saved_revision ||
         observed.length != length + sizeof(RecoverySave) || saved.length != 2 || saved.data[2] != 0 ||
         bytes_compare(saved.data, saved.length, "{}", 2) != 0 || pose_ticket != 0 ||
         runtime.intgine_runtime_save_entity(owner, &preview, -1, &saved) || saved.length != 2 { fail(); }
@@ -493,7 +520,7 @@ fn check_pose_commands(): void {
         saved.length != 3 || saved.data[2] != 2 || pose_ticket != 0 || bake_calls != 2 { fail(); }
     settings.clearance_raw = 0;
     if runtime.intgine_runtime_bake_navigation(owner, &preview, &settings, &saved) ||
-        saved.length != 3 || saved.data[2] != 2 || pose_ticket != 0 || observed.revision != 13 ||
+        saved.length != 3 || saved.data[2] != 2 || pose_ticket != 0 || observed.revision != saved_revision ||
         observed.length != length + sizeof(RecoverySave) { fail(); }
 }
 
@@ -592,6 +619,27 @@ fn check_registered_inputs(): void {
     if !stream.intgine_input_open_registered(&inputs, &start, &scene) { fail(); }
     copy(&row, inputs.wire.data + inputs.frames_offset - scene.navigation_length - sizeof(RegisteredRow), sizeof(RegisteredRow));
     if row.parent != RegisteredReplacement || row.enabled != 0 || row.slot != 5 || row.length != 0 { fail(); }
+    stream.intgine_input_close(&inputs);
+    rows[1] = registered_clone(5, 1, true);
+    scene.start_after = 1;
+    if !stream.intgine_input_open_registered(&inputs, &start, &scene) { fail(); }
+    copy(&row, inputs.wire.data + inputs.frames_offset - scene.navigation_length - sizeof(RegisteredRow), sizeof(RegisteredRow));
+    if row.parent != RegisteredClone || row.source != 5 || row.slot != 1 || row.root != 1 ||
+        row.enabled != 1 || row.length != 0 || row.name_length != 0 { fail(); }
+    stream.intgine_input_close(&inputs);
+    rows[1].prefab_name = "unexpected";
+    if stream.intgine_input_open_registered(&inputs, &start, &scene) || inputs.wire.data != null { fail(); }
+    rows[1] = registered_clone(5, 1, false);
+    rows[1].json = "{}";
+    rows[1].length = 2;
+    if stream.intgine_input_open_registered(&inputs, &start, &scene) || inputs.wire.data != null { fail(); }
+    rows[1] = registered_clone(5, 5, true);
+    if stream.intgine_input_open_registered(&inputs, &start, &scene) || inputs.wire.data != null { fail(); }
+    rows[1] = registered_clone(-1, 1, true);
+    if stream.intgine_input_open_registered(&inputs, &start, &scene) || inputs.wire.data != null { fail(); }
+    rows[1] = registered_clone(5, 1, true);
+    rows[1].root = 7;
+    if stream.intgine_input_open_registered(&inputs, &start, &scene) || inputs.wire.data != null { fail(); }
 }
 
 // Keep only the first two wire rows, even when the live worker advances
@@ -699,11 +747,31 @@ if runtime.intgine_runtime_version() != 5 || runtime.intgine_runtime_max_entitie
     runtime.intgine_runtime_input_byte_count() != 7 || IntgineRuntimeInputByteCount != 7 || IntgineRuntimeMaxPlayers != 8 ||
     IntgineRuntimeMaxRewindFrames != 195 { fail(); }
 if intgine_runtime_is_open(null) || intgine_recovery_is_open(null) { fail(); }
+// The low three bytes identify the stream family. All four versions
+// accept either family and the command flag, with no other aliases.
+fn check_stream_headers(): void {
+    var known: u32[8] = {RecoveryStreamMagic, RecoverySceneMagic, RecoveryRegisteredMagic,
+        RecoverySetupMagic, CaptureStreamMagic, CaptureSceneMagic, CaptureRegisteredMagic, CaptureSetupMagic};
+    for (var family: u32 = 0; family < 256; ++family) {
+        for (var version: u32 = 0; version < 256; ++version) {
+            var marker = (RecoveryStreamMagic & 65535) | (family << 16) | (version << 24);
+            var valid = false;
+            foreach (var v in &known) {
+                if marker == v || marker == (v | RecoveryCommands) { valid = true; }
+            }
+            if recovery_stream_header(bits(u8*, &marker)) != valid { fail(); }
+            marker ^= 1;
+            if recovery_stream_header(bits(u8*, &marker)) { fail(); }
+        }
+    }
+}
+check_stream_headers();
 check_replay();
 check_capture();
 check_repairs();
 check_remote_prediction();
-check_pose_commands();
+check_pose_commands(false);
+check_pose_commands(true);
 check_registered_inputs();
 check_incremental_setup();
 check_retention();

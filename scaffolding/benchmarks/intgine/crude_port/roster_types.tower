@@ -7,8 +7,7 @@ import ...library.vector;
 // consumed by MatchStart. The optional display name has independent ownership.
 struct PlayerInfo {
     bot: BotSettings;
-    user_name: ByteBuffer;
-    has_user_name: bool;
+    user_name: ByteBuffer*;
 }
 struct RelayRosterEntry { key: ByteBuffer; squad: i32; player: PlayerInfo; }
 enum RelayRosterField: u8 { Squads, PlayerProfiles }

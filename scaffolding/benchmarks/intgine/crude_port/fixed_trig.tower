@@ -79,9 +79,12 @@ fn intgine_atan(z: FixedQ32): FixedQ32 {
 }
 
 fn intgine_atan2(y: FixedQ32, x: FixedQ32): FixedQ32 {
-    if x.raw == 0 {
-        if y.raw == 0 { return {raw: 0}; }
-        return {raw: y.raw > 0 ? FixedHalfPiRaw : -FixedHalfPiRaw};
+    // Both axes have exact angles. Keep a horizontal move and a stop on
+    // the same path when an input correction changes the facing direction.
+    if x.raw == 0 || y.raw == 0 {
+        var horizontal: i64 = x.raw < 0 ? FixedPiRaw : 0;
+        var vertical = y.raw > 0 ? FixedHalfPiRaw : -FixedHalfPiRaw;
+        return {raw: y.raw == 0 ? horizontal : vertical};
     }
     var angle = intgine_atan(fixed_q32_divide(y, x));
     if x.raw < 0 { return fixed_q32_add(angle, {raw: y.raw >= 0 ? FixedPiRaw : -FixedPiRaw}); }

@@ -90,12 +90,21 @@ fn preview_discard(session: void*, revision: u32): bool {
 fn open_effects(): void* { return bits(void*, &effects); }
 fn close_effects(session: void*): void { ++effects.closed; }
 fn record_effects(session: void*, revision: u32, bytes: u8*, length: usize): bool {
-    var original = recovery_stream_marker(bytes);
+    var marker = recovery_stream_marker(bytes);
+    var tagged = (marker & RecoveryCommands) != 0;
+    if tagged {
+        var header: RecoveryCommandHeader;
+        if length < sizeof(RecoveryCommandHeader) + sizeof(MatchStart) { return false; }
+        copy(&header, bytes, sizeof(RecoveryCommandHeader));
+        if header.plain_frames != 0 { return false; }
+    }
+    var original = marker & ~RecoveryCommands;
     effects = {header: length, length: length, revision: revision, markers: {0, 1, 2, 3},
         marker: original == RecoverySceneMagic ? CaptureSceneMagic : CaptureStreamMagic, ..default};
+    if tagged { effects.marker |= RecoveryCommands; }
     if original == RecoveryRegisteredMagic {
-        effects.marker = CaptureRegisteredMagic;
-        return length == sizeof(u32) + sizeof(MatchStart) + sizeof(RegisteredHeader) + sizeof(RegisteredRow);
+        effects.marker = CaptureRegisteredMagic | (marker & RecoveryCommands);
+        return length == (tagged ? sizeof(RecoveryCommandHeader) : sizeof(u32)) + sizeof(MatchStart) + sizeof(RegisteredHeader) + sizeof(RegisteredRow);
     }
     return original == RecoveryStreamMagic || original == RecoverySceneMagic;
 }
@@ -111,7 +120,16 @@ fn edit_effects(session: void*, previous: u32, next: u32, offset: usize, removed
     if effects.revision != previous || offset + removed != effects.length || offset + length < effects.header ||
         (offset == 0 && recovery_stream_marker(bytes) != effects.marker) { return false; }
     effects.length = offset + length;
-    effects.frames = (effects.length - effects.header) / sizeof(RecoveryWireFrame);
+    var stride = sizeof(RecoveryWireFrame);
+    if (effects.marker & RecoveryCommands) != 0 {
+        stride += sizeof(u32);
+        var first = offset == 0 ? effects.header : 0;
+        if (offset == 0 || removed == 0) && length > first {
+            if length < first + stride || recovery_stream_marker(bytes + first) != RecoveryTick { return false; }
+        }
+    }
+    if (effects.length - effects.header) % stride != 0 { return false; }
+    effects.frames = (effects.length - effects.header) / stride;
     if effects.frames >= 3 && length >= sizeof(RecoveryWireFrame) {
         copy(&effects.last, bytes + (length - sizeof(RecoveryWireFrame)), sizeof(RecoveryWireFrame));
     }
@@ -167,7 +185,7 @@ fn joined_delivery(context: void*, write: ReplayRecoveryWrite*): bool {
     ++batch.delivered;
     return write.stream == 1 && write.size == sizeof(EventWire);
 }
-fn recovered_effects(malformed: bool, registered: bool, transfer: bool): void {
+fn recovered_effects(malformed: bool, registered: bool, transfer: bool, commands: bool): void {
     var start: MatchStart = {match_mode: 1, ..default};
     var module: ReplayRecoveryOpcodeModule = {open: open_effects, close: close_effects, record: record_effects,
         splice: edit_effects, accept: accept_effects, next_write: next_effect, read_write: read_effect};
@@ -179,17 +197,25 @@ fn recovered_effects(malformed: bool, registered: bool, transfer: bool): void {
     var owner: ReplayRecovery = null;
     var log: IntgineLogSink = {context: bits(void*, &batch), message: joined_log};
     if transfer {
-        var source = live.intgine_runtime_open_registered(&start, &module, &rows);
+        var source = commands ? live.intgine_runtime_open_commands(&start, &module, null, &rows) :
+            live.intgine_runtime_open_registered(&start, &module, &rows);
         if source == null || !live.intgine_runtime_set_event_sink(source, &sink) ||
             !live.intgine_runtime_set_log(source, &log) || !live.intgine_runtime_set_delay(source, 4) { fail(); }
         owner = replay_recovery_open_runtime(&source, 3);
         if source != null || effects.closed != 0 || replay_recovery_open_runtime(&source, 3) != null { fail(); }
     } else {
-        owner = registered ? replay_recovery_open_registered(&start, 3, &module, &rows) :
-            malformed ? replay_recovery_open_scene(&start, 3, &module, &scene) :
-            replay_recovery_open_guest(&start, 3, &module);
+        if commands {
+            if background.intgine_recovery_open_commands(null, 3, &module, null, null) != null ||
+                background.intgine_recovery_open_commands(&start, 3, &module, &scene, &rows) != null { fail(); }
+            owner = background.intgine_recovery_open_commands(&start, 3, &module, malformed ? &scene : null, registered ? &rows : null);
+        } else {
+            owner = registered ? replay_recovery_open_registered(&start, 3, &module, &rows) :
+                malformed ? replay_recovery_open_scene(&start, 3, &module, &scene) :
+                replay_recovery_open_guest(&start, 3, &module);
+        }
     }
     if owner == null { trap("cannot open background recovery effects", 1); }
+    if ((effects.marker & RecoveryCommands) != 0) != commands { fail(); }
     defer { if owner != null { replay_recovery_close(owner); } }
     if replay_recovery_take_runtime(owner) != null { fail(); }
     effects.malformed = malformed;
@@ -197,7 +223,7 @@ fn recovered_effects(malformed: bool, registered: bool, transfer: bool): void {
     if !replay_recovery_set_target(owner, 2) || !replay_recovery_start(owner) ||
         batch.frames != 0 || batch.logs != 0 { trap("worker published recovery effects before join", 1); }
     if malformed {
-        if replay_recovery_complete(owner, true) || effects.marker != CaptureSceneMagic ||
+        if replay_recovery_complete(owner, true) || (effects.marker & ~RecoveryCommands) != CaptureSceneMagic ||
             effects.frames != 2 || batch.frames != 0 || batch.events != 0 || batch.logs != 0 ||
             replay_recovery_take_runtime(owner) != null {
             trap("exposed malformed recovery batch", 1);
@@ -206,7 +232,7 @@ fn recovered_effects(malformed: bool, registered: bool, transfer: bool): void {
     }
     if !replay_recovery_complete(owner, true) || batch.frames != 2 || batch.events != 1 || batch.logs != 1 ||
         replay_recovery_set_event_sink(owner, null) { trap("lost initial recovery events", 1); }
-    if registered && (effects.marker != CaptureRegisteredMagic || effects.frames != 2) {
+    if registered && ((effects.marker & ~RecoveryCommands) != CaptureRegisteredMagic || effects.frames != 2) {
         trap("lost registered scene on capture", 1);
     }
     var input: SimulationInputs = {horizontal: 7, ..default};
@@ -281,8 +307,12 @@ if progress.target_frame != 9 || progress.phase != RecoveryPhase.Idle || progres
     fail();
 }
 
-recovered_effects(false, false, false);
-recovered_effects(true, false, false);
-recovered_effects(false, true, false);
-recovered_effects(false, true, true);
+recovered_effects(false, false, false, false);
+recovered_effects(true, false, false, false);
+recovered_effects(false, true, false, false);
+recovered_effects(false, true, true, false);
+recovered_effects(false, false, false, true);
+recovered_effects(true, false, false, true);
+recovered_effects(false, true, false, true);
+recovered_effects(false, true, true, true);
 print(1);

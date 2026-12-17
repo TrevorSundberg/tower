@@ -37,6 +37,24 @@ require(!timeline_try_read(&stream, 999, 1, &read) && bits(u8*, &read)[0] == 0, 
 timeline_close(&stream);
 require(stream.chunks.data == null && stream.ids.data == null, "timeline disposal");
 
+// Reserve across chunk and index boundaries. Repeated preparation and a
+// failed size check must preserve the same storage and all existing lanes.
+var dense = timeline_open(SimulationInputs, 8);
+require(timeline_reserve_frames(&dense, 0) && dense.chunks.length == 0 &&
+    timeline_reserve_frames(&dense, 495) && dense.records == 0 && dense.chunks.length == 4 &&
+    !timeline_try_read(&dense, 494, 7, &probe), "dense reservation published input");
+var index = dense.ids.data;
+var payload = dense.chunks.data[3];
+var lanes_in: SimulationInputs[8] = default;
+for (var frame: i32 = 0; frame < 495; ++frame) {
+    lanes_in[7].horizontal = convert(u8, frame & 255);
+    require(timeline_set_frame(&dense, frame, &lanes_in[0], countof(lanes_in)), "dense frame");
+}
+require(timeline_reserve_frames(&dense, 495) && !timeline_reserve_frames(&dense, TimelineMaxSlots) &&
+    dense.records == 3960 && dense.ids.data == index && dense.chunks.length == 4 && dense.chunks.data[3] == payload &&
+    timeline_read(&dense, 494, 7).horizontal == 238, "dense reservation changed stored inputs");
+timeline_close(&dense);
+
 fn read_sample(trace: ReferenceTrace*, stream: Timeline(i32)*, frame: i32, lane: i32): void {
     var value: i32;
     var present: u8 = timeline_try_read(stream, frame, lane, &value) ? 1 : 0;

@@ -1,0 +1,19 @@
+import tower;
+import .benchmarks.intgine.record_input;
+import library.platform;
+
+// An EOF read has a live conditional after the loop even when the
+// entire program runs on one worker. The final write reads the initial
+// byte on an empty stream and the accumulated value after an insertion.
+var header: u8[196];
+if !read_input_record(&header[0],countof(header)) { return; }
+var value = header[4];
+var frame: u8[57];
+while read_input_record(&frame[0],countof(frame)) {
+    value ^= frame[0];
+    value ^= frame[56];
+    if platform_write(2,&value,1) != 1 { trap("Cannot write value",1); }
+}
+if header[5] == 0 {
+    if platform_write(1,&value,1) != 1 { trap("Cannot write final value",1); }
+}

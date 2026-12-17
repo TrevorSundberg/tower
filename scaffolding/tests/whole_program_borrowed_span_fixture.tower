@@ -1,0 +1,18 @@
+import tower;
+import library.platform;
+
+var p: u8*;
+var mode: u8;
+if platform_read(0,bits(u8*,&p),sizeof(p)) != convert(i64,sizeof(p)) ||
+   platform_read(0,&mode,1) != 1 || p == null { trap("Missing range",1); }
+if mode == 1 {
+    p = realloc(u8,p,4097);
+    if p == null { trap("Growth failed",1); }
+    fill(p+193,77,3904);
+    p[71] = 37;
+}
+if mode == 2 {
+    free(p);
+} else {
+    platform_write(1,p,1);
+}

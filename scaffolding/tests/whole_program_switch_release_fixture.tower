@@ -1,0 +1,29 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+
+fn process(): void {
+    var state: u8[2];
+    if platform_read(0,&state[0],2)!=2 { trap("Missing state",1); }
+    var a=alloc(u8,4);
+    var b: u8* = null;
+    var key:u8=0;
+    while true {
+        var n=platform_read(0,&key,1);
+        if n<0 { trap("Input error",1); }
+        var command=n==0 ? convert(u8,0) : key;
+        match command {
+            1 => { platform_write(1,&state[0],1); }
+            2 => { b=alloc(u8,4); }
+            3 => { free(a); a=alloc(u8,8); }
+            4 => { platform_write(1,a,0); }
+            _ => { break; }
+        }
+    }
+    if state[0]!=state[1] { platform_write(1,&state[1],1); }
+    free(a);
+    free(b);
+    change_on_worker(&state[1]);
+    platform_write(1,&state[1],1);
+}
+process();

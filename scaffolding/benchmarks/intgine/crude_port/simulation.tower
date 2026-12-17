@@ -1,6 +1,7 @@
 import tower;
 import abstractions;
 import ...library.intgine.constants;
+import ...library.intgine.fixed_allocator;
 import ...library.intgine.simulation_entities;
 import event_store;
 import event_payload;
@@ -23,6 +24,9 @@ fn Simulation(W: type): type {
         start: MatchStart;
         started: bool;
         retire_entity: function(void, W*, CrudeEntityHandle);
+        // Optional game storage outside ECS rows. The first allocation
+        // acquires the arena, and retirement handlers can still read it.
+        allocator: IntgineFixedAllocator;
     }
     return State;
 }
@@ -73,8 +77,16 @@ fn simulation_event_header(events: CrudeEventStore*, entities: CrudeEntityStore*
 
 fn simulation_emit(W: type, T: type, sim: Simulation(W)*, kind: EventKind, source: CrudeEntityId,
     target: CrudeEntityId, data: T, delivery: CrudeEventDeliveryMode): void {
-    simulation_emit_payload(&sim.events, &sim.entities, sim.frame, kind, source, target, delivery,
-        intgine_event_data_from(convert(i32, kind), data, event_contract(kind, null)));
+    simulation_emit_checked(&sim.events, &sim.entities, sim.frame, kind, source, target, delivery,
+        type_value(T), bits(u8*, &data), sizeof(T));
+}
+
+// All payload specializations use the same contract check and byte copy.
+fn simulation_emit_checked(events: CrudeEventStore*, entities: CrudeEntityStore*, frame: i32,
+    kind: EventKind, source: CrudeEntityId, target: CrudeEntityId, delivery: CrudeEventDeliveryMode,
+    payload: type_type(), data: u8*, size: usize): void {
+    simulation_emit_payload(events, entities, frame, kind, source, target, delivery,
+        event_payload_pack(convert(i32, kind), event_contract(kind, null), payload, data, size));
 }
 
 fn simulation_emit_payload(events: CrudeEventStore*, entities: CrudeEntityStore*, frame: i32,
@@ -143,5 +155,6 @@ fn simulation_dispose(W: type, sim: Simulation(W)*): void {
 fn simulation_dispose_retired(W: type, sim: Simulation(W)*): void {
     crude_event_store_dispose(&sim.events);
     crude_entity_store_dispose(&sim.entities);
+    intgine_fixed_allocator_dispose(&sim.allocator);
     *sim = default;
 }

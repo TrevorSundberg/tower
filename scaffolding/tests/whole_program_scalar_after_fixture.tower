@@ -1,0 +1,19 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+
+fn prepare(): void {
+    var flags: u8[4];
+    if platform_read(0, &flags[0], 4) != 4 { trap("Missing record", 1); }
+    var value = flags[2];
+    if value == 255 { trap("Invalid sample", 1); }
+    if flags[0] != 0 {
+        if flags[1] >= 4 { platform_write(2, &flags[0], 2); trap("Invalid index", 1); }
+        platform_write(2, &flags[flags[1]], 1);
+    }
+    // The second predicate depends on a value read before either branch.
+    if value != 0 { platform_write(1, &flags[2], 1); }
+    change_on_worker(&flags[0]);
+    platform_write(1, &flags[0], 1);
+}
+prepare();

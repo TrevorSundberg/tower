@@ -969,7 +969,9 @@ fn native_instruction(t: NativeLowering*, inst: void*, site: void*, block: Nativ
         }
         var slot = block.repair_blocks.length == 0 ? null : &block.repair_blocks.data[convert(usize,LLVMConstIntGetZExtValue(site))-1-block.body];
         callback = native_site_block(t,inst,site,kind,count,slot);
-        LLVMPositionBuilderBefore(b.builder,next);
+        // The store already has both operands. Observe it before it overwrites
+        // a live byte that a different input might read without this store.
+        if kind != NativeOpcode.Store { LLVMPositionBuilderBefore(b.builder,next); }
         observed = native_observed(b,b.builder,inst,kind == NativeOpcode.Store ? LLVMGetOperand(inst, 0) : inst);
     }
     if op == TemporalBranch && count != 0 {
@@ -1245,8 +1247,11 @@ fn native_prepare_joins(t: NativeLowering*, blocks: vector(NativeControlBlock)*,
                 var successor = LLVMGetSuccessor(term,j);
                 var index = bits(usize,native_index_get(&ids,successor))-1;
                 if !vector_push(&choices,index) { return false; }
+                // Dispatch through the incoming phis before entering the body,
+                // just as a conditional edge into the same block would.
+                var entry: usize = index == 0 ? 1 : blocks.data[index-1].end+1;
                 if native_index_get(&t.switch_targets,successor) == null && !native_index_add(&t.switch_targets,successor,
-                    LLVMConstInt(t.b.i64,convert(u64,blocks.data[index].body+1),0)) { return false; }
+                    LLVMConstInt(t.b.i64,convert(u64,entry),0)) { return false; }
             }
             if count > 2 {
                 if !control_join_choices(&graph,null,i,choices.data,choices.length) { return false; }
@@ -1312,11 +1317,33 @@ fn native_prepare_joins(t: NativeLowering*, blocks: vector(NativeControlBlock)*,
             // from its other arm after a later visit to the same predicate.
             // A terminal landing can still close the whole loop.
             var landing=blocks.data[join].block;
-            // A leading phi needs its actual incoming edge. The first pass
-            // already installed descriptors for the predecessors it proved.
-            // A return alone has no live input shared by the two arms.
-            var leading=LLVMGetInstructionOpcode(LLVMGetFirstInstruction(landing));
-            if leading==TemporalPhi || leading==TemporalReturn { continue; }
+            var leading = LLVMGetInstructionOpcode(LLVMGetFirstInstruction(landing));
+            if leading == TemporalReturn { continue; }
+            // A trapping side exit has no completing edge. If a direct
+            // branch and one unconditional jump are the only predecessors
+            // for every leading phi, the ordinary two-input descriptors
+            // below can still name both values on successful executions.
+            if leading == TemporalPhi {
+                var entry = &blocks.data[join];
+                if entry.landing || entry.direct_predecessor != null || block.targets.optional_arm != 0
+                    || LLVMGetInstructionOpcode(term) != TemporalBranch || LLVMGetNumSuccessors(term) != 2
+                    || landing == block.block || (LLVMGetSuccessor(term,0) != landing && LLVMGetSuccessor(term,1) != landing) { continue; }
+                var other: void* = null;
+                var valid = true;
+                for (var phi = LLVMGetFirstInstruction(landing); LLVMGetInstructionOpcode(phi) == TemporalPhi; phi = LLVMGetNextInstruction(phi)) {
+                    if LLVMCountIncoming(phi) != 2 { valid = false; break; }
+                    var a = LLVMGetIncomingBlock(phi,0);
+                    var b = LLVMGetIncomingBlock(phi,1);
+                    if (a == block.block) == (b == block.block) { valid = false; break; }
+                    var from = a == block.block ? b : a;
+                    if other != null && from != other { valid = false; break; }
+                    other = from;
+                }
+                if !valid || other == null || other == landing { continue; }
+                var jump = LLVMGetBasicBlockTerminator(other);
+                if LLVMGetInstructionOpcode(jump) != TemporalBranch || LLVMGetNumSuccessors(jump) != 1
+                    || LLVMGetSuccessor(jump,0) != landing { continue; }
+            }
             var edge=LLVMGetFirstUse(LLVMBasicBlockAsValue(landing));
             if edge!=null && LLVMGetNextUse(edge)==null && LLVMGetUser(edge)==term {
                 var exit=LLVMGetBasicBlockTerminator(landing);
@@ -2110,7 +2137,7 @@ fn native_opcode_lower(b: Backend*): bool {
             native_join_conditional_inputs(b,term,0); native_join_conditional_inputs(b,term,1);
         }
     }
-    var hooks: u8*[17] = {"tower_native_record_v1","tower_native_operand_v1","tower_native_step_v2","tower_native_global_v1","tower_native_constant_v1","tower_native_stack_v1","tower_native_initialized_v1","tower_native_sources_v1","tower_native_join_v1","tower_native_successor_v1","tower_native_incoming_v1","tower_native_lookup_literal_v1","tower_native_entries_v1","tower_native_entry_count_v1","tower_native_next_repair_v2","tower_native_operand_bytes_v1","tower_native_replay_v1"};
+    var hooks: u8*[17] = {"tower_native_record_v1","tower_native_operand_v1","tower_native_step_v3","tower_native_global_v1","tower_native_constant_v1","tower_native_stack_v1","tower_native_initialized_v1","tower_native_sources_v1","tower_native_join_v1","tower_native_successor_v1","tower_native_incoming_v1","tower_native_lookup_literal_v1","tower_native_entries_v1","tower_native_entry_count_v1","tower_native_next_repair_v2","tower_native_operand_bytes_v1","tower_native_replay_v1"};
     foreach (var symbol in &hooks) {
         if LLVMGetNamedFunction(b.module, symbol) != null { backend_fail(b,"Reserved native opcode symbol"); return false; }
     }

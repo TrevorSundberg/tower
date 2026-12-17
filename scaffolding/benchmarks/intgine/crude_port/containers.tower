@@ -1,9 +1,8 @@
 import tower;
 import ...library.intgine.dynamic_array;
 
-// Keep the old fixture names source-compatible while using the inline
-// FixedArray6<T> representation from the reusable library. This matches the
-// managed DynamicArray6<T> layout and avoids a second heap-backed container.
+// Keep the old fixture names while using the reusable inline array.
+// Its six integers and signed count occupy 26 bytes.
 var CrudeDynamicArray6: type = DynamicArray6(i32);
 
 fn crude_dynamic_array6_init(value: CrudeDynamicArray6*): void { *value = default; }

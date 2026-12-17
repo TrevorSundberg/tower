@@ -3,6 +3,7 @@ import ..library.entity_api;
 import ..library.entity_types;
 import ..library.entities;
 import component_schema_types;
+import diagnostics;
 import component_schema_compat;
 import component_reference_remapper;
 
@@ -97,6 +98,15 @@ fn intgine_component_array_access_dense(T: type, value: IntgineComponentArray(T)
         convert(usize, dense) >= entity_query_count(value.kind) { return null; }
     var cell = entity_query_at(value.kind, convert(usize, dense));
     return cell == null ? null : bits(T*, entity_component_data(cell));
+}
+
+// AccessDense includes disabled rows. The nullable lookup above owns
+// the bounds check before looking up an ECS cell.
+fn intgine_component_array_access_dense_required(T: type, value: IntgineComponentArray(T)*,
+    dense: i32): T* {
+    var result = intgine_component_array_access_dense(value, dense);
+    if result == null { intgine_index_out_of_range(dense, true); }
+    return result;
 }
 
 fn intgine_component_array_get(T: type, value: IntgineComponentArray(T)*, owner: Entity*): T* {

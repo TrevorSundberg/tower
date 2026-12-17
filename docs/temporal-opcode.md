@@ -26,6 +26,81 @@ See the [interpreter state](../scaffolding/compiler/interpreter_types.tower),
 [compiled session](../scaffolding/host/native_opcode_entry.tower) and
 [Wasm link and transport](../playground/src/native-opcode-guest.mjs).
 
+### Linking recordings that share a heap
+
+A host can record a live simulation in intervals using
+[`native_opcode_intervals.tower`](../scaffolding/host/native_opcode_intervals.tower)
+as the library entry. It includes the ordinary session exports. One owner
+holds each interval. Serialize recording and repair across the chain.
+
+1. Call `tw_native_record_next` with a null predecessor, a fresh owner,
+   the input and disjoint live heap regions. The guest executes once.
+   The first accepted revision is 1.
+2. Use `tw_native_project_heap` once per accepted revision. Supply separate
+   region and edit arrays with independent capacities and output counts.
+   On failure ignore both buffers. A short buffer leaves the counts and
+   accepted revision intact, so the caller can retry. The first projection
+   returns the surviving regions and zero edits.
+3. Pass the previous owner and exactly that region list to extend the
+   chain. The caller owns the live allocations and must keep them intact
+   between calls. A later guest can resize, release or overwrite them.
+4. To correct an interval, prepare its input and incoming byte changes
+   with `tw_native_heap_image`. Accept or discard the preview. After
+   acceptance, project the changes and pass them to the next interval
+   in order. Each edit identifies an address, its previous byte and its
+   replacement. A later store can mask a change. Apply only the final
+   interval's outgoing changes to physical storage before extending the
+   chain. A discarded preview keeps the last accepted projection.
+5. Close old owners from the front. Closing a later interval first leaves
+   a gap in the history and prevents edits to the earlier owners. A failed
+   guest recording may already have changed the loan and also invalidates
+   that prefix. A failed projection must be resolved before continuing.
+
+Projection requires the same surviving allocation identities and extents.
+The [Linux regression](../scaffolding/tests/native_opcodes/interval_receipt.tower)
+covers a forwarded byte, a masked neighbor, a short buffer and a failed
+guest recording after a write.
+
+### A single-lane serial interval host
+
+[`native_opcode_serial.tower`](../scaffolding/host/native_opcode_serial.tower)
+is an optional host for a guest whose work is deliberately serialized. It
+uses the same interval ownership model, but keeps one dynamic visit record
+per compiled site and follows the selected control edges when an input
+changes. A pure visit is reusable when its consumed values are unchanged,
+including when an equal-valued producer was replaced. `tw_native_metrics`
+reports the number of inspected and executed visits for a preview.
+
+The host exports `tw_native_open`, `tw_native_record_next`,
+`tw_native_heap_image`, `tw_native_accept`, `tw_native_discard` and
+`tw_native_project_heap`. It also exposes the existing output iterator and
+the problem and metrics queries. A caller records the first guest with a
+null predecessor, projects its surviving regions, then records each later
+interval with those regions. Corrections are submitted with a strictly
+increasing revision. Apply only the final interval's projected edits to the
+physical heap before extending the chain.
+
+After projection, call `tw_native_read_heap(session, revision, address, dst, size)`
+to inspect a nonempty range within a single live heap allocation at that
+interval. Keep the chain and the backing allocations stable throughout
+the read and supply a private destination of at least `size` bytes. The
+caller should use the destination only on success. The host takes the
+interval's outgoing bytes first. For untouched bytes it finds the first
+later access and reads the value from before that access. Only a byte
+untouched through the end of the chain comes from the live allocation.
+A pending preview leaves the accepted revision readable. Accepting a new
+revision requires another projection. Closing a later interval invalidates
+reads from the remaining prefix.
+
+This entry rejects threaded guest operations and does not replace the
+concurrent recorder. It scans the active compiled trace on every changed
+interval, so the implementation is a correctness reference and a useful
+single-lane integration path. It does not establish a performance win.
+The surviving allocation identity and extent must remain unchanged across
+the chain. A failed recording invalidates its earlier prefix. The focused
+receipt includes growing borrowed storage, release and reuse of original
+bytes, masked edits, discarded previews and retries.
+
 ### Static sites and dynamic records
 
 The nearest equivalent of a C++ virtual table is the compiled module's

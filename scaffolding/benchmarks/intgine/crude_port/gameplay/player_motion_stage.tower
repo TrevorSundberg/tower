@@ -42,11 +42,14 @@ fn close_player_motion_workers(workers: PlayerMotionWorkers*): void { work_pool_
 
 fn move_player_ranges(workers: PlayerMotionWorkers*, batch: PlayerMotionRange): void {
     if batch.count == 0 { return; }
-    if workers == null || !workers.pool.threaded || batch.count == 1 {
+    // Give each remote worker at least two adjacent ECS rows. The caller
+    // owns the last range, which can contain a single unpaired player.
+    var groups = batch.count / 2 + batch.count % 2;
+    if workers == null || !workers.pool.threaded || groups == 1 {
         move_player_range(bits(void*, &batch));
         return;
     }
-    var lanes = batch.count < workers.pool.count ? batch.count : workers.pool.count;
+    var lanes = groups < workers.pool.count ? groups : workers.pool.count;
     var ranges: PlayerMotionRange[WorkPoolMaximumCapacity];
     var first: usize = 0;
     for (var lane: usize = 0; lane < lanes; ++lane) {

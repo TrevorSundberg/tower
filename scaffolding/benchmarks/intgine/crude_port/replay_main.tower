@@ -2,6 +2,10 @@ import tower;
 import match_replay_api;
 import match_replay_types;
 import recorded_match;
+import replay_catalog;
+import catalog_file;
+import ...library.intgine.protocols_compat;
+import ...library.libc;
 import ...host.memory;
 import ...host.work_linux;
 import ...host.work_dispatch;
@@ -61,4 +65,31 @@ fn replay_main(): bool {
     return intgine_replay_run(&recording.record, recording.manifest.data, recording.manifest.length, 4, &log, &result) &&
         intgine_replay_result_write(&result,&json) && bytes_push(&json,10) && replay_output(1,json.data,json.length);
 }
-if !replay_main() { exit(1); }
+
+// The Linux standalone runtime invokes a parameterless Tower entry.
+fn catalog_requested(): bool {
+    var args: ByteBuffer = default;
+    defer bytes_dispose(&args);
+    if !tool_read_file("/proc/self/cmdline", ~convert(usize, 0), &args) { return false; }
+    var i: usize = 0;
+    while i < args.length && args.data[i] != 0 { ++i; }
+    var command = authenticator_command_line_level_catalog();
+    return i < args.length && args.length - i == strlen(command) + 2 && args.data[args.length - 1] == 0 &&
+        strcmp(args.data + i + 1, command) == 0;
+}
+
+fn output_catalog(): bool {
+    var catalog: LevelCatalogCache = default;
+    var out: ByteBuffer = default;
+    defer { clear_level_catalog(&catalog); bytes_dispose(&out); }
+    return load_level_catalog(&catalog, "/proc/self/exe") && write_level_catalog(&catalog.entries, &out) &&
+        bytes_push(&out, 10) && replay_output(1, out.data, out.length);
+}
+
+if catalog_requested() {
+    if !output_catalog() {
+        var message = "Cannot load level catalog.\n";
+        replay_output(2, message, strlen(message));
+        exit(1);
+    }
+} else if !replay_main() { exit(1); }

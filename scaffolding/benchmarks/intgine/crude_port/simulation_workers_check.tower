@@ -4,11 +4,13 @@ import simulation_workers;
 import ...library.entity_api;
 import ...library.entity_types;
 import ...library.entities;
+import ...library.intgine.fixed_allocator;
 import ...host.work_linux;
 import ...host.work_dispatch;
 import ...host.memory;
 
 struct WorkerWorld {
+    totals: usize;
     values: i32[8];
     order: i32[8];
     batches: i32;
@@ -30,6 +32,8 @@ fn run_worker_item(world: WorkerWorld*, sim: Simulation(WorkerWorld)*,
     var value = input.value + sim.frame;
     world.values[index] = value;
     *bits(i32*, entity_component_data(world.rows[index])) = value;
+    var total = intgine_fixed_allocator_index_type(i32, &sim.allocator, world.totals, index);
+    *total += value;
     world.order[index] = convert(i32, index);
 }
 
@@ -40,6 +44,9 @@ fn worker_kernel(payload: void*): void {
 
 var sim: Simulation(WorkerWorld) = default;
 var workers: SimulationWorkers(WorkerWorld) = default;
+simulation_initialize(&sim, countof(sim.world.rows));
+if sim.allocator.memory != null { trap("unused simulation arena allocated at startup", 1); }
+sim.world.totals = intgine_fixed_allocator_allocate_array(i32, &sim.allocator, countof(sim.world.rows));
 sim.world.store = entity_store_create();
 if sim.world.store == null { trap("worker ECS store allocation failed", 1); }
 sim.world.kind = entity_create(sim.world.store);
@@ -70,6 +77,10 @@ for (var frame: i32 = 0; frame < 32; ++frame) {
         trap("worker schedule batch failed", 1);
     }
     for (var i: usize = 0; i < countof(items); ++i) {
+        var expected_total = (frame + 1) * convert(i32, i * 3) + frame * (frame + 1) / 2;
+        if *intgine_fixed_allocator_index_type(i32, &sim.allocator, sim.world.totals, i) != expected_total {
+            trap("simulation lost a worker's running total", 1);
+        }
         if sim.world.values[i] != convert(i32, i * 3) + frame || sim.world.order[i] != convert(i32, i) ||
             *bits(i32*, entity_component_data(sim.world.rows[i])) != sim.world.values[i] ||
             items[i].index != i || items[i].simulation != &sim || items[i].world != &sim.world {
@@ -87,4 +98,5 @@ for (var i: usize = 0; i < countof(sim.world.owners); ++i) { entity_release(sim.
 entity_release(sim.world.kind);
 if !entity_store_dispose(sim.world.store) { trap("worker ECS store retained rows", 1); }
 simulation_dispose(&sim);
+if sim.allocator.memory != null || sim.allocator.allocation_head != 0 { trap("simulation retained worker storage", 1); }
 print(32);

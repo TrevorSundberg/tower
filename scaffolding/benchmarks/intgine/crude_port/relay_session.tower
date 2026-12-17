@@ -1,0 +1,114 @@
+import tower;
+import relay_history;
+import metadata;
+import inputs;
+import match_start;
+import roster_types;
+import roster_api;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+
+struct RelayClient {
+    profile: usize;
+    connected: bool;
+    endpoint: u64;
+}
+struct RelaySession {
+    profiles: RelayRoster;
+    clients: RelayClient[CrudeMaxPlayers];
+    history: RelayHistory;
+    start: MatchStart;
+    level: i32;
+    started: bool;
+    start_ms: i64;
+}
+
+fn relay_profile(roster: RelayRoster*, key: u8*, length: usize): usize {
+    if key == null || length == 0 { return 0; }
+    for (var i: usize = 0; i < roster.entries.length; ++i) {
+        var name = &roster.entries.data[i].key;
+        if bytes_compare(name.data, name.length, key, length) == 0 { return i + 1; }
+    }
+    return 0;
+}
+
+// An assigned match has a closed roster. Sort only the bot slot references.
+// Human slots follow the order of the first registration on either transport.
+fn relay_session_open(s: RelaySession*, profiles: RelayRoster*, squads: RelayRoster*, start: MatchStart*, level: i32): bool {
+    var count = profiles.entries.length;
+    if s.history.count != 0 || count == 0 || count > convert(usize, CrudeMaxPlayers) { return false; }
+    var ready: RelaySession = default;
+    ready.start = *start;
+    ready.level = level;
+    var bots: i32 = 0;
+    for (var i: usize = 0; i < count; ++i) {
+        var entry = &profiles.entries.data[i];
+        if relay_profile(profiles, entry.key.data, entry.key.length) != i + 1 || !bot_settings_valid(entry.player.bot) ||
+            (squads.entries.length != 0 && relay_profile(squads, entry.key.data, entry.key.length) == 0) { return false; }
+        if !is_bot(entry.player.bot) { continue; }
+        var j = bots;
+        while j > 0 && profiles.entries.data[ready.clients[j - 1].profile - 1].player.bot.index > entry.player.bot.index {
+            ready.clients[j] = ready.clients[j - 1];
+            --j;
+        }
+        ready.clients[j].profile = i + 1;
+        ++bots;
+    }
+    if !relay_history_open(&ready.history, convert(i32, count), (1 << bots) - 1) { return false; }
+    if squads.entries.length != 0 {
+        foreach (var &entry in &profiles.entries) {
+            var ix = relay_profile(squads, entry.key.data, entry.key.length);
+            entry.squad = squads.entries.data[ix - 1].squad;
+        }
+    }
+    ready.profiles = *profiles;
+    *profiles = default;
+    *s = ready;
+    return true;
+}
+fn relay_session_close(s: RelaySession*): void {
+    relay_history_close(&s.history);
+    intgine_roster_clear(&s.profiles);
+    *s = default;
+}
+
+// A zero handle denotes the connection handshake. A nonzero handle identifies
+// the host's datagram endpoint. Rebinding retires the previous handle.
+fn relay_register(s: RelaySession*, key: u8*, length: usize, endpoint: u64): i32 {
+    var index = relay_profile(&s.profiles, key, length);
+    if index == 0 || is_bot(s.profiles.entries.data[index - 1].player.bot) { return -1; }
+    var slot: i32 = -1;
+    for (var i: i32 = 0; i < s.history.count; ++i) {
+        var client = &s.clients[i];
+        if endpoint != 0 && endpoint == client.endpoint && client.profile != index { return -1; }
+        if client.profile == index || (client.profile == 0 && slot < 0) { slot = i; }
+    }
+    if slot < 0 { return -1; }
+    var assigned = &s.clients[slot];
+    assigned.profile = index;
+    if endpoint == 0 { assigned.connected = true; } else { assigned.endpoint = endpoint; }
+    return slot;
+}
+fn relay_begin(s: RelaySession*, now: i64): bool {
+    if s.started || s.history.count == 0 { return false; }
+    for (var i: i32 = 0; i < s.history.count; ++i) {
+        var client = &s.clients[i];
+        if client.profile == 0 || (!s.history.lanes[i].bot && (!client.connected || client.endpoint == 0)) { return false; }
+    }
+    for (var i: i32 = 0; i < s.history.count; ++i) {
+        var entry = &s.profiles.entries.data[s.clients[i].profile - 1];
+        *player_slot(&s.start.bots, i) = entry.player.bot;
+        *player_slot(&s.start.squads, i) = entry.squad;
+    }
+    s.start_ms = now;
+    s.started = true;
+    return true;
+}
+fn relay_recipient(s: RelaySession*, endpoint: u64): i32 {
+    if endpoint == 0 || !s.started { return -1; }
+    for (var i: i32 = 0; i < s.history.count; ++i) {
+        if s.clients[i].endpoint == endpoint && !s.history.lanes[i].bot { return i; }
+    }
+    return -1;
+}

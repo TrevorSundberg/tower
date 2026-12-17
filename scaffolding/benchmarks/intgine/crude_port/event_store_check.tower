@@ -1,4 +1,5 @@
 import tower;
+import ...library.intgine.constants;
 import ...library.intgine.event_store_compat;
 import abstractions;
 import event_payload;
@@ -58,6 +59,23 @@ crude_event_store_init(&store);
 require(crude_event_store_try_add(&store, event) && store.count == 1 &&
     store.allocated == CrudeEventFirstAllocation && crude_event_store_try_get(&store, 0, &read) &&
     read.source_ordinal == event.source_ordinal, "reopened event store retained old entries");
+crude_event_store_dispose(&store);
+crude_event_store_init(&store);
+// Wrap the ring while preserving full generations and signed payloads.
+var sender = crude_entity_id(convert(i32, IntgineMaxEntities)-1, 2147483647);
+var receiver = crude_entity_id(123, 70000);
+for (var step: usize = 0; step < CrudeEventStoreCapacity+3; ++step) {
+    var frame = convert(i32, step);
+    crude_event_store_add(&store, event_create(AmmoData, frame, EventKind.AmmoUpdated,
+        sender, frame, {remaining: -1234567}, receiver, default, default, CrudeEventDeliveryMode.Predictive));
+}
+require(store.count == CrudeEventStoreCapacity, "unexpected wrapped event count");
+for (var slot: usize = 0; slot < store.count; ++slot) {
+    var ammo: AmmoData;
+    require(crude_event_store_try_get(&store, slot, &read) && read.frame == convert(i32, slot+3) &&
+        crude_entity_id_equals(read.source_entity, sender) && crude_entity_id_equals(read.target_entity, receiver) &&
+        event_try_data(AmmoData, &read, &ammo) && ammo.remaining == -1234567, "wrapped event lost identity or payload");
+}
 crude_event_store_dispose(&store);
 var sim: Simulation(i32) = default;
 simulation_initialize(&sim, 1);

@@ -66,6 +66,26 @@ fn timeline_read(T: type, timeline: Timeline(T)*, frame: i32, lane: i32): T {
     return value;
 }
 
+fn timeline_add_chunk(T: type, timeline: Timeline(T)*): bool {
+    var chunk = alloc(T, TimelineRecordsPerChunk);
+    if chunk == null { return false; }
+    if !vector_push(&timeline.chunks, bits(void*, chunk)) { free(chunk); return false; }
+    return true;
+}
+
+// Reserve the index and payload for a dense prefix of complete frames.
+// Failure can leave extra capacity but cannot create an observation.
+fn timeline_reserve_frames(T: type, timeline: Timeline(T)*, frames: usize): bool {
+    if timeline == null || timeline.lanes == 0 || frames > TimelineMaxSlots / timeline.lanes { return false; }
+    if frames == 0 { return true; }
+    var last = frames * timeline.lanes - 1;
+    if !timeline_reserve_write(timeline, last) { return false; }
+    while timeline.chunks.length <= last / TimelineRecordsPerChunk {
+        if !timeline_add_chunk(timeline) { return false; }
+    }
+    return true;
+}
+
 // Reserve storage for the next observation without claiming a lane or a record.
 fn timeline_reserve_write(T: type, timeline: Timeline(T)*, slot: usize): bool {
     if timeline == null || timeline.lanes == 0 || slot >= TimelineMaxSlots || timeline.records >= TimelineMaxSlots { return false; }
@@ -83,12 +103,7 @@ fn timeline_reserve_write(T: type, timeline: Timeline(T)*, slot: usize): bool {
         fill(bits(u8*, timeline.ids.data + timeline.ids.length), 0, (slots - timeline.ids.length) * sizeof(i32));
         timeline.ids.length = slots;
     }
-    if timeline.records / TimelineRecordsPerChunk == timeline.chunks.length {
-        var chunk = alloc(T, TimelineRecordsPerChunk);
-        if chunk == null { return false; }
-        if !vector_push(&timeline.chunks, bits(void*, chunk)) { free(chunk); return false; }
-    }
-    return true;
+    return timeline.records / TimelineRecordsPerChunk < timeline.chunks.length || timeline_add_chunk(timeline);
 }
 
 fn timeline_try_write(T: type, timeline: Timeline(T)*, frame: i32, lane: i32, value: T, mode: TimelineWriteMode): TimelineWrite {

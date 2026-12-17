@@ -56,6 +56,10 @@ if root_value == null || child_value == null || sibling_value == null ||
 var dense: i32;
 if !intgine_component_array_try_dense(&array, root, &dense) || dense != 0 ||
     intgine_component_array_access_dense(&array, dense) != root_value ||
+    intgine_component_array_access_dense_required(&array, dense) != root_value ||
+    intgine_component_array_access_dense_required(&array, 2) != child_value ||
+    intgine_component_array_access_dense(&array, -1) != null ||
+    intgine_component_array_access_dense(&array, 3) != null ||
     intgine_component_array_is_enabled(&array, root) == false { trap("enabled dense prefix mismatch", 1); }
 if intgine_component_array_set_enabled(&array, child, true) ||
     !intgine_component_array_set_enabled(&array, root, false) ||

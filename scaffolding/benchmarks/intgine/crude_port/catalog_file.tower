@@ -1,0 +1,74 @@
+import tower;
+import replay_catalog;
+import ...library.intgine.selection_compat;
+import ...library.intgine.protocols_compat;
+import ...library.vector;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...tools.tool_files_posix;
+import ...tools.tool_streams_posix;
+
+extern fn getenv(key: u8*): u8*;
+extern fn statx(directory: i32, path: u8*, flags: i32, mask: u32, output: void*): i32;
+
+struct CatalogStamp { seconds: u64; nanos: u32; length: u64; }
+struct LevelCatalogCache {
+    program: ByteBuffer;
+    path: ByteBuffer;
+    deployed: CatalogStamp;
+    modified: CatalogStamp;
+    entries: vector(LevelCatalogEntry);
+}
+
+fn clear_level_catalog(cache: LevelCatalogCache*): void {
+    bytes_dispose(&cache.program);
+    bytes_dispose(&cache.path);
+    vector_dispose(&cache.entries);
+    *cache = default;
+}
+
+// Linux statx has fixed-width size and modification time at offsets 40 and 112.
+fn catalog_stamp(path: u8*, stamp: CatalogStamp*): bool {
+    var info: u64[32];
+    var mask: u32 = 576;
+    if statx(-100, path, 0, mask, bits(void*, &info[0])) != 0 ||
+        (info[0] & convert(u64, mask)) != convert(u64, mask) { return false; }
+    *stamp = {seconds:info[14], nanos:convert(u32,info[15] & 4294967295), length:info[5]};
+    return true;
+}
+
+fn catalog_time_matches(a: CatalogStamp, b: CatalogStamp): bool {
+    return a.seconds == b.seconds && a.nanos == b.nanos;
+}
+
+// Caller owns the cache. A failed refresh leaves its last valid catalog intact.
+fn load_level_catalog(cache: LevelCatalogCache*, program: u8*): bool {
+    var next: LevelCatalogCache = default;
+    var root: ByteBuffer = default;
+    var scene: ByteBuffer = default;
+    var manifest: ByteBuffer = default;
+    defer {
+        clear_level_catalog(&next);
+        bytes_dispose(&root); bytes_dispose(&scene); bytes_dispose(&manifest);
+    }
+    if !tool_path_identity(&next.program, program) { return false; }
+    var n = strlen(next.program.data);
+    while n > 1 && next.program.data[n - 1] != 47 { --n; }
+    if !bytes_assign_text(&root, next.program.data, n) || !catalog_stamp(root.data, &next.deployed) { return false; }
+    var directory = getenv(authenticator_environment_scene_directory());
+    if directory == null {
+        if !tool_join(&scene, root.data, authenticator_scene_manifest_directory()) { return false; }
+        directory = scene.data;
+    }
+    if !tool_join(&next.path, directory, authenticator_scene_manifest_file()) ||
+        !catalog_stamp(next.path.data, &next.modified) { return false; }
+    if cache.program.data != null && strcmp(cache.program.data, next.program.data) == 0 &&
+        strcmp(cache.path.data, next.path.data) == 0 && catalog_time_matches(cache.deployed, next.deployed) &&
+        catalog_time_matches(cache.modified, next.modified) && cache.modified.length == next.modified.length { return true; }
+    if !tool_read_file(next.path.data, ~convert(usize, 0), &manifest) ||
+        manifest.length != next.modified.length || !read_level_catalog(manifest.data, manifest.length, &next.entries) { return false; }
+    clear_level_catalog(cache);
+    *cache = next;
+    next = default;
+    return true;
+}

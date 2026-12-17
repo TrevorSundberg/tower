@@ -1,0 +1,227 @@
+import tower;
+import simulation;
+import gameplay.world_types;
+import gameplay.recovery_native_binding;
+import runtime_input_types;
+import runtime_input_api;
+import metadata;
+import inputs;
+import match_start;
+import stock_stream;
+import event_store;
+import ...library.entity_api;
+import ...library.entity_types;
+import prefab_rows;
+import ...library.vector;
+import ...library.work_budget_types;
+import ...library.intgine.event_store_compat;
+import ...library.intgine.simulation_entities;
+
+// Link one guest and one interval host. The guest reads the live simulation
+// pointer followed by the selected contiguous lanes, advances one tick and
+// emits its observations. Keep the simulation and input stream exclusively
+// borrowed until close. The caller owns the region and change buffers.
+struct MatchRegion { address: u8*; size: usize; }
+struct MatchByteEdit { address: u8*; before: u8; after: u8; }
+struct MatchInterval { frame: i32; session: void*; revision: u32; }
+struct MatchIntervalHeap {
+    regions: MatchRegion*;
+    count: usize;
+    capacity: usize;
+    edits: MatchByteEdit*[2];
+    maximum: usize;
+}
+struct MatchIntervals {
+    sim: Simulation(GameplayWorld)*;
+    input: MatchInputStream*;
+    first_lane: i32;
+    lanes: i32;
+    heap: MatchIntervalHeap;
+    frames: MatchInterval[RuntimeRetainedInputFrames];
+    first: i32;
+    count: i32;
+    failed: bool;
+    shot_tables: vector(EntityTable*);
+    context: void*;
+    observe: function(bool,void*,MatchInterval,usize);
+}
+
+extern fn tw_native_record_next(prior: void*, session: void*, input: u8*, length: usize, regions: MatchRegion*, n: usize): bool;
+extern fn tw_native_heap_image(session: void*, base: u32, revision: u32, input: u8*, length: usize,
+    incoming: MatchByteEdit*, count: usize): bool;
+extern fn tw_native_project_heap(session: void*, revision: u32, regions: MatchRegion*, maximum: usize, count: usize*,
+    dst: MatchByteEdit*, max: usize, written: usize*): bool;
+
+// Linked intervals can change how many events a frame emits. Give the ring
+// its final address before lending the heap to the first recording. Keep
+// the logical count, eviction order and enabled ECS rows unchanged.
+fn reserve_match_intervals(sim: Simulation(GameplayWorld)*): bool {
+    if sim == null || !sim.started || !sim.events.initialized { return false; }
+    while sim.events.allocated < CrudeEventStoreCapacity {
+        if !intgine_event_store_grow(CrudeEvent, &sim.events) { return false; }
+    }
+    var capacity = sim.entities.capacity;
+    var world = &sim.world;
+    var bound = entity_query_count(world.nodes.identity.entity);
+    if bound > capacity || entity_store_reserve_descriptors(world.store, capacity - bound) != WorkBudgetError.None ||
+        !reserve_stream_indexes(sim) { return false; }
+    // A correction can add a component to an existing archetype or cross
+    // the next growth boundary of its ordered query. Reserve pointer rows
+    // by their registered limits, including the disabled prefab owners.
+    var schema = world.prefab_schema.entity;
+    var count = entity_query_count(schema);
+    for (var i: usize = 0; i < count; ++i) {
+        var entry = entity_query_at(schema, i);
+        var layout = bits(PrefabRowLayout*, entity_component_data(entry));
+        var limit = layout.maximum == 0 || layout.maximum > capacity ? capacity : layout.maximum;
+        if entity_query_reserve_result(entity_component_owner(entry), limit) != WorkBudgetError.None { return false; }
+    }
+    var poses = &world.presentation;
+    if !vector_reserve(&poses.pending, capacity) ||
+        entity_query_reserve_result(poses.created.entity, capacity) != WorkBudgetError.None ||
+        !vector_reserve(&world.movement, world.players.maximum) { return false; }
+    return reserve_creator_sequences(&sim.entities, capacity) && reserve_stream_world(sim, false, true);
+}
+
+fn release_match_tables(w: MatchIntervals*): void {
+    for (var i: usize = 0; i < w.shot_tables.length; ++i) {
+        entity_table_release_addition(&w.shot_tables.data[i]);
+    }
+    vector_dispose(&w.shot_tables);
+}
+
+// Call after loading the scene and before collecting the heap regions.
+// A projectile clone gains a creation pose. Keep each such destination
+// alive even when the correction removes its last row.
+fn prepare_match_intervals(w: MatchIntervals*): bool {
+    if w == null || w.count != 0 || w.failed || w.shot_tables.data != null ||
+        !reserve_match_intervals(w.sim) { return false; }
+    var world = &w.sim.world;
+    var shots = &world.projectiles;
+    var created = world.presentation.created.entity;
+    var count = entity_query_count(shots.row.entity);
+    if count == 0 { return true; }
+    if !vector_reserve(&w.shot_tables, count) { return false; }
+    var capacity = w.sim.entities.capacity;
+    var limit = shots.maximum < capacity ? shots.maximum : capacity;
+    for (var i: usize = 0; i < count; ++i) {
+        var owner = entity_component_owner(entity_query_at(shots.row.entity, i));
+        if entity_component_get(owner, created) != null { continue; }
+        var table: EntityTable* = null;
+        if entity_table_reserve_addition(owner, created, limit, &table) != WorkBudgetError.None {
+            release_match_tables(w);
+            return false;
+        }
+        var j: usize = 0;
+        while j < w.shot_tables.length && w.shot_tables.data[j] != table { ++j; }
+        if j == w.shot_tables.length { w.shot_tables.data[w.shot_tables.length++] = table; }
+        else { entity_table_release_addition(&table); }
+    }
+    return true;
+}
+
+fn match_interval_bytes(w: MatchIntervals*, frame: i32, data: u8*): usize {
+    var stream = w.input;
+    if frame < stream.first_retained_frame || frame >= stream.next_frame ||
+        frame < stream.next_frame-convert(i32,stream.retained.length) { return 0; }
+    var offset = input_wire_frame(stream,frame)+convert(usize,w.first_lane)*sizeof(SimulationInputs);
+    var width = convert(usize,w.lanes)*sizeof(SimulationInputs);
+    if offset > stream.wire.length || width > stream.wire.length-offset { return 0; }
+    copy(data,&w.sim,sizeof(w.sim));
+    copy(data+sizeof(w.sim),stream.wire.data+offset,width);
+    return sizeof(w.sim)+width;
+}
+
+fn match_interval_project(w: MatchIntervals*, part: MatchInterval, dst: MatchByteEdit*, changed: usize*): bool {
+    var h = &w.heap;
+    if !tw_native_project_heap(part.session,part.revision,h.regions,h.capacity,&h.count,
+        dst,dst == null ? 0 : h.maximum,changed) { return false; }
+    return w.observe == null || w.observe(w.context,part,*changed);
+}
+
+fn correct_match_intervals(context: void*, first: i32): bool {
+    var w = bits(MatchIntervals*,context);
+    var end = w.input.next_frame;
+    if first < end-w.count || first >= end || end != w.sim.frame { return false; }
+    var packet: u8[sizeof(w.sim)+sizeof(PlayerSlots(SimulationInputs))];
+    var n: usize = 0;
+    var side: usize = 0;
+    for (var frame = first; frame < end; ++frame) {
+        var part = &w.frames[frame%RuntimeRetainedInputFrames];
+        var length = match_interval_bytes(w,frame,&packet[0]);
+        if length == 0 || part.frame != frame || part.session == null ||
+            !tw_native_heap_image(part.session,part.revision,part.revision+1,&packet[0],length,w.heap.edits[side],n) ||
+            !tw_native_accept(part.session,part.revision+1) { return false; }
+        ++part.revision;
+        side = 1-side;
+        if !match_interval_project(w,*part,w.heap.edits[side],&n) { return false; }
+    }
+    // Earlier heap versions are owned by their recordings. Only the tail
+    // describes the bytes that belong to the physical world right now.
+    var tail = w.heap.edits[side];
+    for (var i: usize = 0; i < n; ++i) {
+        if *tail[i].address != tail[i].before { return false; }
+    }
+    for (var i: usize = 0; i < n; ++i) { *tail[i].address = tail[i].after; }
+    return true;
+}
+
+fn retire_match_interval(w: MatchIntervals*): void {
+    var part = &w.frames[w.first%RuntimeRetainedInputFrames];
+    tw_native_close(part.session);
+    *part = default;
+    --w.count;
+    ++w.first;
+}
+
+// Submit confirmed or authoritative lanes to the input stream before each
+// call. On a failed advance close the window and the borrowed match. A cold
+// tick or an earlier interval may already have published part of the change.
+fn advance_match_intervals(w: MatchIntervals*): bool {
+    if w == null || w.failed || w.sim == null || !w.sim.started || w.input == null || w.input.commands
+        || w.sim.frame != w.input.next_frame || w.sim.frame < 0 || w.first_lane < 0 || w.lanes <= 0
+        || w.lanes > CrudeMaxPlayers || w.first_lane > CrudeMaxPlayers-w.lanes
+        || w.heap.regions == null || w.heap.count == 0 || w.heap.count > w.heap.capacity
+        || w.heap.maximum == 0 || w.heap.edits[0] == null || w.heap.edits[1] == null
+        || w.heap.edits[0] == w.heap.edits[1] { return false; }
+    var mask = ((1 << w.lanes)-1) << w.first_lane;
+    if (w.input.humans & ~mask) != 0 { return false; }
+    w.failed = true;
+    var frame = w.sim.frame;
+    var sink: InputRepairSink = {context:w,publish:correct_match_intervals};
+    // A direct confirmation updates the wire immediately, even if no
+    // repair sink was present at submission. Include earlier confirmations
+    // in the pending authority batch before the ring can evict a frame.
+    var first = w.input.first_changed_frame;
+    if first < frame && first < w.input.earliest_authority_edit {
+        intgine_input_flush_authority(w.input);
+        if !correct_match_intervals(w,first) { return false; }
+    }
+    if !intgine_input_advance_with_repairs(w.input,false,&sink) || w.input.next_frame != frame+1 { return false; }
+    while w.count != 0 && frame-w.count <= w.input.authority { retire_match_interval(w); }
+    if w.count >= RuntimeRetainedInputFrames { return false; }
+    var packet: u8[sizeof(w.sim)+sizeof(PlayerSlots(SimulationInputs))];
+    var length = match_interval_bytes(w,frame,&packet[0]);
+    if length == 0 { return false; }
+    var prior: void* = null;
+    if w.count != 0 { prior = w.frames[(frame-1)%RuntimeRetainedInputFrames].session; }
+    if w.count == 0 { w.first = frame; }
+    var part = &w.frames[frame%RuntimeRetainedInputFrames];
+    *part = {frame,tw_native_open(),1};
+    if part.session == null { return false; }
+    ++w.count;
+    var n: usize = 0;
+    if !tw_native_record_next(prior,part.session,&packet[0],length,w.heap.regions,w.heap.count)
+        || w.sim.frame != frame+1 || !match_interval_project(w,*part,null,&n) || n != 0 { return false; }
+    w.input.first_changed_frame = 2147483647;
+    w.input.edited_offset = ~convert(usize,0);
+    w.failed = false;
+    return true;
+}
+
+fn close_match_intervals(w: MatchIntervals*): void {
+    if w == null { return; }
+    while w.count > 0 { retire_match_interval(w); }
+    release_match_tables(w);
+    *w = default;
+}

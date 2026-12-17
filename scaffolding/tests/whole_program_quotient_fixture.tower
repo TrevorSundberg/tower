@@ -1,0 +1,20 @@
+import tower;
+import library.platform;
+import .benchmarks.intgine.fixed_point.fixed_q32;
+
+// Vary the high word across the divisor. The fractional part of the
+// quotient can require two chunks even when the integer part is zero.
+var data: u8[4];
+var result: i64[3];
+fn calculate(): void {
+    if platform_read(0, &data[0], 4) != 4 { trap("Missing division operands", 1); }
+    var whole = convert(i64, data[0]) - 67;
+    var scale = convert(i64, data[1]) - 64;
+    var numerator = whole * FixedQ32Unit + convert(i64, data[2]) * 1254923;
+    var divisor = scale * FixedQ32Unit + convert(i64, data[3]) * 4817;
+    result[0] = fixed_q32_divide({raw:numerator}, {raw:divisor}).raw;
+    result[1] = numerator;
+    result[2] = divisor;
+    platform_write(1, bits(u8*, &result[0]), sizeof(result));
+}
+calculate();

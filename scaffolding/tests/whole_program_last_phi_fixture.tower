@@ -1,0 +1,47 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+import .benchmarks.intgine.record_input;
+
+// The loop can return its last selected index through the same phi as
+// the empty search. Later heap and worker operations stay in place.
+fn lower_bound(bytes: u8*, count: usize, target: u8): usize {
+    var low: usize = 0;
+    while count != 0 {
+        var half = count / 2;
+        var mid = low + half;
+        var advance = bytes[mid] < target;
+        low = advance ? mid + 1 : low;
+        count = advance ? count - half - 1 : half;
+    }
+    return low;
+}
+
+fn run(): void {
+    var keys: u8[6];
+    if !read_input_record(&keys[0], 6) { trap("Need a key and search bounds", 1); }
+    var count = convert(usize, keys[1] & 7);
+    if count > 4 { trap("Too many keys", 1); }
+    var index = lower_bound(&keys[2], count, keys[0]);
+    if index == count { trap("Past end", 1); }
+    var result = alloc(u8,count + 1);
+    if result == null { trap("Missing result", 1); }
+    result[0] = keys[index + 2];
+    change_on_worker(result);
+    platform_write(1, result, 1);
+    free(result);
+}
+run();
+
+// Keep this exit active across edits to the earlier search. Restoring it
+// must still select the byte from its own final iteration.
+var tail: u8[8];
+var received = platform_read(0, &tail[0], countof(tail));
+if received < 2 { return; }
+for (var i: usize = 1; i < convert(usize, received); ++i) {
+    if tail[i] >= tail[0] {
+        tail[0] = tail[i];
+        platform_write(1, &tail[0], 1);
+        return;
+    }
+}

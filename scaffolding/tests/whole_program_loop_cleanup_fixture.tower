@@ -1,0 +1,42 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+
+extern fn work_gate_open(): void*;
+extern fn work_gate_enter(gate: void*): void;
+extern fn work_gate_leave(gate: void*): void;
+extern fn work_gate_close(gate: void*): void;
+
+fn report(mark: u8): void {
+    var note: u8[7];
+    for (var i: usize = 0; i < countof(note); ++i) { note[i] = mark + convert(u8, i); }
+    platform_write(2, &note[0], countof(note));
+}
+
+fn write_prefix(): void {
+    var bytes: u8[5];
+    var gate = work_gate_open();
+    if gate == null { trap("No output gate", 1); }
+    var n = platform_read(0, &bytes[0], countof(bytes));
+    if n <= 0 { trap("Missing sample", 1); }
+    var extra: u8* = null;
+    if bytes[0] == 90 {
+        extra = alloc(u8, 3);
+        if extra == null { trap("No scratch", 1); }
+        extra[0] = bytes[0];
+    }
+    for (var i: usize = 0; i < convert(usize, n); ++i) {
+        if bytes[i] == 255 { trap("Invalid byte", 1); }
+        platform_write(1, &bytes[i], 1);
+    }
+    // Only the loop extent changes. The gate, release and stack buffer
+    // belong to the continuation and keep their order before the worker.
+    free(extra);
+    work_gate_enter(gate);
+    report(bytes[0]);
+    work_gate_leave(gate);
+    work_gate_close(gate);
+    change_on_worker(&bytes[0]);
+    platform_write(1, &bytes[0], 1);
+}
+write_prefix();

@@ -55,6 +55,45 @@ fn check_frame_capture(): void {
         reader.dispatch.events.length == 0, "did not withdraw events from corrected frame");
 }
 check_frame_capture();
+
+// The ring only stores two of these three frames. The dispatcher must
+// retain every unresolved prediction until the corresponding input arrives.
+struct RingDeliveries { count: usize; crc: u32; }
+fn capture_ring(log: RingDeliveries*, event: CrudeEvent): void {
+    var predicted = CrudeEventStoreCapacity * 3 / 2;
+    var expected_status = log.count < predicted ? CrudeEventStatus.Predicted : CrudeEventStatus.PredictionConfirmed;
+    require(event.status == expected_status, "unresolved event was lost or rejected on eviction");
+    var wire = event_wire(&event);
+    log.crc = crc32_update(log.crc, bits(u8*, &wire), sizeof(EventWire));
+    ++log.count;
+}
+fn check_ring_eviction(): void {
+    var reader: GameplayEventReader;
+    intgine_events_open(&reader);
+    defer intgine_events_close(&reader);
+    var store: CrudeEventStore = default;
+    crude_event_store_init(&store);
+    defer crude_event_store_dispose(&store);
+    var history: RingDeliveries = default;
+    for (var frame: i32 = 0; frame < 3; ++frame) {
+        for (var i: i32 = 0; i < convert(i32, CrudeEventStoreCapacity / 2); ++i) {
+            var event = event_create(AmmoData, frame, EventKind.AmmoUpdated, crude_entity_id(i, 1), 0, {remaining: i},
+                crude_entity_id(-1, -1), default, default, CrudeEventDeliveryMode.PredictiveWithResolution);
+            crude_event_store_add(&store, event);
+        }
+        require(intgine_events_capture(&reader, &store, frame), "cannot capture events before eviction");
+        event_dispatch(&reader.dispatch, -1, &history, capture_ring);
+    }
+    var oldest: CrudeEvent;
+    require(store.count == CrudeEventStoreCapacity && crude_event_store_try_get(&store, 0, &oldest) &&
+        oldest.frame == 1 && history.count == CrudeEventStoreCapacity * 3 / 2, "unexpected event ring wrap");
+    event_dispatch(&reader.dispatch, 2, &history, capture_ring);
+    // CRC-32 covers every packed delivery in the reference order.
+    require(history.count == CrudeEventStoreCapacity * 3 && reader.dispatch.predictions.length == 0 &&
+        history.crc == 2927227350, "confirmations changed after ring eviction");
+}
+check_ring_eviction();
+
 fn observe_wire(context: void*, wire: EventWire*): void {
     var event: CrudeEvent;
     require(event_from_wire(wire, &event), "invalid observed event");
@@ -97,6 +136,20 @@ fn check_observer(): void {
     sink.begin_frame(sink.context, 9);
     sink.add_event(sink.context, &wire);
     require(intgine_dispatcher_dispatch(&observer, 10, &delivery) && history.count == 4, "skipped history repeated");
+    // A correction can move an event past the start of the replay.
+    intgine_dispatcher_clear(&observer);
+    sink.begin_frame(sink.context, 9);
+    sink.add_event(sink.context, &wire);
+    require(intgine_dispatcher_dispatch(&observer, 8, &delivery) && history.count == 5 &&
+        history.values[4].status == CrudeEventStatus.Predicted, "missing original prediction");
+    sink.begin_frame(sink.context, 9);
+    event.frame = 11;
+    wire = event_wire(&event);
+    sink.add_event(sink.context, &wire);
+    require(intgine_dispatcher_dispatch(&observer, 11, &delivery) && history.count == 7 &&
+        history.values[5].status == CrudeEventStatus.PredictionRejected && history.values[5].frame == 9 &&
+        history.values[6].status == CrudeEventStatus.Authoritative && event_same_key(&event, &history.values[6]),
+        "moved event must follow the rejection of the original prediction");
     wire.payload.size = 17;
     require(!event_from_wire(&wire, &event) && event.frame == 0, "accepted invalid event extent");
 }

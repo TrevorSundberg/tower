@@ -1,0 +1,23 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+import .benchmarks.intgine.record_input;
+
+fn selected(flags: u8*): u8 {
+    var original=flags[2];
+    if original==255 { trap("Invalid value",1); }
+    if flags[0]==0 { return original; }
+    if flags[1]>=4 {
+        platform_write(2,flags,1);
+        trap("Bad index",1);
+    }
+    return flags[flags[1]]+flags[2];
+}
+fn visit(): void {
+    var flags: u8[4];
+    if !read_input_record(&flags[0],4) { trap("Missing flags",1); }
+    var value=convert(u64,selected(&flags[0]));
+    change_on_worker(bits(u8*,&value));
+    platform_write(1,bits(u8*,&value),sizeof(u64));
+}
+visit();

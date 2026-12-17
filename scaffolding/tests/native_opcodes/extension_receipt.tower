@@ -1,10 +1,13 @@
 import tower;
+import ..backend.native_opcode_types;
 import oracle;
 import ..host.native_opcode_entry;
 import ..host.native_opcode_session;
+import {native_advanced_uses} from ..host.native_opcode_extension;
 import ..compiler.temporal_opcodes;
 import ..compiler.temporal_opcode_types;
 import ..library.bytes;
+import ..library.work_vector;
 
 extern fn strlen(text: u8*): usize;
 extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
@@ -325,7 +328,46 @@ fn check_bulk_hash(owner: NativeGuestSession*): void {
     }
 }
 
+// A repeated loop test can look like an earlier exit. Its later read
+// still belongs to this input, so considering the exit must leave the
+// local branch and all of its users available for repair.
+fn check_observed_exit(): void {
+    var owner = tw_native_open();
+    check(owner != null, "Cannot allocate exit session");
+    defer tw_native_close(owner);
+    check(tw_native_record(owner,1,"abcd",4), "Cannot record input loop");
+    var s = &owner.run;
+    var h = &s.history;
+    var c: NativeCandidate = default;
+    defer native_candidate_close(&c);
+    check(native_begin_candidate(s,&c) && native_stage_input_length(s,&c,4), "Cannot prepare observed loop");
+    check(c.observed_end == 4, "Unobserved input loop");
+    for (var id: usize = 1; id <= h.rows.length; ++id) {
+        var test = &h.rows.data[id-1];
+        if test.kind != TemporalOpcode.Guard || test.count != 1 || test.address == 0 || test.invocation == 0 { continue; }
+        var last = test.invocation;
+        while h.rows.data[last-1].invocation != 0 {
+            var next = h.rows.data[last-1].invocation;
+            check(next > last && next <= h.rows.length, "Invalid loop visit order");
+            last = next;
+        }
+        if test.value == h.rows.data[last-1].value { continue; }
+        var observed = false;
+        for (var pos = opcode_position(h,id)+1; pos < opcode_position(h,last); ++pos) {
+            var row = &h.rows.data[opcode_at(h,pos)-1];
+            if row.kind == TemporalOpcode.ReadCount && row.operation < c.observed_end { observed = true; break; }
+        }
+        if !observed { continue; }
+        c.repair.cursor = id;
+        check(!native_choose_exit(s,&c,id,h.rows.data[last-1].value), "Exit skipped observed input");
+        check(c.repair.retired == 0 && c.repair.created == 0, "Rejected exit withdrew live operations");
+        return;
+    }
+    check(false, "Missing repeated input guard");
+}
+
 fn check_rolling(owner: NativeGuestSession*): void {
+    check_observed_exit();
     check(tw_native_record(owner,1,"",0),"Cannot record the empty hash loop");
     compare(owner,"");
     var history = &owner.run.history;
@@ -595,6 +637,38 @@ fn check_interior(owner: NativeGuestSession*): void {
     }
 }
 
+// Mixed stores in a single inserted region can cover the same byte.
+// Grow the lookup, then discard the edit and use a different block.
+fn check_inserted_writers(owner: NativeGuestSession*): void {
+    var s = &owner.run;
+    var h = &s.history;
+    var c: NativeCandidate = default;
+    defer native_candidate_close(&c);
+    var birth = h.rows.length + 1;
+    var byte: u8 = 0;
+    for (var round: usize = 0; round < 2; ++round) {
+        c.owner = s;
+        var address: usize = 512 + 128 * round;
+        var probes: usize = 0;
+        for (var i: usize = 0; i <= 256; ++i) {
+            var span: NativeWriterSpan = {writer:birth + i + 1, allocation:birth, address:address + 128 + 8*i, extent:1, ..default};
+            if i == 0 || i == 255 { span.address = address + 63; span.extent = 3; }
+            if i == 128 || i == 256 { span.address = address + 64; span.extent = 2; }
+            var store: NativeInsertedWriter = {guard:1, span:span, bytes:&byte, ..default};
+            check(work_vector_push(&c.inserted_writers,h.budget,store),"Cannot stage overlapping writes");
+            if i < 127 { continue; }
+            var found = native_writer(s,&c,default,2,birth,address + 65,&probes);
+            var wide = i < 128 || i == 255;
+            var last: usize = i < 128 ? 0 : (i < 255 ? 128 : i);
+            check(found.writer == birth + last + 1 && found.operand.lane == (wide ? 2 : 1),"Overlapping writes changed order");
+        }
+        check(native_writer(s,&c,default,1,birth,address + 65,&probes).writer == 0,"Store precedes its guard");
+        check(native_writer(s,&c,default,2,birth + 1,address + 65,&probes).writer == 0,"Store crossed allocation");
+        check(probes < 2048,"Inserted lookup scanned unrelated stores");
+        check(native_recycle(s,&c),"Cannot recycle inserted lookup");
+    }
+}
+
 fn check_two_write_regions(): void {
     var owner = tw_native_open();
     check(owner != null,"Cannot allocate two-region session");
@@ -603,6 +677,9 @@ fn check_two_write_regions(): void {
     for (var revision: u32 = 2; revision <= 3; revision++) {
         check(tw_native_image(owner,1,revision,"!BC+",4),tw_native_problem(owner) ?? "Cannot enter both write regions");
         check(owner.final_segment != null && owner.final_segment.previous != null,"Expected two newly entered regions");
+        for (var part=&owner.extension; part.next!=null; part=part.next) {
+            check(part.visits.capacity==0,"Earlier region kept the whole reaching definition table");
+        }
         var metrics: NativeGuestMetrics;
         check(tw_native_metrics(owner,&metrics) && metrics.writes == 15 && metrics.changes == metrics.writes &&
             tw_native_display_slots(owner) == metrics.writes,"Missing writes from one of the regions");
@@ -932,7 +1009,563 @@ fn check_framed_query(): void {
     check_framed_effect_order(owner);
 }
 
+fn check_message_lifetimes(owner: NativeGuestSession*, wanted: usize): void {
+    var h = &owner.run.history;
+    var live: usize = 0;
+    var messages: usize = 0;
+    var transfers: usize = 0;
+    var moved: usize = 0;
+    for (var pos: usize=1; pos<=h.rows.length; pos++) {
+        var id=opcode_at(h,pos);
+        var row=&h.rows.data[id-1];
+        if row.dormant { continue; }
+        if row.kind==TemporalOpcode.TransferByte {
+            check(live!=0 && row.allocation==live && row.count==1 && row.extent==1,
+                "Message transfer lost its new lifetime");
+            var resize=&h.rows.data[row.operation-1];
+            if resize.allocation==live {
+                var source=&h.rows.data[opcode_edge_operand(h,convert(usize,row.first)).producer-1];
+                check(resize.extent==6 && resize.invocation==6 && source.kind==TemporalOpcode.TransferByte
+                    && source.detail==row.address && source.operation!=row.operation, "Overlapping move read its own destination");
+                moved++; continue;
+            }
+            check(resize.kind==TemporalOpcode.Fixed && resize.allocation!=0 && resize.value==convert(u64,h.rows.data[live-1].detail),
+                "Message transfer lost its realloc");
+            var offset=row.detail-h.rows.data[live-1].detail;
+            check(offset<6 && row.address==h.rows.data[resize.allocation-1].detail+offset,
+                "Copied an uninitialized or discarded message byte");
+            if messages==3 {
+                var source=&h.rows.data[opcode_edge_operand(h,convert(usize,row.first)).producer-1];
+                check(source.kind==TemporalOpcode.TransferByte && source.detail==row.address && source.allocation==resize.allocation,
+                    "Message shrink lost its byte producer");
+            }
+            transfers++;
+        }
+        if row.kind!=TemporalOpcode.Lifetime { continue; }
+        if row.operation==NativeHeapAllocation {
+            check(live==0 && pos>1 && row.count==1,"Overlapping message allocations");
+            var call=opcode_edge_operand(h,convert(usize,row.first)).producer;
+            var allocation=&h.rows.data[call-1];
+            check(call==opcode_at(h,allocation.allocation==0 ? pos-1 : pos-2)
+                && allocation.kind==TemporalOpcode.Fixed && allocation.value==convert(u64,row.detail),
+                "Message lost its allocation producer");
+            live=id;
+        } else { if row.value==0 && live!=0 && row.detail==h.rows.data[live-1].detail {
+            var release=&h.rows.data[opcode_at(h,pos-1)-1];
+            check(release.kind==TemporalOpcode.Fixed && release.allocation==live
+                && opcode_edge_operand(h,convert(usize,row.first)).producer==live
+                && opcode_allocation_at(h,row.detail,id,null)==live,"Message free lost its live allocation");
+            live=0;
+            messages++;
+        } }
+    }
+    check(transfers==(wanted==1 ? 0 : 12),"Wrong initialized transfer count");
+    check(moved==(wanted==1 ? 0 : 12),"Wrong moved byte count");
+    check(live==0 && messages==wanted,"Wrong accepted message lifetimes");
+}
+
+fn check_heap_entry(owner: NativeGuestSession*): void {
+    var input: u8[18] = {4, 0, 0, 0, 65, 66, 67, 68, 6, 0, 0, 0, 7, 72, 73, 74, 75, 76};
+    check(tw_native_record(owner,1,&input[0],0),"Cannot record empty message stream");
+    compare_bytes(owner,&input[0],0);
+    check_framed_edit(owner,1,&input[0],8,0,0,8);
+    check_message_lifetimes(owner,1);
+    input[5]=121;
+    check_framed_edit(owner,2,&input[0],8,5,1,1);
+    check(!tw_native_splice(owner,3,4,8,0,&input[8],7) && !tw_native_accept(owner,4),"Accepted truncated payload");
+    compare_bytes(owner,&input[0],8);
+    check_message_lifetimes(owner,1);
+    check(!tw_native_splice(owner,3,4,8,0,&input[8],10),"Reused a rejected ticket");
+    check(tw_native_splice(owner,3,5,8,0,&input[8],10),tw_native_problem(owner) ?? "Cannot retry heap append");
+    check(tw_native_accept(owner,5),"Cannot accept heap append");
+    compare_bytes(owner,&input[0],18);
+    check_framed_effect_order(owner);
+    input[13]=69;
+    check_framed_edit(owner,5,&input[0],18,13,1,1);
+    input[4]=0;
+    check_framed_edit(owner,6,&input[0],18,4,1,1);
+    check_message_lifetimes(owner,4);
+}
+
+// Equal pointer values on a later loop visit must still move both
+// release edges. Check the non-null lifetime and the null operand.
+// The retained addition follows the last read. Its loop input must come
+// from the newest visit, even when the appended byte did not change it.
+fn check_loop_accumulator(owner: NativeGuestSession*, after: usize, wanted: u64): usize {
+    var h = &owner.run.history;
+    var last_read: usize = 0;
+    for (var pos:usize = 1; pos<=h.rows.length; pos++) {
+        var row=&h.rows.data[opcode_at(h,pos)-1];
+        if row.kind==TemporalOpcode.ReadCount && !row.dormant { last_read=pos; }
+    }
+    for (var pos=last_read+1; pos<=h.rows.length; pos++) {
+        var id=opcode_at(h,pos);
+        var row=&h.rows.data[id-1];
+        if row.dormant || row.kind!=TemporalOpcode.BackendScalar || row.count!=2 { continue; }
+        for (var index:usize=0;index<2;++index) {
+            var source=opcode_edge_operand(h,convert(usize,row.first)+index).producer;
+            if source==0 || source>h.rows.length { continue; }
+            var prior=&h.rows.data[source-1];
+            if prior.kind!=TemporalOpcode.Forward || prior.dormant { continue; }
+            check(source>after && opcode_precedes(h,source,id) && prior.value==wanted,"Stale accumulator edge");
+            return source;
+        }
+    }
+    check(false,"Missing retained accumulator");
+    return 0;
+}
+
+fn check_release_edges(owner: NativeGuestSession*, previous: usize): usize {
+    var h = &owner.run.history;
+    var calls: usize = 0;
+    for (var pos: usize = 1; pos <= h.rows.length; pos++) {
+        var id = opcode_at(h, pos);
+        var row = &h.rows.data[id-1];
+        if row.dormant || row.kind != TemporalOpcode.Fixed || row.operation != convert(usize, NativeOpcode.Free) { continue; }
+        check(row.count == 1, "Unexpected release operand count");
+        var source = opcode_edge_operand(h, convert(usize, row.first)).producer;
+        check(source > previous && source <= h.rows.length && opcode_precedes(h, source, id), "Stale release producer");
+        var pointer = &h.rows.data[source-1];
+        check(!pointer.dormant && pointer.kind == TemporalOpcode.Forward, "Expected the loop pointer");
+        if calls == 0 {
+            check(pointer.value != 0 && row.allocation != 0 &&
+                opcode_allocation_at(h, convert(usize, pointer.value), id, null) == row.allocation, "Changed release owner");
+        } else {
+            check(pointer.value == 0 && row.allocation == 0, "Lost null release");
+        }
+        calls++;
+    }
+    check(calls == 2, "Missing loop releases");
+    return h.rows.length;
+}
+
+fn check_shifted_lifetimes(owner: NativeGuestSession*, wanted: usize): void {
+    var h = &owner.run.history;
+    var births: usize = 0;
+    var releases: usize = 0;
+    var retired: usize = 0;
+    var prior: usize = 0;
+    for (var pos: usize = 1; pos <= h.rows.length; pos++) {
+        var id = opcode_at(h,pos);
+        var row = &h.rows.data[id-1];
+        if row.dormant {
+            if row.kind == TemporalOpcode.Lifetime && row.value == 0 { retired++; }
+            continue;
+        }
+        if row.kind == TemporalOpcode.Lifetime && row.operation == NativeHeapAllocation { births++; }
+        if row.kind != TemporalOpcode.Fixed || row.operation != convert(usize,NativeOpcode.Free) { continue; }
+        var birth = row.allocation;
+        check(birth != 0 && birth != prior && pos < h.rows.length, "Repeated heap release");
+        var address = h.rows.data[birth-1].detail;
+        var end = opcode_at(h,pos+1);
+        var death = &h.rows.data[end-1];
+        check(h.rows.data[birth-1].operation == NativeHeapAllocation && !death.dormant &&
+            death.kind == TemporalOpcode.Lifetime && death.value == 0 && death.detail == address &&
+            death.count == 1 && opcode_edge_operand(h,convert(usize,death.first)).producer == birth &&
+            opcode_allocation_at(h,address,id,null) == birth, "Wrong release lifetime");
+        if pos+1 < h.rows.length {
+            check(opcode_allocation_at(h,address,opcode_at(h,pos+2),null) == 0, "Release left a live allocation");
+        }
+        prior = birth;
+        releases++;
+    }
+    check(births == wanted && releases == wanted && retired == (wanted == 2 ? 0 : 2), "Unexpected lifetime count");
+}
+
+fn check_bypass_control(owner: NativeGuestSession*, direct: bool): void {
+    var h = &owner.run.history;
+    for (var pos: usize = 1; pos <= h.rows.length; ++pos) {
+        var id = opcode_at(h,pos);
+        var row = &h.rows.data[id-1];
+        if row.kind != TemporalOpcode.Guard || row.known_arms != NativeNestedTest { continue; }
+        var inner = &h.rows.data[row.operation-1];
+        check(inner.control != id && inner.control != 0 && inner.dormant == direct,
+            "Wrong activity for nested predicates");
+        var first = &h.rows.data[inner.control-1];
+        check(first.control == id && first.dormant == direct && first.taken_arm != inner.taken_arm,
+            "Expected two opposite predicate directions");
+        var next = opcode_at(h,opcode_position(h,row.operation)+1);
+        var landing = &h.rows.data[next-1];
+        check(!landing.dormant && landing.control == (direct ? id : row.operation),
+            "Shared continuation kept the wrong predicate");
+        return;
+    }
+    trap("Missing short-circuit decision", 1);
+}
+
+// An inserted visit and a shortened exit can share a producer. Exercise
+// both edit orders, including a visit hidden by an earlier exit on undo.
+// Every operation names the previous live use of its own signal. Waits
+// also name the exact post they consumed, even after a visit disappears.
+fn check_signal_links(h: TemporalOpcodeHistory*): void {
+    for (var pos: usize = 1; pos <= h.rows.length; ++pos) {
+        var row = &h.rows.data[opcode_at(h,pos)-1];
+        if row.dormant || row.kind != TemporalOpcode.Fixed || row.allocation == 0 ||
+            !native_is_signal(bits(NativeOpcode,convert(u64,row.operation))) { continue; }
+        var prior = row.allocation;
+        for (var i = pos-1; i != 0; --i) {
+            var id = opcode_at(h,i);
+            if id == row.allocation { break; }
+            var last = &h.rows.data[id-1];
+            if !last.dormant && last.kind == TemporalOpcode.Fixed && last.allocation == row.allocation {
+                prior = id;
+                break;
+            }
+        }
+        check(row.count >= 2 && opcode_edge_operand(h,convert(usize,row.first)+1).producer == prior,
+            "Signal does not follow its previous active use");
+        if row.count == 3 {
+            var source = opcode_edge_operand(h,convert(usize,row.first)+2).producer;
+            var post = &h.rows.data[source-1];
+            check(!post.dormant && post.kind == TemporalOpcode.Fixed && post.operation == convert(usize,NativeOpcode.SignalPost)
+                && post.allocation == row.allocation && opcode_position(h,source) < pos,"Wait lost its matching post");
+        }
+    }
+}
+
+// Place the worker's last handle load at a chosen point in the
+// coordinator's cleanup. The guest leaves the handle unchanged until
+// the worker returns. Keep both lanes in program order.
+fn place_wait_read(s: NativeOpcodeSession*, gap: usize): usize {
+    var h = &s.history;
+    var read: usize = 0;
+    var post: usize = 0;
+    for (var i = h.rows.length; i != 0; --i) {
+        var row = &h.rows.data[i-1];
+        if row.kind == TemporalOpcode.Fixed && row.operation == convert(usize,NativeOpcode.SignalWait)
+            && native_lane_at(s,i) != &s.coordinator {
+            read = opcode_edge_operand(h,convert(usize,row.first)).producer;
+            post = opcode_edge_operand(h,convert(usize,row.first)+2).producer;
+            break;
+        }
+    }
+    check(read != 0 && post != 0 && h.rows.data[read-1].kind == TemporalOpcode.Load,"Missing shutdown handle");
+    var after: usize = 0;
+    for (var i = post-1; i != 0; --i) {
+        var row = &h.rows.data[i-1];
+        if row.kind != TemporalOpcode.Lifetime || native_lane_at(s,i) != &s.coordinator { continue; }
+        after = row.control;
+        break;
+    }
+    for (var i: usize = 1; i < gap; ++i) {
+        check(after != 0 && h.rows.data[after-1].kind == TemporalOpcode.Guard,"Missing cleanup branch");
+        after = h.rows.data[after-1].control;
+    }
+    check(after != 0 && h.rows.data[after-1].kind == TemporalOpcode.Guard && after != read,"Missing cleanup guard");
+    var earlier = read < after;
+    for (var i = earlier ? read+1 : after+1; i <= (earlier ? after : read-1); ++i) {
+        check(native_lane_at(s,i) == &s.coordinator,"Moving read across worker code");
+    }
+    check(earlier ? opcode_insert_order(h,read,read-1,after-read) : opcode_insert_order(h,read-1,after,1),
+        "Cannot schedule handle load");
+    check(opcode_position(h,read) == opcode_position(h,after)+1,"Read landed outside the selected gap");
+    return read;
+}
+
+fn check_visits(inputs: u8**, count: usize, single_insertion: bool): void {
+    check_visit_order(inputs,count,single_insertion,0);
+}
+
+fn check_visit_order(inputs: u8**, count: usize, single_insertion: bool, gap: usize): void {
+    var owner = tw_native_open();
+    check(owner != null,"Cannot allocate visit session");
+    defer tw_native_close(owner);
+    check(tw_native_record(owner,1,inputs[0],strlen(inputs[0])),"Cannot record loop visits");
+    compare(owner,inputs[0]);
+    var h = &owner.run.history;
+    var read:usize = gap == 0 ? 0 : place_wait_read(&owner.run,gap);
+    var initial = h.rows.length;
+    var size = initial;
+    var base: u32 = 1;
+    for (var i: usize = 1; i < count; ++i) {
+        var next = base+1;
+        if i == 1 || i == count-1 {
+            check(tw_native_image(owner,base,next,inputs[i],strlen(inputs[i])),tw_native_problem(owner) ?? "Cannot preview visit");
+            check(tw_native_discard(owner,next) && !tw_native_accept(owner,next),"Discarded visit became visible");
+            check(h.rows.length == size,"Discard grew loop history");
+            compare(owner,inputs[i-1]);
+            check_framed_effect_order(owner);
+            next++;
+        }
+        check(tw_native_image(owner,base,next,inputs[i],strlen(inputs[i])),tw_native_problem(owner) ?? "Cannot prepare visit");
+        check(tw_native_accept(owner,next),"Cannot accept visit");
+        base = next;
+        compare(owner,inputs[i]);
+        check_framed_effect_order(owner);
+        check_signal_links(h);
+        if read != 0 { check(!h.rows.data[read-1].dormant,"Worker lost its shutdown read"); }
+        if single_insertion && size > initial {
+            check(h.rows.length == size,"Revisiting loop grew history");
+        }
+        size = h.rows.length;
+        for (var id: usize = 1; id <= h.rows.length; ++id) {
+            var link = convert(usize,h.rows.data[id-1].users);
+            for (var n: usize = 0; link != 0; ++n) {
+                check(n < h.edges.length && link <= h.edges.length,"Cyclic loop subscription");
+                var edge = &h.edges.data[link-1];
+                check(!h.rows.data[edge.consumer-1].dormant,"Inactive loop subscription");
+                link = convert(usize,edge.next);
+            }
+        }
+    }
+    if single_insertion { check(size > initial,"No visit inserted"); }
+}
+
+fn check_slot_history(owner: NativeGuestSession*): void {
+    var h = &owner.run.history;
+    check_digest_lifetimes(h);
+    check_digest_subscriptions(&owner.run);
+    check_framed_effect_order(owner);
+    for (var id: usize = 1; id <= h.rows.length; ++id) {
+        var row = &h.rows.data[id-1];
+        if native_transfer_row(row) {
+            for (var i: usize = 0; i < convert(usize,row.count); ++i) {
+                var edge = convert(usize,row.first)+i;
+                var link = convert(usize,*opcode_user_head(h,opcode_edge_operand(h,edge)));
+                var found = false;
+                for (var n: usize = 0; link!=0; ++n) {
+                    check(n<h.edges.length && link<=h.edges.length,"Invalid copy subscription chain");
+                    if link==edge+1 { found=true; }
+                    link=convert(usize,h.edges.data[link-1].next);
+                }
+                check(found!=row.dormant,"Copy source subscription disagrees with lifetime");
+            }
+        }
+        if row.dormant { continue; }
+        check(row.control == 0 || !h.rows.data[row.control-1].dormant, "Inactive guard controls a live slot");
+        if row.kind == TemporalOpcode.Fixed && row.operation == convert(usize,NativeOpcode.Free) {
+            var address = convert(usize,native_operand_value(h,null,convert(usize,row.first)));
+            check(row.allocation != 0 && opcode_allocation_at(h,address,id,null) == row.allocation, "Wrong slot released");
+            check(opcode_allocation_at(h,address,opcode_at(h,h.rows.length),null) == 0, "Slot remained live after cleanup");
+        }
+    }
+}
+
+fn check_slot_edits(inputs: u8**, count: usize, width: usize, inserted: bool): void {
+    var owner = tw_native_open();
+    check(owner != null, "Cannot allocate slot session");
+    defer tw_native_close(owner);
+    check(tw_native_record(owner,1,inputs[0],width), "Cannot record original slots");
+    compare(owner,inputs[0]);
+    check_slot_history(owner);
+    var h = &owner.run.history;
+    var size = h.rows.length;
+    var base: u32 = 1;
+    for (var i: usize = 1; i < count; ++i) {
+        var next = base+1;
+        if i == 1 || i == count-1 {
+            check(tw_native_image(owner,base,next,inputs[i],width),tw_native_problem(owner) ?? "Cannot preview slot change");
+            check(tw_native_discard(owner,next) && !tw_native_accept(owner,next), "Discarded slot change became visible");
+            check(h.rows.length == size, "Preview extended slot history");
+            compare(owner,inputs[i-1]);
+            check_slot_history(owner);
+            ++next;
+        }
+        check(tw_native_image(owner,base,next,inputs[i],width),tw_native_problem(owner) ?? "Cannot prepare slot change");
+        check(tw_native_accept(owner,next), "Cannot accept slot change");
+        base = next;
+        compare(owner,inputs[i]);
+        check_slot_history(owner);
+        if inserted && i == 1 {
+            check(h.rows.length > size, "Expected an earlier allocation");
+            size = h.rows.length;
+        }
+        check(h.rows.length == size, "Reusing an allocation grew slot history");
+    }
+}
+
+fn check_incoming_slot(owner: NativeGuestSession*, key: u8): void {
+    var image:u8[8]={key,67,69,71,73,75,77,71};
+    check(tw_native_record(owner,1,&image[0],8),"Cannot record ordered list");
+    compare_bytes(owner,&image[0],8);
+    var base:u32=1;
+    for (var revision:u32=2;revision<=7;++revision) {
+        // Changing only the key reverses the final comparison in the loop.
+        var next:u8=image[0]==65 ? 68 : 65;
+        check(tw_native_splice(owner,base,revision,0,1,&next,1),
+            tw_native_problem(owner) ?? "Cannot edit ordered list");
+        if revision==2 || revision==4 {
+            check(tw_native_discard(owner,revision),"Cannot discard slot edit");
+        } else {
+            check(tw_native_accept(owner,revision),"Cannot accept slot edit");
+            image[0]=next;
+            base=revision;
+        }
+        compare_bytes(owner,&image[0],8);
+        check_framed_effect_order(owner);
+    }
+}
+
+fn check_live_heap(): void {
+    var data: u8[14] = {5,11,23,29,0,0,0,0,0,0,0,71,79,89};
+    var block = &data[0];
+    var input: u8[sizeof(block)+1];
+    copy(&input[0],&block,sizeof(block));
+    input[sizeof(block)] = 31;
+    var regions: NativeHeapRegion[2] = {{block,3},{block+2,1}};
+    var invalid = tw_native_open();
+    defer tw_native_close(invalid);
+    check(invalid != null && !tw_native_record_heap(invalid,1,&input[0],sizeof(input),&regions[0],2)
+        && data[1] == 11,"Overlapping regions reached the guest");
+    regions[1] = {block+3,11};
+    var owner = tw_native_open();
+    defer tw_native_close(owner);
+    check(owner != null && tw_native_record_heap(owner,1,&input[0],sizeof(input),&regions[0],2),
+        "Cannot record a live buffer");
+    var base: u32 = 1;
+    for (var revision: u32 = 1; revision <= 7; ++revision) {
+        var discard = revision == 2 || revision == 4;
+        var value: u8 = revision == 1 ? 31 : (revision == 4 || revision == 5 ? 43 : 0);
+        if revision != 1 {
+            check(tw_native_splice(owner,base,revision,sizeof(block),1,&value,1),
+                tw_native_problem(owner) ?? "Cannot edit the live buffer");
+            if discard { check(tw_native_discard(owner,revision),"Cannot discard the edit"); }
+            else {
+                check(tw_native_accept(owner,revision),"Cannot publish the edit");
+                base = revision;
+            }
+        }
+        var reference: u8[14] = {5,11,23,29,0,0,0,0,0,0,0,71,79,89};
+        var fresh_block = &reference[0];
+        copy(&input[0],&fresh_block,sizeof(fresh_block));
+        input[sizeof(block)] = base == 1 ? 31 : (base == 5 ? 43 : 0);
+        compare_bytes(owner,&input[0],sizeof(input));
+        check(data[1] == 31 && data[3] == 29,"An edit modified the physical allocation");
+    }
+
+    // Only the new branch reads data[13]. Changes to data[11]
+    // must preserve the rest of this partial final word.
+    var updates: NativeHeapEdit[4] = {{block,5,61},{block+1,11,62},{block+2,23,63},
+        {block+11,71,73}};
+    copy(&input[0],&block,sizeof(block));
+    input[sizeof(block)] = 0;
+    check(tw_native_heap_image(owner,base,8,&input[0],sizeof(input),&updates[0],4),
+        tw_native_problem(owner) ?? "Cannot prepare the heap edit");
+    check(tw_native_discard(owner,8) && !tw_native_accept(owner,8),"Discarded heap edit became visible");
+    var reference: u8[14] = {5,11,23,29,0,0,0,0,0,0,0,71,79,89};
+    var fresh_block = &reference[0];
+    copy(&input[0],&fresh_block,sizeof(fresh_block));
+    input[sizeof(block)] = 0;
+    compare_bytes(owner,&input[0],sizeof(input));
+    copy(&input[0],&block,sizeof(block));
+    input[sizeof(block)] = 101;
+    check(tw_native_heap_image(owner,base,9,&input[0],sizeof(input),&updates[0],4) && tw_native_accept(owner,9),
+        tw_native_problem(owner) ?? "Cannot publish the heap edit");
+    for (var i: usize = 0; i < countof(updates); ++i) {
+        reference[bits(usize,updates[i].address)-bits(usize,block)] = updates[i].after;
+    }
+    copy(&input[0],&fresh_block,sizeof(fresh_block));
+    compare_bytes(owner,&input[0],sizeof(input));
+    input[sizeof(block)] = 0;
+    copy(&input[0],&block,sizeof(block));
+    check(tw_native_image(owner,9,10,&input[0],sizeof(input)) && tw_native_accept(owner,10),
+        "Cannot reveal the new incoming heap byte");
+    copy(&input[0],&fresh_block,sizeof(fresh_block));
+    reference[1] = 62;
+    compare_bytes(owner,&input[0],sizeof(input));
+    copy(&input[0],&block,sizeof(block));
+    var duplicate: NativeHeapEdit[2] = {{block,61,59},{block,59,57}};
+    var outside: NativeHeapEdit = {block+14,0,1};
+    var same: NativeHeapEdit = {block,61,61};
+    check(!tw_native_heap_image(owner,10,11,&input[0],sizeof(input),&updates[0],4)
+        && !tw_native_heap_image(owner,10,12,&input[0],sizeof(input),&duplicate[0],2)
+        && !tw_native_heap_image(owner,10,13,&input[0],sizeof(input),&outside,1)
+        && !tw_native_heap_image(owner,10,14,&input[0],sizeof(input),&same,1)
+        && !tw_native_heap_image(owner,10,15,&input[0],sizeof(input),null,1)
+        && !tw_native_heap_image(owner,10,16,&input[0],sizeof(input),&same,~convert(usize,0)),
+        "Accepted an invalid heap edit");
+    for (var i: usize = 0; i < countof(updates); ++i) {
+        var before = updates[i].before;
+        updates[i].before = updates[i].after;
+        updates[i].after = before;
+        reference[bits(usize,updates[i].address)-bits(usize,block)] = before;
+    }
+    check(tw_native_heap_image(owner,10,17,&input[0],sizeof(input),&updates[0],4) && tw_native_accept(owner,17),
+        tw_native_problem(owner) ?? "Cannot reverse the heap edit");
+    copy(&input[0],&fresh_block,sizeof(fresh_block));
+    compare_bytes(owner,&input[0],sizeof(input));
+    check(data[0] == 5 && data[1] == 31 && data[2] == 23 && data[11] == 71 && data[12] == 79
+        && data[13] == 89,"Heap edits escaped into the physical allocation");
+}
+
 fn check_extension(argc: i32, argv: u8**): i32 {
+    if argc == 2 && strcmp(argv[1],"loop-decision") == 0 {
+        // H initially wins. A wins after the cutoff drops, taking an
+        // unseen arm. D has the same score as A but skips that output.
+        var first: u8*[5] = {"GABEH","DABEH","DDBEH","DABEH","GABEH"};
+        var second: u8*[5] = {"GABFH","DABFH","DDBFH","DABFH","GABFH"};
+        check_visits(&first[0],countof(first),true);
+        check_visits(&second[0],countof(second),true);
+        printf("loop_decision_edits=8\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"final-iteration") == 0 {
+        var shorten: u8*[5] = {"7ABECBEDFHFH","7ABCCBEDFHFH","7ABECBEDFHFH","7ABCCBEDFHFH","7ABECBEDFHFH"};
+        check_visits(&shorten[0],countof(shorten),false);
+        var skipped: u8*[5] = {"2CFEECACBDDD","2CFDECACBDDD","2ZFDECACBDDD","2ZFEECACBDDD","2CFEECACBDDD"};
+        check_visits(&skipped[0],countof(skipped),false);
+        var shorter: u8*[4] = {"6BBBBBBBEEDA","6BBBBBBBDEDA","6BBBBBBBBEDA","6BBBBBBBEEDA"};
+        check_visits(&shorter[0],countof(shorter),false);
+        var restore: u8*[4] = {"4BBBBFCBAECC","4BBBBBCBACCC","4BBBBCCBAECC","4BBBBFCBAECC"};
+        check_visits(&restore[0],countof(restore),false);
+        var insert: u8*[4] = {"4BBBBBCBEAFD","4BBBBECBDAFD","4BBBBCCBEAFD","4BBBBBCBEAFD"};
+        check_visits(&insert[0],countof(insert),false);
+        var skipped_loop: u8*[4] = {"4BBFBBFBCCAC","4BBDBBABCCAC","4BBFBBDBCCAC","4BBFBBFBCCAC"};
+        check_visits(&skipped_loop[0],countof(skipped_loop),false);
+        // The first latch can keep its decision while the enclosing
+        // branch selects a different input for the exit.
+        var same_latch: u8*[5] = {"3FDEAACDAAAD","3FDDAACDAAAD","3FDBAACDAAAD","3FDDAACDAAAD","3FDEAACDAAAD"};
+        check_visits(&same_latch[0],countof(same_latch),false);
+        var earlier_change: u8*[5] = {"5FDECEAFAFFC","5FDEBEAFAFFC","5FDEAEAFAFFC","5FDFBEAFAFFC","5FDECEAFAFFC"};
+        check_visits(&earlier_change[0],countof(earlier_change),false);
+        var inserted_arm: u8*[5] = {"7DABBCEBCEDE","7DAEBCEBCEDE","7DABBCEBCEDE","7DACBCEBCEDE","7DABBCEBCEDE"};
+        check_visits(&inserted_arm[0],countof(inserted_arm),false);
+        var two_arms: u8*[4] = {"3AFEAAEBDABD","3AFEABEBDABD","3AFEEBEBDABD","3AFEAAEBDABD"};
+        check_visits(&two_arms[0],countof(two_arms),false);
+        printf("final_iteration_edits=35\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"nested-loop") == 0 {
+        var enter: u8*[6] = {"7BCABCDEFG","7BCCBCDEFG","0BCCBCDEFG","7BCABCDEFG","0BCABCDEFG","7BCCBCDEFG"};
+        check_visits(&enter[0],countof(enter),false);
+        var wake: u8*[6] = {"7BCBCBBBAA","0LGBCABABC","0KLABBBCAA","6GEBBACABA","3HBABBACBB","7BCBCBBBAA"};
+        check_visits(&wake[0],countof(wake),false);
+        var shorten: u8*[5] = {"7BCACAABCA","7GCAAACABB","3KHABBBBCC","7GCAAACABB","7BCACAABCA"};
+        check_visits(&shorten[0],countof(shorten),false);
+        printf("nested_loop_edits=14\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"quotient")==0 {
+        // Enter both arithmetic arms. Switch the enclosing choice while
+        // the inner choice has a replacement, then wake it again.
+        var tests: u8*[6] = {"CBAB","DBAB","EBAB","BBAB","IBAB","CBAB"};
+        check_visits(&tests[0],countof(tests),false);
+        var reverse: u8*[5] = {"EBAB","DBAB","CBAB","DBAB","EBAB"};
+        check_visits(&reverse[0],countof(reverse),false);
+        printf("quotient_edits=9\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"range-scan")==0 {
+        var tests: u8*[5] = {"CAABCDEFGHI","DAABCDEFGHI","DAABCDEFGHI","CAABCDEFGHI","DAABCDEFGHI"};
+        check_visits(&tests[0],countof(tests),false);
+        var later: u8*[5] = {"DIBDCAFEEG","FIBDCAFEEG","FIBDCAFEEG","DIBDCAFEEG","FIBDCAFEEG"};
+        check_visits(&later[0],countof(later),false);
+        printf("range_scan_edits=8\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"local-resize")==0 {
+        // The original reply needs no buffer. Grow it on the inserted
+        // path, then edit a transferred byte on both sides of an undo.
+        var requests: u8*[8] = {"BBCDE","ABCDE","ABCDF","BBCDF","BBCDG","ABCDG","ABCDE","BBCDE"};
+        check_slot_edits(&requests[0],countof(requests),5,true);
+        printf("local_resize_edits=7\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"live-heap") == 0 {
+        check_live_heap();
+        printf("live_heap_revisions=17\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
     var owner = tw_native_open();
     check(owner != null,"Cannot allocate host");
     defer tw_native_close(owner);
@@ -941,6 +1574,640 @@ fn check_extension(argc: i32, argv: u8**): i32 {
     if argc == 2 && strcmp(argv[1],"restore-write")==0 {
         check_restored_write(owner);
         printf("restored_write_edits=5\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc==2 && strcmp(argv[1],"fill-exit")==0 {
+        var image:u8[8]={65,67,69,71,73,75,77,79};
+        check(tw_native_record(owner,1,&image[0],8),"Cannot record fill");
+        check_inserted_writers(owner);
+        compare_bytes(owner,&image[0],8);
+        var base:u32=1;
+        var changes:u8[8]={68,68,65,65,68,65,68,65};
+        for (var i:usize=0;i<countof(changes);++i) {
+            var ticket=convert(u32,i+2);
+            check(tw_native_splice(owner,base,ticket,0,1,&changes[i],1),tw_native_problem(owner) ?? "Cannot edit fill");
+            if i==0 || i==2 {
+                check(tw_native_discard(owner,ticket) && !tw_native_accept(owner,ticket),"Discarded fill became visible");
+            } else {
+                check(tw_native_accept(owner,ticket),"Cannot accept fill");
+                image[0]=changes[i];
+                base=ticket;
+            }
+            compare_bytes(owner,&image[0],8);
+            check_framed_effect_order(owner);
+        }
+        var invalid:u8[2]={68,64};
+        check(!tw_native_splice(owner,base,10,0,2,&invalid[0],2) && !tw_native_accept(owner,10),"Accepted an invalid mark");
+        compare_bytes(owner,&image[0],8);
+        check_framed_effect_order(owner);
+        printf("fill_exit_revisions=9\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"advanced-release") == 0 {
+        var input: u8[2] = {0,9};
+        check(tw_native_record(owner,1,&input[0],2),"Cannot record original release");
+        compare_bytes(owner,&input[0],2);
+        check_slot_history(owner);
+        var size = owner.run.history.rows.length;
+        input[0] = 7;
+        check(tw_native_splice(owner,1,2,0,1,&input[0],1),tw_native_problem(owner) ?? "Cannot preview replacement");
+        // A surviving output read and store must follow each replacement.
+        // Corrupt only the proposed bindings, without touching freed memory.
+        var redirects: usize = 0;
+        foreach (var &early in &owner.preview.pending_heaps) {
+            if early.release == 0 { continue; }
+            ++redirects;
+            check(native_advanced_uses(&owner.run,&owner.preview,&owner.extension,early),"Invalid earlier release");
+            var read = false;
+            foreach (var &binding in &owner.preview.moved_reads) {
+                var row = &owner.run.history.rows.data[binding.occurrence-1];
+                if row.kind != TemporalOpcode.Write || binding.extent == 0 || row.allocation != early.advanced.birth { continue; }
+                var saved = binding.allocation;
+                binding.allocation = early.advanced.birth;
+                check(!native_advanced_uses(&owner.run,&owner.preview,&owner.extension,early),"Accepted a stale read");
+                binding.allocation = saved;
+                read = true;
+            }
+            var written = false;
+            foreach (var &span in &owner.preview.writer_spans) {
+                var row = &owner.run.history.rows.data[span.writer-1];
+                if row.kind != TemporalOpcode.Store || span.extent == 0 || row.allocation != early.advanced.birth { continue; }
+                var saved = span.address;
+                span.address = early.advanced.address;
+                check(!native_advanced_uses(&owner.run,&owner.preview,&owner.extension,early),"Accepted a stale write");
+                span.address = saved;
+                written = true;
+            }
+            check(read && written,"Expected redirected output and store");
+        }
+        check(redirects == 2,"Missing earlier release");
+        check(tw_native_discard(owner,2) && !tw_native_accept(owner,2),"Accepted discarded release");
+        check(size == owner.run.history.rows.length,"Preview changed history");
+        input[0] = 0;
+        compare_bytes(owner,&input[0],2);
+        check_slot_history(owner);
+        input[0] = 7;
+        check(tw_native_splice(owner,1,3,0,1,&input[0],1),tw_native_problem(owner) ?? "Cannot advance release");
+        check(tw_native_accept(owner,3),"Cannot accept earlier release");
+        compare_bytes(owner,&input[0],2);
+        check_slot_history(owner);
+        size = owner.run.history.rows.length;
+        input[1] = 41;
+        check_framed_edit(owner,3,&input[0],2,1,1,1);
+        check_slot_history(owner);
+        input[0] = 22;
+        check_framed_edit(owner,4,&input[0],2,0,1,1);
+        check_slot_history(owner);
+        check(size == owner.run.history.rows.length,"Further edits duplicated cleanup");
+        printf("advanced_release_revisions=5\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"local-release")==0 {
+        // Change the last copied byte while its source is detached. Then
+        // change it again after restoring the copy, to catch duplicate uses.
+        var full: u8*[9] = {"ABCDE","BBCDE","BBCDF","ABCDF","ABCDE","BDCGH","ADCGH","BBCDE","ABCDE"};
+        var pair: u8*[7] = {"ABADE","BBADE","BDADF","ADADF","ABADF","BBADE","ABADE"};
+        check_slot_edits(&full[0],countof(full),5,false);
+        check_slot_edits(&pair[0],countof(pair),5,false);
+        printf("local_release_edits=14\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"slot-growth")==0 {
+        var resize: u8*[7] = {"ADE","AAE","AAF","ADF","AAG","ADG","ADE"};
+        var earlier: u8*[7] = {"HAE","DAE","DAF","HAF","HAG","DAG","HAE"};
+        check_slot_edits(&resize[0],countof(resize),3,false);
+        check_slot_edits(&earlier[0],countof(earlier),3,true);
+        printf("slot_growth_edits=12\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"nested-inputs")==0 {
+        // Move between all three incoming edges, including an output
+        // that returns after the outer guard hid its first visit.
+        var enter: u8*[4] = {"B","A","B","A"};
+        var quiet: u8*[4] = {"C","B","C","B"};
+        var grow: u8*[4] = {"C","AD","C","AD"};
+        var pairs: u8*[4] = {"AC","BA","AC","BA"};
+        var siblings: u8*[6] = {"B","A","C","B","C","A"};
+        var reverse: u8*[6] = {"C","B","A","C","B","A"};
+        var overlap: u8*[4] = {"CC","BA","CA","AC"};
+        check_visits(&enter[0],countof(enter),false);
+        check_visits(&quiet[0],countof(quiet),false);
+        check_visits(&grow[0],countof(grow),false);
+        check_visits(&pairs[0],countof(pairs),false);
+        check_visits(&siblings[0],countof(siblings),false);
+        check_visits(&reverse[0],countof(reverse),false);
+        check_visits(&overlap[0],countof(overlap),false);
+        // An earlier visit can queue a later join with the same site.
+        var held: u8*[4] = {"CB","CA","AA","CB"};
+        var alternate: u8*[7] = {"CCB","CBC","CCA","BAC","ACA","CAB","ABB"};
+        check_visits(&held[0],countof(held),false);
+        check_visits(&alternate[0],countof(alternate),false);
+        // Shrinking the input can retire both predecessors of a join.
+        // Regrow it with a different output and then restore each choice.
+        var reopen: u8*[6] = {"BA","B","BC","BA","B","BC"};
+        var retire: u8*[6] = {"AB","AC","C","AB","AC","C"};
+        var shorten: u8*[6] = {"B","CC","AA","C","CC","AA"};
+        var revisit: u8*[6] = {"AA","CC","AA","CC","C","CA"};
+        var shared: u8*[6] = {"BB","BBB","BBC","CAC","CC","BBB"};
+        check_visits(&reopen[0],countof(reopen),false);
+        check_visits(&retire[0],countof(retire),false);
+        check_visits(&shorten[0],countof(shorten),false);
+        check_visits(&revisit[0],countof(revisit),false);
+        check_visits(&shared[0],countof(shared),false);
+        printf("nested_input_edits=59\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"conditional-marker")==0 {
+        var shorten: u8*[4] = {"AA","A","AA","A"};
+        var nested: u8*[3] = {"BB","B","BB"};
+        var extend: u8*[3] = {"A","AA","A"};
+        check_visits(&shorten[0],countof(shorten),false);
+        check_visits(&nested[0],countof(nested),false);
+        check_visits(&extend[0],countof(extend),false);
+        printf("conditional_marker_edits=%lu\n",countof(shorten)+countof(nested)+countof(extend)-3,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"frame-task")==0 {
+        var before = "ABCDEFGHIJKLMNOPQR";
+        var after = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        var changed = "ABCDEFGHIJKLMNOPQRabcdefxy";
+        var frames: u8*[8] = {before,after,before,changed,after,before,after,before};
+        check_visits(&frames[0],countof(frames),true);
+        for (var gap: usize = 1; gap <= 3; ++gap) { check_visit_order(&frames[0],countof(frames),true,gap); }
+        printf("frame_task_edits=28\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"edited-pool")==0 {
+        var idle: u8*[2] = {"AA","A"};
+        var changed: u8*[5] = {"A","B","C","A","B"};
+        var repeated: u8*[6] = {"A","BB","AA","BB","AA","BB"};
+        var appended: u8*[4] = {"A","AAB","AAA","AAB"};
+        check_visits(&idle[0],countof(idle),false);
+        check_visits(&changed[0],countof(changed),false);
+        check_visits(&repeated[0],countof(repeated),false);
+        check_visits(&appended[0],countof(appended),false);
+        printf("edited_pool_edits=%lu\n",countof(idle)+countof(changed)+countof(repeated)+countof(appended)-4,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"growing-write")==0 {
+        var tail: u8*[6] = {"A","AB","AC","A","AB","ABC"};
+        var repeated: u8*[5] = {"AB","ABB","ABC","A","AB"};
+        var boundary: u8*[6] = {"A","ABCD","ABCDEF","ABCDEFGH","A","ABCD"};
+        check_visits(&tail[0],countof(tail),false);
+        check_visits(&repeated[0],countof(repeated),false);
+        check_visits(&boundary[0],countof(boundary),false);
+        printf("growing_write_edits=14\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"inserted-visit")==0 {
+        var joint: u8*[9] = {"AHDEJ","DBDEJ","DBDEJ","DBDFJ","ABDFJ","AHDEJ","DBDEJ","DHDEJ","AHDEJ"};
+        var hidden: u8*[6] = {"AHDEJ","EEDEJ","ADDGJ","AHDEJ","EEDEJ","AHDEJ"};
+        var first: u8*[4] = {"AHDEJ","ABDEJ","DBDEJ","AHDEJ"};
+        var moved: u8*[4] = {"AHDEJ","CBDEJ","DHDEJ","AHDEJ"};
+        check_visits(&joint[0],countof(joint),true);
+        check_visits(&hidden[0],countof(hidden),true);
+        check_visits(&first[0],countof(first),true);
+        check_visits(&moved[0],countof(moved),true);
+        printf("inserted_visit_edits=%lu\n",countof(joint)+countof(hidden)+countof(first)+countof(moved)-4,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"subtree")==0 {
+        var image:u8[4]=default;
+        check(tw_native_record(owner,1,&image[0],4),"Cannot record original clone");
+        compare_bytes(owner,&image[0],4);
+        check(oracle_stdout.length==4 && oracle_stdout.data[2]==5,"Original live count");
+        image[0]=1;
+        check(tw_native_splice(owner,1,2,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot prepare extra entity");
+        check(tw_native_discard(owner,2) && !tw_native_accept(owner,2),"Cannot discard clone map");
+        image[0]=0;
+        compare_bytes(owner,&image[0],4);
+        image[0]=1;
+        check(tw_native_splice(owner,1,3,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot retry extra entity");
+        check(tw_native_accept(owner,3),"Cannot publish extra entity");
+        compare_bytes(owner,&image[0],4);
+        check(oracle_stdout.length==4 && oracle_stdout.data[2]==6,"New live count");
+        check_framed_effect_order(owner);
+        var used=owner.run.history.rows.length;
+        image[0]=0;
+        check_framed_edit(owner,3,&image[0],4,0,1,1);
+        image[0]=1;
+        check_framed_edit(owner,4,&image[0],4,0,1,1);
+        check(owner.run.history.rows.length==used,"Revisiting clone grew history");
+        printf("subtree_revisions=5\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && (strcmp(argv[1],"local-phi")==0 || strcmp(argv[1],"scalar-arm")==0 || strcmp(argv[1],"paired-phi")==0
+        || strcmp(argv[1],"store-phi")==0 || strcmp(argv[1],"direct-store")==0 || strcmp(argv[1],"literal-store")==0) {
+        var image:u8[4]={0,3,17,17};
+        check(tw_native_record(owner,1,&image[0],4),"Cannot record skipped predicate");
+        if strcmp(argv[1],"scalar-arm")==0 {
+            // The launched worker can run before the handle check. Put
+            // its first row there even on a single-core test executor.
+            var s = &owner.run;
+            var worker = s.workers;
+            check(worker!=null && worker.launch!=0 && worker.next==null,"Missing byte worker");
+            var id = worker.launch+1;
+            while id<=s.history.rows.length && native_lane_at(s,id)!=worker { ++id; }
+            check(id<=s.history.rows.length && opcode_insert_order(&s.history,id-1,worker.launch,1) &&
+                opcode_at(&s.history,worker.launch+1)==id,"Cannot interleave the worker start");
+        }
+        compare_bytes(owner,&image[0],4);
+        image[0]=1; image[1]=4;
+        check(!tw_native_splice(owner,1,2,0,2,&image[0],2) && !tw_native_accept(owner,2),"Accepted invalid index");
+        image[1]=3;
+        check(tw_native_splice(owner,1,3,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot visit predicate");
+        check(tw_native_discard(owner,3) && !tw_native_accept(owner,3),"Cannot discard predicate");
+        image[0]=0;
+        compare_bytes(owner,&image[0],4);
+        image[0]=1;
+        check(tw_native_splice(owner,1,4,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot retry predicate");
+        check(tw_native_accept(owner,4),"Cannot publish predicate");
+        compare_bytes(owner,&image[0],4);
+        check_framed_effect_order(owner);
+        image[2]=6;
+        check_framed_edit(owner,4,&image[0],4,2,1,1);
+        image[2]=17;
+        check_framed_edit(owner,5,&image[0],4,2,1,1);
+        var used=owner.run.history.rows.length;
+        image[0]=0;
+        check_framed_edit(owner,6,&image[0],4,0,1,1);
+        image[0]=1;
+        check_framed_edit(owner,7,&image[0],4,0,1,1);
+        check(owner.run.history.rows.length==used,"Restoring the predicate grew history");
+        image[0]=0;
+        check_framed_edit(owner,8,&image[0],4,0,1,1);
+        image[1]=4;
+        image[2]=6;
+        check_framed_edit(owner,9,&image[0],4,1,2,2);
+        image[0]=1;
+        check(!tw_native_splice(owner,10,11,0,1,&image[0],1) && !tw_native_accept(owner,11),"Accepted a bad dormant index");
+        image[0]=0;
+        compare_bytes(owner,&image[0],4);
+        image[0]=1;
+        image[1]=3;
+        check(tw_native_splice(owner,10,12,0,2,&image[0],2),tw_native_problem(owner) ?? "Cannot restore a valid predicate");
+        check(tw_native_accept(owner,12),"Cannot publish repaired predicate");
+        compare_bytes(owner,&image[0],4);
+        check_framed_effect_order(owner);
+        check(owner.run.history.rows.length==used,"Repeated activation grew history");
+        printf("local_phi_revisions=12\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"null-loop")==0 {
+        var image:u8[12]={1,4,77,20,1,0,0,0,3,5,65,22};
+        check(tw_native_record(owner,1,&image[0],4),"Cannot record empty command stream");
+        compare_bytes(owner,&image[0],4);
+        var before=owner.run.history.rows.length;
+        check(!tw_native_splice(owner,1,2,4,0,&image[4],6) && !tw_native_accept(owner,2),"Published incomplete command");
+        compare_bytes(owner,&image[0],4);
+        check(tw_native_splice(owner,1,3,4,0,&image[4],8),tw_native_problem(owner) ?? "Cannot append command");
+        check(tw_native_discard(owner,3) && !tw_native_accept(owner,3),"Cannot discard command");
+        compare_bytes(owner,&image[0],4);
+        check(owner.run.history.rows.length==before,"Leaked discarded allocation");
+        check(tw_native_splice(owner,1,4,4,0,&image[4],8),tw_native_problem(owner) ?? "Cannot retry command");
+        check(tw_native_accept(owner,4),"Cannot publish command");
+        compare_bytes(owner,&image[0],12);
+        check_framed_effect_order(owner);
+        check_shifted_lifetimes(owner,2);
+        var h=&owner.run.history;
+        var replaced:usize=0;
+        for (var id:usize=1; id<=before; id++) {
+            var row=&h.rows.data[id-1];
+            if row.kind!=TemporalOpcode.Fixed || row.operation!=convert(usize,NativeOpcode.Free) || row.allocation<=before { continue; }
+            var producer=opcode_edge_operand(h,convert(usize,row.first)).producer;
+            check(producer>before && !h.rows.data[producer-1].dormant
+                && h.rows.data[producer-1].value==convert(u64,h.rows.data[row.allocation-1].detail),
+                "Expected the new loop pointer at the retained release");
+            replaced++;
+        }
+        check(replaced==1,"Unexpected replaced release count");
+        image[8]=67;
+        check_framed_edit(owner,4,&image[0],12,8,1,1);
+        check(!tw_native_splice(owner,5,6,12,0,&image[4],8) && !tw_native_accept(owner,6),"Accepted a duplicate allocation");
+        compare_bytes(owner,&image[0],12);
+        check_shifted_lifetimes(owner,2);
+        printf("null_loop_revisions=6\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"command-join")==0 {
+        var image: u8[4] = {12,3,1,7};
+        check(tw_native_record(owner,1,&image[0],3),"Cannot record a short command");
+        compare_bytes(owner,&image[0],3);
+        image[2] = 0;
+        check(!tw_native_splice(owner,1,2,2,1,&image[2],1) && !tw_native_accept(owner,2),"Truncated command persisted");
+        check(tw_native_splice(owner,1,3,2,1,&image[2],2) && tw_native_discard(owner,3),"Cannot discard longer command");
+        image[2] = 1;
+        compare_bytes(owner,&image[0],3);
+        image[2] = 0;
+        check(tw_native_splice(owner,1,4,2,1,&image[2],2) && tw_native_accept(owner,4),tw_native_problem(owner) ?? "Cannot insert longer command");
+        compare_bytes(owner,&image[0],4);
+        check_framed_effect_order(owner);
+        image[2] = 1;
+        check_framed_edit(owner,4,&image[0],3,2,2,1);
+        image[2] = 0;
+        check_framed_edit(owner,5,&image[0],4,2,1,2);
+        image[3] = 19;
+        check_framed_edit(owner,6,&image[0],4,3,1,1);
+        image[2] = 2;
+        check(!tw_native_splice(owner,7,8,2,2,&image[2],1) && !tw_native_accept(owner,8),"Unseen destination reused an arm");
+        image[2] = 0;
+        compare_bytes(owner,&image[0],4);
+        check_framed_effect_order(owner);
+        printf("command_join_revisions=8\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"frame-guard")==0 {
+        var image: u8[7] = {65,3,7,6,0,11,0};
+        check(tw_native_record(owner,1,&image[0],1),"Cannot record empty frame stream");
+        compare_bytes(owner,&image[0],1);
+        check(tw_native_splice(owner,1,2,1,0,&image[1],1),tw_native_problem(owner) ?? "Cannot preview a frame");
+        check(tw_native_discard(owner,2) && !tw_native_accept(owner,2),"Discarded frame survived");
+        compare_bytes(owner,&image[0],1);
+        check(tw_native_splice(owner,1,3,1,0,&image[1],1) && tw_native_accept(owner,3),"Cannot accept a frame");
+        compare_bytes(owner,&image[0],2);
+        check_framed_edit(owner,3,&image[0],3,2,0,1);
+        image[1] = 15;
+        check_framed_edit(owner,4,&image[0],3,1,1,1);
+        image[2] = 4;
+        check_framed_edit(owner,5,&image[0],3,2,1,1);
+        check_framed_edit(owner,6,&image[0],4,3,0,1);
+        check(!tw_native_splice(owner,7,8,4,0,&image[4],1) && !tw_native_accept(owner,8),"Invalid frame persisted");
+        compare_bytes(owner,&image[0],4);
+        check_framed_effect_order(owner);
+        image[4] = 9;
+        check(tw_native_splice(owner,7,9,4,0,&image[4],1) && tw_native_accept(owner,9),"Valid retry failed");
+        compare_bytes(owner,&image[0],5);
+        check_framed_effect_order(owner);
+        check_framed_edit(owner,9,&image[0],2,2,3,0);
+        check_framed_edit(owner,10,&image[0],5,2,0,3);
+        check_framed_edit(owner,11,&image[0],4,4,1,0);
+        check_framed_edit(owner,12,&image[0],5,4,0,1);
+        image[0] = 66;
+        check(!tw_native_splice(owner,13,14,0,1,&image[0],1) && !tw_native_accept(owner,14),"Changed signal was reused");
+        image[0] = 65;
+        compare_bytes(owner,&image[0],5);
+        check_framed_effect_order(owner);
+        check(tw_native_splice(owner,13,15,1,4,null,0) && tw_native_discard(owner,15),"Cannot discard removing every frame");
+        compare_bytes(owner,&image[0],5);
+        check_framed_effect_order(owner);
+        check(tw_native_splice(owner,13,16,1,4,null,0) && tw_native_accept(owner,16),tw_native_problem(owner) ?? "Cannot remove every frame");
+        compare_bytes(owner,&image[0],1);
+        check_framed_effect_order(owner);
+        check_framed_edit(owner,16,&image[0],5,1,0,4);
+        check_framed_edit(owner,17,&image[0],2,2,3,0);
+        check_framed_edit(owner,18,&image[0],1,1,1,0);
+        check_framed_edit(owner,19,&image[0],5,1,0,4);
+        check_framed_edit(owner,20,&image[0],1,1,4,0);
+        check(!tw_native_splice(owner,21,22,1,0,&image[1],6) && !tw_native_accept(owner,22),"Invalid restored frame persisted");
+        compare_bytes(owner,&image[0],1);
+        check_framed_effect_order(owner);
+        image[6] = 21;
+        check(tw_native_splice(owner,21,23,1,0,&image[1],6) && tw_native_accept(owner,23),tw_native_problem(owner) ?? "Cannot extend restored frames");
+        compare_bytes(owner,&image[0],7);
+        check_framed_effect_order(owner);
+        check_framed_edit(owner,23,&image[0],1,1,6,0);
+        check_framed_edit(owner,24,&image[0],7,1,0,6);
+        printf("frame_guard_revisions=25\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && (strcmp(argv[1],"stream-exit")==0 || strcmp(argv[1],"store-exit")==0) {
+        var image:u8[12]={1,4,77,20,1,0,0,0,3,5,65,22};
+        check(tw_native_record(owner,1,&image[0],4),"Cannot record empty command stream");
+        compare_bytes(owner,&image[0],4);
+        check(!tw_native_splice(owner,1,2,4,0,&image[4],6) && !tw_native_accept(owner,2),"Published incomplete command");
+        compare_bytes(owner,&image[0],4);
+        check(tw_native_splice(owner,1,3,4,0,&image[4],8),tw_native_problem(owner) ?? "Cannot append command");
+        check(tw_native_discard(owner,3) && !tw_native_accept(owner,3) && owner.run.shared_tests.length==0,"Cannot discard command");
+        compare_bytes(owner,&image[0],4);
+        check(tw_native_splice(owner,1,4,4,0,&image[4],8),tw_native_problem(owner) ?? "Cannot append after discard");
+        check(tw_native_accept(owner,4),"Cannot publish command");
+        compare_bytes(owner,&image[0],12);
+        var retained=owner.run.history.rows.length;
+        check(owner.run.shared_tests.length==1,"Missing alternate control");
+        var pair=owner.run.shared_tests.data[0];
+        var inner=owner.run.history.rows.data[pair.guard-1].operation;
+        var next=opcode_at(&owner.run.history,opcode_position(&owner.run.history,inner)+1);
+        var history=&owner.run.history;
+        var at=opcode_position(history,next);
+        while history.rows.data[next-1].kind==TemporalOpcode.Constant && at<history.rows.length {
+            next=opcode_at(history,++at);
+        }
+        var memory_kind=strcmp(argv[1],"store-exit")==0 ? TemporalOpcode.Store : TemporalOpcode.Load;
+        check(history.rows.data[next-1].kind==memory_kind && history.rows.data[next-1].control==pair.alternate,"Wrong shared access control");
+        image[10]=67; image[11]=41;
+        check_framed_edit(owner,4,&image[0],12,10,2,2);
+        check_framed_edit(owner,5,&image[0],4,4,8,0);
+        check(owner.run.history.rows.data[next-1].control==inner,"Undo lost the original predicate");
+        image[4]=3;
+        check(!tw_native_splice(owner,6,7,4,0,&image[4],8) && !tw_native_accept(owner,7),"Reactivated an invalid switch arm");
+        compare_bytes(owner,&image[0],4);
+        image[4]=1;
+        check(tw_native_splice(owner,6,8,4,0,&image[4],8),tw_native_problem(owner) ?? "Cannot restore stream");
+        check(tw_native_accept(owner,8),"Cannot accept restored stream");
+        compare_bytes(owner,&image[0],12);
+        check_framed_effect_order(owner);
+        check(owner.run.history.rows.data[next-1].control==pair.alternate && owner.run.history.rows.length==retained,
+            "Restored command lost its original control or grew history");
+        printf("stream_exit_revisions=8\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    var worker_bypass = argc == 2 && strcmp(argv[1],"bypass-worker")==0;
+    if worker_bypass || (argc == 2 && strcmp(argv[1],"bypass")==0) {
+        var input: u8[4] = {1,2,0,17};
+        check(tw_native_record(owner,1,&input[0],4),"Cannot record predicate");
+        var rows=owner.run.history.rows.length;
+        compare_bytes(owner,&input[0],4);
+        input[0]=0;
+        check_framed_edit(owner,1,&input[0],4,0,1,1);
+        if worker_bypass { check_bypass_control(owner,true); }
+        input[2]=1;
+        check_framed_edit(owner,2,&input[0],4,2,1,1);
+        if worker_bypass { check_bypass_control(owner,true); }
+        input[0]=1;
+        check(!tw_native_splice(owner,3,4,0,1,&input[0],1),"Accepted invalid flags");
+        input[2]=0;
+        check(tw_native_splice(owner,3,5,0,3,&input[0],3),tw_native_problem(owner) ?? "Cannot restore predicate");
+        check(tw_native_accept(owner,5),"Cannot accept predicate");
+        if worker_bypass { check_bypass_control(owner,false); }
+        compare_bytes(owner,&input[0],4);
+        input[0]=0;
+        check_framed_edit(owner,5,&input[0],4,0,1,1);
+        if worker_bypass { check_bypass_control(owner,true); }
+        input[0]=1;
+        check_framed_edit(owner,6,&input[0],4,0,1,1);
+        if worker_bypass { check_bypass_control(owner,false); }
+        check(owner.run.history.rows.length==rows,"Repeated bypass grew the retained history");
+        printf("bypass_revisions=7\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"shifted-release")==0 {
+        var input: u8[2] = {0,0};
+        check(tw_native_record(owner,1,&input[0],2),"Cannot record header");
+        compare_bytes(owner,&input[0],2);
+        check_shifted_lifetimes(owner, 2);
+        input[0]=7;
+        check(!tw_native_splice(owner,1,2,0,1,&input[0],1) && !tw_native_accept(owner,2),"Accepted a missing release");
+        input[0]=0;
+        compare_bytes(owner,&input[0],2);
+        check_shifted_lifetimes(owner, 2);
+        input[0]=7;
+        input[1]=3;
+        check(tw_native_splice(owner,1,3,0,2,&input[0],2),tw_native_problem(owner) ?? "Cannot shift release");
+        check(tw_native_accept(owner,3),"Cannot accept shifted release");
+        compare_bytes(owner,&input[0],2);
+        check_shifted_lifetimes(owner, 3);
+        check_framed_effect_order(owner);
+        input[0]=42;
+        check_framed_edit(owner,3,&input[0],2,0,1,1);
+        check_shifted_lifetimes(owner, 3);
+        printf("shifted_release_revisions=4\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && (strcmp(argv[1],"switch-release")==0 || strcmp(argv[1],"conditional-release")==0) {
+        var input:u8[5]={3,8,1,1,0};
+        check(tw_native_record(owner,1,&input[0],2),"Cannot record loop cleanup");
+        compare_bytes(owner,&input[0],2);
+        var previous = check_release_edges(owner, 0);
+        check_framed_edit(owner,1,&input[0],3,2,0,1);
+        previous = check_release_edges(owner, previous);
+        check_framed_edit(owner,2,&input[0],4,3,0,1);
+        check_release_edges(owner, previous);
+        input[0]=11;
+        check_framed_edit(owner,3,&input[0],4,0,1,1);
+        if strcmp(argv[1],"conditional-release")==0 {
+            var retained = check_release_edges(owner,0);
+            var scalar=check_loop_accumulator(owner,0,13);
+            var command:u8=1;
+            check(tw_native_splice(owner,4,5,4,0,&command,1) && tw_native_discard(owner,5),"Cannot discard loop append");
+            check(!tw_native_accept(owner,5) && check_release_edges(owner,0)==retained,"Discard changed cleanup");
+            compare_bytes(owner,&input[0],4);
+            command=2;
+            check(!tw_native_splice(owner,4,6,4,0,&command,1) && !tw_native_accept(owner,6),"Changed pointer reused a null release");
+            check(check_release_edges(owner,0)==retained,"Refused pointer changed cleanup");
+            compare_bytes(owner,&input[0],4);
+            check(check_loop_accumulator(owner,0,13)==scalar,"Refused append changed scalar");
+            var before=owner.run.history.rows.length;
+            input[4]=0;
+            check(tw_native_splice(owner,4,7,4,0,&input[4],1),tw_native_problem(owner) ?? "Cannot append zero");
+            check(tw_native_accept(owner,7),"Cannot publish zero");
+            compare_bytes(owner,&input[0],5);
+            var equal=check_loop_accumulator(owner,before,13);
+            input[0]=19;
+            check_framed_edit(owner,7,&input[0],5,0,1,1);
+            check(check_loop_accumulator(owner,before,21)==equal,"Lost equal input on earlier edit");
+            check_framed_effect_order(owner);
+            printf("conditional_release_revisions=8\n",0,0,0,0,0,0,0,0);
+        } else { printf("switch_release_revisions=4\n",0,0,0,0,0,0,0,0); }
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"heap-branches")==0 {
+        var input: u8[2] = {0,0};
+        check(tw_native_record(owner,1,&input[0],2),"Cannot record header");
+        compare_bytes(owner,&input[0],2);
+        input[0]=7;
+        check(!tw_native_splice(owner,1,2,0,1,&input[0],1) && !tw_native_accept(owner,2),"Accepted an unreleased allocation");
+        input[0]=0;
+        compare_bytes(owner,&input[0],2);
+        input[0]=7;
+        input[1]=3;
+        check(tw_native_splice(owner,1,3,0,2,&input[0],2),tw_native_problem(owner) ?? "Cannot retry allocation");
+        check(tw_native_accept(owner,3),"Cannot accept allocation across branches");
+        compare_bytes(owner,&input[0],2);
+        check_framed_effect_order(owner);
+        check_message_lifetimes(owner,1);
+        input[0]=42;
+        check_framed_edit(owner,3,&input[0],2,0,1,1);
+        check_message_lifetimes(owner,1);
+        printf("heap_branches_revisions=4\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"heap-regions")==0 {
+        var input: u8[2] = {0,0};
+        check(tw_native_record(owner,1,&input[0],2),"Cannot record header");
+        compare_bytes(owner,&input[0],2);
+        input[0]=7;
+        input[1]=3;
+        check(tw_native_splice(owner,1,2,0,2,&input[0],2),tw_native_problem(owner) ?? "Cannot insert allocation");
+        check(tw_native_accept(owner,2),"Cannot accept allocation across branches");
+        compare_bytes(owner,&input[0],2);
+        check_framed_effect_order(owner);
+        check_message_lifetimes(owner,1);
+        input[0]=42;
+        check_framed_edit(owner,2,&input[0],2,0,1,1);
+        check_message_lifetimes(owner,1);
+        printf("heap_regions_revisions=3\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc==2 && strcmp(argv[1],"incoming-slot")==0 {
+        check_incoming_slot(owner,65);
+        var reverse=tw_native_open();
+        check(reverse!=null,"Cannot open reverse list");
+        defer tw_native_close(reverse);
+        check_incoming_slot(reverse,68);
+        printf("incoming_slot_revisions=14\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc==2 && strcmp(argv[1],"grown-loop")==0 {
+        var input:u8[5]={13,21,34,55,89};
+        check(tw_native_record(owner,1,&input[0],4),"Cannot record initial buffers");
+        compare_bytes(owner,&input[0],4);
+        var h=&owner.run.history;
+        var before=h.rows.length;
+        check(tw_native_splice(owner,1,2,4,0,&input[4],1),tw_native_problem(owner) ?? "Cannot stage both resizes");
+        check(tw_native_discard(owner,2) && !tw_native_accept(owner,2),"Cannot discard both resizes");
+        check(h.rows.length==before,"Discard left new allocations");
+        compare_bytes(owner,&input[0],4);
+        check(tw_native_splice(owner,1,3,4,0,&input[4],1),tw_native_problem(owner) ?? "Cannot retry resizes");
+        check(tw_native_accept(owner,3),"Cannot publish resizes");
+        compare_bytes(owner,&input[0],5);
+        check_framed_effect_order(owner);
+        var changed:usize=0;
+        for (var id:usize=1; id<=before; ++id) {
+            var row=&h.rows.data[id-1];
+            if row.kind!=TemporalOpcode.Fixed || row.operation!=convert(usize,NativeOpcode.Free) { continue; }
+            var producer=opcode_edge_operand(h,convert(usize,row.first)).producer;
+            check(!row.dormant && row.allocation>before && producer>before && !h.rows.data[producer-1].dormant
+                && h.rows.data[producer-1].value==convert(u64,h.rows.data[row.allocation-1].detail),
+                "Release kept a stale buffer pointer");
+            ++changed;
+        }
+        check(changed==2,"Expected both retained releases");
+        input[1]=144;
+        check_framed_edit(owner,3,&input[0],5,1,1,1);
+        input[4]=0;
+        check_framed_edit(owner,4,&input[0],5,4,1,1);
+        printf("grown_loop_revisions=5\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc==2 && strcmp(argv[1],"retained-resize")==0 {
+        var input:u8[5]={13,21,34,55,89};
+        check(tw_native_record(owner,1,&input[0],4),"Cannot record prefix");
+        compare_bytes(owner,&input[0],4);
+        check_framed_edit(owner,1,&input[0],5,4,0,1);
+        input[1]=144;
+        check_framed_edit(owner,2,&input[0],5,1,1,1);
+        input[3]=1;
+        check_framed_edit(owner,3,&input[0],5,3,1,1);
+        input[4]=0;
+        check_framed_edit(owner,4,&input[0],5,4,1,1);
+        var h=&owner.run.history;
+        var count:usize=0;
+        var mask:usize=0;
+        foreach (var &row in &h.rows) {
+            if row.kind!=TemporalOpcode.TransferByte || row.dormant { continue; }
+            check(row.allocation!=0,"Resize lost its destination");
+            var offset=row.detail-h.rows.data[row.allocation-1].detail;
+            check(offset<8,"Resize copied beyond the original allocation");
+            mask |= convert(usize,1)<<offset;
+            ++count;
+        }
+        check(count==5 && mask==79,"Resize must transfer only offsets 0 to 3 and 6");
+        printf("retained_resize_revisions=5\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"heap-entry")==0 {
+        check_heap_entry(owner);
+        printf("heap_entry_revisions=6\n",0,0,0,0,0,0,0,0);
         return 0;
     }
     if argc == 2 && strcmp(argv[1],"fill-suffix")==0 {

@@ -1,6 +1,6 @@
 # Temporal opcode research journal
 
-Started: 2026-09-05. Last updated: 2026-11-15.
+Started: 2026-09-05. Last updated: 2026-12-17.
 
 **Scope clarification from the author: Tower is a GENERAL-PURPOSE programming language. Games are an example application, not the language's intended scope. Its compiler is another intended application. Entry 14 corrects the earlier overemphasis on a game-product gap; general-purpose native incremental languages, especially CEAL, are direct comparisons.**
 
@@ -231767,3 +231767,3064 @@ stronghold-step3 build. CTest -R '^tower-proof-' passed 15/15 in 19.88 s.
 Both Lean 4.37 audits of program_slots reported zero axioms. Tower replay
 via TowerLeanAudit.cmake with REPLAY checked 827 declarations at lines
 70901 and 72546 with identical results at one and four workers.
+
+### 2026-12-15 | Temporary heap storage during native input edits
+
+Appending a registration command to an empty stream first enters a
+payload allocation. A length-prefixed input fixture reproduced the
+missing operation on Linux x64. Its second message reproduced the same
+failure for initial vector allocation through realloc, then exposed the
+missing live resize.
+
+The host now reserves temporary storage against the candidate's budget.
+It records the call, lifetime events and byte dependencies separately.
+Resizing ends the old lifetime and transfers the last initialized version
+of each byte within the shared extent. A release must match the live base.
+Temporary storage must close before control returns to retained code.
+
+All 23 Linux x64 and 22 Wasm opcode fixtures passed. The message test
+compares six accepted revisions with fresh output. It checks rejection of
+a truncated append, retries with a new ticket, grows a six-byte payload to
+nine bytes and shrinks it to seven. Only the six initialized bytes within
+both extents transfer at each resize. The test checks their source edges
+and verifies the edited output after both transfers.
+
+A private Linux x64 build of the complete recovery entry with just the
+allocation and free operations took 200 seconds to instrument, 69 seconds
+to verify and 301 seconds in LLVM 19 native code generation. Two of seven
+authority comparisons passed. The first scene registration reached two
+further problems. Scratch storage acquired after recording sometimes
+reused an address that still belonged to a live allocation at the edit.
+Search the reservation for a free aligned extent at the insertion point
+and grow it within budget if necessary.
+
+The other failure came from a switch whose destination began with four
+incoming phis. The compiler used the first non-phi instruction as the
+successor. This skipped the producers of the next comparison. Select the
+first site of the block for both cold and repaired switch edges. A message
+prefix with two special values reproduces the missing producer on the old
+compiler. The fixture now takes both the direct edge and the loop edge
+into the same block and edits a byte feeding the loop. The complete
+native opcode suite passed again on Linux x64 and Wasm.
+
+Variable-length moves on a new path had no entry description. Extend the
+same fixture with two overlapping moves after shrinking the second
+payload. The first implementation lost the destination extent when the
+descriptor width replaced the run-time byte count. Set it after reading
+the descriptor and keep one transfer cell per byte, in address order.
+Read all sources before publishing any destinations. The test checks
+both the shifted reply and the restored bytes against fresh execution,
+including edits through the switch, both reallocations and both moves.
+It also rejects a transfer whose source is another byte of that same
+move. All 23 Linux x64 and 22 Wasm opcode fixtures passed.
+
+### 2026-12-15 | Stream capture and scene registration
+
+Changing the event sink on the stock stream sent the recorded program
+back through world initialization and a worker gate open. Separate the
+three-byte family from the format version and keep the diagnostic
+receiver installed with an enable flag. The runtime compatibility test
+checks all 65,536 family-byte and version-byte combinations against the
+eight markers and the optional command bit. It also rejects a damaged
+prefix for each combination.
+
+The standalone Linux x64 project built the two programs, LLVM bitcode
+and a 24-member archive with 297 public Intgine symbols. The linked
+prefab and scheduled scenes passed. On 37 stream cases, contiguous and
+fragmented input to the revised recovery reader matched the original
+return codes and both output streams, including malformed input.
+
+With the switch and heap changes alone the complete guest reached
+6,899 staged operations in the small registration case before missing
+another operation. The longer scene case reached 26,272. Both traces
+stopped at the same site. Two of seven original authority comparisons
+passed. This guest still used the earlier capture path.
+
+The updated archive passed the four independent player and team index
+cases through entity registration, cloning and team mutation. Disabled
+entity JSON also round-tripped between two separate runtime owners.
+The forward receiver passed 30 original cases and a member schema check.
+One-frame remote delay still needs an authoritative repair of the
+previous frame. The current forward receiver alone leaves the player
+at its starting position.
+
+The original managed event wrap and health overflow tests passed under
+.NET 8 on Linux. Two standalone Tower probes confirmed that converting
+an entity index of 32768 or an object reference of -32769 already fails
+at the signed 16-bit conversion. Keep those constructors unchanged. Add
+the wrapped payload and generation checks to the existing ring fixture.
+Check every retained event after three evictions. The health fixture
+checks that three valid changes emit three events and that both rejected
+writes leave the fields and event count unchanged. Count relative to
+the existing fixture's events. The first draft assumed an empty ring.
+Linux x64 returned the original fixture outputs of 2048 and 18.
+
+LLVM 19 identified the shared missing operation as a variable-length
+memory move. Rebuilding the full guest with move support and the revised
+header took 200 seconds to instrument, 70 seconds to verify and 297
+seconds to compile natively at 34,869,276 KiB peak RSS. Registration
+passed the move and reached the join after more than 68,000 staged
+operations. The world still owns new storage there. The host refuses
+to publish an allocation that outlives this part of the repair. The
+stock path separately encountered a recorded worker boundary. The same
+two authority comparisons passed and five stopped during setup.
+
+### 2026-12-15 — ECS storage across edited setup commands
+
+The first scene command left eight heap allocations live at the input
+loop. Their releases occurred later in cleanup. The recorder now follows
+allocation identity and initialized byte producers through staged regions
+on the same worker. It reserves lifetime events for the entire edit and
+indexes both ends after inserting all rows into execution order. Stack
+storage must close in its region. A recorded free of a null pointer can
+acquire the exact base of a newly allocated buffer and gain its lifetime
+end immediately after the existing call. A missing release rejects the
+edit before publication.
+
+A later scene command traversed four nested stack lifetimes and internal
+incoming values in the old branch. The recorder checks the sites, guards
+and matching births before retiring that branch. The scalar immediately
+after the join can keep an equal word while receiving a new producer edge.
+For a cleanup path with no recorded postdominator, the host checks the
+entry site and worker and updates the enclosing control on retained rows.
+An initial rule also intercepted a terminal message loop. Restricting
+the scalar case to a following load restored all six message revisions.
+
+In the standalone setup stream a sparse prefab ID required the node
+directory to grow from eight to 903 slots. A second mobile circle grew
+the sweep columns from 58 to 116 bytes. Reserve the directory and sweep
+storage against world capacity when opening a tagged setup stream.
+ECS queries continue to determine actual membership. Existing scenes
+without setup commands keep their population-based allocation policy.
+
+The Linux x64 standalone build produced both commands, linked bitcode and
+24 archive members with 297 Intgine exports. The prefab and scheduled
+scene outputs matched their earlier runs. The stream comparison passed
+37 cases with normal and fragmented input on both programs under comparison.
+The sweep fixture checked that reservation itself exposes no rows and
+that subsequent gathers preserve all four backing addresses.
+
+The native opcode suite completed 25 Linux x64 traces and 24 Wasm traces.
+Both targets passed six heap entry revisions, three cross-region revisions
+and four branch revisions. These checks isolate storage handling. Full
+recorded scene parity remains open.
+
+### 2026-12-15 — Retaining releases after a command switch
+
+The recorded prefab stream reached a switch whose cleanup starts with
+a load and has no static merge point. A new visit supplied the same
+pointers through different phi occurrences. Replaying cleanup through
+the next worker boundary was refused.
+
+The candidate can now rejoin at that load on the same lane. It checks
+the allocation at the fork and the release, including the original
+death event, before retaining a non-null release. A retained null
+release must still have no allocation. Both pointer edges follow the
+new producers.
+
+With the same compiled Linux fixture, the previous host refused the
+worker crossing. The revised host completed four revisions including
+two appends and a header change. The fixture checks the worker result,
+fresh output and both release operands. The matching development
+compiler completed 26 Linux and 24 Wasm traces. The worker fixture runs
+on Linux.
+
+### 2026-12-15 — A release between two visits to the same branch
+
+In a recorded entity registration, a new allocation changed a null free
+into a release. A later branch tried to find its previous visit in the
+release segment. That segment has a lifetime end and no branch directory.
+Publication now skips segments without an entry for the requested site
+and continues looking on the same worker.
+
+The heap regions fixture now repeats a branch after the first release.
+The previous Linux host crashed during acceptance. With the identical
+guest object the revised host accepted the edit and the following
+correction. Both Linux and Wasm matched the fresh streams for all three
+revisions. The larger scene still needs to handle changes in page release
+order during registration.
+
+### 2026-12-15 — Reordering retained releases during setup
+
+An edited registration changes both the page addresses read by the
+retained teardown and the order of the releases. The first changed
+load had no recorded owner because the new page still belonged to the
+pending edit. Reading the address as an accepted occurrence instead
+accessed a row beyond the history.
+
+The candidate now borrows live heap ranges from completed segments on
+the same worker. Retained reads and writes use the earlier segment's
+byte producers in dispatch order. When a retained free changes its
+pointer, the old lifetime end can retire only if the displaced owner
+gets a later release. The host checks the exact base, lane and intervening
+lifetime events, reserves the new end and indexes it during acceptance.
+A failed edit leaves the previous owner and effect order intact.
+
+The shifted release fixture inserts a third buffer, shifts two frees and
+checks a subsequent correction. An edit that omits the final release
+must fail. The fixture compares output with a fresh execution and inspects
+active and retired lifetime edges and allocation lookups. The previous
+host refused the changed address with the identical Linux guest object.
+The modified host passed on Linux x64 and Wasm. The native opcode runner
+completed 27 Linux and 25 Wasm traces with the matching development
+compiler and LLVM 19. This isolates page release order. An earlier
+recorded scene still refused a component index release during growth,
+and prefab setup reached a separate nested branch at stack cleanup.
+
+### 2026-12-15 — A shared continuation after nested conditions
+
+The outer condition in a prefab registration skipped a sequence of
+loads, scalar calculations and an inner condition. Both branches
+reached the same load. Entering that block again ran past its recorded
+stack cleanup. A small guest reproduced the missing birth on Linux.
+
+The recorder now checks the two destinations and their enclosing
+controls on one lane. It can retire the inner test and its inputs when
+the remaining code has no value dependency on them. The outer condition
+then controls the shared continuation. Undo returns that control to
+the inner test. An unconditional jump from inside a new nested branch
+can supply a retained incoming phi when its predecessor, frontier and
+target match. A cleanup that starts with a load can rejoin on a
+conditional edge after the new scopes close.
+
+The previous host refused the first bypass with the same Linux guest
+object. The revised fixture checks seven revisions, including a rejected
+edit, restoration and another bypass, against fresh output. Repeating
+the edit did not grow the occurrence table. The full runner passed
+28 Linux x64 traces and 26 Wasm traces using LLVM 19 and the matching
+development compiler. In a private setup experiment, two bridge cases
+advanced through scene and prefab registration to their first frame.
+
+The save command now owns its slot and temporary JSON in a separate
+function. Previously a save-only stack slot had separate lifetime ends
+on tick and end-of-stream paths in the command reader. In the private
+standalone package, promoting locals left the reader with no stack
+allocations. All 37 protocol and 96 pose comparisons passed with both
+whole and fragmented input. The package also used experimental ECS
+storage changes. Recorded input parity remains open.
+
+### 2026-12-15 — A loop exit before the next recorded worker
+
+The Linux qualification of 6a551341 on 326c5ace ran out of local
+time after 900 s. The 79 native tests and both temporal opcode suites
+completed. Playwright reported 143 passes, and the Intgine build
+reached 112 of 128 build steps. This is an incomplete run.
+
+A conditional exit can reach a load in the same way as a switch exit.
+A later worker consumes the final byte. The old host refused the
+insertion because it checked the whole remaining recording for lane
+changes. Narrowing that check to the insertion alone exposed a second
+refusal. The same non-null allocation and null pointer reached the two
+releases through different visits to the loop phis.
+
+Check the nested predicate case first. A conditional or switch can
+then rejoin the original load under the last inserted control, with
+its nested scopes closed. Each retained free still needs a live
+incoming pointer before the fork, an equal replacement word, the
+original allocation at both positions and its matching lifetime end,
+or the same null release. The interval up to that free stays on the
+coordinator. No worker notification is inserted or removed.
+
+With LLVM 19 on Linux x64 the previous host refused the same guest
+object (31c904140c2941a206219b343ec9d06f3daf7b71d88816a4cca39935f23c28b6).
+The new host passed six revisions including two appends, an edit to
+the earlier input, a discarded append and refusal to reuse a null
+release for a new allocation. The checks inspect the actual incoming
+edges and compare output to fresh execution. The full native_opcodes
+runner completed 29 Linux and 26 Wasm cases with the development
+compiler. Worker fixtures run on Linux.
+
+Separately, a private standalone build using the pinned Linux compiler
+passed all 127 Intgine fixtures and 37 forward bridge comparisons
+against C#. These include the 3v3 and 4v4 final-round echo rosters,
+the creation and destruction snapshots, round-by-round spawn identities
+and 1,576 event records over 71,416 ticks in the game-flow case.
+That build also changes ECS storage, player motion and setup. It is
+not a qualification of this recorder change. The recorded late-input
+cases still require separate verification.
+
+### 2026-12-15 — Rejoining cleanup after the first input record
+
+An empty command stream ran a scalar and an end-of-input decision
+before loading a value for cleanup. Appending a complete record visited
+the same load with a different controlling guard. The recorder tried to
+recreate the release beyond that load and rejected the live allocation.
+The old host reported `Expected a live temporary heap base`. The same
+Linux guest object was used before and after the change (SHA-256
+`70699f60be74530d0efcd7c33141bd300b3154f039488dd040f6f7f3510bcdb8`).
+
+The entry interpreter now stops at the shared load on the same lane
+when the original predicate and load are active, all nested scopes
+have closed and a new visit supplies control. It retains the alternate
+guard at publication so deletion can restore the old edge. The first
+experiment accepted the append but could not deactivate an inserted
+switch on undo. An inserted switch with one selector and an observed
+target can now be deactivated with that arm. The selector is checked
+again on restoration.
+
+Ran `scaffolding/tests/native_opcodes/run.sh` with the development
+compiler and LLVM 19 for x86_64-pc-linux-gnu and wasm32-unknown-unknown.
+All 30 Linux and 26 Wasm cases passed. The Linux worker fixture checks
+eight revisions against fresh output, including incomplete input,
+discard, a changed payload, deletion, an invalid switch target and
+restoration without history growth. An earlier whole-tree run on
+`d11e92df` passed 79 native tests and both opcode suites, then the
+browser initializer-inference test timed out during startup. That
+tree did not qualify.
+
+In a separate private gameplay build, all 127 deterministic fixtures,
+37 protocol cases and 96 pose cases passed. The last two sets used
+four executions per case. The combined forward harness initially lacked
+two C# round methods. Restoring their original fixture resolved both
+reflection errors. All 49 selected forward cases from the pinned C#
+bridge tests and one extra member-operation check passed. This includes
+detecting a deliberately corrupted echo at the same frame and player.
+C# throws and Tower logs the error, so the failure channels still differ.
+The private build also changes ECS allocation, timeline capacity and
+input math. The forward results do not verify late corrections.
+
+### 2026-12-15 — Reaching inputs at a loop exit and pooled gameplay stores
+
+The recorded game reached its next input after the first complete
+command, then refused a scalar whose original producer preceded the
+loop visit. In a reduced Linux worker fixture, appending a byte advanced
+a loop accumulator. The retained addition still depended on the old
+iteration. The host from tree `d3cd2bcd` rejected the splice with
+`Interior join changes a retained value input`. The retained guest
+object was identical across the two hosts (SHA-256
+`852b3035d25985e8f606ce6560d1989022687e71706e95563b94403d3dd2a62b`).
+
+On a same-lane rejoin, require the old occurrence to be the reaching
+definition and the new occurrence to supply the same compiled site.
+Keep the edge private until publication. A changed scalar word can
+feed a retained scalar or forward operation. Dispatch that consumer
+with the staged argument. A retained memory access only accepts an
+unchanged word. A retained free still requires the same allocation
+and lifetime end or the same null pointer. Rebinding an equal word
+matters when a later edit changes an earlier input.
+
+Extended the conditional release fixture to check this accumulator
+and both release edges in the same stream. The test now compares eight
+revisions including discard, a refused allocation change, a zero
+increment and an earlier edit after that increment. With the development
+compiler, LLVM 19 and the WASI SDK 34 sysroot, both runs of
+`scaffolding/tests/native_opcodes/run.sh` passed, 30 Linux x64 and
+26 wasm32-unknown-unknown cases. The worker test runs on Linux.
+
+An intermediate private build used the same input math and motion
+partitioning, with different storage lifetime and reservation policies.
+On that build the refined recorder passed the stock scene and five
+pinned C# bridge cases. These covered rejection of a second authoritative
+change for present and future frames, replacement of local prediction,
+a change to a past predicted frame and multiple player inputs. The
+earlier recorder passed only the first two. The unrefined version also
+ran the eight other cases. Its combined timeout during the second
+remote-delay test required separate processes for the remaining cases.
+Both delays and the local movement test stopped after 225 ticks, up
+from 64 before reserving the opening timeline. A trace showed the
+release of a 136-byte buffer. Four shot or event scenarios also stopped
+at a 136-byte release. Thin-wall rewind stopped at a changed release
+operand. The detailed scenario still refused a saved incoming value.
+
+#### ECS ownership and setup
+
+Unbudgeted gameplay worlds now opt into page reuse when constructing
+the store. Small coordinator-owned component indexes grow through
+4, 8 and 16 pointers on shared pages. The first four table rows share
+pages for up to 16 columns. A lease leaves its old slot with the
+coordinator until publication or discard. Empty pages stay with this
+store until all owners, views and finalizers have drained. The initial
+experiment changed ordinary store growth too. The existing table test
+requires a dedicated allocation after four pointers in ordinary stores,
+so that policy is preserved and the test exercises both constructors.
+Keeping empty pages can increase retained memory. The maximum working
+set and comparative costs still need measurement.
+
+The coordinator can reserve an instance index before opening a view.
+Setup streams reserve identity, transform, enable and prefab pointers
+without creating owners. A denied resize preserves the old address,
+enabled prefix, query order and budget. Input histories reserve dense
+records for the countdown and first prediction window, with speculative
+countdown space capped at two windows. The position history reserves
+the slot index and first payload chunk. Only actual frame writes can
+create observations. The fixture writes 495 frames across eight lanes.
+
+Player motion gives a remote worker at least two adjacent enabled
+rows. The caller owns the tail and joins all lanes before contacts.
+The signed-byte conversion uses a bounded 64-bit numerator and the
+same nearest-unit rounding as fixed division. Tested all 256 bytes
+against the general implementation. The angle code handles both axes
+directly, including the origin and signed extremes.
+
+#### Standalone checks
+
+On Linux x64, the pinned compiler (SHA-256
+`3ec1608817041205519d2a2034b074e6ce1578427c2e32d338cd6274505857b1`)
+and clang-19 built the project with `INTGINE_EMIT_BITCODE=1`. Both
+executables, both bitcode modules and a 24-member archive with 299
+expected Intgine exports were produced. The check-intgine target
+passed the complete 127-case roster. Compiling and running
+`scaffolding/tests/entity_tables.tower` with the same compiler printed
+zero failures. Separate checks exercised 137 owners through view
+closure, finalization, 17 kinds, budgeted tables and staged index growth.
+
+The private harness passed 37 protocol cases and 96 pose cases with
+four executions each. Against the read-only reference at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`, 49 forward bridge cases
+and the extra reflection check passed. Also ran the original three
+initialization tests with dotnet vstest and compared their observations
+against this archive. The first adapter assumed a missing child on a
+prefab and then called the authoring-only enable operation. Reading the
+actual child index and toggling ECS membership through the runtime
+matched both loaded states, the remapped child and the preserved
+post-clone state. These checks leave the full recorded comparison,
+remaining original suites and subsequent performance work open.
+
+Ran another 13 original cases covering round setup, draws, score
+limits, initial state, level loading and clone lifetimes. All 13
+passed in the C# runner and against the same Tower archive. The
+forward comparison now covers 65 original cases plus the reflection
+check. One intentionally damaged input reports the same mismatch
+position through different error channels in the two programs.
+
+Verified the instrumented recovery bitcode and linked the native
+guest (SHA-256
+`eae9c5904858e2709eacef84666df24d78ccedd8766c8a67fd75b973b81e3282`).
+The stock scene ran. Detailed scene registration still refused an
+edit. Five of 13 recorded bridge comparisons passed, including both
+authoritative duplicate checks, local and past prediction corrections
+and multiplayer input. Both delay cases and the direction case
+stopped at frame 225. Event replacement, the two entity reuse cases,
+the late shot and the wall collision stopped at frames 0, 1, 1, 8
+and 4 respectively. These failures are missing replies from the
+recorded runtime. No speed comparisons were made.
+
+### 2026-12-15 — First release at a retained loop exit
+
+With an empty command stream the loop ended with a null release.
+Inserting an event allocated a buffer for its payload. The retained
+release still read its null operand from the earlier visit. The prior
+host refused the insertion with `Interior join changes a retained
+value input`. A small Linux worker case reproduced this on retained
+object `d747419063fac919fc3a98faebf8090b43811cb003cb0b10a563c1e294979b79`.
+
+Stage the new operand and subscription together. Require a live
+definition from the added visit and an allocation from the pending
+edit on the same lane. The release continuation verifies the exact
+heap base and emits its lifetime end in effect order. The worker
+case compares against a fresh invocation, discards a prepared change,
+retries it and edits its payload. It rejects an incomplete payload and
+a duplicate command. It also checks the retained operand, both heap
+owners and the end of each lifetime. All six revisions passed, as did
+31 Linux x64 and 26 Wasm cases from the native opcode runner. The
+worker case runs on Linux. With the previous gameplay image and this
+host, the original event replacement case passed. The two variants
+that reuse an entity and the late shot reached a later worker boundary.
+
+### 2026-12-15 — ECS release code and the browser storage matrix
+
+The full recipe on `a2235d85d2380fabb4e87fd2685b382a0032508c` over
+`c60aeafb15faa3a724fb4daae53f6be152970983` passed all four core lanes
+and both native opcode targets. The Node test for the storage matrix
+failed on the LLVM Foundation round trip. The local run reached its
+900 second limit with 113 browser passes. No release was qualified.
+
+Reproduced the error with Node 22.23.5 and
+`node --test tests/compiler-entity-matrix.test.mjs` in the playground,
+retaining the generated artifacts with `TOWER_TEST_ARTIFACTS`.
+Unoptimized 32-bit Foundation text occupied 8,400,138 bytes. Eleven
+typed owners each emitted a copy of the same prefix inspection and
+release logic. Moved that code into one byte-pointer helper. Page
+draining and ordinary component release also share the same detach,
+disown and dispose sequence. The original 8 MiB limit and matrix
+assertions remain in place. The complete focused matrix passed with
+7,763,550 bytes at 32 bits and 7,808,163 bytes at 64 bits.
+
+The rebuilt archive has 24 members, 299 exports and SHA-256
+`337f0ee989d3614d57a14379f358ef0e7351356545b95e375016abc1708fe3fa`.
+Both CLIs linked. The native ECS tests and the 127-case Intgine
+manifest passed, plus 37 protocol and 96 pose checks with four
+executions each. Forward comparisons now cover 70 original cases
+and one additional reflection check, including five level selection
+cases using a separate Tower entry. The original C# runner passed
+seven selected spawn tests. Five apply to forward execution. Compared
+the first active player's ECS identity and initial equipment, shots on
+the first frame of rounds zero and seven, and two invalid indexes.
+The later shot reached tick 16,921. The bridge checked event bytes
+and projectile presentation. A private transport initially lacked
+the authoritative input operation. It now calls the input stream API
+for current or future frames and refuses past writes. For both invalid
+indexes C# threw and Tower rejected the scheduled tick on completion.
+The projectile and controller counts stayed unchanged. These checks
+cover rejection and state, leaving exception text and delayed input
+corrections as separate questions.
+
+### 2026-12-15 — Rejoining a value before a worker handoff
+
+An input edit can enter a block for the first time and supply the
+continuation with a value before a later worker starts. Two reduced
+Linux tests previously refused that path at the worker boundary.
+One joins a byte before widening it. The other joins two bytes before
+a shared load. The retained guest objects were identical on both
+hosts, with SHA-256
+`a165833e361757c3eff2eb29b10d96201f1acb346702f7cae51790ef20b5d819`
+and `d2bf6d56d0715dc841b1cc35ec72cbedd9b3329c94e08de28109f6ea58c039cf`.
+
+Check the recorded input edge of each phi against the compiled
+predecessor and the reaching occurrence. Require the entire region
+whose control changes to belong to one uninterrupted recording lane.
+After insertion, keep the actual incoming jump and its producer.
+A later toggle checks which edge reaches the block, updates each
+subscription and excludes the shared continuation from retirement.
+
+The first experiment could insert, discard, retry and update the
+value. Undo exposed a missing predecessor. The expanded tests now
+exercise 12 revisions each, including repeated activation, a bad index
+on an inactive arm, rejected activation and recovery. Both compare
+against fresh execution and check that reactivation leaves the row
+count unchanged. The two tests share the edit sequence and use
+different compiled control flow. The complete native opcode runner
+passed 33 Linux x64 and 26 Wasm fixtures.
+
+### 2026-12-15 — Corrections on the compact ECS build
+
+Linked the LLVM 19 recorded guest from the rebuilt recovery module.
+Its SHA-256 was
+`d1be4c1b1e4d2897ece08db9775744f1956f15701c28729d013b99369c373d78`.
+Compared the two hosts before and after the worker join change with
+the same image and the same private C# cases. Both passed 6 of 13.
+The two duplicate-authority checks, local prediction replacement,
+predicted past input, multiple players and event history replacement
+passed. The stock probe also passed. The separate detailed registration
+probe still stopped at a saved phi input.
+
+Both entity reuse variants stopped at frame 2. The first tried to
+grow an allocation from 1,989 to 1,990 four-byte elements. The second
+encountered a stack end whose birth preceded the edited region.
+The late shot stopped at frame 8 and the thin wall case at frame 5.
+Both remote delay settings and the direction change case reached
+frame 225 with no input reply. The delay-one trace showed an earlier
+heap allocation on a new path where the host expected a temporary
+base. These are unresolved comparison failures. The reduced worker
+fixtures establish only their individual joins.
+
+### 2026-12-15 — Prefab traversal during an input edit
+
+Tree `84bbddf455b158292df42e9d5caff2f597c9f24c` on
+`c60aeafb15faa3a724fb4daae53f6be152970983` passed the storage
+matrix in the full recipe and all 79 native checks. The desktop reload
+test at interaction.spec.mjs line 118 timed out waiting 10 seconds for
+two output lines. The page still reported that it was updating. Saved
+the error context and drained the failed attempt. Reconciled the new
+proof work on `3c9e004bd0c98469d1685871e89dcaffa37de31f` with a rebase
+and checked the implementation patch and both journal additions.
+
+A correction can add an unrelated entity immediately before a prefab
+clone. The original traversal reserved one source slot per live entity
+and used that same number as the offset of the destination map. The
+retained allocator then needed a different extent for the same clone.
+A first reduced test incorrectly assumed reserving a distant slot
+preserved the next ID. Adjusted it to free the same two slots before
+each clone. The prior implementation then failed with `Changed native
+allocation requires new lifetime bindings` on Linux x64.
+
+Count the source subtree using the same sibling order as recursive
+enable and destroy. Walk only that subtree again to populate the source
+list. The destination map still covers every slot a callback can inspect.
+Keep stack storage for short lists and independent storage for nested
+clones. The first variant counted inside the generic cloning function.
+It passed the reduced check and the 127 fixtures, but the full gameplay
+module exceeded the cumulative 65,536 template node limit. Moved both
+walks to non-generic functions and kept the limit. Rebuilt the gameplay
+module first, then both CLIs, the archive and the recovery bitcode.
+The reduced check compares fresh outputs and inspects the two clone
+IDs, their parent link, the unmapped slot and the changed population.
+It passed five revisions on Linux x64 and Wasm. The 127-case manifest
+also passed on the refactored version. This changes the traversal cost
+for a large subtree. Its performance remains unmeasured.
+
+### 2026-12-15 — Rejoin a shared store before cleanup
+
+Two original cases reached the same one-byte stack end in the inserted
+path and the recording. A private diagnostic located the same store
+much earlier. In one shape the input loop skipped a scalar and its
+conditional, with an independent literal before the shared store.
+Keep that literal and rejoin before the access. Require a live guard,
+the same compiled site, closed scopes and one recording lane through
+the access. The existing continuation check still validates dependencies.
+A trial that stored into the second byte generated address arithmetic
+before the store. Use the first byte to exercise the intended lowering.
+
+Two other shapes reach the store directly or through incoming phis.
+Validate every affected control occurrence on the lane and reparent
+the shared continuation to the enclosing guard. The first trial accepted
+the direct store on insertion but entered the worker startup during undo.
+Mark the last inserted occurrence as the end of that arm. A join with
+phis still ends at the last phi and checks each incoming jump.
+
+Compared exactly the same retained and fresh objects on the two hosts.
+The prior host refused the direct and phi cases at the worker boundary
+and expected a temporary heap base in the loop case. Linux retained
+object SHA-256 values were
+`4943df117f475befcbde10802040e23bdcd4546b6f8cb99bbabf0134abdb8d5e`,
+`e713c1b1fac0b7fe1b75e559b92de6215cbbf8efda295d34ed5d8f0696601ebf`
+and `036aa9b28f92dbc5b05d44ab4f98d1501f2c162fb1220b669bf9f0761ad229a6`.
+The new host passed 12, 12 and 8 revisions respectively. Ran the
+native opcode runner with the pinned compiler, LLVM 19 and WASI SDK 34.
+All 37 Linux x64 and 27 Wasm fixtures passed.
+
+### 2026-12-15 — Owner storage at the first recorded spawn
+
+The first round adds player components to the same owner index that
+already contains spawn point rows. A private diagnostic identified the
+owner kind growing from four entries, and the corresponding release
+of 136 bytes in the recorded execution. Reserving a fifth index during
+setup removed that growth. Bound the reservation by the smaller of
+the entity capacity and the declared enabled plus disabled slots.
+The two-player scene uses 538 of 1,984 possible pointer slots. This
+reservation creates no owners and changes no enabled counts.
+
+Built both command-line entries and the 24-member library on Linux x64
+with the checked-in bootstrap, clang-19 and INTGINE_EMIT_BITCODE=1. The
+library still has 299 distinct Intgine exports. Archive SHA-256 before
+and after the owner reservation was
+`f26964226aa13576673c440e9e8a7630da75e23ce75c3cb283aaa66c4012fd22`
+and `0e314a7d7f041cb0475c4c003c4e0c09ffc6f5b3473fa77ed9fc0089636d01b9`.
+Each passed 37 command and 96 pose comparisons with four executions
+per input, the forward comparisons against 70 original cases and the
+additional member-operation case. Also compared the level selection
+bytes. The 127-case manifest ran on the factored traversal before the
+change to stream startup.
+
+For each recovery image, ran the recorder, checked the instrumented
+bitcode with `opt-19 -passes=verify -disable-output`, emitted a PIC
+object with `llc-19 -O0 -relocation-model=pic -filetype=obj`, localized
+the worker entry and linked a shared guest with ld.lld-19. The first
+native emission was interrupted under memory pressure. Rechecked
+the input digests and used disk-backed compiler input and output for
+the retry. The final two emissions peaked at 36,753,928 and 36,756,240
+KiB RSS. Guest SHA-256 values were
+`4cf34104c5b25d71461cce74e45d440dfacb8cf51b7370d718c7c19e9edd69be`
+and `76a262537639515b6ef92d8228f83b3c82f73f4542942655926239341c73aeed`.
+
+Compared recorded input edits to the pinned private managed runtime at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. Both hosts passed the same
+6 of 13 cases before the owner reservation. Zero-delay remote input
+then passed all 227 ticks, including the remote state lookups. With
+one frame of delay, the first mismatch moved from frame 225 to frame
+227. On revision 244 the changed path encountered a recorded worker
+boundary. Both spawn-reuse variants, the late projectile and the wall
+collision still diverged at frames 2, 2, 8 and 5. The stock command
+probe passed. The separate detailed scene probe still stopped at
+registration on a saved phi input in revision 4.
+
+The final movement comparison also passed, bringing this group to
+8 of 13. Compared all 234 ticks, 16 frame input writes and 34 signed
+64-bit lookups, including position checks after each late remote edit.
+The original 7-case bridge group now passes 6 cases. The separate
+6-case replay group passes the event history and movement cases.
+
+Ran four additional original round initialization tests with
+`dotnet vstest` on the pinned debug build with assertions. All passed
+in C#. For the private comparison, compiled the firing entry separately
+with `--library` and linked its object and the standalone archive into
+the receiver. Importing the full combat implementation directly into
+the test driver hit the cumulative template limit. The Tower receiver
+matched 65 capacity observations for the shotgun volleys and both
+sudden-death cases. Per sudden-death case compared 4,056 authoritative
+input assignments, 676 ticks and global states, and 216 character
+observations. An invalid projectile reference to the game controller
+trapped when attaching a component. The original catches a capacity
+exception. This case remains open on this tree.
+
+Ran the original packed-settings test class separately, then ran its
+assertions through an adapter that checks each query and packed setter
+result against the managed implementation and returns the Tower result.
+The ordinary Linux x64 Tower entry imports the same abstractions module
+as gameplay. All 23 cases passed with 182 queries and 90 updates.
+Receiver SHA-256 was
+`4948ee5ca5d266e7f206627995119635efe0cf82c2e19acc0b1fae2737e98b34`.
+These are correctness checks. No benchmark or complete replay result
+is inferred from them.
+
+### 2026-12-15 | Scalar arms, prefab limits and player profiles
+
+The Linux x64 recording of delayed remote input stopped on tick 227. A
+branch calculated a scalar on the recorded path and jumped to a shared
+phi before a later worker ran. The new local join checks the original
+straight-line scalar and select occurrences, the unconditional jump,
+the lane and the precise incoming definition. It keeps the recorded
+branch target separate from the phi entry. Only the validated old edge
+can remain saved while its defining arm is dormant.
+
+The previous recorder refused the scalar-arm fixture at a worker
+boundary. The first draft rejected the saved input. The revised host
+matched fresh execution through 12 revisions, including rejection,
+discard, undo, an invalid dormant index and restoration without extra
+history. Both native opcode suites passed on Linux x64 and Wasm.
+The worker fixture runs on Linux x64. With the earlier recorded module
+(SHA-256 `76a262537639515b6ef92d8228f83b3c82f73f4542942655926239341c73aeed`),
+the diagnostic host passed the delayed case through tick 228 and both
+19,849-byte schema observations matched. Restricting the process to one
+CPU changed the worker capacity and still failed during registration.
+
+A prefab request now checks both total and enabled component capacities
+before taking entity slots or changing the spawn ordinal. An authored
+disabled root still starts enabled. Disabled descendants inherit the
+new hierarchy's flags. The invalid projectile reference now reports the
+matching component-limit exception through the log callback and returns
+false. The managed caller observes an exception. The capacity, shotgun
+and two sudden-death comparisons all passed.
+
+The original player profile occupies 24 bytes on Linux x64. The earlier
+Tower profile occupied 48 bytes. A nullable pointer at offset 16 now
+owns an independent name buffer. The profile and bot comparisons went
+from 30/31 to 31/31 on the same inputs. The protocol check covers
+replacement, self-copy, independent copies, relay duplicates and release.
+The separate match mode and format comparison passed all 25 cases with
+50 probes including 14 expected rejections.
+
+Built both standalone programs and the 24-member library with 299
+exports on Linux x64. Library SHA-256 was
+`6afd1cccf4916b4b28d03417d23d724b2965bdde603ce2dab7cc63dc07993af5`.
+The 127 Intgine checks, 71 forward comparisons, 37 protocol cases and
+96 pose cases passed. Two original six-round team scenarios matched
+frame digests through 10,486 and 14,536 frames at one, two and four
+workers. The observations include player and team indices, echo status,
+entity and presentation data, contacts and events. These results do
+not establish complete recorded input parity or a performance result.
+
+The pinned managed suite passed all 24 bot combat cases. Separate
+Tower probes linked to the library above matched all 17 observations
+in the first seven cases and all 58,931 decisions in the next 14.
+Those comparisons include the input bytes, target selection, and,
+for the navigation cases, suppression and path state. The remaining
+three scenarios matched the initial shooting decisions and all 361
+frame digests per scenario with one, two and four workers. These
+probes check the observed behavior. They do not measure allocations
+or throughput. The reference code, meshes and traces stay private.
+
+The linked Linux x64 recording had SHA-256
+`f3a3b941edbce8eb856977c1501e603eb869bf153da62ded74424423f1b20bf3`.
+With a clean host, the default recorded scene passed. All seven input
+comparisons passed, including one-frame remote delay. Two of six
+additional replays passed, covering event replacement and direction
+changes. Four still failed during setup or forward input submission
+before the final assertions about projectiles and collisions. The
+separate detailed scene probe stopped at entity registration. None
+of those failures count as a successful comparison of late impacts.
+
+All 28 managed entity flag cases passed. For the contact scenarios
+the Tower probe ran collision detection, recorded the inputs and
+updated the selected player in the same order as the managed tests.
+The echo scenario advanced the world. All 290 observations across 21
+cases matched at each of one, two and four workers. The observations
+include position, weapon, ammunition, score and ordered events with
+capture attribution. For the restored scenarios the probe replayed the
+same setup and inputs in a fresh world. This does not test restoring
+a recorded guest in place.
+
+The other comparisons checked the flags and weapon fields of all 14
+matching manifest entries in two cases, plus five cases covering
+disabled parent and child flags, cloning, reuse, enumeration and
+rejection of invalid serialized flags. The existing entity loader
+honors the saved enabled state. The replacement API takes an explicit
+enabled argument. No allocation counters were compared here.
+
+### 2026-12-15 | Projectile correction through the recorded worker
+
+The late authoritative shot now passes the original managed test through
+the Linux x64 recorded guest. The player fires in an earlier frame after
+eight predicted ticks. The ninth tick checks the corrected projectile
+position, its target identity and the delivered weapon event. The test
+uses the same guest as the previous nine passing cases. The host changes
+how it follows recorded branches across a later worker.
+
+A group of incoming values can end at the lifetime end of the old input
+buffer or at an instruction that widens one of the values. A lifetime
+row stores its instruction site in a separate field from its address.
+The recorder now checks the site, validates every incoming value and
+requires the stack slot to predate the fork. When the continuation
+starts with a predicate on an earlier input, recording the end of the
+inserted branch also allows that branch to switch off and on again.
+
+The three Linux fixtures `stack_phi`, `wide_phi` and `scalar_after`
+failed with the previous recorder. Each passed the twelve-revision
+local predicate check, including discard, invalid edits and repeated
+activation with stable history size. The `loop_cleanup` fixture also
+failed before the change. It checks a shortened loop followed by a
+null release, gate operations, stack storage and a worker. Both streams
+matched fresh execution through eight edits. The identical input
+dispatched zero operations. The final edit dispatched 40 operations,
+inspected 123 rows and retained 27,336 bytes. Both complete native
+opcode differential suites passed. The worker fixtures run on Linux.
+
+The thirteen recorded bridge comparisons at reference revision
+`5dee413fc366e7fd30d2958c08d57198a05d19e8` now have ten passes. All
+seven input cases, event history replacement, the late shot and the
+234-tick direction-change case passed. Both variants of projectile
+identity reuse and the thin-wall rewind still fail. The stock recorded
+scene passed. The detailed scene still stops during registration.
+These are correctness results. No replay speed claim follows from them.
+
+The dispatcher comparison exercised 32 scenarios with 66 input events.
+All 97 delivery counts and all 54 emitted 76-byte records matched the
+managed results. Four further payload checks covered the 20 gameplay
+IDs, their widths and shared types, invalid contracts and a full
+16-byte round trip. Thirteen state delivery cases matched all 26
+decisions and output records, including reused entity slots.
+
+The private managed inventory includes 149 passing primitive tests.
+Across the regular combined run and previously collected explicit
+results, 750 combined cases passed, four failed and two require Windows
+file locking. The failures comprise two navigation bundles that differ
+from the replay manifest and two capacity headroom assertions. Those
+counts describe the reference and do not establish Tower parity.
+
+### 2026-12-15 | Inline dynamic array stride
+
+The nine fixed-array, squad and dynamic-array reference cases produced
+818 bytes at revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`.
+The first 688 bytes matched. Each of five six-integer dynamic array
+values in Tower occupied 28 bytes, with two trailing padding bytes
+after its signed 16-bit count. The managed stride is 26 bytes.
+
+The six slots now store bytes inline. Reads and writes use aligned
+local values. The typed items accessor returns a copy of all six slots,
+including the cleared tail. The Linux x64 run matched the entire
+818-byte stream and rejected all 116 invalid reads and writes at the
+expected bounds checks. The library fixture also checks two adjacent
+50-byte arrays of 64-bit integers, value copies, swap removal, ordered
+removal, range removal and clearing.
+
+### 2026-12-15 | Consumers of a loop's final result
+
+Changing a search key can remove the last comparison from a recorded
+loop. Two lower bounds feeding one scalar exposed a stale operand. On
+Linux x64, editing `AAAC` to `ZAAC` returned 0 instead of the fresh
+result 26. A worker variant returned 63 instead of 37.
+
+The recorder now tracks direct whole-word uses across consecutive
+visits on the same lane. When the last visit disappears, its consumer
+reads the preceding live definition. Restoring the visit reconnects
+the original producer. The candidate evaluates these consumers against
+the pending word even if the restored visit uses a different key.
+Store retirement still follows byte versions.
+
+The new fixture compared ten edits with fresh outputs on Linux x64
+and Wasm, including a different-key restoration. The complete opcode
+suites passed on both targets. On Linux x64 four variants each matched
+the same 2,328 edits over sorted arrays of two through ten bytes.
+These included simultaneous changes to the keys and array contents,
+repeated edits and one variant with a worker.
+
+### 2026-12-15 | Standalone controller, component and math checks
+
+At managed revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`,
+71 bot cases produced 87,300 operations. Feeding prior Tower controller
+and axis outputs into subsequent operations matched all 13,706,100
+reference bytes. Ten component-array and lifecycle cases matched
+2,920 bytes including dense order, disabled counts and callbacks.
+
+The eight math cases matched through both the typed path and the
+library checks. They include four layout sizes, 256 boundary products,
+five roots and 240,000 intermediate values. The three streams each
+contained 1,922,112 bytes with the same SHA-256 digest
+`d81b98e947b29abb50a27c070fd44dfb9e4113b5d41c8bb614627f571357e0df`.
+
+### 2026-12-15 | Full arrays, callbacks and entity changes during iteration
+
+The original full-array check adds seven integers to six slots. The
+previous Tower add operation trapped on the seventh. Add now reports
+the error through the shared log sink or the default error stream.
+The sink belongs to the call so adjacent array values retain their
+packed stride. Try-add continues to report failure without logging.
+
+At reference revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`,
+the logging and overflow comparisons matched all 105 bytes on Linux
+x64. They covered four log levels, one overflow message, the count
+and all six surviving integers. The managed exception callback retained
+the same object. The Tower callback received the original message
+pointer. The ordinary entry emitted one error line and continued.
+
+The six entity and iteration cases matched all 1,516 observed bytes.
+The callback disabled an unvisited player before its turn. A player
+enabled during a pass was first visited on the following pass. The
+comparison included visit order, player speeds, enabled and total
+counts, owner indices, independent flags in slots 62 through 65, and
+generation changes after flushing live and disabled entities.
+
+Two managed reflection cases supplied JSON to the gameplay loader.
+Player and owner overrides survived initialization. A disabled player
+and its transform remained outside the active partitions. The 52
+observed bytes matched both after loading the managed data and after
+saving and loading it in a second Tower world. The fixed allocator
+also matched 40 bytes covering alignment, two base offsets, transform
+size, two integers and the two raw position coordinates.
+
+### 2026-12-15 | Signed indices in standalone ECS lookups
+
+Optional entity and dense lookups still return an empty identity or a
+null pointer. Callers that require an indexed value can now request a
+checked identity before resolving a component, transform or saved entity,
+or request a checked dense cell. A failed check reports the original
+signed index and stops before dereferencing the requested slot. A Tower
+trap terminates the process. Managed callers can catch an exception.
+
+The seven managed bounds cases supplied four entity indices and three
+dense indices. In separate Linux x64 runs the checked Tower boundary
+rejected all 19 calls with status 1 and the expected diagnostic, including
+both signed 32-bit limits. The four entity paths share that boundary.
+The two compatibility fixtures also check successful identity and cell
+lookups, disabled rows and the existing optional behavior.
+
+### 2026-12-15 | Short-circuit expressions before worker dispatch
+
+A recorded projectile case reached the same load after skipping two
+nested conditions. The predicates run on the original worker. A later
+worker reads the shared result. Requiring every subsequent operation to
+remain on the first worker prevented the edit.
+
+The recorder now follows the recorded successor through a chain of
+loads, scalar operations and conditional branches. It checks the lane
+through the first shared access. Existing checks still reject consumers
+of retired definitions. The first condition determines which outer arm
+to restore. The last one owns the continuation on that arm.
+
+A Linux fixture reproduced the rejection. The initial fix matched the
+bytes but left the shared continuation under the wrong predicate on
+undo when the branch directions differed. The test now checks control
+ownership as well as fresh output, rejected input, retry and stable
+history size. Both complete native opcode suites passed on Linux x64
+and Wasm. The new fixture uses a Linux worker. The experimental game
+case passed the previous decision and then stopped at a different loop
+where the proposed exit would retire the start of a live stack slot.
+
+Nine standalone animation primitive cases produced identical paired
+outputs across 171,984 bytes. They include 1,701 interpolation results,
+a 2,700-interval curve, a shared immutable asset and a sampling hash of
+ae61e628ea1b500d. The original six runtime clips also matched with 1,
+2 and 4 workers configured. This comparison used fresh worlds to check
+repeatability. It does not qualify recorded corrections or worker speed.
+
+### 2026-12-15 | Taking the last loop exit before a later allocation
+
+A search can take one less iteration and feed the final index through
+the same phi as the empty search. A six-byte Linux fixture passed with a
+stack output. Adding an allocation for the result reproduced the refusal
+before the worker read it. The loop and allocation use separate controls.
+
+The recorder now checks the two adjacent visits of the loop guard, the
+incoming site and the landing under the enclosing guard. It can withdraw
+a last iteration made of loads and scalar operations when its only
+outside user is that phi. Undo requires the saved predecessor and input.
+The allocation and later worker keep their accepted controls.
+
+Both native opcode suites passed on Linux x64 and Wasm. The Linux
+fixture matched fresh output through eleven edits. A separate run of
+432 edits kept the same 29,208 bytes of history. A recorded collision
+case reached the next loop and then stopped before a heap release.
+
+The standalone package still builds two programs and a 299-export
+archive. All 127 fixtures and 71 paired forward comparisons passed.
+The 18 animation runtime cases produced the same 1,976 bytes with 1,
+2 and 4 workers configured. Loading source clips agreed with loading
+the compiled clips, including a valid installation after an overlap
+was rejected. The repeat runs used separate worlds.
+
+### 2026-12-15 — Stores selected by a shorter recorded loop
+
+A five-byte search exposed two distinct failures on Linux x64. Returning
+without a hit gave the loop a separate exit. Changing the key from G to A
+in GDDEH stopped at a missing branch. With a checked upper bound and a
+swap, the host accepted that same edit and wrote the wrong output bytes.
+Both the destination and the byte from the final visit can change.
+
+The host now permits scalar stores with two operands when their original
+allocation survives the skipped interval. Address changes still pass
+through the existing lifetime and writer checks. For optional arms, walk
+the intervening visits through their recorded parent decisions. Remember
+the original producer while the active subscription moves between visits.
+On a partial restoration the old producer no longer lists that edge as a
+user, so resolve the saved edge too. Reserve publication space before
+changing the accepted subscriptions.
+
+The first draft matched 768 generated edits interleaved with full restores.
+It failed to move directly from a short search to a different short search.
+The revised implementation passed those transfers and undo. On Linux x64
+each of the two fixtures matched fresh execution on 1,296 edits across
+four input sizes, including 528 edits without a restore between every pair.
+Both complete Linux x64 and Wasm opcode suites passed, including the two
+new nine-edit traces. The tests use the existing differential checker,
+LLVM 19 and independent fresh guest output.
+
+The preceding release run on db87f2c49 timed out after 900 seconds. Both
+browser variants of the cancellation test exceeded ten seconds waiting
+for status updates. The application checks remain separate from that gate.
+Seven paired point query cases matched 26,765 bytes at each of 1, 2 and
+4 configured workers. This covers 1,269 points across 29 calls, including
+a moved parent, disabled shapes, layer and ancestor filters, ghost state,
+and clearing reused buffers. It measures result parity only.
+
+In a separate private experiment the thin-wall correction reached all
+eight ticks. A prior insertion supplied the new entity index to two
+operands after a loop exit. The first attempt read an older occurrence
+instead. The experiment also widened release handling and changed which
+exit was selected in two other cases. It needs stronger lifetime and
+subscription checks before inclusion. No full replay or speed claim.
+
+### 2026-12-15 — A new loop visit before a shortened exit
+
+The eight-tick thin-wall correction first exposed a missing input to a
+retained scalar. A visit inserted earlier in the same edit computed the
+new index, but the later exit still saw the previous index. The recording
+and the new segment have separate occurrence number spaces until
+publication. Use the staged word for repair and require a unique matching
+edge, site, order, lane and segment before binding the subscription. A
+heap release on the continuation must still close the same live birth or
+pass the ordinary address and lifetime repair checks. An old inactive end
+can follow its replacement in the effect history.
+
+A second failure depended on processor affinity. A serial recording had
+a conditional after the end-of-input test. Its final write belonged to a
+later decision. Keeping just the adjacent test and its continuation fixes
+this case. The previous host rejected the serial frame fixture. The new
+one matched fresh execution on seven revisions on both targets.
+
+The inserted-visit fixture writes the running values to one stream and
+the final index plus the selected byte to the other. On Linux x64 the
+preceding host rejected the first insertion. The first working insertion
+left an inactive reader subscribed. Restoring that reader could link it
+twice and create a cycle. Keep its input detached until it wakes, and
+remember the exact test at the end of an inserted visit that replaced
+retained operands. When the stop remains unchanged, reselect its scalar
+inputs. When it moves, remove superseded inputs from the pending segment.
+The host still refuses an insertion that would extend a saved visit
+beyond its recorded end. A repeated read with no replaced operands
+does not require such a boundary.
+
+Both complete native opcode suites passed with LLVM 19 on Linux x64 and
+Wasm. The new test compares 19 accepted edits in four recordings, checks
+discard and stale acknowledgement, and walks user lists to detect cycles
+and inactive consumers. A separate Linux probe matched 792 edits at eight
+input sizes. Of 1,100 mixed sequences, 1,016 completed. Of another 2,600
+generated sequences, 1,589 completed. All accepted revisions matched
+fresh output and effect order. The remaining 1,095 sequences stopped at
+unsupported branches or bindings. They are not passes.
+
+The same standalone archive also matched observations from 53 original
+C# cases at 1, 2 and 4 configured workers. Two contact-limit cases
+compared 360 bytes, nine hill cases 1,182 bytes, sixteen portal cases
+800 bytes and eighteen swept-collision cases 1,070 bytes. The last
+group includes 28 observations across thin shapes, segment boundaries,
+a start on a face and a 4,000-unit sweep. It compares raw positions,
+contact counts, identities, shape kinds, normals and overlap. The
+separate portal JSON comparison used parsed values. Six additional
+sweep cases matched 316 bytes covering nearest-hit ordering, a first
+sample, teleport, explicit reset, parenting and reciprocal contacts.
+Two further tests supplied 3,528 nearly parallel segments and 10,000
+segments through a rotated thin box with twenty unrelated colliders
+moving between updates. Reusing the raw segment inputs removed any
+difference in random generation. All 595,232 output bytes matched.
+
+The preceding staged tree 74264cac4 exhausted the local 900-second
+qualification budget on both attempts. The retry retained its verified
+build inputs and still had browser timeouts. No qualification result
+carries over to this change.
+
+Eleven of thirteen recorded comparisons now match the pinned C# tests.
+All seven input cases pass, along with event replacement, the late shot,
+the thin-wall rewind and the 234-tick direction case. The thin-wall run
+also matched with one processor available. Both projectile ID reuse
+variants still fail. The stock scene succeeds, and the detailed scene
+stops at registration. These comparisons do not establish full replay
+coverage or a performance advantage.
+
+### 2026-12-15 | Shared cleanup for edited slot growth
+
+The original Linux x64 recorder rejected the new slot-growth fixture at a
+worker boundary. Changing the index can avoid a successful resize or make
+an earlier allocation supply the same final free. The selected input to
+the shared block can also change while the bytes of the result stay equal.
+
+For a checked branch with a trapping side exit, the native backend now
+identifies the direct edge and one unconditional jump when every leading
+phi has exactly those two predecessors. The host checks both the incoming
+producer and the control that survives the join. The first version also
+treated a conditional backedge as a local join and regressed a late shot
+at frame eight. Restricting this case to a pair with an unconditional
+jump kept the original loop continuation.
+
+The host keeps the original lifetime index until accept. For a verified
+growth pair with disjoint storage, the shared free closes the original or
+the resized allocation according to the live arm. The original bytes must
+remain available through that release. When a different first allocation
+supplies the selected pointer, both its birth and its end change activity
+together. The host checks the source and extent on reactivation and rejects
+a release that does not name the selected live base.
+
+The complete native opcode runner produced 50 Linux x64 and 33 WebAssembly
+fixture traces, including twelve slot edits per target. The serial and
+worker checks compare fresh output, lifetime events and active consumers.
+A separate deterministic Linux run passed 168 byte sequences, 168 word
+sequences and 210 earlier-allocation sequences, each with 24 edits.
+These checks include discarded previews, stale accepts, and undo without
+continually growing history. The instrumented standalone guest passed
+LLVM 19 verification. The same eleven of thirteen pinned replay cases
+still match, including the late shot and both thin-wall configurations.
+Both projectile reuse cases still fail on the second forward frame.
+Detailed scene registration still stops before the expected output.
+
+Ten more original C# cases matched the standalone library at one, two
+and four workers, bringing this group to 63. Four geometry edits compared
+772 bytes, five fast-shot and ghost-shot cases compared 406 bytes, and
+pending destruction during another projectile's movement compared 17
+bytes. The first shot comparison used the default radius in the probe.
+Setting the same explicit zero radius as the reference helper resolved
+the mismatch. The private comparisons retain their raw outputs and checksums.
+
+Qualification of the previous staged tree a54b85171 stopped during native
+checks on the first run. The retry passed all 93 native tests and timed
+out in two browser tests. Those runs do not qualify this tree.
+
+### 2026-12-15 | Replay through a direct join with local storage
+
+Both recorded projectile reuse cases reached the second frame and then
+lost a consumer when an edited command skipped a registration path. The
+same path can become active again after undo. A smaller reproducer also
+exposed a second problem. A copied byte was linked as both an ordinary
+operand and a transfer read. Repeated activation could loop while updating
+the reader list. Transfer bytes now keep one subscription per read.
+
+The recorder recognizes the early return when the inner guard enters
+the same incoming value as a direct edge of the outer guard. It keeps
+the predecessor and the surviving scope's parent. The host checks the
+control and lane of the skipped region, validates each incoming value
+including those from the shared prefix, and retains both sources for
+later edits. A change between two still-live prefix producers is outside
+this rule.
+
+Local copies change activity as complete groups. For a local heap pair
+the allocation, birth, release and death must all change together.
+A shared release instead follows the selected live allocation. The
+candidate must account for intervening workers and the allocation's
+extent. Discarding a preview leaves the accepted lifetime index intact.
+
+The previous recorder rejected the first edit of the early return
+fixture at a worker boundary. The complete opcode suite produced 51
+Linux x64 and 34 WebAssembly traces. Each target passed 14 edits of the
+new fixture and 12 slot-growth edits. Separate Linux runs checked 13,104
+allocation edits, 183 collision edits across one, two and four workers,
+and 3,072 fixed-length edits against fresh executions. The two broader
+variable-length surveys retained the previous results. Of 3,700 histories
+2,605 matched and 1,095 stopped on unsupported branch or loop changes.
+
+All thirteen recorded bridge comparisons now match the reference,
+including both projectile reuse cases and the 234-tick direction case.
+The stock stream also passes. A separate detailed scene still stops
+during entity registration before writing its first result.
+
+Standalone filter comparisons covered 21 selection and graph cases and
+151 supported combinations across seven levels. At one, two and four
+workers the level comparisons matched 302,000 bytes of counts and flags
+across all 1,984 entity slots. Two navigation cases matched 255,916 bytes
+of hashes, meshes and bundles per worker count. A recorded frame-three
+correction also matched all 1,984 entity queries after eleven ticks.
+A separate probe that changes the tick count while editing the input
+still reaches an unsupported loop join.
+
+The previous staged tree e7d0b16a2 timed out in native checks. Its retry
+passed 93 native tests and timed out in two browser cases. Those results
+apply only to that earlier tree. No speed comparison follows from these
+correctness checks.
+
+### 2026-12-15 | Earlier heap releases during recorded scene registration
+
+Adding an entity can replace a component index during a branch that was
+absent in the recording. The old index then dies inside that branch and
+the common cleanup must release the new index. A preview now owns a
+separate record for each such change. It checks the original lifetime,
+lane, replacement and cleanup, then checks the surviving reads and writes
+before publication. Discard leaves the original lifetime index intact.
+
+When both paths close a private stack slot and jump to the same scalar
+instruction, the changed path has to execute its own cleanup. Rejoining
+requires a matching terminator, control and empty stack. A detached
+scalar input in a dormant nested arm can follow an earlier load only
+when the value is unchanged.
+
+The previous recorder refused the two-replacement fixture at the first
+preview. Both Linux x64 and WebAssembly passed five revisions, including
+a discarded preview. For each replacement the fixture also injects a
+stale read and a stale write separately and checks that validation fails.
+The full opcode runs produced 52 Linux and 35 WebAssembly traces.
+
+All 13 recorded gameplay comparisons, the stock stream, and the filtered
+scene correction passed again. The two variable-length surveys retained
+the same 2,605 matches and 1,095 refusals. A separate traced run of the
+detailed scene passed revision 190 during registration. This is a progress
+observation. The whole scene and its late correction remain unverified.
+
+The standalone library matched the reference on 15 mesh cases, including
+17 bakes, 19 routes and 6,066 indexed polygon queries. Each of one, two
+and four workers matched all 404,581 bytes. Separate bundle and runtime
+checks compared 10,060 and 818,317 bytes respectively. Six recorded runs
+checked 24 route edits including discarded and accepted corrections.
+These used the standalone world and recorded input. They did not clear
+a private runtime field through the managed test interface.
+
+The preceding tree 3e91d54a0 timed out in the native and browser checks.
+Those results do not qualify this tree. Performance comparisons remain
+deferred.
+
+### Standalone bot destinations and immutable asset ownership
+
+The reference ran all 12 navigation cases. At worker settings 1, 2 and 4,
+the linked Tower simulation reproduced 680 bot observations in 60,720 bytes
+for the first 11 cases. The six-bot hill scenario added 926 observations in
+174,734 bytes per run. The playback advanced to the start of the round.
+The probe then followed incomplete paths to their next planning point and
+checked that each final destination was on the mesh, inside the scoring
+area and distinct from the other five. The probe called the bot decision
+function directly for these observations.
+
+The 14 immutable asset cases passed on the reference side. Tower rebuilt
+seven envelopes and matched 664 bytes per worker setting. Additional checks
+covered explicit layout sizes, invalid slices, duplicate loads and releases,
+and a borrowed view held past the final release. A separate link wrapped
+Tower allocation and reallocation. Neither was called on the reading thread
+during 1,000 root and view reads.
+
+### 2026-12-15 | Correcting recorded player motion across worker lanes
+
+A nested decision can select one of several incoming values, including
+a value produced by a branch which was hidden on the last edit. Follow
+the active predecessor on the same lane and use its compiled incoming
+operand. When replacing a branch that writes output, check the jump,
+incoming values and shared continuation before withdrawing the old
+effects. Link the replacement effects at the original decision.
+
+In player motion the alternate branch can also be a switch. For this
+case, the recorder checks the straight-line value calculation, both jumps
+and the value at the common join. It allows unrelated instructions from
+another worker between those rows. It retires only the old lane's arm
+and refuses an inserted arm with memory operations or output.
+
+The new nested input fixture failed on the previous recorder. Both Linux
+x64 and WebAssembly passed its 25 edits with additional discarded previews.
+The complete opcode runs produced 53 and 36 traces respectively. A separate
+set of 240 four-input histories passed, up from 42. Two longer sets passed
+1,486 of 1,500 and 2,176 of 2,482 histories. The remaining edits were
+refused at branch changes or unresolved incoming operands.
+
+Candidate-local indexes narrow searches for definition sites, written
+bytes and accepted write ranges. A write that crosses a 64-byte boundary
+is found by allocation. The lookup still checks the exact address,
+allocation, order and visibility. An independent byte model matched
+98,304 queries across index growth, moved writes and candidate reuse.
+
+The 13 gameplay comparisons, stock stream, filtered scene correction and
+recorded navigation cases passed again. For a separate detailed scene,
+the private harness captured shorter windows of the reference replay
+stress workload at revision `5dee413`. It checked the input and each
+player lane against the original 195-tick workload. With the registrations,
+start and predicted frames present at recording, a correction to frame
+zero matched both 612-byte observations at 5, 10, 20 and 50 ticks with
+two worker lanes. Each observation covers the world and four players.
+With only the setup recorded and a single CPU available, appending 10
+and 20 ticks through the live runtime before the edit also matched.
+A separate diagnostic build passed 50 live ticks on one CPU.
+
+Inserting a new worker signal during live tick submission and completing
+the 195-tick correction remain open. None of these checks measures a speed
+advantage. The previous local release attempts exceeded their deadline
+and do not qualify this tree.
+
+### 2026-12-16 | Reopening skipped iterations and checking crowded bot decisions
+
+A shorter input can remove an iteration whose nested branches wrote
+different numbers of bytes. On a later extension, the fork and its saved
+incoming values must be live in the candidate before the new output can
+join them. The recorder checks the actual predecessor and producer for
+that visit, even when an earlier iteration queued the same join. When
+both predecessors and the join retire together, the detached operand
+stays available for a later return. A join crossing the exit still needs
+a valid replacement input.
+
+The previous host refused an edit that shortened a two-byte input and
+then reopened the second visit on a different output arm. The fixture
+now checks 59 edits. The full opcode suites produced 53 Linux x64 and
+36 Wasm traces. Against fresh execution the host passed 240 repeated
+pairs, 1,500 fixed-length histories, 2,482 variable-length histories and
+8,128 additional histories with up to four input bytes. A separate
+lookup check exercises writer replacement, overlapping ranges, table
+growth, inactive writes and reuse.
+
+For the detailed match the preceding recorder also accepted 206 scene
+registrations one at a time, start, five live ticks and a correction on
+one CPU. The predicted and corrected observations matched all 1,224
+reference bytes. Appending work to a live worker queue and the full
+195-tick correction still need verification.
+
+The crowded corridor workload exposed temporary allocations for visit
+flags and routes. Suppression now keeps a local bit set bounded by the
+mesh limit. Short routes use local storage up to the baked table limit,
+and larger searches retain their existing allocation path. In four
+crowded arena and corridor cases, the Tower decision probe matched all
+1,188,000 reference bytes per worker setting at one, two and four
+workers. The calling thread made no Tower allocation or reallocation in
+the 10,000 measured decisions per case after warmup. This check covers
+individual decisions in a configured ECS world.
+
+The rebuilt standalone package passed 127 fixtures. The public roster
+and replay functions also matched the profile, inputs and result data
+from 12 player profile cases and five saved replay cases at reference
+revision `5dee413`. The reference tests, captured data and comparison
+drivers remain private. These checks do not establish a speed advantage.
+
+### 2026-12-16 | Publishing output from an appended loop iteration
+
+A small input loop isolated an incorrect byte first seen during a
+worker experiment. With one byte already recorded, appending a second
+byte entered a store and grew an existing write at the same address.
+The stored value was correct. Sparse publication read the new producer
+before its row had been installed, so the second output byte was zero.
+
+A write whose newly bound operands include an unpublished store now
+takes its bytes from the candidate while it owns the store. The normal
+edge publication still connects the producer to the write. The prior
+Linux x64 host accepted the edit with incorrect bytes. The new fixture
+checks growth, shrinkage, repeated visits and discarded previews against
+fresh execution. Wasm also exposed a repeated latch followed by a scalar
+conversion. The recorder binds its operand from the last visit after
+checking the original edge, exit site, direction and control.
+
+The native opcode suites produced 54 Linux x64 and 37 Wasm traces,
+including 14 edits of the growing write. A separate Linux comparison
+passed 2,610 short histories of that loop and repeated the 12,350
+nested histories. A private worker case still requires support for new
+signal operations when work is added during an edit.
+
+At reference revision `5dee413`, the two sustained-fire Shipyard cases
+exercised 48 players at projectile speeds 30 and 1,000. The original
+wall-intersection checks passed. The private Tower harness drove the
+same positions and firing requests through the ECS world and compared
+projectile identity, position, step and owner before and after collision,
+plus hit counts and player health. Each worker setting (1, 2 and 4)
+matched 4,499,268 and 1,467,908 bytes over 2,822 frames per case.
+These forward checks leave corrected recorded-match contacts open.
+
+### 2026-12-16 | Recorded work submissions and event resolution
+
+The standalone recovery stream now reserves its bounded swept-point
+workspace and its first prediction buffer at setup. A later edited tick
+can make those resources necessary even if the original setup had no
+active row. The ECS queries still decide which rows run on each tick.
+
+A branch can submit work for the first time after recording. The native
+entry table describes posts, waits and nonblocking waits. The preview
+tracks the signal allocation, pending credits, worker argument and
+continuation. It stages worker rows in order, without calling the handles
+closed by the original run. A later edit can retire such a visit only
+when every signal balances and the retained subscriptions reconnect.
+The coordinator can switch input arms past an idle worker's initial
+reads if they do not depend on the retired writes. A join notification
+can arrive midway through those reads. Stopping at the notification
+itself caused intermittent refusals on the two-worker fixture.
+
+Short-circuit edits can select a literal or a value already live at the
+fork. The recorder now validates the incoming edge, the stack lifetimes
+and the enclosing control before reusing the continuation. This also
+covers moving a heap release across an edited arm. During integration
+the Wasm growing-write fixture exposed a lost check on the final loop
+value. Restoring the same-visit and direct-input requirements fixed its
+14 edits. Two recorded shot comparisons then stopped at a retained
+store. A constant row inserted on first use had hidden the instruction
+from the join check. A small literal-store fixture reproduced the
+refusal with the prior host and passed 12 revisions with the fix.
+
+On Linux x64 with LLVM 19, the native opcode runner completed 57 Linux
+and 38 Wasm fixtures. The marker and two-worker fixtures also ran 1,200
+times against fresh execution, with preview discard and retry. The
+2,610 growing-write and 12,350 nested histories retained their previous
+outcomes. Some edits that remove worker jobs already executed in the
+original recording still refuse. A separate synthetic survey also has
+unhandled nested branch changes. Rejected edits remain outside the
+accepted revision.
+
+Against the Release reference at `5dee413`, all 13 recorded bridge
+comparisons and the stock scene passed. Thirteen further cases checked
+authority boundaries, recovery, shot delivery, scoring and generator
+wins. The private harness encoded the managed initial ECS fields before
+the first tick where a reference test initialized those fields directly.
+The corrected state and ordered event payloads matched. The 195-tick
+single-CPU correction was verified on the preceding recorder. The
+updated recorder was checked separately with setup-only recording,
+appended ticks and correction from frame zero.
+
+The event dispatcher has to retain predictions longer than the event
+ring can retain their source rows. The managed and Tower cases emitted
+the same 466,944 bytes across 3,072 predictions and 3,072 confirmations
+from three frames. The standalone dispatcher fixture checks the oldest
+remaining frame, pending count, statuses and CRC-32 over all deliveries.
+Run the standalone `check-intgine` target and the two targets of
+`scaffolding/tests/native_opcodes/run.sh` to repeat the public checks.
+Archived full-match comparison and performance qualification remain open.
+
+### Retained growth and recovery handoff
+
+An authoritative lane keeps the first value accepted for that frame.
+The managed recovery worker rejected a conflicting correction at frame
+695 and accepted a future input at frame 710 in the same batch. The
+standalone worker used to stop the batch on the conflict. It now keeps
+draining the queue. The scheduled scene fixture submits another frame
+after the duplicate and verifies that recovery advances.
+
+A 700-frame recording also grows an array allocated before the edit.
+The recorder verifies ownership and the later release before moving that
+release to a resize. It retains byte producers for the initialized prefix
+and indexes the copied bytes for reads in the same edit and later edits.
+The resize fixture failed on the previous host and matched fresh execution
+over five revisions on Linux x64 and Wasm.
+
+A loop can still reach its old exit test with different live operands.
+The host checks the compiled sources before binding the last iteration's
+operands and reevaluating selects. The shortened two-player and eight-player
+recovery cases matched the managed transforms and events through tick 22,
+including consumption of the future input after handoff. The two-player
+700-frame run matched at handoff and tick 711. Ten live corrections in one
+tick remain under investigation.
+
+The standalone package built with both command-line programs and 299
+exported symbols. All 127 Intgine fixtures passed. The complete native
+opcode runs produced 58 Linux and 39 Wasm traces. The edited worker pool
+and conditional marker each repeated 1,200 times with identical traces.
+These checks cover correctness only.
+
+### 2026-12-16 | Rebind corrections, worker handoff, and event delivery
+
+A repeated exit from a changed branch can supply a new value to an existing
+phi operand. A nested store and its jump need to change arms together. The
+last incoming slot can also feed a later scalar. An early draft refused the
+edit and a subsequent draft accepted the wrong bytes after undo. Recording
+the producer binding for the active visit lets the reverse edit recover the
+original producer. The incoming slot fixture checked 14 revisions.
+The native opcode suites passed on Linux x64 with 59 traces and on Wasm with
+40 traces. The edited worker pool and conditional marker each matched their
+traces on 1,200 repetitions.
+
+The managed recovery reference was pinned at
+5dee413fc366e7fd30d2958c08d57198a05d19e8. Two-player and eight-player runs
+with human input and with one bot matched transforms and event records through
+tick 706 after correcting ten predicted ticks. Separate worker handoff cases
+included a duplicate at 695 and future input at 710. These matched at ticks
+700 and 711. Missing authority matched the wait, catch-up and restart results.
+After an authored prefix, windows of 1, 5, 10, 20 and 50 frames each received
+one frame-zero correction with input mask 14. Predicted and corrected output
+together matched all 1,224 bytes per run.
+
+The event dispatcher now retains replacement events whose frame is later than
+the frame that began the correction. Fifteen managed event cases produced 38
+dispatches and 3040 bytes with an exact Tower match. Sender policy covered 17
+cases and 59 dispatches. Four payload contract cases covered all 20 built-in
+width and identifier layouts plus six invalid payload paths. Thirteen state
+delivery cases matched 1076 bytes. Shared ECS polling matched the managed
+output with one, two and four workers.
+
+The round-limit audit added four Release cases for projectile capacity and
+sudden death. All four matched the managed reference. The named worker pool
+requires the Linux executable to export `work_thread_entry` for dynamic lookup.
+The README documents the `-Wl,--export-dynamic` link option.
+
+The tracked pre-commit run for tree 9db72f4f1 on 72048c77f timed out
+at 900 seconds after 93 native tests and 134 browser passes. Qualification
+is outstanding for the updated tree.
+
+### 2026-12-16 | Undo a fill at a shared output
+
+The allocator probe and a smaller fixture both failed with
+`Stack end has no matching new birth`. A nested check can skip the output.
+On paths that reach it, the old fill and its unconditional jump must leave
+the active arm together. A draft that kept the join at the old store left
+the fill dormant on undo. The recorder now checks both jump targets, control,
+the entry boundary and the worker lane before moving the join to the shared
+write. The write remains active across the edit.
+
+The private managed probe overwrote four allocator words after three ticks.
+Correcting frame one and ticking again restored the expected 16 bytes. A
+Tower probe used the fixed allocator with a retractable command for the
+external write. Four accepted edits interleaved with discarded candidates
+matched fresh execution. This tests a recorded write. Arbitrary external
+memory changes remain unverified. The first build exceeded the memory guard
+and the optimized module contained unsupported vector operations. The private
+probe used the module before vectorization.
+
+The public fill exit fixture checks nine revisions including undo, redo,
+discard and refusal. Both targets in `scaffolding/tests/native_opcodes/run.sh`
+passed with 60 Linux x64 traces and 41 Wasm traces. The edited worker pool and
+conditional marker each matched all 1,200 repeats on Linux. Late authority
+during round initialization still needs investigation. These are correctness
+checks only.
+
+### 2026-12-16 | Register cloned subtrees and retain resized buffers across a tick
+
+The original standalone round-start setup clones a level and enables its
+instance after registering the prefabs. Substituting individual scene rows
+would skip the clone callbacks and the ECS free list. Recorded registrations
+now call the gameplay clone operation and validate the expected destination.
+The public scene fixture reads back a cloned root and child. The private
+comparison checked the 17 setup requests byte for byte before using the
+registered row array and checked the resulting nine live entities.
+
+With the same setup, both an on-time and a delayed shot initially stalled
+when the first active tick grew a 704-byte buffer. The retained realloc
+required a writer for every byte. The ordinary recorder only transfers
+initialized bytes. The extension now skips a byte only if both the writer
+and the producer are absent. The resize fixture checks the five transferred
+offsets on each target, including a noncontiguous byte.
+
+That exposed a second failure at cleanup. Two earlier heap lifetimes ended
+inside the new visit. Their shared releases still used the old loop values.
+Check the original allocation and its paired release and lifetime end, then
+use the staged loop value when binding the new release. The grown-loop
+fixture failed on the sparse transfer fix alone. It now checks discard,
+retry, two new release operands and further changes against fresh execution.
+
+On Linux x64 with LLVM 19, the standalone programs and 299-export archive
+built and all 127 Intgine fixtures passed. The instrumented guest build
+resumed at assembly after the decompressor refused a symlink. The linked
+guest passed the public scene test and all 13 earlier recorded comparisons.
+The clean host also matched the managed first-round shot both on time
+(226 ticks) and three ticks late (229 ticks), including all 18 event reads
+and projectile presentation. Both registered and command streams produced
+the same 2,272 bytes of frame markers and raw events for the timely shot.
+Six malformed clone streams were rejected. These checks cover batched
+registration and do not establish parity for arbitrary incremental edits.
+
+`scaffolding/tests/native_opcodes/run.sh` passed 61 Linux x64 and 42 Wasm
+fixtures. The edited pool and conditional marker checks each matched 1,200
+Linux repetitions. Longer delays and later rounds still need separate
+comparison. No benchmark conclusion follows from these checks.
+
+### 2026-12-16 | Share reaching definitions across regions of a single edit
+
+A delayed first-round shot can enter hundreds of regions in one correction.
+Each continuation held a copy of a table indexed by the whole program,
+including sites it never entered. The recording host ran out of its memory
+budget on the final tick of a 135-frame correction.
+
+Move the scratch vector to the next region after preparation. Each region
+keeps the previous occurrence for its own branch sites in a small table.
+Publication consults earlier regions in the same lane and updates the links
+without allocating. The two-region conditional copy check now requires
+every earlier region to release the scratch allocation. This assertion
+failed on the previous host. All 61 Linux x64 and 42 Wasm checks passed
+with the change, including the repeated pool and conditional marker cases.
+
+The initial delayed-shot capture returned all 360 predicted inputs, the
+correction acknowledgement, the final input and all 25 expected events.
+Its supervisor stopped early under memory pressure. This is partial
+evidence only. Separately, fresh runs matched the managed reference at
+361, 420 and 16,924 ticks, including all live entity JSON, weapon state,
+system counts and raw events. These comparisons used a private read-only
+state query and do not count as recorded correction results.
+
+### 2026-12-16 | Skip saved phi operands from guard visits before the fork
+
+An extra phi operand belongs to one visit of its guard. When an appended
+input rejoins a suffix after revisiting both result sites of the prior
+packet, a definition at the same site cannot reach a guard that ran before
+the fork. The interior-join check treated every saved operand as crossing
+the edit and refused the correction with `Interior join changes a saved
+incoming value`. The check now skips an operand whose guard precedes the
+fork and whose producer precedes that guard.
+
+The nested-inputs fixture keeps a conditional write after end of input.
+The previous host refuses the appended packet. The updated host accepts all
+59 edits on Linux x64 and Wasm. The native opcode runner passed 61 Linux
+x64 and 42 Wasm traces, and the edited pool and conditional marker checks
+each repeated 1,200 times on Linux with identical traces.
+
+Four recorded first-round shot comparisons matched the pinned managed
+reference byte for byte, including the serialized state: the on-time and the
+late authority runs at 135 and 194 frames returned all 136 and 195 retained
+frame inputs, 36 live entities and 25 and 28 raw events at ticks 361 and 420.
+On two pinned CPUs the on-time runs took 28.7 s and 48.9 s and the late runs
+6 min 25 s and 14 min 31 s, with peak resident sets of 2.9 to 3.9 GB. These
+are wall times of the instrumented host on a busy machine and are not a
+performance comparison.
+
+### 2026-12-16 | Index stores introduced by an edit
+
+A long correction repeatedly searched every store in the pending edit
+for the producer of a single byte. Use the existing block index for
+these stores as well. Look up writes crossing a block by allocation and
+merge both chains newest first. The guard, allocation and byte range
+still decide which store reaches the read. Small edits and a failed
+index reservation use the linear search. Discard and reuse reset the
+index. First uses of constants now share the segment's definition index
+and keep the literal tag on the lookup key.
+
+The fill-exit check grows the index around overlapping stores, including
+a write across a block boundary. It checks guard order, allocation
+identity and reuse after discard. The previous implementation exceeded
+the probe bound after selecting the expected producers. All 61
+Linux x64 and 42 Wasm traces passed with the new lookup. The edited pool
+and conditional marker cases each repeated 1,200 times on Linux.
+
+The 135- and 194-frame corrections matched the earlier output and the
+managed reference again. The runs took 333 and 773 seconds on two pinned
+CPUs. Load varied between runs. These observations cover the instrumented
+recorder only.
+
+### 2026-12-16 | Reserve creator counters before recording a match
+
+Editing the creator of a prefab can change the first use or growth of
+the per-entity ordinal table. With lazy growth, switching between two
+explicit creators reached a stack end with no matching birth. Switching
+from the default creator to an entity and back also failed on a later
+edit. The recovery stream now reserves one counter per possible creator
+before the first editable registration. A world that never opens this
+stream keeps its lazy table.
+
+The focused recording uses three spawns in a frame and one in the next
+frame. Each of four seven-revision sequences changes the second creator,
+discards a preview and reverses accepted changes. All accepted outputs
+match the managed slots, generations and 128-bit identities. The
+standalone fixture also checks that reservation preserves counters
+already used and that the last slot needs no further allocation.
+
+### 2026-12-16 | Compare bot decisions and human input playback
+
+Built the two standalone programs and native library with the reserved
+creator counters. The Linux x64 package exported 299 functions. All 127
+Intgine fixtures passed. The recorded guest also passed the stock scene
+and 13 recorded comparisons. Repeated the event group independently
+after the original controlling process stopped.
+
+Private probes used the managed Release tests at 5dee413 and linked the
+Tower probe to the standalone archive. At one, two and four workers,
+42 bot cases matched 3,941,374 bytes of decisions and scenario-specific
+observations. Three capacity cases and five round cases also matched.
+These include reusing slots after filling the entity pool and ending a
+round during an echo's movement.
+
+A real-map bot match ran for 2,235 frames. Two more matches ran for
+3,000 frames each with human inputs, with and without bots. Generated
+inputs for the first run and submitted the archived lane bytes for the
+second. Checked authority at every tick. Compared two SHA-256 digests
+per frame against C#. The first covers bridge observations, contacts,
+player ownership, bot seeds, input lanes and authority. The second
+covers inputs, global state and the dense transform, player, bot,
+health and projectile rows in query order.
+
+The first raw-memory comparison differed at frame 225, when the players
+appeared. Native alignment adds padding and the controller stores noise
+and response in a different order. The probe now writes each field in
+managed packed order, including all path corners and entity generations.
+Both digests match at every frame for all three worker counts. This
+exercise submits each input before its tick. Corrections to earlier
+human inputs in a running bot match remain open.
+
+### 2026-12-16 | Keep simulation-owned storage through ECS updates
+
+The generic gameplay simulation now owns the same lazy fixed allocator
+as the compatibility simulation. The coordinator can allocate a typed
+array without registering another component. Closing the world joins
+workers and retires entities before disposing of the arena. The worker
+fixture updates eight disjoint totals over 32 batches and compares them
+with the ECS writes after every join.
+
+Adding the field exposed the cumulative 65,536-node expansion limit
+while compiling the gameplay world. The simulation now passes the type,
+address and size of each payload to a shared function that calls the
+existing checked event packer. The same compiler built the two programs,
+the 24-member library with 299 exports, and both bitcode modules.
+All 127 native Intgine fixtures passed.
+
+A private Linux check compared the total and enabled capacities and row
+alignment of all 17 component kinds with the managed test. The simulation
+began with no fixed buffer. The check wrote the first and last available
+words, rejected another word and preserved the writes for four ticks.
+With the arena full in an otherwise empty world, inline state plus peak
+tracked storage measured 729,927, 730,159 and 730,415 bytes with one,
+two and four workers. Wrapping the Tower allocator and separately wrapping
+the C allocation functions gave the same totals. Both reported zero
+live allocations after close. Populated ECS pages and temporal history
+require separate measurements.
+
+The flag contact probes used an accepted setup and pending edits. Two
+different contact sequences preserved the original carrier slots on
+discard. In a second scenario a live player collected the flag before
+an echo. Both discarded six-tick updates and a subsequent accepted one
+matched the managed positions, carrier slots and ordered events at all
+three worker counts. Replacing a previously accepted sequence directly
+with the other sequence still fails at loop cleanup.
+
+### 2026-12-16 | Append a frame before a conditional and a worker
+
+In the recorded allocator check, the last read returned zero. The next
+branch selected the result format from an earlier header. Appending
+one tick tried to replace that branch and the worker that followed it.
+The old recorder refused the edit. The nine-revision frame guard test
+reproduced the refusal with a one-byte input and a two-byte heap buffer.
+
+For this exit, the recorder checks the read count, the unchanged earlier
+predicate, the active control relationship and the worker lane. The
+new frame must start at a load and return to the recorded conditional.
+The existing continuation checks still validate the incoming values
+before the worker can observe the result. The test discards a preview,
+appends frames, changes earlier values, rejects an invalid append and
+accepts the next valid frame. Every accepted output matches fresh execution.
+The Linux x64 and Wasm differential runs passed 62 and 42 cases. Each
+of the two repeated Linux worker checks passed 1,200 times. The new
+worker fixture runs on Linux. Separate experiments deleting an accepted
+loop visit or switching the header still fail during repair.
+
+Two private recorded gameplay checks used fixed-size inputs and one,
+two and four workers. Discarding two movement previews restored the
+104-byte player observation each time. The accepted move matched the
+managed transform and components. In a second match, changing a prior
+input and advancing to tick four restored four integers overwritten
+outside component storage. Starting with the original values and
+discarding a speculative overwrite also preserved them. These checks
+exercise the simulation through the native recorder. The tagged command
+stream still needs a separate comparison.
+
+The recorded-map check used the original level and two generated lanes
+over 1,200 ticks. The managed audit checked the movement against an
+independent geometric calculation. Before and after collision updates,
+the Tower profile sink captured the same 58,680 bytes across all three
+worker counts, including 470 movement segments and 92 wall contacts.
+The managed runs with seven and 120 ticks of delay each corrected input
+141 times. Their corrected collision observations remain to be matched.
+
+### 2026-12-16 | Shorten and restore a loop before workers finish
+
+Deleting an accepted frame left a later worker reading a byte last
+written on that visit. The old host refused the edit. The new host
+checks the surviving predicate and address, finds the reaching write
+and validates the retained synchronization. Posts and waits must keep
+the live signal and the same credit. A null close has no effect.
+A pointer read for cleanup must still pass the loaded release checks.
+
+The frame guard now covers 14 revisions. A worker waits across the
+loop and a second worker reads the result. The test shrinks four
+frames to one, restores them, removes the last frame and restores it.
+Changing the signal through the header is refused even if the output
+bytes would match. The old host failed the extended fixture. The new
+fixture and both worker stress checks each passed 1,200 runs on Linux
+x64. All 62 Linux and 42 Wasm differential cases passed.
+
+The private flag match also accepted direct replacements between the
+two previously recorded sequences. Three edit sequences at each of
+one, two and four workers matched the fresh output after every accepted
+revision. Deleting the very first loop visit and switching the output
+format in a separate reduced program still fail.
+
+### 2026-12-16 | Remove the first visit and edit a command tag
+
+The first frame read can have a different site from the read at the
+loop latch. The recorder now checks the one-byte read, the adjacent
+predicate and guard, and both branch targets before accepting this
+pair. The empty loop can grow past its previous length when the same
+lane reaches the saved end of input and the retained operands still
+agree. The previous host refused a preview that removed every frame.
+The 25-revision fixture now discards and accepts that deletion, restores
+the loop, rejects an invalid frame and extends it again.
+
+A tagged command can replace a short sequence of stores with a branch
+that consumes more input. The recorder checks the control ancestry and
+lane of the old path, then verifies that the replacement reaches the
+same next read through a matching store and jump. The two switch targets
+are both nonzero. Keeping their actual sites lets the recorder select
+the correct parent of the common read on subsequent reversals.
+
+The previous host refused the longer command. The new eight-revision
+test compares accepted results with fresh execution and checks discard,
+truncation, a changed payload and an unseen tag. All 63 Linux x64 and
+42 Wasm checks passed. The two loop tests and two worker checks each
+passed 1,200 repetitions. Six private gameplay edit sequences at each
+of one, two and four workers also matched fresh results, including
+repeated changes in both directions and an unchanged command that
+executed zero operations. The separate output format case remains open.
+
+### 2026-12-16 | Unchanged input windows in the bot stress fixtures
+
+The 29 original cases ran 32 configurations. Every 2,250 ticks the
+managed runtime requests a rewind with its existing inputs. It checks
+the entire simulation for equality afterwards. We captured 438 such
+windows from the pinned standalone runtime. The reports list active
+bots only. Restoring the other two slots with the original all-bot
+initializer preserved all captured input and state bytes.
+
+The Linux x64 comparison sent each 194-frame window through a Tower
+input reader compiled with TemporalOpcodesV1. Each frame included eight
+seven-byte inputs plus the confirmed, predicted and authoritative masks.
+The live game checked the generated values before consuming that row.
+A one-byte change to the middle frame produced a matching output change.
+Discarding it and resubmitting the generated window validated 11,446
+bytes, reused 1,169 occurrences and dispatched zero. No game tick was
+repeated. At one, two and four workers, all 1,314 rewinds matched the
+managed public state and the ordered transform, player, bot, health and
+projectile digests before and after the edit.
+
+A separate run checked the top-level simulation and hashed the live
+game allocations at the Tower allocator boundary. The recorder used a
+separate allocation path. Between 647 and 3,177 allocations were live
+at each check. Their addresses, sizes and bytes stayed equal. This
+compares allocations within a single run. Different process addresses
+and native layouts are excluded from the managed comparison. The game
+runs outside this instrumented reader, so the comparison only qualifies
+unchanged input windows.
+
+A fresh build with the current host passed all 127 standalone fixtures,
+the stock recorded scene and the 13 recorded bridge and replay checks.
+The native archive supplied 299 public Intgine names across 24 objects.
+The delayed human, delayed map and later-round corrections still need
+full simulation comparisons.
+
+### 2026-12-16 | Recording a later round from a running Tower world
+
+The standalone test at the pinned 5dee413fc reference starts the shot
+at frame 16,920. The first 16,920 frames have fixed inputs. We ran them
+once on an ordinary Linux x64 ECS world and handed that same live world
+to a compiled recorder. The test harness counted 322 gameplay allocations
+and 5,123,516 requested bytes at that boundary. This includes capacity and
+assets. It is not a measurement of just the simulation payload.
+
+The new native entry accepts disjoint heap regions. Each receives its
+own lifetime and space for initial word producers. Only a read or an
+impending overwrite imports a lane. The caller retains exclusive access
+through close. A successful resize imports untouched surviving lanes
+from the returned address. An edit that needs an uncaptured byte from
+released storage must fail. The cold execution owns physical changes.
+Later edits publish the ordered effects of the guest without mutating
+the caller's allocation graph or restoring a checkpoint.
+
+The first edit needed a byte erased by the original path. The v3 hook
+observes a scalar store before the instruction writes it. The v2 entry
+still supports ordinary recordings and rejects a live heap. The edit
+also exposed a literal between the final phi and its first consumer,
+and an unconditional jump to the same stack end as an existing test.
+The recorder now checks the old and new targets and the surviving
+slot's lifetime before reusing that cleanup.
+
+After three predicted ticks the Tower input stream accepted the shot
+on the original spawn frame. We spliced the corrected frames, one new
+tick and the terminal query into the recording. All three timely and
+three delayed runs matched the pinned captures at frame 16,924. Each
+result included 228 input bytes, a 16-byte query, 75,393 bytes of
+entity state and events and one presentation check. The shot event
+identified a projectile with a created or destroyed transform.
+
+The prediction recorded 1,672,408 guest operations. The edit dispatched
+1,165,446 of 2,833,268 and validated 244 bytes. The recorder reported
+693,038,825 retained bytes during preview. Whole-process peak RSS for
+the three delayed trials ranged from 1,131,984 to 1,134,080 KiB.
+This tests a fixed prefix and a single later correction on one worker.
+Arbitrary edits to the prefix, general undo and delayed bot and map
+play remain separate work.
+
+With Clang/LLVM 19, run scaffolding/tests/native_opcodes/run.sh with
+the matching compiler, an empty output directory and the target triple.
+All 64 x86_64-pc-linux-gnu and 43 wasm32-unknown-unknown fixtures passed.
+The live heap check rejects overlapping regions and compares seven
+revisions with fresh execution. The frame guard, command join and two
+worker tests each passed 1,200 repetitions on x64. The private Linux
+harness also checked that a v2 recording refused the live heap.
+
+### 2026-12-16 | Removing and restoring a later-round input
+
+Continuing the frame 16,920 handoff experiment on Linux x64, we kept
+the prediction and issued a discarded correction, an accepted correction,
+an identical request, a discarded withdrawal, an accepted withdrawal,
+a second correction and an identical request. The driver checked all
+171 prediction bytes on withdrawal and five sets of 75,638 bytes against
+the pinned timely capture. The two identical requests dispatched zero
+guest operations. Each withdrawal dispatched 4,586. Reinstating the
+correction dispatched 1,165,150.
+
+An inserted branch can start a buffer with a null resize, grow it,
+then release it before the join. The host checks both ends and the
+intervening replacement before toggling these lifetimes. The inner phis
+retire with their controlling branch. At the surviving join the two
+incoming literals retain their original producers. Internal byte transfers
+had been counted as retired guest work, leaving 1,305,034 active operations
+after undo. Undo now restores all 1,672,408 original guest operations.
+
+The first reversal experiments exceeded 100 seconds in the private harness.
+The host now indexes tentative write ranges as well as accepted ones,
+masks an old range even when a tentative write leaves its bucket, and
+merges both ordered lists into reserved storage. In a single lane the
+parent of an earlier guard has already been checked by the same walk.
+Interleaved lanes keep the ancestry check.
+
+The new local resize fixture failed on the previous host at the branch
+change. On the revised host all seven edits matched fresh execution.
+The writer check moves a block of ranges and withdraws the last writer
+before and after index publication. Using the same native opcode command
+and compiler as above, 65 Linux and 44 Wasm fixtures passed. The four
+x64 worker and control checks passed another 1,200 runs each. A separate
+early return after the resize can still fail to find the incoming phi
+definition. These results cover the one-worker round experiment and
+the listed fixtures. Gameplay with late bot inputs remains open.
+
+### 2026-12-16 | Withdrawing a frame containing worker tasks
+
+The two- and four-worker versions of the later-round handoff exposed
+two restrictions. A pool created before recording has no recorded
+signal owners. The test now drains the original workers and opens the
+same width inside the guest. Duplicating shutdown on each return led
+to a different return site. Ending the input variables' scope before
+one shared shutdown keeps the same cleanup on both paths.
+
+On-time delivery and the three-frame late edit then matched, but
+withdrawing the edit crossed worker boundaries. The shutdown operations
+were still linked to the last signal operations of the inserted frame.
+The recorder now validates one contiguous inserted sequence, checks
+which lane launched each worker visit and pairs the posted credits
+with waits in order. It can detach the complete group when every queue
+is balanced. The first retained post or close must follow the last
+active operation on its own signal. Restoring a group checks the
+original handle and requires all of its signal operations to return
+together. This path never calls a closed platform handle. Independent
+interleavings still require their existing separate checks.
+
+We extracted the common pool setup for a smaller fourth-frame test.
+The previous host refused the same guest on withdrawal. Seven edits
+now match fresh execution and the test verifies the previous live
+signal use and matching post after each acceptance. Sharing the queue
+check with the existing task retirement path also avoided a cumulative
+template expansion failure. The native opcode runner with Clang/LLVM
+19 passed 66 Linux x64 and 44 Wasm fixtures. The two pool cases, frame
+guard, command join and conditional marker each passed 1,200 repetitions.
+
+On the same revised Linux host, one, two and four workers all matched
+the previous five-output comparison and the 171 prediction bytes.
+The first accepted correction dispatched 1,165,446 of 2,833,268
+operations at one worker, 1,165,792 of 2,838,815 at two and 1,166,109
+of 2,844,108 at four. Withdrawal dispatched 4,586, 4,587 and 4,587
+respectively. It restored each run's initial active count. Identical
+requests dispatched zero. Thread scheduling can change the total
+operation count between runs. These are correctness observations for
+one fixed prefix and one shared shutdown. They do not qualify arbitrary
+edits across pre-existing worker pools.
+
+### 2026-12-16 | Correcting a scan inside a live bot match
+
+Changing direction after movement starts can change both the candidates
+tested for contact and the position used to test the next candidate.
+Matching a guard to its last visit pulled later groups into one apparent
+loop exit. A local conditional could also jump straight to several
+literal values in place of a computed pair. The first attempt to handle
+a loop increment intercepted the existing early return test. Requiring
+multiple exit values preserved that test's original behavior.
+
+The host checks the induction variable, increment, comparison and
+backedge against the compiled inputs. It can now follow the short arm
+or match the first exit when the two paths increment at different
+sites. The incoming words share validation with jumps after stack
+cleanup. Each old and new predecessor must agree with its selected
+operands. The test named range_scan changes a threshold, repeats it,
+restores it and changes it again in two scans. The previous host
+failed on the same object at the direct join. Clang and LLVM 19 with
+the native opcode runner passed 67 Linux x64 and 45 Wasm fixtures.
+The new scan, two pool fixtures, conditional marker, frame guard and
+command join each passed 1,200 repetitions. The earlier later-round
+shot and its reversals still matched at one, two and four workers.
+
+A separate private Linux one-worker driver kept one Tower world live
+through 751 ticks. It generated predictions, submitted the human lane
+one tick late and corrected 13 recorded ticks with the normal input
+repair callback. For this experiment a private reader checked surviving
+allocation identities and gathered changed bytes from the accepted
+writers. The driver closed the recorder before validating and applying
+the 449 differing bytes. This reader requires the surviving physical
+allocations to match. It is outside the library and the exported API.
+
+All 751 authority frames and 4,711,944 bytes across 764 observations
+matched the pinned managed test. These include generated inputs,
+global state, dense transforms, players, bot state, health and
+projectiles. Corrections dispatched 29,179 operations across 3,035,037
+active occurrences, inspected 5,315,452 rows and checked 2,986,462
+edges. The 13 calls advancing delayed inputs took 137 ms combined
+including their output capture. The whole run took 91.84 seconds,
+including 87.20 seconds recording and capturing predictions. Peak
+reported history was 471,154,000 bytes and peak process RSS was
+802,136 KiB. These figures describe the correctness driver. A
+30-tick trial stopped during a later repair after matching its first
+1,476,480 bytes. Longer delays remain open.
+
+### 2026-12-16 | Rejoining nested arithmetic and rejecting a false loop exit
+
+The longer delayed input in the standalone bot test changes several
+iterations of collision and fixed-point calculations. In a private
+30-tick edit starting at 600, a later visit to the same condition
+looked like an exit. The old validator withdrew 191,418 operations
+before encountering another observed input. It then handed the local
+repair a branch with its first operation already inactive. Validate
+the whole interval, including the input reads and paired lifetimes,
+before withdrawing any operation. Clear the temporary exit choices
+if the candidate fails. The rolling hash test asks for a shorter exit
+that crosses an observed read and verifies that rejection preserves
+the activity counts.
+
+The other failures involved values reaching a join. Follow the
+compiled predecessors through arithmetic arms and identify the
+recorded occurrences on the same worker. Keep a shared phi when
+several consumers depend on it. A retained scalar or the value
+operand of a store can also subscribe to a replacement result. A
+nested choice can go inactive with its enclosing branch, provided
+both producers and their use detach together. Preserve both control
+parents when an incoming group ends one scope before its first use.
+For a conditional store that rejoins the loop increment, check the
+actual jump and which arm supplied the write. Unsupported paths
+still reject the edit.
+
+I built the native opcode tests with the Linux x64 bootstrap compiler,
+LLVM 19, and the WASI SDK 34 libc for WebAssembly. Both targets passed
+the new nine-edit fixed-point quotient fixture, including discards and
+reversals. Linking the same two Linux guests to the previous host
+failed separately on the arithmetic path and the partially withdrawn
+loop. All 68 Linux and 46 WebAssembly checks passed. Repeated the
+edited pool, conditional marker, frame task, range scan, quotient,
+frame guard and command join checks 1,200 times each on Linux.
+
+The later-round game test still matches the managed component
+captures with one, two and four workers, including reversal. The
+single-worker live bot test with a delay of one tick again matched
+4,711,944 bytes across 764 observations and all 751 authority
+records. Its 13 repairs dispatched 29,179 of 3,035,037 active
+occurrences. The private driver uses the accepted writer for each
+changed surviving byte. It is not a public heap update interface.
+Isolated 30-tick repairs at 300 and 600 matched 443,280 bytes each
+and the active counts from fresh executions. Those isolated checks
+used diagnostic builds. Continuous long-delay validation is separate,
+and these measurements do not establish speed against C#.
+
+### 2026-12-16 | Selecting the allocation before a later scalar branch
+
+The expanded direct scalar join regressed the recorded replay that
+reuses an entity ID for another shot. The second tick of the true
+variant produced an empty reply. The other twelve comparisons passed.
+I captured the 130,504 command bytes from the successful run on the
+previous host and sent them to both builds. The first difference
+was byte 942. The candidate tried to remove 378 operations up to
+another visit to the same branch. A surviving load still needed
+a value in that interval. The dependency check correctly refused.
+
+Trying the linked search first also failed. The successful trace
+showed an existing allocation choice, so I moved the check for
+repeated visits with a pending allocation ahead of the broader
+direct scalar case in terminal_entry. No dependency check changed.
+The short prefix and all 41,232 reply bytes matched on Linux x64
+with the same recorded guest and LLVM 19 tools.
+
+The 68 Linux and 46 WebAssembly checks, seven 1,200-run stress
+checks, both negative controls and the later-round game comparisons
+with one, two and four workers passed. The one-tick bot case again
+matched all 764 observations and 751 authority records. These are
+correctness checks. The longer delivery delays remain separate.
+
+### 2026-12-16 | Standalone replay catalog and delayed inputs
+
+The replay command now shares the version and level settings reader
+with a typed level catalog. The Linux executable checks the single
+`--level-catalog` argument through procfs. It reads the same manifest
+from the directory named by `TT_REPLAY_SCENE_DIR` or the SceneManifests
+directory next to the program. A caller owns the cache and its entries.
+The key includes the resolved executable, deployment directory time,
+manifest path, modification time and size. A failed reload preserves
+the last valid allocation and returns a failure. The portable JSON
+reader and writer have no dependency on procfs or statx.
+
+Built with the checked-in Linux x64 compiler, clang-19 and
+`INTGINE_EMIT_BITCODE=1` via the crude port project driver. Both
+commands and the 24-member library with 299 exports built. The first
+private link sequence omitted two driver sources. After verifying the
+package hashes and restoring the pinned drivers in scratch the remaining
+links and the recorded scene object build passed. All 127 Intgine
+fixtures passed, including the extended catalog check.
+
+Compared against the pinned 5dee413 C# authenticator and the three
+service contract tests. The output matched all 897 bytes across eight
+levels and all 486 bytes of the three wire examples. Verified cache
+identity on a hit, replacement after a timestamp-only change, rejection
+of a malformed manifest, recovery and replacement after a directory
+timestamp change. The command failed with exit 1 for a missing manifest.
+Directory and embedded replay still matched the previous results on
+two 1,800-frame games. The linked recovery bitcode changed, so the
+following recorded results apply to earlier builds only.
+
+The host with the allocation priority change passed all 13 integrated
+comparisons. The previous 30-frame delayed bot run accepted 13 temporal
+corrections and matched 1,141 observations and 751 authority records.
+Separate fresh runs of both versions of each window matched the outputs
+and active operation counts. The 100-frame case and moving-wall cases
+still need work on nested loop branches. These results establish no
+speed advantage, coverage of other platforms or full presubmit pass.
+
+### 2026-12-16 | Human squads, bot drafts and queue generations
+
+Added a standalone Tower host module for the squad operations exercised
+by the pinned combined tests. The host owns the live member list and
+provides a stable catalog and a roll. Human and bot profiles share the
+existing roster protocol. A per-squad gate serializes edits and queue
+changes. Drafts are parsed before entering the gate. Failed validation
+or reply construction leaves the previous roster in place. A reservation
+runs outside the gate. Its generation determines which pending human
+completions, if any, receive its error. This module has no socket,
+deployment or Unity dependencies.
+
+The original 21 C# matchmaker cases ran locally against revision
+5dee413 with their loopback connections. Captured the replies and
+queue settings after each case. Built a separate Tower driver on
+Linux x64 with the checked-in compiler, clang-19 and libintgine.a.
+Each of twelve runs matched 4,442 bytes for the sequential cases.
+The two failed-reservation variants also checked the completion
+mask for the current and stale generation, with no leased ports.
+The stale staged entry was removed. In the concurrent case, the
+order is nondeterministic. Of 480 competing pairs, the queue won
+257 and the edit won 223. Every pair had one rejection. No ranked
+queue contained a bot. The comparison covers these host operations,
+with connection tracking, timeouts and actual relay startup outside
+this driver.
+
+The first standalone regression link needed the host allocator for
+the Linux gate. With that import the protocol check printed 1400 and
+all 127 Intgine checks passed via the CMake check-intgine target.
+The allocation-priority host also completed the 30-frame bot rerun
+on the earlier recovery guest, matching the same 7,024,868 bytes
+and independent operation counts. Longer histories still need
+correctness work before comparative timing.
+
+### 2026-12-16 | Assigned relay slots and rejoining committed history
+
+Added pure Tower relay history, session and message modules to the
+standalone port. The host serializes events and owns transport handles.
+Registration assigns human slots after the sorted bot slots. Starting
+a match requires both human handshakes. Future frames remain pending
+until the gap closes or the deadline supplies missing inputs. Rejoining
+acknowledges only the common committed human prefix for that recipient.
+Bot lanes never supply authority.
+
+On Linux x64 ran the four relevant tests from 5dee413. Compared the
+two original rejoin histories with the other human committed through -1 and 900,
+including later deliveries and the per-recipient acknowledgement matrix.
+All 20,567 bytes agreed. For one and seven bots, used the original C#
+client tests with a private Tower loopback host built with the checked-in
+compiler, clang-19 and the standalone static library. The first host read
+from stdin instead of the connected socket. Switching the private harness
+to recv fixed that error. Both clients passed including bot rejection,
+deadline fills and a new datagram endpoint. Compared roster, start and
+rejoin replies (805 and 1,849 reference bytes). The process-local start
+clock had to be positive and identical at start and reconnect. Only that
+field was normalized across processes. Both reached committed frame 136.
+
+The protocol fixture now checks reverse arrival, duplicates, catch-up,
+rebind and recipient isolation. It printed 1400 and all 127 standalone
+CMake checks passed on the draft. The repository modules cover the
+assigned-session rules and message encodings. The Linux test transport
+and C# captures stay private. This does not qualify a deployed service.
+
+### 2026-12-16 | Standalone host build selection
+
+The combined suite links a relay starter from outside the two core
+projects. Added its build comparison, retry timing and rotation rules
+as an optional Tower host module. It hashes every file with the
+Tower SHA-256 library and uses a sorted index of relative paths.
+The host serializes directory access, reports sharing conflicts,
+copies files, and replaces the manifest atomically on request.
+
+On Linux x64, the first C# run passed fourteen cases before inotify
+reported no free watches. Archived an unused copy of the compiler test
+sources after matching the Git archive. No machine settings changed.
+With watch capacity available, all fifteen applicable original cases
+passed on the pinned C# implementation. Built the Tower module with
+the checked-in compiler and clang-19. Ran the same tests with a
+private filesystem adapter loading the Tower object. Each case used
+the original local temporary directory fixture. All fifteen passed
+including watcher notification before a 60-second retry interval,
+missing source, locks, full dependency changes, disposal and migration.
+Compared all 8,774 bytes of slot names, directory lists and file hashes.
+The original assertions missed a naming error in the adapter's slot
+history field. Corrected it and repeated the cases with checks for
+the history keys, active entry and UTC timestamps. Both histories
+agreed on all keys. No services were installed or started.
+
+The protocol fixture also checks coalescing, slot wrap, a failed copy
+and a stale file. It printed 1400 and all 127 Intgine CMake checks
+passed. The two Windows file-sharing tests remain unexecuted on Linux.
+The injected failures in the fixture cover only the decision to
+withhold publication.
+
+### 2026-12-16 | Editing incoming heap bytes
+
+In a private recorded match, an edited control path consumed a pointer
+with only its low byte present. The recorder had captured a single
+incoming byte, then staged a word containing zeros for the untouched
+lanes. A later first read filled the original word but the candidate
+still hid that value.
+
+The native host now accepts an input image with changes to addresses
+from the original heap loan. It resolves all allocated lanes of the
+affected word before shadowing it, including a partial word at the
+end of a loan. It checks the supplied old byte against the accepted
+value and the current candidate. Duplicate and stale changes fail.
+The existing initial-word user list wakes only affected subscribers.
+Acceptance updates the incoming version. Neither acceptance nor
+discard writes the borrowed physical buffer.
+
+The live heap fixture reads an adjacent byte only on a new branch.
+The first control with two changed lanes stopped on the second edit.
+After removing that edit, an earlier discard had already materialized
+the byte and masked the failure. The final test keeps it unread until
+the accepted change. On Linux x64 with LLVM 19 the same guest failed
+with "Wrong accepted bytes" when only the changed byte was captured.
+The revised host matched the independently compiled guest through
+17 requests including six refusals. The native opcode runner passed
+68 Linux and 46 WebAssembly fixtures. Eight Linux checks, including
+the live heap, passed 1,200 repetitions each. The separate experiment
+that forwards changes between game intervals remains incomplete.
+
+The earlier staged tree a8add90fe on 7053795d8 reached the local
+900-second limit during the full pre-commit recipe with 17 browser
+failure reports. Jenkins build 688 passed on the upstream revision
+alone. Neither run qualifies this change.
+
+The private case inventory now checks individual names and arguments
+against observed outputs or rejection results for all 149 primitive
+cases and 718 of 756 combined cases across builds. That includes
+14 immutable asset cases checked with one, two and four workers,
+with identical serialized bytes, concurrent release, bounds checks
+and no allocation during 1,000 reads. Another 29 combined cases
+used unchanged inputs. Nine remain open, including four failing
+reference cases, two Windows-only cases and three temporal edits.
+
+### 2026-12-16 | Standalone verification and remaining reference failures
+
+On Linux x64, a clean archive of staged tree
+`2165d38b508d106f39daef2562cf0986f8b14a8f` on `7053795d8`
+passed 127 Intgine fixture checks. The standalone package produced
+both command line drivers and a 24-member native archive with
+299 exports. Rebuilt the recorded guest, verified the LLVM module,
+and ran the stock driver and all 13 bridge, event and replay
+comparison groups successfully. The private scripts were
+`integrated-word/fresh.sh` and `integrated-word/complete.sh`.
+The fast-forward to `39b525f58` preserved the implementation diff.
+These results belong to the earlier build.
+
+Ran the two file sharing tests skipped on Linux against the x64
+Tower DLL through the private filesystem adapter and Windows
+.NET 8.0.34. Wine 8 overflowed the stack during exception handling.
+With Wine 11 the two original tests and the port passed separately
+and together. Checked installed bytes, slot history, retry and
+cleanup. Kept the Linux skips and classified these two results as
+Wine x64. Native Windows remains unverified.
+
+Against the same private reference revision, the two shipped
+navigation failures first differ at byte 12. All three playable
+modes on each of the two levels have different meshes in the two
+input sources. Feeding like inputs to both implementations matched
+23,356,752 bytes at each of one, two and four workers. Two capacity
+assertions fail with matching peaks and limits. One scenario uses
+1,710 of 1,984 entities, another 447 of 448 projectiles. Neither
+meets the reference margin. Preserved the assets and limits and
+kept all four failures in the inventory.
+
+The evidence across builds now covers 718 individual cases, 29
+unchanged inputs and two under Wine out of 756 combined cases.
+Seven remain open, including the four above, the long bot correction
+and two wall collision recordings. The private focused reproductions
+use the real warmup and recorded edits. They currently stop during
+overlapping changes to branch operands. No performance conclusion
+or full build qualification follows from these checks.
+
+### 2026-12-16 | Recorded seven-frame map corrections
+
+The focused Linux x64 run with one worker matched all 86,680 bytes of
+the C# observations for the seven-frame delay. The run applied 141
+authority corrections. It checked 1,207 forward records and 987
+corrected records against the captured inputs, revision counts and
+projectile observations. The private reproduction used
+`round-handoff/wall-literal/all.sh fin settlephi` and
+`round-handoff/wall-fin/review.py active`. It used the focused
+instrumented guest and a private observer of the game's live world.
+It started at tick zero and edited the recorded data dependencies.
+
+On base `558195800` the clean check used the sources from
+`9533d3338789917ab29d587b3b6368ddfe9b66e6` with the two revised
+recorder host modules. Both the x64 and WebAssembly suites passed
+(68 and 46 checks). Eight x64 tests passed 1,200 repetitions each.
+An earlier draft failed once in `frame_task` when matching a stack
+release. The unchanged binary passed the next mixed run. The failure
+also did not recur in 22,500 isolated runs across three builds.
+Its cause remains open.
+
+Across builds the combined inventory now has 719 individual cases,
+29 unchanged input cases and two Wine x64 cases. The two open replay
+checks are the 120-frame map delay and the 100-frame bot delay.
+The four failing C# assertions remain open. These focused tests
+do not establish a speed comparison or full tree qualification.
+
+### 2026-12-16 · Restoring partially unrolled loops
+
+Changing a loop count from seven to four could reject the edit when
+LLVM unrolled the loop in pairs. Editing seven to zero and then to
+four exposed a separate error. The result could still use a value
+from an inactive iteration. Both failures reproduced against the
+previous host with an independent fresh executable as the oracle.
+
+A consumer that wakes with the enclosing branch has no subscription
+in the previous live user list. Check the consumers in the control
+edits, resolve the last active visit, and preserve the other compiled
+input of a two-way phi. An unconditional jump and a direct edge can
+also enter the same exit under one decision. Check their incoming
+definitions separately, including the constant on a skipped arm.
+
+Run `scaffolding/tests/native_opcodes/run.sh` with the compiler,
+a fresh output directory and the target triple. The new
+`carried_results` and `unrolled_results` fixtures compare 18 edits
+apiece with fresh execution, including inputs that change at the same
+time as the count. The focused suite passed 70 Linux x64 and 48
+wasm32 cases. On Linux x64 each new executable passed another 4,198
+edits over every pair of counts from zero through seven and 25
+seeded sequences of 150 edits. Two additional 126-edit sequences per
+fixture also matched. The private reproduction is in
+`round-handoff/visit-public/grid.sh`. Eight existing x64 native
+stress cases each matched their traces through 1,200 repetitions.
+These compiler tests do not change the Intgine case count.
+
+### 2026-12-16 · Preserving an inactive stack allocation after a search
+
+Shortening a search could reject an edit after a previous edit hid
+a report that uses a temporary array. Both the direct report and one
+under a second guard reproduced the failure. Omitting the array
+allowed the same edits. The search ended before the lifetime began,
+but the recorder required every subsequent pair to be active.
+
+The recorder now checks that both ends stay inactive, match the same
+birth edge and lane, and follow the search exit. Each event needs
+an inactive guard or the unselected arm of a surviving conditional
+whose value stays fixed. A change in the activity of either end still
+fails this check.
+
+Run `scaffolding/tests/native_opcodes/run.sh` with a fresh output
+directory for each target. The `inactive_stack` fixture compares
+12 edits with fresh runs, including reactivation in both layouts.
+All 72 Linux x64 and 50 wasm32 cases passed. On Linux the same fixture
+matched 2,016 more edits over 60 sequences, including 12 seeded runs
+of 150 edits. Both loop result fixtures repeated their 4,198 and
+252 edit checks. Eight stress cases matched 1,200 runs apiece.
+The private scripts are in `round-handoff/stack-checked`.
+
+Before this change, tree `ca1c3d498` passed stock and all 13 recorded
+groups with a rebuilt host and a hash-verified guest. The seven-frame
+wall delay matched all 2,194 observations, including 987 corrected
+frames from 141 edits. The longer wall and bot delays are still open.
+These focused checks leave the Intgine inventory unchanged.
+
+### 2026-12-16 · Restoring a nested loop update
+
+A loop can skip an update directly, skip after a second test, or
+calculate two new results. On Linux x64 the compiled update joins
+the inner choice first, then jumps to the outer join. Changing the
+first input from a skip to an update failed at that jump. Reopening
+an iteration after reducing the count to zero exposed the same
+rejection for a previously inactive result.
+
+Allow the completed inner result to feed the jump when the outer
+decision owns the jump and its two-way join. A dormant result and
+its decision must both wake. When shortening the loop, verify the
+jump and its producer retire together, and verify both compiled
+incoming edges. If this edit had queued the join before retirement,
+keep the matching accepted input detached until the next activation.
+
+The new `nested_loop` case in `scaffolding/tests/native_opcodes/run.sh`
+compares 14 accepted edits with fresh execution and checks discarded
+previews, output order and subscriptions. All 73 Linux x64 and 51
+wasm32 fixtures passed. On Linux the same guest and fresh objects
+matched another 2,850 edits in 99 sequences, then 15,081 edits in
+109 sequences that vary both starting values. The broader sweep
+had passed only 15 sequences before the retirement checks. Private logs are
+in the workspace alongside `round-handoff/nested-grid/confirm.sh`
+and the inputs from `round-handoff/nested-join/check.sh`.
+
+Tree `2e6435191`, before this change, passed the stock check and
+all 13 recorded comparison groups. The seven-frame delay matched
+all 86,680 output bytes. The two longer delays remain in progress.
+
+### 2026-12-16 — Shortening a search before a saved loop exit
+
+In the Linux x64 `last_phi` fixture, shorten a second search, then
+change the first key from A to G. The earlier search loses its last
+iteration. The previous recorder refused that edit while the second
+search still held a saved exit. Relinking the same guest and fresh
+objects with the earlier recorder reproduced the refusal at revision
+two, with the branch at occurrence 67 and the saved exit at 128.
+
+Allow the earlier change when the landing follows the result phi and
+precedes the saved exit. Check that neither input version of the saved
+exit depends on the changing iteration or its result. Keep the existing
+checks on the loop body, its users and the two incoming edges.
+
+The expanded fixture checks 18 edits against fresh execution. All 73
+Linux x64 and 51 wasm32 fixtures passed. On Linux, varying both keys
+and reversing the edits gave 1,600 four-edit sequences. A second driver
+used the same guest and oracle objects, discarded every preview,
+checked the previous output and retried each edit. Both runs matched
+all 6,400 accepted edits. The workspace records the tests under
+`round-handoff/separate-search` and `round-handoff/prior-exit`.
+The full long-delay game comparisons remain open.
+
+### 2026-12-16 — Publishing the decision from a shortened search
+
+The `loop_decision` fixture starts with GABEH. H wins the search.
+Lowering the cutoff to D selects A instead. Replacing A with D keeps
+the same score but must switch off the extra output. The original
+recorder entered the new branch on the first edit, then saved the
+predicate from H. On the next edit it left the extra output visible.
+Relinking the same guest and fresh objects with the previous recorder
+reproduced the wrong stream offset for both output lengths.
+
+The repair already has the decision that requested the new branch.
+Keep that value through path construction. Reading the old edge again
+can select an earlier version of the predicate because the operand
+change is still pending publication.
+
+All 74 Linux x64 and 52 wasm32 fixtures passed. Varying both cutoffs,
+the skipped word, the output length selector and the final word gave
+1,728 sequences on Linux. All 6,912 accepted edits matched fresh
+execution and each checked conditional agreed with its input.
+Discarding every preview, checking the old output and retrying each
+edit produced the same results. The workspace records the controls
+under `round-handoff/arm-public` and `round-handoff/arm-repeat`.
+The long-delay wall and bot comparisons remain open.
+
+### 2026-12-16 — Restoring the last nested iteration and its exit values
+
+In `final_iteration`, changing E to C removes the final pair of
+updates from an inner loop. The optimized Linux guest passes seven
+values to the exit starting at site 47. The recorder previously
+checked a single phi, so it rejected the change at site 100. Relinking
+the same guest and fresh objects against the previous recorder also
+reproduced the refusal when one update was already inactive.
+
+Check the group against its compiled sources and the controlling
+branch. Require all the iteration's outgoing uses to stay within the
+group and restore only the selected body of each nested conditional.
+An early version also handled straight-line groups this way. It broke
+`bulk_hash` when an input shrank to six bytes and then grew to sixteen.
+Preserving the ordinary loop exit for those groups fixed the regression
+on the same guest objects.
+
+All 75 Linux x64 and 53 wasm32 recorder fixtures passed. On Linux the
+image API also matched fresh execution for 7,920 edits in 1,764
+sequences. A second driver discarded each preview, checked the old
+output and retried it. All 7,920 retries matched. The lower-level
+`native_prepare_next` path used by the generic `revisions` driver still
+rejects the first A-to-B edit that needs a new branch. These comparisons
+used `tw_native_image`, which constructs that branch. The workspace
+records the controls under `round-handoff/pair-nested` and
+`round-handoff/pair-retry`. The long-delay game comparisons remain open.
+
+### 2026-12-16 — Reopening a shortened loop
+
+The first version of the grouped exit check missed a reversal. In
+`final_iteration`, shorten the inner loop from four updates to three,
+then to one, then back to three. The enclosing branch had selected
+the old final pair. The latch kept its previous decision and skipped
+the repair, so the recorder accepted incorrect bytes. A second case
+changed the inputs to a skipped loop while its enclosing arm reopened.
+The exit values stayed dormant even though the direct edge was live.
+Both failures reproduce against the previous recorder with the same
+guest and fresh objects.
+
+Check pending activity before restoring a loop. When a latch still
+exits early, refresh its incoming values even if its decision stayed
+the same. Validate the enclosing choice, compiled input, and selected
+iteration for every value in the exit group. For an inserted arm,
+check that the original predecessor still encloses the loop. When
+two visits queue the same local join, resolve its jump in the visit
+that owns it.
+
+The shared fixture now makes 35 edits. On Linux, 6,464 additional
+histories exercised 47,420 edits against fresh execution. The same
+histories passed after discarding every preview, comparing the
+previous output, and then retrying the edit. These runs cover nested
+choices and repeated changes to multiple loop counts. They do not
+establish that arbitrary loop rewrites are supported.
+
+### 2026-12-17 — Keeping a worker read across a frame edit
+
+A worker can fetch its shutdown signal while the coordinator decides
+whether to accept another frame. The old recorder treated this load as
+part of the branch being replaced. Depending on the schedule, it either
+rejected the worker crossing or looked for a new allocation at a stack
+end that belonged to the original caller.
+
+Keep the load active only when its inputs predate the fork, its next
+operation waits on that handle, and the inserted job uses the same
+signal without writing the handle. Match the cleanup decision on the
+coordinator's lane. Check the channel again when toggling the saved job.
+The fixture runs seven edits with normal scheduling and in three
+specific gaps. It compares fresh output, previews and discards, signal
+ordering, and the number of retained rows.
+
+A separate Linux test held the read at 13 points in the original guest.
+Eight placements failed before the change. All 13 passed with the new
+recorder. This case covers a handle read followed by a wait. It does
+not permit moving a worker effect through a branch.
+
+### 2026-12-17 — Starting a worker after a common landing
+
+The scalar arm fixture sometimes rejected an edit when the worker
+started between the launch and the coordinator's check of its handle.
+Both paths had already reached the same continuation at that point.
+
+Require a single lane up to the landing. After it, retain another lane
+only when the original coordinator launched it under the same guard,
+the launch is active and precedes the worker, and the worker row is
+outside the replaced arm. The regression places the worker's first row
+immediately after the launch. The previous host rejected this order.
+The revised host also passed 1,800 forced runs at each of two scheduling
+points and 15,000 runs under the normal Linux scheduler.
+
+### 2026-12-17 — Editing live heap intervals
+
+A seven-frame delay in the standalone simulation matched the managed
+recording for 1,137 observations before the old interval host rejected
+the next edit. A change to a neighboring byte had materialized an entire
+incoming word. One of its other lanes already held a later guest's
+write. The new host takes that lane from the first later interval that
+saved it. A focused test reproduced this error at all seven offsets.
+The corrected game run matched 2,194 observations and 86,680 bytes,
+including 987 corrections for 141 delayed inputs.
+
+The [optional host](../scaffolding/host/native_opcode_intervals.tower)
+retains incoming bytes before the first overwrite, including newly
+allocated tails. It projects an accepted edit onto the next interval,
+tracking writes outside the initial execution so a later reversal can
+expose the previous byte. A failed recording may already have written
+or freed the loan. Invalidate earlier edits when the chain loses that
+history. Projection currently requires unchanged surviving regions.
+
+The Linux test links the existing live heap guest to a separate interval
+host. It exercises a short buffer, a forwarded change, a masked change
+and a failed recording after a physical write. A private growing-window
+comparison covered 49,728 accepted edits across one to seven linked
+intervals with discards and retries. The ordinary native opcode suite
+also passed on Linux and Wasm. The longer 120-frame game correction and
+the full late bot-input recording still need their own evidence.
+
+### 2026-12-17 — Editing repeated visits in a single-lane match
+
+On the same private managed recordings, the linked host stopped at 648 of
+1,941 observations with late human input and 1,665 of 18,240 with the long
+wall delay. A branch could leave an inner loop through a different exit
+while a previous edit still supplied inputs to its continuation. Recognizing
+one more counter shape gained one observation on the wall map.
+
+A separate Linux x64 prototype indexed visits by compiled site. It bound
+the inputs of a group of phis before publishing the new group, and used the
+previous result of a scalar visit only when its consumed values matched.
+The host scanned the trace on an edit. It called the original instrumented
+guest only for a new interval. A sparse table held touched byte lanes,
+including the previous values exposed when a write disappeared.
+
+The first memory experiments misclassified writable initialized globals
+and missed storage growth and release. The next version matched all
+12,019,068 bytes of the 100-frame bot comparison. On the wall map the
+correction at tick 244 needed a 32-record event buffer while the original
+interval still held a smaller one. Reserving the existing ring capacity
+before recording let all 141 edits complete. The resulting 718,224 bytes
+matched the 120-frame comparison. The private controls are under
+`round-handoff/serial` in `private1` and `ring1`. These are experimental
+correctness results on one lane, with no timing comparison against C#.
+
+### 2026-12-17 — Integrating the serial interval path
+
+The serial host is now a separate public optional library entry. The
+ordinary concurrent recorder and the stock game sources remain unchanged by
+this entry. `match_intervals.tower` supplies the shared ECS input-window
+coordinator. It reserves the event and creator storage before lending a
+world, records each accepted frame once, forwards projected byte edits to
+the next interval and applies only the final tail to the physical world.
+
+The integrated Linux clients passed the same managed captures used by the
+earlier private controls. The 100-frame bot recording matched 1,941 of
+1,941 observations and 12,019,068 bytes. The seven-frame wall recording
+matched 2,194 observations and 86,680 bytes. The 120-frame wall recording
+matched 18,240 observations and 718,224 bytes, including 16,920 corrected
+visits across 141 edits. The bot run included all 751 authority rows and
+1,190 corrections across 12 edits. Five serial receipt cases passed
+on Linux. The standalone suite passed 127 fixtures and the primitive
+suite passed 149 cases. The recorder totals were 75 cases on Linux and
+53 on wasm32. The wasm32 run did not include the serial receipt cases.
+The four
+managed reference cases that fail independently remain excluded from these
+counts.
+
+These results establish a working single-lane correctness path for the
+long recordings. They do not establish parity for the concurrent recovery
+host, complete delayed ECS contact and event state, or performance. The
+serial host rescans the active trace for a changed interval and rejects
+threaded guest operations. The remaining work is to finish the crude
+standalone port's concurrent recovery integration, compare complete ECS
+state on the delayed recordings and then run the original performance
+workloads before considering any speed claim.
+
+### 2026-12-17 — Integration gate status
+
+The exact staged serial integration passed the public Linux and wasm32 recorder suites. A full isolated repository gate passed the core, sanitizer, bootstrap, IDE, linker, reactor, LLVM, site, hosted ELF and WASI phases. Its Windows and Apple handoff phase could not complete. The handoff checkout check first rejected the worktree as modified, and a clean synthetic checkout then reached the Windows fixture runner but rejected `source_appendix` with both the pinned and freshly built compiler. This release-toolchain issue leaves the full gate unqualified.
+
+### 2026-12-17 — Initial standalone performance workload comparisons
+
+The .NET 8 SDK built the pinned standalone performance project in Release
+mode. All selected explicit performance cases passed, including bot input,
+fixed-array access, navigation lookup and route planning, shared bundle
+loading, generated navigation data, the full replay window, batched late
+inputs, thin-wall swept points and the BDN replay harness.
+The measurements remain in private build storage.
+
+The best observed outputs on this host were 0.686 ms for the 64-controller input window and
+0.327 ns per fixed-array operation, compared with 1.319 ms and 0.42 ns in
+the managed runs. The 240-character hill fixture measured 44.838 us per
+frame with one occupancy read, 61.249 us with two reads and 26.774 us for
+the empty control, compared with 46.232, 54.883 and 20.611 us managed. The
+100-segment swept-point fixture measured 0.031 ms per frame compared with
+0.028 ms managed. These historical timings used different sampling
+rules. A subsequent review found differences in the inputs and measured
+work, including the swept-point rotation and the scope of the hill
+collision update. The earlier inference of three speed wins is withdrawn.
+Navigation and replay also need matched Tower workloads.
+
+### 2026-12-17 — Confirmations, scheduled match intervals and ECS ownership
+
+A two-lane guest exposed an input window bug. A confirmed packet can
+change a prediction before authority arrives. After 194 predicted frames,
+submitting the packet directly left the old accumulator in the recorded
+match. The coordinator now includes pending confirmations when projecting
+the earliest edit before ring eviction. It consumes the change markers
+after the successful advance. The regression checks the 194 revised
+visits, two 195-visit corrections across ring wrap and a failed observation.
+
+The standalone project compiles 45 source modules alongside the archive.
+With Clang and LLVM 19 on Linux x64, both bitcode modules verified, all
+24 archive members linked together and the 299 exported names matched.
+Both executables, both bitcode modules and the archive matched the preceding
+build byte for byte. Directory playback matched the preceding executable
+over 1,800 ticks. The linked interval fixture and the prefab scene passed
+with CPU affinity limited to one, two and four CPUs. The prefab checks
+include both short buffers, clone identities and disabling and reopening
+rows in all 17 kinds. See the standalone README for the linked commands.
+
+The new worker borrows the window until completion, including when close
+must join a pending job. The ECS reader pool collects owner handles in
+disjoint per-kind ranges after completion. It leaves the recorded heap
+untouched. On a private Linux x64 comparison against the pinned managed
+reference, direct advances with one and two reader lanes and scheduled
+advances with four reader lanes produced identical captures. Thread identity
+checks confirmed work off the caller on both multi-lane reader runs.
+
+Each configuration covered the bot at delays of 1, 30 and 100 frames and
+the wall at delays of 7 and 120. The five cases matched 24,280 visits,
+including 19,500 revised visits across 320 edits, and 24,560,784 bytes of
+guest output. Correction receipts counted 148,437,148 dispatched and
+5,959,599,163 reused occurrences. All 4,780 published ticks matched
+462,883,408 bytes of live state and the digests of 29,202,148 bytes of
+dense data. These checks include ordered contacts, retained events,
+hierarchy, spawn identity and all enabled and disabled owner rows. They
+inspect the published world once per advance and the guest output on
+every correction.
+
+The scheduled comparison then added typed reads through both reflection
+APIs. Each present row supplied all its exposed members, including rows
+outside the enabled prefix. All 16,357,492 reads agreed. The expanded live
+stream matched 740,960,772 bytes. Four kinds had no rows in these recordings.
+The prefab scene covers their membership. Further work includes their
+delayed payloads and the long concurrent recovery path. The guest still
+executes on one lane. A separate concurrent-host trace reached an existing
+stack release after a shortened loop. No relaxation of the allocation or
+producer checks is part of these results.
+
+### 2026-12-17 — Keeping ECS storage stable through late projectile spawns
+
+The moving-platform level exposed an allocation problem in the linked
+interval client. At delay 7, editing frame 290 on tick 297 grew the
+creation-pose index from four to eight slots. An earlier interval still
+referred to the old allocation. At delay 120 the first changed shot on
+tick 226 removed an entity descriptor page allocated on the old path.
+After reserving descriptors, the next two differences were the projectile
+and swept-point indexes and the five-component table that includes the
+creation pose. These changes affected the heap regions borrowed by the
+recorder even though the output prefix still matched.
+
+`prepare_match_intervals` reserves the buffers after scene load and
+before the first loan. In a pooled store, `entity_store_reserve_descriptors`
+adds empty pages without publishing owners or consuming IDs. A reservation
+for a component addition retains the destination with one pending table
+reference. The caller owns this reference until release. Keep it outside
+active jobs and views and release it before destroying the store.
+The match window retains each distinct projectile destination until
+`close_match_intervals`. The recorder still checks allocation identity
+and surviving bytes. No change to its acceptance rules was needed.
+
+On Linux x64 with LLVM 19 and the compiler built at `5f3489342`, the
+standalone project built both CLIs and the archive. The two bitcode files
+passed `opt-19 -passes=verify -disable-output`. A whole-archive relocatable
+link included 24 members with 299 distinct `intgine_` exports. The replay
+CLI reproduced the 1,800-frame result. Both instrumented guests were
+regenerated from the new library. An initial wall build lacked its private
+allocation tracker in the staging directory. Restoring the checked source
+and verifying its hash allowed instrumentation and linking to finish.
+
+The pooled table fixture passed on Linux and wasm32. The WebAssembly test
+needs the normal print import, which the recorder-only test harness lacks.
+The test checks 64 descriptors, busy and invalid reservations and two
+fill and empty cycles with a 16-row table. The linked interval fixture
+checked two prefabs sharing a destination, nine clones, pointer stability
+and preservation of live rows at close. It passed with CPU affinity
+`0`, `0-1` and `0-3`. The `check-intgine` CMake target passed all 127
+fixtures. The first eleven delayed cases matched at one, two and four
+reader lanes, including the long moving-platform replay.
+
+### 2026-12-17 — Reading all exposed component fields in ECS jobs
+
+The worker reader now collects both the owner and the scalar payload in
+one walk of each dense query. The coordinator checks buffer counts,
+catalog offsets and field widths before the first job. Each job writes a
+distinct range in the caller's buffers. The prefab test compared the
+result with each typed getter before disabling a clone, while disabled
+and after enabling it again. It passed at all three CPU affinities.
+The standalone rebuild produced identical executables, archive and
+bitcode because these source modules link into the comparison client.
+
+The private reference is the pinned standalone build at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. Compare the delayed
+inputs, accepted revisions, emitted bytes and frame order at each visit.
+After each scheduled advance joins, use four reader lanes. Compare each
+exposed value to the Tower getter, then compare the full ordered live
+stream to C# and the five enabled payloads by digest. Recompute each
+frame digest and check the owner and member IDs in the stream. The
+549,769,778-byte capture for level 2 exceeded the private reader's
+512 MiB limit. A 576 MiB limit allowed checking the existing files with
+the same byte and digest comparisons.
+
+The first 21 cases cover the three late-human delays, two delays on
+each of seven playable levels and two additional rectangle fixtures at
+both delays. The synthetic rectangle with player contacts produced 3,007
+contacts across the two runs, including 930 ticks with multiple contacts.
+The other rectangle had collisions disabled. A second group used the
+3v3 settings and game modes from stress reports 1 through 9 with the
+sixth bot replaced by the same delayed human. All three delays per
+configuration matched. These variants run for 751 ticks and are separate
+from the original full-duration bot suites.
+
+| Scheduled cases | Published ticks | Edits | Visits | Dispatched during edits | Reused during edits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initial 21 | 24,996 | 2,576 | 187,752 | 1,028,019,814 | 51,789,904,732 |
+| Additional 27 | 20,277 | 342 | 34,614 | 238,396,999 | 3,812,640,938 |
+
+All 251,978,048 guest output bytes agreed. The 45,273 published worlds
+matched 6,998,225,193 bytes of live state and the digests of 283,342,376
+bytes of dense data. The field comparison covered 148,951,156 values,
+279 member IDs and all 17 component kinds. The worker receipts recorded
+190,788 jobs away from the calling thread. These jobs read the joined
+world. The guest still simulates and repairs on a single lane.
+
+The separate concurrent-host investigation remains open. A private
+experiment followed an earlier scalar when both compiled incoming edges
+of a join referenced the same definition. It then matched a second loop
+exit by the opposite outcome of a later visit to the same guard. The next
+fork still refused a new path after 648 of 1,941 observations on the
+100-frame bot case. Those experiments are excluded from the staged
+implementation and all totals above. The four independently failing
+managed checks, full build gate and performance qualification remain open.
+
+### 2026-12-17 — Comparing complete dense component records
+
+I extended the private comparison against the pinned standalone revision
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. After the ECS jobs join,
+a second reader walks every dense row, including disabled components.
+It emits the managed fields in their packed order, including fixed
+buffers. It skips native alignment gaps and emits zero for reserved
+animation padding. The two timeline keys compare by validity. Tower
+resolves each key against its owner, generation and slot. The reference
+checks the managed handle. The two runtimes allocate different keys.
+
+Three old runs agreed on live state but differed in unused contact slots.
+The first bot difference was circle 234 on tick 275 at delay 100. The
+moving-platform map differed on circle 182 on tick 429 at delay 120.
+At delay 7 the rectangle fixture differed on circle 415 on tick 266 and
+rectangle 1781 on tick 274. Across those runs, 4,498 rows had 5,030
+stale slots and 95,811 differing bytes. The live count and every byte
+of the active prefix agreed. All the unused managed slots were zero.
+
+The dynamic sweep reset only the count. It now clears the entire inline
+list on each active receiver, leaving disabled components alone.
+`collision_world_check.tower` seeds full buffers on a circle and a door,
+then checks every unused slot on both ticks of all 128 configurations.
+The old implementation failed the new assertion. Linux x64 and WASI
+passed with the change, retaining the ordered contact checksum
+`2878103507`. The WASI runner provided abort and the absent trace
+environment variable. The native and WASI outputs agreed.
+
+On Linux x64 with LLVM 19.1.7 I rebuilt the two standalone executables,
+the 24-member archive and both bitcode outputs from `project.tower`.
+The whole archive linked, all 299 public exports matched the earlier
+list and `opt-19 -passes=verify -disable-output` accepted both modules.
+The 1,800-frame recording again ended without a game result.
+`cmake --build` with target `check-intgine` passed all 127 registered
+fixtures. I rebuilt and linked both recorded guests before replaying
+the 48 delayed cases. All 222,366 guest visits agreed with the reference.
+The 45,273 published worlds matched all 148,951,156 exposed values
+and 33,156,961 packed records containing 979,560,876 payload bytes.
+The 17 kinds included 16,531,856 enabled and 16,625,105 disabled rows.
+Of the field reader jobs, 180,941 ran off the caller. The number varies
+with scheduling. The comparator reads packed rows after those jobs join.
+
+I also rechecked forward simulation with one, two and four workers.
+My first private driver omitted the larger score target for two
+30-round scenarios and differed at frame zero. Restoring the setting
+from the original workload fixed the driver. All 32 configurations
+then matched at each worker count, covering 1,020,319 frames per count.
+Six sustained-fire maps at all three worker counts matched the original
+entity peaks and the enabled and total peaks of every component over
+71,416 frames per run. This comparison preserves the original results
+for the two maps where the managed test fails its headroom assertion.
+The two managed navigation manifest failures remain open as well.
+
+### 2026-12-17 — Five rounds with delayed authority
+
+The 3v3 deathmatch used five bots and one human changing horizontal
+direction every 60 frames. After a 3,391-tick trial at delay 100, I ran
+the same recorded game for 8,551 ticks at each of three delays. The
+managed delayed match agreed with the on-time match on the final replay
+state. The rounds started on ticks 225, 1,935, 3,645, 5,355 and 7,065.
+Each match ended on tick 8,009 with scores of 10 and 5. Delivery of the
+last authoritative inputs on tick 8,550 exercised recovery after game end.
+
+| Delay | Edits | Visits | Matched guest bytes |
+| ---: | ---: | ---: | ---: |
+| 1 | 143 | 8,694 | 74,891,708 |
+| 30 | 143 | 12,841 | 110,594,588 |
+| 100 | 142 | 22,741 | 196,023,716 |
+
+Of the 44,276 visits, 18,623 corrected earlier frames. At the 25,653
+published ticks, 6,003,615,673 live bytes, the digests over 220,988,376
+dense bytes, 81,443,626 exposed values and 15,881,259 packed records
+with 594,488,324 payload bytes matched. The visits check the guest
+outputs. The full world checks apply after each advance. The match
+worker runs a single simulation lane and joins before the four reader
+lanes start. The forward multiworker results above exercise a separate
+execution path.
+
+The private concurrent recorder experiment now reaches 740 of 1,941
+visits on its earlier 100-frame bot recording. Its first 3,146,080 bytes
+agree through the forward visit at tick 339. A replacement definition
+passed the live guard check. Another incoming edge still names a guard
+and producer in the removed range. That edge requires an independent
+control-flow check and small positive and negative tests before any
+change to the shared recorder. The experiment is excluded from the
+staged code and the results above.
+
+### 2026-12-17 — Correcting the handoff diagnosis
+
+The earlier integration entry attributed the `source_appendix` error
+to two current compilers. The packaging script derives its compiler
+from `TOWER_NATIVE_BUILD` and overrides the shader compiler selection.
+The fallback cache held a stale binary. With the same C driver and
+`language_enums`, both raw and optimized cases passed on the bootstrap,
+the current compiler and the compiler from the earlier full build.
+Only the default cache reproduced the grammar error.
+
+I used the hook's disposable checkout procedure for staged tree
+`00b17b524275763d05bfda14fd62d096aa8decfe` on
+`dee9e9be6a03533c95890e59f460362c0377027a`. With an isolated
+`TOWER_NATIVE_BUILD`, eight jobs and the driver and C output tests
+enabled, I rebuilt the compiler and `tower-driver-tests`. Running
+`bash playground/scripts/check-platform-handoffs.sh` verified the
+Windows tooling, Metal, window, bound-vertex and display packages.
+This checks Linux production and integrity of the five handoffs.
+Full repository qualification and runs on target hardware remain
+separate checks.
+
+### 2026-12-17 — Reading the histories behind the match component
+
+The private timeline reader exceeded the compiler's cumulative generic
+node limit inside the packed reader. I compiled it as a separate Tower
+object and linked it to the same guest. The first attempt read the
+disabled game prefab as well as the live singleton. Both engines store
+a second row with no handles. The reader now requires one enabled match,
+reads its streams and keeps both rows in the packed comparison.
+
+For each tick before final authority the readers checked every frame
+from the current tick minus the input delay, clamped at zero, through
+the current tick. At final authority they read every frame from zero.
+The managed side used `ExternalTimelines.TryRead`. The Tower side used
+`owned_timeline` and `timeline_try_read`. Each sample records the two
+frame indices and eight player slots. Each slot includes the two
+presence flags, seven input bytes and both Q32.32 position coordinates.
+
+| Delay | Frame pairs | Slots | Present positions | Absent positions |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 25,650 | 205,200 | 149,850 | 55,350 |
+| 30 | 273,136 | 2,185,088 | 1,595,616 | 589,472 |
+| 100 | 867,051 | 6,936,408 | 5,064,606 | 1,871,802 |
+
+The 242,494,096 bytes agreed across all three runs. A separate Tower
+reader checked the sequence of frame pairs, the presence of all inputs
+and zero bytes for each absent position. Repeated samples include
+earlier frames after a correction. The guest output, live world and
+packed component streams still matched the earlier five-round runs.
+
+### 2026-12-17 — Executing the 438 unchanged input windows
+
+The previous bot stress check recorded the lane reader and checked the
+published world before and after resubmitting unchanged inputs. The
+original managed test also re-executes the window. A second private
+Tower driver now opens two ECS worlds from the same match record and
+advances both to the beginning of each window. The first world runs
+ahead by 194 ticks. The second consumes the saved inputs, runs every
+simulation step and takes over as the live world. Both check all eight
+generated lanes and the three masks before applying each saved frame.
+This avoids copying native pointers or worker handles between worlds.
+
+All 32 configurations from the 29 original stress cases passed at one,
+two and four workers. At each worker count, all 84,972 replayed frame
+digests agreed with the managed traces over 9,125,549,518 bytes. The
+public and dense digests from both worlds agreed at all 438 window ends.
+The dense comparison covered 8,614,060 bytes per worker count. Both
+worlds reached the managed final frame digest in every configuration.
+The worlds reached the starting state independently. These results
+cover unchanged replay windows. They leave in-place restoration and
+concurrent changed-input repair as separate checks.
+
+### 2026-12-17 — Full recipe attempt and isolated retests
+
+The tracked pre-commit hook ran on staged tree
+`0d0f76ca852fdfe4400571328c5fab31a17af96d` against main
+`dee9e9be6a03533c95890e59f460362c0377027a`. The Linux executor
+had a 9.6 CPU quota, about 42.5 GiB of memory, LLVM 19.1.7 and the
+hook's Node 22.23.5 editor runtime. The hook requested 14 build jobs.
+The Stronghold unit driver failed a compile check without a compiler
+diagnostic. The native language, address and thread sanitizer jobs
+reached the 595-second core limit. Before the hook terminated the
+recipe at 900 seconds, Playwright had reported 12 passes and 10 failures
+out of 218 scheduled cases. The cgroup recorded no new out-of-memory
+kills. A driver repeat while the browser tests were active passed the
+original source and failed on a later diagnostic case.
+
+On the same detached checkout, `bash internal.sh --core` passed in
+133 seconds. All 14 driver tests passed, including Stronghold, as did
+the 95 language cases and both sanitizer jobs. I used
+`playground/scripts/check-release-browser.sh` with one worker and the
+original backend requirements to repeat the ten failed cases. All
+eight desktop and two mobile selectors passed, including the test
+registered from a helper module and selected by title. This does
+not qualify the full recipe. A complete run within the hook's time
+budget remains outstanding.
+
+### 2026-12-17 — A nested incoming operand in the concurrent bot recording
+
+A separate scratch build traced a saved incoming value through repeated
+visits to the same branch. The innermost visit took the edge straight
+to the join. An earlier visit also saved a conditional value. The
+experiment checked the enclosing guards, lane, order and compiled
+incoming operands, both alternative sources of the conditional and
+the actual members reached on the final edge. A diagnostic build
+appended 37 text bytes to stdout after the last guest observation.
+I removed the diagnostics, rebuilt and compared the raw stream again.
+
+The experiment now matches 3,153,468 bytes in 741 of 1,941 observations
+through the third version of tick 240. The next tick refuses a change
+to an input still used after the edited interval. That producer needs
+an independent reaching-definition check. This code stays outside
+the shared recorder pending a focused regression and a negative case.
+It does not change the scheduled interval results.
+
+### 2026-12-17 — Reading component bytes at a corrected interval
+
+A read of the current guest allocation can see the last prediction even
+when the caller asked for an earlier accepted frame. In the single-lane
+host, `tw_native_read_heap` now takes a projected revision and one
+contiguous range within a live heap region. For each byte it uses the
+interval's outgoing value or the incoming value from the first later
+access. Only bytes still missing after following the loan through the
+chain come from the live allocation. The caller keeps the chain stable
+and supplies a private destination during the read.
+
+The serial guest tests check 193 starting offsets, later overwrites,
+a discarded preview, a correction hidden by a later writer, invalid
+ranges and closing a successor. Running those tests on wasm32 exposed a
+trap in `typed_blocks`. The host converted the first operand to an address
+even for instructions taking a full 64-bit number. The conversion now
+happens only where the operand is used as an address.
+
+The lifetime test records a 193-byte loan, optionally grows it to 4,097
+bytes, then releases it. The first interval touches only the first byte.
+After filling a replacement allocation, the test checks every byte of
+each earlier view and rejects a read at the release. Twelve repetitions
+of each path passed on each target. With LLVM 19 and the Linux x64 host
+compiler, `scaffolding/tests/native_opcodes/run.sh` passed 75 Linux and
+53 WebAssembly differential cases plus all six serial tests on both
+targets. The runs took 144 and 103 seconds. Comparing all 128 traces
+with the preceding build found timing and address differences only.
+All 18 changed pointer uses kept their offsets within the 12 relocated
+regions.
+
+A private Intgine probe captured all 17 dense component groups at the
+end of each accepted simulation update, including corrections. It
+compared generation, frame, kind, dense slot, enabled and disabled counts
+and packed contents with an independent C# capture. The two timeline
+keys compare validity here. The history checks above cover the backing
+data. With the rebuilt host, the 100-frame bot delay matched 1,941
+visits and 1,068,951 rows. The seven-frame wall delay matched 2,194
+visits and 1,985,576 rows. The earlier reader completed 51 cases,
+including those two delays, the 120-frame wall delay and all three
+five-round games. It matched 70,926 published ticks and 195,716
+corrections across 3,346 edits. Comparing the C# and Tower streams
+covered 216,300,501 rows and 6,313,430,516 payload bytes. Four
+readers joined the scheduled single-lane guest. The separate
+concurrent recorder experiment remains partial.
+
+On the previous base b19a123a4, the full local recipe on tree
+ebd35f716 passed all 127 Intgine fixtures, both recorder targets
+and all 95 native checks. Node reported 555 passes and two skips.
+The 900-second limit interrupted the browser suite after 189 passes
+on five workers. The retry stopped when main advanced. Both attempts
+remain unqualified.
+
+### 2026-12-17 — Rebuilding the recorder checks for the standalone port
+
+The staged port on a5710f5ca passed the 95 native checks, both
+sanitizer lanes and WASI. Two desktop completion tests failed under
+load. Both passed together in 8.5 seconds on the same packaged site
+with one worker. That separate check does not qualify the interrupted
+full run. On the previous base a complete Linux recorder run took
+446 seconds alongside the other release jobs.
+
+In a shared native compiler build the differential runner can reuse
+the target's object and LLVM files after a successful run. A lock
+covers verification through publication. The two digests cover the
+archive and the build inputs, including the entire scaffolding tree,
+the installed sources, the configured compiler entry, the driver and
+its shared libraries. The entry's temporary filename can change.
+The runtime, fresh oracle, links, dispatch rejection, serial receipts
+and all execution checks still run. Two guests exercise both compiler
+profiles on every invocation.
+
+I ran `scaffolding/tests/native_opcodes/run.sh` in a separate Linux
+checkout with LLVM 19 and WASI SDK 34. Building from scratch and
+repeating in new directories took 144.74 and 10.11 seconds for Linux,
+99.04 and 12.07 seconds for wasm32. These are harness timings with
+replays running concurrently. All 75 Linux and 53 wasm32 cases and
+the six serial programs per target passed. All 790 object, LLVM and
+serial program digests agreed. The trace comparison checked offsets
+within 12 relocated regions for 18 pointer uses and allowed 88 timing
+fields to vary. A missing configured entry failed before reuse. In a
+separate trial on the first version, a changed fixture forced a fresh
+Linux build and damage to the wasm32 archive forced a fresh wasm32
+build. Both recovered the expected traces.

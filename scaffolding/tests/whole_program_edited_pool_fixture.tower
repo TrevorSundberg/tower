@@ -1,0 +1,33 @@
+import tower;
+import library.platform;
+import library.work_pool;
+import native_opcodes.test_pool;
+
+// The first image starts both workers without dispatching a job. Edits add,
+// retract and restore complete pairs of jobs sharing one completion signal.
+fn dispatch(): void {
+    var slots: WorkSlot[2] = default;
+    var pool: WorkPool = {slots: &slots[0], count: 2, threaded: true, completion: work_signal_open(), execute: change, ..default};
+    start(&slots[0], pool.completion);
+    start(&slots[1], pool.completion);
+    var input: u8[8];
+    var output: u8[16];
+    var n = platform_read(0, &input[0], countof(input));
+    for (var i: i64 = 0; i < n; ++i) {
+        output[2*i] = input[i];
+        output[2*i+1] = input[i]+1;
+        if input[i] != 65 {
+            var first = bits(void*, &output[2*i]);
+            var second = bits(void*, &output[2*i+1]);
+            if !work_pool_submit(&pool, first) || !work_pool_submit(&pool, second) { trap("Cannot submit pair", 1); }
+            var left = work_pool_receive(&pool, true);
+            var right = work_pool_receive(&pool, true);
+            if !((left == first && right == second) || (left == second && right == first)) { trap("Lost worker result", 1); }
+        }
+    }
+    platform_write(1, &output[0], convert(usize, n)*2);
+    finish(&slots[0]);
+    finish(&slots[1]);
+    work_signal_close(pool.completion);
+}
+dispatch();

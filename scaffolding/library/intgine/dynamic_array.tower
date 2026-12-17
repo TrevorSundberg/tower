@@ -1,15 +1,30 @@
 import tower;
 import fixed_array;
+import diagnostics;
 
-// Inline value port of Intgine.Core.DynamicArray6<T>. The count is a signed
-// 16-bit field like the managed packed struct. Storage is inline and therefore
-// can be owned by an ECS component without a hidden allocation.
+// Six inline elements followed by a signed 16-bit count. A typed array
+// can add tail padding after the count, changing the stride of adjacent
+// values. Copy each element through bytes because the next value may
+// start at an address that is only aligned for the count.
 fn DynamicArray6(T: type): type {
-    struct Value { items: FixedArray(T, 6); count: i16; }
+    struct Value { items: FixedArray(FixedArray(u8, sizeof(T)), 6); count: i16; }
     return Value;
 }
 
 fn dynamic_array6_capacity(): usize { return 6; }
+
+// Unlike get and set, the backing array includes cleared slots.
+fn dynamic_array6_items(T: type, value: DynamicArray6(T)*): FixedArray6(T) {
+    if value == null { trap("null DynamicArray6", 1); }
+    var result: FixedArray6(T);
+    copy(bits(u8*, &result), bits(u8*, &value.items), sizeof(result));
+    return result;
+}
+
+fn dynamic_array6_write_slot(T: type, value: DynamicArray6(T)*, index: usize, element: T): void {
+    var slot = fixed_array_at(&value.items, index);
+    copy(&slot.values[0], bits(u8*, &element), sizeof(T));
+}
 
 fn dynamic_array6_clear(T: type, value: DynamicArray6(T)*): void {
     if value == null { trap("null DynamicArray6", 1); }
@@ -24,23 +39,32 @@ fn dynamic_array6_count(T: type, value: DynamicArray6(T)*): usize {
 
 fn dynamic_array6_get(T: type, value: DynamicArray6(T)*, index: usize): T {
     if value == null || index >= convert(usize, value.count) { trap("invalid DynamicArray6 index", 1); }
-    return fixed_array6_get(T, &value.items, index);
+    var result: T;
+    var slot = fixed_array_at(&value.items, index);
+    copy(bits(u8*, &result), &slot.values[0], sizeof(T));
+    return result;
 }
 
 fn dynamic_array6_set(T: type, value: DynamicArray6(T)*, index: usize, element: T): void {
     if value == null || index >= convert(usize, value.count) { trap("invalid DynamicArray6 index", 1); }
-    fixed_array6_set(T, &value.items, index, element);
+    dynamic_array6_write_slot(T, value, index, element);
+}
+
+// Keep the log sink outside the inline value and borrow it for this call.
+fn dynamic_array6_add_with_log(T: type, value: DynamicArray6(T)*, element: T, log: IntgineLogSink*): void {
+    if value == null { trap("null DynamicArray6", 1); }
+    if !dynamic_array6_try_add(T, value, element) {
+        intgine_log_message(log, IntgineLogType.Error, "DynamicArray6 is full", 21);
+    }
 }
 
 fn dynamic_array6_add(T: type, value: DynamicArray6(T)*, element: T): void {
-    if value == null || convert(usize, value.count) >= 6 { trap("DynamicArray6 full", 1); }
-    fixed_array6_set(T, &value.items, convert(usize, value.count), element);
-    ++value.count;
+    dynamic_array6_add_with_log(T, value, element, null);
 }
 
 fn dynamic_array6_try_add(T: type, value: DynamicArray6(T)*, element: T): bool {
     if value == null || convert(usize, value.count) >= 6 { return false; }
-    fixed_array6_set(T, &value.items, convert(usize, value.count), element);
+    dynamic_array6_write_slot(T, value, convert(usize, value.count), element);
     ++value.count;
     return true;
 }
@@ -48,8 +72,8 @@ fn dynamic_array6_try_add(T: type, value: DynamicArray6(T)*, element: T): bool {
 fn dynamic_array6_remove_at_swap_back(T: type, value: DynamicArray6(T)*, index: usize): void {
     if value == null || index >= convert(usize, value.count) { trap("invalid DynamicArray6 index", 1); }
     var last = convert(usize, value.count) - 1;
-    fixed_array6_set(T, &value.items, index, fixed_array6_get(T, &value.items, last));
-    fixed_array6_set(T, &value.items, last, default);
+    *fixed_array_at(&value.items, index) = *fixed_array_at(&value.items, last);
+    *fixed_array_at(&value.items, last) = default;
     value.count = convert(i16, last);
 }
 
@@ -57,9 +81,9 @@ fn dynamic_array6_remove(T: type, value: DynamicArray6(T)*, index: usize): void 
     if value == null || index >= convert(usize, value.count) { trap("invalid DynamicArray6 index", 1); }
     var last = convert(usize, value.count) - 1;
     for (var i = index; i < last; ++i) {
-        fixed_array6_set(T, &value.items, i, fixed_array6_get(T, &value.items, i + 1));
+        *fixed_array_at(&value.items, i) = *fixed_array_at(&value.items, i + 1);
     }
-    fixed_array6_set(T, &value.items, last, default);
+    *fixed_array_at(&value.items, last) = default;
     value.count = convert(i16, last);
 }
 
@@ -71,8 +95,8 @@ fn dynamic_array6_remove_range(T: type, value: DynamicArray6(T)*, index: usize, 
     var old_count = convert(usize, value.count);
     var new_count = old_count - remove_count;
     for (var i = index; i < new_count; ++i) {
-        fixed_array6_set(T, &value.items, i, fixed_array6_get(T, &value.items, i + remove_count));
+        *fixed_array_at(&value.items, i) = *fixed_array_at(&value.items, i + remove_count);
     }
-    for (var i = new_count; i < old_count; ++i) { fixed_array6_set(T, &value.items, i, default); }
+    for (var i = new_count; i < old_count; ++i) { *fixed_array_at(&value.items, i) = default; }
     value.count = convert(i16, new_count);
 }

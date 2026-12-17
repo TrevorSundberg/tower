@@ -40,6 +40,16 @@ fn reserve_sweep_rows(T: type, group: SweepWorldGroup*, tag: ShapeKind, n: usize
         vector_reserve(&group.receivers, n);
 }
 
+// Setup streams can receive further components before their first tick.
+// Reserve the backing columns once, leaving membership to the ECS gather.
+fn reserve_setup_sweep_rows(world: SweepWorld*, capacity: usize): bool {
+    if world.pin != null { return false; }
+    return reserve_sweep_rows(CircleShape, &world.groups[0], ShapeKind.Circle, capacity, true) &&
+        reserve_sweep_rows(StaticCircleShape, &world.groups[1], ShapeKind.StaticCircle, capacity, true) &&
+        reserve_sweep_rows(RectangleShape, &world.groups[2], ShapeKind.Rectangle, capacity, true) &&
+        reserve_sweep_rows(StaticRectangleShape, &world.groups[3], ShapeKind.StaticRectangle, capacity, true);
+}
+
 fn reserve_initial_sweep_rows(world: SweepWorld*, kinds: PointColliderKinds): bool {
     if world.pin != null { return false; }
     return reserve_sweep_rows(CircleShape, &world.groups[0], ShapeKind.Circle, entity_query_count(kinds.circles.mobile.row.entity), true) &&

@@ -6,9 +6,21 @@ import ...library.bytes;
 import ...library.bytes_types;
 import ...library.vector;
 
+// The profile carries one optional name pointer. Only a staged profile
+// with no previous name may acquire this buffer.
+fn new_profile_name(player: PlayerInfo*): bool {
+    player.user_name = alloc(ByteBuffer, 1);
+    if player.user_name == null { return false; }
+    *player.user_name = default;
+    return true;
+}
+
 export fn intgine_roster_player_clear(player: PlayerInfo*): void {
     if player == null { return; }
-    bytes_dispose(&player.user_name);
+    if player.user_name != null {
+        bytes_dispose(player.user_name);
+        free(player.user_name);
+    }
     *player = default;
 }
 fn install_player(destination: PlayerInfo*, source: PlayerInfo*): void {
@@ -18,8 +30,10 @@ fn install_player(destination: PlayerInfo*, source: PlayerInfo*): void {
 export fn intgine_roster_player_copy(source: PlayerInfo*, destination: PlayerInfo*): bool {
     if source == null || destination == null { return false; }
     if source == destination { return true; }
-    var player: PlayerInfo = {bot: source.bot, has_user_name: source.has_user_name, ..default};
-    if !bytes_append(&player.user_name, source.user_name.data, source.user_name.length) { return false; }
+    var player: PlayerInfo = {bot: source.bot, ..default};
+    defer intgine_roster_player_clear(&player);
+    if source.user_name != null && (!new_profile_name(&player) ||
+        !bytes_append(player.user_name, source.user_name.data, source.user_name.length)) { return false; }
     install_player(destination, &player);
     return true;
 }
@@ -33,8 +47,8 @@ export fn intgine_roster_player_read(data: u8*, length: usize, player: PlayerInf
     ready.bot.responsiveness = wire_profile_number(text, "responsiveness");
     ready.bot.randomness = wire_profile_number(text, "randomness");
     var user: WireText;
-    ready.has_user_name = wire_profile_field(text, "userName", true, &user);
-    if ready.has_user_name && !wire_uri_unescape(&ready.user_name, user) { return false; }
+    if wire_profile_field(text, "userName", true, &user) &&
+        (!new_profile_name(&ready) || !wire_uri_unescape(ready.user_name, user)) { return false; }
     install_player(player, &ready);
     return true;
 }
@@ -46,7 +60,7 @@ export fn intgine_roster_player_write(player: PlayerInfo*, output: ByteBuffer*):
         !wire_cstr(&body, ",\"botIndex\":") || !wire_number(&body, player.bot.index) ||
         !wire_cstr(&body, ",\"responsiveness\":") || !wire_number(&body, player.bot.responsiveness) ||
         !wire_cstr(&body, ",\"randomness\":") || !wire_number(&body, player.bot.randomness) { return false; }
-    if player.has_user_name && player.user_name.length != 0 && (!wire_cstr(&body, ",\"userName\":\"") ||
+    if player.user_name != null && player.user_name.length != 0 && (!wire_cstr(&body, ",\"userName\":\"") ||
         !wire_uri_escape(&body, {data: player.user_name.data, length: player.user_name.length}) ||
         !bytes_push(&body, 34)) { return false; }
     if !bytes_push(&body, 125) { return false; }
@@ -100,8 +114,7 @@ fn read_relay_entry(field: RelayRosterField, pair: WireText, roster: RelayRoster
         if count >= 4 && (!wire_integer(values[1], &entry.player.bot.index) ||
             !wire_integer(values[2], &entry.player.bot.responsiveness) || !wire_integer(values[3], &entry.player.bot.randomness)) { return false; }
         if count == 5 {
-            entry.player.has_user_name = true;
-            if !wire_uri_unescape(&entry.player.user_name, values[4]) { return false; }
+            if !new_profile_name(&entry.player) || !wire_uri_unescape(entry.player.user_name, values[4]) { return false; }
         }
     }
     return store_entry(roster, key, &entry);
@@ -134,8 +147,8 @@ export fn intgine_roster_format(field: RelayRosterField, roster: RelayRoster*, o
             if !wire_number(&text, bot.character) || !bytes_push(&text, 47) || !wire_number(&text, bot.index) ||
                 !bytes_push(&text, 47) || !wire_number(&text, bot.responsiveness) ||
                 !bytes_push(&text, 47) || !wire_number(&text, bot.randomness) { return false; }
-            var name = &e.player.user_name;
-            if e.player.has_user_name && name.length != 0 && (!bytes_push(&text, 47) ||
+            var name = e.player.user_name;
+            if name != null && name.length != 0 && (!bytes_push(&text, 47) ||
                 !wire_uri_escape(&text, {data: name.data, length: name.length})) { return false; }
         }
     }

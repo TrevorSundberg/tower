@@ -26,6 +26,7 @@ extern fn intgine_runtime_set_animation_sources(owner: void*, clips: AnimationSo
 extern fn intgine_runtime_set_navigation(owner: void*, data: u8*, size: usize): bool;
 extern fn intgine_runtime_navigation_hash(owner: void*, preview: RecoveryPreview*, settings: NavigationSettings*, output: NavigationSourceHash*): bool;
 extern fn intgine_runtime_bake_navigation(owner: void*, preview: RecoveryPreview*, settings: NavigationSettings*, output: ByteBuffer*): bool;
+extern fn intgine_runtime_open_commands(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*, registrations: RegisteredScene*): void*;
 extern fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*): void*;
 extern fn intgine_runtime_open_scene(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void*;
 extern fn intgine_runtime_open_registered(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RegisteredScene*): void*;

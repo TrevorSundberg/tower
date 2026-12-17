@@ -1,0 +1,27 @@
+import tower;
+import library.platform;
+
+// Shortening an inner loop can drop the last pair of updates. One
+// update may already be inactive. Both running words survive the exit.
+var data: u8[12];
+if platform_read(0,&data[0],countof(data)) != 12 { return; }
+var n = convert(usize,data[0]) % 48;
+var a = convert(u32,data[1]);
+var b = convert(u32,data[2]);
+var i: usize = 0;
+while i < n {
+    var word = convert(u32,data[3+i%8]);
+    var m = convert(usize,word-65) % 6;
+    var j: usize = 0;
+    while j < m {
+        var x = convert(u32,data[3+j]);
+        if x != 65 {
+            a = (a+word)^b;
+            b = (b^a)+x;
+        }
+        j++;
+    }
+    i++;
+}
+var results: u32[2] = {a,b};
+platform_write(1,bits(u8*,&results[0]),8);

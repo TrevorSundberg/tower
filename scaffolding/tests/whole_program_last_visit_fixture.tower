@@ -1,0 +1,25 @@
+import tower;
+import library.platform;
+
+// Two loops feed the same expression. A key change can remove the final
+// comparison from either search while leaving the other search untouched.
+fn lower_bound(bytes: u8*, count: usize, target: u8): usize {
+    var low: usize = 0;
+    while count != 0 {
+        var half = count / 2;
+        var mid = low + half;
+        var advance = bytes[mid] < target;
+        low = advance ? mid + 1 : low;
+        count = advance ? count - half - 1 : half;
+    }
+    return low;
+}
+
+var bytes: u8[12];
+var received = platform_read(0, &bytes[0], countof(bytes));
+if received < 4 { trap("Need two keys and a sorted pair", 1); }
+var length = convert(usize, received) - 2;
+var left = lower_bound(&bytes[2], length, bytes[0]);
+var right = lower_bound(&bytes[2], length, bytes[1]);
+bytes[0] = convert(u8, left * 13 + right);
+platform_write(1, &bytes[0], 1);

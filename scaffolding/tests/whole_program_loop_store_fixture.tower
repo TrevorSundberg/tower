@@ -1,0 +1,20 @@
+import tower;
+import library.platform;
+
+var input: u8[64];
+var count = platform_read(0, &input[0], 64);
+if count < 2 { trap("Need a key and values", 1); }
+// The selected visit supplies both a byte and the destination of a store.
+// Write the entire buffer so that a stale write is observable too.
+var slot: usize = 1;
+loop {
+    var value = input[slot];
+    if value >= input[0] {
+        input[slot] = input[0];
+        input[0] = value;
+        break;
+    }
+    ++slot;
+    if slot == convert(usize, count) { trap("Key too large", 1); }
+}
+platform_write(1, &input[0], convert(usize, count));

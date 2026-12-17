@@ -1,0 +1,72 @@
+import tower;
+import abstractions;
+import match_replay_types;
+import replay_json;
+import replay_levels;
+import ...library.intgine.authored_json;
+import ...library.intgine.selection_compat;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+
+fn level_catalog_index(j: AuthoredJson*, key: usize, index: i32*): bool {
+    var pos = j.tokens.data[key].start + 1;
+    var end = j.tokens.data[key].end - 1;
+    if pos == end { return false; }
+    var value: i64 = 0;
+    while pos < end {
+        var digit = json_char(j, &pos) - 48;
+        if digit < 0 || digit > 9 { return false; }
+        value = value * 10 + convert(i64, digit);
+        if value > 2147483647 { return false; }
+    }
+    *index = convert(i32, value);
+    return true;
+}
+
+// Preserve authored order, including maps excluded from rotation.
+fn read_level_catalog(data: u8*, length: usize, catalog: vector(LevelCatalogEntry)*): bool {
+    var j: AuthoredJson = default;
+    var next: vector(LevelCatalogEntry) = default;
+    defer { vector_dispose(&j.tokens); vector_dispose(&next); }
+    if !replay_manifest_header(&j, data, length) { return false; }
+    var levels = json_field_folded(&j, 0, "levels");
+    if json_kind(&j, levels) != 123 { return false; }
+    for (var key = levels + 1; key < j.tokens.data[levels].next; key = j.tokens.data[key + 1].next) {
+        var entry: LevelCatalogEntry;
+        var settings: ReplayLevelSettings;
+        if !level_catalog_index(&j, key, &entry.index) || json_kind(&j, key + 1) != 123 ||
+            !json_bool_default(&j, key + 1, "includeInRotation", false, &entry.include_in_rotation) ||
+            !replay_level_settings(&j, key + 1, &settings) { return false; }
+        entry.game_modes = bits(CrudeGameMode, settings.games);
+        entry.match_formats = bits(CrudeMatchFormat, settings.formats);
+        entry.default_game_mode = bits(CrudeGameMode, settings.default_game);
+        entry.practice_game_mode = bits(CrudeGameMode, settings.practice_game);
+        if !vector_push(&next, entry) { return false; }
+    }
+    vector_dispose(catalog);
+    *catalog = next;
+    next = default;
+    return true;
+}
+
+fn write_level_entry(entry: LevelCatalogEntry*, out: ByteBuffer*): bool {
+    return replay_literal(out,"{\"index\":") && replay_number(out,entry.index) &&
+        replay_literal(out,",\"includeInRotation\":") && replay_literal(out,entry.include_in_rotation ? "true" : "false") &&
+        replay_field_number(out,"gameModes",convert(i32,entry.game_modes)) &&
+        replay_field_number(out,"matchFormats",convert(i32,entry.match_formats)) &&
+        replay_field_number(out,"defaultGameMode",convert(i32,entry.default_game_mode)) &&
+        replay_field_number(out,"practiceGameMode",convert(i32,entry.practice_game_mode)) && bytes_push(out,125);
+}
+
+fn write_level_catalog(entries: vector(LevelCatalogEntry)*, out: ByteBuffer*): bool {
+    var json: ByteBuffer = default;
+    defer bytes_dispose(&json);
+    if !bytes_push(&json,91) { return false; }
+    for (var i: usize = 0; i < entries.length; ++i) {
+        if (i != 0 && !bytes_push(&json,44)) || !write_level_entry(&entries.data[i], &json) { return false; }
+    }
+    if !bytes_push(&json,93) { return false; }
+    replay_commit(out, &json);
+    return true;
+}

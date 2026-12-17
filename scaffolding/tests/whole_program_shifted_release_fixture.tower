@@ -1,0 +1,35 @@
+import tower;
+import library.platform;
+import .benchmarks.intgine.record_input;
+
+fn run_messages(): void {
+    var flags: u8[2];
+    if !read_input_record(&flags[0],2) { trap("Missing header",1); }
+    var original = alloc(u8,2);
+    original[0]=19;
+    original[1]=23;
+    var spare = alloc(u8,2);
+    spare[0]=11;
+    spare[1]=13;
+    var second=spare;
+    platform_write(1,bits(u8*,&second),0);
+    var head = original;
+    platform_write(1,bits(u8*,&head),0);
+    if flags[0]!=0 {
+        head=alloc(u8,2);
+        second=original;
+        head[0]=flags[0];
+        head[1]=17;
+    }
+    head[1] = head[0] + flags[1];
+    platform_write(1,head,2);
+    if flags[1]!=0 { platform_write(1,head,2); }
+    free(head);
+    platform_write(1,second,2);
+    free(second);
+    if flags[0]!=0 && flags[1]!=0 {
+        platform_write(1,spare,2);
+        free(spare);
+    }
+}
+run_messages();

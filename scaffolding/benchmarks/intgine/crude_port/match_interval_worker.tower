@@ -1,0 +1,44 @@
+import tower;
+import match_intervals;
+import ...library.work_pool;
+
+// A submitted job borrows the window, its observation callback and all
+// associated storage until completion. Keep both structs at fixed addresses.
+// A platform without background workers completes the same job inline.
+struct MatchIntervalWorker {
+    pool: WorkPool;
+    window: MatchIntervals*;
+    success: bool;
+}
+
+fn run_match_interval_job(owner: void*): void {
+    var job = bits(MatchIntervalWorker*,owner);
+    job.success = advance_match_intervals(job.window);
+}
+
+fn schedule_match_interval(job: MatchIntervalWorker*, window: MatchIntervals*): bool {
+    if job == null || job.window != null || window == null || window.failed { return false; }
+    if job.pool.count == 0 && !work_pool_open_background(&job.pool,run_match_interval_job) { return false; }
+    job.window = window;
+    job.success = false;
+    if !work_pool_submit(&job.pool,bits(void*,job)) {
+        job.window = null;
+        return false;
+    }
+    return true;
+}
+
+fn complete_match_interval(job: MatchIntervalWorker*): bool {
+    if job == null || job.window == null { return false; }
+    if work_pool_receive(&job.pool,true) != bits(void*,job) { trap("Lost match interval job",1); }
+    job.window = null;
+    return job.success;
+}
+
+fn close_match_interval_worker(job: MatchIntervalWorker*): bool {
+    if job == null { return false; }
+    var ok = job.window == null || complete_match_interval(job);
+    work_pool_close(&job.pool);
+    *job = default;
+    return ok;
+}

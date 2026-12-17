@@ -7,6 +7,7 @@ import gameplay.world_reflection_api;
 import gameplay.world_roster_api;
 import gameplay.world_scene;
 import gameplay.world_types;
+import gameplay.world_membership;
 import simulation;
 import switchable_components;
 import transform_store;
@@ -14,7 +15,9 @@ import ...host.memory;
 import ...host.work_linux;
 import ...host.work_dispatch;
 import ...library.entity_api;
+import ...library.intgine.authored_catalog_types;
 import standalone_lifecycle;
+import ...library.intgine.diagnostics;
 import ...library.intgine.entity_nodes;
 import ...library.intgine.simulation_entities;
 
@@ -56,6 +59,81 @@ fn authored_level_scene(): void {
     }
 }
 
+fn verify_scalar(sim: Simulation(GameplayWorld)*, slot: i32, member: i32, kind: AssetValueKind, actual: i64): void {
+    var wide: i64;
+    var number: i32;
+    var small: u8;
+    var flag: bool;
+    if kind == AssetValueKind.Int64 && intgine_reflection_get_int64(sim,slot,member,&wide) && actual == wide { return; }
+    if kind == AssetValueKind.Int32 && intgine_reflection_get_int32(sim,slot,member,&number) && actual == convert(i64,number) { return; }
+    if kind == AssetValueKind.Byte && intgine_reflection_get_byte(sim,slot,member,&small) && actual == convert(i64,small) { return; }
+    if kind == AssetValueKind.Bool && intgine_reflection_get_bool(sim,slot,member,&flag) && actual == (flag ? 1 : 0) { return; }
+    trap("component value differs from reflection",1);
+}
+
+fn verify_membership(sim: Simulation(GameplayWorld)*, readers: MembershipWorkers*, clone: CrudeEntityHandle, active: bool): void {
+    var world = &sim.world;
+    var ranges: ComponentRange[17];
+    var owners: CrudeEntityHandle[64];
+    var size: usize;
+    if !gameplay_membership_size(world,&size) || size == 0 || size > countof(owners) {
+        trap("invalid component owner count",1);
+    }
+    ranges[0].count = 99;
+    if gameplay_membership(world,readers,&ranges[0],countof(ranges)-1,&owners[0],size) ||
+        gameplay_membership(world,readers,&ranges[0],countof(ranges),&owners[0],size-1) ||
+        ranges[0].count != 99 || !gameplay_membership(world,readers,&ranges[0],countof(ranges),&owners[0],size) {
+        trap("component owner buffer bounds",1);
+    }
+    var sizes: ComponentSizes;
+    var values: i64[1024];
+    var rows: CrudeEntityHandle[64];
+    if !gameplay_component_sizes(world,&sizes) || size != sizes.owners ||
+        sizes.values == 0 || sizes.values > countof(values) { trap("invalid field count",1); }
+    values[0] = -37;
+    if gameplay_component_values(world,readers,&ranges[0],countof(ranges),&rows[0],size,null,sizes.values) ||
+        gameplay_component_values(world,readers,&ranges[0],countof(ranges),&rows[0],size,&values[0],sizes.values-1) ||
+        values[0] != -37 || ranges[0].members != 0 ||
+        !gameplay_component_values(world,readers,&ranges[0],countof(ranges),&rows[0],size,&values[0],sizes.values) {
+        trap("component value buffer bounds",1);
+    }
+    var next: usize = 0;
+    var at: usize = 0;
+    for (var i: usize = 0; i < countof(ranges); ++i) {
+        var component = &world.asset_catalog.components.data[i];
+        var kind = component.kind;
+        var group = ranges[i];
+        if group.first_value != at || group.members != component.count ||
+            group.first != next || group.count != entity_query_count(kind) ||
+            group.enabled != entity_query_enabled_count(kind) { trap("incorrect component range",1); }
+        var found = false;
+        for (var j: usize = 0; j < group.count; ++j) {
+            var id = rows[next];
+            if owners[next].index != id.index || owners[next].generation != id.generation {
+                trap("component reader owner mismatch",1);
+            }
+            ++next;
+            var node = simulation_node(&world.nodes,id);
+            if node == null || node != entity_component_owner(entity_query_at(kind,j)) {
+                trap("stale or unordered component owner",1);
+            }
+            for (var k: usize = 0; k < group.members; ++k) {
+                var member = component.first+k;
+                verify_scalar(sim,convert(i32,id.index),convert(i32,member),
+                    world.asset_catalog.members.data[member].kind,values[at++]);
+            }
+            if id.index == clone.index {
+                if found || id.generation != clone.generation || (j < group.enabled) != active {
+                    trap("incorrect clone membership",1);
+                }
+                found = true;
+            }
+        }
+        if !found { trap("missing clone membership",1); }
+    }
+    if next != size || at != sizes.values { trap("incomplete component list",1); }
+}
+
 fn prefab_scene(): void {
     var sim: Simulation(GameplayWorld) = default;
     if !intgine_world_open(&sim, 16, 2) { trap("cannot open prefab scene", 1); }
@@ -77,6 +155,10 @@ fn prefab_scene(): void {
     if count != 17 || entity_query_count(world.enable_schema.entity) != convert(usize, count) {
         trap("incomplete gameplay schema", 1);
     }
+    var readers: MembershipWorkers = default;
+    if !open_membership_workers(&readers,4) { trap("cannot open component readers",1); }
+    defer close_membership_workers(&readers);
+    verify_membership(&sim,&readers,clone,true);
     for (var i: i32 = 0; i < count; ++i) {
         if !intgine_reflection_has_component(&sim, slot, i) { trap("missing cloned component", 1); }
     }
@@ -95,14 +177,61 @@ fn prefab_scene(): void {
     var weapon = enabled_component(other, world.contacts.pickups.weapons);
     if weapon == null || weapon.projectile.entity_index != slot { trap("child reference was not remapped", 1); }
     crude_entity_store_set_enabled_with(&sim.entities, clone, false, world, change_gameplay_membership);
+    verify_membership(&sim,&readers,clone,false);
     if enabled_component(node, world.bots) != null || enabled_component(node, world.contacts.pickups.matches) != null ||
         enabled_component(node, world.contacts.pickups.health.health) != null { trap("clone remained enabled", 1); }
     crude_entity_store_set_enabled_with(&sim.entities, clone, true, world, change_gameplay_membership);
+    verify_membership(&sim,&readers,clone,true);
     var health = enabled_component(node, world.contacts.pickups.health.health);
     if health == null || health.current != 5 || enabled_component(node, world.bots) == null ||
         enabled_component(node, world.contacts.pickups.matches) == null { trap("clone lost its rows", 1); }
 }
 
+fn capacity_log(context: void*, level: IntgineLogType, text: u8*, length: usize): void {
+    var wanted = "Max number of components reached for Intgine.Components.GameSystem";
+    if level != IntgineLogType.Exception || length != strlen(wanted) { trap("missing clone limit", 1); }
+    for (var i: usize = 0; i < length; ++i) {
+        if text[i] != wanted[i] { trap("wrong component limit", 1); }
+    }
+    ++*bits(usize*, context);
+}
+
+fn bounded_prefab_scene(): void {
+    var sim: Simulation(GameplayWorld) = default;
+    if !intgine_world_open(&sim, 16, 2) { trap("cannot open bounded scene", 1); }
+    defer intgine_world_close(&sim);
+    var errors: usize = 0;
+    sim.world.log = {context: bits(void*, &errors), message: capacity_log};
+    var root = "{\"components\":[{\"type\":\"Transform\"}]}";
+    var child = "{\"components\":[{\"type\":\"GameSystem\"}]}";
+    if !intgine_assets_register_prefab(&sim, "Root", 0, root, strlen(root), true, -1, 0) ||
+        !intgine_assets_register_prefab(&sim, "Child", 1, child, strlen(child), false, 0, 0) {
+        trap("cannot register bounded hierarchy", 1);
+    }
+    var parent = gameplay_scene_handle(&sim, 0);
+    var controller = gameplay_scene_handle(&sim, 1);
+    var creator: CrudeEntityHandle = default;
+    var result = parent;
+    var kind = sim.world.contacts.pickups.matches.row.entity;
+    crude_entity_store_set_enabled_with(&sim.entities, controller, true, &sim.world, change_gameplay_membership);
+    // As a root the controller would need a second enabled slot.
+    if intgine_gameplay_clone(&sim, &controller, &creator, &result) || errors != 1 || result.index != parent.index ||
+        sim.entities.free_count != 14 || sim.entities.world_spawn_sequence.ordinal != 0 || entity_query_count(kind) != 1 {
+        trap("enabled limit changed the world", 1);
+    }
+    // As a child it occupies the remaining disabled slot.
+    if !intgine_gameplay_clone(&sim, &parent, &creator, &result) || entity_query_count(kind) != 2 ||
+        entity_query_enabled_count(kind) != 1 || sim.entities.free_count != 12 || sim.entities.world_spawn_sequence.ordinal != 1 {
+        trap("disabled clone did not fit", 1);
+    }
+    var previous = result;
+    if intgine_gameplay_clone(&sim, &parent, &creator, &result) || errors != 2 || result.index != previous.index ||
+        sim.entities.free_count != 12 || sim.entities.world_spawn_sequence.ordinal != 1 || entity_query_count(kind) != 2 {
+        trap("child limit published a partial clone", 1);
+    }
+}
+
+bounded_prefab_scene();
 authored_level_scene();
 standalone_scene();
 prefab_scene();

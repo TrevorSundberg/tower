@@ -1,0 +1,24 @@
+import tower;
+import library.platform;
+
+// Keep both markers visible when an edit shortens a nested condition
+// and selects a constant result instead of visiting its last test.
+fn decide(): void {
+    var bytes: u8[8];
+    var n = platform_read(0, &bytes[0], countof(bytes));
+    var marker: u8 = 1;
+    platform_write(1, &marker, 1);
+    marker = 0;
+    platform_write(1, &marker, 1);
+    var result: u8 = 0;
+    if n < 2 { result = 1; }
+    else if bytes[0] == 66 {
+        if bytes[n-1] == 65 {
+            platform_write(2, &bytes[0], 2);
+            trap("Rejected marker input", 1);
+        }
+    }
+    var out = result;
+    platform_write(1, &out, 1);
+}
+decide();

@@ -1,0 +1,22 @@
+import tower;
+import library.platform;
+
+// Shortening the search can select a different occurrence of the
+// predicate that controls both the score and the extra output.
+var data: u8[32];
+var count = platform_read(0,&data[0],countof(data));
+if count < 4 { return; }
+for (var i: usize = 1; i < convert(usize,count); ++i) {
+    var word = data[i];
+    var extra = word == 65;
+    var score = extra ? 68 : word;
+    if score >= data[0] {
+        data[0] = word;
+        if extra {
+            if data[3] == 69 { platform_write(2,&data[0],1); }
+            else { platform_write(2,&data[1],2); }
+        }
+        platform_write(1,&data[0],1);
+        return;
+    }
+}

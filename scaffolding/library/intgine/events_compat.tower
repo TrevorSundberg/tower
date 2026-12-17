@@ -135,9 +135,9 @@ fn observer_begin_frame(context: void*, frame: i32): void {
 fn observer_add_event(context: void*, wire: EventWire*): void {
     var observer = bits(IntgineEventDispatcher*, context);
     var event: IntgineEvent;
-    if !event_from_wire(wire, &event) || event.frame != observer.history.latest_frame {
-        trap("invalid Intgine event or frame", 1);
-    }
+    // BeginFrame marks where to discard history. A replacement can have
+    // its own frame, which also determines when it becomes authoritative.
+    if !event_from_wire(wire, &event) { trap("invalid Intgine event", 1); }
     intgine_dispatcher_add_event(observer, event);
 }
 fn intgine_dispatcher_sink(observer: IntgineEventDispatcher*): IntgineEventSink {

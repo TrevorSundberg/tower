@@ -1,0 +1,28 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+
+struct Values { low: u8; high: u8; }
+
+fn read_pair(): Values {
+    var bytes: u8[4];
+    if platform_read(0, &bytes[0], 4) != 4 { trap("Missing record", 1); }
+    var low = bytes[2];
+    var high = bytes[3];
+    if low == 255 || high == 255 { trap("Invalid byte", 1); }
+    if bytes[0] != 0 {
+        var index = bytes[1];
+        if index >= 4 { trap("Invalid index", 1); }
+        low += bytes[index];
+        high -= bytes[2];
+    }
+    // The input buffer ends here. Both return values outlive the buffer.
+    return {low, high};
+}
+
+fn prepare(): void {
+    var pair = read_pair();
+    change_on_worker(&pair.low);
+    platform_write(1, &pair.low, 2);
+}
+prepare();

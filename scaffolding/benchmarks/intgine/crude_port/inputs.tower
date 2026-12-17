@@ -36,8 +36,11 @@ fn input_pack_axis(value: FixedQ32): u8 {
 }
 
 fn input_unpack_axis(value: u8): FixedQ32 {
-    return fixed_q32_divide(fixed_q32_from_int(convert(i32, bits(i8, value))),
-        fixed_q32_from_int(convert(i32, InputAxisMax)));
+    // The signed sample fits in eight bits, so its scaled numerator fits
+    // in i64 even for -128. Round to the nearest raw unit before dividing.
+    var scaled = convert(i64, bits(i8, value)) * FixedQ32Unit;
+    var half = InputAxisMax / 2;
+    return {raw: (scaled + (scaled < 0 ? -half : half)) / InputAxisMax};
 }
 
 fn input_pack_aim(value: FixedQ32): InputAimBytes {

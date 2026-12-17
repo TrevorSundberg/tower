@@ -22,6 +22,19 @@ bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/towerc build/
 Each fixture produces plain and instrumented LLVM, both guest objects, a
 Linux executable and a trace.
 
+With `TOWER_NATIVE_BUILD` set to the directory containing this compiler
+and its two service libraries, the runner saves objects and LLVM files
+under `native-opcode-inputs` after a successful run. Each target has
+its own lock and archive. The runner checks the archive digest and the
+contents of the compiler, its libraries, the configured project, the
+installed Tower sources and the repository's `scaffolding` tree before
+reuse. Unset `TOWER_NATIVE_BUILD` to compile every fixture again.
+
+Every invocation builds both profiles of `live_heap` and `borrowed_span`,
+verifies the retained IR, regenerates the fresh oracle and runtime objects,
+links the programs and runs all cases. Traces and test results are never
+read from the archive.
+
 The native check itself builds `configured/project.tower`. Its `plain.tower`
 and `retained.tower` imports configure the same `guest.tower` dependency with
 different `RecordOpcodes` module properties. The entry reads
@@ -55,6 +68,18 @@ session close. A candidate owns provisional values, dispatch receipts,
 write bytes and stream-relative change ranges. Accept verifies the latest
 ticket before publication. Close superseded candidates to release their
 scratch. The accepted graph retains its rows for the session lifetime.
+
+The optional `native_opcode_serial.tower` entry provides a single-lane
+interval host. `serial_receipt.tower` links it to the same retained guests
+and checks borrowed heap regions, discarded previews, retries, equal-valued
+writers and changing input lengths. The runner executes five shared
+serial fixtures on Linux and WebAssembly. They include reading earlier
+heap bytes through two later writes, rejecting a closed chain and passing
+64-bit values through a 32-bit guest. A sixth test, `borrowed_span.tower`,
+checks every byte of a released 193-byte loan on both targets. It also
+checks growth to 4,097 bytes followed by release, including bytes the
+first guest never read. Threaded guest operations use the concurrent
+session host.
 
 `bulk_hash` and `bulk_hash_unoptimized` use the same stdin program and
 ordinary execution oracle. An empty read takes an early return. When a

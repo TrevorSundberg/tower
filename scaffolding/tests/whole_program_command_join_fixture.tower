@@ -1,0 +1,26 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+
+fn process(): void {
+    var state = alloc(u8,2);
+    if state == null || platform_read(0,state,2) != 2 { trap("Missing state",1); }
+    var locked = state[1] == 0;
+    var command: u8;
+    var change: u8;
+    while platform_read(0,&command,1) == 1 {
+        if command == 1 {
+            if locked { trap("Cannot clear",1); }
+            state[0] = 0;
+            continue;
+        }
+        if command != 0 || platform_read(0,&change,1) != 1 { trap("Missing value",1); }
+        if change == 0 { trap("Cannot set zero",1); }
+        state[0] = change;
+        if !locked { state[1] += change; }
+    }
+    change_on_worker(state);
+    platform_write(1,state,2);
+    free(state);
+}
+process();

@@ -1,0 +1,90 @@
+import tower;
+import ..host.native_opcode_entry;
+import ..host.native_opcode_intervals;
+import ..host.native_opcode_session;
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message,1); } }
+
+fn project(owner: NativeGuestSession*, revision: u32, loan: NativeHeapRegion*, delta: NativeHeapEdit*, size: usize): void {
+    var count: usize = 0;
+    var written: usize = 0;
+    check(tw_native_project_heap(owner,revision,loan,1,&count,delta,size,&written)
+        && count == 1 && written == size,tw_native_problem(owner) ?? "Incorrect projection");
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    // Reuse the live heap guest. It writes byte one of the supplied slice.
+    var bytes: u8[14] = {5,11,23,29,31,37,41,43,47,53,59,61,67,71};
+    var block = &bytes[0];
+    var loan: NativeHeapRegion = {block,sizeof(bytes)};
+    var packet: u8[sizeof(block)+1] = default;
+    copy(&packet[0],&block,sizeof(block));
+    var earlier = tw_native_open();
+    var later = tw_native_open();
+    defer tw_native_close(earlier);
+    check(earlier != null && later != null && tw_native_record_next(null,earlier,&packet[0],sizeof(packet),&loan,1),
+        "Cannot start first interval");
+    check(!tw_native_record_next(earlier,later,&packet[0],sizeof(packet),&loan,1),"Extended before projection");
+    project(earlier,1,&loan,null,0);
+    var offset = block+5;
+    copy(&packet[0],&offset,sizeof(block));
+    packet[sizeof(block)] = 95;
+    check(tw_native_record_next(earlier,later,&packet[0],sizeof(packet),&loan,1) && bytes[6] == 95,
+        "Cannot record the next interval");
+    project(later,1,&loan,null,0);
+
+    // Editing a neighbor first materializes the entire incoming word. Its
+    // original sixth byte must come from the interval that overwrote it.
+    copy(&packet[0],&block,sizeof(block));
+    packet[sizeof(block)] = 0;
+    var edit: NativeHeapEdit = {block+3,29,30};
+    var result: NativeHeapEdit;
+    check(tw_native_heap_image(earlier,1,2,&packet[0],sizeof(packet),&edit,1) && tw_native_accept(earlier,2),
+        "Cannot edit a neighboring byte");
+    var n: usize = 17;
+    var written: usize = 19;
+    check(!tw_native_project_heap(earlier,2,&loan,1,&n,null,0,&written) && n == 17 && written == 19,
+        "Short output published counts");
+    project(earlier,2,&loan,&result,1);
+    check(result.address == block+3 && result.before == 29 && result.after == 30,"Wrong neighboring byte");
+
+    copy(&packet[0],&offset,sizeof(block));
+    packet[sizeof(block)] = 95;
+    check(tw_native_heap_image(later,1,2,&packet[0],sizeof(packet),&result,1) && tw_native_accept(later,2),
+        "Cannot forward a neighboring byte");
+    project(later,2,&loan,&result,1);
+    check(result.address == block+3 && result.before == 29 && result.after == 30,"Lost a forwarded byte");
+    *result.address = result.after;
+
+    copy(&packet[0],&block,sizeof(block));
+    packet[sizeof(block)] = 0;
+    edit = {block+6,41,89};
+    check(tw_native_heap_image(earlier,2,3,&packet[0],sizeof(packet),&edit,1) && tw_native_accept(earlier,3),
+        tw_native_problem(earlier) ?? "Lost the overwritten neighbor");
+    project(earlier,3,&loan,&result,1);
+    check(result.address == block+6 && result.before == 41 && result.after == 89 && bytes[6] == 95,
+        "Projection mutated the last interval");
+
+    // The later store still wins. Forwarding the changed input must leave
+    // no residual edit to apply to the caller's allocation.
+    copy(&packet[0],&offset,sizeof(block));
+    packet[sizeof(block)] = 95;
+    check(tw_native_heap_image(later,2,3,&packet[0],sizeof(packet),&result,1) && tw_native_accept(later,3),
+        "Cannot forward an interval edit");
+    project(later,3,&loan,null,0);
+    check(bytes[6] == 95,"Lost the later store");
+
+    // A short recording can fail after the guest has already written
+    // through its loan. The prefix then lacks the next interval's bytes.
+    var failed = tw_native_open();
+    check(failed != null,"Cannot allocate a third recording");
+    failed.run.history.limit = later.run.history.rows.length+later.run.history.initial_words.length-1;
+    packet[sizeof(block)] = 73;
+    check(!tw_native_record_next(later,failed,&packet[0],sizeof(packet),&loan,1) && bytes[6] == 73,
+        "Expected a failed recording after the write");
+    tw_native_close(failed);
+    check(!tw_native_heap_image(later,3,4,&packet[0],sizeof(packet),null,0),"Edited after losing heap history");
+    check(!tw_native_heap_image(earlier,3,4,&packet[0],sizeof(packet),null,0),"Edited across a failed interval");
+    tw_native_close(later);
+    return 0;
+}

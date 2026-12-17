@@ -53,6 +53,17 @@ for (var step: usize = 0; step < sizeof(decltype(values)) / sizeof(i32); ++step)
         }
     }
 }
+// Failed narrowings must leave both ECS fields and the event ring alone.
+var prior_events = sim.events.count;
+health_set_max(&sim, kinds, node, 32767);
+health_set_current(&sim, kinds, node, 32767);
+health_set_current(&sim, kinds, node, convert(i32, state.current)-1);
+if state.current != 32766 || sim.events.count != prior_events+3 ||
+    health_try_set(&sim, kinds, node, EventKind.HealthUpdated, -32769) ||
+    health_try_set(&sim, kinds, node, EventKind.MaxHealthUpdated, 32768) ||
+    state.current != 32766 || state.maximum != 32767 || sim.events.count != prior_events+3 {
+    trap("overflow changed health or emitted an event", 1);
+}
 entity_release(node);
 release_switchable(&kinds.health);
 entity_release(kinds.identity.entity);

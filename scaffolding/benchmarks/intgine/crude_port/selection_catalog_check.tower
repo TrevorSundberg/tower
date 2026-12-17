@@ -1,6 +1,11 @@
 import tower;
 import ...library.intgine.selection_compat;
 import abstractions;
+import replay_catalog;
+import ...library.vector;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.libc;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 
@@ -18,3 +23,16 @@ require(modes.filter.game_modes == GameMode.CaptureTheFlag &&
     modes.filter.match_formats == MatchFormat.Format2v2, "level catalog filter");
 require(level_modes_select_game_mode(crude_match_mode_create(CrudeMatchFormat.Practice, false), modes) ==
     GameMode.DeathMatch, "level catalog practice mode");
+
+// Preserve the order of the manifest and signed flags in the service response.
+var catalog: vector(LevelCatalogEntry) = default;
+var output: ByteBuffer = default;
+defer { vector_dispose(&catalog); bytes_dispose(&output); }
+var source = "{\"formatVersion\":8,\"core\":{},\"levels\":{\"11\":{\"includeInRotation\":true,\"settings\":{\"filter\":{\"gameModes\":12,\"matchFormats\":-9}}},\"2\":{}}}";
+require(read_level_catalog(source, strlen(source), &catalog) && catalog.length == 2 &&
+    catalog.data[0].index == 11 && catalog.data[1].index == 2, "level catalog order");
+var invalid = "{\"formatVersion\":8,\"core\":{},\"levels\":{\"1\":{},\"2147483648\":{}}}";
+require(!read_level_catalog(invalid, strlen(invalid), &catalog) && catalog.length == 2 &&
+    write_level_catalog(&catalog, &output) && bytes_push(&output, 0), "failed catalog update");
+var encoded = "[{\"index\":11,\"includeInRotation\":true,\"gameModes\":12,\"matchFormats\":-9,\"defaultGameMode\":4,\"practiceGameMode\":4},{\"index\":2,\"includeInRotation\":false,\"gameModes\":-1,\"matchFormats\":-1,\"defaultGameMode\":4,\"practiceGameMode\":4}]";
+require(strcmp(output.data, encoded) == 0, "level catalog wire format");

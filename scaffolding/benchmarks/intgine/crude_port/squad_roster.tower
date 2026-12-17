@@ -1,0 +1,142 @@
+import tower;
+import metadata;
+import match_start;
+import roster_types;
+import roster_api;
+import replay_json;
+import ...compiler.utf8;
+import ...library.intgine.authored_json;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.libc;
+import ...library.vector;
+import ...library.work_gate;
+
+// A caller supplies the connected human roster and a stable squad identifier.
+// Opening transfers the roster on success. Drain users before closing.
+struct SquadQueue {
+    gate: void*;
+    id: ByteBuffer;
+    leader: usize;
+    members: RelayRoster;
+    bots: RelayRoster;
+    searching: bool;
+    returning: bool;
+    generation: u64;
+    mode: i32;
+    match_mode: i32;
+    level: i32;
+    game: i32;
+    settings: i64;
+    failed_members: u32;
+}
+
+fn squad_open(s: SquadQueue*, id: u8*, length: usize, members: RelayRoster*, leader: usize): bool {
+    if s.gate != null || id == null || length == 0 || leader >= members.entries.length ||
+        members.entries.length > convert(usize, CrudeMaxPlayers) || tower_utf8_validate(id, length, 0) == 0 { return false; }
+    foreach (var &m in &members.entries) {
+        if m.key.length == 0 || m.player.bot.index != 0 { return false; }
+    }
+    var gate = work_gate_open();
+    if gate == null { return false; }
+    if !bytes_append(&s.id, id, length) { work_gate_close(gate); return false; }
+    s.gate = gate;
+    s.members = *members;
+    *members = default;
+    s.leader = leader;
+    s.mode = -1;
+    s.match_mode = -1;
+    s.level = -1;
+    return true;
+}
+fn squad_close(s: SquadQueue*): void {
+    if s.gate != null { work_gate_close(s.gate); }
+    bytes_dispose(&s.id);
+    intgine_roster_clear(&s.members);
+    intgine_roster_clear(&s.bots);
+    *s = default;
+}
+
+fn squad_is_leader(s: SquadQueue*, id: u8*, length: usize): bool {
+    var leader = &s.members.entries.data[s.leader].key;
+    return id != null && bytes_compare(leader.data, leader.length, id, length) == 0;
+}
+
+fn squad_profile(squad: ByteBuffer*, roster: RelayRoster*, data: u8*, length: usize): bool {
+    var item: RelayRosterEntry = default;
+    defer { bytes_dispose(&item.key); intgine_roster_player_clear(&item.player); }
+    if roster.entries.length >= convert(usize, CrudeMaxPlayers) ||
+        !intgine_roster_player_read(data, length, &item.player) { return false; }
+    item.player.bot.index = convert(i32, roster.entries.length + 1);
+    if !bot_settings_valid(item.player.bot) || !replay_literal(&item.key, "bot-") ||
+        !bytes_append(&item.key, squad.data, squad.length) || !bytes_push(&item.key, 45) ||
+        !replay_number(&item.key, item.player.bot.index) || !vector_push(&roster.entries, item) { return false; }
+    item = default;
+    return true;
+}
+
+fn squad_draft(squad: ByteBuffer*, data: u8*, length: usize, bots: RelayRoster*): bool {
+    var j: AuthoredJson = default;
+    defer vector_dispose(&j.tokens);
+    if data == null || tower_utf8_validate(data, length, 0) == 0 ||
+        !json_document(&j, data, length) || json_kind(&j, 0) != 91 { return false; }
+    for (var i: usize = 1; i < j.tokens.data[0].next; i = j.tokens.data[i].next) {
+        var field = &j.tokens.data[i];
+        if json_kind(&j, i) != 123 || !squad_profile(squad, bots, data + field.start, field.end - field.start) { return false; }
+    }
+    return true;
+}
+
+fn squad_error(out: ByteBuffer*, message: u8*, include_code: bool, queued: bool): bool {
+    var json: ByteBuffer = default;
+    defer bytes_dispose(&json);
+    if !replay_literal(&json, "{\"status\":\"error\",\"message\":") || !replay_quote(&json, message, strlen(message)) ||
+        (include_code && !replay_literal(&json, queued ? ",\"code\":\"squad_queued\"" : ",\"code\":null")) ||
+        !bytes_push(&json, 125) { return false; }
+    replay_commit(out, &json);
+    return true;
+}
+
+fn squad_roster_json(s: SquadQueue*, bots: RelayRoster*, out: ByteBuffer*): bool {
+    var json: ByteBuffer = default;
+    var player: ByteBuffer = default;
+    defer { bytes_dispose(&json); bytes_dispose(&player); }
+    var members = &s.members.entries;
+    var leader = &members.data[s.leader].key;
+    if !replay_literal(&json, "{\"status\":\"bots_updated\",\"members\":[") { return false; }
+    for (var pass: i32 = 0; pass < 2; ++pass) {
+        if pass == 1 && !replay_literal(&json, "],\"playerInfos\":{") { return false; }
+        for (var i: usize = 0; i < members.length + bots.entries.length; ++i) {
+            var entry = i < members.length ? &members.data[i] : &bots.entries.data[i - members.length];
+            if (i != 0 && !bytes_push(&json, 44)) || !replay_quote(&json, entry.key.data, entry.key.length) { return false; }
+            if pass == 1 && (!bytes_push(&json, 58) || !intgine_roster_player_write(&entry.player, &player) ||
+                !bytes_append(&json, player.data, player.length)) { return false; }
+        }
+    }
+    if !replay_literal(&json, "},\"leaderId\":") || !replay_quote(&json, leader.data, leader.length) ||
+        !bytes_push(&json, 125) { return false; }
+    replay_commit(out, &json);
+    return true;
+}
+
+// Parse into separate storage before taking the gate. Publish only after the
+// reply for this exact roster has been built. The caller sends it after return.
+fn squad_update_bots(s: SquadQueue*, id: u8*, id_length: usize, data: u8*, length: usize, out: ByteBuffer*): bool {
+    if s.gate == null { return false; }
+    var draft: RelayRoster = default;
+    defer intgine_roster_clear(&draft);
+    if !squad_draft(&s.id, data, length, &draft) { return squad_error(out, "Invalid bot settings.", false, false); }
+    work_gate_enter(s.gate);
+    defer work_gate_leave(s.gate);
+    if !squad_is_leader(s, id, id_length) { return squad_error(out, "Only the squad leader can edit bots.", true, false); }
+    if s.searching { return squad_error(out, "The squad is already queued.", true, true); }
+    if s.returning { return squad_error(out, "The squad is already in a match.", true, false); }
+    if s.members.entries.length + draft.entries.length > convert(usize, CrudeMaxPlayers) {
+        return squad_error(out, "Squad is full.", true, false);
+    }
+    if !squad_roster_json(s, &draft, out) { return false; }
+    var previous = s.bots;
+    s.bots = draft;
+    draft = previous;
+    return true;
+}

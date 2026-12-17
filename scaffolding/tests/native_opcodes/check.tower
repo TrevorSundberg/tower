@@ -355,6 +355,68 @@ fn select_triple(site: u32, slots: void**, batch: NativeRepairBatch*, capacity: 
     *written = sizeof(Triple);
 }
 
+fn expect_writer(s: NativeOpcodeSession*, c: NativeCandidate*, address: usize, before: usize,
+    writer: usize, lane: u32): void {
+    var probes: usize = 0;
+    var version = native_recorded_writer(s,c,c==null ? null : &c.saved_writers,default,before,1,address,&probes);
+    require(version.writer == writer && version.operand.producer == writer && version.operand.lane == lane,
+        "Wrong incoming byte after a range moved or crossed a block");
+}
+
+fn check_writer_ranges(): void {
+    var s: NativeOpcodeSession = default; defer native_close(&s);
+    var c: NativeCandidate = default; defer native_candidate_close(&c);
+    s.history.limit = 512;
+    for (var id: usize = 1; id <= 257; ++id) {
+        require(opcode_row(&s.history,TemporalOpcode.Store,null,0,id) == id,"Cannot build writer history");
+    }
+    // Cross a block, replace one byte of the write, then move the
+    // replacement away. Repeat at a different address after recycling.
+    for (var pass: usize = 0; pass < 2; ++pass) {
+        require(native_recycle(&s,&c) && native_begin_candidate(&s,&c),"Cannot stage writer ranges");
+        s.writer_spans.length = 0;
+        var block = 512 + pass*256;
+        for (var id: usize = 1; id <= 257; ++id) {
+            var span: NativeWriterSpan = {writer: id, address: 4096+id, allocation: 1, extent: 1, ..default};
+            if id == 127 { span.address = block-2; span.extent = 6; }
+            if id == 128 { span.address = block+1; }
+            if id == 129 { span.address = block; span.extent = 2; span.allocation = 2; }
+            if id == 256 { span.address = block+1; s.history.rows.data[id-1].dormant = true; }
+            if id == 257 { span.address = block-5; span.extent = 8; }
+            require(work_vector_push(&s.writer_spans,s.history.budget,span),"Cannot save writer");
+            if id == 127 { expect_writer(&s,&c,block+1,128,127,3); }
+            if id == 128 {
+                expect_writer(&s,&c,block+1,129,128,0);
+                span.address = block+2;
+                require(work_vector_push(&c.writer_spans,s.history.budget,span),"Cannot move writer");
+            }
+            if id == 129 || id == 256 {
+                expect_writer(&s,&c,block+1,id+1,127,3);
+                expect_writer(&s,&c,block+2,id+1,128,0);
+            }
+        }
+        expect_writer(&s,&c,block+1,258,257,6);
+        // Build both indexes. When the last writer is withdrawn its old
+        // range must stay hidden even though the edit has no byte address.
+        for (var id: usize = 129; id <= 255; ++id) {
+            var moved = s.writer_spans.data[id-1];
+            moved.address = 8192+id;
+            require(work_vector_push(&c.writer_spans,s.history.budget,moved),"Cannot move range to new block");
+        }
+        require(work_vector_push(&c.writer_spans,s.history.budget,init(NativeWriterSpan){writer:257,..default}),
+            "Cannot withdraw final range");
+        expect_writer(&s,&c,block+1,258,127,3);
+        expect_writer(&s,&c,block+2,258,128,0);
+        require(work_vector_reserve(&s.writer_spans,s.history.budget,s.writer_spans.length+c.writer_spans.length),
+            "Cannot reserve space for merged ranges");
+        native_publish_spans(&s,&c);
+        require(s.writer_spans.length == 256 && s.writer_spans.data[127].address == block+2,
+            "Wrong number or order of published ranges");
+        expect_writer(&s,null,block+1,258,127,3);
+        expect_writer(&s,null,block+2,258,128,0);
+    }
+}
+
 fn check_aggregate_operand_storage(): void {
     var s: NativeOpcodeSession = default; defer native_close(&s);
     var input: u32[4] = {1,2,3,4};
@@ -971,7 +1033,7 @@ export fn main(argc:i32,argv:u8**): i32 {
     }
     if argc == 2 {
         defer bytes_dispose(&oracle_stdout); defer bytes_dispose(&oracle_stderr);
-        if strcmp(argv[1],"typed") == 0 { check_aggregate_operand_storage(); check_typed_blocks(); return 0; }
+        if strcmp(argv[1],"typed") == 0 { check_writer_ranges(); check_aggregate_operand_storage(); check_typed_blocks(); return 0; }
         if strcmp(argv[1],"streams") == 0 { check_selected_streams(); return 0; }
         if strcmp(argv[1],"select") == 0 { check_selected_streams(); check_native_select(); return 0; }
         if strcmp(argv[1],"heap") == 0 { check_heap_moves(); return 0; }

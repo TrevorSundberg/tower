@@ -660,8 +660,8 @@ fn payload_spans(): void {
 
 // Check both transitions with the old index still live when a destination
 // cannot accept another row. Failure must also return any tentative page slot.
-fn pooled_component_indexes(): void {
-    var store = entity_store_create();
+fn pooled_component_indexes(keep_pages: bool): void {
+    var store = keep_pages ? entity_store_create_pooled() : entity_store_create();
     var root = entity_create(store);
     var kinds: Entity*[9];
     for (var i: usize = 0; i < countof(kinds); ++i) {
@@ -680,7 +680,7 @@ fn pooled_component_indexes(): void {
                 check(anchor.pooled_components && !owner.pooled_components);
                 page = entity_owned_page(bits(u8*, anchor.components));
             } else {
-                check(!anchor.pooled_components && owner.pooled_components);
+                check(anchor.pooled_components == keep_pages && owner.pooled_components);
                 page = entity_owned_page(bits(u8*, previous));
             }
             var live = page.live;
@@ -696,7 +696,7 @@ fn pooled_component_indexes(): void {
         check(component != null && entity_component_add(owner, kinds[i]) == component);
         *bits(u64*, entity_component_data(component)) = convert(u64, i + 11);
     }
-    check(!owner.pooled_components && owner.component_capacity == 8);
+    check(owner.pooled_components == keep_pages && owner.component_capacity == 8);
     for (var i: usize = 0; i < 5; ++i) {
         var component = entity_component_get(owner, kinds[i]);
         check(component == owner.components[i] && *bits(u64*, entity_component_data(component)) == convert(u64, i + 11));
@@ -733,11 +733,109 @@ fn pooled_component_indexes(): void {
     entity_release(anchor);
     entity_release(root);
     for (var i: usize = 0; i < countof(kinds); ++i) { entity_release(kinds[i]); }
+    check((store.buffers.owned != null) == keep_pages && (store.storage.owned != null) == keep_pages);
+    check(entity_store_dispose(store));
+}
+
+struct QueryCell { value: usize; enabled: bool; }
+
+// The query may move its pointer index, including an enabled prefix.
+// Only successful growth can change the address or the budget receipt.
+fn reserve_query_index(): void {
+    var budget: WorkBudget = default;
+    var store: EntityStore* = null;
+    check(work_budget_init(&budget, 1, 65536, 1));
+    check(entity_store_create_result(&budget, &store) == WorkBudgetError.None);
+    var kind = entity_create(store);
+    check(entity_query_reserve_result(kind, 4) == WorkBudgetError.Invalid);
+    check(entity_register_enabled(kind, sizeof(QueryCell), alignof(QueryCell), 0, offsetof(QueryCell, enabled)));
+    check(entity_query_reserve_result(kind, 4) == WorkBudgetError.None && entity_query_count(kind) == 0);
+    var first = entity_create(store);
+    var second = entity_create(store);
+    var a = entity_component_add(first, kind);
+    var b = entity_component_add(second, kind);
+    check(a != null && b != null && entity_set_component_enabled(b, true));
+    var view = entity_view_open(kind);
+    check(view != null && entity_query_reserve_result(kind, 8) == WorkBudgetError.Busy);
+    entity_view_close(view);
+    check(entity_query_reserve_result(kind, 16) == WorkBudgetError.None);
+    var address = kind.layout.instances;
+    var charged = budget.used_bytes;
+    check(entity_query_reserve_result(kind, 1) == WorkBudgetError.None);
+    check(entity_query_reserve_result(kind, ~convert(usize, 0)) == WorkBudgetError.Invalid);
+    check(entity_query_reserve_result(kind, 16384) == WorkBudgetError.Capacity);
+    check(entity_query_at(kind, 0) == b && entity_query_at(kind, 1) == a);
+    check(entity_query_count(kind) == 2 && entity_query_enabled_count(kind) == 1);
+    check(address == kind.layout.instances && kind.layout.instance_capacity == 16 && budget.used_bytes == charged);
+    entity_release(first);
+    entity_release(second);
+    entity_release(kind);
+    check(entity_store_dispose(store) && work_budget_dispose(&budget));
+}
+
+fn reserve_pooled_storage(): void {
+    var ordinary = entity_store_create();
+    check(entity_store_reserve_descriptors(ordinary, 1) == WorkBudgetError.Invalid);
+    check(entity_store_dispose(ordinary));
+    var store = entity_store_create_pooled();
+    var a = entity_create(store);
+    var b = entity_create(store);
+    check(entity_register(a, 8, 8, 0) && entity_register(b, 8, 8, 0));
+    var source = entity_create(store);
+    var original = entity_component_add(source, a);
+    var next = store.next_id;
+    var count = store.entity_count;
+    var destination: EntityTable* = null;
+    check(entity_store_reserve_descriptors(store, ~convert(usize, 0)) == WorkBudgetError.Invalid);
+    check(entity_table_reserve_addition(source, a, 4, &destination) == WorkBudgetError.Invalid);
+    check(entity_table_reserve_addition(source, b, 0, &destination) == WorkBudgetError.Invalid);
+    var view = entity_view_open(source);
+    check(entity_store_reserve_descriptors(store, 64) == WorkBudgetError.Busy);
+    check(entity_table_reserve_addition(source, b, 16, &destination) == WorkBudgetError.Busy);
+    entity_view_close(view);
+    check(entity_table_reserve_addition(source, b, 16, &destination) == WorkBudgetError.None);
+    check(destination != null && destination.length == 0 && destination.pending == 1);
+    var rows = destination.rows;
+    check(entity_table_reserve_addition(source, b, 1, &destination) == WorkBudgetError.Invalid);
+    check(entity_component_get(source, a) == original && entity_component_get(source, b) == null);
+    check(entity_query_count(a) == 1 && entity_query_count(b) == 0);
+    check(entity_store_reserve_descriptors(store, 64) == WorkBudgetError.None);
+    var pages = store.buffers.owned;
+    check(entity_store_reserve_descriptors(store, 64) == WorkBudgetError.None);
+    check(store.next_id == next && store.entity_count == count && pages == store.buffers.owned);
+    var nodes: Entity*[64];
+    for (var i: usize = 0; i < countof(nodes); ++i) {
+        nodes[i] = entity_create(store);
+        check(nodes[i] != null && nodes[i].id == next + i);
+    }
+    check(store.buffers.owned == pages);
+    for (var pass: usize = 0; pass < 2; ++pass) {
+        for (var i: usize = 0; i < 16; ++i) {
+            check(entity_component_add(nodes[i], a) != null);
+            check(entity_component_add(nodes[i], b) != null && nodes[i].table == destination);
+        }
+        check(destination.rows == rows && destination.length == 16);
+        for (var i: usize = 0; i < 16; ++i) {
+            check(entity_component_remove_result(nodes[i], b) == WorkBudgetError.None);
+            check(entity_component_remove_result(nodes[i], a) == WorkBudgetError.None);
+        }
+        check(destination.rows == rows && destination.length == 0 && destination.pending == 1);
+    }
+    entity_table_release_addition(&destination);
+    entity_table_release_addition(&destination);
+    check(destination == null && source.pending_table == null && entity_query_count(a) == 1);
+    for (var i: usize = 0; i < countof(nodes); ++i) { entity_release(nodes[i]); }
+    entity_release(source);
+    entity_release(a);
+    entity_release(b);
     check(entity_store_dispose(store));
 }
 
 var initial_lifecycle_failures = lifecycle.failures;
-pooled_component_indexes();
+reserve_pooled_storage();
+reserve_query_index();
+pooled_component_indexes(false);
+pooled_component_indexes(true);
 tables();
 payload_spans();
 payload_budget();

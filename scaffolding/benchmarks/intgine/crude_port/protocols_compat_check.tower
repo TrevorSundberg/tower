@@ -1,4 +1,20 @@
 import tower;
+import match_start;
+import relay_build;
+import relay_wire;
+import relay_session;
+import relay_history;
+import squad_roster;
+import squad_queue;
+import abstractions;
+import ...library.intgine.selection_compat;
+import ...library.vector;
+import ...host.work_linux;
+import ...host.memory;
+import roster_protocol;
+import roster_types as roster;
+import ...library.bytes;
+import ...library.bytes_types;
 import ...library.intgine.protocols_compat;
 import ...library.libc;
 
@@ -38,4 +54,185 @@ require(server_slot_index_of(null) == -1 && server_slot_index_of("") == -1 && se
 require(SeqSendIntervalMilliseconds == 2000 && SeqMaxRetryIntervalMilliseconds == 60000 &&
     SeqMaxEventsPerRequest == 500 && SeqMaxRequestCharacters == 256 * 1024 &&
     SeqMaxFieldCharacters == 32 * 1024 && SeqRequestTimeoutMilliseconds == 10000, "seq limits");
+fn check_profile_ownership(): void {
+    require(sizeof(roster.PlayerInfo) == sizeof(BotSettings) + sizeof(void*) &&
+        offsetof(roster.PlayerInfo, user_name) == sizeof(BotSettings), "player profile layout");
+    var json = "{\"character\":2,\"botIndex\":1,\"responsiveness\":25,\"randomness\":9,\"userName\":\"Dot%2C%2F%E2%9C%93%00Z\"}";
+    var original: roster.PlayerInfo = default;
+    var clone: roster.PlayerInfo = default;
+    var out: ByteBuffer = default;
+    defer intgine_roster_player_clear(&original);
+    defer intgine_roster_player_clear(&clone);
+    defer bytes_dispose(&out);
+    require(intgine_roster_player_read(json, strlen(json), &original) &&
+        intgine_roster_player_copy(&original, &clone) &&
+        intgine_roster_player_copy(&clone, &clone), "copy named player");
+    original.bot.index = 5;
+    require(clone.bot.index == 1 && original.user_name != clone.user_name, "shared player storage");
+    require(intgine_roster_player_read("{}", 2, &original) && original.user_name == null &&
+        intgine_roster_player_write(&clone, &out) && bytes_compare(out.data, out.length, json, strlen(json)) == 0,
+        "profile lost escaped bytes on replacement");
+    var players: roster.RelayRoster = default;
+    defer intgine_roster_clear(&players);
+    var command = "p:2/1/25/9/Old,q:1/0/0/0,p:2/1/25/9/New%2FName";
+    var canonical = "p:2/1/25/9/New%2FName,q:1/0/0/0";
+    require(intgine_roster_parse(roster.RelayRosterField.PlayerProfiles, command, strlen(command), &players) &&
+        intgine_roster_format(roster.RelayRosterField.PlayerProfiles, &players, &out) &&
+        bytes_compare(out.data, out.length, canonical, strlen(canonical)) == 0, "roster replacement order");
+}
+check_profile_ownership();
+
+fn check_queue_generation(): void {
+    var members: roster.RelayRoster = default;
+    var rotation: SquadRotation = default;
+    var s: SquadQueue = default;
+    var reply: ByteBuffer = default;
+    var levels: vector(LevelCatalogEntry) = default;
+    defer {
+        intgine_roster_clear(&members);
+        squad_close(&s);
+        squad_rotation_close(&rotation);
+        bytes_dispose(&reply);
+        vector_dispose(&levels);
+    }
+    var level: LevelCatalogEntry = {index:12, game_modes:CrudeGameMode.DeathMatch, match_formats:CrudeMatchFormat.Format1v1,
+        default_game_mode:CrudeGameMode.DeathMatch, include_in_rotation:true, ..default};
+    require(intgine_roster_parse(roster.RelayRosterField.PlayerProfiles, "lead:0", 6, &members) &&
+        squad_open(&s, "red", 3, &members, 0) && squad_rotation_open(&rotation) &&
+        vector_push(&levels, level), "squad setup");
+    var draft = "[{\"character\":1,\"botIndex\":41,\"responsiveness\":12}]";
+    require(squad_update_bots(&s, "lead", 4, draft, strlen(draft), &reply) &&
+        s.bots.entries.length == 1 && s.bots.entries.data[0].player.bot.index == 1 &&
+        bytes_compare(s.bots.entries.data[0].key.data, s.bots.entries.data[0].key.length, "bot-red-1", 9) == 0,
+        "squad assigns bot identity");
+    var before = s.bots.entries.data;
+    var invalid = "[{},null]";
+    require(squad_update_bots(&s, "lead", 4, invalid, strlen(invalid), &reply) && s.bots.entries.data == before &&
+        squad_update_bots(&s, "other", 5, "[]", 2, &reply) && s.bots.entries.data == before, "preserve valid bot draft");
+    var ranked = crude_match_mode_create(CrudeMatchFormat.Format1v1, true);
+    var req: SquadRequest = {mode:"1v1_unranked", match_mode:ranked, level:12, ..default};
+    var ticket: SquadTicket = default;
+    require(squad_start(&s, "lead", 4, &req, &rotation, &levels, 0, &ticket, &reply) &&
+        !s.searching && s.generation == 0, "ranked bit rejects bot");
+    req.mode = "1v1_ranked";
+    req.match_mode = crude_match_mode_create(CrudeMatchFormat.Format1v1, false);
+    require(squad_start(&s, "lead", 4, &req, &rotation, &levels, 0, &ticket, &reply) &&
+        !s.searching && s.generation == 0, "ranked name rejects bot");
+    req.mode = "1v1_unranked";
+    require(squad_start(&s, "lead", 4, &req, &rotation, &levels, 0, &ticket, &reply) &&
+        squad_ticket_current(&s, ticket) && s.level == 12, "private squad start");
+    var private_ticket = ticket;
+    require(squad_cancel(&s, "lead", 4, &reply) && !squad_ticket_current(&s, private_ticket) &&
+        squad_update_bots(&s, "lead", 4, "[]", 2, &reply) && s.bots.entries.length == 0, "edit after cancel");
+    req.mode = "1v1_ranked";
+    req.match_mode = ranked;
+    req.level = -1;
+    require(squad_start(&s, "lead", 4, &req, &rotation, &levels, 0, &ticket, &reply) && squad_ticket_current(&s, ticket) &&
+        s.level == 12 && squad_relay_failed(&s, private_ticket.generation) == 0 &&
+        squad_relay_failed(&s, ticket.generation) == 1 && squad_relay_failed(&s, ticket.generation) == 0,
+        "late reservation failure belongs to its queue");
+}
+check_queue_generation();
+
+fn check_relay_history(): void {
+    var profiles: roster.RelayRoster = default;
+    var squads: roster.RelayRoster = default;
+    var relay: RelaySession = default;
+    var out: ByteBuffer = default;
+    defer {
+        intgine_roster_clear(&profiles);
+        intgine_roster_clear(&squads);
+        relay_session_close(&relay);
+        bytes_dispose(&out);
+    }
+    var profile_text = "a:0,b:0,z:1/2/50/10,y:2/1/90/30";
+    var team_text = "a:0,b:1,z:1,y:0";
+    var start: MatchStart = {seed:73, ..default};
+    require(intgine_roster_parse(roster.RelayRosterField.PlayerProfiles, profile_text, strlen(profile_text), &profiles) &&
+        intgine_roster_parse(roster.RelayRosterField.Squads, team_text, strlen(team_text), &squads) &&
+        relay_session_open(&relay, &profiles, &squads, &start, 3), "relay session");
+    require(relay_register(&relay, "y", 1, 0) == -1 && relay_register(&relay, "z", 1, 44) == -1 &&
+        relay_register(&relay, "a", 1, 0) == 2 && relay_register(&relay, "b", 1, 22) == 3 &&
+        relay_register(&relay, "a", 1, 11) == 2 && !relay_begin(&relay, 1) &&
+        relay_register(&relay, "b", 1, 0) == 3 && relay_begin(&relay, 2) &&
+        relay.start.bots.values[0].index == 1 && relay.start.bots.values[1].index == 2 &&
+        relay_message(&relay, RelayMessage.Roster, null, &out), "bot slots and readiness");
+    var input: u8[14] = default;
+    input[0] = 1;
+    input[1] = 1;
+    input[5] = 1;
+    input[7] = 40;
+    var sender = &relay.history.lanes[2];
+    require(!relay_receive(&relay, 44, &input[0], 14) && relay_receive(&relay, 11, &input[0], 14) &&
+        relay_authority(sender) == -1, "future input remains pending");
+    input[7] = 99;
+    require(relay_receive(&relay, 11, &input[0], 14), "duplicate input");
+    input[1] = 0;
+    input[7] = 10;
+    require(relay_receive(&relay, 11, &input[0], 14) && relay_authority(sender) == 1 &&
+        sender.committed.data[1].flags == 40, "close gap in authority");
+    var snap: RelayRejoin;
+    require(relay_rejoin(&relay.history, 2, 3, &snap) && snap.last_frame == -1 &&
+        relay_authority(sender) == 3 && sender.last_fill == 3 &&
+        relay_deadline(&relay.history, RelayDeadlineFrames + 1) && relay_authority(&relay.history.lanes[0]) == -1 &&
+        relay_rejoin(&relay.history, 3, 2, &snap) && snap.last_frame == 2 && sender.acknowledged[2] == -1 &&
+        sender.acknowledged[3] == 2 && relay_message(&relay, RelayMessage.Rejoin, &snap, &out), "per-recipient rejoin");
+    var packet: u8[64];
+    require(relay_packet(&relay, 0, 2, &packet[0], 64) == 0 &&
+        relay_packet(&relay, 2, 3, &packet[0], 64) == 15 && relay_decode_frame(&packet[2]) == 3 &&
+        packet[8] == 0 && relay_register(&relay, "b", 1, 33) == 3 &&
+        relay_recipient(&relay, 22) == -1 && relay_recipient(&relay, 33) == 3, "catch-up packet and rebind");
+    var ack: u8[6] = {2, 2, 3, 0, 0, 0};
+    require(relay_receive(&relay, 33, &ack[0], 6) && relay_packet(&relay, 2, 3, &packet[0], 64) == 0 &&
+        relay_packet(&relay, 2, 2, &packet[0], 64) == 36, "other recipients still need history");
+}
+check_relay_history();
+struct BuildProbe { locked: bool; fail: bool; stale: bool; slot: i32; published: i32; }
+fn read_build(context: void*, index: i32, build: RelayBuild*): i32 {
+    var p = bits(BuildProbe*, context);
+    var path = server_layout_relay_server_exe();
+    var contents = index < 0 || index == p.slot ? "new" : "old";
+    if index >= 0 && !relay_build_add(build, "lib/data", 8, contents, 3) { return -1; }
+    if !relay_build_add(build, path, strlen(path), "app", 3) { return -1; }
+    if index < 0 && !relay_build_add(build, "lib/data", 8, contents, 3) { return -1; }
+    if p.stale && index == p.slot && index >= 0 && !relay_build_add(build, "stale", 5, null, 0) { return -1; }
+    return 1;
+}
+fn build_locked(context: void*, index: i32): i32 {
+    return bits(BuildProbe*, context).locked || index == 0 ? 1 : 0;
+}
+fn build_copy(context: void*, index: i32): i32 {
+    var p = bits(BuildProbe*, context);
+    if p.fail { return -1; }
+    p.slot = index;
+    return 1;
+}
+fn build_publish(context: void*, index: i32): i32 {
+    bits(BuildProbe*, context).published = index;
+    return 1;
+}
+fn check_build_slots(): void {
+    var p: BuildProbe = {locked:true, slot:-1, published:-1, ..default};
+    var host: RelayBuildHost = {&p, read_build, build_locked, build_copy, build_publish};
+    var s: RelayBuildSchedule = default;
+    require(relay_build_watch(&s, 10, 60000) && !relay_build_due(&s, 11), "watch interval");
+    relay_build_changed(&s, 20);
+    relay_build_changed(&s, 21);
+    require(!relay_build_due(&s, 2020) && relay_build_due(&s, 2021) && !relay_build_due(&s, 60009) &&
+        relay_build_due(&s, 60010), "coalesce notifications and retry");
+    require(relay_build_update(&s, &host, 19) == RelayBuildResult.Busy && p.slot == -1, "all slots locked");
+    p.locked = false;
+    p.fail = true;
+    require(relay_build_update(&s, &host, 19) == RelayBuildResult.Failed && p.published == -1, "copy failed");
+    p.fail = false;
+    p.stale = true;
+    require(relay_build_update(&s, &host, 19) == RelayBuildResult.Different && p.published == -1, "extra file");
+    p.stale = false;
+    require(relay_build_update(&s, &host, 19) == RelayBuildResult.Activated && p.published == 1 &&
+        relay_build_update(&s, &host, 1) == RelayBuildResult.Unchanged, "rotate and verify contents");
+    relay_build_stop(&s);
+    require(!relay_build_due(&s, 190000) && !relay_build_watch(&s, 190000, 5) &&
+        relay_build_update(&s, &host, -1) == RelayBuildResult.Stopped, "disposed schedule");
+}
+check_build_slots();
 print(RelayPacketMaxBytes);

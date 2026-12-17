@@ -1,0 +1,20 @@
+import tower;
+import library.platform;
+
+// A skipped update and the nested update both reach the loop latch.
+// Later edits can retire the iteration and restore it with new inputs.
+var data:u8[10];
+if platform_read(0,&data[0],countof(data))!=10 {trap("Expected ten bytes",1);}
+var n=convert(usize,data[0])%48;
+var i:usize=0;
+var a=convert(u32,data[1]);
+var b=convert(u32,data[2]);
+while i<n {
+    var word=convert(u32,data[(i%7)+3]);
+    i++;
+    if word == 65 || (data[b%10]==65 && word==66) { continue; }
+    a=(a+word)^convert(u32,data[b%10]);
+    b=(b^word)+a;
+}
+var pair:u32[2]={a,b};
+if platform_write(1,bits(u8*,&pair[0]),sizeof(pair))!=8 {trap("Missing pair",1);}

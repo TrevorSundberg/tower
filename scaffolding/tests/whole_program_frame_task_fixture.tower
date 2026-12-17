@@ -1,0 +1,45 @@
+import tower;
+import library.platform;
+import library.work_pool;
+import native_opcodes.test_pool;
+
+// The last complete record inserts a worker visit followed by a reply.
+// When the record is removed the pool still shuts down on the old path.
+var frame: i32;
+fn read_frame(data: u8*, size: usize): bool {
+    var offset: usize = 0;
+    while offset < size {
+        var n = platform_read(0,data+offset,size-offset);
+        if n < 0 { trap("Read failed",1); }
+        if n == 0 {
+            if offset != 0 { trap("Incomplete frame",1); }
+            return false;
+        }
+        offset += convert(usize,n);
+    }
+    return true;
+}
+fn consume(pool: WorkPool*): void {
+    var row: u8[6];
+    while frame < 4 && read_frame(&row[0],sizeof(row)) {
+        if row[0] == 0 { platform_write(2,&row[0],6); trap("Empty key",1); }
+        if !work_pool_submit(pool,&row[0]) || work_pool_receive(pool,true) != &row[0] { trap("Lost worker result",1); }
+        ++frame;
+        if platform_write(1,&row[0],2) != 2 { trap("Missing pair",1); }
+    }
+    var result: u8[2];
+    if frame != 4 || !read_frame(&result[0],sizeof(result)) { return; }
+    if result[0] == 0 { platform_write(2,&result[0],2); trap("Missing query",1); }
+    result[1] ^= row[0];
+    platform_write(1,&result[0],2);
+}
+fn dispatch(): void {
+    var slot: WorkSlot = default;
+    var pool: WorkPool = {slots: &slot, count: 1, threaded: true, completion: work_signal_open(), execute: change, ..default};
+    start(&slot,pool.completion);
+    frame = 0;
+    consume(&pool);
+    finish(&slot);
+    work_signal_close(pool.completion);
+}
+dispatch();

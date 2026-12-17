@@ -1,0 +1,60 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+
+struct Handoff { ready: void*; finish: void*; }
+
+fn wait_for_exit(argument: void*): void* {
+    var slot = bits(Handoff*,argument);
+    if slot.ready == null { trap("Missing ready signal", 1); }
+    var finish = slot.finish;
+    work_signal_post(slot.ready);
+    work_signal_wait(finish);
+    return null;
+}
+
+fn process(): void {
+    var header: u8;
+    if platform_read(0, &header, 1) != 1 { trap("Missing mode", 1); }
+    var first = header != 0;
+    var slot: Handoff = {ready: work_signal_open(), finish: work_signal_open()};
+    if slot.ready == null || slot.finish == null { trap("Missing signals", 1); }
+    var thread = work_thread_start(bits(void*, &slot), wait_for_exit);
+    if thread == null { trap("Missing thread", 1); }
+    work_signal_wait(slot.ready);
+    var buffer = alloc(u8, 2);
+    if buffer == null { trap("Missing buffer", 1); }
+    buffer[0] = 12;
+    buffer[1] = 19;
+    var value: u8;
+    while platform_read(0, &value, 1) == 1 {
+        if value == 0 { platform_write(2, buffer, 1); trap("Invalid update", 1); }
+        buffer[0] += value;
+        buffer[1] ^= value;
+    }
+    if first {
+        if buffer[1] == 255 { trap("Invalid total", 1); }
+        platform_write(1, buffer, 2);
+    } else {
+        platform_write(1, buffer + 1, 1);
+    }
+    change_on_worker(buffer);
+    work_signal_post(slot.finish);
+    work_thread_close(thread);
+    // Changing the mode from 65 to 66 keeps the output arm but selects
+    // a different semaphore. A retained post cannot change its binding.
+    var signal = header == 66 ? slot.ready : slot.finish;
+    work_signal_post(signal);
+    work_signal_wait(signal);
+    work_signal_close(slot.ready);
+    work_signal_close(slot.finish);
+    work_signal_close(null);
+    platform_write(1, buffer, 1);
+    free(buffer);
+}
+process();

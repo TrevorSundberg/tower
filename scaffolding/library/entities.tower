@@ -21,6 +21,18 @@ export fn entity_store_create(): EntityStore* {
     return store;
 }
 
+// A long-lived world can reuse empty pages across changes in population.
+// Choose once at construction so every table has the same allocation
+// policy through its final release. A budgeted store keeps exact receipts.
+export fn entity_store_create_pooled(): EntityStore* {
+    var store = entity_store_create();
+    if store != null {
+        store.storage.retain_empty = true;
+        store.buffers.retain_empty = true;
+    }
+    return store;
+}
+
 // Reserve before the initial physical allocation. Failure never publishes a
 // partial owner or changes output; callers must pass empty output storage.
 export fn entity_store_create_result(budget: WorkBudget*, output: EntityStore**): WorkBudgetError {
@@ -47,10 +59,29 @@ export fn entity_context(node: Entity*): void* {
     return node.store.context;
 }
 
+fn entity_storage_dispose_page(page: EntityComponentPage*): void {
+    entity_component_page_detach(page);
+    entity_component_page_disown(page);
+    var allocation = page.allocation;
+    work_buffer_dispose(&allocation);
+}
+
+// During bulk teardown the final owner of a page may change with the
+// population. Keep the page available until all finalizers have run.
+fn entity_drain_empty_pages(pool: EntityComponentPool*): void {
+    while pool.owned != null && pool.owned.live == 0 {
+        entity_storage_dispose_page(pool.owned);
+    }
+}
+
 // The store is borrowed by its entities and cannot be disposed while any live.
 export fn entity_store_dispose(store: EntityStore*): bool {
     var occupied = store.entity_count != 0;
     occupied ||= store.views != 0;
+    if !occupied {
+        if store.storage.retain_empty { entity_drain_empty_pages(&store.storage); }
+        if store.buffers.retain_empty { entity_drain_empty_pages(&store.buffers); }
+    }
     occupied ||= store.storage.owned != null || store.buffers.owned != null;
     if occupied {
         return false;
@@ -427,6 +458,21 @@ fn entity_reserve_components(budget: WorkBudget*, data: EntityComponent***, capa
     return WorkBudgetError.None;
 }
 
+// Reserve the coordinator's dense type index without adding any instances.
+// Payloads, query order and enabled membership survive a successful resize.
+// A denied resize leaves the previous storage and receipt with the kind.
+export fn entity_query_reserve_result(kind: Entity*, capacity: usize): WorkBudgetError {
+    if kind == null || !kind.registered { return WorkBudgetError.Invalid; }
+    if kind.stage != null || kind.store.views != 0 { return WorkBudgetError.Busy; }
+    if capacity <= kind.layout.instance_capacity { return WorkBudgetError.None; }
+    var error: WorkBudgetError;
+    var data = entity_buffer_resize_result(kind.store.budget, kind.layout.instances, capacity, kind.instance_count, &error);
+    if data == null { return error; }
+    kind.layout.instances = data;
+    kind.layout.instance_capacity = capacity;
+    return WorkBudgetError.None;
+}
+
 // A kind has at most one instance per owner. If the active store would
 // just outgrow an ordinary doubling, one reservation can cover it all.
 // Bound that extra space and preserve the old admission path on failure.
@@ -757,6 +803,39 @@ fn entity_owned_allocate_rows_result(T: type, pool: EntityComponentPool*, budget
     return bits(T*, entity_owned_storage(pool, budget, count, sizeof(T), alignof(T), rows, error));
 }
 
+// Reserve unused descriptor slots in a pooled store. Do not publish any
+// entities or consume IDs. Other allocations of this size can share slots.
+export fn entity_store_reserve_descriptors(store: EntityStore*, available: usize): WorkBudgetError {
+    if store == null || !store.buffers.retain_empty || store.budget != null { return WorkBudgetError.Invalid; }
+    if store.views != 0 { return WorkBudgetError.Busy; }
+    if available == 0 { return WorkBudgetError.None; }
+    var mask = compiler_buffer_alignment() - 1;
+    var stride = (sizeof(Entity) + sizeof(EntityComponentPage*) + mask) & ~mask;
+    if available > ~convert(usize, 0) / stride { return WorkBudgetError.Invalid; }
+    var bucket = entity_component_pool_bucket(&store.buffers, 0, stride);
+    for (var page = store.buffers.available[bucket]; page != null; page = page.next) {
+        if page.type_id != 0 || page.components != null || page.stride != stride { continue; }
+        var slots = page.capacity - page.live;
+        if slots >= available { return WorkBudgetError.None; }
+        available -= slots;
+    }
+    var pending: EntityComponentPool = {retain_empty: true, ..default};
+    defer entity_drain_empty_pages(&pending);
+    while available != 0 {
+        var error: WorkBudgetError;
+        var descriptor = entity_owned_allocate_rows_result(Entity, &pending, null, 1,
+            entity_dense_rows(store, 0), &error);
+        if descriptor == null { return error; }
+        var page = entity_owned_page(bits(u8*, descriptor));
+        entity_owned_free(descriptor);
+        if page == null { return WorkBudgetError.Invalid; }
+        entity_component_page_detach(page);
+        available = page.capacity < available ? available - page.capacity : 0;
+    }
+    entity_component_pool_transfer(&pending, &store.buffers);
+    return WorkBudgetError.None;
+}
+
 // Raw owners have no component identity. Their prefix is the physical page,
 // or null for a standalone receipt. Borrow these only while the block is live.
 export fn entity_owned_page(data: u8*): EntityComponentPage* {
@@ -773,10 +852,15 @@ export fn entity_owned_buffer(data: u8*): WorkBuffer* {
 }
 
 fn entity_owned_free(T: type, data: T*): void {
+    entity_owned_release_bytes(bits(u8*, data));
+}
+
+// Each typed owner has the same prefix and uses the same release path.
+fn entity_owned_release_bytes(data: u8*): void {
     if data == null { return; }
-    var page = entity_owned_page(bits(u8*, data));
+    var page = entity_owned_page(data);
     if page == null {
-        var allocation = *entity_owned_buffer(bits(u8*, data));
+        var allocation = *entity_owned_buffer(data);
         work_buffer_dispose(&allocation);
     } else {
         var index = (bits(usize, data) - bits(usize, page.data)) / page.stride;
@@ -800,11 +884,8 @@ fn entity_component_free(component: EntityComponent*): void {
 
 fn entity_storage_release(page: EntityComponentPage*, index: usize): void {
     page.live--;
-    if page.live == 0 {
-        entity_component_page_detach(page);
-        entity_component_page_disown(page);
-        var allocation = page.allocation;
-        work_buffer_dispose(&allocation);
+    if page.live == 0 && !page.owner.retain_empty {
+        entity_storage_dispose_page(page);
         return;
     }
     // Index removal and finalization finish before this call. Only a dead
@@ -877,7 +958,15 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
             if owner.pooled_components {
                 if owner.component_capacity > ~convert(usize, 0) / 2 { *error = WorkBudgetError.Invalid; return null; }
                 capacity = owner.component_capacity * 2;
-                pending = entity_buffer_resize_result(EntityComponent*, owner.store.budget, null, capacity, 0, error);
+                // Keep small coordinator indexes on shared pages. A leased
+                // worker must leave the original page for its coordinator.
+                if !staged && owner.store.buffers.retain_empty && capacity <= 4 * EntityComponentIndexMinimum {
+                    pooled = true;
+                    pending = entity_owned_allocate_rows_result(EntityComponent*, &owner.store.buffers, null, capacity,
+                        entity_dense_rows(owner.store, 0), error);
+                } else {
+                    pending = entity_buffer_resize_result(EntityComponent*, owner.store.budget, null, capacity, 0, error);
+                }
             } else if !staged && owner.store.budget == null {
                 pooled = true;
                 capacity = EntityComponentIndexMinimum;
@@ -1321,6 +1410,29 @@ fn entity_table_hash(id: usize): usize {
     return id;
 }
 
+// The coordinator owns the table and all its columns. Share the first
+// small allocation with other table indexes of the same width. Budgeted
+// stores and larger tables retain individual reservation receipts.
+var EntityTableInitialRows: usize = 4;
+var EntityTablePooledColumns: usize = 16;
+
+fn entity_table_uses_pool(table: EntityTable*, capacity: usize): bool {
+    return table.store.buffers.retain_empty && capacity == EntityTableInitialRows && table.arity <= EntityTablePooledColumns;
+}
+
+fn entity_table_free_rows(table: EntityTable*): void {
+    if entity_table_uses_pool(table, table.capacity) { entity_owned_free(table.rows); }
+    else { entity_buffer_free(table.rows); }
+}
+
+fn entity_table_allocate(table: EntityTable*, capacity: usize, stride: usize, error: WorkBudgetError*): u8* {
+    if entity_table_uses_pool(table, capacity) {
+        var cells = capacity * (table.arity + 1);
+        return bits(u8*, entity_owned_allocate_result(usize, &table.store.buffers, null, cells, error));
+    }
+    return entity_buffer_resize_result(u8, table.store.budget, null, capacity * stride, 0, error);
+}
+
 fn entity_table_prune(table: EntityTable*): void {
     if table == null || table.length != 0 || table.pending != 0 { return; }
     var store = table.store;
@@ -1330,7 +1442,7 @@ fn entity_table_prune(table: EntityTable*): void {
     var link = &store.tables[bucket];
     while *link != table { link = &(*link).next; }
     *link = table.next;
-    entity_buffer_free(table.rows);
+    entity_table_free_rows(table);
     entity_owned_free(table.types);
     entity_owned_free(table);
 }
@@ -1348,7 +1460,7 @@ fn entity_table_reserve_migration(table: EntityTable*, count: usize, source: Ent
     var stride = columns * sizeof(void*);
     if count > maximum / stride { return WorkBudgetError.Invalid; }
     var capacity = table.capacity;
-    if capacity < 4 { capacity = 4; }
+    if capacity < EntityTableInitialRows { capacity = EntityTableInitialRows; }
     while capacity < count {
         if capacity > maximum / 2 { capacity = count; break; }
         capacity *= 2;
@@ -1364,10 +1476,10 @@ fn entity_table_reserve_migration(table: EntityTable*, count: usize, source: Ent
         capacity = table.length + source.length;
     }
     var error: WorkBudgetError;
-    var memory = entity_buffer_resize_result(u8, table.store.budget, null, capacity * stride, 0, &error);
+    var memory = entity_table_allocate(table, capacity, stride, &error);
     if memory == null && capacity != ordinary {
         capacity = ordinary;
-        memory = entity_buffer_resize_result(u8, null, null, capacity * stride, 0, &error);
+        memory = entity_table_allocate(table, capacity, stride, &error);
     }
     if memory == null { return error; }
     var rows = bits(Entity**, memory);
@@ -1379,7 +1491,7 @@ fn entity_table_reserve_migration(table: EntityTable*, count: usize, source: Ent
                 table.length * sizeof(EntityComponent*));
         }
     }
-    entity_buffer_free(table.rows);
+    entity_table_free_rows(table);
     table.rows = rows;
     table.columns = data;
     table.capacity = capacity;
@@ -1393,6 +1505,34 @@ fn entity_table_matches(table: EntityTable*, owner: Entity*, added: Entity*, rem
         if type != removed && entity_table_column(table, type.id) == table.arity { return false; }
     }
     return true;
+}
+
+// Hold an empty destination table across churn in a pooled store. The
+// caller owns one pending reference until release. No entity is changed.
+export fn entity_table_reserve_addition(owner: Entity*, added: Entity*, rows: usize, dest: EntityTable**): WorkBudgetError {
+    if owner == null || added == null || dest == null || *dest != null || owner.store != added.store ||
+        !added.registered || !owner.store.buffers.retain_empty || rows == 0 || rows == ~convert(usize,0) {
+        return WorkBudgetError.Invalid;
+    }
+    if owner.store.views != 0 || owner.stage != null || added.stage != null || owner.pending_table != null {
+        return WorkBudgetError.Busy;
+    }
+    if entity_component_get(owner, added) != null { return WorkBudgetError.Invalid; }
+    // The pending reference itself occupies one place in the capacity
+    // calculation. Leave room for all requested additions alongside it.
+    var result = entity_table_prepare_rows_result(owner, added, null, rows + 1);
+    if result != WorkBudgetError.None { return result; }
+    *dest = owner.pending_table;
+    owner.pending_table = null;
+    return WorkBudgetError.None;
+}
+
+export fn entity_table_release_addition(dest: EntityTable**): void {
+    if dest == null || *dest == null { return; }
+    var table = *dest;
+    *dest = null;
+    --table.pending;
+    entity_table_prune(table);
 }
 
 // Reserve a destination without changing published rows or canonical membership.

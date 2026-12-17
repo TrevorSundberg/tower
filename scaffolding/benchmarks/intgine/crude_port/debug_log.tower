@@ -1,25 +1,13 @@
 import tower;
 import ...library.intgine.diagnostics;
-import ...library.platform;
 import ...library.decimal_text;
 
 fn log_write(stream: u32, data: u8*, length: usize): void {
-    while length > 0 {
-        var wrote = platform_write(stream, data, length);
-        if wrote <= 0 { return; }
-        data += convert(usize, wrote);
-        length -= convert(usize, wrote);
-    }
+    intgine_log_write(stream, data, length);
 }
 
-// The callback borrows the message only until it returns.
 fn intgine_log(log: IntgineLogSink*, level: IntgineLogType, message: u8*, length: usize): void {
-    if log != null && log.message != null { log.message(log.context, level, message, length); return; }
-    var stream: u32 = level == IntgineLogType.Log ? 1 : 2;
-    if level == IntgineLogType.Warning { log_write(stream, "Warning: ", 9); }
-    if level == IntgineLogType.Error { log_write(stream, "Error: ", 7); }
-    log_write(stream, message, length);
-    log_write(stream, "\n", 1);
+    intgine_log_message(log, level, message, length);
 }
 
 struct IntgineLogMessage { data: u8[IntgineLogCapacity]; length: usize; }

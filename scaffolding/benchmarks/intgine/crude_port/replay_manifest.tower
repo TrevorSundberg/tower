@@ -4,6 +4,7 @@ import roster_text;
 import ...library.intgine.authored_json;
 import ...library.intgine.filter_definition;
 import replay_json;
+import replay_levels;
 import abstractions;
 import selection;
 import gameplay.world_types;
@@ -36,15 +37,7 @@ fn clear_replay_scene(s: ReplayScene*): void {
     vector_dispose(&s.prefabs); vector_dispose(&s.entities); vector_dispose(&s.manifest.tokens); bytes_dispose(&s.nav);
 }
 fn load_level_settings(s: ReplayScene*): bool {
-    var j = &s.manifest;
-    var t = json_field_folded(j,s.level,"settings");
-    var filter = json_field_folded(j,t,"filter");
-    var p = &s.settings;
-    return json_i32_default(j,filter,"gameModes",-1,&p.games) && json_i32_default(j,filter,"matchFormats",-1,&p.formats) &&
-        json_i32_default(j,t,"defaultGameMode",4,&p.default_game) && json_i32_default(j,t,"practiceGameMode",4,&p.practice_game) &&
-        json_i32_default(j,t,"roundTimeInSeconds",45,&p.round_seconds) && json_i32_default(j,t,"deathMatchRoundTimeInSeconds",30,&p.death_match_seconds) &&
-        json_i32_default(j,t,"captureTheFlagRoundTimeInSeconds",60,&p.capture_seconds) && json_i32_default(j,t,"practiceRoundTimeInSeconds",1000,&p.practice_seconds) &&
-        json_i32_default(j,t,"soloTeamSpawnPointIndex",2,&p.solo_spawn);
+    return replay_level_settings(&s.manifest, s.level, &s.settings);
 }
 fn read_scene_list(s: ReplayScene*, section: usize, prefab: bool): bool {
     var j = &s.manifest;

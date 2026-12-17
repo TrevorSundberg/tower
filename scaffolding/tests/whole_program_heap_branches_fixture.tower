@@ -1,0 +1,22 @@
+import tower;
+import library.platform;
+import .benchmarks.intgine.record_input;
+
+fn read_messages(): void {
+    var flags: u8[2];
+    if !read_input_record(&flags[0],2) { trap("Missing header",1); }
+    var payload: u8* = null;
+    // Expose the pointer slot across the branch without emitting its address.
+    platform_write(1,bits(u8*,&payload),0);
+    if flags[0]!=0 {
+        payload=alloc(u8,2);
+        payload[0]=flags[0];
+        payload[1]=17;
+    }
+    platform_write(1,&flags[1],1);
+    if flags[1]!=0 && payload!=null {
+        platform_write(1,payload,2);
+        free(payload);
+    }
+}
+read_messages();

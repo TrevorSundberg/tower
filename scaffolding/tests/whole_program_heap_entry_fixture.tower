@@ -1,0 +1,36 @@
+import tower;
+import library.platform;
+import .benchmarks.intgine.record_input;
+
+// A length-prefixed payload owns its bytes only until the reply is written.
+// A second payload may use the same address but has its own recorded lifetime.
+fn read_messages(): void {
+    var size: u32;
+    while read_input_record(bits(u8*, &size), sizeof(u32)) {
+        if size == 0 { trap("Empty message", 1); }
+        var length = convert(usize, size);
+        var payload = size == 4 ? alloc(u8, length) : realloc(u8, null, length);
+        if payload == null { trap("Cannot allocate message", 1); }
+        defer free(payload);
+        if !read_input_record(payload, length) { trap("Missing payload", 1); }
+        var mask: u8 = 37;
+        if payload[0] == 7 || payload[0] == 13 {
+            for (var j: usize = 1; j < length; ++j) { mask = (mask >> 1) ^ payload[j]; }
+        }
+        payload[0] ^= mask;
+        if size != 4 {
+            var grown = realloc(u8, payload, length + 3);
+            if grown == null { trap("Cannot grow message", 1); }
+            payload = grown;
+            payload[length+2] = 99;
+            var smaller = realloc(u8, payload, length + 1);
+            if smaller == null { trap("Cannot shrink message", 1); }
+            payload = smaller;
+            copy(payload+1, payload, length);
+            if platform_write(1, payload, length+1) != convert(i64, length+1) { trap("Incomplete shifted reply", 1); }
+            copy(payload, payload+1, length);
+        }
+        if platform_write(1, payload, length) != convert(i64, length) { trap("Incomplete reply", 1); }
+    }
+}
+read_messages();

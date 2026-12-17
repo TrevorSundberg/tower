@@ -1,0 +1,39 @@
+import tower;
+import bot_axis;
+import bot_controller;
+import .fixed_point.fixed_q32;
+
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+fn now_ns(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("clock failed", 1); }
+    return stamp[0] * 1000000000 + stamp[1];
+}
+var controllers: BotController[64];
+var axes: CrudeBotInputAxis[384];
+for (var bot: usize = 0; bot < 64; ++bot) {
+    controllers[bot] = bot_controller_default_times(convert(i32,bot),
+        {raw: 3 * FixedQ32Unit / 5}, {raw: 2 * FixedQ32Unit / 5});
+    for (var axis: usize = 0; axis < 6; ++axis) {
+        axes[bot * 6 + axis] = crude_bot_axis_init({raw: axis < 4 ? FixedQ32Unit / 2 : 0});
+    }
+}
+var best: i64 = 9223372036854775807;
+for (var pass: usize = 0; pass < 5; ++pass) {
+    var begin = now_ns();
+    for (var tick: usize = 0; tick < 195; ++tick) {
+        var target: FixedQ32 = {raw: ((tick / 13) % 2) == 0 ? FixedQ32Unit : 0};
+        for (var bot: usize = 0; bot < 64; ++bot) {
+            for (var axis: usize = 0; axis < 6; ++axis) {
+                var item = &axes[bot * 6 + axis];
+                if axis < 4 { bot_controller_step(&controllers[bot], item, target); }
+                else { bot_controller_button(&controllers[bot], item, target); }
+            }
+        }
+    }
+    var elapsed = now_ns() - begin;
+    if pass > 0 && elapsed < best { best = elapsed; }
+}
+var digest: u64 = 0;
+for (var i: usize = 0; i < countof(axes); ++i) { digest = digest * 31 + convert(u64,axes[i].current_value.raw); }
+print(best); print(digest); print(axes[0].current_value.raw);

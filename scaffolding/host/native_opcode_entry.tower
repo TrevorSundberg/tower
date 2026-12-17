@@ -1,6 +1,10 @@
 import tower;
 import native_opcode_session;
 import native_opcode_extension;
+import .library.work_vector;
+import .library.bytes;
+import .library.bytes_types;
+import .library.work_vector_types;
 import memory;
 import .backend.native_opcode_types;
 import .compiler.temporal_opcode_types;
@@ -14,10 +18,13 @@ extern fn tower_native_sources_v1(): u32*;
 // function table then have the same meaning for native and Wasm execution.
 struct NativeGuestSession {
     run: NativeOpcodeSession;
+    exposed: work_vector(WrittenByte);
+    incoming: ByteBuffer;
     preview: NativeCandidate;
     extension: Continuation;
     final_segment: Continuation*;
     accepted: u32;
+    projected: u32;
     latest: u32;
     pending: u32;
     receipt: u32;
@@ -32,6 +39,8 @@ export fn tw_native_open(): NativeGuestSession* {
 
 export fn tw_native_close(owner: NativeGuestSession*): void {
     if owner == null { return; }
+    work_vector_dispose(&owner.exposed);
+    bytes_dispose(&owner.incoming);
     native_extension_close(&owner.extension);
     native_candidate_close(&owner.preview);
     native_close(&owner.run);
@@ -39,9 +48,18 @@ export fn tw_native_close(owner: NativeGuestSession*): void {
 }
 
 export fn tw_native_record(owner: NativeGuestSession*, revision: u32, input: u8*, size: usize): bool {
+    return tw_native_record_heap(owner,revision,input,size,null,0);
+}
+
+// The owner lends disjoint, readable heap allocations to one recording.
+// Keep the surviving allocations alive and unchanged through close. The
+// cold guest executes real writes, reallocations and releases. Only the
+// recorder's effects reflect later edits, never the original heap.
+export fn tw_native_record_heap(owner: NativeGuestSession*, revision: u32, input: u8*, size: usize,
+    regions: NativeHeapRegion*, count: usize): bool {
     if owner == null || revision == 0 || owner.latest != 0 { return false; }
     owner.latest = revision;
-    if !native_record(&owner.run,tower_native_record_v1,input,size) { return false; }
+    if !native_record_heap(&owner.run,tower_native_record_v1,input,size,regions,count) { return false; }
     owner.accepted = revision;
     owner.receipt = revision;
     owner.recording = true;
@@ -49,7 +67,10 @@ export fn tw_native_record(owner: NativeGuestSession*, revision: u32, input: u8*
 }
 
 fn native_guest_begin(owner: NativeGuestSession*, base: u32, revision: u32): bool {
-    if owner == null || base == 0 || base != owner.accepted || revision <= owner.latest { return false; }
+    if owner == null || owner.run.incomplete || base == 0 || base != owner.accepted || revision <= owner.latest { return false; }
+    if owner.run.linked && owner.projected != owner.accepted { return false; }
+    if owner.exposed.length != 0 && !native_check_exposed(owner) { return false; }
+    owner.incoming.length = 0;
     owner.latest = revision;
     owner.pending = 0;
     owner.final_segment = null;
@@ -72,13 +93,21 @@ fn native_guest_prepared(owner: NativeGuestSession*, revision: u32, ready: bool)
         var h = &s.history;
         var part = &owner.extension;
         loop {
-            if !terminal_entry(s,c,part) || part.base > h.limit || h.initial_words.length > h.limit-part.base { return false; }
-            if !enter(s,c,part,h.limit-part.base-h.initial_words.length)
-                || !native_prepare_extension(s,c,part) { return false; }
-            if c.refused_to == 0 { break; }
+            if c.release_address!=0 {
+                if !prepare_retained_release(s,c,part) { return false; }
+            } else {
+                if !terminal_entry(s,c,part) || part.base > h.limit || h.initial_words.length > h.limit-part.base { return false; }
+                if !enter(s,c,part,h.limit-part.base-h.initial_words.length)
+                    || !native_prepare_extension(s,c,part) { return false; }
+            }
+            if c.refused_to == 0 && c.release_address==0 { break; }
             var next = alloc(Continuation,1);
             if next == null { c.problem = "Cannot retain next repair region"; return false; }
             *next = {previous:part,..default};
+            // Reaching definitions are scratch for a single continuation.
+            // Keep only its guard links while the next segment is prepared.
+            work_vector_move(&next.visits,&part.visits);
+            next.visits.length=0;
             part.next = next;
             part = next;
         }
@@ -104,8 +133,27 @@ export fn tw_native_image(owner: NativeGuestSession*, base: u32, revision: u32, 
     return native_guest_prepared(owner,revision,ready);
 }
 
+// Use the accepted incoming versions, including any prior edits, as the
+// base for each change. Addresses must belong to the original heap loan.
+export fn tw_native_heap_image(owner: NativeGuestSession*, base: u32, revision: u32, input: u8*, size: usize,
+    changes: NativeHeapEdit*, count: usize): bool {
+    if !native_guest_begin(owner,base,revision) { return false; }
+    // Keep the exact incoming bytes until the new outgoing version
+    // has been collected. A caller may reuse its input buffer at once.
+    if owner.run.linked && count != 0 {
+        if changes == null || count > ~convert(usize,0)/sizeof(NativeHeapEdit) {
+            owner.preview.problem = "Invalid heap input"; return false;
+        }
+        if !bytes_append(&owner.incoming,bits(u8*,changes),count*sizeof(NativeHeapEdit)) {
+            owner.preview.problem = "Cannot retain incoming heap edits"; return false;
+        }
+    }
+    var ready = native_prepare_heap_image(&owner.run,&owner.preview,input,size,changes,count);
+    return native_guest_prepared(owner,revision,ready);
+}
+
 export fn tw_native_accept(owner: NativeGuestSession*, revision: u32): bool {
-    if owner == null || revision == 0 || owner.pending != revision { return false; }
+    if owner == null || owner.run.incomplete || revision == 0 || owner.pending != revision { return false; }
     if owner.extension.ticket != 0 {
         if !native_accept_extension(&owner.run,&owner.preview,&owner.extension) { return false; }
         native_extension_close(&owner.extension);
@@ -166,7 +214,7 @@ export fn tw_native_metrics(owner: NativeGuestSession*, result: NativeGuestMetri
     *result = {accepted:owner.accepted,pending:owner.pending,occurrences:active,
         executed:owner.recording ? run.history.guest_rows : preview.repair.dispatched.length,
         inspected:preview.repair.inspected,edges:preview.repair.edges_checked+preview.removed_use_checks,
-        validated:preview.validated,history:native_retained_bytes(run),
+        validated:preview.validated,history:native_retained_bytes(run)+owner.exposed.capacity*sizeof(WrittenByte)+owner.incoming.capacity,
         writes:tw_native_display_slots(owner)-(pending ? preview.dormant_writes : run.dormant_writes),changes:preview.ranges.length,
         reads:reads,stdout_bytes:run.stream_bytes.bytes[0],stderr_bytes:run.stream_bytes.bytes[1]};
     return true;
@@ -411,6 +459,27 @@ export fn tw_native_preview_bytes(owner: NativeGuestSession*, revision: u32, ind
         native_copy_write(h,&candidate.repair,row,word_bytes,start,dest,reused);
         for (var i = reused; i < change.new_length; i++) {
             dest[i] = native_staged_write_byte(h,candidate,next,start+i-kept);
+        }
+    }
+    return true;
+}
+
+// This validation runs before accepting a new edit. The next interval
+// holds the outgoing version of every byte overwritten by the old edit.
+fn native_check_exposed(owner: NativeGuestSession*): bool {
+    var s = &owner.run;
+    var h = &s.history;
+    var lookup: NativeLookup = default;
+    defer work_vector_dispose(&lookup.table);
+    var probes: usize = 0;
+    var last = opcode_at(h,h.rows.length);
+    foreach (var &item in &owner.exposed) {
+        var prior = native_recorded_writer(s,null,&lookup,default,last,item.allocation,item.address,&probes);
+        var op = prior.operand;
+        var byte: u8 = 0;
+        if prior.writer != item.writer || op.producer == 0 || !native_outgoing(s,item.address,&byte) ||
+            opcode_projection(opcode_stored_value(h,op.producer),op.lane) != convert(u64,byte) {
+            owner.preview.problem = "Stale outgoing heap version"; return false;
         }
     }
     return true;

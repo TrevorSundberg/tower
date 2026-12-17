@@ -39,8 +39,9 @@ fn check_motion_partitions(): void {
     }
     var workers: PlayerMotionWorkers = default;
     if !open_player_motion_workers(&workers, 4) || !workers.pool.threaded { trap("motion workers unavailable", 1); }
-    var masks: u32[6] = {0, 127, 1, 85, 126, 65};
+    var masks: u32[10] = {0, 1, 65, 69, 85, 117, 126, 127, 65, 0};
     for (var tick: usize = 0; tick < countof(masks); ++tick) {
+        workers.pool.peak = 0;
         sim.frame = convert(i32, tick);
         if !record_match_inputs(sim, matches, &history) { trap("missing motion input", 1); }
         var serial_poses: CrudeTransform[7];
@@ -64,6 +65,9 @@ fn check_motion_partitions(): void {
         var updated: usize;
         if !try_update_player_motion(sim, matches, &history, &world.transforms, &world.nodes, players, owners,
             &workers, &rows[0], countof(rows), &updated) || updated != count { trap("incorrect movement roster", 1); }
+        var expected_workers = count == 0 ? convert(usize, 0) : (count - 1) / 2;
+        if expected_workers >= workers.pool.count { expected_workers = workers.pool.count - 1; }
+        if workers.pool.peak != expected_workers || workers.pool.running != 0 { trap("incorrect movement worker count", 1); }
         for (var i: usize = 0; i < countof(members); ++i) {
             var actual = crude_transform_store_get_local(&world.transforms, members[i].id);
             if actual.position.x.raw != serial_poses[i].position.x.raw || actual.position.y.raw != serial_poses[i].position.y.raw ||

@@ -1,0 +1,21 @@
+import tower;
+import match_replay_types;
+import replay_json;
+import ...library.intgine.authored_json;
+
+fn replay_manifest_header(j: AuthoredJson*, manifest: u8*, length: usize): bool {
+    j.relaxed = true;
+    var version: i32;
+    return replay_document(j, manifest, length) && json_i32_default(j, 0, "formatVersion", 0, &version) &&
+        version == 8 && json_kind(j, json_field_folded(j, 0, "core")) == 123;
+}
+
+fn replay_level_settings(j: AuthoredJson*, level: usize, p: ReplayLevelSettings*): bool {
+    var t = json_field_folded(j, level, "settings");
+    var filter = json_field_folded(j, t, "filter");
+    return json_i32_default(j,filter,"gameModes",-1,&p.games) && json_i32_default(j,filter,"matchFormats",-1,&p.formats) &&
+        json_i32_default(j,t,"defaultGameMode",4,&p.default_game) && json_i32_default(j,t,"practiceGameMode",4,&p.practice_game) &&
+        json_i32_default(j,t,"roundTimeInSeconds",45,&p.round_seconds) && json_i32_default(j,t,"deathMatchRoundTimeInSeconds",30,&p.death_match_seconds) &&
+        json_i32_default(j,t,"captureTheFlagRoundTimeInSeconds",60,&p.capture_seconds) && json_i32_default(j,t,"practiceRoundTimeInSeconds",1000,&p.practice_seconds) &&
+        json_i32_default(j,t,"soloTeamSpawnPointIndex",2,&p.solo_spawn);
+}

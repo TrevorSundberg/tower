@@ -30,6 +30,13 @@ fn trace_many(trace: ReferenceTrace*, contacts: InlineList(ColliderContact, 6)*,
     var count = convert(i64, contacts.count);
     observe(trace, &count);
     for (var i: i32 = 0; i < convert(i32, contacts.count); ++i) { trace_contact(trace, contacts.items[i], base); }
+    for (var i = convert(usize, contacts.count); i < countof(contacts.items); ++i) {
+        var unused = &contacts.items[i];
+        if unused.other != 0 || convert(u8, unused.shape) != 0 || unused.normal.x.raw != 0 ||
+            unused.normal.y.raw != 0 || unused.overlap.raw != 0 {
+            trap("unused dynamic contact retained data from a previous tick", 1);
+        }
+    }
 }
 fn check_scene(): void {
     var scene: CircleScene = default;
@@ -57,6 +64,12 @@ fn check_scene(): void {
     var fixed_box = add_switchable(members[5].node, kinds.static_rectangles, {half_width: fixed_q32_from_int(3),
         half_height: fixed_q32_from_int(1), layer: 16, collides: 1, ..default}, true);
     var point = add_switchable(members[6].node, swept, {layer: 2, contacts: 8, ignored_entity: -1, ..default}, true);
+    // Start with full contact buffers so even the first sparse tick checks the unused slots.
+    var previous: ColliderContact = {other: 1, shape: ShapeKind.Circle, normal: xy(1, -1), overlap: fixed_q32_from_int(1)};
+    for (var i: usize = 0; i < countof(door.hits.items); ++i) {
+        inline_list_push(&door.hits, previous);
+        inline_list_push(&circles[0].hits, previous);
+    }
     crude_entity_store_set_parent(entities, members[1].id, members[0].id);
     crude_entity_store_set_parent(entities, members[5].id, members[7].id);
     // A held reader or earlier write lease must leave both output and world live.

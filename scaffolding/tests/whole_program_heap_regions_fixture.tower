@@ -1,0 +1,26 @@
+import tower;
+import library.platform;
+import .benchmarks.intgine.record_input;
+
+fn read_messages(): void {
+    var flags: u8[2];
+    if !read_input_record(&flags[0],2) { trap("Missing header",1); }
+    var payload: u8* = null;
+    platform_write(1,bits(u8*,&payload),0);
+    if flags[0]!=0 {
+        payload=alloc(u8,2);
+        payload[0]=flags[0];
+        payload[1]=17;
+    }
+    // The inserted loop visits follow a segment containing only a release.
+    // The next branch must find its earlier visit across that segment.
+    var index:u8=0;
+    loop {
+        if flags[0]!=0 { platform_write(1,&flags[0],1); }
+        platform_write(1,&flags[1],1);
+        if index==0 { free(payload); }
+        index++;
+        if index>flags[1] { break; }
+    }
+}
+read_messages();

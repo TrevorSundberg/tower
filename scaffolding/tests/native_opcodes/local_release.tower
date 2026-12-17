@@ -1,0 +1,25 @@
+import tower;
+import library.platform;
+
+var record: u8[5];
+
+// The direct path keeps the incoming sum. The other path copies bytes
+// through a temporary buffer and releases it before the worker runs.
+fn check_local_release(consume: function(void, u8*)): void {
+    if platform_read(0,&record[0],5)!=5 { trap("Missing local copy",1); }
+    var selected = record[0]+record[1];
+    var length = record[2];
+    if ((selected^length)&1)==0 {
+        var count = convert(usize,length&3)+1;
+        var scratch = alloc(u8,count);
+        if scratch==null { trap("Could not allocate temporary bytes",1); }
+        copy(scratch,&record[1],count);
+        selected += scratch[count-1]+record[4];
+        platform_write(2,scratch,count);
+        free(scratch);
+        if selected==0 { return; }
+    }
+    record[0] = selected;
+    consume(&record[0]);
+    platform_write(1,&record[0],1);
+}

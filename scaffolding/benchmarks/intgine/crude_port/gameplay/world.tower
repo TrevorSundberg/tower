@@ -107,7 +107,7 @@ export fn intgine_world_open_with_assets(sim: Simulation(GameplayWorld)*, capaci
     if world.store != null || capacity == 0 || lanes == 0 || !intgine_immutable_retain(assets) { return false; }
     defer { if world.immutable_assets == null { intgine_immutable_close(assets); } }
     if !open_player_motion_workers(&world.motion, lanes) { return false; }
-    world.store = entity_store_create();
+    world.store = entity_store_create_pooled();
     if world.store == null { close_player_motion_workers(&world.motion); return false; }
     simulation_initialize(sim, capacity);
     sim.retire_entity = retire_gameplay_entity;

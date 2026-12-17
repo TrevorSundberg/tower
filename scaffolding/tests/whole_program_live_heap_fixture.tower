@@ -1,0 +1,12 @@
+import tower;
+import library.platform;
+
+// The host lends this allocation before the first guest instruction.
+// On the initial path the old byte is overwritten without being read.
+var block: u8*;
+var value: u8;
+if platform_read(0,bits(u8*,&block),sizeof(block)) != convert(i64,sizeof(block)) ||
+    platform_read(0,&value,1) != 1 || block == null { trap("Missing buffer",1); }
+if value != 0 { block[1] = value; }
+platform_write(1,block,3);
+if value == 101 { platform_write(1,block+13,1); }

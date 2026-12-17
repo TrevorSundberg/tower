@@ -1,0 +1,29 @@
+import tower;
+import library.platform;
+
+// Byte zero holds the key. The last byte encodes the list length
+// starting at A for an empty list. A zero slot keeps the key at the
+// front when all entries move right.
+fn shift(): void {
+    var values:u8[8];
+    if platform_read(0,&values[0],8)!=8 { trap("Missing list",1); }
+    var key=values[0];
+    var length=convert(i32,values[7])-65;
+    if length<0 || length>6 { trap("Invalid length",1); }
+    var slot:i32=0;
+    while length>0 {
+        var prior=values[length];
+        if prior<=key { slot=length+1; break; }
+        values[length+1]=prior;
+        --length;
+    }
+    // Both exits supply the slot. Read the first value and copy the
+    // list before using it, so the consumer is beyond the join.
+    var out:u8[8];
+    var low=values[1];
+    copy(&out[0],&values[0],8);
+    out[slot]=key;
+    out[7]=low;
+    platform_write(1,&out[0],8);
+}
+shift();

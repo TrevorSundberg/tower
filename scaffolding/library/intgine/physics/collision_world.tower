@@ -162,7 +162,8 @@ fn update_collision_world_with_order(P: type, C: type, world: SweepWorld*, kinds
             totals.shape_counts[g] = world.views[g].count;
             if world.views[g].contacts == null { continue; }
             var receivers = &world.groups[g].receivers;
-            for (var i: usize = 0; i < receivers.length; ++i) { receivers.data[i].contacts.count = 0; }
+            // The packed collider retains every slot, including those past the live count.
+            for (var i: usize = 0; i < receivers.length; ++i) { *receivers.data[i].contacts = default; }
         }
     }
     {

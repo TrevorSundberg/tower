@@ -1,0 +1,39 @@
+import tower;
+import library.platform;
+
+// Skipping a sample takes the literal pair straight to the join. The
+// other arm stores a marker before jumping there with two computed bytes.
+// Observe every slot so an exit from a later iteration cannot replace it.
+var bytes: u8[64];
+var output: u8[128];
+fn scan(): void {
+    fill(&output[0], 0, sizeof(output));
+    var n = platform_read(0, &bytes[0], 64);
+    if n < 4 { trap("Missing samples", 1); }
+    var threshold = bytes[0];
+    for (var i: usize = 2; i < convert(usize, n); ++i) {
+        var x = bytes[i];
+        if x > bytes[1] + 10 { break; }
+        var distance: u8 = 2;
+        var code: u8 = 3;
+        if x >= threshold {
+            var reference = bytes[1];
+            if reference == x {
+                platform_write(2, &bytes[i], 1);
+                trap("Sample coincides with reference", 1);
+            }
+            output[i-1] = reference;
+            if x > reference {
+                distance = x - reference;
+                code = reference ^ threshold;
+            } else {
+                distance = reference - x;
+                code = x ^ threshold;
+            }
+        }
+        output[i] = distance;
+        output[64+i] = code;
+    }
+    platform_write(1, &output[0], sizeof(output));
+}
+scan();

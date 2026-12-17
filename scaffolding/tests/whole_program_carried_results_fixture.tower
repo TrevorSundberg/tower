@@ -1,0 +1,19 @@
+import tower;
+import library.platform;
+
+// Several iterations can become inactive before the whole loop is skipped.
+// Read the two results again after restoring either prefix.
+var data:u8[10];
+if platform_read(0,&data[0],countof(data))!=10 {trap("Need ten bytes",1);}
+var n=convert(usize,data[0])%48;
+var i:usize=0;
+var a=convert(u32,data[1]);
+var b=convert(u32,data[2]);
+while i<n {
+    var word=convert(u32,data[(i%7)+3]);
+    a=(a+word)^b;
+    b=(b^word)+a;
+    i++;
+}
+var pair:u32[2]={a,b};
+if platform_write(1,bits(u8*,&pair[0]),sizeof(pair))!=8 {trap("Missing pair",1);}

@@ -33,24 +33,31 @@ export fn intgine_runtime_max_entities(): i32 { return convert(i32, IntgineMaxEn
 export fn intgine_runtime_input_byte_count(): i32 { return convert(i32, sizeof(SimulationInputs)); }
 
 export fn intgine_runtime_open_setup(module: RecoveryOpcodeModule*): void* {
-    return open_live_match(null, module, null, null);
+    return open_live_match(null, module, null, null, false);
 }
 export fn intgine_runtime_open(start: MatchStart*, module: RecoveryOpcodeModule*): void* {
     if start == null { return null; }
-    return open_live_match(start, module, null, null);
+    return open_live_match(start, module, null, null, false);
 }
 
 export fn intgine_runtime_open_scene(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*): void* {
     if scene == null { return null; }
-    return open_live_match(start, module, scene, null);
+    return open_live_match(start, module, scene, null, false);
 }
 
 export fn intgine_runtime_open_registered(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RegisteredScene*): void* {
     if scene == null { return null; }
-    return open_live_match(start, module, null, scene);
+    return open_live_match(start, module, null, scene, false);
 }
 
-fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*, registrations: RegisteredScene*): void* {
+// Choose tagged ticks before recording when the caller will issue commands.
+export fn intgine_runtime_open_commands(start: MatchStart*, module: RecoveryOpcodeModule*,
+    scene: RecoverySceneInput*, registrations: RegisteredScene*): void* {
+    if start == null || (scene != null && registrations != null) { return null; }
+    return open_live_match(start, module, scene, registrations, true);
+}
+
+fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: RecoverySceneInput*, registrations: RegisteredScene*, commands: bool): void* {
     if module == null || (start == null && (scene != null || registrations != null)) { return null; }
     var live = alloc(LiveMatchRuntime,1);
     if live == null { return null; }
@@ -60,7 +67,7 @@ fn open_live_match(start: MatchStart*, module: RecoveryOpcodeModule*, scene: Rec
     else if registrations != null { ready = intgine_input_open_registered(&live.inputs, start, registrations); }
     else if scene != null { ready = intgine_input_open_scene(&live.inputs, start, scene); }
     else { ready = intgine_input_open_recovery(&live.inputs, start); }
-    if !ready || !opcode_match_open(&live.guest,&live.inputs,module) {
+    if !ready || (commands && !opcode_match_commands(null, &live.inputs)) || !opcode_match_open(&live.guest,&live.inputs,module) {
         intgine_input_close(&live.inputs); free(live); return null;
     }
     live.guest.setup = start == null;

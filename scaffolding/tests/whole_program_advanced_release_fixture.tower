@@ -1,0 +1,36 @@
+import tower;
+import library.platform;
+
+fn read_message(): void {
+    var flags: u8[2];
+    if platform_read(0,&flags[0],2) != 2 { trap("Missing header",1); }
+    var tag = alloc(u8,3);
+    tag[0] = 11;
+    tag[1] = 13;
+    tag[2] = 17;
+    platform_write(1,bits(u8*,&tag),0);
+    var payload = alloc(u8,2);
+    payload[0] = 19;
+    payload[1] = 23;
+    platform_write(1,bits(u8*,&payload),0);
+    if flags[0] != 0 {
+        var previous = payload;
+        payload = alloc(u8,4);
+        payload[0] = flags[0];
+        payload[1] = previous[1];
+        free(previous);
+        var backup = tag;
+        tag = alloc(u8,5);
+        tag[0] = flags[0]+backup[0];
+        tag[1] = flags[1];
+        tag[2] = 29;
+        free(backup);
+    }
+    payload[1] = payload[0] + flags[1];
+    platform_write(1,payload,2);
+    tag[1] ^= flags[1];
+    platform_write(2,tag,3);
+    free(tag);
+    free(payload);
+}
+read_message();

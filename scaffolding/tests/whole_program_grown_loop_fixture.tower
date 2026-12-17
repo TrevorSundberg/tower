@@ -1,0 +1,31 @@
+import tower;
+import library.platform;
+import .benchmarks.intgine.record_input;
+
+// A new loop iteration grows both buffers. Their releases are in
+// shared cleanup, after a test which does not depend on either pointer.
+fn process(): void {
+    var tag: u8[4];
+    if !read_input_record(&tag[0],4) { trap("Missing header",1); }
+    var left=alloc(u8,4);
+    var right=alloc(u8,4);
+    if left==null || right==null { trap("Missing buffers",1); }
+    copy(left,&tag[0],4);
+    copy(right,&tag[0],4);
+    var extra: u8;
+    while read_input_record(&extra,1) {
+        var a=realloc(u8,left,8);
+        var b=realloc(u8,right,8);
+        if a==null || b==null { trap("Cannot extend buffers",1); }
+        left=a;
+        right=b;
+        left[4]=extra;
+        right[4]=extra^right[1];
+        platform_write(1,left,5);
+        platform_write(1,right,5);
+    }
+    if tag[0]!=tag[1] { platform_write(1,&tag[2],1); }
+    free(left);
+    free(right);
+}
+process();

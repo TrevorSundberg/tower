@@ -313,6 +313,10 @@ fn opcode_change(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize,
         opcode_wake_uses(h,r,convert(usize,word.heads[TemporalWholeWord]),previous,value);
         return;
     }
+    if id >= OpcodeInitialWord {
+        opcode_wake_uses(h,r,convert(usize,h.initial_users.data[id-OpcodeInitialWord]),previous,value);
+        return;
+    }
     var source = &h.rows.data[id-1];
     var whole = source.users;
     if (source.kind == TemporalOpcode.InputWord && source.first != 0) || source.kind == TemporalOpcode.TransferWord {

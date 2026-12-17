@@ -1,0 +1,26 @@
+import tower;
+import library.platform;
+
+// Ignoring a byte adds a loop visit. A simultaneous limit change can
+// move the exit to that very visit. Observe both the running values and
+// the selected index so that two equal bytes cannot hide a stale index.
+var data: u8[64];
+fn scan(): void {
+    var n = platform_read(0,&data[0],countof(data));
+    if n < 4 { trap("Missing test input",1); }
+    platform_write(2,&data[1],0);
+    var ignore = data[0];
+    for (var index: usize = 2; index < convert(usize,n); ++index) {
+        var value = data[index];
+        if value == ignore { continue; }
+        var limit = data[1];
+        data[0] = value + limit;
+        platform_write(2,&data[0],1);
+        if value < limit { continue; }
+        data[0] = convert(u8,index) + value;
+        platform_write(1,&data[0],1);
+        return;
+    }
+    trap("Missing match",1);
+}
+scan();

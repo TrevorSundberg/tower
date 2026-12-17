@@ -1,0 +1,116 @@
+import tower;
+import relay_history;
+import relay_session;
+import metadata;
+import inputs;
+import match_start;
+import abstractions;
+import roster_types;
+import roster_api;
+import replay_json;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.vector;
+
+fn relay_decode_frame(data: u8*): i32 {
+    return bits(i32, convert(u32, data[0]) | (convert(u32, data[1]) << 8) |
+        (convert(u32, data[2]) << 16) | (convert(u32, data[3]) << 24));
+}
+fn relay_encode_frame(data: u8*, frame: i32): void {
+    for (var j: u32 = 0; j < 4; ++j) { data[j] = convert(u8, (bits(u32, frame) >> (8 * j)) & 255); }
+}
+fn relay_receive(s: RelaySession*, endpoint: u64, data: u8*, size: usize): bool {
+    var recipient = relay_recipient(s, endpoint);
+    if recipient < 0 || data == null || size == 0 || size > convert(usize, RelayMaxPacketBytes) { return false; }
+    if data[0] == convert(u8, RelayPacketType.Ack) {
+        if size < convert(usize, RelayClientAckBytes) { return false; }
+        var sender = convert(i32, data[1]);
+        if !relay_human(&s.history, sender) { return false; }
+        var frame = relay_decode_frame(data + 2);
+        var current = &s.history.lanes[sender].acknowledged[recipient];
+        if frame > *current { *current = frame; }
+        return true;
+    }
+    var header = convert(usize, RelayClientInputsHeaderBytes);
+    if data[0] != convert(u8, RelayPacketType.Inputs) || size < header { return false; }
+    var start = relay_decode_frame(data + 1);
+    var count = convert(i32, data[5]) + 256 * convert(i32, data[6]);
+    if start < 0 || (count != 0 && start > 2147483647 - (count - 1)) ||
+        size - header != convert(usize, count) * sizeof(SimulationInputs) { return false; }
+    var lane = &s.history.lanes[recipient];
+    var frames = bits(SimulationInputs*, data + header);
+    for (var i: i32 = 0; i < count; ++i) {
+        if !relay_pending(lane, start + i, frames[i]) { return false; }
+    }
+    return relay_advance(lane);
+}
+fn relay_packet(s: RelaySession*, sender: i32, recipient: i32, data: u8*, capacity: usize): usize {
+    if !s.started || data == null || !relay_human(&s.history, sender) ||
+        !relay_human(&s.history, recipient) || s.clients[recipient].endpoint == 0 { return 0; }
+    var lane = &s.history.lanes[sender];
+    var ack = lane.acknowledged[recipient];
+    var header = convert(usize, RelayServerInputsHeaderBytes);
+    if ack >= relay_authority(lane) || capacity < header + sizeof(SimulationInputs) { return 0; }
+    if capacity > convert(usize, RelayMaxPacketBytes) { capacity = convert(usize, RelayMaxPacketBytes); }
+    var count = (capacity - header) / sizeof(SimulationInputs);
+    var start = convert(usize, ack + 1);
+    var available = lane.committed.length - start;
+    if count > available { count = available; }
+    data[0] = convert(u8, RelayPacketType.Inputs);
+    data[1] = convert(u8, sender);
+    relay_encode_frame(data + 2, ack + 1);
+    data[6] = convert(u8, count & 255);
+    data[7] = convert(u8, count >> 8);
+    var frames = bits(SimulationInputs*, data + header);
+    for (var i: usize = 0; i < count; ++i) { frames[i] = lane.committed.data[start + i]; }
+    return header + count * sizeof(SimulationInputs);
+}
+
+fn relay_players(s: RelaySession*, out: ByteBuffer*): bool {
+    var profile: ByteBuffer = default;
+    defer bytes_dispose(&profile);
+    for (var part: i32 = 0; part < 3; ++part) {
+        if part == 1 && !replay_literal(out, ",\"squads\":") { return false; }
+        if part == 2 && !replay_literal(out, ",\"playerInfos\":") { return false; }
+        if !bytes_push(out, 123) { return false; }
+        for (var i: i32 = 0; i < s.history.count; ++i) {
+            if (i != 0 && !bytes_push(out, 44)) || !bytes_push(out, 34) || !replay_number(out, i) ||
+                !replay_literal(out, "\":") || s.clients[i].profile == 0 { return false; }
+            var entry = &s.profiles.entries.data[s.clients[i].profile - 1];
+            if part == 0 && !replay_quote(out, entry.key.data, entry.key.length) { return false; }
+            if part == 1 && !replay_number(out, entry.squad) { return false; }
+            if part == 2 && (!intgine_roster_player_write(&entry.player, &profile) ||
+                !bytes_append(out, profile.data, profile.length)) { return false; }
+        }
+        if !bytes_push(out, 125) { return false; }
+    }
+    return true;
+}
+
+fn relay_match_fields(s: RelaySession*, out: ByteBuffer*): bool {
+    return replay_field_number(out, "serverStartMonoMs", s.start_ms) &&
+        replay_field_number(out, "matchMode", s.start.match_mode) && replay_field_number(out, "levelIndex", s.level) &&
+        replay_field_number(out, "gameMode", crude_game_mode_to_id(s.start.game_mode)) &&
+        replay_field_number(out, "seed", s.start.seed) && replay_field_number(out, "customizations", s.start.customizations.value);
+}
+
+enum RelayMessage: u8 { Roster, Start, Rejoin }
+fn relay_message(s: RelaySession*, kind: RelayMessage, snapshot: RelayRejoin*, out: ByteBuffer*): bool {
+    if !s.started { return false; }
+    var json: ByteBuffer = default;
+    defer bytes_dispose(&json);
+    if kind == RelayMessage.Roster {
+        if !replay_literal(&json, "{\"action\":\"player_roster\",\"players\":") || !relay_players(s, &json) { return false; }
+    } else if kind == RelayMessage.Start {
+        if !replay_literal(&json, "{\"action\":\"game_start\"") || !relay_match_fields(s, &json) { return false; }
+    } else {
+        if kind != RelayMessage.Rejoin || snapshot == null || !relay_human(&s.history, snapshot.recipient) ||
+            !replay_literal(&json, "{\"action\":\"rejoin_state\"") ||
+            !replay_field_number(&json, "currentFrame", snapshot.last_frame) ||
+            !replay_field_number(&json, "serverNowFrame", snapshot.server_frame) ||
+            !relay_match_fields(s, &json) || !replay_literal(&json, ",\"roster\":") || !relay_players(s, &json) { return false; }
+    }
+    if !bytes_push(&json, 125) { return false; }
+    replay_commit(out, &json);
+    return true;
+}
