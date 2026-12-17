@@ -235046,3 +235046,27 @@ streams in 40 runs each. One tick-600 run failed a separate participation
 check because the coordinator completed all observer jobs locally.
 The two full runs passed that check. This covers one delay and one
 workload. Longer concurrent delays and performance remain open.
+
+### Stronghold scalar returns across frame retirement
+
+Foundation value returns now project to giveBack. The previous projection
+lost the distinction between returning and printing a scalar. For calls
+in the audited initializers the checker tracks parameters and nested
+locals at each return site. It checks both arms and rejects a missing
+return, including a return confined to a possibly empty loop.
+
+Given typed memory with that live stack, Lean proves the return value
+is computed before retiring the frame. Unwinding restores the caller's
+live list and preserves bytes and the input stream. The result store
+either rejects or extends typed caller memory with the computed value
+while preserving all other caller cells. The returnedCount test reads
+41 through a saved pointer, retires it and returns 42 with input 999
+untouched. Negative cases include incorrect retirement order, a stale
+read, a mismatched branch type, an address result and fallthrough.
+
+All 15 tower-proof tests passed in 21.62 seconds. Lean 4.37 reported no
+axioms for program_slots on both example exports. Tower replayed 921
+declarations per export with identical one and four worker output via
+cmake/TowerLeanAudit.cmake. This establishes local return transfer.
+Actual control selection, composition from entry to exit and connection
+to CLI admission remain open.

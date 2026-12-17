@@ -322,6 +322,19 @@ that pointer to initialize a third local to 42.
 The exported examples represent calls in initializers as an argument
 followed by a parameter binding. For that case the theorem covers
 initializing the parameter from the argument in the caller's scope.
-The result slot still needs a proof connecting it to the callee's
-return. These local rules also need to be composed across actual
-branches and loops. The CLI does not run this Lean replay.
+The exporter keeps a value return distinct from an ordinary expression.
+The structural check requires a return on both branches or a return
+elsewhere in the sequence that covers fallthrough. A loop alone cannot
+meet this requirement because it may execute zero times.
+
+For each such return site, Lean assumes typed memory with the expected
+live slots. It proves the scalar expression evaluates before the callee's
+slots retire in reverse order. If the result passes the store check, it
+decodes in the new caller slot to that same value. Other caller values
+and the input stream are preserved. A failed store check rejects the
+operation. In the returnedCount test the callee reads 41 through a
+saved pointer, adds one, and retires the pointer. The caller receives 42.
+
+These are local rules. Proving that execution selects the correct return
+and reaches it with the expected memory still requires composition
+across branches, loops and calls. The CLI does not run this Lean replay.
