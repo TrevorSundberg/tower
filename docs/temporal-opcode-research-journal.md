@@ -235152,3 +235152,28 @@ declarations per export with matching one and four worker output via
 cmake/TowerLeanAudit.cmake. Proving composition from entry through
 each selected continuation, and connecting that to CLI admission,
 remain open. Ordinary Tower behavior is unchanged.
+
+### 2026-12-17 — An earlier loop exit on a worker
+
+The 30-frame delayed bot run on four workers exposed two possible
+inputs to one scalar result. With the original inputs, a nested branch
+finishes the last iteration. The correction takes the earlier exit.
+Coordinator instructions can appear between the worker's decision and
+the result. A short fixture exercises this case deterministically with
+an alternating sum and an independent coordinator calculation.
+
+On 69fa2b106 the Linux driver refused the edit at the worker boundary.
+An initial change accepted it but could not restore the original path.
+The trap block can sit between the latch and the result in the compiled
+directory, so adjacency does not identify the predecessor. Both entry
+and undo now check the actual branch target, both compiled inputs,
+the worker's enclosing decisions and the absence of effects in the
+arithmetic being replaced. Independent operations retain their order.
+
+The Linux case checks discard, retry, undo, a repeated exit and a
+coordinator edit against fresh execution. It also checks the recorded
+latch's activity after each change. It passed 1,200 times with the
+isolated change. A separate experimental recorder with additional
+branch handling matched 687 visits on two workers and 686 on four at
+delay 30. These remain partial comparisons. The other experimental
+changes are outside this commit. The 100-frame run also remains open.

@@ -129,16 +129,39 @@ fn check_interleaved(select: bool, direct: bool): void {
 
 // Move the coordinator's independent calculation between the worker's
 // guard and its result. No effects move across a launch or a join.
-fn split_result(s: NativeOpcodeSession*, worker: NativeRecordingLane*, quotient: bool): void {
+fn split_result(s: NativeOpcodeSession*, worker: NativeRecordingLane*, quotient: bool, loop_exit: bool): usize {
     var h = &s.history;
     var start = worker.launch;
     var at: usize = 0;
+    var last_test: usize = 0;
     var end: usize = 0;
     var other: usize = 0;
     for (var i = start+1; i <= h.rows.length; ++i) {
         var row = &h.rows.data[i-1];
         if native_lane_at(s,i) == worker {
-            if quotient {
+            if loop_exit {
+                // The final result can come from the early exit or the
+                // normal latch. Follow the nested guards to the earlier
+                // test from this same iteration.
+                if row.kind != TemporalOpcode.Forward || row.control == 0 || row.count != 1 ||
+                    row.allocation != 0 || tower_native_entries_v1()[row.detail].tag != convert(u32,NativeOpcode.Phi)+1 { continue; }
+                var latch = &h.rows.data[row.control-1];
+                if latch.kind != TemporalOpcode.Guard || latch.address == 0 || latch.extent != 0 || row.detail <= latch.detail ||
+                    compiled_phi_input(row.detail,latch.detail) == 0 { continue; }
+                var branch = latch.control;
+                while branch > start && branch < row.control {
+                    var parent = &h.rows.data[branch-1];
+                    if parent.kind != TemporalOpcode.Guard || parent.detail == latch.detail || native_lane_at(s,branch) != worker { break; }
+                    if parent.extent == 0 && parent.address != 0 && compiled_phi_input(row.detail,parent.detail) != 0 {
+                        check(at == 0 && branch != latch.control,"Expected one nested loop exit");
+                        at = branch;
+                        last_test = row.control;
+                        break;
+                    }
+                    if parent.control >= branch { break; }
+                    branch = parent.control;
+                }
+            } else if quotient {
                 if row.kind == TemporalOpcode.Guard && row.extent != 0 && row.extent < row.detail &&
                     row.address != 0 && row.count == 1 && at == 0 { at = i; }
             } else if row.kind == TemporalOpcode.Forward && row.count == 1 && row.control != 0 {
@@ -172,9 +195,10 @@ fn split_result(s: NativeOpcodeSession*, worker: NativeRecordingLane*, quotient:
     for (var i = start+1; i <= end; ++i) {
         check(opcode_at(h,opcode_position(h,i))==i,"Broken worker order");
     }
+    return last_test;
 }
 
-fn worker_result(quotient: bool): void {
+fn worker_result(quotient: bool, loop_exit: bool): void {
     var owner = tw_native_open();
     check(owner != null,"Cannot allocate recorder");
     defer tw_native_close(owner);
@@ -183,7 +207,7 @@ fn worker_result(quotient: bool): void {
     var s = &owner.run;
     var worker = s.workers;
     check(worker != null && worker.launch != 0 && worker.next == null,"Missing calculation worker");
-    split_result(s,worker,quotient);
+    var last_test = split_result(s,worker,quotient,loop_exit);
     check_framed_effect_order(owner);
     compare_bytes(owner,&image[0],4);
     image[0] = 0;
@@ -195,12 +219,15 @@ fn worker_result(quotient: bool): void {
     image[0] = 0;
     check(tw_native_splice(owner,1,3,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot retry worker edit");
     check(tw_native_accept(owner,3),"Cannot accept worker edit");
+    if loop_exit { check(s.history.rows.data[last_test-1].dormant,"Last loop test remained active"); }
     compare_bytes(owner,&image[0],4);
     check_framed_effect_order(owner);
     image[0] = 1;
     check_framed_edit(owner,3,&image[0],4,0,1,1);
+    if loop_exit { check(!s.history.rows.data[last_test-1].dormant,"Last loop test was not restored"); }
     image[0] = 0;
     check_framed_edit(owner,4,&image[0],4,0,1,1);
+    if loop_exit { check(s.history.rows.data[last_test-1].dormant,"Repeated exit kept the last loop test"); }
     image[3] = 41;
     check_framed_edit(owner,5,&image[0],4,3,1,1);
 }
@@ -215,8 +242,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
     var quotient = strcmp(argv[1],"worker_quotient")==0;
-    if quotient || strcmp(argv[1],"worker_result")==0 {
-        worker_result(quotient);
+    var loop_exit = strcmp(argv[1],"worker_loop_exit")==0;
+    if loop_exit || quotient || strcmp(argv[1],"worker_result")==0 {
+        worker_result(quotient,loop_exit);
         printf("worker_result_edits=%lu\n",4,0,0,0,0,0,0,0);
         return 0;
     }

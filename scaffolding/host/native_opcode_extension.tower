@@ -1099,7 +1099,7 @@ fn native_direct_phi(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continua
         || row.detail!=c.refused_to+(pos-opcode_position(h,run.interior_landing))
         || (!native_lane_interval(s,fork,pos) && !(run.scalar_join && run.retained_cleanup && run.direct_phis==1 &&
             run.rows.length==0 && run.old_parent==run.last_old_member && run.interior_landing==id &&
-            run.return_control==run.guard && native_lane_at(s,id)==&s.coordinator && native_separate_arm(s,c,run.guard,fork,pos))
+            run.return_control==run.guard && native_lane_at(s,id)==native_lane_at(s,run.guard) && native_isolated_arithmetic(s,c,run.guard,fork,pos))
             && !(run.channels.length!=0 && run.direct_phis==1 && run.rows.length==0
             && run.retained_cleanup && run.return_control==run.guard && run.old_parent==run.last_old_member &&
             run.guard>s.cold_rows && pos==last+1 && id==run.interior_landing &&
@@ -2604,6 +2604,55 @@ fn native_worker_phi(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continua
     return true;
 }
 
+// A worker can skip the end of a pure arithmetic iteration while the
+// coordinator is running. Find the result on the worker that owns the
+// guard. The ordinary direct-phi repair checks the exact source values.
+fn native_worker_shortcut(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*, at: usize): bool {
+    var h = &s.history;
+    var lane = native_lane_at(s,run.guard);
+    var fork = &h.rows.data[run.guard-1];
+    var dest = c.refused_to;
+    if lane == &s.coordinator || fork.extent != 0 || fork.known_arms != 0 || fork.count != 1 || fork.address == 0 ||
+        fork.called != null || fork.dormant || c.restore_exit || c.exit.guard != 0 || s.exit.guard != 0 ||
+        c.refused_from != fork.detail+1 || dest <= c.refused_from+1 ||
+        dest >= convert(usize,tower_native_entry_count_v1()) ||
+        tower_native_entries_v1()[dest].tag != convert(u32,NativeOpcode.Phi)+1 ||
+        tower_native_entries_v1()[dest].callback == null || compiled_phi_input(dest,fork.detail) == 0 { return false; }
+    var tail: usize = 0;
+    var shared = false;
+    for (var p = at+1; p <= h.rows.length; ++p) {
+        var id = opcode_at(h,p);
+        var row = &h.rows.data[id-1];
+        c.repair.inspected++;
+        if native_lane_at(s,id) != lane { shared = true; continue; }
+        if row.kind == TemporalOpcode.Constant { continue; }
+        if row.dormant {
+            if !opcode_dormant(row,&c.repair,id) { return false; }
+            continue;
+        }
+        if opcode_dormant(row,&c.repair,id) { return false; }
+        if row.detail == dest {
+            if !shared || tail == 0 || row.control != tail ||
+                !native_entry_exit_boundary(s,c,at,p) ||
+                !native_worker_exit_arm(s,c,run.guard,at,tail,opcode_position(h,tail),id,p) { return false; }
+            run.last_old_member = tail;
+            run.interior_landing = id;
+            run.old_parent = tail;
+            run.retained_cleanup = true;
+            run.scalar_join = true;
+            run.return_control = run.guard;
+            run.direct_phis = 1;
+            return true;
+        }
+        if tail == 0 && (row.detail != c.refused_from || row.control != run.guard ||
+            row.kind != TemporalOpcode.BackendScalar) { return false; }
+        if row.kind != TemporalOpcode.Guard && row.kind != TemporalOpcode.BackendScalar &&
+            row.kind != TemporalOpcode.Forward && row.kind != TemporalOpcode.Select { return false; }
+        tail = id;
+    }
+    return false;
+}
+
 fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*): bool {
     var h = &s.history;
     var guard = c.repair.cursor;
@@ -2611,7 +2660,8 @@ fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuatio
     run.base = run.previous == null ? h.rows.length : run.previous.base+run.previous.rows.length;
     var at = opcode_position(h,guard);
     if at >= h.rows.length { return false; }
-    if native_scalar_shortcut(s,c,run,at) || native_enter_expression(s,c,run,at) || native_worker_phi(s,c,run,at) {return true;}
+    if native_scalar_shortcut(s,c,run,at) || native_enter_expression(s,c,run,at) ||
+        native_worker_phi(s,c,run,at) || native_worker_shortcut(s,c,run,at) {return true;}
     var first = opcode_at(h,at+1);
     var test = &h.rows.data[first-1];
     var closed=c.enclosing_exit!=0 && c.restore_exit && c.exit.guard==0 && s.exit.guard!=0 &&

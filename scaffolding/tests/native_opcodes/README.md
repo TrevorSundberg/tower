@@ -135,3 +135,8 @@ and `check.tower` for display and the main replay cases. Linux also
 uses the extension driver for the worker cases. Both drivers import
 the site and filter checks from `replay_checks.tower` to keep the
 test programs within the compiler's memory budget.
+
+The Linux case `worker_loop_exit` shortens an alternating sum by one
+iteration while the coordinator computes a separate result. It checks
+the activity of the original loop test after the edit, undo and repeated
+exit, as well as the output bytes and effect order on both lanes.

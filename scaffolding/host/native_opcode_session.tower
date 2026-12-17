@@ -3836,19 +3836,66 @@ fn native_isolated_arithmetic(s: NativeOpcodeSession*, c: NativeCandidate*, guar
     return true;
 }
 
-// A previous edit bypassed the expression and retained its conditional
-// as the second predecessor of a single phi. It can be toggled again only
-// if neither coordinator path has effects and both compiled edges remain.
+// The worker can leave a loop at the earlier test or at its latch.
+// Check the recorded path to that latch and both compiled edges into
+// the result. Other lanes keep their own control and memory effects.
+fn native_worker_exit_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, first: usize,
+    latch: usize, last: usize, id: usize, pos: usize): bool {
+    var h = &s.history;
+    var lane = native_lane_at(s,guard);
+    var fork = &h.rows.data[guard-1];
+    var tail = &h.rows.data[latch-1];
+    var phi = &h.rows.data[id-1];
+    var steps = tower_native_entries_v1();
+    var count = convert(usize,tower_native_entry_count_v1());
+    if first >= last || last >= pos || lane == &s.coordinator ||
+        native_lane_at(s,latch) != lane || native_lane_at(s,id) != lane ||
+        tail.kind != TemporalOpcode.Guard || tail.count != 1 || tail.address == 0 || tail.called != null ||
+        tail.detail >= count || steps[tail.detail].tag != convert(u32,NativeOpcode.Conditional)+1 ||
+        tower_native_replay_v1(convert(u32,tail.detail),tail.value,0,0) != phi.detail ||
+        phi.kind != TemporalOpcode.Forward || phi.count != 1 || phi.allocation != 0 || phi.value_length != 0 ||
+        phi.detail >= count || phi.detail+1 >= count || steps[phi.detail].tag != convert(u32,NativeOpcode.Phi)+1 ||
+        steps[phi.detail].callback == null || steps[phi.detail].width != 2 ||
+        steps[phi.detail+1].tag != convert(u32,NativeOpcode.Scalar)+1 || steps[phi.detail+1].inputs[0] != phi.detail ||
+        compiled_phi_input(phi.detail,fork.detail) == 0 || compiled_phi_input(phi.detail,tail.detail) == 0 { return false; }
+    // A nested test may control the latch. Its parent chain must end
+    // at the early exit without leaving the recorded worker.
+    var parent = tail.control;
+    while parent != guard {
+        if parent == 0 || parent > h.rows.length || !opcode_precedes(h,guard,parent) ||
+            !opcode_precedes(h,parent,latch) || native_lane_at(s,parent) != lane { return false; }
+        var branch = &h.rows.data[parent-1];
+        c.repair.inspected++;
+        if branch.kind != TemporalOpcode.Guard || branch.address == 0 || branch.called != null ||
+            branch.count != 1 || branch.dormant != tail.dormant || branch.control == 0 ||
+            branch.control > h.rows.length || !opcode_precedes(h,branch.control,parent) { return false; }
+        parent = branch.control;
+    }
+    for (var p = first+1; p < last; ++p) {
+        var member = opcode_at(h,p);
+        if native_lane_at(s,member) != lane { continue; }
+        var row = &h.rows.data[member-1];
+        c.repair.inspected++;
+        if row.kind == TemporalOpcode.Constant { continue; }
+        if row.control == 0 || row.control > h.rows.length ||
+            opcode_position(h,row.control) < first || !opcode_precedes(h,row.control,member) { return false; }
+    }
+    return native_isolated_arithmetic(s,c,guard,first,pos);
+}
+
+// A previous edit bypassed the expression. Both the recorded latch and
+// the earlier decision must still lead to the same single result.
 fn native_repeated_shortcut(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, first: usize, last: usize): bool {
     var h = &s.history;
     var fork = &h.rows.data[guard-1];
     if fork.extent != 0 || fork.address == 0 || fork.count != 1 || fork.called != null ||
         fork.operation == 0 || fork.operation > s.cold_rows || last >= h.rows.length { return false; }
+    var owner = native_lane_at(s,guard);
     var tail = &h.rows.data[fork.operation-1];
-    if tail.kind != TemporalOpcode.Guard || tail.control != guard || tail.address == 0 || tail.count != 1 ||
-        tail.called != null || native_lane_at(s,fork.operation) != &s.coordinator { return false; }
+    if tail.kind != TemporalOpcode.Guard || (owner == &s.coordinator && tail.control != guard) || tail.address == 0 || tail.count != 1 ||
+        tail.called != null || native_lane_at(s,fork.operation) != owner { return false; }
     var pos = last+1;
-    while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != &s.coordinator { ++pos; }
+    while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != owner { ++pos; }
     if pos > h.rows.length { return false; }
     var id = opcode_at(h,pos);
     var phi = &h.rows.data[id-1];
@@ -3867,9 +3914,12 @@ fn native_repeated_shortcut(s: NativeOpcodeSession*, c: NativeCandidate*, guard:
         if saved.guard == guard && saved.original == fork.operation && saved.alternate == guard { recorded = true; break; }
     }
     if !recorded { return false; }
+    if owner != &s.coordinator {
+        return native_worker_exit_arm(s,c,guard,first,fork.operation,last,id,pos);
+    }
     for (var p = first+1; p < last; ++p) {
         var member = opcode_at(h,p);
-        if native_lane_at(s,member) != &s.coordinator { continue; }
+        if native_lane_at(s,member) != owner { continue; }
         var row = &h.rows.data[member-1];
         if row.kind != TemporalOpcode.Constant && (row.kind != TemporalOpcode.BackendScalar ||
             row.control != guard || row.dormant != tail.dormant) {return false;}
