@@ -413,6 +413,24 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
         if mutate && !lean_reject_retyped(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_trace(program, &events, width == 4 ? "bad32" : "bad64", true) { return false; }
     }
+    if fixture != WriteFixture.None {
+        puts("def initialState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[]⟩");
+        puts("def completed (fuel : Nat) (f : Flow) : Bool :=");
+        puts("  match runFlow fuel f initialState with");
+        puts("  | .done q .normal => decide (q.mem.live.length = 0 ∧ q.output = [42] ∧ q.mem.values 0 = 999)");
+        puts("  | .done _ (.jump _) | .done _ (.returned _ _) | .rejected | .exhausted => false");
+        puts("#eval show IO Unit from do");
+        puts("  unless completed 512 flow32 do throw (IO.userError \"Unexpected 32-bit Stronghold execution result\")");
+        puts("  unless completed 512 flow64 do throw (IO.userError \"Unexpected 64-bit Stronghold execution result\")");
+        puts("example : completed 2 (.literal 0 42) = false := by decide");
+        puts("example : completed 3 (.seq (.literal 0 7) (.emit (.literal 0 42))) = true := by decide");
+        puts("example : completed 0 flow32 = false := by rfl");
+        puts("example : completed 2 (.readSlot firstCell) = false := by rfl");
+        puts("example : completed 2 (.seq (.emit (.literal 0 42)) (.jump true)) = false := by rfl");
+        puts("example : completed 3 (.loop .skip) = false := by rfl");
+        puts("example : completed 4 (.seq (.loop (.jump true)) (.emit (.literal 0 42))) = true := by decide");
+        puts("example : completed 4 (.seq (.loop (.jump false)) (.emit (.literal 0 42))) = false := by decide");
+    }
     puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
     puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide) (by decide) (by decide), paths (by decide) (by decide) (by decide)⟩");
     if mutate { puts("#print axioms program_slots"); }

@@ -235177,3 +235177,30 @@ isolated change. A separate experimental recorder with additional
 branch handling matched 687 visits on two workers and 686 on four at
 delay 30. These remain partial comparisons. The other experimental
 changes are outside this commit. The 100-frame run also remains open.
+
+### Stronghold execution across continuations
+
+The exported Lean interpreter now executes sequences, selected arms,
+loops, jumps, scalar assignments and one-parameter call initializers.
+Each scope retires its slot when control leaves. Calls propagate the
+executed return value to the result slot. Explicit print nodes keep
+discarded scalar expressions out of the output log.
+
+For every depth limit, executionSafe proves that a completed run from
+typed memory preserves typed memory, the live slot list and the external
+input stream. This composes intermediate states through nested scopes
+and control transfers. It permits changes to existing live values.
+Rejection and depth exhaustion are distinct from completion.
+
+The audit runs the counter and nested control exports at 32 and 64 bits
+with depth limit 512. All four completed normally with one output of 42,
+empty live lists and sentinel 999 intact. Cases cover a discarded value,
+an invalid read, a jump escaping the entry, break and continuing until
+exhaustion. All 15 tower-proof tests passed in 26.33 seconds. Lean 4.37
+reported no axioms for program_slots. Tower independently replayed 1,032
+declarations per export at one and four workers with identical output
+via cmake/TowerLeanAudit.cmake.
+
+The runs are tests. The theorem is conditional on successful execution.
+Progress for all admitted inputs, independent export invocation, complete
+Foundation correspondence and CLI enforcement of the proof remain open.

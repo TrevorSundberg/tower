@@ -351,7 +351,26 @@ and preserves typed memory, bytes and the remaining input stream.
 The tests change a count from 41 to 42 to switch the selected jump.
 They also check that the saved pointer goes out of scope on either exit.
 
-These local proofs assume the expected live stack at each step.
-Composing them into execution from entry to exit still requires propagating
-each control transfer and proving the expected stack at the next step.
-The CLI does not run this Lean replay.
+### Executing the exported flows
+
+The Lean interpreter runFlow follows the selected arm and propagates
+break, continue and return through nested scopes. Each declaration
+retires its slot before passing control outward. A one-argument call
+initializes its parameter from the caller, executes the body and uses
+the returned scalar to initialize the result. Only an explicit print
+adds to the output log, which stores the most recent value first.
+
+For every recursion depth limit, Lean proves that starting in typed
+memory and completing a flow preserves typed memory, the original
+live slot list and the external input stream. The proof composes the
+memory invariants at each continuation. A program may update existing
+cells. Rejection and exhaustion of the depth limit are separate outcomes.
+
+The audit executes the counter and nested control examples at both
+pointer widths with depth limit 512. Each must finish normally with
+exactly one output of 42, no live slots and the input sentinel intact.
+These executions are tests. The preservation theorem does not prove
+that every admitted program can take a step or that it completes.
+Independent export roots and standalone parameter bindings still lack
+an execution environment and reject in this interpreter. The CLI does
+not run the Lean replay.
