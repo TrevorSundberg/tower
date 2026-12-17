@@ -160,7 +160,8 @@ bindings, branches and loops. Try the [nested loop example](../stronghold_contro
 in place of the counter. Both examples print 42. The Playground uses
 ordinary Tower. Select the Stronghold profile locally to check admission.
 
-Each branch can take either arm. Each sequence may stop early, and loops
+The path proof considers both arms of each conditional. A sequence
+may stop early, and loops
 can repeat any finite number of times. The projection checks variable uses
 even in assignment targets and address expressions. Direct calls evaluate
 arguments before entering a fresh parameter scope. Every export is also
@@ -335,6 +336,22 @@ and the input stream are preserved. A failed store check rejects the
 operation. In the returnedCount test the callee reads 41 through a
 saved pointer, adds one, and retires the pointer. The caller receives 42.
 
-These are local rules. Proving that execution selects the correct return
-and reaches it with the expected memory still requires composition
-across branches, loops and calls. The CLI does not run this Lean replay.
+The exporter keeps each if condition with its two arms. Independent
+entry points remain separate alternatives. Given typed memory at an if,
+Lean proves that the condition computes a Boolean from the live cells.
+Zero selects the else arm and one selects the then arm. Both arms must
+check, including the arm that a particular run skips.
+
+A break leaves the loop and a continue starts the next iteration.
+Neither can cross a function boundary. Lean tracks declarations since
+the nearest enclosing loop. A nested loop starts its own list, and a
+function binding resets the loop context. At a jump with the expected
+live stack, Lean proves that unwinding removes exactly the inner slots
+and preserves typed memory, bytes and the remaining input stream.
+The tests change a count from 41 to 42 to switch the selected jump.
+They also check that the saved pointer goes out of scope on either exit.
+
+These local proofs assume the expected live stack at each step.
+Composing them into execution from entry to exit still requires propagating
+each control transfer and proving the expected stack at the next step.
+The CLI does not run this Lean replay.

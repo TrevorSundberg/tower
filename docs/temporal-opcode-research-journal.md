@@ -235127,3 +235127,28 @@ accounting for clock readings and checking allocation-relative pointer
 offsets. In the 30-frame delay run from tick zero this version matched
 496 observations on two workers and 495 on four. A later arithmetic
 branch still needs work on both schedules.
+
+### Stronghold condition selection and loop exits
+
+The exporter now keeps Foundation if conditions with both arms and
+distinguishes break and continue. Independent roots still use branch.
+At each pointer width the counter projects one choice and one break.
+The nested example projects seven choices, three breaks and two
+continues. In typed memory at a checked choice, Lean proves that the
+condition evaluates to zero or one and selects the corresponding
+checked arm. The path proof still checks both alternatives.
+
+LoopSafe derives the slots to retire from declarations since the
+innermost loop. Binding a function parameter clears the loop context.
+Given the expected typed stack at a jump, the proof restores the outer
+live list and preserves typed memory, bytes and the remaining stream.
+The example switches jumps by changing 41 to 42. Negative cases cover
+non-Boolean conditions, invalid bytes, a stale arm, escaping a function
+and unwinding in the wrong order.
+
+All 15 tower-proof tests passed in 23.04 seconds. Lean 4.37 reported
+no axioms for program_slots on both exports. Tower replayed 960
+declarations per export with matching one and four worker output via
+cmake/TowerLeanAudit.cmake. Proving composition from entry through
+each selected continuation, and connecting that to CLI admission,
+remain open. Ordinary Tower behavior is unchanged.
