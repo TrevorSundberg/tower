@@ -383,7 +383,12 @@ fn meaning_statement(m: Meaning*, node: void*, n: FoundationNode*): MeaningFlow 
                 return flow;
             }
             var value = meaning_value(m, n.value, at);
-            if m.fuel != 0 { meaning_write(m, address, size, value, at); }
+            if m.fuel != 0 {
+                meaning_write(m, address, size, value, at);
+                if kind == KAssign && m.after_assignment != null && m.outcome == MeaningOutcome.Running {
+                    m.after_assignment(m, node, address, size, value);
+                }
+            }
         }
     } else if kind == KPrint {
         var value = meaning_value(m, n.value, at);

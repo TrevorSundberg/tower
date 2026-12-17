@@ -231473,3 +231473,53 @@ and Tower checked 591 declarations at one and four workers for both
 examples (lines 31567 and 33197). Previous local recipe for 9d7eee397
 passed on retry in 790313 ms. Jenkins #704 and #705 succeeded but
 reported total durations of 1454296 and 1454032 ms, above 20 minutes.
+
+### 2026-12-17 · Explicit scalar writes and Foundation replay
+
+The previous projection allowed a sequence to end before its assignment
+and allowed any scalar use to write. The new assignment constructor
+requires destination capture, RHS evaluation and a final write. The
+EndsWithWrite proof decomposes every completed assignment path in that
+order. Writes require a live scalar, update its bytes and initialization
+marks and preserve every live saved address. Reads preserve memory.
+Negative checks cover pointer reassignment and writes after retirement.
+
+The two slot tests now run foundation_meaning on the projected trees
+with 100000 fuel at both widths. An optional observer checks each scalar
+assignment against the node, frame, destination, size, initialized bytes
+and ordered values derived from the examples. Both executions print 42.
+The counter makes 32 writes per width and control makes 128. The observer
+rejects perturbed addresses and values. A local counter variant visiting
+12, 11, 13 instead of 11, 12, 13 failed the audit after 32 writes despite
+reaching 42. General export never requires program termination.
+
+All 15 tower-proof tests passed in 16.32 seconds. Lean 4.37 reported no
+axioms for program_slots. Tower checked 624 declarations at one and four
+workers for both examples (lines 35533 and 37163). Runtime replay tests
+the examples only. The theorem trusts projection and layout. It still
+abstracts over scalar results, early exits within RHS expressions and
+interpreter failures. The observer covers ordinary scalar assignments
+in the Foundation model, excluding heap stores and initializers.
+Jenkins #706 and #707 passed the preceding changes in 1276891 and
+1292092 ms total, both above the 20-minute target.
+
+### 2026-12-17 · Executable replay of projected memory
+
+The first qualification of the write observer timed out in platform
+packaging. During the retry the parent hook exited. The remaining script
+finished with 217 browser passes and one skip. Neither run qualified a
+commit. Before rerunning, integrated replayMemory into program_slots.
+This single executable replay checks scope, layout, write permission,
+initialization bits and decoded saved addresses. The memory_progress
+lemma combines the prior separate invariants. Every finite projected
+path replays from an empty live list and clear bitmap for any starting
+bytes and stream of scalar values. Tests reject clearing bit 26 or
+changing saved address 16 to 20. A scalar write to the referenced slot
+leaves the saved address readable.
+
+CTest -R '^tower-proof-' passed 15/15 in 16.24 seconds. Both slot audits
+via TowerLeanAudit.cmake reported no axioms in Lean 4.37 and identical
+Tower kernel results with one and four workers (653 declarations,
+lines 41413 and 43043). The proof still assumes that Foundation yields
+a projected path. Relating interpreter transitions, including aborted
+assignments and declaration initialization, to that path remains open.

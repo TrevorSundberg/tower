@@ -13,9 +13,9 @@ add_test(NAME tower-proof-swap COMMAND tower-proof-check --mutations
 add_test(NAME tower-proof-triangle COMMAND tower-proof-check --mutations
   "${proof_root}" "${proof_examples}/hol.tower" "${proof_examples}/triangle.tower")
 add_test(NAME tower-proof-slots COMMAND tower-proof-check --mutations
-  "${proof_root}" --slots "${proof_root}/examples/stronghold_counter.tower")
+  "${proof_root}" --slots "${proof_root}/examples/stronghold_counter.tower" counter)
 add_test(NAME tower-proof-control-slots COMMAND tower-proof-check --mutations
-  "${proof_root}" --slots "${proof_root}/examples/stronghold_control.tower")
+  "${proof_root}" --slots "${proof_root}/examples/stronghold_control.tower" control)
 add_test(NAME tower-proof-temporal COMMAND tower-proof-check --mutations
   "${proof_root}" "${proof_examples}/temporal.tower")
 

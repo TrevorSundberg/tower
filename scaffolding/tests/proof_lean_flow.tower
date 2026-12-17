@@ -6,6 +6,7 @@ import .compiler.foundation_types;
 import .compiler.semantic_program_types;
 import .library.vector;
 import .compiler.foundation_memory;
+import .compiler.foundation_meaning;
 
 extern fn semantic_size(t: FoundationType*): usize;
 extern fn semantic_alignment(t: FoundationType*): usize;
@@ -125,6 +126,7 @@ fn lean_flow_rules(): void {
     puts("  | skip");
     puts("  | readSlot (s : Slot)");
     puts("  | deref (p t : Slot)");
+    puts("  | assignment (dest rhs : Flow) (t : Slot)");
     puts("  | bind (s : Slot) (body : Flow)");
     puts("  | seq (a b : Flow)");
     puts("  | branch (a b : Flow)");
@@ -134,11 +136,12 @@ fn lean_flow_rules(): void {
     puts("  | none => .readSlot t");
     puts("  | some ref => .deref ref t");
     puts("def assign (p : Option Slot) (t : Slot) (rhs : Flow) : Flow :=");
-    puts("  .seq (destination p t) (.seq rhs (.readSlot t))");
+    puts("  .assignment (destination p t) rhs t");
     puts("def checkFlow : Flow → List Slot → Bool");
     puts("  | .skip, _ => true");
     puts("  | .readSlot s, l => lookupSlot s l");
     puts("  | .deref p t, l => pointsTo p t && (lookupSlot p l && lookupSlot t l)");
+    puts("  | .assignment d r t, l => checkFlow d l && (checkFlow r l && writable t l)");
     puts("  | .bind s body, l => fresh s l && checkFlow body (s :: l)");
     puts("  | .seq a b, l => checkFlow a l && checkFlow b l");
     puts("  | .branch a b, l => checkFlow a l && checkFlow b l");
@@ -147,6 +150,7 @@ fn lean_flow_rules(): void {
     puts("  | .skip | .readSlot _ => True");
     puts("  | .deref p t => p.target = some (t.id, addr t.region) ∧ p.pointers = 1 ∧ t.pointers = 0 ∧");
     puts("      p.scalar = t.scalar ∧ p.width = t.width");
+    puts("  | .assignment d r t => Provenance d ∧ Provenance r ∧ t.target = none ∧ t.pointers = 0");
     puts("  | .bind _ body | .loop body => Provenance body");
     puts("  | .seq a b | .branch a b => Provenance a ∧ Provenance b");
     puts("theorem targets {f l} (ok : checkFlow f l = true) : Provenance f := by");
@@ -156,6 +160,11 @@ fn lean_flow_rules(): void {
     puts("    have h := splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok");
     puts("    unfold Provenance");
     puts("    exact of_decide_eq_true h.1");
+    puts("  | assignment d r t x y =>");
+    puts("    have h := splitBool (checkFlow d l) (checkFlow r l && writable t l) ok");
+    puts("    have rest := splitBool (checkFlow r l) (writable t l) h.2");
+    puts("    have scalar := writeAllowed rest.2");
+    puts("    exact ⟨x h.1, y rest.1, scalar.1, scalar.2.1⟩");
     puts("  | bind s b ih => exact ih (splitBool (fresh s l) (checkFlow b (s :: l)) ok).2");
     puts("  | loop b ih => exact ih ok");
     puts("  | seq a b x y | branch a b x y =>");
@@ -165,6 +174,7 @@ fn lean_flow_rules(): void {
     puts("  | skip : Path .skip []");
     puts("  | readSlot : Path (.readSlot s) [.use s]");
     puts("  | deref : Path (.deref p t) [.use p, .use t]");
+    puts("  | assignment : Path d xs → Path r ys → Path (.assignment d r t) (xs ++ (ys ++ [.write t]))");
     puts("  | bind : Path body es → Path (.bind s body) (.init s :: (es ++ [.retire s.id]))");
     puts("  | seq : Path a xs → Path b ys → Path (.seq a b) (xs ++ ys)");
     puts("  | exit : Path a xs → Path (.seq a b) xs");
@@ -184,6 +194,7 @@ fn lean_flow_rules(): void {
     puts("  | [], l => some l");
     puts("  | .init s :: es, l => if fresh s l then runEvents es (s :: l) else none");
     puts("  | .use s :: es, l => if lookupSlot s l then runEvents es l else none");
+    puts("  | .write s :: es, l => if writable s l then runEvents es l else none");
     puts("  | .retire id :: es, t :: ts => if id = t.id then runEvents es ts else none");
     puts("  | .retire _ :: _, [] => none");
     puts("theorem execute {f es} (p : Path f es) (l : List Slot) (ok : checkFlow f l = true)");
@@ -201,6 +212,12 @@ fn lean_flow_rules(): void {
     puts("    rw [ite_eq_left look.1]");
     puts("    change (if lookupSlot t l then runEvents tail l else none) = _");
     puts("    rw [ite_eq_left look.2]");
+    puts("  | @assignment d _ r _ t _ _ x y =>");
+    puts("    have h := splitBool (checkFlow d l) (checkFlow r l && writable t l) ok");
+    puts("    have rest := splitBool (checkFlow r l) (writable t l) h.2");
+    puts("    rw [joinAssoc, x _ h.1, joinAssoc, y _ rest.1]");
+    puts("    change (if writable t l then runEvents tail l else none) = _");
+    puts("    rw [ite_eq_left rest.2]");
     puts("  | @bind body es s _ ih =>");
     puts("    have h := splitBool (fresh s l) (checkFlow body (s :: l)) ok");
     puts("    change (if fresh s l then runEvents ((es ++ [.retire s.id]) ++ tail) (s :: l) else none) = _");
@@ -217,19 +234,27 @@ fn lean_flow_rules(): void {
     puts("    exact y l (both (checkFlow a l) (checkFlow b l) ok).2 tail");
     puts("  | step _ _ x y => rw [joinAssoc, x _ ok, y _ ok]");
     puts("theorem commitPath {p t rhs xs ys} (dest : Path (destination p t) xs) (value : Path rhs ys) :");
-    puts("    Path (assign p t rhs) (xs ++ (ys ++ [.use t])) :=");
-    puts("  .seq dest (.seq value .readSlot)");
+    puts("    Path (assign p t rhs) (xs ++ (ys ++ [.write t])) :=");
+    puts("  .assignment dest value");
     puts("theorem commitLive {p t rhs l ys} (ok : checkFlow (assign p t rhs) l = true)");
     puts("    (value : Path rhs ys) : runEvents ys l = some l ∧ t ∈ l := by");
-    puts("  have h := splitBool (checkFlow (destination p t) l) (checkFlow (.seq rhs (.readSlot t)) l) ok");
-    puts("  have rest := splitBool (checkFlow rhs l) (lookupSlot t l) h.2");
+    puts("  have h := splitBool (checkFlow (destination p t) l) (checkFlow rhs l && writable t l) ok");
+    puts("  have rest := splitBool (checkFlow rhs l) (writable t l) h.2");
     puts("  have same := execute value l rest.1 []");
     puts("  rw [joinNil] at same");
-    puts("  exact ⟨same, found _ _ rest.2⟩");
-    puts("def CommitRule := ∀ (p : Option Slot) t rhs l xs ys, checkFlow (assign p t rhs) l = true →");
-    puts("  Path (destination p t) xs → Path rhs ys → Path (assign p t rhs) (xs ++ (ys ++ [.use t])) ∧");
+    puts("  exact ⟨same, (writeAllowed rest.2).2.2⟩");
+    puts("def EndsWithWrite := ∀ (p : Option Slot) t rhs es, Path (assign p t rhs) es →");
+    puts("  ∃ xs ys, Path (destination p t) xs ∧ Path rhs ys ∧ es = xs ++ (ys ++ [.write t])");
+    puts("theorem assignmentOrder : EndsWithWrite := by");
+    puts("  intro p t rhs es path");
+    puts("  unfold assign at path");
+    puts("  cases path with");
+    puts("  | assignment dest value => exact ⟨_, _, dest, value, rfl⟩");
+    puts("def CommitRule := EndsWithWrite ∧ ∀ (p : Option Slot) t rhs l xs ys, checkFlow (assign p t rhs) l = true →");
+    puts("  Path (destination p t) xs → Path rhs ys → Path (assign p t rhs) (xs ++ (ys ++ [.write t])) ∧");
     puts("  runEvents ys l = some l ∧ t ∈ l");
     puts("theorem commits : CommitRule := by");
+    puts("  refine ⟨assignmentOrder, ?_⟩");
     puts("  intro p t rhs l xs ys ok dest value");
     puts("  exact ⟨commitPath dest value, commitLive ok value⟩");
     puts("theorem run_safe {f} (ok : checkFlow f [] = true) :");
@@ -242,6 +267,7 @@ fn lean_flow_rules(): void {
     puts("  | done : SafeBytes [] []");
     puts("  | init : fresh s l = true → SafeBytes (s :: l) es → SafeBytes l (.init s :: es)");
     puts("  | use : s ∈ l → Readable s l → SafeBytes l es → SafeBytes l (.use s :: es)");
+    puts("  | write : s.target = none → Readable s l → SafeBytes l es → SafeBytes l (.write s :: es)");
     puts("  | retire : SafeBytes l es → SafeBytes (s :: l) (.retire s.id :: es)");
     puts("theorem byte_safe {es l} (live : Layout l) (ok : runEvents es l = some []) : SafeBytes l es := by");
     puts("  induction es generalizing l with");
@@ -260,6 +286,13 @@ fn lean_flow_rules(): void {
     puts("      split at ok");
     puts("      · rename_i h; exact .use (found s l h) (readable live (found s l h)) (ih live ok)");
     puts("      · contradiction");
+    puts("    | write s =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · rename_i h");
+    puts("        have allowed := writeAllowed h");
+    puts("        exact .write allowed.1 (readable live allowed.2.2) (ih live ok)");
+    puts("      · contradiction");
     puts("    | retire id => cases live with");
     puts("      | empty => contradiction");
     puts("      | push _ prev =>");
@@ -276,6 +309,7 @@ fn lean_flow_rules(): void {
     puts("  | done : Initialized bits [] []");
     puts("  | init : Initialized (markBytes bits s true) (s :: l) es → Initialized bits l (.init s :: es)");
     puts("  | use : (∀ byte, covers s byte → bits byte = true) → Initialized bits l es → Initialized bits l (.use s :: es)");
+    puts("  | write : Initialized (markBytes bits s true) l es → Initialized bits l (.write s :: es)");
     puts("  | retire : Initialized (markBytes bits s false) l es → Initialized bits (s :: l) (.retire s.id :: es)");
     puts("theorem memory_safe {es l bits} (safe : SafeBytes l es) (live : Layout l)");
     puts("    (ready : Ready bits l) : Initialized bits l es := by");
@@ -296,6 +330,14 @@ fn lean_flow_rules(): void {
     puts("    apply Initialized.use _ (ih live ready)");
     puts("    intro byte hit");
     puts("    exact ready s mem byte hit");
+    puts("  | write _ _ _ ih =>");
+    puts("    apply Initialized.write");
+    puts("    apply ih live");
+    puts("    intro t mem byte hit");
+    puts("    unfold markBytes");
+    puts("    split");
+    puts("    · rfl");
+    puts("    · exact ready t mem byte hit");
     puts("  | @retire l es s _ ih =>");
     puts("    cases live with");
     puts("    | push ok prev =>");
@@ -356,17 +398,91 @@ fn lean_flow_rules(): void {
     puts("inductive Stored : Bytes → List Slot → List Event → Prop where");
     puts("  | done : Stored m [] []");
     puts("  | init : (∀ v, Stored (store m s (initialValue s v)) (s :: l) es) → Stored m l (.init s :: es)");
-    puts("  | use : Saved m s → Stored m l es →");
-    puts("      (s.target = none → ∀ v, Stored (store m s v) l es) → Stored m l (.use s :: es)");
+    puts("  | use : Saved m s → Stored m l es → Stored m l (.use s :: es)");
+    puts("  | write : s.target = none → (∀ v, Stored (store m s v) l es) → Stored m l (.write s :: es)");
     puts("  | retire : Stored m l es → Stored m (s :: l) (.retire s.id :: es)");
     puts("theorem stored_safe {es l m} (safe : SafeBytes l es) (stable : Stable m l) : Stored m l es := by");
     puts("  induction safe generalizing m with");
     puts("  | done => exact .done");
     puts("  | init h _ ih => exact .init (fun v => ih (saveNew v h stable))");
-    puts("  | use mem h _ ih =>");
-    puts("    exact .use (stable _ mem) (ih stable) (fun scalar v => ih (storeScalar v scalar h stable))");
+    puts("  | use mem _ _ ih => exact .use (stable _ mem) (ih stable)");
+    puts("  | write scalar h _ ih => exact .write scalar (fun v => ih (storeScalar v scalar h stable))");
     puts("  | retire _ ih => exact .retire (ih (fun t mem => stable t (.tail _ mem)))");
-    puts("def AllPaths (f : Flow) := Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es");
+    puts("def marked (bits : Bitmap) (a : Nat) : Nat → Bool");
+    puts("  | 0 => true");
+    puts("  | n+1 => marked bits a n && bits (a+n)");
+    puts("theorem marked_ok (bits : Bitmap) (a n : Nat)");
+    puts("    (ready : ∀ i, a ≤ i ∧ i < a+n → bits i = true) : marked bits a n = true := by");
+    puts("  induction n with");
+    puts("  | zero => rfl");
+    puts("  | succ n ih =>");
+    puts("    have low := ih (fun i h => ready i ⟨h.1, Nat.lt_succ_of_lt h.2⟩)");
+    puts("    have high := ready (a+n) ⟨Nat.le_add_right _ _, Nat.lt_succ_self _⟩");
+    puts("    rw [marked, low, high]");
+    puts("    rfl");
+    puts("def agrees (m : Bytes) (s : Slot) : Bool :=");
+    puts("  match s.target with");
+    puts("  | none => true");
+    puts("  | some (_, a) => decide (getLE m (addr s.region) s.region.size = a)");
+    puts("theorem agrees_ok {m s} (h : Saved m s) : agrees m s = true := by");
+    puts("  unfold agrees");
+    puts("  split");
+    puts("  · rfl");
+    puts("  · rename_i id a target");
+    puts("    exact decide_eq_true (h id a target)");
+    puts("abbrev Values := Nat → Nat");
+    puts("def replayMemory : List Event → List Slot → Bitmap → Bytes → Values → Bool");
+    puts("  | [], [], _, _, _ => true");
+    puts("  | [], _ :: _, _, _, _ => false");
+    puts("  | .init s :: es, l, bits, m, v =>");
+    puts("    fresh s l && replayMemory es (s :: l) (markBytes bits s true) (store m s (initialValue s (v 0))) (fun i => v (i+1))");
+    puts("  | .use s :: es, l, bits, m, v =>");
+    puts("    lookupSlot s l && marked bits (addr s.region) s.region.size && agrees m s && replayMemory es l bits m v");
+    puts("  | .write s :: es, l, bits, m, v =>");
+    puts("    writable s l && replayMemory es l (markBytes bits s true) (store m s (v 0)) (fun i => v (i+1))");
+    puts("  | .retire id :: es, s :: l, bits, m, v => decide (id = s.id) && replayMemory es l (markBytes bits s false) m v");
+    puts("  | .retire _ :: _, [], _, _, _ => false");
+    puts("theorem memory_progress {es l bits m} (ok : runEvents es l = some []) (init : Initialized bits l es) (saved : Stored m l es)");
+    puts("    (v : Values) : replayMemory es l bits m v = true := by");
+    puts("  induction init generalizing m v with");
+    puts("  | done => rfl");
+    puts("  | @init bits s l es _ ih =>");
+    puts("    cases saved with");
+    puts("    | init next =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · rename_i h");
+    puts("        rw [replayMemory, h, ih ok (next (v 0)) (fun i => v (i+1))]");
+    puts("        rfl");
+    puts("      · contradiction");
+    puts("  | @use s bits l es ready _ ih =>");
+    puts("    cases saved with");
+    puts("    | use same next =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · rename_i h");
+    puts("        rw [replayMemory, h, marked_ok bits (addr s.region) s.region.size ready, agrees_ok same, ih ok next v]");
+    puts("        rfl");
+    puts("      · contradiction");
+    puts("  | write _ ih =>");
+    puts("    cases saved with");
+    puts("    | write _ next =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · rename_i h");
+    puts("        rw [replayMemory, h, ih ok (next (v 0)) (fun i => v (i+1))]");
+    puts("        rfl");
+    puts("      · contradiction");
+    puts("  | retire _ ih =>");
+    puts("    cases saved with");
+    puts("    | retire next =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · rename_i h");
+    puts("        rw [replayMemory, decide_eq_true h, ih ok next v]");
+    puts("        rfl");
+    puts("      · contradiction");
+    puts("def AllPaths (f : Flow) := Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es ∧ ∀ v, replayMemory es [] (fun _ => false) m v = true");
     puts("theorem replay_ok (es : List Event) (l : List Slot) (ok : runEvents es l = some []) :");
     puts("    replaySlots es l = true := by");
     puts("  induction es generalizing l with");
@@ -380,7 +496,7 @@ fn lean_flow_rules(): void {
     puts("      split at ok");
     puts("      · exact ih (s :: l) ok");
     puts("      · contradiction");
-    puts("    | use s =>");
+    puts("    | use s | write s =>");
     puts("      unfold runEvents at ok");
     puts("      split at ok");
     puts("      · rename_i h");
@@ -402,13 +518,97 @@ fn lean_flow_rules(): void {
     puts("  refine ⟨targets ok, ?_⟩");
     puts("  intro es p");
     puts("  have h := run_safe ok es p");
-    puts("  exact ⟨h, slots_safe _ _ (replay_ok es [] h), byte_safe .empty h, all_initialized (byte_safe .empty h), fun _ => stored_safe (byte_safe .empty h) (by intro t mem; cases mem)⟩");
+    puts("  have safe := byte_safe .empty h");
+    puts("  have init := all_initialized safe");
+    puts("  refine ⟨h, slots_safe _ _ (replay_ok es [] h), safe, init, ?_⟩");
+    puts("  intro m");
+    puts("  have saved := stored_safe (m := m) safe (by intro t mem; cases mem)");
+    puts("  exact ⟨saved, memory_progress h init saved⟩");
+}
+
+// The fixtures execute the same typed tree that supplied the Lean input.
+// A call may be inlined at several stack depths, so a node alone does
+// not determine its projected destination.
+struct ProjectedWrite {
+    node: void*;
+    frame: usize;
+    address: u64;
+    size: usize;
+}
+enum WriteFixture: u8 { None, Counter, Control }
+struct WriteAudit {
+    values: vector(u64);
+    writes: vector(ProjectedWrite);
+    count: usize;
+    failed: bool;
+}
+
+fn matches_write(audit: WriteAudit*, m: Meaning*, node: void*, address: u64, size: usize, value: u64): bool {
+    foreach (var &entry in &audit.writes) {
+        if entry.node != node || entry.frame != m.frame { continue; }
+        if entry.address != address || entry.size != size || size == 0 || size > 8 { return false; }
+        if size > m.memory.length || address > convert(u64, m.memory.length - size) { return false; }
+        for (var i = 0 .. size) {
+            var at = convert(usize, address) + i;
+            if m.initialized.data[at] == 0 || m.memory.data[at] != convert(u8, value % 256) { return false; }
+            value /= 256;
+        }
+        return true;
+    }
+    return false;
+}
+
+fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    var audit = bits(WriteAudit*, m.context);
+    if audit.count >= audit.values.length || value != audit.values.data[audit.count]
+        || !matches_write(audit, m, node, address, size, value)
+        || matches_write(audit, m, node, address + 1, size, value)
+        || matches_write(audit, m, node, address, size, value ^ 1) { audit.failed = true; }
+    audit.count++;
+}
+
+fn audit_writes(audit: WriteAudit*, program: SemanticProgram*, fixture: WriteFixture): bool {
+    // Derive the expected sequence from the source examples, independently
+    // of the projected nodes and interpreter. Initializers are separate.
+    defer audit.values.dispose();
+    if fixture == WriteFixture.Counter {
+        for (var number: u64 = 11; number <= 42; number++) {
+            if !audit.values.push(number) { return false; }
+        }
+    } else if fixture == WriteFixture.Control {
+        for (var group: u64 = 1; group <= 2; group++) {
+            if !audit.values.push(group) { return false; }
+            var total: u64 = 0;
+            for (var candidate: u64 = 1; candidate <= 41; candidate++) {
+                if !audit.values.push(candidate) { return false; }
+                if candidate % 2 == 1 {
+                    total++;
+                    if !audit.values.push(total) { return false; }
+                }
+            }
+            if !audit.values.push(group * total) { return false; }
+        }
+    } else { return false; }
+    var m: Meaning = {context:bits(void*, audit), after_assignment:observe_write, ..default};
+    defer meaning_close(&m);
+    foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), 100000);
+    if audit.failed || audit.count != audit.values.length || m.outcome != MeaningOutcome.Returned
+        || m.undefined != null || m.output.length != 3 || m.output.data[0] != *"4"
+        || m.output.data[1] != *"2" || m.output.data[2] != *"\n" {
+        lean_text("Assignment audit failed after "); lean_index(audit.count); puts(" writes");
+        if m.error != null { puts(m.error); }
+        if m.undefined != null { puts(m.undefined); }
+        return false;
+    }
+    return true;
 }
 
 // Absolute addresses follow foundation_meaning and meaning_call.
 // Keep the unrounded extent for the stronger within-frame check.
 struct FlowFrame { base: usize; size: usize; }
 struct FlowExport {
+    audit: WriteAudit;
+    observe: bool;
     root: FlowFrame;
     frame: FlowFrame;
     local_frame: FlowFrame;
@@ -605,6 +805,14 @@ fn flow_node(out: FlowExport*, node: void*): bool {
             lean_text("none ");
         } else { return false; }
         if !flow_slot(out, target, &place.type) { return false; }
+        if out.observe {
+            var binding = sem_get(target);
+            var base = binding.global ? out.root.base : out.frame.base;
+            if binding.byte_offset > maxof(usize) - base { return false; }
+            var entry: ProjectedWrite = {node:node, frame:out.frame.base,
+                address:convert(u64, base + binding.byte_offset), size:semantic_size(&place.type)};
+            if !out.audit.writes.push(entry) { return false; }
+        }
         lean_text(" ");
         if !flow_node(out, n.value) { return false; }
         lean_text(")");
@@ -640,9 +848,10 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     return false;
 }
 
-fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool): bool {
-    var out: FlowExport = {remaining:10000, ..default};
+fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool, fixture: WriteFixture): bool {
+    var out: FlowExport = {remaining:10000, observe:fixture != WriteFixture.None, ..default};
     defer out.bindings.dispose();
+    defer out.audit.writes.dispose();
     out.root = {base:MeaningBase, size:sem_get(program.root).frame_size};
     if meaning_align(out.root.size) > MeaningStack - MeaningBase { return false; }
     out.frame = out.root;
@@ -660,6 +869,7 @@ fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool): bool {
     if !flow_node(&out, program.root) { puts("Unsupported or incomplete Stronghold control flow"); return false; }
     for (var i: usize = 0 .. roots) { lean_text(")"); }
     puts("");
+    if fixture != WriteFixture.None && !audit_writes(&out.audit, program, fixture) { return false; }
     if mutate && out.local_slot != null {
         lean_text("example : checkFlow (.seq "); lean_text(name); lean_text(" (.readSlot ");
         out.frame = out.local_frame;

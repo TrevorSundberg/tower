@@ -184,8 +184,8 @@ address, the audit records the binding named by the initializer.
 Each dereference must match that binding and its scalar type. The proof
 checks the pointer and target byte ranges separately. Lean proves the saved address fits its pointer width and
 decodes to the target's numeric address on every modeled use. This holds
-for arbitrary starting memory and scalar values, even if every scalar use
-writes its entire slot. The proof models immutable pointers only.
+for arbitrary starting memory and scalar values across all modeled
+writes. The proof models immutable pointers only.
 
 The exporter also tests Foundation's memory routines on projected target
 addresses in scratch storage. The fixtures compare individual bytes
@@ -194,9 +194,25 @@ against Lean for two full-width values.
 An assignment captures a scalar destination, evaluates the right-hand
 side and uses that same slot again for the write. Lean checks that each
 modeled right-hand side restores the original live slots, including the
-destination. Scalar uses allow optional writes. Proving that each actual
-interpreter step follows this model, including exactly when a write
-occurs and which value an initializer computes, remains open. The audit
+destination. Every completed assignment path ends in an explicit write.
+Reads preserve memory. A write updates the entire scalar slot and marks
+its bytes initialized. The checker rejects writes to saved pointers.
+
+The executable Lean function `replayMemory` starts with no live slots and
+all initialization bits clear. It consumes one value per binding or
+assignment, using the projected target address for a pointer binding.
+At each use it checks the live slot, every initialization bit and any
+saved address against the current bytes. The theorem covers every
+finite path in this projection, every initial memory and every sequence
+of scalar values. The projection still supplies the events and layouts.
+
+The counter and control tests also execute Foundation on the same typed
+trees at both pointer widths. They check the sequence of assigned values,
+each destination against its projected frame, the initialized bytes and
+the printed output. To repeat, run the tower-proof-slots and
+tower-proof-control-slots tests. Ordinary proof export does not execute
+the program. Proving that the interpreter always follows this model,
+including how it computes values and stops on failures, remains open. The audit
 fails on unsupported constructs including callbacks and recursive calls
 exceeding the inlining budget. The audit limits traversal to 128 nested nodes and
 10,000 visited nodes. These limits apply only to proof export.

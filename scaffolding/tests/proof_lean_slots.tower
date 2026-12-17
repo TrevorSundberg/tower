@@ -40,6 +40,7 @@ fn lean_scope_rules(): void {
     puts("inductive Event where");
     puts("  | init (s : Slot)");
     puts("  | use (s : Slot)");
+    puts("  | write (s : Slot)");
     puts("  | retire (id : Nat)");
     puts("def lookupSlot (s : Slot) : List Slot → Bool");
     puts("  | [] => false");
@@ -58,17 +59,27 @@ fn lean_scope_rules(): void {
     puts("        congr 1 <;> first | exact same | exact fields.1 | exact fields.2.1 | exact fields.2.2.1 | exact fields.2.2.2.1 | exact fields.2.2.2.2");
     puts("      exact eq ▸ List.Mem.head _");
     puts("    · exact List.Mem.tail _ (ih h)");
+    puts("def writable (s : Slot) (l : List Slot) :=");
+    puts("  decide (s.target = none ∧ s.pointers = 0) && lookupSlot s l");
+    puts("theorem writeAllowed {s l} (ok : writable s l = true) :");
+    puts("    s.target = none ∧ s.pointers = 0 ∧ s ∈ l := by");
+    puts("  have both : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
+    puts("  have h := both (decide (s.target = none ∧ s.pointers = 0)) (lookupSlot s l) ok");
+    puts("  have scalar := of_decide_eq_true h.1");
+    puts("  exact ⟨scalar.1, scalar.2, found s l h.2⟩");
     puts("def replaySlots : List Event → List Slot → Bool");
     puts("  | [], [] => true");
     puts("  | [], _ :: _ => false");
     puts("  | .init s :: es, live => replaySlots es (s :: live)");
     puts("  | .use s :: es, live => lookupSlot s live && replaySlots es live");
+    puts("  | .write s :: es, live => writable s live && replaySlots es live");
     puts("  | .retire id :: es, t :: rest => decide (id = t.id) && replaySlots es rest");
     puts("  | .retire _ :: _, [] => false");
     puts("inductive Scoped : List Slot → List Event → Prop where");
     puts("  | done : Scoped [] []");
     puts("  | init : Scoped (s :: live) es → Scoped live (.init s :: es)");
     puts("  | use : s ∈ live → Scoped live es → Scoped live (.use s :: es)");
+    puts("  | write : s ∈ live → Scoped live es → Scoped live (.write s :: es)");
     puts("  | retire : Scoped live es → Scoped (s :: live) (.retire s.id :: es)");
     puts("theorem slots_safe (es : List Event) (live : List Slot) (ok : replaySlots es live = true) : Scoped live es := by");
     puts("  induction es generalizing live with");
@@ -82,6 +93,10 @@ fn lean_scope_rules(): void {
     puts("      have both : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
     puts("      have h := both (lookupSlot s live) (replaySlots es live) ok");
     puts("      exact .use (found s live h.1) (ih _ h.2)");
+    puts("    | write s =>");
+    puts("      have both : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
+    puts("      have h := both (writable s live) (replaySlots es live) ok");
+    puts("      exact .write (writeAllowed h.1).2.2 (ih _ h.2)");
     puts("    | retire id => cases live with");
     puts("      | nil => contradiction");
     puts("      | cons t ts =>");
@@ -194,7 +209,7 @@ fn lean_record_slot(context: void*, budget: WorkBudget*, event: StrongholdEvent*
     return events.push(budget, *event);
 }
 
-fn lean_slots(root: u8*, path: u8*, mutate: bool): bool {
+fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     var source: ByteBuffer = default;
@@ -217,6 +232,17 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool): bool {
         puts("example : checkFlow (assign (some saved) firstCell (.bind otherCell (.readSlot otherCell))) [saved, firstCell] = true := by decide");
         puts("example : checkFlow (assign (some saved) otherCell .skip) [saved, otherCell, firstCell] = false := by decide");
         puts("example : checkFlow (assign none firstCell (.bind firstCell .skip)) [firstCell] = false := by decide");
+        puts("example : checkFlow (assign none saved .skip) [saved, firstCell] = false := by decide");
+        puts("example : runEvents [.write saved] [saved, firstCell] = none := by decide");
+        puts("example : runEvents [.retire 0, .write firstCell] [firstCell] = none := by decide");
+        puts("example : runEvents [.write firstCell, .retire 0] [firstCell] = some [] := by rfl");
+        puts("def readSaved := [Event.use saved, .retire 2, .retire 0]");
+        puts("def savedBytes := store (fun _ => 0) saved 16");
+        puts("example : replayMemory readSaved [saved, firstCell] (fun _ => true) savedBytes (fun _ => 0) = true := by decide");
+        puts("example : replayMemory readSaved [saved, firstCell] (fun i => decide (i ≠ 26)) savedBytes (fun _ => 0) = false := by decide");
+        puts("example : replayMemory readSaved [saved, firstCell] (fun _ => true) (store savedBytes saved 20) (fun _ => 0) = false := by decide");
+        puts("example : replayMemory [.init firstCell, .init saved, .write firstCell, .use saved, .retire 2, .retire 0]");
+        puts("    [] (fun _ => false) (fun _ => 0) (fun i => i+40) = true := by decide");
         puts("def wrongAddress : Slot := {saved with target := some (0, 20)}");
         puts("example : checkFlow (.deref wrongAddress firstCell) [wrongAddress, firstCell] = false := by decide");
         puts("example : encodes 4 4294967296 = false := by decide");
@@ -242,7 +268,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool): bool {
         var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
         var error = stronghold_walk(program, frontend_units_work_budget(batch), &at, null, &observer);
         if error != null { puts(error); return false; }
-        if !lean_program_flow(program, width == 4 ? "flow32" : "flow64", mutate) { return false; }
+        if !lean_program_flow(program, width == 4 ? "flow32" : "flow64", mutate, fixture) { return false; }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
         if mutate && !lean_reject_layout(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_retyped(program, frontend_units_work_budget(batch), &events) { return false; }
