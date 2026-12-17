@@ -1,0 +1,8 @@
+import tower;
+import ..host.native_opcode_serial;
+
+extern fn check_borrowed_span(): void;
+export fn main(argc: i32, argv: u8**): i32 {
+    check_borrowed_span();
+    return 0;
+}

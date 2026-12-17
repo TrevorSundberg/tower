@@ -234940,3 +234940,47 @@ temporaries. Deriving initializers, parameters, returns and branch
 choices across whole executions and connecting replay to CLI admission
 remain open. This change leaves ordinary Tower and profile admission
 unchanged.
+
+### 2026-12-17 — Reading ECS state at a threaded interval boundary
+
+The serializer change passed the complete local recipe on dc5df6a74
+in 887.43 seconds and was pushed as cbed00603. I then used the standalone
+archive and native interval host to record each of four game ticks in a
+separate interval. At each tick the guest opened two or four motion workers,
+ran the world, joined the workers and released their scratch storage.
+The game had already played 16,920 ticks. A late shot changed the first
+prediction. The observer saw three corrected ticks before the fourth
+recording and all 75,638 output bytes matched the C# capture. Four runs
+each of on-time and late input at both worker counts passed.
+
+The serial reader could already inspect an earlier accepted tick.
+The concurrent reader now checks the heap lifetime and extent at that
+boundary. It consults the next loan's captured input for overwritten
+bytes and retains its own sparse projection while the caller forwards
+the edits. A free is observed before release. Capturing the remaining
+borrowed bytes there keeps an earlier frame readable after address reuse.
+Reallocation is observed after the call. The copied prefix survives,
+but an uncaptured byte beyond a shrunken prefix can be unavailable.
+The reader fails in that case.
+
+The first draft instantiated a second generic lookup and exceeded the
+compiler's cumulative node limit. I used an existing machine-word vector
+with alternating addresses and replacement bytes. I linked the same
+borrowed-span test to both hosts and ran that and the live heap guest on
+Linux x64 and wasm32 with LLVM 19. Both targets passed, including 129
+sparse changes across 513 bytes and the empty delta that follows.
+Removing capture before free failed the 193-byte loan assertion.
+Removing the projection overlay failed the sparse change assertion.
+The threaded shot replay then passed another 16 comparisons with an
+explicit read of the projected frame in every observation callback.
+
+In a separate 751-tick bot case, the two-worker guest with a one-tick
+delay matched the recorded output, live state, component payloads and
+intermediate visits through tick 300. A correction then stopped at a
+worker boundary. The first 306 visits include five corrections. With a
+fixed prefix and only ticks 300 and 301 instrumented, the same inputs
+could pass or stop depending on the order in which workers ran. Allowing
+a select after checking its alternate input in an experimental build
+still left two distinct refusals in 19 of 40 runs. That experiment stays
+separate. The next check is to distinguish interleaved worker operations
+from the coordinator's own branch members before changing their activity.

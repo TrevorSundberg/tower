@@ -28,8 +28,7 @@ fi
 # Rebuild both profiles for live_heap and borrowed_span on every invocation.
 reuse=false
 cache=
-products=(check.o check.ll serial.o)
-if [[ $suffix = linux-x64 ]]; then products+=(interval.o); fi
+products=(check.o check.ll serial.o interval.o span.o)
 driver=$(dirname "$tc")
 if [[ -n ${TOWER_NATIVE_BUILD:-} && $tc = "$(realpath -e "$TOWER_NATIVE_BUILD")/towerc" &&
       -f $driver/libtower-driver-request-services.so && -f $driver/libtower-execution-services.so ]]; then
@@ -81,7 +80,7 @@ fi
 if [[ $suffix = linux-x64 ]]; then
     "$tc" scaffolding/host/work_linux.tower --library "${flags[@]}" -o "$work/frame-worker.o"
 fi
-run_serial() {
+run_interval() {
     local out=$1 name=$2 host=$3 object
     shift 3
     if [[ $suffix = linux-x64 ]]; then
@@ -237,25 +236,24 @@ for fixture in live_heap quotient range_scan local_resize bulk_expression parity
     if [[ $suffix = linux-x64 ]]; then
         "$tc" --sysroot "$sdk" --link-executable "$work/check.o" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" "${provider[@]}" -o "$base"
         "$base" "${args[@]}" > "$base.trace"
-        if [[ $fixture = live_heap ]]; then
-            # Link the optional interval host to the same recorded guest.
-            if ! $reuse; then
-                "$tc" "$f/interval_receipt.tower" "${flags[@]}" -o "$work/interval.o"
-            fi
-            "$tc" --sysroot "$sdk" --link-executable "$work/interval.o" --link "$base.o" --link "$work/runtime.o" -o "$work/interval"
-            "$work/interval"
-        fi
     else
         wasm-ld --no-entry --stack-first -z stack-size=262144 --initial-memory=8388608 --export=main --export=malloc --allow-undefined \
             "$work/check.o" "$base.o" "$base.fresh.o" "$work/runtime.o" "$work"/libc/*.obj "$builtins" -o "$base.wasm"
         node "$f/wasm_host.mjs" "$base.wasm" "${args[@]}" > "$base.trace"
+    fi
+    if [[ $fixture = live_heap ]]; then
+        if ! $reuse; then
+            "$tc" "$f/interval_receipt.tower" "${flags[@]}" -o "$work/interval.o"
+            "$tc" "$f/borrowed_span.tower" --library "${flags[@]}" -o "$work/span.o"
+        fi
+        run_interval "$work/interval" "$fixture" "$work/interval.o" "$work/span.o" "$base.o"
     fi
     case "$fixture" in
         live_heap|final_iteration|serial_frames|local_resize|typed_blocks)
             if ! $reuse && [[ $fixture = live_heap ]]; then
                 "$tc" "$f/serial_receipt.tower" "${flags[@]}" -o "$work/serial.o"
             fi
-            run_serial "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o"
+            run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o"
             ;;
     esac
     tail -n 1 "$base.trace"
@@ -267,8 +265,9 @@ mkdir -p "$span"
 (cd "$span" && TOWERC="$tc" TOWER_FIXTURE="$root/scaffolding/tests/whole_program_borrowed_span_fixture.tower" \
     TOWER_OPCODE_TARGET="$target" TOWER_FIXTURE_OPTION= "$configured")
 opt -passes=verify -disable-output "$span/retained.cells.ll"
-"$tc" "$f/borrowed_span.tower" "${flags[@]}" -o "$span/host.o"
-run_serial "$work/borrowed_span.serial" borrowed_span "$span/host.o" "$span/retained.o"
+"$tc" "$f/span_serial.tower" "${flags[@]}" -o "$span/host.o"
+run_interval "$work/borrowed_span.serial" borrowed_span "$span/host.o" "$work/span.o" "$span/retained.o"
+run_interval "$work/borrowed_span.interval" borrowed_span "$work/interval.o" "$work/span.o" "$span/retained.o"
 if [[ $suffix = linux-x64 ]]; then
     if "$work/bulk_expression" parser 83 41 1 > "$work/wrong-dispatch.log" 2>&1; then
         echo "Swapped LLVM dispatch sites unexpectedly passed" >&2; exit 1

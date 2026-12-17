@@ -1255,6 +1255,12 @@ fn native_heap_event(s: NativeOpcodeSession*, id: usize, kind: NativeOpcode, arg
         size = count*width;
         if result == 0 && size != 0 { return; } // Failed nonzero realloc preserves the old allocation.
     }
+    // The free hook runs before the physical release. A previous interval
+    // can still need an untouched byte even after address reuse.
+    if s.linked && kind == NativeOpcode.Free && old_size != 0 && native_borrowed(s,previous) {
+        native_before_write(s,previous,old,old_size);
+        if h.failed { return; }
+    }
     if empty < s.empty_heap.length {
         s.empty_heap.length--;
         s.empty_heap.data[empty] = s.empty_heap.data[s.empty_heap.length];

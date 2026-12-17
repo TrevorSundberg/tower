@@ -12,7 +12,50 @@ fn project(owner: NativeGuestSession*, revision: u32, loan: NativeHeapRegion*, d
         && count == 1 && written == size,tw_native_problem(owner) ?? "Incorrect projection");
 }
 
+// Force collisions in the projected address table, then replace it with
+// an empty delta. Neither the input nor the output array remains borrowed.
+fn check_projected_changes(): void {
+    var block: u8[513] = default;
+    var start = &block[0];
+    var packet: u8[sizeof(start)+1] = default;
+    copy(&packet[0],&start,sizeof(start));
+    var loan: NativeHeapRegion = {start,sizeof(block)};
+    var owner = tw_native_open();
+    defer tw_native_close(owner);
+    check(tw_native_record_next(null,owner,&packet[0],sizeof(packet),&loan,1),"Cannot start block recording");
+    project(owner,1,&loan,null,0);
+    var edits: NativeHeapEdit[129];
+    for (var i: usize = 0; i < countof(edits); ++i) {
+        edits[i] = {start+4*i,0,convert(u8,i+1)};
+    }
+    check(tw_native_heap_image(owner,1,2,&packet[0],sizeof(packet),&edits[0],countof(edits)) &&
+        tw_native_accept(owner,2),"Cannot change sparse bytes");
+    project(owner,2,&loan,&edits[0],countof(edits));
+    fill(&edits[0],0,sizeof(edits));
+    var output: u8[513];
+    check(tw_native_read_heap(owner,2,bits(usize,start),&output[0],sizeof(output)),"Cannot read sparse changes");
+    for (var i: usize = 0; i < countof(output); ++i) {
+        check(output[i] == (i%4 == 0 ? convert(u8,i/4+1) : 0),"Wrong sparse change");
+    }
+    copy(start,&output[0],sizeof(output));
+    check(tw_native_heap_image(owner,2,3,&packet[0],sizeof(packet),null,0) &&
+        tw_native_accept(owner,3),"Unchanged revision failed");
+    project(owner,3,&loan,null,0);
+    check(tw_native_read_heap(owner,3,bits(usize,start+509),&output[0],4) && output[0] == 0 && output[3] == 129,
+        "Lost a projected byte at the upper bound");
+}
+
+extern fn check_borrowed_span(): void;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
 export fn main(argc: i32, argv: u8**): i32 {
+    check(argc == 2,"Specify an interval guest");
+    if strcmp(argv[1],"borrowed_span") == 0 {
+        check_borrowed_span();
+        return 0;
+    }
+    check(strcmp(argv[1],"live_heap") == 0,"Unknown interval guest");
+    check_projected_changes();
     // Reuse the live heap guest. It writes byte one of the supplied slice.
     var bytes: u8[14] = {5,11,23,29,31,37,41,43,47,53,59,61,67,71};
     var block = &bytes[0];
@@ -25,6 +68,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     check(earlier != null && later != null && tw_native_record_next(null,earlier,&packet[0],sizeof(packet),&loan,1),
         "Cannot start first interval");
     check(!tw_native_record_next(earlier,later,&packet[0],sizeof(packet),&loan,1),"Extended before projection");
+    var saved: u8[14];
+    var address = bits(usize,block);
+    check(!tw_native_read_heap(earlier,1,address,&saved[0],1),"Read before initial projection");
     project(earlier,1,&loan,null,0);
     var offset = block+5;
     copy(&packet[0],&offset,sizeof(block));
@@ -32,6 +78,11 @@ export fn main(argc: i32, argv: u8**): i32 {
     check(tw_native_record_next(earlier,later,&packet[0],sizeof(packet),&loan,1) && bytes[6] == 95,
         "Cannot record the next interval");
     project(later,1,&loan,null,0);
+    check(!tw_native_read_heap(null,1,address,&saved[0],1) && !tw_native_read_heap(earlier,1,address,null,1) &&
+        !tw_native_read_heap(earlier,1,address,&saved[0],0) && !tw_native_read_heap(earlier,1,address+1,&saved[0],sizeof(saved)) &&
+        !tw_native_read_heap(earlier,1,address+sizeof(saved),&saved[0],1),"Invalid range was readable");
+    check(tw_native_read_heap(earlier,1,address,&saved[0],sizeof(saved)) && saved[6] == 41 && saved[13] == 71 &&
+        tw_native_read_heap(later,1,address+6,&saved[0],1) && saved[0] == 95,"Read the wrong boundary");
 
     // Editing a neighbor first materializes the entire incoming word. Its
     // original sixth byte must come from the interval that overwrote it.
@@ -45,6 +96,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var written: usize = 19;
     check(!tw_native_project_heap(earlier,2,&loan,1,&n,null,0,&written) && n == 17 && written == 19,
         "Short output published counts");
+    check(!tw_native_read_heap(earlier,1,address,&saved[0],1) && !tw_native_read_heap(earlier,2,address,&saved[0],1),
+        "Failed projection exposed a revision");
     project(earlier,2,&loan,&result,1);
     check(result.address == block+3 && result.before == 29 && result.after == 30,"Wrong neighboring byte");
 
@@ -54,6 +107,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         "Cannot forward a neighboring byte");
     project(later,2,&loan,&result,1);
     check(result.address == block+3 && result.before == 29 && result.after == 30,"Lost a forwarded byte");
+    check(tw_native_read_heap(later,2,address+3,&saved[0],1) && saved[0] == 30 && bytes[3] == 29,
+        "Read depended on applying the tail edit");
     *result.address = result.after;
 
     copy(&packet[0],&block,sizeof(block));
@@ -65,6 +120,12 @@ export fn main(argc: i32, argv: u8**): i32 {
     check(result.address == block+6 && result.before == 41 && result.after == 89 && bytes[6] == 95,
         "Projection mutated the last interval");
 
+    var next = result;
+    result = default;
+    check(tw_native_read_heap(earlier,3,address,&saved[0],sizeof(saved)) && saved[3] == 30 && saved[6] == 89,
+        "Projection depended on caller storage");
+    result = next;
+
     // The later store still wins. Forwarding the changed input must leave
     // no residual edit to apply to the caller's allocation.
     copy(&packet[0],&offset,sizeof(block));
@@ -72,7 +133,13 @@ export fn main(argc: i32, argv: u8**): i32 {
     check(tw_native_heap_image(later,2,3,&packet[0],sizeof(packet),&result,1) && tw_native_accept(later,3),
         "Cannot forward an interval edit");
     project(later,3,&loan,null,0);
-    check(bytes[6] == 95,"Lost the later store");
+    check(bytes[6] == 95 && tw_native_read_heap(earlier,3,address+6,&saved[0],1) && saved[0] == 89 &&
+        tw_native_read_heap(later,3,address+6,&saved[0],1) && saved[0] == 95,"Lost the later store");
+    packet[sizeof(block)] = 84;
+    check(tw_native_heap_image(later,3,4,&packet[0],sizeof(packet),null,0) &&
+        tw_native_read_heap(later,3,address+6,&saved[0],1) && saved[0] == 95 &&
+        !tw_native_read_heap(later,4,address+6,&saved[0],1) && tw_native_discard(later,4) &&
+        tw_native_read_heap(later,3,address+6,&saved[0],1) && saved[0] == 95,"Preview changed accepted bytes");
 
     // A short recording can fail after the guest has already written
     // through its loan. The prefix then lacks the next interval's bytes.
@@ -83,7 +150,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     check(!tw_native_record_next(later,failed,&packet[0],sizeof(packet),&loan,1) && bytes[6] == 73,
         "Expected a failed recording after the write");
     tw_native_close(failed);
-    check(!tw_native_heap_image(later,3,4,&packet[0],sizeof(packet),null,0),"Edited after losing heap history");
+    check(!tw_native_read_heap(later,3,address,&saved[0],1) && !tw_native_read_heap(earlier,3,address,&saved[0],1),
+        "Failed recording exposed stale bytes");
+    check(!tw_native_heap_image(later,3,5,&packet[0],sizeof(packet),null,0),"Edited after losing heap history");
     check(!tw_native_heap_image(earlier,3,4,&packet[0],sizeof(packet),null,0),"Edited across a failed interval");
     tw_native_close(later);
     return 0;

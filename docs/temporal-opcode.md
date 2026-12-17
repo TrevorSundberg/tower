@@ -56,10 +56,29 @@ holds each interval. Serialize recording and repair across the chain.
    guest recording may already have changed the loan and also invalidates
    that prefix. A failed projection must be resolved before continuing.
 
-Projection requires the same surviving allocation identities and extents.
-The [Linux regression](../scaffolding/tests/native_opcodes/interval_receipt.tower)
-covers a forwarded byte, a masked neighbor, a short buffer and a failed
-guest recording after a write.
+Both interval hosts support `tw_native_read_heap(session, revision, address, dst, size)`
+after projection. The address is a pointer-sized unsigned integer. Read
+a nonempty range within a single allocation that was live at the end of
+that interval. Keep the chain and its backing storage stable for the call.
+Supply a private destination of at least `size` bytes and use the result
+only on success.
+
+The reader includes projected changes even before the caller forwards
+or applies them. For unchanged bytes the recorder looks for the first
+later access that saved the incoming value. Only bytes that still belong
+to the same live allocation can come from physical storage. A pending
+preview leaves the accepted revision readable. Accepting a new revision
+requires another projection. Closing a later interval invalidates reads
+from the remaining prefix.
+
+Projection requires the same surviving allocation identities and extents
+when editing a recording. A later recording can grow or free a loan.
+A shrinking reallocation can discard untouched bytes before the concurrent
+recorder receives the new address. A read that needs an unavailable byte
+fails. The [interval test](../scaffolding/tests/native_opcodes/interval_receipt.tower)
+and [allocation test](../scaffolding/tests/native_opcodes/borrowed_span.tower)
+exercise projected reads, overwrite, growth and release on Linux and
+WebAssembly.
 
 ### A single-lane serial interval host
 
@@ -79,18 +98,6 @@ null predecessor, projects its surviving regions, then records each later
 interval with those regions. Corrections are submitted with a strictly
 increasing revision. Apply only the final interval's projected edits to the
 physical heap before extending the chain.
-
-After projection, call `tw_native_read_heap(session, revision, address, dst, size)`
-to inspect a nonempty range within a single live heap allocation at that
-interval. Keep the chain and the backing allocations stable throughout
-the read and supply a private destination of at least `size` bytes. The
-caller should use the destination only on success. The host takes the
-interval's outgoing bytes first. For untouched bytes it finds the first
-later access and reads the value from before that access. Only a byte
-untouched through the end of the chain comes from the live allocation.
-A pending preview leaves the accepted revision readable. Accepting a new
-revision requires another projection. Closing a later interval invalidates
-reads from the remaining prefix.
 
 This entry rejects threaded guest operations and does not replace the
 concurrent recorder. It scans the active compiled trace on every changed

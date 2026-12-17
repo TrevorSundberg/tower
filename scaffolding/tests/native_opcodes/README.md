@@ -78,8 +78,11 @@ heap bytes through two later writes, rejecting a closed chain and passing
 64-bit values through a 32-bit guest. A sixth test, `borrowed_span.tower`,
 checks every byte of a released 193-byte loan on both targets. It also
 checks growth to 4,097 bytes followed by release, including bytes the
-first guest never read. Threaded guest operations use the concurrent
-session host.
+first guest never read. The runner links that same check and guest
+against the concurrent interval host on both targets. Its
+`interval_receipt.tower` entry also checks historical reads before
+applying sparse edits, after masking a change in a later recording,
+during a preview and after a failed recording.
 
 `bulk_hash` and `bulk_hash_unoptimized` use the same stdin program and
 ordinary execution oracle. An empty read takes an early return. When a

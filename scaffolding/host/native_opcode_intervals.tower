@@ -126,6 +126,65 @@ fn native_project_original(s: NativeOpcodeSession*, p: NativeHeapProjection*, ad
     native_project_byte(s,p,s.history.rows.data[op.producer-1].allocation,address,op,0);
 }
 
+// Address and replacement alternate in this table. Zero is never a
+// valid loan address. At most half the address slots are occupied.
+fn native_projection_slot(table: work_vector(usize)*, address: usize): usize {
+    var slot = 2*native_bucket(address,table.length/2);
+    while table.data[slot] != 0 && table.data[slot] != address { slot = (slot+2)&(table.length-1); }
+    return slot;
+}
+
+// Preserve the changes even if the caller reuses both output buffers
+// before forwarding the projection to the next recording.
+fn native_retain_projection(owner: NativeGuestSession*, data: NativeHeapEdit*, count: usize): bool {
+    var table = &owner.projected_bytes;
+    if count == 0 { table.length = 0; return true; }
+    var slots: usize = 4;
+    while slots/4 < count {
+        if slots > ~convert(usize,0)/2/sizeof(usize) { return false; }
+        slots *= 2;
+    }
+    if !work_vector_reserve(table,owner.run.history.budget,slots) { return false; }
+    table.length = slots;
+    fill(table.data,0,slots*sizeof(usize));
+    for (var i: usize = 0; i < count; ++i) {
+        var address = bits(usize,data[i].address);
+        var slot = native_projection_slot(table,address);
+        table.data[slot] = address;
+        table.data[slot+1] = convert(usize,data[i].after);
+    }
+    return true;
+}
+
+// Use a private destination and keep the chain stable through the read.
+// A later interval can overwrite, relocate or free this allocation. Its
+// first captured input is the byte at our boundary before projection.
+// The current revision can replace it even before the caller forwards
+// the edit to the next interval or writes it back to a live allocation.
+export fn tw_native_read_heap(owner: NativeGuestSession*, revision: u32, address: usize, dst: u8*, size: usize): bool {
+    if owner == null || !owner.run.linked || owner.run.incomplete || revision == 0 || owner.accepted != revision ||
+        owner.projected != revision || dst == null || size == 0 { return false; }
+    var s = &owner.run;
+    var h = &s.history;
+    var id = opcode_allocation_at(h,address,h.rows.length+1,null);
+    if id == 0 { return false; }
+    var region = &h.rows.data[id-1];
+    if region.operation != NativeHeapAllocation || size > convert(usize,region.value)-(address-region.detail) { return false; }
+    if s.follows == null { copy(dst,bits(u8*,address),size); }
+    else {
+        for (var i: usize = 0; i < size; ++i) {
+            if !native_outgoing(s,address+i,&dst[i]) { return false; }
+        }
+    }
+    var changes = &owner.projected_bytes;
+    if changes.length == 0 { return true; }
+    for (var i: usize = 0; i < size; ++i) {
+        var slot = native_projection_slot(changes,address+i);
+        if changes.data[slot] != 0 { dst[i] = convert(u8,changes.data[slot+1]); }
+    }
+    return true;
+}
+
 // Collect changes against the next interval or the live loan at the
 // tail. On failure the caller must ignore both output buffers. The same
 // accepted revision can be retried with more space before any new edit.
@@ -239,6 +298,9 @@ export fn tw_native_project_heap(owner: NativeGuestSession*, revision: u32,
         }
         if cold != incoming[i].before || p.writes >= max { owner.preview.problem = "Stale transitive byte"; return false; }
         dst[p.writes++] = incoming[i];
+    }
+    if !native_retain_projection(owner,dst,p.writes) {
+        owner.preview.problem = "Cannot retain projected bytes"; return false;
     }
     var swap = owner.exposed;
     owner.exposed = p.next;

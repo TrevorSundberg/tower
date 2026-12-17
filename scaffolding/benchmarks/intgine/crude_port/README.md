@@ -1169,12 +1169,14 @@ then `tw_native_heap_image`, `tw_native_accept` or `tw_native_discard`, and
 the next interval and apply only the last interval's edits to the live
 heap. `scaffolding/benchmarks/intgine/crude_port/match_intervals.tower`
 contains the shared ECS input-window coordinator used by the standalone
-integration clients. Inside the observation callback, `tw_native_read_heap`
-can copy a component from the projected interval into a private buffer.
+integration clients. With either interval host, call `tw_native_read_heap`
+inside the observation callback to copy a component from the projected
+interval into a private buffer. This includes changes still in transit
+to the next tick.
 Use the same interval and revision for every pointer and payload in the
 query. A direct pointer read can see a later tick in the live world.
 
-This host rejects threaded guest operations and scans the active trace for
+The serial host rejects threaded guest operations and scans the active trace for
 each changed interval. It is a correctness and integration path for
 single-lane matches. It has no performance qualification and does not
 replace `native_opcode_entry.tower` or the concurrent recovery host. The

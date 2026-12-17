@@ -20,6 +20,7 @@ struct NativeGuestSession {
     run: NativeOpcodeSession;
     exposed: work_vector(WrittenByte);
     incoming: ByteBuffer;
+    projected_bytes: work_vector(usize);
     preview: NativeCandidate;
     extension: Continuation;
     final_segment: Continuation*;
@@ -41,6 +42,7 @@ export fn tw_native_close(owner: NativeGuestSession*): void {
     if owner == null { return; }
     work_vector_dispose(&owner.exposed);
     bytes_dispose(&owner.incoming);
+    work_vector_dispose(&owner.projected_bytes);
     native_extension_close(&owner.extension);
     native_candidate_close(&owner.preview);
     native_close(&owner.run);
@@ -214,7 +216,8 @@ export fn tw_native_metrics(owner: NativeGuestSession*, result: NativeGuestMetri
     *result = {accepted:owner.accepted,pending:owner.pending,occurrences:active,
         executed:owner.recording ? run.history.guest_rows : preview.repair.dispatched.length,
         inspected:preview.repair.inspected,edges:preview.repair.edges_checked+preview.removed_use_checks,
-        validated:preview.validated,history:native_retained_bytes(run)+owner.exposed.capacity*sizeof(WrittenByte)+owner.incoming.capacity,
+        validated:preview.validated,history:native_retained_bytes(run)+owner.exposed.capacity*sizeof(WrittenByte)+owner.incoming.capacity
+            +owner.projected_bytes.capacity*sizeof(usize),
         writes:tw_native_display_slots(owner)-(pending ? preview.dormant_writes : run.dormant_writes),changes:preview.ranges.length,
         reads:reads,stdout_bytes:run.stream_bytes.bytes[0],stderr_bytes:run.stream_bytes.bytes[1]};
     return true;
