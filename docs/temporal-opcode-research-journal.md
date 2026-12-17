@@ -234828,3 +234828,34 @@ fields to vary. A missing configured entry failed before reuse. In a
 separate trial on the first version, a changed fixture forced a fresh
 Linux build and damage to the wasm32 archive forced a fresh wasm32
 build. Both recovered the expected traces.
+### 2026-12-17 · Typed store replay and scalar evaluation from bytes
+
+Jenkins #718 passed f185f3a7c. The existing byte replay accepts arbitrary
+scalar values and can store a Boolean 2. The new checkedRun tests the
+stream before each store. It checks the scalar code, storage size, range
+and little-endian encoding, or the actual supplied saved pointer address.
+StoreRule proves rejection before an invalid store and typed preservation
+for successful execution from typed memory. An initial proof split on
+equality of arbitrary slots and introduced classical axioms. Splitting
+on numeric address equality instead uses the existing unique live owner
+theorem and removes those dependencies.
+
+On each checked path from the empty stack, inputDecision equates success
+with inputsOK. TypedPrefixes connects every accepted prefix to scalar
+evaluation from its decoded live cells, with checked continuation through
+the suffix. Lean cases cover invalid Boolean initialization and overwrite,
+wrong size, i32 overflow, a substituted address, and reading 41 after
+a write and adding one. The ordinary byte theorem remains unconditional.
+The CLI does not yet supply or validate this stream. Well-typed incorrect
+values are still possible until evaluation determines the actual stores.
+
+Rebuilt tower-proof-check with Ninja and LLVM 19 in stronghold-step3/native.
+CTest -R '^tower-proof-' passed 15/15 in 20.29 seconds. Both Lean 4.37
+audits of program_slots reported no axioms. TowerLeanAudit.cmake with
+REPLAY checked 858 declarations per fixture at lines 80975 and 82620
+with identical output for one and four workers.
+
+The original full recipe passed on f4c494d510 after a timeout, but
+upstream moved during the run. Fast-forwarded to e41843510, verified
+the proof files against the saved tree and rebuilt. The combined suite
+passed 15/15 in 19.80 seconds and both independent audits matched.

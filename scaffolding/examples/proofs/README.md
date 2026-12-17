@@ -288,6 +288,17 @@ this proof export. Ordinary Tower and CLI admission are unchanged.
 For each checked scalar expression in its lexical scope, ValueSafe
 proves that evaluation produces a result in the declared range given
 valid live inputs. An i32 uses a 32-bit pattern and a Boolean uses
-zero or one. This is conditional on the live values. The memory proof
-still takes a stream of writes as input. Connecting each initializer,
-assignment, branch and call to that stream remains open.
+zero or one.
+
+The additional checkedRun replay validates the supplied writes before
+applying them. It requires a four-byte i32 or a one-byte Boolean with
+an exact little-endian encoding. A saved pointer initializer must supply
+the recorded address. On a checked projected path this replay finishes
+exactly when inputsOK accepts the stream. Every successful prefix from
+empty memory supplies valid decoded cells for scalar evaluation.
+
+The original byte replay still covers arbitrary scalar inputs, including
+invalid Boolean representations. Only checkedRun establishes typed
+preservation. A well-typed but incorrect result can pass the input check.
+Deriving each supplied value from the actual expression, branch and call
+remains open. The CLI does not run this Lean replay.

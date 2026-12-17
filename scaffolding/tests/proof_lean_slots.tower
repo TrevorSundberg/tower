@@ -232,6 +232,23 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
         puts("def firstCell : Slot := ⟨0, 0, 0, 4, ⟨16, 0, 4, 4, 16⟩, none⟩");
         puts("def otherCell : Slot := ⟨1, 0, 0, 4, ⟨16, 4, 4, 4, 16⟩, none⟩");
         puts("def saved : Slot := ⟨2, 0, 1, 4, ⟨16, 8, 4, 4, 16⟩, some (0, 16)⟩");
+        puts("def flagCell : Slot := ⟨3, 2, 0, 4, ⟨16, 12, 1, 1, 16⟩, none⟩");
+        puts("def sample (v : Values) : Memory := ⟨[], fun _ => false, fun _ => 0, v⟩");
+        puts("def flagTrace := [Event.prepare flagCell, .init flagCell, .use flagCell, .write flagCell, .retire 3]");
+        puts("example : finished (checkedRun flagTrace (sample (fun i => i))) = true := by decide");
+        puts("example : checkedRun flagTrace (sample (fun _ => 2)) = none := by rfl");
+        puts("example : checkedRun flagTrace (sample (fun i => i * 2)) = none := by rfl");
+        puts("example : scalarStore {flagCell with region := firstCell.region} 1 = false := by decide");
+        puts("example : scalarStore firstCell 4294967295 = true := by decide");
+        puts("example : scalarStore firstCell 4294967296 = false := by decide");
+        puts("example : checkedRun [.init firstCell, .init saved] (sample (fun _ => 20)) = none := by rfl");
+        puts("example : finished (checkedRun [.init firstCell, .init saved, .retire 2, .retire 0]");
+        puts("    (sample (fun _ => 16))) = true := by decide");
+        puts("def afterStore := checkedRun [.init firstCell, .write firstCell] (sample (fun i => 40+i))");
+        puts("example : (match afterStore with");
+        puts("    | none => none");
+        puts("    | some q => evalScalar (decode q.bytes) (.binary .add 0 0 (.readSlot firstCell) (.literal 0 1))) =");
+        puts("    some 42 := by decide");
         puts("example : checkFlow (.literal 2 2) [] = false := by decide");
         puts("example : checkFlow (.literal 0 4294967296) [] = false := by decide");
         puts("example : checkFlow (.binary .add 0 0 (.literal 0 1) (.literal 2 1)) [] = false := by decide");
@@ -326,8 +343,8 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
         if mutate && !lean_reject_retyped(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_trace(program, &events, width == 4 ? "bad32" : "bad64", true) { return false; }
     }
-    puts("theorem program_slots : InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
-    puts("  exact ⟨initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide), paths (by decide)⟩");
+    puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
+    puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide), paths (by decide)⟩");
     if mutate { puts("#print axioms program_slots"); }
     return true;
 }
