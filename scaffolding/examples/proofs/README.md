@@ -369,8 +369,36 @@ cells. Rejection and exhaustion of the depth limit are separate outcomes.
 The audit executes the counter and nested control examples at both
 pointer widths with depth limit 512. Each must finish normally with
 exactly one output of 42, no live slots and the input sentinel intact.
-These executions are tests. The preservation theorem does not prove
-that every admitted program can take a step or that it completes.
-Independent export roots and standalone parameter bindings still lack
-an execution environment and reject in this interpreter. The CLI does
-not run the Lean replay.
+These executions test the result. A separate theorem rules out interpreter
+rejection for every depth limit on these projected entries.
+
+### Checking execution progress
+
+To audit the counter or another supported program, generate the proof
+and have Lean check it. Both commands must succeed.
+
+```sh
+build/proofs/tower-proof-check "$PWD/scaffolding" --progress \
+  "$PWD/scaffolding/examples/stronghold_counter.tower" > build/proofs/Progress.lean &&
+lean build/proofs/Progress.lean
+```
+
+The execution check tracks which exits a statement may take. A loop
+can consume a break or continue. A function body must return the
+expected scalar kind if it finishes. A top-level program must finish
+normally if it finishes at all. The check also verifies slot sizes.
+Lean proves that every valid Boolean fits a byte and every 32-bit
+integer bit pattern fits four bytes, including the largest value.
+
+For both pointer widths, EntrySafe starts with an empty stack, arbitrary
+initial bytes and an arbitrary input stream. At every depth limit the
+interpreter either exhausts that limit or completes normally with typed
+memory, an empty stack and the original stream. This allows infinite
+loops. It does not establish termination, output correctness or safety
+of generated machine code.
+
+The progress audit covers the projected scalar language. Independent
+exports and standalone parameter bindings lack an execution environment
+and fail this audit. The broader `--slots` audit still checks their scope
+and path properties. The exporter and typed Foundation projection remain
+trusted. The compiler CLI does not require this Lean replay.

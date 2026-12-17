@@ -213,7 +213,7 @@ fn lean_record_slot(context: void*, budget: WorkBudget*, event: StrongholdEvent*
     return events.push(budget, *event);
 }
 
-fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
+fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     var source: ByteBuffer = default;
@@ -414,6 +414,20 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
         if mutate && !lean_trace(program, &events, width == 4 ? "bad32" : "bad64", true) { return false; }
     }
     if fixture != WriteFixture.None {
+        puts("example : executable (.jump true) [] entryExits = false := by decide");
+        puts("example : executable (.giveBack (.literal 0 1)) [] entryExits = false := by decide");
+        puts("example : executable (.emit (.address firstCell)) [firstCell] entryExits = false := by decide");
+        puts("example : executable (.loop (.jump false)) [] entryExits = true := by decide");
+        puts("example : executable (.choose (.literal 2 1) .skip (.readSlot firstCell)) [] entryExits = false := by decide");
+        puts("def shortWord : Slot := {firstCell with region := {firstCell.region with size := 1}}");
+        puts("example : executable (.declare shortWord (.literal 0 1) .skip) [] entryExits = false := by decide");
+        puts("example : executable (.declare firstCell (.literal 0 4294967295) .skip) [] entryExits = true := by decide");
+        puts("example : executable (.declare firstCell (.literal 0 4294967296) .skip) [] entryExits = false := by decide");
+        puts("def invoke (body : Flow) := Flow.declare firstCell (.seq (.literal 0 1) (.bind otherCell body)) .skip");
+        puts("example : executable (invoke .skip) [] entryExits = false := by decide");
+        puts("example : executable (invoke (.jump true)) [] entryExits = false := by decide");
+        puts("example : executable (invoke (.giveBack (.literal 2 1))) [] entryExits = false := by decide");
+        puts("example : executable (invoke (.giveBack (.readSlot otherCell))) [] entryExits = true := by decide");
         puts("def initialState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[]⟩");
         puts("def completed (fuel : Nat) (f : Flow) : Bool :=");
         puts("  match runFlow fuel f initialState with");
@@ -431,8 +445,14 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
         puts("example : completed 4 (.seq (.loop (.jump true)) (.emit (.literal 0 42))) = true := by decide");
         puts("example : completed 4 (.seq (.loop (.jump false)) (.emit (.literal 0 42))) = false := by decide");
     }
-    puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
+    puts("theorem slotPaths : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
     puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide) (by decide) (by decide), paths (by decide) (by decide) (by decide)⟩");
-    if mutate { puts("#print axioms program_slots"); }
+    if progress {
+        puts("theorem program_slots : EntrySafe flow32 ∧ EntrySafe flow64 ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
+        puts("  exact ⟨entryProgress (by decide), entryProgress (by decide), slotPaths⟩");
+    } else {
+        puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := slotPaths");
+    }
+    if mutate || progress { puts("#print axioms program_slots"); }
     return true;
 }

@@ -235289,3 +235289,31 @@ The full local checks on the preceding two-worker draft reached 200
 and 215 browser passes before the 900-second cutoff. Both runs passed
 the 127 Intgine cases. After integrating the upstream proof tests from
 61abcdbc5, the combined change goes through both recorder suites again.
+
+### Stronghold progress for projected scalar entries
+
+The new execution check tracks legal exits and verifies scalar layout
+before execution. Lean proves that all fitting Boolean and 32-bit values
+encode successfully. The proof follows the division and remainder
+implementations in Lean 4.37 to keep the axiom audit empty. Progress
+composes through initialization, writes, scope cleanup, calls, selected
+arms and loop continuations.
+
+For every depth limit, arbitrary starting bytes and arbitrary input
+stream, EntrySafe rules out rejection and escaped jumps or returns
+from a checked entry. Exhaustion is possible. Normal completion leaves
+typed memory, an empty live list and the original input stream. The
+theorem does not require an assumption of successful execution.
+
+All 15 tower-proof tests passed in 28.71 seconds. Lean reported no
+axioms on the counter and control exports at both widths. Tower replayed
+1,109 declarations per export with matching one and four worker output.
+A separate tower-proof-check --progress run followed by Lean accepted
+a counter from 3 to 7 and rejected a standalone exported increment
+function at both widths because the model lacks an invocation context.
+Negative cases include a one-byte integer slot, invalid exits, a stale
+read and a missing or mistyped return.
+
+This check applies to the exported scalar model. The projection remains
+trusted. Independent exports, the connection to compiler admission,
+concurrency and generated code are outside this result.
