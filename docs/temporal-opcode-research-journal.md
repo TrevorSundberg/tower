@@ -231435,3 +231435,24 @@ checked 472 declarations at one and four workers for both examples
 (lines 25656 and 27262). This is a theorem about projected identities.
 Establishing that the interpreter writes and later retrieves the
 corresponding numeric address remains open.
+
+### 2026-12-17 · Saved addresses in byte memory
+
+Stronghold proof export now computes target addresses from the declaring
+frame and offset. For each projected dereference Lean checks both identity
+and address. The new Stored predicate in program_slots quantifies over
+initial memory, scalar initializers and optional whole-slot scalar writes
+at each scalar use. By induction a live saved pointer still decodes to its
+original address at every use. The width check rejects truncation and a
+mutation keeps the right identity but supplies the wrong address.
+
+For each projected target, the exporter runs meaning_write and meaning_read
+in scratch storage with adjacent writes. Both fixtures compare the bytes
+for 4275878552 and 18364758544493064720 against Lean, flip each byte
+individually and remove the last initialization mark. All 15 tower-proof-
+tests passed in 15.48 seconds. TowerLeanAudit.cmake with program_slots
+on both fixtures reported no axioms under Lean 4.37. Tower independently
+checked 584 declarations at one and four workers (lines 31247 and 32877).
+Projection and type layout remain trusted. Actual evaluation order,
+including writes after RHS evaluation, and correspondence from interpreter
+transitions to these paths still require proof.

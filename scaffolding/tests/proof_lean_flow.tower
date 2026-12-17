@@ -17,9 +17,61 @@ fn lean_flow_rules(): void {
     puts("def clearRange (s : Slot) : List Slot → Bool");
     puts("  | [] => true");
     puts("  | t :: ts => apart s.region t.region && clearRange s ts");
-    puts("def fresh (s : Slot) (l : List Slot) := valid s.region && clearRange s l");
-    puts("def covers (s : Slot) (byte : Nat) := addr s.region ≤ byte ∧ byte < limit s.region");
     puts("theorem splitBool : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
+    puts("abbrev Bytes := Nat → Nat");
+    puts("def putLE (m : Bytes) (a v : Nat) : Nat → Bytes");
+    puts("  | 0 => m");
+    puts("  | n+1 => putLE (fun i => if i = a then v % 256 else m i) (a+1) (v / 256) n");
+    puts("def getLE (m : Bytes) (a : Nat) : Nat → Nat");
+    puts("  | 0 => 0");
+    puts("  | n+1 => getLE m (a+1) n * 256 + m a");
+    puts("theorem untouched (n : Nat) (m : Bytes) (a v i : Nat)");
+    puts("    (outside : i < a ∨ a + n ≤ i) : putLE m a v n i = m i := by");
+    puts("  induction n generalizing m a v with");
+    puts("  | zero => rfl");
+    puts("  | succ n ih =>");
+    puts("    have h : i < a+1 ∨ a+1+n ≤ i := by");
+    puts("      cases outside with");
+    puts("      | inl lt => exact .inl (Nat.lt_succ_of_lt lt)");
+    puts("      | inr ge => rw [Nat.add_right_comm]; exact .inr ge");
+    puts("    have ne : i ≠ a := by");
+    puts("      intro eq");
+    puts("      subst i");
+    puts("      cases outside with");
+    puts("      | inl lt => exact Nat.lt_irrefl _ lt");
+    puts("      | inr ge => exact Nat.not_lt_of_ge ge (Nat.lt_add_of_pos_right (Nat.succ_pos _))");
+    puts("    unfold putLE");
+    puts("    rw [ih _ _ _ h]");
+    puts("    exact ite_eq_right ne");
+    puts("theorem sameRead (n : Nat) (a : Nat) (m m' : Bytes)");
+    puts("    (h : ∀ i, a ≤ i → i < a+n → m' i = m i) : getLE m' a n = getLE m a n := by");
+    puts("  induction n generalizing a with");
+    puts("  | zero => rfl");
+    puts("  | succ n ih =>");
+    puts("    have first := h a (Nat.le_refl a) (Nat.lt_add_of_pos_right (Nat.succ_pos n))");
+    puts("    have rest : ∀ i, a+1 ≤ i → i < a+1+n → m' i = m i := by");
+    puts("      intro i lo hi");
+    puts("      rw [Nat.add_right_comm] at hi");
+    puts("      exact h i (Nat.le_trans (Nat.le_succ a) lo) hi");
+    puts("    rw [getLE, getLE, first, ih _ rest]");
+    puts("def encodes : Nat → Nat → Bool");
+    puts("  | 0, v => decide (v = 0)");
+    puts("  | n+1, v => decide (v / 256 * 256 + v % 256 = v) && encodes n (v / 256)");
+    puts("theorem roundTrip (n : Nat) (m : Bytes) (a v : Nat) (fits : encodes n v = true) :");
+    puts("    getLE (putLE m a v n) a n = v := by");
+    puts("  induction n generalizing m a v with");
+    puts("  | zero => exact (of_decide_eq_true (show decide (v = 0) = true from fits)).symm");
+    puts("  | succ n ih =>");
+    puts("    have h := splitBool (decide (v / 256 * 256 + v % 256 = v)) (encodes n (v / 256)) fits");
+    puts("    rw [getLE, putLE, ih _ _ _ h.2, untouched _ _ _ _ _ (.inl (Nat.lt_succ_self a))]");
+    puts("    rw [ite_eq_left rfl]");
+    puts("    exact of_decide_eq_true h.1");
+    puts("def encodable (s : Slot) : Bool :=");
+    puts("  match s.target with");
+    puts("  | none => decide (s.pointers = 0)");
+    puts("  | some (_, a) => decide (s.pointers = 1 ∧ a < stackLimit ∧ s.region.size = s.width ∧ (s.width = 4 ∨ s.width = 8)) && encodes s.region.size a");
+    puts("def fresh (s : Slot) (l : List Slot) := encodable s && (valid s.region && clearRange s l)");
+    puts("def covers (s : Slot) (byte : Nat) := addr s.region ≤ byte ∧ byte < limit s.region");
     puts("theorem disjoint {s l} (ok : clearRange s l = true) (byte : Nat) (inside : covers s byte) :");
     puts("    ∀ t ∈ l, ¬ covers t byte := by");
     puts("  induction l with");
@@ -44,7 +96,7 @@ fn lean_flow_rules(): void {
     puts("  induction live with");
     puts("  | empty => cases member");
     puts("  | @push t rest ok _ ih =>");
-    puts("    have h := splitBool (valid t.region) (clearRange t rest) ok");
+    puts("    have h := splitBool (valid t.region) (clearRange t rest) (splitBool _ _ ok).2");
     puts("    cases member with");
     puts("    | head =>");
     puts("      refine ⟨h.1, ?_⟩");
@@ -67,7 +119,7 @@ fn lean_flow_rules(): void {
     puts("        cases mem with");
     puts("        | head => exact False.elim (miss hit)");
     puts("        | tail _ mem => exact prev.2 other mem hit");
-    puts("def pointsTo (p t : Slot) := decide (p.target = some t.id ∧ p.pointers = 1 ∧");
+    puts("def pointsTo (p t : Slot) := decide (p.target = some (t.id, addr t.region) ∧ p.pointers = 1 ∧");
     puts("  t.pointers = 0 ∧ p.scalar = t.scalar ∧ p.width = t.width)");
     puts("inductive Flow where");
     puts("  | skip");
@@ -87,7 +139,7 @@ fn lean_flow_rules(): void {
     puts("  | .loop body, l => checkFlow body l");
     puts("def Provenance : Flow → Prop");
     puts("  | .skip | .readSlot _ => True");
-    puts("  | .deref p t => p.target = some t.id ∧ p.pointers = 1 ∧ t.pointers = 0 ∧");
+    puts("  | .deref p t => p.target = some (t.id, addr t.region) ∧ p.pointers = 1 ∧ t.pointers = 0 ∧");
     puts("      p.scalar = t.scalar ∧ p.width = t.width");
     puts("  | .bind _ body | .loop body => Provenance body");
     puts("  | .seq a b | .branch a b => Provenance a ∧ Provenance b");
@@ -231,13 +283,68 @@ fn lean_flow_rules(): void {
     puts("      unfold markBytes");
     puts("      split");
     puts("      · rename_i overlap");
-    puts("        have h := splitBool (valid s.region) (clearRange s l) ok");
+    puts("        have h := splitBool (valid s.region) (clearRange s l) (splitBool _ _ ok).2");
     puts("        exact False.elim (disjoint h.2 byte overlap t mem hit)");
     puts("      · exact ready t (.tail _ mem) byte hit");
     puts("theorem all_initialized {es} (safe : SafeBytes [] es) :");
     puts("    Initialized (fun _ => false) [] es :=");
     puts("  memory_safe safe .empty (by intro s m; cases m)");
-    puts("def AllPaths (f : Flow) := Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es");
+    puts("def Saved (m : Bytes) (s : Slot) : Prop :=");
+    puts("  ∀ id a, s.target = some (id, a) → getLE m (addr s.region) s.region.size = a");
+    puts("def Stable (m : Bytes) (l : List Slot) := ∀ s ∈ l, Saved m s");
+    puts("def store (m : Bytes) (s : Slot) (v : Nat) :=");
+    puts("  putLE m (addr s.region) v s.region.size");
+    puts("def initialValue (s : Slot) (v : Nat) :=");
+    puts("  match s.target with");
+    puts("  | none => v");
+    puts("  | some (_, a) => a");
+    puts("theorem preserveSaved {s t m} (v : Nat) (old : Saved m t)");
+    puts("    (apartBytes : ∀ i, covers t i → ¬ covers s i) : Saved (store m s v) t := by");
+    puts("  intro id a target");
+    puts("  apply Eq.trans _ (old id a target)");
+    puts("  apply sameRead");
+    puts("  intro i lo hi");
+    puts("  apply untouched");
+    puts("  cases Nat.lt_or_ge i (addr s.region) with");
+    puts("  | inl h => exact .inl h");
+    puts("  | inr h =>");
+    puts("    exact .inr (Nat.le_of_not_lt (fun lt => apartBytes i ⟨lo, hi⟩ ⟨h, lt⟩))");
+    puts("theorem saveNew {s m l} (v : Nat) (ok : fresh s l = true) (stable : Stable m l) :");
+    puts("    Stable (store m s (initialValue s v)) (s :: l) := by");
+    puts("  have h := splitBool (encodable s) (valid s.region && clearRange s l) ok");
+    puts("  have free := (splitBool (valid s.region) (clearRange s l) h.2).2");
+    puts("  intro t mem");
+    puts("  cases mem with");
+    puts("  | head =>");
+    puts("    intro id a target");
+    puts("    have enc := h.1");
+    puts("    unfold encodable at enc");
+    puts("    unfold store initialValue");
+    puts("    rw [target] at enc ⊢");
+    puts("    exact roundTrip _ _ _ a (splitBool _ (encodes s.region.size a) enc).2");
+    puts("  | tail _ old =>");
+    puts("    exact preserveSaved _ (stable t old) (fun i hit other => disjoint free i other t old hit)");
+    puts("theorem storeScalar {s l m} (v : Nat) (scalar : s.target = none)");
+    puts("    (safe : Readable s l) (stable : Stable m l) : Stable (store m s v) l := by");
+    puts("  intro t mem");
+    puts("  intro id a target");
+    puts("  have ne : t ≠ s := by");
+    puts("    intro eq; subst t; rw [scalar] at target; contradiction");
+    puts("  exact preserveSaved v (stable t mem) (fun i hit other => ne ((safe.2 i other).2 t mem hit)) id a target");
+    puts("inductive Stored : Bytes → List Slot → List Event → Prop where");
+    puts("  | done : Stored m [] []");
+    puts("  | init : (∀ v, Stored (store m s (initialValue s v)) (s :: l) es) → Stored m l (.init s :: es)");
+    puts("  | use : Saved m s → Stored m l es →");
+    puts("      (s.target = none → ∀ v, Stored (store m s v) l es) → Stored m l (.use s :: es)");
+    puts("  | retire : Stored m l es → Stored m (s :: l) (.retire s.id :: es)");
+    puts("theorem stored_safe {es l m} (safe : SafeBytes l es) (stable : Stable m l) : Stored m l es := by");
+    puts("  induction safe generalizing m with");
+    puts("  | done => exact .done");
+    puts("  | init h _ ih => exact .init (fun v => ih (saveNew v h stable))");
+    puts("  | use mem h _ ih =>");
+    puts("    exact .use (stable _ mem) (ih stable) (fun scalar v => ih (storeScalar v scalar h stable))");
+    puts("  | retire _ ih => exact .retire (ih (fun t mem => stable t (.tail _ mem)))");
+    puts("def AllPaths (f : Flow) := Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es");
     puts("theorem replay_ok (es : List Event) (l : List Slot) (ok : runEvents es l = some []) :");
     puts("    replaySlots es l = true := by");
     puts("  induction es generalizing l with");
@@ -273,7 +380,7 @@ fn lean_flow_rules(): void {
     puts("  refine ⟨targets ok, ?_⟩");
     puts("  intro es p");
     puts("  have h := run_safe ok es p");
-    puts("  exact ⟨h, slots_safe _ _ (replay_ok es [] h), byte_safe .empty h, all_initialized (byte_safe .empty h)⟩");
+    puts("  exact ⟨h, slots_safe _ _ (replay_ok es [] h), byte_safe .empty h, all_initialized (byte_safe .empty h), fun _ => stored_safe (byte_safe .empty h) (by intro t mem; cases mem)⟩");
 }
 
 // Absolute addresses follow foundation_meaning and meaning_call.
@@ -297,9 +404,45 @@ fn lean_region(frame: FlowFrame, binding: void*, t: FoundationType*): void {
     lean_text(", "); lean_index(frame.size); lean_text("⟩");
 }
 
+// Exercise the Foundation memory routines on both width-specific test
+// vectors and every address projected by the flow exporter. The fixture
+// also sends the concrete bytes to Lean, including nonzero high bytes.
+fn lean_decimal(value: u64): void {
+    if value >= 10 { lean_decimal(value / 10); }
+    putchar(convert(i32, value % 10) + 48);
+}
+
+fn lean_memory_case(width: usize, value: u64, fixture: bool): bool {
+    if width != 4 && width != 8 { return false; }
+    var m: Meaning = {width:width, stack:MeaningBase + 24, ..default};
+    defer meaning_close(&m);
+    if !meaning_extend(&m, m.stack) { return false; }
+    var start = MeaningBase + 8;
+    var a = convert(u64, start);
+    meaning_write(&m, a, width, value, 1);
+    meaning_write(&m, a - 8, 8, maxof(u64), 2);
+    meaning_write(&m, a + convert(u64, width), width, maxof(u64), 3);
+    if meaning_read(&m, a, width, 4) != value || m.undefined != null
+        || m.outcome != MeaningOutcome.Running { return false; }
+    if !fixture { return true; }
+    for (var i = 0 .. width) {
+        lean_text("example : putLE (fun _ => 0) "); lean_index(start);
+        lean_text(" "); lean_decimal(value); lean_text(" "); lean_index(width);
+        lean_text(" "); lean_index(start + i); lean_text(" = ");
+        lean_index(convert(usize, m.memory.data[start + i])); puts(" := by decide");
+        m.memory.data[start + i] ^= 1;
+        if meaning_read(&m, a, width, 5) == value { return false; }
+        m.memory.data[start + i] ^= 1;
+    }
+    if m.undefined != null || m.outcome != MeaningOutcome.Running { return false; }
+    m.initialized.data[start + width - 1] = 0;
+    meaning_read(&m, a, width, 6);
+    return m.undefined != null && m.site == 6;
+}
+
 // Encode the initializer's binding identity independently of the
 // dereference operand. A saved pointer may only name an earlier slot.
-fn lean_target(ids: vector(void*)*, binding: void*): bool {
+fn lean_target(ids: vector(void*)*, binding: void*, frame_base: usize, global_base: usize): bool {
     var slot = sem_get(binding);
     if slot.type.pointers == 0 { lean_text(", none"); return true; }
     if slot.kind != KDeclare || slot.value == null { return false; }
@@ -307,7 +450,15 @@ fn lean_target(ids: vector(void*)*, binding: void*): bool {
     if address.kind != KAddress || address.value == null { return false; }
     var target = sem_get(address.value).binding;
     for (var i = 0 .. ids.length) {
-        if ids.data[i] == target { lean_text(", some "); lean_index(i); return true; }
+        if ids.data[i] == target {
+            var place = sem_get(target);
+            var base = place.global ? global_base : frame_base;
+            if place.byte_offset > maxof(usize) - base { return false; }
+            if frame_base != 0 && !lean_memory_case(convert(usize, slot.type.pointer_bytes), convert(u64, base + place.byte_offset), false) { return false; }
+            lean_text(", some ("); lean_index(i); lean_text(", ");
+            lean_index(base + place.byte_offset); lean_text(")");
+            return true;
+        }
     }
     return false;
 }
@@ -323,7 +474,7 @@ fn flow_slot(out: FlowExport*, binding: void*, t: FoundationType*): bool {
     var frame = out.frame;
     if sem_get(binding).global { frame = out.root; }
     lean_region(frame, binding, t);
-    if !lean_target(&out.bindings, binding) { return false; }
+    if !lean_target(&out.bindings, binding, frame.base, out.root.base) { return false; }
     lean_text("⟩");
     return true;
 }

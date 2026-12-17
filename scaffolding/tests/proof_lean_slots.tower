@@ -36,7 +36,7 @@ fn lean_scope_rules(): void {
     puts("  pointers : Nat");
     puts("  width : Nat");
     puts("  region : Region");
-    puts("  target : Option Nat");
+    puts("  target : Option (Nat × Nat)");
     puts("inductive Event where");
     puts("  | init (s : Slot)");
     puts("  | use (s : Slot)");
@@ -129,7 +129,7 @@ fn lean_trace(program: SemanticProgram*, events: work_vector(StrongholdEvent)*, 
         if owner == null { return false; }
         var relative: FlowFrame = {base:0, size:sem_get(owner).frame_size};
         lean_region(relative, e.binding, &e.type);
-        if !lean_target(&ids, e.binding) { return false; }
+        if !lean_target(&ids, e.binding, 0, 0) { return false; }
         lean_text("⟩");
     }
     puts("]");
@@ -207,12 +207,17 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool): bool {
     lean_scope_rules();
     lean_flow_rules();
     if mutate {
+        if !lean_memory_case(4, 4275878552, true) || !lean_memory_case(8, 18364758544493064720, true) { return false; }
         // Adjacent ranges are allowed. Each bad case changes only one
         // layout property and must be rejected by the Lean decision.
         puts("def firstCell : Slot := ⟨0, 0, 0, 4, ⟨16, 0, 4, 4, 16⟩, none⟩");
         puts("def otherCell : Slot := ⟨1, 0, 0, 4, ⟨16, 4, 4, 4, 16⟩, none⟩");
-        puts("def saved : Slot := ⟨2, 0, 1, 4, ⟨16, 8, 4, 4, 16⟩, some 0⟩");
+        puts("def saved : Slot := ⟨2, 0, 1, 4, ⟨16, 8, 4, 4, 16⟩, some (0, 16)⟩");
         puts("example : checkFlow (.deref saved firstCell) [saved, otherCell, firstCell] = true := by decide");
+        puts("def wrongAddress : Slot := {saved with target := some (0, 20)}");
+        puts("example : checkFlow (.deref wrongAddress firstCell) [wrongAddress, firstCell] = false := by decide");
+        puts("example : encodes 4 4294967296 = false := by decide");
+        puts("example : encodes 8 4294967296 = true := by decide");
         puts("example : checkFlow (.deref saved otherCell) [saved, otherCell, firstCell] = false := by decide");
         puts("example : checkFlow (.deref saved firstCell) [saved, otherCell] = false := by decide");
         puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 4, 4, 4, 16⟩, none⟩ [firstCell] = true := by decide");
