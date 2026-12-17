@@ -234568,3 +234568,8 @@ passes and target decisions reproduce the qualified objects exactly. The
 Linux browser gate remains blocked by the unavailable WebGPU adapter, and
 ARM hardware timing, private ECS/prefab workloads and the remaining p99 tail
 exceptions remain open.
+## 2026-12-17 PST - Rejected scan tracking threshold 32 probe
+
+An isolated detached build changed only the generic scan.track activation compare in scaffolding/backend/affine_scan.tower from rounds greater than 15 to rounds greater than 31. The 16-byte short-loop cutoff stayed unchanged. Candidate and current i686 objects had equal text sizes, 1406 bytes for x86-sse2 and 1491 bytes for generic. Optimized IR differed only in that compare. Both DLLs passed eight fresh Unity Win32 launches each across both input variants, generic and x86-sse2 profiles, and both launch orders. All sixteen runs passed the protocol and wrote 616560-byte outputs. The row hash keys matched between builds. In the 608-row paired file, candidate versus current counts were 180/179/249 for t50, 172/181/255 for t90, 260/274/74 for t99, 202/203/203 for cycle50 and 297/261/50 for cycle99. Aggregate current-minus-candidate sums were -46153, -48536, -52162, -16449141 and -16563789.
+
+The candidate therefore did not establish a broad improvement and was rejected. No source optimization was changed. Full CSVs, optimized IR and object disassembly are preserved in C:/Users/Trevo/AppData/Local/KinmenWorker/evidence/burst-threshold-32-probe-20261217.
