@@ -7,7 +7,8 @@ import ..compiler.temporal_opcodes;
 import ..compiler.temporal_opcode_types;
 import ..library.bytes;
 import ..library.work_vector;
-import {check, compare_bytes, check_framed_edit, check_framed_effect_order} from extension_receipt;
+import {check_replay_sites, check_filter_edits} from replay_checks;
+import {check_extension, check, compare_bytes, check_framed_edit, check_framed_effect_order} from extension_receipt;
 
 extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
 extern fn strcmp(a:u8*,b:u8*):i32;
@@ -126,12 +127,101 @@ fn check_interleaved(select: bool, direct: bool): void {
     check_framed_effect_order(owner);
 }
 
+// Move the coordinator's independent calculation between the worker's
+// guard and its result. No effects move across a launch or a join.
+fn split_result(s: NativeOpcodeSession*, worker: NativeRecordingLane*, quotient: bool): void {
+    var h = &s.history;
+    var start = worker.launch;
+    var at: usize = 0;
+    var end: usize = 0;
+    var other: usize = 0;
+    for (var i = start+1; i <= h.rows.length; ++i) {
+        var row = &h.rows.data[i-1];
+        if native_lane_at(s,i) == worker {
+            if quotient {
+                if row.kind == TemporalOpcode.Guard && row.extent != 0 && row.extent < row.detail &&
+                    row.address != 0 && row.count == 1 && at == 0 { at = i; }
+            } else if row.kind == TemporalOpcode.Forward && row.count == 1 && row.control != 0 {
+                var branch = &h.rows.data[row.control-1];
+                if branch.kind == TemporalOpcode.Guard && branch.extent == 0 && branch.address != 0 &&
+                    branch.detail+4 == row.detail && branch.control != 0 { at = row.control; }
+            }
+        } else {
+            if row.kind == TemporalOpcode.Fixed && row.operation == convert(usize,NativeOpcode.ThreadJoin) {end=i-1;break;}
+            check(row.kind == TemporalOpcode.Load || row.kind == TemporalOpcode.BackendScalar || row.kind == TemporalOpcode.Guard ||
+                row.kind == TemporalOpcode.Store || row.kind == TemporalOpcode.Constant,"Unexpected coordinator action");
+            ++other;
+        }
+    }
+    check(start < at && at < end && end < 4096 && other != 0 && h.order.length == 0,"Missing worker branch");
+    check(work_vector_reserve(&h.order,h.budget,end-start) &&
+        work_vector_reserve(&h.positions,h.budget,end-start),"Cannot reserve worker order");
+    h.order_prefix=start;
+    h.order.length=end-start;
+    h.positions.length=end-start;
+    var pos: usize = 0;
+    for (var part: usize = 0; part < 3; ++part) {
+        for (var i = start+1; i <= end; ++i) {
+            var group: usize = native_lane_at(s,i) == worker ? (i <= at ? 0 : 2) : 1;
+            if group != part { continue; }
+            h.order.data[pos] = convert(u32,i);
+            ++pos;
+            h.positions.data[i-start-1] = convert(u32,start+pos);
+        }
+    }
+    for (var i = start+1; i <= end; ++i) {
+        check(opcode_at(h,opcode_position(h,i))==i,"Broken worker order");
+    }
+}
+
+fn worker_result(quotient: bool): void {
+    var owner = tw_native_open();
+    check(owner != null,"Cannot allocate recorder");
+    defer tw_native_close(owner);
+    var image: u8[4] = {1,17,11,53};
+    check(tw_native_record(owner,1,&image[0],4),"Cannot record worker");
+    var s = &owner.run;
+    var worker = s.workers;
+    check(worker != null && worker.launch != 0 && worker.next == null,"Missing calculation worker");
+    split_result(s,worker,quotient);
+    check_framed_effect_order(owner);
+    compare_bytes(owner,&image[0],4);
+    image[0] = 0;
+    check(tw_native_splice(owner,1,2,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot enter worker branch");
+    check(tw_native_discard(owner,2) && !tw_native_accept(owner,2),"Cannot discard worker edit");
+    image[0] = 1;
+    compare_bytes(owner,&image[0],4);
+    check_framed_effect_order(owner);
+    image[0] = 0;
+    check(tw_native_splice(owner,1,3,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot retry worker edit");
+    check(tw_native_accept(owner,3),"Cannot accept worker edit");
+    compare_bytes(owner,&image[0],4);
+    check_framed_effect_order(owner);
+    image[0] = 1;
+    check_framed_edit(owner,3,&image[0],4,0,1,1);
+    image[0] = 0;
+    check_framed_edit(owner,4,&image[0],4,0,1,1);
+    image[3] = 41;
+    check_framed_edit(owner,5,&image[0],4,3,1,1);
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 1 && strcmp(argv[1], "extension") == 0 {
+        check_replay_sites();
+        if argc == 2 || (argc == 3 && strcmp(argv[2],"restore-write") == 0) { check_filter_edits(1); }
+        return check_extension(argc - 1, argv + 1);
+    }
     check(argc == 2,"Expected a worker case");
-    var select = strcmp(argv[1],"worker_select")==0;
-    check(select || strcmp(argv[1],"worker_phi")==0,"Unknown worker case");
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
+    var quotient = strcmp(argv[1],"worker_quotient")==0;
+    if quotient || strcmp(argv[1],"worker_result")==0 {
+        worker_result(quotient);
+        printf("worker_result_edits=%lu\n",4,0,0,0,0,0,0,0);
+        return 0;
+    }
+    var select = strcmp(argv[1],"worker_select")==0;
+    check(select || strcmp(argv[1],"worker_phi")==0,"Unknown worker case");
     check_interleaved(select,false);
     if !select { check_interleaved(false,true); }
     printf("worker_arithmetic_edits=%lu\n",select ? 6 : 12,0,0,0,0,0,0,0);

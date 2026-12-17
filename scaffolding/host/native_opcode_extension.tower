@@ -2277,6 +2277,10 @@ fn native_scalar_path(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation
     var jump:usize=0;
     var nested=run.guard;
     var last:usize=0;
+    // Walk this worker's arithmetic in program order. Verify any
+    // intervening operations from other lanes before retaining the join.
+    var lane = native_lane_at(s,run.guard);
+    var shared = false;
     var grouped=false;
     var first:usize=0;
     for (var pos=at+1;pos<=h.rows.length;pos++){
@@ -2284,14 +2288,21 @@ fn native_scalar_path(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation
         var id=opcode_at(h,pos);
         var row=&h.rows.data[id-1];
         c.repair.inspected++;
+        if native_lane_at(s,id) != lane {
+            if lane == &s.coordinator {return false;}
+            shared = true;
+            continue;
+        }
         if row.kind==TemporalOpcode.Constant {continue;}
+        if last == 0 && shared && (row.kind != TemporalOpcode.BackendScalar || row.control != run.guard) { return false; }
         if row.detail!=pc || row.dormant || opcode_dormant(row,&c.repair,id) {return false;}
         if pc==fork.extent {
             var dispatch=row.kind==TemporalOpcode.Guard && row.called!=null && native_verified_dispatch(h,c,pos,id);
             var store=last!=0 && table[pc].tag==convert(u32,NativeOpcode.Store)+1 &&
                 table[pc].inputs[0]==h.rows.data[last-1].detail && native_exit_store(s,id,at,pos-1);
             if !grouped || last==0 || h.rows.data[last-1].kind!=TemporalOpcode.Forward || (!dispatch && !store && row.kind!=TemporalOpcode.BackendScalar) || row.control!=fork.control ||
-                !native_lane_interval(s,at,pos) || !native_entry_exit_boundary(s,c,at,pos) {return false;}
+                (shared && (row.kind != TemporalOpcode.BackendScalar || !native_isolated_arithmetic(s,c,run.guard,at,pos))) ||
+                !native_entry_exit_boundary(s,c,at,pos) {return false;}
             run.interior_landing=id;run.last_old_member=first!=0 ? jump : last;run.scalar_join=true;
             if first!=0 {run.first_phi=first;run.last_phi=last;}
             return true;
@@ -2541,6 +2552,58 @@ fn native_enter_expression(s: NativeOpcodeSession*, c: NativeCandidate*, run: Co
     return true;
 }
 
+// A worker can take the other edge into the same scalar use. The phi
+// and its use stay on that worker. No part of the continuation is
+// retired, and scalar_join rechecks the new path before publication.
+fn native_worker_phi(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*, at: usize): bool {
+    var h = &s.history;
+    var guard = run.guard;
+    var fork = &h.rows.data[guard-1];
+    var lane = native_lane_at(s,guard);
+    if s.workers == null || lane == &s.coordinator || lane.launch == 0 || !opcode_precedes(h,lane.launch,guard) ||
+        fork.known_arms != 0 || fork.extent != 0 || fork.address == 0 || fork.called != null || fork.count != 1 ||
+        fork.dormant || c.restore_exit || c.exit.guard != 0 || s.exit.guard != 0 ||
+        c.refused_to != fork.detail+1 || c.refused_to >= c.refused_from ||
+        c.refused_from+1 >= convert(usize,tower_native_entry_count_v1()) { return false; }
+    var steps = tower_native_entries_v1();
+    var phi = &steps[c.refused_from];
+    var use = &steps[c.refused_from+1];
+    if phi.tag != convert(u32,NativeOpcode.Phi)+1 || phi.width != 2 || phi.callback == null ||
+        steps[c.refused_to].tag != convert(u32,NativeOpcode.Scalar)+1 ||
+        use.tag != convert(u32,NativeOpcode.Scalar)+1 || convert(usize,use.inputs[0]) != c.refused_from ||
+        use.inputs[1] != 0 || use.inputs[2] != 0 { return false; }
+    var pos = at+1;
+    while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != lane { ++pos; }
+    if pos >= h.rows.length { return false; }
+    var first = opcode_at(h,pos);
+    var test = &h.rows.data[first-1];
+    if test.control != guard || test.kind != TemporalOpcode.Forward || test.count != 1 || test.allocation != 0 ||
+        test.detail != c.refused_from || test.dormant || opcode_dormant(test,&c.repair,first) { return false; }
+    var input = opcode_edge_operand(h,convert(usize,test.first));
+    var source = input.producer;
+    if input.lane != TemporalWholeWord || source == 0 || source > h.rows.length || !opcode_precedes(h,source,guard) ||
+        native_lane_at(s,source) != lane || opcode_dormant(&h.rows.data[source-1],&c.repair,source) ||
+        h.rows.data[source-1].detail != convert(usize,compiled_phi_input(test.detail,fork.detail)) ||
+        native_reaching_site(s,c,source,guard) != source { return false; }
+    ++pos;
+    while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != lane { ++pos; }
+    if pos > h.rows.length { return false; }
+    var landing = opcode_at(h,pos);
+    var next = &h.rows.data[landing-1];
+    if next.kind != TemporalOpcode.BackendScalar || next.detail != c.refused_from+1 || next.control != guard ||
+        next.count != 1 || next.dormant || opcode_dormant(next,&c.repair,landing) ||
+        !native_entry_exit_boundary(s,c,at,pos) || !native_isolated_arithmetic(s,c,run.guard,at,pos) { return false; }
+    var edge = opcode_edge_operand(h,convert(usize,next.first));
+    if edge.lane != TemporalWholeWord || edge.producer != first { return false; }
+    run.retained_cleanup = true;
+    run.local_join = true;
+    run.scalar_join = true;
+    run.first_phi = first;
+    run.last_phi = first;
+    run.interior_landing = landing;
+    return true;
+}
+
 fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*): bool {
     var h = &s.history;
     var guard = c.repair.cursor;
@@ -2548,7 +2611,7 @@ fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuatio
     run.base = run.previous == null ? h.rows.length : run.previous.base+run.previous.rows.length;
     var at = opcode_position(h,guard);
     if at >= h.rows.length { return false; }
-    if native_scalar_shortcut(s,c,run,at) || native_enter_expression(s,c,run,at) {return true;}
+    if native_scalar_shortcut(s,c,run,at) || native_enter_expression(s,c,run,at) || native_worker_phi(s,c,run,at) {return true;}
     var first = opcode_at(h,at+1);
     var test = &h.rows.data[first-1];
     var closed=c.enclosing_exit!=0 && c.restore_exit && c.exit.guard==0 && s.exit.guard!=0 &&
@@ -3122,7 +3185,9 @@ fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuatio
         return true;
     }
     if fork.extent!=0 && fork.address!=0 && fork.count==1 && fork.called==null && fork.known_arms==0 &&
-        test.kind==TemporalOpcode.BackendScalar && test.control==guard && (closed || (!c.restore_exit && c.exit.guard==0 &&
+        ((test.kind==TemporalOpcode.BackendScalar && test.control==guard) ||
+         (native_lane_at(s,guard)!=&s.coordinator && native_lane_at(s,first)!=native_lane_at(s,guard))) &&
+        (closed || (!c.restore_exit && c.exit.guard==0 &&
         (s.exit.guard==0 || opcode_precedes(h,guard,s.exit.guard)))) &&
         native_scalar_path(s,c,run,at) {return true;}
     if retire_local_task(s,c,run,at) {return true;}
@@ -4698,14 +4763,33 @@ fn native_incoming_group(s:NativeOpcodeSession*, c:NativeCandidate*,run:Continua
         steps[to-1-width].tag==convert(u32,NativeOpcode.Phi)+1 {++width;}
     if width==0 {width=2;}
     if width>=n || width>=last {return 0;}
-    var before=opcode_at(h,last-width);
+    var lane = native_lane_at(s,run.guard);
+    var shared = run.scalar_join && lane != &s.coordinator && !run.local_join;
+    var at = opcode_position(h,run.guard);
+    // A phi group is contiguous on its own worker. Both the branch
+    // before it and each result must belong to this visit.
+    var start = last-width;
+    if shared {
+        if native_lane_at(s,opcode_at(h,last)) != lane { return 0; }
+        start = last;
+        for (var j: usize = 0; j < width; ++j) {
+            if start <= at+1 { return 0; }
+            --start;
+            while start > at && native_lane_at(s,opcode_at(h,start)) != lane { --start; c.repair.inspected++; }
+        }
+        if start <= at { return 0; }
+    }
+    var before=opcode_at(h,start);
     var previous=&h.rows.data[before-1];
     var jump=&run.rows.data[n-1-width];
     if previous.kind!=TemporalOpcode.Guard || previous.address!=0 || previous.called!=null || previous.count!=0 ||
         native_jump_target(previous.detail)!=to-width || native_jump_target(jump.site)!=to-width || jump.dormant {return 0;}
     var result:usize=0;
     for(var j:usize=0;j<width;++j) {
-        var id=opcode_at(h,last+1-width+j);
+        ++start;
+        while shared && start < last && native_lane_at(s,opcode_at(h,start)) != lane { ++start; c.repair.inspected++; }
+        if start > last {return 0;}
+        var id=opcode_at(h,start);
         var old=&h.rows.data[id-1];
         var next=&run.rows.data[n-width+j];
         var pc=to-width+j;
@@ -4715,7 +4799,8 @@ fn native_incoming_group(s:NativeOpcodeSession*, c:NativeCandidate*,run:Continua
             old.control!=previous.control || old.dormant || next.site!=pc || next.control!=jump.control || next.count!=1 || next.dormant ||
             compiled_phi_input(pc,jump.site)==0 {return 0;}
         var edge=opcode_edge_operand(h,convert(usize,old.first));
-        if edge.lane!=TemporalWholeWord || edge.producer==0 || !opcode_precedes(h,edge.producer,before) ||
+        if edge.lane!=TemporalWholeWord || edge.producer==0 || edge.producer>h.rows.length ||
+            !opcode_precedes(h,edge.producer,before) || (shared && native_lane_at(s,edge.producer)!=lane) ||
             convert(usize,compiled_phi_input(pc,previous.detail))!=h.rows.data[edge.producer-1].detail {return 0;}
         if id==source {result=run.base+n+1-width+j;}
     }
@@ -5104,7 +5189,12 @@ fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
                       tower_native_entries_v1()[row.detail].tag==convert(u32,NativeOpcode.Phi)+1 &&
                       tower_native_entries_v1()[row.detail].callback!=null &&
                       compiled_phi_input(row.detail,h.rows.data[run.interior_landing-1].detail)==old.detail)) &&
-                    native_lane_interval(s,fork,pos) && native_reaching_site(s,c,input.producer,id)==input.producer {
+                    (native_lane_interval(s,fork,pos) || (run.scalar_join && !run.local_join &&
+                     row.kind==TemporalOpcode.BackendScalar && native_lane_at(s,run.guard)!=&s.coordinator &&
+                     native_lane_at(s,id)==native_lane_at(s,run.guard) && native_lane_at(s,input.producer)==native_lane_at(s,id) &&
+                     row.control == h.rows.data[run.guard-1].control &&
+                     native_isolated_arithmetic(s,c,run.guard,fork,pos))) &&
+                    native_reaching_site(s,c,input.producer,id)==input.producer {
                     var current=native_incoming_group(s,c,run,input.producer,last);
                     if current!=0 {
                         var replacement=&run.rows.data[current-run.base-1];

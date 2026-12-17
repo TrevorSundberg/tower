@@ -3775,23 +3775,29 @@ fn native_local_memory(h: TemporalOpcodeHistory*, id: usize, first: usize, last:
 // A scalar branch and its phi can straddle another worker's instructions.
 // No memory effect, worker event or other lane's definition may retire.
 fn native_separate_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, first: usize, last: usize): bool {
+    return native_lane_at(s,guard) == &s.coordinator && native_isolated_arithmetic(s,c,guard,first,last);
+}
+
+fn native_isolated_arithmetic(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, first: usize, last: usize): bool {
     var h = &s.history;
-    if native_lane_at(s,guard) != &s.coordinator || first >= last { return false; }
+    var owner = native_lane_at(s,guard);
+    if first >= last || (owner != &s.coordinator && (owner.launch == 0 || owner.launch > h.rows.length ||
+        !opcode_precedes(h,owner.launch,guard))) { return false; }
     for (var p = first+1; p <= last; ++p) {
         var id = opcode_at(h,p);
         var row = &h.rows.data[id-1];
         c.repair.inspected++;
         if row.kind == TemporalOpcode.Constant { continue; }
         var lane = native_lane_at(s,id);
-        var local = lane == &s.coordinator;
-        if !local && (lane.launch == 0 || !opcode_precedes(h,lane.launch,guard)) { return false; }
+        var local = lane == owner;
+        if lane != &s.coordinator && (lane.launch == 0 || lane.launch > h.rows.length || !opcode_precedes(h,lane.launch,guard)) { return false; }
         if row.control != 0 && native_lane_at(s,row.control) != lane { return false; }
         var access = row.kind == TemporalOpcode.Load || row.kind == TemporalOpcode.Store;
         if access {
             if local || row.allocation == 0 || row.allocation > h.rows.length || !opcode_precedes(h,row.allocation,guard) { return false; }
         } else if row.kind == TemporalOpcode.Fixed && row.operation == convert(usize,NativeOpcode.SignalPost) {
-            // A worker may finish an earlier request while the coordinator
-            // changes a pure expression. The post and its handle must stay live.
+            // Another lane can finish its request while the expression
+            // changes. The post and its handle must stay live.
             if local || row.count != 2 || row.dormant || opcode_dormant(row,&c.repair,id) ||
                 row.allocation == 0 || row.allocation > h.rows.length || !opcode_precedes(h,row.allocation,guard) { return false; }
             var origin = &h.rows.data[row.allocation-1];
@@ -3877,9 +3883,10 @@ fn native_undo_expression(s: NativeOpcodeSession*, c: NativeCandidate*, guard: u
     var h = &s.history;
     var fork = &h.rows.data[guard-1];
     var id = fork.operation;
+    var owner = native_lane_at(s,guard);
     if fork.known_arms != NativeLocalPhi || fork.extent != 0 || fork.address == 0 || fork.count != 1 ||
         fork.called != null || id == 0 || id > s.cold_rows || last <= first+3 ||
-        native_lane_at(s,id) != &s.coordinator { return false; }
+        native_lane_at(s,id) != owner { return false; }
     var phi = &h.rows.data[id-1];
     if phi.kind != TemporalOpcode.Forward || phi.count != 1 || phi.allocation != 0 || phi.dormant ||
         opcode_dormant(phi,&c.repair,id) || phi.detail >= convert(usize,tower_native_entry_count_v1()) {return false;}
@@ -3890,13 +3897,13 @@ fn native_undo_expression(s: NativeOpcodeSession*, c: NativeCandidate*, guard: u
         saved.jump > h.rows.length || saved.jump != opcode_at(h,first+3) || saved.entry != phi.detail { return false; }
     for (var p = first+1; p < last; ++p) {
         var member = opcode_at(h,p);
-        if native_lane_at(s,member) != &s.coordinator { continue; }
+        if native_lane_at(s,member) != owner { continue; }
         var row = &h.rows.data[member-1];
         if member <= s.cold_rows || p > first+3 || row.control != guard || row.detail != fork.detail+(p-first) ||
             (member == saved.jump ? (row.kind != TemporalOpcode.Guard || row.count != 1 || row.address == 0 || row.called != null) :
              row.kind != TemporalOpcode.BackendScalar) { return false; }
     }
-    return native_separate_arm(s,c,guard,first,last);
+    return native_isolated_arithmetic(s,c,guard,first,last);
 }
 
 // Input loops can interleave with a worker reading its start address.
@@ -4136,6 +4143,7 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
         }
     }
     var shared = !native_lane_interval(s,first,last);
+    var owner = native_lane_at(s,guard);
     var tasks = shared && decision.known_arms == NativeNestedTest && s.cold_rows != 0 && guard <= s.cold_rows;
     var repeated = tasks && native_repeated_shortcut(s,c,guard,first,last);
     if repeated { tasks = false; }
@@ -4150,8 +4158,25 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
         shared = false;
     }
     if shared && !repeated && !native_undo_expression(s,c,guard,first,last) && !native_independent_reads(s,c,guard,first,last) {
-        if decision.known_arms!=1 || decision.extent==0 || decision.address==0 || !native_separate_arm(s,c,guard,first,last) {return false;}
-        if native_lane_at(s,decision.operation)!=&s.coordinator {
+        if decision.known_arms!=1 || decision.extent==0 || decision.address==0 || !native_isolated_arithmetic(s,c,guard,first,last) {return false;}
+        if owner != &s.coordinator {
+            // The worker already took both paths. Undo only through
+            // its saved terminal phi and the same active scalar use.
+            if guard > s.cold_rows || decision.operation > s.cold_rows || decision.called != null ||
+                native_lane_at(s,decision.operation) != owner { return false; }
+            var phi = &h.rows.data[decision.operation-1];
+            if phi.kind != TemporalOpcode.Forward || phi.count != 1 || phi.detail+1 != decision.extent ||
+                phi.detail >= convert(usize,tower_native_entry_count_v1()) ||
+                tower_native_entries_v1()[phi.detail].tag != convert(u32,NativeOpcode.JoinPhi)+1 { return false; }
+            var pos = last+1;
+            while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != owner { ++pos; }
+            if pos > h.rows.length { return false; }
+            var use = opcode_at(h,pos);
+            var next = &h.rows.data[use-1];
+            if next.kind != TemporalOpcode.BackendScalar || next.control != decision.control ||
+                next.detail != decision.extent || next.dormant || opcode_dormant(next,&c.repair,use) ||
+                !native_isolated_arithmetic(s,c,guard,first,pos) {return false;}
+        } else if native_lane_at(s,decision.operation)!=&s.coordinator {
             var end=last+1;
             while end<=h.rows.length && native_lane_at(s,opcode_at(h,end))!=&s.coordinator {++end;}
             if end>h.rows.length {return false;}
@@ -4180,8 +4205,9 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
     }
     for (var pos = first+1; pos <= last; pos++) {
         var id = opcode_at(h,pos);
-        // The worker still waits on its original handle on either arm.
-        if (shared || (tasks && id <= s.cold_rows)) && native_lane_at(s,id) != &s.coordinator { continue; }
+        // Leave the other lanes in place while toggling this calculation.
+        if (shared && native_lane_at(s,id) != owner) ||
+            (tasks && id <= s.cold_rows && native_lane_at(s,id) != &s.coordinator) { continue; }
         var row = &h.rows.data[id-1];
         c.repair.inspected++;
         if row.kind == TemporalOpcode.Constant || row.kind == TemporalOpcode.InputWord || row.kind == TemporalOpcode.InputByte { continue; }

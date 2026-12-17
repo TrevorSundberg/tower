@@ -121,3 +121,17 @@ inside a coordinator calculation while preserving the order on each
 thread. Edits enter and leave that calculation. The checks compare
 accepted bytes with fresh execution and verify the order of effects,
 including both completion signals.
+
+The Linux cases `worker_result` and `worker_quotient` put the independent
+coordinator instructions inside the worker's calculation. They cover
+a signed result and Intgine's fixed-point quotient and remainder. Each
+case discards a preview, enters the other path, restores and re-enters
+it, then edits the coordinator input. Every accepted revision must agree
+with fresh execution and preserve effect order.
+
+The runner links each guest with one of two test drivers. Both Linux
+and WebAssembly use `worker_receipt.tower` for the extension cases
+and `check.tower` for display and the main replay cases. Linux also
+uses the extension driver for the worker cases. Both drivers import
+the site and filter checks from `replay_checks.tower` to keep the
+test programs within the compiler's memory budget.

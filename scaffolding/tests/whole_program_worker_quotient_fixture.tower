@@ -1,0 +1,31 @@
+import .benchmarks.intgine.fixed_point.fixed_q32;
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+import .benchmarks.intgine.record_input;
+
+struct Calculation { left: i64; right: i64; result: i64; }
+
+fn calculate(argument: void*): void* {
+    var job = bits(Calculation*,argument);
+    var value = fixed_q32_divide({raw:job.left},{raw:job.right});
+    job.result = value.raw;
+    return null;
+}
+
+fn run(): void {
+    var bytes: u8[4];
+    if !read_input_record(&bytes[0],4) { trap("Missing input",1); }
+    var value = convert(i64,bytes[1]) * 4294967296 + convert(i64,bytes[2]);
+    // The remainder fits in 32 bits on one path. The other computes
+    // the quotient in two chunks and rejoins with both results.
+    var divisor: i64 = bytes[0] == 0 ? 12884901888 : 4294967313;
+    var job: Calculation = {value,divisor,0};
+    var worker = work_thread_start(bits(void*,&job),calculate);
+    if worker == null { trap("No worker",1); }
+    var other = (convert(u64,bytes[3])+11) * 241;
+    work_thread_close(worker);
+    platform_write(1,bits(u8*,&job.result),sizeof(job.result));
+    platform_write(1,bits(u8*,&other),sizeof(other));
+}
+run();

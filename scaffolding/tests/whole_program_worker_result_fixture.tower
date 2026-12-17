@@ -1,0 +1,33 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+import .benchmarks.intgine.record_input;
+
+struct Calculation { left: i64; right: i64; result: i64; }
+
+fn calculate(argument: void*): void* {
+    var job = bits(Calculation*,argument);
+    var left = job.left;
+    if left < 0 {
+        var invalid = left == -37;
+        left = -left;
+        if invalid { platform_write(2,bits(u8*,&job.right),1); trap("Invalid input",1); }
+    }
+    if left > 100 { platform_write(2,bits(u8*,&job.right),1); trap("Invalid magnitude",1); }
+    job.result = left * job.right + 19;
+    return null;
+}
+
+fn run(): void {
+    var bytes: u8[4];
+    if !read_input_record(&bytes[0],4) { trap("Missing input",1); }
+    var value = convert(i64,bytes[1])-convert(i64,bytes[2])*2;
+    var job: Calculation = {bytes[0]==0 ? value : value+63,convert(i64,bytes[3]),0};
+    var worker = work_thread_start(bits(void*,&job),calculate);
+    if worker == null { trap("No worker",1); }
+    var other = (convert(u64,bytes[3])+11) * 241;
+    work_thread_close(worker);
+    platform_write(1,bits(u8*,&job.result),sizeof(job.result));
+    platform_write(1,bits(u8*,&other),sizeof(other));
+}
+run();

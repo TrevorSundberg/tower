@@ -235070,3 +235070,60 @@ declarations per export with identical one and four worker output via
 cmake/TowerLeanAudit.cmake. This establishes local return transfer.
 Actual control selection, composition from entry to exit and connection
 to CLI admission remain open.
+
+### 2026-12-17 — Retaining arithmetic results on a simulation worker
+
+The threaded Intgine bot replay with a 30-frame delay stopped before
+corrected tick 249 on both two and four workers. All 399 earlier visits
+matched the reference. The branch was on a worker. It originally passed
+a value straight to a phi. The correction needed the longer arithmetic
+path. A later fixed-point division could also take either path through
+the quotient and remainder calculation while coordinator instructions
+appeared between the worker's instructions.
+
+I traced the incoming edges in the compiled guest and the actual
+producers and consumers on the recording worker. The recorder now
+checks the worker's guard, phi and scalar use, follows the worker's
+arithmetic across independent operations, and checks each grouped
+result against its predecessor. The new path must have no effects.
+A different lane's writes and signals remain in place. Undo uses the
+worker that made the calculation and checks the saved result before
+switching arms. The coordinator-only callers retain their original
+restriction.
+
+An initial short reproducer confirmed the previous inputs too early.
+At tick 240 it reported authority 239 instead of 210. I discarded that
+comparison and preserved the delayed confirmations in the test driver.
+Seeing all four streams agree once still missed an interleaving between
+the two consumers. A repeated test exposed that case. After checking
+the second consumer on its own worker, nine 61-visit comparisons agreed
+with the reference window. On the intermediate build with undo for the
+single result, both longer runs matched 495 visits through corrected
+tick 314. Tick 315 remains open. With 100 frames of delay the earlier
+build stopped after 639 visits on two workers and 636 on four.
+
+Two Linux fixtures move the coordinator's independent work between a
+real worker's branch and result in a deterministic order. They cover
+one signed calculation and Intgine's Q32.32 division with one or two
+steps for the fractional part. The original recorder refused both
+cases. Early changes permitted insertion but failed undo. The tests
+now check discard, acceptance, undo, re-entry and a change to the
+coordinator input against fresh execution and effect order. I corrected
+the test to use a new revision after discarding a preview. Both new
+fixtures and both existing worker fixtures passed 1,200 repetitions
+each in the separate Linux test program. These are correctness checks.
+Concurrent long delays and performance comparisons remain open.
+
+The combined test driver exceeded the compiler's semantic memory budget.
+The extension cases now run in the worker test driver on both targets.
+Both drivers import the same replay and filter checks. Their bodies and
+the conditions for running them are unchanged. Both drivers compiled
+for Linux and WebAssembly with the existing limit. All four Linux
+worker cases passed another 1,200 repetitions each after the split.
+
+Both the cold and cached runs passed 79 Linux and 53 WebAssembly
+cases. The 130 pre-existing traces matched the previous revision after
+accounting for clock readings and checking allocation-relative pointer
+offsets. In the 30-frame delay run from tick zero this version matched
+496 observations on two workers and 495 on four. A later arithmetic
+branch still needs work on both schedules.

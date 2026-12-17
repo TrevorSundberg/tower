@@ -1,7 +1,6 @@
 import tower;
-import .temporal_filter_edits;
+import {check_replay_sites, check_filter_edits} from replay_checks;
 import {check_display} from display_receipt;
-import {check_extension} from extension_receipt;
 import oracle;
 import ..library.bytes;
 import ..host.native_opcode_session;
@@ -32,107 +31,6 @@ fn now(id:i32): u64 {
     return convert(u64,t.seconds)*1000000000 + convert(u64,t.nanos);
 }
 fn require(ok:bool, message:u8*): void { if !ok { trap(message,0); } }
-
-// Exercise generated decisions even for unvisited arms. Check against the
-// static directory independently of any recording or dynamic occurrence.
-fn check_replay_sites(): void {
-    var steps = tower_native_entries_v1();
-    var length = tower_native_entry_count_v1();
-    require(tower_native_replay_v1(0,0,0,0) == NativeReplayInvalid
-        && tower_native_replay_v1(length,0,0,0) == NativeReplayInvalid, "Accepted an absent replay site");
-    for (var site:u32 = 1; site < length; site++) {
-        var step = &steps[site];
-        if step.tag == 0 { continue; }
-        var kind = bits(NativeOpcode,convert(u64,step.tag-1));
-        if kind == NativeOpcode.Read {
-            require(tower_native_replay_v1(site,0,5,2) == 2 && tower_native_replay_v1(site,0,2,5) == 2
-                && tower_native_replay_v1(site,0,2,0) == 0 && tower_native_replay_v1(site,1,1,1) == NativeReplayInvalid,
-                "Incorrect generated read extent");
-        }
-        if kind == NativeOpcode.Write {
-            require(tower_native_replay_v1(site,1,5,2) == 5 && tower_native_replay_v1(site,2,0,0) == 0
-                && tower_native_replay_v1(site,0,1,1) == NativeReplayInvalid
-                && tower_native_replay_v1(site,3,1,1) == NativeReplayInvalid, "Incorrect generated write extent");
-        }
-        if kind == NativeOpcode.Conditional {
-            var targets = bits(NativeConditionalTargets*,step.callback);
-            require(tower_native_replay_v1(site,0,0,0) == convert(u64,targets.on_false)
-                && tower_native_replay_v1(site,1,0,0) == convert(u64,targets.on_true), "Incorrect conditional replay target");
-        }
-        if kind == NativeOpcode.Branch && step.inputs[0] == 0 {
-            require(tower_native_replay_v1(site,0,0,0) == convert(u64,step.width), "Incorrect replay jump");
-        }
-        if kind == NativeOpcode.Phi || kind == NativeOpcode.JoinPhi || kind == NativeOpcode.IncomingPhi {
-            var incoming = bits(u32*,step.callback);
-            require(tower_native_replay_v1(site,0,0,0) == convert(u64,step.inputs[0]), "Incorrect default phi producer");
-            for (var j:u32 = 0; j < step.width; j++) {
-                require(tower_native_replay_v1(site,convert(u64,incoming[2*j]),0,0) == convert(u64,incoming[2*j+1]),
-                    "Incorrect generated phi producer");
-            }
-        }
-    }
-}
-
-fn check_filter_edits(width: usize): void {
-    var owner = tw_native_open();
-    require(owner != null, "Cannot allocate filter recording");
-    defer tw_native_close(owner);
-    defer bytes_dispose(&oracle_stdout);
-    defer bytes_dispose(&oracle_stderr);
-    var prior: FilterImage = default;
-    require(tw_native_record(owner,1,&prior.input[0],0), "Cannot record filter EOF");
-    for (var trial: usize = 1; trial <= FilterTrials; trial++) {
-        var next: FilterImage;
-        filter_edit(&prior,&next,trial,width);
-        var revision = convert(u32,trial+1);
-        require(tw_native_image(owner,revision-1,revision,&next.input[0],next.size),tw_native_problem(owner) ?? "Filter edit refused");
-        var metrics: NativeGuestMetrics;
-        require(tw_native_metrics(owner,&metrics), "Missing filter receipt");
-        var table:NativeDisplayEffect[24];
-        require(metrics.writes <= countof(table) && tw_native_display_effects(owner,&table[0],metrics.writes)
-            && tw_native_same_writes(owner) == (prior.length == next.length), "Wrong pending filter write table");
-        var marks: usize[24] = default;
-        for (var j: usize = 0; j < metrics.changes; j++) {
-            var change = tw_native_change(owner,j);
-            require(change != null && change.stream == 1 && tw_native_location(owner,change.occurrence) != null,
-                "Missing filter source or stream");
-            var at = change.new_length == 0 ? change.old_start : change.new_start;
-            var size = change.new_length == 0 ? change.old_length : change.new_length;
-            require(filter_mark(&marks[0],at,size,change.occurrence,change.new_length == 0 ? prior.length : next.length),
-                "Invalid or overlapping filter ranges");
-            if change.old_length != 0 {
-                require(change.old_start == at && change.old_length == size && at+size <= prior.length
-                    && memcmp(tw_native_previous_bytes(owner,j),&prior.output[at],size) == 0, "Wrong previous filter bytes");
-            }
-            if change.new_length != 0 {
-                var preview: u8[4];
-                require(size <= width && tw_native_preview_bytes(owner,revision,j,&preview[0],size)
-                    && memcmp(&preview[0],&next.output[at],size) == 0, "Wrong provisional filter bytes");
-            }
-        }
-        require(tw_native_accept(owner,revision),"Cannot publish filter edit");
-        fresh(&next.input[0],next.size);
-        require(oracle_stderr.length == 0 && oracle_stdout.length == next.length
-            && (next.length == 0 || memcmp(oracle_stdout.data,&next.output[0],next.length) == 0),
-            "Independent filter output differs from fresh execution");
-        var offset: usize = 0;
-        for (var slot = tw_native_next_write(owner,0); slot != 0; slot = tw_native_next_write(owner,slot)) {
-            var w: NativeGuestWrite;
-            require(tw_native_write(owner,slot-1,&w) && w.stream == 1 && w.offset == offset && w.size == width
-                && offset+width <= next.length && memcmp(w.bytes,&next.output[offset],width) == 0, "Wrong accepted filter write");
-            next.writers[offset/width] = w.occurrence;
-            var entry = &table[offset/width];
-            require(entry.occurrence == w.occurrence && entry.stream == w.stream && entry.offset == w.offset
-                && entry.length == w.size && entry.source == w.source, "Filter metadata changed on publication");
-            offset += width;
-        }
-        var work = &owner.preview.repair.dispatched;
-        require(offset == next.length && metrics.writes == next.length/width && metrics.executed == work.length
-            && metrics.reads == oracle_reads && filter_receipt(&prior,&next,width,&marks[0],work.data,work.length,metrics.reads),
-            "Filter receipt differs from expected work, effects or marks");
-        prior = next;
-    }
-}
 
 fn check_output(s:NativeOpcodeSession*, text:u8*): void {
     require(s.effects.length == 1,"Expected one recorded write");
@@ -995,10 +893,6 @@ export fn main(argc:i32,argv:u8**): i32 {
     check_replay_sites();
     if argc == 2 && strcmp(argv[1],"display") == 0 { check_filter_edits(4); }
     if argc > 1 && strcmp(argv[1], "display") == 0 { return check_display(); }
-    if argc > 1 && strcmp(argv[1], "extension") == 0 {
-        if argc == 2 || (argc == 3 && strcmp(argv[2],"restore-write") == 0) { check_filter_edits(1); }
-        return check_extension(argc - 1, argv + 1);
-    }
     var regions = argc >= 4 && strcmp(argv[1],"base64-regions") == 0;
     if argc >= 4 && (regions || strcmp(argv[1],"revisions") == 0) {
         if regions { check_base64_regions(); }
