@@ -810,6 +810,9 @@ fn lean_flow_rules(): void {
     puts("theorem initializerSafe : InitializerRule := by");
     puts("  intro s r q mid xs ys ok path exec i hit");
     puts("  exact staysClear (isolated ok path) exec i hit (prepareClear q s i hit)");
+    puts("theorem pathTyping {f l} (ok : checkFlow f l = true) (es : List Event) (path : Path f es) :");
+    puts("    TypeSafe f ∧ Provenance f := by");
+    puts("  exact ⟨types ok, targets ok⟩");
     puts("def AllPaths (f : Flow) := TypeSafe f ∧ Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es ∧ ∀ v, replayMemory es [] (fun _ => false) m v = true ∧ PrefixSafe es ⟨[], fun _ => false, m, v⟩");
     puts("theorem replay_ok (es : List Event) (l : List Slot) (ok : runEvents es l = some []) :");
     puts("    replaySlots es l = true := by");

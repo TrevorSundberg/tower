@@ -231602,3 +231602,16 @@ fixed this. Declaration checks also split the no-overlap guard before
 freshness and body checks. Lean 4.37 reported no axioms after the fix,
 with 712 declarations and identical one- and four-worker Tower replay.
 All 15 proof tests passed in 17.19 seconds.
+
+### 2026-12-17 · Path-level type and provenance linkage
+
+The Lean replay now exposes `pathTyping`. For every path of a flow admitted by
+`checkFlow`, it returns both the recursive type-preservation theorem and the
+pointer-target provenance theorem. This closes the small gap where the two
+proofs were available only as independent flow lemmas. It is still a theorem
+for the projected slot language. It does not establish general Foundation type
+preservation, conversion safety, foreign signatures, concurrency, or backend
+correspondence.
+
+CTest -R '^tower-proof-' passed 15/15 in 17.36 seconds after the change. The
+full repository qualification and Jenkins check remain required for the commit.
