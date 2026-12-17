@@ -275,3 +275,19 @@ The slot proof also contains a TypeSafe predicate. It proves matching
 scalar codes and widths for saved-pointer dereferences and rejects pointer
 values as scalar write targets. This is a projection-level type invariant.
 It is not yet the complete Foundation type-preservation theorem.
+
+### Scalar expressions in the slot proof
+
+The exporter retains integer and Boolean literals and the operations
+used in the counter and control examples. Lean checks operand and
+result types, then evaluates wrapping 32-bit addition, bitwise AND,
+signed less-than, equality and inequality. A binary expression visits
+both operands in order. Unsupported operations and conversions stop
+this proof export. Ordinary Tower and CLI admission are unchanged.
+
+For each checked scalar expression in its lexical scope, ValueSafe
+proves that evaluation produces a result in the declared range given
+valid live inputs. An i32 uses a 32-bit pattern and a Boolean uses
+zero or one. This is conditional on the live values. The memory proof
+still takes a stream of writes as input. Connecting each initializer,
+assignment, branch and call to that stream remains open.

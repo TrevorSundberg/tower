@@ -231741,3 +231741,29 @@ suite passed 15/15 in 19.12 seconds. Lean 4.37 and TowerLeanAudit.cmake
 with REPLAY reported no axioms and identical one- and four-worker Tower
 results, 772 declarations at lines 64035 and 65668. These Lean results
 still concern the projected slot theorem.
+
+### 2026-12-17 · Scalar evaluation in the slot theorem
+
+Jenkins #717 passed a5710f5ca with a matching live revision. The Lean
+projection used to discard literal values and represent binary expressions
+as sequences permitting early exit. It now keeps the actual operator,
+operand kind, result kind and literal bits. Both operand paths execute
+in order. The exporter declines unsupported arithmetic and conversions
+instead of silently dropping their effects. This affects the proof audit
+only. ValueSafe traverses each checked flow in lexical scope and proves
+expression progress and representation bounds assuming valid live i32
+and Boolean cells. It does not connect the supplied cells to memory or
+establish that stores preserve this assumption.
+
+The first audit split the outer match on scalarKind instead of its
+pointer guard. Making the guard explicit fixed elaboration. Lean's
+Nat.land and overlapping matches introduced propext and Classical.choice.
+A 32-step bit calculation and explicit disjoint patterns removed both.
+Tests cover wraparound, high-bit AND, signed ordering, Boolean range,
+oversized literals, pointer operands and mismatched result types.
+
+With LLVM 19 on PATH rebuilt tower-proof-check using Ninja in the native
+stronghold-step3 build. CTest -R '^tower-proof-' passed 15/15 in 19.88 s.
+Both Lean 4.37 audits of program_slots reported zero axioms. Tower replay
+via TowerLeanAudit.cmake with REPLAY checked 827 declarations at lines
+70901 and 72546 with identical results at one and four workers.

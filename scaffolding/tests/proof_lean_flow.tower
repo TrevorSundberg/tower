@@ -139,7 +139,48 @@ fn lean_flow_rules(): void {
     puts("        cases mem with");
     puts("        | head => exact False.elim (miss hit)");
     puts("        | tail _ mem => exact prev.2 other mem hit");
+    puts("inductive ScalarOp where");
+    puts("  | add | mask | lt | eq | ne");
+    puts("def fitsScalar (t v : Nat) := decide ((t = 0 ∧ v < 4294967296) ∨ (t = 2 ∧ v < 2))");
+    puts("def signature (op : ScalarOp) (arg result : Nat) :=");
+    puts("  match op with");
+    puts("  | .add | .mask => decide (arg = 0 ∧ result = 0)");
+    puts("  | .lt => decide (arg = 0 ∧ result = 2)");
+    puts("  | .eq | .ne => decide ((arg = 0 ∨ arg = 2) ∧ result = 2)");
+    puts("def truth (b : Bool) : Nat := if b then 1 else 0");
+    puts("def signedRank (x : Nat) := (x + 2147483648) % 4294967296");
+    puts("def andBits : Nat → Nat → Nat → Nat");
+    puts("  | 0, _, _ => 0");
+    puts("  | n+1, x, y => 2 * andBits n (x / 2) (y / 2) + (x % 2) * (y % 2)");
+    puts("def applyScalar (op : ScalarOp) (x y : Nat) : Nat :=");
+    puts("  match op with");
+    puts("  | .add => (x + y) % 4294967296");
+    puts("  | .mask => (andBits 32 x y) % 4294967296");
+    puts("  | .lt => truth (decide (signedRank x < signedRank y))");
+    puts("  | .eq => truth (decide (x = y))");
+    puts("  | .ne => truth (decide (x ≠ y))");
+    puts("theorem truthFits (b : Bool) : fitsScalar 2 (truth b) = true := by cases b <;> rfl");
+    puts("theorem wordFits (x : Nat) : fitsScalar 0 (x % 4294967296) = true := by");
+    puts("  unfold fitsScalar");
+    puts("  exact decide_eq_true (.inl ⟨rfl, Nat.mod_lt _ (by decide)⟩)");
+    puts("theorem applyFits {op arg result} (ok : signature op arg result = true) (a b : Nat) :");
+    puts("    fitsScalar result (applyScalar op a b) = true := by");
+    puts("  cases op with");
+    puts("  | add | mask =>");
+    puts("    have h : result = 0 := (of_decide_eq_true (show decide (arg = 0 ∧ result = 0) = true from ok)).2");
+    puts("    subst result");
+    puts("    exact wordFits _");
+    puts("  | lt =>");
+    puts("    have h : result = 2 := (of_decide_eq_true (show decide (arg = 0 ∧ result = 2) = true from ok)).2");
+    puts("    subst result");
+    puts("    exact truthFits _");
+    puts("  | eq | ne =>");
+    puts("    have h : result = 2 := (of_decide_eq_true (show decide ((arg = 0 ∨ arg = 2) ∧ result = 2) = true from ok)).2");
+    puts("    subst result");
+    puts("    exact truthFits _");
     puts("inductive Flow where");
+    puts("  | literal (t value : Nat)");
+    puts("  | binary (op : ScalarOp) (arg result : Nat) (a b : Flow)");
     puts("  | skip");
     puts("  | address (t : Slot)");
     puts("  | indirect (p t : Slot)");
@@ -151,6 +192,27 @@ fn lean_flow_rules(): void {
     puts("  | seq (a b : Flow)");
     puts("  | branch (a b : Flow)");
     puts("  | loop (body : Flow)");
+    puts("def scalarKind : Flow → Option Nat");
+    puts("  | .literal t _ | .binary _ _ t _ _ => some t");
+    puts("  | .readSlot s => if s.pointers = 0 then some s.scalar else none");
+    puts("  | .deref _ t => some t.scalar");
+    puts("  | .skip | .address _ | .indirect _ _ | .assignment _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .branch _ _ | .loop _ => none");
+    puts("def operands (op : ScalarOp) (arg result : Nat) (a b : Flow) :=");
+    puts("  signature op arg result && decide (scalarKind a = some arg ∧ scalarKind b = some arg)");
+    puts("abbrev CellValues := Slot → Nat");
+    puts("def typedCells (l : List Slot) (v : CellValues) :=");
+    puts("  ∀ s ∈ l, s.pointers = 0 → (s.scalar = 0 ∨ s.scalar = 2) → fitsScalar s.scalar (v s) = true");
+    puts("def evalScalar (v : CellValues) : Flow → Option Nat");
+    puts("  | .literal _ x => some x");
+    puts("  | .readSlot s | .deref _ s => some (v s)");
+    puts("  | .binary op _ _ a b =>");
+    puts("    match evalScalar v a, evalScalar v b with");
+    puts("    | some x, some y => some (applyScalar op x y)");
+    puts("    | none, _ | some _, none => none");
+    puts("  | .skip | .address _ | .indirect _ _ | .assignment _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .branch _ _ | .loop _ => none");
+    puts("def Computes (f : Flow) (l : List Slot) :=");
+    puts("  ∀ v, typedCells l v → ∀ t, (t = 0 ∨ t = 2) → scalarKind f = some t →");
+    puts("    ∃ x, evalScalar v f = some x ∧ fitsScalar t x = true");
     puts("def destination (p : Option Slot) (t : Slot) : Flow :=");
     puts("  match p with");
     puts("  | none => .address t");
@@ -158,15 +220,17 @@ fn lean_flow_rules(): void {
     puts("def assign (p : Option Slot) (t : Slot) (rhs : Flow) : Flow :=");
     puts("  .assignment (destination p t) rhs t");
     puts("def avoids (s : Slot) : Flow → Bool");
-    puts("  | .skip => true");
+    puts("  | .literal _ _ | .skip => true");
     puts("  | .address t | .readSlot t => apart s.region t.region");
     puts("  | .indirect p t | .deref p t => apart s.region p.region && apart s.region t.region");
     puts("  | .assignment d r t => apart s.region t.region && (avoids s d && avoids s r)");
     puts("  | .declare t r b => apart s.region t.region && (avoids s r && avoids s b)");
     puts("  | .bind t b => apart s.region t.region && avoids s b");
-    puts("  | .seq a b | .branch a b => avoids s a && avoids s b");
+    puts("  | .binary _ _ _ a b | .seq a b | .branch a b => avoids s a && avoids s b");
     puts("  | .loop b => avoids s b");
     puts("def checkFlow : Flow → List Slot → Bool");
+    puts("  | .literal t x, _ => fitsScalar t x");
+    puts("  | .binary op arg res a b, l => operands op arg res a b && (checkFlow a l && checkFlow b l)");
     puts("  | .skip, _ => true");
     puts("  | .address s, l | .readSlot s, l => lookupSlot s l");
     puts("  | .indirect p t, l | .deref p t, l => pointsTo p t && (lookupSlot p l && lookupSlot t l)");
@@ -177,21 +241,89 @@ fn lean_flow_rules(): void {
     puts("  | .branch a b, l => checkFlow a l && checkFlow b l");
     puts("  | .loop body, l => checkFlow body l");
     puts("def TypeSafe : Flow → Prop");
-    puts("  | .skip | .address _ | .readSlot _ => True");
+    puts("  | .literal _ _ | .skip | .address _ | .readSlot _ => True");
     puts("  | .indirect p t | .deref p t => p.pointers = 1 ∧ t.pointers = 0 ∧ p.scalar = t.scalar ∧ p.width = t.width");
     puts("  | .assignment d r t => TypeSafe d ∧ TypeSafe r ∧ t.pointers = 0");
-    puts("  | .declare _ r b | .seq r b | .branch r b => TypeSafe r ∧ TypeSafe b");
+    puts("  | .binary _ _ _ r b | .declare _ r b | .seq r b | .branch r b => TypeSafe r ∧ TypeSafe b");
     puts("  | .bind _ b | .loop b => TypeSafe b");
     puts("theorem derefType {p t} (ok : pointsTo p t = true) :");
     puts("    p.pointers = 1 ∧ t.pointers = 0 ∧ p.scalar = t.scalar ∧ p.width = t.width := by");
     puts("  unfold pointsTo at ok");
     puts("  have full := of_decide_eq_true ok");
     puts("  exact full.2");
+    puts("theorem scalarProgress {f l} (ok : checkFlow f l = true) : Computes f l := by");
+    puts("  induction f generalizing l with");
+    puts("  | literal k x =>");
+    puts("    intro v _ t _ tag");
+    puts("    change some k = some t at tag");
+    puts("    cases tag");
+    puts("    exact ⟨x, rfl, ok⟩");
+    puts("  | readSlot s =>");
+    puts("    intro v cells t kind tag");
+    puts("    change (if s.pointers = 0 then some s.scalar else none) = some t at tag");
+    puts("    split at tag");
+    puts("    · rename_i zero");
+    puts("      cases tag");
+    puts("      exact ⟨v s, rfl, cells s (found s l ok) zero kind⟩");
+    puts("    · contradiction");
+    puts("  | deref p s =>");
+    puts("    intro v cells t kind tag");
+    puts("    change some s.scalar = some t at tag");
+    puts("    cases tag");
+    puts("    have h := splitBool (pointsTo p s) (lookupSlot p l && lookupSlot s l) ok");
+    puts("    have mem := found s l (splitBool _ _ h.2).2");
+    puts("    exact ⟨v s, rfl, cells s mem (derefType h.1).2.1 kind⟩");
+    puts("  | binary op arg res a b x y =>");
+    puts("    intro v cells t _ tag");
+    puts("    change some res = some t at tag");
+    puts("    cases tag");
+    puts("    have h := splitBool (operands op arg res a b) (checkFlow a l && checkFlow b l) ok");
+    puts("    have pair := splitBool (checkFlow a l) (checkFlow b l) h.2");
+    puts("    have sig := splitBool (signature op arg res) (decide (scalarKind a = some arg ∧ scalarKind b = some arg)) h.1");
+    puts("    have kinds := of_decide_eq_true sig.2");
+    puts("    have allowed : arg = 0 ∨ arg = 2 := by");
+    puts("      have valid := sig.1");
+    puts("      cases op <;> unfold signature at valid <;> first | exact (of_decide_eq_true valid).1 | exact .inl (of_decide_eq_true valid).1");
+    puts("    obtain ⟨u,ha,_⟩ := x pair.1 v cells arg allowed kinds.1");
+    puts("    obtain ⟨w,hb,_⟩ := y pair.2 v cells arg allowed kinds.2");
+    puts("    refine ⟨applyScalar op u w, ?_, applyFits sig.1 u w⟩");
+    puts("    rw [evalScalar, ha, hb]");
+    puts("  | _ => intro v cells t kind tag; contradiction");
+    puts("def ValueSafe : Flow → List Slot → Prop");
+    puts("  | .binary op arg res a b, l => Computes (.binary op arg res a b) l ∧ ValueSafe a l ∧ ValueSafe b l");
+    puts("  | .literal k x, l => Computes (.literal k x) l");
+    puts("  | .readSlot s, l => Computes (.readSlot s) l");
+    puts("  | .deref p t, l => Computes (.deref p t) l");
+    puts("  | .declare s a b, l => ValueSafe a l ∧ ValueSafe b (s :: l)");
+    puts("  | .bind s b, l => ValueSafe b (s :: l)");
+    puts("  | .assignment a b _, l | .seq a b, l | .branch a b, l => ValueSafe a l ∧ ValueSafe b l");
+    puts("  | .loop b, l => ValueSafe b l");
+    puts("  | .address _, _ | .indirect _ _, _ | .skip, _ => True");
+    puts("theorem valuesSafe {f l} (ok : checkFlow f l = true) : ValueSafe f l := by");
+    puts("  induction f generalizing l with");
+    puts("  | skip | address | indirect => trivial");
+    puts("  | literal | readSlot | deref => exact scalarProgress ok");
+    puts("  | binary op arg res a b x y =>");
+    puts("    have h := splitBool (checkFlow a l) (checkFlow b l) (splitBool (operands op arg res a b) _ ok).2");
+    puts("    exact ⟨scalarProgress ok, x h.1, y h.2⟩");
+    puts("  | assignment d r t x y =>");
+    puts("    have h := splitBool (checkFlow d l) (checkFlow r l && writable t l) ok");
+    puts("    exact ⟨x h.1, y (splitBool (checkFlow r l) (writable t l) h.2).1⟩");
+    puts("  | declare s r b x y =>");
+    puts("    have guard := splitBool (avoids s r) (fresh s l && (checkFlow r l && checkFlow b (s :: l))) ok");
+    puts("    have h := splitBool (fresh s l) (checkFlow r l && checkFlow b (s :: l)) guard.2");
+    puts("    have rest := splitBool (checkFlow r l) (checkFlow b (s :: l)) h.2");
+    puts("    exact ⟨x rest.1, y rest.2⟩");
+    puts("  | bind s b ih => exact ih (splitBool (fresh s l) (checkFlow b (s :: l)) ok).2");
+    puts("  | loop b ih => exact ih ok");
+    puts("  | seq a b x y | branch a b x y =>");
+    puts("    have h := splitBool (checkFlow a l) (checkFlow b l) ok");
+    puts("    exact ⟨x h.1, y h.2⟩");
     puts("theorem writeType {s l} (ok : writable s l = true) : s.pointers = 0 := by");
     puts("  exact (writeAllowed ok).2.1");
     puts("theorem types {f l} (ok : checkFlow f l = true) : TypeSafe f := by");
     puts("  induction f generalizing l with");
-    puts("  | skip | address | readSlot => trivial");
+    puts("  | literal | skip | address | readSlot => trivial");
     puts("  | indirect p t | deref p t => exact derefType (splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok).1");
     puts("  | assignment d r t x y =>");
     puts("    have h := splitBool (checkFlow d l) (checkFlow r l && writable t l) ok");
@@ -204,20 +336,23 @@ fn lean_flow_rules(): void {
     puts("    exact ⟨x rest.1, y rest.2⟩");
     puts("  | bind s b ih => exact ih (splitBool (fresh s l) (checkFlow b (s :: l)) ok).2");
     puts("  | loop b ih => exact ih ok");
+    puts("  | binary op arg res a b x y =>");
+    puts("    have h := splitBool (checkFlow a l) (checkFlow b l) (splitBool (operands op arg res a b) _ ok).2");
+    puts("    exact ⟨x h.1, y h.2⟩");
     puts("  | seq a b x y | branch a b x y =>");
     puts("    have h := splitBool (checkFlow a l) (checkFlow b l) ok");
     puts("    exact ⟨x h.1, y h.2⟩");
     puts("def Provenance : Flow → Prop");
-    puts("  | .skip | .address _ | .readSlot _ => True");
+    puts("  | .literal _ _ | .skip | .address _ | .readSlot _ => True");
     puts("  | .indirect p t | .deref p t => p.target = some (t.id, addr t.region) ∧ p.pointers = 1 ∧ t.pointers = 0 ∧");
     puts("      p.scalar = t.scalar ∧ p.width = t.width");
     puts("  | .assignment d r t => Provenance d ∧ Provenance r ∧ t.target = none ∧ t.pointers = 0");
     puts("  | .declare s r b => avoids s r = true ∧ Provenance r ∧ Provenance b");
     puts("  | .bind _ body | .loop body => Provenance body");
-    puts("  | .seq a b | .branch a b => Provenance a ∧ Provenance b");
+    puts("  | .binary _ _ _ a b | .seq a b | .branch a b => Provenance a ∧ Provenance b");
     puts("theorem targets {f l} (ok : checkFlow f l = true) : Provenance f := by");
     puts("  induction f generalizing l with");
-    puts("  | skip | address | readSlot => trivial");
+    puts("  | literal | skip | address | readSlot => trivial");
     puts("  | indirect p t | deref p t =>");
     puts("    have h := splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok");
     puts("    unfold Provenance");
@@ -234,10 +369,15 @@ fn lean_flow_rules(): void {
     puts("    exact ⟨guard.1, x rest.1, y rest.2⟩");
     puts("  | bind s b ih => exact ih (splitBool (fresh s l) (checkFlow b (s :: l)) ok).2");
     puts("  | loop b ih => exact ih ok");
+    puts("  | binary op arg res a b x y =>");
+    puts("    have h := splitBool (checkFlow a l) (checkFlow b l) (splitBool (operands op arg res a b) _ ok).2");
+    puts("    exact ⟨x h.1, y h.2⟩");
     puts("  | seq a b x y | branch a b x y =>");
     puts("    have h := splitBool (checkFlow a l) (checkFlow b l) ok");
     puts("    exact ⟨x h.1, y h.2⟩");
     puts("inductive Path : Flow → List Event → Prop where");
+    puts("  | literal : Path (.literal t x) []");
+    puts("  | binary : Path a xs → Path b ys → Path (.binary op arg res a b) (xs ++ ys)");
     puts("  | skip : Path .skip []");
     puts("  | address : Path (.address t) []");
     puts("  | indirect : Path (.indirect p t) [.use p]");
@@ -273,7 +413,7 @@ fn lean_flow_rules(): void {
     puts("    (tail : List Event) : runEvents (es ++ tail) l = runEvents tail l := by");
     puts("  have both : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
     puts("  induction p generalizing l tail with");
-    puts("  | skip | address | stop => rfl");
+    puts("  | literal | skip | address | stop => rfl");
     puts("  | readSlot =>");
     puts("    change (if lookupSlot _ l then runEvents tail l else none) = _");
     puts("    unfold checkFlow at ok; rw [ite_eq_left ok]");
@@ -312,6 +452,9 @@ fn lean_flow_rules(): void {
     puts("    rw [joinAssoc, ih _ h.2]");
     puts("    change (if s.id = s.id then runEvents tail l else none) = _");
     puts("    rw [ite_eq_left rfl]");
+    puts("  | @binary a _ b _ op arg res _ _ x y =>");
+    puts("    have h := splitBool (checkFlow a l) (checkFlow b l) (splitBool (operands op arg res a b) _ ok).2");
+    puts("    rw [joinAssoc, x _ h.1, y _ h.2]");
     puts("  | @seq a _ b _ _ _ x y =>");
     puts("    have h := both (checkFlow a l) (checkFlow b l) ok");
     puts("    rw [joinAssoc, x _ h.1, y _ h.2]");
@@ -874,7 +1017,7 @@ fn lean_flow_rules(): void {
     puts("  | cons e xs ih => exact ⟨a.1, ih a.2⟩");
     puts("theorem isolated {s r es} (ok : avoids s r = true) (p : Path r es) : Separate s es := by");
     puts("  induction p with");
-    puts("  | skip | address | stop => trivial");
+    puts("  | literal | skip | address | stop => trivial");
     puts("  | @indirect p t =>");
     puts("    exact ⟨(splitBool (apart s.region p.region) (apart s.region t.region) ok).1, trivial⟩");
     puts("  | readSlot => exact ⟨ok, trivial⟩");
@@ -892,7 +1035,7 @@ fn lean_flow_rules(): void {
     puts("  | @bind b _ t _ ih =>");
     puts("    have h := splitBool (apart s.region t.region) (avoids s b) ok");
     puts("    exact ⟨h.1, combine (ih h.2) ⟨rfl, trivial⟩⟩");
-    puts("  | @seq a _ b _ _ _ x y =>");
+    puts("  | @binary a _ b _ _ _ _ _ _ x y | @seq a _ b _ _ _ x y =>");
     puts("    have h := splitBool (avoids s a) (avoids s b) ok");
     puts("    exact combine (x h.1) (y h.2)");
     puts("  | @exit a _ b _ x | @left a _ b _ x => exact x (splitBool (avoids s a) (avoids s b) ok).1");
@@ -960,7 +1103,7 @@ fn lean_flow_rules(): void {
     puts("theorem initializerSafe : InitializerRule := by");
     puts("  intro s r q mid xs ys ok path exec i hit");
     puts("  exact staysClear (isolated ok path) exec i hit (prepareClear q s i hit)");
-    puts("def AllPaths (f : Flow) := TypeSafe f ∧ Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es ∧ ∀ v, replayMemory es [] (fun _ => false) m v = true ∧ PrefixSafe es ⟨[], fun _ => false, m, v⟩ ∧ ReadRule es ⟨[], fun _ => false, m, v⟩");
+    puts("def AllPaths (f : Flow) := ValueSafe f [] ∧ TypeSafe f ∧ Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es ∧ ∀ v, replayMemory es [] (fun _ => false) m v = true ∧ PrefixSafe es ⟨[], fun _ => false, m, v⟩ ∧ ReadRule es ⟨[], fun _ => false, m, v⟩");
     puts("theorem replay_ok (es : List Event) (l : List Slot) (ok : runEvents es l = some []) :");
     puts("    replaySlots es l = true := by");
     puts("  induction es generalizing l with");
@@ -998,7 +1141,7 @@ fn lean_flow_rules(): void {
     puts("          rfl");
     puts("        · contradiction");
     puts("theorem paths {f} (ok : checkFlow f [] = true) : AllPaths f := by");
-    puts("  refine ⟨types ok, targets ok, ?_⟩");
+    puts("  refine ⟨valuesSafe ok, types ok, targets ok, ?_⟩");
     puts("  intro es p");
     puts("  have h := run_safe ok es p");
     puts("  have safe := byte_safe .empty h");
@@ -1708,7 +1851,13 @@ fn flow_node(out: FlowExport*, node: void*): bool {
         lean_text(")");
         return true;
     }
-    if k == KOperand || k == KBreak || k == KContinue || k == KReturn && n.value == null {
+    if k == KOperand {
+        if n.type.pointers != 0 || n.bits > 4294967295 { return false; }
+        lean_text("(.literal "); lean_index(convert(usize, n.type.scalar));
+        lean_text(" "); lean_index(convert(usize, n.bits)); lean_text(")");
+        return true;
+    }
+    if k == KBreak || k == KContinue || k == KReturn && n.value == null {
         lean_text(".skip");
         return true;
     }
@@ -1733,7 +1882,7 @@ fn flow_node(out: FlowExport*, node: void*): bool {
         lean_text(")");
         return true;
     }
-    if k == KPrint || k == KReturn || k == KConvert {
+    if k == KPrint || k == KReturn {
         return flow_node(out, n.value);
     }
     if k == KAssign {
@@ -1763,7 +1912,18 @@ fn flow_node(out: FlowExport*, node: void*): bool {
         return true;
     }
     if k == KBinary {
-        lean_text("(.seq ");
+        var left = &sem_get(n.left).type;
+        var right = &sem_get(n.right).type;
+        if left.pointers != 0 || right.pointers != 0 || n.type.pointers != 0 || left.scalar != right.scalar { return false; }
+        lean_text("(.binary ");
+        if n.op == OAdd { lean_text(".add "); }
+        else if n.op == OAnd { lean_text(".mask "); }
+        else if n.op == OLt { lean_text(".lt "); }
+        else if n.op == OEq { lean_text(".eq "); }
+        else if n.op == ONe { lean_text(".ne "); }
+        else { return false; }
+        lean_index(convert(usize, left.scalar)); lean_text(" ");
+        lean_index(convert(usize, n.type.scalar)); lean_text(" ");
         if !flow_node(out, n.left) { return false; }
         lean_text(" ");
         if !flow_node(out, n.right) { return false; }
