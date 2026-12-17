@@ -234536,3 +234536,35 @@ ties and p99 exceptions again before changing a generic threshold.
 Hardware ARM, additional full simulation coverage and quarantined
 ECS/prefab remain outside these results. Recheck upstream and require
 a passing Linux recipe or authenticated receipt before publication.
+
+## 2026-12-17 PST - Re-emitted native grid and visibility assembly
+
+The pushed tree `bf762feb0625007a6386925932961c333a81e871` has tree
+`c6821efb4727c6cdfb15f81df7dd6ddba2824ffb`. Its rebuilt compiler has
+SHA-256 `0c1b4cbc59a5434fd741c5d730025f6a67523a80dd2daef988d20f5f0828023a`.
+Using the current compiler and the preserved eight native inputs, both
+`generic` and `skylake` emitted all sixteen LLVM modules and COFF objects
+byte-for-byte equal to the retained `burst-cost-51b024e1` comparison set.
+Each optimized module passed LLVM verification. The aggregate SHA-256 of
+those sixteen objects is `27dff2663b0a4561d6e215bf643d58e21b21704c9ffe31d677b125a6a7685e9e`.
+
+The independent bounds-transform and six-plane fixture was re-emitted from
+the current compiler for `generic`, `skylake` and `arm64`. Object text sizes
+were 2484, 1860 and 984 bytes. Generic and Skylake each contain three
+`prefetchnta` instructions. The x64 disassembly uses packed `vmulps`, and the
+ARM64 disassembly uses packed `fmul` lanes. These sizes and instruction forms
+match the retained visibility qualification. The Windows Unity timing result
+remains the sealed `burst-visibility-17edf5ff` result, with Tower winning all
+80 paired medians on each profile. It is a Windows-only measurement.
+
+Focused checks passed for the backend API, driver diagnostics, native row
+services, `tower-row-pool`, and the fixed-point input fixture. The input
+fixture printed ABI size `7`. A broad CTest probe was stopped after it
+reported missing optional linker-input artifacts in this intentionally partial
+build. That probe was not treated as a qualification result.
+
+No source optimization was changed during this replay. The current generic
+passes and target decisions reproduce the qualified objects exactly. The
+Linux browser gate remains blocked by the unavailable WebGPU adapter, and
+ARM hardware timing, private ECS/prefab workloads and the remaining p99 tail
+exceptions remain open.
