@@ -56,7 +56,32 @@ fn backend_text_append(out: vector(u8)*, text: u8*, count: usize): bool {
 }
 
 fn backend_text(out: vector(u8)*, text: u8*): bool {
-    return backend_text_append(out, text, backend_length(text));
+    // Short text that fits needs no length pass. Keep the terminator in
+    // place if growth fails and only publish the length after a full copy.
+    var n: usize = 0;
+    if text != null && out.length < out.capacity {
+        var offset = bits(usize,text) - bits(usize,out.data);
+        if offset < out.capacity {
+            // An interior source can end at the very NUL we would overwrite.
+            var count = backend_length(text);
+            if count >= ~convert(usize,0) - out.length || !vector_reserve(out,out.length+count+1) { return false; }
+            return backend_text_append(out,&out.data[offset],count);
+        }
+        var room = out.capacity - out.length;
+        // Bound redundant work before a long append falls back to bulk copy.
+        if room > 16 { room = 16; }
+        while n < room {
+            var ch = text[n];
+            out.data[out.length+n] = ch;
+            if ch == 0 {
+                out.length += n;
+                return true;
+            }
+            ++n;
+        }
+        out.data[out.length] = 0;
+    }
+    return backend_text_append(out,text,backend_length(text));
 }
 
 fn backend_contains(text: u8*, part: u8*): bool {

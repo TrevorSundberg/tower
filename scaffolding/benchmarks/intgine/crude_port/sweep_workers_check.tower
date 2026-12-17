@@ -136,7 +136,7 @@ close_sweep_world(&serial);
 var workers: SweepOrderWorkers = default;
 if !open_sweep_workers(&workers, 4) { trap("cannot open sweep workers", 1); }
 var aliased: SweepGroupOwner*[2] = {&serial.groups[0].columns, &serial.groups[0].columns};
-if order_sweep_groups(bits(void*, &workers), &aliased[0], 2) || workers.pool.count != 0 {
+if order_sweep_groups(bits(void*, &workers), &aliased[0], 2) || workers.pool.execute != null {
     trap("overlapping jobs allocated a worker or accepted the same group twice", 1);
 }
 var seen: ObservedOrder = default;
@@ -147,7 +147,7 @@ var ordering = sweep_worker_order(&workers);
 if !prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null, false, ordering) {
     trap("cannot open parallel collision world", 1);
 }
-if seen.groups != 4 || workers.pool.running != 0 { trap("sweep frame published before join", 1); }
+if seen.groups != 4 || workers.pool.active { trap("sweep frame published before join", 1); }
 for (var i: usize = 0; i < countof(serial.groups); ++i) {
     if seen.jobs[i] != 1 || parallel.views[i].count != convert(i32, size) { trap("missed sweep group", 1); }
     for (var j: usize = 0; j < size; ++j) {
@@ -207,7 +207,7 @@ for (var frame: usize = 0; frame < 16; ++frame) {
         candidate.ball_shape.hits.count != 1 || actual.other != ball_hit.other || actual.shape != ball_hit.shape ||
         actual.normal.x.raw != ball_hit.normal.x.raw || actual.normal.y.raw != ball_hit.normal.y.raw ||
         actual.overlap.raw != ball_hit.overlap.raw { trap("persistent threaded separation differs from serial physics", 1); }
-    if seen.jobs[0] != frame + 2 || workers.pool.running != 0 || candidate.receiver.hits.count != serial_hits.count ||
+    if seen.jobs[0] != frame + 2 || workers.pool.active || candidate.receiver.hits.count != serial_hits.count ||
         parallel_totals.pairs[1].hits != serial_totals.pairs[1].hits { trap("collision tick changed the hit count", 1); }
     if parallel_totals.swept.hits != 1 || candidate.point.hit.count != 1 || candidate.point.hit.contact.other != impact.contact.other ||
         candidate.point.hit.contact.shape != impact.contact.shape || candidate.point.hit.contact.normal.x.raw != impact.contact.normal.x.raw ||

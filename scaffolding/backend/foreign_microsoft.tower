@@ -8,76 +8,24 @@ import .library.vector;
 
 // Microsoft name mangling. Source of truth/reference: upstream Clang MicrosoftMangle.
 // Name backreferences and parameter backreferences have separate scopes.
+struct ForeignBuiltinCode {
+    source: u8*;
+    microsoft: u8*;
+}
+
 fn foreign_ms_builtin(type: ForeignType*): u8* {
-    var code = type.name;
-    if backend_equal(code, "v") {
-        return "X";
-    }
-    if backend_equal(code, "a") {
-        return "C";
-    }
-    if backend_equal(code, "c") {
-        return "D";
-    }
-    if backend_equal(code, "h") {
-        return "E";
-    }
-    if backend_equal(code, "s") {
-        return "F";
-    }
-    if backend_equal(code, "t") {
-        return "G";
-    }
-    if backend_equal(code, "i") {
-        return "H";
-    }
-    if backend_equal(code, "j") {
-        return "I";
-    }
-    if backend_equal(code, "l") {
-        return "J";
-    }
-    if backend_equal(code, "m") {
-        return "K";
-    }
-    if backend_equal(code, "f") {
-        return "M";
-    }
-    if backend_equal(code, "d") {
-        return "N";
-    }
-    if backend_equal(code, "e") {
-        return "O";
-    }
-    if backend_equal(code, "x") {
-        return "_J";
-    }
-    if backend_equal(code, "y") {
-        return "_K";
-    }
-    if backend_equal(code, "n") {
-        return "_L";
-    }
-    if backend_equal(code, "o") {
-        return "_M";
-    }
-    if backend_equal(code, "b") {
-        return "_N";
-    }
-    if backend_equal(code, "Du") {
-        return "_Q";
-    }
-    if backend_equal(code, "Ds") {
-        return "_S";
-    }
-    if backend_equal(code, "Di") {
-        return "_U";
-    }
-    if backend_equal(code, "w") {
-        return "_W";
-    }
-    if backend_equal(code, "Dn") {
-        return "$$T";
+    var codes: ForeignBuiltinCode[23] = {
+        {source: "v", microsoft: "X"}, {source: "a", microsoft: "C"}, {source: "c", microsoft: "D"},
+        {source: "h", microsoft: "E"}, {source: "s", microsoft: "F"}, {source: "t", microsoft: "G"},
+        {source: "i", microsoft: "H"}, {source: "j", microsoft: "I"}, {source: "l", microsoft: "J"},
+        {source: "m", microsoft: "K"}, {source: "f", microsoft: "M"}, {source: "d", microsoft: "N"},
+        {source: "e", microsoft: "O"}, {source: "x", microsoft: "_J"}, {source: "y", microsoft: "_K"},
+        {source: "n", microsoft: "_L"}, {source: "o", microsoft: "_M"}, {source: "b", microsoft: "_N"},
+        {source: "Du", microsoft: "_Q"}, {source: "Ds", microsoft: "_S"}, {source: "Di", microsoft: "_U"},
+        {source: "w", microsoft: "_W"}, {source: "Dn", microsoft: "$$T"}
+    };
+    foreach (var &code in &codes) {
+        if backend_equal(type.name, code.source) { return code.microsoft; }
     }
     return "";
 }

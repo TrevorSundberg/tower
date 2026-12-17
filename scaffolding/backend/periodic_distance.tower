@@ -1,6 +1,10 @@
 import tower;
 import bindings;
 import import_bindings;
+import constant_lanes;
+
+extern fn LLVMGetVectorSize(t: void*): u32;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
 
 extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
 extern fn LLVMLookupIntrinsicID(name: u8*, size: usize): u32;
@@ -22,7 +26,7 @@ fn distance_op(v: void*, op: DistanceOp): bool {
 // residue. Both outcomes agree at the halfway point.
 fn distance_period(value: void*): u64 {
     if !distance_op(value,DistanceOp.Select) { return 0; }
-    var type = LLVMTypeOf(value);
+    var type = width_element(value);
     if LLVMGetTypeKind(type) != 8 { return 0; }
     var width = LLVMGetIntTypeWidth(type);
     if width != 16 && width != 32 && width != 64 { return 0; }
@@ -33,12 +37,12 @@ fn distance_period(value: void*): u64 {
         || !distance_op(back,DistanceOp.Sub) || LLVMGetOperand(cmp,0) != r || LLVMGetOperand(back,1) != r { return 0; }
     var pred = LLVMGetICmpPredicate(cmp);
     if pred != 34 && pred != 35 { return 0; } // unsigned > or >=
-    var mask = LLVMGetOperand(r,1);
-    if LLVMIsAConstantInt(mask) == null { return 0; }
+    var mask = width_splat(LLVMGetOperand(r,1));
+    if mask == null || LLVMIsAConstantInt(mask) == null { return 0; }
     var period = LLVMConstIntGetZExtValue(mask)+1;
     if period < 2 || (period & (period-1)) != 0 || (width < 64 && (period >> width) != 0)
-        || LLVMGetOperand(back,0) != LLVMConstInt(type,period,0)
-        || LLVMGetOperand(cmp,1) != LLVMConstInt(type,period/2,0) { return 0; }
+        || width_splat(LLVMGetOperand(back,0)) != LLVMConstInt(type,period,0)
+        || width_splat(LLVMGetOperand(cmp,1)) != LLVMConstInt(type,period/2,0) { return 0; }
     return period;
 }
 
@@ -48,6 +52,7 @@ fn distance_stores(block: void*): bool {
     for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
         if !distance_op(i,DistanceOp.Store) { continue; }
         var v = LLVMGetOperand(i,0);
+        if LLVMGetTypeKind(LLVMTypeOf(v)) != 8 { return false; }
         var period = distance_period(v);
         if period == 0 || (first != 0 && first != period) || LLVMGetInstructionParent(v) != block { return false; }
         first = period;
@@ -70,9 +75,17 @@ fn lower_distances(c: void*, m: void*, f: void*): void {
             var period = distance_period(v);
             if period == 0 { continue; }
             var type = LLVMTypeOf(v);
-            var shift = LLVMGetIntTypeWidth(type);
+            var element = width_element(v);
+            var shift = LLVMGetIntTypeWidth(element);
             while period > 1 { --shift; period >>= 1; }
-            var n = LLVMConstInt(type,shift,0);
+            var n = LLVMConstInt(element,shift,0);
+            if type != element {
+                var lanes: void*[16];
+                var count = LLVMGetVectorSize(type);
+                if convert(usize,count) > countof(lanes) { continue; }
+                for (var j: u32 = 0; j < count; ++j) { lanes[j] = n; }
+                n = LLVMConstVector(&lanes[0],count);
+            }
             var x = LLVMGetOperand(LLVMGetOperand(v,2),0);
             LLVMPositionBuilderBefore(builder,i);
             var args: void*[2] = {LLVMBuildShl(builder,x,n,""),LLVMConstNull(LLVMIntTypeInContext(c,1))};

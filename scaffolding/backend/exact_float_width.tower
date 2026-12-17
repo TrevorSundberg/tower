@@ -2,6 +2,7 @@ import tower;
 import bindings;
 import import_bindings;
 import .library.float_bits;
+import constant_lanes;
 
 extern fn LLVMIsAInstruction(value: void*): void*;
 extern fn LLVMIsAConstantFP(value: void*): void*;
@@ -23,19 +24,6 @@ enum WidthOp: u32 { FAdd = 9, FSub = 11, FMul = 13, IntAdd = 8, IntSub = 10, Mas
 
 
 fn width_opcode(value: void*): u32 { return LLVMIsAInstruction(value) == null ? 0 : LLVMGetInstructionOpcode(value); }
-fn width_element(value: void*): void* {
-    var type = LLVMTypeOf(value);
-    return LLVMGetTypeKind(type) == 13 ? LLVMGetElementType(type) : type;
-}
-fn width_splat(value: void*): void* {
-    if LLVMIsConstant(value) == 0 { return null; }
-    if LLVMGetTypeKind(LLVMTypeOf(value)) != 13 { return value; }
-    var n = LLVMGetVectorSize(LLVMTypeOf(value));
-    if n > 16 { return null; }
-    var constant = LLVMGetAggregateElement(value, 0);
-    for (var i: u32 = 1; i < n; ++i) { if LLVMGetAggregateElement(value, i) != constant { return null; } }
-    return constant;
-}
 fn ceiling_exponent(n: u64): i32 {
     if n <= 1 { return 0; }
     --n;

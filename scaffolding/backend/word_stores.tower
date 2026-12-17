@@ -1,0 +1,160 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(m: void*): u8*;
+extern fn LLVMHasMetadata(inst: void*): i32;
+extern fn LLVMIsAInstruction(inst: void*): void*;
+extern fn LLVMIsAConstantInt(inst: void*): void*;
+extern fn LLVMGetPointerAddressSpace(type: void*): u32;
+extern fn LLVMInstructionEraseFromParent(inst: void*): void;
+
+enum ByteOp: u32 { Left = 20, Right = 21, Load = 27, Store = 28, Address = 29, Narrow = 30, Phi = 44, Call = 45, Select = 46, Freeze = 68 }
+
+fn byte_op(value: void*, op: ByteOp): bool {
+    return value != null && LLVMIsAInstruction(value) != null && LLVMGetInstructionOpcode(value) == convert(u32,op);
+}
+
+fn byte_write(inst: void*, byte: void*): bool {
+    return byte_op(inst,ByteOp.Store) && LLVMGetVolatile(inst) == 0 && LLVMGetOrdering(inst) == 0
+        && LLVMHasMetadata(inst) == 0 && LLVMTypeOf(LLVMGetOperand(inst,0)) == byte;
+}
+
+// Look for the low byte of a counted logical shift by a multiple of eight.
+// fold_counted_shift has already selected the entry word and zero trips.
+// This is a profitability filter. The merge independently checks every store.
+fn counted_byte_write(inst: void*, byte: void*): bool {
+    if !byte_write(inst,byte) { return false; }
+    var v = LLVMGetOperand(inst,0);
+    if !byte_op(v,ByteOp.Narrow) { return false; }
+    var word = LLVMGetOperand(v,0);
+    if !byte_op(word,ByteOp.Phi) || LLVMCountIncoming(word) != 2 { return false; }
+    for (var i: u32 = 0; i < 2; ++i) {
+        var step = LLVMGetIncomingValue(word,i);
+        var initial = LLVMGetIncomingValue(word,1-i);
+        if !byte_op(step,ByteOp.Right) || LLVMGetOperand(step,0) != word || !byte_op(initial,ByteOp.Select) { continue; }
+        var shift = LLVMGetOperand(initial,1);
+        if !byte_op(shift,ByteOp.Right) { continue; }
+        var distance = LLVMGetOperand(shift,1);
+        if byte_op(distance,ByteOp.Freeze) { distance = LLVMGetOperand(distance,0); }
+        if byte_op(distance,ByteOp.Left) && LLVMGetOperand(distance,1) == LLVMConstInt(LLVMTypeOf(distance),3,0) { return true; }
+    }
+    return false;
+}
+
+fn byte_base(p: void*, byte: void*): void* {
+    if !byte_op(p,ByteOp.Address) || LLVMGetNumOperands(p) != 2 || LLVMGetGEPSourceElementType(p) != byte { return null; }
+    var i = LLVMGetOperand(p,1);
+    if LLVMIsAConstantInt(i) == null || LLVMGetIntTypeWidth(LLVMTypeOf(i)) != 64 { return null; }
+    return LLVMGetOperand(p,0);
+}
+
+// Replace only complete little-endian words. The first byte's pointer
+// and source dominate the replacement. No other memory or control flow
+// may intervene. The new store requires only byte alignment.
+fn merge_bytes(f: void*, builder: void*, byte: void*, first: void*): void* {
+    if !byte_write(first,byte) { return null; }
+    var value = LLVMGetOperand(first,0);
+    if !byte_op(value,ByteOp.Narrow) { return null; }
+    var word = LLVMGetOperand(value,0);
+    var type = LLVMTypeOf(word);
+    var width = LLVMGetIntTypeWidth(type);
+    if width != 16 && width != 32 && width != 64 { return null; }
+    var ptr = LLVMGetOperand(first,1);
+    if LLVMGetPointerAddressSpace(LLVMTypeOf(ptr)) != 0 { return null; }
+    var base = byte_base(ptr,byte);
+    var start: u64 = 0;
+    if base == null { base = ptr; }
+    else { start = LLVMConstIntGetZExtValue(LLVMGetOperand(ptr,1)); }
+    var stores: void*[8];
+    stores[0] = first;
+    var inst = first;
+    for (var i: u32 = 1; i < width / 8; ++i) {
+        inst = LLVMGetNextInstruction(inst);
+        for (var gap = 0; gap < 6 && (byte_op(inst,ByteOp.Address) || byte_op(inst,ByteOp.Right)
+            || byte_op(inst,ByteOp.Narrow)); ++gap) { inst = LLVMGetNextInstruction(inst); }
+        if !byte_write(inst,byte) { return null; }
+        var dest = LLVMGetOperand(inst,1);
+        if byte_base(dest,byte) != base || LLVMConstIntGetZExtValue(LLVMGetOperand(dest,1)) != start + convert(u64,i) { return null; }
+        var narrow = LLVMGetOperand(inst,0);
+        if !byte_op(narrow,ByteOp.Narrow) { return null; }
+        var shift = LLVMGetOperand(narrow,0);
+        if !byte_op(shift,ByteOp.Right) || LLVMGetOperand(shift,0) != word
+            || LLVMGetOperand(shift,1) != LLVMConstInt(type,8 * convert(u64,i),0) { return null; }
+        stores[i] = inst;
+    }
+    if width == 16 && byte_readback(f,base,byte) { return null; }
+    var next = LLVMGetNextInstruction(inst);
+    LLVMPositionBuilderBefore(builder,first);
+    LLVMSetAlignment(LLVMBuildStore(builder,word,ptr),1);
+    for (var i: u32 = 0; i < width / 8; ++i) { LLVMInstructionEraseFromParent(stores[i]); }
+    return next;
+}
+
+fn word_store_pass(c: void*, m: void*, detect: bool): bool {
+    if !backend_prefix(LLVMGetTarget(m),"x86_64-") { return false; }
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+    var byte = LLVMIntTypeInContext(c,8);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        for (var bb = LLVMGetFirstBasicBlock(f); bb != null; bb = LLVMGetNextBasicBlock(bb)) {
+            var i = LLVMGetFirstInstruction(bb);
+            while i != null {
+                if LLVMGetInstructionOpcode(i) == convert(u32,ByteOp.Store) {
+                    if detect {
+                        if counted_byte_write(i,byte) { return true; }
+                    } else {
+                        var next = merge_bytes(f,builder,byte,i);
+                        if next != null { i = next; changed = true; continue; }
+                    }
+                }
+                i = LLVMGetNextInstruction(i);
+            }
+        }
+    }
+    return changed;
+}
+
+// A halfword saves one store but can slow a sequence of byte loads
+// from the same buffer. This is a cost decision only. Bound the
+// use-list walks per candidate even when a helper has many callers.
+fn indexed_byte_read(ptr: void*, byte: void*, left: u32*): bool {
+    for (var u = LLVMGetFirstUse(ptr); u != null; u = LLVMGetNextUse(u)) {
+        if *left == 0 { return false; }
+        --*left;
+        var p = LLVMGetUser(u);
+        if !byte_op(p,ByteOp.Address) || LLVMGetNumOperands(p) != 2 || LLVMGetOperand(p,0) != ptr
+            || LLVMGetGEPSourceElementType(p) != byte || LLVMIsAConstantInt(LLVMGetOperand(p,1)) != null { continue; }
+        for (var v = LLVMGetFirstUse(p); v != null; v = LLVMGetNextUse(v)) {
+            if *left == 0 { return false; }
+            --*left;
+            var read = LLVMGetUser(v);
+            if byte_op(read,ByteOp.Load) && LLVMTypeOf(read) == byte { return true; }
+        }
+    }
+    return false;
+}
+
+fn buffer_byte_read(p: void*, byte: void*, left: u32*): bool {
+    return indexed_byte_read(p,byte,left) || (byte_op(p,ByteOp.Address)
+        && indexed_byte_read(LLVMGetOperand(p,0),byte,left));
+}
+
+fn byte_readback(f: void*, base: void*, byte: void*): bool {
+    var left: u32 = 64;
+    if buffer_byte_read(base,byte,&left) { return true; }
+    for (var i: u32 = 0; i < LLVMCountParams(f) && left != 0; ++i) {
+        --left;
+        if LLVMGetParam(f,i) != base { continue; }
+        for (var u = LLVMGetFirstUse(f); u != null && left != 0; u = LLVMGetNextUse(u)) {
+            --left;
+            var call = LLVMGetUser(u);
+            if byte_op(call,ByteOp.Call) && LLVMGetCalledValue(call) == f && i < LLVMGetNumArgOperands(call)
+                && buffer_byte_read(LLVMGetOperand(call,i),byte,&left) { return true; }
+        }
+        break;
+    }
+    return false;
+}

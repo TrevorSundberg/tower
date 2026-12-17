@@ -75,6 +75,7 @@ fn rounding_clamps_merge(input: void*, first: i64, second: i64): bool {
 }
 
 fn fold_rounded_division(builder: void*, div: void*): void {
+    var unnamed = "";
     if !rounded_op(div, RoundOp.SignedDivide) || LLVMGetExact(div) != 0 { return; }
     var type = LLVMTypeOf(div);
     if LLVMGetTypeKind(type) != 8 { return; }
@@ -95,22 +96,22 @@ fn fold_rounded_division(builder: void*, div: void*): void {
     var shift: u64 = 0;
     for (var n = scale; n > 1; n >>= 1) { ++shift; }
     LLVMPositionBuilderBefore(builder, div);
-    x = LLVMBuildFreeze(builder, x, "");
-    var sign_bits = LLVMBuildAShr(builder, x, LLVMConstInt(type, width - 1, 0), "");
-    var biased = LLVMBuildAdd(builder, x, LLVMConstInt(type, half, 0), "");
-    var adjusted = LLVMBuildAdd(builder, biased, sign_bits, "");
-    var quotient = LLVMBuildAShr(builder, adjusted, LLVMConstInt(type, shift, 0), "");
+    x = LLVMBuildFreeze(builder, x, unnamed);
+    var sign_bits = LLVMBuildAShr(builder, x, LLVMConstInt(type, width - 1, 0), unnamed);
+    var biased = LLVMBuildAdd(builder, x, LLVMConstInt(type, half, 0), unnamed);
+    var adjusted = LLVMBuildAdd(builder, biased, sign_bits, unnamed);
+    var quotient = LLVMBuildAShr(builder, adjusted, LLVMConstInt(type, shift, 0), unnamed);
 
     // Below MIN + half the original subtraction wraps to the uppermost bucket.
-    var underflow = LLVMBuildICmp(builder, 40, x, LLVMConstInt(type, sign + half, 0), "");
-    quotient = LLVMBuildSelect(builder, underflow, LLVMConstInt(type, (sign - 1) / scale, 0), quotient, "");
+    var underflow = LLVMBuildICmp(builder, 40, x, LLVMConstInt(type, sign + half, 0), unnamed);
+    quotient = LLVMBuildSelect(builder, underflow, LLVMConstInt(type, (sign - 1) / scale, 0), quotient, unnamed);
     // At MAX - half + 1 the wrapped sum is exactly MIN. Above it a negative
     // non-integral quotient truncates one step closer to zero than the shift.
     var lowest = 0 - convert(i64, sign / scale);
     if half > 1 && !rounding_clamps_merge(div, lowest, lowest + 1) {
-        var overflow = LLVMBuildICmp(builder, 38, x, LLVMConstInt(type, sign - half, 0), "");
+        var overflow = LLVMBuildICmp(builder, 38, x, LLVMConstInt(type, sign - half, 0), unnamed);
         var wrapped = LLVMConstInt(type, 1 - sign / scale, 0);
-        quotient = LLVMBuildSelect(builder, overflow, wrapped, quotient, "");
+        quotient = LLVMBuildSelect(builder, overflow, wrapped, quotient, unnamed);
     }
     LLVMReplaceAllUsesWith(div, quotient);
 }

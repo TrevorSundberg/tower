@@ -1,0 +1,48 @@
+import library.testing;
+import base64;
+
+test() {
+    var out: u8[5] = {0,0,0,0,99};
+    assert(base64_decode_exact("",null,0));
+    assert(base64_decode_exact("Zg==",&out[0],1) && out[0] == 102 && out[1] == 0);
+    assert(base64_decode_exact("Zm8=",&out[0],2) && out[1] == 111 && out[2] == 0);
+    assert(base64_decode_exact("Zm9v",&out[0],3) && out[2] == 111 && out[3] == 0);
+    assert(base64_decode_exact("AP+/+g==",&out[0],4));
+    assert(out[0] == 0 && out[1] == 255 && out[2] == 191 && out[3] == 250 && out[4] == 99);
+}
+
+test() {
+    var out: u8[5];
+    assert(!base64_decode_exact(null,&out[0],1));
+    assert(!base64_decode_exact("Zg==",null,1));
+    assert(!base64_decode_exact("",&out[0],1));
+    assert(!base64_decode_exact("A",&out[0],1));
+    assert(!base64_decode_exact("AA",&out[0],1));
+    assert(!base64_decode_exact("AA=",&out[0],1));
+    assert(!base64_decode_exact("AA==AA==",&out[0],2));
+    assert(!base64_decode_exact("Zg==",&out[0],2));
+    assert(!base64_decode_exact("Zh==",&out[0],1));
+    assert(!base64_decode_exact("Zm9=",&out[0],2));
+    assert(!base64_decode_exact("AA=A",&out[0],1));
+    assert(!base64_decode_exact("AAA?",&out[0],3));
+    assert(!base64_decode_exact("AAAAZg==",&out[0],3));
+}
+
+test() {
+    var raw: u8[3];
+    var text: u8[5];
+    var restored: u8[4];
+    text[4] = 0;
+    for (var n: usize = 1; n <= 3; ++n) {
+        for (var j = 0; j < 256; ++j) {
+            raw[0] = convert(u8,j);
+            raw[1] = convert(u8,255-j);
+            raw[2] = convert(u8,(j*37)%256);
+            restored[n] = 91;
+            encode_group(&raw[0],n,&text[0]);
+            assert(base64_decode_exact(&text[0],&restored[0],n));
+            for (var k: usize = 0; k < n; ++k) { assert(raw[k] == restored[k]); }
+            assert(restored[n] == 91);
+        }
+    }
+}

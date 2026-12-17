@@ -44,7 +44,94 @@ fn indirect_fixture(ir: vector(u8)*, name: u8*, kind: ReadCase): bool {
     return backend_text(ir, "br i1 %go, label %loop, label %exit\nexit:\nret i64 %s\n}\n");
 }
 
+enum MergeCase: u32 {
+    SignedMin, UnsignedMin, SignedMax, UnsignedMax, Mixed, Unrelated, NoAddress, Volatile,
+    SwitchEdge, WrongExit, OtherValue, Bundle, NotIntrinsic, NotCarried, AddressTaken, UnusedLoad, Once, Atomic, Wide
+}
+
+fn wide_merge_index(ir: vector(u8)*): bool {
+    // Also exercise a direct i64 index, a select on the feedback path,
+    // the third input as the updated head, and a reversed outer call.
+    return backend_text(ir,"declare i64 @llvm.smin.i64(i64, i64)\ndefine i64 @run(ptr %p, i64 %a, i64 %b, i1 %flag) {\nentry:\nbr label %head\nhead:\n")
+        && backend_text(ir,"%idx = phi i64 [%a, %entry], [%next, %back]\n%slot = getelementptr i64, ptr %p, i64 %idx\n%load = load i64, ptr %slot\n")
+        && backend_text(ir,"%pick = select i1 %flag, i64 %load, i64 %idx\nbr label %back\nback:\n%x = phi i64 [%pick, %head]\n")
+        && backend_text(ir,"%first = call i64 @llvm.smin.i64(i64 %a, i64 %b)\n%next = call i64 @llvm.smin.i64(i64 %first, i64 %x)\n")
+        && backend_text(ir,"%test = icmp eq i64 %next, -1\nbr i1 %test, label %out, label %head\nout:\nret i64 %next\n}\n");
+}
+
+fn merge_index_test(kind: MergeCase): bool {
+    var positive = kind == MergeCase.Wide || kind == MergeCase.SignedMin || kind == MergeCase.UnsignedMin
+        || kind == MergeCase.SignedMax || kind == MergeCase.UnsignedMax;
+    var name = kind == MergeCase.SignedMax ? "llvm.smax" : kind == MergeCase.UnsignedMax ? "llvm.umax"
+        : kind == MergeCase.UnsignedMin ? "llvm.umin" : kind == MergeCase.NotIntrinsic ? "choose" : "llvm.smin";
+    var predicate = kind == MergeCase.SignedMax ? "icmp sgt" : kind == MergeCase.UnsignedMax ? "icmp ugt"
+        : kind == MergeCase.UnsignedMin ? "icmp ult" : "icmp slt";
+    var once = kind == MergeCase.Once;
+    var parts: u8*[29] = {
+        kind == MergeCase.AddressTaken ? "@destination = global ptr blockaddress(@run, %back)\n" : "",
+        "declare i32 @", name, ".i32(i32, i32)\n",
+        kind == MergeCase.Mixed ? "declare i32 @llvm.umax.i32(i32, i32)\n" : "",
+        once ? "define i32 @run(ptr %p, i32 %seed, i32 %a, i32 %b) {\nentry:\nbr i1 true, label %head, label %back\nhead:\n" :
+        "define i32 @run(ptr %p, i32 %seed, i32 %a, i32 %b) {\nentry:\nbr label %head\nhead:\n",
+        "%idx = phi i32 [",
+        kind == MergeCase.NotCarried ? "%a" : "%next",
+        ", %back], [%seed, %entry]\n%off = sext i32 %idx to i64\n%pos = shl i64 %off, 2\n",
+        "%slot = getelementptr i8, ptr %p, i64 ", kind == MergeCase.NoAddress ? "0" : "%pos",
+        kind == MergeCase.Atomic ? "\n%item = load atomic i32, ptr %slot acquire, align 4\n" :
+        kind == MergeCase.Volatile ? "\n%item = load volatile i32, ptr %slot\n" : "\n%item = load i32, ptr %slot\n",
+        once ? "ret i32 %item\n" :
+        kind == MergeCase.SwitchEdge ? "switch i32 %item, label %back [i32 1, label %alt]\n"
+            : "%flag = icmp eq i32 %item, %idx\nbr i1 %flag, label %back, label %alt\n",
+        once ? "back:\n%x = phi i32 [%seed, %entry]\n" :
+        kind == MergeCase.UnusedLoad ? "alt:\nbr label %back\nback:\n%x = phi i32 [%seed, %head], [%a, %alt]\n" :
+        "alt:\nbr label %back\nback:\n%x = phi i32 [%item, %head], [%a, %alt]\n",
+        "%first = call i32 @", kind == MergeCase.Mixed ? "llvm.umax" : name, ".i32(i32 %x, i32 %a)",
+        kind == MergeCase.Bundle ? " [ \"deopt\"() ]" : "",
+        "\n%next = call i32 @", name, ".i32(i32 %b, i32 ",
+        kind == MergeCase.Unrelated ? "%x" : "%first",
+        ")\n%test = icmp ", kind == MergeCase.UnsignedMin ? "ne" : "eq",
+        kind == MergeCase.OtherValue ? " i32 %first, -1\n" : " i32 %next, -1\n",
+        "br i1 %test, ",
+        kind == MergeCase.WrongExit || kind == MergeCase.UnsignedMin ? "label %head, label %out\n" : "label %out, label %head\n",
+        "out:\n%result = phi i32 [%next, %back]\nret i32 %result\n",
+        "}\n"
+    };
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if kind == MergeCase.Wide {
+        if !wide_merge_index(&ir) { return false; }
+    } else {
+        for (var i: usize = 0; i < countof(parts); ++i) {
+            if !backend_text(&ir,parts[i]) { return false; }
+        }
+    }
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m: void* = null;
+    var err: u8* = null;
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"merge-index");
+    if LLVMParseIRInContext(c,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    LLVMSetTarget(m,"aarch64-pc-windows-msvc");
+    if schedule_indirect_reads(c,m) { return false; }
+    LLVMSetTarget(m,"i686-pc-windows-msvc");
+    if schedule_indirect_reads(c,m) { return false; }
+    LLVMSetTarget(m,"x86_64-pc-linux-gnu");
+    if schedule_indirect_reads(c,m) != positive || schedule_indirect_reads(c,m) { return false; }
+    var invalid = LLVMVerifyModule(m,2,&err) != 0;
+    if invalid { puts(err); }
+    LLVMDisposeMessage(err);
+    if invalid { return false; }
+    var output = LLVMPrintModuleToString(m);
+    defer LLVMDisposeMessage(output);
+    return backend_contains(output,predicate) == positive && backend_contains(output,"freeze i") == positive
+        && backend_contains(output,"call i") != positive;
+}
+
 fn backend_indirect_read_tests(): bool {
+    for (var i: u32 = 0; i <= convert(u32,MergeCase.Wide); ++i) {
+        if !merge_index_test(convert(MergeCase,i)) { puts("Indirect merge check failed"); return false; }
+    }
     var names: u8*[13] = {"normal","index","single","base","write","effect_before","observable","atomic_ptr",
         "scalar","straight","guard","fence_before","distant"};
     var ir: vector(u8) = default;

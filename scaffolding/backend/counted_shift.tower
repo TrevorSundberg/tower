@@ -53,6 +53,7 @@ fn counted_floor_half(step: void*, word: void*, latch: void*): bool {
 // Recognize the complete pure recurrence before O2 rotates or unrolls it. Change
 // only its entry values: the first header visit now sees the final word and zero.
 fn fold_counted_shift(builder: void*, header: void*): void {
+    var unnamed = "";
     var a = LLVMGetFirstInstruction(header);
     if !counted_op(a, CountedOp.Phi) { return; }
     var b = LLVMGetNextInstruction(a);
@@ -95,19 +96,19 @@ fn fold_counted_shift(builder: void*, header: void*): void {
     while remaining != 0 && inst != end { inst = LLVMGetNextInstruction(inst); remaining--; }
     if remaining != 0 || inst != end { return; }
     LLVMPositionBuilderBefore(builder, LLVMGetBasicBlockTerminator(entry));
-    var n = LLVMBuildFreeze(builder, entry_count, "");
+    var n = LLVMBuildFreeze(builder, entry_count, unnamed);
     var initial = LLVMGetIncomingValue(word, wi);
     var width = convert(u64, LLVMGetIntTypeWidth(wt));
-    var fits = LLVMBuildICmp(builder, 36, n, LLVMConstInt(ct, width, 0), ""); // unsigned less than
+    var fits = LLVMBuildICmp(builder, 36, n, LLVMConstInt(ct, width, 0), unnamed); // unsigned less than
     // Compare before narrowing: a wide count can exceed the operand width.
     if arithmetic {
-        var bounded = LLVMBuildSelect(builder, fits, n, LLVMConstInt(ct, width - 1, 0), "");
-        var distance = LLVMBuildIntCast2(builder, bounded, wt, 0, "");
-        LLVMSetOperand(word, wi, LLVMBuildAShr(builder, initial, distance, ""));
+        var bounded = LLVMBuildSelect(builder, fits, n, LLVMConstInt(ct, width - 1, 0), unnamed);
+        var distance = LLVMBuildIntCast2(builder, bounded, wt, 0, unnamed);
+        LLVMSetOperand(word, wi, LLVMBuildAShr(builder, initial, distance, unnamed));
     } else {
-        var distance = LLVMBuildIntCast2(builder, n, wt, 0, "");
-        var result = left ? LLVMBuildShl(builder, initial, distance, "") : LLVMBuildLShr(builder, initial, distance, "");
-        LLVMSetOperand(word, wi, LLVMBuildSelect(builder, fits, result, LLVMConstNull(wt), ""));
+        var distance = LLVMBuildIntCast2(builder, n, wt, 0, unnamed);
+        var result = left ? LLVMBuildShl(builder, initial, distance, unnamed) : LLVMBuildLShr(builder, initial, distance, unnamed);
+        LLVMSetOperand(word, wi, LLVMBuildSelect(builder, fits, result, LLVMConstNull(wt), unnamed));
     }
     LLVMSetOperand(count, ci, LLVMConstNull(ct));
 }

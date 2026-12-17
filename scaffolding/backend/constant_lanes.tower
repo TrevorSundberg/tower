@@ -1,0 +1,22 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsConstant(value: void*): i32;
+extern fn LLVMGetVectorSize(type: void*): u32;
+
+// A fixed vector has the same lane type throughout. A value may stand for
+// every lane only if all of its constants agree, including the final lane.
+fn width_element(value: void*): void* {
+    var type = LLVMTypeOf(value);
+    return LLVMGetTypeKind(type) == 13 ? LLVMGetElementType(type) : type;
+}
+fn width_splat(value: void*): void* {
+    if LLVMIsConstant(value) == 0 { return null; }
+    if LLVMGetTypeKind(LLVMTypeOf(value)) != 13 { return value; }
+    var n = LLVMGetVectorSize(LLVMTypeOf(value));
+    if n > 16 { return null; }
+    var constant = LLVMGetAggregateElement(value, 0);
+    for (var i: u32 = 1; i < n; ++i) { if LLVMGetAggregateElement(value, i) != constant { return null; } }
+    return constant;
+}

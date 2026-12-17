@@ -255,3 +255,7 @@ extern fn LLVMGetFunctionCallConv(function: void*): u32;
 extern fn LLVMSetInstructionCallConv(call: void*, convention: u32): void;
 
 extern fn LLVMGetNamedFunction(module: void*, name: u8*): void*;
+
+// Share one empty LLVM name across sites and backend units. Each distinct
+// literal otherwise carries a data symbol and relocations in Wasm objects.
+fn llvm_unnamed(): u8* { return ""; }

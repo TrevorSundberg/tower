@@ -1,6 +1,9 @@
 import tower;
 import bindings;
 import import_bindings;
+import constant_lanes;
+import vector_width;
+import strided_reads;
 
 extern fn LLVMIsAInstruction(value: void*): void*;
 extern fn LLVMIsAConstantInt(value: void*): void*;
@@ -10,7 +13,7 @@ extern fn LLVMGlobalGetValueType(global: void*): void*;
 extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
 extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
 
-enum SaturationOp: u32 { Add = 8, Shl = 20, LShr = 21, AShr = 22, And = 23, Trunc = 30, SExt = 32, ICmp = 42, Select = 46 }
+enum SaturationOp: u32 { Branch = 2, Add = 8, Sub = 10, Shl = 20, LShr = 21, AShr = 22, And = 23, Or = 24, Trunc = 30, SExt = 32, ICmp = 42, Call = 45, Select = 46 }
 
 fn saturation_op(value: void*): u32 {
     return LLVMIsAInstruction(value) == null ? 0 : LLVMGetInstructionOpcode(value);
@@ -20,16 +23,16 @@ fn saturation_op(value: void*): u32 {
 // new bits, including freeze, so independently frozen values stay distinct.
 struct BitOrigin { value: void*; bit: u32; }
 fn saturation_sign_origin(value: void*): BitOrigin {
-    var origin: BitOrigin = {value: value, bit: LLVMGetIntTypeWidth(LLVMTypeOf(value)) - 1};
+    var origin: BitOrigin = {value: value, bit: LLVMGetIntTypeWidth(width_element(value)) - 1};
     for (var depth: u32 = 0; depth < 8; ++depth) {
         var op = saturation_op(origin.value);
         if op == convert(u32, SaturationOp.Trunc) || op == convert(u32, SaturationOp.SExt) {
             origin.value = LLVMGetOperand(origin.value, 0);
-            var top = LLVMGetIntTypeWidth(LLVMTypeOf(origin.value)) - 1;
+            var top = LLVMGetIntTypeWidth(width_element(origin.value)) - 1;
             if origin.bit > top { origin.bit = top; }
         } else if op == convert(u32, SaturationOp.Shl) || op == convert(u32, SaturationOp.AShr) || op == convert(u32, SaturationOp.LShr) {
-            var count = LLVMGetOperand(origin.value, 1);
-            if LLVMIsAConstantInt(count) == null { break; }
+            var count = width_splat(LLVMGetOperand(origin.value, 1));
+            if count == null || LLVMIsAConstantInt(count) == null { break; }
             var width = LLVMGetIntTypeWidth(LLVMTypeOf(count));
             if width > 64 { break; }
             var shift = LLVMConstIntGetZExtValue(count);
@@ -52,9 +55,9 @@ fn saturation_sign_origin(value: void*): BitOrigin {
 fn saturation_sign_guard(cmp: void*, addend: void*, negative: bool): bool {
     if saturation_op(cmp) != convert(u32, SaturationOp.ICmp) { return false; }
     var input = LLVMGetOperand(cmp, 0);
-    var type = LLVMTypeOf(input);
+    var type = width_element(input);
     if LLVMGetTypeKind(type) != 8 { return false; }
-    var limit = LLVMGetOperand(cmp, 1);
+    var limit = width_splat(LLVMGetOperand(cmp, 1));
     var predicate = LLVMGetICmpPredicate(cmp);
     var zero = LLVMConstNull(type);
     var minus_one = LLVMConstInt(type, ~convert(u64, 0), 1);
@@ -94,21 +97,22 @@ fn saturation_guard(test: void*, sum: void*, underflow: bool): bool {
 // A negative addend wraps upwards on signed underflow. A nonnegative addend
 // wraps downwards on overflow. Both directional checks and endpoints must match.
 fn fold_saturation(builder: void*, module: void*, intrinsic: u32, value: void*): bool {
-    if saturation_op(value) != convert(u32, SaturationOp.Select) { return false; }
     var type = LLVMTypeOf(value);
-    if LLVMGetTypeKind(type) != 8 { return false; }
-    var width = LLVMGetIntTypeWidth(type);
+    var element = width_element(value);
+    if LLVMGetTypeKind(element) != 8 { return false; }
+    var width = LLVMGetIntTypeWidth(element);
     if width < 2 || width > 64 { return false; }
     var inner = LLVMGetOperand(value, 2);
     if saturation_op(inner) != convert(u32, SaturationOp.Select) { return false; }
     var sum = LLVMGetOperand(inner, 2);
     if saturation_op(sum) != convert(u32, SaturationOp.Add) { return false; }
     var sign = convert(u64, 1) << (width - 1);
-    var minimum = LLVMConstInt(type, sign, 0);
-    var maximum = LLVMConstInt(type, sign - 1, 0);
-    var low_first = LLVMGetOperand(value, 1) == minimum;
-    if LLVMGetOperand(value, 1) != (low_first ? minimum : maximum)
-        || LLVMGetOperand(inner, 1) != (low_first ? maximum : minimum)
+    var minimum = LLVMConstInt(element, sign, 0);
+    var maximum = LLVMConstInt(element, sign - 1, 0);
+    var outer_limit = width_splat(LLVMGetOperand(value, 1));
+    var low_first = outer_limit == minimum;
+    if outer_limit != (low_first ? minimum : maximum)
+        || width_splat(LLVMGetOperand(inner, 1)) != (low_first ? maximum : minimum)
         || !saturation_guard(LLVMGetOperand(value, 0), sum, low_first)
         || !saturation_guard(LLVMGetOperand(inner, 0), sum, !low_first) { return false; }
     var declaration = LLVMGetIntrinsicDeclaration(module, intrinsic, &type, 1);
@@ -120,8 +124,97 @@ fn fold_saturation(builder: void*, module: void*, intrinsic: u32, value: void*):
     return true;
 }
 
-fn fold_signed_saturating_adds(context: void*, module: void*): bool {
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+extern fn LLVMBuildFreeze(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMBuildLShr(builder: void*, value: void*, count: void*, name: u8*): void*;
+
+fn rounded_constant(value: void*, number: u64): void* {
+    var lane = LLVMConstInt(width_element(value), number, 0);
+    if LLVMGetTypeKind(LLVMTypeOf(value)) != 13 { return lane; }
+    var count = LLVMGetVectorSize(LLVMTypeOf(value));
+    var lanes: void*[16];
+    for (var i: u32 = 0; i < count; ++i) { lanes[i] = lane; }
+    return LLVMConstVector(&lanes[0], count);
+}
+
+fn rounded_eq(cmp: void*, input: void*, number: u64): bool {
+    return saturation_op(cmp) == convert(u32, SaturationOp.ICmp) && LLVMGetICmpPredicate(cmp) == 32
+        && LLVMGetOperand(cmp, 0) == input && width_splat(LLVMGetOperand(cmp, 1)) == LLVMConstInt(width_element(input), number, 0);
+}
+
+fn rounded_test(cmp: void*, x: void*, mask: u64, wanted: u64): bool {
+    if saturation_op(cmp) != convert(u32, SaturationOp.ICmp) { return false; }
+    var field = LLVMGetOperand(cmp, 0);
+    return saturation_op(field) == convert(u32, SaturationOp.And) && LLVMGetOperand(field, 0) == x
+        && width_splat(LLVMGetOperand(field, 1)) == LLVMConstInt(width_element(x), mask, 0) && rounded_eq(cmp, field, wanted);
+}
+
+// Nearest multiple of a power of two, even on ties, saturating at signed max.
+// The low half test and the even tie test must use the same original bits.
+fn fold_even_round(builder: void*, value: void*): bool {
+    var unnamed = "";
+    var lower = LLVMGetOperand(value, 1);
+    var upper = LLVMGetOperand(value, 2);
+    var keep = LLVMGetOperand(value, 0);
+    if saturation_op(lower) != convert(u32, SaturationOp.And) || saturation_op(upper) != convert(u32, SaturationOp.Select)
+        || saturation_op(keep) != convert(u32, SaturationOp.Or) { return false; }
+    var type = width_element(value);
+    if LLVMGetTypeKind(LLVMTypeOf(value)) == 13 && LLVMGetVectorSize(LLVMTypeOf(value)) > 16 { return false; }
+    if LLVMGetTypeKind(type) != 8 { return false; }
+    var width = LLVMGetIntTypeWidth(type);
+    if width < 8 || width > 64 { return false; }
+    var sum = LLVMGetOperand(upper, 2);
+    if saturation_op(sum) != convert(u32, SaturationOp.Add) || LLVMGetOperand(sum, 0) != lower { return false; }
+    var increment = width_splat(LLVMGetOperand(sum, 1));
+    if increment == null || LLVMIsAConstantInt(increment) == null { return false; }
+    var unit = LLVMConstIntGetZExtValue(increment);
+    var sign = convert(u64, 1) << (width-1);
+    if unit < 2 || unit >= sign || (unit & (unit-1)) != 0
+        || width_splat(LLVMGetOperand(lower, 1)) != LLVMConstInt(type, 0-unit, 0)
+        || width_splat(LLVMGetOperand(upper, 1)) != LLVMConstInt(type, sign-1, 0)
+        || !rounded_eq(LLVMGetOperand(upper, 0), lower, sign-unit) { return false; }
+    var x = LLVMGetOperand(lower, 0);
+    var a = LLVMGetOperand(keep, 0);
+    var b = LLVMGetOperand(keep, 1);
+    var half = unit/2;
+    if !(rounded_test(a, x, half, 0) && rounded_test(b, x, 2*unit-1, half))
+        && !(rounded_test(b, x, half, 0) && rounded_test(a, x, 2*unit-1, half)) { return false; }
+
+    // Bias by half minus one when the retained bit is even and half when odd.
+    // A positive to negative sign transition can only produce signed minimum
+    // after masking. Subtract one modulo the lane to obtain signed maximum.
+    var shift: u64 = 1;
+    while (convert(u64, 1) << shift) != unit { ++shift; }
+    LLVMPositionBuilderBefore(builder, value);
+    x = LLVMBuildFreeze(builder, x, unnamed);
+    var retained = LLVMBuildLShr(builder, x, rounded_constant(x, shift), unnamed);
+    var odd = LLVMBuildAnd(builder, retained, rounded_constant(x, 1), unnamed);
+    var base = LLVMBuildAdd(builder, x, rounded_constant(x, half-1), unnamed);
+    var biased = LLVMBuildAdd(builder, base, odd, unnamed);
+    var rounded = LLVMBuildAnd(builder, biased, LLVMGetOperand(lower, 1), unnamed);
+    var crossed = LLVMBuildAnd(builder, LLVMBuildNot(builder, x, unnamed), biased, unnamed);
+    var carry = LLVMBuildLShr(builder, crossed, rounded_constant(x, width-1), unnamed);
+    var result = LLVMBuildSub(builder, rounded, carry, unnamed);
+    LLVMReplaceAllUsesWith(value, result);
+    LLVMInstructionEraseFromParent(value);
+    return true;
+}
+
+// A scalar remainder can now be cheap enough for a single vector at a
+// time. Only replace LLVM's own vectorized-loop markers, never user hints.
+fn retry_rounding_tail(context: void*, block: void*): bool {
+    var term = LLVMGetBasicBlockTerminator(block);
+    if term == null || LLVMGetInstructionOpcode(term) != convert(u32, SaturationOp.Branch) || LLVMGetNumSuccessors(term) != 2
+        || (LLVMGetSuccessor(term, 0) == block) == (LLVMGetSuccessor(term, 1) == block) { return false; }
+    var kind = LLVMGetMDKindIDInContext(context, "llvm.loop", 9);
+    if !auto_vector_loop(LLVMGetMetadata(term, kind)) { return false; }
+    LLVMSetMetadata(term, kind, loop_integer_option(context, "llvm.loop.interleave.count", 1));
+    return true;
+}
+
+fn fold_saturating_arithmetic(context: void*, module: void*, retry: bool*): bool {
     var id = LLVMLookupIntrinsicID("llvm.sadd.sat", 13);
+    var abs_id = LLVMLookupIntrinsicID("llvm.abs", 8);
     if id == 0 { return false; }
     var builder = LLVMCreateBuilderInContext(context);
     defer LLVMDisposeBuilder(builder);
@@ -131,10 +224,53 @@ fn fold_signed_saturating_adds(context: void*, module: void*): bool {
             var i = LLVMGetFirstInstruction(b);
             while i != null {
                 var next = LLVMGetNextInstruction(i);
-                if fold_saturation(builder, module, id, i) { changed = true; }
+                if saturation_op(i) == convert(u32, SaturationOp.Select) {
+                    var scalar = LLVMGetTypeKind(LLVMTypeOf(i)) == 8;
+                    if fold_even_round(builder, i) {
+                        changed = true;
+                        if retry != null && scalar && retry_rounding_tail(context, b) { *retry = true; }
+                    } else if fold_magnitude_division(builder, i, abs_id) || fold_saturation(builder, module, id, i) { changed = true; }
+                }
                 i = next;
             }
         }
     }
     return changed;
+}
+
+// Restoring the sign after shifting an unsigned magnitude rounds toward
+// zero, including for INT_MIN. A nonzero shift also makes the opposite
+// quotient representable. Keep the divisor positive in the lane type.
+fn fold_magnitude_division(builder: void*, value: void*, abs_id: u32): bool {
+    var a = LLVMGetOperand(value, 1);
+    var b = LLVMGetOperand(value, 2);
+    var negate = saturation_op(a) == convert(u32, SaturationOp.LShr);
+    var shift = negate ? a : b;
+    var minus = negate ? b : a;
+    if saturation_op(shift) != convert(u32, SaturationOp.LShr) || saturation_op(minus) != convert(u32, SaturationOp.Sub)
+        || LLVMGetOperand(minus, 1) != shift || !field_uses(shift, 2) || !field_uses(minus, 1) { return false; }
+    var magnitude = LLVMGetOperand(shift, 0);
+    if saturation_op(magnitude) != convert(u32, SaturationOp.Call) || !field_uses(magnitude, 1) { return false; }
+    var callee = LLVMGetCalledValue(magnitude);
+    if abs_id == 0 || LLVMIsAFunction(callee) == null || LLVMGetIntrinsicID(callee) != abs_id { return false; }
+    var x = LLVMGetOperand(magnitude, 0);
+    var test = LLVMGetOperand(value, 0);
+    var zero = LLVMConstNull(LLVMTypeOf(x));
+    if saturation_op(test) != convert(u32, SaturationOp.ICmp) || LLVMGetICmpPredicate(test) != 40
+        || LLVMGetOperand(test, 0) != x || LLVMGetOperand(test, 1) != zero || LLVMGetOperand(minus, 0) != zero { return false; }
+    var element = width_element(x);
+    if LLVMGetTypeKind(element) != 8 { return false; }
+    var width = LLVMGetIntTypeWidth(element);
+    if width != 32 && width != 64 { return false; }
+    var amount = width_splat(LLVMGetOperand(shift, 1));
+    if amount == null || LLVMIsAConstantInt(amount) == null { return false; }
+    var power = LLVMConstIntGetZExtValue(amount);
+    if power == 0 || power >= convert(u64, width - 1) { return false; }
+    LLVMPositionBuilderBefore(builder, value);
+    var divisor = rounded_constant(x, convert(u64, 1) << power);
+    var quotient = LLVMBuildSDiv(builder, x, divisor, "");
+    if negate { quotient = LLVMBuildSub(builder, zero, quotient, ""); }
+    LLVMReplaceAllUsesWith(value, quotient);
+    LLVMInstructionEraseFromParent(value);
+    return true;
 }

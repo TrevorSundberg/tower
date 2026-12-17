@@ -44,6 +44,7 @@ fn lane_compare(branch: void*): void* {
 // solely of the shift, mask, unsigned test and branch. In particular, never
 // hoist a load across a guard, even if it addresses the next adjacent word.
 fn combine_lane_tests(builder: void*, start: void*): bool {
+    var unnamed = "";
     var branch = LLVMGetBasicBlockTerminator(start);
     var cmp = lane_compare(branch);
     if cmp == null { return false; }
@@ -89,14 +90,14 @@ fn combine_lane_tests(builder: void*, start: void*): bool {
     // The sum is at most 2H-1, so it cannot carry into a neighbor.
     LLVMPositionBuilderBefore(builder,branch);
     var high = LLVMConstInt(type,low+1,0);
-    var stable = LLVMBuildFreeze(builder,limit,"");
-    var below = LLVMBuildICmp(builder,36,stable,high,"");
-    var bias = LLVMBuildSub(builder,high,LLVMBuildSelect(builder,below,stable,high,""),"");
-    var repeated = LLVMBuildMul(builder,bias,LLVMConstInt(type,units,0),"");
-    var fields = LLVMBuildAnd(builder,word,LLVMConstInt(type,units*low,0),"");
-    var sum = LLVMBuildAdd(builder,fields,repeated,"");
-    var flags = LLVMBuildAnd(builder,sum,LLVMConstInt(type,units*(low+1),0),"");
-    var all = LLVMBuildICmp(builder,32,flags,LLVMConstInt(type,0,0),"");
+    var stable = LLVMBuildFreeze(builder,limit,unnamed);
+    var below = LLVMBuildICmp(builder,36,stable,high,unnamed);
+    var bias = LLVMBuildSub(builder,high,LLVMBuildSelect(builder,below,stable,high,unnamed),unnamed);
+    var repeated = LLVMBuildMul(builder,bias,LLVMConstInt(type,units,0),unnamed);
+    var fields = LLVMBuildAnd(builder,word,LLVMConstInt(type,units*low,0),unnamed);
+    var sum = LLVMBuildAdd(builder,fields,repeated,unnamed);
+    var flags = LLVMBuildAnd(builder,sum,LLVMConstInt(type,units*(low+1),0),unnamed);
+    var all = LLVMBuildICmp(builder,32,flags,LLVMConstInt(type,0,0),unnamed);
     LLVMSetOperand(branch,0,all);
     var yes = LLVMConstInt(LLVMTypeOf(cmp),1,0);
     for (var i: u32 = 1; i < n; ++i) { LLVMSetOperand(guards[i],0,yes); }

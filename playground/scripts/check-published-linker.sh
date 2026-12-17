@@ -34,7 +34,7 @@ stage_public_inputs() (
   trap 'rm -f -- "$local_copy"; if [[ -n $pending ]]; then rm -f -- "$pending"; fi' EXIT
   # Digest of the normalized, uncompressed tar of targets and tower-cross.wasm.gz
   # at the immutable commit above. Check a private copy before extracting it.
-  expected=1416240cb26d81ec55f284d8db6bc21ddcef52987dc31501c4bbc0faf1977e43
+  expected=b1828ce7f5cc94eb5de39ab57bab18aef942c05729a25a45a537895104f5edc1
   verify_snapshot() {
     printf '%s  %s\n' "$expected" "$1" | sha256sum --strict --check --status
   }

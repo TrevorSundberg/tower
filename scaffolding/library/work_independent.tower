@@ -1,0 +1,137 @@
+import tower;
+import work_pool;
+import work_buffer;
+import work_buffer_types;
+import work_budget_types;
+import work_callback_types;
+
+extern fn work_host_callbacks(ops: WorkCallbacks*): bool;
+
+// Opt in only for finite, independent jobs. A callback can arrive arbitrarily
+// late. The caller must be able to execute every job by itself. No barriers,
+// waiting for peers or thread identity requirements. One coordinator owns
+// the pool and keeps jobs, observations and payloads alive through the join.
+struct IndependentPool {
+    observation: void*;
+    observe: function(void, void*, void*, usize, usize, bool);
+    slots: IndependentSlot*;
+    count: usize; // Maximum peers in addition to the caller.
+    peak: usize;
+    active: bool;
+    execute: function(void, void*);
+    storage: WorkBuffer;
+    callbacks: WorkCallbacks;
+    claim: void*;
+    dedicated: WorkPool;
+}
+
+struct IndependentSlot {
+    callback: WorkCallback;
+    finished: void*;
+    batch: WorkBatch*;
+}
+
+fn independent_execute(context: void*): void {
+    var slot = bits(IndependentSlot*, context);
+    work_batch_execute(bits(void*, slot.batch));
+    work_signal_post(slot.finished);
+}
+
+fn independent_close(pool: IndependentPool*): void {
+    if pool.active { trap("Closing an active independent batch", 0); }
+    if pool.dedicated.count != 0 { work_pool_close(&pool.dedicated); }
+    for (var i: usize = 0; pool.slots != null && i < pool.count; ++i) {
+        var slot = &pool.slots[i];
+        pool.callbacks.close(&slot.callback);
+        work_signal_close(slot.finished);
+    }
+    if pool.claim != null { work_signal_close(pool.claim); }
+    work_buffer_dispose(&pool.storage);
+    *pool = default;
+}
+
+fn independent_open(pool: IndependentPool*, participants: usize, execute: function(void, void*),
+    budget: WorkBudget*): WorkBudgetError {
+    if pool == null || pool.execute != null || participants == 0
+        || participants > WorkPoolMaximumCapacity || execute == null { return WorkBudgetError.Invalid; }
+    if !work_host_callbacks(&pool.callbacks) {
+        if !work_pool_open_batch_budget(&pool.dedicated, participants, execute, budget) {
+            var error = pool.dedicated.resource_error;
+            *pool = default;
+            return error;
+        }
+        if pool.dedicated.threaded { pool.count = pool.dedicated.count; }
+        pool.execute = execute;
+        return WorkBudgetError.None;
+    }
+    var available = work_thread_pool_capacity();
+    if available == 0 { *pool = default; return WorkBudgetError.Capacity; }
+    var peers = (participants < available ? participants : available) - 1;
+    if peers != 0 && work_thread_available() {
+        var result = work_buffer_resize(&pool.storage, budget, peers * sizeof(IndependentSlot), 0);
+        if result != WorkBudgetError.None { *pool = default; return result; }
+        pool.slots = bits(IndependentSlot*, pool.storage.data);
+        // Supply a claim gate for hosts without tickets and for ticket overflow.
+        pool.claim = work_signal_open();
+        if pool.claim == null { independent_close(pool); return WorkBudgetError.Memory; }
+        work_signal_post(pool.claim);
+        while pool.count < peers {
+            var slot = &pool.slots[pool.count];
+            *slot = default;
+            slot.callback.execute = independent_execute;
+            slot.callback.context = bits(void*, slot);
+            slot.finished = work_signal_open();
+            if slot.finished == null || !pool.callbacks.open(&slot.callback) {
+                if slot.finished != null { work_signal_close(slot.finished); }
+                independent_close(pool);
+                return WorkBudgetError.Memory;
+            }
+            ++pool.count;
+        }
+    }
+    pool.execute = execute;
+    return WorkBudgetError.None;
+}
+
+fn independent_batch(pool: IndependentPool*, jobs: void**, count: usize, offset: usize,
+    extra_lanes: usize): WorkBudgetError {
+    if count == 0 { return WorkBudgetError.None; }
+    if pool == null || pool.execute == null || jobs == null { return WorkBudgetError.Invalid; }
+    if pool.active { return WorkBudgetError.Busy; }
+    pool.active = true;
+    defer pool.active = false;
+    if pool.dedicated.count != 0 {
+        pool.dedicated.observation = pool.observation;
+        pool.dedicated.observe = pool.observe;
+        var error = work_pool_batch_result(&pool.dedicated, jobs, count, offset, extra_lanes);
+        pool.peak = pool.dedicated.peak;
+        return error;
+    }
+    var extra = extra_lanes < pool.count ? extra_lanes : pool.count;
+    if extra >= count { extra = count - 1; }
+    var batch = init(WorkBatch) {
+        jobs: jobs, count: count, offset: offset, execute: pool.execute, lanes: extra + 1,
+        claim: pool.claim, observation: pool.observation, observe: pool.observe, ..default
+    };
+    if batch.observe != null { batch.observe(batch.observation, null, count, batch.lanes, true); }
+    defer { if batch.observe != null { batch.observe(batch.observation, null, count, batch.lanes, false); } }
+    if extra == 0 {
+        for (var i: usize = 0; i < count; ++i) { work_batch_run(&batch, i); }
+        return WorkBudgetError.None;
+    }
+    if extra > pool.peak { pool.peak = extra; }
+    for (var i: usize = 0; i < extra; ++i) {
+        var slot = &pool.slots[i];
+        slot.batch = &batch;
+        pool.callbacks.start(&slot.callback);
+    }
+    work_batch_execute(bits(void*, &batch));
+    // The caller exhausted the queue. Withdraw unclaimed starts and join
+    // every callback that acquired its descriptor before retiring the view.
+    for (var i: usize = 0; i < extra; ++i) {
+        var slot = &pool.slots[i];
+        if !pool.callbacks.withdraw(&slot.callback) { work_signal_wait(slot.finished); }
+        slot.batch = null;
+    }
+    return WorkBudgetError.None;
+}

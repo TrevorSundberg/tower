@@ -83,7 +83,7 @@ for (var frame: usize = 0; frame <= ticks; ++frame) {
     }
 }
 if threaded {
-    if (small || ordered) && workers.pool.count != 0 { trap("an ordered or small world opened workers", 1); }
+    if (small || ordered) && workers.pool.execute != null { trap("an ordered or small world opened workers", 1); }
     close_sweep_workers(&workers);
 }
 dispose_sweep_world(&world);

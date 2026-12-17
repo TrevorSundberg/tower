@@ -5,6 +5,7 @@ types.tower
 tower.tower
 library/ar_archive.tower
 library/arithmetic.tower
+library/base64.tower
 library/byte_span.tower
 library/bytes.tower
 library/bytes_interface.tower
@@ -132,8 +133,10 @@ library/work_budget.tower
 library/work_budget_types.tower
 library/work_buffer.tower
 library/work_buffer_types.tower
+library/work_callback_types.tower
 library/work_gate.tower
 library/work_graph.tower
+library/work_independent.tower
 library/work_pool.tower
 library/work_text.tower
 library/work_vector.tower

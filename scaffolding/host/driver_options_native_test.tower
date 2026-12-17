@@ -7,6 +7,15 @@ test() {
     var arguments: u8*[4];
     arguments[0] = "towerc";
     arguments[1] = "main.tower";
+    arguments[2] = "--cpu";
+    arguments[3] = "skylake";
+    assert(driver_parse(&options, 4, &arguments[0], "target") && driver_equal(options.cpu, "skylake"), "Explicit CPU profile");
+    driver_dispose(&options);
+    assert(!driver_parse(&options, 3, &arguments[0], "target")
+        && options.error == convert(u32, DriverOptionError.MissingValue), "Require a CPU profile");
+    driver_dispose(&options);
+    assert(driver_parse(&options, 2, &arguments[0], "target") && driver_equal(options.cpu, "generic"), "Portable CPU default");
+    driver_dispose(&options);
     arguments[2] = "--numeric-semantics";
     arguments[3] = "native";
     assert(driver_parse(&options, 2, &arguments[0], "target") && options.numeric_semantics == NumericSemantics.Native, "Default native semantics");

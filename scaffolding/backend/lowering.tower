@@ -69,15 +69,16 @@ fn backend_float_call(b: Backend*, name: u8*, args: void**): void* {
 }
 
 fn backend_native_float_cast(b: Backend*, from: FoundationType*, to: FoundationType*, value: void*): void* {
+    var unnamed = "";
     var type = backend_type(b, to);
     if semantic_float(to) {
-        if semantic_float(from) { return LLVMBuildFPCast(b.builder, value, type, ""); }
-        if semantic_signed(from) { return LLVMBuildSIToFP(b.builder, value, type, ""); }
-        return LLVMBuildUIToFP(b.builder, value, type, "");
+        if semantic_float(from) { return LLVMBuildFPCast(b.builder, value, type, unnamed); }
+        if semantic_signed(from) { return LLVMBuildSIToFP(b.builder, value, type, unnamed); }
+        return LLVMBuildUIToFP(b.builder, value, type, unnamed);
     }
     if to.scalar == SBool {
-        var nonzero = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.UNE, value, LLVMConstNull(LLVMTypeOf(value)), "");
-        return LLVMBuildZExt(b.builder, nonzero, type, "");
+        var nonzero = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.UNE, value, LLVMConstNull(LLVMTypeOf(value)), unnamed);
+        return LLVMBuildZExt(b.builder, nonzero, type, unnamed);
     }
     // LLVM's fpto[su]i is poison out of range. Test the *truncated* integer domain:
     // -0.75 is valid for u8, and -128.75 is valid for i8.
@@ -92,20 +93,21 @@ fn backend_native_float_cast(b: Backend*, from: FoundationType*, to: FoundationT
         if exponent <= layout.fraction { lower += convert(u64, 1) << (layout.fraction - exponent); }
         else { predicate = LLVMFloatPredicate.OGE; }
     }
-    var low = LLVMBuildFCmp(b.builder, predicate, value, backend_constant(b, from, lower), "");
-    var high = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.OLT, value, backend_constant(b, from, upper), "");
-    backend_guard(b, LLVMBuildAnd(b.builder, low, high, ""), "Numeric conversion out of range; use bits for bit reinterpretation");
-    if signed { return LLVMBuildFPToSI(b.builder, value, type, ""); }
-    return LLVMBuildFPToUI(b.builder, value, type, "");
+    var low = LLVMBuildFCmp(b.builder, predicate, value, backend_constant(b, from, lower), unnamed);
+    var high = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.OLT, value, backend_constant(b, from, upper), unnamed);
+    backend_guard(b, LLVMBuildAnd(b.builder, low, high, unnamed), "Numeric conversion out of range; use bits for bit reinterpretation");
+    if signed { return LLVMBuildFPToSI(b.builder, value, type, unnamed); }
+    return LLVMBuildFPToUI(b.builder, value, type, unnamed);
 }
 fn backend_float_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, value: void*): void* {
+    var unnamed = "";
     if b.float_lowering == FloatLowering.Native { return backend_native_float_cast(b, from, &n.type, value); }
     if b.float_lowering != FloatLowering.Strict && semantic_float(from) && semantic_float(&n.type) {
         return scalar_float_convert(b, value, backend_type(b, &n.type), semantic_width(&n.type));
     }
     if b.float_lowering == FloatLowering.Hardware && from.scalar == SU32 && from.pointers == 0 && from.record == null
         && n.type.scalar == SF32 && n.type.pointers == 0 {
-        return LLVMBuildUIToFP(b.builder, value, backend_type(b, &n.type), "");
+        return LLVMBuildUIToFP(b.builder, value, backend_type(b, &n.type), unnamed);
     }
     if b.float_lowering == FloatLowering.Automatic && semantic_integer(from) && from.record == null && semantic_float(&n.type) {
         var destination = backend_type(b, &n.type);
@@ -116,16 +118,16 @@ fn backend_float_conversion(b: Backend*, n: FoundationNode*, from: FoundationTyp
         // cannot round, underflow or depend on the caller's floating environment.
         var layout = float_layout(semantic_width(&n.type));
         if semantic_width(from) <= layout.fraction + 1 {
-            if semantic_signed(from) { return LLVMBuildSIToFP(b.builder, value, destination, ""); }
-            return LLVMBuildUIToFP(b.builder, value, destination, "");
+            if semantic_signed(from) { return LLVMBuildSIToFP(b.builder, value, destination, unnamed); }
+            return LLVMBuildUIToFP(b.builder, value, destination, unnamed);
         }
     }
     var raw = backend_float_bits(b, value, from);
     if n.type.scalar == SBool {
         var magnitude = (semantic_width(from) == Float32Width ? Float32Sign : Float64Sign) - 1;
-        raw = LLVMBuildAnd(b.builder, raw, LLVMConstInt(b.i64, magnitude, 0), "");
-        var nonzero = LLVMBuildICmp(b.builder, 33, raw, LLVMConstNull(b.i64), "");
-        return LLVMBuildZExt(b.builder, nonzero, b.i8, "");
+        raw = LLVMBuildAnd(b.builder, raw, LLVMConstInt(b.i64, magnitude, 0), unnamed);
+        var nonzero = LLVMBuildICmp(b.builder, 33, raw, LLVMConstNull(b.i64), unnamed);
+        return LLVMBuildZExt(b.builder, nonzero, b.i8, unnamed);
     }
     var args: void*[4];
     args[0] = raw;
@@ -464,21 +466,22 @@ fn backend_call(b: Backend*, n: FoundationNode*): void* {
 }
 
 fn backend_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, value: void*): void* {
+    var unnamed = "";
     if semantic_float(from) || semantic_float(&n.type) { return backend_float_conversion(b, n, from, value); }
     if n.type.scalar == SBool {
-        var nonzero = LLVMBuildICmp(b.builder, 33, value, LLVMConstNull(LLVMTypeOf(value)), "");
-        return LLVMBuildZExt(b.builder, nonzero, b.i8, "");
+        var nonzero = LLVMBuildICmp(b.builder, 33, value, LLVMConstNull(LLVMTypeOf(value)), unnamed);
+        return LLVMBuildZExt(b.builder, nonzero, b.i8, unnamed);
     }
     var width = semantic_width(&n.type);
     var signed = semantic_signed(&n.type);
     var from_signed = semantic_signed(from);
     if from_signed && signed && semantic_width(from) > width { b.has_checked_signed_narrowing = true; }
     if !signed && !from_signed && semantic_integer(from) && semantic_integer(&n.type) && semantic_width(from) < width {
-        return LLVMBuildZExt(b.builder, value, backend_type(b, &n.type), "");
+        return LLVMBuildZExt(b.builder, value, backend_type(b, &n.type), unnamed);
     }
     // The foundation integer domain is at most 64 bits. Compare in that
     // domain with explicit signedness; no synthetic i128 VM type is needed.
-    var wide = LLVMBuildIntCast2(b.builder, value, b.i64, backend_signed(from), "");
+    var wide = LLVMBuildIntCast2(b.builder, value, b.i64, backend_signed(from), unnamed);
     var magnitude: u64 = 1;
     var bits: u32 = 0;
     var limit = width;
@@ -496,7 +499,7 @@ fn backend_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, va
     var truth = LLVMConstInt(LLVMIntTypeInContext(b.context, 1), 1, 0);
     var low = truth;
     if from_signed {
-        low = LLVMBuildICmp(b.builder, 39, wide, LLVMConstInt(b.i64, minimum_bits, 0), "");
+        low = LLVMBuildICmp(b.builder, 39, wide, LLVMConstInt(b.i64, minimum_bits, 0), unnamed);
     }
     var predicate: u32 = 37;
     if signed {
@@ -504,9 +507,9 @@ fn backend_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, va
             predicate = 41;
         }
     }
-    var high = LLVMBuildICmp(b.builder, predicate, wide, LLVMConstInt(b.i64, maximum_bits, 0), "");
-    backend_guard(b, LLVMBuildAnd(b.builder, low, high, ""), "Numeric conversion out of range; use bits for bit reinterpretation");
-    return LLVMBuildIntCast2(b.builder, value, backend_type(b, &n.type), backend_signed(from), "");
+    var high = LLVMBuildICmp(b.builder, predicate, wide, LLVMConstInt(b.i64, maximum_bits, 0), unnamed);
+    backend_guard(b, LLVMBuildAnd(b.builder, low, high, unnamed), "Numeric conversion out of range; use bits for bit reinterpretation");
+    return LLVMBuildIntCast2(b.builder, value, backend_type(b, &n.type), backend_signed(from), unnamed);
 }
 
 fn backend_expression(b: Backend*, entity: void*): void* {
@@ -519,6 +522,7 @@ fn backend_expression(b: Backend*, entity: void*): void* {
 }
 
 fn backend_expression_value(b: Backend*, entity: void*): void* {
+    var unnamed = "";
     var n = sem_get(entity);
     if n.kind == KFunctionReference || n.kind == KTypeReference { return backend_read(b, entity); }
     if n.kind == KTypeConstruct {
@@ -591,7 +595,7 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
     var a = backend_expression(b, left);
     `match` = n.kind == KLoad;
     if `match` {
-        var value = LLVMBuildLoad2(b.builder, backend_type(b, &n.type), a, "");
+        var value = LLVMBuildLoad2(b.builder, backend_type(b, &n.type), a, unnamed);
         LLVMSetAlignment(value, 1);
         temporal_mark_source(b, value, n);
         return value;
@@ -600,7 +604,7 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
     var from = &source.type;
     `match` = n.kind == KBits;
     if `match` {
-        if semantic_float(from) || semantic_float(&n.type) { return LLVMBuildBitCast(b.builder, a, backend_type(b, &n.type), ""); }
+        if semantic_float(from) || semantic_float(&n.type) { return LLVMBuildBitCast(b.builder, a, backend_type(b, &n.type), unnamed); }
         var pointer = n.type.pointers != 0 || n.type.scalar == SFunction;
         var source_pointer = from.pointers != 0 || from.scalar == SFunction;
         var both = pointer;
@@ -609,10 +613,10 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
             return a;
         }
         if pointer {
-            return LLVMBuildIntToPtr(b.builder, a, b.pointer_type, "");
+            return LLVMBuildIntToPtr(b.builder, a, b.pointer_type, unnamed);
         }
         if source_pointer {
-            return LLVMBuildPtrToInt(b.builder, a, backend_type(b, &n.type), "");
+            return LLVMBuildPtrToInt(b.builder, a, backend_type(b, &n.type), unnamed);
         }
         return a;
     }
@@ -633,9 +637,9 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
                 if b.float_lowering == FloatLowering.Automatic && b.scoped_x64_float {
                     comparison = scalar_constrained(b, "llvm.experimental.constrained.fcmp", LLVMTypeOf(a), a, right, predicate.name);
                 } else {
-                    comparison = LLVMBuildFCmp(b.builder, predicate.code, a, right, "");
+                    comparison = LLVMBuildFCmp(b.builder, predicate.code, a, right, unnamed);
                 }
-                return LLVMBuildZExt(b.builder, comparison, b.i8, "");
+                return LLVMBuildZExt(b.builder, comparison, b.i8, unnamed);
             }
         }
         var args: void*[4];
@@ -654,36 +658,36 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
         copy(&element, from, sizeof(FoundationType));
         element.pointers--;
         var r = sem_get(n.right);
-        var delta = LLVMBuildIntCast2(b.builder, right, b.size_type, backend_signed(&r.type), "");
-        delta = LLVMBuildMul(b.builder, delta, backend_size_value(b, semantic_size(&element)), "");
+        var delta = LLVMBuildIntCast2(b.builder, right, b.size_type, backend_signed(&r.type), unnamed);
+        delta = LLVMBuildMul(b.builder, delta, backend_size_value(b, semantic_size(&element)), unnamed);
         if n.op == OSub {
-            delta = LLVMBuildNeg(b.builder, delta, "");
+            delta = LLVMBuildNeg(b.builder, delta, unnamed);
         }
         return backend_gep(b, a, delta);
     }
     `match` = n.op == OAdd;
     if `match` {
-        return LLVMBuildAdd(b.builder, a, right, "");
+        return LLVMBuildAdd(b.builder, a, right, unnamed);
     }
     `match` = n.op == OSub;
     if `match` {
-        return LLVMBuildSub(b.builder, a, right, "");
+        return LLVMBuildSub(b.builder, a, right, unnamed);
     }
     `match` = n.op == OMul;
     if `match` {
-        return LLVMBuildMul(b.builder, a, right, "");
+        return LLVMBuildMul(b.builder, a, right, unnamed);
     }
     `match` = n.op == OAnd;
     if `match` {
-        return LLVMBuildAnd(b.builder, a, right, "");
+        return LLVMBuildAnd(b.builder, a, right, unnamed);
     }
     `match` = n.op == OOr;
     if `match` {
-        return LLVMBuildOr(b.builder, a, right, "");
+        return LLVMBuildOr(b.builder, a, right, unnamed);
     }
     `match` = n.op == OXor;
     if `match` {
-        return LLVMBuildXor(b.builder, a, right, "");
+        return LLVMBuildXor(b.builder, a, right, unnamed);
     }
     var division = n.op == ODiv;
     var remainder = n.op == ORem;
@@ -693,7 +697,7 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
     }
     var signed = semantic_signed(from);
     if `match` {
-        var nonzero = LLVMBuildICmp(b.builder, 33, right, LLVMConstNull(LLVMTypeOf(right)), "");
+        var nonzero = LLVMBuildICmp(b.builder, 33, right, LLVMConstNull(LLVMTypeOf(right)), unnamed);
         backend_guard(b, nonzero, "Division by zero");
         if signed {
             var width = semantic_width(from);
@@ -704,21 +708,21 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
             }
             var min = LLVMConstInt(LLVMTypeOf(a), minimum, 0);
             var neg = LLVMConstInt(LLVMTypeOf(a), ~convert(u64, 0), 0);
-            var first = LLVMBuildICmp(b.builder, 32, a, min, "");
-            var second = LLVMBuildICmp(b.builder, 32, right, neg, "");
-            var overflow = LLVMBuildAnd(b.builder, first, second, "");
-            backend_guard(b, LLVMBuildNot(b.builder, overflow, ""), "Signed division overflow");
+            var first = LLVMBuildICmp(b.builder, 32, a, min, unnamed);
+            var second = LLVMBuildICmp(b.builder, 32, right, neg, unnamed);
+            var overflow = LLVMBuildAnd(b.builder, first, second, unnamed);
+            backend_guard(b, LLVMBuildNot(b.builder, overflow, unnamed), "Signed division overflow");
         }
         if division {
             if signed {
-                return LLVMBuildSDiv(b.builder, a, right, "");
+                return LLVMBuildSDiv(b.builder, a, right, unnamed);
             }
-            return LLVMBuildUDiv(b.builder, a, right, "");
+            return LLVMBuildUDiv(b.builder, a, right, unnamed);
         }
         if signed {
-            return LLVMBuildSRem(b.builder, a, right, "");
+            return LLVMBuildSRem(b.builder, a, right, unnamed);
         }
-        return LLVMBuildURem(b.builder, a, right, "");
+        return LLVMBuildURem(b.builder, a, right, unnamed);
     }
     var predicate: u32 = 32;
     `match` = n.op == ONe;
@@ -753,8 +757,8 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
             predicate = 39;
         }
     }
-    var compare = LLVMBuildICmp(b.builder, predicate, a, right, "");
-    return LLVMBuildZExt(b.builder, compare, b.i8, "");
+    var compare = LLVMBuildICmp(b.builder, predicate, a, right, unnamed);
+    return LLVMBuildZExt(b.builder, compare, b.i8, unnamed);
 }
 
 fn backend_store(b: Backend*, destination: void*, value: void*): void* {
@@ -802,6 +806,7 @@ fn backend_branch(b: Backend*, block: void*): void {
 }
 
 fn backend_statement(b: Backend*, entity: void*): void {
+    var unnamed = "";
     var n = sem_get(entity);
     b.source_offset = n.start;
     if n.kind == 31 {
@@ -817,7 +822,7 @@ fn backend_statement(b: Backend*, entity: void*): void {
     if n.kind == 33 {
         var args: void*[2];
         args[0] = backend_read(b, n.left);
-        args[1] = LLVMBuildIntCast2(b.builder, backend_read(b, n.right), b.size_type, 0, "");
+        args[1] = LLVMBuildIntCast2(b.builder, backend_read(b, n.right), b.size_type, 0, unnamed);
         backend_call_values(b, b.trap_fn, &args[0], 2);
         LLVMBuildUnreachable(b.builder);
         return;
@@ -913,7 +918,7 @@ fn backend_statement(b: Backend*, entity: void*): void {
         }
         var tag = source.type.scalar;
         if source.type.pointers != 0 {
-            value = LLVMBuildPtrToInt(b.builder, value, b.i64, "");
+            value = LLVMBuildPtrToInt(b.builder, value, b.i64, unnamed);
             tag = 3;
         }
         else {
@@ -932,7 +937,7 @@ fn backend_statement(b: Backend*, entity: void*): void {
         var yes = LLVMAppendBasicBlockInContext(b.context, b.current, "if.body");
         var no = LLVMAppendBasicBlockInContext(b.context, b.current, "if.else");
         var after = LLVMAppendBasicBlockInContext(b.context, b.current, "if.end");
-        condition = LLVMBuildICmp(b.builder, 33, condition, LLVMConstNull(b.i8), "");
+        condition = LLVMBuildICmp(b.builder, 33, condition, LLVMConstNull(b.i8), unnamed);
         LLVMBuildCondBr(b.builder, condition, yes, no);
         LLVMPositionBuilderAtEnd(b.builder, yes);
         backend_block(b, n.body);
@@ -1050,6 +1055,7 @@ export fn backend_lower_partition(b: Backend*, root: void*, functions: void**, c
 
 fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool,
     bindings: vector(void*)*, implementation: void*, capture_stdout: bool, selected: void*): bool {
+    var unnamed = "";
     if implementation != null {
         var f = sem_get(implementation);
         if !f.exported || f.external || f.body == null {
@@ -1246,8 +1252,9 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 var saved_offset = b.source_offset;
                 b.source_offset = n.start;
                 if b.execution_profile != BackendExecutionProfile.Ordinary || b.wasm
-                    || (!x86 && !backend_prefix(target, "aarch64")) || !atomic_word_abi(n, op) {
-                    backend_fail(b, "Atomic word declaration requires the native u32 ABI on ordinary x64 or ARM64");
+                    || (!x86 && !backend_prefix(target, "aarch64") && b.foreign_profile != foreign_linux_arm32)
+                    || !atomic_word_abi(n, op) {
+                    backend_fail(b, "Atomic word declaration requires the native u32 ABI on ordinary x64, ARM64 or ARMv7 Linux GNU EABI");
                     vector_dispose(&name);
                     return false;
                 }
@@ -1257,11 +1264,11 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, function, "entry"));
                 if op != AtomicWord.Relax {
                     var address = LLVMGetParam(function, 0);
-                    var bits_value = LLVMBuildPtrToInt(b.builder, address, b.size_type, "");
-                    var low_bits = LLVMBuildAnd(b.builder, bits_value, backend_size_value(b, 3), "");
-                    var aligned = LLVMBuildICmp(b.builder, 32, low_bits, backend_size_value(b, 0), "");
-                    var present = LLVMBuildICmp(b.builder, 33, address, LLVMConstNull(b.pointer_type), "");
-                    backend_guard(b, LLVMBuildAnd(b.builder, present, aligned, ""), "Atomic word requires a non-null aligned address");
+                    var bits_value = LLVMBuildPtrToInt(b.builder, address, b.size_type, unnamed);
+                    var low_bits = LLVMBuildAnd(b.builder, bits_value, backend_size_value(b, 3), unnamed);
+                    var aligned = LLVMBuildICmp(b.builder, 32, low_bits, backend_size_value(b, 0), unnamed);
+                    var present = LLVMBuildICmp(b.builder, 33, address, LLVMConstNull(b.pointer_type), unnamed);
+                    backend_guard(b, LLVMBuildAnd(b.builder, present, aligned, unnamed), "Atomic word requires a non-null aligned address");
                 }
                 atomic_word_body(b, function, op, x86);
                 b.current = saved_function;

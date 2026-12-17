@@ -1,0 +1,20 @@
+import tower;
+
+// An optional host transport for independent jobs. The owner must keep each
+// slot at a stable address through close. Only the host touches work and state.
+struct WorkCallback {
+    work: void*;
+    state: u32;
+    context: void*;
+    execute: function(void, void*);
+}
+
+// Start publishes one invocation. A successful withdrawal excludes that
+// invocation. Otherwise the owner must wait for the job's completion before
+// reusing the slot. Close drains all remaining host references.
+struct WorkCallbacks {
+    open: function(bool, WorkCallback*);
+    start: function(void, WorkCallback*);
+    withdraw: function(bool, WorkCallback*);
+    close: function(void, WorkCallback*);
+}

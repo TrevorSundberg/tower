@@ -1,4 +1,5 @@
 import tower;
+import work_callbacks_portable;
 import work_ticket_portable;
 // The browser prestarts a bounded set of JS workers. Return each pthread slot
 // after a joined phase so the next world/semantic pool can acquire that set.

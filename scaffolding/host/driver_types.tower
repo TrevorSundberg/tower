@@ -15,6 +15,7 @@ struct DriverOptions {
     source: u8*;
     output: u8*;
     target: u8*;
+    cpu: u8*;
     emit: u8*;
     entry: u8*;
     shader_stage: u8*;

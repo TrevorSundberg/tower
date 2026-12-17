@@ -98,11 +98,11 @@ fn driver_compile_program(state: DriverCompilation*): bool {
     return true;
 }
 
-fn driver_compile_backend(state: DriverCompilation*, target: u8*, codegen: BackendCodegen): bool {
+fn driver_compile_backend(state: DriverCompilation*, target: u8*, codegen: BackendCodegen, cpu: u8*): bool {
     if state.backend != null {
         backend_close(state.backend);
     }
-    state.backend = backend_open_codegen(target, codegen);
+    state.backend = backend_open_codegen_cpu(target, codegen, cpu);
     if state.backend == null {
         driver_error("Unable to allocate backend storage", "");
         return false;
@@ -147,7 +147,7 @@ fn driver_compile_normalize(state: DriverCompilation*): bool {
     if !driver_compile_program(state) {
         return false;
     }
-    if !driver_compile_backend(state, state.width == 4 ? "wasm32-unknown-unknown": "wasm64-unknown-unknown", BackendCodegen.Default) {
+    if !driver_compile_backend(state, state.width == 4 ? "wasm32-unknown-unknown": "wasm64-unknown-unknown", BackendCodegen.Default, "generic") {
         return false;
     }
     var program = &state.execution.program;
@@ -390,7 +390,7 @@ fn driver_compile_tests(state: DriverCompilation*): i32 {
             var result: i32;
             if request.options.test_runtime != null {
                 var started = driver_clock();
-                if !driver_compile_backend(state, request.options.target, BackendCodegen.Default) { return 1; }
+                if !driver_compile_backend(state, request.options.target, BackendCodegen.Default, request.options.cpu) { return 1; }
                 state.width = backend_pointer_bytes(state.backend);
                 result = driver_compile_object(state, started, &oracle);
             } else { result = driver_compile_interpret(state); }
@@ -638,7 +638,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
             if package_shader { return driver_package_shader(state.request, &state.execution.program); }
             return driver_spirv_output(state.request, &state.execution.program, "spirv-as", "spirv-val");
         }
-        if !driver_compile_backend(state, options.object_target ?? options.target, options.optimize ? BackendCodegen.Default : BackendCodegen.None) {
+        if !driver_compile_backend(state, options.object_target ?? options.target, options.optimize ? BackendCodegen.Default : BackendCodegen.None, options.cpu) {
             return 1;
         }
         state.width = backend_pointer_bytes(state.backend);

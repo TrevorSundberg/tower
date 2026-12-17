@@ -61,6 +61,7 @@ aggregate classification, hidden arguments, or library compatibility.
 | `foreign_linux_x86` | 9 | Itanium, ELF, ILP32 |
 | `foreign_windows_arm64` | 10 | Microsoft, COFF, LLP64 |
 | `foreign_windows_arm64ec` | 11 | Microsoft plus ARM64EC object decoration |
+| `foreign_linux_arm32` | 12 | Itanium, ELF, ILP32 for ARMv7 and Thumbv7 Linux GNU EABI |
 
 These are ordinary named `var` bindings inferred as fixed compile-time values.
 The ability to generate an x86/ARM64EC name does not expand the

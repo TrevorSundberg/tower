@@ -7,6 +7,7 @@ import range_switch;
 import native_opcodes;
 import .library.vector;
 import counted_shift;
+import affine_scan;
 import narrowed_clamp;
 import ordered_bounds;
 import rounded_division;
@@ -14,6 +15,7 @@ import exact_products;
 import bounded_float;
 import exact_float_width;
 import vector_width;
+import float_triples;
 import integer_slices;
 import signed_saturation;
 import sign_projection;
@@ -24,8 +26,13 @@ import common_arguments;
 import lane_tests;
 import midpoint_division;
 import paired_clamp;
+import wide_quotients;
+import word_stores;
 import loaded_choice;
 import indirect_reads;
+import address_indices;
+import unsigned_reduction;
+import private_counters;
 import observation_types;
 
 // Pass-by-pass verification is a debugging policy. Production still verifies
@@ -62,6 +69,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
     if failed {
         return false;
     }
+    var scalar_arm = b.arm_neon ? defer_arm_neon(b.context,b.module) : null;
     if optimize {
         if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 { backend_request_scalar_instructions(b); }
         var options = LLVMCreatePassBuilderOptions();
@@ -82,18 +90,38 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             if b.execution_profile == BackendExecutionProfile.Ordinary {
                 if b.float_lowering == FloatLowering.Native { fold_ordered_bounds(b); }
                 fold_counted_shifts(b.context, b.module);
-                if b.float_lowering == FloatLowering.Native {
-                    tune_float_loop_width(b.context, b.module);
+                fold_affine_scans(b.context,b.module,b.x86_sse2);
+                var plan: ReductionPlan = default;
+                if reduce_unsigned_tests(b.context,b.module,b.baseline_avx2,&plan) {
+                    error = LLVMRunPasses(b.module, "always-inline,function(adce)", b.machine, options);
+                    if error == null { tune_reductions(b.context,&plan); }
                 }
+                if error == null && b.float_lowering == FloatLowering.Native {
+                    var wide = false;
+                    choose_float_loop_width(b.context,b.module,&wide,b.x86_sse2);
+                    if wide {
+                        error = LLVMRunPasses(b.module, "always-inline,function(sroa,early-cse,instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
+                        if error == null { pack_float_triples(b.context,b.module); }
+                    }
+                }
+            }
+            if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && word_store_pass(b.context,b.module,true) {
+                error = LLVMRunPasses(b.module,"function(instcombine<no-verify-fixpoint>,simplifycfg,loop-unroll<full-unroll-max=8;no-partial;no-runtime>,instcombine<no-verify-fixpoint>,simplifycfg)",b.machine,options);
+                if error == null { word_store_pass(b.context,b.module,false); }
             }
             var pairs: vector(NativeWritePair) = default; defer vector_dispose(&pairs);
             if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV1 && !native_pair_writes(b,&pairs) {
                 LLVMDisposePassBuilderOptions(options); return false;
             }
-            error = LLVMRunPasses(b.module, "default<O2>", b.machine, options);
+            if error == null { error = LLVMRunPasses(b.module, "default<O2>", b.machine, options); }
             if error == null && pairs.length != 0 && !native_restore_writes(b,&pairs) {
                 LLVMDisposePassBuilderOptions(options); return false;
             }
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && promote_counters(b.context,b.module) {
+            // Promote the private vector state before unrolling the guarded updates.
+            var passes = "function(sroa,early-cse,instcombine<no-verify-fixpoint>,simplifycfg,loop-unroll,instcombine<no-verify-fixpoint>,simplifycfg)";
+            error = LLVMRunPasses(b.module,passes,b.machine,options);
         }
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && has_constant_dispatch_pair(b.module) {
             // A single cleanup iteration may leave more folds for a later optimization pass.
@@ -126,16 +154,22 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
         }
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary { preserve_clamp_selects(b.context, b.module); }
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary {
-            var saturated = fold_signed_saturating_adds(b.context, b.module);
+            var retry_tail = false;
+            var saturated = fold_saturating_arithmetic(b.context, b.module, b.baseline_avx2 ? &retry_tail : null);
             var sliced = fold_integer_slices(b.context, b.module);
             var signs = fold_sign_projections(b.module);
             var loaded = fold_loaded_choices(b.context, b.module);
             if saturated || sliced || signs || loaded {
-                error = LLVMRunPasses(b.module, "function(dce)", b.machine, options);
+                error = LLVMRunPasses(b.module, retry_tail ? "function(dce,loop-simplify,loop-vectorize)" : "function(dce)", b.machine, options);
             }
         }
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && b.float_lowering == FloatLowering.Native {
             simplify_x64_float_vectors(b.context, b.module);
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary {
+            if pack_wide_quotients(b.context,b.module) {
+                error = LLVMRunPasses(b.module, "function(dce,early-cse,slp-vectorizer,instcombine<no-verify-fixpoint>)", b.machine, options);
+            }
         }
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary {
             var lanes = fold_lane_tests(b.context,b.module);
@@ -145,10 +179,15 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
                 error = LLVMRunPasses(b.module, "function(early-cse,simplifycfg,dce)", b.machine, options);
             }
         }
-        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && !version_packed_integer_loops(b.module,b.machine) {
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && !version_packed_loops_for_target(b.module,b.machine,b.baseline_avx2) {
             LLVMDisposePassBuilderOptions(options);
             backend_fail(b,"Packed integer loop vectorization failed");
             return false;
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary {
+            if b.baseline_avx2 && scalarize_address_indices(b.context,b.module) {
+                error = LLVMRunPasses(b.module, "function(early-cse,adce)", b.machine, options);
+            }
         }
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary {
             schedule_indirect_reads(b.context, b.module);
@@ -157,6 +196,9 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             if share_common_arguments(b.context,b.module) {
                 error = LLVMRunPasses(b.module, "cgscc(inline),function(sroa,instcombine<no-verify-fixpoint>,simplifycfg),ipsccp<no-func-spec>,deadargelim,globaldce", b.machine, options);
             }
+        }
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && scalar_arm != null && enable_integer_neon(b.module,scalar_arm) {
+            error = LLVMRunPasses(b.module, "function(loop-simplify,loop-vectorize,slp-vectorizer,instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
         }
         LLVMDisposePassBuilderOptions(options);
         failed = error != null;

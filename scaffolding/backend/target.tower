@@ -13,6 +13,26 @@ export fn backend_open(triple: u8*): Backend* {
 }
 
 export fn backend_open_codegen(triple: u8*, codegen: BackendCodegen): Backend* {
+    return backend_open_codegen_cpu(triple, codegen, "generic");
+}
+
+// The LLVM C API accepts unknown CPU names and may abort during selection.
+// Return static names so workers never retain the caller's argument buffer.
+fn backend_cpu_profile(triple: u8*, cpu: u8*): u8* {
+    if cpu == null || backend_equal(cpu, "generic") { return "generic"; }
+    if backend_prefix(triple, "x86_64-") {
+        if backend_equal(cpu, "x86-64-v2") { return "x86-64-v2"; }
+        if backend_equal(cpu, "x86-64-v3") { return "x86-64-v3"; }
+        if backend_equal(cpu, "x86-64-v4") { return "x86-64-v4"; }
+        if backend_equal(cpu, "skylake") { return "skylake"; }
+    }
+    if (backend_prefix(triple, "i386-") || backend_prefix(triple, "i686-")) && backend_equal(cpu, "x86-sse2") { return "x86-sse2"; }
+    if (backend_prefix(triple, "armv7-") || backend_prefix(triple, "thumbv7-")) && backend_equal(cpu, "armv7-neon") { return "armv7-neon"; }
+    if backend_prefix(triple, "aarch64-") && backend_equal(cpu, "neoverse-n1") { return "neoverse-n1"; }
+    return null;
+}
+
+export fn backend_open_codegen_cpu(triple: u8*, codegen: BackendCodegen, cpu: u8*): Backend* {
     var b = alloc(Backend, 1);
     var failed = b == null;
     if failed {
@@ -37,7 +57,23 @@ export fn backend_open_codegen(triple: u8*, codegen: BackendCodegen): Backend* {
     }
     var relocation_pic: u32 = 2;
     var code_model_default: u32 = 0;
-    b.machine = LLVMCreateTargetMachine(target, triple, "generic", "", convert(u32, codegen), relocation_pic, code_model_default);
+    cpu = backend_cpu_profile(triple, cpu);
+    if cpu == null {
+        backend_fail(b, "Unsupported CPU profile for target");
+        return b;
+    }
+    b.baseline_avx2 = backend_equal(cpu, "skylake") || backend_equal(cpu, "x86-64-v3") || backend_equal(cpu, "x86-64-v4");
+    // AVX2 gathers can serialize otherwise independent strided loads.
+    // Keep SIMD arithmetic available while preferring ordinary loads.
+    var features: u8* = backend_equal(cpu, "skylake") ? "+prefer-no-gather" : "";
+    // Feature profiles specify an ISA floor independently of CPU tuning.
+    b.x86_sse2 = backend_equal(cpu, "x86-sse2");
+    b.arm_neon = backend_equal(cpu, "armv7-neon");
+    if b.x86_sse2 { features = "+sse2"; }
+    // Set the machine feature too so ARM ELF records Tag_Advanced_SIMD_arch.
+    if b.arm_neon { features = "+neon"; }
+    if b.x86_sse2 || b.arm_neon { cpu = "generic"; }
+    b.machine = LLVMCreateTargetMachine(target, triple, cpu, features, convert(u32, codegen), relocation_pic, code_model_default);
     failed = b.machine == null;
     if failed {
         backend_fail(b, "Unable to create LLVM target");

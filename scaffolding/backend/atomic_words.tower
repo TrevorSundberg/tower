@@ -1,6 +1,7 @@
 import tower;
 import bindings;
 import context;
+import foreign_reader;
 import text;
 import codegen_types;
 import .compiler.foundation_tags;
@@ -56,7 +57,8 @@ fn atomic_word_abi(n: FoundationNode*, op: AtomicWord): bool {
 // operation returns the old value, even for an unsigned wrapping addition.
 fn atomic_word_body(b: Backend*, f: void*, op: AtomicWord, x86: bool): void {
     if op == AtomicWord.Relax {
-        var name = x86 ? "llvm.x86.sse2.pause" : "llvm.aarch64.hint";
+        var name = x86 ? "llvm.x86.sse2.pause"
+            : (b.foreign_profile == foreign_linux_arm32 ? "llvm.arm.hint" : "llvm.aarch64.hint");
         var id = LLVMLookupIntrinsicID(name, backend_length(name));
         var intrinsic = LLVMGetIntrinsicDeclaration(b.module, id, null, 0);
         var yield_hint = LLVMConstInt(b.i32, 1, 0);

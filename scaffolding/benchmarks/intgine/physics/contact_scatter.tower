@@ -1,0 +1,48 @@
+import tower;
+import fixture;
+
+fn sample(seed: u32*): u32 {
+    *seed = *seed * 1664525 + 1013904223;
+    return *seed >> 8;
+}
+
+fn scatter_scene(n: i32, series: i32): void {
+    var header: SceneHeader = {probes: 0, bodies: n, ticks: 0};
+    send(bits(u8*, &header), sizeof(SceneHeader));
+    var seed = convert(u32, n * 31 + series);
+    var spans: i32[6] = {3, 5, 16, 63, 256, 1024};
+    var span = spans[series];
+    for (var i = 0; i < n; ++i) {
+        var body: Body = default;
+        var x = sample(&seed) % convert(u32, span);
+        var y = sample(&seed) % convert(u32, span);
+        body.p.x = convert(i32, x) * Scale + convert(i32, sample(&seed) % 65536);
+        body.p.y = convert(i32, y) * Scale + convert(i32, sample(&seed) % 65536);
+        // Spread the largest dense cases across rows to bound pair output.
+        if n > 257 && series < 3 { body.p.y += (i % 31) * Scale; }
+        if i == 0 { body.p.x = 0; body.p.y = 0; }
+        if i == n - 1 { body.p.x = span * Scale; body.p.y = 0; }
+        send(bits(u8*, &body), sizeof(Body));
+    }
+}
+
+fn scatter_group(n: i32): void {
+    for (var series = 0; series < 6; ++series) { scatter_scene(n, series); }
+}
+
+// An all-pairs control gives the reader a known nonempty frame for
+// checking the order and orientation of pair IDs before timing.
+fn scatter_control(): void {
+    var header: SceneHeader = {probes: 0, bodies: 257, ticks: 0};
+    send(bits(u8*, &header), sizeof(SceneHeader));
+    var body: Body = default;
+    for (var i = 0; i < header.bodies; ++i) {
+        send(bits(u8*, &body), sizeof(Body));
+    }
+}
+
+scatter_control();
+scatter_group(17);
+scatter_group(257);
+scatter_group(1025);
+scatter_group(4097);

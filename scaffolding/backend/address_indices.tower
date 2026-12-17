@@ -1,0 +1,147 @@
+import tower;
+import bindings;
+import import_bindings;
+import constant_lanes;
+
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMBuildPhi(builder: void*, type: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+extern fn LLVMReplaceAllUsesWith(old: void*, value: void*): void;
+
+enum IndexOp: u32 { Add = 8, Multiply = 12, Shift = 20, Or = 24, Address = 29, Phi = 44, Extract = 50 }
+
+fn index_op(i: void*, op: IndexOp): bool {
+    return LLVMIsAInstruction(i) != null && LLVMGetInstructionOpcode(i) == convert(u32,op);
+}
+
+fn index_splat(v: void*): void* {
+    var k = width_splat(v);
+    return k != null && LLVMIsAConstantInt(k) != null ? k : null;
+}
+
+// A single scalar recurrence suffices when every lane advances by the same
+// constant and only contributes to scalar addresses. Keep all memory operations
+// in place. The scalar arithmetic wraps at the original element width.
+struct IndexLoop {
+    block: void*;
+    initial: void*;
+    increment: void*;
+    stride: void*;
+    count: u32;
+    extracts: void*[32];
+    used: usize;
+}
+
+fn index_addresses(v: void*): bool {
+    var use = LLVMGetFirstUse(v);
+    if use == null { return false; }
+    while use != null {
+        var user = LLVMGetUser(use);
+        if !index_op(user,IndexOp.Address) { return false; }
+        use = LLVMGetNextUse(use);
+    }
+    return true;
+}
+
+fn collect_offsets(loop_info: IndexLoop*, v: void*, depth: u32): bool {
+    for (var use = LLVMGetFirstUse(v); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if user == loop_info.increment { continue; }
+        if LLVMIsAInstruction(user) == null || LLVMGetInstructionParent(user) != loop_info.block
+            || LLVMGetNumOperands(user) != 2 || LLVMGetOperand(user,0) != v { return false; }
+        var right = LLVMGetOperand(user,1);
+        if index_op(user,IndexOp.Extract) {
+            if LLVMIsAConstantInt(right) == null || LLVMGetIntTypeWidth(LLVMTypeOf(right)) > 64
+                || LLVMConstIntGetZExtValue(right) >= loop_info.count || loop_info.used == countof(loop_info.extracts) { return false; }
+            if !index_addresses(user) {
+                var u = LLVMGetFirstUse(user);
+                if u == null || LLVMGetNextUse(u) != null || !index_op(LLVMGetUser(u),IndexOp.Shift)
+                    || LLVMGetOperand(LLVMGetUser(u),0) != user || !index_addresses(LLVMGetUser(u)) { return false; }
+            }
+            loop_info.extracts[loop_info.used] = user;
+            ++loop_info.used;
+        } else if depth == 0 || !(index_op(user,IndexOp.Multiply) || index_op(user,IndexOp.Or) || index_op(user,IndexOp.Add))
+            || index_splat(right) == null || !collect_offsets(loop_info,user,depth-1) { return false; }
+    }
+    return true;
+}
+
+fn scalar_offset(b: void*, loop_info: IndexLoop*, value: void*, lane: u32, offset: void*): void* {
+    if index_op(value,IndexOp.Phi) {
+        return LLVMBuildAdd(b,offset,LLVMGetAggregateElement(loop_info.initial,lane),"");
+    }
+    var source = LLVMGetOperand(value,0);
+    var k = index_splat(LLVMGetOperand(value,1));
+    // An offset that advances by a multiple of 2^n leaves the low n
+    // bits of each starting value unchanged, even across wraparound.
+    // Fold an OR confined to those bits into the lane's displacement.
+    if index_op(value,IndexOp.Or) && index_op(source,IndexOp.Phi) {
+        var step = LLVMConstIntGetZExtValue(loop_info.stride);
+        var fixed_bits = (step & (~step + 1)) - 1;
+        if (LLVMConstIntGetZExtValue(k) & ~fixed_bits) == 0 {
+            var start = LLVMGetAggregateElement(loop_info.initial,lane);
+            return LLVMBuildAdd(b,offset,LLVMBuildOr(b,start,k,""),"");
+        }
+    }
+    var base = scalar_offset(b,loop_info,source,lane,offset);
+    if index_op(value,IndexOp.Multiply) { return LLVMBuildMul(b,base,k,""); }
+    if index_op(value,IndexOp.Or) { return LLVMBuildOr(b,base,k,""); }
+    return LLVMBuildAdd(b,base,k,"");
+}
+
+fn scalarize_offsets(b: void*, phi: void*, block: void*): bool {
+    var type = LLVMTypeOf(phi);
+    if LLVMGetTypeKind(type) != 13 || LLVMCountIncoming(phi) != 2 { return false; }
+    var element = LLVMGetElementType(type);
+    if LLVMGetTypeKind(element) != 8 || LLVMGetIntTypeWidth(element) != 64 { return false; }
+    var state: IndexLoop = default;
+    state.count = LLVMGetVectorSize(type);
+    if state.count < 2 || state.count > 8 { return false; }
+    state.block = block;
+    var back: u32 = LLVMGetIncomingBlock(phi,0) == block ? 0 : 1;
+    var entry = LLVMGetIncomingBlock(phi,1-back);
+    if entry == block || LLVMGetIncomingBlock(phi,back) != block { return false; }
+    state.initial = LLVMGetIncomingValue(phi,1-back);
+    state.increment = LLVMGetIncomingValue(phi,back);
+    if LLVMIsConstant(state.initial) == 0 || !index_op(state.increment,IndexOp.Add)
+        || LLVMGetInstructionParent(state.increment) != block || LLVMGetOperand(state.increment,0) != phi
+        || LLVMGetNextUse(LLVMGetFirstUse(state.increment)) != null { return false; }
+    state.stride = index_splat(LLVMGetOperand(state.increment,1));
+    if state.stride == null { return false; }
+    for (var lane: u32 = 0; lane < state.count; ++lane) {
+        var start = LLVMGetAggregateElement(state.initial,lane);
+        if start == null || LLVMIsAConstantInt(start) == null { return false; }
+    }
+    if !collect_offsets(&state,phi,2) || state.used < state.count { return false; }
+    LLVMPositionBuilderBefore(b,phi);
+    var offset = LLVMBuildPhi(b,element,"");
+    var zero = LLVMConstNull(element);
+    LLVMAddIncoming(offset,&zero,&entry,1);
+    LLVMPositionBuilderBefore(b,state.increment);
+    var next = LLVMBuildAdd(b,offset,state.stride,"");
+    LLVMAddIncoming(offset,&next,&block,1);
+    for (var i: usize = 0; i < state.used; ++i) {
+        var extract = state.extracts[i];
+        var lane = convert(u32,LLVMConstIntGetZExtValue(LLVMGetOperand(extract,1)));
+        LLVMPositionBuilderBefore(b,extract);
+        var result = scalar_offset(b,&state,LLVMGetOperand(extract,0),lane,offset);
+        LLVMReplaceAllUsesWith(extract,result);
+    }
+    return true;
+}
+
+fn scalarize_address_indices(c: void*, m: void*): bool {
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var i = LLVMGetFirstInstruction(block); i != null && index_op(i,IndexOp.Phi); i = LLVMGetNextInstruction(i)) {
+                if scalarize_offsets(b,i,block) { changed = true; }
+            }
+        }
+    }
+    return changed;
+}

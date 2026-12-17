@@ -15,7 +15,88 @@ extern fn LLVMBasicBlockAsValue(block: void*): void*;
 // wider fixed vector width. The marker is attached before LLVM's O2 loop
 // passes, and LLVM still rejects it when aliasing or control flow make
 // vectorization unsafe.
-enum VectorWidthOp: u32 { Branch = 2, Phi = 44, Call = 45 }
+enum VectorWidthOp: u32 { Branch = 2, Multiply = 12, Shift = 20, Address = 29, ZExt = 31, SExt = 32, Phi = 44, Call = 45 }
+
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMIsAInstruction(v: void*): void*;
+extern fn LLVMIsAConstantInt(v: void*): void*;
+
+// A field from each of eight cache-line-sized rows needs separate loads and
+// a transpose. Let the target cost model weigh that against packing nearby
+// fields within one row. Only match a scaled loop index on a byte address.
+fn wide_row_address(i: void*, header: void*): bool {
+    if LLVMGetInstructionOpcode(i) != convert(u32, VectorWidthOp.Address) || LLVMGetNumOperands(i) != 2 { return false; }
+    var element = LLVMGetGEPSourceElementType(i);
+    if LLVMGetTypeKind(element) != 8 || LLVMGetIntTypeWidth(element) != 8 { return false; }
+    var offset = LLVMGetOperand(i, 1);
+    if LLVMIsAInstruction(offset) == null { return false; }
+    var op = LLVMGetInstructionOpcode(offset);
+    if op != convert(u32, VectorWidthOp.Multiply) && op != convert(u32, VectorWidthOp.Shift) { return false; }
+    var scale = LLVMGetOperand(offset, 1);
+    if LLVMIsAConstantInt(scale) == null || LLVMGetIntTypeWidth(LLVMTypeOf(scale)) > 64 { return false; }
+    var amount = LLVMConstIntGetZExtValue(scale);
+    if op == convert(u32,VectorWidthOp.Multiply) {
+        if amount < 64 || amount > 2147483647 { return false; }
+    } else if amount < 6 || amount >= 31 { return false; }
+    var index = LLVMGetOperand(offset, 0);
+    if LLVMIsAInstruction(index) == null { return false; }
+    var code = LLVMGetInstructionOpcode(index);
+    if code == convert(u32, VectorWidthOp.SExt) || code == convert(u32, VectorWidthOp.ZExt) { index = LLVMGetOperand(index, 0); }
+    return LLVMIsAInstruction(index) != null && LLVMGetInstructionOpcode(index) == convert(u32, VectorWidthOp.Phi)
+        && LLVMGetInstructionParent(index) == header;
+}
+
+extern fn LLVMGetLinkage(f: void*): u32;
+extern fn LLVMGetCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void*;
+
+// Inline only small, local scalar expressions used by the row helper.
+// Avoid exposing unrelated outer loops to another round of vectorization.
+fn expose_float_expressions(c: void*, block: void*, depth: i32): void {
+    if depth == 0 { return; }
+    for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+        if LLVMGetInstructionOpcode(i) != convert(u32,VectorWidthOp.Call) || LLVMTypeOf(i) != LLVMFloatTypeInContext(c) { continue; }
+        var f = LLVMGetCalledValue(i);
+        if LLVMIsAFunction(f) == null || LLVMGetLinkage(f) != 8 || LLVMGetAttributeCountAtIndex(f,BackendFunctionAttributeIndex) != 0
+            || LLVMGetCallSiteEnumAttribute(i,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("noinline",8)) != null { continue; }
+        var body = LLVMGetFirstBasicBlock(f);
+        if body == null || body == block || LLVMGetNextBasicBlock(body) != null { continue; }
+        var length = 0;
+        for (var j = LLVMGetFirstInstruction(body); j != null && length <= 16; j = LLVMGetNextInstruction(j)) { ++length; }
+        if length > 16 { continue; }
+        expose_float_expressions(c,body,depth-1);
+        var attr = LLVMCreateEnumAttribute(c,LLVMGetEnumAttributeKindForName("alwaysinline",12),0);
+        LLVMAddCallSiteAttribute(i,BackendFunctionAttributeIndex,attr);
+    }
+}
+
+// Only pay for early inlining if a row helper can produce a group of floats.
+fn expose_float_outputs(c: void*, block: void*): bool {
+    var found = false;
+    for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+        if LLVMGetInstructionOpcode(i) != convert(u32,VectorWidthOp.Call) { continue; }
+        var callee = LLVMGetCalledValue(i);
+        if LLVMIsAFunction(callee) == null { continue; }
+        var body = LLVMGetFirstBasicBlock(callee);
+        if body == null || LLVMGetNextBasicBlock(body) != null { continue; }
+        var outputs = 0;
+        for (var j = LLVMGetFirstInstruction(body); j != null; j = LLVMGetNextInstruction(j)) {
+            if LLVMGetInstructionOpcode(j) == 28 && LLVMGetTypeKind(LLVMTypeOf(LLVMGetOperand(j,0))) == 2
+                && ++outputs == 3 {
+                expose_float_expressions(c,body,2);
+                found = true;
+                break;
+            }
+        }
+    }
+    return found;
+}
+
+fn uses_wide_rows(block: void*, header: void*): bool {
+    for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+        if wide_row_address(i, header) { return true; }
+    }
+    return false;
+}
 
 fn vector_width_kind(type: void*): u32 {
     var kind = LLVMGetTypeKind(type);
@@ -35,6 +116,42 @@ fn vector_width_float(value: void*): bool {
     }
     return false;
 }
+
+// ARMv7 NEON flushes subnormals even when scalar VFP preserves them.
+// Disable it during inlining. After the last inliner, let integer functions
+// use the machine's NEON baseline. Leave existing feature policies alone.
+fn defer_arm_neon(c: void*, module: void*): void* {
+    var scalar = LLVMCreateStringAttribute(c,"target-features",15,"-neon",5);
+    var existing = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetFirstBasicBlock(f) == null { continue; }
+        if LLVMGetStringAttributeAtIndex(f,BackendFunctionAttributeIndex,"target-features",15) != null {
+            existing = true;
+            continue;
+        }
+        LLVMAddAttributeAtIndex(f,BackendFunctionAttributeIndex,scalar);
+    }
+    // Attribute identity is unique per context, including a preexisting -neon.
+    return existing ? null : scalar;
+}
+
+fn enable_integer_neon(module: void*, scalar: void*): bool {
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetStringAttributeAtIndex(f,BackendFunctionAttributeIndex,"target-features",15) != scalar { continue; }
+        var has_float = false;
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            if vector_width_block_float(block,false) { has_float = true; break; }
+        }
+        if has_float { continue; }
+        LLVMRemoveStringAttributeAtIndex(f,BackendFunctionAttributeIndex,"target-features",15);
+        changed = true;
+    }
+    return changed;
+}
+
+extern fn LLVMRemoveStringAttributeAtIndex(f: void*, index: u32, key: u8*, length: u32): void;
+extern fn LLVMGetStringAttributeAtIndex(f: void*, index: u32, key: u8*, length: u32): void*;
 
 fn vector_width_block_float(block: void*, inspect_calls: bool): bool {
     for (var instruction = LLVMGetFirstInstruction(block); instruction != null; instruction = LLVMGetNextInstruction(instruction)) {
@@ -88,7 +205,12 @@ fn vector_width_option_metadata(context: void*, width: u32): void* {
 }
 
 export fn tune_float_loop_width(context: void*, module: void*): bool {
-    if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return false; }
+    return choose_float_loop_width(context,module,null,false);
+}
+
+fn choose_float_loop_width(context: void*, module: void*, wide: bool*, x86_sse2: bool): bool {
+    var x64 = backend_prefix(LLVMGetTarget(module),"x86_64-");
+    if !x64 && !x86_sse2 && !backend_prefix(LLVMGetTarget(module),"aarch64-") { return false; }
     var loop_kind = LLVMGetMDKindIDInContext(context, "llvm.loop", 9);
     var changed = false;
     for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
@@ -100,7 +222,12 @@ export fn tune_float_loop_width(context: void*, module: void*): bool {
             for (var edge: u32 = 0; edge < count; ++edge) {
                 var header = LLVMGetSuccessor(branch, edge);
                 if !vector_width_loop(header, latch) { continue; }
-                if vector_width_block_float(latch, true) || (header != latch && vector_width_block_float(header, true)) {
+                if uses_wide_rows(latch, header) || (header != latch && uses_wide_rows(header, header)) {
+                    if wide != null && expose_float_outputs(context,latch) { *wide = true; }
+                    if wide != null && header != latch && expose_float_outputs(context,header) { *wide = true; }
+                    continue;
+                }
+                if x64 && (vector_width_block_float(latch, true) || (header != latch && vector_width_block_float(header, true))) {
                     LLVMSetMetadata(branch, loop_kind, vector_width_option_metadata(context, 8));
                     changed = true;
                     break;

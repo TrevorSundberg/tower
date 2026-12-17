@@ -400,6 +400,20 @@ worker VM and awaits the transport's termination result. Dropping a cached
 does not currently perform a Tower teardown. Whole-VM retention measurements
 remain separate from the native unit snapshot/object budget described above.
 
+The native CLI accepts `--cpu PROFILE` for LLVM code generation. The default
+`generic` keeps the target triple's portable baseline. The x86-64 profiles are
+`x86-64-v2`, `x86-64-v3`, `x86-64-v4` and `skylake`. AArch64 also accepts
+`neoverse-n1`. The selected CPU applies to the entry and every `--unit` in
+the same build. Select a profile only when every machine that will execute
+the output supports its instruction set. For example, `--cpu x86-64-v3`
+permits AVX2 instructions without a runtime feature check.
+
+For 32-bit targets, `x86-sse2` accepts triples starting with `i386-` or
+`i686-`. The `armv7-neon` profile accepts `armv7-` or `thumbv7-`. It
+allows NEON in ordinary optimized integer functions after inlining.
+Functions with floating-point operations retain scalar VFP arithmetic
+because ARMv7 NEON can flush subnormal numbers to zero.
+
 The native CLI accepts independent library units alongside its entry source:
 
 ```sh

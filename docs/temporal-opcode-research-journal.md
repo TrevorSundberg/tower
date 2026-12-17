@@ -231615,3 +231615,2924 @@ correspondence.
 
 CTest -R '^tower-proof-' passed 15/15 in 17.36 seconds after the change. The
 full repository qualification and Jenkins check remain required for the commit.
+### 2026-12-15 - Burst, native CPU profiles and fixed vector integer operations
+
+The portable x86-64 compiler already versions selected loops at runtime.
+An explicit CPU changes LLVM's cost model before those passes. The first
+Skylake build emitted 43 gather instructions across the Windows x64 suite.
+The archived AVX2 Burst Inspector assembly for the identical C# fixture had
+none. At 1,025 rows world-aim decoding took 1.578 us against Burst's 0.770 us.
+The median paired ratio was 2.056.
+
+The CLI selects a checked CPU profile for the given triple, including each
+compilation unit. The default stays generic. The Skylake profile prefers
+ordinary loads to gathers. The signed saturation and integer slice passes
+now handle fixed vectors when every lane shares the constants needed for
+the proof. Both sign comparisons, the source of each sign bit and both
+saturation endpoints must agree. The slice union must cover the source,
+with identical offsets and the same SSA value. The two passes use the
+same bounded constant inspection as the float-width pass. With AVX2 in
+the target baseline, eligible packed loops can run without a CPU query.
+The alias tests and remainder loops still run.
+
+The table gives Tower median wall times in microseconds. Each row ran in
+four fresh Unity Editors. A win counts a median paired Tower/Burst ratio
+below one, first over seven pairs per Editor, then over Editors. Independent
+wall medians can tie or reverse near parity. Zero rows measure entry overhead.
+
+| Build | Replay 65,537 | World aim 1,025 | World aim 65,537 | Wins / 65 |
+| --- | ---: | ---: | ---: | ---: |
+| Portable | 101.50 | 0.660 | 58.85 | 65 |
+| Initial Skylake | 189.35 | 1.578 | 102.35 | 48 |
+| Prefer ordinary loads | 120.20 | 1.276 | 82.10 | 50 |
+| Also fold vector saturating sums | 119.40 | 0.654 | 56.75 | 54 |
+| Also rejoin vector slices | 92.80 | 0.652 | 57.90 | 58 |
+| Also remove redundant CPU dispatch | 100.15 | 0.660 | 60.25 | 59 |
+| Burst in the final four Editors | 107.70 | 0.767 | 60.25 | |
+
+The final change eliminated six calls to the AVX2 query and reduced the
+x64 code section from 14,697 to 11,354 bytes. The final Skylake DLL lost
+on clamp at 17 and 1,025 rows, loop at 17, 1,025 and 16,385, and ping-pong
+at 65,537. The largest relative gap was 13.48 ns against 9.28 ns at 17
+rows on clamp. The next investigation is the widening of the clamp loop
+and its prologue. The default x64 DLL was byte-identical before and after.
+The cross-compiled ARM64 code gained one SQADD and shrank from 4,384 to
+4,316 bytes. No ARM timing was collected.
+
+The local evidence directory `burst-parity-452379f75/native-cpu-4d0df0ef9`
+holds the build and Editor commands, base and staged trees, hashes, package
+lock and inspection files. It uses the existing confined BreadthScreen and
+Tower fixtures from the Intgine and Draw/Flight comparison, outside this
+repository. Windows x64 ran on Intel Core Ultra 9 285K, affinity mask 1,
+Unity 6000.6.8f1, Burst 2.0.0 with forced checks and Entities 6.6.0. The
+common synchronous C ABI uses pinned buffers and direct pointers. There
+is no worker overlap or ECS scheduling in this measurement. Each case
+had an untimed validation pass and a warmup. Sizes were 0, 17, 1,025,
+16,385 and 65,537 with seed 0x851d63c78f4a219b. Every timed call batch
+checked every result and both guards. All 21,840 observations across
+the six builds agreed on 65 output hashes. Managed allocations were zero.
+Process CPU time, thread cycles, peak and retained working sets are in
+the local receipts. Native allocation counts were unavailable. The LLVM
+vectorization remarks came from a separate opt-19 replay. The Burst
+Inspector exports are archived comparisons for the same source and
+packages, separate from the timed native call.
+
+On main 6df0a1c9a, tree 14c089b4d reproduced both timed x64 DLLs and
+the final ARM64 object byte for byte. The Release backend tests, threaded
+unit suite and driver options CTest passed. Positive and negative cases
+cover mixed shifts, endpoints and comparison limits, mismatched source
+bits, volatile stores, and independent checks for portable SSE and AVX2
+instructions. Full release qualification is a separate gate.
+
+### 2026-12-15 - Burst, scalar addresses for fixed vector induction
+
+On AVX2 targets a vector loop may use every lane of a fixed integer
+induction variable only to compute scalar addresses. The initial Skylake
+code for the pair of strided 64-bit clamps spent four VPMULUDQ and four
+VPEXTRQ instructions per vector iteration forming addresses. The archived
+Burst AVX2 loop at .LBB4_103 used displacements from a scalar pointer.
+Tower now uses a scalar offset when the initial values are constants,
+the increment is uniform and all uses lead to fixed lanes and addresses.
+The memory operations, payload vectors, alias checks and tails stay in
+place. The offset wraps at the original width. Bits below the least
+significant set bit of the increment never change, so an OR within these
+bits can be applied to the initial displacement. With an odd increment
+that simplification does not apply.
+
+The additional native runs used the same Windows x64 machine, locked
+packages, inputs and paired timing protocol as the CPU-profile comparison.
+The table gives median wall time in microseconds for animation clamp.
+Each new build validated 60,397,792 rows across four timed Editors after
+an untimed Editor run. All 7,280 timed observations reproduced the same
+65 hashes and guards, with zero managed allocation. Each comparison uses
+its own paired Burst measurements.
+
+| Skylake build | 17 | 1,025 | 16,385 | 65,537 | Wins / 65 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before scalar addresses | 0.01348 | 0.71190 | 11.31667 | 62.35 | 59 |
+| Scalar addresses | 0.00986 | 0.48175 | 10.61667 | 60.95 | 60 |
+| Also fold fixed low bits | 0.00928 | 0.48254 | 10.55000 | 60.65 | 61 |
+| Burst in the last four Editors | 0.00996 | 0.62857 | 15.33333 | 62.45 | |
+
+Nine vector extracts disappeared and the second change removed four ORs.
+The x64 code section went from 11,354 to 11,258 to 11,226 bytes.
+At 17 rows the final paired ratios ranged from 0.844 to 1.000, with two
+wins and two ties. At 1,025 rows all four ratios were below 0.78. The
+remaining losses are animation loop at 17, 1,025 and 16,385 and animation
+ping-pong at 65,537. At 16,385 rows animation loop took 20.50 us against
+19.30 us with a paired ratio of 1.064. It is the next assembly comparison.
+
+The local native-cpu-4d0df0ef9 evidence folder has indices-probe
+(tree 2d08a01d2) and indices-fixed-bits (tree 7b614422d), including the
+patches, compiler and Editor commands, hashes, LLVM IR, disassembly and
+raw results. Regression cases cover unequal lane starts, varying bits,
+mismatched steps and scales, dynamic extracts, undefined starts, payload
+uses and volatile stores. Both Release backend test runs passed.
+The two new measurements are native x64 serial runs only.
+
+### 2026-12-15 - Burst, masked adjacent fields from strided reads
+
+When two fields from the same vector load use an identical constant mask
+and the result restores adjacent pairs in memory order, the strided read
+pass can load the fields together and mask the interleaved result. Every
+pair must fit the original load. Reads stay at the original instruction
+so a later store cannot change the result. The prior checks for ordinary
+memory, stride, load users, overlap, loop bounds and tails remain in place.
+A test uses a different stride and a five-bit mask, with a write between
+the read and shuffle. Negative cases change the last mask or shuffle lane,
+separate the fields, make a lane undefined, add a use or make the read
+volatile.
+
+On Windows x64 with the Skylake profile, the original four-row animation
+loop body had 28 instructions including the branch. Moving just the mask
+after the shuffle gave 23, matching the archived Burst AVX2 .LBB4_123
+count. The pair reads gave 12. The code section shrank from 11,226 to
+11,130 bytes. The intermediate version was inspected only. The final pair
+version used four fresh timed Unity Editors after validation with the same
+inputs, package lock, checks, CPU affinity and paired protocol as above.
+The table shows wall medians in microseconds and the final paired ratios.
+
+| Rows | Tower before | Tower pairs | Burst with pairs run | Paired ratio |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.00459 | 0.00469 | 0.00508 | 0.923 |
+| 17 | 0.00811 | 0.00684 | 0.00801 | 0.842 |
+| 1,025 | 0.67381 | 0.58095 | 0.66587 | 0.872 |
+| 16,385 | 20.50 | 14.10 | 19.30 | 0.732 |
+| 65,537 | 80.60 | 73.60 | 84.35 | 0.873 |
+
+At 16,385 rows the four paired ratios ranged from 0.728 to 0.732.
+All 3,640 observations matched the 65 prior hashes and buffer guards.
+The paired median favored Tower on 63 of 65 cases. The largest remaining
+gap is animation ping-pong at 65,537 rows, 65.40 us versus 63.75 us.
+Clamp at 17 rows had equal 9.28 ns independent medians and paired ratio
+1.010, ranging from 0.979 to 1.021. Its earlier paired win did not hold.
+
+In native-cpu-4d0df0ef9, see mask-interleave for the assembly-only
+experiment and mask-pairs (tree 80dbf4051) for the compiler patch,
+build and Unity commands, checksums, IR, native measurements and tests.
+These are serial timings. Separate ARM64 results are assembly only.
+
+### 2026-12-15 - Burst, adjacent integer expressions and Win64 register saves
+
+For a wide integer load with two adjacent strided i64 fields, the backend
+can carry a row through matching integer operations as a pair. The proof
+checks the stride and every output lane, both expression graphs, operand
+order, predicates, uniform constants, intrinsic identity and use counts.
+The graph has at most twelve nodes. All pair loads occur at the source
+load. The only consumer must be an ordinary store without metadata. Its
+replacement stores occur at that same point, so no intervening writes
+are crossed. Arithmetic flags that might create poison are dropped.
+The scalar and paired clamp paths share upper-bound checks. For a
+power-of-two period the paired path can also use a shift, non-poisoning
+absolute value and logical shift back, including at the half period.
+
+In the AVX2 Burst Inspector export the ping-pong loop at .LBB4_131 uses
+eight scalar reads and joins columns. It takes 34 instructions through
+the backedge. Tower initially did the same. Keeping four pairs separate
+gives four 128-bit reads and four stores, with 28 instructions through
+the backedge. The mask-only path needs 12. Combining rows into wide
+operations reduced the instruction count to 18 for ping-pong and helped
+at 17 rows, but made the largest case much slower.
+
+The table uses the same 13 kernels, five sizes, balanced seven pairs
+per cell and four fresh timed Editors per build as above. Times are
+independent wall medians in microseconds at 65,537 rows. Each Burst
+column comes from that row's paired run. Wins use the paired ratio.
+
+| Staged tree | Change | Ping-pong | Burst | Loop | Burst | Wins / 65 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 80dbf4051 | Mask pairs | 65.40 | 63.75 | 73.60 | 84.35 | 63 |
+| 7cc2f0bca | Join matching expressions | 81.50 | 63.65 | 73.65 | 84.60 | 63 |
+| 20fa68f17 | Vector magnitude | 79.60 | 63.45 | 73.55 | 84.60 | 63 |
+| 9c072cf65 | Separate pairs for selects | 58.35 | 64.30 | 73.45 | 84.25 | 64 |
+| cc2d30829 | Packed clamp | 58.40 | 64.30 | 73.55 | 84.55 | 64 |
+| 382ff2811 | Separate pairs for masks | 58.80 | 63.95 | 59.45 | 84.80 | 63 |
+| 3cdd20bb9 | Pair integer min and max | 58.80 | 64.50 | 59.45 | 84.70 | 63 |
+| 10b245043 | Keep large gathers separate | 58.45 | 63.95 | 59.35 | 84.95 | 65 |
+
+The Win64 caller saved XMM6 through XMM15 for every call. In an
+AVX2 baseline build, keeping a strided helper with more than 16 loads
+in one block separate reduced the caller's saves to five. The threshold
+is a register pressure heuristic. The two helpers cost 304 bytes of x64
+text. Both the 16-load inline case and the 24-load call are covered.
+For 17 rows clamp changed from a paired tie to 8.69 ns vs 9.18 ns
+(ratios 0.936 to 0.957), and ping-pong from a 1.011 paired ratio to
+8.98 ns vs 9.38 ns (0.958 to 0.979). At 16,385 rows the final ping-pong
+time was 5.72 us vs 18.47 us. At 65,537 rows clamp took 60.60 us vs
+62.75 us. For comparison, the immediately preceding build took 61.35 us
+vs 62.90 us, so the paired margin at this size narrowed.
+
+Both the unchanged portable binary and the final Skylake build won 65
+paired medians and 258 of 260 individual Editor comparisons. The two
+Skylake exceptions were replay encode at 65,537 (1.015) and ticks to
+calendar at 1,025 (1.037), each in a different Editor. These are serial
+native results on this machine. The earlier portable run used the same
+binary, inputs and harness. No new ARM64 hardware timing was collected.
+
+Under `burst-parity-452379f75/native-cpu-4d0df0ef9`, the new evidence
+directories in order are `expressions`, `vector-magnitude`, `paired-lanes`,
+`vector-clamp`, `pair-stores`, `paired-minmax` and `outlined-gather`, each
+with the suffix `-7afa4769`. Each contains the staged patch, commands,
+lockfile, x64 and ARM64 compiler artifacts and Skylake raw measurements.
+Across the 16 measured builds all 58,240 timed observations matched the
+65 reference checksums in `output-hashes.csv`. No managed allocations
+were reported. Output rows and both guards were checked outside timing.
+The final Skylake DLL SHA-256 is
+`d5d67f57d6e6ede8416855db7f360cce340c33a5377bb473a87287159fc83eca`.
+
+To keep the shipped compiler within its existing size budget, Microsoft
+builtin name encoding now uses one table. Two declarations exercise
+all 23 entries. Negative IR cases cover changed operands, predicates,
+intrinsics, nonuniform last lanes, arbitrary calls, freeze, extra users,
+volatile accesses and store metadata. The intervening byte write stays
+after every pair load.
+
+### 2026-12-15 - Burst, transforms and six-plane visibility
+
+This is an independent serial experiment based on the Entities.Graphics
+workload in [the comparison plan](../scaffolding/benchmarks/intgine/README.md).
+See its pinned sample revision and license. The local Editor is Windows
+x64 Unity 6000.6.8f1 with Burst 2.0.0, Entities and Entities.Graphics
+6.6.0. The package lock SHA-256 is
+`877ac95677740e8fed9bcaa75890ca909fbf014320f93cefd2fa8baf117da6d6`.
+The detached fixture lives under KinmenWorker evidence
+`burst-visibility-17edf5ff`. This suffix identifies the starting index.
+
+The C# binding invokes Unity's AABB.Transform and the scalar Intersect
+and packet Intersect2 from Unity.Rendering.FrustumPlanes. Both native
+entries use the same input, output and view pointers. Burst runs Strict,
+Standard, forced safety. Tower uses plain pointers. The Unity NativeArray
+plane checks are additional work on the reference side. Transform alone
+avoids that difference. The Tower driver uses seed 0x5c3b1da9, negative
+scales and exactly representable finite coordinates. It enumerates all
+eight corners for bounds and again for classification, including internal
+and external tangency on all six faces. The scalar test for a vertex is
+strictly positive. Packet lanes include zero. The driver checks every
+float, ID, class, input hash and both guard rows outside timing. It
+normalizes signed zero for hashing. The first harness attempt opened the
+CSV with read access and failed. Its log is separate from the accepted
+write-access runs.
+
+Two volumes and five operations (transform, two classifiers and each
+combined with transform) at 0, 1, 17, 37, 257, 1025, 16385 and 65537
+rows give 80 timed cells. Validation adds 36, 63, 64 and 65. On a Core
+Ultra 9 285K, affinity mask 1, each profile uses four fresh Editors,
+two warmup pairs and nine measured pairs per cell. Start order reverses
+in Editors two and three. Take the median of paired wall ratios per
+Editor, then the median across Editors. Independent wall medians need
+not have the same ratio. Use `summarize.tower` on both validation files
+and the four ordered samples files. Process CPU ticks are coarse and
+working sets include the entire Editor. No scheduled worker timing.
+
+Portable x64 began at 60/80. At 257 rows the first transform took 584 ns
+against 261 ns. Requesting eight records at a time spent many instructions
+transposing 96-byte rows. Removing the width hint alone still lost.
+Packing arithmetic alone left scalar loads and shuffles. Packing adjacent
+reads as well exposed six four-lane products. Early general inlining also
+expanded an unrelated classifier, taking AArch64 text to 2760 bytes.
+Limiting early inlining to small local scalar calls in single-block row
+helpers reduced it to 984 bytes and kept the packed products. Explicit
+noinline and existing loop metadata are respected.
+
+The ordinary native pipeline leaves the width choice to LLVM for scaled
+byte indices spanning at least a cache line. On x64 and AArch64 it matches
+same-order add, subtract, multiply and absolute-value trees feeding three
+adjacent f32 stores. Only single-use arithmetic is rebuilt. Proving the
+extra lane readable requires a further field load from the same argument
+at +16 in a bounded straight-line region without writes. The fourth lane
+is discarded. No larger stores, reassociation or noalias promise.
+On x64 packed streaming loops can use two ordered iterations and a
+non-faulting read hint 640 bytes ahead. Generic keeps feature dispatch
+and a fallback. Pilots with a second vectorizer, early whole-loop
+unrolling, write hints and longer distances underperformed. The previous
+full run with general inlining won 78/80 generic and 80/80 Skylake.
+Both generic misses were at 65537 rows. With limited inlining and a
+1024-byte hint each profile won 79/80. At 65537 one transform in each
+profile remained behind by 0.18% and 1.29% on paired medians. Two
+independent Windows runs of the Tower-only distance sweep compared 12
+policies at ten sizes from 1 to 131073 against 1024. One 640-byte hint
+kept short loops within 1% through 1025 and improved both 65537 medians.
+A second hint cost 5-6% at 17. See `trial` and `sweep2`. These were
+code generation experiments, separate from all Unity measurements.
+
+The build and measurement commands are in the evidence directory.
+Build towerc, tower-backend-tests, tower-lr-work-tests and tower-driver-tests
+under build/cpu-units-native using LLVM 19. Use `--library --jobs 1`,
+the Windows x86_64 MSVC triple and default or `--cpu skylake`.
+The AVX2 Inspector loop at .LBB4_30 has 38 instructions for one record,
+including translation shuffles. Tower folds the translation load into
+vaddps and has 67 instructions per two records including hints and branch.
+On AArch64 the transform loop at 0x1b4 also uses six packed multiplies.
+Generic i686 x87 and ARMv7 scalar VFP still differ from the Inspector's
+SSE2 and NEON targets. Only x64 has native timing. See `inspector-2`
+for Burst IR, passes and assembly, and `near` for Tower IR and objects.
+
+Backend tests cover read extent and provenance, gaps, intervening writes,
+volatile and atomic accesses, metadata, changed operands and callees,
+reuse, width thresholds, target selection and noinline. On Linux 2688
+guard-page trials per path matched unoptimized bytes including unaligned
+and overlapping buffers on generic and Skylake x64, emulated Nehalem
+and emulated AArch64. Additional v2, v2 fallback, v3 and Neoverse N1
+checks also matched. v4 was cross-compiled only. A corrupted checksum,
+incorrect pair order and truncated sample file each failed at the expected
+input. The previous 65-cell suite rebuilt byte-identical on all three
+targets. The backend text builder copies short terminated
+fragments directly into free capacity and handles self-appends across
+growth. This reduces the standalone Wasm size estimate. Published object
+budgets and safety settings are unchanged.
+
+The 640-byte hint in the final four-Editor comparison changed only
+the prefetch offsets in the optimized x64 IR. Time columns below are
+independent medians in microseconds. Ratios use paired samples.
+
+| Profile | Volume | Rows | Tower | Burst | Ratio |
+| --- | --- | ---: | ---: | ---: | ---: |
+| generic | box | 257 | 0.2335 | 0.2610 | 0.8943 |
+| generic | box | 16385 | 20.4500 | 24.1000 | 0.8413 |
+| generic | box | 65537 | 169.8000 | 174.7500 | 0.9863 |
+| generic | perspective | 65537 | 157.8500 | 161.3000 | 0.9824 |
+| skylake | box | 257 | 0.2323 | 0.2606 | 0.8912 |
+| skylake | box | 16385 | 20.2000 | 24.2000 | 0.8369 |
+| skylake | box | 65537 | 160.8000 | 168.0500 | 0.9896 |
+| skylake | perspective | 65537 | 159.4000 | 164.9000 | 0.9810 |
+
+Generic won 80/80 paired medians, 316/320 individual Editor medians
+and 2753/2880 paired samples.
+Skylake won 80/80 paired medians, 317/320 individual Editor medians
+and 2795/2880 paired samples.
+All 11520 timed observations matched the validated inputs and outputs.
+The 480 validation observations matched the eight-corner oracle. No
+managed allocation was reported across the synchronous call. Several
+large transforms varied by Editor. Retain these individual results and
+repeat on other hardware before drawing conclusions about cache behavior.
+Keep the separate ECS setup and scheduled-worker comparisons distinct.
+
+### 2026-12-15 - Burst, 32-bit packed operations and ARM subnormals
+
+The local recipe for visibility tree `699b84b9` was interrupted in
+Playwright. Preserve that incomplete result separately. No publication.
+The visibility Inspector export for i686 SSE2 has six packed multiplies
+in a 46-instruction transform loop. Generic i686 LLVM 19 used 18 x87
+multiplies and 105 instructions. The opt-in `x86-sse2` profile enables
+the adjacent-expression pass for 32-bit x86 and accepts i32 as well as
+i64 constant field offsets. The new loop uses 43 instructions with six
+packed multiplies. Visibility text shrank from 2078 to 1513 bytes.
+The i386 and i686 objects agree. The x64 width policy remains separate.
+
+A first attempt to pack ARMv7 and Thumbv7 floats failed the geometry
+guard check under QEMU Cortex-A9. Multiplying the smallest positive f32
+by one produced bits 0 instead of 1. See LLVM ARMTargetTransformInfo.h
+on non-IEEE NEON arithmetic. A function-only feature experiment
+preserved the value but missed the ELF advanced SIMD attribute. Set
+`+neon` on the opt-in `armv7-neon` machine and defer it on definitions
+through inlining. In ordinary optimized code, remove the temporary
+restriction only on functions without float operands or results before
+running the integer vectorizers. Keep existing feature policies.
+Check mixed inlined float and integer functions in the backend tests.
+ARM and Thumb now advertise NEONv1 and use vcgt.u32, vaddw.u16 and
+vadd.i32 in mesh index code. The ARM transform remains scalar at 85
+instructions versus Burst's 46. Hardware timings remain open.
+
+Evidence in KinmenWorker/evidence/burst-packed32-699b84b9 includes
+the failed variants, Tower drivers, assembly and logs. Build towerc
+and tower-backend-tests in build/cpu-units-native, run the latter and
+ctest -R '^tower-native-backend-units$'. Cross-compile visible.tower
+and rebase.tower with --library --emit object for i686-pc-windows-msvc,
+i386-pc-windows-msvc, armv7-unknown-linux-gnueabihf and the matching
+Thumb triple. The eight generic objects matched the previous compiler.
+Compare optimized profile results against --no-optimize and the mesh
+checksums. On Windows x86 and emulated Linux ARM and Thumb, each passed
+2688 alignment and alias cases, 2496 mesh edge checks and 24 seeded
+rows under each of two bounds. Existing x64 visibility DLLs and x64
+and ARM64 objects for visibility and the previous 65 cases reproduced
+byte for byte. Revisit mesh-index timing on current native Burst and
+keep cross-target instruction counts separate from execution time.
+
+### 2026-12-15 - Burst, unsigned reductions and store alignment
+
+The previous 17e86edd qualification failed the Node lexicon guest budget
+and 28 Linux WebGPU cases. The same 28 cases passed separately on Windows.
+The guest failure reproduced when the speculative text append could fill
+all spare capacity and then copy a long string again. Limit the speculative
+copy to 16 bytes. The isolated suite passed 14/14 with its original budget.
+An exact-tree release run remains mandatory.
+
+Reconciled with 5a4106e7f. Compared unchanged mesh_indices/rebase.tower
+and an independent Burst implementation using identical checked ranges,
+including disjointness and no partial writes. Two source widths, three
+validation paths, two bound shapes and 18 lengths produce 108 cases.
+The baseline won 76 portable and 74 Skylake paired medians. Early trials
+that always peeled stores or forced a fixed vector width lost short cases.
+No kernel names, data values or fixture types enter the decision.
+
+For ordinary x64, keep zero-extended OR reductions at the load width and
+convert suitable ORs of unsigned range flags into one maximum and one
+comparison. A private leaf behind a single forwarding entry can share a
+guarded AVX2 path. Prefer a narrow vector for short scans and balance
+interleaving by element width. A long unit-stride word store may execute
+up to seven original iterations before its main loop. This preserves
+order and makes no promise about pointer alignment or disjointness.
+The feature and length checks cost code space. Windows object text grew
+from 1440 to 3267 bytes portable and 2052 to 3107 bytes Skylake.
+
+Unity 6000.6.8f1 with Burst 2.0.0, safety forced on and strict math,
+ran on Windows x64 with one pinned thread. Each profile won 108/108
+paired medians across four fresh Editors, including all 432 individual
+Editor medians. Tower won 7622 of 7776 sample pairs. All 15552 timed
+observations matched. The closest portable result at 33 words was
+3.925 ns against 3.949 ns, sensitive to timing noise. At 65537 values
+the irregular narrow scan took 4.46 us against 8.38 us. Burst's AVX2
+Inspector output widened lanes and combined comparison masks. Tower
+used vpmaxuw before the final bound comparison. Inspector output is
+diagnostic. Only Windows x64 was timed.
+
+The rebuilt DLLs matched the measured ones byte for byte, and x86,
+ARMv7 and ARM64 objects matched their baselines. Each of two Linux x64
+profiles, their AddressSanitizer builds and the emulated non-AVX2 path
+passed 73728 alignment, rejection and boundary checks. Backend API,
+native unit and overlap tests passed. See KinmenWorker evidence under
+burst-mesh-17e86edd for the paired drivers, raw measurements, assembly,
+reproduce-final.txt, h32-unity.txt and h32-*-summary.csv. The interrupted
+launch lacking an exit receipt is separate. The next step is independent
+coverage of other layouts and bounds, including tail-heavy workloads.
+
+### 2026-12-15 - Burst, checked increments in private arrays
+
+The full hook for 92405562 on 5a4106e7f used 558 s with no queue wait.
+Node passed 552 tests with two skips and the unchanged instruction budget.
+Playwright passed 188 tests, skipped one and failed 28 WebGPU cases in WSL.
+The same 28 cases passed separately on Windows. This blocks publication.
+See KinmenWorker/evidence/burst-mesh-17e86edd/rechecked-92405562.
+
+The existing indexed_updates/histogram.tower and an independent Burst
+binding counted valid IDs in six distributions at 18 sizes up to one
+million. The two baselines won 101/108 generic and 102/108 Skylake. Both
+compilers emitted a checked memory increment. Repeated indices serialized
+the updates. A register comparison per element improved repeated inputs
+but slowed regular cycles. Splitting into private banks helped long
+streams and penalized small ones.
+
+The ordinary x64 pass recognizes a confined array of up to eight i32
+counters with a full zero fill, range-checked unit increment and full
+copy out. An index selects a window of four or eight words in a constant
+table with a one in the middle. Each window increments one vector lane.
+Reverse the live lanes once at publication. Unroll by four and retain each
+branch so an invalid ID still ends the scan before any later input read.
+The two tables are shared across eligible functions. No benchmark names
+or observed ID frequencies enter the rule.
+
+With Unity 6000.6.8f1, Burst 2.0.0, strict floats, forced safety and
+affinity mask 1 on the Windows 285K, both profiles won 108/108. Four
+fresh Editors ran both profiles in balanced order. All 864 Editor
+medians favored Tower, as did 7744 of 7776 individual pairs. All 15552
+timed observations matched. Skylake on one million repeated IDs measured
+215.15 us versus 1272.60 us. Regular cycles took 217.40 us versus
+305.80 us. Windows text grew from 145 to 319 bytes portable and 147 to
+267 bytes Skylake. The fixed table has 60 bytes for eight lanes.
+The new shared-table implementation reproduced both timed DLLs exactly.
+ARM64, x86 and ARMv7 objects matched the baseline without timing claims.
+
+Backend tests cover legal and rejected IR, including partial copies,
+volatile or atomic accesses, a second edge, and a bad bound. Linux x64
+generic and Skylake with and without AddressSanitizer and a Nehalem
+fallback each passed 9504 differential cases across widths 2 to 9 and 16.
+Widths 3 through 8 used the new path in the executable. The other widths
+served as controls. See KinmenWorker/evidence/burst-indexed-92405562,
+including compile.txt, export-commands.txt, confirm-commands.txt,
+shared/bounds.log and bounded-*-summary.csv for inputs and measurements.
+Keep checking new distributions and real mixed workloads independently.
+
+## 2026-12-15 01:30 PST, indexed counter qualification and disk inventory
+
+The exact staged tree remains 7806d1d358a9b265c12f935b551a40df810653b3 on base 5a4106e7f9db6fb7190ad450a8285f078ad90959. The local release recipe completed in 532 seconds. Core checks, package handoffs, bootstrap comparison, linker checks and Node tests passed. Linux Playwright recorded 188 passes, one skip and 28 failures. Every failure reported the unavailable WebGPU adapter. The same 28 project, file and line locations passed on the Windows hardware diagnostic in 3.5 minutes. This is an environment blocker, so the tree stays staged and uncommitted.
+
+The private counter-array rule passed 108 of 108 paired aggregate medians for generic x64 and Skylake. Four fresh Editors per profile produced 15,552 timed observations with matching checksums and guards. The generic object uses movdqu and paddd. Skylake uses folded-memory vpaddd. ARM64, ARMv7 and x86 object bytes stayed equal to their baseline. Five Linux runs of 9,504 differential cases passed with AddressSanitizer and a Nehalem emulation control. A new page-ended mmap and mprotect fixture passed 2,313 valid spans and 18,432 early rejects on generic, Skylake and Nehalem paths.
+
+The indexed report and manifest are in KinmenWorker/evidence/burst-indexed-92405562. A compiler-cost experiment was started in isolated copies. It verified all twelve archived histogram and mesh objects and the unchanged driver. Its temporary build directories were removed after the cost run was interrupted at round two. The retained cost logs are evidence of an incomplete experiment and are not presented as a timing claim.
+
+Disk inventory after cleanup showed 507 GB free on Windows at 73 percent used and 778 GB free on WSL at 19 percent used. The cleanup and subsequent recovery details are corrected below.
+
+Next step is a Linux x64 qualification run on a host with a compatible Vulkan/WebGPU adapter, or a signed receipt for this exact base and tree. No test thresholds, adapter checks or fixtures were altered.
+
+## 2026-12-15 01:56 PST, accepted parity audit
+
+The accepted summary audit in burst-indexed-92405562/accepted-parity-audit.txt covers the current native 65-cell generic and Skylake suites, bounds transform and six-plane visibility at 80 cells per profile, mesh rebasing at 108 cells per profile and indexed counters at 108 cells per profile. Every accepted summary has zero aggregate ratios above one. The highest ratios are 0.993430 native generic, 0.973304 native Skylake, 0.987628 visibility generic, 0.989625 visibility Skylake, 0.993818 mesh generic, 0.967940 mesh Skylake, 0.879611 indexed generic and 0.757782 indexed Skylake. Exploratory probes with regressions remain retained and are excluded from this accepted audit.
+
+## 2026-12-15 02:56 PST, adjacent signed quotients and spring dispatch
+
+The 722 earlier Windows x64 aggregate wins cover 361 cases at two CPU profiles. They omit the public Q16.16 spring step. On the staged 7806d1d3 compiler the 4,097-body serial median was 17,426 ns against Burst's 11,872 ns. Tower's ordinary x64 output used scalar i64 shifts and conditional moves for each coordinate. Burst's JIT used paired signed extensions, biased shifts and packed adds. A historical width experiment used a separate source implementation, so it does not measure the current public kernel.
+
+The ordinary x86-64 backend now packs adjacent sign-extended i32 loads feeding independent i64 add, subtract or small scaled product quotients. The divisors must be positive powers of two. A positive signed word factor guarantees no overflow before cancellation. Keep signed division for truncation toward zero and use unflagged modular truncation. Both loads must already dominate insertion. LLVM decides whether loads or stores can merge. A trial expanding the quotient to shifts exposed a vectorization opportunity, but duplicating potentially undefined operands requires care and freezing inhibited the pairing. The implementation uses vector sdiv and leaves this choice to instruction selection. A second arithmetic probe found reverse scheduling of adjacent truncations. Packing in address order covers that case.
+
+Evidence is in KinmenWorker/evidence/burst-spring-dispatch-7806d1d3. Reproduction uses isolate.sh, build-variant.sh, build-two.sh, recheck.sh, arithmetic.sh, recorded PowerShell commands and frozen package and oracle hashes. Compiler and test code are Tower. The driver keeps the public physics and worker code. Only the auxiliary two-participant library admits width two in its existing ABI guard. The earlier static-assignment probe is excluded from the matched series. The seven original scenes cover 53 frames. An additional 17 seeded scenes cover 51 frames, matching the archived oracle. Separate tiny-dispatch measurements batch 1,024 invocations, with zero bodies excluded because the harness bypasses Burst. One attempted launch failed the Windows working-set sanity check. Kept its partial rows separately and repeated the entire launch with the same checks.
+
+Unity 6000.3.10f1, Burst 1.8.25 with forced safety checks, Entities 1.4.3, Windows x64 Core Ultra 9 285K. For each suite, eight successful Editors mix generic and Skylake, both arm orders and one or three helpers plus the caller. Compare one participant with Run, two or four with Schedule and Complete at matched grants. The 17-size series won 5,984 of 5,984 paired samples. The original nonempty sizes won 2,112 of 2,112 pairs. All 368 matched per-launch medians and p95s favored Tower. Repeated sizes are distinct workloads, not 368 distinct kernels. The first portable pilot took 7,683 ns serial versus 11,693 ns at 4,097 bodies. The code section went from 8,179 to 8,083 bytes. Skylake already packed the arithmetic. All four timed DLLs and the eight kernel objects for the prior suites reproduced byte for byte with the final rule. The focused backend tests include 16 cases. The independent Linux x64 arithmetic reference checked 65,536 ranges with guards. ARM64, ARMv7 and i686 direct range objects matched their controls byte for byte. These targets were cross-compiled only.
+
+The cleanup of the interrupted indexed compiler-cost run also removed its partial timing CSV. Its logs survived. A separate seven-round rerun now has 84 measurements and all object comparisons passed. An earlier line-ending conversion removed final r characters from journal lines. The affected prefix exactly matched the index after that substitution. Restored from the index and verified the original bytes, retaining both the old and corrected copies. Kept the original 7806d1d3 patch, working notes and archived previous build evidence when reconciling onto main 326c5ace4. Windows free space was above the owner's 400 GB exception, with WSL at 19 percent used. Retain evidence, source, inputs and shared caches.
+
+Next verify the new tree with the full Linux release recipe. The last tree had no WSL WebGPU adapter. Pending coverage includes older standalone suites and execution outside x64.
+
+## 2026-12-15 03:32 PST, spring verification and interleaved component creation
+
+The full Linux recipe on 672d8eab8c6b3ce762e1fd45d3b41ea4df7e8074
+over main 326c5ace4 built LLVM from scratch and hit the local timeout
+during browser tests. The same tree with those build inputs completed
+all non-browser stages in the 471-second rerun. Node recorded 553 passes
+and two skips. The 25 first-edit objects totaled 4,455,403 bytes, leaving
+1,045 bytes. Linux Playwright recorded 189 passes, one skip and 28
+WebGPU failures. The corresponding 28 Windows hardware checks passed
+on the same site. The site manifests matched across attempts. The
+compiler from that checkout reproduced all four spring DLLs and eight
+previous suite objects. The independent arithmetic probe passed again.
+See KinmenWorker/evidence/burst-spring-dispatch-7806d1d3/README.md and
+rechecked-672d8eab-warm/qualification.md. No commit or push.
+
+The earlier 704 warmed ECS update wins included 25 losses when charging
+setup plus one median 32-step batch. The sum is an estimate. The
+interleaved Tower case adds components individually and initializes
+positions. Unity creates the entities in bulk and initializes positions
+outside the setup timer. Use the Tower batch case as the closer control.
+
+Rechecked all 44 boundary sizes at four workers, mask 3C, direct address
+mode and forced checks on Windows x64, Unity 6000.6.8f1 with Burst 2.0.0
+and Entities 6.6.0. Independent checksums matched. In four Editors both
+layouts won all 176 update medians. Setup plus one batch won 88/88 with
+batch creation and 86/88 interleaved. Both losses occurred at 65,537
+rows, by 238.8 and 123.3 microseconds. The Burst JIT and Tower direct
+loops used scalar integer adds. Tower computed a fixed quotient and
+remainder inside a conditional loop along with the changing row index.
+
+In isolated builds, ordinary loop motion left those divides in place.
+Aggressive unswitching moved the pair but grew the test object's code
+by 34 percent. A guarded compiler experiment instead reused a frozen,
+nonzero divisor for the fixed pair. Its ECS x64 code was 144 bytes
+smaller. It won 175/176 estimates versus 172/176 for its control, with
+a large outlier in the control. Another build routed disjoint moves
+through the forward copy loop. Both move implementations passed 545,169
+checks. The trial won 174/176 estimates versus 173/176. All 704 warmed
+medians in those two experiments favored Tower. Neither experiment
+gives consistent evidence of a setup win. Both remain outside the
+staged changes. Keep timings, source and commands under
+KinmenWorker/evidence/burst-ecs-setup-672d8eab. Review the growth and
+copy costs at the first size above powers of two. Main advanced to
+c60aeafb1. Verify the staged work on that base before publication.
+
+## 2026-12-15 04:13 PST, counted byte writes and packet codec
+
+Correction to the 03:32 entry. The 679/704 ECS estimate came from
+page-tail. The later kind-index study achieved 697/704 with setup and
+704/704 warmed. A standalone rotation at 65,537 interleaved entities
+measured 492 to 557 microseconds for the last ID addition, including
+1.5 MiB of copying as the table and kind index doubled. Specializing
+a shared Win64 divisor removed the divide in nine calls but gave
+inconsistent wins. Its 788-byte growth was not adopted. Evidence is
+in KinmenWorker/evidence/burst-ecs-setup-672d8eab/README.md.
+
+The release run on staged d44c33e4 over c60aeafb1 took 608 s. All
+non-browser stages passed. Linux Playwright recorded 189 passes, one
+skip and 28 unavailable WebGPU cases. The exact 28 passed separately
+on Windows. The staged compiler reproduced the four spring DLLs and
+all eight earlier x64 suite objects. See the qualification report in
+burst-spring-dispatch-7806d1d3/rechecked-d44c33e4 under that evidence root.
+
+Revisited the seven-byte codec using both implementations in the
+same Windows x64 Unity Editor. Reused the original timing bodies,
+pinned Unity 6000.3.10f1, Burst 1.8.25, Entities 1.4.3 and forced safety.
+Checked all bytes, guards, short extents, known hashes, native execution,
+per-sample checksums and process affinity 3C. Zero rows were validation
+only. At each of 34 nonempty sizes, two CPU profiles and both orders,
+Tower beat the NativeArray job on 136 of 136 launch medians. A second
+Burst job used bounded pointers like Tower, still with forced checks.
+It exposed a regression. Tower won only 34/136 launch medians.
+The checked Burst x64 JIT calls its encoder and decoder. The bounded
+JIT inlines both in 520 bytes. Tower emitted individual byte stores
+and Skylake spent extra instructions shuffling narrow fields.
+
+After O2 a generic little-endian store merge helped larger generic
+x64 cases but hurt small sizes and missed the vectorized loop. On
+ordinary x86-64, look for a counted shift feeding byte stores. Allow
+early full unrolling of small constant-trip loops and require every
+byte of the same word in order at consecutive addresses. Preserve
+byte alignment and reject any intervening observation or nonordinary
+store. The early version won 136/136 bounded medians and 1,517 of
+1,536 samples. Two p90 comparisons lost. At 65,537 records and 64
+batches the four medians ranged from 30.80 to 30.85 ms against
+31.62 to 32.13 ms for bounded Burst. The initial broad trigger also
+changed unrelated native objects. The narrowed trigger reproduced
+both winning DLLs and left all eleven comparison objects unchanged.
+
+Reproduction, trial sources, exports, JIT symbols and logs are in
+KinmenWorker/evidence/burst-codec-d44c33e4. Run the repository's
+packet_codec/make-timing.py for the existing timing bodies, then
+build.sh and fixture2.sh in that evidence directory. Use the retained
+PowerShell launchers on Windows, the bounded pointer diff, and
+results.sh with analyze.tower. The first managed mask check failed
+before sampling. Native Windows readback showed 3C while the managed
+property returned zero. The final backend API suite includes fourteen
+new IR tests. Only x64 ran. The other architectures have compiler
+output only. Repeat full qualification on the new staged tree.
+
+## 2026-12-15, Windows prefab comparison and Linux ARMv7 execution
+
+Kept the 48-file x64 tree de2b21ac on 3c9e004bd intact. Replayed its
+source patch on e3be190cd in a separate checkout. The new changes
+cover target support and regression tests. The codec experiment below
+was kept outside the compiler. Local run records and reproducible inputs
+are under KinmenWorker/evidence in the directories named below.
+
+* The bounded codec comparison on Windows x64 used 101 alternating
+  pairs per nonempty size in four Editors. The unchanged staged compiler
+  beat Burst on 136/136 medians and p90, 133/136 p99 and 13656/13736
+  individual samples. See burst-tails-de2b21ac. The previous full
+  post-O2 word scan lost 17 medians.
+* In burst-byte-read-de2b21ac, 21760 paired timings varied buffer alias,
+  read width, alignment and length. Combining two byte stores slowed
+  immediate byte reads over the same data at every tested size from
+  one to 15 records. A separate input removed the one-record penalty.
+  A second compiler trial left the first eligible word of each unrolled
+  loop and scalar tails alone. In burst-later-writes-de2b21ac it won
+  136/136 bounded codec medians against Burst but slowed generic x64
+  at one record compared with the original compiler. The first eligible
+  store need not be the first one reused. No such heuristic was adopted.
+* The original public prefab check and PrefabSum job were instrumented
+  in a detached project. Unity 6000.6.8f1, Burst 2.0.0 and Entities
+  6.6.0 used the pinned package lock, forced safety, one worker and
+  affinity 3C. Generic and Skylake Tower on Windows x64 each used
+  two launch orders. At 37 nonempty sizes, 11 measured pairs followed
+  two warmups. All 1628 end-to-end samples and all 148 launch medians
+  and p90s favored Tower. The comparison includes cloning, remapping,
+  enable checks, structural changes, parent traversal and disposal.
+  Unity schedules a Burst job and runs managed world code. Tower uses
+  a payload predicate. This measures the two APIs together. The
+  burst-prefab-de2b21ac packet includes the bridge and timing diffs,
+  independent checksum analysis, the JIT producer, Inspector exports
+  for four targets and the failed original ARMv7 compile.
+* Both prefab and entity iteration stopped at the C allocator on
+  armv7-unknown-linux-gnueabihf. Added an ILP32 ELF foreign name
+  profile for ARMv7 and Thumbv7 Linux GNU EABI. Entity iteration then
+  stopped at native atomic declarations. Ordinary programs on these
+  targets use the existing aligned u32 acquire/release operations
+  with the ARM yield hint. Preserve the semantic and alignment checks.
+  The backend tests exercise the profiles, invalid targets, symbol
+  spelling, atomic IR and object emission.
+* In burst-arm-linux-de2b21ac, compile2.sh and compare.sh verified
+  both ARMv7 objects and reproduced all 15 checked Windows x64
+  objects byte for byte. The Windows ECS host imports remain external.
+  Linked the portable checks with the existing hosted Tower modules,
+  runtime_bind, LLVM 19 and Ubuntu armhf glibc in an isolated sysroot.
+  QEMU ARM 8.2.2 cortex-a15 ran ARMv7 and Thumbv7 with generic and
+  NEON profiles. sweep.sh passed all 152 prefab checks. rows.sh
+  passed all 2464 serial ECS checks across 44 sizes, seven layouts
+  and two access paths. stress.sh passed 12 four-thread tests and
+  eight invalid address traps. These are correctness checks. Native
+  ARM performance, the Windows ECS transport on ARM and a packaged
+  ARMv7 executable driver remain unverified.
+* The earlier Linux recipe on de2b21ac passed all non-browser stages
+  and failed 28 WebGPU cases in WSL. All 28 ran successfully on
+  Windows separately. A complete recipe on the reconciled tree is
+  required. Keep the projected ECS setup losses, codec tail losses
+  and unavailable private workload separate from the measured wins.
+
+## 2026-12-15, ARM follow-up verification on e3be190cd
+
+The local Linux x64 precommit recipe on staged b4c3cb830356bb3fa03830e7507f7c573e14124c
+over e3be190cdc3033c6ebd49cdf36e9ac206ed55094 took 654 seconds.
+Native, ASan and TSan passed in 377 seconds including builds. Node
+reported 553 passes and two skips. Packaging and all other non-browser
+phases passed. The 25 initial objects total 4446890 bytes, with 9558
+bytes of headroom. Linux Playwright reported 189 passes, one skip and
+28 WebGPU adapter failures. Windows initially lacked the example
+files in a detached diagnostic copy. Retained all 18 missing-file
+errors and 10 passes. The complete copy verified 6306 source inputs
+and all 251 site files before all 28 affected tests passed on Windows.
+The Linux gate still failed. The report and both sets of traces are
+under KinmenWorker/evidence/burst-arm-qualification-e3be190c.
+
+The first two-worker spring reproduction selected the default library
+directory. Its object differed. Using the original matrix library
+directory restored an exact match. In rebuild2.sh, 34 objects and
+six DLLs matched the originals. The independent 65536-range arithmetic
+check and 44 ECS boundary checks passed. The release compiler's ARM
+rerun matched all 20 extended test objects, all prefab and entity
+checksums, four-thread checks and expected traps. No ARM times claimed.
+The next upstream revision 2f1f09c5f changes two documents and one
+browser test. Its tree requires separate qualification before commit.
+
+## 2026-12-15 06:43 PST, saturating round to even and short vector tails
+
+Followed up the 17-coordinate tie in the old public grid_samples.csv
+on Windows x64. This is a new comparison against an independent Burst
+function pointer, with the same Unity 6000.3.10f1, Burst 1.8.25, package
+lock, sizes and calls per batch, extended to 51 sizes. The old sample
+packet stands separately. The Tower entry is the existing fixed_point
+rounding_column.tower export. The new Tower driver calls both native
+function pointers directly on the same storage with contents restored
+before each batch. It also checks single calls, both guards, every signed
+word and saturation against a magnitude-and-division oracle. Subsequent
+calls in a batch see rounded values. Two distributions, offsets 0 and 8
+modulo 64 and both pair orders per CPU profile give 800 nonempty launch
+comparisons. Each has 3 warmups and 31 alternating pairs. Zero is a
+separate control. Core Ultra 9 285K, affinity 4, forced safety checks,
+one synchronous thread, shared host. No allocation inside the timed loop.
+
+The mapped Burst function's 385-byte x64 JIT body computes four results
+at once. The generic Tower SSE2 loop computed two and preserved six XMM
+registers. Skylake entered at 16 coordinates. On a62d2732 over 2f1f09c5f
+the medians favored Tower in 40/400 generic and 311/400 Skylake cases.
+After ordinary O2, recognize a signed floor mask, matching half-bit and
+even-tie predicates, one power-of-two increment, top bin and exact signed
+maximum. Bias by half minus one plus the retained bit before clearing the
+low bits. A sign crossing from positive to negative after that addition
+can only round to signed minimum modulo the word. Subtract one in that
+case. The match uses one frozen source and checks all fixed-vector lanes.
+The first trial won 793/800. All seven misses were 15-element Skylake
+calls. Give LLVM another vectorization opportunity for a transformed
+scalar self-loop with only its automatic vectorization markers on AVX2
+profiles. A single vector per iteration handles the remainder. Explicit
+loop policies stay untouched.
+
+The revised version won 800/800 medians, paired medians and p90, with
+24,743/24,800 individual wins. At 65,537 coordinates, distribution 0,
+offset 0 and order 0, generic took 20.6 us and Skylake 18.9 us versus
+42.1 us in Burst. Generic object text shrank from 659 to 384 bytes and
+Skylake from 1,302 to 1,223 bytes, including the separate runtime mode.
+Both final test builds reproduced the measured DLLs. The Release backend
+tests include positive and negative folds, different widths, mismatched
+sources, nonuniform constants, alternative predicates and loop policies.
+See KinmenWorker/evidence/burst-grid-a62d2732 for run.ps1, build.sh,
+trial.sh, GridPair.cs, driver.tower, analyze.tower, paired CSVs, JIT
+symbols, Inspector listings, early build and launch failures and commands.
+The original Burst entry used a trampoline. Receipt matching uses the
+loaded DLL, PDB and exact instruction bytes. Only x64 ran on hardware.
+
+The separate burst-reuse-a62d2732 diagnostic observed 34,816 pairs on a
+64-slot ring with delayed byte and word reads. For aligned halfwords
+in the first generic run, combining stores changed 32,768 immediately
+following byte reads from 59.6 to 115.4 us. With one intervening
+iteration both took 59.6 us. Immediate word reads favored a combined
+store. Misalignment across a line also mattered. A dynamic byte stride
+kept the split instructions distinct after two initial LLVM builds
+merged them. No broader store change was adopted. Existing packet p99,
+ECS projections and missing hardware comparisons remain separate.
+
+## 2026-12-15 07:02 PST, fresh grid coordinates and main update
+
+Repeated the grid measurement in four more Editors. Each call within a
+batch now gets a separate slice of raw coordinates, at the same alignment
+as every other slice. A full cache line or more of guard words follows
+each slice. The same two kernel objects and mapped Burst code ran in the
+revised driver. Every output and guard word passed. Tower won all 800
+nonempty medians, paired medians and p90 comparisons, with 24,782 of
+24,800 individual pairs. At 17 coordinates per call, distribution 0,
+aligned, first order, 1,024 calls took 5.5 us generic against 13.2 us
+Burst and 4.9 us Skylake against 13.1 us Burst. This also changes the
+working set and cache access pattern. See burst-grid-a62d2732/fresh.
+
+On 2f1f09c5f the 2ae6e874 tree passed the non-browser stages. The
+549-second Linux precommit run had 189 browser passes, one skip and
+28 failures with no WebGPU adapter in WSL. The same 28 tests passed
+on Windows hardware, separately. Seven native Linux or emulated ARM
+runs agreed on 8,452,576 outputs each. The LLVM property checks covered
+6,948,352 values over 112 width and shift combinations. Reconciled
+the staged patch with 6a5abb8d8 in an isolated worktree. The previous
+tree and the 2ae6e874 qualification evidence remain available. No
+commit or publication. The new tree needs its own full recipe.
+
+## 2026-12-15 07:31 PST, replay and ordered contacts
+
+The full tracked recipe on tree 1c64494b over 6a5abb8d8 took 567 s.
+The non-browser stages passed. WSL Playwright reported 191 passes,
+one skip and 28 failures. All 28 had missing WebGPU adapter evidence,
+and all 28 passed separately on Windows hardware. Kept the release
+compiler, patch and evidence in burst-grid-a62d2732/rechecked-1c64494b.
+The previous 34 benchmark objects, six DLLs, 20 ARM check objects and
+both timed grid DLLs reproduced byte for byte. Windows x86 subsequently
+passed the same 8,452,576 grid results with digest 1430155629452429320.
+
+Rebuilt the archived adaptive integer broadphase with both supporting
+physics sources. The actual current DLL differed from the old archive.
+Four fresh Unity 6000.3.10f1 Editors, Burst 1.8.25 forced safety, all
+12 ordered lists, one and four participants, four warmups and 12 samples
+per arm gave Tower 96/96 medians and p95, with 1,151/1,152 pair wins.
+At the closest median, 257 dense bodies on the third launch, Tower took
+110.353 us and Burst 118.294 us. Separate thread controls showed three
+active Tower workers plus the caller. The Unity worker names were empty.
+The three mapped Burst methods reproduced the archived instruction
+bytes. The x64 Tower search callback still spans 656 bytes including
+padding. The 1,664 native oracle cases also passed per configuration on
+Linux x64 and five emulated ARM targets. Linux i686 rejected the layout.
+The portable serial pool passed 832 checks in a Windows x86 executable.
+See burst-contact-1c64494b for raw results, IR, Inspector exports for
+five targets, assembly, counters, flags and executable checks.
+
+The four new bounded codec launches retained all 34 nonempty sizes.
+Extended the three previous p99 misses to 1,001 pairs per size in each
+launch. The other sizes retained 101. Tower won all 136 medians and
+p90, 132/136 p99 and 24,341/24,536 individual pairs with five ties.
+All 12 extended cells favored Tower at p99. Four other p99 misses
+occurred at 4, 255, 256 and 1,023 rows. This series cannot establish
+universal tail parity. See burst-codec-repeat-1c64494b. The prior runs
+remain separate. No further compiler or benchmark code changes here.
+Main f561207ce updates two documents and two browser tests. The new
+tree still needs its own complete qualification before publication.
+
+## 2026-12-15 08:26 PST, bounded codec with two Burst releases
+
+Windows x64 Core Ultra 9 285K, Editor process mask 0x3c, one job worker,
+synchronous IJob.Run, safety forced. The calling thread stayed on logical
+CPU 2. The executor was shared. The source and release object checks in
+KinmenWorker/evidence/burst-codec-full-792da603 connect the measured
+DLLs to staged tree 792da603 over f561207ce and release build 1c64494b.
+The newer upstream proof work was reconciled after timing. No substitution
+of a compiler built later in the timing record.
+
+Each release used four new Editors. Tower generic and Skylake each ran
+twice, reversing the first implementation and alternating order within
+each size. The 34 nonempty sizes used 1,001 pairs each. Zero, short
+extents, corrupted buffers, sentinel bytes and independent hashes were
+checked. All 272,272 pairs passed. No timed caller allocated managed
+memory according to the per-thread counter. Process working set peaked
+at 2,657,013,760 and 704,057,344 bytes respectively.
+
+| Editor, Burst | Medians | p90 | Wall p99 | Thread cycle p99 | Individual wins | Ties |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6000.3.10f1, 1.8.25 | 136/136 | 136/136 | 135/136 | 136/136 | 134,700 | 14 |
+| 6000.6.8f1, 2.0.0 | 136/136 | 136/136 | 127/136 | 136/136 | 133,477 | 68 |
+
+All four earlier 101-pair p99 misses in the mixed series favored Tower
+against 1.8.25. Both releases had a two-row Skylake p99 miss with Burst
+first at sample zero. The opposite order won on both. With 1.8.25,
+8,192 two-row batches took median 108.6 vs 112.5 us but p99 136.4 vs
+132.3 us. All eleven Tower wall tail samples used fewer thread cycles
+than their Burst partners. With 2.0.0 the same cell had p99 4,371.6 vs
+4,139.9 us but median 108.6 vs 112.7 us. Seven of its eleven tail samples
+used fewer cycles. No p99 loss repeated in both orders of a given
+profile and release. Measure on an isolated host before attributing
+the wall tails to generated code. Do not omit them from the results.
+
+The loaded PDB-matched job bodies measured 520 and 650 bytes. Both
+use one dependent XOR and multiply per byte. The generic Tower loop
+has four copies and Skylake eight. The separate LLVM 19 Skylake model
+suggests about four cycles per byte for all four hot loops. Tower
+decodes the payload with a memory comparison. Both JITs unpack bytes,
+shift, shuffle and OR. The second release omits the older vector shift
+in the encoder. See throughput.sh, burst2/throughput.sh and the JIT
+captures. The Burst 2 Inspector supplied five targets with raw IR,
+optimized IR, diagnostics and assembly. Only Windows x64 ran both arms.
+
+All eight Tower configurations matched 2,240 sizes and alignments each,
+including empty, short, invalid, corrupt and guard checks. These cover
+Windows x86, native Linux x64 generic and Skylake, and QEMU AArch64,
+ARMv7 and Thumbv7 with both generic and NEON 32-bit profiles. See
+alignment/verify.tower and the per-target logs. The first fixture
+used a reserved name, corrected before any successful runs.
+
+Keep the existing compiler. Replacing single-use unsigned quotient
+comparisons with a proven non-wrapping scaled comparison passed exhaustive
+byte and 16-bit tests. It saved 61 generic text bytes but slowed the
+generic one-record batched median about 3.5 percent. Moving it before
+O2 reproduced both DLLs. Asking LLVM for one or two copies of compact
+multiply recurrences improved short repeated calls but lost larger
+batches. Each trial checked 8,160 A/B pairs, including every byte and
+outer canaries. See experiments.md and trials-replay.sh. None of these
+trial passes are staged. This follow-up adds research evidence only.
+Prior estimated ECS setup losses, private stress and rewind inputs,
+native timings outside x64 and complete Linux qualification remain open.
+
+### 2026-12-15 - Worker startup and first claims against Burst
+
+Preserve the staged compiler work from e3bb0a558 on 45b2e4c50.
+Only the journal overlaps the incoming changes. Keep both runtime
+experiments and the x64 instruction scheduling experiment outside the
+candidate. The diagnostics are in KinmenWorker/evidence/burst-worker-e94c4c03
+under README.md, combined/repeat, reserve, regroup and next-45b2e4c5/rows.
+
+On the shared Windows Core Ultra 9 285K, Unity 6000.6.8f1, Entities 6.6.0
+and Burst 2.0.0 with safety forced, measure construction and the first
+32 ECS updates directly. Run one, two and four participants at mask 3C.
+Rotate the three arms through all six orders. Keep zero as a separate
+control. Validate IDs, components and checksum every time. In each of
+two studies the control and trial both won all 258 nonempty end-to-end
+medians and p90s. The first trial opens one fewer background slot for
+finite work joined by the caller. The second also assigns the first
+job to that caller before admitting peers. No change to the public API.
+
+When charging pool startup and ranges against the existing Unity job
+workers without world setup, combined trial medians went from 256 to
+258 wins and p90 from 223 to 255. At four participants the p90 losses
+were 9, 512 and 805 rows. Ten more Editors with 90 pairs per order and
+size won all 86 nonempty combined trial medians, p90s and p95s against
+Burst, with 7,595 of 7,740 faster pairs. Nine of 430 per-launch p90s
+still lost. Zero rows lost with pool startup. Two-participant update
+medians at 4,097 regressed against the control in both orders.
+
+Windows native tickets and Linux semaphore tests checked 254,592 jobs
+per run. Linux ASan with leak detection and TSan passed separately.
+In the new upstream raw and checked Linux row benchmarks the first
+claim improved five of eight four-lane medians but regressed the large
+checked swap by 4.0 percent. No change to the checked or raw hot loops.
+
+The compiler experiment grouped independent pointer base loads within
+one iteration. The generic x64 direct callback loop shrank from 56 to
+55 bytes. Original and trial ARM64 objects matched. All 30,720 paired
+x64 measurements over two CPU profiles and layouts validated. The
+single-thread bulk Skylake path lost 35 medians with five ties. Reject
+this change. Native paired timings against Burst remain Windows x64
+only. The earlier codec p99 losses and private capture gaps remain open.
+
+## 2026-12-15 PST | Drained worker shutdown and short ECS lifetimes
+
+On base 45b2e4c50685dcb00dcd3a5219fdc42ecfddfdfd I preserved the
+compiler candidate tree 19a0449681267355e322156f8f7e62cfa8d50abb and
+tested the library change separately. The evidence directory is
+KinmenWorker/evidence/burst-join-19a04496 on the Windows test host.
+
+The coordinator used to signal one idle worker and block on its exit
+before signaling the next. After stopping admission and receiving all
+outstanding jobs, it now posts each live slot's null job, joins every
+started worker in slot order, then releases all signals and storage.
+Each worker acquires its own start before reading the null job. An
+unstarted slot can own signals but has no thread to wake. The new code
+preserves the error receipt and needs no CPU, pool-size or workload
+cutoff. It does not change thread creation, capacity, or retention.
+
+For the comparison I compiled both close functions as separate exports
+in one Tower object with no link-time inlining. The previous experiment
+had inlined just one arm. The x64 and ARM64 ECS update loops retain
+their 56 and 76 bytes. Two Windows Burst module captures matched the
+prior 595-byte Advance.Execute body. The six Unity 6000.6.8f1 Editors
+with Entities 6.6.0 and Burst 2.0.0 ran both launch orders on a shared
+Windows x64 Core Ultra 9 285K, CPU mask 3C, forced safety. Each arm
+used its own bounded pool across 2, 3 or 4 consecutive worlds with
+32 updates per world. Bounded opening and reuse are experimental and
+are absent from the production patch. All 5,280 triples validated.
+
+At four participants and at least two rows, median close dropped from
+91.4 to 56.7 microseconds and p90 from 118.6 to 86.1. The alternative
+won 489/504 shutdown pairs. With one background worker it won 238/504
+with three ties. Across 43 nonempty cases, three participant counts,
+two orders and six lifetimes, range setup plus pool startup, updates
+and close beat the existing Unity worker pool 1,542/1,548 times versus
+1,462/1,548 with serial shutdown. Five misses covered two worlds, one
+covered three. Charging world creation and query setup as well gave all
+1,548 wins on both arms. Empty cases are separate. Closing is timed
+after result checks and after a trace update in the final sample.
+
+The standalone trial used 128 measured pairs per launch, reversing order
+on a second launch on each of Windows and WSL Linux x64. With 3, 4 and
+7 background workers, every median and p90 of open plus execution plus
+close improved across both systems and both 1 and 4 job sets. Single
+worker gains were inconsistent. Shared hosts and QPC granularity limit
+the results. Native non-x64 Burst timing and codec p99 remain open.
+
+Commands in the evidence include provider.sh, stress.sh, sanitize.sh,
+ecs/build.sh, ecs/launch.ps1, ecs/check.sh, ecs/read.sh, direct.sh,
+win-run.ps1, linux-run.sh and analyze.sh. The first direct source used
+a reserved name, corrected to want. Each stress run checked 254,592 jobs.
+Windows, four Linux CPU masks, ASan including leaks and TSan passed.
+The Linux dispatch test now injects all nine signal faults on a four-slot
+pool and checks posts before the first join via test-only bindings.
+The old order failed that assertion. In production/test.sh the initial
+build directory was missing. The native runner first lacked grammar
+and type inputs. After installing the staged modules, resume2.sh passed
+25/25 Linux tests and the Windows worker fixture passed. Run the full
+recipe on this new tree before publication. Keep the earlier WebGPU
+failures distinct from these focused checks.
+
+## 2026-12-15 PST | Caller participation in finite work batches
+
+On c55571a1f557b793eed2d5253eb4b8b1310bceff, I applied the earlier
+0f053563 patch in a separate checkout. The resulting tree was
+988df3e99c410459498857e750dc72bc5c312f1c. The new tests and library
+were measured on tree 9beda37248057e7b1aff2b545d8b64846271b704.
+Evidence is in KinmenWorker/evidence/burst-participants-0f053563.
+
+The sweep ordering service submitted at most N-1 peers for N lanes, yet
+opened N threads. The new work_pool_open_batch and budgeted variant
+clamp the participant ceiling to the transport before counting the
+caller. One participant runs inline. Two get one real peer even without
+retention. Physical bytes cover exactly the slots including the compiler
+header. Slot-based, named and background callers retain their rules.
+Sweep opens on demand for its maximum lane count because a later frame
+can need more groups. It now passes the full physical count to dispatch.
+
+The Tower test uses reciprocal signals to prove overlap, verifies both
+sides of the byte limit, a failure creating the last slot, counts 0 to 5,
+an inline pool and invalid inputs. After an interruption at test 19 of
+25, production/resume.sh ran the remaining seven checks. All 25 Linux
+checks and the Windows fixture passed. production/sanitizer.sh verified
+the instrumented pool opening and transport maps for ASan with leak
+checks and TSan. fixed/fixed.sh used real Linux threads with test-only
+capacity, retention and handle accounting. All three masks passed 192
+sweep attempts at capacities 0 through 5 and 128 two-job rendezvous
+each. Use executable mode for these mutable test counters. Library mode
+rejected them. The full sweep_workers_check fixture needed the matching
+host runtime IR installed next to the compiler. It passed against serial
+collision state on five CPU masks. The sweep timing driver passed both
+sanitizers separately.
+
+For sweep and extended, run build.sh, linux-run.sh and win-run.ps1 in
+orders 0 and 1. The prior and new scheduling entry points share the same
+sorting callback. Each frame checked every order index, key and entity
+against an independent residue-class calculation. Groups contain 263 or
+1,025 rows. The sequence 2, 4, 3, 2 repeats as needed. First dispatch,
+later dispatches and close were charged. Setup of geometry and checking
+were outside those timers. Across Windows x64 and WSL Linux x64, two
+and four participants, both orders and 1, 4, 8 and 64 frames, all 64
+threaded total medians improved. The first two lengths used 128 pairs,
+the other two used 64. Eight total p90s regressed. Later frames alone
+were mixed. At 263 rows, two participants and four frames on Windows,
+the last three took 21.3 vs 18.7 microseconds in order 0. At 64 frames
+that total for later frames was 324.65 vs 324.35 microseconds. The
+analyzer initially used a reserved identifier and was corrected.
+
+ecs/build.sh, launch.ps1, check.sh, read.sh and attribution.tower cover
+six fresh Unity 6000.6.8f1 Editors, Burst 2.0.0, Entities 6.6.0 and forced
+safety, mask 3C on a shared Core Ultra 9 285K. The prior project could
+not start its IL post-processor. A fresh project with matching fixture
+and lock hashes passed all 5,280 triples. The direct update loops match
+the earlier 56-byte x64 and 76-byte ARM64 bodies. Both loaded Burst jobs
+match the 595-byte Advance.Execute reference including its safety checks.
+Only Windows x64 was timed against Burst.
+
+Over 43 nonempty row counts, 1, 2 and 4 participants, both orders and
+2, 3, 4, 4, 3, 2 consecutive worlds per lifetime, both Tower arms held
+their own pools. Unity used its existing workers. Range setup plus pool
+start, 32 updates per world and close won 1,467/1,548 with two ties on
+the ordinary pool, 1,541/1,548 with caller participation. All seven
+losses occurred after close with four participants and two worlds. The
+largest gap was 88.2 microseconds at 16 rows. Including world and query
+creation gave 1,548 wins for both arms. Empty controls are separate.
+Keep the trial for further evaluation. Recheck the shortest lifetimes,
+codec wall p99, other native hosts and the approved stress and rewind
+recordings. The full staged Linux recipe remains mandatory.
+
+## 2026-12-15 PST | Independent finite jobs on host callbacks
+
+Base c55571a1f557b793eed2d5253eb4b8b1310bceff with the earlier staged
+df5d908b work preserved separately. Tested source before this journal
+entry was 755e72b5c697f0135bb2f0fd3e401cb0f9963de3. Evidence, scripts,
+sources and raw timings are under KinmenWorker/evidence/burst-independent-df5d908b.
+
+The independent pool accepts only finite jobs that the caller can finish
+alone. The coordinator must keep the descriptors alive through the join.
+Windows callbacks can be delayed. The caller withdraws any unclaimed
+invocation after exhausting the ticket queue, then waits for every peer
+that claimed its slot. Closing drains all host references before freeing
+the slots. The Linux, macOS, WASI and portable hosts use the existing
+batch pool. Dedicated slots remain available for barriers, peer waits,
+named entries and background jobs. The sweep order service opts in after
+checking that groups have separate storage. No scheduler policy uses
+timing inputs, application names or row counts.
+
+All 25 focused Linux tests, ASan with leak checks, TSan, the Windows
+fixture, fixed capacity tests and collision checks passed. Each Windows
+stress run verified 1,106,820 jobs. A separate test held the only thread
+of a private pool busy, forced failures at each acquisition and verified
+313,344 caller-only jobs and 1,536 pending slot cancellations, twice.
+A first test reused a budget revision. The corrected version increments it.
+
+Against the previous Tower pool, Windows won all 32 threaded collision
+lifetime medians, p90s and p99s, including opening and shutdown. Later
+frames alone won 12 of 24 medians. Linux used the same underlying pool
+and won 13 of 32 threaded lifetime medians. A single Windows callback
+shutdown below timer resolution was charged the full 100 ns tick.
+
+The ECS comparison used Unity 6000.6.8f1, Burst 2.0.0, Entities 6.6.0,
+forced safety, Windows x64 on the Core Ultra 9 285K and mask 3C. Each
+study ran twice with reversed launch order. Each run used six new Editors,
+43 nonempty sizes through 65,537, a separate empty case, 1, 2 and 4
+participants, two orderings and 18 measured worlds after two warmups.
+The x64 and ARM64 direct loops matched the preceding 56 and 76 bytes.
+The loaded Burst Execute body matched the previous 595 bytes. Only x64
+ran. Callback trace intervals are separate observations. Lane grants are
+ceilings. The ECS comparison driver is an external research fixture.
+
+Charging setup of ranges, opening, 32 updates and immediate shutdown per
+world, the independent arm won all 516 medians and p90s across both
+runs. The control won 289 medians. One of 9,288 timings lost at 512 rows
+and four participants in the second run. Tower took 85.3 microseconds
+including 52 for shutdown against 81.8 for Burst. Retaining the pool
+for 2, 3, 4, 4, 3 and 2 worlds in succession gave 1,548 of 1,548
+nonempty lifetime wins in each run with the separate shutdown interval
+included. The control lost 18 and 10. Unity reuses its own workers.
+The host was shared. Packet wall p99, native execution on other CPU
+families, owner-approved standalone stress and rewind recordings and
+full release qualification remain separate questions.
+
+## 2026-12-15 | Signed division after a shift of the unsigned magnitude
+
+The Q32.32 serial spring ABI in scaffolding/benchmarks/intgine/standalone is a public fixed-point workload with three position and three velocity words per body. In the generic x64 output, two axes share vector instructions and the third is scalar. Both paths multiplied by fixed constants through an unsigned magnitude, a logical right shift and a conditional negation. The optimized LLVM IR still computed the absolute values and restored signs explicitly. The original forced-safety Burst reference uses scalar shifts and sign-dependent moves in its update, with packed work in the integration step. The loaded bounded and checked job wrappers are different contracts. Their sizes include scheduling and checks and should not be compared directly with the Tower tick size.
+
+Recognize the arithmetic identity in the existing ordinary integer pass after optimization. For a lane width w and a constant k from 1 to w-2, abs(x) as an unsigned magnitude shifted right k fits the signed lane even when x is the minimum signed value. Restoring the sign gives truncation toward zero by the positive divisor 2^k. The opposite selection negates that representable quotient. Require the original sign test, exact operands, a uniform shift and no other consumers of the magnitude, shift or negation. The ordinary LLVM signed division then lowers to a bias and shift. There are no workload, constant-table or symbol-name conditions.
+
+The initial experiment used a separate pass. The integrated version shares the existing select walk and declines shared intermediates. It reproduced both measured Windows DLLs and the ARM64 object byte for byte. LLVM 19 verified the optimized modules. Backend regressions include opposite signs, boundary shifts, a different sign source, arithmetic shift, mixed lanes, sharing, a nonzero minuend, a variable shift and a different intrinsic. A separately compiled reference checked 4,096 boundary inputs and a million pseudorandom inputs on each x64 profile. The first fixture attempts exposed an unsupported Linux i686 alignment and invalid harness declarations. Windows i686 uses the supported layout. These attempts and the successful checks are retained.
+
+Using the same unoptimized IR and a single compilation job, object text including initialization changed from 1,360 to 1,319 bytes for portable Windows x64, from 1,805 to 1,773 for Skylake and from 920 to 872 for Windows ARM64. In the direct Windows experiment both compiler versions used the same ABI, state address, 128 seeded ticks, 38 sizes, three warmup pairs and 51 timed pairs. Two initial orders per CPU profile also reversed the traversal. The change won 143 of 152 wall medians and tied nine. It won all 64 medians at 127 bodies and above. Summed cell median thread cycles fell 1.85% on generic x64 and 17.95% on Skylake. Wall p95 improved in only 50 of 76 generic and 73 of 76 Skylake cells, so the medians are not a guarantee about tails.
+
+The reference is the frozen spring_burst_windows Unity fixture with unchanged job bodies. Use Unity 6000.6.8f1, Burst 2.0.0 and Entities 6.6.0 on Windows x64, Core Ultra 9 285K. Each compiler used eight fresh batch Editors spanning checked and bounded synchronous jobs, forced safety, two x64 profiles and both starting orders. Set process mask 0x3c and pin the measurement thread to logical processor 2. No machine-wide isolation. For each size from 1 through 65,535, check seeded commands and a directed tail stream against the original standalone managed reference. Check each word, guards, managed fallback controls, each tick hash, and eleven invalid commands per bounded size. Only the seeded run is timed. The timer covers the caller and 128 calls, excluding reset, verification and logging. Two warmup pairs precede 21 alternating measured pairs. Both compiler versions ran against the same Burst method bytes, verified via loaded paths and PDB identities.
+
+Against Burst the original compiler won all 304 wall medians and 303 p95 comparisons. The 129-body bounded Skylake loss was 270.2 versus 147.6 microseconds at rank 20, despite fewer thread cycles in all pairs. The new compiler won all 304 wall medians and p95 comparisons, 6,383 of 6,384 wall pairs and all 6,384 cycle pairs. All 77,824 qualification hashes matched in each grid. There was no measured managed allocation in the timed loops. Peak working set includes the whole Editor. At 30 bodies one new Tower sample took 71.4 versus 53.6 microseconds while recording 63,768 versus 198,675 thread cycles. The source of the delay is unknown.
+
+The machine evidence is in burst-serial-7fea453a under KinmenWorker/evidence. The q32 directory holds input, oracle, source and JIT records. The division directory has the original trial, checks and paired DLL timings. The production directory holds the integrated compiler, regression tests, rechecks and exact precommit records. The repeat directory holds the integrated Unity grid and boundary holds the longer diagnostic at 127 to 129 bodies. Recheck a grid with bash report.sh from that grid. From the staged source use the retained recipe.sh to run the tracked precommit gate on a fresh tree. See the evidence README for target coverage, commands, failures, peak memory and qualification status. The serial result cannot certify packet wall tails, native ARM throughput, private recorded inputs or release readiness.
+
+The longer diagnostic used fresh Editors at 127, 128 and 129 bodies on bounded Skylake, both orders and both compiler versions. Each of the 12 comparisons won at the median, p95 and p99 across 1,001 pairs. With Burst first at 129 bodies, Tower p99 was 72.1 microseconds before and 64.8 after. The respective Burst values were 165.0 and 152.7. Several 127 and 128 body distributions had millisecond-scale wall spikes. Do not attribute the original p95 loss or its disappearance to the compiler change.
+
+## 2026-12-15 | Packet wall time, thread dispatch and three rejected loop changes
+
+The public packet job writes seven-byte records, computes a serial FNV checksum, then decodes and validates each record. The earlier 272 comparisons of the staged codec binaries beat both Burst versions at the median and p90. Ten wall p99s lost. Keep these scores separate from the targeted diagnostics below.
+
+An external Tower DLL reads the Windows thread profiling dispatch counter immediately around each timed call on the measuring thread. The QPC and thread-cycle boundaries and Unity job bodies are unchanged. The wider intervals include counter reads. A switch in this interval can occur outside the timed call. The sleep control registered a switch. Tower checked the process, thread, processor, order, windows, checksums and every sample. The decoder rejected a wrong PID, a dropped pair, a misordered cycle stream and trailing data. Windows 11, Core Ultra 9 285K, process mask 0x3c, measurement on logical CPU 2, one worker, safety forced. Use Unity 6000.3.10f1 with Burst 1.8.25 and 6000.6.8f1 with Burst 2.0.0. The loaded job methods matched the archived instructions byte for byte.
+
+At 1, 2, 3, 8, 9, 15, 31 and 63 records, 1,001 alternating pairs per size and four Editors per version gave 64/64 median wins, 63/64 wall p90s, 57/64 wall p99s and 64/64 thread-cycle p99s. For each launch and size, count all Tower observations at or above the Tower p99 in a losing comparison. Switches appeared around 53/55 such calls with Burst 2 and 3/22 with Burst 1.8.25. A separate eight-Editor repeat at one record with 9,991 pairs in each launch won all eight p99s. Both resampling widths allowed reversals in four of eight wall ratios. Every sample counts. The evidence leaves the cause of the remaining elapsed-time variation open.
+
+Three temporary compilers from the staging index passed the backend suite and LLVM 19 verification. Each compared 20 sizes in two calling patterns with 51 alternating pairs, both starting orders and both DLL placements. Reject all three. Expanding the bounded remainder of a small odd-stride writer added 144 text bytes on Skylake and slowed internal empty batches by 25%. Using widened product equality to prove a constant unsigned capacity check removed two divisions but moved the generic loop counter to the stack. Empty batches slowed by 15%. Changing a private induction variable to a countdown eliminated the separate compare on x64 but slowed Skylake external calls at 17 rows by about 7%. This persisted with the two DLLs exchanged. No benchmark-specific compiler logic or production change follows from these trials.
+
+Machine evidence is in KinmenWorker/evidence/burst-schedule-3a4eba89. From that directory in WSL, run sha256sum --quiet -c SHA256SUMS and bash verify.sh. See README.md, cross.csv, trials.md, the original and swapped results and the failed and corrected test drivers. Next isolate the effect of code placement and the serial byte loop on a quiet host with independent controlled launches. Keep simultaneous wall and thread-cycle checks, both orders, the original full grid and a byte-identical control. The Linux WebGPU qualification issue and private input requirements remain open.
+
+## 2026-12-15 | Packet placement controls, checksum measurements and invariant guards
+
+On the same 3a4eba89 index, a separate Windows x64 packet project omitted the extra checksum callback to restore the original Burst job layout. All packet DLLs and JIT job bodies matched the prior 34-size study. Unity 6000.3.10f1 with Burst 1.8.25 and 6000.6.8f1 with Burst 2.0.0 used forced safety. Each Editor used process affinity 0x3c, thread affinity 4, selected CPU set 4 and default CPU set 0x38 for other work. This is a shared host. All 64,064 pairs passed at 1, 2, 3, 8, 9, 15, 31 and 63 rows. Tower won 64/64 medians and p90s, 57/64 wall p99s and 63/64 cycle p99s. The Skylake one-row comparison on 1.8.25 lost on both metrics in one order. For 2.0.0, 64/66 Tower observations in the upper band of losing cells included a switch. Retain the previous full result of 272/272 wall medians and p90s, 262/272 wall p99s and 272/272 cycle p99s separately.
+
+An independent Tower driver isolated the packet checksum over 38 byte lengths, offsets 0 and 63 modulo 64, two x64 profiles and both starting orders. It validated all 122,816 measured pairs against a widened oracle across 16 Editors. Tower won all 608 medians in each grid. The default grid won 565/608 wall p90s, 525/608 wall p99s and 603/608 cycle p99s. Selecting CPU sets won 607/608, 564/608 and 599/608 respectively. Both Burst versions emitted the same 117-byte scalar function. The four-way and eight-way Tower loops have a true serial arithmetic dependency. Saving the ARM64, x86 and ARMv7 objects does not provide native timing.
+
+The rejected countdown's 17-row effect was reproducible with identical DLLs in different slots. Varying code placement gave eight wins and eight losses there. The same-address test narrowed the spread, while the small four-row Skylake internal slowdown persisted in all 16 comparisons. Two private compiler experiments eliminated repeated empty work on pure counted reductions. Both passed the backend suite and separate edge tests. A direct return slowed six- and seven-byte generic x64 inputs in both orders and alignments. Selecting one harmless iteration left a sporadic six-byte Skylake slowdown. Neither is integrated.
+
+Machine evidence is in KinmenWorker/evidence/burst-layout-3a4eba89. Read README.md, trials.md and disk.md. In WSL from that folder run sha256sum --quiet -c SHA256SUMS then bash verify.sh. The relocated pilot and failed memory-counter launch are preserved separately. Prioritize a quiet full packet run with paired cycle and wall measurements and a one-row Skylake control. Preserve the recorded WebGPU qualification and private workload limitations.
+
+## 2026-12-15 | Packet tail replication and generic scalar byte groups
+
+The staged tree 3a4eba89a1baa7b101d76c6972d9c4a9f24790b3 on c55571a1f557b793eed2d5253eb4b8b1310bceff still matches its last qualification. Windows 11 x64 on the Intel Core Ultra 9 285K ran Unity 6000.3.10f1 with Burst 1.8.25 and 6000.6.8f1 with Burst 2.0.0, forced safety, both Tower profiles and both starting orders.
+
+The earlier 1.8.25 Skylake single-row cycle loss did not recur over 9,991 pairs per Editor. Across 79,928 pairs the staged compiler won 8/8 medians, p90s and cycle p99s and 6/8 elapsed p99s. Both 2.0.0 failures had recorded switches in every top-hundred observation on each side. Retain all pairs. No conclusion about isolated execution follows from the conditional subset.
+
+In an isolated archive, an unroll hint for proven multiples of a compact unsigned recurrence left a check after each byte and lost large external calls. A second trial used an exact divisor and cloned groups before inlining. The one-row Skylake path fell from 111 to 85 instructions against 123 and 112 for the Burst jobs. In controlled native tests all 64 one-row cross-compiler comparisons improved. At 31 and 1,023 rows the largest repeated penalties fit inside duplicate-DLL control penalties. On the actual eight-size packet grid the trial won 64/64 medians, 63/64 p90s, 58/64 wall p99s and 63/64 cycle p99s. The 31-row generic 2.0.0 cycle loss clustered in 18 consecutive observations, including 13 without a recorded switch. It remains unexplained.
+
+A new three-byte scan used a Tower pointer driver, an independent widened oracle, 38 lengths, two offsets and 101 paired observations per cell. Both builds won 608/608 medians. Staged wall p90, wall p99 and cycle p99 scores were 605, 533 and 592. Trial scores were 583, 509 and 593. No p99 miss repeated across both orders on both compilers. Retain both trials outside the index. Six Linux correctness builds passed 7,740 tuples, 150 wrapping inputs and five null empty scans each. All 76 hashes matched under Linux x64, WOW64 and QEMU ARMv7 and AArch64. Two untimed Inspector exports cover x86 SSE2, x64 SSE2, AVX2, ARMv7 NEON and ARM64. No native ARM or 32-bit performance claims.
+
+Machine evidence is KinmenWorker/evidence/burst-packet-tail-3a4eba89. Read README.md, trials.md and disk.md. From that folder in WSL run sha256sum --quiet -c SHA256SUMS then bash verify.sh. The same-source Linux precommit run remains blocked by the 28 WebGPU failures. No commit or publication. Next use an isolated Windows host for the full counterbalanced packet run and the remaining native platforms and authorized private traces for broader coverage.
+
+## 2026-12-15 | Modular byte recurrences on Windows x86 and x64
+
+The Intel Core Ultra 9 285K ran fresh Win32 Mono Players under WOW64, Unity 6000.3.10f1 with Burst 1.8.25 and Unity 6000.6.8f1 with Burst 2.0.0. Developer Players used forced checks, Windows SSE2 and SSE4 AOT targets and native function pointers. PDB and image checks identified two identical 148-byte function bodies for each operation in each build. Timing includes the Burst dispatcher. The x64 comparison used fresh Editors. No physical ARM timings were collected. All runs used one timing thread pinned to logical CPU 2 on a shared desktop.
+
+On the staged tree 3a4eba89, the three-byte XOR recurrence won 95/608 and 77/608 Win32 elapsed medians. There were 511 and 529 ties and two losses per set. Exact grouping with a narrow countdown changed those to 110 and 89 wins, with one loss each. That small gain did not justify the rule. The XOR code is unchanged by the accepted arithmetic change.
+
+For unchecked addition and subtraction followed by multiplication by a constant, group independent byte terms modulo the accumulator width. The ordinary x86 pass requires a zero start, unit increment, strict unsigned bound, exact widened product, ordinary byte load, and no intermediate effects. It rejects wrap assumptions on the arithmetic and preserves the address calculation. On 32-bit x86 the first version won 576/608 polynomial checksum medians twice, missing six and nine bytes. Unrolling two whole groups won 608/608 at p50, p90 and p99 in both sets, also for cycles. The x64 policy uses a single group. Tower won 608/608 medians and p90s and 598/608 wall p99s versus Burst. Every wall p99 miss included a context switch. No observation was excluded. The original x64 baseline won 608, 598 and 516 respectively.
+
+The independent oracle checks every timed result. A separate 60-variant matrix passed 464,400 scans per build across six offsets, five seeds and lengths zero through 257. The first 32-bit matrix script stopped on a missing post-optimization phi name after unrolling. The executable checks passed. The Windows 32-bit matrix object grew from 10,352 to 12,976 code bytes. Both x64 matrix objects shrank. The integrated release compiler reproduced all 12 kernel objects including ARM controls. The backend suite includes malformed shape and effect exclusions tested with LLVM verification.
+
+The first qualification on c55571a1 at 1699ad4e passed 93 native tests, then stopped at 244 seconds. First-edit object collection exceeded the 4,456,448 byte limit by 879 bytes. Reduced IR naming and an ordered matcher still exceeded it, so neither was retained. The worker now embeds the guest runtime using the existing Tower Base64 encoder with an exact-size decoder. The standalone collector with updated generated export names reported 4,445,256 bytes for all 25 objects. The runtime reconstructed byte for byte including padding and chunk-boundary controls. This keeps the original object limit.
+
+Evidence is under KinmenWorker/evidence/burst-scan-3a4eba89. See README.md, disk.md and the qualification reports. In WSL at that path run sha256sum --quiet -c SHA256SUMS and bash verify.sh. The new public checks do not settle the remaining desktop tail, threaded workloads, private stress suites, native ARM comparisons or the Linux WebGPU gate.
+
+### Win32 cost model and qualification follow-up
+
+The first combined package on 72048c77, tree 03d3cff8, exposed a missing builtin Base64 module. After registering the module and tests, tree cd70fa5f passed all non-browser phases of the full recipe. Linux finished in 616 seconds with 191 browser passes, 28 WebGPU failures and one skip. On Windows all 28 project and source locations passed separately using the same site. The combined gate still failed.
+
+Direct Win32 calls exposed nine repeat slowdowns for a cheap recurrence, across four combinations of layout and traversal. Multiplication by three and by its square each take a single scaled LEA. On i686 retain the original recurrence when both operations have that cost. The broader exclusion for all single-LEA multipliers discarded wins for five and nine. Using one group or preserving the original update order also left repeated losses. The final policy leaves x64 unchanged.
+
+Two overlapping matrices of 60 updates each passed correctness checks for all four build profiles before and after the change. In each matrix the code bytes of all 30 unaffected Win32 functions match the baseline, including the six restored bodies. All 30 grouped functions match the previously tested grouped version. Against earlier Tower the changed functions won 1,320 of 1,320 direct elapsed medians on the original grid and 1,318 on the alternate grid, with a tie and a loss there. No transformed case lost in all four runs. The two scored grids overlap and measure Tower against Tower. All 12 public comparison objects match the previously timed images. See the evidence report for the exact staged tree and final gate.
+
+### Final qualification and XOR follow-up
+
+The local tracked precommit ran for 619 seconds with zero queue time on tree 071cbe5451c0fe189a625fe620f71cdaaeb7acfc, base 72048c77fef928da6da338cb1fb94c14e48b17e5. All non-browser phases passed, including 93 native tests and 553 Node passes with two skips. The 25 first-edit objects total 4,445,276 bytes and match an independent package collection. The release reproduced the comparison images and matrix objects byte for byte. WSL Playwright had 191 passes, 28 unavailable WebGPU cases and one skip. Windows passed the same 28 separately. No signed success receipt, commit or push.
+
+Eight more x64 Editors in reverse launch order won all 608 polynomial comparisons at elapsed and cycle p50, p90 and p99. Keep the ten initial elapsed p99 misses. On Win32 XOR, repeating the 38-size test with a 524,288-byte minimum produced 104 and 122 strict median wins out of 608, 450 and 430 ties and 54 and 56 losses. The original series remains the baseline. A 3,001-pair follow-up found a recurring three-byte tail loss at offset 63. The isolated narrow-countdown trial improved focused wall p99 wins from 38 to 60 out of 64. In direct same-process Tower comparisons its large-batch sum of p99s rose by 0.18% with five four-way losses and little median gain. Keep it out of production. See burst-scan-3a4eba89/tails.md and ab/totals-1.csv.
+
+Next address the serial XOR dependency and counter overhead using generic loop analysis. Keep the full control grid and confirm on an isolated host. Historical suites, native ARM performance and approved private inputs remain open. Disk and recovery details are in burst-scan-3a4eba89/disk.md.
+
+### 2026-12-15 PST ? repeated byte scans with a wrapping XOR recurrence
+
+Continued from the recorded 071cbe54 index on 72048c77. The isolated rebuild reproduced all twelve reference objects and all eight Windows libraries. The Win32 AOT Burst body still serializes XOR and multiplication even when Tower unrolls the loop. Evidence under KinmenWorker/evidence/burst-lanes-071cbe54 includes the Tower prototype, compiler comparisons, assembly, raw Editor and Player samples, package probe and hardware details.
+
+For a read-only byte scan updating a u32 by (s XOR byte) * k, states that agree in their low byte keep their difference through XOR. The difference is then scaled by k. A return to the seed's low byte after p passes makes those p passes an affine map on displacements from that seed. Compose the map using binary exponentiation, consume all full blocks and keep the ordinary loop for the suffix. Odd constant k allows the exponent to wrap modulo 2^32. Freeze the pass bound and the tested difference. Match only nested counted x86 loops with fixed inputs and no additional instructions or effects. This changes timing as a function of data and adds code. There are no names, input lengths, timing thresholds or particular multiplier values in the decision.
+
+The prototype passed 34,200 comparisons. Added 25 LLVM cases with verification before and after, plus idempotence checks. The isolated backend passed. A separately compiled widening oracle verified 41,040 cases per profile on two Win32 and two Linux x64 builds using twelve multipliers, three byte patterns, six seeds, ten lengths and nineteen pass counts. The revised Win32 output changed after freezing the pass bound, so both grids were measured again. x64 libraries still match the measured bytes. All six polynomial control objects and both ARM XOR objects were unchanged. First-edit collection gave 4,451,494 bytes of 4,456,448.
+
+Unchanged Unity 6000.3.10f1 and 6000.6.8f1 fixtures, Burst 1.8.25 and 2.0.0, 38 sizes at two offsets, two profiles and both orders, 101 pairs per cell and two full series on the shared 285K. Win32 median wins/ties/losses per 608 were 477/126/5 and 470/135/3 on the original workload, then 557/44/7 and 546/44/18 on the longer one. Both x64 series won 608 medians and 608 p90s, with 594 and 598 p99 wins. At 512 passes or more all cells won. That partition describes guaranteed opportunity for a repeat, it is not a compiler threshold. Single-pass Win32 cases remain mostly tied. The win is specific to repeated identical inputs. Do not generalize it to fresh buffers or combine independent historical suites. Next check the full recipe on this index and separate the remaining serial recurrence from timing noise.
+
+## Orbit repeat-scan candidate, 2026-12-16
+
+The repeat-scan transformation now tracks a second state that differs from
+the seed in bit seven. Each byte is loaded once and feeds two independent
+XOR and odd-multiply chains. A return modulo 128 provides a pair of states
+whose lower seven bits agree. The compiler squares the paired affine map,
+keeps the saved suffix prefix, and skips complete blocks of passes. The
+ordinary loop remains for the prefix and suffix.
+
+The candidate passed 41,040 arithmetic cases, 3,240 reverse checks and 3,240
+split checks per Win32 profile. Generic and Skylake x64 output checks passed
+through the Unity driver. The package probe has 25 rows and totals 4,455,744
+bytes against the 4,456,448-byte cap.
+
+The candidate was compared with Burst 1.8.25 and Burst 2.0.0 in eight paired
+and eight repeat Unity launches. The 64-call diagnostic clock was required
+because the original single-call clock underflowed on the shortest kernels.
+The candidate won all 608 medians, p90s, p99s, cycle medians and cycle p99s in
+both aggregate runs. Tower totals were 17,716,662 and 17,718,997 ticks.
+Burst totals were 56,553,084 and 56,605,971 ticks. All 16 launches produced
+77,070 checked words and matched the independent output checks.
+
+The staged source remains uncommitted pending the complete repository gate.
+
+### 2026-12-16 PST | Win32 repeat scans and short constant bounds
+
+The previous entry needs three corrections. The two-state implementation
+saves the prefix for the remainder while discovering the period. No separate
+suffix scan is needed. The 64-call x64 run recorded 17,708,662 Tower ticks
+in the first grid. The single-call driver returned -10, a shared failure code
+for several checks. The retained files cannot establish clock underflow.
+Both 64-call grids won 608/608 medians. The handoff's separate comparison
+with an earlier Tower on Win32 won all four observations in 64 of 76
+configurations per grid and profile. That comparison did not use Burst.
+
+Reconciled tree 9cc932a9 on f40a44b50 onto main 705e1c033 in an isolated
+worktree. The earlier recipe took 539 s. Linux reported 191 passed, 28
+WebGPU failures and one skip. A separate Windows hardware run passed those
+28 cases. Neither result qualifies the new tree.
+
+Win32 measurement used the two unchanged AOT Players (Burst 1.8.25 and
+2.0.0), the release DLLs from 9cc932a9, and four calls per arm. The shared
+Core Ultra 9 285K ran 32 fresh Players. The driver checked the outputs and
+the inputs against an independent oracle. Each series covered 38 sizes,
+two offsets, two profiles, two versions and two orders, 101 pairs per cell.
+The reverse launch sequence repeated the grid. These sample sizes differ
+from both single-call timing and the x64 diagnostic. Results are elapsed
+median wins/ties/losses out of 608 per series.
+
+| Minimum bytes across passes | First | Repeat | Lost all four out of 304 |
+| --- | --- | --- | --- |
+| 131072 | 532/38/38 | 531/39/38 | 8 |
+| 524288 | 538/10/60 | 552/13/43 | 9 |
+
+All cells with at least 512 passes won at elapsed p50/p90/p99 and thread
+cycle p50/p99. Every persistent median loss involved 5,397 or 12,288 bytes.
+An independent calculation found first returns modulo 128 at 128 and 64
+passes, beyond even the longer grid's 98 and 43. Burst uses one serial
+XOR/multiply chain. Tower issues two independent chains from each shared
+load. Neither skips any work on those cases.
+
+Four isolated experiments used the same inputs and the previous Tower as
+control. A narrow group count regressed 14 longer SSE2 configurations in
+all four observations. Disabling unrolling shrank the code and slowed all
+four aggregate medians. A four-state prototype halved both periods and
+reduced the longer aggregate by 6 to 6.5 percent. Short scans without a
+shortcut slowed by about 13 to 15 percent. Its 25 objects exceeded the
+browser budget by 3,999 bytes. Retained the two initial broken IR and
+builder failures and verified the repaired experiment before measuring.
+Tracking the multiplier during each scan cost 1.05 to 1.34 percent.
+None of these experiments is staged.
+
+The staged rule reuses the validated widened byte and leaves constant
+bounds of zero, one and signed negative counts alone. Added six verifier
+cases including two passes, the maximum unsigned count and inner loop
+metadata. Checked both generated states. The dynamic-count fixtures
+match all twelve previous objects and four DLLs byte for byte. The probe
+reported 4,455,743 bytes across 25 objects. On each of two Win32 and two
+Linux x64 profiles, independent checks passed 41,040 arithmetic, 3,240
+reverse, 3,240 split and 116,640 scaled-bound cases. The new matrix covers
+six widths and six multipliers, including an even control.
+
+Evidence and replay commands are in KinmenWorker/evidence/burst-x86-9cc932a9.
+Run bash verify.sh there under WSL. The full pre-commit recipe decides
+publication. The remaining short and single-pass cases, broader suite
+revalidation, isolated tail measurements and native ARM timings stay open.
+
+### 2026-12-16 PST | Pairing bytes late in repeated Win32 scans
+
+The previous handoff left six sizes without a useful short cycle on the
+two Win32 XOR schedules. Direct disassembly of the two Burst Player entries
+shows one dependent XOR and multiply per byte. Tower's two independent
+states share a load. For a first low-seven-bit return at p after half
+of N passes, the quotient N / p is one. Both possible starting states
+for the remaining N - p passes have already been recorded. The square
+and multiply loop takes no two-block step. Updating the second state
+can therefore stop after floor(N / 2) complete passes.
+
+The i686 optimizer now uses this fact for large odd constants that admit
+a cheap low-byte chain. For successive bytes a and b, form y from the
+low state XOR a times k. The full update is (state XOR a) times k squared
+plus ((y XOR b) - y) times k. The correction depends only on y mod 256.
+Reducing k mod 128 works across both updates by adjusting the middle
+byte for parity when k has bit seven set. One initial byte handles odd
+lengths. The independent low chain uses scaled address arithmetic for the
+measured multiplier. No function name, input size, trip count from the
+corpus or particular hash constant enters the choice. The host
+foreign symbol emitter uses strlen to fold constant fragment lengths.
+Keep the shared string length helper available in pure Tower. The first
+qualification attempt added a host dependency there and failed 55 Node
+tests in the interpreter. That attempt is preserved separately.
+
+The driver timed four calls per arm in 101 alternating pairs. Two offsets,
+both starting orders, two CPU profiles and two unmodified WOW64 Mono
+Players with Burst 1.8.25 and 2.0.0 were exercised twice per schedule.
+The repeat reversed the launch order. All 48 loaded module records, inputs,
+guards and outputs passed validation. Each row below has 304 configurations
+and four observations per configuration. Strict wins require less time.
+
+| Win32 XOR schedule | Median | p90 | p99 | Thread cycle median |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 1216/1216 | 1216/1216 | 1208/1216 | 1216/1216 |
+| Longer | 1216/1216 | 1215/1216 | 1206/1216 | 1216/1216 |
+| Around first return | 1216/1216 | 1202/1216 | 1006/1216 | 1216/1216 |
+
+The prior boundary grid won all four medians in 108/304 configurations.
+An intermediate switch at the last possible power of two won 277/304.
+At 51 bytes that version still lost on SSE2 at 63 and 64 passes. The
+halfway rule won 304/304. A 315-byte, 129-pass case at offset 63 still
+missed all four p99 comparisons against Burst 2 on generic Win32.
+The host was shared. Packet latency and native ARM timing remain open.
+
+Backend API tests check both address widths, multiplier choices, target
+restrictions, single-pass rejection and LLVM verification on both runs.
+Independent arithmetic checks covered 8,388,608 byte combinations.
+Each of the two Win32 and two Linux x64 profiles passed 615,600 checks
+including the 132-factor matrix. All 40 IR, object and DLL hashes from
+the measured build matched a fresh build after integration. Compared to
+the prior release only the two Win32 XOR variants changed in that matrix.
+See KinmenWorker/evidence/burst-prefix-a77c890f, including release,
+v5, public5, large5, boundary5 and the exact staged qualification logs.
+The full recipe determines publication. No global parity claim.
+
+### 2026-12-16 PST | Four starting bytes in repeated i686 scans
+
+The prior 64-Player Win32 comparison tied seven medians on the shortest
+boundary cases. Both Burst Player bodies carry a single XOR and multiply
+chain. Tower now uses the same byte load for four independent states in the
+i686 path with a cheap low-byte multiplier. The other targets and multipliers
+retain their existing rules. A first return of the low six bits gives a
+four-entry map for each possible starting byte with that prefix. Apply it
+twice to restore the low seven bits and use the two-state power loop. The
+remaining whole block and the saved prefix each use their own map. Inactive
+lanes never authorize a jump. The early-stop estimate after two passes
+controls only whether to continue tracking. It can never skip a pass.
+
+A prototype beat the prior compiler on all 608 boundary medians. In the
+compiler, an eight-pass start cost 4.5% on the SSE2 sample with 11 passes.
+Starting at 16 restored that case and won 4,864/4,864 medians in 64 fresh
+Players. Both boundary runs still missed pooled p99 at 693 bytes and 15
+passes. Narrowing just the pair counter removed spills but cost 5.5% on a
+25-pass SSE2 pilot. A twelve-pass start changes one immediate in each
+profile and preserves the wide counter. The decision uses the number of
+passes, the multiplier cost and a measured low-bit change. There is no
+lookup by function name, seed, record layout or input length.
+
+The first package probe was 2,700 bytes over budget. Each empty LLVM name
+had its own data symbol and relocations. Sharing one empty string per builder
+brought the 16-pass probe to 4,452,044 bytes with all 40 measured hashes
+unchanged. No package cap, shared string primitive or workload changed.
+One test assumed freeze of a constant folded before the IR check. Fixing
+that assertion kept the same verifier and added checks for the threshold,
+state counts and saved prefixes. Each of generic/SSE2 Win32 and generic/
+Skylake Linux x64 passed 615,600 existing arithmetic checks. The extra
+17,825,792 comparisons per profile cover every starting and first input
+byte, lengths 1 through 4, four qualifying odd multipliers, and 17 counts.
+The first harness asked its factor dispatcher for two constants outside
+the table and failed at zero passes. The corrected run verified that all
+four selected bodies actually use the new rule on both Win32 profiles.
+
+The twelve-pass trial won all 4,864 medians and p90s in the four prior
+runs. To check how well the rule transfers, I added 38 size/count pairs
+using fresh seeds and lengths around four powers of two. The same
+twelve-pass build tied 12 medians and lost 16 in this extra grid. The
+sixteen-pass rule won all 1,216 medians on these same inputs and reduced
+p99 misses on this grid. I kept sixteen. All individual results remain
+in KinmenWorker/evidence/burst-short-836b1913, including both trials.
+
+| Win32 schedule with the sixteen-pass rule | Elapsed median wins | p90 wins | p99 wins |
+| --- | ---: | ---: | ---: |
+| Original | 1,216 | 1,216 | 1,200 |
+| Longer | 1,216 | 1,216 | 1,216 |
+| Return boundary | 1,216 | 1,214 | 1,203 |
+| Return boundary repeat | 1,216 | 1,216 | 1,206 |
+| Short counts with fresh seeds | 1,216 | 1,194 | 1,047 |
+
+All 6,080 thread-cycle medians won. The schedules share configurations.
+Each used 16 fresh WOW64 Players on the same shared Core Ultra 9 285K,
+Burst 1.8.25 and 2.0.0, generic and SSE2 i686 Tower output, two starting
+orders, two offsets, 101 pairs, four calls per arm, and the same pinned
+driver thread. Per-launch p99 has 12 ties and 196 losses. Pooled p99
+still misses 43 of 1,520 comparisons. The new short-count schedule is
+the largest remaining gap. Compare assembly for the fallback loop there.
+Packet tails, native ARM and an isolated host remain open.
+
+The measured function grew from 908 to 1,373 bytes for generic Win32
+and from 901 to 1,247 for SSE2. On WSL Linux x64, four interleaved
+trials per compiler and worker setting used LLVM 19 with release
+optimization targeting i686 SSE2. The single kernel took 0.41 s versus
+0.44 s at one job and 0.61 s versus 0.59 s at four. Compiling a generated
+132-factor stress case took 1.50 s versus 1.40 s and 1.84 s versus 1.59 s
+respectively. The stress case peak RSS stayed below 149 MiB.
+The timing driver used no allocation in the measured loop. Compiler
+allocation counts and retained bytes were not instrumented.
+
+See chosen, chosen-results.txt, transition16, compile/time.csv, asm16.sha256
+and verify16.sh in the evidence directory. The interim cut and cleaned
+chosen compilers produced identical IR, objects and DLLs on all 40 checks.
+The staged work carries forward the prior unpublished patch. Use the exact
+tree qualification log and full release comparison to determine readiness.
+
+### 2026-12-16 PST | Measuring tracking cost around short returns
+
+Follow-up to the four-state i686 scan. The previous 6,080 medians
+did not straddle the tracking threshold on the fresh length and seed
+grid. On 15, 16 and 17 passes plus two longer counts, the 16-pass rule
+lost 103 of 1,216 elapsed medians. At 17 passes on 192, 768 and 3,069
+bytes it lost all 32 observations per size. Its summed medians were
+9.2%, 8.3% and 7.3% slower than the Burst reference. The measured
+two-pass differences modulo 256 were 88, 104 and 104. Each has lowest
+set bit 8 and predicts a return after 16 passes. Skipping just the
+last pass does not repay three extra chains on each of the first 16.
+
+After two passes require more than five quarters of the predicted
+period to keep tracking. Comparing rounds times the lowest set bit
+to 160 implements this estimate without division. The period estimate
+is at most 64, so only counts up to 80 need the product. The heuristic
+can only stop tracking. Every jump still requires an observed return.
+The two Win32 listings changed only two immediate operands each.
+The ten other scan objects matched. Tests check both constants in
+the generated IR. The generic decision uses no workload identifiers.
+
+With the same inputs, both Burst versions and both starting orders,
+the new rule recovered all 96 persistent losses and won 1,212 of
+1,216 medians and 996 of 1,216 p99s, up from 1,113 and 939. Four
+medians still lost by less than 1% each. The earlier 11 to 15 pass
+grid retest won 1,213 medians with one tie and two losses. Neither
+comparison constant can change the selected path below 16 passes.
+On the short grid, alternative XOR correction arithmetic and unrolling
+two byte pairs lost 304 and 295 of 304 medians respectively against
+the previous compiler in native paired pilots. Both were rejected.
+
+A separate 38-pair grid checks the two-pass estimate against an
+independent calculation before testing around five quarters of each
+period. At 768 bytes, 19 or 20 passes, five individual medians lost
+by one 100 ns timer tick each, measured over four calls. No median
+loss reproduced in all four launches of any configuration. Across
+seven schedules, including the boundary repeat, 112 fresh Players
+validated all 859,712 timed pairs. The four older schedules still
+won 4,864 of 4,864 medians. Elapsed wins, ties and losses were
+8,494/7/11 for median, 8,390/15/107 for p90 and 7,872/15/625 for p99.
+Pooled elapsed p99 won 1,950/2,128 with 8 ties. Six configurations
+lost elapsed p99 in all four launches. Thread-cycle median wins were
+8,497/8,512. These runs used the same shared CPU and per-thread pin
+as the previous entry. No universal or isolated tail parity claim.
+
+The four arithmetic profiles each passed the previous 615,600 checks
+and 31,457,280 widened-reference comparisons using 30 counts, including
+both sides of the 20, 40 and 80 boundaries. The balanced 32-invocation
+comparison against the pre-four-state compiler used the previous build
+settings. Single-kernel means changed from 425 to 420 ms with one job
+and 625 to 615 ms with four. Stress means rose from 1.415 to 1.525 s
+and 1.645 to 1.768 s. Peak RSS reached 152,292 KiB. The Windows checks
+overlapped part of this shared-host compile run. No allocation count
+was collected inside the compiler.
+
+See KinmenWorker/evidence/burst-short-836b1913. Use bash verify-margin.sh
+in WSL with LLVM 19 on PATH. The margin directory contains the proposed
+compiler source, drivers are in the schedule directories, and
+per-schedule-margin.txt includes CPU counters and peak working set.
+Tree 76a9b01f passed native, sanitizer and package checks but failed
+28 Linux WebGPU cases. The 28 matching Windows passes are diagnostic.
+Use the new exact-tree recipe and release-output hashes after integrating
+53d9031d. Packet tail measurements and native ARM timing remain open.
+
+### 2026-12-16 PST | A separate loop for direct i686 SSE2 passes
+
+Reproduced the three shorter-count schedules on staged tree
+0d92e57d. The previous aligned 768-byte, 20-pass tie now favored
+Tower in three of four launches and in the pooled median. All 912
+pooled medians won, as did 770 pooled p99s. Six cases lost all four
+p99 comparisons, none of them the same six as the first campaign.
+The SSE2 profile accounted for 113 of 138 pooled p99 losses.
+
+Burst 1.8.25 and 2.0.0 machine code each multiply the running result
+once per byte. In Tower's paired fallback, LLVM spilled the high word
+of the byte counter and the second input byte on i686 SSE2. After
+tracking stops there can be no jump, so the remaining passes need
+neither the saved prefixes nor the other starting states. Finish them
+in one loop, processing an even prefix in pairs and loading a final
+byte only on odd lengths. Keep the original scan for lengths above
+UINT32_MAX. An inactive pass through that path still cannot jump.
+Keep the shared two-byte computation and all original matching rules.
+The change uses the target profile and the recurrence, with no function
+names, benchmark constants, seed tests or workload-specific choices.
+Both profiles now run the verifier, idempotence and rejection cases.
+
+In a trial on generic i686, splitting the loop lost all 112 short
+medians against the previous compiler. Moving an odd byte to the
+front was worse, taking 17.7% more time on average. Other trials used
+a pointer end test, a countdown of pairs, a narrow index alone,
+a parity XOR and a signed byte multiplier. None improved both
+profiles reliably. Only select the new loop on i686 SSE2. Its direct
+loop drops the high-counter and second-byte stores. Text fell from
+1,247 to 1,243 bytes. All eleven other objects across six targets and
+two recurrences are byte-identical. Checked the linked text against
+the object. Defender found no threats in this single-export library.
+The four previously quarantined ECS and prefab images remain untouched.
+
+The Intel Core Ultra 9 285K was shared. WSL ran the actual relocation-free
+leaf instructions with Linux i386 cdecl, thread CPU clock, CPU 2, two
+link orders, four warm-up and 31 measured pairs per order. Compared
+with staged SSE2, the new loop won all 130 medians below 16 passes
+(mean time ratio 0.97135) and 199 of 326 at higher counts (0.98326).
+The worst ratio was 1.0222. All 456 keys and outputs matched previous
+Unity captures. Driver logic is in suite.tower. The Linux i386 layout
+is not supported directly by the driver, so the Tower test harness
+was lowered from optimized IR by LLVM 19. The independent arithmetic
+tests used the same IR lowering and passed 31,956,240 checks including
+reverse and split checks near the unsigned bound. No result from
+these Linux comparisons counts as a win against Burst.
+
+For actual Burst timings, the same Windows x86 Players, package
+versions, forced safety, input hashes and two starting orders were
+used. The Tower driver pins its thread to CPU 2 under process mask
+0x3c. Each launch checks outputs and guards before timing, warms up
+with three pairs, alternates first arm and takes 101 pairs of four
+calls. It retains all switches and long samples. The second boundary
+schedule repeats the first one's inputs.
+
+The allocation-free kernels use the same buffers and seeds as tree
+0d92e57d. Across all seven schedules including the repeat, 112 fresh
+Unity Players measured 859,712 pairs and matched the independent
+reference. The 8,512 elapsed medians comprised 8,507 wins and five
+losses. Pooled medians won all 2,128 comparisons. The earlier staged
+run won 2,127 and tied one. Pooled p99 moved from 1,950 wins to 2,042
+with six ties and 80 losses. SSE2 accounted for 86 of the 92 extra
+p99 wins. No p99 lost all four launches. The summed elapsed medians
+increased by 0.53% over the previous run. Both the clock and thread
+cycles recorded the five isolated median losses. Do not infer a speed
+gain for every case from a higher win count.
+
+| Win32 schedule | Median wins | p90 wins | p99 wins | Pooled p99 wins |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 1216 | 1216 | 1212 | 304 |
+| Longer | 1216 | 1216 | 1216 | 304 |
+| Return boundary | 1216 | 1216 | 1210 | 301 |
+| Boundary repeat | 1216 | 1216 | 1211 | 304 |
+| 11 to 15 passes | 1216 | 1215 | 1102 | 288 |
+| 15 to 19 passes | 1216 | 1205 | 1048 | 261 |
+| Tracking cost | 1211 | 1206 | 1105 | 280 |
+
+The denominators are 1,216 per launch metric per row, and 304 after
+pooling. Peak process working set was 174,387,200 bytes. Total timing
+thread CPU was 236.80 s for Tower and 580.11 s for Burst, including
+timer granularity. Recorded context switches were 2,367 and 6,152.
+Median thread cycles won 8,507 comparisons and p99 cycles won 8,256.
+The five elapsed median losses were on 765, 768 and 771 bytes on
+SSE2 in two processes. The largest was 320.9 versus 227.1 us per
+four calls on offset 63 at 81 passes. All samples remain in place.
+
+The separate 16-Player repeat on tracking cost won 1,213 of 1,216
+medians, 1,110 p99s and all 304 pooled medians. All five earlier
+losses cleared. Three other comparisons lost on 768 bytes
+with offset 63 at 19 to 21 passes against Burst 2.0.0. They all
+belonged to one reverse-series process. Aligned 189 bytes at 80
+passes lost all four p99s on SSE2 against Burst 2.0.0. Its pooled
+p99 was 65.2 versus 58.7 us, though thread cycles favored Tower.
+It had split the four p99s evenly in the main set. Check these
+count and alignment ranges on a quiet physical core. Packet tails
+and native ARM timing remain open.
+
+For the compiler, 32 balanced invocations using LLVM 19 produced
+matching frontend IR across both versions and deterministic objects
+for one and four jobs per version. The small fixture took 0.438 to
+0.410 s mean wall at one job, 0.613 s for both at four jobs. The
+132-factor source took 1.513 to 1.643 s at one job and 1.693 to
+1.753 s at four. One 1.96 s launch used 1.53 s CPU. Retained that
+sample. Mean CPU on the large fixture went from 1.503 to 1.528 s
+and 1.795 to 1.863 s. Maximum RSS was 152,204 KiB before and 151,344
+KiB after. One compilation unit gave no useful four-job speedup.
+
+Source was reconciled on 7053795d8, which only changed Stronghold
+documentation. See KinmenWorker/evidence/burst-return-0d92e57d for
+the comparison, rejected candidates, assembly, performance data,
+per-launch memory, compile logs and exact qualification result.
+Run bash verify.sh in that evidence directory under WSL for offline
+replay. Keep the full Jenkins recipe on this tree as the publication
+gate. Prior Linux WebGPU failures and the Windows diagnostics are
+recorded separately. Do not republish or restore the quarantined
+ECS or prefab executables.
+
+## 2026-12-16 | Paired byte scans and tracking cost on i686
+
+Tested the direct fallback from tree 51b024e1 against the two Win32
+Burst players again. First reconciled the unpublished work in a separate
+checkout on 39b525f58. The upstream changes were Stronghold row
+certificates, a test and a journal addition. Kept the original index.
+Evidence is under KinmenWorker/evidence/burst-cost-51b024e1. See
+profile/optimization.patch, distance, before.csv, after.csv and the
+qualification record in rechecked-<tree prefix>. Run bash verify.sh
+there from WSL to check the captures without a Unity launch.
+
+### Code and evidence
+
+The earlier pair used two copies of the first XOR, followed by a
+correction for the second byte. Let full and low agree modulo 256.
+XOR with a zero-extended byte changes both by the same amount.
+After two wrapping products by k their difference has been scaled by
+k squared. With y = (low xor a) * k the full result is therefore
+
+    (full - low) * k * k + (y xor x) * k
+
+for input bytes a and x. This keeps the first full-state product
+independent of the input loads. The auxiliary state still uses the
+existing odd-factor reduction. The direct path loses an XOR and a
+move in the 32-bit x86 loop. Its scan object text drops from 1,243 to
+1,179 bytes. Both Burst bodies use a serial XOR/product per byte and
+wide induction. The baseline i686 pair stays unchanged. The selection
+uses the arithmetic and target only. At five quarters of the estimated
+return period the direct SSE2 profile keeps tracking after two passes.
+Only an actual low-byte return permits a jump. Covered the predicate,
+the displacement and unchanged generic path in the existing IR tests.
+
+The first-pass estimate differed from the measured period for six
+of twelve sizes. Even conservative early stopping regressed a case
+by 2.71x. Rejected packed loads, parity reuse, smaller and larger
+unroll factors and the same pair change on generic i686. On the
+tracking boundary alone, changing equality reduced summed SSE2
+medians 3.03% on the original inputs and 2.61% on new inputs.
+Baseline i686 moved in opposite directions on those two sets. Kept
+its existing cost rule. The new data uses independently generated
+bytes, seeds and twelve lengths spanning 159 to 6,981 bytes.
+
+On the Core Ultra 9 285K, the Tower Linux i386 harness ran the leaf
+instructions in both link orders with CPU 2 affinity, four warm-ups
+and 31 alternating pairs. The new SSE2 path beat the prior compiler
+on 426 of 456 thread-time medians. Mean ratios were 0.9733 below
+16 passes and 0.9695 otherwise. The worst regression was 12.15%
+at three bytes and 43,691 passes. Keep these distinct from Windows
+measurements. All 31,956,240 arithmetic comparisons passed, including
+132 factors, reverse and split checks and 1,048,576 low-byte orbits.
+Eleven other scan objects were byte-identical, including polynomial,
+generic i686, x64 generic and Skylake, ARM64 and ARMv7 controls.
+
+### Measured Windows comparison
+
+Unity 6000.3.10f1 and 6000.6.8f1 ran Burst 1.8.25 and 2.0.0 with
+safety forced on. The Tower driver ran on CPU 2 with mask 0x3c.
+After output and guard checks, each of 112 fresh WOW64 Players
+timed 38 cases at offsets 0 and 63, using three warm-ups and 101
+alternating pairs of four calls. The seven schedules include 24
+overlapping groups. Each compiler supplied 859,712 measured pairs.
+The baseline uses one previous run of each old schedule and a new
+control for the seventh. This comparison excludes extra repeats
+and the separate cost pilots. The shared host can affect tails.
+
+| Elapsed wins | Before | Candidate |
+| --- | ---: | ---: |
+| Distinct medians | 2,104 | 2,104 |
+| Distinct p90 | 2,095 | 2,102 |
+| Distinct p99 | 1,990 | 2,025 |
+| Individual launch medians of 8,512 | 8,505 | 8,511 |
+| Individual launch p99 of 8,512 | 7,969 | 8,081 |
+
+Pooled p99 had six ties and 73 losses. Thread-cycle p99 wins rose
+from 2,018 to 2,054. SSE2 won 1,018 of 1,052 elapsed p99s, up
+from 974. The byte-identical generic control fell from 1,016 to
+1,007. Summed SSE2 medians fell 1.64%, generic 0.01%. The smallest
+median lead was 42.7 vs 44.7 us per four calls on offset 63 at 768
+bytes, 16 passes against Burst 2.0.0. One SSE2 launch at offset 63,
+12,288 bytes and 41 passes lost to 1.8.25 at 2,538.1 vs 1,842.7 us.
+All samples retained. Check 189 bytes at 16 passes on SSE2 and 633
+and 3,075 bytes at 11 passes on generic on a quiet core. All three
+lost elapsed and cycle p99 and lost elapsed p99 on three of four
+launches. Packet tails and native ARM measurements remain open.
+
+Peak Player working set was 174,395,392 bytes vs 174,387,200 before.
+All launches reported zero managed boundary allocation. Timing thread
+CPU was 242.92 s for Tower vs 551.53 s for Burst with 2,260 vs 5,644
+switches. The launch checks verified module locations and outputs. Replayed
+the timings in reverse launch order with a separate Tower rank check.
+
+### Integration and qualification
+
+Main moved again to 1cef66f90 during timing. Preserved the new
+temporal write pairing and restoration around LLVM O2, the ordinary
+profile passes and all journal additions. Rebuilt both compilers on
+that bootstrap with CMake Release, Ninja, LLVM 19 and clang-19. Both
+backend test binaries passed and produced byte-identical raw IR,
+optimized IR and objects for the corresponding timed x86 libraries.
+
+For compiler cost, bash timing-rebased.sh used four balanced warm
+process launches per setting, one source unit, i686-pc-windows-msvc,
+x86-sse2 and raw IR plus object emission. Mean wall and CPU seconds
+on the small fixture went from 0.425/0.398 to 0.433/0.405 at one
+job and 0.618/0.695 to 0.620/0.703 at four. For 132 multipliers the
+means went from 1.550/1.523 to 1.565/1.543 and from 1.773/1.850 to
+1.783/1.853. Four jobs added scheduling and gave no speedup. Overall
+maximum RSS rose 152,140 to 153,152 KiB. At one job the small input
+rose 109,032 to 117,696 KiB consistently on this bootstrap, though
+both compilers peaked at 108,368 KiB in the earlier build. Keep the
+difference visible. See updated/compilation for logs and hashes.
+
+From the new checkout, bash "$d/qualification.sh" runs the tracked
+Linux pre-commit recipe on the frozen index with d set to the
+evidence directory. Keep the previous WebGPU results separate. Publication depends
+on a passing full recipe for that base and tree. Keep the quarantined
+ECS and prefab executables untouched pending review.
+
+### 2026-12-16 | Shipped compiler objects after the upstream merge
+
+Tree 886135e29d61c70f3c4a1f3e1e36405f43bd66a7 on 1cef66f90 failed
+the full Linux recipe in 228 s. The 25 shipped objects took 4,462,770
+bytes, 6,322 above the existing 4,456,448 limit. The 93 core, 14
+native and six temporal checks passed. Node passed 555 with two skips.
+The candidate never reached Playwright. The release compiler reproduced
+all 14 objects, their checked IR and both timed DLL code sections.
+
+The bootstrap probe reproduced the 632,385 byte backend WASM object
+exactly. Empty LLVM instruction names each emitted a string symbol and
+relocations. Sharing a local name within 13 builders reduced this object
+by 7,254 bytes. Reversing those substitutions reproduced the originals.
+No change to program literals, compiler passes, user IR names or limits.
+The separate site probe refused the original build's absolute dependency
+paths in the scratch checkout. Use the full staged run for package size.
+
+With LLVM 19, CMake Release and four balanced launches, the small
+fixture at one job moved from 0.425/0.400 s wall/CPU to 0.433/0.408 s.
+Four jobs moved from 0.618/0.685 to 0.613/0.683. For 132 factors these
+pairs were 1.558/1.533 to 1.553/1.525 and 1.765/1.840 to 1.773/1.838.
+Peak RSS went from 151,744 to 152,104 KiB. All 32 raw IR and object
+checks and the focused backend tests passed. See budget/local for
+the size probe, bench and four directories. Earlier one-job memory
+growth did not repeat. On two launches per compiler at the same
+local path sampled anonymous RSS at peak was 44,492 to 44,496 KiB.
+These samples under load do not establish the cause of the earlier
+maximum. Keep the timing and updated/rss records together.
+
+## 2026-12-16 | Rejoining logically shifted integer fragments
+
+Checked the 54 object paths against the earlier release. There were
+42 exact matches. The 12 differences were reproduced by building
+the same inputs with both base compilers before local changes.
+They include alternate layouts of the same code. Two separate runtime
+objects differed only in their COFF timestamps. The visibility, mesh
+and indexed objects were unchanged. This is evidence of code identity.
+The earlier 722 x64 comparisons include those suites. Do not count
+them again or use the earlier timings for changed code.
+
+On 1cef66f90, after upstream changes to shifts, the replay encoder
+no longer combined the two pieces of each aim value. Earlier IR
+exposed a high mask. The new IR used a logical right shift. With
+eight fresh Editors per profile on f3ead478, all four nonempty sizes
+lost on both x64 profiles. The other 61 medians per profile won.
+The package passed at 4,455,516 bytes. The 573 second tracked Linux
+recipe stopped on 28 WebGPU tests. The same 28 passed on Windows.
+
+Reconciled the compiler and journal on 92ae729d1, including the new
+Stronghold dispatch code. For a w-bit source shifted logically right
+by k, the surviving mask in source coordinates is all & (all << k).
+The common offset is the outer left shift minus k. Combine only
+fragments of one value with full coverage and equal offsets, using
+a shift already present at that offset. Preserve the third OR term.
+The rule has no workload names, field positions or target conditions.
+
+The focused backend run passed. Added 21 scalar and vector cases
+with LLVM verification before and after folding and a second pass
+checking stability. These cover gaps, unrelated sources, wrong
+offsets, signed shifts, unsigned underflow, overshifts, overflow of
+the destination and nonuniform lanes. A separate Tower check passed
+42,478,080 comparisons through width 63. All 21 control objects
+matched, including both x64 packet libraries and all scan profiles.
+
+On Skylake the four-row loop now places whole fields at bits 24
+and 40. It lost two word right shifts, two masks and two extra left
+shifts. The matching cached Burst code uses scalar word extensions,
+shifts by 24 and 40, and a 40-byte input step. The two PDB-matched
+cached functions agree byte for byte. The Editor entry stub jumps
+outside the capture. This limits attribution of the live call.
+Generic and Skylake text dropped 128 bytes each to 11,893 and 11,306
+bytes. ARM64 dropped from 4,336 to 4,316. No ARM hardware timing.
+
+### Unity measurements
+
+On the Core Ultra 9 285K, used Unity 6000.6.8f1 with Burst 2.0.0
+and safety forced on. Per compiler there were two qualification
+launches and 16 fresh timed Editors. Ran eight per profile pinned
+to CPU 0, reversing traversal on runs 1, 2, 5 and 6. After warm-up
+each of 13 kernels at five sizes had seven alternating pairs per
+launch. Rank by the median of eight per-launch median time ratios.
+Times in the table are separate medians in microseconds at 65,537
+rows. All output hashes agreed with the earlier fixture.
+
+| Profile | Previous Tower | Paired Burst | New Tower | Paired Burst |
+| --- | ---: | ---: | ---: | ---: |
+| Generic x64 | 117.30 | 99.85 | 91.70 | 99.80 |
+| Skylake | 119.05 | 99.70 | 92.90 | 100.25 |
+
+Tower went from 122 to 130 wins in 130 cells and from 970 to
+1,036 in 1,040 individual launch medians. Each nonempty replay
+size won in all eight launches on each profile. The closest paired
+margin was 1.63% on Skylake world aim at 65,537 rows. Across all
+7,280 timed pairs Tower won 7,073, tied 23 and lost 184. There
+were no GC events. Peak working set fell from 655,925,248 to
+653,287,424 bytes. Total measured CPU time from coarse counters
+was 1.56 to 1.55 s for Tower and 2.22 to 2.33 s for Burst.
+
+### Store merging before indexed byte loads
+
+The updated shift lowering also exposed consecutive byte stores that
+the ordinary x86-64 backend combined into a halfword. The reader then
+accesses that buffer one byte at a time. The separate experiment in
+burst-byte-read-de2b21ac had already shown that a wider store can make
+such reads slower, even when it saves an instruction. Measured by
+comparing two compiler builds on the same buffers at offsets 0, 1,
+61 and 62 relative to a 64-byte boundary.
+
+Keep the bytes separate when the same base feeds an indexed byte load
+in the writer or a direct caller. This profitability check examines
+up to 64 uses and parameters per candidate. It can miss deeper aliases
+or see an earlier load. Neither affects legality. Fixed offsets, a
+different input buffer or a wide load alone leave the merge eligible.
+The existing store checks still apply. Added six direct-call cases.
+All focused checks passed. Across 21 controls, only the two x64
+packet objects changed. All three native replay objects and their
+optimized IR matched. The guarded path reproduces all 688 generic
+and 848 Skylake bytes of the previous timed packet entry. The
+out-of-band validator changed. Checked it in the new launches.
+
+A first unrestricted search would exceed the shipped package budget.
+Reused the local empty-name convention for LLVM instructions within
+three more builders. The bounded version yielded a 624,669 byte
+bootstrap backend and a 1,394 byte projected margin. No change to
+the size cap, user string literals, optimizer pipeline or validation.
+
+Rechecked the complete 34-size bounded packet matrix with both
+starting orders on generic x64 and Skylake in Unity 6000.3.10f1
+and 6000.6.8f1, Burst 1.8.25 and 2.0.0. Forced safety on, one job
+worker, timing thread on CPU 2 with process mask 0x3c. The loaded
+Burst jobs matched earlier captures for all 520 and 650 bytes.
+The prior code using a halfword store won 240 of 272 medians over
+1,001 pairs per cell. Every loss was at one to four records.
+The guarded version ran the 101-pair fixture on the same lengths,
+batches, orders and hashes. Compare the first 101 baseline pairs
+as well. The longer fixture also collected thread cycles.
+
+| Packet statistic | Original first 101 | Guarded 101 |
+| --- | ---: | ---: |
+| Elapsed median | 240 | 272 |
+| Median paired ratio | 240 | 272 |
+| Elapsed p90 | 239 | 272 |
+| Elapsed p99 | 248 | 252 |
+
+All 27,472 new pairs passed. Tower won 27,051, tied six and lost
+415. At p99 there was one tie and 19 losses. No managed allocation
+during the calls. One-row batches took 52.7 to 54.9 us vs 55.6 to
+57.3 us for Burst. Largest samples took 30.75 to 30.98 ms vs 31.59
+to 32.14 ms. The sum of Tower medians at sizes 1 to 4 fell 8.9% in
+each release. At 15 rows and above it rose 1.72% and 1.90%, so the
+change has a cost on longer buffers. The corresponding sums over
+all sizes rose 1.56% and 1.74%. Keep that tradeoff visible. The
+short run has only two observations at or beyond the p99 rank.
+
+Main advanced to 558195800 during these measurements. Preserved
+the literal branch import, browser regression and journal addition
+in an isolated checkout. The rebuilt backend tests passed. Packet
+objects and raw and optimized IR were identical to the timed ones.
+The bootstrap backend grew 71 bytes, leaving 1,323 projected spare.
+
+The Windows direct comparison used the prior Tower driver on CPU 2.
+All 21,760 paired checks passed, including 4,352 for the actual codec.
+For one record, the new form won 9 of 16 medians with mean paired
+ratio 0.935. It was quicker at offsets 0 and 61, and slower at 62.
+For 15, 16, 31, 64 and 257 records it lost to the preceding compiler
+in all 80 direct medians. The mean paired penalty at those sizes
+was 1.4% to 2.3%. A next step is to recover the wide-store benefit
+for longer independent streams without specializing a record count.
+
+### Broadphase and compiler cost
+
+Checked the other changed x64 contact-search object against the
+existing density oracle in four fresh 6000.3.10f1 Editors, with
+Burst 1.8.25 and safety forced. The three loaded job bodies matched
+the archived assembly. Across 12 scenes, serial and four participants,
+four warm-ups and 12 samples per launch, Tower won 96 of 96 medians,
+95 of 96 p95s and 1,149 of 1,152 pairs. The dense 257-body serial
+case lost one p95 at 145.47 vs 123.55 us. Managed timing allocation
+was zero. Peak working set reached 2,714,189,824 bytes on cold import.
+All parallel controls saw three active Tower workers. The unrelated
+standalone collision program has assembly comparison only in this run.
+
+For compiler cost compare f3ead478 against the rebuilt compiler on
+558195800, including the upstream importer change. WSL Linux x64,
+LLVM 19, CMake Release, x86_64-pc-windows-msvc Skylake, raw IR and
+object, four launches per setting with balanced order. Mean wall
+and CPU seconds below. Each pair had identical raw IR and matched
+its respective expected object. The first old small launch took
+0.54 s including startup. Retained all samples.
+
+| Workload and jobs | Old wall / CPU | New wall / CPU |
+| --- | ---: | ---: |
+| Byte scan, 1 | 0.415 / 0.383 | 0.380 / 0.370 |
+| Byte scan, 4 | 0.605 / 0.700 | 0.608 / 0.685 |
+| Packet, 1 | 0.433 / 0.403 | 0.433 / 0.400 |
+| Packet, 4 | 0.653 / 0.723 | 0.655 / 0.730 |
+| Native suite, 1 | 0.645 / 0.608 | 0.635 / 0.605 |
+| Native suite, 4 | 0.830 / 0.938 | 0.825 / 0.933 |
+
+Four jobs added scheduling overhead on these single-unit inputs.
+Overall peak RSS fell from 169,504 to 168,564 KiB. The four-job
+packet peak rose from 128,496 to 135,292 KiB. Eight further samples
+from /proc, including reusing a single local compiler path, showed
+overlap and substantial variation in anonymous memory. The largest
+sampled anonymous resident sizes were 69,460 vs 70,292 KiB. This
+does not establish the cause of the higher first-series RSS.
+
+Evidence is in KinmenWorker/evidence/burst-cost-51b024e1. From that
+directory run bash native-verify.sh, bash packet/verify.sh one two,
+bash words/paired/verify.sh one two, bash words/paired/prefix.sh,
+bash contact/verify.sh and bash words/direct/verify.sh. See the
+joins and words directories for focused changes and measurements.
+Use the full tracked recipe on this exact combined tree and keep the
+results in rechecked-<tree prefix>. The earlier Windows diagnostics
+cannot qualify a failed Linux run. No claim of complete parity.
+
+## 2026-12-16 - packet latency at equal sample counts and standalone collision
+
+The ordinary release compiler from staged tree f448584f690a8594d0384b5ec0c1dcc257c89054
+on 558195800f4ff76451a9c6fd22030e979374de37 reproduced both timed
+x64 packet objects. On the Core Ultra 9 285K, eight fresh Windows
+Editors covered 34 lengths, two starting orders and generic and
+Skylake. Unity 6000.3.10f1 with Burst 1.8.25 and 6000.6.8f1 with
+Burst 2.0.0 used the locked packages and unchanged forced-safety
+fixtures. Each arm ran 3 warmups (5 at 65537) then 1001 alternating
+pairs. The synchronous job and native call each include all encode,
+hash and decode iterations. The process mask was 0x3c and the timed
+thread ran on CPU 2. This host had concurrent WSL activity.
+
+All 544544 timed calls passed the result checks. Tower won all 272
+elapsed medians and p90s, 262 elapsed p99s and all 272 thread-cycle
+p99s. The ten elapsed misses were against Burst 2.0.0. None repeated
+a nonwin of the 101-pair run at the same version, order, CPU and
+size. For 99 of the slowest 110 Tower calls in those cells, Tower
+still used fewer cycles than the paired Burst call. No observations
+were discarded and the timing data cannot identify the scheduler
+cause. Against the earlier compiler at the same sample count, all
+56 short medians through nine records improved and all 216 at 15
+or more regressed, by 1.58% and 1.67% on summed medians by version.
+
+Experiments stayed in an isolated archive. Keeping early stores
+separate and coalescing later halfwords improved the Skylake direct
+large cases but failed the alignment screen. For eligible wrapping
+32-bit XOR and multiply byte scans, an auxiliary low-byte recurrence
+makes two steps share one dependent full-width multiply. The leading
+pair experiment hurt single-record performance. The short-path version
+initially defined a frozen seed in the wrong block. A generated input
+exposed a compiler crash and moving that definition before the incoming
+branch fixed it. The revised prototypes passed 1769472 independent
+hash checks and 1536 null empty inputs per profile, including every
+low multiplier byte and all 64 offsets. The shared pair builder with a
+scalar prefix modulo eight improved all 96 direct comparisons from 255
+records up. It lost 14 of 272 elapsed medians to Burst on the separate
+101-pair screen, all at two or three records, and exceeded the estimated
+package budget by 226 bytes. A wider prefix and four-way unrolling
+hurt short inputs. No trial is part of the staged compiler. Next
+measure the scalar-to-pair transition independently on more byte
+streams before considering any change.
+
+All 132 standalone Windows collision launches passed, including
+warmups. The old and current compiler used the same runtime and source
+with the Windows work adapter. Generic medians including process
+startup were 56.9088 and 57.2032 ms. Skylake measured 55.9705 and
+56.0822 ms. These are Tower-only checks on a shared system. The
+normalized order_sweep_group instructions match for both profiles.
+
+Evidence is in KinmenWorker/evidence/burst-equal-f448584f. From
+that folder run bash verify-packet.sh, bash tailcheck.sh and
+bash mod/short/verify.sh one two. The README records specific hashes,
+tools, timings, controls, limitations and replay commands. The full
+Linux recipe for f448584f stopped on 28 WebGPU cases after 573 seconds.
+Windows passed those separately. Keep qualification evidence for the
+rebased candidate distinct. Publication requires the full gate.
+
+The follow-up stream tests separated the hash loop from the packet
+codec. The pilot filled memory before adjusting the start address
+and produced different hashes across launches. Discarded the pilot,
+filled from the measured address and verified identical inputs.
+Each run covered 880 combinations with 31 alternating pairs. All
+three transformed multipliers won at seven bytes and lost at 14 and
+21 bytes on both Windows CPUs and in WSL. Two lost at 65537 bytes
+on all five WSL vCPUs despite winning on Windows. The generic rule
+needs to account for short trips and the cost of the dependent address
+calculations. Keep the existing scalar scan as the control.
+
+Tower and the Burst Inspector exports both show a one-byte XOR and
+multiply recurrence on ARMv7 and ARM64. The Tower guard test passed
+15680 cases across two native Linux x64 profiles, three emulated ARM
+profiles and two i686 cdecl bodies in a Linux driver. It rejected
+78400 corruptions. These are correctness checks only. Native ARM
+timings against Burst are outstanding.
+
+On cf3b7a06d06974b78d0e0ba7eae0f07fad6b3eec the release compiler
+and all five packet targets matched the earlier build byte for byte.
+The Linux gate for tree 5ebeced6a9e17638c02b1c9cb0d9151a529ebcde
+took 511 seconds. All non-browser checks passed. Playwright recorded
+187 passes, 28 WebGPU adapter failures and one skip. The journal
+correction and these notes postdate that run and have no effect on
+executable code, runtime or memory. No commit or push. See
+burst-equal-f448584f/rechecked-5ebeced6/qualification.md and run
+bash replay.sh from burst-equal-f448584f to check the results.
+
+## 2026-12-16 | Byte-scan trip counts and matched Windows Player repeats
+
+Started on staged e9239814 at 984d06ce. See KinmenWorker evidence
+`burst-trip-e9239814/README.md`, the study plans, raw data and commands.
+The source snapshot is separate from the compiler trials. The earlier
+`burst-equal-f448584f` and `burst-cost-51b024e1` reports include overlapping
+tests and the prior qualification. Preserve these sealed sets.
+
+### Independent x64 length and layout study
+
+On the shared Core Ultra 9 285K, Windows x64 and Linux x64 under WSL,
+compared the previously rejected scalar-prefix pair proposal with staged
+code. Used LLVM 19, Release Tower, one job, generic and Skylake, logical
+CPU 2, both object orders, five multipliers, 34 byte lengths through
+65537, two input patterns crossed with offsets 0/1/61/63. Three warmups
+then 31 alternating pairs per cell. Every call used a widened oracle and
+we checked the full allocation for writes. All 337280 measured pairs
+passed. This was a comparison between Tower builds.
+
+For the three transformed multipliers, seven bytes won 192/192 medians,
+14 and 21 bytes won 0/384 and CPU medians agreed. For 16777619 the
+14-byte ratio of summed elapsed medians was 1.862 on Windows and
+1.671 on WSL. At 65537 it was 0.911 vs 1.277 respectively. The cheaper
+65539 case reached 0.712 and 0.858. The pair loop for 16777619 uses
+three multiplies, four LEAs and a parity adjustment while 65539 needs
+only two LEAs and no adjustment. The previous proposal lost 14 actual
+Burst medians and exceeded projected package capacity. Keep the scalar
+path. See direct.sh, linux.tower, win.tower, mod/*/stats.csv and assembly.
+
+### Win32 and repeated tails
+
+Replayed threshold, fresh, transition and breakeven with 64 fresh WOW64
+Players, Burst 1.8.25 and 2.0.0, i686 generic and x86-sse2. Pinned timing
+thread to CPU 2, safety checks forced, two arm orders twice, 101 pairs
+per launch after three warmups, four calls per arm. Verified native text,
+loaded modules, outputs, bounds and allocations. Both Burst versions
+use a dependent XOR and multiply per byte with wide index arithmetic.
+SSE2 Tower's short path processes two bytes per iteration with a parallel
+state equal modulo 256 and an independently scaled difference.
+
+The 491264 pairs covered 1192 groups after merging 24 duplicate keys.
+All 4864 launch medians and all 1192 pooled medians and p90s favored
+Tower. Elapsed p99 had 1136 wins, 3 ties and 53 losses. Cycle p99 won
+1154. Peak Player working set reached 174100480 bytes. Aggregate timed
+thread CPU readings were 137.48 vs 163.83 s. No managed allocations at
+the measured boundary. The same subset previously won 1113 elapsed p99s.
+All four prior targets won both p99s. Ten groups lost elapsed p99 twice
+and three also lost cycle p99 twice. These runs share keys with the
+existing 2104-group seven-schedule result. Do not sum them.
+
+On the three repeated misses and neighbors, 189/192/195 bytes at 11,
+15, 16, 17 passes, both offsets and both profiles and versions, collected
+4004 pairs per key. All 96 pooled medians won, with seven individual
+losses in one process. None of the three repeated misses lost both p99s
+again. The first rank analyzer ran out of stack at this size. Switched
+to heap storage and checked the ranks independently. See cases/ and
+cases-next.md. Three additional series in rotating order all won 96/96
+pooled medians. SSE2 elapsed p99 wins/ties/losses were 41/3/4 for staged,
+47/1/0 for the first-pass experiment and 41/2/5 for the counter. Generic
+code was identical and p99 wins still varied from 35 to 39 of 48.
+
+### Compiler decisions and verification
+
+Built 13 isolated compiler changes and three alignment controls with
+probe.sh. An early biased loop emitted an instruction after the branch
+and crashed the isolated backend test. Corrected placement, kept both
+versions and verified the backend. An initial verification script lacked
+the entry fragment and an initial setup script requested absent optional
+sources. Preserved the failures and reran with the matching inputs.
+
+The first-pass trial uses a permutation argument for an odd byte count,
+a multiplier of 3 modulo 4 and a change to bit zero. It can recognize a
+case where tracking ends after two passes one pass sooner. Kept the
+existing jump legality and strict SSE2 cutoff. See period-plan.md and
+permutation.tower. The counter trial starts at iteration minus total
+passes and ends at zero. They won 355 and 381 of 456 pooled WSL i386
+thread-time medians, including all 130 below 16 passes. Native Windows
+disagreed. The seven-schedule direct comparison against staged Tower
+gave 852 wins, 284 ties and 992 losses for first-pass and 846/373/909
+for the counter across 2128 launch entries each. The sums of medians
+fell slightly while the regressions on short scans persisted.
+
+Placing the two direct loops at 32-byte boundaries moved each by 16
+bytes. All 74 inner-loop bytes matched within each trial. The control
+was already aligned. The aligned Windows results were 880/251/997 and
+859/370/899 respectively. Below 16 passes, where tracking is off,
+97 and 105 of 142 schedule entries lost in all eight combinations of
+layout and order. Both time and cycles lost in 94 and 102. Reject these
+changes. Compare register pressure and the reloads around the final odd
+byte before considering further changes. Do not specialize by benchmark.
+
+Each of the two candidates and its aligned variant passed 31956240
+arithmetic checks across 132 multipliers and 1048576 orbits. Eleven
+other objects matched across six profiles. The original candidates
+added 272 and 22 bytes to the projected 624740-byte Wasm backend
+object and alignment added 452 further bytes. See compile/stats.csv
+for wall and CPU time, RSS and switches across 36 warm builds. Peak
+RSS was 152240 KiB. Four workers increased wall time for these
+single-unit builds. Restored the lab and matched the control compiler
+byte for byte. See replay-all.sh for the offline verification of all
+128 Players and four direct Windows series.
+
+Reconciled onto 4b24f571 in a separate checkout preserving both journals.
+Tree 7100dbc3 before this entry passed the backend API checks. Row-pool
+and four work-pool cases passed three times each. Reproduced 16 x64
+object and IR pairs, five packet targets, 14 scan objects and both
+measured Win32 kernel code sections. This journal is the only subsequent
+change and has no runtime or memory effect. No trial is in the staged
+compiler. The last full Linux gate on 5ebeced6 failed on 28 WebGPU
+cases. A supported Linux adapter or a matching signed Jenkins receipt
+is needed before publication. Native ARM timing, packet and broadphase
+tail misses and prior ECS and prefab exclusions remain open.
+
+## 2026-12-16 | Short repeated byte scans on i686
+
+Following the four-schedule replay, the sustained difference on very
+short inputs turned out to depend on the bytes and seed as well as
+the trip count. The two new sweeps each cover 3, 6, 9, 12, 21 and 48
+bytes at 1, 2, 5, 15, 16 and 17 passes plus 3 and 6 bytes at 65 passes.
+Use offsets 0 and 63, the same entry points and the same timed driver
+for both arms. Change the contents and seed together between sweeps.
+Keep the same contents at both offsets within each sweep. The previous compiler won 247/304 grouped medians on
+the structured data with one tie, then 205/304 on the xorshift data.
+Both sweeps are repeated wrapping u32 XOR/multiply reductions over
+immutable memory.
+
+Changed the direct loop for already eligible four-state recurrences
+on i686. No signature or benchmark constants participate in the rule.
+After tracking stops, run the remaining passes without updating saved
+prefixes. A 32-bit index suffices up to UINT32_MAX bytes. Keep the
+original wide loop above that. For fewer than eight pairs, use just
+one accumulator. Otherwise use two products in parallel and load
+a possible final byte only for odd lengths. Equal low bytes imply
+XOR with a common byte preserves the state difference. Two steps
+therefore multiply that difference by the square of the factor.
+The tracker and observed-return condition are unchanged.
+
+Assembly in KinmenWorker/evidence/burst-loop-95cf3997 covers the
+control, rejected trials and the measured quarter build. Both saved
+Burst Player bodies in burst-scan-3a4eba89 (one/player/18AF90.asm
+and two/player/128E40.asm) have a serial byte chain and a high index
+word. The old generic pair loop at +0x240 spills that word and uses
+ADC and SBB. The new generic +0x240 handles four serial bytes per
+unrolled iteration, then the remainder. At +0x300 the pair loop
+uses the low word alone. SSE2 has the corresponding loop at +0x2b0.
+The code section grew from 1373 to 1559 bytes for generic and from
+1179 to 1437 for SSE2. No new allocation inside either loop.
+
+LLVM 19.1.7 Release on WSL x64. Started at tree 95cf3997. Used
+bash make32.sh with --library --jobs 1 --cc clang-19 --target
+i686-pc-windows-msvc and --cpu generic or x86-sse2. WSL i386
+screens used both link orders, four warmup and 31 measured pairs
+per order on CPU 2. They screen candidates only. Moving the odd
+load earlier, removing the odd branch and moving the subtraction
+lost most short comparisons. A first trial emitted an invalid PHI.
+Kept that failed log and corrected its generator. A different order
+looked promising on WSL but raised summed generic Windows medians
+1.17%. Splitting the pass loop and retaining the old delta formula
+lost all 130 low-pass comparisons. Switching both profiles to the
+local carry formula won 120/130 in the generic screen. The Windows
+version won 304 structured medians but only 268 on the other seed.
+Peeling a pair won 282 and 252. A 32-byte cutoff won 302 and 303.
+Delaying tracking for small lengths won 304 and 302. The 16-byte
+cutoff won both sets. Selection used these data. Treat the results
+as measurements on this host.
+
+Windows Core Ultra 9 285K under WOW64, Unity 6000.3.10f1 and
+6000.6.8f1 with Burst 1.8.25 and 2.0.0 respectively, safety forced,
+mask 0x3c, one job worker and timing thread pinned to CPU 2.
+Shared host with concurrent low-priority work. Each sweep used
+16 fresh Players with reversed order and alternating arms, three
+warmups then 101 pairs per launch and 404 per distinct key before
+combining repeated schedules. The broad schedules use four calls
+per arm. The two short sweeps batch 1 + floor(65536 / (32 + bytes
+times passes)) calls. Measured with a 10 MHz counter. Both arms
+must match a widened shift-and-add reduction and leave input and
+guards intact. No managed allocation at the boundary. All samples
+retained. See short/players.ps1, quarterone, quartertwo, overall.sh
+and overall.csv. Independent rank checks read the original samples.
+
+Three matching panels gave the following counts. Each entry combines
+repeated observations of the same Burst version, CPU profile, alignment,
+length, pass count and output hash. The panels have no common keys.
+
+| Panel | Pairs | Median wins | p90 wins | Elapsed p99 wins | Cycle p99 wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Seven broad schedules | 859712 | 2104/2104 | 2104 | 2046 | 2087 |
+| Short structured | 122816 | 304/304 | 296 | 296 | 296 |
+| Short xorshift | 122816 | 304/304 | 298 | 298 | 299 |
+
+Among 2712 keys, elapsed p99 had 69 losses and three ties. Four
+losses also occurred in both prior builds. Of 10944 individual
+medians, 16 lost and one tied. The closest pooled median, against
+Burst 2.0 at offset 63, 21 bytes and 16 passes on generic x86, was
+56.1 vs 56.4 microseconds per batch. Broad Player peak working set
+174419968 bytes, sampled thread CPU 248.375 vs 547.625 seconds
+and switched arms 2057 vs 5255. Summed short-panel thread CPU
+8.71875 vs 10.984375 seconds. GetThreadTimes has coarse resolution.
+See the per-launch RSS readings and totals.csv in each panel.
+
+Separate direct Windows A/B with both load and timing orders used
+36 fresh processes per CPU profile. On the short sweeps the sums
+of Tower medians fell 21.57% generic and 6.38% SSE2. On the broad
+set generic rose 3.40%, SSE2 fell 0.81%. These are microbenchmarks.
+Generic improved short-input parity at a cost to larger inputs.
+Investigate the longer pair chain and register pressure next.
+No aggregate claim covers every original game, tail or platform.
+
+Two broad p99 losses also lost on cycles and in three of four
+launches. Repeated each in a separate grid with 1001 pairs per
+launch, 4004 per key and 16 fresh Players per grid. Both reversed.
+At offset zero, SSE2 vs Burst 1.8.25 on 189 bytes and 16 passes,
+Tower took 11.2 vs 12.6 microseconds at p99. At offset 63 on
+3069 bytes and 20 passes generic took 229.7 vs 241.4. The first
+grid won 96/96 medians and 92/96 elapsed p99s. The second won
+all 96 on both. The latter covers 3069, 3072 and 3075 bytes and
+18 through 21 passes. Of the 192 keys, 120 repeat the broad set.
+Keep this evidence in cases and wider separate from the primary
+statistics. The higher sample count changes the p99 estimate.
+
+The separate widened reference, reverse and split checks, 1048576
+orbits and new length window passed 32407680 checks per Windows
+profile. The window crosses 8 through 17 bytes with 132 multipliers,
+six seeds, three layouts and 19 counts. WSL also ran the original
+31956240 checks per profile. Corrected the probe comparing an SSE2
+object against the generic target before checking each against its
+own object. Added signed positive and negative repeated-count cases
+and control-flow checks to the backend tests.
+
+For compilation, short-compile.sh and short-cost.csv cover three
+fresh processes per cell in rotated order, warm files, WSL CPUs 16
+through 19 at low priority. Wall / CPU totals in seconds and maximum
+RSS in KiB, before to after
+
+| Input | Workers | Before | After |
+| --- | ---: | ---: | ---: |
+| One reduction | 1 | 1.19 / 1.13 / 108200 | 1.18 / 1.11 / 108008 |
+| One reduction | 4 | 1.85 / 2.15 / 133692 | 1.84 / 2.13 / 132704 |
+| 132 multipliers | 1 | 4.52 / 4.49 / 132680 | 4.76 / 4.74 / 133832 |
+| 132 multipliers | 4 | 5.01 / 5.39 / 151164 | 5.35 / 5.72 / 153736 |
+
+The multiplier stress case expands 34 direct loops. More emitted
+blocks increase optimizer work. Four workers cost more here and
+record thousands of voluntary switches. No claim of scaling.
+The measured inputs use fixed storage. Compiler allocation counts
+were unavailable. The projected packaged backend grew by 109 bytes.
+
+Carried the source patch through ca41106a and 7ca4024e using detached
+worktrees. Only journal additions overlapped. Tree fca8a544 before
+this entry passed the release backend API checks, six native tests
+three times each and eleven parser and proof tests. Generated the
+row theorem, no independent Lean run. The two Release executables
+differed by eight bytes in a checkout path. All 95 selected outputs
+matched including x64 regression objects, five packet targets,
+the measured DLL code sections, arithmetic controls and IR. The
+journal is the only further edit. Preserve earlier failed probes
+and benchmark evidence. Full Linux qualification on this staged
+tree is required. The previous WSL Chromium failure on WebGPU
+remains a publication risk. Check the external qualification log
+for this exact tree. Still need native ARM timing, broader original
+collision tests and the earlier packet and broadphase tail work.
+Prior ECS and prefab exclusions remain in effect.
+
+### Independent repeats and qualification
+
+Two further matched grids each ran 16 new Players with 4004 pairs
+per key, keeping the batching and both orders. These revisit the
+short sweeps with 3 and 6 bytes at 16, 17 and 65 passes, and 12
+and 21 bytes at 15, 16 and 17 passes. Offsets remain 0 and 63.
+See repeatone.log and repeattwo.log in burst-loop-95cf3997.
+
+| Pattern | Median wins | Ties | Elapsed p99 wins | Ties | Cycle p99 wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Structured | 96/96 | 0 | 94/96 | 0 | 93/96 |
+| Xorshift | 94/96 | 2 | 95/96 | 1 | 91/96 |
+
+The two xorshift ties at offset zero were 53.3 microseconds per
+batch on SSE2 vs Burst 1.8.25 at 3 bytes and 65 passes, and 56.0
+on generic vs Burst 2.0.0 at 21 bytes and 16 passes. Individual
+launch medians still lost five and eleven times respectively.
+All four elapsed p99 losses seen across three builds reversed on
+these repeats. Retain both sets of observations. Across all four
+follow-up grids, 382/384 pooled medians won with two ties. Elapsed
+p99 won 377/384 with six losses and one tie. These grids overlap
+the primary panel and cannot be added to its distinct key count.
+
+Screened three further pair-loop orders on WSL in probe-parity.sh.
+Moving the bit-seven correction after the second product using XOR
+or addition reduced instruction count but lost all 130 low-pass keys
+on each profile in each trial. Changing the order of the early XOR
+had mixed results within 0.05% overall in each stratum. Rejected all
+three. Restored the isolated control, rebuilt, passed the backend API
+checks and matched the control compiler byte for byte. replay-all.sh
+reproduced the measured rollups from retained samples.
+
+Full local pre-commit ran on 7ca4024e with staged tree fbb7478d.
+Zero queue and 565 seconds elapsed. The non-browser phases passed.
+Of 218 Chromium checks, 189 passed, one skipped and 28 failed with
+WebGPU unavailable in WSL. Windows hardware ran those same 28 cases
+successfully on the same 256 site files. See rechecked-fbb7478d
+for both logs and the exact archived inputs and output hashes.
+This diagnostic cannot satisfy the Linux gate. This follow-up and a
+journal heading correction are documentation changes after that run.
+Keep the changes uncommitted until a full pass or signed receipt for
+the exact base and tree. Retain all prior exclusions and measurements.
+
+## 2026-12-16 | Overlap the full and low products in repeated byte scans
+
+Windows evidence in KinmenWorker/evidence/burst-pair-478a723d. Started
+at staged tree 478a723d on 526d90ad. Reconciled the pending work onto
+a2d7a9d3 in a separate WSL worktree while main was occupied. Only the
+journal overlapped and both append histories survive. See the base,
+before.tree, source.tree, local.patch and products.log in updated-a2d7a9d3.
+
+The earlier generic i686 short-loop change raised the sum of the broad
+medians by 3.40% relative to the preceding compiler. The pair loop had
+put a subtraction of the auxiliary state on the path to the squared
+product. Keep the word index, short serial loop, odd suffix, wide path
+and existing eligibility and tracking rules. For wrapping 32-bit state
+and byte inputs a and x, the two states agree modulo 256 before each
+pair. Let y = (low XOR a) * k. It has the same low byte as (full XOR a) * k.
+XOR by x changes both products by the same amount. Compute the
+full result as (full XOR a) * k^2 + ((y XOR x) - y) * k modulo 2^32.
+Build the cheap auxiliary update before the correction in the IR.
+The full product no longer depends on low. No new memory allocation.
+Backend checks exercise the shape and the existing exclusions. No
+workload identifier, input value or specific multiplier triggers it.
+
+LLVM 19.1.7 Release, WSL x64. Compare control and selected in the
+generic and x86-sse2 i686-pc-windows-msvc assembly from make32.sh.
+Generic +0x300 and SSE2 +0x2d0 use the parallel products. The linked
+code changed from 1559 to 1557 bytes and from 1437 to 1474. The
+two retained Win32 Burst Player bodies in burst-scan-3a4eba89,
+one/player/18AF90.asm and two/player/128E40.asm, have serial byte
+chains and carry the high index word. The first tracked passes in
+Tower still have high-word overhead. The direct short loop at +0x240
+on generic uses four serial updates per unrolled iteration.
+
+Screened five code shapes using pilot.sh and two link orders with the
+same COFF text inside i386 ELF. The selected order won 130/130 low
+pass-count medians vs control on generic. Computing the correction
+before the low update lost all 130. The AND form and reduced form lost
+all 130 too. Interleaving lost 129. Selection used these data. The
+final named instructions and tests reproduced the shared trial objects
+and both DLLs. Windows direct A/B used 36 new processes per series,
+four crossed load and timing orders and nine schedules, three warmups
+and 101 measured pairs per cell. See verify.sh and the small.csv and
+many.csv tables. Broad sums of launch medians fell 3.37% on generic
+and 1.61% on SSE2 against the previous staged compiler. Both won all
+304 transition comparisons. Against the earlier generic compiler the
+broad sum was within 0.07%, short sum 22.68% lower. Large and boundary
+sums were still 0.26% and 0.89% higher. These totals weight long calls
+more than short calls. They do not imply every input improved.
+
+The Windows Core Ultra 9 285K was shared with other work, including
+low priority WSL builds on CPUs 16-19. Unity 6000.3.10f1 with Burst
+1.8.25 and 6000.6.8f1 with 2.0.0. WOW64 standalone Players with forced
+safety, mask 0x3c, one job worker, timing thread on CPU 2, three warmups
+and alternating pairs. Each grid used 16 fresh launches crossing Burst
+version, Tower CPU profile, order and repeat. The driver checks hashes
+against widened shift-and-add arithmetic, input and guards, thread and
+processor identity, and zero managed boundary allocation. Kept all
+samples including switches. Timings use a 10 MHz counter. Four calls
+per broad batch. The short batch uses 1 + floor(65536 / (32 + bytes
+times passes)) calls. Key by version, profile, batch rule, alignment,
+bytes, passes and hash. Repeated schedules contribute raw pairs.
+
+| Panel | Pairs | Median wins | Elapsed p99 wins | Cycle p99 wins |
+| --- | ---: | ---: | ---: | ---: |
+| Seven broad schedules | 859712 | 2104/2104 | 2064 | 2094 |
+| Short structured | 122816 | 304/304 | 298 | 304 |
+| Short xorshift | 122816 | 303/304 | 297 | 302 |
+| Primary combined | 1105344 | 2711/2712 | 2659 | 2700 |
+| Primary and seven longer grids pooled | 3796032 | 2944/2944 | 2909 | 2934 |
+
+These counts describe the first trial with four short updates on both
+profiles. The primary sweep had 49 elapsed p99 losses and four ties.
+It lost one median against Burst 2.0 on generic at offset 0, 12 bytes
+and 17 passes. The original batch took 53.9 vs 53.8 microseconds. For
+that point the estimated cost was 136 after two passes, so tracking
+stopped and the short serial loop processed the remaining 15 passes.
+The 4004-pair repeat measured 51.6 vs 53.6 microseconds. All 96 medians
+won on this xorshift repeat. On the nearby grid, 94 won and two lost
+at offset 63 against Burst 1.8.25. A second xorshift stream won all
+96. The structured repeat won 95. The 189-byte, 3069-byte and 192/768
+grids each won all 96. The latter recovered the earlier 192-byte p99
+loss at 20 passes. The extended pool retains every sample, including
+both observations of overlapping inputs. It had 34 elapsed p99 losses
+and one tie. The smallest advantage was one timer tick. Treat these
+as point estimates on the shared host. See overall.csv, totals-all.csv,
+merged-close.csv, primary.sh and verify-merged.sh. The latter reads
+samples in reverse order and checks the counts on each side of each
+reported quantile. The period diagnostic initially omitted a byte mask
+and then used the xorshift key on the structured data. Both errors were
+confined to that diagnostic. Corrected and checked its hashes against
+the Player data.
+
+The generic four-way unroll tested zero, the unrolled part and the
+remainder on each pass. Pilot short-pilots.sh varied only the serial
+loop unroll metadata. One update increased summed generic medians
+2.21% on structured short inputs and 1.12% on xorshift. Two reduced
+them by 1.19% and 1.13% and also reduced the transition and threshold
+sums by 1.55% and 1.23%. Two updates on both targets won 608/608
+short medians and 2432/2432 per-launch short medians in fresh Players.
+However on SSE2 the changed register allocation introduced extra
+spills and reloads at +0xf0 in the four-state loop. In the large grid
+four launch medians lost to Burst 2.0 on SSE2 in two reverse-order
+processes. At 12288 bytes and 43 passes one batch took 3584.0 vs
+1924.5 microseconds. The other order was around 1612 vs 1924.
+Seven launch medians lost in the boundary grid and six lost in the
+threshold grid, also on SSE2. Keep the four-update SSE2 loop. The
+generic two-update loop avoids most of these spills. Its short loop
+starts at +0x220 and its pair loop at +0x2b0. The latest compiler
+uses only the target profile to choose the unroll count. Compare
+selected, unroll2 and mixed-a2d7a9d3 under the evidence directory.
+The mixed build exactly reproduced the two measured images for
+generic and SSE2 respectively, 1491 and 1474 bytes of code.
+
+Rebuilt with bash mixed-a2d7a9d3/run.sh on source tree 1fff227a.
+The backend checks, six native cases repeated three times and eleven
+parser and proof cases passed. The row-policy theorem matched. No
+local Lean audit. Of 95 products compared to the previous staged
+compiler, 79 stayed identical including all 16 x64 IR/object pairs
+and packet probes on five targets. Only the two i686 XOR targets,
+their linked bytes and arithmetic test products changed. Generic and
+SSE2 each passed 31956240 WSL arithmetic and 32407680 Windows checks
+including 132 multipliers, signed and unsigned limits, lengths 8..17
+and 1048576 low-bit orbits. With warm files, rotating three compilers
+and three runs per case on CPUs 16..19, compiling 132 multipliers took
+4.78 vs 4.75 seconds total with one worker and 5.38 vs 5.43 seconds with
+four. Peak RSS with four was 153800 vs 153120 KiB. See mixed-cost.csv.
+This includes the upstream Stronghold changes in the new compiler.
+
+A concurrent upstream Stronghold change, 9d7eee397d6d64481f62083220f1d1120bded644,
+affected proof test code, a proof README and the journal. Moved the
+unchanged compiler patch to that base and preserved both appended
+histories. Repeated the focused validation on tree e5af5ecd. All 95
+products and row_safe.lean matched the a2d7a9d3 build. Only eight
+bytes of a compiler symbol differ after changing the build path. See
+mixed-9d7eee39/base-compare.log and string-change.diff.
+
+The selected profiles use the reproduced DLLs. The comparison is
+assembled from the generic runs of the two-update trial and the SSE2
+runs of the four-update trial. Both measurements use the same drivers
+and inputs at different times. Profile selection used these results.
+On the primary workloads both the median and p90 won 2712/2712. The
+elapsed p99 had 2680 wins, one tie and 31 losses. Cycle p99 had 2704
+wins, one tie and seven losses. Individual launch medians had 10941
+wins, two ties and one loss. Inspect mixed-primary.csv, mixed.sh,
+two-primary.sh and two-overall.csv for selected and rejected results.
+The 21-byte, 16-pass case against Burst 2.0 with offset 63 on generic
+had a 103.1 vs 72.0 microsecond p99 despite winning the median. Keep
+the outliers for follow-up. No cross-host inference.
+
+A separate eight-Player large-input check on SSE2 vs Burst 2.0 won
+all 304 per-launch medians for each candidate. The four-update build
+also won all 304 per-launch elapsed p99s. The two-update build lost
+three on the same metric. See large-repeat/check.sh and report.log.
+These eight launches are excluded from the pooled results.
+
+Finished all seven follow-ups on the two-update build. The selected
+generic and SSE2 results across the 16 schedules have 3796032 measured
+pairs and 2944 different keys. All 2944 medians won. P90 won 2943 and
+tied once. Elapsed p99 won 2926 and lost 18. Cycle p99 won 2942, tied
+once and lost once. Of 13632 launch medians, 13622 won, seven tied and
+three lost. The closest median was 53.3 vs 53.4 microseconds and p90
+tied at 53.4 for three bytes, 65 passes, offset zero, SSE2 against
+1.8.25. Seventeen p99 losses are on SSE2. The only joint elapsed and
+cycle p99 loss was on generic against 2.0, offset zero, 195 bytes,
+12 passes, 404 pairs. Median 7.6 vs 8.6 microseconds, elapsed p99 10.3
+vs 8.6, cycle p99 33911 vs 33174. Keep the original loss in the table.
+See mixed-totals-all.csv, mixed-change-all-1.csv, two-verify.sh and
+mixed.sh all. The merged table exactly matches the relevant rows of
+each trial after independent raw rank checks. Counts are per workload
+and include both Burst versions and both target configurations.
+
+After profile selection, holdouts.sh linked both i686 DLLs from the
+9d7eee39 build. Both DLLs matched the ones used above byte for byte.
+Two new grids used these exact DLLs together. They change the hash seed
+and byte stream and use 6/12/18/24 bytes with 15/16/17 passes and
+186/195/768/777 bytes with 15/16/19 passes. See held.ps1 and the driver
+diffs for the xorshift and packed streams. All 192 keys differ from
+the pooled set, including the input hash. Each had 4004 pairs in four
+fresh Players. All 192 medians, p90s, elapsed and cycle p99s and all
+768 launch medians won. Narrowest median win 4.26%. No sample removed.
+Verified all 768768 pairs with held-replay.sh, including an independent
+reverse rank check. See held-totals.csv. Keep this measurement separate.
+
+confirm195.sh and confirm195/run.ps1 repeated the original byte stream
+at 189/192/195/198 bytes and 11/12/13 passes. The first three lengths
+matched all corresponding hashes in the earlier transition grid.
+All 96 medians and both p99s won with the same pair count per key
+as the new grids. At offset zero, 195 bytes and 12 passes on generic
+against Burst 2.0 the p99 was 7.6 vs 8.6 microseconds and 29857 vs
+33543 cycles. This one repeat does not establish a fix. See
+confirm195-replay.log. No changes based on the follow-ups.
+
+Recheck the SSE2 misses, especially three bytes with 65 passes and
+short runs near the serial threshold, on an isolated host. Retain the
+losses and ties as well as the repeat. Earlier packet and broadphase
+tail gaps, changed collision code, ECS and prefab exclusions and native
+ARM timings remain open. See the earlier burst-cost-51b024e1 report.
+Run the unchanged full Linux recipe for this staged tree. Preserve
+the source patch and the result under rechecked-<tree prefix> in the
+evidence directory. Leave the work staged if any stage fails.
+
+### Win32 tail investigation and qualification on 9d7eee39
+
+See burst-pair-478a723d/tail-path.tower and tail-context.tower. For the
+18 elapsed p99 losses above, regenerated both streams with widened
+products and checked all final hashes before inferring the compiler
+paths. Seven reached the serial path and nine used the direct pair loop.
+Two used a jump without either direct loop. In those 18 keys, 29 of 88
+per-launch elapsed p99s lost (16 of 44 starting in order zero, 13 of
+44 in order one), one tied, six cycle p99s lost and five lost on both
+measures. Only six of the 360 observations at or above Tower's pooled
+per-key p99 recorded a switch on either side. This does not account
+for clock changes or other activity. No sample was excluded.
+
+SSE2 with three bytes and 65 passes against the xorshift stream took
+two tracked passes and 63 serial passes. Each serial pass skipped the
+four-wide unroll and dispatched the remainder loop. Compare
+selected/x86-sse2-pc-windows-msvc.asm at +0x205 and +0x270 with
+unroll2/x86-sse2-pc-windows-msvc.asm at +0x240. The rejected two-update
+candidate won both p99s for this input on both releases at offsets zero
+and 63. Investigate moving invariant remainder tests outside repeated
+passes while preserving register allocation in the tracked path.
+Exercise lengths on both sides of every unroll boundary.
+
+The exact Linux x64 precommit on 9d7eee39 with staged tree
+6baf34652ca57ede41a3ce5c9bdb9bde1cf61904 ran for 519 seconds. Packaging
+passed. The 218 Playwright tests had 189 passes, one skip and 28
+failures. All 28 had WebGPU adapter errors in the assertion or captured
+project output in WSL. See rechecked-6baf3465 for the log, Windows
+diagnostic and hashes. A separate hardware check cannot clear this gate.
+
+Upstream 9c37c41335fcf4f95d7c6635ea175566b33e7419 changed two Stronghold
+proof test files, a proof README and the journal during qualification.
+Carried the identical non-journal diff onto it in a detached checkout
+while main was occupied. Preserved both journal histories. Recheck the
+updated focused build and all generated products against 9d7eee39 with
+mixed-9c37c413/run.sh and base-compare.sh. A complete passing Linux
+recipe on the current base and exact tree is still required. Do not
+reuse the previous qualification for this tree.
+
+### Win32 repeated scans after the move to 9c37c413
+
+The backend API tests, six native tests run three times each and 11
+parser and proof tests passed. All 95 checked products matched the
+9d7eee39 build, including the code linked into both measured DLLs. The
+compiler executables differ by seven bytes in an embedded build path.
+See burst-pair-478a723d/mixed-9c37c413 for build-all.log, base-compare.log
+and build-path.log. These checks used tree 280bb24f before this journal
+addition. Lean was not run. Windows passed the 28 affected browser
+tests separately. The Linux x64 qualification remains open.
+
+Tested two further SSE2 loop changes in isolation. Each passed
+31,956,240 arithmetic checks. In the direct DLL comparison, each trial
+used nine sweeps with four launches each. The order of the modules and
+the order of calls were crossed. Percentages below compare sums of
+per-launch elapsed medians against the staged Tower compiler.
+
+* Moving an invariant bound test outside the inner loop kept a size
+  test at +0x22e. SSE2 text grew from 1,474 to 1,499 bytes. The short
+  and transition sweeps slowed by 0.47% and 1.55%. The broad sweeps
+  improved by 0.17%. See guarded and guarded-win-results.log.
+* Disabling unrolling in the four-state loop on SSE2 while using two
+  updates in the short loop kept the four states in registers at +0xd0.
+  At +0x190 the short path handles two updates. SSE2 text fell to 1,249
+  bytes. The generic DLL stayed identical. The short and broad sweeps
+  improved by 0.36% and 0.97%. Transition took 1.48% longer with 27
+  wins, 11 ties and 266 losses. Large and public inputs slowed by 0.65%
+  and 1.12%. See singletrack and singletrack-win-results.log.
+
+For the second trial, 40 fresh Players ran 437,824 pairs against both
+Burst releases. Matched each case to an earlier staged run with the
+same output hash, batch rule and inputs. See equal-panel.csv. The five
+schedules can overlap. Their 656 entries are a separate comparison.
+
+| SSE2 measurement | Staged wins / ties / losses | Trial wins / ties / losses |
+| --- | ---: | ---: |
+| Median | 654 / 2 / 0 | 656 / 0 / 0 |
+| Elapsed p99 | 648 / 0 / 8 | 645 / 2 / 9 |
+| Thread cycles p99 | 654 / 1 / 1 | 649 / 1 / 6 |
+
+The trial won all 2,624 individual launch medians and all 656 pooled
+p90s. At three bytes and offset zero, 65 and 66 passes took 52.3 and
+52.4 microseconds per batch against 53.4 on Burst 1.8.25. The staged
+batches tied at 53.4. Five trial cases lost on both p99 metrics. No
+elapsed p99 loss recurred on the same case across these two runs.
+The earlier loss repeats also show considerable variation.
+
+Retain the staged compiler. Both experiments remain in evidence only.
+Next isolate the tracked loop from short-loop unrolling, retest
+transition and threshold cases at both offsets and repeat the p99
+comparisons in alternating launches. Keep all earlier misses visible.
+
+## 2026-12-16 - One exit for full and partial i686 SSE2 byte groups
+
+Continued from tree 91c70f88 in a separate worktree. On main b33e11d7,
+retained both journal histories and verified the earlier non-journal
+patch byte for byte. The focused build used tree 7ef89e6e. The handoff
+adds this entry. Evidence is in KinmenWorker/evidence/burst-tracked-91c70f88.
+See group-b33e11d7/group.patch for the incremental compiler, regression
+test and backend documentation changes.
+
+For an eligible wrapping XOR and multiply recurrence, after tracking
+stops, the short direct path below sixteen bytes already used one
+accumulator. On i686 SSE2 LLVM 19 unrolled the loop and emitted a
+separate remainder path. Instead emit up to four sequential updates,
+branching to one exit with the state after the last valid byte. The
+header handles empty inputs and full groups. Each extra load follows
+its own unsigned bound check. The pass count, state width, index
+selection, eligibility and other paths are unchanged. Check for three
+continuation blocks only in affected IR. This depends on target and
+loop properties, with no fixture names, input seeds or known lengths
+encoded in the rule.
+
+Before, the x86 SSE2 fold selected a remainder near +0x205 and looped
+over it at +0x270. The new loads at +0x200, +0x211, +0x225 and +0x239
+share an exit at +0x1e0. Text fell from 1474 to 1406 bytes. Generic
+i686 remained identical at 1491 bytes. The pinned Burst bodies in
+burst-scan-3a4eba89/one/player/18AF90.asm and two/player/128E40.asm
+update one byte per iteration and carry into the high index word.
+The launch receipts also verify the enclosing module and entry RVAs.
+
+Rejected changing just the tracked loop. It altered register allocation
+in an unchanged pair loop, losing 260 of 304 direct comparisons in
+the transition panel. A separate path for fewer than four bytes won
+all 656 matched medians but only 642 elapsed p99s. Its host Wasm
+object grew 1708 bytes with 1017 available in the last shipped package.
+The retained grouping also has tradeoffs. In a two-link-order i386
+screen the offset-zero xorshift case with twelve bytes and two passes
+was 10.58% slower than previous Tower. The three-byte, 65-pass case
+improved at both offsets. Keep the local comparisons separate from
+the actual Player results.
+
+Used Unity 6000.3.10f1 with Burst 1.8.25 and 6000.6.8f1 with Burst
+2.0.0 on the shared Windows Core Ultra 9 285K. All ten candidate
+schedules used real Win32 Players, forced safety, process mask 0x3c,
+timing CPU 2 and one job worker. Four launches per release per
+schedule crossed initial order and repeat. Three warmups preceded
+101 or 1001 alternating pairs. The Tower driver checked the independent
+wider arithmetic oracle, invalid and empty inputs, guard bytes, full
+input integrity and timed results. Managed boundary allocation was
+zero. No samples were discarded. Pooled medians use both central
+values and percentiles use the nearest rank.
+
+| Win32 SSE2 measurement | Median wins | p90 | Elapsed p99 | Cycle p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Prior compiler on five matched schedules | 652/656 | 650 | 648 | 653 |
+| Candidate on those schedules | 656/656 | 656 | 651 | 654 |
+| Two short schedules | 304/304 | 304 | 301 | 303 |
+| Two new xorshift schedules and a longer repeat | 144/144 | 142 | 144 | 144 |
+| Candidate after pooling repeated keys | 1036/1036 | 1034 | 1033 | 1035 |
+
+The prior compiler had four median ties. The first five schedules ran
+later for the candidate. The final three interleaved both Tower builds.
+At offset zero on Burst 1.8.25, three bytes and 65 passes took 51.8
+versus 53.4 microseconds per batch after an earlier 53.3 tie.
+
+Recomputed all 1,137,216 candidate pairs from the raw records across
+80 fresh Players and checked the ranks by traversing launches in
+reverse order. The 68 repeated keys are counted once. A key includes
+the release, batching rule, offset, length, passes and output hash.
+Of 4416 individual launch medians 4414 won. Both launch losses were
+in one run. The two new streams had 96/96 pooled median wins and
+94/96 p90 wins. The p90 losses occurred at 12 bytes, offset 63,
+16 and 17 passes on Burst 1.8.25. All seven p99 losses in the first
+five schedules won on the longer repeat. Preserve the initial losses.
+The other short schedules still have three elapsed p99 misses and one
+cycle p99 miss at 12 and 21 bytes. Test those short cases again with
+fresh launches and inspect the decision to keep tracking after the
+first two passes. Keep the complete earlier tuning set, x64 packet and
+broadphase tails, original collision coverage, native ARM timings and
+the quarantined ECS and prefab workloads open.
+
+Replay in the evidence directory with bash pool.sh, bash compare-group.sh
+and bash compare-streams.sh. See pool-close.csv, pair-group.csv,
+pair-streams.csv, group4/panel/x86-sse2-results.txt and partition.csv.
+The arithmetic checks passed 31,956,240 cases and the guarded scan
+passed 1,114,112 more. The initial guard driver used a hex literal the
+bootstrap parsed as floating point. The decimal spelling fixed it.
+Both versions and logs remain available.
+
+In WSL with LLVM 19, bash group-b33e11d7/run.sh built the release
+compiler and ran the backend API tests, six native cases three times
+and 11 parser and proof cases. The emitted row proof matched the
+prior one. No separate Lean audit. The measured SSE2 DLL text matched
+the new compiler. Of 95 compared products, only the eight expected
+SSE2 scan products changed. All sixteen x64 regression builds and five
+packet targets retained identical output.
+
+In a private RAM directory, the old reactor dependency records first
+pointed to the previous source root. The first relocation also missed
+the cached LLVM libraries. With copies of the depfiles relocated and
+the existing library directory available, the ordinary Tower packager
+and Chromium first-edit producer built all 25 objects. Verified the
+three changed compiler sources inside project.json. Only
+backend-wasi-common.o changed, from 624904 to 625374 bytes. The total
+4455901 leaves 547 bytes. See group-b33e11d7/measure-shipped.sh and
+browser-changes.diff. This diagnostic reused the earlier browser
+runtime and support libraries from tree 6baf3465.
+
+The previous Linux gate took 519 seconds. Playwright reported 189
+passes, one skip and 28 failures due to WebGPU adapter availability.
+Windows separately passed those 28. No new full gate or publication.
+Require the full Linux x64 recipe on the reconciled final tree with
+working WebGPU or a verified Jenkins receipt on that base and tree.
+
+## 2026-12-16 PST - Index selection in a loop with dependent reads
+
+The evidence root for this entry is KinmenWorker/evidence/
+burst-threshold-76400d91. See README.md there for the final tree, gate
+and earlier coverage. The compiler and tests were reconciled onto
+5f3489342366bc504d78a3a24aee4e0230e23020. The pre-entry staged tree
+was 8521b4face6f12f77660b159f6980b1ee0b99f78.
+
+The new exact-distance, cluster and hash-alias scenes identified a
+repeatable serial loss against Burst 1.8.25. At 257 rows, all four
+launches lost. The pooled median was 64.61 us against 58.37 us for
+the mixed set of six scenes. Burst's older serial code branches on the
+index selection. Its newer serial code uses conditional updates. The
+Inspector Search code retains conditional moves. Compare the actual
+mapped JIT functions in latch-patterns-{one,two}/jit with the Inspector
+IR and disassembly in contact/inspector-*.
+
+The dispatch experiment first compared IR variants on a fixed logical
+processor with crossed timing and arm assignments, four processes and
+51 measured pairs per scene per process. Two processes reversed the
+library slot assignment. Discard ranks.csv. Use remap.tower and the
+recovered ranks. The identical-code control agreed within 0.02%.
+Forcing all conditional moves into branches regressed some scenes.
+Splitting just the two dependent minima helped clustered and scattered
+sets. Some individual scattered scenes still lost against the old code.
+These pilots compare Tower variants. They do not establish Burst wins.
+
+The backend now exposes the two adjacent matching integer min or max
+operations as branches on ordinary x86-64 loops when their result
+selects the next indexed read and controls a sentinel exit. Both uses
+of each input share a freeze. There is no speculative load, stronger
+alias contract or knowledge of application identifiers. Review narrowed
+the rule to exclude one-shot merges and reads unrelated to the next
+decision. See backend/indirect_reads.tower and 19 new verifier-backed
+cases in tests/backend_indirect_read_tests.tower under scaffolding.
+Shared empty LLVM names keep the compiler's own Wasm footprint down.
+
+Generic x64 changed cmovll at 1516/151c to jl at 1606/1610, Skylake
+1556/155c to 1646/1650 (hex offsets). Both grew by 32 text bytes.
+i686, ARMv7 and AArch64 kept their prior code. Only the x64 generic
+contact DLL was timed. The final guard and base update reproduced the
+measured DLL and the ten cross-target builds. See contacts-5f348934,
+final-cross and latch-5f348934. Backend, native, scan, packet, parser
+and proof fixtures passed. The prior browser runtime built the staged
+editable compiler at 4455679 of 4456448 bytes for 25 objects. This is
+a diagnostic before the complete Linux qualification.
+
+The Tower generators contact_patterns and contact_scatter in the
+physics benchmark directory extend the published stream. Test ordered
+results against all pairs before timing. Compare full dispatch through
+ordered copy at one and four workers, including the index build. The
+two Editor pairs were Unity 6000.3.10f1 with Burst 1.8.25 and Unity
+6000.6.8f1 with Burst 2.0.0. Each panel used four fresh launches per
+version. See contacts.tower, read-contacts.sh, contacts.csv and each
+editor's samples.csv. Keep the noisy launch and the interrupted scatter
+attempt with no samples. Four completed launches per cell enter the
+analysis. The host was shared. Per-thread allocations on other workers
+were not measured.
+
+Density uses 12 measured pairs per launch and cell. Placed, patterns
+and scatter use 11. The medians improved from 379/384 to 384/384
+per launch, from 95/96 to 96/96 pooled, with 4405/4416 individual
+wins after the change. Patterns at 257 rows serial now took 37.52 us
+against 58.35 us on Burst 1.8.25. Pooled nearest-rank p95 stayed at
+95/96. The miss moved to patterns at 257 rows, four workers on Burst
+2.0.0, at 144.39 us against 131.12 us. Per-launch p95 improved from
+380/384 to 383/384. With 11 or 12 observations it is the maximum.
+
+Separately, three additional matched Win32 SSE2 schedules added 24
+Players. All 144 launch medians won. Combining identical DLLs across
+104 Players and 13 schedules gives 1713792 pairs, 1092/1092 pooled
+median wins, 1090 p90 wins and two ties, 1091 p99 elapsed wins and
+1092 cycle p99 wins. The elapsed p99 miss was Burst 2.0.0 at 21 bytes,
+17 passes and aligned offset, 72.5 us against 68.3 us per batch.
+See pool-totals.csv, pool-close.csv and tail-ranks.csv. Rejected the
+last-prefix, direct-exit and delayed-cutoff experiments. Keep the
+previous policy. These results cover specific schedules and targets.
+The remaining tail misses, unmeasured native targets and quarantined
+ECS/prefab work keep the all-tests objective open.
+
+See the external rechecked directory for the outcome of the staged
+Linux recipe. A separate Windows GPU check cannot qualify the Linux
+tree. No commit or publication without a passing qualification.
+
+## 2026-12-16 PST - Full Win32 scan grid and contact repeat
+
+See burst-threshold-76400d91 in KinmenWorker/evidence for raw output,
+rank readers, launch commands, module inventories, patch and receipts.
+The following extends the previous entry without changing compiler code.
+
+The four-launch Burst 2.0.0 contact repeat ran all pattern groups and
+won 352 of 352 pairs. Pooled p95 at 257 rows and four workers was 20.01
+versus 51.93 us for the repeat. Combining both four-launch sets,
+including the earlier slow launch, gives 110.66 versus 122.45 us at
+p95 and 18.93 versus 46.69 us at the median. Keep the first run's
+p95 miss. See repeat-patterns-two/plan.md and results.csv.
+
+Two additional x86 SSE2 Player schedules checked 15, 21, 24 and 27
+bytes across the 16-pass transition. They added 16 Players. Combined
+with the 13 schedules of the last entry, 2098176 pairs across 120
+Players yielded 1156/1156 pooled median and cycle p99 wins, two p90
+ties, one elapsed p99 tie and one elapsed p99 loss. The 24-byte
+structured stream at offset 63, 16 passes took 64.1 us vs 63.8 us
+at p99 against Burst 2.0.0. It won on median, 53.8 vs 56.3 us.
+Use edges-totals.csv, edges-close.csv, edges-path.csv and edges-tail.csv.
+
+Completed the separate 16-schedule tuning grid. The unchanged generic
+DLL matched the prior measured generic image byte for byte. Reused its
+128 launches and 48 matching SSE2 launches. Reran the missing three
+broad and seven follow-up schedules in 80 fresh SSE2 Players. Checked
+both DLLs, the driver and player inputs, mapped entry points, oracle,
+guards and managed boundary allocation. Timings were collected across
+different sessions on the same shared host. Never add the overlapping
+sets. Configuration 0/1 uses Burst 1.8.25, 2/3 uses 2.0.0, odd is SSE2.
+The keys include profile, batch rule, offset, length, passes and hash.
+
+| Win32 grid | Measured pairs | Median wins | p90 | Elapsed p99 | Cycle p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First nine schedules | 1105344 | 2712/2712 | 2712 | 2687 | 2704 |
+| All sixteen | 3796032 | 2944/2944 | 2944 | 2936 | 2938 plus one tie |
+
+Every one of the 13632 launch medians won. The closest pooled median
+was 97.28% of Burst. Against the previous grid, p90 gained one win and
+elapsed p99 gained ten, while cycle p99 lost four wins. See primary.sh,
+grid-all.csv, grid-change-all-0.csv and grid-verify.tower. The reverse
+reader counts samples below and at each rank and checks adjacent
+values for even medians. The independent input replay first used a
+one-million byte-update guard. The valid 5397-byte 256-pass boundary
+case exceeded it. Raising only this offline guard to two million
+allowed verification of all hashes in both sets.
+
+The full grid had eleven distinct keys without a win on both p99
+metrics. For 1280 keys the control-flow model predicts skipped passes
+after detecting a return, 432 used short serial updates and 1232 used
+paired updates. Five elapsed p99 losses involved a cycle shortcut and
+three involved direct pairs. Three keys lost on both clocks, including
+4803 bytes at offset 63 with 11 passes, 195 bytes at offset zero with
+12 passes and 321 bytes at offset zero with 80 passes. See grid-context.sh,
+grid-all-path.log and grid-all-context.csv. The latter two inputs
+exercise different paths. Only five of the 100 Tower observations at
+or above p99 across the eleven keys recorded a thread switch. The
+results do not identify a single cause. Keep the generic rules and
+retest these paths against independent seeds.
+
+The Linux recipe on fb670cfd4c00dc976401f1433ff55e061c0be700 took
+517 seconds. Native, link and packaging checks passed. Playwright
+reported 189 passed, one skipped and 28 failed with WebGPU unavailable.
+Windows hardware passed all 28 separately on the exact packaged site.
+The first-edit compiler totaled 4455679 bytes. After this run upstream
+advanced to 26b2924b9ee8d4d60832d00149838534300148d0 with proof and
+journal changes. Reconcile separately. Require a full Linux pass or
+verified Jenkins success on the final base and tree before publication.
+
+## 2026-12-16 PST - Replays of the Win32 tail cases
+
+The reconciled tree bea8f34eaf08347640b33080ffb0a5027a919c7d on
+26b2924b9ee8d4d60832d00149838534300148d0 reproduced both scan DLL
+text sections, the full contact DLL and the patterns and scatter
+oracles. The Linux recipe ran 512s. Playwright had 189 passes, one skip
+and 28 WebGPU adapter failures. The same 256 site hashes and failed
+case identifiers matched the previous Windows hardware run. See
+burst-threshold-76400d91/rechecked-bea8f34e. No publication.
+
+Freeze the eleven grid exceptions plus a 321-byte 79-pass control.
+Run both releases and profiles at offsets 0 and 63, three warmups,
+then 1001 alternating pairs per launch, four calls per arm and four
+launches per configuration. The first attempt assigned structured
+inputs to a 4803-byte xorshift case. The independent hash check failed.
+Keep that data separate. The corrected replay matched all 96 prior
+keys. A second stream used new inputs and hash seeds. In 32 fresh
+Players, the corrected 768768 pairs gave 96/96 median, p90, elapsed
+p99 and cycle p99 wins on each stream. All 768 launch medians won.
+The original 16-schedule report still includes every tail miss.
+Changing inputs changed the predicted number of cycle shortcuts from
+28 to 52 of 96. Avoid extrapolating across input distributions.
+See seed-plan.md, seed-correction.md, seed-fixed-players.ps1,
+seed-fixed-read.sh, seed-fixed-results.csv and seed-model.tower.
+
+A hexadecimal seed with an e exposed decimal exponent classification
+on integer inputs. Timings used identical decimal values. A separate
+proposal in hex/hex.patch uses the shared base check. Both interpreter
+modes and native execution passed at one and four jobs. It remains
+outside this performance patch. No additional backend policy change.
+
+The broader grid and short-record suite overlap. Their pooled totals
+use different schedules. The 144 wins on the three added short-record
+schedules in the earlier entry are pooled, with 576 launch medians.
+The independent repeats establish a reason to measure the short-record
+ties and p99 exceptions again before changing a generic threshold.
+Hardware ARM, additional full simulation coverage and quarantined
+ECS/prefab remain outside these results. Recheck upstream and require
+a passing Linux recipe or authenticated receipt before publication.

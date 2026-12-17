@@ -5,294 +5,102 @@ import text;
 import .library.vector;
 
 fn foreign_operator(m: ForeignName*, part: ForeignType*): void {
-    var text: vector(u8);
-    vector_init(&text);
-    defer vector_dispose(&text);
     var first = foreign_peek(m);
-    m.at++;
-    foreign_text(m, &text, first);
+    if first[0] == 0 { foreign_fail(m, "Unsupported foreign operator"); return; }
+    var start = m.at++;
+    if backend_equal(first, "(") || backend_equal(first, "[") {
+        foreign_expect(m, backend_equal(first, "(") ? ")" : "]");
+    } else if backend_equal(first, "new") || backend_equal(first, "delete") {
+        if foreign_take(m, "[") { foreign_expect(m, "]"); }
+    } else {
+        var second = foreign_peek(m);
+        var repeated = backend_equal(first,second) && (backend_equal(first,"+") || backend_equal(first,"-")
+            || backend_equal(first,"<") || backend_equal(first,">") || backend_equal(first,"|"));
+        var arrow = backend_equal(first,"-") && backend_equal(second,">");
+        if repeated || arrow || backend_equal(second,"=") {
+            m.at++;
+            if arrow { foreign_take(m,"*"); }
+            else if repeated && (backend_equal(first,"<") || backend_equal(first,">")) { foreign_take(m,"="); }
+            else if backend_equal(first,"<") && backend_equal(second,"=") { foreign_take(m,">"); }
+        }
+    }
     if foreign_failed(m) { return; }
-    if backend_equal(first, "(") {
-        foreign_expect(m, ")");
-        foreign_text(m, &text, ")");
-    }
-    else {
-        if backend_equal(first, "[") {
-            foreign_expect(m, "]");
-            foreign_text(m, &text, "]");
-        }
-        else {
-            var allocate = backend_equal(first, "new");
-            if backend_equal(first, "delete") {
-                allocate = true;
-            }
-            if allocate {
-                if foreign_take(m, "[") {
-                    foreign_expect(m, "]");
-                    foreign_text(m, &text, "[]");
-                }
-            } else {
-                var second = foreign_peek(m);
-                var more = backend_equal(second, "=");
-                if backend_equal(first, second) {
-                    if backend_equal(first, "+") {
-                        more = true;
-                    }
-                    if backend_equal(first, "-") {
-                        more = true;
-                    }
-                    if backend_equal(first, "<") {
-                        more = true;
-                    }
-                    if backend_equal(first, ">") {
-                        more = true;
-                    }
-                    if backend_equal(first, "|") {
-                        more = true;
-                    }
-                }
-                if backend_equal(first, "-") {
-                    if backend_equal(second, ">") {
-                        more = true;
-                    }
-                }
-                if more {
-                    foreign_text(m, &text, second);
-                    m.at++;
-                }
-                if backend_equal(text.data, "<<") {
-                    if foreign_take(m, "=") {
-                        foreign_text(m, &text, "=");
-                    }
-                }
-                if backend_equal(text.data, ">>") {
-                    if foreign_take(m, "=") {
-                        foreign_text(m, &text, "=");
-                    }
-                }
-                if backend_equal(text.data, "<=") {
-                    if foreign_take(m, ">") {
-                        foreign_text(m, &text, ">");
-                    }
-                }
-                if backend_equal(text.data, "->") {
-                    if foreign_take(m, "*") {
-                        foreign_text(m, &text, "*");
-                    }
-                }
-            }
-        }
-    }
-    part.name = foreign_copy(m, text.data, text.length);
+    // The lexer already owns single-token spellings for the lifetime of m.
     part.operator_name = true;
+    part.name = first;
+    if m.at == start+1 { return; }
+    var text: vector(u8) = default;
+    defer vector_dispose(&text);
+    for (var i = start; i < m.at; ++i) { foreign_text(m,&text,m.tokens.data[i]); }
+    part.name = foreign_copy(m,text.data,text.length);
+}
+
+struct ForeignOperatorCode {
+    spelling: u8*;
+    itanium: u8*;
+    microsoft: u8*;
+    unary_itanium: u8*;
 }
 
 fn foreign_operator_code(m: ForeignName*, name: u8*, microsoft: bool): u8* {
-    var itanium: u8* = "";
-    var ms: u8* = "";
-    if backend_equal(name, "new") {
-        itanium = "nw";
-        ms = "?2";
-    }
-    if backend_equal(name, "new[]") {
-        itanium = "na";
-        ms = "?_U";
-    }
-    if backend_equal(name, "delete") {
-        itanium = "dl";
-        ms = "?3";
-    }
-    if backend_equal(name, "delete[]") {
-        itanium = "da";
-        ms = "?_V";
-    }
-    if backend_equal(name, "+") {
-        itanium = "pl";
-        ms = "?H";
-    }
-    if backend_equal(name, "-") {
-        itanium = "mi";
-        ms = "?G";
-    }
-    if backend_equal(name, "*") {
-        itanium = "ml";
-        ms = "?D";
-    }
-    if backend_equal(name, "/") {
-        itanium = "dv";
-        ms = "?K";
-    }
-    if backend_equal(name, "%") {
-        itanium = "rm";
-        ms = "?L";
-    }
-    if backend_equal(name, "&") {
-        itanium = "an";
-        ms = "?I";
-    }
-    if backend_equal(name, "|") {
-        itanium = "or";
-        ms = "?U";
-    }
-    if backend_equal(name, "^") {
-        itanium = "eo";
-        ms = "?T";
-    }
-    if backend_equal(name, "~") {
-        itanium = "co";
-        ms = "?S";
-    }
-    if backend_equal(name, "!") {
-        itanium = "nt";
-        ms = "?7";
-    }
-    if backend_equal(name, "=") {
-        itanium = "aS";
-        ms = "?4";
-    }
-    if backend_equal(name, "<") {
-        itanium = "lt";
-        ms = "?M";
-    }
-    if backend_equal(name, ">") {
-        itanium = "gt";
-        ms = "?O";
-    }
-    if backend_equal(name, "+=") {
-        itanium = "pL";
-        ms = "?Y";
-    }
-    if backend_equal(name, "-=") {
-        itanium = "mI";
-        ms = "?Z";
-    }
-    if backend_equal(name, "*=") {
-        itanium = "mL";
-        ms = "?X";
-    }
-    if backend_equal(name, "/=") {
-        itanium = "dV";
-        ms = "?_0";
-    }
-    if backend_equal(name, "%=") {
-        itanium = "rM";
-        ms = "?_1";
-    }
-    if backend_equal(name, "&=") {
-        itanium = "aN";
-        ms = "?_4";
-    }
-    if backend_equal(name, "|=") {
-        itanium = "oR";
-        ms = "?_5";
-    }
-    if backend_equal(name, "^=") {
-        itanium = "eO";
-        ms = "?_6";
-    }
-    if backend_equal(name, "<<") {
-        itanium = "ls";
-        ms = "?6";
-    }
-    if backend_equal(name, ">>") {
-        itanium = "rs";
-        ms = "?5";
-    }
-    if backend_equal(name, "<<=") {
-        itanium = "lS";
-        ms = "?_3";
-    }
-    if backend_equal(name, ">>=") {
-        itanium = "rS";
-        ms = "?_2";
-    }
-    if backend_equal(name, "==") {
-        itanium = "eq";
-        ms = "?8";
-    }
-    if backend_equal(name, "!=") {
-        itanium = "ne";
-        ms = "?9";
-    }
-    if backend_equal(name, "<=") {
-        itanium = "le";
-        ms = "?N";
-    }
-    if backend_equal(name, ">=") {
-        itanium = "ge";
-        ms = "?P";
-    }
-    if backend_equal(name, "<=>") {
-        itanium = "ss";
-        ms = "?__M";
-    }
-    if backend_equal(name, "&&") {
-        itanium = "aa";
-        ms = "?V";
-    }
-    if backend_equal(name, "||") {
-        itanium = "oo";
-        ms = "?W";
-    }
-    if backend_equal(name, "++") {
-        itanium = "pp";
-        ms = "?E";
-    }
-    if backend_equal(name, "--") {
-        itanium = "mm";
-        ms = "?F";
-    }
-    if backend_equal(name, ",") {
-        itanium = "cm";
-        ms = "?Q";
-    }
-    if backend_equal(name, "->*") {
-        itanium = "pm";
-        ms = "?J";
-    }
-    if backend_equal(name, "->") {
-        itanium = "pt";
-        ms = "?C";
-    }
-    if backend_equal(name, "()") {
-        itanium = "cl";
-        ms = "?R";
-    }
-    if backend_equal(name, "[]") {
-        itanium = "ix";
-        ms = "?A";
-    }
-    if backend_equal(name, "co_await") {
-        itanium = "aw";
-        ms = "?__L";
-    }
-    if itanium[0] == 0 {
-        foreign_fail(m, "Unsupported foreign operator");
-    }
-    var arity = m.function.args.length;
-    if m.member != 0 {
-        if m.member != 2 {
-            arity++;
+    var codes: ForeignOperatorCode[44] = {
+        {spelling: "new", itanium: "nw", microsoft: "?2", ..default},
+        {spelling: "new[]", itanium: "na", microsoft: "?_U", ..default},
+        {spelling: "delete", itanium: "dl", microsoft: "?3", ..default},
+        {spelling: "delete[]", itanium: "da", microsoft: "?_V", ..default},
+        {spelling: "+", itanium: "pl", microsoft: "?H", unary_itanium: "ps"},
+        {spelling: "-", itanium: "mi", microsoft: "?G", unary_itanium: "ng"},
+        {spelling: "*", itanium: "ml", microsoft: "?D", unary_itanium: "de"},
+        {spelling: "/", itanium: "dv", microsoft: "?K", ..default},
+        {spelling: "%", itanium: "rm", microsoft: "?L", ..default},
+        {spelling: "&", itanium: "an", microsoft: "?I", unary_itanium: "ad"},
+        {spelling: "|", itanium: "or", microsoft: "?U", ..default},
+        {spelling: "^", itanium: "eo", microsoft: "?T", ..default},
+        {spelling: "~", itanium: "co", microsoft: "?S", ..default},
+        {spelling: "!", itanium: "nt", microsoft: "?7", ..default},
+        {spelling: "=", itanium: "aS", microsoft: "?4", ..default},
+        {spelling: "<", itanium: "lt", microsoft: "?M", ..default},
+        {spelling: ">", itanium: "gt", microsoft: "?O", ..default},
+        {spelling: "+=", itanium: "pL", microsoft: "?Y", ..default},
+        {spelling: "-=", itanium: "mI", microsoft: "?Z", ..default},
+        {spelling: "*=", itanium: "mL", microsoft: "?X", ..default},
+        {spelling: "/=", itanium: "dV", microsoft: "?_0", ..default},
+        {spelling: "%=", itanium: "rM", microsoft: "?_1", ..default},
+        {spelling: "&=", itanium: "aN", microsoft: "?_4", ..default},
+        {spelling: "|=", itanium: "oR", microsoft: "?_5", ..default},
+        {spelling: "^=", itanium: "eO", microsoft: "?_6", ..default},
+        {spelling: "<<", itanium: "ls", microsoft: "?6", ..default},
+        {spelling: ">>", itanium: "rs", microsoft: "?5", ..default},
+        {spelling: "<<=", itanium: "lS", microsoft: "?_3", ..default},
+        {spelling: ">>=", itanium: "rS", microsoft: "?_2", ..default},
+        {spelling: "==", itanium: "eq", microsoft: "?8", ..default},
+        {spelling: "!=", itanium: "ne", microsoft: "?9", ..default},
+        {spelling: "<=", itanium: "le", microsoft: "?N", ..default},
+        {spelling: ">=", itanium: "ge", microsoft: "?P", ..default},
+        {spelling: "<=>", itanium: "ss", microsoft: "?__M", ..default},
+        {spelling: "&&", itanium: "aa", microsoft: "?V", ..default},
+        {spelling: "||", itanium: "oo", microsoft: "?W", ..default},
+        {spelling: "++", itanium: "pp", microsoft: "?E", ..default},
+        {spelling: "--", itanium: "mm", microsoft: "?F", ..default},
+        {spelling: ",", itanium: "cm", microsoft: "?Q", ..default},
+        {spelling: "->*", itanium: "pm", microsoft: "?J", ..default},
+        {spelling: "->", itanium: "pt", microsoft: "?C", ..default},
+        {spelling: "()", itanium: "cl", microsoft: "?R", ..default},
+        {spelling: "[]", itanium: "ix", microsoft: "?A", ..default},
+        {spelling: "co_await", itanium: "aw", microsoft: "?__L", ..default}
+    };
+    foreach (var &code in &codes) {
+        if backend_equal(name, code.spelling) {
+            if microsoft { return code.microsoft; }
+            // A non-static member has an implicit object argument.
+            var arity = m.function.args.length;
+            if m.member != 0 && m.member != 2 { arity++; }
+            if arity == 1 && code.unary_itanium != null { return code.unary_itanium; }
+            return code.itanium;
         }
     }
-    if arity == 1 {
-        if backend_equal(name, "+") {
-            itanium = "ps";
-        }
-        if backend_equal(name, "-") {
-            itanium = "ng";
-        }
-        if backend_equal(name, "*") {
-            itanium = "de";
-        }
-        if backend_equal(name, "&") {
-            itanium = "ad";
-        }
-    }
-    if microsoft {
-        return ms;
-    }
-    return itanium;
+    foreign_fail(m, "Unsupported foreign operator");
+    return "";
 }
 
 fn foreign_it_standard(type: ForeignType*): u8* {

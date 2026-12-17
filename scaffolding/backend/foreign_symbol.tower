@@ -11,6 +11,14 @@ export fn foreign_profile_for_target(triple: u8*): u32 {
     if backend_prefix(triple, "wasm") {
         return foreign_wasi;
     }
+    if backend_prefix(triple, "armv7-") || backend_prefix(triple, "thumbv7-") {
+        var os: usize = 0;
+        while triple[os] != 0 && !backend_prefix(&triple[os], "-linux-") { ++os; }
+        if backend_equal(&triple[os], "-linux-gnueabi") || backend_equal(&triple[os], "-linux-gnueabihf") {
+            return foreign_linux_arm32;
+        }
+        return 0;
+    }
     var arm = backend_prefix(triple, "aarch64");
     if backend_prefix(triple, "arm64") {
         arm = true;

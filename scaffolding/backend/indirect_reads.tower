@@ -6,8 +6,23 @@ import text;
 extern fn LLVMGetTarget(module: void*): u8*;
 extern fn LLVMInstructionRemoveFromParent(instruction: void*): void;
 extern fn LLVMInsertIntoBuilder(builder: void*, instruction: void*): void;
+extern fn LLVMGetPreviousInstruction(i: void*): void*;
+extern fn LLVMGetNumOperandBundles(call: void*): u32;
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+extern fn LLVMInsertBasicBlockInContext(c: void*, block: void*, name: u8*): void*;
+extern fn LLVMBuildPhi(b: void*, ty: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(i: void*): void;
+extern fn LLVMSetSuccessor(branch: void*, index: u32, block: void*): void;
+extern fn LLVMBuildFreeze(b: void*, value: void*, name: u8*): void*;
+extern fn LLVMGetIntrinsicID(f: void*): u32;
+extern fn LLVMLookupIntrinsicID(name: u8*, size: usize): u32;
+extern fn LLVMIsAInstruction(v: void*): void*;
 
-enum ReadOp: u32 { Load = 27, Address = 29 }
+enum ReadOp: u32 {
+    Branch = 2, Mul = 12, Shl = 20, Load = 27, Address = 29, ZExt = 31, SExt = 32, Compare = 42, Phi = 44, Call = 45, Select = 46
+}
 enum ReadType: u32 { Integer = 8, Pointer = 12 }
 
 fn ordinary_read(at: void*): bool {
@@ -53,6 +68,109 @@ fn defer_scalar_read(builder: void*, value: void*): bool {
     return false;
 }
 
+fn read_op(i: void*, op: ReadOp): bool {
+    return i != null && LLVMIsAInstruction(i) != null && LLVMGetInstructionOpcode(i) == convert(u32,op);
+}
+
+// Split before the call. The original block still owns its terminator,
+// so even successor phis on the back edge retain their incoming blocks.
+fn branch_extreme(c: void*, builder: void*, block: void*, call: void*, predicate: u32): void {
+    var name = llvm_unnamed();
+    var start = LLVMInsertBasicBlockInContext(c,block,name);
+    var other = LLVMInsertBasicBlockInContext(c,block,name);
+    var label = LLVMBasicBlockAsValue(block);
+    while LLVMGetFirstUse(label) != null {
+        var br = LLVMGetUser(LLVMGetFirstUse(label));
+        LLVMSetSuccessor(br,LLVMGetSuccessor(br,0) == block ? 0 : 1,start);
+    }
+    LLVMPositionBuilderAtEnd(builder,start);
+    while LLVMGetFirstInstruction(block) != call {
+        var next = LLVMGetFirstInstruction(block);
+        LLVMInstructionRemoveFromParent(next);
+        LLVMInsertIntoBuilder(builder,next);
+    }
+    // The new branch must never consume poison. Use the same choices
+    // in the comparison and the phi even for an undef operand.
+    var values: void*[2];
+    for (var i: u32 = 0; i < 2; ++i) {
+        values[i] = LLVMBuildFreeze(builder,LLVMGetOperand(call,i),name);
+    }
+    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,predicate,values[0],values[1],name),block,other);
+    LLVMPositionBuilderAtEnd(builder,other);
+    LLVMBuildBr(builder,block);
+    LLVMPositionBuilderBefore(builder,call);
+    var phi = LLVMBuildPhi(builder,LLVMTypeOf(call),name);
+    var blocks: void*[2] = {start,other};
+    LLVMAddIncoming(phi,&values[0],&blocks[0],2);
+    LLVMReplaceAllUsesWith(call,phi);
+    LLVMInstructionEraseFromParent(call);
+}
+
+// Walk backwards from each candidate through short phi/select chains.
+// A load used only after the loop cannot justify speculative branches.
+fn read_feedback(value: void*, index: void*, depth: u32): bool {
+    if LLVMIsAInstruction(value) == null { return false; }
+    var op = bits(ReadOp,LLVMGetInstructionOpcode(value));
+    if op == ReadOp.Load {
+        if !ordinary_read(value) { return false; }
+        var address = LLVMGetOperand(value,0);
+        if !read_op(address,ReadOp.Address) || LLVMGetNumOperands(address) != 2 { return false; }
+        var offset = LLVMGetOperand(address,1);
+        if read_op(offset,ReadOp.Shl) || read_op(offset,ReadOp.Mul) { offset = LLVMGetOperand(offset,0); }
+        if read_op(offset,ReadOp.SExt) || read_op(offset,ReadOp.ZExt) { offset = LLVMGetOperand(offset,0); }
+        return offset == index;
+    }
+    if depth == 0 || (op != ReadOp.Phi && op != ReadOp.Select) { return false; }
+    var count = LLVMGetNumOperands(value);
+    if count > 4 { return false; }
+    for (var i: i32 = op == ReadOp.Select ? 1 : 0; i < count; ++i) {
+        if read_feedback(LLVMGetOperand(value,convert(u32,i)),index,depth-1) { return true; }
+    }
+    return false;
+}
+
+// A chain of cmovs delays the next indirect read in a multi-way merge.
+// Only consider a scalar extremum that both controls exit and supplies
+// the next iteration's leading phi. Keep the initial selection branchless.
+fn branch_merge_index(c: void*, builder: void*, block: void*, end: void*): bool {
+    if !read_op(end,ReadOp.Branch) { return false; }
+    var test = LLVMGetPreviousInstruction(end);
+    if !read_op(test,ReadOp.Compare) || LLVMGetCondition(end) != test || LLVMGetICmpPredicate(test) > 33 { return false; }
+    var outer = LLVMGetPreviousInstruction(test);
+    if !read_op(outer,ReadOp.Call) || LLVMGetOperand(test,0) != outer
+        || LLVMGetNumOperands(outer) != 3 || LLVMGetTypeKind(LLVMTypeOf(outer)) != convert(u32,ReadType.Integer) { return false; }
+    var width = LLVMGetIntTypeWidth(LLVMTypeOf(outer));
+    if width != 32 && width != 64 { return false; }
+    var inner = LLVMGetPreviousInstruction(outer);
+    if !read_op(inner,ReadOp.Call) || LLVMGetNumOperands(inner) != 3
+        || !read_op(LLVMGetPreviousInstruction(inner),ReadOp.Phi)
+        || (LLVMGetOperand(outer,0) != inner && LLVMGetOperand(outer,1) != inner) { return false; }
+    if LLVMGetNumOperandBundles(outer) != 0 || LLVMGetNumOperandBundles(inner) != 0 { return false; }
+    var f = LLVMGetCalledValue(outer);
+    if f != LLVMGetCalledValue(inner) || LLVMIsAFunction(f) == null { return false; }
+    var id = LLVMGetIntrinsicID(f);
+    var predicate: u32;
+    if id == LLVMLookupIntrinsicID("llvm.smin",9) { predicate = 40; }
+    else if id == LLVMLookupIntrinsicID("llvm.umin",9) { predicate = 36; }
+    else if id == LLVMLookupIntrinsicID("llvm.smax",9) { predicate = 38; }
+    else if id == LLVMLookupIntrinsicID("llvm.umax",9) { predicate = 34; }
+    else { return false; }
+    var head = LLVMGetSuccessor(end,LLVMGetICmpPredicate(test) == 32 ? 1 : 0);
+    var index = LLVMGetFirstInstruction(head);
+    if !read_op(index,ReadOp.Phi) || LLVMCountIncoming(index) != 2 || head == block { return false; }
+    var edge: u32 = LLVMGetIncomingBlock(index,0) == block ? 0 : 1;
+    if LLVMGetIncomingBlock(index,edge) != block || LLVMGetIncomingValue(index,edge) != outer { return false; }
+    var third = LLVMGetOperand(outer,0) == inner ? LLVMGetOperand(outer,1) : LLVMGetOperand(outer,0);
+    if !read_feedback(LLVMGetOperand(inner,0),index,2) && !read_feedback(LLVMGetOperand(inner,1),index,2)
+        && !read_feedback(third,index,2) { return false; }
+    for (var u = LLVMGetFirstUse(LLVMBasicBlockAsValue(block)); u != null; u = LLVMGetNextUse(u)) {
+        if !read_op(LLVMGetUser(u),ReadOp.Branch) { return false; }
+    }
+    branch_extreme(c,builder,block,inner,predicate);
+    branch_extreme(c,builder,block,outer,predicate);
+    return true;
+}
+
 fn schedule_indirect_reads(c: void*, module: void*): bool {
     if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return false; }
     var builder = LLVMCreateBuilderInContext(c);
@@ -61,8 +179,9 @@ fn schedule_indirect_reads(c: void*, module: void*): bool {
     for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
         for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
             var end = LLVMGetBasicBlockTerminator(b);
-            if end == null || LLVMGetNumSuccessors(end) != 2
-                || (LLVMGetSuccessor(end, 0) != b && LLVMGetSuccessor(end, 1) != b) { continue; }
+            if end == null || LLVMGetNumSuccessors(end) != 2 { continue; }
+            if branch_merge_index(c,builder,b,end) { changed = true; continue; }
+            if LLVMGetSuccessor(end, 0) != b && LLVMGetSuccessor(end, 1) != b { continue; }
             // Moving the first integer read up to the next integer read
             // preserves their order, so the schedule is stable on re-entry.
             for (var i = LLVMGetFirstInstruction(b); i != null; i = LLVMGetNextInstruction(i)) {

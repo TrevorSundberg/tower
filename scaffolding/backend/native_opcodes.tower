@@ -115,12 +115,12 @@ struct NativeLowering {
 fn native_repair_slot(t: NativeLowering*, builder: void*, index: u32): void* {
     var ptr = t.b.pointer_type;
     var i = LLVMConstInt(t.b.i32,convert(u64,index),0);
-    var at = LLVMBuildGEP2(builder,ptr,LLVMGetParam(t.region.entry,1),&i,1,"");
-    return LLVMBuildLoad2(builder,ptr,at,"");
+    var at = LLVMBuildGEP2(builder,ptr,LLVMGetParam(t.region.entry,1),&i,1,llvm_unnamed());
+    return LLVMBuildLoad2(builder,ptr,at,llvm_unnamed());
 }
 
 fn native_repair_input(t: NativeLowering*, builder: void*, index: u32, type: void*): void* {
-    var result = LLVMBuildLoad2(builder,type,native_repair_slot(t,builder,index+1),"");
+    var result = LLVMBuildLoad2(builder,type,native_repair_slot(t,builder,index+1),llvm_unnamed());
     LLVMSetAlignment(result,1);
     return result;
 }
@@ -129,7 +129,7 @@ fn native_repair_result(t: NativeLowering*, builder: void*, value: void*): void*
     var type = LLVMTypeOf(value);
     var required = LLVMConstInt(t.b.size_type,LLVMStoreSizeOfType(t.b.layout,type),0);
     var publish = LLVMAppendBasicBlockInContext(t.b.context,t.region.entry,"publish");
-    var fits = LLVMBuildICmp(builder,35,LLVMGetParam(t.region.entry,3),required,"");
+    var fits = LLVMBuildICmp(builder,35,LLVMGetParam(t.region.entry,3),required,llvm_unnamed());
     LLVMBuildCondBr(builder,fits,publish,t.region.invalid);
     LLVMPositionBuilderAtEnd(builder,publish);
     LLVMBuildStore(builder,required,LLVMGetParam(t.region.entry,4));
@@ -137,7 +137,7 @@ fn native_repair_result(t: NativeLowering*, builder: void*, value: void*): void*
     if LLVMGetTypeKind(type) == TemporalIntegerType {
         var width = LLVMGetIntTypeWidth(type);
         if width%8 != 0 {
-            value = LLVMBuildIntCast2(builder,value,LLVMIntTypeInContext(t.b.context,(width+7)/8*8),0,"");
+            value = LLVMBuildIntCast2(builder,value,LLVMIntTypeInContext(t.b.context,(width+7)/8*8),0,llvm_unnamed());
         }
     }
     LLVMSetAlignment(LLVMBuildStore(builder,value,target),1);
@@ -176,15 +176,15 @@ fn native_repair_region(t: NativeLowering*, index:usize): void {
     if split {
         LLVMBuildRet(builder,LLVMConstNull(b.i32));
         LLVMPositionBuilderAtEnd(builder,outside);
-        var region = LLVMBuildUDiv(builder,site,LLVMConstInt(b.i32,convert(u64,NativeRepairRegionSites),0),"");
+        var region = LLVMBuildUDiv(builder,site,LLVMConstInt(b.i32,convert(u64,NativeRepairRegionSites),0),llvm_unnamed());
         var handoff = LLVMAppendBasicBlockInContext(b.context,f,"handoff");
-        LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,region,LLVMConstInt(b.i32,convert(u64,index),0),""),invalid,handoff);
+        LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,region,LLVMConstInt(b.i32,convert(u64,index),0),llvm_unnamed()),invalid,handoff);
         LLVMPositionBuilderAtEnd(builder,handoff); LLVMBuildRet(builder,site);
     } else { LLVMBuildRetVoid(builder); }
     t.region.done = done;
     LLVMPositionBuilderAtEnd(builder,t.region.completed);
     var state = LLVMGetParam(f,2);
-    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,state,LLVMConstNull(b.pointer_type),""),done,more);
+    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,state,LLVMConstNull(b.pointer_type),llvm_unnamed()),done,more);
     LLVMPositionBuilderAtEnd(builder,more);
     var another = native_call(builder,t.next_repair,&state,1);
     LLVMAddIncoming(site,&another,&more,1); LLVMBuildBr(builder,select);
@@ -197,7 +197,7 @@ fn native_repair_region(t: NativeLowering*, index:usize): void {
         LLVMGetParam(t.router.entry,3),LLVMGetParam(t.router.entry,4)};
     var ready = native_call(builder,f,&args[0],5);
     LLVMAddIncoming(t.router.site,&ready,&route,1);
-    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,ready,LLVMConstNull(b.i32),""),t.router.done,LLVMGetInstructionParent(t.router.dispatch));
+    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,ready,LLVMConstNull(b.i32),llvm_unnamed()),t.router.done,LLVMGetInstructionParent(t.router.dispatch));
 }
 
 fn native_repair_router(t:NativeLowering*, sites:usize): bool {
@@ -220,7 +220,7 @@ fn native_repair_router(t:NativeLowering*, sites:usize): bool {
     LLVMPositionBuilderAtEnd(builder,dispatch);
     t.router.site=LLVMBuildPhi(builder,b.i32,"site");
     var first=LLVMGetParam(f,0); LLVMAddIncoming(t.router.site,&first,&entry,1);
-    var index=LLVMBuildUDiv(builder,t.router.site,LLVMConstInt(b.i32,convert(u64,NativeRepairRegionSites),0),"");
+    var index=LLVMBuildUDiv(builder,t.router.site,LLVMConstInt(b.i32,convert(u64,NativeRepairRegionSites),0),llvm_unnamed());
     t.router.dispatch=LLVMBuildSwitch(builder,index,invalid,convert(u32,count));
     LLVMPositionBuilderAtEnd(builder,invalid);
     LLVMBuildStore(builder,LLVMConstNull(b.size_type),LLVMGetParam(f,4));
@@ -270,7 +270,7 @@ fn native_switch_block(t: NativeLowering*, inst: void*, site: void*): void* {
 }
 
 fn native_call(builder: void*, func: void*, args: void**, count: u32): void* {
-    return LLVMBuildCall2(builder, LLVMGlobalGetValueType(func), func, args, count, "");
+    return LLVMBuildCall2(builder, LLVMGlobalGetValueType(func), func, args, count, llvm_unnamed());
 }
 
 fn native_integer(type: void*): bool {
@@ -299,10 +299,10 @@ fn native_value_width(b: Backend*, type: void*): u32 {
 
 fn native_word(b: Backend*, value: void*): void* {
     var type = LLVMTypeOf(value);
-    if type == b.pointer_type { return LLVMBuildPtrToInt(b.builder,value,b.i64,""); }
-    if type == LLVMFloatTypeInContext(b.context) { value = LLVMBuildBitCast(b.builder,value,b.i32,""); }
-    if type == LLVMDoubleTypeInContext(b.context) { return LLVMBuildBitCast(b.builder,value,b.i64,""); }
-    return LLVMBuildIntCast2(b.builder,value,b.i64,0,"");
+    if type == b.pointer_type { return LLVMBuildPtrToInt(b.builder,value,b.i64,llvm_unnamed()); }
+    if type == LLVMFloatTypeInContext(b.context) { value = LLVMBuildBitCast(b.builder,value,b.i32,llvm_unnamed()); }
+    if type == LLVMDoubleTypeInContext(b.context) { return LLVMBuildBitCast(b.builder,value,b.i64,llvm_unnamed()); }
+    return LLVMBuildIntCast2(b.builder,value,b.i64,0,llvm_unnamed());
 }
 
 var NativeStructType: u32 = 10;
@@ -666,13 +666,13 @@ fn native_link_repair_cases(t: NativeLowering*): void {
         var advance = LLVMAppendBasicBlockInContext(b.context,t.region.entry,"chain");
         LLVMInstructionEraseFromParent(LLVMGetBasicBlockTerminator(link.publish));
         LLVMPositionBuilderAtEnd(builder,link.publish);
-        LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,state,LLVMConstNull(b.pointer_type),""),done,advance);
+        LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,state,LLVMConstNull(b.pointer_type),llvm_unnamed()),done,advance);
         LLVMPositionBuilderAtEnd(builder,advance);
         // This publishes the result, checks convergence and binds the actual
         // next occurrence's live-ins, even on a different visit to this site.
         var ready = native_call(builder,t.next_repair,&state,1);
         var consumer_site = LLVMConstInt(b.i32,convert(u64,link.consumer_site),0);
-        LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,ready,consumer_site,""),target,select);
+        LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,ready,consumer_site,llvm_unnamed()),target,select);
         LLVMAddIncoming(site,&ready,&advance,1);
     }
 }
@@ -1156,7 +1156,7 @@ fn native_defer_arm(t: NativeLowering*, instructions: vector(void*)*, arm: Nativ
                             if LLVMIsAConstantInt(operand) == null { return native_refuse(b,inst); }
                             args[3] = LLVMConstInt(b.i64,LLVMConstIntGetZExtValue(operand) << 32,0);
                         } else { if j == 1 { args[5] = native_word(b,operand); }
-                        else { args[3] = LLVMBuildOr(b.builder,args[3],native_word(b,operand),""); } }
+                        else { args[3] = LLVMBuildOr(b.builder,args[3],native_word(b,operand),llvm_unnamed()); } }
                     } else {
                         // Fill takes (pointer, byte, length), write takes (stream, pointer, length).
                         var slot = filling && j < 2 ? 1-j : j;
@@ -1592,9 +1592,9 @@ fn native_expand_local_move(t: NativeLowering*, call: void*, key: u32): void {
         var width:u64 = sizeof(u64);
         while width>size-offset { width/=2; }
         var index = LLVMConstInt(b.size_type,offset,0);
-        var from = offset==0 ? source : LLVMBuildGEP2(b.builder,b.i8,source,&index,1,"");
-        destinations[n] = offset==0 ? target : LLVMBuildGEP2(b.builder,b.i8,target,&index,1,"");
-        words[n] = LLVMBuildLoad2(b.builder,LLVMIntTypeInContext(b.context,convert(u32,width*8)),from,"");
+        var from = offset==0 ? source : LLVMBuildGEP2(b.builder,b.i8,source,&index,1,llvm_unnamed());
+        destinations[n] = offset==0 ? target : LLVMBuildGEP2(b.builder,b.i8,target,&index,1,llvm_unnamed());
+        words[n] = LLVMBuildLoad2(b.builder,LLVMIntTypeInContext(b.context,convert(u32,width*8)),from,llvm_unnamed());
         LLVMSetAlignment(words[n],1);
         if span != null { LLVMSetMetadata(words[n],key,span); }
         offset += width;
@@ -1686,11 +1686,11 @@ fn native_strlen_body(b: Backend*, signature: void*): void* {
     var index = LLVMBuildPhi(builder,b.size_type,"length");
     var zero = LLVMConstNull(b.size_type);
     LLVMAddIncoming(index,&zero,&first,1);
-    var address = LLVMBuildGEP2(builder,b.i8,LLVMGetParam(scan,0),&index,1,"");
-    var byte = LLVMBuildLoad2(builder,b.i8,address,"");
-    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,byte,LLVMConstNull(b.i8),""),done,advance);
+    var address = LLVMBuildGEP2(builder,b.i8,LLVMGetParam(scan,0),&index,1,llvm_unnamed());
+    var byte = LLVMBuildLoad2(builder,b.i8,address,llvm_unnamed());
+    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,byte,LLVMConstNull(b.i8),llvm_unnamed()),done,advance);
     LLVMPositionBuilderAtEnd(builder,advance);
-    var next = LLVMBuildAdd(builder,index,LLVMConstInt(b.size_type,1,0),"");
+    var next = LLVMBuildAdd(builder,index,LLVMConstInt(b.size_type,1,0),llvm_unnamed());
     LLVMBuildBr(builder,read);
     LLVMAddIncoming(index,&next,&advance,1);
     LLVMPositionBuilderAtEnd(builder,done);
@@ -2065,7 +2065,7 @@ fn native_worker_checkpoint(t: NativeLowering*, block: void*, first_body: void*,
         LLVMInsertIntoBuilder(b.builder,inst);
     }
     var failed = native_call(b.builder,poll,&t.session,1);
-    LLVMBuildCondBr(b.builder,LLVMBuildICmp(b.builder,32,failed,LLVMConstNull(b.i32),""),block,stop);
+    LLVMBuildCondBr(b.builder,LLVMBuildICmp(b.builder,32,failed,LLVMConstNull(b.i32),llvm_unnamed()),block,stop);
     return true;
 }
 

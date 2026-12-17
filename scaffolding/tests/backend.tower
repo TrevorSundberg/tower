@@ -9,15 +9,22 @@ import backend_rounded_division_tests;
 import backend_ordered_bounds_tests;
 import backend_successful_call_tests;
 import backend_vector_width_tests;
+import backend_float_triple_tests;
 import backend_forwarding_entry_tests;
 import backend_common_argument_tests;
 import backend_lane_tests;
 import backend_midpoint_tests;
 import backend_distance_tests;
 import backend_paired_clamp_tests;
+import backend_wide_quotient_tests;
+import backend_word_store_tests;
 import backend_loaded_choice_tests;
 import backend_indirect_read_tests;
 import backend_integer_slices_tests;
+import backend_address_indices_tests;
+import backend_unsigned_reduction_tests;
+import backend_counter_tests;
+import backend_affine_scan_tests;
 import backend_vector_conversion_tests;
 import backend_signed_saturation_tests;
 import backend_sign_projection_tests;
@@ -30,6 +37,7 @@ import .backend.linker;
 import .backend.pipeline;
 import .backend.target;
 import .backend.text;
+import .library.vector;
 
 // Functional backend API checks, compiled as Tower and linked to the same
 // upstream LLVM and shared entity/semantic objects as the production compiler.
@@ -71,6 +79,45 @@ fn backend_test_codegen(triple: u8*, width: u32, optimize: bool): bool {
         }
     }
     return true;
+}
+
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+
+// Both targets receive identical IR. The portable target must split the
+// eight-lane add, while a target with AVX2 can use a single YMM instruction.
+fn backend_test_cpu_add(cpu: u8*, wide: bool): bool {
+    var triple: u8* = "x86_64-unknown-linux-gnu";
+    var b = backend_open_codegen_cpu(triple, BackendCodegen.Default, cpu);
+    defer backend_close(b);
+    if b == null || b.error.length != 0 || b.pointer_bytes != 8 { return false; }
+    var lanes = LLVMVectorType(b.i32, 8);
+    var args: void*[2] = {lanes, lanes};
+    var f = LLVMAddFunction(b.module, "add_lanes", LLVMFunctionType(lanes, &args[0], 2, 0));
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, f, "entry"));
+    LLVMBuildRet(b.builder, LLVMBuildAdd(b.builder, LLVMGetParam(f, 0), LLVMGetParam(f, 1), ""));
+    if !backend_optimize(b, true) || !backend_emit(b) { return false; }
+    var decoded = backend_disassemble(backend_bytes(b), backend_size(b), triple);
+    defer backend_disassembly_close(decoded);
+    if decoded == null || decoded.failed { return false; }
+    var text = backend_disassembly_text(decoded);
+    return backend_contains(text, "paddd") && backend_contains(text, "ymm") == wide
+        && backend_contains(text, "vpaddd") == wide && (wide || backend_contains(text, "xmm"));
+}
+
+fn backend_test_cpu_profile(): bool {
+    var invalid = backend_open_codegen_cpu("aarch64-unknown-linux-gnu", BackendCodegen.Default, "skylake");
+    defer backend_close(invalid);
+    var sse = backend_open_codegen_cpu("i686-pc-windows-msvc",BackendCodegen.Default,"x86-sse2");
+    defer backend_close(sse);
+    return invalid != null && invalid.error.length != 0 && invalid.machine == null
+        && sse != null && sse.machine != null && sse.pointer_bytes == 4 && sse.x86_sse2 && !sse.baseline_avx2 && !sse.arm_neon
+        && backend_cpu_profile("i386-pc-windows-msvc","x86-sse2") != null
+        && backend_cpu_profile("thumbv7-unknown-linux-gnueabihf","armv7-neon") != null
+        && backend_cpu_profile("i686-pc-windows-msvc","armv7-neon") == null
+        && backend_cpu_profile("armv7-unknown-linux-gnueabihf","x86-sse2") == null
+        && backend_cpu_profile("thumbv7m-none-eabi","armv7-neon") == null
+        && backend_cpu_profile("x86_64-pc-windows-msvc","x86-sse2") == null
+        && backend_test_cpu_add("generic", false) && backend_test_cpu_add("skylake", true);
 }
 
 fn backend_test_wasm_plan(): bool {
@@ -134,7 +181,27 @@ fn backend_test_macho_plan(): bool {
     return link.generated.length == 0 && link.arguments.length == 0;
 }
 
+fn backend_test_text(): bool {
+    if backend_length(null) != 0 || backend_length("") != 0 || backend_length("ab") != 2 { return false; }
+    var fragment: u8[5] = {65,66,67,0,88};
+    if backend_length(&fragment[1]) != 2 { return false; }
+    var out: vector(u8) = default;
+    defer vector_dispose(&out);
+    if !backend_text(&out,null) || !backend_text(&out,"ab") || !backend_text(&out,"cdefg")
+        || !backend_equal(out.data,"abcdefg") || out.length != 7 { return false; }
+    if !vector_reserve(&out,64) || !backend_text(&out,"0123456789abcdef")
+        || out.length != 23 || !backend_equal(out.data,"abcdefg0123456789abcdef") { return false; }
+    vector_dispose(&out);
+    if !backend_text(&out,"abcdefg") { return false; }
+    // Interior append grows the allocation. Reusing the buffer should also
+    // handle a short prefix, a full buffer, then a long fragment.
+    return backend_text(&out,&out.data[2]) && backend_equal(out.data,"abcdefgcdefg")
+        && backend_text(&out,"") && backend_text(&out,"hi") && backend_text(&out,"jklmnopqrstuvwxyz")
+        && backend_equal(out.data,"abcdefgcdefghijklmnopqrstuvwxyz") && out.length == 31;
+}
+
 export fn backend_tests(): i32 {
+    if !backend_test_text() { puts("Backend text append checks failed"); return 122; }
     if !backend_dispatch_tests() { puts("Constant dispatch call checks failed"); return 94; }
     if !backend_range_switch_tests() { puts("Range switch checks failed"); return 95; }
     if !backend_clamp_loop_tests() { puts("Narrowed clamp loop checks failed"); return 103; }
@@ -143,6 +210,8 @@ export fn backend_tests(): i32 {
     if !backend_rounded_division_tests() { puts("Rounded division checks failed"); return 97; }
     if !backend_successful_call_tests() { puts("Successful-call reuse checks failed"); return 96; }
     if !backend_paired_clamp_tests() { puts("Paired clamp checks failed"); return 114; }
+    if !backend_wide_quotient_tests() { puts("Wide signed quotient checks failed"); return 125; }
+    if !backend_word_store_tests() { puts("Little-endian word store checks failed"); return 126; }
     if !backend_loaded_choice_tests() { puts("Loaded pointer choice checks failed"); return 117; }
     if !backend_indirect_read_tests() { puts("Indirect load scheduling checks failed"); return 118; }
     if !backend_distance_tests() { puts("Periodic distance checks failed"); return 115; }
@@ -151,13 +220,19 @@ export fn backend_tests(): i32 {
     if !backend_common_argument_tests() { puts("Win64 common argument checks failed"); return 119; }
     if !backend_forwarding_entry_tests() { puts("Win64 forwarding entry checks failed"); return 111; }
     if !backend_vector_width_tests() { puts("Native float loop width checks failed"); return 105; }
+    if !backend_float_triple_tests() { puts("Packed float row checks failed"); return 121; }
     if !backend_integer_slices_tests() { puts("Integer field slice checks failed"); return 106; }
+    if !backend_address_indices_tests() { puts("Address index checks failed"); return 120; }
+    if !backend_unsigned_reduction_tests() { puts("Unsigned reduction checks failed"); return 123; }
+    if !backend_counter_tests() { puts("Private counter checks failed"); return 124; }
+    if !backend_affine_scan_tests() { puts("Affine byte scan checks failed"); return 127; }
     if !backend_vector_conversion_tests() { puts("Bounded vector conversion checks failed"); return 107; }
     if !backend_signed_saturation_tests() { puts("Signed saturation checks failed"); return 108; }
     if !backend_sign_projection_tests() { puts("Sign projection checks failed"); return 109; }
     if !backend_packed_loop_tests() { puts("Packed loop checks failed"); return 110; }
     if !backend_atomic_word_tests() { puts("Atomic word checks failed"); return 116; }
     var policy_failure: i32 = 93;
+    if !backend_test_cpu_profile() { puts("CPU profile checks failed"); return policy_failure; }
     if !backend_test_codegen("x86_64-unknown-linux-gnu", 8, false)
         || !backend_test_codegen("x86_64-unknown-linux-gnu", 8, true)
         || !backend_test_codegen("wasm32-unknown-unknown", 4, false)

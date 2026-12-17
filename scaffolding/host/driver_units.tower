@@ -43,6 +43,7 @@ extern fn backend_units_library(batch: void*, ordinal: usize, library: bool): bo
 extern fn backend_link_symbol(backend: void*, index: usize, external: bool*, exported: bool*): u8*;
 extern fn backend_units_link_only(batch: void*): bool;
 extern fn backend_units_set_numeric_semantics(batch: void*, mode: NumericSemantics): bool;
+extern fn backend_units_set_cpu(batch: void*, cpu: u8*): bool;
 extern fn backend_units_step(batch: void*, wait: bool): bool;
 extern fn backend_units_failed(batch: void*): usize;
 extern fn backend_units_cancelled(batch: void*): bool;
@@ -231,8 +232,9 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
         || !(options.stronghold ? backend_units_retain_ir(batch.backend, false) : backend_units_link_only(batch.backend)) {
         driver_error("Unable to create backend units: check --unit-retained-bytes and allocation capacity", ""); return 1;
     }
-    if !backend_units_set_numeric_semantics(batch.backend, options.numeric_semantics) {
-        driver_error("Cannot configure numeric semantics for compilation units", ""); return 1;
+    if !backend_units_set_cpu(batch.backend, options.cpu)
+        || !backend_units_set_numeric_semantics(batch.backend, options.numeric_semantics) {
+        driver_error("Cannot configure backend code-generation options for compilation units", ""); return 1;
     }
     while !backend_units_step(batch.backend, true) { }
     if !driver_units_frontend_ok(&batch, request) { return 1; }

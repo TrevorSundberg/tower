@@ -1,0 +1,42 @@
+import tower;
+import fixture;
+
+enum Pattern: u32 { Cluster, Cutoff, Alias }
+
+fn write_pattern(n: i32, pattern: Pattern, vertical: bool): void {
+    var header: SceneHeader = {probes: 0, bodies: n, ticks: 0};
+    send(bits(u8*, &header), sizeof(SceneHeader));
+    for (var i: i32 = 0; i < n; ++i) {
+        // Thirteen is coprime to every size below. Interleave nearby
+        // positions across the input without losing or repeating a rank.
+        var rank = (13 * i) % n;
+        var position: i32;
+        if pattern == Pattern.Cluster {
+            // Each group spans exactly one cell, including both endpoints.
+            position = (4 * (rank / 257) + (rank % 257 == 0 ? 0 : 1)) * Scale;
+        } else if pattern == Pattern.Cutoff {
+            // Successive gaps are Scale-1, Scale and Scale+1.
+            position = (rank - n / 2) * Scale - (rank % 3 == 0 ? 0 : 1);
+        } else {
+            // Up to 225 distant cells map to one bucket. Separate the
+            // next such group by three cells and stay inside signed i32.
+            position = (256 * (rank % 225 - 112) + 3 * (rank / 225)) * Scale;
+        }
+        var body: Body = default;
+        if vertical { body.p.y = position; } else { body.p.x = position; }
+        send(bits(u8*, &body), sizeof(Body));
+    }
+}
+
+fn write_patterns(n: i32): void {
+    for (var axis: i32 = 0; axis < 2; ++axis) {
+        write_pattern(n, Pattern.Cluster, axis != 0);
+        write_pattern(n, Pattern.Cutoff, axis != 0);
+        write_pattern(n, Pattern.Alias, axis != 0);
+    }
+}
+
+write_patterns(17);
+write_patterns(257);
+write_patterns(1025);
+write_patterns(4097);

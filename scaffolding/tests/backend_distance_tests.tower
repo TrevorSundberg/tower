@@ -69,6 +69,18 @@ fn backend_distance_tests(): bool {
         || !backend_text(&ir,"%back = sub i32 2147483648, %r\n%v = select i1 %test,i32 %back,i32 %r\nret i32 %v\n}\n")
         || !backend_text(&ir,"define i16 @oversized(i16 %x) {\n%r = and i16 %x, -1\n%test = icmp uge i16 %r, 32768\n")
         || !backend_text(&ir,"%back = sub i16 0, %r\n%v = select i1 %test,i16 %back,i16 %r\nret i16 %v\n}\n") { return false; }
+    var vectors: u8*[4] = {"uniform","last_mask","last_half","last_period"};
+    for (var i: usize = 0; i < countof(vectors); ++i) {
+        if !backend_text(&ir,"define void @") || !backend_text(&ir,vectors[i])
+            || !backend_text(&ir,"(<2 x i32> %x, ptr %out) {\n%r = and <2 x i32> %x, <i32 127,i32 ")
+            || !backend_text(&ir,i == 1 ? "63" : "127")
+            || !backend_text(&ir,">\n%cmp = icmp uge <2 x i32> %r, <i32 64,i32 ")
+            || !backend_text(&ir,i == 2 ? "63" : "64")
+            || !backend_text(&ir,">\n%back = sub <2 x i32> <i32 128,i32 ")
+            || !backend_text(&ir,i == 3 ? "129" : "128")
+            || !backend_text(&ir,">, %r\n%v = select <2 x i1> %cmp, <2 x i32> %back, <2 x i32> %r\n")
+            || !backend_text(&ir,"store <2 x i32> %v, ptr %out, align 1\nret void\n}\n") { return false; }
+    }
     var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"periodic-distance");
     var m: void* = null;
     var err: u8* = null;
@@ -91,6 +103,16 @@ fn backend_distance_tests(): bool {
         var fallback = backend_contains(body,"@llvm.abs.i64") && backend_contains(body,"i1 false)");
         LLVMDisposeMessage(body);
         if packed != (i < 3) || fallback != (i < 3) { puts(names[i]); return false; }
+    }
+    for (var i: usize = 0; i < countof(vectors); ++i) {
+        var f = LLVMGetNamedFunction(m,vectors[i]);
+        lower_distances(b.context,m,f);
+        var body = LLVMPrintValueToString(f);
+        var lowered = backend_contains(body,"@llvm.abs.v2i32");
+        var valid = lowered ? backend_contains(body,"i1 false)") && backend_contains(body,"lshr <2 x i32>")
+            && backend_contains(body,"<i32 25, i32 25>") : backend_contains(body,"store <2 x i32> %v");
+        LLVMDisposeMessage(body);
+        if !valid || lowered != (i == 0) { puts(vectors[i]); return false; }
     }
     var invalid = LLVMVerifyModule(m,2,&err) != 0;
     if invalid { puts(err); }

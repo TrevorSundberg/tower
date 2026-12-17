@@ -368,21 +368,21 @@ fn temporal_lower_snapshot(t: TemporalLowering*, instruction: void*, args: void*
     LLVMBuildStore(b.builder, LLVMConstNull(b.size_type), index);
     LLVMBuildBr(b.builder, loop_block);
     LLVMPositionBuilderAtEnd(b.builder, loop_block);
-    var at = LLVMBuildLoad2(b.builder, b.size_type, index, "");
-    var source = LLVMBuildGEP2(b.builder, b.i8, LLVMGetParam(helper, 2), &at, 1, "");
+    var at = LLVMBuildLoad2(b.builder, b.size_type, index, llvm_unnamed());
+    var source = LLVMBuildGEP2(b.builder, b.i8, LLVMGetParam(helper, 2), &at, 1, llvm_unnamed());
     var load_args: void*[3] = { LLVMGetParam(helper, 0), source, width };
-    var word = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.load), t.load, &load_args[0], 3, "");
-    var destination = LLVMBuildGEP2(b.builder, b.i8, LLVMGetParam(helper, 1), &at, 1, "");
-    var store = LLVMBuildStore(b.builder, LLVMBuildIntCast2(b.builder, word, ty, 0, ""), destination);
+    var word = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.load), t.load, &load_args[0], 3, llvm_unnamed());
+    var destination = LLVMBuildGEP2(b.builder, b.i8, LLVMGetParam(helper, 1), &at, 1, llvm_unnamed());
+    var store = LLVMBuildStore(b.builder, LLVMBuildIntCast2(b.builder, word, ty, 0, llvm_unnamed()), destination);
     LLVMSetAlignment(store, 1);
-    var next = LLVMBuildAdd(b.builder, at, width, "");
+    var next = LLVMBuildAdd(b.builder, at, width, llvm_unnamed());
     LLVMBuildStore(b.builder, next, index);
     var equal: u32 = 32; // LLVMIntEQ
-    LLVMBuildCondBr(b.builder, LLVMBuildICmp(b.builder, equal, next, args[3], ""), done, loop_block);
+    LLVMBuildCondBr(b.builder, LLVMBuildICmp(b.builder, equal, next, args[3], llvm_unnamed()), done, loop_block);
     LLVMPositionBuilderAtEnd(b.builder, done);
     LLVMBuildRetVoid(b.builder);
     LLVMPositionBuilderBefore(b.builder, instruction);
-    LLVMBuildCall2(b.builder, signature, helper, args, 3, "");
+    LLVMBuildCall2(b.builder, signature, helper, args, 3, llvm_unnamed());
     temporal_finish_hook(t, word, instruction);
 }
 
@@ -419,17 +419,17 @@ fn temporal_access(t: TemporalLowering*, instruction: void*, store: bool): void 
     var bytes = LLVMConstInt(b.size_type, width, 0);
     var call: void*;
     if store {
-        if pointer { value = LLVMBuildPtrToInt(b.builder, value, b.i64, ""); }
-        if floating { value = LLVMBuildBitCast(b.builder, value, integer, ""); }
-        args[2] = LLVMBuildIntCast2(b.builder, value, b.i64, 0, "");
+        if pointer { value = LLVMBuildPtrToInt(b.builder, value, b.i64, llvm_unnamed()); }
+        if floating { value = LLVMBuildBitCast(b.builder, value, integer, llvm_unnamed()); }
+        args[2] = LLVMBuildIntCast2(b.builder, value, b.i64, 0, llvm_unnamed());
         args[3] = bytes;
-        call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.store), t.store, &args[first], 4 - first, "");
+        call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.store), t.store, &args[first], 4 - first, llvm_unnamed());
     } else {
         args[2] = bytes;
-        call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.load), t.load, &args[first], 3 - first, "");
-        value = LLVMBuildIntCast2(b.builder, call, integer, 0, "");
-        if pointer { value = LLVMBuildIntToPtr(b.builder, value, type, ""); }
-        if floating { value = LLVMBuildBitCast(b.builder, value, type, ""); }
+        call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.load), t.load, &args[first], 3 - first, llvm_unnamed());
+        value = LLVMBuildIntCast2(b.builder, call, integer, 0, llvm_unnamed());
+        if pointer { value = LLVMBuildIntToPtr(b.builder, value, type, llvm_unnamed()); }
+        if floating { value = LLVMBuildBitCast(b.builder, value, type, llvm_unnamed()); }
         LLVMReplaceAllUsesWith(instruction, value);
     }
     temporal_finish_hook(t, call, instruction);
@@ -464,7 +464,7 @@ fn temporal_instruction(t: TemporalLowering*, instruction: void*): void {
                 return;
             }
             LLVMPositionBuilderBefore(b.builder, instruction);
-            var call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.move), t.move, &args[0], 4, "");
+            var call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.move), t.move, &args[0], 4, llvm_unnamed());
             temporal_finish_hook(t, call, instruction);
             return;
         }
@@ -472,7 +472,7 @@ fn temporal_instruction(t: TemporalLowering*, instruction: void*): void {
             && LLVMConstIntGetZExtValue(LLVMGetOperand(instruction, 0)) == convert(u64, SI32) {
             LLVMPositionBuilderBefore(b.builder, instruction);
             var args: void*[2] = {t.frame, LLVMGetOperand(instruction, 1)};
-            var call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.print_i32), t.print_i32, &args[0], 2, "");
+            var call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.print_i32), t.print_i32, &args[0], 2, llvm_unnamed());
             temporal_finish_hook(t, call, instruction);
             return;
         }

@@ -77,6 +77,7 @@ struct BackendUnits {
     budget: WorkBudget*;
     own_budget: WorkBudget;
     target: WorkBuffer;
+    cpu: u8*;
     count: usize;
     join: usize;
     completed: usize;
@@ -147,7 +148,7 @@ fn backend_unit_execute(payload: void*): void {
     var observation = batch.observation;
     observation.ordinal = job.ordinal;
     backend_observation_event(&observation, BackendPhase.Setup, true);
-    job.backend = backend_open_codegen(batch.target.data, batch.optimize ? BackendCodegen.Default : BackendCodegen.None);
+    job.backend = backend_open_codegen_cpu(batch.target.data, batch.optimize ? BackendCodegen.Default : BackendCodegen.None, batch.cpu);
     backend_observation_event(&observation, BackendPhase.Setup, false);
     if job.backend == null { return; }
     job.backend.observation = observation;
@@ -370,6 +371,14 @@ export fn backend_units_set_numeric_semantics(batch: BackendUnits*, semantics: N
 export fn backend_units_set_float_lowering(batch: BackendUnits*, mode: FloatLowering): bool {
     if batch == null || batch.started || batch.finished { return false; }
     batch.float_lowering = mode;
+    return true;
+}
+
+export fn backend_units_set_cpu(batch: BackendUnits*, cpu: u8*): bool {
+    if batch == null || batch.started || batch.finished { return false; }
+    var profile = backend_cpu_profile(batch.target.data, cpu);
+    if profile == null { return false; }
+    batch.cpu = profile;
     return true;
 }
 

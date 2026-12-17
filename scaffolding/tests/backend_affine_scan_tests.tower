@@ -1,0 +1,202 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.affine_scan;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+enum ScanCase: u32 {
+    Add, ReverseAdd, Sub, ShortPointer, Nonzero, Stride, Signed, Inclusive, OtherTarget,
+    OtherOp, SwapSub, Atomic, Volatile, Store, OtherLoad, Count, Variable, Wrapping,
+    NoSignedWrap, NoUnsignedWrap, Metadata, ExtraIncoming, ReverseEdge, OtherBase,
+    CheapPair, CheapWide, Scale4, Scale8, WideRead
+}
+
+fn test_affine_scan(kind: ScanCase): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var small = kind == ScanCase.ShortPointer || kind == ScanCase.CheapPair
+        || kind == ScanCase.Scale4 || kind == ScanCase.Scale8;
+    var side = kind == ScanCase.ExtraIncoming;
+    var parts: u8*[31] = {
+        "target triple = \"", small ? "i686" : kind == ScanCase.OtherTarget ? "aarch64" : "x86_64", "-pc-linux-gnu\"\n",
+        "define i32 @run(ptr %p, i32 %n, i32 %seed, ptr %dst, i1 %flag) {\nentry:\n",
+        kind == ScanCase.Wrapping ? "%e = mul i32 %n, 5\n%end = zext i32 %e to i64\n" :
+          "%e = zext i32 %n to i64\n%end = mul i64 %e, ",
+        kind == ScanCase.Wrapping ? "" : kind == ScanCase.Count ? "13\n" : "5\n",
+        side ? "br i1 %flag, label %head, label %extra\nextra:\nbr label %head\n" : "br label %head\n",
+        "head:\n%i = phi i64 [", kind == ScanCase.Nonzero ? "1" : "0", ",%entry],[%next,%body]",
+        side ? ",[1,%extra]" : "", "\n%s = phi i32 [%v,%body],[%seed,%entry]", side ? ",[2,%extra]" : "",
+        "\n%test = icmp ", kind == ScanCase.Signed ? "slt" : kind == ScanCase.Inclusive ? "ule" : "ult",
+        kind == ScanCase.ReverseEdge ? " i64 %i, %end\nbr i1 %test, label %exit, label %body\n" :
+            " i64 %i, %end\nbr i1 %test, label %body, label %exit\n",
+        "body:\n", small ? "%offset = trunc i64 %i to i32\n" : "",
+        kind == ScanCase.OtherBase ? "%ptr = getelementptr i16, ptr %p, i64 %i\n" :
+            small ? "%ptr = getelementptr i8, ptr %p, i32 %offset\n" : "%ptr = getelementptr i8, ptr %p, i64 %i\n",
+        kind == ScanCase.Volatile ? "%x = load volatile i8, ptr %ptr\n" : kind == ScanCase.Atomic ?
+            "%x = load atomic i8, ptr %ptr monotonic, align 1\n" : kind == ScanCase.WideRead ?
+            "%x = load i16, ptr %ptr, align 1\n" : "%x = load i8, ptr %ptr\n",
+        kind == ScanCase.WideRead ? "%b = zext i16 %x to i32\n" : "%b = zext i8 %x to i32\n",
+        kind == ScanCase.Store ? "store i8 %x, ptr %dst\n" : kind == ScanCase.OtherLoad ? "%y = load i8, ptr %dst\n" : "",
+        "%mix = ", kind == ScanCase.ReverseAdd ? "add i32 %b, %s" : kind == ScanCase.Sub ? "sub i32 %s, %b" :
+            kind == ScanCase.SwapSub ? "sub i32 %b, %s" : kind == ScanCase.NoSignedWrap ? "add nsw i32 %s, %b" :
+            kind == ScanCase.OtherOp ? "xor i32 %s, %b" : "add i32 %s, %b",
+        "\n%v = mul ", kind == ScanCase.NoUnsignedWrap ? "nuw " : "",
+        kind == ScanCase.CheapPair || kind == ScanCase.CheapWide ? "i32 %mix, 3\n" :
+        kind == ScanCase.Scale4 ? "i32 %mix, 5\n" : kind == ScanCase.Scale8 ? "i32 %mix, 9\n" :
+        kind == ScanCase.Variable ? "i32 %mix, %n\n" : "i32 %mix, 17\n",
+        kind == ScanCase.Stride ? "%next = add i64 %i, 2\n" : "%next = add i64 %i, 1\n",
+        "br label %head", kind == ScanCase.Metadata ? ", !llvm.loop !0" : "",
+        "\nexit:\nret i32 %s\n}\n!0 = distinct !{!0}\n"
+    };
+    for (var i: usize = 0; i < countof(parts); ++i) { if !backend_text(&ir,parts[i]) { return false; } }
+    var positive = kind == ScanCase.Add || kind == ScanCase.ReverseAdd || kind == ScanCase.Sub
+        || (small && kind != ScanCase.CheapPair) || kind == ScanCase.CheapWide;
+    var output = run_scan_test(&ir,positive,false);
+    if output == null { return false; }
+    defer LLVMDisposeMessage(output);
+    var lead = kind == ScanCase.CheapWide ? "mul i32 %s, 243" : kind == ScanCase.Scale4 ? "mul i32 %s, 3125" :
+        kind == ScanCase.Scale8 ? "mul i32 %s, 59049" : "mul i32 %s, 1419857";
+    return backend_contains(output,"scan.remaining") == positive
+        && (!positive || (backend_contains(output,lead)
+        && backend_contains(output,kind == ScanCase.Sub ? "group.minus" : "group.plus")
+        && backend_contains(output,small ? "unroll.count\", i32 2" : "unroll.count\", i32 1")));
+}
+
+fn run_scan_test(ir: vector(u8)*, positive: bool, sse2: bool): u8* {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m: void* = null;
+    var msg: u8* = null;
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"scan");
+    if LLVMParseIRInContext(c,buf,&m,&msg) != 0 { puts(msg); LLVMDisposeMessage(msg); return null; }
+    defer LLVMDisposeModule(m);
+    var opts = LLVMCreatePassBuilderOptions();
+    defer LLVMDisposePassBuilderOptions(opts);
+    for (var i = 0; i < 2; ++i) {
+        var err = LLVMRunPasses(m,"verify",null,opts);
+        if err != null { var detail = LLVMGetErrorMessage(err); puts(detail); LLVMDisposeErrorMessage(detail); return null; }
+        if fold_affine_scans(c,m,sse2) != (i == 0 && positive) { return null; }
+    }
+    return LLVMPrintModuleToString(m);
+}
+
+enum CycleCase: u32 {
+    Signed, Unsigned, Reversed, Constant, DifferentTarget, Variable, Even, NoWrap, SignedNoWrap,
+    Volatile, Atomic, ExtraStore, ExtraLoad, LatchStore, OuterStore, Base, Length, Count,
+    Seed, Initial, Stride, Inclusive, Metadata, Incoming, Zero, One, Negative, Two, MaxUnsigned,
+    ByteMetadata, PairLow, PairHigh, PairExpensive, PairWide, PairEven, PairOnce, PairShort, PairStart, PairMax,
+    PairSigned, PairNegative, Escape
+}
+
+// Count definitions separately from uses. LLVM appends numeric suffixes
+// to repeated names in a function.
+fn scan_definitions(ir: u8*, prefix: u8*): u32 {
+    var count: u32 = 0;
+    for (var i: usize = 0; ir[i] != 0; ++i) {
+        if backend_prefix(&ir[i],prefix) { count++; }
+    }
+    return count;
+}
+
+fn test_scan_cycle(kind: CycleCase, sse2: bool): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var side = kind == CycleCase.Incoming;
+    var fixed = kind == CycleCase.PairShort || kind == CycleCase.PairStart || kind == CycleCase.PairMax;
+    var paired = kind == CycleCase.PairSigned || kind == CycleCase.PairLow || kind == CycleCase.PairHigh || fixed;
+    var narrow = paired || kind == CycleCase.PairExpensive;
+    var rejected = kind == CycleCase.PairNegative || kind == CycleCase.PairEven || kind == CycleCase.PairOnce;
+    var signed = kind == CycleCase.Signed || kind == CycleCase.Negative
+        || kind == CycleCase.PairSigned || kind == CycleCase.PairNegative;
+    var parts: u8*[32] = {
+        "target triple = \"", kind == CycleCase.DifferentTarget ? "aarch64" :
+            kind == CycleCase.Signed || narrow || rejected ? "i686" : "x86_64", "-pc-linux-gnu\"\n",
+        "define i32 @run(ptr %p, i64 %n, i32 %seed, i32 %count, i1 %flag) {\nentry:\n",
+        side ? "br i1 %flag, label %outer, label %extra\nextra:\nbr label %outer\n" : "br label %outer\n",
+        "outer:\n%state = phi i32 [%seed,%entry],[",
+        kind == CycleCase.Seed ? "%seed" : "%s", side ? ",%latch],[0,%extra]\n%pass = phi i32 [%next,%latch],[" : ",%latch]\n%pass = phi i32 [%next,%latch],[",
+        kind == CycleCase.Initial ? "1" : "0", side ? ",%entry],[0,%extra]\n" : ",%entry]\n",
+        kind == CycleCase.Base ? "%input = getelementptr i8, ptr %p, i32 %pass\n" :
+        kind == CycleCase.Length ? "%size = zext i32 %pass to i64\n" :
+        kind == CycleCase.OuterStore ? "store i32 %state, ptr %p\n" : "",
+        "%more = icmp ", signed ? "slt" :
+            kind == CycleCase.Inclusive ? "ule" : "ult",
+        " i32 %pass, ", kind == CycleCase.Count ? "%state" : kind == CycleCase.Constant ? "200" :
+            kind == CycleCase.Zero ? "0" : kind == CycleCase.One || kind == CycleCase.PairOnce ? "1" : kind == CycleCase.Two ? "2" :
+            kind == CycleCase.PairShort ? "15" : kind == CycleCase.PairStart ? "16" :
+            kind == CycleCase.Negative || kind == CycleCase.PairNegative
+            || kind == CycleCase.MaxUnsigned || kind == CycleCase.PairMax ? "-1" : "%count",
+        "\nbr i1 %more, label %head, label %exit\nhead:\n%i = phi i64 [0,%outer],[%inc,%body]\n",
+        "%s = phi i32 [%v,%body],[%state,%outer]\n%test = icmp ult i64 %i, ",
+        kind == CycleCase.Length ? "%size" : "%n",
+        kind == CycleCase.PairHigh ?
+            "\nbr i1 %test, label %body, label %latch\nbody:\n%at = trunc i64 %i to i32\n%q = getelementptr i8, ptr " :
+            "\nbr i1 %test, label %body, label %latch\nbody:\n%q = getelementptr i8, ptr ",
+        kind == CycleCase.Base ? "%input" : "%p", kind == CycleCase.PairHigh ? ", i32 %at\n" : ", i64 %i\n",
+        kind == CycleCase.Volatile ? "%x = load volatile i8, ptr %q\n" : kind == CycleCase.Atomic ?
+            "%x = load atomic i8, ptr %q monotonic, align 1\n" : "%x = load i8, ptr %q\n",
+        kind == CycleCase.ExtraStore ? "store i8 %x, ptr %p\n" : kind == CycleCase.ExtraLoad ? "%y = load i8, ptr %q\n" : "",
+        "%b = zext i8 %x to i32\n%mix = xor i32 ", kind == CycleCase.Reversed ? "%b, %s\n" : "%s, %b\n",
+        kind == CycleCase.Variable ? "%v = mul i32 %mix, %seed\n" : kind == CycleCase.Even ? "%v = mul i32 %mix, 6\n" :
+        kind == CycleCase.NoWrap ? "%v = mul nuw i32 %mix, 7\n" : kind == CycleCase.SignedNoWrap ?
+        "%v = mul nsw i32 %mix, 7\n" :
+        kind == CycleCase.PairLow || kind == CycleCase.PairSigned || kind == CycleCase.PairNegative || fixed ? "%v = mul i32 %mix, 261\n" :
+        kind == CycleCase.PairEven ? "%v = mul i32 %mix, 404\n" :
+        kind == CycleCase.PairHigh || kind == CycleCase.PairWide || kind == CycleCase.PairOnce ? "%v = mul i32 %mix, 403\n" :
+        kind == CycleCase.PairExpensive ? "%v = mul i32 %mix, 383\n" : "%v = mul i32 %mix, 7\n",
+        kind == CycleCase.ByteMetadata ? "%inc = add i64 %i, 1\nbr label %head, !llvm.loop !0\nlatch:\n" :
+            "%inc = add i64 %i, 1\nbr label %head\nlatch:\n",
+        kind == CycleCase.LatchStore ? "store i32 %s, ptr %p\n" : kind == CycleCase.Escape ?
+            "%again = icmp eq i32 %s, 0\n" : "",
+        kind == CycleCase.Stride ? "%next = add i32 %pass, 2\n" : "%next = add i32 %pass, 1\n",
+        kind == CycleCase.Escape ? "br i1 %again, label %outer, label %exit" : "br label %outer",
+        kind == CycleCase.Metadata ? ", !llvm.loop !0" : "",
+        "\nexit:\nret i32 %state\n}\n!0 = distinct !{!0}\n"
+    };
+    for (var i: usize = 0; i < countof(parts); ++i) { if !backend_text(&ir,parts[i]) { return false; } }
+    var positive = kind == CycleCase.Signed || kind == CycleCase.Unsigned || kind == CycleCase.Reversed
+        || kind == CycleCase.Constant || kind == CycleCase.Two || kind == CycleCase.MaxUnsigned
+        || narrow || kind == CycleCase.PairWide;
+    var result = run_scan_test(&ir,positive,sse2);
+    if result == null { return false; }
+    defer LLVMDisposeMessage(result);
+    return backend_contains(result,"scan.advance") == positive && backend_contains(result,"scan.power") == positive
+        && scan_definitions(result,"\n  %scan.prefix") == (paired ? 4 : positive ? 2 : 0)
+        && scan_definitions(result,"\n  %scan.parallel") == (paired ? 3 : positive ? 1 : 0)
+        && backend_contains(result,"scan.track = icmp uge i32") == paired
+        && (!paired || (backend_contains(result,", 192\n") && backend_contains(result,", 63\n")
+            && backend_contains(result,", 16\n") && backend_contains(result,", 80\n")
+            && backend_contains(result,", 160\n")))
+        && backend_contains(result,"scan.carry") == paired && backend_contains(result,"scan.low") == paired
+        && backend_contains(result,"scan.pairs") == paired
+        && backend_contains(result,"scan.first = xor i32") == paired
+        && backend_contains(result,"scan.delta = sub i32 %scan.second, ") == paired
+        && backend_contains(result,"mul i32 %scan.first, ") == paired
+        && backend_contains(result,"mul i32 %scan.delta, ") == paired
+        && backend_contains(result,sse2 ? "scan.stop = icmp ult i32" : "scan.stop = icmp ule i32") == paired
+        && backend_contains(result,"scan.wide = icmp ugt i64 %") == paired
+        && backend_contains(result,", 4294967295\n") == paired
+        && backend_contains(result,"scan.direct.next = add i32") == paired
+        && backend_contains(result,"label %scan.direct, label %scan.check") == paired
+        && backend_contains(result,"label %scan.short, label %scan.direct") == paired
+        && backend_contains(result,"label %scan.short, label %scan.check") == paired
+        && scan_definitions(result,"\nscan.more.bytes") == (paired && sse2 ? 3 : 0)
+        && backend_contains(result,sse2 ? "unroll.count\", i32 1" : "unroll.count\", i32 2") == paired
+        && backend_contains(result,"scan.tail:") == paired;
+}
+
+fn backend_affine_scan_tests(): bool {
+    for (var i: u32 = 0; i <= convert(u32,CycleCase.Escape); ++i) {
+        var kind = bits(CycleCase,i);
+        if !test_scan_cycle(kind,false) || !test_scan_cycle(kind,true) { return false; }
+    }
+    for (var i: u32 = 0; i <= convert(u32,ScanCase.WideRead); ++i) {
+        if !test_affine_scan(bits(ScanCase,i)) { return false; }
+    }
+    return true;
+}

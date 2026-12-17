@@ -1858,9 +1858,11 @@ across reversed readiness, earlier pending work and differing numeric offsets.
 The existing `tower-query-continuations` CTest registration includes both.
 
 Linux x64 dispatch fixtures use ordinary-source initialization for their mutable
-coordinator-only controls. The work fixture exports its wrapper as
+coordinator-only controls. The work fixture counts down to a selected signal allocation fault in
 `work_signal_open`. Tower's `runtime_bind` gives the separately compiled Linux
-implementation the name `__real_work_signal_open`. The standalone and native
+implementation the name `__real_work_signal_open`. The work fixture also observes
+posts and joins on idle pools. A complete pool and every failed slot allocation
+must signal all live workers before the first join. The standalone and native
 test runner call the same cases in `work_dispatch_result_test.tower`.
 
 ```sh

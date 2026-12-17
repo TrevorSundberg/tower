@@ -81,6 +81,8 @@ var foreign_linux_x86: u32 = 9;
 
 var foreign_windows_arm64: u32 = 10;
 
+var foreign_linux_arm32: u32 = 12;
+
 fn foreign_fail(m: ForeignName*, text: u8*): void {
     if m.failure == null {
         // Every caller supplies borrowed static text. Retain the first cause
@@ -105,8 +107,13 @@ fn foreign_text_append(m: ForeignName*, out: vector(u8)*, text: u8*, count: usiz
     if !foreign_failed(m) { foreign_require(m, backend_text_append(out, text, count)); }
 }
 
+// Foreign symbol emission runs with the host runtime. Use its length
+// primitive here so constant fragments fold without emitting a scan
+// for each append. Shared text helpers also run in the interpreter.
+extern fn strlen(text: u8*): usize;
+
 fn foreign_text(m: ForeignName*, out: vector(u8)*, text: u8*): void {
-    foreign_text_append(m, out, text, backend_length(text));
+    foreign_text_append(m, out, text, text == null ? 0 : strlen(text));
 }
 
 fn foreign_copy(m: ForeignName*, source: u8*, count: usize): u8* {

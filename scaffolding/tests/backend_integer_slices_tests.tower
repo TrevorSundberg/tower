@@ -3,15 +3,31 @@ import .backend.bindings;
 import .backend.import_bindings;
 import .backend.integer_slices;
 
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+
+fn slice_fixture_constant(type: void*, value: u64, vectorized: bool, mixed: bool): void* {
+    var first = LLVMConstInt(type, value, 0);
+    if !vectorized { return first; }
+    var lanes: void*[2] = {first, mixed ? LLVMConstInt(type, value + 1, 0) : first};
+    return LLVMConstVector(&lanes[0], 2);
+}
+
 fn check_integer_slices(width: u32, same_source: bool, same_shift: bool, complete: bool): bool {
+    return check_slice_shape(width, same_source, same_shift, complete, false, false);
+}
+
+fn check_slice_shape(width: u32, same_source: bool, same_shift: bool, complete: bool, vectorized: bool, mixed: bool): bool {
     var c = LLVMContextCreate();
     defer LLVMContextDispose(c);
     var module = LLVMModuleCreateWithNameInContext("fields", c);
     defer LLVMDisposeModule(module);
     var builder = LLVMCreateBuilderInContext(c);
     defer LLVMDisposeBuilder(builder);
-    var word = LLVMIntTypeInContext(c, width);
-    var dest = LLVMIntTypeInContext(c, 64);
+    var input = LLVMIntTypeInContext(c, width);
+    var output = LLVMIntTypeInContext(c, 64);
+    var word = vectorized ? LLVMVectorType(input, 2) : input;
+    var dest = vectorized ? LLVMVectorType(output, 2) : output;
     var params: void*[3] = {word, word, dest};
     var f = LLVMAddFunction(module, "join", LLVMFunctionType(dest, &params[0], 3, 0));
     LLVMPositionBuilderAtEnd(builder, LLVMAppendBasicBlockInContext(c, f, "entry"));
@@ -21,30 +37,101 @@ fn check_integer_slices(width: u32, same_source: bool, same_shift: bool, complet
     var rest = LLVMGetParam(f, 2);
     var half = width / 2;
     var mask: u64 = ~convert(u64, 0) << (complete ? half : half + 1);
-    var low = LLVMBuildBinOp(builder, 20, x, LLVMConstInt(word, half, 0), "");
+    var low = LLVMBuildBinOp(builder, 20, x, slice_fixture_constant(input, half, vectorized, false), "");
     low = LLVMBuildZExt(builder, low, dest, "");
-    low = LLVMBuildBinOp(builder, 20, low, LLVMConstInt(dest, 20 - half, 0), "");
-    var high = LLVMBuildAnd(builder, y, LLVMConstInt(word, mask, 0), "");
+    low = LLVMBuildBinOp(builder, 20, low, slice_fixture_constant(output, 20 - half, vectorized, mixed), "");
+    var high = LLVMBuildAnd(builder, y, slice_fixture_constant(input, mask, vectorized, false), "");
     high = LLVMBuildZExt(builder, high, dest, "");
-    high = LLVMBuildBinOp(builder, 20, high, LLVMConstInt(dest, same_shift ? 20 : 21, 0), "");
+    high = LLVMBuildBinOp(builder, 20, high, slice_fixture_constant(output, same_shift ? 20 : 21, vectorized, false), "");
     var joined = LLVMBuildOr(builder, LLVMBuildOr(builder, rest, low, ""), high, "");
     var ret = LLVMBuildRet(builder, joined);
-    var should_fold = same_source && same_shift && complete;
+    var should_fold = same_source && same_shift && complete && !mixed;
     if fold_integer_slices(c, module) != should_fold || fold_integer_slices(c, module) { return false; }
     var result = LLVMGetOperand(ret, 0);
     if !should_fold { return result == joined; }
     if LLVMGetInstructionOpcode(result) != 24 || LLVMGetOperand(result, 0) != rest { return false; }
     var shift = LLVMGetOperand(result, 1);
-    if LLVMGetInstructionOpcode(shift) != 20 || LLVMGetOperand(shift, 1) != LLVMConstInt(dest, 20, 0) { return false; }
+    if LLVMGetInstructionOpcode(shift) != 20 || LLVMGetOperand(shift, 1) != slice_fixture_constant(output, 20, vectorized, false) { return false; }
     var extended = LLVMGetOperand(shift, 0);
     return LLVMGetInstructionOpcode(extended) == 31 && LLVMGetOperand(extended, 0) == x;
 }
 
 fn backend_integer_slices_tests(): bool {
-    return check_integer_slices(8, true, true, true)
+    return check_logical_slices()
+        && check_integer_slices(8, true, true, true)
         && check_integer_slices(16, true, true, true)
         && check_integer_slices(32, true, true, true)
         && check_integer_slices(16, false, true, true)
         && check_integer_slices(16, true, false, true)
-        && check_integer_slices(16, true, true, false);
+        && check_integer_slices(16, true, true, false)
+        && check_slice_shape(16, true, true, true, true, false)
+        && check_slice_shape(32, true, true, true, true, false)
+        && check_slice_shape(16, true, true, true, true, true)
+        && check_slice_shape(16, false, true, true, true, false)
+        && check_slice_shape(16, true, false, true, true, false)
+        && check_slice_shape(16, true, true, false, true, false);
+}
+
+fn verify_slice_module(module: void*): bool {
+    var diagnostic: u8* = null;
+    var valid = LLVMVerifyModule(module, 2, &diagnostic) == 0;
+    if diagnostic != null { LLVMDisposeMessage(diagnostic); }
+    return valid;
+}
+
+// Test (x & mask) << offset | (y >>> k) << high, with an unrelated
+// operand. The inner shift is in the narrow type.
+fn check_high_slice(width: u32, k: u32, offset: u32, high: u32, gap: bool,
+    different: bool, vectorized: bool, mixed: bool, op: u32, should_fold: bool): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m = LLVMModuleCreateWithNameInContext("slices", c);
+    defer LLVMDisposeModule(m);
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var input = LLVMIntTypeInContext(c, width);
+    var output = LLVMIntTypeInContext(c, 64);
+    var word = vectorized ? LLVMVectorType(input, 2) : input;
+    var dest = vectorized ? LLVMVectorType(output, 2) : output;
+    var params: void*[3] = {word, word, dest};
+    var f = LLVMAddFunction(m, "join", LLVMFunctionType(dest, &params[0], 3, 0));
+    LLVMPositionBuilderAtEnd(b, LLVMAppendBasicBlockInContext(c, f, "entry"));
+    var x = LLVMGetParam(f, 0);
+    var y = different ? LLVMGetParam(f, 1) : x;
+    var rest = LLVMGetParam(f, 2);
+    var mask = (convert(u64, 1) << k) - (gap ? 2 : 1);
+    var shift = slice_fixture_constant(output, offset, vectorized, false);
+    var low = LLVMBuildAnd(b, x, slice_fixture_constant(input, mask, vectorized, false), "");
+    low = LLVMBuildBinOp(b, 20, LLVMBuildZExt(b, low, dest, ""), shift, "");
+    var top = LLVMBuildBinOp(b, op, y, slice_fixture_constant(input, k, vectorized, mixed), "");
+    top = LLVMBuildBinOp(b, 20, LLVMBuildZExt(b, top, dest, ""), slice_fixture_constant(output, high, vectorized, false), "");
+    var grouped = LLVMBuildOr(b, rest, low, "");
+    var joined = vectorized ? LLVMBuildOr(b, top, grouped, "") : LLVMBuildOr(b, grouped, top, "");
+    var ret = LLVMBuildRet(b, joined);
+    if !verify_slice_module(m) || fold_integer_slices(c, m) != should_fold || !verify_slice_module(m)
+        || fold_integer_slices(c, m) { return false; }
+    var result = LLVMGetOperand(ret, 0);
+    if !should_fold { return result == joined; }
+    if LLVMGetInstructionOpcode(result) != 24 || LLVMGetOperand(result, 0) != rest { return false; }
+    var whole = LLVMGetOperand(result, 1);
+    if LLVMGetInstructionOpcode(whole) != 20 || LLVMGetOperand(whole, 1) != shift { return false; }
+    var ext = LLVMGetOperand(whole, 0);
+    return LLVMGetInstructionOpcode(ext) == 31 && LLVMGetOperand(ext, 0) == x;
+}
+
+fn check_logical_slices(): bool {
+    for (var i = 0; i < 2; ++i) {
+        var v = i == 1;
+        if !check_high_slice(8, 3, 4, 7, false, false, v, false, 21, true)
+            || !check_high_slice(16, 8, 24, 32, false, false, v, false, 21, true)
+            || !check_high_slice(32, 19, 32, 51, false, false, v, false, 21, true)
+            || !check_high_slice(16, 8, 24, 33, false, false, v, false, 21, false)
+            || !check_high_slice(16, 8, 24, 32, true, false, v, false, 21, false)
+            || !check_high_slice(16, 8, 24, 32, false, true, v, false, 21, false)
+            || !check_high_slice(16, 8, 24, 32, false, false, v, false, 22, false)
+            || !check_high_slice(16, 8, 24, 7, false, false, v, false, 21, false)
+            || !check_high_slice(32, 8, 33, 41, false, false, v, false, 21, false)
+            || !check_high_slice(16, 16, 24, 40, false, false, v, false, 21, false) { return false; }
+    }
+    return check_high_slice(16, 8, 24, 32, false, false, true, true, 21, false);
 }

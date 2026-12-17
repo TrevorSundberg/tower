@@ -1,4 +1,5 @@
 import tower;
+import .library.work_callback_types;
 export fn work_thread_retention(): bool { return true; }
 export fn work_thread_pool_capacity(): usize { return work_thread_capacity(); }
 
@@ -139,4 +140,63 @@ export fn work_signal_wait(signal: void*): void {
         tower_atomic_fetch_add_acq_rel_u32(&slot.state, SignalSleeping);
     }
     ReleaseSRWLockExclusive(&slot.gate);
+}
+
+extern fn CreateThreadpoolWork(callback: function(void, void*, void*, void*), context: void*, env: void*): void*;
+extern fn SubmitThreadpoolWork(work: void*): void;
+extern fn WaitForThreadpoolWorkCallbacks(work: void*, cancel_pending: i32): void;
+extern fn CloseThreadpoolWork(work: void*): void;
+
+export fn work_host_callbacks(ops: WorkCallbacks*): bool {
+    *ops = {
+        open: windows_callback_open, start: windows_callback_start,
+        withdraw: windows_callback_claim, close: windows_callback_close
+    };
+    return true;
+}
+
+// 0 retired, 1 submitted or polling, 2 published, 3 stopping.
+// The owner and the callback compete for the same publication. Only a
+// callback winning 2 -> 1 can read the descriptor and signal completion.
+fn windows_callback_claim(slot: WorkCallback*): bool {
+    return tower_atomic_compare_exchange_acq_rel_u32(&slot.state, 2, 1) == 2;
+}
+
+fn windows_callback_entry(instance: void*, context: void*, work: void*): void {
+    var slot = bits(WorkCallback*, context);
+    loop {
+        // Bound the idle wait like the Windows semaphore. Never sleep on
+        // the shared pool waiting for another invocation from the owner.
+        for (var i: u32 = 0; i < 2000; ++i) {
+            if tower_atomic_load_acquire_u32(&slot.state) != 1 { break; }
+            tower_atomic_relax();
+        }
+        var state = tower_atomic_compare_exchange_acq_rel_u32(&slot.state, 1, 0);
+        // After retirement the owner may already have resubmitted the slot.
+        if state == 1 || state == 3 { return; }
+        if state != 2 { trap("Invalid callback slot state", 0); }
+        if windows_callback_claim(slot) { slot.execute(slot.context); }
+    }
+}
+
+fn windows_callback_open(slot: WorkCallback*): bool {
+    slot.work = CreateThreadpoolWork(windows_callback_entry, bits(void*, slot), null);
+    return slot.work != null;
+}
+
+fn windows_callback_start(slot: WorkCallback*): void {
+    var state = tower_atomic_compare_exchange_acq_rel_u32(&slot.state, 1, 2);
+    if state == 1 { return; }
+    if state != 0 || tower_atomic_compare_exchange_acq_rel_u32(&slot.state, 0, 2) != 0 {
+        trap("Callback slot in use", 0);
+    }
+    SubmitThreadpoolWork(slot.work);
+}
+
+fn windows_callback_close(slot: WorkCallback*): void {
+    if tower_atomic_compare_exchange_acq_rel_u32(&slot.state, 1, 3) == 2 {
+        trap("Closing an unclaimed callback", 0);
+    }
+    WaitForThreadpoolWorkCallbacks(slot.work, 1);
+    CloseThreadpoolWork(slot.work);
 }
