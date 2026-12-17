@@ -200,6 +200,15 @@ fn meaning_literal(m: Meaning*, node: void*, n: FoundationNode*, at: usize): u64
     return convert(u64, start);
 }
 
+// Observe only completed scalar writes. Heap pointers have a separate
+// identity-aware store and are outside this trace.
+fn meaning_scalar_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64, at: usize): void {
+    meaning_write(m, address, size, value, at);
+    if m.after_scalar_write != null && m.outcome == MeaningOutcome.Running {
+        m.after_scalar_write(m, node, address, size, value);
+    }
+}
+
 fn meaning_call(m: Meaning*, n: FoundationNode*, at: usize, identity: u64*): u64 {
     var binding = n.binding;
     if n.value != null {
@@ -261,7 +270,7 @@ fn meaning_call(m: Meaning*, n: FoundationNode*, at: usize, identity: u64*): u64
             meaning_save_pointer(m, convert(u64, m.frame + parameter.byte_offset), arg, at);
             continue;
         }
-        meaning_write(m, convert(u64, m.frame + parameter.byte_offset), semantic_size(&parameter.type), arguments.data[i], at);
+        meaning_scalar_write(m, callee.parameters.data[i], convert(u64, m.frame + parameter.byte_offset), semantic_size(&parameter.type), arguments.data[i], at);
     }
     var flow = meaning_body(m, callee.body);
     if identity != null { *identity = flow.identity; }
@@ -383,12 +392,7 @@ fn meaning_statement(m: Meaning*, node: void*, n: FoundationNode*): MeaningFlow 
                 return flow;
             }
             var value = meaning_value(m, n.value, at);
-            if m.fuel != 0 {
-                meaning_write(m, address, size, value, at);
-                if kind == KAssign && m.after_assignment != null && m.outcome == MeaningOutcome.Running {
-                    m.after_assignment(m, node, address, size, value);
-                }
-            }
+            if m.fuel != 0 { meaning_scalar_write(m, node, address, size, value, at); }
         }
     } else if kind == KPrint {
         var value = meaning_value(m, n.value, at);

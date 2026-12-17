@@ -231523,3 +231523,34 @@ Tower kernel results with one and four workers (653 declarations,
 lines 41413 and 43043). The proof still assumes that Foundation yields
 a projected path. Relating interpreter transitions, including aborted
 assignments and declaration initialization, to that path remains open.
+
+### 2026-12-17 · Live memory at interruptions
+
+The old Boolean replay could report success only with an empty stack.
+The new advance and executeMemory functions return a concrete state.
+PrefixSafe in program_slots proves every prefix of each finite projected
+path reaches a state with valid layout, initialized live slots and intact
+saved addresses. The suffix replays from that state. A separate PrepareRule
+shows clearing a fresh declaration's bits preserves live initialization,
+the live list and raw bytes. A nested pattern in finished initially pulled
+in choice and propositional extensionality. Using List.isEmpty removed
+both dependencies. An explicit conjunction fixed elaboration of the
+initial state.
+
+The Foundation observer now checks parameters and declarations as well
+as assignments, including saved addresses. The counter fixture measures
+fuel at the second call-result declaration and reruns on both sides of
+the boundary. The earlier stop leaves stale 11 bytes, all four bits clear
+and an undefined read. With one more unit, the temporary is readable as
+12. The destination remains 11 in both cases at both pointer widths.
+This tests an actual interruption. It does not prove the interpreter
+generates only such prefixes or equate interpreter fuel with event count.
+The proof still trusts layout and projection, and preparation remains
+separate from the projected initializer event.
+
+CTest -R '^tower-proof-' passed 15/15 in 16.77 seconds. Both slot audits
+via TowerLeanAudit.cmake with Lean 4.37 reported no axioms and Tower
+replayed 680 declarations at one and four workers (lines 46027 and
+47657). Jenkins #708 passed b33e11d78 and the live receipt matched the
+revision. Its 1407046 ms total included at least 228 seconds waiting for
+an executor. The team API listed site.sha256 but did not serve its bytes.

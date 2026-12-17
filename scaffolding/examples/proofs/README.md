@@ -206,10 +206,20 @@ saved address against the current bytes. The theorem covers every
 finite path in this projection, every initial memory and every sequence
 of scalar values. The projection still supplies the events and layouts.
 
+The replay can also stop after any number of events in a checked path.
+The proof shows that all live slots still fit their frames, their bytes
+are initialized and saved addresses decode correctly. Replay can continue
+from that state. A separate lemma covers clearing the initialization bits
+of a fresh declaration before evaluating its initializer. It leaves live
+slots initialized and preserves the raw bytes.
+
 The counter and control tests also execute Foundation on the same typed
 trees at both pointer widths. They check the sequence of assigned values,
 each destination against its projected frame, the initialized bytes and
-the printed output. To repeat, run the tower-proof-slots and
+the printed output. They also check declaration and parameter writes.
+The counter test stops inside the second call, then repeats with one more
+unit of fuel. The temporary changes from unreadable to initialized while
+the counter still contains 11. To repeat, run the tower-proof-slots and
 tower-proof-control-slots tests. Ordinary proof export does not execute
 the program. Proving that the interpreter always follows this model,
 including how it computes values and stops on failures, remains open. The audit

@@ -431,19 +431,52 @@ fn lean_flow_rules(): void {
     puts("  · rename_i id a target");
     puts("    exact decide_eq_true (h id a target)");
     puts("abbrev Values := Nat → Nat");
-    puts("def replayMemory : List Event → List Slot → Bitmap → Bytes → Values → Bool");
-    puts("  | [], [], _, _, _ => true");
-    puts("  | [], _ :: _, _, _, _ => false");
-    puts("  | .init s :: es, l, bits, m, v =>");
-    puts("    fresh s l && replayMemory es (s :: l) (markBytes bits s true) (store m s (initialValue s (v 0))) (fun i => v (i+1))");
-    puts("  | .use s :: es, l, bits, m, v =>");
-    puts("    lookupSlot s l && marked bits (addr s.region) s.region.size && agrees m s && replayMemory es l bits m v");
-    puts("  | .write s :: es, l, bits, m, v =>");
-    puts("    writable s l && replayMemory es l (markBytes bits s true) (store m s (v 0)) (fun i => v (i+1))");
-    puts("  | .retire id :: es, s :: l, bits, m, v => decide (id = s.id) && replayMemory es l (markBytes bits s false) m v");
-    puts("  | .retire _ :: _, [], _, _, _ => false");
+    puts("structure Memory where");
+    puts("  live : List Slot");
+    puts("  bits : Bitmap");
+    puts("  bytes : Bytes");
+    puts("  values : Values");
+    puts("def advance (q : Memory) : Event → Option Memory");
+    puts("  | .init s =>");
+    puts("    if fresh s q.live then some ⟨s :: q.live, markBytes q.bits s true,");
+    puts("      store q.bytes s (initialValue s (q.values 0)), fun i => q.values (i+1)⟩ else none");
+    puts("  | .use s =>");
+    puts("    if lookupSlot s q.live && marked q.bits (addr s.region) s.region.size && agrees q.bytes s");
+    puts("    then some q else none");
+    puts("  | .write s =>");
+    puts("    if writable s q.live then some ⟨q.live, markBytes q.bits s true,");
+    puts("      store q.bytes s (q.values 0), fun i => q.values (i+1)⟩ else none");
+    puts("  | .retire id =>");
+    puts("    match q.live with");
+    puts("    | [] => none");
+    puts("    | s :: l => if id = s.id then some {q with live := l, bits := markBytes q.bits s false} else none");
+    puts("def executeMemory : List Event → Memory → Option Memory");
+    puts("  | [], q => some q");
+    puts("  | e :: es, q =>");
+    puts("    match advance q e with");
+    puts("    | none => none");
+    puts("    | some next => executeMemory es next");
+    puts("def finished : Option Memory → Bool");
+    puts("  | none => false");
+    puts("  | some q => q.live.isEmpty");
+    puts("def replayMemory (es : List Event) (l : List Slot) (bits : Bitmap) (m : Bytes) (v : Values) :=");
+    puts("  finished (executeMemory es ⟨l, bits, m, v⟩)");
+    puts("theorem resumeMemory (xs ys : List Event) (q : Memory)");
+    puts("    (ok : finished (executeMemory (xs ++ ys) q) = true) :");
+    puts("    ∃ mid, executeMemory xs q = some mid ∧ finished (executeMemory ys mid) = true := by");
+    puts("  induction xs generalizing q with");
+    puts("  | nil => exact ⟨q, rfl, ok⟩");
+    puts("  | cons e xs ih =>");
+    puts("    change finished (executeMemory (e :: (xs ++ ys)) q) = true at ok");
+    puts("    rw [executeMemory] at ok ⊢");
+    puts("    cases h : advance q e with");
+    puts("    | none => rw [h] at ok; contradiction");
+    puts("    | some next =>");
+    puts("      rw [h] at ok");
+    puts("      exact ih next ok");
     puts("theorem memory_progress {es l bits m} (ok : runEvents es l = some []) (init : Initialized bits l es) (saved : Stored m l es)");
     puts("    (v : Values) : replayMemory es l bits m v = true := by");
+    puts("  unfold replayMemory");
     puts("  induction init generalizing m v with");
     puts("  | done => rfl");
     puts("  | @init bits s l es _ ih =>");
@@ -452,8 +485,10 @@ fn lean_flow_rules(): void {
     puts("      unfold runEvents at ok");
     puts("      split at ok");
     puts("      · rename_i h");
-    puts("        rw [replayMemory, h, ih ok (next (v 0)) (fun i => v (i+1))]");
-    puts("        rfl");
+    puts("        rw [executeMemory, advance]");
+    puts("        dsimp only");
+    puts("        rw [ite_eq_left h]");
+    puts("        exact ih ok (next (v 0)) (fun i => v (i+1))");
     puts("      · contradiction");
     puts("  | @use s bits l es ready _ ih =>");
     puts("    cases saved with");
@@ -461,8 +496,10 @@ fn lean_flow_rules(): void {
     puts("      unfold runEvents at ok");
     puts("      split at ok");
     puts("      · rename_i h");
-    puts("        rw [replayMemory, h, marked_ok bits (addr s.region) s.region.size ready, agrees_ok same, ih ok next v]");
-    puts("        rfl");
+    puts("        rw [executeMemory, advance]");
+    puts("        dsimp only");
+    puts("        rw [h, marked_ok bits (addr s.region) s.region.size ready, agrees_ok same]");
+    puts("        exact ih ok next v");
     puts("      · contradiction");
     puts("  | write _ ih =>");
     puts("    cases saved with");
@@ -470,19 +507,122 @@ fn lean_flow_rules(): void {
     puts("      unfold runEvents at ok");
     puts("      split at ok");
     puts("      · rename_i h");
-    puts("        rw [replayMemory, h, ih ok (next (v 0)) (fun i => v (i+1))]");
-    puts("        rfl");
+    puts("        rw [executeMemory, advance]");
+    puts("        dsimp only");
+    puts("        rw [ite_eq_left h]");
+    puts("        exact ih ok (next (v 0)) (fun i => v (i+1))");
     puts("      · contradiction");
     puts("  | retire _ ih =>");
     puts("    cases saved with");
     puts("    | retire next =>");
     puts("      unfold runEvents at ok");
     puts("      split at ok");
-    puts("      · rename_i h");
-    puts("        rw [replayMemory, decide_eq_true h, ih ok next v]");
-    puts("        rfl");
+    puts("      · rw [executeMemory, advance]");
+    puts("        dsimp only");
+    puts("        rw [ite_eq_left rfl]");
+    puts("        exact ih ok next v");
     puts("      · contradiction");
-    puts("def AllPaths (f : Flow) := Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es ∧ ∀ v, replayMemory es [] (fun _ => false) m v = true");
+    puts("def SoundMemory (q : Memory) := Layout q.live ∧ Ready q.bits q.live ∧ Stable q.bytes q.live");
+    puts("theorem stepPreserves {q next : Memory} {e : Event} (sound : SoundMemory q)");
+    puts("    (step : advance q e = some next) : SoundMemory next := by");
+    puts("  obtain ⟨layout, ready, stable⟩ := sound");
+    puts("  cases e with");
+    puts("  | use s =>");
+    puts("    rw [advance] at step");
+    puts("    split at step");
+    puts("    · cases step; exact ⟨layout, ready, stable⟩");
+    puts("    · contradiction");
+    puts("  | init s =>");
+    puts("    rw [advance] at step");
+    puts("    split at step");
+    puts("    · rename_i ok");
+    puts("      cases step");
+    puts("      refine ⟨.push ok layout, ?_, saveNew _ ok stable⟩");
+    puts("      intro t mem i hit");
+    puts("      dsimp only");
+    puts("      unfold markBytes");
+    puts("      split");
+    puts("      · rfl");
+    puts("      · rename_i miss");
+    puts("        cases mem with");
+    puts("        | head => exact False.elim (miss hit)");
+    puts("        | tail _ old => exact ready t old i hit");
+    puts("    · contradiction");
+    puts("  | write s =>");
+    puts("    rw [advance] at step");
+    puts("    split at step");
+    puts("    · rename_i ok");
+    puts("      cases step");
+    puts("      have allow := writeAllowed ok");
+    puts("      refine ⟨layout, ?_, storeScalar _ allow.1 (readable layout allow.2.2) stable⟩");
+    puts("      intro t mem i hit");
+    puts("      dsimp only");
+    puts("      unfold markBytes");
+    puts("      split");
+    puts("      · rfl");
+    puts("      · exact ready t mem i hit");
+    puts("    · contradiction");
+    puts("  | retire id =>");
+    puts("    cases q with");
+    puts("    | mk l bits m v =>");
+    puts("      dsimp only at layout ready stable");
+    puts("      cases layout with");
+    puts("      | empty => contradiction");
+    puts("      | @push s l ok prev =>");
+    puts("        rw [advance] at step");
+    puts("        dsimp only at step");
+    puts("        split at step");
+    puts("        · cases step");
+    puts("          refine ⟨prev, ?_, fun t mem => stable t (.tail _ mem)⟩");
+    puts("          intro t mem i hit");
+    puts("          dsimp only");
+    puts("          unfold markBytes");
+    puts("          split");
+    puts("          · rename_i overlap");
+    puts("            have free := (splitBool (valid s.region) (clearRange s l) (splitBool _ _ ok).2).2");
+    puts("            exact False.elim (disjoint free i overlap t mem hit)");
+    puts("          · exact ready t (.tail _ mem) i hit");
+    puts("        · contradiction");
+    puts("theorem preserveMemory {es q mid} (sound : SoundMemory q)");
+    puts("    (exec : executeMemory es q = some mid) : SoundMemory mid := by");
+    puts("  induction es generalizing q with");
+    puts("  | nil => cases exec; exact sound");
+    puts("  | cons e es ih =>");
+    puts("    rw [executeMemory] at exec");
+    puts("    cases h : advance q e with");
+    puts("    | none => rw [h] at exec; contradiction");
+    puts("    | some next =>");
+    puts("      rw [h] at exec");
+    puts("      exact ih (stepPreserves sound h) exec");
+    puts("def PrefixSafe (es : List Event) (q : Memory) :=");
+    puts("  ∀ xs ys : List Event, es = xs ++ ys →");
+    puts("    ∃ mid, executeMemory xs q = some mid ∧ SoundMemory mid ∧ finished (executeMemory ys mid) = true");
+    puts("theorem prefixes {es q} (sound : SoundMemory q) (ok : finished (executeMemory es q) = true) : PrefixSafe es q := by");
+    puts("  intro xs ys eq");
+    puts("  rw [eq] at ok");
+    puts("  obtain ⟨mid, exec, rest⟩ := resumeMemory xs ys q ok");
+    puts("  exact ⟨mid, exec, preserveMemory sound exec, rest⟩");
+    puts("def prepared (q : Memory) (s : Slot) : Memory :=");
+    puts("  {q with bits := markBytes q.bits s false}");
+    puts("theorem prepareLive {q : Memory} {s : Slot} (ok : fresh s q.live = true)");
+    puts("    (ready : Ready q.bits q.live) : Ready (prepared q s).bits q.live := by");
+    puts("  have h := splitBool (encodable s) (valid s.region && clearRange s q.live) ok");
+    puts("  have free := (splitBool (valid s.region) (clearRange s q.live) h.2).2");
+    puts("  intro t mem i hit");
+    puts("  change markBytes q.bits s false i = true");
+    puts("  unfold markBytes");
+    puts("  split");
+    puts("  · rename_i inside");
+    puts("    exact False.elim (disjoint free i inside t mem hit)");
+    puts("  · exact ready t mem i hit");
+    puts("theorem prepareClear (q : Memory) (s : Slot) (i : Nat) (hit : covers s i) :");
+    puts("    (prepared q s).bits i = false := ite_eq_left hit");
+    puts("def PrepareRule := ∀ (q : Memory) (s : Slot), fresh s q.live = true → Ready q.bits q.live →");
+    puts("  Ready (prepared q s).bits q.live ∧ (∀ i, covers s i → (prepared q s).bits i = false) ∧");
+    puts("  (prepared q s).bytes = q.bytes ∧ (prepared q s).live = q.live");
+    puts("theorem prepareSafe : PrepareRule :=");
+    puts("  fun q s ok ready => ⟨prepareLive ok ready, prepareClear q s, rfl, rfl⟩");
+    puts("def AllPaths (f : Flow) := Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es ∧ ∀ v, replayMemory es [] (fun _ => false) m v = true ∧ PrefixSafe es ⟨[], fun _ => false, m, v⟩");
     puts("theorem replay_ok (es : List Event) (l : List Slot) (ok : runEvents es l = some []) :");
     puts("    replaySlots es l = true := by");
     puts("  induction es generalizing l with");
@@ -523,7 +663,12 @@ fn lean_flow_rules(): void {
     puts("  refine ⟨h, slots_safe _ _ (replay_ok es [] h), safe, init, ?_⟩");
     puts("  intro m");
     puts("  have saved := stored_safe (m := m) safe (by intro t mem; cases mem)");
-    puts("  exact ⟨saved, memory_progress h init saved⟩");
+    puts("  refine ⟨saved, ?_⟩");
+    puts("  intro v");
+    puts("  have okMemory := memory_progress h init saved v");
+    puts("  have sound : SoundMemory ⟨[], fun _ => false, m, v⟩ :=");
+    puts("    ⟨.empty, ⟨(by intro t mem; cases mem), (by intro t mem; cases mem)⟩⟩");
+    puts("  exact ⟨okMemory, prefixes sound okMemory⟩");
 }
 
 // The fixtures execute the same typed tree that supplied the Lean input.
@@ -540,6 +685,13 @@ struct WriteAudit {
     values: vector(u64);
     writes: vector(ProjectedWrite);
     count: usize;
+    declarations: usize;
+    parameters: usize;
+    saved: usize;
+    remaining: usize;
+    temporary: u64;
+    temporary_size: usize;
+    destination: u64;
     failed: bool;
 }
 
@@ -560,11 +712,54 @@ fn matches_write(audit: WriteAudit*, m: Meaning*, node: void*, address: u64, siz
 
 fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
     var audit = bits(WriteAudit*, m.context);
-    if audit.count >= audit.values.length || value != audit.values.data[audit.count]
-        || !matches_write(audit, m, node, address, size, value)
+    var n = sem_get(node);
+    if !matches_write(audit, m, node, address, size, value)
         || matches_write(audit, m, node, address + 1, size, value)
         || matches_write(audit, m, node, address, size, value ^ 1) { audit.failed = true; }
+    if n.kind == KParameter { audit.parameters++; return; }
+    if n.kind == KDeclare {
+        audit.declarations++;
+        if n.type.pointers != 0 {
+            var target = sem_get(sem_get(sem_get(n.value).value).binding);
+            var base = target.global ? MeaningBase : m.frame;
+            if size != m.width || value != convert(u64, base + target.byte_offset) { audit.failed = true; }
+            audit.saved++;
+        }
+        // The counter lowers the call result to a declaration before
+        // assigning it. Capture the exact fuel boundary on re-entry.
+        if audit.count == 1 && sem_get(n.value).kind == KCall && m.frame == MeaningBase {
+            audit.remaining = m.fuel;
+            audit.temporary = address;
+            audit.temporary_size = size;
+        }
+        return;
+    }
+    if n.kind != KAssign || audit.count >= audit.values.length || value != audit.values.data[audit.count] {
+        audit.failed = true;
+    }
+    if audit.count == 0 { audit.destination = address; }
     audit.count++;
+}
+
+fn counter_boundary(audit: WriteAudit*, program: SemanticProgram*, fuel: usize, completed: bool): bool {
+    var m: Meaning = {context:bits(void*, audit), after_scalar_write:observe_write, ..default};
+    defer meaning_close(&m);
+    audit.count = 0;
+    audit.remaining = 0;
+    foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), fuel);
+    if audit.failed || m.outcome != MeaningOutcome.Running || m.fuel != 0 || m.undefined != null
+        || audit.count != 1 || audit.remaining != (completed ? 1 : 0)
+        || meaning_read(&m, audit.destination, 4, 0) != 11 || m.undefined != null { return false; }
+    // Exhausting fuel during the call leaves stale bytes in storage,
+    // but every byte of the new declaration must be uninitialized.
+    var at = convert(usize, audit.temporary);
+    if audit.temporary_size != 4 || at > m.memory.length - 4 { return false; }
+    for (var i: usize = 0 .. 4) {
+        if (m.initialized.data[at + i] != 0) != completed { return false; }
+    }
+    var raw = meaning_read(&m, audit.temporary, 4, 1);
+    if completed { return raw == 12 && m.undefined == null; }
+    return raw == 11 && m.undefined != null && m.site == 1;
 }
 
 fn audit_writes(audit: WriteAudit*, program: SemanticProgram*, fixture: WriteFixture): bool {
@@ -589,16 +784,26 @@ fn audit_writes(audit: WriteAudit*, program: SemanticProgram*, fixture: WriteFix
             if !audit.values.push(group * total) { return false; }
         }
     } else { return false; }
-    var m: Meaning = {context:bits(void*, audit), after_assignment:observe_write, ..default};
+    var m: Meaning = {context:bits(void*, audit), after_scalar_write:observe_write, ..default};
     defer meaning_close(&m);
     foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), 100000);
-    if audit.failed || audit.count != audit.values.length || m.outcome != MeaningOutcome.Returned
+    if audit.failed || audit.declarations == 0 || audit.parameters == 0 || audit.saved == 0
+        || audit.count != audit.values.length || m.outcome != MeaningOutcome.Returned
         || m.undefined != null || m.output.length != 3 || m.output.data[0] != *"4"
         || m.output.data[1] != *"2" || m.output.data[2] != *"\n" {
         lean_text("Assignment audit failed after "); lean_index(audit.count); puts(" writes");
         if m.error != null { puts(m.error); }
         if m.undefined != null { puts(m.undefined); }
         return false;
+    }
+    if fixture == WriteFixture.Counter {
+        if audit.remaining == 0 || audit.remaining >= 100000 { return false; }
+        var boundary = 100000 - audit.remaining;
+        if !counter_boundary(audit, program, boundary, false)
+            || !counter_boundary(audit, program, boundary + 1, true) {
+            puts("Interrupted initializer changed live memory or published an incomplete value");
+            return false;
+        }
     }
     return true;
 }
@@ -701,6 +906,16 @@ fn flow_slot(out: FlowExport*, binding: void*, t: FoundationType*): bool {
     return true;
 }
 
+fn project_write(out: FlowExport*, node: void*, target: void*, t: FoundationType*): bool {
+    if !out.observe { return true; }
+    var binding = sem_get(target);
+    var base = binding.global ? out.root.base : out.frame.base;
+    if binding.byte_offset > maxof(usize) - base { return false; }
+    var entry: ProjectedWrite = {node:node, frame:out.frame.base,
+        address:convert(u64, base + binding.byte_offset), size:semantic_size(t)};
+    return out.audit.writes.push(entry);
+}
+
 fn flow_block(out: FlowExport*, block: FoundationNode*): bool {
     var close: usize = 0;
     foreach (var item in &block.items) {
@@ -712,7 +927,7 @@ fn flow_block(out: FlowExport*, block: FoundationNode*): bool {
             if n.value == null || !flow_node(out, n.value) { return false; }
             if out.loops != 0 && out.local_slot == null { out.local_slot = item; out.local_frame = out.frame; }
             lean_text(" (.bind ");
-            if !flow_slot(out, item, &n.type) { return false; }
+            if !project_write(out, item, item, &n.type) || !flow_slot(out, item, &n.type) { return false; }
             close++;
         } else if !flow_node(out, item) { return false; }
         lean_text(" ");
@@ -744,7 +959,7 @@ fn flow_function(out: FlowExport*, callee: FoundationNode*): bool {
     if out.frame.base > MeaningStack || meaning_align(out.frame.size) > MeaningStack - out.frame.base { return false; }
     foreach (var param in &callee.parameters) {
         lean_text("(.bind ");
-        if !flow_slot(out, param, &sem_get(param).type) { return false; }
+        if !project_write(out, param, param, &sem_get(param).type) || !flow_slot(out, param, &sem_get(param).type) { return false; }
         lean_text(" ");
     }
     if !flow_node(out, callee.body) { return false; }
@@ -805,14 +1020,7 @@ fn flow_node(out: FlowExport*, node: void*): bool {
             lean_text("none ");
         } else { return false; }
         if !flow_slot(out, target, &place.type) { return false; }
-        if out.observe {
-            var binding = sem_get(target);
-            var base = binding.global ? out.root.base : out.frame.base;
-            if binding.byte_offset > maxof(usize) - base { return false; }
-            var entry: ProjectedWrite = {node:node, frame:out.frame.base,
-                address:convert(u64, base + binding.byte_offset), size:semantic_size(&place.type)};
-            if !out.audit.writes.push(entry) { return false; }
-        }
+        if !project_write(out, node, target, &place.type) { return false; }
         lean_text(" ");
         if !flow_node(out, n.value) { return false; }
         lean_text(")");
