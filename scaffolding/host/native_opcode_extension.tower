@@ -1097,7 +1097,10 @@ fn native_direct_phi(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continua
     if row.kind!=TemporalOpcode.Forward || row.count!=1 || row.allocation!=0 || row.value_length!=0
         || row.control!=run.old_parent || row.dormant || opcode_dormant(row,&c.repair,id)
         || row.detail!=c.refused_to+(pos-opcode_position(h,run.interior_landing))
-        || (!native_lane_interval(s,fork,pos) && !(run.channels.length!=0 && run.direct_phis==1 && run.rows.length==0
+        || (!native_lane_interval(s,fork,pos) && !(run.scalar_join && run.retained_cleanup && run.direct_phis==1 &&
+            run.rows.length==0 && run.old_parent==run.last_old_member && run.interior_landing==id &&
+            run.return_control==run.guard && native_lane_at(s,id)==&s.coordinator && native_separate_arm(s,c,run.guard,fork,pos))
+            && !(run.channels.length!=0 && run.direct_phis==1 && run.rows.length==0
             && run.retained_cleanup && run.return_control==run.guard && run.old_parent==run.last_old_member &&
             run.guard>s.cold_rows && pos==last+1 && id==run.interior_landing &&
             native_lane_at(s,id)==&s.coordinator && native_lane_at(s,run.guard)==&s.coordinator))
@@ -2436,6 +2439,108 @@ fn native_load_chain(s: NativeOpcodeSession*, c:NativeCandidate*,run:Continuatio
     return false;
 }
 
+// A direct edge can bypass a scalar expression followed by a second
+// conditional. Check both predecessors of the single landing phi.
+fn native_scalar_shortcut(s:NativeOpcodeSession*, c:NativeCandidate*, run:Continuation*, at:usize):bool {
+    var h=&s.history;
+    var fork=&h.rows.data[run.guard-1];
+    var limit=convert(usize,tower_native_entry_count_v1());
+    var steps=tower_native_entries_v1();
+    if s.workers==null || fork.extent!=0 || fork.known_arms!=0 || fork.count!=1 || fork.address==0 ||
+        fork.called!=null || fork.dormant || c.restore_exit || c.exit.guard!=0 || s.exit.guard!=0 ||
+        c.refused_from!=fork.detail+1 || c.refused_to<=c.refused_from || c.refused_to+1>=limit ||
+        steps[c.refused_to].tag!=convert(u32,NativeOpcode.Phi)+1 || steps[c.refused_to].callback==null ||
+        steps[c.refused_to+1].tag==convert(u32,NativeOpcode.Phi)+1 {return false;}
+    var pc=c.refused_from;
+    var tail:usize=0;
+    var shared=false;
+    for(var p=at+1;p<=h.rows.length;++p) {
+        var id=opcode_at(h,p);
+        var r=&h.rows.data[id-1];
+        c.repair.inspected++;
+        if native_lane_at(s,id)!=&s.coordinator { shared=true; continue; }
+        if r.kind==TemporalOpcode.Constant {continue;}
+        if r.detail!=pc || r.dormant || opcode_dormant(r,&c.repair,id) {return false;}
+        if pc==c.refused_to {
+            if !shared || tail==0 || r.kind!=TemporalOpcode.Forward || r.count!=1 || r.control!=tail || r.allocation!=0 ||
+                !native_entry_exit_boundary(s,c,at,p) || !native_separate_arm(s,c,run.guard,at,p) {return false;}
+            run.last_old_member=tail;
+            run.interior_landing=id;
+            run.old_parent=tail;
+            run.retained_cleanup=true;
+            run.scalar_join=true;
+            run.return_control=run.guard;
+            run.direct_phis=1;
+            return true;
+        }
+        if r.control!=run.guard || r.taken_arm!=(fork.value!=0) {return false;}
+        if r.kind==TemporalOpcode.Guard {
+            if tail!=0 || pc>=c.refused_to || r.count!=1 || r.address==0 || r.called!=null ||
+                steps[pc].tag!=convert(u32,NativeOpcode.Conditional)+1 {return false;}
+            var targets=bits(NativeConditionalTargets*,r.address);
+            if convert(usize,r.value==0 ? targets.on_false:targets.on_true)!=c.refused_to {return false;}
+            if targets.on_true==targets.on_false || compiled_phi_input(c.refused_to,pc)==0 ||
+                compiled_phi_input(c.refused_to,fork.detail)==0 {return false;}
+            tail=id;
+            pc=c.refused_to;
+            continue;
+        } else if pc+1>=c.refused_to || r.kind!=TemporalOpcode.BackendScalar || steps[pc].tag!=convert(u32,NativeOpcode.Scalar)+1 {return false;}
+        ++pc;
+    }
+    return false;
+}
+
+// The cold path went straight to a phi. A correction can enter a
+// two-instruction arithmetic arm and return through its conditional.
+// The worker's operations on either side of the phi stay in place.
+fn native_enter_expression(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*, at: usize): bool {
+    var h = &s.history;
+    var fork = &h.rows.data[run.guard-1];
+    if s.workers == null || fork.known_arms != 0 || fork.extent != 0 || fork.address == 0 ||
+        fork.called != null || fork.count != 1 || fork.dormant || c.restore_exit || c.exit.guard != 0 || s.exit.guard != 0 ||
+        c.refused_to != fork.detail+1 || c.refused_to+3 != c.refused_from ||
+        c.refused_from+1 >= convert(usize,tower_native_entry_count_v1()) ||
+        native_lane_at(s,run.guard) != &s.coordinator { return false; }
+    var steps = tower_native_entries_v1();
+    var phi = &steps[c.refused_from];
+    var pred = c.refused_from-1;
+    if phi.tag != convert(u32,NativeOpcode.Phi)+1 || phi.width != 2 || phi.callback == null ||
+        steps[pred].tag != convert(u32,NativeOpcode.Conditional)+1 ||
+        convert(usize,steps[pred].inputs[0]) != c.refused_to ||
+        steps[pred-1].tag != convert(u32,NativeOpcode.Scalar)+1 ||
+        steps[c.refused_to].tag != convert(u32,NativeOpcode.Scalar)+1 || steps[c.refused_to].width != 1 ||
+        convert(usize,compiled_phi_input(c.refused_from,pred)) != pred-1 { return false; }
+    var pos = at+1;
+    while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != &s.coordinator { ++pos; }
+    if pos >= h.rows.length { return false; }
+    var first = opcode_at(h,pos);
+    var test = &h.rows.data[first-1];
+    if test.control != run.guard || test.kind != TemporalOpcode.Forward || test.count != 1 || test.allocation != 0 ||
+        test.detail != c.refused_from || test.dormant || opcode_dormant(test,&c.repair,first) || test.value_length != 0 { return false; }
+    var input = opcode_edge_operand(h,convert(usize,test.first));
+    var source = input.producer;
+    if source == 0 || source > h.rows.length || input.lane != TemporalWholeWord ||
+        !opcode_precedes(h,source,run.guard) || native_lane_at(s,source) != &s.coordinator ||
+        h.rows.data[source-1].detail != convert(usize,compiled_phi_input(test.detail,fork.detail)) ||
+        convert(usize,steps[pred-1].inputs[0]) != h.rows.data[source-1].detail ||
+        convert(usize,steps[c.refused_to].inputs[0]) != h.rows.data[source-1].detail { return false; }
+    ++pos;
+    while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != &s.coordinator { ++pos; }
+    if pos > h.rows.length || pos == at+2 { return false; }
+    var landing = opcode_at(h,pos);
+    var next = &h.rows.data[landing-1];
+    if next.kind != TemporalOpcode.BackendScalar || next.detail != c.refused_from+1 || next.control != run.guard ||
+        next.dormant || opcode_dormant(next,&c.repair,landing) || !native_entry_exit_boundary(s,c,at,pos) ||
+        !native_separate_arm(s,c,run.guard,at,pos) { return false; }
+    run.retained_cleanup = true;
+    run.local_join = true;
+    run.scalar_join = true;
+    run.first_phi = first;
+    run.last_phi = first;
+    run.interior_landing = landing;
+    return true;
+}
+
 fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*): bool {
     var h = &s.history;
     var guard = c.repair.cursor;
@@ -2443,6 +2548,7 @@ fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuatio
     run.base = run.previous == null ? h.rows.length : run.previous.base+run.previous.rows.length;
     var at = opcode_position(h,guard);
     if at >= h.rows.length { return false; }
+    if native_scalar_shortcut(s,c,run,at) || native_enter_expression(s,c,run,at) {return true;}
     var first = opcode_at(h,at+1);
     var test = &h.rows.data[first-1];
     var closed=c.enclosing_exit!=0 && c.restore_exit && c.exit.guard==0 && s.exit.guard!=0 &&

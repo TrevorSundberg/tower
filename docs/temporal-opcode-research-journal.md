@@ -235008,3 +235008,41 @@ via cmake/TowerLeanAudit.cmake.
 This proves the local parameter step for those call shapes. It does
 not derive the call's return into the caller's slot or prove execution
 across actual branches and loops. CLI admission is unchanged.
+
+### 2026-12-17 — Preserving worker events across scalar corrections
+
+In the one-tick bot workload the coordinator and a worker could record
+instructions between the same branch and its result. The coordinator
+could skip a select, bypass a conditional expression or enter that
+expression from the direct edge. The worker could finish a disjoint
+write and post completion signals during any of these changes.
+
+I checked both compiled predecessors of the result and the recorded
+producer behind each operand, including the alternate select input.
+The new rule only changes coordinator arithmetic. A worker must have
+started before the branch. Its operations keep their original order,
+controls and allocations. A post requires an active signal, a matching
+previous operation and the same handle. The recorder still refuses a
+crossing that it cannot validate. Undo after inserting an expression
+checks the saved jump and its original phi.
+
+I moved a real worker's recorded instructions inside the calculation in
+two Linux tests so the critical ordering also occurs on one core. The
+initial test moved the worker's return past the saved end of an optional
+arm without updating the boundary. The test now anchors that boundary
+at the original coordinator result. Adding these tests to the existing
+program exceeded its semantic memory budget. A separate executable
+imports the same comparison helpers. Both tests passed 1,200 runs each,
+including 18 accepted edits per pair, discarded edits, restoration and
+rejection of an input that would trap. Earlier builds refused the
+interleaving or stopped during undo.
+
+In the separate standalone bot replay, both two and four simulation
+workers matched all 764 visits over 751 ticks and 13 one-tick corrections.
+The comparison checked the C# observations and payloads, accepted visits
+and projected world bytes against the previously verified run. The
+isolated corrections at ticks 240, 300 and 600 matched all four byte
+streams in 40 runs each. One tick-600 run failed a separate participation
+check because the coordinator completed all observer jobs locally.
+The two full runs passed that check. This covers one delay and one
+workload. Longer concurrent delays and performance remain open.

@@ -3772,6 +3772,133 @@ fn native_local_memory(h: TemporalOpcodeHistory*, id: usize, first: usize, last:
     return true;
 }
 
+// A scalar branch and its phi can straddle another worker's instructions.
+// No memory effect, worker event or other lane's definition may retire.
+fn native_separate_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, first: usize, last: usize): bool {
+    var h = &s.history;
+    if native_lane_at(s,guard) != &s.coordinator || first >= last { return false; }
+    for (var p = first+1; p <= last; ++p) {
+        var id = opcode_at(h,p);
+        var row = &h.rows.data[id-1];
+        c.repair.inspected++;
+        if row.kind == TemporalOpcode.Constant { continue; }
+        var lane = native_lane_at(s,id);
+        var local = lane == &s.coordinator;
+        if !local && (lane.launch == 0 || !opcode_precedes(h,lane.launch,guard)) { return false; }
+        if row.control != 0 && native_lane_at(s,row.control) != lane { return false; }
+        var access = row.kind == TemporalOpcode.Load || row.kind == TemporalOpcode.Store;
+        if access {
+            if local || row.allocation == 0 || row.allocation > h.rows.length || !opcode_precedes(h,row.allocation,guard) { return false; }
+        } else if row.kind == TemporalOpcode.Fixed && row.operation == convert(usize,NativeOpcode.SignalPost) {
+            // A worker may finish an earlier request while the coordinator
+            // changes a pure expression. The post and its handle must stay live.
+            if local || row.count != 2 || row.dormant || opcode_dormant(row,&c.repair,id) ||
+                row.allocation == 0 || row.allocation > h.rows.length || !opcode_precedes(h,row.allocation,guard) { return false; }
+            var origin = &h.rows.data[row.allocation-1];
+            if origin.kind != TemporalOpcode.Fixed || origin.operation != convert(usize,NativeOpcode.SignalOpen) ||
+                origin.value == 0 || origin.dormant || opcode_dormant(origin,&c.repair,row.allocation) { return false; }
+            var previous = opcode_edge_operand(h,convert(usize,row.first)+1).producer;
+            if previous == 0 || previous > h.rows.length || !opcode_precedes(h,previous,id) { return false; }
+            var prior = &h.rows.data[previous-1];
+            if previous != row.allocation && (prior.kind != TemporalOpcode.Fixed || prior.allocation != row.allocation ||
+                !native_is_signal(bits(NativeOpcode,convert(u64,prior.operation))) || prior.operation == convert(usize,NativeOpcode.SignalClose)) {return false;}
+            if prior.dormant || opcode_dormant(prior,&c.repair,previous) ||
+                native_operand_value(h,null,convert(usize,row.first)) != origin.value ||
+                native_operand_value(h,&c.repair,convert(usize,row.first)) != origin.value {return false;}
+        } else if row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Select &&
+             row.kind != TemporalOpcode.Guard && row.kind != TemporalOpcode.Forward { return false; }
+        var count = convert(usize,row.count);
+        var alternate = row.kind == TemporalOpcode.Select ? row.operation : (row.kind == TemporalOpcode.Forward ? row.allocation : 0);
+        if row.kind == TemporalOpcode.Select && (count != 2 || alternate == 0) { return false; }
+        for (var k: usize = 0; k < count+(alternate == 0 ? 0 : 1); ++k) {
+            var producer = k == count ? alternate : opcode_edge_operand(h,convert(usize,row.first)+k).producer;
+            c.repair.edges_checked++;
+            if producer >= OpcodeInitialWord {
+                if row.kind != TemporalOpcode.Load || k == 0 || opcode_initial_birth(h,producer) != row.allocation ||
+                    !native_borrowed(s,row.allocation) { return false; }
+                var birth = &h.rows.data[row.allocation-1];
+                var edge = opcode_edge_operand(h,convert(usize,row.first)+k);
+                if producer-birth.address >= birth.extent || edge.lane >= 8 ||
+                    birth.detail+(producer-birth.address)*8+convert(usize,edge.lane) != row.address+k-1 { return false; }
+                continue;
+            }
+            if producer == 0 || producer > h.rows.length || !opcode_precedes(h,producer,id) { return false; }
+            if opcode_position(h,producer) >= first && h.rows.data[producer-1].kind != TemporalOpcode.Constant &&
+                native_lane_at(s,producer) != lane { return false; }
+        }
+    }
+    return true;
+}
+
+// A previous edit bypassed the expression and retained its conditional
+// as the second predecessor of a single phi. It can be toggled again only
+// if neither coordinator path has effects and both compiled edges remain.
+fn native_repeated_shortcut(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, first: usize, last: usize): bool {
+    var h = &s.history;
+    var fork = &h.rows.data[guard-1];
+    if fork.extent != 0 || fork.address == 0 || fork.count != 1 || fork.called != null ||
+        fork.operation == 0 || fork.operation > s.cold_rows || last >= h.rows.length { return false; }
+    var tail = &h.rows.data[fork.operation-1];
+    if tail.kind != TemporalOpcode.Guard || tail.control != guard || tail.address == 0 || tail.count != 1 ||
+        tail.called != null || native_lane_at(s,fork.operation) != &s.coordinator { return false; }
+    var pos = last+1;
+    while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != &s.coordinator { ++pos; }
+    if pos > h.rows.length { return false; }
+    var id = opcode_at(h,pos);
+    var phi = &h.rows.data[id-1];
+    if id > s.cold_rows || phi.kind != TemporalOpcode.Forward || phi.count != 1 || phi.allocation != 0 ||
+        (phi.control != guard && phi.control != fork.operation) || phi.dormant || opcode_dormant(phi,&c.repair,id) ||
+        phi.detail >= convert(usize,tower_native_entry_count_v1()) { return false; }
+    var step = &tower_native_entries_v1()[phi.detail];
+    var direct = bits(NativeConditionalTargets*,fork.address);
+    var targets = bits(NativeConditionalTargets*,tail.address);
+    if step.tag != convert(u32,NativeOpcode.Phi)+1 || step.callback == null ||
+        convert(usize,tail.value==0 ? targets.on_false : targets.on_true) != phi.detail ||
+        (direct.on_true != phi.detail && direct.on_false != phi.detail) ||
+        compiled_phi_input(phi.detail,fork.detail) == 0 || compiled_phi_input(phi.detail,tail.detail) == 0 { return false; }
+    var recorded = false;
+    foreach (var &saved in &s.shared_tests) {
+        if saved.guard == guard && saved.original == fork.operation && saved.alternate == guard { recorded = true; break; }
+    }
+    if !recorded { return false; }
+    for (var p = first+1; p < last; ++p) {
+        var member = opcode_at(h,p);
+        if native_lane_at(s,member) != &s.coordinator { continue; }
+        var row = &h.rows.data[member-1];
+        if row.kind != TemporalOpcode.Constant && (row.kind != TemporalOpcode.BackendScalar ||
+            row.control != guard || row.dormant != tail.dormant) {return false;}
+    }
+    return native_separate_arm(s,c,guard,first,pos);
+}
+
+// Undoing an inserted expression retires only the inserted arithmetic,
+// even when a worker ran between the original branch and its phi.
+fn native_undo_expression(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, first: usize, last: usize): bool {
+    var h = &s.history;
+    var fork = &h.rows.data[guard-1];
+    var id = fork.operation;
+    if fork.known_arms != NativeLocalPhi || fork.extent != 0 || fork.address == 0 || fork.count != 1 ||
+        fork.called != null || id == 0 || id > s.cold_rows || last <= first+3 ||
+        native_lane_at(s,id) != &s.coordinator { return false; }
+    var phi = &h.rows.data[id-1];
+    if phi.kind != TemporalOpcode.Forward || phi.count != 1 || phi.allocation != 0 || phi.dormant ||
+        opcode_dormant(phi,&c.repair,id) || phi.detail >= convert(usize,tower_native_entry_count_v1()) {return false;}
+    var slot = native_join_slot(c,&s.joined_values,s.joins_unordered,id);
+    if slot == s.joined_values.length { return false; }
+    var saved = &s.joined_values.data[slot];
+    if saved.previous_control != guard || !saved.has_retained_arm || saved.jump <= s.cold_rows ||
+        saved.jump > h.rows.length || saved.jump != opcode_at(h,first+3) || saved.entry != phi.detail { return false; }
+    for (var p = first+1; p < last; ++p) {
+        var member = opcode_at(h,p);
+        if native_lane_at(s,member) != &s.coordinator { continue; }
+        var row = &h.rows.data[member-1];
+        if member <= s.cold_rows || p > first+3 || row.control != guard || row.detail != fork.detail+(p-first) ||
+            (member == saved.jump ? (row.kind != TemporalOpcode.Guard || row.count != 1 || row.address == 0 || row.called != null) :
+             row.kind != TemporalOpcode.BackendScalar) { return false; }
+    }
+    return native_separate_arm(s,c,guard,first,last);
+}
+
 // Input loops can interleave with a worker reading its start address.
 // Only skip disjoint reads and scalar tests. Never suppress another lane's
 // store or change a subscription across the two computations.
@@ -4010,6 +4137,8 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
     }
     var shared = !native_lane_interval(s,first,last);
     var tasks = shared && decision.known_arms == NativeNestedTest && s.cold_rows != 0 && guard <= s.cold_rows;
+    var repeated = tasks && native_repeated_shortcut(s,c,guard,first,last);
+    if repeated { tasks = false; }
     if tasks {
         var signals = c.task_signals.length;
         var bindings = c.visit_uses.length;
@@ -4020,7 +4149,19 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
         }
         shared = false;
     }
-    if shared && !native_independent_reads(s,c,guard,first,last) {return false;}
+    if shared && !repeated && !native_undo_expression(s,c,guard,first,last) && !native_independent_reads(s,c,guard,first,last) {
+        if decision.known_arms!=1 || decision.extent==0 || decision.address==0 || !native_separate_arm(s,c,guard,first,last) {return false;}
+        if native_lane_at(s,decision.operation)!=&s.coordinator {
+            var end=last+1;
+            while end<=h.rows.length && native_lane_at(s,opcode_at(h,end))!=&s.coordinator {++end;}
+            if end>h.rows.length {return false;}
+            var id=opcode_at(h,end);
+            var join=&h.rows.data[id-1];
+            if join.detail!=decision.extent || join.dormant || opcode_dormant(join,&c.repair,id) ||
+                (join.kind!=TemporalOpcode.BackendScalar && (join.kind!=TemporalOpcode.Guard || join.control!=decision.control ||
+                 join.address!=0 || join.called!=null || join.count!=0)) {return false;}
+        }
+    }
     // LLVM places the landing phis before the join notification. A direct
     // exit from an earlier iteration still executes these phis, even though
     // it retires the later predicate that originally selected their inputs.

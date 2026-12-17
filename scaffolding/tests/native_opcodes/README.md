@@ -113,3 +113,11 @@ records and repairs its own occurrences. The production Playground worker
 calls `tw_llvm_compile_options` through `llvm-host.mjs` and runs the linked
 guest using its ordinary host imports. The retained session and candidate
 receipts are exposed through `playground/src/native-opcode-guest.mjs`.
+
+The Linux fixtures `worker_select` and `worker_phi` use a separate
+`worker_receipt.tower` executable so each test program fits the compiler
+memory budget. They run a real worker and place its recorded instructions
+inside a coordinator calculation while preserving the order on each
+thread. Edits enter and leave that calculation. The checks compare
+accepted bytes with fresh execution and verify the order of effects,
+including both completion signals.

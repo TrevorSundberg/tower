@@ -1,0 +1,139 @@
+import tower;
+import oracle;
+import ..backend.native_opcode_types;
+import ..host.native_opcode_session;
+import ..host.native_opcode_entry;
+import ..compiler.temporal_opcodes;
+import ..compiler.temporal_opcode_types;
+import ..library.bytes;
+import ..library.work_vector;
+import {check, compare_bytes, check_framed_edit, check_framed_effect_order} from extension_receipt;
+
+extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
+extern fn strcmp(a:u8*,b:u8*):i32;
+
+// Both the worker and the coordinator execute after thread creation and
+// before the first wait completes. Preserve the order within each lane.
+fn interleave_completion(owner: NativeGuestSession*, select: bool, direct: bool): void {
+    var s = &owner.run;
+    var worker = s.workers;
+    check(worker != null && worker.launch != 0 && worker.next == null,"Expected one worker");
+    var h = &s.history;
+    var start = worker.launch;
+    var at: usize = 0;
+    var end: usize = 0;
+    var posts: usize = 0;
+    var last_post: usize = 0;
+    for (var i = start+1; i <= h.rows.length; ++i) {
+        var row = &h.rows.data[i-1];
+        if native_lane_at(s,i) == worker {
+            if row.kind == TemporalOpcode.Fixed && row.operation == convert(usize,NativeOpcode.SignalPost) { ++posts; last_post = i; }
+        } else {
+            if row.kind == TemporalOpcode.Fixed {
+                check(row.operation == convert(usize,NativeOpcode.SignalWait),"Expected first wait");
+                end = i-1;
+                break;
+            }
+            if at == 0 && row.control > start {
+                var branch = &h.rows.data[row.control-1];
+                if select && row.kind == TemporalOpcode.Select && branch.known_arms == 1 { at = i; }
+                if !select && branch.count == 1 && branch.extent == 0 {
+                    if direct && row.kind == TemporalOpcode.Forward { at = row.control; }
+                    if !direct && row.kind == TemporalOpcode.BackendScalar && row.extent == 64 { at = i; }
+                }
+            }
+            check(row.kind != TemporalOpcode.Store && row.kind != TemporalOpcode.Write &&
+                row.kind != TemporalOpcode.ReadCount,"Unexpected coordinator effect");
+        }
+    }
+    check(at > start && at < end && posts == 2 && h.order.length == 0 && end < 4096,"Expected interleaved arithmetic");
+    if select {
+        // The end of the arm is the last recorded operation before the
+        // coordinator joined. A worker may have recorded that operation.
+        var guard = h.rows.data[at-1].control;
+        var branch = &h.rows.data[guard-1];
+        var finish = branch.operation;
+        check(finish > at && finish <= end,"Missing arithmetic join");
+        while finish > at && native_lane_at(s,finish) == worker { --finish; }
+        var phi = &h.rows.data[finish-1];
+        check(phi.kind == TemporalOpcode.Forward && phi.control == guard && phi.detail+1 == branch.extent,
+            "Missing arithmetic result");
+        branch.operation = finish;
+    }
+    check(work_vector_reserve(&h.order,h.budget,end-start) &&
+        work_vector_reserve(&h.positions,h.budget,end-start),"Cannot reserve worker order");
+    h.order_prefix = start;
+    h.order.length = end-start;
+    h.positions.length = end-start;
+    var pos: usize = 0;
+    for (var part: usize = 0; part < 4; ++part) {
+        for (var i = start+1; i <= end; ++i) {
+            var group: usize = native_lane_at(s,i) == worker ? (i <= last_post ? 1 : 3) : (i <= at ? 0 : 2);
+            if group != part { continue; }
+            h.order.data[pos] = convert(u32,i);
+            ++pos;
+            h.positions.data[i-start-1] = convert(u32,start+pos);
+        }
+    }
+    for (var i = start+1; i <= end; ++i) {
+        check(opcode_position(h,opcode_at(h,i)) == i,"Inconsistent worker order");
+    }
+    check_framed_effect_order(owner);
+}
+
+fn check_interleaved(select: bool, direct: bool): void {
+    var owner = tw_native_open();
+    check(owner != null,"Cannot allocate worker recorder");
+    defer tw_native_close(owner);
+    var image: u8[4] = {0,17,11,53};
+    var mode: u8 = direct ? 1 : 0;
+    image[0] = mode;
+    check(tw_native_record(owner,1,&image[0],4),"Cannot record calculation");
+    interleave_completion(owner,select,direct);
+    compare_bytes(owner,&image[0],4);
+    image[0] = mode ^ 1;
+    check(tw_native_splice(owner,1,2,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot skip arithmetic");
+    check(tw_native_discard(owner,2) && !tw_native_accept(owner,2),"Cannot discard arithmetic edit");
+    image[0] = mode;
+    compare_bytes(owner,&image[0],4);
+    image[0] = mode ^ 1;
+    check(tw_native_splice(owner,1,3,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot retry edit");
+    check(tw_native_accept(owner,3),"Cannot accept arithmetic");
+    compare_bytes(owner,&image[0],4);
+    check_framed_effect_order(owner);
+    image[1] = select ? 25 : 13;
+    image[2] = 9;
+    image[3] = 78;
+    check_framed_edit(owner,3,&image[0],4,1,3,3);
+    image[0] = mode;
+    check_framed_edit(owner,4,&image[0],4,0,1,1);
+    image[1] = 3;
+    check_framed_edit(owner,5,&image[0],4,1,1,1);
+    image[0] = mode ^ 1;
+    check_framed_edit(owner,6,&image[0],4,0,1,1);
+    if !select {
+        // The second predicate would terminate on -37. Reject the edit
+        // without publishing its result or consuming either signal.
+        var invalid: u8[4] = {0,17,27,53};
+        check(!tw_native_splice(owner,7,8,0,4,&invalid[0],4) && !tw_native_accept(owner,8),"Allowed a trapped expression");
+        compare_bytes(owner,&image[0],4);
+        check_framed_effect_order(owner);
+    }
+    image[0] = mode; image[1] = 17; image[2] = 11; image[3] = 53;
+    check(tw_native_splice(owner,7,9,0,4,&image[0],4),tw_native_problem(owner) ?? "Cannot restore expression");
+    check(tw_native_accept(owner,9),"Cannot accept restored expression");
+    compare_bytes(owner,&image[0],4);
+    check_framed_effect_order(owner);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    check(argc == 2,"Expected a worker case");
+    var select = strcmp(argv[1],"worker_select")==0;
+    check(select || strcmp(argv[1],"worker_phi")==0,"Unknown worker case");
+    defer bytes_dispose(&oracle_stdout);
+    defer bytes_dispose(&oracle_stderr);
+    check_interleaved(select,false);
+    if !select { check_interleaved(false,true); }
+    printf("worker_arithmetic_edits=%lu\n",select ? 6 : 12,0,0,0,0,0,0,0);
+    return 0;
+}

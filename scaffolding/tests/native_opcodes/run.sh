@@ -29,6 +29,7 @@ fi
 reuse=false
 cache=
 products=(check.o check.ll serial.o interval.o span.o)
+if [[ $suffix = linux-x64 ]]; then products+=(worker.o); fi
 driver=$(dirname "$tc")
 if [[ -n ${TOWER_NATIVE_BUILD:-} && $tc = "$(realpath -e "$TOWER_NATIVE_BUILD")/towerc" &&
       -f $driver/libtower-driver-request-services.so && -f $driver/libtower-execution-services.so ]]; then
@@ -78,6 +79,9 @@ if [[ $suffix = wasm32 ]]; then
     (cd "$work/libc" && llvm-ar x "$archive" "${members[@]}")
 fi
 if [[ $suffix = linux-x64 ]]; then
+    if ! $reuse; then
+        "$tc" "$f/worker_receipt.tower" "${flags[@]}" -o "$work/worker.o"
+    fi
     "$tc" scaffolding/host/work_linux.tower --library "${flags[@]}" -o "$work/frame-worker.o"
 fi
 run_interval() {
@@ -94,11 +98,12 @@ run_interval() {
         node "$f/wasm_host.mjs" "$out.wasm" "$name"
     fi
 }
-for fixture in live_heap quotient range_scan local_resize bulk_expression parity branch_arms typed_blocks loop_exit loop_store store_value inactive_stack loop_decision final_iteration nested_loop inserted_visit growing_write conditional_marker edited_pool frame_task nested_inputs serial_frames last_visit carried_results unrolled_results last_phi loop_cleanup stack_phi wide_phi scalar_after heap_move slot_growth local_release advanced_release heap_entry incoming_slot grown_loop fill_exit retained_resize heap_regions heap_branches bypass bypass_worker shifted_release switch_release conditional_release null_loop local_phi scalar_arm paired_phi store_phi direct_store literal_store store_exit subtree frame_guard command_join stream_exit base64 base64_unoptimized rot13 rot13_unoptimized rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
+for fixture in live_heap quotient range_scan local_resize bulk_expression parity branch_arms typed_blocks loop_exit loop_store store_value inactive_stack loop_decision final_iteration nested_loop inserted_visit growing_write conditional_marker edited_pool frame_task nested_inputs serial_frames last_visit carried_results unrolled_results last_phi loop_cleanup stack_phi wide_phi scalar_after heap_move slot_growth local_release advanced_release heap_entry incoming_slot grown_loop fill_exit retained_resize heap_regions heap_branches bypass bypass_worker shifted_release switch_release conditional_release null_loop local_phi scalar_arm worker_select worker_phi paired_phi store_phi direct_store literal_store store_exit subtree frame_guard command_join stream_exit base64 base64_unoptimized rot13 rot13_unoptimized rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
     option=
     provider=()
+    host="$work/check.o"
     case "$fixture" in
         quotient) args=(extension quotient);;
         range_scan) args=(extension range-scan);;
@@ -126,6 +131,11 @@ for fixture in live_heap quotient range_scan local_resize bulk_expression parity
         inserted_visit) args=(extension inserted-visit);;
         growing_write) args=(extension growing-write);;
         conditional_marker) args=(extension conditional-marker);;
+        worker_select|worker_phi)
+            if [[ $suffix != linux-x64 ]]; then continue; fi
+            args=("$fixture")
+            host="$work/worker.o"
+            provider=(--link "$work/frame-worker.o");;
         frame_task)
             if [[ $suffix != linux-x64 ]]; then continue; fi
             args=(extension frame-task)
@@ -234,7 +244,7 @@ for fixture in live_heap quotient range_scan local_resize bulk_expression parity
         opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
         llc -filetype=obj -relocation-model=pic -o "$base.fresh.o"
     if [[ $suffix = linux-x64 ]]; then
-        "$tc" --sysroot "$sdk" --link-executable "$work/check.o" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" "${provider[@]}" -o "$base"
+        "$tc" --sysroot "$sdk" --link-executable "$host" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" "${provider[@]}" -o "$base"
         "$base" "${args[@]}" > "$base.trace"
     else
         wasm-ld --no-entry --stack-first -z stack-size=262144 --initial-memory=8388608 --export=main --export=malloc --allow-undefined \

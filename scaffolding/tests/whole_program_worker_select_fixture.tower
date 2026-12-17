@@ -1,0 +1,49 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+import .benchmarks.intgine.record_input;
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+
+struct Mailbox { finished: void*; ready: void*; byte: u8; }
+
+fn complete(argument: void*): void* {
+    var slot = bits(Mailbox*,argument);
+    slot.byte ^= 35;
+    work_signal_post(slot.finished);
+    work_signal_post(slot.ready);
+    return null;
+}
+
+// Neither calculation touches the job. A worker may run before the
+// calculation, after it or while either input is being selected.
+fn run(): void {
+    var input: u8[4];
+    if !read_input_record(&input[0],4) { trap("Missing arguments",1); }
+    var mode = input[0];
+    var left = convert(u64,input[1]);
+    var right = convert(u64,input[2]);
+    var slot: Mailbox = {finished:work_signal_open(),ready:work_signal_open(),byte:input[3]};
+    if slot.finished == null || slot.ready == null { trap("Missing signals",1); }
+    var thread = work_thread_start(bits(void*,&slot),complete);
+    if thread == null { trap("Missing worker",1); }
+    if mode == 0 {
+        var value = (left < 19 ? left + right : left ^ right) * (right + 7);
+        var mask = value < 155 ? value ^ 23 : value + left;
+        var scale = right == 11 ? mask + left : value * 13;
+        left = (scale ^ mask) + (left < right ? left * mask : value ^ (right + 9));
+    }
+    // The first wait must observe both posts before the test moves them.
+    work_signal_wait(slot.ready);
+    work_signal_wait(slot.finished);
+    work_thread_close(thread);
+    work_signal_close(slot.ready);
+    work_signal_close(slot.finished);
+    var result = left ^ 99;
+    platform_write(1,bits(u8*,&result),sizeof(u64));
+    platform_write(1,&slot.byte,1);
+}
+run();
