@@ -267,6 +267,14 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture): bool {
         puts("example : checkFlow (.declare firstCell (.bind reused .skip) .skip) [] = false := by decide");
         puts("example : checkFlow (.declare firstCell (.bind otherCell .skip) .skip) [] = true := by decide");
         puts("def wrongAddress : Slot := {saved with target := some (0, 20)}");
+        puts("example : checkFlow (.bind saved .skip) [] = false := by decide");
+        puts("example : checkFlow (.bind firstCell (.bind saved .skip)) [] = true := by decide");
+        puts("example : checkFlow (.bind firstCell (.bind wrongAddress .skip)) [] = false := by decide");
+        puts("example : fresh saved [reused] = false := by decide");
+        puts("example : fresh saved [{firstCell with scalar := 1}] = false := by decide");
+        puts("example : fresh saved [{firstCell with width := 8}] = false := by decide");
+        puts("example : replayMemory [.init firstCell, .retire 0, .init reused, .init saved, .retire 2, .retire 99]");
+        puts("    [] (fun _ => false) (fun _ => 0) (fun _ => 0) = false := by decide");
         puts("example : checkFlow (.deref wrongAddress firstCell) [wrongAddress, firstCell] = false := by decide");
         puts("example : encodes 4 4294967296 = false := by decide");
         puts("example : encodes 8 4294967296 = true := by decide");

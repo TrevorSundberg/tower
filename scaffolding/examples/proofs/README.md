@@ -208,8 +208,13 @@ of scalar values. The projection still supplies the events and layouts.
 
 The replay can also stop after any number of events in a checked path.
 The proof shows that all live slots still fit their frames, their bytes
-are initialized and saved addresses decode correctly. Replay can continue
-from that state.
+are initialized and saved addresses decode correctly. Each saved pointer
+must name an already live scalar when the pointer enters scope. At every
+prefix its decoded address, target identity, scalar code and target
+platform width still agree with a live slot. Reusing the same storage
+under a different identity cannot satisfy an old reference. Replay can
+continue from that state. This relies on stack order and the identities
+supplied by the projection.
 
 A declaration first clears its initialization bits. The name enters
 scope only after the initializer finishes and stores the value. Lean

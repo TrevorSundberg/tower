@@ -231615,3 +231615,31 @@ correspondence.
 
 CTest -R '^tower-proof-' passed 15/15 in 17.36 seconds after the change. The
 full repository qualification and Jenkins check remain required for the commit.
+
+### 2026-12-17 · Live pointer targets at every replay prefix
+
+Correction to the previous entry. Jenkins #712 passed dee9e9be6, but
+the focused 15/15 result used a stale tower-proof-check. After an
+explicit rebuild both optional Lean audits failed their exact output
+check because pathTyping did not use its path argument. That lemma
+repeated facts already in AllPaths. Removed it and retained the strict
+audit. Rebuild with ninja -C "$b" tower-proof-check before running
+ctest --test-dir "$b" -R '^tower-proof-' --no-tests=error --output-on-failure.
+
+Previously a saved pointer could enter the replay stack before its
+target existed if the pointer was never dereferenced. Both fresh and
+memory replay now require an older live scalar matching the recorded
+identity, address, scalar code and platform width. Induction on Layout
+shows the target outlives the pointer. Resolved combines that fact with
+the saved bytes and readable region at each prefix of each checked path.
+Mutations cover missing and retired targets, a different binding reusing
+the same address, incorrect address, scalar and platform width. A valid
+nested binding passes. This assumes the projected binding identities and
+frame layouts. It does not cover heap generations or prove that every
+Foundation execution maps to this event language.
+
+Rebuilt suite passed 15/15 in 17.86 seconds. With the Lean 4.37 bin
+directory on PATH, TowerLeanAudit.cmake with REPLAY and EXPORTER reported
+no axioms for program_slots on both counter and control. Tower accepted
+722 declarations each at lines 55345 and 56972 with identical output
+at one and four workers.
