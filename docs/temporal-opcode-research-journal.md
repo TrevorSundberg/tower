@@ -231456,3 +231456,20 @@ checked 584 declarations at one and four workers (lines 31247 and 32877).
 Projection and type layout remain trusted. Actual evaluation order,
 including writes after RHS evaluation, and correspondence from interpreter
 transitions to these paths still require proof.
+
+### 2026-12-17 · Assignment destination liveness
+
+The assignment projection now uses the scalar slot again after evaluating
+the right-hand side, without reloading a pointer. The CommitRule conjunct
+of program_slots proves this combined path exists for every projected
+destination and RHS path of a checked assignment. The RHS restores the
+live list containing the destination. Tests reject a different destination
+and an overlapping binding during evaluation. This still permits optional
+writes at scalar uses and assumes the projection follows Foundation.
+It does not prove exact interpreter traces or value semantics.
+
+All 15 proof tests passed in 15.42 seconds. Lean 4.37 reported no axioms
+and Tower checked 591 declarations at one and four workers for both
+examples (lines 31567 and 33197). Previous local recipe for 9d7eee397
+passed on retry in 790313 ms. Jenkins #704 and #705 succeeded but
+reported total durations of 1454296 and 1454032 ms, above 20 minutes.

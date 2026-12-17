@@ -189,9 +189,14 @@ writes its entire slot. The proof models immutable pointers only.
 
 The exporter also tests Foundation's memory routines on projected target
 addresses in scratch storage. The fixtures compare individual bytes
-against Lean for two full-width values. Those tests leave open the proof
-that every actual interpreter step follows the projection, including the
-timing of assignment writes and the evaluation of initializers. The audit
+against Lean for two full-width values.
+
+An assignment captures a scalar destination, evaluates the right-hand
+side and uses that same slot again for the write. Lean checks that each
+modeled right-hand side restores the original live slots, including the
+destination. Scalar uses allow optional writes. Proving that each actual
+interpreter step follows this model, including exactly when a write
+occurs and which value an initializer computes, remains open. The audit
 fails on unsupported constructs including callbacks and recursive calls
 exceeding the inlining budget. The audit limits traversal to 128 nested nodes and
 10,000 visited nodes. These limits apply only to proof export.

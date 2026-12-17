@@ -129,6 +129,12 @@ fn lean_flow_rules(): void {
     puts("  | seq (a b : Flow)");
     puts("  | branch (a b : Flow)");
     puts("  | loop (body : Flow)");
+    puts("def destination (p : Option Slot) (t : Slot) : Flow :=");
+    puts("  match p with");
+    puts("  | none => .readSlot t");
+    puts("  | some ref => .deref ref t");
+    puts("def assign (p : Option Slot) (t : Slot) (rhs : Flow) : Flow :=");
+    puts("  .seq (destination p t) (.seq rhs (.readSlot t))");
     puts("def checkFlow : Flow → List Slot → Bool");
     puts("  | .skip, _ => true");
     puts("  | .readSlot s, l => lookupSlot s l");
@@ -210,6 +216,22 @@ fn lean_flow_rules(): void {
     puts("  | @right b _ a _ y =>");
     puts("    exact y l (both (checkFlow a l) (checkFlow b l) ok).2 tail");
     puts("  | step _ _ x y => rw [joinAssoc, x _ ok, y _ ok]");
+    puts("theorem commitPath {p t rhs xs ys} (dest : Path (destination p t) xs) (value : Path rhs ys) :");
+    puts("    Path (assign p t rhs) (xs ++ (ys ++ [.use t])) :=");
+    puts("  .seq dest (.seq value .readSlot)");
+    puts("theorem commitLive {p t rhs l ys} (ok : checkFlow (assign p t rhs) l = true)");
+    puts("    (value : Path rhs ys) : runEvents ys l = some l ∧ t ∈ l := by");
+    puts("  have h := splitBool (checkFlow (destination p t) l) (checkFlow (.seq rhs (.readSlot t)) l) ok");
+    puts("  have rest := splitBool (checkFlow rhs l) (lookupSlot t l) h.2");
+    puts("  have same := execute value l rest.1 []");
+    puts("  rw [joinNil] at same");
+    puts("  exact ⟨same, found _ _ rest.2⟩");
+    puts("def CommitRule := ∀ (p : Option Slot) t rhs l xs ys, checkFlow (assign p t rhs) l = true →");
+    puts("  Path (destination p t) xs → Path rhs ys → Path (assign p t rhs) (xs ++ (ys ++ [.use t])) ∧");
+    puts("  runEvents ys l = some l ∧ t ∈ l");
+    puts("theorem commits : CommitRule := by");
+    puts("  intro p t rhs l xs ys ok dest value");
+    puts("  exact ⟨commitPath dest value, commitLive ok value⟩");
     puts("theorem run_safe {f} (ok : checkFlow f [] = true) :");
     puts("    ∀ es, Path f es → runEvents es [] = some [] := by");
     puts("  intro es p");
@@ -564,11 +586,35 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     if k == KAddress || k == KPrint || k == KReturn || k == KConvert {
         return flow_node(out, n.value);
     }
-    if k == KBinary || k == KAssign {
-        lean_text("(.seq ");
-        if !flow_node(out, k == KBinary ? n.left : n.target) { return false; }
+    if k == KAssign {
+        // Foundation captures the destination before evaluating the RHS.
+        // Reuse its scalar slot at commit, without reloading the pointer.
+        if n.target == null { return false; }
+        var place = sem_get(n.target);
+        if place.type.pointers != 0 { return false; }
+        var target = place.binding;
+        lean_text("(assign ");
+        if place.kind == KLoad {
+            var operand = sem_get(place.value);
+            var saved = sem_get(operand.binding);
+            target = sem_get(sem_get(saved.value).value).binding;
+            lean_text("(some ");
+            if !flow_slot(out, operand.binding, &operand.type) { return false; }
+            lean_text(") ");
+        } else if place.kind == KOperand && !place.constant {
+            lean_text("none ");
+        } else { return false; }
+        if !flow_slot(out, target, &place.type) { return false; }
         lean_text(" ");
-        if !flow_node(out, k == KBinary ? n.right : n.value) { return false; }
+        if !flow_node(out, n.value) { return false; }
+        lean_text(")");
+        return true;
+    }
+    if k == KBinary {
+        lean_text("(.seq ");
+        if !flow_node(out, n.left) { return false; }
+        lean_text(" ");
+        if !flow_node(out, n.right) { return false; }
         lean_text(")");
         return true;
     }
