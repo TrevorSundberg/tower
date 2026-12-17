@@ -231414,3 +231414,24 @@ counter, nested loops and exported numbers fixture. Tower independently
 checked 454 declarations for each of the first two at one and four
 workers with identical replies (lines 23660 and 25149). See the proofs
 README for commands, model limits and trusted assumptions.
+
+### Stronghold saved-address target replay, 2026-12-16
+
+The frame changes passed qualification on retry as 526d90adb. Jenkins
+#702 for 7ca4024e9 passed 217 browser tests and failed deployment
+verification on a cached mobile load of 53.7 ms against the 20 ms limit.
+Build #703 is retrying that revision. The limit is unchanged.
+
+For the immutable address that lowering saves across a call, check the
+initializer type, target lifetime, declaring frame and loaded type.
+Projection now records the target identity alongside the pointer and
+models a dereference as uses of both slots. The Provenance theorem
+requires the pointer's recorded target and the dereferenced binding
+to agree. Tests keep two same-typed variables live and reject the
+wrong target, then remove the intended target and reject its use.
+Both Stronghold driver tests passed in 92.63 seconds. All 15 proof
+tests passed in 15.33 seconds. Lean 4.37 reported no axioms and Tower
+checked 472 declarations at one and four workers for both examples
+(lines 25656 and 27262). This is a theorem about projected identities.
+Establishing that the interpreter writes and later retrieves the
+corresponding numeric address remains open.

@@ -67,9 +67,12 @@ fn lean_flow_rules(): void {
     puts("        cases mem with");
     puts("        | head => exact False.elim (miss hit)");
     puts("        | tail _ mem => exact prev.2 other mem hit");
+    puts("def pointsTo (p t : Slot) := decide (p.target = some t.id ∧ p.pointers = 1 ∧");
+    puts("  t.pointers = 0 ∧ p.scalar = t.scalar ∧ p.width = t.width)");
     puts("inductive Flow where");
     puts("  | skip");
     puts("  | readSlot (s : Slot)");
+    puts("  | deref (p t : Slot)");
     puts("  | bind (s : Slot) (body : Flow)");
     puts("  | seq (a b : Flow)");
     puts("  | branch (a b : Flow)");
@@ -77,13 +80,33 @@ fn lean_flow_rules(): void {
     puts("def checkFlow : Flow → List Slot → Bool");
     puts("  | .skip, _ => true");
     puts("  | .readSlot s, l => lookupSlot s l");
+    puts("  | .deref p t, l => pointsTo p t && (lookupSlot p l && lookupSlot t l)");
     puts("  | .bind s body, l => fresh s l && checkFlow body (s :: l)");
     puts("  | .seq a b, l => checkFlow a l && checkFlow b l");
     puts("  | .branch a b, l => checkFlow a l && checkFlow b l");
     puts("  | .loop body, l => checkFlow body l");
+    puts("def Provenance : Flow → Prop");
+    puts("  | .skip | .readSlot _ => True");
+    puts("  | .deref p t => p.target = some t.id ∧ p.pointers = 1 ∧ t.pointers = 0 ∧");
+    puts("      p.scalar = t.scalar ∧ p.width = t.width");
+    puts("  | .bind _ body | .loop body => Provenance body");
+    puts("  | .seq a b | .branch a b => Provenance a ∧ Provenance b");
+    puts("theorem targets {f l} (ok : checkFlow f l = true) : Provenance f := by");
+    puts("  induction f generalizing l with");
+    puts("  | skip | readSlot => trivial");
+    puts("  | deref p t =>");
+    puts("    have h := splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok");
+    puts("    unfold Provenance");
+    puts("    exact of_decide_eq_true h.1");
+    puts("  | bind s b ih => exact ih (splitBool (fresh s l) (checkFlow b (s :: l)) ok).2");
+    puts("  | loop b ih => exact ih ok");
+    puts("  | seq a b x y | branch a b x y =>");
+    puts("    have h := splitBool (checkFlow a l) (checkFlow b l) ok");
+    puts("    exact ⟨x h.1, y h.2⟩");
     puts("inductive Path : Flow → List Event → Prop where");
     puts("  | skip : Path .skip []");
     puts("  | readSlot : Path (.readSlot s) [.use s]");
+    puts("  | deref : Path (.deref p t) [.use p, .use t]");
     puts("  | bind : Path body es → Path (.bind s body) (.init s :: (es ++ [.retire s.id]))");
     puts("  | seq : Path a xs → Path b ys → Path (.seq a b) (xs ++ ys)");
     puts("  | exit : Path a xs → Path (.seq a b) xs");
@@ -113,6 +136,13 @@ fn lean_flow_rules(): void {
     puts("  | readSlot =>");
     puts("    change (if lookupSlot _ l then runEvents tail l else none) = _");
     puts("    unfold checkFlow at ok; rw [ite_eq_left ok]");
+    puts("  | @deref p t =>");
+    puts("    have h := splitBool (pointsTo p t) (lookupSlot p l && lookupSlot t l) ok");
+    puts("    have look := splitBool (lookupSlot p l) (lookupSlot t l) h.2");
+    puts("    change (if lookupSlot p l then runEvents (.use t :: tail) l else none) = _");
+    puts("    rw [ite_eq_left look.1]");
+    puts("    change (if lookupSlot t l then runEvents tail l else none) = _");
+    puts("    rw [ite_eq_left look.2]");
     puts("  | @bind body es s _ ih =>");
     puts("    have h := splitBool (fresh s l) (checkFlow body (s :: l)) ok");
     puts("    change (if fresh s l then runEvents ((es ++ [.retire s.id]) ++ tail) (s :: l) else none) = _");
@@ -207,7 +237,7 @@ fn lean_flow_rules(): void {
     puts("theorem all_initialized {es} (safe : SafeBytes [] es) :");
     puts("    Initialized (fun _ => false) [] es :=");
     puts("  memory_safe safe .empty (by intro s m; cases m)");
-    puts("def AllPaths (f : Flow) := ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es");
+    puts("def AllPaths (f : Flow) := Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es");
     puts("theorem replay_ok (es : List Event) (l : List Slot) (ok : runEvents es l = some []) :");
     puts("    replaySlots es l = true := by");
     puts("  induction es generalizing l with");
@@ -240,6 +270,7 @@ fn lean_flow_rules(): void {
     puts("          rfl");
     puts("        · contradiction");
     puts("theorem paths {f} (ok : checkFlow f [] = true) : AllPaths f := by");
+    puts("  refine ⟨targets ok, ?_⟩");
     puts("  intro es p");
     puts("  have h := run_safe ok es p");
     puts("  exact ⟨h, slots_safe _ _ (replay_ok es [] h), byte_safe .empty h, all_initialized (byte_safe .empty h)⟩");
@@ -266,6 +297,21 @@ fn lean_region(frame: FlowFrame, binding: void*, t: FoundationType*): void {
     lean_text(", "); lean_index(frame.size); lean_text("⟩");
 }
 
+// Encode the initializer's binding identity independently of the
+// dereference operand. A saved pointer may only name an earlier slot.
+fn lean_target(ids: vector(void*)*, binding: void*): bool {
+    var slot = sem_get(binding);
+    if slot.type.pointers == 0 { lean_text(", none"); return true; }
+    if slot.kind != KDeclare || slot.value == null { return false; }
+    var address = sem_get(slot.value);
+    if address.kind != KAddress || address.value == null { return false; }
+    var target = sem_get(address.value).binding;
+    for (var i = 0 .. ids.length) {
+        if ids.data[i] == target { lean_text(", some "); lean_index(i); return true; }
+    }
+    return false;
+}
+
 fn flow_slot(out: FlowExport*, binding: void*, t: FoundationType*): bool {
     if binding == null { return false; }
     var id: usize = 0;
@@ -277,6 +323,7 @@ fn flow_slot(out: FlowExport*, binding: void*, t: FoundationType*): bool {
     var frame = out.frame;
     if sem_get(binding).global { frame = out.root; }
     lean_region(frame, binding, t);
+    if !lean_target(&out.bindings, binding) { return false; }
     lean_text("⟩");
     return true;
 }
@@ -352,7 +399,18 @@ fn flow_node(out: FlowExport*, node: void*): bool {
         lean_text(".skip");
         return true;
     }
-    if k == KAddress || k == KLoad || k == KPrint || k == KReturn || k == KConvert {
+    if k == KLoad {
+        var operand = sem_get(n.value);
+        var saved = sem_get(operand.binding);
+        var target = sem_get(sem_get(saved.value).value).binding;
+        lean_text("(.deref ");
+        if !flow_slot(out, operand.binding, &operand.type) { return false; }
+        lean_text(" ");
+        if !flow_slot(out, target, &n.type) { return false; }
+        lean_text(")");
+        return true;
+    }
+    if k == KAddress || k == KPrint || k == KReturn || k == KConvert {
         return flow_node(out, n.value);
     }
     if k == KBinary || k == KAssign {

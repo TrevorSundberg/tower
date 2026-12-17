@@ -29,7 +29,10 @@ fn stronghold_slot(address: FoundationNode*): bool {
 }
 
 fn stronghold_saved_slot(n: FoundationNode*): bool {
-    return n.kind == KDeclare && n.type.pointers == 1 && n.value != null && stronghold_slot(sem_get(n.value));
+    if n.kind != KDeclare || n.type.pointers != 1 || n.value == null { return false; }
+    var address = sem_get(n.value);
+    return stronghold_slot(address) && n.type.scalar == address.type.scalar
+        && n.type.pointer_bytes == address.type.pointer_bytes;
 }
 
 // Check every callback body when its reference enters the program. The only
@@ -313,6 +316,19 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
                 return "Stronghold cannot see an initialized value here. Initialize it before this use or pass it as an argument.";
             }
             var bound = sem_get(operand.binding);
+            if n.kind == KLoad {
+                // The pointer is immutable. Its initializer is the only
+                // possible source of the address used at this load.
+                var target = sem_get(sem_get(bound.value).value).binding;
+                var slot = sem_get(target);
+                var source = slot.global ? sem_get(program.root) : frame;
+                if !stronghold_live(&live, target) || slot.index >= source.locals.length
+                    || source.locals.data[slot.index] != target || n.type.pointers != 0
+                    || n.type.scalar != slot.type.scalar || n.type.pointer_bytes != slot.type.pointer_bytes
+                    || n.type.record != slot.type.record || n.type.denied_arithmetic != slot.type.denied_arithmetic {
+                    return "Stronghold needs this saved address to refer to a live variable of the same type.";
+                }
+            }
             var owner = bound.global ? sem_get(program.root) : frame;
             if bound.index >= owner.locals.length || owner.locals.data[bound.index] != operand.binding {
                 return "Stronghold cannot read a variable from another call frame. Pass its value as an argument.";

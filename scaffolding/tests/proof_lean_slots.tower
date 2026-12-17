@@ -36,13 +36,14 @@ fn lean_scope_rules(): void {
     puts("  pointers : Nat");
     puts("  width : Nat");
     puts("  region : Region");
+    puts("  target : Option Nat");
     puts("inductive Event where");
     puts("  | init (s : Slot)");
     puts("  | use (s : Slot)");
     puts("  | retire (id : Nat)");
     puts("def lookupSlot (s : Slot) : List Slot → Bool");
     puts("  | [] => false");
-    puts("  | t :: ts => if s.id = t.id then decide (s.scalar = t.scalar ∧ s.pointers = t.pointers ∧ s.width = t.width ∧ s.region = t.region)");
+    puts("  | t :: ts => if s.id = t.id then decide (s.scalar = t.scalar ∧ s.pointers = t.pointers ∧ s.width = t.width ∧ s.region = t.region ∧ s.target = t.target)");
     puts("               else lookupSlot s ts");
     puts("theorem found (s : Slot) (live : List Slot) (h : lookupSlot s live = true) : s ∈ live := by");
     puts("  induction live with");
@@ -54,7 +55,7 @@ fn lean_scope_rules(): void {
     puts("      have fields := of_decide_eq_true h");
     puts("      have eq : s = t := by");
     puts("        cases s; cases t");
-    puts("        congr 1 <;> first | exact same | exact fields.1 | exact fields.2.1 | exact fields.2.2.1 | exact fields.2.2.2");
+    puts("        congr 1 <;> first | exact same | exact fields.1 | exact fields.2.1 | exact fields.2.2.1 | exact fields.2.2.2.1 | exact fields.2.2.2.2");
     puts("      exact eq ▸ List.Mem.head _");
     puts("    · exact List.Mem.tail _ (ih h)");
     puts("def replaySlots : List Event → List Slot → Bool");
@@ -128,6 +129,7 @@ fn lean_trace(program: SemanticProgram*, events: work_vector(StrongholdEvent)*, 
         if owner == null { return false; }
         var relative: FlowFrame = {base:0, size:sem_get(owner).frame_size};
         lean_region(relative, e.binding, &e.type);
+        if !lean_target(&ids, e.binding) { return false; }
         lean_text("⟩");
     }
     puts("]");
@@ -207,11 +209,16 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool): bool {
     if mutate {
         // Adjacent ranges are allowed. Each bad case changes only one
         // layout property and must be rejected by the Lean decision.
-        puts("def firstCell : Slot := ⟨0, 0, 0, 4, ⟨16, 0, 4, 4, 16⟩⟩");
-        puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 4, 4, 4, 16⟩⟩ [firstCell] = true := by decide");
-        puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 0, 4, 4, 16⟩⟩ [firstCell] = false := by decide");
-        puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 5, 4, 4, 16⟩⟩ [firstCell] = false := by decide");
-        puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 16, 4, 4, 16⟩⟩ [firstCell] = false := by decide");
+        puts("def firstCell : Slot := ⟨0, 0, 0, 4, ⟨16, 0, 4, 4, 16⟩, none⟩");
+        puts("def otherCell : Slot := ⟨1, 0, 0, 4, ⟨16, 4, 4, 4, 16⟩, none⟩");
+        puts("def saved : Slot := ⟨2, 0, 1, 4, ⟨16, 8, 4, 4, 16⟩, some 0⟩");
+        puts("example : checkFlow (.deref saved firstCell) [saved, otherCell, firstCell] = true := by decide");
+        puts("example : checkFlow (.deref saved otherCell) [saved, otherCell, firstCell] = false := by decide");
+        puts("example : checkFlow (.deref saved firstCell) [saved, otherCell] = false := by decide");
+        puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 4, 4, 4, 16⟩, none⟩ [firstCell] = true := by decide");
+        puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 0, 4, 4, 16⟩, none⟩ [firstCell] = false := by decide");
+        puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 5, 4, 4, 16⟩, none⟩ [firstCell] = false := by decide");
+        puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 16, 4, 4, 16⟩, none⟩ [firstCell] = false := by decide");
     }
     for (var width: u32 = 4; width <= 8; width += 4) {
         var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock.data, foundation.data, root);

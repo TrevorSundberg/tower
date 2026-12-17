@@ -179,9 +179,12 @@ reads only marked bytes. Mutation tests cover overlaps, misalignment,
 out-of-frame offsets and missing local tables.
 
 The proof trusts type layout and projection. In particular it assumes a
-completed initializer writes its whole slot. A saved pointer use checks
-the pointer slot itself. Proving the pointed-to access, actual interpreter
-writes and correspondence of every runtime step remains open. The audit
+completed initializer writes its whole slot. For an immutable saved
+address, the audit records the binding named by the initializer.
+Each dereference must match that binding and its scalar type. The proof
+checks the pointer and target byte ranges separately. The address
+encoded in actual interpreter bytes and the correspondence of every
+runtime step remain open. The audit
 fails on unsupported constructs including callbacks and recursive calls
 exceeding the inlining budget. The audit limits traversal to 128 nested nodes and
 10,000 visited nodes. These limits apply only to proof export.
