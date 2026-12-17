@@ -209,14 +209,21 @@ of scalar values. The projection still supplies the events and layouts.
 The replay can also stop after any number of events in a checked path.
 The proof shows that all live slots still fit their frames, their bytes
 are initialized and saved addresses decode correctly. Replay can continue
-from that state. A separate lemma covers clearing the initialization bits
-of a fresh declaration before evaluating its initializer. It leaves live
-slots initialized and preserves the raw bytes.
+from that state.
+
+A declaration first clears its initialization bits. The name enters
+scope only after the initializer finishes and stores the value. Lean
+checks that even temporary bindings inside the initializer avoid the
+pending slot. Every prefix of the modeled initializer leaves the slot's
+raw bytes unchanged and its initialization bits clear. Parameters
+receive their values on entry and have no initializer expression.
 
 The counter and control tests also execute Foundation on the same typed
 trees at both pointer widths. They check the sequence of assigned values,
 each destination against its projected frame, the initialized bytes and
-the printed output. They also check declaration and parameter writes.
+the printed output. An observer checks each declaration against its projected
+address when preparation starts and when the value is stored. It also
+checks parameter writes and rejects stores into pending slots.
 The counter test stops inside the second call, then repeats with one more
 unit of fuel. The temporary changes from unreadable to initialized while
 the counter still contains 11. To repeat, run the tower-proof-slots and

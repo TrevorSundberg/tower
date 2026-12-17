@@ -384,6 +384,7 @@ fn meaning_statement(m: Meaning*, node: void*, n: FoundationNode*): MeaningFlow 
         // bytes left by the preceding iteration for transcript comparison.
         if kind == KDeclare && meaning_range(m, address, size, at) {
             fill(m.initialized.data + convert(usize, address), 0, size);
+            if m.after_prepare != null { m.after_prepare(m, node, address, size); }
         }
         if n.value != null {
             if m.checked_heap && place.type.pointers != 0 {

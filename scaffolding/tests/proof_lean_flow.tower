@@ -127,6 +127,7 @@ fn lean_flow_rules(): void {
     puts("  | readSlot (s : Slot)");
     puts("  | deref (p t : Slot)");
     puts("  | assignment (dest rhs : Flow) (t : Slot)");
+    puts("  | declare (s : Slot) (rhs body : Flow)");
     puts("  | bind (s : Slot) (body : Flow)");
     puts("  | seq (a b : Flow)");
     puts("  | branch (a b : Flow)");
@@ -137,11 +138,21 @@ fn lean_flow_rules(): void {
     puts("  | some ref => .deref ref t");
     puts("def assign (p : Option Slot) (t : Slot) (rhs : Flow) : Flow :=");
     puts("  .assignment (destination p t) rhs t");
+    puts("def avoids (s : Slot) : Flow → Bool");
+    puts("  | .skip => true");
+    puts("  | .readSlot t => apart s.region t.region");
+    puts("  | .deref p t => apart s.region p.region && apart s.region t.region");
+    puts("  | .assignment d r t => apart s.region t.region && (avoids s d && avoids s r)");
+    puts("  | .declare t r b => apart s.region t.region && (avoids s r && avoids s b)");
+    puts("  | .bind t b => apart s.region t.region && avoids s b");
+    puts("  | .seq a b | .branch a b => avoids s a && avoids s b");
+    puts("  | .loop b => avoids s b");
     puts("def checkFlow : Flow → List Slot → Bool");
     puts("  | .skip, _ => true");
     puts("  | .readSlot s, l => lookupSlot s l");
     puts("  | .deref p t, l => pointsTo p t && (lookupSlot p l && lookupSlot t l)");
     puts("  | .assignment d r t, l => checkFlow d l && (checkFlow r l && writable t l)");
+    puts("  | .declare s r b, l => avoids s r && (fresh s l && (checkFlow r l && checkFlow b (s :: l)))");
     puts("  | .bind s body, l => fresh s l && checkFlow body (s :: l)");
     puts("  | .seq a b, l => checkFlow a l && checkFlow b l");
     puts("  | .branch a b, l => checkFlow a l && checkFlow b l");
@@ -151,6 +162,7 @@ fn lean_flow_rules(): void {
     puts("  | .deref p t => p.target = some (t.id, addr t.region) ∧ p.pointers = 1 ∧ t.pointers = 0 ∧");
     puts("      p.scalar = t.scalar ∧ p.width = t.width");
     puts("  | .assignment d r t => Provenance d ∧ Provenance r ∧ t.target = none ∧ t.pointers = 0");
+    puts("  | .declare s r b => avoids s r = true ∧ Provenance r ∧ Provenance b");
     puts("  | .bind _ body | .loop body => Provenance body");
     puts("  | .seq a b | .branch a b => Provenance a ∧ Provenance b");
     puts("theorem targets {f l} (ok : checkFlow f l = true) : Provenance f := by");
@@ -165,6 +177,11 @@ fn lean_flow_rules(): void {
     puts("    have rest := splitBool (checkFlow r l) (writable t l) h.2");
     puts("    have scalar := writeAllowed rest.2");
     puts("    exact ⟨x h.1, y rest.1, scalar.1, scalar.2.1⟩");
+    puts("  | declare s r b x y =>");
+    puts("    have guard := splitBool (avoids s r) (fresh s l && (checkFlow r l && checkFlow b (s :: l))) ok");
+    puts("    have h := splitBool (fresh s l) (checkFlow r l && checkFlow b (s :: l)) guard.2");
+    puts("    have rest := splitBool (checkFlow r l) (checkFlow b (s :: l)) h.2");
+    puts("    exact ⟨guard.1, x rest.1, y rest.2⟩");
     puts("  | bind s b ih => exact ih (splitBool (fresh s l) (checkFlow b (s :: l)) ok).2");
     puts("  | loop b ih => exact ih ok");
     puts("  | seq a b x y | branch a b x y =>");
@@ -175,6 +192,8 @@ fn lean_flow_rules(): void {
     puts("  | readSlot : Path (.readSlot s) [.use s]");
     puts("  | deref : Path (.deref p t) [.use p, .use t]");
     puts("  | assignment : Path d xs → Path r ys → Path (.assignment d r t) (xs ++ (ys ++ [.write t]))");
+    puts("  | declare : Path r xs → Path b ys → Path (.declare s r b)");
+    puts("      (.prepare s :: (xs ++ (.init s :: (ys ++ [.retire s.id]))))");
     puts("  | bind : Path body es → Path (.bind s body) (.init s :: (es ++ [.retire s.id]))");
     puts("  | seq : Path a xs → Path b ys → Path (.seq a b) (xs ++ ys)");
     puts("  | exit : Path a xs → Path (.seq a b) xs");
@@ -192,6 +211,7 @@ fn lean_flow_rules(): void {
     puts("  | cons e _ ih => exact congrArg (List.cons e) ih");
     puts("def runEvents : List Event → List Slot → Option (List Slot)");
     puts("  | [], l => some l");
+    puts("  | .prepare s :: es, l => if fresh s l then runEvents es l else none");
     puts("  | .init s :: es, l => if fresh s l then runEvents es (s :: l) else none");
     puts("  | .use s :: es, l => if lookupSlot s l then runEvents es l else none");
     puts("  | .write s :: es, l => if writable s l then runEvents es l else none");
@@ -218,6 +238,16 @@ fn lean_flow_rules(): void {
     puts("    rw [joinAssoc, x _ h.1, joinAssoc, y _ rest.1]");
     puts("    change (if writable t l then runEvents tail l else none) = _");
     puts("    rw [ite_eq_left rest.2]");
+    puts("  | @declare r xs b ys s _ _ x y =>");
+    puts("    have guard := splitBool (avoids s r) (fresh s l && (checkFlow r l && checkFlow b (s :: l))) ok");
+    puts("    have h := splitBool (fresh s l) (checkFlow r l && checkFlow b (s :: l)) guard.2");
+    puts("    have rest := splitBool (checkFlow r l) (checkFlow b (s :: l)) h.2");
+    puts("    change (if fresh s l then runEvents ((xs ++ (.init s :: (ys ++ [.retire s.id]))) ++ tail) l else none) = _");
+    puts("    rw [ite_eq_left h.1, joinAssoc, x _ rest.1]");
+    puts("    change (if fresh s l then runEvents ((ys ++ [.retire s.id]) ++ tail) (s :: l) else none) = _");
+    puts("    rw [ite_eq_left h.1, joinAssoc, y _ rest.2]");
+    puts("    change (if s.id = s.id then runEvents tail l else none) = _");
+    puts("    rw [ite_eq_left rfl]");
     puts("  | @bind body es s _ ih =>");
     puts("    have h := splitBool (fresh s l) (checkFlow body (s :: l)) ok");
     puts("    change (if fresh s l then runEvents ((es ++ [.retire s.id]) ++ tail) (s :: l) else none) = _");
@@ -265,6 +295,7 @@ fn lean_flow_rules(): void {
     puts("  exact h");
     puts("inductive SafeBytes : List Slot → List Event → Prop where");
     puts("  | done : SafeBytes [] []");
+    puts("  | prepare : fresh s l = true → SafeBytes l es → SafeBytes l (.prepare s :: es)");
     puts("  | init : fresh s l = true → SafeBytes (s :: l) es → SafeBytes l (.init s :: es)");
     puts("  | use : s ∈ l → Readable s l → SafeBytes l es → SafeBytes l (.use s :: es)");
     puts("  | write : s.target = none → Readable s l → SafeBytes l es → SafeBytes l (.write s :: es)");
@@ -276,6 +307,11 @@ fn lean_flow_rules(): void {
     puts("    | cons => unfold runEvents at ok; cases ok");
     puts("  | cons e es ih =>");
     puts("    cases e with");
+    puts("    | prepare s =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · rename_i h; exact .prepare h (ih live ok)");
+    puts("      · contradiction");
     puts("    | init s =>");
     puts("      unfold runEvents at ok");
     puts("      split at ok");
@@ -305,8 +341,19 @@ fn lean_flow_rules(): void {
     puts("  fun byte => if addr s.region ≤ byte ∧ byte < limit s.region then v else bits byte");
     puts("def Ready (bits : Bitmap) (l : List Slot) : Prop :=");
     puts("  ∀ s ∈ l, ∀ byte, covers s byte → bits byte = true");
+    puts("theorem clearReady {l bits s} (ok : fresh s l = true) (ready : Ready bits l) :");
+    puts("    Ready (markBytes bits s false) l := by");
+    puts("  have h := splitBool (encodable s) (valid s.region && clearRange s l) ok");
+    puts("  have free := (splitBool (valid s.region) (clearRange s l) h.2).2");
+    puts("  intro t mem i hit");
+    puts("  unfold markBytes");
+    puts("  split");
+    puts("  · rename_i inside");
+    puts("    exact False.elim (disjoint free i inside t mem hit)");
+    puts("  · exact ready t mem i hit");
     puts("inductive Initialized : Bitmap → List Slot → List Event → Prop where");
     puts("  | done : Initialized bits [] []");
+    puts("  | prepare : Initialized (markBytes bits s false) l es → Initialized bits l (.prepare s :: es)");
     puts("  | init : Initialized (markBytes bits s true) (s :: l) es → Initialized bits l (.init s :: es)");
     puts("  | use : (∀ byte, covers s byte → bits byte = true) → Initialized bits l es → Initialized bits l (.use s :: es)");
     puts("  | write : Initialized (markBytes bits s true) l es → Initialized bits l (.write s :: es)");
@@ -315,6 +362,7 @@ fn lean_flow_rules(): void {
     puts("    (ready : Ready bits l) : Initialized bits l es := by");
     puts("  induction safe generalizing bits with");
     puts("  | done => exact .done");
+    puts("  | prepare ok _ ih => exact .prepare (ih live (clearReady ok ready))");
     puts("  | @init s l es freshSlot _ ih =>");
     puts("    apply Initialized.init");
     puts("    apply ih (.push freshSlot live)");
@@ -397,6 +445,7 @@ fn lean_flow_rules(): void {
     puts("  exact preserveSaved v (stable t mem) (fun i hit other => ne ((safe.2 i other).2 t mem hit)) id a target");
     puts("inductive Stored : Bytes → List Slot → List Event → Prop where");
     puts("  | done : Stored m [] []");
+    puts("  | prepare : Stored m l es → Stored m l (.prepare s :: es)");
     puts("  | init : (∀ v, Stored (store m s (initialValue s v)) (s :: l) es) → Stored m l (.init s :: es)");
     puts("  | use : Saved m s → Stored m l es → Stored m l (.use s :: es)");
     puts("  | write : s.target = none → (∀ v, Stored (store m s v) l es) → Stored m l (.write s :: es)");
@@ -404,6 +453,7 @@ fn lean_flow_rules(): void {
     puts("theorem stored_safe {es l m} (safe : SafeBytes l es) (stable : Stable m l) : Stored m l es := by");
     puts("  induction safe generalizing m with");
     puts("  | done => exact .done");
+    puts("  | prepare _ _ ih => exact .prepare (ih stable)");
     puts("  | init h _ ih => exact .init (fun v => ih (saveNew v h stable))");
     puts("  | use mem _ _ ih => exact .use (stable _ mem) (ih stable)");
     puts("  | write scalar h _ ih => exact .write scalar (fun v => ih (storeScalar v scalar h stable))");
@@ -436,7 +486,20 @@ fn lean_flow_rules(): void {
     puts("  bits : Bitmap");
     puts("  bytes : Bytes");
     puts("  values : Values");
+    puts("def prepared (q : Memory) (s : Slot) : Memory :=");
+    puts("  {q with bits := markBytes q.bits s false}");
+    puts("theorem prepareLive {q : Memory} {s : Slot} (ok : fresh s q.live = true)");
+    puts("    (ready : Ready q.bits q.live) : Ready (prepared q s).bits q.live := by");
+    puts("  exact clearReady ok ready");
+    puts("theorem prepareClear (q : Memory) (s : Slot) (i : Nat) (hit : covers s i) :");
+    puts("    (prepared q s).bits i = false := ite_eq_left hit");
+    puts("def PrepareRule := ∀ (q : Memory) (s : Slot), fresh s q.live = true → Ready q.bits q.live →");
+    puts("  Ready (prepared q s).bits q.live ∧ (∀ i, covers s i → (prepared q s).bits i = false) ∧");
+    puts("  (prepared q s).bytes = q.bytes ∧ (prepared q s).live = q.live");
+    puts("theorem prepareSafe : PrepareRule :=");
+    puts("  fun q s ok ready => ⟨prepareLive ok ready, prepareClear q s, rfl, rfl⟩");
     puts("def advance (q : Memory) : Event → Option Memory");
+    puts("  | .prepare s => if fresh s q.live then some (prepared q s) else none");
     puts("  | .init s =>");
     puts("    if fresh s q.live then some ⟨s :: q.live, markBytes q.bits s true,");
     puts("      store q.bytes s (initialValue s (q.values 0)), fun i => q.values (i+1)⟩ else none");
@@ -479,6 +542,17 @@ fn lean_flow_rules(): void {
     puts("  unfold replayMemory");
     puts("  induction init generalizing m v with");
     puts("  | done => rfl");
+    puts("  | prepare _ ih =>");
+    puts("    cases saved with");
+    puts("    | prepare next =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · rename_i h");
+    puts("        rw [executeMemory, advance]");
+    puts("        dsimp only");
+    puts("        rw [ite_eq_left h]");
+    puts("        exact ih ok next v");
+    puts("      · contradiction");
     puts("  | @init bits s l es _ ih =>");
     puts("    cases saved with");
     puts("    | init next =>");
@@ -531,6 +605,13 @@ fn lean_flow_rules(): void {
     puts("    rw [advance] at step");
     puts("    split at step");
     puts("    · cases step; exact ⟨layout, ready, stable⟩");
+    puts("    · contradiction");
+    puts("  | prepare s =>");
+    puts("    rw [advance] at step");
+    puts("    split at step");
+    puts("    · rename_i ok");
+    puts("      cases step");
+    puts("      exact ⟨layout, prepareLive ok ready, stable⟩");
     puts("    · contradiction");
     puts("  | init s =>");
     puts("    rw [advance] at step");
@@ -602,26 +683,102 @@ fn lean_flow_rules(): void {
     puts("  rw [eq] at ok");
     puts("  obtain ⟨mid, exec, rest⟩ := resumeMemory xs ys q ok");
     puts("  exact ⟨mid, exec, preserveMemory sound exec, rest⟩");
-    puts("def prepared (q : Memory) (s : Slot) : Memory :=");
-    puts("  {q with bits := markBytes q.bits s false}");
-    puts("theorem prepareLive {q : Memory} {s : Slot} (ok : fresh s q.live = true)");
-    puts("    (ready : Ready q.bits q.live) : Ready (prepared q s).bits q.live := by");
-    puts("  have h := splitBool (encodable s) (valid s.region && clearRange s q.live) ok");
-    puts("  have free := (splitBool (valid s.region) (clearRange s q.live) h.2).2");
-    puts("  intro t mem i hit");
-    puts("  change markBytes q.bits s false i = true");
-    puts("  unfold markBytes");
-    puts("  split");
-    puts("  · rename_i inside");
-    puts("    exact False.elim (disjoint free i inside t mem hit)");
-    puts("  · exact ready t mem i hit");
-    puts("theorem prepareClear (q : Memory) (s : Slot) (i : Nat) (hit : covers s i) :");
-    puts("    (prepared q s).bits i = false := ite_eq_left hit");
-    puts("def PrepareRule := ∀ (q : Memory) (s : Slot), fresh s q.live = true → Ready q.bits q.live →");
-    puts("  Ready (prepared q s).bits q.live ∧ (∀ i, covers s i → (prepared q s).bits i = false) ∧");
-    puts("  (prepared q s).bytes = q.bytes ∧ (prepared q s).live = q.live");
-    puts("theorem prepareSafe : PrepareRule :=");
-    puts("  fun q s ok ready => ⟨prepareLive ok ready, prepareClear q s, rfl, rfl⟩");
+    puts("def outside (s : Slot) : Event → Bool");
+    puts("  | .retire _ => true");
+    puts("  | .use t | .init t | .prepare t | .write t => apart s.region t.region");
+    puts("def Separate (s : Slot) : List Event → Prop");
+    puts("  | [] => True");
+    puts("  | e :: es => outside s e = true ∧ Separate s es");
+    puts("theorem combine {s xs ys} (a : Separate s xs) (b : Separate s ys) : Separate s (xs ++ ys) := by");
+    puts("  induction xs with");
+    puts("  | nil => exact b");
+    puts("  | cons e xs ih => exact ⟨a.1, ih a.2⟩");
+    puts("theorem isolated {s r es} (ok : avoids s r = true) (p : Path r es) : Separate s es := by");
+    puts("  induction p with");
+    puts("  | skip | stop => trivial");
+    puts("  | readSlot => exact ⟨ok, trivial⟩");
+    puts("  | @deref p t =>");
+    puts("    have h := splitBool (apart s.region p.region) (apart s.region t.region) ok");
+    puts("    exact ⟨h.1, h.2, trivial⟩");
+    puts("  | @assignment d _ r _ t _ _ x y =>");
+    puts("    have h := splitBool (apart s.region t.region) (avoids s d && avoids s r) ok");
+    puts("    have rest := splitBool (avoids s d) (avoids s r) h.2");
+    puts("    exact combine (x rest.1) (combine (y rest.2) ⟨h.1, trivial⟩)");
+    puts("  | @declare r _ b _ t _ _ x y =>");
+    puts("    have h := splitBool (apart s.region t.region) (avoids s r && avoids s b) ok");
+    puts("    have rest := splitBool (avoids s r) (avoids s b) h.2");
+    puts("    exact ⟨h.1, combine (x rest.1) ⟨h.1, combine (y rest.2) ⟨rfl, trivial⟩⟩⟩");
+    puts("  | @bind b _ t _ ih =>");
+    puts("    have h := splitBool (apart s.region t.region) (avoids s b) ok");
+    puts("    exact ⟨h.1, combine (ih h.2) ⟨rfl, trivial⟩⟩");
+    puts("  | @seq a _ b _ _ _ x y =>");
+    puts("    have h := splitBool (avoids s a) (avoids s b) ok");
+    puts("    exact combine (x h.1) (y h.2)");
+    puts("  | @exit a _ b _ x | @left a _ b _ x => exact x (splitBool (avoids s a) (avoids s b) ok).1");
+    puts("  | @right b _ a _ y => exact y (splitBool (avoids s a) (avoids s b) ok).2");
+    puts("  | step _ _ x y => exact combine (x ok) (y ok)");
+    puts("theorem staysClear {s xs ys q mid} (sep : Separate s (xs ++ ys)) (run : executeMemory xs q = some mid)");
+    puts("    (i : Nat) (hit : covers s i) (clear : q.bits i = false) :");
+    puts("    mid.bits i = false ∧ mid.bytes i = q.bytes i := by");
+    puts("  induction xs generalizing q with");
+    puts("  | nil => cases run; exact ⟨clear, rfl⟩");
+    puts("  | cons e xs ih =>");
+    puts("    rw [executeMemory] at run");
+    puts("    cases h : advance q e with");
+    puts("    | none => rw [h] at run; contradiction");
+    puts("    | some next =>");
+    puts("      rw [h] at run");
+    puts("      have away : outside s e = true := sep.1");
+    puts("      have miss : ∀ t : Slot, apart s.region t.region = true → ¬ covers t i := by");
+    puts("        intro t diff other");
+    puts("        cases of_decide_eq_true diff with");
+    puts("        | inl a => exact Nat.not_lt_of_ge (Nat.le_trans a other.1) hit.2");
+    puts("        | inr a => exact Nat.not_lt_of_ge (Nat.le_trans a hit.1) other.2");
+    puts("      have keep : ∀ t : Slot, apart s.region t.region = true → ∀ v, store q.bytes t v i = q.bytes i := by");
+    puts("        intro t diff v");
+    puts("        apply untouched");
+    puts("        cases Nat.lt_or_ge i (addr t.region) with");
+    puts("        | inl lt => exact .inl lt");
+    puts("        | inr ge => exact .inr (Nat.le_of_not_lt (fun lt => miss t diff ⟨ge, lt⟩))");
+    puts("      have step : next.bits i = false ∧ next.bytes i = q.bytes i := by");
+    puts("        cases e with");
+    puts("        | init t | write t =>");
+    puts("          rw [advance] at h");
+    puts("          split at h");
+    puts("          · cases h");
+    puts("            exact ⟨Eq.trans (ite_eq_right (miss t away)) clear, keep t away _⟩");
+    puts("          · contradiction");
+    puts("        | use t =>");
+    puts("          rw [advance] at h");
+    puts("          split at h");
+    puts("          · cases h; exact ⟨clear, rfl⟩");
+    puts("          · contradiction");
+    puts("        | prepare t =>");
+    puts("          rw [advance] at h");
+    puts("          split at h");
+    puts("          · cases h; exact ⟨Eq.trans (ite_eq_right (miss t away)) clear, rfl⟩");
+    puts("          · contradiction");
+    puts("        | retire id =>");
+    puts("          rw [advance] at h");
+    puts("          split at h");
+    puts("          · contradiction");
+    puts("          · split at h");
+    puts("            · cases h");
+    puts("              refine ⟨?_, rfl⟩");
+    puts("              dsimp only");
+    puts("              unfold markBytes");
+    puts("              split");
+    puts("              · rfl");
+    puts("              · exact clear");
+    puts("            · contradiction");
+    puts("      have tail := ih sep.2 run step.1");
+    puts("      exact ⟨tail.1, tail.2.trans step.2⟩");
+    puts("def InitializerRule := ∀ (s : Slot) (r : Flow) (q mid : Memory) (xs ys : List Event),");
+    puts("  avoids s r = true → Path r (xs ++ ys) → executeMemory xs (prepared q s) = some mid →");
+    puts("  ∀ i, covers s i → mid.bits i = false ∧ mid.bytes i = q.bytes i");
+    puts("theorem initializerSafe : InitializerRule := by");
+    puts("  intro s r q mid xs ys ok path exec i hit");
+    puts("  exact staysClear (isolated ok path) exec i hit (prepareClear q s i hit)");
     puts("def AllPaths (f : Flow) := Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es ∧ ∀ v, replayMemory es [] (fun _ => false) m v = true ∧ PrefixSafe es ⟨[], fun _ => false, m, v⟩");
     puts("theorem replay_ok (es : List Event) (l : List Slot) (ok : runEvents es l = some []) :");
     puts("    replaySlots es l = true := by");
@@ -631,6 +788,11 @@ fn lean_flow_rules(): void {
     puts("    | cons => unfold runEvents at ok; cases ok");
     puts("  | cons e es ih =>");
     puts("    cases e with");
+    puts("    | prepare s =>");
+    puts("      unfold runEvents at ok");
+    puts("      split at ok");
+    puts("      · exact ih l ok");
+    puts("      · contradiction");
     puts("    | init s =>");
     puts("      unfold runEvents at ok");
     puts("      split at ok");
@@ -684,6 +846,7 @@ enum WriteFixture: u8 { None, Counter, Control }
 struct WriteAudit {
     values: vector(u64);
     writes: vector(ProjectedWrite);
+    pending: vector(ProjectedWrite);
     count: usize;
     declarations: usize;
     parameters: usize;
@@ -695,25 +858,64 @@ struct WriteAudit {
     failed: bool;
 }
 
-fn matches_write(audit: WriteAudit*, m: Meaning*, node: void*, address: u64, size: usize, value: u64): bool {
+fn projected_slot(audit: WriteAudit*, m: Meaning*, node: void*, address: u64, size: usize): bool {
+    if size == 0 || size > 8 || size > m.memory.length || address > convert(u64, m.memory.length - size) {
+        return false;
+    }
     foreach (var &entry in &audit.writes) {
-        if entry.node != node || entry.frame != m.frame { continue; }
-        if entry.address != address || entry.size != size || size == 0 || size > 8 { return false; }
-        if size > m.memory.length || address > convert(u64, m.memory.length - size) { return false; }
-        for (var i = 0 .. size) {
-            var at = convert(usize, address) + i;
-            if m.initialized.data[at] == 0 || m.memory.data[at] != convert(u8, value % 256) { return false; }
-            value /= 256;
+        if entry.node == node && entry.frame == m.frame {
+            return entry.address == address && entry.size == size;
         }
-        return true;
     }
     return false;
+}
+
+// A call in the initializer can prepare more declarations before
+// returning. No intervening store may touch any pending destination.
+fn pending_clear(audit: WriteAudit*, m: Meaning*, address: u64, size: usize): bool {
+    foreach (var &entry in &audit.pending) {
+        if address < entry.address + convert(u64, entry.size)
+            && entry.address < address + convert(u64, size) { return false; }
+        for (var i = 0 .. entry.size) {
+            if m.initialized.data[convert(usize, entry.address) + i] != 0 { return false; }
+        }
+    }
+    return true;
+}
+
+fn observe_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
+    var audit = bits(WriteAudit*, m.context);
+    if !projected_slot(audit, m, node, address, size) || !pending_clear(audit, m, address, size) {
+        audit.failed = true;
+        return;
+    }
+    for (var i = 0 .. size) {
+        if m.initialized.data[convert(usize, address) + i] != 0 { audit.failed = true; }
+    }
+    var entry: ProjectedWrite = {node:node, frame:m.frame, address:address, size:size};
+    if !audit.pending.push(entry) { audit.failed = true; }
+}
+
+fn matches_write(audit: WriteAudit*, m: Meaning*, node: void*, address: u64, size: usize, value: u64): bool {
+    if !projected_slot(audit, m, node, address, size) { return false; }
+    for (var i = 0 .. size) {
+        var at = convert(usize, address) + i;
+        if m.initialized.data[at] == 0 || m.memory.data[at] != convert(u8, value % 256) { return false; }
+        value /= 256;
+    }
+    return true;
 }
 
 fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
     var audit = bits(WriteAudit*, m.context);
     var n = sem_get(node);
-    if !matches_write(audit, m, node, address, size, value)
+    if n.kind == KDeclare {
+        var pending: ProjectedWrite = default;
+        if !audit.pending.pop(&pending) || pending.node != node || pending.frame != m.frame
+            || pending.address != address || pending.size != size { audit.failed = true; }
+    }
+    if !pending_clear(audit, m, address, size)
+        || !matches_write(audit, m, node, address, size, value)
         || matches_write(audit, m, node, address + 1, size, value)
         || matches_write(audit, m, node, address, size, value ^ 1) { audit.failed = true; }
     if n.kind == KParameter { audit.parameters++; return; }
@@ -742,14 +944,19 @@ fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64
 }
 
 fn counter_boundary(audit: WriteAudit*, program: SemanticProgram*, fuel: usize, completed: bool): bool {
-    var m: Meaning = {context:bits(void*, audit), after_scalar_write:observe_write, ..default};
+    var m: Meaning = {context:bits(void*, audit), after_prepare:observe_prepare, after_scalar_write:observe_write, ..default};
     defer meaning_close(&m);
     audit.count = 0;
     audit.remaining = 0;
+    audit.pending.length = 0;
     foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), fuel);
     if audit.failed || m.outcome != MeaningOutcome.Running || m.fuel != 0 || m.undefined != null
         || audit.count != 1 || audit.remaining != (completed ? 1 : 0)
         || meaning_read(&m, audit.destination, 4, 0) != 11 || m.undefined != null { return false; }
+    if completed {
+        if audit.pending.length != 0 { return false; }
+    } else if audit.pending.length != 1 || audit.pending.data[0].address != audit.temporary
+        || audit.pending.data[0].size != audit.temporary_size { return false; }
     // Exhausting fuel during the call leaves stale bytes in storage,
     // but every byte of the new declaration must be uninitialized.
     var at = convert(usize, audit.temporary);
@@ -766,6 +973,7 @@ fn audit_writes(audit: WriteAudit*, program: SemanticProgram*, fixture: WriteFix
     // Derive the expected sequence from the source examples, independently
     // of the projected nodes and interpreter. Initializers are separate.
     defer audit.values.dispose();
+    defer audit.pending.dispose();
     if fixture == WriteFixture.Counter {
         for (var number: u64 = 11; number <= 42; number++) {
             if !audit.values.push(number) { return false; }
@@ -784,10 +992,10 @@ fn audit_writes(audit: WriteAudit*, program: SemanticProgram*, fixture: WriteFix
             if !audit.values.push(group * total) { return false; }
         }
     } else { return false; }
-    var m: Meaning = {context:bits(void*, audit), after_scalar_write:observe_write, ..default};
+    var m: Meaning = {context:bits(void*, audit), after_prepare:observe_prepare, after_scalar_write:observe_write, ..default};
     defer meaning_close(&m);
     foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), 100000);
-    if audit.failed || audit.declarations == 0 || audit.parameters == 0 || audit.saved == 0
+    if audit.failed || audit.pending.length != 0 || audit.declarations == 0 || audit.parameters == 0 || audit.saved == 0
         || audit.count != audit.values.length || m.outcome != MeaningOutcome.Returned
         || m.undefined != null || m.output.length != 3 || m.output.data[0] != *"4"
         || m.output.data[1] != *"2" || m.output.data[2] != *"\n" {
@@ -921,15 +1129,17 @@ fn flow_block(out: FlowExport*, block: FoundationNode*): bool {
     foreach (var item in &block.items) {
         var n = sem_get(item);
         if n.kind == KType || n.kind == KFunction { continue; }
-        lean_text("(.seq ");
         close++;
         if n.kind == KDeclare {
-            if n.value == null || !flow_node(out, n.value) { return false; }
             if out.loops != 0 && out.local_slot == null { out.local_slot = item; out.local_frame = out.frame; }
-            lean_text(" (.bind ");
+            lean_text("(.declare ");
             if !project_write(out, item, item, &n.type) || !flow_slot(out, item, &n.type) { return false; }
-            close++;
-        } else if !flow_node(out, item) { return false; }
+            lean_text(" ");
+            if n.value == null || !flow_node(out, n.value) { return false; }
+        } else {
+            lean_text("(.seq ");
+            if !flow_node(out, item) { return false; }
+        }
         lean_text(" ");
     }
     lean_text(".skip");

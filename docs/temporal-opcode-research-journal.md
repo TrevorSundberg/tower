@@ -231554,3 +231554,33 @@ replayed 680 declarations at one and four workers (lines 46027 and
 47657). Jenkins #708 passed b33e11d78 and the live receipt matched the
 revision. Its 1407046 ms total included at least 228 seconds waiting for
 an executor. The team API listed site.sha256 but did not serve its bytes.
+
+### 2026-12-17 · Pending declarations in memory replay
+
+The old projection emitted a sequence followed by a binding and omitted
+the clearing of initialization bits. A declaration now prepares its
+slot before evaluating the initializer in the old scope, then stores
+the value and enters scope. Parameters still bind on entry. Checking
+freshness only at preparation and completion could miss a temporary
+overlapping the pending slot during a call. The avoids check excludes
+overlap throughout each projected initializer. InitializerRule proves
+that every successfully replayed prefix of such an initializer preserves
+each pending byte and keeps its initialization bit clear. The independent
+AllPaths proof supplies successful replay on projected paths. Negative
+cases cover self-reads, a temporary with a distinct ID reusing the same
+storage and overlap with a live variable. An adjacent temporary passes.
+
+The Foundation test observer now matches preparations with completed
+declaration writes by node, frame, address and size. It checks pending
+ranges through nested writes. The interrupted counter requires exactly
+one pending temporary before completion and none after. Both pointer
+widths passed. This is fixture evidence for interpreter correspondence.
+Actual control transfers and value computations remain trusted by the
+projection. The new rule concerns proof export and does not widen
+profile admission.
+
+CTest -R '^tower-proof-' passed 15/15 in 17.11 seconds. Both slot audits
+via TowerLeanAudit.cmake reported no axioms with Lean 4.37. Tower replayed
+706 declarations with one and four workers (lines 53266 and 54893).
+Jenkins #709 passed e665dbe42 in 1286679 ms total including at least
+248 seconds waiting for an executor. The live receipt matched the SHA.
