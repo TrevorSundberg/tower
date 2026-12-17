@@ -231643,3 +231643,25 @@ directory on PATH, TowerLeanAudit.cmake with REPLAY and EXPORTER reported
 no axioms for program_slots on both counter and control. Tower accepted
 722 declarations each at lines 55345 and 56972 with identical output
 at one and four workers.
+
+### 2026-12-17 · Comparing Foundation scalar reads with projected slots
+
+The optional observer now checks successful scalar expression reads and
+the pointer loads used to locate assignment destinations. The read and
+write projections have separate lists. Each observation must match its
+node, frame, address, size, initialization bits and little-endian bytes.
+Changing the observed address by one or flipping a value bit must fail.
+Reads cannot overlap pending declarations. For a saved pointer the value
+must also equal the address computed from its original target binding.
+
+Both pointer widths yielded 391 reads including 32 saved addresses for
+counter and 1629 including 128 saved addresses for control. The tests
+pin these measured counts to catch dropped callbacks. Recheck the totals
+if lowering changes. This tests membership and counts on two fixtures.
+It does not prove event order, arbitrary executions or backend behavior.
+
+Rebuilt tower-proof-check and ran the same proof suite as above. All 15
+passed in 17.49 seconds. Both Lean audits again reported zero axioms and
+both Tower worker counts agreed on 722 declarations. The preceding
+dec9259ee passed the full local recipe after a platform timeout and
+Jenkins #713 selected its exact revision.

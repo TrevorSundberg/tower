@@ -298,7 +298,12 @@ fn meaning_value(m: Meaning*, node: void*, at: usize): u64 {
     if n.kind == KOperand && n.constant { return n.bits; }
     if n.kind == KOperand || n.kind == KField || n.kind == KIndex || n.kind == KLoad {
         var address = meaning_place(m, node, at);
-        return meaning_read(m, address, semantic_size(&n.type), at);
+        var size = semantic_size(&n.type);
+        var loaded = meaning_read(m, address, size, at);
+        if m.after_scalar_read != null && m.outcome == MeaningOutcome.Running && m.undefined == null {
+            m.after_scalar_read(m, node, address, size, loaded);
+        }
+        return loaded;
     }
     if n.kind == KFunctionReference {
         var reference = convert(u64, sem_get(n.binding).index) + 1;

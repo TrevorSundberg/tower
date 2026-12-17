@@ -912,17 +912,20 @@ fn lean_flow_rules(): void {
 // The fixtures execute the same typed tree that supplied the Lean input.
 // A call may be inlined at several stack depths, so a node alone does
 // not determine its projected destination.
-struct ProjectedWrite {
+struct ProjectedAccess {
     node: void*;
     frame: usize;
     address: u64;
     size: usize;
 }
 enum WriteFixture: u8 { None, Counter, Control }
-struct WriteAudit {
+struct AccessAudit {
     values: vector(u64);
-    writes: vector(ProjectedWrite);
-    pending: vector(ProjectedWrite);
+    reads: vector(ProjectedAccess);
+    read_count: usize;
+    pointer_reads: usize;
+    writes: vector(ProjectedAccess);
+    pending: vector(ProjectedAccess);
     count: usize;
     declarations: usize;
     parameters: usize;
@@ -934,11 +937,11 @@ struct WriteAudit {
     failed: bool;
 }
 
-fn projected_slot(audit: WriteAudit*, m: Meaning*, node: void*, address: u64, size: usize): bool {
+fn projected_slot(entries: vector(ProjectedAccess)*, m: Meaning*, node: void*, address: u64, size: usize): bool {
     if size == 0 || size > 8 || size > m.memory.length || address > convert(u64, m.memory.length - size) {
         return false;
     }
-    foreach (var &entry in &audit.writes) {
+    foreach (var &entry in entries) {
         if entry.node == node && entry.frame == m.frame {
             return entry.address == address && entry.size == size;
         }
@@ -948,7 +951,7 @@ fn projected_slot(audit: WriteAudit*, m: Meaning*, node: void*, address: u64, si
 
 // A call in the initializer can prepare more declarations before
 // returning. No intervening store may touch any pending destination.
-fn pending_clear(audit: WriteAudit*, m: Meaning*, address: u64, size: usize): bool {
+fn pending_clear(audit: AccessAudit*, m: Meaning*, address: u64, size: usize): bool {
     foreach (var &entry in &audit.pending) {
         if address < entry.address + convert(u64, entry.size)
             && entry.address < address + convert(u64, size) { return false; }
@@ -960,20 +963,20 @@ fn pending_clear(audit: WriteAudit*, m: Meaning*, address: u64, size: usize): bo
 }
 
 fn observe_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
-    var audit = bits(WriteAudit*, m.context);
-    if !projected_slot(audit, m, node, address, size) || !pending_clear(audit, m, address, size) {
+    var audit = bits(AccessAudit*, m.context);
+    if !projected_slot(&audit.writes, m, node, address, size) || !pending_clear(audit, m, address, size) {
         audit.failed = true;
         return;
     }
     for (var i = 0 .. size) {
         if m.initialized.data[convert(usize, address) + i] != 0 { audit.failed = true; }
     }
-    var entry: ProjectedWrite = {node:node, frame:m.frame, address:address, size:size};
+    var entry: ProjectedAccess = {node:node, frame:m.frame, address:address, size:size};
     if !audit.pending.push(entry) { audit.failed = true; }
 }
 
-fn matches_write(audit: WriteAudit*, m: Meaning*, node: void*, address: u64, size: usize, value: u64): bool {
-    if !projected_slot(audit, m, node, address, size) { return false; }
+fn matches_access(entries: vector(ProjectedAccess)*, m: Meaning*, node: void*, address: u64, size: usize, value: u64): bool {
+    if !projected_slot(entries, m, node, address, size) { return false; }
     for (var i = 0 .. size) {
         var at = convert(usize, address) + i;
         if m.initialized.data[at] == 0 || m.memory.data[at] != convert(u8, value % 256) { return false; }
@@ -982,18 +985,36 @@ fn matches_write(audit: WriteAudit*, m: Meaning*, node: void*, address: u64, siz
     return true;
 }
 
+fn observe_read(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    var audit = bits(AccessAudit*, m.context);
+    if !pending_clear(audit, m, address, size)
+        || !matches_access(&audit.reads, m, node, address, size, value)
+        || matches_access(&audit.reads, m, node, address + 1, size, value)
+        || matches_access(&audit.reads, m, node, address, size, value ^ 1) { audit.failed = true; return; }
+    audit.read_count++;
+    var n = sem_get(node);
+    if n.type.pointers != 0 {
+        var saved = sem_get(n.binding);
+        var target = sem_get(sem_get(saved.value).value).binding;
+        var place = sem_get(target);
+        var base = place.global ? MeaningBase : m.frame;
+        if size != m.width || value != convert(u64, base + place.byte_offset) { audit.failed = true; }
+        audit.pointer_reads++;
+    }
+}
+
 fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
-    var audit = bits(WriteAudit*, m.context);
+    var audit = bits(AccessAudit*, m.context);
     var n = sem_get(node);
     if n.kind == KDeclare {
-        var pending: ProjectedWrite = default;
+        var pending: ProjectedAccess = default;
         if !audit.pending.pop(&pending) || pending.node != node || pending.frame != m.frame
             || pending.address != address || pending.size != size { audit.failed = true; }
     }
     if !pending_clear(audit, m, address, size)
-        || !matches_write(audit, m, node, address, size, value)
-        || matches_write(audit, m, node, address + 1, size, value)
-        || matches_write(audit, m, node, address, size, value ^ 1) { audit.failed = true; }
+        || !matches_access(&audit.writes, m, node, address, size, value)
+        || matches_access(&audit.writes, m, node, address + 1, size, value)
+        || matches_access(&audit.writes, m, node, address, size, value ^ 1) { audit.failed = true; }
     if n.kind == KParameter { audit.parameters++; return; }
     if n.kind == KDeclare {
         audit.declarations++;
@@ -1019,8 +1040,8 @@ fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64
     audit.count++;
 }
 
-fn counter_boundary(audit: WriteAudit*, program: SemanticProgram*, fuel: usize, completed: bool): bool {
-    var m: Meaning = {context:bits(void*, audit), after_prepare:observe_prepare, after_scalar_write:observe_write, ..default};
+fn counter_boundary(audit: AccessAudit*, program: SemanticProgram*, fuel: usize, completed: bool): bool {
+    var m: Meaning = {context:bits(void*, audit), after_prepare:observe_prepare, after_scalar_read:observe_read, after_scalar_write:observe_write, ..default};
     defer meaning_close(&m);
     audit.count = 0;
     audit.remaining = 0;
@@ -1045,7 +1066,7 @@ fn counter_boundary(audit: WriteAudit*, program: SemanticProgram*, fuel: usize, 
     return raw == 11 && m.undefined != null && m.site == 1;
 }
 
-fn audit_writes(audit: WriteAudit*, program: SemanticProgram*, fixture: WriteFixture): bool {
+fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: WriteFixture): bool {
     // Derive the expected sequence from the source examples, independently
     // of the projected nodes and interpreter. Initializers are separate.
     defer audit.values.dispose();
@@ -1068,14 +1089,19 @@ fn audit_writes(audit: WriteAudit*, program: SemanticProgram*, fixture: WriteFix
             if !audit.values.push(group * total) { return false; }
         }
     } else { return false; }
-    var m: Meaning = {context:bits(void*, audit), after_prepare:observe_prepare, after_scalar_write:observe_write, ..default};
+    var m: Meaning = {context:bits(void*, audit), after_prepare:observe_prepare, after_scalar_read:observe_read, after_scalar_write:observe_write, ..default};
     defer meaning_close(&m);
     foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), 100000);
+    // Both lowered fixtures capture one destination pointer per assignment.
+    // Pin all operand loads too, including compiler-generated temporaries.
+    var expected_reads: usize = fixture == WriteFixture.Counter ? 391 : 1629;
     if audit.failed || audit.pending.length != 0 || audit.declarations == 0 || audit.parameters == 0 || audit.saved == 0
+        || audit.read_count != expected_reads || audit.pointer_reads != audit.values.length
         || audit.count != audit.values.length || m.outcome != MeaningOutcome.Returned
         || m.undefined != null || m.output.length != 3 || m.output.data[0] != *"4"
         || m.output.data[1] != *"2" || m.output.data[2] != *"\n" {
-        lean_text("Assignment audit failed after "); lean_index(audit.count); puts(" writes");
+        lean_text("Memory audit failed after "); lean_index(audit.count); lean_text(" writes and ");
+        lean_index(audit.read_count); lean_text(" reads, including "); lean_index(audit.pointer_reads); puts(" pointer reads");
         if m.error != null { puts(m.error); }
         if m.undefined != null { puts(m.undefined); }
         return false;
@@ -1096,7 +1122,7 @@ fn audit_writes(audit: WriteAudit*, program: SemanticProgram*, fixture: WriteFix
 // Keep the unrounded extent for the stronger within-frame check.
 struct FlowFrame { base: usize; size: usize; }
 struct FlowExport {
-    audit: WriteAudit;
+    audit: AccessAudit;
     observe: bool;
     root: FlowFrame;
     frame: FlowFrame;
@@ -1190,14 +1216,14 @@ fn flow_slot(out: FlowExport*, binding: void*, t: FoundationType*): bool {
     return true;
 }
 
-fn project_write(out: FlowExport*, node: void*, target: void*, t: FoundationType*): bool {
+fn project_access(out: FlowExport*, entries: vector(ProjectedAccess)*, node: void*, target: void*, t: FoundationType*): bool {
     if !out.observe { return true; }
     var binding = sem_get(target);
     var base = binding.global ? out.root.base : out.frame.base;
     if binding.byte_offset > maxof(usize) - base { return false; }
-    var entry: ProjectedWrite = {node:node, frame:out.frame.base,
+    var entry: ProjectedAccess = {node:node, frame:out.frame.base,
         address:convert(u64, base + binding.byte_offset), size:semantic_size(t)};
-    return out.audit.writes.push(entry);
+    return entries.push(entry);
 }
 
 fn flow_block(out: FlowExport*, block: FoundationNode*): bool {
@@ -1209,7 +1235,7 @@ fn flow_block(out: FlowExport*, block: FoundationNode*): bool {
         if n.kind == KDeclare {
             if out.loops != 0 && out.local_slot == null { out.local_slot = item; out.local_frame = out.frame; }
             lean_text("(.declare ");
-            if !project_write(out, item, item, &n.type) || !flow_slot(out, item, &n.type) { return false; }
+            if !project_access(out, &out.audit.writes, item, item, &n.type) || !flow_slot(out, item, &n.type) { return false; }
             lean_text(" ");
             if n.value == null || !flow_node(out, n.value) { return false; }
         } else {
@@ -1245,7 +1271,7 @@ fn flow_function(out: FlowExport*, callee: FoundationNode*): bool {
     if out.frame.base > MeaningStack || meaning_align(out.frame.size) > MeaningStack - out.frame.base { return false; }
     foreach (var param in &callee.parameters) {
         lean_text("(.bind ");
-        if !project_write(out, param, param, &sem_get(param).type) || !flow_slot(out, param, &sem_get(param).type) { return false; }
+        if !project_access(out, &out.audit.writes, param, param, &sem_get(param).type) || !flow_slot(out, param, &sem_get(param).type) { return false; }
         lean_text(" ");
     }
     if !flow_node(out, callee.body) { return false; }
@@ -1264,6 +1290,7 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     if k == KProgram || k == KBlock { return flow_block(out, n); }
     if k == KCall { return flow_call(out, n); }
     if k == KOperand && !n.constant {
+        if !project_access(out, &out.audit.reads, node, n.binding, &n.type) { return false; }
         lean_text("(.readSlot ");
         if !flow_slot(out, n.binding, &n.type) { return false; }
         lean_text(")");
@@ -1277,6 +1304,8 @@ fn flow_node(out: FlowExport*, node: void*): bool {
         var operand = sem_get(n.value);
         var saved = sem_get(operand.binding);
         var target = sem_get(sem_get(saved.value).value).binding;
+        if !project_access(out, &out.audit.reads, n.value, operand.binding, &operand.type)
+            || !project_access(out, &out.audit.reads, node, target, &n.type) { return false; }
         lean_text("(.deref ");
         if !flow_slot(out, operand.binding, &operand.type) { return false; }
         lean_text(" ");
@@ -1299,6 +1328,7 @@ fn flow_node(out: FlowExport*, node: void*): bool {
             var operand = sem_get(place.value);
             var saved = sem_get(operand.binding);
             target = sem_get(sem_get(saved.value).value).binding;
+            if !project_access(out, &out.audit.reads, place.value, operand.binding, &operand.type) { return false; }
             lean_text("(some ");
             if !flow_slot(out, operand.binding, &operand.type) { return false; }
             lean_text(") ");
@@ -1306,7 +1336,7 @@ fn flow_node(out: FlowExport*, node: void*): bool {
             lean_text("none ");
         } else { return false; }
         if !flow_slot(out, target, &place.type) { return false; }
-        if !project_write(out, node, target, &place.type) { return false; }
+        if !project_access(out, &out.audit.writes, node, target, &place.type) { return false; }
         lean_text(" ");
         if !flow_node(out, n.value) { return false; }
         lean_text(")");
@@ -1345,6 +1375,7 @@ fn flow_node(out: FlowExport*, node: void*): bool {
 fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool, fixture: WriteFixture): bool {
     var out: FlowExport = {remaining:10000, observe:fixture != WriteFixture.None, ..default};
     defer out.bindings.dispose();
+    defer out.audit.reads.dispose();
     defer out.audit.writes.dispose();
     out.root = {base:MeaningBase, size:sem_get(program.root).frame_size};
     if meaning_align(out.root.size) > MeaningStack - MeaningBase { return false; }
@@ -1363,7 +1394,7 @@ fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool, fixture
     if !flow_node(&out, program.root) { puts("Unsupported or incomplete Stronghold control flow"); return false; }
     for (var i: usize = 0 .. roots) { lean_text(")"); }
     puts("");
-    if fixture != WriteFixture.None && !audit_writes(&out.audit, program, fixture) { return false; }
+    if fixture != WriteFixture.None && !audit_accesses(&out.audit, program, fixture) { return false; }
     if mutate && out.local_slot != null {
         lean_text("example : checkFlow (.seq "); lean_text(name); lean_text(" (.readSlot ");
         out.frame = out.local_frame;

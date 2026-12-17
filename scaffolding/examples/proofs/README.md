@@ -229,6 +229,10 @@ each destination against its projected frame, the initialized bytes and
 the printed output. An observer checks each declaration against its projected
 address when preparation starts and when the value is stored. It also
 checks parameter writes and rejects stores into pending slots.
+The read observer compares successful scalar loads with the projected
+node, frame, address and size. It checks each initialized byte against
+the returned value and verifies saved addresses against their targets.
+Read totals include temporary variables introduced by lowering.
 The counter test stops inside the second call, then repeats with one more
 unit of fuel. The temporary changes from unreadable to initialized while
 the counter still contains 11. To repeat, run the tower-proof-slots and
