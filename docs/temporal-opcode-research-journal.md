@@ -231584,3 +231584,21 @@ via TowerLeanAudit.cmake reported no axioms with Lean 4.37. Tower replayed
 706 declarations with one and four workers (lines 53266 and 54893).
 Jenkins #709 passed e665dbe42 in 1286679 ms total including at least
 248 seconds waiting for an executor. The live receipt matched the SHA.
+
+### 2026-12-17 · Slot type preservation
+
+The projected Flow now has a TypeSafe predicate. Lean proves that every
+admitted dereference has one pointer operand, one scalar target, matching
+scalar codes and matching widths. Every admitted write has a scalar target.
+The recursive theorem covers sequences, branches, loops, calls represented
+by the projection and declarations guarded by the no-overlap rule. It is
+a type theorem for the slot projection. It does not yet establish
+Foundation's complete type-preservation theorem, nominal record equality,
+conversion safety, foreign signatures or backend correspondence.
+
+The exporter initially passed the full pointsTo Boolean to a theorem that
+needed its type subset. Extracting the conjunction's second component
+fixed this. Declaration checks also split the no-overlap guard before
+freshness and body checks. Lean 4.37 reported no axioms after the fix,
+with 712 declarations and identical one- and four-worker Tower replay.
+All 15 proof tests passed in 17.19 seconds.

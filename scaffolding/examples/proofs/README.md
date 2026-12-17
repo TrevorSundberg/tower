@@ -233,3 +233,9 @@ including how it computes values and stops on failures, remains open. The audit
 fails on unsupported constructs including callbacks and recursive calls
 exceeding the inlining budget. The audit limits traversal to 128 nested nodes and
 10,000 visited nodes. These limits apply only to proof export.
+
+
+The slot proof also contains a TypeSafe predicate. It proves matching
+scalar codes and widths for saved-pointer dereferences and rejects pointer
+values as scalar write targets. This is a projection-level type invariant.
+It is not yet the complete Foundation type-preservation theorem.
