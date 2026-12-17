@@ -2195,20 +2195,39 @@ fn native_scalar_result(s:NativeOpcodeSession*, c:NativeCandidate*,run:Continuat
             tower_native_entries_v1()[c.refused_to].tag==convert(u32,NativeOpcode.Phi)+1 &&
             tower_native_entries_v1()[c.refused_to].callback!=null &&
             compiled_phi_input(c.refused_to,h.rows.data[run.guard-1].detail)!=0));
-    if end==0 {return false;}
     var steps=tower_native_entries_v1();
+    var lane=native_lane_at(s,run.guard);
+    // Only a verified three-way worker return may straddle other lanes.
+    // Check the entire interval once the consumer is known.
+    var crossing=false;
+    var shared_word=lane!=&s.coordinator && !c.restore_exit && c.exit.guard==0 && s.exit.guard==0 ?
+        native_worker_incoming(h.rows.data[run.guard-1].detail,c.refused_from,c.refused_to) : 0;
+    if end==0 { end=shared_word; }
+    if end==0 {return false;}
     var regular=steps[end-1].tag==convert(u32,NativeOpcode.Phi)+1;
     for(var pos=at+1;pos<h.rows.length;pos++) {
         var id=opcode_at(h,pos);
         var row=&h.rows.data[id-1];
         c.repair.inspected++;
+        if native_lane_at(s,id)!=lane {
+            if end!=shared_word { return false; }
+            crossing=true;
+            continue;
+        }
         if row.kind==TemporalOpcode.Constant || (row.dormant && opcode_dormant(row,&c.repair,id)) {continue;}
         var ctrl=opcode_position(h,row.control);
         if ctrl<at || ctrl>=pos || row.dormant || opcode_dormant(row,&c.repair,id) {return false;}
         if row.kind!=TemporalOpcode.Guard && row.kind!=TemporalOpcode.Forward &&
             row.kind!=TemporalOpcode.BackendScalar && row.kind!=TemporalOpcode.Select {return false;}
         if row.kind!=TemporalOpcode.Forward || row.detail!=end-1 {continue;}
-        var landing=opcode_at(h,pos+1);
+        var last=pos+1;
+        while last<=h.rows.length && native_lane_at(s,opcode_at(h,last))!=lane {
+            if end!=shared_word { return false; }
+            crossing=true;
+            ++last;
+        }
+        if last>h.rows.length {return false;}
+        var landing=opcode_at(h,last);
         var next=&h.rows.data[landing-1];
         if (regular || (row.operation==NativeIncomingValue && row.extent==end-1 &&
             steps[end-1].tag==convert(u32,NativeOpcode.IncomingPhi)+1)) &&
@@ -2247,7 +2266,10 @@ fn native_scalar_result(s:NativeOpcodeSession*, c:NativeCandidate*,run:Continuat
         if (!regular && row.operation!=NativeIncomingValue) || row.count!=1 || row.value_length!=0 || next.kind!=TemporalOpcode.BackendScalar ||
             next.detail!=end || next.dormant || opcode_dormant(next,&c.repair,landing) ||
             opcode_position(h,next.control)<at || opcode_position(h,next.control)>=pos ||
-            !native_lane_interval(s,at,pos+1) || !native_entry_exit_boundary(s,c,at,pos+1) {return false;}
+            (crossing && ((next.control!=row.control && next.control!=run.guard) || next.count==0 ||
+             opcode_edge_operand(h,convert(usize,next.first)).producer!=id ||
+             !native_isolated_arithmetic(s,c,run.guard,at,last))) ||
+            !native_entry_exit_boundary(s,c,at,last) {return false;}
         if regular {
             if pos<=at+1 || !native_retain_loop_phis(s,c,run,at,pos-1,end-1,next.control,false) {return false;}
             run.cleanup_phis=false;
@@ -2568,10 +2590,11 @@ fn native_worker_phi(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continua
     var steps = tower_native_entries_v1();
     var phi = &steps[c.refused_from];
     var use = &steps[c.refused_from+1];
-    if phi.tag != convert(u32,NativeOpcode.Phi)+1 || phi.width != 2 || phi.callback == null ||
+    if phi.tag != convert(u32,NativeOpcode.Phi)+1 || (phi.width != 2 && phi.width != 3) || phi.callback == null ||
         steps[c.refused_to].tag != convert(u32,NativeOpcode.Scalar)+1 ||
         use.tag != convert(u32,NativeOpcode.Scalar)+1 || convert(usize,use.inputs[0]) != c.refused_from ||
         use.inputs[1] != 0 || use.inputs[2] != 0 { return false; }
+    if phi.width == 3 && native_worker_latch(c.refused_from,fork.detail) == 0 { return false; }
     var pos = at+1;
     while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != lane { ++pos; }
     if pos >= h.rows.length { return false; }
@@ -2663,6 +2686,19 @@ fn terminal_entry(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuatio
     if native_scalar_shortcut(s,c,run,at) || native_enter_expression(s,c,run,at) ||
         native_worker_phi(s,c,run,at) || native_worker_shortcut(s,c,run,at) {return true;}
     var first = opcode_at(h,at+1);
+    if native_lane_at(s,guard)!=&s.coordinator && native_lane_at(s,first)!=native_lane_at(s,guard) &&
+        !c.restore_exit && s.exit.guard==0 && c.exit.guard==0 {
+        var head=&h.rows.data[guard-1];
+        var start=at+1;
+        while start<=h.rows.length && native_lane_at(s,opcode_at(h,start))!=native_lane_at(s,guard) {++start;}
+        if start<=h.rows.length {
+            var entry=opcode_at(h,start);
+            var old=&h.rows.data[entry-1];
+            if head.known_arms==0 && head.extent==0 && !head.dormant && head.address!=0 && head.called==null &&
+                head.count==1 && old.kind==TemporalOpcode.BackendScalar && old.control==guard && !old.dormant &&
+                old.detail==c.refused_from && !opcode_dormant(old,&c.repair,entry) && native_scalar_result(s,c,run,at) {return true;}
+        }
+    }
     var test = &h.rows.data[first-1];
     var closed=c.enclosing_exit!=0 && c.restore_exit && c.exit.guard==0 && s.exit.guard!=0 &&
         opcode_precedes(h,s.exit.previous_visit,guard) && native_arm_after_exit(s,c,guard,opcode_at(h,h.rows.length)) &&
@@ -5288,7 +5324,13 @@ fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
                       h.rows.data[run.guard-1].extent==old.detail+1 && old.detail+1==h.rows.data[run.interior_landing-1].detail && last>1 &&
                       h.rows.data[opcode_at(h,last-1)-1].kind==TemporalOpcode.Guard &&
                       native_jump_target(h.rows.data[opcode_at(h,last-1)-1].detail)==old.detail)) &&
-                    native_lane_interval(s,fork,pos) && native_reaching_site(s,c,input.producer,id)==input.producer {
+                    (native_lane_interval(s,fork,pos) || (run.scalar_join && run.retained_cleanup && !run.local_join &&
+                     i==0 && run.scalar_result==old.detail && old.operation==NativeIncomingValue &&
+                     tower_native_entries_v1()[old.detail].tag==convert(u32,NativeOpcode.IncomingPhi)+1 &&
+                     row.kind==TemporalOpcode.BackendScalar && row.control==run.old_parent &&
+                     native_lane_at(s,run.guard)!=&s.coordinator && native_lane_at(s,id)==native_lane_at(s,run.guard) &&
+                     native_lane_at(s,input.producer)==native_lane_at(s,id) && native_isolated_arithmetic(s,c,run.guard,fork,pos))) &&
+                    native_reaching_site(s,c,input.producer,id)==input.producer {
                     var current=run.base+run.rows.length;
                     var replacement=&run.rows.data[run.rows.length-1];
                     var pred=run.rows.data[run.rows.length-2].site;

@@ -1,0 +1,54 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+import .benchmarks.intgine.record_input;
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+
+struct Mailbox { finished: void*; byte: u8; }
+
+fn complete(argument: void*): void* {
+    var slot = bits(Mailbox*,argument);
+    slot.byte ^= 35;
+    work_signal_post(slot.finished);
+    return null;
+}
+
+// Neither calculation touches the job. A worker may run before the
+// calculation, after it or while either input is being selected.
+fn run(): void {
+    var input: u8[4];
+    if !read_input_record(&input[0],4) { trap("Missing arguments",1); }
+    var key = convert(i64,input[1]) - convert(i64,input[2])*2;
+    var left = input[0] == 0 ? key : key + 63;
+    var finished = work_signal_open();
+    if finished == null { trap("Missing signal",1); }
+    var slot: Mailbox = {finished,input[3]};
+    var other: Mailbox = {finished,input[2]};
+    var thread = work_thread_start(bits(void*,&slot),complete);
+    if thread == null { trap("Missing worker",1); }
+    var peer = work_thread_start(bits(void*,&other),complete);
+    if peer == null { trap("Missing peer",1); }
+    if left < 0 {
+        var bad = left == -37;
+        left = -left;
+        if bad { platform_write(2,&input[0],1); trap("Invalid negative input",1); }
+    }
+    if left > 100 {
+        platform_write(2,&input[0],1);
+        trap("Invalid result",1);
+    }
+    work_thread_close(thread);
+    work_thread_close(peer);
+    work_signal_wait(finished);
+    work_signal_wait(finished);
+    work_signal_close(finished);
+    var result = left ^ 99;
+    platform_write(1,bits(u8*,&result),sizeof(u64));
+    platform_write(1,&slot.byte,1);
+    platform_write(1,&other.byte,1);
+}
+run();

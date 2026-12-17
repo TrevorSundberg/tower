@@ -1,0 +1,50 @@
+import tower;
+import library.platform;
+import native_opcodes.worker_byte;
+import .benchmarks.intgine.record_input;
+
+struct Calculation { seed: i64; limit: i64; result: i64; }
+
+fn accumulate(value: i64, limit: i64): i64 {
+    if limit == 0 { return value; }
+    var result: i64 = 73014444032;
+    var subtract = true;
+    // The limit changes only the final iteration. Keep a nested
+    // conditional between the early exit and the ordinary loop test.
+    for (var divisor: i64 = 3; divisor < 67; divisor += 2) {
+        value = (value * 7) & 0xffffffff;
+        var term = value / divisor;
+        if divisor >= limit { break; }
+        if subtract {
+            var next = result - term;
+            if next == 37 { trap("Invalid worker input",1); }
+            result = next;
+        } else { result += term; }
+        subtract = !subtract;
+    }
+    return result;
+}
+
+fn calculate(argument: void*): void* {
+    var job = bits(Calculation*,argument);
+    var result = accumulate(job.seed, job.limit);
+    job.result = (result * 17) ^ (result >> 7);
+    return null;
+}
+
+fn run(): void {
+    var bytes: u8[4];
+    if !read_input_record(&bytes[0],4) { trap("Missing input",1); }
+    var value = convert(i64,bytes[1]) * 16777216 + convert(i64,bytes[2]);
+    var job: Calculation = {value,bytes[0] == 1 ? 65 : 67,0};
+    var other: Calculation = {value+convert(i64,bytes[3]),67,0};
+    var worker = work_thread_start(bits(void*,&job),calculate);
+    if worker == null { trap("No worker",1); }
+    var peer = work_thread_start(bits(void*,&other),calculate);
+    if peer == null { trap("No peer",1); }
+    work_thread_close(worker);
+    work_thread_close(peer);
+    platform_write(1,bits(u8*,&job.result),sizeof(job.result));
+    platform_write(1,bits(u8*,&other.result),sizeof(other.result));
+}
+run();

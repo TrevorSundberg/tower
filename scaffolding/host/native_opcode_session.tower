@@ -3830,10 +3830,43 @@ fn native_isolated_arithmetic(s: NativeOpcodeSession*, c: NativeCandidate*, guar
             }
             if producer == 0 || producer > h.rows.length || !opcode_precedes(h,producer,id) { return false; }
             if opcode_position(h,producer) >= first && h.rows.data[producer-1].kind != TemporalOpcode.Constant &&
-                native_lane_at(s,producer) != lane { return false; }
+                native_lane_at(s,producer) != lane {
+                // Two workers can post to one signal while the coordinator
+                // computes. Only the second operand orders the posts. The
+                // handle and all value inputs must still be independent.
+                var post = &h.rows.data[producer-1];
+                if k != 1 || row.kind != TemporalOpcode.Fixed || row.operation != convert(usize,NativeOpcode.SignalPost) ||
+                    post.kind != TemporalOpcode.Fixed || post.operation != convert(usize,NativeOpcode.SignalPost) ||
+                    post.address != id || post.allocation != row.allocation || native_lane_at(s,producer) == owner { return false; }
+            }
         }
     }
     return true;
+}
+
+// A third input can skip the loop entirely. The other edges of the
+// bypass and the latch must both enter the same loop before the test.
+// Match the compiled predecessors without relying on block adjacency.
+fn native_worker_latch(result: usize, test: usize): usize {
+    var steps = tower_native_entries_v1();
+    var edges = bits(u32*,steps[result].callback);
+    var before: usize = 0;
+    var after: usize = 0;
+    var header: usize = 0;
+    for (var i: usize = 0; i < 3; ++i) {
+        var site = convert(usize,edges[2*i]);
+        if site == test { continue; }
+        if site == 0 || site >= result || steps[site].tag != convert(u32,NativeOpcode.Conditional)+1 ||
+            steps[site].callback == null || compiled_phi_input(result,site) == 0 { return 0; }
+        var exits = bits(NativeConditionalTargets*,steps[site].callback);
+        if exits.on_true != result && exits.on_false != result { return 0; }
+        var target = convert(usize,exits.on_true == result ? exits.on_false : exits.on_true);
+        if target == 0 || target >= test || (header != 0 && target != header) { return 0; }
+        header = target;
+        if site < test { before = site; } else { after = site; }
+    }
+    if before == 0 || before >= header || after == 0 { return 0; }
+    return after;
 }
 
 // The worker can leave a loop at the earlier test or at its latch.
@@ -3855,7 +3888,9 @@ fn native_worker_exit_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: u
         tower_native_replay_v1(convert(u32,tail.detail),tail.value,0,0) != phi.detail ||
         phi.kind != TemporalOpcode.Forward || phi.count != 1 || phi.allocation != 0 || phi.value_length != 0 ||
         phi.detail >= count || phi.detail+1 >= count || steps[phi.detail].tag != convert(u32,NativeOpcode.Phi)+1 ||
-        steps[phi.detail].callback == null || steps[phi.detail].width != 2 ||
+        steps[phi.detail].callback == null ||
+        (steps[phi.detail].width != 2 && (steps[phi.detail].width != 3 || latch <= s.cold_rows ||
+            native_worker_latch(phi.detail,fork.detail) != tail.detail)) ||
         steps[phi.detail+1].tag != convert(u32,NativeOpcode.Scalar)+1 || steps[phi.detail+1].inputs[0] != phi.detail ||
         compiled_phi_input(phi.detail,fork.detail) == 0 || compiled_phi_input(phi.detail,tail.detail) == 0 { return false; }
     // A nested test may control the latch. Its parent chain must end
@@ -3944,7 +3979,19 @@ fn native_undo_expression(s: NativeOpcodeSession*, c: NativeCandidate*, guard: u
     if slot == s.joined_values.length { return false; }
     var saved = &s.joined_values.data[slot];
     if saved.previous_control != guard || !saved.has_retained_arm || saved.jump <= s.cold_rows ||
-        saved.jump > h.rows.length || saved.jump != opcode_at(h,first+3) || saved.entry != phi.detail { return false; }
+        saved.jump > h.rows.length || saved.entry != phi.detail { return false; }
+    // An inserted iteration can contain a nested test. Only rows added
+    // on this worker through its saved latch can be withdrawn.
+    if owner != &s.coordinator && tower_native_entries_v1()[phi.detail].width == 3 {
+        var jump = opcode_position(h,saved.jump);
+        if jump <= first || jump >= last || !opcode_precedes(h,saved.jump,id) { return false; }
+        for (var p = first+1; p < last; ++p) {
+            var member = opcode_at(h,p);
+            if native_lane_at(s,member) == owner && (member <= s.cold_rows || p > jump) { return false; }
+        }
+        return native_worker_exit_arm(s,c,guard,first,saved.jump,jump,id,last);
+    }
+    if saved.jump != opcode_at(h,first+3) { return false; }
     for (var p = first+1; p < last; ++p) {
         var member = opcode_at(h,p);
         if native_lane_at(s,member) != owner { continue; }
@@ -4175,6 +4222,49 @@ fn native_toggle_tasks(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usiz
     return true;
 }
 
+// The earlier arm may return a value directly. Its alternative and
+// the other arm both reach the same scalar through a compiled jump.
+fn native_worker_incoming(fork: usize, from: usize, to: usize): usize {
+    var steps = tower_native_entries_v1();
+    var size = convert(usize,tower_native_entry_count_v1());
+    var split = from > to ? from : to;
+    if from == 0 || to == 0 || from == to || split <= 1 || split >= size ||
+        steps[from].tag != convert(u32,NativeOpcode.Scalar)+1 || steps[to].tag != convert(u32,NativeOpcode.Scalar)+1 { return 0; }
+    if fork == 0 || fork >= split || fork+1 != (from < to ? from : to) ||
+        steps[fork].tag != convert(u32,NativeOpcode.Conditional)+1 || steps[fork].callback == null { return 0; }
+    var choices = bits(NativeConditionalTargets*,steps[fork].callback);
+    if !((choices.on_true == from && choices.on_false == to) ||
+        (choices.on_false == from && choices.on_true == to)) { return 0; }
+    var head = &steps[split-1];
+    var end = convert(usize,head.width);
+    if head.tag != convert(u32,NativeOpcode.Conditional)+1 || head.callback == null || end <= split+2 || end >= size ||
+        steps[end].tag != convert(u32,NativeOpcode.Scalar)+1 || convert(usize,steps[end].inputs[0]) != end-1 { return 0; }
+    var join = &steps[end-1];
+    var arms = bits(NativeConditionalTargets*,head.callback);
+    if join.tag != convert(u32,NativeOpcode.IncomingPhi)+1 || join.callback == null || join.width != 3 ||
+        (convert(usize,arms.on_true) != end-1 && convert(usize,arms.on_false) != end-1) || compiled_phi_input(end-1,split-1) == 0 { return 0; }
+    var pairs = bits(u32*,join.callback);
+    var jump: usize = 0;
+    var bypass: usize = 0;
+    for (var i: usize = 0; i < 3; ++i) {
+        var pred = convert(usize,pairs[i*2]);
+        if pred == 0 || pred >= end-1 || compiled_phi_input(end-1,pred) == 0 { return 0; }
+        if pred == split-1 { continue; }
+        if pred < fork {
+            if bypass != 0 || steps[pred].tag != convert(u32,NativeOpcode.Conditional)+1 ||
+                steps[pred].callback == null { return 0; }
+            var targets = bits(NativeConditionalTargets*,steps[pred].callback);
+            if !((convert(usize,targets.on_true) == end-1 && convert(usize,targets.on_false) == pred+1) ||
+                 (convert(usize,targets.on_false) == end-1 && convert(usize,targets.on_true) == pred+1)) { return 0; }
+            bypass = pred;
+            continue;
+        }
+        if pred <= split || jump != 0 || native_jump_target(pred) != end-1 { return 0; }
+        jump = pred;
+    }
+    return jump == 0 || bypass == 0 ? 0 : end;
+}
+
 fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, target: u64): bool {
     var h = &s.history;
     var decision = &h.rows.data[guard-1];
@@ -4195,6 +4285,34 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
     var shared = !native_lane_interval(s,first,last);
     var owner = native_lane_at(s,guard);
     var tasks = shared && decision.known_arms == NativeNestedTest && s.cold_rows != 0 && guard <= s.cold_rows;
+    // A saved worker return can have its nested test on either arm.
+    // Check the recorded pair before reusing the scalar after the join.
+    var incoming = false;
+    if tasks && owner != &s.coordinator && decision.operation != 0 && decision.operation <= s.cold_rows &&
+        decision.operation <= h.rows.length &&
+        decision.address != 0 && decision.called == null && decision.extent == 0 && decision.count == 1 {
+        var end = &h.rows.data[decision.operation-1];
+        var paths = bits(NativeConditionalTargets*,decision.address);
+        if end.kind == TemporalOpcode.Forward && end.operation == NativeIncomingValue && end.count == 1 &&
+            end.detail != 0 && end.detail < convert(usize,tower_native_entry_count_v1()) &&
+            end.detail == end.extent && end.control != 0 && native_lane_at(s,decision.operation) == owner &&
+            end.detail+1 == native_worker_incoming(decision.detail,paths.on_false,paths.on_true) &&
+            native_exit_has_ancestor(h,c,decision.operation,guard) && native_isolated_arithmetic(s,c,guard,first,last) {
+            foreach (var &pair in &s.shared_tests) {
+                if pair.guard != guard || pair.from != 0 || pair.to != 0 || pair.post_parent != 0 ||
+                    (pair.original != guard && pair.alternate != guard) { continue; }
+                var original = pair.original == guard;
+                var nested = original ? pair.alternate : pair.original;
+                if nested != 0 && nested <= h.rows.length && (nested > s.cold_rows) == original &&
+                    native_lane_at(s,nested) == owner && h.rows.data[nested-1].kind == TemporalOpcode.Guard &&
+                    h.rows.data[nested-1].control == guard && opcode_precedes(h,nested,decision.operation) {
+                    incoming = true;
+                    tasks = false;
+                    break;
+                }
+            }
+        }
+    }
     var repeated = tasks && native_repeated_shortcut(s,c,guard,first,last);
     if repeated { tasks = false; }
     if tasks {
@@ -4207,7 +4325,7 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
         }
         shared = false;
     }
-    if shared && !repeated && !native_undo_expression(s,c,guard,first,last) && !native_independent_reads(s,c,guard,first,last) {
+    if shared && !incoming && !repeated && !native_undo_expression(s,c,guard,first,last) && !native_independent_reads(s,c,guard,first,last) {
         if decision.known_arms!=1 || decision.extent==0 || decision.address==0 || !native_isolated_arithmetic(s,c,guard,first,last) {return false;}
         if owner != &s.coordinator {
             // The worker already took both paths. Undo only through

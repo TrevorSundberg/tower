@@ -235204,3 +235204,88 @@ via cmake/TowerLeanAudit.cmake.
 The runs are tests. The theorem is conditional on successful execution.
 Progress for all admitted inputs, independent export invocation, complete
 Foundation correspondence and CLI enforcement of the proof remain open.
+
+### 2026-12-17 — Two workers using the same loop
+
+The four-worker bot replay with a 30-frame delay led to a smaller
+case in which two workers visit the same compiled instructions with
+different inputs. A worker can enter the last iteration while a value
+computed by its peer still has a pending use. The original recorder
+refused this edit as a changed input. Moving the peer's arithmetic
+between the early exit and the result led to a worker boundary refusal.
+
+The result has three possible inputs. They come from the branch that
+skips the loop, the early exit and the usual end of the iteration. The
+first and last decisions must also lead to the same loop header. After
+checking those compiled edges, the existing worker path checks the
+selected input and its first scalar use. This keeps the existing rules
+for values crossing between workers. An earlier draft relaxed those
+rules unnecessarily. Another accepted entry but failed to undo it
+because it assumed the inserted expression ended after three steps.
+On undo, the saved branch now has to reach the same result, and all
+retired instructions on the worker must belong to the insertion.
+
+The Linux case `worker_parallel` in the native opcode suite runs both
+schedules. The driver compares output with a fresh LLVM execution and
+checks effect order after discard, retry, undo, repeated entry and a
+separate change to the peer's input. The staged loop-exit recorder
+failed on the first schedule. Compiling the two-worker fixture with
+LLVM 19 for x86_64-pc-linux-gnu and linking both retained and fresh
+objects produced eight accepted edits per run on the new recorder.
+The isolated program passed 1,200 repetitions.
+
+### 2026-12-17 — Two workers posting to the same signal
+
+A four-worker correction at a 30-frame delay also showed a second
+kind of dependency. While the coordinator evaluates a scalar branch,
+two workers post to the same completion signal. The second operand of
+the later post records the previous event. The recorder rejected this
+edge as a cross-worker data dependency.
+
+The first small test sometimes recorded a post before the second
+worker started. It also placed a worker return inside the changed
+arithmetic. The Linux case `worker_posts` now orders the independent
+calculations after both launches and defers both returns. It preserves
+the observed order of the two posts, then checks which post each wait
+consumes. This exposed the same refusal on 28150d252. The recorder
+accepts only the ordering operand between live adjacent posts on the
+same signal when both workers are outside the changing lane. The
+ordinary checks still verify the signal handle and both inputs.
+
+The test checks discard, retry, changing the worker inputs, undo, a
+trapping edit and recovery. Both directions matched fresh execution.
+With the combined recorder, the two Linux cases passed 1,200 runs
+each on x86_64-pc-linux-gnu with LLVM 19. Longer threaded game
+comparisons remain open. The fixture runs establish no speedup.
+
+### 2026-12-17 — Retaining a worker's early return
+
+The threaded bot comparison also needs to change a worker calculation
+while the coordinator is active. The Linux case `worker_return` isolates
+a three-way return. One earlier test can supply a constant without
+entering the calculation. A nested test can return a computed value
+immediately. Otherwise both paths finish at a shared calculation and
+jump to the return. The compiled guest then uses the result twice.
+
+The previous recorder, including the parallel loop and signal fixes
+above, refused the first edit across the coordinator's calculation.
+Following the first scalar use alone left the second use bound to a
+retired value. In the optimized fixture, both a multiplication and a
+right shift read the same return. The recorder now checks all three
+compiled predecessors, the selected source and the reaching definition
+on the worker before redirecting either use. It verifies that the
+interleaved rows have independent inputs and that the original and
+inserted tests belong to the same worker before restoring the old arm.
+
+The Linux test records the early return first and then the other path
+first in separate sessions. It checks which result remains active after
+each switch. It compares output bytes and effect order with a fresh
+execution, discards and retries in each direction, rejects a trap and
+recovers on the same accepted revision. With LLVM 19 on Linux x86-64,
+the focused executable passed 1,200 repetitions with 12 accepted edits
+per run. The long threaded bot comparisons are still in progress.
+
+The full local checks on the preceding two-worker draft reached 200
+and 215 browser passes before the 900-second cutoff. Both runs passed
+the 127 Intgine cases. After integrating the upstream proof tests from
+61abcdbc5, the combined change goes through both recorder suites again.

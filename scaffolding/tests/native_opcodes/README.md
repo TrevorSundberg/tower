@@ -140,3 +140,22 @@ The Linux case `worker_loop_exit` shortens an alternating sum by one
 iteration while the coordinator computes a separate result. It checks
 the activity of the original loop test after the edit, undo and repeated
 exit, as well as the output bytes and effect order on both lanes.
+
+The Linux case `worker_parallel` runs the same loop on two workers with
+different inputs. A third path bypasses the loop. In one schedule the
+second worker computes a sum before the first worker's loop and uses it
+afterward. In the other it computes the sum between the first worker's
+exit test and result. Both schedules compare both outputs and effect
+order with fresh execution across discard, retry, undo and further edits.
+The Linux case `worker_posts` runs a separate calculation on the
+coordinator while two workers post to one signal. It verifies the
+original post order, which post each wait consumes, both workers'
+outputs and the coordinator result across edits and a rejected trap.
+
+The Linux case `worker_return` inserts a coordinator calculation
+between a worker's branch and its result. The worker can return a
+constant, take an early return, or finish a calculation shared by
+two paths. The test records each of the latter two paths first. It
+checks which original result is live, compares the output with fresh
+execution after edits in both directions, then verifies that a rejected
+edit leaves the previous bytes and revision available for recovery.

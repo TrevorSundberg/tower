@@ -82,7 +82,114 @@ fn interleave_completion(owner: NativeGuestSession*, select: bool, direct: bool)
     check_framed_effect_order(owner);
 }
 
-fn check_interleaved(select: bool, direct: bool): void {
+fn interleave_posts(owner: NativeGuestSession*, direct: bool): void {
+    var s = &owner.run;
+    var worker = s.workers;
+    check(worker != null && worker.next != null && worker.next.next == null && worker.next.launch != 0 &&
+        worker.next.launch < worker.launch,"Expected two workers");
+    var h = &s.history;
+    check_framed_effect_order(owner);
+    var start = worker.next.launch;
+    var end: usize = 0;
+    var join: usize = 0;
+    var at: usize = 0;
+    var first: usize = 0;
+    var last: usize = 0;
+    // Both workers post to the same signal. Leave the posts in their
+    // original order, with both launches before them and both joins after.
+    for (var i = start+1; i <= h.rows.length; ++i) {
+        var row = &h.rows.data[i-1];
+        if native_lane_at(s,i) != &s.coordinator {
+            if row.kind == TemporalOpcode.Fixed {
+                check(row.operation == convert(usize,NativeOpcode.SignalPost),"Unexpected worker effect");
+                if first == 0 { first = i; }
+                else {
+                    check(last == 0 && native_lane_at(s,first) != native_lane_at(s,i) && row.count == 2 &&
+                        h.rows.data[first-1].address == i && opcode_edge_operand(h,convert(usize,row.first)+1).producer == first,
+                        "Missing link between posts");
+                    last = i;
+                }
+            }
+            continue;
+        }
+        if row.kind == TemporalOpcode.Fixed {
+            if i == worker.launch { continue; }
+            check(row.operation == convert(usize,NativeOpcode.ThreadJoin),"Expected join");
+            if join == 0 { join = i; continue; }
+            end = i-1;
+            break;
+        }
+        if at == 0 && row.control > worker.launch {
+            var branch = &h.rows.data[row.control-1];
+            if branch.count == 1 && branch.extent == 0 {
+                if direct && row.kind == TemporalOpcode.Forward { at = row.control; }
+                if !direct && row.kind == TemporalOpcode.BackendScalar && row.extent == 64 { at = i; }
+            }
+        }
+    }
+    check(at > worker.launch && at < join && last > first && first != 0 && last <= end &&
+        h.order.length == 0 && end < 4096,"Missing worker posts");
+    check(work_vector_reserve(&h.order,h.budget,end-start) &&
+        work_vector_reserve(&h.positions,h.budget,end-start),"Cannot reserve worker order");
+    h.order_prefix = start;
+    h.order.length = end-start;
+    h.positions.length = end-start;
+    var pos: usize = 0;
+    for (var part: usize = 0; part < 6; ++part) {
+        for (var i = start+1; i <= end; ++i) {
+            var lane = native_lane_at(s,i);
+            var group: usize = lane == &s.coordinator ? (i <= at ? 0 : (i < join ? 3 : 5)) :
+                (i == first || i == last ? 2 : (i == lane.completion ? 4 : 1));
+            if group != part { continue; }
+            h.order.data[pos] = convert(u32,i);
+            ++pos;
+            h.positions.data[i-start-1] = convert(u32,start+pos);
+        }
+    }
+    // The first worker can finish before the second launch, or the
+    // second post can originally arrive after the first join.
+    h.rows.data[worker.launch-1].previous_effect = start;
+    h.rows.data[first-1].previous_effect = worker.launch;
+    h.rows.data[last-1].previous_effect = first;
+    h.rows.data[join-1].previous_effect = last;
+    h.rows.data[end].previous_effect = join;
+    check(opcode_precedes(h,at,first) && opcode_precedes(h,first,last) && opcode_precedes(h,last,join),
+        "Missing post order");
+    for (var i = start+1; i <= end; ++i) {
+        check(opcode_position(h,opcode_at(h,i)) == i,"Inconsistent worker order");
+    }
+    check_framed_effect_order(owner);
+}
+
+// Each wait must consume its original post.
+fn check_posts(owner: NativeGuestSession*): void {
+    var s = &owner.run;
+    var h = &s.history;
+    var posts: usize[2] = default;
+    var issued: usize = 0;
+    var used: usize = 0;
+    for (var i: usize = 1; i <= h.rows.length; ++i) {
+        var id = opcode_at(h,i);
+        var row = &h.rows.data[id-1];
+        if row.kind != TemporalOpcode.Fixed || row.dormant { continue; }
+        if row.operation == convert(usize,NativeOpcode.SignalPost) {
+            check(issued < 2 && row.count == 2 && native_lane_at(s,id) != &s.coordinator,"Extra post");
+            if issued == 1 {
+                check(opcode_edge_operand(h,convert(usize,row.first)+1).producer == posts[0] &&
+                    h.rows.data[posts[0]-1].address == id,"Changed post order");
+            }
+            posts[issued++] = id;
+        }
+        if row.operation == convert(usize,NativeOpcode.SignalWait) {
+            check(used < issued && row.count == 3 && native_lane_at(s,id) == &s.coordinator &&
+                opcode_edge_operand(h,convert(usize,row.first)+2).producer == posts[used],"Changed signal credit");
+            ++used;
+        }
+    }
+    check(issued == 2 && used == 2,"Missing post or wait");
+}
+
+fn check_interleaved(select: bool, direct: bool, shared: bool): void {
     var owner = tw_native_open();
     check(owner != null,"Cannot allocate worker recorder");
     defer tw_native_close(owner);
@@ -90,46 +197,58 @@ fn check_interleaved(select: bool, direct: bool): void {
     var mode: u8 = direct ? 1 : 0;
     image[0] = mode;
     check(tw_native_record(owner,1,&image[0],4),"Cannot record calculation");
-    interleave_completion(owner,select,direct);
+    if shared { interleave_posts(owner,direct); }
+    else { interleave_completion(owner,select,direct); }
     compare_bytes(owner,&image[0],4);
+    if shared { check_posts(owner); }
     image[0] = mode ^ 1;
     check(tw_native_splice(owner,1,2,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot skip arithmetic");
     check(tw_native_discard(owner,2) && !tw_native_accept(owner,2),"Cannot discard arithmetic edit");
     image[0] = mode;
     compare_bytes(owner,&image[0],4);
+    if shared { check_posts(owner); }
     image[0] = mode ^ 1;
     check(tw_native_splice(owner,1,3,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot retry edit");
     check(tw_native_accept(owner,3),"Cannot accept arithmetic");
     compare_bytes(owner,&image[0],4);
+    if shared { check_posts(owner); }
     check_framed_effect_order(owner);
     image[1] = select ? 25 : 13;
     image[2] = 9;
     image[3] = 78;
     check_framed_edit(owner,3,&image[0],4,1,3,3);
+    if shared { check_posts(owner); }
     image[0] = mode;
     check_framed_edit(owner,4,&image[0],4,0,1,1);
+    if shared { check_posts(owner); }
     image[1] = 3;
     check_framed_edit(owner,5,&image[0],4,1,1,1);
+    if shared { check_posts(owner); }
     image[0] = mode ^ 1;
     check_framed_edit(owner,6,&image[0],4,0,1,1);
+    if shared { check_posts(owner); }
     if !select {
         // The second predicate would terminate on -37. Reject the edit
         // without publishing its result or consuming either signal.
         var invalid: u8[4] = {0,17,27,53};
         check(!tw_native_splice(owner,7,8,0,4,&invalid[0],4) && !tw_native_accept(owner,8),"Allowed a trapped expression");
         compare_bytes(owner,&image[0],4);
+        if shared { check_posts(owner); }
         check_framed_effect_order(owner);
     }
     image[0] = mode; image[1] = 17; image[2] = 11; image[3] = 53;
     check(tw_native_splice(owner,7,9,0,4,&image[0],4),tw_native_problem(owner) ?? "Cannot restore expression");
     check(tw_native_accept(owner,9),"Cannot accept restored expression");
     compare_bytes(owner,&image[0],4);
+    if shared { check_posts(owner); }
     check_framed_effect_order(owner);
 }
 
+enum WorkerResult: u32 { Scalar, Quotient, LoopExit, PeerBefore, PeerInside, EarlyReturn }
+
 // Move the coordinator's independent calculation between the worker's
 // guard and its result. No effects move across a launch or a join.
-fn split_result(s: NativeOpcodeSession*, worker: NativeRecordingLane*, quotient: bool, loop_exit: bool): usize {
+fn split_result(s: NativeOpcodeSession*, worker: NativeRecordingLane*, path: WorkerResult): usize {
     var h = &s.history;
     var start = worker.launch;
     var at: usize = 0;
@@ -139,7 +258,7 @@ fn split_result(s: NativeOpcodeSession*, worker: NativeRecordingLane*, quotient:
     for (var i = start+1; i <= h.rows.length; ++i) {
         var row = &h.rows.data[i-1];
         if native_lane_at(s,i) == worker {
-            if loop_exit {
+            if path == WorkerResult.LoopExit {
                 // The final result can come from the early exit or the
                 // normal latch. Follow the nested guards to the earlier
                 // test from this same iteration.
@@ -161,7 +280,23 @@ fn split_result(s: NativeOpcodeSession*, worker: NativeRecordingLane*, quotient:
                     if parent.control >= branch { break; }
                     branch = parent.control;
                 }
-            } else if quotient {
+            } else if path == WorkerResult.EarlyReturn {
+                // The original result comes either from an early return
+                // or from the calculation after the nested test.
+                if row.kind != TemporalOpcode.Forward || row.operation != NativeIncomingValue ||
+                    row.control <= start || row.control >= i || row.count != 1 { continue; }
+                var inner = &h.rows.data[row.control-1];
+                var outer = inner.control;
+                if inner.kind != TemporalOpcode.Guard || outer <= start || outer >= row.control ||
+                    inner.address == 0 || native_lane_at(s,outer) != worker { continue; }
+                var decision = &h.rows.data[outer-1];
+                if decision.kind == TemporalOpcode.Guard && decision.count == 1 &&
+                    decision.extent == 0 && decision.address != 0 && decision.called == null {
+                    check(at == 0,"Repeated worker return");
+                    at = outer;
+                    last_test = i;
+                }
+            } else if path == WorkerResult.Quotient {
                 if row.kind == TemporalOpcode.Guard && row.extent != 0 && row.extent < row.detail &&
                     row.address != 0 && row.count == 1 && at == 0 { at = i; }
             } else if row.kind == TemporalOpcode.Forward && row.count == 1 && row.control != 0 {
@@ -198,38 +333,134 @@ fn split_result(s: NativeOpcodeSession*, worker: NativeRecordingLane*, quotient:
     return last_test;
 }
 
-fn worker_result(quotient: bool, loop_exit: bool): void {
+// Both workers run the same code on different inputs. Split the peer's
+// sum from its use, either across the edited worker or within its exit.
+// Keep both launches before the calculations and both joins afterward.
+fn split_parallel(s: NativeOpcodeSession*, inside: bool): void {
+    var h = &s.history;
+    var peer = s.workers;
+    check(peer != null && peer.next != null && peer.next.next == null,"Expected two workers");
+    var first = peer.next;
+    check(first.launch != 0 && first.launch < peer.launch,"Worker launch order changed");
+    var start = first.launch;
+    var finish: usize = 0;
+    var branch: usize = 0;
+    var producer: usize = 0;
+    var consumer: usize = 0;
+    var joins: usize = 0;
+    var first_join: usize = 0;
+    for (var i = start+1; i <= h.rows.length; ++i) {
+        var row = &h.rows.data[i-1];
+        var lane = native_lane_at(s,i);
+        if (lane == first || lane == peer) && row.kind == TemporalOpcode.Forward && row.count == 1 &&
+            row.control > start && row.control < i && row.allocation == 0 {
+            var step = &tower_native_entries_v1()[row.detail];
+            var test = &h.rows.data[row.control-1];
+            if step.tag != convert(u32,NativeOpcode.Phi)+1 || step.width != 3 ||
+                test.kind != TemporalOpcode.Guard || test.address == 0 ||
+                compiled_phi_input(row.detail,test.detail) == 0 { continue; }
+            if lane == first {
+                check(branch == 0,"Duplicate early exit");
+                branch = row.control;
+            } else {
+                check(consumer == 0,"Duplicate loop result");
+                consumer = opcode_edge_operand(h,convert(usize,row.first)).producer;
+                check(consumer > peer.launch && consumer < i && native_lane_at(s,consumer) == peer,"Missing peer result");
+                var sum = &h.rows.data[consumer-1];
+                check(sum.kind == TemporalOpcode.Forward && sum.count == 1,"Expected a merged sum");
+                producer = opcode_edge_operand(h,convert(usize,sum.first)).producer;
+                check(producer > peer.launch && producer < consumer && native_lane_at(s,producer) == peer &&
+                    h.rows.data[producer-1].kind == TemporalOpcode.BackendScalar,"Expected peer arithmetic");
+            }
+        }
+        if lane == &s.coordinator && row.kind == TemporalOpcode.Fixed && row.operation == convert(usize,NativeOpcode.ThreadJoin) {
+            if first_join == 0 { first_join = i; }
+            ++joins; if joins == 2 { finish = i-1; break; }
+        }
+    }
+    check(branch != 0 && producer != 0 && producer < consumer && finish != 0 && first_join > peer.launch &&
+        h.order.length == 0 && finish < 8192,"Missing parallel arithmetic");
+    check(work_vector_reserve(&h.order,h.budget,finish-start) &&
+        work_vector_reserve(&h.positions,h.budget,finish-start),"Cannot reserve ordered rows");
+    h.order_prefix = start;
+    h.order.length = finish-start;
+    h.positions.length = finish-start;
+    var pos: usize = 0;
+    for (var part: usize = 0; part < 7; ++part) {
+        for (var i = start+1; i <= finish; ++i) {
+            var lane = native_lane_at(s,i);
+            var group: usize = lane == first ? (i <= branch ? 2 : 4) :
+                (lane == peer ? (i >= consumer ? 5 : (inside && i >= producer ? 3 : 1)) : (i < first_join ? 0 : 6));
+            if group != part { continue; }
+            h.order.data[pos] = convert(u32,i);
+            ++pos;
+            h.positions.data[i-start-1] = convert(u32,start+pos);
+        }
+    }
+    check(opcode_precedes(h,branch,producer) == inside && opcode_precedes(h,branch,consumer),
+        "Incorrect peer arithmetic order");
+    for (var i = start+1; i <= finish; ++i) {
+        check(opcode_at(h,opcode_position(h,i)) == i,"Broken worker order");
+    }
+}
+
+fn worker_result(path: WorkerResult, mode: u8): void {
     var owner = tw_native_open();
     check(owner != null,"Cannot allocate recorder");
     defer tw_native_close(owner);
-    var image: u8[4] = {1,17,11,53};
+    var image: u8[4] = {mode,17,11,53};
     check(tw_native_record(owner,1,&image[0],4),"Cannot record worker");
     var s = &owner.run;
     var worker = s.workers;
-    check(worker != null && worker.launch != 0 && worker.next == null,"Missing calculation worker");
-    var last_test = split_result(s,worker,quotient,loop_exit);
+    var last_test: usize = 0;
+    if path == WorkerResult.PeerBefore || path == WorkerResult.PeerInside {
+        split_parallel(s,path == WorkerResult.PeerInside);
+    } else {
+        check(worker != null && worker.launch != 0 && worker.next == null,"Missing calculation worker");
+        last_test = split_result(s,worker,path);
+    }
     check_framed_effect_order(owner);
     compare_bytes(owner,&image[0],4);
-    image[0] = 0;
+    image[0] = mode ^ 1;
     check(tw_native_splice(owner,1,2,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot enter worker branch");
     check(tw_native_discard(owner,2) && !tw_native_accept(owner,2),"Cannot discard worker edit");
-    image[0] = 1;
+    image[0] = mode;
     compare_bytes(owner,&image[0],4);
     check_framed_effect_order(owner);
-    image[0] = 0;
+    image[0] = mode ^ 1;
     check(tw_native_splice(owner,1,3,0,1,&image[0],1),tw_native_problem(owner) ?? "Cannot retry worker edit");
     check(tw_native_accept(owner,3),"Cannot accept worker edit");
-    if loop_exit { check(s.history.rows.data[last_test-1].dormant,"Last loop test remained active"); }
+    if last_test != 0 { check(s.history.rows.data[last_test-1].dormant,"Original worker path remained active"); }
     compare_bytes(owner,&image[0],4);
     check_framed_effect_order(owner);
-    image[0] = 1;
+    image[0] = mode;
     check_framed_edit(owner,3,&image[0],4,0,1,1);
-    if loop_exit { check(!s.history.rows.data[last_test-1].dormant,"Last loop test was not restored"); }
-    image[0] = 0;
+    if last_test != 0 { check(!s.history.rows.data[last_test-1].dormant,"Original worker path was not restored"); }
+    image[0] = mode ^ 1;
     check_framed_edit(owner,4,&image[0],4,0,1,1);
-    if loop_exit { check(s.history.rows.data[last_test-1].dormant,"Repeated exit kept the last loop test"); }
+    if last_test != 0 { check(s.history.rows.data[last_test-1].dormant,"Repeated edit kept the original worker path"); }
     image[3] = 41;
     check_framed_edit(owner,5,&image[0],4,3,1,1);
+    if path != WorkerResult.EarlyReturn || mode != 0 { return; }
+    // The failing branch must publish no bytes and leave later valid
+    // edits on the same input revision.
+    var bad:u8[4]={1,17,1,41};
+    check(!tw_native_splice(owner,6,7,0,4,&bad[0],4) && !tw_native_accept(owner,7),"Accepted invalid input");
+    compare_bytes(owner,&image[0],4);
+    check_framed_effect_order(owner);
+    image[1] = 16;
+    check(tw_native_splice(owner,6,8,1,1,&image[1],1),tw_native_problem(owner) ?? "Cannot recover worker");
+    check(tw_native_accept(owner,8),"Cannot accept valid input");
+    compare_bytes(owner,&image[0],4);
+    check_framed_effect_order(owner);
+    image[1] = 17;
+    check_framed_edit(owner,8,&image[0],4,1,1,1);
+    image[0] = 0;
+    check_framed_edit(owner,9,&image[0],4,0,1,1);
+    check(!s.history.rows.data[last_test-1].dormant,"Original result did not return");
+    image[0] = 1;
+    check_framed_edit(owner,10,&image[0],4,0,1,1);
+    check(s.history.rows.data[last_test-1].dormant,"Previous result remains active");
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
@@ -241,17 +472,30 @@ export fn main(argc: i32, argv: u8**): i32 {
     check(argc == 2,"Expected a worker case");
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
+    if strcmp(argv[1],"worker_return")==0 {
+        worker_result(WorkerResult.EarlyReturn,0);
+        worker_result(WorkerResult.EarlyReturn,1);
+        printf("return_worker_edits=%lu\n",12,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if strcmp(argv[1],"worker_parallel")==0 {
+        worker_result(WorkerResult.PeerBefore,1);
+        worker_result(WorkerResult.PeerInside,1);
+        printf("parallel_worker_edits=%lu\n",8,0,0,0,0,0,0,0);
+        return 0;
+    }
     var quotient = strcmp(argv[1],"worker_quotient")==0;
     var loop_exit = strcmp(argv[1],"worker_loop_exit")==0;
     if loop_exit || quotient || strcmp(argv[1],"worker_result")==0 {
-        worker_result(quotient,loop_exit);
+        worker_result(loop_exit ? WorkerResult.LoopExit : (quotient ? WorkerResult.Quotient : WorkerResult.Scalar),1);
         printf("worker_result_edits=%lu\n",4,0,0,0,0,0,0,0);
         return 0;
     }
     var select = strcmp(argv[1],"worker_select")==0;
-    check(select || strcmp(argv[1],"worker_phi")==0,"Unknown worker case");
-    check_interleaved(select,false);
-    if !select { check_interleaved(false,true); }
+    var shared = strcmp(argv[1],"worker_posts")==0;
+    check(select || shared || strcmp(argv[1],"worker_phi")==0,"Unknown worker case");
+    check_interleaved(select,false,shared);
+    if !select { check_interleaved(false,true,shared); }
     printf("worker_arithmetic_edits=%lu\n",select ? 6 : 12,0,0,0,0,0,0,0);
     return 0;
 }
