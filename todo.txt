@@ -10783,4 +10783,6 @@ The above is the general thing I want you to add to our 6 hour sweep so that we 
  - summarize them and make the above into something generic prompt (not mentioning specifics) but in a way that you will always run and fix all these things correctly
  - include that generic prompt with the 6 hour sweep
 
+matrix
+
 
