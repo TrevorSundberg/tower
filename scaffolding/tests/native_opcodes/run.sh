@@ -62,8 +62,18 @@ if [[ -n ${TOWER_NATIVE_BUILD:-} && $tc = "$(realpath -e "$TOWER_NATIVE_BUILD")/
     fi
 fi
 if ! $reuse; then
-    "$tc" "$f/check.tower" "${flags[@]}" --optimized-ir "$work/check.ll" -o "$work/check.o"
-    "$tc" "$f/extension_receipt.tower" "${flags[@]}" -o "$work/extension.o"
+    # These independent recorders share no outputs. Make waits for every
+    # started compiler even if one fails, before any guest can be linked.
+    tc="$tc" f="$f" work="$work" MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
+        make -rR -j"${TOWER_BUILD_JOBS:-1}" -f - check extension interval flags="${flags[*]}" <<'MAKE'
+.PHONY: check extension interval
+check:
+	@"$$tc" "$$f/check.tower" $(flags) --optimized-ir "$$work/check.ll" -o "$$work/check.o"
+extension:
+	@"$$tc" "$$f/extension_receipt.tower" $(flags) -o "$$work/extension.o"
+interval:
+	@"$$tc" "$$f/interval_receipt.tower" $(flags) -o "$$work/interval.o"
+MAKE
 fi
 exports=tower_allocate,tower_reallocate,tower_deallocate,platform_write,tower_trap
 exports+=,tower_strict_float_binary,tower_strict_float_convert,tower_strict_float_from_integer,tower_strict_float_to_integer
@@ -252,7 +262,6 @@ for fixture in live_heap quotient range_scan local_resize bulk_expression parity
     fi
     if [[ $fixture = live_heap ]]; then
         if ! $reuse; then
-            "$tc" "$f/interval_receipt.tower" "${flags[@]}" -o "$work/interval.o"
             "$tc" "$f/borrowed_span.tower" --library "${flags[@]}" -o "$work/span.o"
         fi
         run_interval "$work/interval" "$fixture" "$work/interval.o" "$work/span.o" "$base.o"

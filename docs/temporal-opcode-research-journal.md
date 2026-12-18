@@ -236446,3 +236446,33 @@ control, range error, conversion, unsigned, arithmetic, numbers and
 exports. All eight reported no axioms and matching one-worker and
 four-worker output. The range error replay checked 1191 declarations
 and the other seven checked 1183 each.
+
+### 2026-12-18 · Overlap the three wasm32 recorder compilations
+
+Jenkins #766 finished in 1195 s. On #767 at `88b2a99cc` the earlier
+opcode start still left only eight seconds after local verification.
+Jenkins interrupted the archive copy at 1200 s. All five platform packages
+rebuilt. The last 230 s were wasm32, including 32.6 s for the extension
+host after check.o and 27.6 s for the interval host after live_heap.trace.
+
+Use a bounded GNU Make invocation for the three independent recorder
+objects. Keep one compiler per host, the two target passes in order, all
+fixture checks and publication gates. Only the wide release path with
+at least 32 GiB uses three jobs on wasm32. The x86 pass still uses one
+while the other lanes are busy. The verified cache path is unchanged.
+
+Ran `bash scaffolding/tests/native_opcodes/run.sh "$tc" "$out" wasm32-unknown-unknown`
+without object reuse in separate empty directories on Linux x64 with LLVM
+19, WASI SDK 34, Node 24 and the same local release compiler (SHA-256
+`935e67653743`). Baseline and one-job replay took 89.02 and 89.48 s
+(91.10 and 91.62 CPU s). Three jobs took 69.61 and 69.84 s (93.45 and
+94.09 CPU s). Sampled aggregate compiler RSS rose from 1.17 to 3.25 GiB.
+All 468 fixed files and stdout matched exactly. Only wall and CPU times
+varied in the other two traces. Forcing each compiler to fail in serial
+and parallel stopped before linking and drained its siblings. A launch
+replay checked both sides of the memory threshold and the narrow paths.
+
+The isolated savings cover recorder preparation only. Verify the full
+release on a package rebuild, including archive transfer and live digest.
+Revert this scheduling change if added memory or contention costs more
+than the saved time.

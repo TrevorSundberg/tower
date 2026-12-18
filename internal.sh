@@ -218,12 +218,15 @@ check_wasi() {
   release_phase_boundary
 }
 check_opcode_targets() {
-  local target configured="$core_state/opcode-fixture-project"
+  local target configured="$core_state/opcode-fixture-project" recorder_jobs
   release_phase_boundary 'temporal opcode fixture compiler'
   PATH="$llvm_bin:$PATH" "$native/towerc" scaffolding/tests/native_opcodes/configured/project.tower --target x86_64-pc-linux-gnu --cc clang -o "$configured"
   for target in x86_64-pc-linux-gnu wasm32-unknown-unknown; do
     release_phase_boundary "temporal opcode differential tests for $target"
-    PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
+    # Keep the native pass serial while the other release lanes are busiest.
+    recorder_jobs=1
+    if [[ $target == wasm32-unknown-unknown ]]; then recorder_jobs=$wasm_recorder_jobs; fi
+    TOWER_BUILD_JOBS="$recorder_jobs" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
       bash scaffolding/tests/native_opcodes/run.sh "$native/towerc" "$repo/build/native-opcodes/$target" "$target" "$configured"
   done
   release_phase_boundary
@@ -279,6 +282,7 @@ check_node_exports() {
   (cd build/cross && "$native/tower-driver-tests" --browser-exports "$(command -v qemu-aarch64 || true)")
   release_phase_boundary
 }
+export wasm_recorder_jobs=1
 if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
   # Leave room for Chromium and both platform packaging workers.
@@ -322,6 +326,9 @@ if (( budget >= 12 )); then
     if (( memory_bytes < 32 * 1024 ** 3 )); then
       echo "Running browser checks after Node exports ($memory_bytes bytes available to the build host)"
       browser_dep=node-exports
+    else
+      # Compiling all three wasm32 recorder hosts together needs about 3.3 GiB.
+      wasm_recorder_jobs=3
     fi
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
