@@ -236262,3 +236262,40 @@ without SHA and the corruption cases passed before timing.
 This is one machine, one core and three rounds per workload. The run does not
 test the Unity import, other hosts or the multi-round matches. Next: the
 detailed replay.
+
+## 2026-12-18 — Unsigned Stronghold words and conversion failures
+
+Foundation arithmetic already distinguishes signed and unsigned words.
+The executable slot proof only supported signed words. The flow exporter,
+trace evaluator and Lean model now carry the u32 tag through four-byte
+storage, all twelve binary operators, arguments and returns. Only signed
+order comparisons bias the high bit. Mixed operands and passing a u32
+to an i32 parameter have explicit rejection tests.
+
+The separate ConversionSafe conjunct checks the sign and 32 bits used by
+foundation_arithmetic.tower. An initial Int subtraction proof brought in
+propext. Using the sign and bits directly discharged the rule without
+axioms. Successful conversions preserve that pair. Failure requires a
+signedness change with the high bit set. Foundation KConvert projection
+still fails closed. Next, propagate checked failures through expressions
+and function exits before accepting dynamic conversions in the proof.
+This leaves CLI admission unchanged. Whole-profile correspondence and
+backend correctness remain open.
+
+The editable stronghold_unsigned.tower clock reserves zero for a stopped
+clock. On Linux x64, towerc --profile stronghold with --interpret and
+--interpret-fast produced 1, 2147483648, 101 and 1 for starts 4294967295,
+2147483647, 100 and 0 respectively. The Lean fixture executes the export
+on both layouts with those same inputs and checks the result tag and
+empty live storage. Browser tests edit the start to 100.
+
+LLVM 19 and Lean 4.37.0 passed all 19 tests with ctest -R '^tower-proof-'
+in 75.25 seconds. TowerLeanAudit.cmake with leanexport and tower-check-lean
+accepted program_slots for counter, control, unsigned, numbers, exports
+and arithmetic. Each reported no axioms and 1172 declarations with
+identical one-worker and four-worker reports.
+
+Two local qualification attempts timed out. The third passed both
+unsigned browser cases but failed the perspective test expecting /
+instead of /playground/. Integrated upstream 68bc476f3 for the route
+correction before rerunning qualification.

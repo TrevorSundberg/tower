@@ -1,0 +1,12 @@
+import tower;
+
+// Reserve zero for a stopped clock. After 4294967295, restart at 1.
+// Try changing the start to 100. The next tick will be 101.
+export fn next_tick(start: u32): u32 {
+    var tick = start + 1;
+    if tick < start { return 1; }
+    return tick;
+}
+
+var result = next_tick(4294967295);
+print(result);

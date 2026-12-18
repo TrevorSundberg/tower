@@ -143,18 +143,65 @@ fn lean_flow_rules(): void {
     puts("        | tail _ mem => exact prev.2 other mem hit");
     puts("inductive ScalarOp where");
     puts("  | add | sub | mul | mask | bitOr | bitXor | lt | le | gt | ge | eq | ne");
-    puts("def fitsScalar (t v : Nat) := decide ((t = 0 ∧ v < 4294967296) ∨ (t = 2 ∧ v < 2))");
+    puts("abbrev wordTag (t : Nat) := t = 0 ∨ t = 1");
+    puts("abbrev scalarTag (t : Nat) := wordTag t ∨ t = 2");
+    puts("def fitsScalar (t v : Nat) := decide ((wordTag t ∧ v < 4294967296) ∨ (t = 2 ∧ v < 2))");
+    puts("-- Changing signedness preserves the represented number exactly when the high bit is clear.");
+    puts("inductive WordConversion where");
+    puts("  | value (bits : Nat)");
+    puts("  | outOfRange");
+    puts("def convertWord (src dst bits : Nat) : WordConversion :=");
+    puts("  if src = dst ∨ bits < 2147483648 then .value bits else .outOfRange");
+    puts("def wordNumber (tag bits : Nat) : Bool × Nat :=");
+    puts("  (if tag = 0 ∧ 2147483648 ≤ bits then true else false, bits)");
+    puts("def ConversionSafe := ∀ src dst bits, wordTag src → wordTag dst → fitsScalar src bits = true →");
+    puts("  match convertWord src dst bits with");
+    puts("  | .value v => fitsScalar dst v = true ∧ wordNumber src bits = wordNumber dst v");
+    puts("  | .outOfRange => src ≠ dst ∧ 2147483648 ≤ bits ∧ wordNumber src bits ≠ wordNumber dst bits");
+    puts("theorem conversionSafe : ConversionSafe := by");
+    puts("  intro src dst bits hs hd fit");
+    puts("  have bound : bits < 4294967296 := by");
+    puts("    cases of_decide_eq_true fit with");
+    puts("    | inl word => exact word.2");
+    puts("    | inr flag => exact Nat.lt_trans flag.2 (by decide)");
+    puts("  unfold convertWord");
+    puts("  cases (inferInstance : Decidable (src = dst ∨ bits < 2147483648)) with");
+    puts("  | isTrue ok =>");
+    puts("    rw [ite_eq_left ok]");
+    puts("    refine ⟨decide_eq_true (.inl ⟨hd,bound⟩),?_⟩");
+    puts("    cases ok with");
+    puts("    | inl same => rw [same]");
+    puts("    | inr low =>");
+    puts("      unfold wordNumber");
+    puts("      rw [ite_eq_right (fun h => Nat.not_le_of_lt low h.2), ite_eq_right (fun h => Nat.not_le_of_lt low h.2)]");
+    puts("  | isFalse bad =>");
+    puts("    rw [ite_eq_right bad]");
+    puts("    have ne : src ≠ dst := fun e => bad (.inl e)");
+    puts("    have high := Nat.le_of_not_lt (fun h => bad (.inr h))");
+    puts("    refine ⟨ne, high, ?_⟩");
+    puts("    unfold wordNumber");
+    puts("    cases hs with");
+    puts("    | inl s =>");
+    puts("      have d : dst ≠ 0 := fun e => ne (s.trans e.symm)");
+    puts("      rw [ite_eq_left ⟨s,high⟩, ite_eq_right (fun h => d h.1)]");
+    puts("      intro e; cases e");
+    puts("    | inr s =>");
+    puts("      cases hd with");
+    puts("      | inl d =>");
+    puts("        rw [ite_eq_right (fun h => (by decide : (1 : Nat) ≠ 0) (s.symm.trans h.1)), ite_eq_left ⟨d,high⟩]");
+    puts("        intro e; cases e");
+    puts("      | inr d => exact False.elim (ne (s.trans d.symm))");
     puts("def signature (op : ScalarOp) (arg result : Nat) :=");
     puts("  match op with");
-    puts("  | .add | .sub | .mul | .mask | .bitOr | .bitXor => decide (arg = 0 ∧ result = 0)");
-    puts("  | .lt | .le | .gt | .ge => decide (arg = 0 ∧ result = 2)");
-    puts("  | .eq | .ne => decide ((arg = 0 ∨ arg = 2) ∧ result = 2)");
+    puts("  | .add | .sub | .mul | .mask | .bitOr | .bitXor => decide (wordTag arg ∧ result = arg)");
+    puts("  | .lt | .le | .gt | .ge => decide (wordTag arg ∧ result = 2)");
+    puts("  | .eq | .ne => decide ((scalarTag arg) ∧ result = 2)");
     puts("def truth (b : Bool) : Nat := if b then 1 else 0");
-    puts("def signedRank (x : Nat) := (x + 2147483648) % 4294967296");
+    puts("def orderRank (arg x : Nat) := if arg = 0 then (x + 2147483648) % 4294967296 else x");
     puts("def combineBits (f : Nat → Nat → Nat) : Nat → Nat → Nat → Nat");
     puts("  | 0, _, _ => 0");
     puts("  | n+1, x, y => 2 * combineBits f n (x / 2) (y / 2) + f (x % 2) (y % 2)");
-    puts("def applyScalar (op : ScalarOp) (x y : Nat) : Nat :=");
+    puts("def applyScalar (op : ScalarOp) (arg x y : Nat) : Nat :=");
     puts("  match op with");
     puts("  | .add => (x + y) % 4294967296");
     puts("  | .sub => (x + 4294967296 - y % 4294967296) % 4294967296");
@@ -162,29 +209,29 @@ fn lean_flow_rules(): void {
     puts("  | .mask => combineBits (fun a b => a * b) 32 x y % 4294967296");
     puts("  | .bitOr => combineBits (fun a b => truth (decide (a + b > 0))) 32 x y % 4294967296");
     puts("  | .bitXor => combineBits (fun a b => (a + b) % 2) 32 x y % 4294967296");
-    puts("  | .lt => truth (decide (signedRank x < signedRank y))");
-    puts("  | .le => truth (decide (signedRank x ≤ signedRank y))");
-    puts("  | .gt => truth (decide (signedRank x > signedRank y))");
-    puts("  | .ge => truth (decide (signedRank x ≥ signedRank y))");
+    puts("  | .lt => truth (decide (orderRank arg x < orderRank arg y))");
+    puts("  | .le => truth (decide (orderRank arg x ≤ orderRank arg y))");
+    puts("  | .gt => truth (decide (orderRank arg x > orderRank arg y))");
+    puts("  | .ge => truth (decide (orderRank arg x ≥ orderRank arg y))");
     puts("  | .eq => truth (decide (x = y))");
     puts("  | .ne => truth (decide (x ≠ y))");
     puts("theorem truthFits (b : Bool) : fitsScalar 2 (truth b) = true := by cases b <;> rfl");
-    puts("theorem wordFits (x : Nat) : fitsScalar 0 (x % 4294967296) = true := by");
+    puts("theorem wordFits {t} (tag : wordTag t) (x : Nat) : fitsScalar t (x % 4294967296) = true := by");
     puts("  unfold fitsScalar");
-    puts("  exact decide_eq_true (.inl ⟨rfl, Nat.mod_lt _ (by decide)⟩)");
+    puts("  exact decide_eq_true (.inl ⟨tag, Nat.mod_lt _ (by decide)⟩)");
     puts("theorem applyFits {op arg result} (ok : signature op arg result = true) (a b : Nat) :");
-    puts("    fitsScalar result (applyScalar op a b) = true := by");
+    puts("    fitsScalar result (applyScalar op arg a b) = true := by");
     puts("  cases op with");
     puts("  | add | sub | mul | mask | bitOr | bitXor =>");
-    puts("    have h : result = 0 := (of_decide_eq_true (show decide (arg = 0 ∧ result = 0) = true from ok)).2");
-    puts("    subst result");
-    puts("    exact wordFits _");
+    puts("    have h := of_decide_eq_true (show decide (wordTag arg ∧ result = arg) = true from ok)");
+    puts("    rw [h.2]");
+    puts("    exact wordFits h.1 _");
     puts("  | lt | le | gt | ge =>");
-    puts("    have h : result = 2 := (of_decide_eq_true (show decide (arg = 0 ∧ result = 2) = true from ok)).2");
+    puts("    have h : result = 2 := (of_decide_eq_true (show decide (wordTag arg ∧ result = 2) = true from ok)).2");
     puts("    subst result");
     puts("    exact truthFits _");
     puts("  | eq | ne =>");
-    puts("    have h : result = 2 := (of_decide_eq_true (show decide ((arg = 0 ∨ arg = 2) ∧ result = 2) = true from ok)).2");
+    puts("    have h : result = 2 := (of_decide_eq_true (show decide ((scalarTag arg) ∧ result = 2) = true from ok)).2");
     puts("    subst result");
     puts("    exact truthFits _");
     puts("inductive Flow where");
@@ -214,17 +261,17 @@ fn lean_flow_rules(): void {
     puts("  signature op arg result && decide (scalarKind a = some arg ∧ scalarKind b = some arg)");
     puts("abbrev CellValues := Slot → Nat");
     puts("def typedCells (l : List Slot) (v : CellValues) :=");
-    puts("  ∀ s ∈ l, s.pointers = 0 → (s.scalar = 0 ∨ s.scalar = 2) → fitsScalar s.scalar (v s) = true");
+    puts("  ∀ s ∈ l, s.pointers = 0 → (scalarTag s.scalar) → fitsScalar s.scalar (v s) = true");
     puts("def evalScalar (v : CellValues) : Flow → Option Nat");
     puts("  | .literal _ x => some x");
     puts("  | .readSlot s | .deref _ s => some (v s)");
-    puts("  | .binary op _ _ a b =>");
+    puts("  | .binary op arg _ a b =>");
     puts("    match evalScalar v a, evalScalar v b with");
-    puts("    | some x, some y => some (applyScalar op x y)");
+    puts("    | some x, some y => some (applyScalar op arg x y)");
     puts("    | none, _ | some _, none => none");
     puts("  | .jump _ | .skip | .address _ | .indirect _ _ | .assignment _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .emit _ | .giveBack _ | .loop _ => none");
     puts("def Computes (f : Flow) (l : List Slot) :=");
-    puts("  ∀ v, typedCells l v → ∀ t, (t = 0 ∨ t = 2) → scalarKind f = some t →");
+    puts("  ∀ v, typedCells l v → ∀ t, (scalarTag t) → scalarKind f = some t →");
     puts("    ∃ x, evalScalar v f = some x ∧ fitsScalar t x = true");
     puts("def destination (p : Option Slot) (t : Slot) : Flow :=");
     puts("  match p with");
@@ -297,12 +344,12 @@ fn lean_flow_rules(): void {
     puts("    have pair := splitBool (checkFlow a l) (checkFlow b l) h.2");
     puts("    have sig := splitBool (signature op arg res) (decide (scalarKind a = some arg ∧ scalarKind b = some arg)) h.1");
     puts("    have kinds := of_decide_eq_true sig.2");
-    puts("    have allowed : arg = 0 ∨ arg = 2 := by");
+    puts("    have allowed : scalarTag arg := by");
     puts("      have valid := sig.1");
     puts("      cases op <;> unfold signature at valid <;> first | exact (of_decide_eq_true valid).1 | exact .inl (of_decide_eq_true valid).1");
     puts("    obtain ⟨u,ha,_⟩ := x pair.1 v cells arg allowed kinds.1");
     puts("    obtain ⟨w,hb,_⟩ := y pair.2 v cells arg allowed kinds.2");
-    puts("    refine ⟨applyScalar op u w, ?_, applyFits sig.1 u w⟩");
+    puts("    refine ⟨applyScalar op arg u w, ?_, applyFits sig.1 u w⟩");
     puts("    rw [evalScalar, ha, hb]");
     puts("  | _ => intro v cells t kind tag; contradiction");
     puts("def ValueSafe : Flow → List Slot → Prop");
@@ -1158,7 +1205,7 @@ fn lean_flow_rules(): void {
     puts("def decode (m : Bytes) : CellValues := fun s => getLE m (addr s.region) s.region.size");
     puts("def scalarStore (s : Slot) (x : Nat) :=");
     puts("  decide (s.target = none ∧ s.pointers = 0 ∧");
-    puts("    ((s.scalar = 0 ∧ s.region.size = 4) ∨ (s.scalar = 2 ∧ s.region.size = 1))) &&");
+    puts("    ((wordTag s.scalar ∧ s.region.size = 4) ∨ (s.scalar = 2 ∧ s.region.size = 1))) &&");
     puts("    (fitsScalar s.scalar x && encodes s.region.size x)");
     puts("def inputOK : Event → Nat → Bool");
     puts("  | .init s, x => match s.target with");
@@ -1301,7 +1348,7 @@ fn lean_flow_rules(): void {
     puts("def TypedPrefixes (es : List Event) (q : Memory) :=");
     puts("  inputsOK es q.values = true → ∀ xs ys, es = xs ++ ys →");
     puts("    ∃ mid, checkedRun xs q = some mid ∧ TypedMemory mid ∧ finished (checkedRun ys mid) = true ∧");
-    puts("      ∀ f t, checkFlow f mid.live = true → (t = 0 ∨ t = 2) → scalarKind f = some t →");
+    puts("      ∀ f t, checkFlow f mid.live = true → (scalarTag t) → scalarKind f = some t →");
     puts("        ∃ x, evalScalar (decode mid.bytes) f = some x ∧ fitsScalar t x = true");
     puts("theorem typedPrefixes {es q} (safe : TypedMemory q) (pathsOK : PrefixSafe es q) : TypedPrefixes es q := by");
     puts("  intro inputs xs ys eq");
@@ -1385,7 +1432,7 @@ fn lean_flow_rules(): void {
     puts("      rw [guard] at ok");
     puts("      contradiction");
     puts("def matchesScalar (s : Slot) (r : Flow) :=");
-    puts("  decide (scalarKind r = some s.scalar ∧ (s.scalar = 0 ∨ s.scalar = 2))");
+    puts("  decide (scalarKind r = some s.scalar ∧ (scalarTag s.scalar))");
     puts("def namesTarget (t : Slot) : Flow → Bool");
     puts("  | .address s | .indirect _ s => lookupSlot t [s]");
     puts("  | .jump _ | .skip | .binary _ _ _ _ _ | .literal _ _ | .readSlot _ | .deref _ _ | .assignment _ _ _ | .declare _ _ _ | .bind _ _ | .seq _ _ | .choose _ _ _ | .branch _ _ | .emit _ | .giveBack _ | .loop _ => false");
@@ -1749,7 +1796,7 @@ fn lean_flow_rules(): void {
     puts("  obtain ⟨x,eval,fit⟩ := scalarProgress test.1 _ safe.2 2 (.inr rfl) (of_decide_eq_true test.2)");
     puts("  have bound : x < 2 := by");
     puts("    cases of_decide_eq_true fit with");
-    puts("    | inl h => cases h.1");
+    puts("    | inl h => exact False.elim ((by decide : ¬ wordTag 2) h.1)");
     puts("    | inr h => exact h.2");
     puts("  rw [selectArm,pair.1,eval]");
     puts("  cases x with");
@@ -2142,7 +2189,7 @@ fn lean_flow_rules(): void {
     puts("    (encodeByte (byteBound (k := 256) (byteBound (k := 65536) (byteBound (k := 16777216) h))))))");
     puts("def scalarLayout (s : Slot) :=");
     puts("  decide (s.target = none ∧ s.pointers = 0 ∧");
-    puts("    ((s.scalar = 0 ∧ s.region.size = 4) ∨ (s.scalar = 2 ∧ s.region.size = 1)))");
+    puts("    ((wordTag s.scalar ∧ s.region.size = 4) ∨ (s.scalar = 2 ∧ s.region.size = 1)))");
     puts("theorem scalarFits {s x} (shape : scalarLayout s = true) (fit : fitsScalar s.scalar x = true) :");
     puts("    scalarStore s x = true := by");
     puts("  have enc : encodes s.region.size x = true := by");
@@ -2152,11 +2199,11 @@ fn lean_flow_rules(): void {
     puts("      rw [word.2]");
     puts("      cases range with");
     puts("      | inl h => exact encodeWord h.2");
-    puts("      | inr h => cases word.1.symm.trans h.1");
+    puts("      | inr h => exact False.elim ((by decide : ¬ wordTag 2) (h.1 ▸ word.1))");
     puts("    | inr flag =>");
     puts("      rw [flag.2]");
     puts("      cases range with");
-    puts("      | inl h => cases flag.1.symm.trans h.1");
+    puts("      | inl h => exact False.elim ((by decide : ¬ wordTag 2) (flag.1 ▸ h.1))");
     puts("      | inr h => exact encodeByte (Nat.lt_trans h.2 (by decide))");
     puts("  change (scalarLayout s && (fitsScalar s.scalar x && encodes s.region.size x)) = true");
     puts("  rw [shape,fit,enc]");
@@ -2275,7 +2322,7 @@ fn lean_flow_rules(): void {
     puts("    cases eq");
     puts("    have layout := of_decide_eq_true pair.2");
     puts("    have source : localSource s (.literal s.scalar x) = true := by");
-    puts("      have kind : s.scalar = 0 ∨ s.scalar = 2 := by");
+    puts("      have kind : scalarTag s.scalar := by");
     puts("        cases layout.2.2 with");
     puts("        | inl h => exact .inl h.1");
     puts("        | inr h => exact .inr h.1");
@@ -2289,7 +2336,7 @@ fn lean_flow_rules(): void {
     puts("def scalarReady (r : Flow) (l : List Slot) (e : Exits) (ret : Bool) :=");
     puts("  checkFlow r l && match scalarKind r with");
     puts("    | none => false");
-    puts("    | some k => decide (k = 0 ∨ k = 2) && (if ret then decide (e.result = some k) else e.normal)");
+    puts("    | some k => decide (scalarTag k) && (if ret then decide (e.result = some k) else e.normal)");
     puts("def writeReady (d r : Flow) (t : Slot) (l : List Slot) :=");
     puts("  checkFlow (.assignment d r t) l && ((namesTarget t d && matchesScalar t r) && scalarLayout t)");
     puts("def iteration (e : Exits) : Exits := ⟨true,true,e.result⟩");
@@ -2325,7 +2372,7 @@ fn lean_flow_rules(): void {
     puts("  | none => rw [tag] at shape; contradiction");
     puts("  | some k =>");
     puts("    rw [tag] at shape");
-    puts("    have pair := splitBool (decide (k = 0 ∨ k = 2)) (if ret then decide (e.result = some k) else e.normal) shape");
+    puts("    have pair := splitBool (decide (scalarTag k)) (if ret then decide (e.result = some k) else e.normal) shape");
     puts("    obtain ⟨x,eval,fit⟩ := scalarProgress h.1 _ safe.2 k (of_decide_eq_true pair.1) tag");
     puts("    rw [scalarAction,h.1,tag,eval]");
     puts("    dsimp only");
@@ -2541,7 +2588,7 @@ fn lean_flow_rules(): void {
     puts("      have layout := of_decide_eq_true (splitBool (fresh p l) (scalarLayout p) h.1).2");
     puts("      have zero : fitsScalar p.scalar 0 = true := by");
     puts("        cases layout.2.2 with");
-    puts("        | inl word => rw [word.1]; rfl");
+    puts("        | inl word => exact decide_eq_true (.inl ⟨word.1, by decide⟩)");
     puts("        | inr flag => rw [flag.1]; rfl");
     puts("      refine ⟨(p.scalar,0) :: args,?_⟩");
     puts("      rw [argumentsFit.eq_def]");
@@ -2753,7 +2800,7 @@ fn trace_binary(c: TraceCursor*, n: FoundationNode*): bool {
     var t = &sem_get(n.left).type;
     var right = &sem_get(n.right).type;
     if t.pointers != 0 || right.pointers != 0 || right.scalar != t.scalar
-        || (t.scalar != SI32 && t.scalar != SBool) { return false; }
+        || (t.scalar != SI32 && t.scalar != SU32 && t.scalar != SBool) { return false; }
     if t.scalar == SBool && n.op != OEq && n.op != ONe { return false; }
     if !trace_node(c, n.left) { return false; }
     var a = c.value;
@@ -2767,12 +2814,12 @@ fn trace_binary(c: TraceCursor*, n: FoundationNode*): bool {
     else if n.op == OMul { c.value = (a * b) & 4294967295; }
     else if n.op == OOr { c.value = a | b; }
     else if n.op == OXor { c.value = a ^ b; }
-    else if n.op == OLe { c.value = convert(u64, signed_a <= signed_b); }
-    else if n.op == OGt { c.value = convert(u64, signed_a > signed_b); }
-    else if n.op == OGe { c.value = convert(u64, signed_a >= signed_b); }
+    else if n.op == OLe { c.value = convert(u64, t.scalar == SU32 ? a <= b : signed_a <= signed_b); }
+    else if n.op == OGt { c.value = convert(u64, t.scalar == SU32 ? a > b : signed_a > signed_b); }
+    else if n.op == OGe { c.value = convert(u64, t.scalar == SU32 ? a >= b : signed_a >= signed_b); }
     else if n.op == OEq { c.value = convert(u64, a == b); }
     else if n.op == ONe { c.value = convert(u64, a != b); }
-    else if n.op == OLt { c.value = convert(u64, signed_a < signed_b); }
+    else if n.op == OLt { c.value = convert(u64, t.scalar == SU32 ? a < b : signed_a < signed_b); }
     else { return false; }
     return true;
 }
@@ -3557,10 +3604,10 @@ fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, 
             var f = sem_get(entry);
             if !f.exported { continue; }
             if f.type.pointers != 0 || f.type.record != null
-                || !(f.type.scalar == SI32 || f.type.scalar == SBool || f.type.scalar == SVoid) { return false; }
+                || !(f.type.scalar == SI32 || f.type.scalar == SU32 || f.type.scalar == SBool || f.type.scalar == SVoid) { return false; }
             foreach (var param in &f.parameters) {
                 var t = &sem_get(param).type;
-                if t.pointers != 0 || t.record != null || !(t.scalar == SI32 || t.scalar == SBool) { return false; }
+                if t.pointers != 0 || t.record != null || !(t.scalar == SI32 || t.scalar == SU32 || t.scalar == SBool) { return false; }
             }
             if comma { lean_text(", "); }
             comma = true;

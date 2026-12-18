@@ -284,20 +284,32 @@ Playground. Change `score(14)` to `score(10)` to see the result drop
 from 42 to 29. The audit checks the exported function for every i32
 input, even when the compiler replaces the example call with a constant.
 
+[Stronghold unsigned clock](../stronghold_unsigned.tower) reserves zero
+for a stopped clock. Try starting at 2147483647. The next tick is
+2147483648, which would sort before the start under signed comparison.
+Starting at 4294967295 wraps through zero and restarts at 1.
+
 Lean checks operand and result types, then evaluates wrapping 32-bit
 addition, subtraction and multiplication, bitwise AND, OR and XOR,
-all four signed order comparisons, equality and inequality.
+all four signed and unsigned order comparisons, equality and inequality.
 A binary expression visits
 both operands in order. Unsupported operations and conversions stop
 this proof export. Ordinary Tower and CLI admission are unchanged.
 
 For each checked scalar expression in its lexical scope, ValueSafe
 proves that evaluation produces a result in the declared range given
-valid live inputs. An i32 uses a 32-bit pattern and a Boolean uses
+valid live inputs. Both i32 and u32 use 32-bit patterns and a Boolean uses
 zero or one.
 
+The separate ConversionSafe rule compares the sign and all 32 bits.
+For valid words, a successful conversion preserves both and fits the
+destination. A failure requires different types and a set high bit,
+so the same bits would denote a different number. This rule models
+a checked failure. The expression proof still rejects Foundation
+conversion nodes until it can propagate that failure through execution.
+
 The additional checkedRun replay validates the supplied writes before
-applying them. It requires a four-byte i32 or a one-byte Boolean with
+applying them. It requires a four-byte i32 or u32, or a one-byte Boolean with
 an exact little-endian encoding. A saved pointer initializer must supply
 the recorded address. On a checked projected path this replay finishes
 exactly when inputsOK accepts the stream. Every successful prefix from
@@ -419,7 +431,7 @@ valid argument list. For every valid list and every depth limit, an
 invocation either exhausts its limit or finishes with the declared
 result, typed memory, no live slots and an unchanged input stream.
 
-The model covers i32 and Boolean parameters and results, plus void
+The model covers i32, u32 and Boolean parameters and results, plus void
 functions that finish by falling through. Explicit empty returns are
 unsupported because the flow projection cannot yet represent their
 early exit. The theorem concerns typed values in the model. It assumes
