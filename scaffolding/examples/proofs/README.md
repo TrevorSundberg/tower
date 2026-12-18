@@ -324,7 +324,7 @@ range boundary.
 fails inside a call. Run the audit with
 `ctest -R tower-proof-lean-export-stronghold_range_error` in a Lean-enabled
 build. For this fixture, program_slots also proves that running each
-projected entry at depth 64 reports the observed u32 to i32 failure on
+projected entry at depth 512 reports the observed u32 to i32 failure on
 2147483648 with no output and an empty live stack. The general progress
 theorem covers arbitrary depth limits.
 
@@ -403,7 +403,8 @@ break, continue and return through nested scopes. Each declaration
 retires its slot before passing control outward. A one-argument call
 initializes its parameter from the caller, executes the body and uses
 the returned scalar to initialize the result. Only an explicit print
-adds to the output log, which stores the most recent value first.
+adds to the output log, which stores each scalar type and bit pattern,
+most recent first.
 
 For every recursion depth limit, Lean proves that starting in typed
 memory and completing a flow preserves typed memory, the original
@@ -427,6 +428,35 @@ build/proofs/tower-proof-check "$PWD/scaffolding" --progress \
   "$PWD/scaffolding/examples/stronghold_counter.tower" > build/proofs/Progress.lean &&
 lean build/proofs/Progress.lean
 ```
+
+### Replaying an entry against Foundation
+
+[Output before failure](../stronghold_partial_output.tower) prints
+`-1` and `true`. Converting that negative count to u32 stops execution.
+Change the starting count to 3 to reach the final print.
+
+```sh
+build/proofs/tower-proof-check "$PWD/scaffolding" --replay-entry \
+  "$PWD/scaffolding/examples/stronghold_partial_output.tower" > build/proofs/Entry.lean &&
+lean build/proofs/Entry.lean
+```
+
+Use this mode for a terminating example in the supported projection.
+It includes the progress check. It also executes Foundation with 100000
+units of fuel and independently replays the ordered accesses, branches,
+prints and any conversion failure from the typed tree. The exported
+program_slots theorem checks the projected entry at depth 512 for both
+layouts. It traverses the export list to find the entry and compares
+each printed type and bit pattern, the terminal signal, empty live stack
+and input sentinel. The result must be normal completion or the same
+range error, including its operand and both types. The audit rejects
+truncated output, unsupported operations and exhausted execution budgets.
+Use `--progress` alone for the depth-independent safety proof when
+termination is unknown.
+
+The interpreter observations and projection are trusted inputs to the
+theorem. Comparing typed print events does not verify text formatting,
+and an example replay does not establish general compiler correctness.
 
 The execution check tracks which exits a statement may take. A loop
 can consume a break or continue. A function body must return the

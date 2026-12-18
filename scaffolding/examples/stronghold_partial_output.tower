@@ -1,0 +1,14 @@
+import tower;
+
+// A count cannot be negative. Change the starting count to 3 to
+// finish the conversion and reach the last print.
+export fn unsigned_count(count: i32): u32 {
+    return convert(u32, count);
+}
+
+var count = 1;
+count = count - 2;
+print(count);
+print(count < 0);
+print(unsigned_count(count));
+print(99);

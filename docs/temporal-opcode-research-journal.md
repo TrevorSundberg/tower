@@ -236476,3 +236476,39 @@ The isolated savings cover recorder preparation only. Verify the full
 release on a package rebuild, including archive transfer and live digest.
 Revert this scheduling change if added memory or contention costs more
 than the saved time.
+
+## 2026-12-18 — Replaying typed output and entry exits
+
+The previous exact exit check assumed an empty output log, no exports
+and one failing u32 operand. The proof tool now accepts --replay-entry
+for programs in the executable projection. It runs Foundation, compares
+its events with a second traversal of the typed tree and supplies the
+observed print types, bits and terminal outcome to Lean. The decision
+follows the export spine to the entry and rejects missing entries,
+changed types or order, live slots, exhaustion, rejection and mismatched
+conversion operands. The existing range fixture retains its additional
+branch, read, terminal and pending destination checks. The separate
+--progress mode still handles potentially nonterminating entries.
+
+The new editable stronghold_partial_output example prints -1 and true
+before the i32 to u32 failure. Both CLI interpreters printed 1, false,
+1 and 99 after changing the starting count to 3. The unmutated proof
+CLI checked both versions. Substituting the u32 tag for the Boolean
+in the generated observation caused kernel rejection on both layouts.
+Ordinary decide exceeded 200000 heartbeats on the conversion example.
+Using decide +kernel on the two concrete exit obligations checked the
+same results without extra axioms or a higher limit.
+
+The exact theorem concerns the projection at depth 512. Foundation
+has a separate 100000-unit fuel budget. The observer and translation
+remain trusted. This does not prove text formatting, native execution
+or correspondence for all programs accepted by --profile stronghold.
+Next relate the checked traces to the projected operations beyond
+their output and exit signals.
+
+Linux x64 with LLVM 19 and Lean 4.37.0 passed all 22 tests under
+ctest -R '^tower-proof-' in 108.55 seconds. TowerLeanAudit.cmake with
+leanexport and tower-check-lean replayed the counter, control, partial
+output, range error, conversion, unsigned, arithmetic, numbers and
+exports proofs. All nine reported no axioms with matching reports
+from one and four workers.

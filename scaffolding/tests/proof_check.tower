@@ -311,12 +311,13 @@ export fn main(argc: i32, argv: u8**): i32 {
     var mutate = argc > 1 && argv[1] == "--mutations";
     if mutate { argc--; argv++; }
     if argc == 4 && argv[2] == "--slots" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, false) ? 0 : 1; }
+    if argc == 4 && argv[2] == "--replay-entry" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.Entry, true) ? 0 : 1; }
     if argc == 4 && argv[2] == "--progress" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, true) ? 0 : 1; }
     if argc == 5 && mutate && argv[2] == "--progress" && argv[4] == "range-error" {
         return lean_slots(argv[1], argv[3], true, WriteFixture.RangeError, true) ? 0 : 1;
     }
-    if argc == 5 && mutate && argv[2] == "--progress" && (argv[4] == "score" || argv[4] == "tick" || argv[4] == "conversion") {
-        if !lean_slots(argv[1], argv[3], true, WriteFixture.None, true) { return 1; }
+    if argc == 5 && mutate && (argv[2] == "--progress" || argv[2] == "--replay-entry") && (argv[4] == "score" || argv[4] == "tick" || argv[4] == "conversion") {
+        if !lean_slots(argv[1], argv[3], true, argv[2] == "--replay-entry" ? WriteFixture.Entry : WriteFixture.None, true) { return 1; }
         if argv[4] == "conversion" { lean_conversion_tests(); }
         else { lean_export_tests(argv[4] == "tick"); }
         return 0;
@@ -330,7 +331,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc != 3 && argc != 4 {
         puts("usage: tower-proof-check [--mutations] RESOURCE_ROOT [LOGIC] PROOF");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --row-policy");
-        puts("       tower-proof-check [--mutations] RESOURCE_ROOT (--slots | --progress) SOURCE");
+        puts("       tower-proof-check [--mutations] RESOURCE_ROOT (--slots | --progress | --replay-entry) SOURCE");
         return 2;
     }
     if !check_file(argv[1], argv[2], argc == 4 ? argv[3] : null, null, mutate) { puts("-- derivation rejected"); return 1; }

@@ -407,7 +407,12 @@ fn meaning_statement(m: Meaning*, node: void*, n: FoundationNode*): MeaningFlow 
         }
     } else if kind == KPrint {
         var value = meaning_value(m, n.value, at);
-        if m.fuel != 0 && (!m.checked_heap || m.outcome == MeaningOutcome.Running) { meaning_print(m, value, &sem_get(n.value).type); }
+        if m.fuel != 0 && m.outcome == MeaningOutcome.Running {
+            meaning_print(m, value, &sem_get(n.value).type);
+            if m.after_print != null && m.outcome == MeaningOutcome.Running && !m.truncated {
+                m.after_print(m, node, value);
+            }
+        }
     } else if kind == KFree {
         if m.checked_heap {
             var pointer = meaning_pointer(m, n.left, at);

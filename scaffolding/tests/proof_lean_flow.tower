@@ -1958,7 +1958,7 @@ fn lean_flow_rules(): void {
     puts("  | returned (kind value : Nat)");
     puts("structure State where");
     puts("  mem : Memory");
-    puts("  output : List Nat");
+    puts("  output : List (Nat × Nat)");
     puts("inductive Execution where");
     puts("  | exhausted");
     puts("  | rejected");
@@ -2088,7 +2088,7 @@ fn lean_flow_rules(): void {
     puts("    | some k, some x =>");
     puts("      if fitsScalar k x then");
     puts("        if returning then .done q (.returned k x)");
-    puts("        else if printing then .done {q with output := x :: q.output} .normal else .done q .normal");
+    puts("        else if printing then .done {q with output := (k,x) :: q.output} .normal else .done q .normal");
     puts("      else .rejected");
     puts("    | none, _ | some _, none => .rejected");
     puts("  else .rejected");
@@ -2435,7 +2435,7 @@ fn lean_flow_rules(): void {
     puts("    | true => exact .inr ⟨q,.returned k x,rfl,of_decide_eq_true pair.2,fit⟩");
     puts("    | false =>");
     puts("      cases showValue with");
-    puts("      | true => exact .inr ⟨{q with output := x :: q.output},.normal,rfl,pair.2⟩");
+    puts("      | true => exact .inr ⟨{q with output := (k,x) :: q.output},.normal,rfl,pair.2⟩");
     puts("      | false => exact .inr ⟨q,.normal,rfl,pair.2⟩");
     puts("theorem writeRuns {d r t l e} (ok : (writeReady d r t l && e.normal) = true) :");
     puts("    Progress l e (changeCell d r t) := by");
@@ -2792,8 +2792,9 @@ struct ProjectedAccess {
     address: u64;
     size: usize;
 }
-enum WriteFixture: u8 { None, Counter, Control, RangeError }
+enum WriteFixture: u8 { None, Counter, Control, RangeError, Entry }
 struct AccessAudit {
+    derive_writes: bool;
     events: vector(TraceEvent);
     values: vector(u64);
     reads: vector(ProjectedAccess);
@@ -2814,7 +2815,7 @@ struct AccessAudit {
 
 // The fixture checker computes values from the typed tree and live cells.
 // Observations are compared only after deriving the expected operation.
-enum TraceAction: u8 { Prepare, Read, Write, Then, Else, RangeError }
+enum TraceAction: u8 { Prepare, Read, Write, Then, Else, Print, RangeError }
 struct TraceEvent {
     action: TraceAction;
     node: void*;
@@ -2840,6 +2841,10 @@ fn record_event(m: Meaning*, node: void*, action: TraceAction, address: u64, siz
     var audit = bits(AccessAudit*, m.context);
     var event: TraceEvent = {action:action, node:node, frame:m.frame, address:address, size:size, value:value};
     if !audit.events.push(event) { audit.failed = true; }
+}
+
+fn observe_print(m: Meaning*, node: void*, value: u64): void {
+    record_event(m, node, TraceAction.Print, 0, 0, value);
 }
 
 fn observe_conversion_trap(m: Meaning*, node: void*, value: u64): void {
@@ -3021,7 +3026,9 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
         return false;
     }
     if k == KBinary { return trace_binary(c, n); }
-    if k == KPrint { return trace_node(c, n.value); }
+    if k == KPrint {
+        return trace_node(c, n.value) && consume_event(c, node, TraceAction.Print, 0, 0, c.value);
+    }
     if k == KIf {
         if !trace_node(c, n.value) { return false; }
         var taken = c.value != 0;
@@ -3229,7 +3236,8 @@ fn observe_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64
         }
         return;
     }
-    if n.kind != KAssign || audit.count >= audit.values.length || value != audit.values.data[audit.count] {
+    if n.kind != KAssign || (!audit.derive_writes
+        && (audit.count >= audit.values.length || value != audit.values.data[audit.count])) {
         audit.failed = true;
     }
     if audit.count == 0 { audit.destination = address; }
@@ -3345,7 +3353,7 @@ fn reject_store_types(audit: AccessAudit*, program: SemanticProgram*, budget: Wo
 
 // The failed conversion must leave both the callee temporary and the
 // caller result uninitialized. Check the concrete bytes after unwinding.
-fn audit_range_error(audit: AccessAudit*, m: Meaning*, root: void*, name: u8*): bool {
+fn audit_range_error(audit: AccessAudit*, m: Meaning*, root: void*): bool {
     if audit.failed || m.outcome != MeaningOutcome.Trap || m.undefined != null || m.fuel == 0
         || m.error != "Numeric conversion out of range; use bits for bit reinterpretation"
         || m.output.length != 0 || m.truncated || m.frame != MeaningBase || m.depth != 1
@@ -3379,9 +3387,60 @@ fn audit_range_error(audit: AccessAudit*, m: Meaning*, root: void*, name: u8*): 
     if !events.push(extra) || trace_matches(events, root, true) { return false; }
     events.length--;
     if !trace_matches(events, root, true) { return false; }
-    lean_text("def "); lean_text(name); lean_text("Exit := rangeMatches "); lean_text(name);
-    lean_text(" "); lean_index(convert(usize, src)); lean_text(" "); lean_index(convert(usize, cast.type.scalar));
-    lean_text(" "); lean_decimal(last.value); puts("");
+    return true;
+}
+
+// Replay the observed entry independently before asking Lean to compare
+// the projected entry with its typed output and terminal signal.
+fn replay_entry(audit: AccessAudit*, m: Meaning*, root: void*, name: u8*): bool {
+    var events = &audit.events;
+    var trapped = m.outcome == MeaningOutcome.Trap;
+    if audit.failed || m.undefined != null || m.fuel == 0 || m.truncated
+        || m.frame != MeaningBase || m.depth != 1
+        || m.stack != MeaningBase + meaning_align(sem_get(root).frame_size)
+        || (!trapped && m.outcome != MeaningOutcome.Returned)
+        || !trace_matches(events, root, trapped) { return false; }
+    if trapped {
+        if audit.pending.length == 0 || !pending_clear(audit, m, 0, 0)
+            || m.error != "Numeric conversion out of range; use bits for bit reinterpretation" { return false; }
+        var last = &events.data[events.length - 1];
+        var inner = &audit.pending.data[audit.pending.length - 1];
+        var declaration = sem_get(inner.node);
+        if last.action != TraceAction.RangeError || last.node != declaration.value
+            || last.frame != inner.frame || m.offset != declaration.start { return false; }
+        for (var i: usize = 0 .. audit.pending.length - 1) {
+            if sem_get(sem_get(audit.pending.data[i].node).value).kind != KCall { return false; }
+        }
+    } else if audit.pending.length != 0 || m.error != null { return false; }
+    // Replay must consume the print at the original position and value.
+    foreach (var &printed in events) {
+        if printed.action != TraceAction.Print { continue; }
+        printed.value ^= 1;
+        var forged = trace_matches(events, root, trapped);
+        printed.value ^= 1;
+        if forged { return false; }
+        break;
+    }
+    lean_text("def "); lean_text(name); lean_text("Exit := entryMatches ");
+    if trapped {
+        var event = &events.data[events.length - 1];
+        var cast = sem_get(event.node);
+        lean_text("(.rangeError "); lean_index(convert(usize, sem_get(cast.value).type.scalar));
+        lean_text(" "); lean_index(convert(usize, cast.type.scalar));
+        lean_text(" "); lean_decimal(event.value); lean_text(")");
+    } else { lean_text(".normal"); }
+    // The executable model prepends each print to its output list.
+    lean_text(" [");
+    var comma = false;
+    for (var i = events.length; i > 0; i--) {
+        var event = &events.data[i - 1];
+        if event.action != TraceAction.Print { continue; }
+        if comma { lean_text(", "); }
+        comma = true;
+        lean_text("("); lean_index(convert(usize, sem_get(sem_get(event.node).value).type.scalar));
+        lean_text(", "); lean_decimal(event.value); lean_text(")");
+    }
+    lean_text("] "); lean_text(name); lean_text("Types "); puts(name);
     return true;
 }
 
@@ -3408,15 +3467,17 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
             }
             if !audit.values.push(group * total) { return false; }
         }
-    } else if fixture != WriteFixture.RangeError { return false; }
+    } else if fixture == WriteFixture.Entry { audit.derive_writes = true; }
+    else if fixture != WriteFixture.RangeError { return false; }
     var m: Meaning = {context:bits(void*, audit), after_condition:observe_branch,
-        after_conversion_trap:observe_conversion_trap,
+        after_conversion_trap:observe_conversion_trap, after_print:observe_print,
         after_prepare:observe_prepare, after_scalar_read:observe_read, after_scalar_write:observe_write, ..default};
     defer meaning_close(&m);
     foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), 100000);
-    if fixture == WriteFixture.RangeError {
-        if !audit_range_error(audit, &m, program.root, name) {
-            puts("Foundation conversion failure did not match the checked trace");
+    if fixture == WriteFixture.RangeError || fixture == WriteFixture.Entry {
+        if !replay_entry(audit, &m, program.root, name)
+            || (fixture == WriteFixture.RangeError && !audit_range_error(audit, &m, program.root)) {
+            puts("Foundation entry did not match the checked trace or exceeded its execution budget");
             return false;
         }
         return true;

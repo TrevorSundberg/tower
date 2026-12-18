@@ -471,6 +471,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     if !driver_read_file(path, &source) { return false; }
     lean_scope_rules();
     lean_flow_rules();
+    puts("def externalState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[]⟩");
     if mutate {
         if !lean_memory_case(4, 4275878552, true) || !lean_memory_case(8, 18364758544493064720, true) { return false; }
         // Adjacent ranges are allowed. Each bad case changes only one
@@ -552,7 +553,6 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("  | _ => false) = true := by decide");
         puts("def incrementExport := Flow.bind firstCell (.giveBack (.binary .add 0 0 (.readSlot firstCell) (.literal 0 1)))");
         puts("def incrementType : ExportType := ⟨1,some 0⟩");
-        puts("def externalState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[]⟩");
         puts("example : moduleReady [incrementType] (.branch incrementExport .skip) = true := by decide");
         puts("example : moduleReady [] (.branch incrementExport .skip) = false := by decide");
         puts("example : moduleReady [incrementType] .skip = false := by decide");
@@ -673,12 +673,37 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 5, 4, 4, 16⟩, none⟩ [firstCell] = false := by decide");
         puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 16, 4, 4, 16⟩, none⟩ [firstCell] = false := by decide");
     }
-    if fixture == WriteFixture.RangeError {
-        puts("def rangeMatches (f : Flow) (src dst x : Nat) : Bool :=");
-        puts("  match runFlow 64 f externalState with");
-        puts("  | .done q (.rangeError a b y) =>");
-        puts("    decide (a = src ∧ b = dst ∧ y = x ∧ q.mem.live.length = 0 ∧ q.output.length = 0 ∧ q.mem.values 0 = 999)");
-        puts("  | .exhausted | .rejected | .done _ .normal | .done _ (.jump _) | .done _ (.returned _ _) => false");
+    var replay = fixture == WriteFixture.RangeError || fixture == WriteFixture.Entry;
+    if replay {
+        puts("def outputMatches : List (Nat × Nat) → List (Nat × Nat) → Bool");
+        puts("  | [], [] => true");
+        puts("  | (k,x) :: xs, (t,y) :: ys => decide (k = t ∧ x = y) && outputMatches xs ys");
+        puts("  | [], _ :: _ | _ :: _, [] => false");
+        puts("def exitMatches (expected : Signal) : Signal → Bool");
+        puts("  | .normal => match expected with");
+        puts("    | .normal => true");
+        puts("    | .jump _ | .returned _ _ | .rangeError _ _ _ => false");
+        puts("  | .rangeError a b x => match expected with");
+        puts("    | .rangeError src dst y => decide (a = src ∧ b = dst ∧ x = y)");
+        puts("    | .jump _ | .returned _ _ | .normal => false");
+        puts("  | .jump _ | .returned _ _ => false");
+        puts("def entryMatches (expected : Signal) (out : List (Nat × Nat)) : List ExportType → Flow → Bool");
+        puts("  | [], main =>");
+        puts("    match runFlow 512 main externalState with");
+        puts("    | .done q sig => exitMatches expected sig && outputMatches q.output out &&");
+        puts("        decide (q.mem.live.length = 0 ∧ q.mem.values 0 = 999)");
+        puts("    | .exhausted | .rejected => false");
+        puts("  | _ :: more, root =>");
+        puts("    match splitRoot root with");
+        puts("    | none => false");
+        puts("    | some (_,rest) => entryMatches expected out more rest");
+        if mutate {
+            puts("example : entryMatches .normal [(1,1)] [] (.emit (.literal 0 1)) = false := by decide");
+            puts("example : entryMatches .normal [(0,1),(2,1)] [] (.seq (.emit (.literal 0 1)) (.emit (.literal 2 1))) = false := by decide");
+            puts("example : entryMatches .normal [] [incrementType] .skip = false := by decide");
+            puts("example : entryMatches .normal [] [] (.converted firstCell (.literal 1 2147483648) .skip) = false := by decide");
+            puts("example : entryMatches (.rangeError 1 0 2147483649) [] [] (.converted firstCell (.literal 1 2147483648) .skip) = false := by decide");
+        }
     }
     for (var width: u32 = 4; width <= 8; width += 4) {
         if mutate && fixture == WriteFixture.Control && !lean_reject_callback(root, bedrock.data, foundation.data, width) { return false; }
@@ -721,7 +746,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("def initialState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[]⟩");
         puts("def completed (fuel : Nat) (f : Flow) : Bool :=");
         puts("  match runFlow fuel f initialState with");
-        puts("  | .done q .normal => decide (q.mem.live.length = 0 ∧ q.output = [42] ∧ q.mem.values 0 = 999)");
+        puts("  | .done q .normal => decide (q.mem.live.length = 0 ∧ q.output = [(0,42)] ∧ q.mem.values 0 = 999)");
         puts("  | .done _ (.rangeError _ _ _) | .done _ (.jump _) | .done _ (.returned _ _) | .rejected | .exhausted => false");
         puts("#eval show IO Unit from do");
         puts("  unless completed 512 flow32 do throw (IO.userError \"Unexpected 32-bit Stronghold execution result\")");
@@ -739,10 +764,10 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide) (by decide) (by decide), paths (by decide) (by decide) (by decide)⟩");
     if progress {
         lean_text("theorem program_slots : ");
-        if fixture == WriteFixture.RangeError { lean_text("flow32Exit = true ∧ flow64Exit = true ∧ "); }
+        if replay { lean_text("flow32Exit = true ∧ flow64Exit = true ∧ "); }
         puts("ConversionSafe ∧ ModuleSafe flow32Types flow32 ∧ ModuleSafe flow64Types flow64 ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
         lean_text("  exact ⟨");
-        if fixture == WriteFixture.RangeError { lean_text("by decide, by decide, "); }
+        if replay { lean_text("by decide +kernel, by decide +kernel, "); }
         puts("conversionSafe, moduleProgress (by decide), moduleProgress (by decide), slotPaths⟩");
     } else {
         puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := slotPaths");

@@ -100,6 +100,18 @@ test('Stronghold range failure stops before print and recovers after an edit', a
   await edit(page, source.replace('signed_count(2147483648)', 'signed_count(2147483647)'));
   await executeProject(page, '2147483647\n');
 });
+test('Stronghold preserves earlier output when a conversion fails', async ({page}) => {
+  await page.locator('#project-kind').selectOption('example:stronghold_partial_output');
+  await expect(page.locator('#filename')).toHaveText('stronghold_partial_output.tower');
+  await page.locator('#execute').click();
+  await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
+  await expect(page.locator('#editor-error')).toHaveAttribute('title', /Numeric conversion out of range/);
+  for (const id of ['execution-output', 'fast-output', 'llvm-output'])
+    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '-1\ntrue\n');
+  const source = await outputText(page, 'editor');
+  await edit(page, source.replace('var count = 1;', 'var count = 3;'));
+  await executeProject(page, '1\nfalse\n1\n99\n');
+});
 test('Stronghold exports run independently of the module entry', async ({page}) => {
   await page.locator('#project-kind').selectOption('example:stronghold_exports');
   await expect(page.locator('#filename')).toHaveText('stronghold_exports.tower');
