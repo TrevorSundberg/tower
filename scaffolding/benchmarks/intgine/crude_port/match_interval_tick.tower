@@ -1,0 +1,12 @@
+import tower;
+import metadata;
+import match_interval_play;
+import standalone_lifecycle;
+import ...host.memory;
+import ...host.work_linux_thread_policy;
+import ...host.work_linked_thread;
+import ...host.work_ticket_portable;
+
+// One simulation pointer followed by one complete player input record.
+// The host observes the projected world before advancing the next frame.
+if read_match_interval(0, CrudeMaxPlayers) == null { trap("Cannot play interval", 1); }

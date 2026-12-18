@@ -1,0 +1,85 @@
+import tower;
+import match_intervals;
+import ...host.work_linux;
+
+// Linux link wrappers for an isolated world loader. Supply all region
+// storage before opening the world. No allocation is made by the index.
+extern fn __real_tower_allocate(count: usize, width: usize): void*;
+extern fn __real_tower_reallocate(address: void*, count: usize, width: usize): void*;
+extern fn __real_tower_deallocate(address: void*): void;
+
+var loading: MatchIntervalHeap*;
+var guard: void*;
+
+fn begin_match_loans(heap: MatchIntervalHeap*): bool {
+    if guard != null || heap == null || heap.regions == null || heap.capacity == 0 || heap.count != 0 { return false; }
+    guard = work_gate_open();
+    if guard == null { return false; }
+    loading = heap;
+    return true;
+}
+
+// Join all setup jobs before releasing the gate. The heap belongs to the
+// caller for the lifetime of the window.
+fn finish_match_loans(): void {
+    if loading == null { return; }
+    // A zero-sized block can have an address. Track it through setup so it
+    // can be freed or grown, then lend only the nonempty extents.
+    var kept: usize = 0;
+    for (var i: usize = 0; i < loading.count; ++i) {
+        if loading.regions[i].size != 0 { loading.regions[kept++] = loading.regions[i]; }
+    }
+    loading.count = kept;
+    loading = null;
+    var held = guard;
+    guard = null;
+    work_gate_close(held);
+}
+
+fn track_loan(address: void*, length: usize): void {
+    if address == null { return; }
+    if loading.count == loading.capacity { trap("Match region storage full", 1); }
+    loading.regions[loading.count++] = {bits(u8*,address), length};
+}
+fn release_loan(address: void*): void {
+    if address == null { return; }
+    for (var i: usize = 0; i < loading.count; ++i) {
+        if loading.regions[i].address == bits(u8*,address) {
+            --loading.count;
+            loading.regions[i] = loading.regions[loading.count];
+            return;
+        }
+    }
+    trap("Allocation outside match setup",1);
+}
+
+export fn __wrap_tower_allocate(count: usize, width: usize): void* {
+    if guard == null { return __real_tower_allocate(count, width); }
+    work_gate_enter(guard);
+    defer work_gate_leave(guard);
+    var p = __real_tower_allocate(count, width);
+    track_loan(p, count*width);
+    return p;
+}
+
+export fn __wrap_tower_reallocate(address: void*, count: usize, width: usize): void* {
+    if guard == null { return __real_tower_reallocate(address, count, width); }
+    work_gate_enter(guard);
+    defer work_gate_leave(guard);
+    var p = __real_tower_reallocate(address, count, width);
+    // On the Linux target realloc(p,0) consumes p even if it returns null.
+    // A refused growth or an overflowing product leaves the loan live.
+    if p != null || count == 0 || width == 0 {
+        release_loan(address);
+        track_loan(p, count*width);
+    }
+    return p;
+}
+
+export fn __wrap_tower_deallocate(address: void*): void {
+    if guard == null { __real_tower_deallocate(address); return; }
+    work_gate_enter(guard);
+    defer work_gate_leave(guard);
+    release_loan(address);
+    __real_tower_deallocate(address);
+}

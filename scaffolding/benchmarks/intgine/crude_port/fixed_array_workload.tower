@@ -1,34 +1,59 @@
 import tower;
 import ...library.intgine.fixed_array;
+import workload_time;
 
-extern fn clock_gettime(clock: i32, stamp: i64*): i32;
-fn now_ns(): i64 {
-    var stamp: i64[2];
-    if clock_gettime(1, &stamp[0]) != 0 { trap("clock failed", 1); }
-    return stamp[0] * 1000000000 + stamp[1];
+// Reproduce Random(47173).Next(6) before measuring indexed access.
+// The seeded generator subtracts two entries 21 positions apart.
+fn prepare_indices(indices: i32*, count: usize): void {
+    var modulus: i32 = 2147483647;
+    var state: i32[55];
+    var previous: i32 = 161803398 - 47173;
+    state[54] = previous;
+    var value: i32 = 1;
+    for (var i: i32 = 1; i < 55; ++i) {
+        var slot = (21*i)%55 - 1;
+        state[slot] = value;
+        value = previous - value;
+        if value < 0 { value += modulus; }
+        previous = state[slot];
+    }
+    for (var pass: i32 = 0; pass < 4; ++pass) {
+        for (var i: i32 = 0; i < 55; ++i) {
+            state[i] -= state[(i+31)%55];
+            if state[i] < 0 { state[i] += modulus; }
+        }
+    }
+    for (var i: usize = 0; i < count; ++i) {
+        var slot = i%55;
+        var sample = state[slot] - state[(slot+21)%55];
+        if sample < 0 { sample += modulus; }
+        state[slot] = sample;
+        indices[i] = convert(i32, convert(f64,sample) * (1.0 / 2147483647.0) * 6.0);
+    }
+}
+
+fn indexed_window(indices: i32*, count: usize): i32 {
+    var values: FixedArray6(i32) = default;
+    for (var i: usize = 0; i < count; ++i) {
+        var index = convert(usize,indices[i]);
+        fixed_array6_set(&values, index, fixed_array6_get(&values, index) + 1);
+    }
+    var total: i32 = 0;
+    for (var i: usize = 0; i < fixed_array6_capacity(); ++i) { total += fixed_array6_get(&values, i); }
+    return total;
 }
 
 var count: usize = 1000000;
-var indices = alloc(usize, count);
+var indices = alloc(i32, count);
 if indices == null { trap("fixed array workload allocation failed", 1); }
-var random: u64 = 47173;
-for (var i: usize = 0; i < count; ++i) {
-    random = random * 6364136223846793005 + 1442695040888963407;
-    indices[i] = convert(usize, random % 6);
-}
-var values: FixedArray6(i32) = default;
+defer free(indices);
+prepare_indices(indices, count);
 var best: i64 = 9223372036854775807;
 for (var pass: usize = 0; pass < 6; ++pass) {
-    var begin = now_ns();
-    for (var i: usize = 0; i < count; ++i) {
-        var index = indices[i];
-        fixed_array6_set(i32, &values, index, fixed_array6_get(i32, &values, index) + 1);
-    }
-    var elapsed = now_ns() - begin;
+    var begin = workload_time_ns();
+    var total = indexed_window(indices, count);
+    var elapsed = workload_time_ns() - begin;
+    if total != convert(i32,count) { trap("fixed array workload count mismatch", 1); }
     if pass > 0 && elapsed < best { best = elapsed; }
 }
-var total: i32 = 0;
-for (var i: usize = 0; i < 6; ++i) { total += fixed_array6_get(i32, &values, i); }
-free(indices);
-if total != 6000000 { trap("fixed array workload count mismatch", 1); }
-print(best); print(total);
+print(best); print(count);

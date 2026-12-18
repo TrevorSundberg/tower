@@ -1,0 +1,54 @@
+import tower;
+import gameplay.world_api;
+import gameplay.world_types;
+import gameplay.player_motion_stage;
+import ...library.intgine.physics.sweep_workers;
+import simulation;
+import inputs;
+import metadata;
+import match_start;
+import .record_input;
+
+// A tick borrows world storage. No OS worker handle can cross an interval
+// boundary. Keep just the lane count between recordings.
+fn release_interval_workers(sim: Simulation(GameplayWorld)*): bool {
+    if sim == null || !sim.started { return false; }
+    var w = &sim.world;
+    var lanes = w.sweep_workers.lanes;
+    if lanes == 0 || w.motion.pool.running != 0 || w.sweep_workers.pool.running != 0 ||
+        w.sweep_workers.observe != null || w.sweep_workers.observation != null { return false; }
+    close_player_motion_workers(&w.motion);
+    close_sweep_workers(&w.sweep_workers);
+    return open_sweep_workers(&w.sweep_workers, lanes);
+}
+
+// The caller must have closed the window before resuming live play.
+fn resume_match_workers(sim: Simulation(GameplayWorld)*): bool {
+    if sim == null || !sim.started { return false; }
+    var w = &sim.world;
+    var lanes = w.sweep_workers.lanes;
+    if lanes == 0 || w.motion.pool.count != 0 || w.sweep_workers.pool.count != 0 ||
+        w.sweep_workers.observe != null || w.sweep_workers.observation != null ||
+        !open_player_motion_workers(&w.motion, lanes) { return false; }
+    if w.motion.pool.count == lanes && (lanes == 1 || w.motion.pool.threaded) { return true; }
+    close_player_motion_workers(&w.motion);
+    return false;
+}
+
+fn play_match_interval(sim: Simulation(GameplayWorld)*, packet: PlayerSlots(SimulationInputs)*): bool {
+    if packet == null || !resume_match_workers(sim) { return false; }
+    var played = intgine_world_tick(sim, packet);
+    return release_interval_workers(sim) && played;
+}
+
+// MatchIntervals sends a pointer followed by the selected contiguous lanes.
+// Bot inputs are resolved by the world after the human lanes are filled.
+fn read_match_interval(first: i32, count: i32): Simulation(GameplayWorld)* {
+    if first < 0 || count <= 0 || count > CrudeMaxPlayers || first > CrudeMaxPlayers-count { return null; }
+    var sim: Simulation(GameplayWorld)*;
+    var packet: PlayerSlots(SimulationInputs) = default;
+    if !read_input_record(bits(u8*, &sim), sizeof(sim)) || sim == null ||
+        !read_input_record(bits(u8*, &packet.values[first]), convert(usize,count)*sizeof(SimulationInputs)) ||
+        !play_match_interval(sim, &packet) { return null; }
+    return sim;
+}

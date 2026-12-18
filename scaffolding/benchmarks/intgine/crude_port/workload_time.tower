@@ -1,0 +1,8 @@
+import tower;
+
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+fn workload_time_ns(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("monotonic clock failed", 1); }
+    return stamp[0] * 1000000000 + stamp[1];
+}

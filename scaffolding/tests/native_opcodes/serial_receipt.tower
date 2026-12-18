@@ -1,4 +1,6 @@
+import ..host.memory;
 import tower;
+import ..backend.native_opcode_types;
 import ..host.native_opcode_serial;
 import ..library.bytes;
 import oracle;
@@ -148,6 +150,46 @@ fn check_history(s: Serial*): void {
         !tw_native_read_heap(later,2,loan.start+75,&data[0],1),"Closed future loan exposed stale bytes");
 }
 
+// Force the address geometry independently of libc's reuse policy. The
+// old block has been released but a later visit may claim it again.
+fn check_recycled_storage(): void {
+    var s: Serial = default;
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    var args: u64[3] = {144,1,0};
+    var addr: u64 = 1024;
+    handle_heap(&s,NativeOpcode.Allocate,&args[0],&addr,1,false);
+    args[0] = addr;
+    handle_heap(&s,NativeOpcode.Free,&args[0],&addr,2,false);
+    require(s.problem == null && s.draft.live.length == 0,"Missing recorded release");
+    s.old = s.draft;
+    s.draft = default;
+    require(reserved(&s,512,4372) && reserved(&s,1024,1) && reserved(&s,1167,2)
+        && !reserved(&s,512,512) && !reserved(&s,1168,1),"Reused temporary overlaps a recorded address");
+    claim(&s,2048,64,Area.Loan,0);
+    require(reserved(&s,2040,10) && !reserved(&s,2112,1),"Temporary overlaps a loan");
+    claim(&s,2040,10,Area.Fresh,1);
+    require(s.problem != null && s.draft.live.length == 1,"Accepted overlapping storage");
+}
+
+fn check_schedule(s: Serial*, waits: usize): void {
+    var starts: usize = 0;
+    var joins: usize = 0;
+    var consumed: usize = 0;
+    foreach (var &step in &s.order) {
+        if step.kind == NativeOpcode.ThreadStart { starts++; }
+        if step.kind == NativeOpcode.ThreadJoin {
+            joins++;
+            require(step.child.handle == null && step.child.returned && step.child.completion != 0,"Missing joined worker");
+        }
+        if step.kind == NativeOpcode.SignalWait || (step.kind == NativeOpcode.SignalTry && step.result != 0) {
+            consumed++;
+        }
+    }
+    require(starts == 2 && joins == 2 && consumed == waits,"Missing synchronization");
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     require(argc == 2,"Specify a serial guest");
     var s = tw_native_open();
@@ -164,25 +206,49 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer bytes_dispose(&oracle_stderr);
     var frames = strcmp(argv[1],"serial_frames") == 0;
     var resize = strcmp(argv[1],"local_resize") == 0;
+    if resize { check_recycled_storage(); }
     var typed = strcmp(argv[1],"typed_blocks") == 0;
+    var parallel = strcmp(argv[1],"worker_parallel") == 0;
+    var posts = strcmp(argv[1],"worker_posts") == 0;
+    var pool = strcmp(argv[1],"edited_pool") == 0;
     var data: u8[196+57*4];
     for (var i: usize = 0; i < 96; ++i) {
         var n: usize = frames ? 196+57*((i*3)%5) : (resize ? 5 : (typed ? 16 : 12));
         for (var j: usize = 0; j < n; j++) { data[j] = convert(u8,65+(j*j+i*(j+3))%6); }
+        if parallel || posts {
+            n = 4;
+            data[0] = convert(u8,i%2);
+            data[1] = convert(u8,4 + (i%5));
+            data[2] = 11;
+        }
+        if pool {
+            // Three pairs of jobs. Change both payloads without moving
+            // the idle slot or imposing an order on worker completion.
+            n = 4;
+            for (var j: usize = 0; j < n; ++j) { data[j] = j == 2 ? 65 : convert(u8,66+(i+j)%4); }
+        }
         if frames { data[5] = convert(u8,i%2); }
         if resize { data[0] = convert(u8,i%2); data[1] = convert(u8,i%7); data[2] = convert(u8,i/2%4); }
         if typed { data[3] = 63; fill(&data[13],0,3); data[12] = convert(u8,i%2 == 0 ? 1 : 239); }
         if i == 0 {
             require(tw_native_record_next(null,s,&data[0],n,null,0),tw_native_problem(s) ?? "Cannot record");
         } else {
-            var base = s.accepted;
-            require(tw_native_heap_image(s,base,base+1,&data[0],n,null,0),tw_native_problem(s) ?? "Cannot preview");
+            var ticket = s.accepted+1;
+            if pool && i == 1 {
+                var none: u8[4] = {65,65,65,65};
+                require(!tw_native_heap_image(s,s.accepted,ticket,&none[0],4,null,0) && s.pending == 0 &&
+                    !tw_native_accept(s,ticket),"Changed schedule accepted");
+                ++ticket;
+                compare(s);
+            }
+            require(tw_native_heap_image(s,s.accepted,ticket,&data[0],n,null,0),tw_native_problem(s) ?? "Cannot preview");
             compare(s);
-            require(tw_native_discard(s,base+1),"Cannot discard");
+            require(tw_native_discard(s,ticket),"Cannot discard");
             compare(s);
-            require(!tw_native_accept(s,base+1) && tw_native_heap_image(s,base,base+2,&data[0],n,null,0)
-                && tw_native_accept(s,base+2),"Retry failed");
+            require(!tw_native_accept(s,ticket) && tw_native_heap_image(s,s.accepted,ticket+1,&data[0],n,null,0)
+                && tw_native_accept(s,ticket+1),"Retry failed");
         }
+        if parallel || posts || pool { check_schedule(s,parallel ? 0 : (posts ? 2 : 20)); }
         project(s,null,0);
         fresh(&data[0],n);
         compare(s);

@@ -264,6 +264,9 @@ for fixture in live_heap quotient range_scan local_resize bulk_expression parity
             fi
             run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o"
             ;;
+        worker_parallel|worker_posts|edited_pool)
+            run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o" "$work/frame-worker.o"
+            ;;
     esac
     tail -n 1 "$base.trace"
 done

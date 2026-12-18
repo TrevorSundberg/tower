@@ -171,12 +171,21 @@ fn check_relay_history(): void {
     input[7] = 10;
     require(relay_receive(&relay, 11, &input[0], 14) && relay_authority(sender) == 1 &&
         sender.committed.data[1].flags == 40, "close gap in authority");
+    var empty = "{\"action\":\"all_player_inputs\",\"lastFrame\":-1,\"inputSize\":7,\"players\":{}}";
     var snap: RelayRejoin;
     require(relay_rejoin(&relay.history, 2, 3, &snap) && snap.last_frame == -1 &&
+        relay_rejoin_inputs(&relay, &snap, &out) &&
+        bytes_compare(out.data, out.length, empty, strlen(empty)) == 0 &&
         relay_authority(sender) == 3 && sender.last_fill == 3 &&
         relay_deadline(&relay.history, RelayDeadlineFrames + 1) && relay_authority(&relay.history.lanes[0]) == -1 &&
         relay_rejoin(&relay.history, 3, 2, &snap) && snap.last_frame == 2 && sender.acknowledged[2] == -1 &&
         sender.acknowledged[3] == 2 && relay_message(&relay, RelayMessage.Rejoin, &snap, &out), "per-recipient rejoin");
+    var history = "{\"action\":\"all_player_inputs\",\"lastFrame\":2,\"inputSize\":7,\"players\":{\"2\":\"CgAAAAAAACgAAAAAAAAAAAAAAAAA\",\"3\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}";
+    require(relay_rejoin_inputs(&relay, &snap, &out) &&
+        bytes_compare(out.data, out.length, history, strlen(history)) == 0, "committed human inputs");
+    snap.last_frame = 3;
+    require(!relay_rejoin_inputs(&relay, &snap, &out) &&
+        bytes_compare(out.data, out.length, history, strlen(history)) == 0, "uncommitted input changed rejoin payload");
     var packet: u8[64];
     require(relay_packet(&relay, 0, 2, &packet[0], 64) == 0 &&
         relay_packet(&relay, 2, 3, &packet[0], 64) == 15 && relay_decode_frame(&packet[2]) == 3 &&

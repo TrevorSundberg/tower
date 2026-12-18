@@ -69,13 +69,15 @@ write bytes and stream-relative change ranges. Accept verifies the latest
 ticket before publication. Close superseded candidates to release their
 scratch. The accepted graph retains its rows for the session lifetime.
 
-The optional `native_opcode_serial.tower` entry provides a single-lane
-interval host. `serial_receipt.tower` links it to the same retained guests
+The optional `native_opcode_serial.tower` entry validates edits serially.
+`serial_receipt.tower` links it to the same retained guests
 and checks borrowed heap regions, discarded previews, retries, equal-valued
 writers and changing input lengths. The runner executes five shared
 serial fixtures on Linux and WebAssembly. They include reading earlier
 heap bytes through two later writes, rejecting a closed chain and passing
-64-bit values through a 32-bit guest. A sixth test, `borrowed_span.tower`,
+64-bit values through a 32-bit guest. The `local_resize` check also tests
+temporary storage against released allocations, adjacent ranges and
+live loans. A sixth test, `borrowed_span.tower`,
 checks every byte of a released 193-byte loan on both targets. It also
 checks growth to 4,097 bytes followed by release, including bytes the
 first guest never read. The runner links that same check and guest
@@ -83,6 +85,13 @@ against the concurrent interval host on both targets. Its
 `interval_receipt.tower` entry also checks historical reads before
 applying sparse edits, after masking a change in a later recording,
 during a preview and after a failed recording.
+
+On Linux three additional serial checks record native workers.
+`worker_parallel` checks independent jobs, `worker_posts` checks two
+signal consumptions and `edited_pool` reuses two workers for three pairs
+of jobs. Each compares accepted outputs with fresh execution, including
+after a discard and retry. Removing the jobs must fail without publishing
+an edit. An identical input must dispatch no guest operations.
 
 `bulk_hash` and `bulk_hash_unoptimized` use the same stdin program and
 ordinary execution oracle. An empty read takes an early return. When a

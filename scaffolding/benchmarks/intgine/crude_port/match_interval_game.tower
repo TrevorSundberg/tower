@@ -1,0 +1,194 @@
+// An isolated stock match with an edited pair of human inputs and two bots.
+import tower;
+import match_interval_loans;
+import match_interval_play;
+import match_interval_worker;
+import match_intervals;
+import gameplay.world_types;
+import gameplay.world_api;
+import gameplay.world_assets_api;
+import gameplay.world_scene;
+import gameplay.world_reflection_api;
+import gameplay.match_session;
+import gameplay.player_motion_stage;
+import gameplay.recovery_native_binding;
+import stock_level;
+import switchable_components;
+import transform_store;
+import simulation;
+import abstractions;
+import inputs;
+import metadata;
+import match_start;
+import runtime_inputs;
+import runtime_input_api;
+import runtime_input_types;
+import ...library.entity_api;
+import ...library.intgine.entity_nodes;
+import ...library.intgine.components;
+import ...library.intgine.simulation_entities;
+import ...host.memory;
+import ...host.work_dispatch;
+
+extern fn tw_native_read_heap(session: void*, revision: u32, address: usize, dst: u8*, size: usize): bool;
+extern fn tw_native_problem(session: void*): u8*;
+
+fn check_loans(): void {
+    var regions: MatchRegion[2];
+    var heap: MatchIntervalHeap = {regions:&regions[0],capacity:countof(regions),..default};
+    if !begin_match_loans(&heap) || begin_match_loans(&heap) { trap("Expected exclusive loader",1); }
+    var p = __wrap_tower_allocate(4, 2);
+    if p == null || __wrap_tower_reallocate(p, ~convert(usize,0), 2) != null ||
+        heap.count != 1 || regions[0].address != bits(u8*,p) || regions[0].size != 8 {
+        trap("Refused resize lost a live allocation",1);
+    }
+    var empty = __wrap_tower_reallocate(p, 0, 2);
+    var spare = __wrap_tower_allocate(0, 1);
+    finish_match_loans();
+    if heap.count != 0 { trap("Empty allocation loan",1); }
+    __wrap_tower_deallocate(spare);
+    __wrap_tower_deallocate(empty);
+}
+
+fn open_game(sim: Simulation(GameplayWorld)*, start: MatchStart*, lanes: usize): void {
+    *sim = default;
+    if !intgine_world_open(sim, 128, lanes) || !register_stock_level(sim) {
+        trap("Cannot load stock world", 1);
+    }
+    var marker = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Owner\"},{\"type\":\"SpawnPoint\"}]}";
+    for (var i: i32 = 0; i < 4; ++i) {
+        var slot = 4+i;
+        if !intgine_assets_register_scene_entity(sim, slot, marker, strlen(marker), true, slot, slot, -1) {
+            trap("Cannot register spawn",1);
+        }
+        var kinds = &sim.world.spawns;
+        var node = gameplay_scene_node(sim,slot,kinds.points.row.entity);
+        var owner = enabled_component(node,kinds.owners);
+        var point = enabled_component(node,kinds.points);
+        if point == null || owner == null { trap("Missing spawn",1); }
+        owner.team_index = convert(i16,i%2);
+        point.round_index = 0;
+        point.player_team_relative_index = convert(i16,i/2);
+    }
+    var controller = gameplay_scene_handle(sim, 0);
+    if !intgine_world_start(sim, start, &controller) || intgine_reflection_component_count(sim) != 17 {
+        trap("Cannot start match", 1);
+    }
+    var session = enabled_singleton(sim.world.contacts.pickups.matches);
+    if session == null { trap("Missing game system", 1); }
+    session.settings.pregame_seconds = 0;
+}
+
+struct Visits { sim: Simulation(GameplayWorld)*; next: i32; repairs: i32; }
+fn observe_frame(context: void*, part: MatchInterval, changed: usize): bool {
+    var visits = bits(Visits*,context);
+    var frame: i32;
+    if part.frame != visits.next ||
+        !tw_native_read_heap(part.session, part.revision, bits(usize, &visits.sim.frame), bits(u8*, &frame), sizeof(frame)) ||
+        frame != part.frame+1 { return false; }
+    if part.frame == 1 {
+        var pair: SimulationInputs[2];
+        var axis: u8 = part.revision > 1 ? 127 : 0;
+        if !tw_native_read_heap(part.session, part.revision, bits(usize, &visits.sim.inputs.values[0]),
+            bits(u8*, &pair[0]), sizeof(pair)) || pair[0].horizontal != axis || pair[1].vertical != axis { return false; }
+    }
+    ++visits.next;
+    if part.revision > 1 { ++visits.repairs; }
+    return true;
+}
+
+fn collect_poses(sim: Simulation(GameplayWorld)*, poses: i64*): void {
+    var kind = sim.world.players.row.entity;
+    if entity_query_enabled_count(kind) != 4 { trap("Missing active players", 1); }
+    for (var i: usize = 0; i < 4; ++i) {
+        var node = entity_component_owner(entity_query_at(kind, i));
+        var id = *sim_component(node, sim.world.nodes.identity);
+        var pose = crude_transform_store_world(&sim.world.transforms, &sim.entities, id);
+        poses[2*i] = pose.position.x.raw;
+        poses[2*i+1] = pose.position.y.raw;
+    }
+}
+
+fn check_match(): void {
+    var start: MatchStart = {match_mode:4, game_mode:CrudeGameMode.DeathMatch, round_seconds:30, version:5, ..default};
+    start.bots.values[2] = default_bot_settings();
+    start.bots.values[3] = default_bot_settings();
+    var stream: MatchInputStream = default;
+    if !intgine_input_open_recovery(&stream, &start) || stream.humans != 3 { trap("Missing human lanes",1); }
+    defer intgine_input_close(&stream);
+
+    var loans: MatchRegion[8192];
+    var left: MatchByteEdit[65536];
+    var right: MatchByteEdit[65536];
+    var visits: Visits = default;
+    var window: MatchIntervals = {input:&stream,lanes:CrudeMaxPlayers,context:&visits,observe:observe_frame,
+        heap:{&loans[0],0,countof(loans),{&left[0],&right[0]},countof(left)},..default};
+    if !begin_match_loans(&window.heap) { trap("Cannot track level storage",1); }
+    var sim = alloc(Simulation(GameplayWorld), 1);
+    if sim == null { trap("Missing simulation",1); }
+    defer { intgine_world_close(sim); free(sim); }
+    open_game(sim, &start, 2);
+    window.sim = sim;
+    visits.sim = sim;
+    if !release_interval_workers(sim) || !prepare_match_intervals(&window) { trap("Cannot prepare game",1); }
+    finish_match_loans();
+    defer close_match_intervals(&window);
+    var job: MatchIntervalWorker = default;
+    defer { if !close_match_interval_worker(&job) { trap("Cannot close job",1); } }
+    var before: i64[8];
+    var actual: i64[8];
+    for (var frame: i32 = 0; frame < 5; ++frame) {
+        if frame == 4 {
+            collect_poses(sim, &before[0]);
+            var a: SimulationInputs = {horizontal:127,..default};
+            var b: SimulationInputs = {vertical:127,..default};
+            if intgine_input_authoritative(&stream, 1, 0, &a) != FrameInputWrite.Changed ||
+                intgine_input_authoritative(&stream, 1, 1, &b) != FrameInputWrite.Changed { trap("Cannot correct input",1); }
+            visits.next = 1;
+        }
+        if !schedule_match_interval(&job,&window) || !job.pool.threaded || !complete_match_interval(&job) {
+            foreach (var &part in &window.frames) {
+                if part.session != null && tw_native_problem(part.session) != null { trap(tw_native_problem(part.session),1); }
+            }
+            trap("Cannot record game",1);
+        }
+    }
+    if visits.repairs != 3 || visits.next != 5 || sim.frame != 5 { trap("Unexpected corrected frames",1); }
+    collect_poses(sim, &actual[0]);
+    if !close_match_interval_worker(&job) { trap("Cannot finish scheduled play",1); }
+    close_match_intervals(&window);
+
+    // The ordinary world is only the independent oracle for this check.
+    var reference: Simulation(GameplayWorld);
+    open_game(&reference, &start, 1);
+    defer intgine_world_close(&reference);
+    var direct: i64[8];
+    var moved = false;
+    for (var frame: i32 = 0; frame < 5; ++frame) {
+        var packet: PlayerSlots(SimulationInputs) = default;
+        copy(&packet.values[0], stream.wire.data + input_wire_frame(&stream,frame), sizeof(packet));
+        if !intgine_world_tick(&reference,&packet) { trap("Cannot advance reference game",1); }
+        if frame == 3 {
+            collect_poses(&reference, &direct[0]);
+            for (var i: usize = 0; i < countof(direct); ++i) {
+                if direct[i] != before[i] { moved = true; }
+            }
+        }
+    }
+    collect_poses(&reference, &direct[0]);
+    for (var i: usize = 0; i < countof(actual); ++i) {
+        if actual[i] != direct[i] { trap("Corrected pose mismatch",1); }
+    }
+    if !moved || sim.events.count != reference.events.count { trap("Missing movement or events",1); }
+    var live: PlayerSlots(SimulationInputs) = default;
+    if !resume_match_workers(sim) || !sim.world.motion.pool.threaded || resume_match_workers(sim) ||
+        !intgine_world_tick(sim,&live) || !intgine_world_tick(&reference,&live) ||
+        sim.frame != 6 || sim.events.count != reference.events.count { trap("Cannot resume live play",1); }
+    collect_poses(sim, &actual[0]);
+    collect_poses(&reference, &direct[0]);
+    for (var i: usize = 0; i < countof(actual); ++i) {
+        if actual[i] != direct[i] { trap("Live pose mismatch",1); }
+    }
+}
+check_loans();
+check_match();

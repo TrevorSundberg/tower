@@ -235508,3 +235508,344 @@ and emitted Foundation. Four existing Lean audits replayed at one and
 four workers with 1151 declarations each. These are compiler regression
 tests and replay of the existing projected cases. The correspondence
 between admission and executable semantics for all programs remains open.
+
+## 2026-12-18 — Serial validation of threaded Intgine ticks
+
+The original three late-input bot cases needed the simulation workers
+inside the recorded tick. Scheduling a single-lane tick on a background
+thread had checked a different boundary. The existing serial interval
+host had one control predecessor, stack and set of bindings. Two calls
+to the same worker body could not share those bindings. The separate
+concurrent editor still encounters an unsupported change of control flow.
+
+The serial host now records the coordinator and its native workers.
+Consecutive visits in one lane share a range. During an edit the host
+indexes prior visits by lane and site, follows each current control edge
+and binds each operation to its current inputs. A shared byte history
+connects reads to writers across lanes. Waits and joins release the
+recording lock and enter the history on completion. A failed recording
+wakes blocked lanes and drains workers before freeing storage. Validation
+retains the synchronization order and can change paths between handoffs.
+A preview that removes jobs must fail and leave the accepted output intact.
+
+The first threaded attempt refused a null signal close during cleanup.
+The provider already accepts that operation. The next edit started the
+coordinator at the heap seeding position, before the first instruction.
+Restoring the entry position after seeding fixed both overlapping
+corrections in a 361-visit check. A first standalone fixture link also
+needed the host memory provider for the Linux worker transport.
+
+The Linux x64 bootstrap and LLVM 19 rebuilt the standalone project,
+archive and both links in 107.71 seconds with peak RSS 791,412 KiB.
+The archive matched the library used for the scheduled comparisons.
+With two and then four simulation workers and four observation readers,
+all six 751-tick runs matched the managed reference. Each worker count
+covered 3,846 visits including 1,593 corrections at delays of 1, 30 and
+100 frames. Checks included guest output, input authority, events,
+live state and 2,117,566 component rows on the accepted visits. At
+100 frames the two-worker run dispatched 239,450,483 operations and
+reused 296,978,924. The four-worker run dispatched 239,886,611 and
+reused 297,417,021. Both produced the same 12,019,068 output bytes.
+Peak process RSS was 2,521,812 and 2,609,636 KiB respectively, including
+the comparison machinery. These are correctness runs.
+
+The native opcode runner links the serial receipt to the existing
+worker_parallel, worker_posts and edited_pool guests on Linux. Each
+passed 50 additional runs of 96 inputs with discard, retry, fresh
+execution and unchanged-input checks. LLVM 19 opt with forceattrs and
+the address or thread sanitizer passes instrumented the receipt, serial
+host, work_linux and allocator. Link maps identified tower_allocate,
+compiler_buffer_allocate and work_thread_start. The IR contained checks
+in the thread callback, signal handling, worker body and heap preview.
+All three tests passed under ASan with leak detection and under TSan
+on the first startup. The guest objects were outside that sanitizer
+coverage. There was no separate undefined-behavior pass on Tower IR.
+
+Run scaffolding/tests/native_opcodes/run.sh with the native compiler,
+an empty output directory and x86_64-pc-linux-gnu for the worker checks.
+The platform suites and the full commit recipe are separate gates.
+This path requires race-free jobs, stable synchronization, coordinator
+stream access and unchanged surviving allocation identities and extents.
+Edits still scan the current trace serially. Threaded wall corrections,
+additional match configurations and comparative speed remain open.
+
+## 2026-12-18 — A standalone gameplay entry for linked intervals
+
+The small input-window example exercised the coordinator by accumulating
+two inputs. Running the ECS tick also requires an owner for the world's
+live allocations and a worker pool whose handles stay within one interval.
+The new bitcode entry borrows a world and consumes eight slots. Its
+importable reader also accepts a selected contiguous set of slots.
+The optional bitcode build shares the same library compilation across
+the stream, recovery and single-tick programs. This keeps the ordinary
+archive and CLI build separate from instrumentation.
+
+During setup the Linux example wraps the Tower allocator, tracking the
+extents that survive registration and reservation. A refused growth keeps
+the old allocation. A zero-size resize can consume it even when the
+allocator returns null. Empty extents cannot be lent to the recorder.
+The loader drains setup workers before publishing the region list.
+A recorded tick starts and joins its own workers. Resuming live play
+requires closing the input window before reopening the motion pool.
+
+The first four-player stock example compared equal poses but also
+reported missing spawn points. The explicit two-team spawn markers
+removed the diagnostics. With the two-human reader on Linux x64, the
+test observed original and corrected input at frame one, checked three
+corrections, compared all four poses and the event count against an
+independent world through frame five and advanced both worlds once
+more in live play. It also checked a failed resize and zero-size loans.
+The wall comparison initially supplied only three CPUs for four readers.
+With four available, the Tower loan list gave identical output to the
+previous loader. At both two and four simulation workers all 2,194
+seven-frame wall visits matched the managed observations, including
+987 corrections and 1,985,576 component rows at each worker count.
+
+The preceding recorder-only tree passed the 86 Linux and 55 WebAssembly
+traces, with nine and six serial checks respectively. Its first full
+check lost Chromium processes during two out-of-memory kills. After
+archiving inactive build files, both affected browser tests passed.
+The repeat passed all 127 Intgine cases and both sanitizer lanes but
+timed out rebuilding the recorder suites with a changed compiler binary.
+Neither attempt qualified a commit. See the standalone README for
+the full bitcode and host link commands. The remaining checks include
+the longer threaded wall comparisons and additional game modes.
+
+The full interval bitcode initially passed LLVM verification with
+unresolved references to four compiler buffer functions and the ECS
+finalizer. Inspecting undefined symbols before instrumentation caught
+this. The entry now imports the same memory and standalone lifecycle
+definitions as the stream. Comparing the archive and both commands
+across build directories also exposed absolute paths in two local
+symbol names. Normalizing just those names made all three files
+identical. The build comparison keeps the original files intact.
+
+## 2026-12-18 — Linked tick and saved match comparisons
+
+The optional bitcode build produced all three programs, the two commands
+and the archive with LLVM 19 on Linux x64. The 1,800-frame replay result
+matched. The bootstrap script library generated a guest without
+`tower_native_replay_v1`. Inspecting the guest exports caught the stale
+interface before linking. Rebuilding the instrumenter against the native
+compiler's matching `share/tower` libraries produced all six exports.
+The stock four-player command then passed 32 cold launches including
+corrected poses, resumption of live play and the allocator checks.
+
+At each of two and four simulation workers the other nine 3v3
+configurations with a one-frame delay matched the managed observations
+on 6,876 visits. These checks include 117 corrections and compare
+3,794,085 component records in dense order. Four readers inspect the
+published world after its workers join. The longer delays in those
+configurations are still open.
+
+The previous 3,000-frame replay check read a startup header directly.
+Using the public directory loader instead exposed a difference at byte
+offset 16. The original test initialized the solo spawn index to zero.
+Both replay loaders obtained two from the level settings. Running the
+managed scene loader and all 3,000 ticks on each saved input set gave
+the same frame digests as the original test. Comparing Tower against
+these managed replay headers retained the full 192-byte check.
+
+The private probe used the public directory reader, `replay_player_input`
+and `intgine_playback_submit` with authoritative inputs. It compared the
+profile bytes before and after playback and the public and dense frame
+digests on every tick. The two original sets and a legacy profile variant
+matched at one, two and four workers for 27,000 Tower frames. Both the
+names and the file ordering in the fixture were generated. Startup and
+completed playback were the two profile observation points.
+
+A checkout with the updated entry passed 86 Linux and 55 wasm32 traces
+and nine and six serial checks respectively. A separate browser reload
+check timed out waiting for parsing. That test passed on the next full
+run. Main advanced during the run and required a fresh qualification.
+
+## 2026-12-18 — Temporary storage in a corrected worker tick
+
+A 100-frame delayed input in the fourth additional 3v3 configuration
+failed on two workers. The four-worker run passed. The last successful
+observation was the correction of frame 424. All 1,125 visits up to that
+point, including 665 corrections, matched the reference. Instrumenting
+the range check changed how often the failure occurred.
+
+During frame 425, a 144-byte temporary existed from early in the tick
+until after the changed branch. The original recording had already
+returned the physical storage to the allocator. A new allocation in
+the changed branch requested 4,372 bytes. Linux could return storage
+containing the old block. Both address ranges were then live at once
+in the validator. A private Tower allocator returned the small block
+512 bytes into the larger one, releasing each before supplying the
+other. Both the original build and one with diagnostics then stopped
+at the same visit. The problem was independent of worker scheduling.
+
+The serial trace now retains the extent of every allocation along with
+the base used to count generations. The history metric includes this
+storage. Temporary addresses must be disjoint from current live ranges
+and from all allocations in the accepted trace, including those that
+another visit can still reintroduce. The host holds conflicting candidates
+until validation ends, so retrying cannot immediately recover the same
+block. This can cost additional scratch space. An allocation failure
+still rejects the preview. The normal lifetime, overlap and publication
+checks remain in place.
+
+With forced reuse, the corrected build matched all 1,941 visits,
+including 1,190 corrections, 1,072,044 component rows and 35,722,624
+payload bytes. The test also checked the live world and guest output.
+The shared local_resize receipt exercises containment, partial overlap,
+adjacency, a released range and a live loan without relying on the
+platform allocator. The Linux bootstrap built the host and eight
+receipt drivers. The three worker fixtures and local_resize each
+passed 50 further launches. The same four passed with LLVM 19 address
+and leak checks and with the thread sanitizer on the host, Linux worker
+provider and runtime. The two guest objects were outside that coverage.
+The stock match linked against the rebuilt host passed 32 cold launches.
+
+The unmodified allocator and the eight-slot packaged gameplay entry
+also passed the fourth configuration at two and four workers. These
+runs checked every accepted component stream and the published worlds.
+The packaged guest emitted no extra stream output. The separate
+observation guest supplied the additional output check above.
+
+## 2026-12-18 — Committed inputs on a mid-match rejoin
+
+The standalone relay helper could send the roster and frame numbers
+after a player returned. Its next datagram started after the acknowledged
+frame. The client also needs the intervening input history. The reference
+relay sends a second JSON document over the connection before continuing
+with datagrams. The new relay_rejoin_inputs helper uses the existing
+replay byte encoder and the prefix common to the human lanes. A longer
+lane keeps its remaining frames available for normal delivery. The caller
+adds the line terminators and sends only a complete pair.
+
+The bootstrap protocols_compat_check on Linux x64 checked empty history,
+a gap, an out-of-order input, a human with a longer prefix, two omitted
+bot lanes and unchanged output on a refused range. For the independent
+comparison a detached .NET 8 Release driver used the pinned relay assembly
+and its real input recorder to send both messages over local loopback.
+The first harness assumed 60 server frames per second and reached frame
+1,125. Using the server's actual frame and start timestamp, the next
+capture exercised a pending input at frame 1,494 and a server at 1,503.
+The first Tower link also required the standalone entity finalizer.
+With that import, the comparison loaded the shuffled saved profiles and
+the seven-byte inputs, changed the returning player's endpoint and read
+the same frame and start time. Seven bots and one human agreed through
+frame 1,503. Eight humans agreed through frame 1,499, both with named
+and legacy profiles. Comparing both entire messages including line
+terminators gave 15,197, 113,192 and 112,985 identical bytes respectively.
+The Tower test exercised the data operations and left socket I/O to its
+caller. The frame numbers refer to the relay input history. The test used no simulation
+state snapshots.
+
+## 2026-12-18 — Matching the standalone workload inputs
+
+The exploratory fixed-array loop used another random sequence and
+accumulated six passes into the same counters. The managed fixture uses
+seed 47173, signed 32-bit indices and a new six-element array per pass.
+The Tower workload now generates that sequence before the clock starts.
+It includes initialization and the final sum in each sample. The bot
+fixture uses the same fixed-point division as the controller comparison.
+
+A direct circle update omitted work from the crowded hill case. Both
+physics workloads now use the standalone gameplay world and collision
+update. Hill includes 240 player slots, the authored hill flags and
+100 static obstacles, and reports all five samples as a median and range.
+The swept case uses the original float conversions, quarter-pi rotation,
+entity indices, teleport and transform writes. Before this change the
+fixture assigned different masks and geometry and checked every hit
+inside the timer. Validation now follows the last sample.
+
+An untimed Linux x64 probe exposed a setup mistake. Passing the desired
+dimensions to component attachment allowed the initializer to overwrite
+them with defaults. The very first segment hit a rectangle in place of
+the intended circle. Setting the dimensions after attachment fixed the
+first hit and every subsequent one. The same failure would have been
+missed by checking the total contact count alone.
+
+With the repository bootstrap and the standalone archive, separate
+outputs from copies of the workload loops with clocks disabled matched
+the pinned .NET 8 Release reference. Comparisons included all 4,000,000
+index bytes, six final counters per pass, all 384 axis values on each of
+five passes, and 12,800,000 bytes of contacts over 4,000 frames. Each
+record included the count, other entity, shape kind, both normal
+coordinates and overlap. The three hill configurations matched 5,100
+observations each, including warmup. The private comparison also checked
+those team counts at two and four workers. These checks give no speed
+result. The standalone README lists the build and run commands. Keep
+the benchmark executor separate from builds and correctness runs.
+
+The packaged gameplay tick also passed the seven-frame input delay at
+two and four workers on the wall scene, the six other playable levels
+and two rectangle variants. Each worker count matched 10,863 published
+worlds and 8,883 intermediate corrections, with 18,002,077 component
+rows and 491,720,748 payload bytes. The guest accepted the full eight
+slots. A separate reader observed every accepted revision.
+
+## 2026-12-18 — Threaded correction coverage and standalone costs
+
+The eight-slot packaged guest matched the pinned reference for all ten
+3v3 bot configurations at each of three delays, nine seven-frame wall
+and obstacle cases and one 120-frame wall case. For both two and four
+simulation workers, the 40 cases produced 76,446 accepted observations
+including 41,733 corrections. Each worker count matched 55,738,520
+component rows and 1,673,125,872 bytes of payloads, as well as the live
+world and events. The earlier one-lane evidence covers a larger set of
+51 cases. Keep the counts separate.
+
+The full-window setup sends a delay of one before any registrations.
+It registers 205 entities, sends the start and registers the game
+controller last. Treating all 206 as preceding the start broke the probe.
+The direct and scheduled prediction paths at one, two and four workers
+each passed both kinds of frame-zero edit. A batch of three lanes made
+one correction of all 195 frames. Separate lanes made three corrections.
+Each of the 12 runs matched the original batch result on 23,064 bytes
+of predicted and corrected inputs, global state and four player states.
+The check went through the packaged guest with a repair sink. It covers
+stable synchronization and does not certify arbitrary worker changes.
+
+Three independent rounds pinned the original .NET 8 Release tests and
+the matching optimized Tower programs to CPU 8 on Linux x64, Core
+i7-12700KF. The order alternated between rounds. Medians of the reported
+per-process results follow. The first three workloads report best samples,
+hill reports median time per frame and the last row uses the median of
+five corrections after three warmups with fresh scenarios. The correction
+timer includes submitting all three remote inputs and publishing the
+correction synchronously. Setup, prediction and output checks were outside
+the timer. The timing guest used one simulation lane, with no observer
+while timing.
+
+| Workload | C# | Tower |
+| --- | ---: | ---: |
+| 64 controllers over 195 frames | 1.351 ms | 0.684 ms |
+| Fixed array indexed read and write | 0.45 ns | 0.341 ns |
+| 100,000 swept casts | 28.741 ms | 37.468 ms |
+| Crowded scene without hill pieces | 20.931 µs | 21.583 µs |
+| Eight pieces, one occupancy read | 49.145 µs | 53.628 µs |
+| Eight pieces, two reads | 59.243 µs | 76.463 µs |
+| Full-window correction | 12.618 ms | 1,530.310 ms |
+
+The navigation probes matched 27 records and the entire 806,236-byte
+generated arena. Tower took less time at both best and median on the
+42 lookup, visibility and route metrics and seven bundle selection
+metrics. It took longer on all 28 memory and warm-file load-and-validate
+metrics. The managed level-one selection assertion reported 2,400 and
+1,112 bytes allocated in the first two rounds. Both runs failed that
+case and only the third round supplied a default-runtime result for
+that level. Separate runs with concurrent garbage collection disabled
+passed all seven bundle assertions in each round. Keep those settings
+and results separate. The independent BenchmarkDotNet replay diagnostic
+also ran in a detached copy after restoring the project build properties
+required by its generated project. These measurements give no general
+speed advantage.
+
+A separate observer counted 457,011 dispatched operations and 43,526,399
+reused operations for the one-lane correction. The recorder inspected all
+43,983,410 operations and reported 3,192,188,560 bytes of retained history.
+All 195 intervals grew slightly. Reserving exactly the old length can
+double the vector on the first extra visit. Investigate allocation growth,
+validation traversal and the cost of checking the asset digest. Preserve
+producer identity and the full validation contract.
+
+On the preceding main revision the tracked build passed the 95 native
+checks, both sanitizer runs, 127 Intgine fixtures, Linux and WebAssembly
+recorder suites and Node checks. It reached the 900-second limit during
+browser and compiler comparison work, so that tree was left uncommitted.
+The next qualification includes the concurrent Stronghold change.

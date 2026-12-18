@@ -1,89 +1,77 @@
 import tower;
-import circle_scene_fixture;
-import ...library.intgine.simulation_entities;
-import transform_store;
+import gameplay.world_types;
+import gameplay.world_api;
+import gameplay.world_physics_api;
+import gameplay.world_scene;
+import gameplay.collision_layers;
 import physics.colliders;
-import physics.point_queries;
-import physics.sweep_world;
+import transform_store;
 import switchable_components;
-import ...library.intgine.physics.collision_world;
+import simulation;
+import fixed_trig;
+import standalone_lifecycle;
+import ...library.intgine.entity_nodes;
+import ...library.intgine.simulation_entities;
+import ...library.intgine.math.fixed64_conversions;
 import ...host.memory;
 import ...host.work_linux;
 import ...host.work_dispatch;
+import .fixed_point.fixed_q32;
+import workload_time;
 
-extern fn clock_gettime(clock: i32, stamp: i64*): i32;
-fn now_ns(): i64 {
-    var stamp: i64[2];
-    if clock_gettime(1, &stamp[0]) != 0 { trap("clock failed", 1); }
-    return stamp[0] * 1000000000 + stamp[1];
-}
-fn point_filter(context: i32*, owner: CrudeEntityHandle, point: SweptPointShape*, filter: ShapeFilter*): i32 {
-    *filter = {layer: point.layer, contacts: point.contacts, collides: point.collides, ..default};
-    return 0;
+fn bind_slot(sim: Simulation(GameplayWorld)*, slot: i32, y: i32): CrudeEntityHandle {
+    var id: CrudeEntityHandle;
+    if !gameplay_scene_ensure_slot(sim, slot, slot, slot, true, &id) { trap("slot unavailable", 1); }
+    crude_transform_store_add(&sim.world.transforms, id, {position:{y:fixed_q32_from_int(y), ..default}, ..default});
+    return id;
 }
 
-var scene: CircleScene = default;
-open_scene(&scene, 204);
-var kinds: PointColliderKinds = {circles: scene.sim.world.kinds,
-    rectangles: register_ordered_switchable(RectangleShape, scene.store, null),
-    static_rectangles: register_ordered_switchable(StaticRectangleShape, scene.store, null)};
-var points = register_ordered_switchable(SweptPointShape, scene.store, null);
-var point_rows: SweptPointShape*[100] = default;
-var point_ids: CrudeEntityHandle[100] = default;
-var unit: i64 = 4294967296;
-for (var i: usize = 0; i < 100; ++i) {
-    var point_member = add_member(&scene, {position: {x: {raw: -10 * unit}, y: {raw: convert(i64,i) * unit}, ..default}, ..default});
-    var point = add_switchable(point_member.node, points, default, true);
-    *point = {layer: 1, collides: 4, contacts: 4, previous: {x: {raw: -10 * unit}, y: {raw: convert(i64,i) * unit}, ..default}, has_previous: 1, ..default};
-    point_rows[i] = point;
-    point_ids[i] = point_member.id;
-    var target = add_member(&scene, {position: {x: {raw: 0}, y: {raw: convert(i64,i) * unit}, ..default}, ..default});
+var sim: Simulation(GameplayWorld) = default;
+if !intgine_world_open(&sim, 4000, 1) { trap("could not create arena", 1); }
+defer intgine_world_close(&sim);
+var ids: CrudeEntityHandle[100];
+for (var i: i32 = 0; i < 100; ++i) {
+    ids[i] = bind_slot(&sim, i, 0);
+    var node = simulation_node(&sim.world.nodes, ids[i]);
+    add_switchable(node, sim.world.contacts.pickups.ghosts.points, default, true);
+    var target = bind_slot(&sim, i+100, i);
+    var wall = simulation_node(&sim.world.nodes, target);
+    // Components apply their defaults on attachment. Set dimensions afterwards.
     if (i & 1) == 0 {
-        var circle = add_switchable(target.node, scene.sim.world.kinds.obstacle, default, true);
-        *circle = {radius: {raw: unit / 1000}, layer: 4, collides: 1};
+        var circle = add_switchable(wall, sim.world.circles.obstacle, default, true);
+        circle.radius = fixed64_from_float(0.001);
     } else {
-        var rectangle = add_switchable(target.node, kinds.static_rectangles, default, true);
-        *rectangle = {half_width: {raw: unit / 1000}, half_height: {raw: unit / 10}, rotation: {raw: 3037000500}, layer: 4, collides: 1, ..default};
+        var rectangle = add_switchable(wall, sim.world.shapes.static_rectangles, default, true);
+        rectangle.half_width = fixed64_from_float(0.001);
+        rectangle.half_height = fixed64_from_float(0.1);
+        rectangle.rotation = {raw:FixedQuarterPiRaw};
     }
 }
-var world: SweepWorld = default;
-var context: i32 = 0;
+
 var best: i64 = 9223372036854775807;
-var digest: u64 = 0;
-for (var pass: usize = 0; pass < 4; ++pass) {
-    var begin = now_ns();
-    for (var frame: usize = 0; frame < 1000; ++frame) {
-        for (var i: usize = 0; i < 100; ++i) {
-            var id = point_ids[i];
-            var point = point_rows[i];
-            var y = convert(i64,i) * unit;
-            point.previous = {x: {raw: -10 * unit}, y: {raw: y}, ..default};
-            point.has_previous = 1;
-            point.hit = default;
-            crude_transform_store_set_world(&scene.sim.world.transforms, &scene.sim.entities, id,
-                {position: {x: {raw: 10 * unit}, y: {raw: y}, ..default}, ..default});
+for (var pass: i32 = 0; pass < 4; ++pass) {
+    var start = workload_time_ns();
+    for (var frame: i32 = 0; frame < 1000; ++frame) {
+        for (var i: i32 = 0; i < 100; ++i) {
+            var pose: CrudeTransform = {position:{x:fixed_q32_from_int(-10), y:fixed_q32_from_int(i)}, ..default};
+            if !intgine_physics_teleport_swept_point(&sim, &ids[i], &pose) { trap("teleport failed", 1); }
+            pose.position.x = fixed_q32_from_int(10);
+            crude_transform_store_set_local(&sim.world.transforms, ids[i], pose);
         }
-        var totals: CollisionStepTotals;
-        if !update_collision_world(i32, i32, &world, kinds, points, &scene.sim.entities,
-            &scene.sim.world.transforms, &context, null, point_filter, null, &totals) {
-            trap("swept point collision update failed", 1);
-        }
-        for (var i: usize = 0; i < 100; ++i) {
-            var point = point_rows[i];
-            if point.hit.count != 1 || point.hit.contact.other != convert(i16, 2 * convert(i32,i) + 1) {
-                trap("swept point contact mismatch", 1);
-            }
-        }
+        if !intgine_physics_collide(&sim) { trap("collision update failed", 1); }
     }
-    var elapsed = now_ns() - begin;
+    var elapsed = workload_time_ns() - start;
     if pass > 0 && elapsed < best { best = elapsed; }
 }
-dispose_sweep_world(&world);
-for (var i: usize = 0; i < 100; ++i) {
-    digest = digest * 31 + convert(u64,point_rows[i].hit.contact.other);
-    digest = digest * 31 + convert(u64,point_rows[i].hit.contact.overlap.raw);
+var digest: u64 = 0;
+for (var i: i32 = 0; i < 100; ++i) {
+    var node = simulation_node(&sim.world.nodes, ids[i]);
+    var point = attached_component(node, sim.world.contacts.pickups.ghosts.points);
+    if point == null || point.hit.count != 1 || convert(i32,point.hit.contact.other) != i+100 {
+        trap("wrong first contact", 1);
+    }
+    digest = digest * 31 + convert(u64,point.hit.contact.other);
+    digest = digest * 31 + bits(u64,point.hit.contact.normal.x.raw);
+    digest = digest * 31 + bits(u64,point.hit.contact.normal.y.raw);
 }
-release_switchable(&points);
-release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
-close_scene(&scene);
 print(best); print(digest);

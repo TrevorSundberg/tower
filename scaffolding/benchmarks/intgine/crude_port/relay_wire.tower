@@ -114,3 +114,31 @@ fn relay_message(s: RelaySession*, kind: RelayMessage, snapshot: RelayRejoin*, o
     replay_commit(out, &json);
     return true;
 }
+
+// The second rejoin message contains just the common prefix. The caller
+// adds transport framing to both JSON documents after they succeed.
+fn relay_rejoin_inputs(s: RelaySession*, snapshot: RelayRejoin*, out: ByteBuffer*): bool {
+    if !s.started || snapshot == null || !relay_human(&s.history, snapshot.recipient) ||
+        snapshot.last_frame < -1 || snapshot.input_size != CrudeInputByteCount { return false; }
+    var frames = convert(usize, convert(i64,snapshot.last_frame) + 1);
+    if frames > ~convert(usize,0) / sizeof(SimulationInputs) { return false; }
+    var json: ByteBuffer = default;
+    defer bytes_dispose(&json);
+    if !replay_literal(&json, "{\"action\":\"all_player_inputs\"") ||
+        !replay_field_number(&json, "lastFrame", snapshot.last_frame) ||
+        !replay_field_number(&json, "inputSize", snapshot.input_size) ||
+        !replay_literal(&json, ",\"players\":{") { return false; }
+    var first = true;
+    for (var i: i32 = 0; frames != 0 && i < s.history.count; ++i) {
+        var lane = &s.history.lanes[i];
+        if lane.bot { continue; }
+        if frames > lane.committed.length { return false; }
+        var prefix: ByteBuffer = {data:bits(u8*,lane.committed.data), length:frames*sizeof(SimulationInputs), ..default};
+        if (!first && !bytes_push(&json,44)) || !bytes_push(&json,34) || !replay_number(&json,i) ||
+            !replay_literal(&json,"\":") || !replay_write_blob(&json,&prefix) { return false; }
+        first = false;
+    }
+    if !replay_literal(&json,"}}") { return false; }
+    replay_commit(out,&json);
+    return true;
+}

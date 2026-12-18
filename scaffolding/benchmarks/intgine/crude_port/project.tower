@@ -261,9 +261,11 @@ fn build_standalone(): bool {
     var link: u8*[13] = {compiler, entry, "--target", target,
         "--cc", cc, "-o", output, "--link", archive.data, "--link", math_library.data, null};
     var bitcode = getenv("INTGINE_EMIT_BITCODE");
-    var programs: LinkedProgram[2] = {
+    var programs: LinkedProgram[3] = {
         {entry: entry, stage_name: "program.bc", suffix: ".bc", ..default},
         {entry: "scaffolding/benchmarks/intgine/crude_port/recovery_main.tower", stage_name: "recovery.bc", suffix: "-recovery.bc",
+            retain: "-internalize-public-api-list=tower_main,work_thread_entry", ..default},
+        {entry: "scaffolding/benchmarks/intgine/crude_port/match_interval_tick.tower", stage_name: "interval.bc", suffix: "-interval.bc",
             retain: "-internalize-public-api-list=tower_main,work_thread_entry", ..default}
     };
     defer {

@@ -80,13 +80,13 @@ and [allocation test](../scaffolding/tests/native_opcodes/borrowed_span.tower)
 exercise projected reads, overwrite, growth and release on Linux and
 WebAssembly.
 
-### A single-lane serial interval host
+### Serial validation of recorded intervals
 
 [`native_opcode_serial.tower`](../scaffolding/host/native_opcode_serial.tower)
-is an optional host for a guest whose work is deliberately serialized. It
-uses the same interval ownership model, but keeps one dynamic visit record
-per compiled site and follows the selected control edges when an input
-changes. A pure visit is reusable when its consumed values are unchanged,
+is an optional host for single-lane guests and guests with a stable worker
+schedule. It keeps a record for each dynamic visit to a compiled site and
+follows the selected control edges when an input changes. A pure visit
+is reusable when its consumed values are unchanged,
 including when an equal-valued producer was replaced. `tw_native_metrics`
 reports the number of inspected and executed visits for a preview.
 
@@ -99,14 +99,24 @@ interval with those regions. Corrections are submitted with a strictly
 increasing revision. Apply only the final interval's projected edits to the
 physical heap before extending the chain.
 
-This entry rejects threaded guest operations and does not replace the
-concurrent recorder. It scans the active compiled trace on every changed
-interval, so the implementation is a correctness reference and a useful
-single-lane integration path. It does not establish a performance win.
+On Linux the first recording runs the guest on its own workers. Each lane
+has its own stack roots, control predecessor and value bindings. The lanes
+share byte writers. The coordinator starts and joins leaf workers and owns
+stream I/O. Waits and joins enter the history on completion, so a blocked
+lane releases the recording lock while other lanes make progress.
+
+The guest must be data-race free. A preview follows each lane serially
+between the recorded synchronization operations. It can change the path
+and payload within a job. It rejects a changed launch, join, signal
+operation or synchronization input. This leaves the accepted interval
+available for another edit. The host scans the active compiled trace for
+each changed interval. The concurrent recorder has a separate entry.
 The surviving allocation identity and extent must remain unchanged across
-the chain. A failed recording invalidates its earlier prefix. The focused
+the chain. For each new temporary the host excludes live ranges and
+recorded allocation extents, even if the allocator has since reclaimed
+the physical storage. A failed recording invalidates its earlier prefix. The focused
 receipt includes growing borrowed storage, release and reuse of original
-bytes, masked edits, discarded previews and retries.
+bytes, masked edits, discarded previews, retries and worker handoffs.
 
 ### Static sites and dynamic records
 
