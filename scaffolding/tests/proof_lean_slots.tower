@@ -175,6 +175,99 @@ fn lean_reject_retyped(program: SemanticProgram*, budget: WorkBudget*, events: w
     return false;
 }
 
+// Substitute metadata with the correct type tag. Type equality alone
+// cannot tell whether the interpreter will actually produce a value.
+fn lean_reject_metadata(program: SemanticProgram*, budget: WorkBudget*, parent: void*, child: void*, message: u8*): bool {
+    var value = sem_get(child);
+    if value == null || value.kind == KType { return false; }
+    var kind = value.kind;
+    value.kind = KType;
+    var at: usize = 0;
+    var problem = stronghold_check(program, budget, &at);
+    value.kind = kind;
+    return at == sem_get(parent).start && problem != null && sem_equal(problem, message);
+}
+
+fn lean_reject_expressions(program: SemanticProgram*, budget: WorkBudget*): bool {
+    var arithmetic = false;
+    var comparison = false;
+    var conversion = false;
+    var condition = false;
+    var output = false;
+    var at: usize = 0;
+    foreach (var entry in &program.functions) {
+        var f = sem_get(entry);
+        if !f.exported || f.body == null { continue; }
+        foreach (var item in &sem_get(f.body).items) {
+            var statement = sem_get(item);
+            if statement.kind == KIf {
+                condition = lean_reject_metadata(program, budget, item, statement.value,
+                    "Stronghold needs a boolean condition. Compare the value explicitly.");
+                if !condition { return false; }
+                var guard = sem_get(statement.value);
+                if guard.kind != KOperand { return false; }
+                var immediate = guard.constant;
+                var old_bits = guard.bits;
+                guard.constant = true;
+                guard.bits = 2;
+                var invalid = stronghold_check(program, budget, &at);
+                guard.bits = old_bits;
+                guard.constant = immediate;
+                if at != guard.start || invalid != "Stronghold needs a boolean literal to be true or false." { return false; }
+            }
+            if statement.kind == KPrint {
+                output = lean_reject_metadata(program, budget, item, statement.value,
+                    "Stronghold needs an integer or boolean value to print.");
+                if !output { return false; }
+            }
+            if statement.kind != KDeclare || statement.value == null { continue; }
+            var value = sem_get(statement.value);
+            if value.kind == KConvert {
+                conversion = lean_reject_metadata(program, budget, statement.value, value.value,
+                    "Stronghold needs an integer or boolean on both sides of a conversion.");
+                if !conversion { return false; }
+            }
+            if value.kind != KBinary { continue; }
+            if value.op == OLt && value.type.scalar == SBool {
+                value.type.scalar = SI32;
+                var result = stronghold_check(program, budget, &at);
+                value.type.scalar = SBool;
+                comparison = at == value.start && result == "Stronghold needs a comparison to produce a boolean.";
+                if !comparison { return false; }
+            }
+            if value.op != OAdd || value.type.scalar != SI32 { continue; }
+            var rhs = sem_get(value.right);
+            if rhs.kind != KOperand || !rhs.constant || rhs.type.scalar != SI32 { continue; }
+            rhs.type.scalar = SU32;
+            var operands = stronghold_check(program, budget, &at);
+            rhs.type.scalar = SI32;
+            if at != value.start || operands != "Stronghold needs two operands of the same type. Convert one of them before this operation." { return false; }
+            value.type.scalar = SU32;
+            var sum = stronghold_check(program, budget, &at);
+            value.type.scalar = SI32;
+            if at != value.start || sum != "Stronghold needs the operation to produce the same type as its operands. Convert the result afterwards." { return false; }
+            // Use the same literal on both sides to isolate the
+            // arithmetic policy from variable binding checks.
+            var left = value.left;
+            if rhs.type.denied_arithmetic != 0 || value.type.denied_arithmetic != 0 { return false; }
+            value.left = value.right;
+            rhs.type.denied_arithmetic = 1 << OAdd;
+            value.type.denied_arithmetic = rhs.type.denied_arithmetic;
+            var denied = stronghold_check(program, budget, &at);
+            value.type.denied_arithmetic = 0;
+            rhs.type.denied_arithmetic = 0;
+            value.left = left;
+            if at != value.start || denied != "Stronghold cannot use this arithmetic operation with the declared type." { return false; }
+            value.op = OGe + 1;
+            var unknown = stronghold_check(program, budget, &at);
+            value.op = OAdd;
+            arithmetic = at == value.start && unknown == "Stronghold does not recognize this binary operator.";
+            if !arithmetic { return false; }
+        }
+    }
+    return arithmetic && comparison && conversion && condition && output && stronghold_check(program, budget, &at) == null;
+}
+
 // The control fixture initializes result with count_odds(0). Corrupt
 // each part of the call separately, without changing its checked body.
 fn lean_reject_call(program: SemanticProgram*, budget: WorkBudget*, events: work_vector(StrongholdEvent)*): bool {
@@ -195,6 +288,8 @@ fn lean_reject_call(program: SemanticProgram*, budget: WorkBudget*, events: work
         var result = stronghold_check(program, budget, &at);
         call.type.scalar = SI32;
         if at != call.start || result != "Stronghold found a call result that differs from the function's return type. Rebuild from source." { return false; }
+        if !lean_reject_metadata(program, budget, decl.value, call.items.data[0],
+            "Stronghold found an argument with a different type from its parameter. Convert the value before calling.") { return false; }
         arg.type.scalar = SU32;
         var input = stronghold_check(program, budget, &at);
         arg.type.scalar = SI32;
@@ -257,6 +352,7 @@ fn lean_reject_returns(program: SemanticProgram*, budget: WorkBudget*): bool {
         if f.type.scalar != SI32 || f.parameters.length != 2 || last.value == null { continue; }
         var saved = last.value;
         var mismatch = "Stronghold needs a return value matching the function's declared result type.";
+        if !lean_reject_metadata(program, budget, block.items.data[block.items.length - 1], saved, mismatch) { return false; }
         last.value = null;
         var missing = stronghold_check(program, budget, &at);
         last.value = saved;
@@ -281,7 +377,7 @@ fn lean_reject_returns(program: SemanticProgram*, budget: WorkBudget*): bool {
 
 // Keep callbacks outside the progress projection until it models indirect calls.
 fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): bool {
-    var source = "import tower; fn twice(x:i32):i32{return x+x;} export fn run_twice(input:i32):i32 { var f:function(i32,i32)=twice; var answer=f(input); return answer; } export fn choose(flag:bool,x:i32):i32 { if flag {return x;} return 0; } export fn finish(x:i32):void {print(x); return;}";
+    var source = "import tower; fn twice(x:i32):i32{return x+x;} export fn run_twice(input:i32):i32 { var f:function(i32,i32)=twice; var answer=f(input); return answer; } export fn choose(flag:bool,x:i32):i32 { if flag {return x;} return 0; } export fn finish(x:i32):void {print(x); return;} export fn calculate(x:i32):u32 {var sum=x+1; var low=sum<42; var answer=convert(u32,sum); if low {return 0;} return answer;}";
     var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
     if batch == null { return false; }
     defer frontend_units_close(batch);
@@ -296,6 +392,7 @@ fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): b
     var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
     var error = stronghold_walk(program, budget, &at, null, &observer);
     if error != null { puts(error); return false; }
+    if !lean_reject_expressions(program, budget) { puts("expression mutation unchecked"); return false; }
     if !lean_reject_returns(program, budget) { puts("return mutation unchecked"); return false; }
     var reference_checked = false;
     var call_checked = false;

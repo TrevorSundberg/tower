@@ -235849,3 +235849,26 @@ checks, both sanitizer runs, 127 Intgine fixtures, Linux and WebAssembly
 recorder suites and Node checks. It reached the 900-second limit during
 browser and compiler comparison work, so that tree was left uncommitted.
 The next qualification includes the concurrent Stronghold change.
+
+## 2026-12-18 — Stronghold scalar expression checks
+
+The final Foundation walk requires value-producing expressions in
+arguments, returns, conditions, conversions, print and binary operations.
+It checks both operands, the result type, the operator and the declared
+arithmetic restrictions. Only equality and inequality apply to booleans
+and nominal integers without conversion. Boolean literals must encode
+zero or one. Division and remainder still need separate evidence.
+
+The control fixture substitutes type metadata with the original type
+tag in value positions. It also changes signedness, the result of a
+comparison, the operation code, a boolean encoding and the arithmetic
+policy. Both target widths reject those changes at the intended sites
+and admit the restored program. An arithmetic example using comparison,
+multiplication, subtraction and bitwise operations printed 42 through
+both interpreters from source and emitted Foundation.
+
+LLVM 19 passed both driver suites and all 17 proof tests. The four
+existing Lean audits each replayed 1151 declarations at one and four
+workers. These tests do not establish a theorem for all expressions
+accepted by the driver. The proof projection still covers fewer
+operators and scalar types than admission.

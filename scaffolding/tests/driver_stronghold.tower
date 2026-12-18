@@ -161,6 +161,10 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_execution(compiler, "ordinary.foundation", initial);
     profile_reject(compiler, "import tower; parse Statement |= 'allow' $code:CoreBlock => run { replace { $code }; } check { }; allow { var x:i32; print(x); }", initial);
     profile_reject(compiler, "import tower; fn read():i32{return x;} print(read()); var x:i32=17;", "Initialize it before this use");
+    driver_units_fixture("arithmetic.tower", "import tower; fn score(x:i32):i32 { var total=(x*3)-1; if (total>=40)==true {return ((total|2)&63)^1;} return 0; } print(score(14));");
+    profile_build(compiler, "arithmetic.tower", "4", true, "arithmetic.foundation", null);
+    profile_execution(compiler, "arithmetic.tower", null);
+    profile_execution(compiler, "arithmetic.foundation", null);
     // Explicit conversions can initialize a slot and update it through
     // the address captured before a call.
     driver_units_fixture("stores.tower", "import tower; fn advance(x:u32):u32 { return x+1; } var count:i32=convert(i32,convert(u32,41)); count=convert(i32,advance(convert(u32,count))); print(count);");

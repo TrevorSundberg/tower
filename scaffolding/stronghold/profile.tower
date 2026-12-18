@@ -7,6 +7,7 @@ import .library.work_vector_types;
 import .library.work_budget_types;
 import .library.vector;
 
+extern fn semantic_integer(t: FoundationType*): bool;
 extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
 extern fn semantic_size(t: FoundationType*): usize;
 extern fn semantic_alignment(t: FoundationType*): usize;
@@ -79,21 +80,66 @@ fn stronghold_call(call: FoundationNode*, callee: FoundationNode*, result: Found
         var arg = call.items.data[i];
         var param = callee.parameters.data[i];
         if arg == null || param == null || sem_get(arg) == null || sem_get(param) == null
-            || sem_get(param).kind != KParameter || !semantic_type_equal(&sem_get(arg).type, &sem_get(param).type) {
+            || sem_get(param).kind != KParameter || !stronghold_typed_value(sem_get(arg), &sem_get(param).type) {
             return "Stronghold found an argument with a different type from its parameter. Convert the value before calling.";
         }
     }
     return null;
 }
 
-// A statement may carry a scalar type for lowering without producing
-// a value. Only expression forms admitted by this profile can be stored.
-fn stronghold_stored_value(value: FoundationNode*, destination: FoundationType*): bool {
-    if value == null || destination.scalar == SVoid { return false; }
+// Statements and type metadata can carry a scalar type without
+// producing a value. Check the expression form at every value boundary.
+fn stronghold_value(value: FoundationNode*): bool {
+    if value == null || value.type.scalar == SVoid { return false; }
     var kind = value.kind;
-    if !(kind == KOperand || kind == KBinary || kind == KConvert || kind == KCall
-        || kind == KAddress || kind == KLoad || kind == KFunctionReference) { return false; }
-    return semantic_type_equal(destination, &value.type);
+    return kind == KOperand || kind == KBinary || kind == KConvert || kind == KCall
+        || kind == KAddress || kind == KLoad || kind == KFunctionReference;
+}
+
+fn stronghold_typed_value(value: FoundationNode*, destination: FoundationType*): bool {
+    return stronghold_value(value) && semantic_type_equal(destination, &value.type);
+}
+
+fn stronghold_scalar_value(value: FoundationNode*): bool {
+    return stronghold_value(value) && value.type.pointers == 0
+        && (semantic_integer(&value.type) || value.type.scalar == SBool);
+}
+
+// Check after the child visits so an invalid binding is diagnosed at
+// its use, before comparing the enclosing expression's signature.
+fn stronghold_expression(n: FoundationNode*): u8* {
+    if n.kind == KPrint {
+        if !stronghold_scalar_value(sem_get(n.value)) { return "Stronghold needs an integer or boolean value to print."; }
+        return null;
+    }
+    if n.kind == KConvert {
+        if !stronghold_scalar_value(sem_get(n.value)) || !stronghold_scalar_value(n) {
+            return "Stronghold needs an integer or boolean on both sides of a conversion.";
+        }
+        return null;
+    }
+    var left = sem_get(n.left);
+    var right = sem_get(n.right);
+    if !stronghold_scalar_value(left) || !stronghold_typed_value(right, &left.type) {
+        return "Stronghold needs two operands of the same type. Convert one of them before this operation.";
+    }
+    if n.op > OGe { return "Stronghold does not recognize this binary operator."; }
+    if n.op != OEq && n.op != ONe && (left.type.scalar == SBool || left.type.record != null) {
+        return "Stronghold needs integers for this operation. Compare these values for equality or convert them first.";
+    }
+    if n.op >= OEq {
+        if n.type.scalar != SBool || n.type.record != null || n.type.denied_arithmetic != 0 {
+            return "Stronghold needs a comparison to produce a boolean.";
+        }
+    } else {
+        if !semantic_type_equal(&left.type, &n.type) {
+            return "Stronghold needs the operation to produce the same type as its operands. Convert the result afterwards.";
+        }
+        if n.op <= ODiv && (left.type.denied_arithmetic & (1 << n.op)) != 0 {
+            return "Stronghold cannot use this arithmetic operation with the declared type.";
+        }
+    }
+    return null;
 }
 
 // Policy is linked into the build tool. A source module cannot replace it.
@@ -185,6 +231,9 @@ fn stronghold_operation(n: FoundationNode*): u8* {
     if !(s == SI32 || s == SU32 || s == SBool || s == SVoid || s == SU8 || s == SI64
         || s == SU64 || s == SUSize || s == SI8 || s == SI16 || s == SU16) {
         return "Stronghold currently checks only integers and booleans in this build.";
+    }
+    if kind == KOperand && n.constant && s == SBool && n.bits > 1 {
+        return "Stronghold needs a boolean literal to be true or false.";
     }
     if kind == KBinary && (n.op == ODiv || n.op == ORem) {
         return "Stronghold needs evidence that this division is defined for every input.";
@@ -359,13 +408,17 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
         var n = sem_get(node);
         if n == null { return missing; }
         if visit.leave {
+            if n.kind == KBinary || n.kind == KConvert || n.kind == KPrint {
+                var issue = stronghold_expression(n);
+                if issue != null { *at = n.start; return issue; }
+            }
             // Check the value after its own operation and binding have
             // passed. A load used as a destination has also been checked
             // against the live slot named by its immutable initializer.
             if n.kind == KDeclare || n.kind == KAssign {
                 var destination = n.kind == KDeclare ? n : sem_get(n.target);
                 var incoming = sem_get(n.value);
-                if !stronghold_stored_value(incoming, &destination.type) {
+                if !stronghold_typed_value(incoming, &destination.type) {
                     *at = n.start;
                     return "Stronghold needs a value of the variable's type. Convert the value before storing it.";
                 }
@@ -444,11 +497,11 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
         if n.kind == KReturn {
             if frame.type.scalar == SVoid {
                 if n.value != null { return "Stronghold found a value returned from a void function. Use return without a value."; }
-            } else if n.value == null || sem_get(n.value) == null || !semantic_type_equal(&sem_get(n.value).type, &frame.type) {
+            } else if !stronghold_typed_value(sem_get(n.value), &frame.type) {
                 return "Stronghold needs a return value matching the function's declared result type.";
             }
         }
-        if n.kind == KIf && (n.value == null || sem_get(n.value) == null
+        if n.kind == KIf && (!stronghold_value(sem_get(n.value)) || sem_get(n.value).type.record != null
             || sem_get(n.value).type.scalar != SBool || sem_get(n.value).type.pointers != 0) {
             return "Stronghold needs a boolean condition. Compare the value explicitly.";
         }
@@ -492,7 +545,8 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
                 if !trace.record(trace.context, budget, &use_event) { return full; }
             }
         }
-        if n.kind == KBlock || n.kind == KFunction || n.kind == KDeclare || n.kind == KProgram || n.kind == KLoop || n.kind == KAssign {
+        if n.kind == KBlock || n.kind == KFunction || n.kind == KDeclare || n.kind == KProgram || n.kind == KLoop || n.kind == KAssign
+            || n.kind == KBinary || n.kind == KConvert || n.kind == KPrint {
             visit.in_loop = in_loop;
             if n.kind == KLoop { in_loop = true; }
             if n.kind == KFunction { in_loop = false; }
