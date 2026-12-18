@@ -4,14 +4,12 @@
 import {loadTower} from './tower-host.mjs';
 import {executionSpanProjection} from './foundation-source.mjs';
 import {sha256} from './fetch-bytes.mjs';
-import {byteOffsets} from './offsets.mjs';
+import {splitStreams} from './landing-streams.mjs';
 
 // Interpreter steps per slice, and the slices a run may take before it stops.
 const StepSlice = 1 << 20, StepSlices = 64;
 // The most trace events the interpreter records per run (InterpreterTraceLimit).
 const TraceLimit = 8192;
-const StandardError = 2;
-const encoder = new TextEncoder(), decoder = new TextDecoder();
 let engine, program;
 
 async function fetchOk(url) {
@@ -62,36 +60,8 @@ function executedSpans(trace) {
   return Object.fromEntries(Object.entries(files).map(([file, spans]) => [file, [...spans.values()]]));
 }
 
-// The engine interleaves stdout and stderr. Split them, and move stdout
-// change ranges from interleaved bytes to stdout text offsets.
-function streams(reply) {
-  const bytes = encoder.encode(reply.result.output);
-  const stdout = [], stderr = [], placed = [];
-  let length = 0;
-  for (const write of reply.stream.effects) {
-    const chunk = bytes.subarray(write.offset, write.offset + write.length);
-    if (write.stream === StandardError) { stderr.push(chunk); continue; }
-    placed.push({offset:write.offset, at:length, length:write.length});
-    stdout.push(chunk);
-    length += write.length;
-  }
-  const join = chunks => decoder.decode(Uint8Array.from(chunks.flatMap(chunk => [...chunk])));
-  const text = join(stdout), units = byteOffsets(text);
-  const local = offset => {
-    const write = placed.find(entry => offset >= entry.offset && offset <= entry.offset + entry.length);
-    return write ? units[write.at + offset - write.offset] : undefined;
-  };
-  const changes = [];
-  for (const change of reply.stream.outputChanges) {
-    if (change.stream === StandardError) continue;
-    const start = local(change.outputStart), end = local(change.outputEnd);
-    if (start !== undefined && end !== undefined) changes.push([start, end]);
-  }
-  return {stdout:text, stderr:join(stderr), changes};
-}
-
 function summarize(reply, ms) {
-  const {stdout, stderr, changes} = streams(reply);
+  const {stdout, stderr, changes} = splitStreams(reply.result.output, reply.stream.effects, reply.stream.outputChanges);
   // A truncated trace cannot say which lines were remembered.
   return {stdout, stderr, outputChanges:changes, mode:reply.stream.executionMode, ms,
     ran:reply.stream.newSteps, reused:reply.stream.reusedSteps, traceOmitted:reply.trace.omitted ?? 0,

@@ -6,9 +6,9 @@ import {test, expect} from './failure-diagnostics.mjs';
 // the data: an apple edit never reruns the pear lines.
 const stand = (apples, pears, applePrice = 2, extra = 0) =>
   `apples cost ${apples * applePrice}\npears cost  ${pears * 3}\ntotal       ${apples * applePrice + pears * 3 + extra}\n`;
-const appleLines = ['var apples = read_number("🍎 Apples");', 'var apple_cost = apples * 2;', 'say("apples cost ", apple_cost);'];
-const pearLines = ['var pears = read_number("🍐 Pears");', 'var pear_cost = pears * 3;', 'say("pears cost  ", pear_cost);'];
-const totalLines = ['var total = apple_cost + pear_cost;', 'say("total       ", total);'];
+const appleLines = ['var apples = read_number("🍎 Apples");', 'var apple_cost = apples * 2;', 'write_number("apples cost ", apple_cost);'];
+const pearLines = ['var pears = read_number("🍐 Pears");', 'var pear_cost = pears * 3;', 'write_number("pears cost  ", pear_cost);'];
+const totalLines = ['var total = apple_cost + pear_cost;', 'write_number("total       ", total);'];
 const lines = (page, kind) => page.locator('#program .line.' + kind).allTextContents();
 const button = (page, name) => page.getByRole('button', {name, exact:true});
 
@@ -51,6 +51,28 @@ test('registered inputs rerun only the lines an input edit reaches', async ({pag
   for (const heavy of ['/tower-llvm.wasm.gz', '/tower-threads.wasm', '/app.js'])
     expect(requests).not.toContain(heavy);
   expect(errors).toEqual([]);
+});
+
+test('the recorded first run shows before the engine starts and input waits for it', async ({page}) => {
+  // Hold the engine back. The page must already show the demo from its build.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.context().route('**/tower.wasm', async route => { await held; await route.continue(); });
+  try {
+    await page.goto('/');
+    await expect(page.locator('#output')).toHaveText(stand(3, 4));
+    await expect(page.locator('#controls .counter-label')).toHaveText(['🍎 Apples', '🍐 Pears']);
+    await expect(page.locator('#program .line').first()).toHaveText('import io;');
+    await expect(page.locator('#result')).toHaveText('Starting Tower…');
+    for (const name of ['Fewer 🍎 Apples', 'More 🍎 Apples', 'Fewer 🍐 Pears', 'More 🍐 Pears', '↺ Reset'])
+      await expect(button(page, name)).toBeDisabled();
+    expect(await page.locator('#editor').evaluate(editor => editor.readOnly)).toBe(true);
+  } finally { release(); }
+  await expect(page.locator('#result')).toHaveText('Press + or −.', {timeout:30000});
+  expect(await page.locator('#editor').evaluate(editor => editor.readOnly)).toBe(false);
+  await button(page, 'More 🍎 Apples').click();
+  await expect(page.locator('#output')).toHaveText(stand(4, 4));
+  await expect(page.locator('#result')).toHaveText('5 lines ran again. 3 remembered.');
 });
 
 test('code edits recompile, register new inputs and report errors', async ({page}) => {

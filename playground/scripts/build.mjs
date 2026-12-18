@@ -4,6 +4,7 @@ import { mkdir, copyFile, readFile, writeFile, readdir, rm } from 'node:fs/promi
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { toolPath, tool } from './linux-tool.mjs';
+import { landingPage } from './landing-page.mjs';
 import { targets, targetInputs } from '../src/targets.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = path.join(root, 'dist');
@@ -32,7 +33,7 @@ await writeFile(workerPath, workerText.replaceAll(objectHostMarker, objectHost))
 // The landing page owns the site root. The playground keeps every asset at
 // the root and loads them through its document base URL.
 await mkdir(path.join(dist, 'playground'));
-for (const [file, destination] of [['landing.html', 'index.html'], ['landing.css', 'landing.css'],
+for (const [file, destination] of [['landing.css', 'landing.css'],
   ['index.html', 'playground/index.html'], ['style.css', 'style.css'], ['CNAME', 'CNAME']])
   await copyFile(path.join(root, file), path.join(dist, destination));
 for (const file of ['frame-math.o','native_opcode_host.o','script_watch.wasm','script_runtime.wasm','stream_history.wasm','script_program.json'])
@@ -43,6 +44,8 @@ await copyFile(path.join(root, '../build/browser-wasi/landing_demos.json'), path
 if (JSON.parse(await readFile(path.join(dist, 'landing-demos.json'), 'utf8')).engineHash !==
     createHash('sha256').update(await readFile(path.join(dist, 'tower.wasm'))).digest('hex'))
   throw new Error('Landing demos belong to a different tower.wasm. Run prepare-landing-demos.mjs with the installed reactor.');
+await writeFile(path.join(dist, 'index.html'), landingPage(await readFile(path.join(root, 'landing.html'), 'utf8'),
+  JSON.parse(await readFile(path.join(dist, 'landing-demos.json'), 'utf8'))));
 let threads = false;
 try {
   await copyFile(path.join(root, '../build/browser-wasi-threads/tower.wasm'), path.join(dist, 'tower-threads.wasm'));

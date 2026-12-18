@@ -236134,7 +236134,22 @@ entries:
   `builtin-sources.json` 167,294 (loaded after the first run).
 
 Reset reloads the packaged demo in the runner, so it does not wait for the
-editor's compiler. The header names Tower as a pilot, and the headline
+editor's compiler.
+
+The demo's first run is deterministic, so the build records it once.
+`prepare-landing-demos.mjs` keeps its stdout and stderr, using the stream
+split the runner also uses, and `build.mjs` writes the files, inputs and
+output into `index.html`. The page draws them before it starts a worker,
+keeps the buttons, Reset and the editor off until the first live run, and
+reports a live run whose output differs. In local Chromium against the
+preview server, the output appeared 181–232 ms after navigation and the
+buttons came on at 987–1,055 ms (three cold page loads). Before this change
+nothing appeared until the live run. A browser test holds back
+`tower.wasm` and checks the recorded run, the disabled inputs and the
+read-only editor, then releases it and edits apples. The packaging test
+checks the embedded run, including a `</script>` inside the source text.
+`say` in the demo became `write_number`, and the Stronghold headline
+became "Provable memory safety." The header names Tower as a pilot, and the headline
 rotates through short feature claims taken from the repository's docs.
 
 Limitations: an edit compiles the whole project each time, so recording a

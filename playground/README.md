@@ -49,7 +49,10 @@ The first run needs only `tower.wasm` and `landing-demos.json` in
 `landing-worker.js`. `prepare-landing-demos.mjs` runs after `build-wasm.sh`
 and the LLVM build's script image step. It compiles the demo project, checks
 its recorded output, and packages the mapped Foundation, source maps and
-highlights for the installed reactor. After that run, `landing-compiler-worker.js`
+highlights for the installed reactor, and records the first run's stdout and
+stderr. `build.mjs` writes that run into `index.html`, so the code, controls
+and output show before the engine starts. Input stays off until the live run
+arrives, and the page reports a live run that differs. After that run, `landing-compiler-worker.js`
 loads `builtin-sources.json` and warms a compiler for the page's editor. Each
 code edit is checked and formatted there, and the runner replaces its program. The
 page compiles that Foundation with the five builtins it needs and checks that

@@ -18,7 +18,7 @@ const packager = process.env.TOWER_PLAYGROUND_ASSET_PACKAGER || path.join(execFi
 test('deployment bundles remove stale backends, require complete packs and checksum all assets', async t => {
   const fixture = await mkdtemp(path.join(tmpdir(), 'tower-package-'));
   try {
-    for (const name of ['playground/scripts/build.mjs', 'playground/scripts/linux-tool.mjs', 'playground/scripts/package-first-edit.mjs', 'playground/scripts/package-shaders.mjs',
+    for (const name of ['playground/scripts/build.mjs', 'playground/scripts/landing-page.mjs', 'playground/scripts/linux-tool.mjs', 'playground/scripts/package-first-edit.mjs', 'playground/scripts/package-shaders.mjs',
       'playground/scripts/serve.mjs', 'playground/src', 'playground/index.html', 'playground/landing.html', 'playground/landing.css',
       'playground/style.css', 'playground/CNAME', 'playground/licenses', 'scaffolding/examples', 'scaffolding/bedrock.tower',
       'scaffolding/builtin_modules.txt', 'scaffolding/foundation.tower', 'scaffolding/foundation_syntax.tower', 'scaffolding/types.tower',
@@ -44,7 +44,10 @@ test('deployment bundles remove stale backends, require complete packs and check
     const fixtureHash = createHash('sha256').update('fixture').digest('hex');
     await put('build/browser-wasi/script_program.json',
       JSON.stringify({graphHash:fixtureHash,runtimeHash:fixtureHash,recorderHash:fixtureHash}));
-    const landingDemos = JSON.stringify({version:1, engineHash:fixtureHash, builtins:{}, demos:[]});
+    // The text includes a closing script tag to check how the page embeds it.
+    const firstRun = {entry:'main.tower', stdin:'03\n', files:[{path:'main.tower', text:'var a = 1; // </script>', highlights:[[0, 3, 'keyword']]}],
+      stdout:'cost 6\n', stderr:'input: A\n'};
+    const landingDemos = JSON.stringify({version:1, engineHash:fixtureHash, builtins:{}, demos:[{id:'fruit', ...firstRun, expected:'input: A\ncost 6\n'}]});
     await put('build/browser-wasi/landing_demos.json', landingDemos);
     await put('build/browser-wasi-threads/tower.wasm');
     await put('build/browser-wasi-llvm/tower-llvm.wasm');
@@ -106,7 +109,11 @@ test('deployment bundles remove stale backends, require complete packs and check
       await assert.rejects(readFile(path.join(dist,name)), {code:'ENOENT'});
     await checkManifest();
     // The landing page owns the root. The playground document moves under it.
-    assert.equal(await readFile(path.join(dist, 'index.html'), 'utf8'), await readFile(path.join(fixture, 'playground/landing.html'), 'utf8'));
+    // It carries the demo's first run, with "<" escaped inside its script element.
+    const embedded = JSON.stringify(firstRun).replace(/</g, '\\u003c');
+    assert.equal(await readFile(path.join(dist, 'index.html'), 'utf8'), (await readFile(path.join(fixture, 'playground/landing.html'), 'utf8'))
+      .replace('id="first-run"></script>', 'id="first-run">' + embedded + '</script>'));
+    assert.deepEqual(JSON.parse(embedded), firstRun);
     assert.equal(await readFile(path.join(dist, 'playground/index.html'), 'utf8'), await readFile(path.join(fixture, 'playground/index.html'), 'utf8'));
     assert.match(await readFile(path.join(dist, 'playground/index.html'), 'utf8'), /<base href="\.\.\/">/);
     assert.equal(await readFile(path.join(dist, 'landing-demos.json'), 'utf8'), landingDemos);

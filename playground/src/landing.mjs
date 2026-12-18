@@ -38,6 +38,8 @@ rotateHeadlines();
 
 const state = {
   entry:'', files:[], active:'', original:null,
+  // Input waits for the engine's first live run.
+  live:false,
   program:1, id:0, sentId:0, stdin:'', values:[], labels:[],
   work:null, ran:null, error:null,
   // programText is the text revision the running program was compiled from.
@@ -181,8 +183,8 @@ function renderControls() {
     const value = state.values[index];
     row.querySelector('output').textContent = value;
     const [fewer, more] = row.querySelectorAll('button');
-    fewer.disabled = value <= Lowest;
-    more.disabled = value >= Highest;
+    fewer.disabled = !state.live || value <= Lowest;
+    more.disabled = !state.live || value >= Highest;
   });
 }
 
@@ -269,7 +271,7 @@ function render(receipt, first, marks) {
     return;
   }
   if (first) {
-    result.textContent = 'Press + or −.';
+    result.textContent = state.live ? 'Press + or −.' : 'Starting Tower…';
     return;
   }
   if (!state.ran) { result.textContent = 'Updated. Stop typing to see which lines ran again.'; return; }
@@ -315,16 +317,37 @@ $('reset').addEventListener('click', () => {
   runner.postMessage({type:'load', program:state.program, id:state.sentId, stdin:state.stdin});
 });
 
+function goLive() {
+  state.live = true;
+  $('editor').readOnly = false;
+  $('reset').disabled = false;
+  renderControls();
+}
+
+// The build writes the demo's recorded first run into the page, so the code,
+// inputs and output show before the engine starts.
+function showFirstRun() {
+  const recorded = $('first-run')?.textContent.trim();
+  if (!recorded) { fail('This page was built without its first run. Run the playground build.'); return; }
+  state.original = JSON.parse(recorded);
+  state.entry = state.original.entry;
+  restoreDemo();
+  $('editor').readOnly = true;
+  render({stdout:state.original.stdout, stderr:state.original.stderr, outputChanges:[], spans:{}, traceOmitted:0}, true, false);
+}
+
 // ---- Workers -----------------------------------------------------------
 
 runner.onmessage = ({data}) => {
   if (data.type === 'error') { fail(data.message); return; }
   if (data.type === 'ready') {
-    state.entry = data.demo.entry;
-    state.original = data.demo;
-    restoreDemo();
+    const {demo} = data, first = state.original;
+    if (demo.entry !== first.entry || demo.stdin !== first.stdin || demo.files.length !== first.files.length ||
+        demo.files.some((file, index) => file.path !== first.files[index].path || file.text !== first.files[index].text)) {
+      fail('This page and landing-demos.json come from different builds. Reload the page.');
+      return;
+    }
     $('engine-status').classList.add('ready');
-    $('reset').disabled = false;
     state.sentId = ++state.id;
     runner.postMessage({type:'run', program:state.program, id:state.sentId, stdin:state.stdin});
     // Warm the editor's compiler once the demo has started.
@@ -349,8 +372,16 @@ runner.onmessage = ({data}) => {
   const first = !state.work;
   if (first && marks) state.work = linesRan(data.receipt.spans);
   if (data.id !== state.sentId) return;
+  const recorded = !state.live && state.original;
+  if (recorded) goLive();
   if (first && state.compileMs !== null) setCompileStatus(`Compiled in ${Math.round(state.compileMs)} ms and ran in ${Math.round(data.receipt.ms)} ms.`);
   render(data.receipt, first, marks && !!state.work);
+  // The page showed the build's recording of this run. A difference means
+  // the page and the engine disagree, so say so instead of hiding it.
+  if (recorded && (data.receipt.stdout !== recorded.stdout || data.receipt.stderr !== recorded.stderr)) {
+    $('result').textContent = 'Tower printed different output than this page was built with. Showing the live output.';
+    $('result').className = 'result failed';
+  }
 };
 runner.onerror = event => fail(event.message || 'The Tower worker failed to start.');
 
@@ -381,3 +412,5 @@ $('editor').addEventListener('input', () => {
 });
 
 runner.postMessage({type:'open'});
+
+showFirstRun();

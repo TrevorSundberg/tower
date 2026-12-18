@@ -7,6 +7,6 @@ var apple_cost = apples * 2;
 var pear_cost = pears * 3;
 var total = apple_cost + pear_cost;
 
-say("apples cost ", apple_cost);
-say("pears cost  ", pear_cost);
-say("total       ", total);
+write_number("apples cost ", apple_cost);
+write_number("pears cost  ", pear_cost);
+write_number("total       ", total);

@@ -26,7 +26,7 @@ fn read_number(label: u8*): u32 {
     return value;
 }
 
-fn say(label: u8*, value: u32): void {
+fn write_number(label: u8*, value: u32): void {
     write_text(StandardOutput, label);
     var digits: u8[10];
     var start = sizeof(decltype(digits));

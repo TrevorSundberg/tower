@@ -6,6 +6,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {sha256} from '../src/fetch-bytes.mjs';
 import {loadTower, runToEnd} from '../src/tower-host.mjs';
+import {splitStreams} from '../src/landing-streams.mjs';
 
 // Each demo is an ordinary example project with its initial standard input.
 // The page edits every listed file. io.tower answers read_number from stdin
@@ -34,13 +35,15 @@ function check(tower, handle, what) {
   if (checked.status === 'error') throw new Error(`${what}: ${checked.error}`);
 }
 
-// Run the recorded program once and keep its standard output for comparison.
+// Run the recorded program once. The landing page shows this first run
+// before its engine starts, so keep stdout and stderr apart as well.
 function record(tower, handle, stdin) {
   const session = tower.openGraphInput(handle, 1, {});
   session.begin(stdin, 1, undefined);
   let reply;
   while (!(reply = session.step(1, 1 << 20)));
-  return reply.result.output;
+  const {stdout, stderr} = splitStreams(reply.result.output, reply.stream.effects);
+  return {output:reply.result.output, stdout, stderr};
 }
 
 const demos = [];
@@ -53,19 +56,19 @@ for (const demo of landingDemos) {
   try {
     tower.mountFiles(files);
     const handle = tower.compile(files[0].text, {pointerBytes});
-    let formatted, expected;
+    let formatted, first;
     try {
       check(tower, handle, packaged.path);
       formatted = tower.foundation(handle, true);
       if (!formatted.executionRanges?.length) throw new Error(packaged.path + ' has no execution ranges');
-      expected = record(tower, handle, demo.stdin);
+      first = record(tower, handle, demo.stdin);
     } finally { tower.destroyExecution(handle); }
     for (const file of files) {
       const inspected = tower.create(file.text);
       try { runToEnd(tower, inspected); file.highlights = tower.inspect(inspected).highlights.map(({start, end, kind}) => [start, end, kind]); }
       finally { tower.destroy(inspected); }
     }
-    demos.push({...packaged, files, expected, foundation:formatted.source,
+    demos.push({...packaged, files, expected:first.output, stdout:first.stdout, stderr:first.stderr, foundation:formatted.source,
       executionRanges:formatted.executionRanges, sourceMap:formatted.sourceMap});
   } finally { tower.close(); }
 }
@@ -79,7 +82,7 @@ try {
     const handle = tower.compile(demo.foundation, {pointerBytes});
     try {
       check(tower, handle, demo.path + ' Foundation');
-      const output = record(tower, handle, demo.stdin);
+      const {output} = record(tower, handle, demo.stdin);
       if (output !== demo.expected) throw new Error(`${demo.path} Foundation printed ${JSON.stringify(output)}, expected ${JSON.stringify(demo.expected)}`);
     } finally { tower.destroyExecution(handle); }
   }
