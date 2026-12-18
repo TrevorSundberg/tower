@@ -19,7 +19,7 @@ for (const {tag, problem, api, projects} of [
       localStorage.setItem('tower-project-selected-v1','example:'+project);
       localStorage.setItem('tower-auto-execute-v1','false');
     }, projects[0]);
-    await page.goto('/');
+    await page.goto('/playground/');
     await expect(page.locator('#auto-execute')).not.toBeChecked();
     for (const id of projects) {
       const selector = page.locator('#project-kind');
@@ -33,7 +33,7 @@ for (const {tag, problem, api, projects} of [
       await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable',{timeout:45000});
       await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/);
       await expect(selector).toBeEnabled();
-      await expect(page).toHaveURL(new URL('/',page.url()).href);
+      await expect(page).toHaveURL(new URL('/playground/',page.url()).href);
     }
   });
 }

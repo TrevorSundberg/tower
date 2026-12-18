@@ -11,7 +11,7 @@ async function openBase64Trace(page, profile) {
     localStorage.setItem('tower-project-selected-v1','example:base64');
     localStorage.setItem('tower-auto-execute-v1','false');
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await preference.dispose();
   await expect(page.locator('#project-kind')).toHaveValue('example:base64');
   await expect(page.locator('#auto-execute')).not.toBeChecked();

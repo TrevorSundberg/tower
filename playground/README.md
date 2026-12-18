@@ -35,7 +35,28 @@ Foundation implementations are Tower modules on the shared entities.
 
 ## Try the built page
 
-Live playground: **https://tower-lang.org/**.
+Live playground: **https://tower-lang.org/playground/**.
+
+The site root, **https://tower-lang.org/**, is a landing page with a live
+temporal demo of `scaffolding/examples/fruit_stand`. Each
+`read_number("label")` call in `io.tower` registers a control by writing
+`input: label` to stderr. The page answers on stdin with two digits and a
+newline per number, sends each change as a byte splice and marks which
+program lines ran again. When the engine refuses a repair, the runner records
+the program again from the complete input and the page says so.
+
+The first run needs only `tower.wasm` and `landing-demos.json` in
+`landing-worker.js`. `prepare-landing-demos.mjs` runs after `build-wasm.sh`
+and the LLVM build's script image step. It compiles the demo project, checks
+its recorded output, and packages the mapped Foundation, source maps and
+highlights for the installed reactor. After that run, `landing-compiler-worker.js`
+loads `builtin-sources.json` and warms a compiler for the page's editor. Each
+code edit is checked and formatted there, and the runner replaces its program. The
+page compiles that Foundation with the five builtins it needs and checks that
+the output matches. `build.mjs` rejects the package when its engine hash differs
+from the copied `tower.wasm`. Each edit reaches the recording as a byte splice.
+A stale base falls back to the complete input image. The playground document
+lives at `/playground/` and keeps root asset paths through `<base href="../">`.
 
 The optional **C source** target emits downloadable, syntax-highlighted C after
 LLVM optimized, followed by Bytecode disassembly. Targets also contains shared

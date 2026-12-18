@@ -6,7 +6,8 @@ declarations, Foundation supplies typed operations, and Tower builds richer synt
 on those same nodes. Canonical Foundation source remains the semantic interchange
 format.
 
-**[Try the playground](https://tower-lang.org/)** ·
+**[See temporal execution](https://tower-lang.org/)** ·
+**[Try the playground](https://tower-lang.org/playground/)** ·
 [Language guide](docs/tower.md) ·
 [Foundation](docs/foundation.md) ·
 [Modules](docs/modules.md)

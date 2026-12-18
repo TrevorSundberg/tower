@@ -61,7 +61,7 @@ test('an untouched saved baseline upgrades while a customized foundation stays i
       localStorage.setItem('foundation-upgrade-test', 'set');
     }
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   await expect(page.locator('#llvm-output')).toHaveText('42\n');
@@ -74,7 +74,7 @@ test('an untouched saved baseline upgrades while a customized foundation stays i
   }, bundled);
   // A pagehide persist would correctly save the open buffers; close this page
   // without navigating and test the stored revision in a new page instead.
-  const reopened = await page.context().newPage(); await reopened.goto('/');
+  const reopened = await page.context().newPage(); await reopened.goto('/playground/');
   await expect(reopened.locator('#status')).toContainText('Complete');
   await expect(reopened.locator('#execution-status')).toHaveText('Finished · backends match');
   await expect(reopened.locator('#llvm-output')).toHaveText('7\n');

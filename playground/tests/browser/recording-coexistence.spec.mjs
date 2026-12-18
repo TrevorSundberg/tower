@@ -8,7 +8,7 @@ import {newProject} from '../../src/projects.mjs';
 const panes = ['execution-output','fast-output','llvm-output'];
 
 test('picker and reopened ZIP replace script and stream receipts in each pane', async ({page}, info) => {
-  await page.goto('/');
+  await page.goto('/playground/');
   const picker = page.locator('#project-kind');
   const observations = [];
   async function checkScript() {
@@ -58,7 +58,7 @@ test('picker and reopened ZIP replace script and stream receipts in each pane', 
 
 test('editing an imported helper replays only rows that called it', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(60000);
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   const base = new URL('../../../scaffolding/tests/script_program/', import.meta.url);
   const paths = ['program.tower','imports/first.tower','imports/second.tower','imports/bonus.tower','imports/dormant.tower'];

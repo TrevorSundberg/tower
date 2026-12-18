@@ -126,7 +126,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     close,
     configureModules: modules.configure,
     inputReceipt: modules.inputReceipt,
-    openGraphInput(handle, sourceRevision, {fast = false, projectSpan} = {}) {
+    openGraphInput(handle, sourceRevision, {fast = false, projectSpan, traceLimit = 4096} = {}) {
       const backendName = fast ? 'Fast' : 'Graph';
       if (!exports.tw_exec_graph_temporal_preview || !exports.tw_exec_graph_temporal_trace)
         throw new Error(`Selected ${backendName} compiler lacks whole-program temporal stdin`);
@@ -211,7 +211,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
             return 1;
           }, rejection);
           running = id;
-          if (!exports.tw_exec_graph_temporal_trace(handle,4096)) throw rejection(`Cannot start temporal ${backendName} source trace`);
+          if (!exports.tw_exec_graph_temporal_trace(handle,traceLimit)) throw rejection(`Cannot start temporal ${backendName} source trace`);
         },
         step(id, budget) {
           if (running === undefined || running !== id) throw rejection('No matching running temporal input');

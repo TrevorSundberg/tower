@@ -8,7 +8,7 @@ test('Roku downloads optimized BrightScript, preserves comments and clears stale
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:true,c:true,roku:true}));
     localStorage.setItem('tower-playground-source-v1','import tower;\n// Roku download note\nvar value:u64=18446744073709551615; print(value); print(sizeof(usize));');
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#roku-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
   await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101619">
+  <meta name="description" content="Tower remembers every step of a program. Change an input and only the steps that used it run again. Try it in your browser.">
+  <title>Tower · Only redo what changed</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%2311181c'/%3E%3Cpath d='M10 10h20v6H23v16h-6V16h-7' fill='%2387deba'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./landing.css">
+  <script type="module" src="./landing.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">T</span><strong>Tower</strong></a>
+    <span class="tagline">A new programming paradigm</span>
+    <span class="pilot">Pilot</span>
+    <a class="header-link" href="https://github.com/TrevorSundberg/tower">GitHub</a>
+    <a class="button primary" href="./playground/">Playground</a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1 id="headline" class="headline">
+        <span class="active">Only redo what changed.</span>
+        <span>Write new syntax in Tower.</span>
+        <span>Raw pointers. Native speed.</span>
+        <span>GPU shaders in plain Tower.</span>
+        <span>Graphics and compute built in.</span>
+        <span>Opt into safety with Stronghold.</span>
+        <span>Proofs checked in Tower.</span>
+        <span>Tower compiles Tower.</span>
+        <span>Run Tower at compile time.</span>
+        <span>The compiler runs in your browser.</span>
+      </h1>
+      <p>Tower reruns only the steps you touched. Native code via LLVM.</p>
+    </section>
+
+    <section class="demo" aria-label="Live demo">
+      <div class="side">
+        <div class="panel">
+          <h2 class="panel-title">Inputs</h2>
+          <div id="controls" class="controls"></div>
+        </div>
+        <div class="panel">
+          <h2 class="panel-title">Output</h2>
+          <pre id="output" class="output" aria-label="What the program printed"></pre>
+          <p id="messages" class="messages" hidden></p>
+          <p id="result" class="result" aria-live="polite">Starting Tower…</p>
+          <p class="legend"><span class="key redo">ran again</span><span class="key kept">remembered</span></p>
+        </div>
+      </div>
+
+      <div class="panel code-panel">
+        <div class="code-bar">
+          <button id="reset" class="reset" type="button" title="Restore the example's code and inputs" disabled>↺ Reset</button>
+          <div id="tabs" class="tabs" role="tablist" aria-label="Files"></div>
+        </div>
+        <div class="code-wrap">
+          <pre id="program" class="code" aria-hidden="true"></pre>
+          <textarea id="editor" class="code editor" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" aria-label="Program source"></textarea>
+        </div>
+        <p id="compile-status" class="compile-status">Starting the compiler…</p>
+      </div>
+    </section>
+    <p id="engine-status" hidden></p>
+
+    <section class="how">
+      <h2>How it works</h2>
+      <ol>
+        <li><strong>First run.</strong> Tower writes down every step and what it used.</li>
+        <li><strong>You change a number.</strong></li>
+        <li><strong>Rerun.</strong> Only the steps that used that number run again. The rest are remembered.</li>
+      </ol>
+      <a class="button" href="./playground/">Write your own in the playground</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <a href="./playground/">Playground</a>
+    <a href="https://github.com/TrevorSundberg/tower">GitHub</a>
+  </footer>
+</body>
+</html>

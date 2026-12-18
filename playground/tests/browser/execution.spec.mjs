@@ -26,7 +26,7 @@ test.beforeEach(async ({ page, request }, info) => {
   }
   const project = info.annotations.find(note => note.type === 'initialProject')?.description;
   const preference = project && await page.addInitScript(id => localStorage.setItem('tower-project-selected-v1', id), project);
-  await page.goto('/');
+  await page.goto('/playground/');
   await preference?.dispose();
   // The permit fixture opens an executable project on a cold parser.
   // Wait for its first matching execution before inspecting the status.

@@ -19,7 +19,7 @@ test('the screenshot-era saved Foundation upgrades in the editor, persists and e
   const foundation = await (await request.get('/foundation.tower')).text();
   const source = 'print(42);';
   await seedLegacy(page, legacy, foundation, source);
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#filename')).toHaveText('scratch.tower');
   await expect(page.locator('#status')).toContainText('Stopped');
   await expect.poll(() => outputText(page, 'editor')).toBe(source);
@@ -61,7 +61,7 @@ test('migration preserves an unrecognized customized Foundation across reload', 
   const foundation = await (await request.get('/foundation.tower')).text();
   const custom = '// My grammar\n' + foundation + "\nparse Statement |= 'say' $value:CoreOperand ';' => replace { print($value); };";
   await seedLegacy(page, custom, foundation, 'import foundation;\nsay 17;');
-  await page.goto('/');
+  await page.goto('/playground/');
   for (const visit of ['initial', 'reload']) {
     if (visit === 'reload') await page.reload();
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');

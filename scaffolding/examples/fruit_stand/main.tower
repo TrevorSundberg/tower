@@ -1,0 +1,12 @@
+import io;
+
+var apples = read_number("🍎 Apples");
+var pears = read_number("🍐 Pears");
+
+var apple_cost = apples * 2;
+var pear_cost = pears * 3;
+var total = apple_cost + pear_cost;
+
+say("apples cost ", apple_cost);
+say("pears cost  ", pear_cost);
+say("total       ", total);

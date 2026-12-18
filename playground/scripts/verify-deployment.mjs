@@ -30,6 +30,8 @@ async function expectBackendsMatch(page) {
 }
 
 const report = {url:base.href, assets:[], browsers:[]};
+// The landing page owns the root. The playground loads root assets from here.
+const playground = new URL('playground/', base);
 const manifest = JSON.parse(await readFile(new URL('../dist/deployment-manifest.json', import.meta.url), 'utf8'));
 // .nojekyll is a hosting marker; GitHub Pages does not serve dotfiles.
 const assets = ['deployment-manifest.json', ...Object.keys(manifest.assets).filter(name => name !== '.nojekyll')];
@@ -118,7 +120,14 @@ try {
       localStorage.setItem('tower-build-targets-v3', JSON.stringify({wasm:true}));
       localStorage.setItem('deployment-check', '1');
     }, {foundation,legacy,program});
+    // The landing demo compiles packaged Foundation on tower.wasm and repairs an edit.
     await page.goto(base.href);
+    await expect(page.locator('#engine-status')).toHaveClass(/ready/, {timeout:60000});
+    await expect(page.locator('#output')).toHaveText('apples cost 6\npears cost  12\ntotal       18\n');
+    await page.getByRole('button', {name:'More 🍎 Apples'}).click();
+    await expect(page.locator('#output')).toHaveText('apples cost 8\npears cost  12\ntotal       20\n');
+    await expect(page.locator('#result')).toHaveText('5 lines ran again. 3 remembered.');
+    await page.goto(playground.href);
     await expectBackendsMatch(page);
     await expect(page.locator('#execution-output')).toHaveText('42\n');
     // This context also contains the user's migrated workspace.
@@ -433,7 +442,7 @@ try {
     },{mobile:name==='mobile'});
     const detectionPage=await detectionContext.newPage();
     detectionPage.on('pageerror',error=>errors.push(error.message));
-    await detectionPage.goto(base.href);
+    await detectionPage.goto(playground.href);
     // This is a fresh browser context with a cold compiler download, like the
     // initial page above; it needs the same startup budget.
     await expect(detectionPage.locator('#status')).toContainText('Complete',{timeout:60000});
@@ -469,7 +478,7 @@ try {
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
-      await page.goto(base.href);
+      await page.goto(playground.href);
       await expect(page.locator('#status')).toContainText('Complete',{timeout:60000});
       const key = process.arch === 'arm64' ? 'linux-arm' : 'linux';
       await expect(page.locator('#target-options input:checked')).toHaveCount(4);

@@ -68,7 +68,7 @@ for (const selection of ['bundled', 'standard']) {
 for (const grammar of ['ordinary', 'legacy']) {
   test(`the editor marks both ${grammar} script closures before startup and across selection and edits`, {tag:grammar === 'ordinary' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
     test.setTimeout(90000);
-    await page.goto('/');
+    await page.goto('/playground/');
     const legacy = grammar === 'legacy';
     await page.locator('#file-tree button').first().waitFor({state:'visible'});
     if (!legacy) {
@@ -162,7 +162,7 @@ for (const grammar of ['ordinary', 'legacy']) {
 }
 test('unchanged saved example upgrades and an edited stdin project survives reopening', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(90000);
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   const legacy = new URL('../../../scaffolding/examples/script_import/', import.meta.url);
   const files = await Promise.all(['browser_host.tower','scripts/score.tower','scripts/offset.tower'].map(async path =>

@@ -93,7 +93,7 @@ for (const profile of ['bundled','standard']) test(profile+' late Graph reply af
   const errors = [], trials = [];
   page.on('pageerror', error => errors.push(error.message));
   if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(profile === 'bundled');
   await page.selectOption('#project-kind','example:base64');

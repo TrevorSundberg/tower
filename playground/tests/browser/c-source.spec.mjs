@@ -10,7 +10,7 @@ test('C is optional, ordered, highlighted, downloadable and obeys shared options
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:true}));
     localStorage.setItem('tower-playground-source-v1','import tower;\n// a carried comment\nfn answer():i32 { return 42; } print(answer());');
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:60000});
   await expect(page.locator('#execution-output')).toHaveJSProperty('textContent', '42\n');
   await expect(page.locator('#c-column')).toBeHidden();
@@ -63,7 +63,7 @@ test('increment comments survive C downloads and remain visible when scrolled in
     localStorage.setItem('tower-optimize-v1','false');
     localStorage.setItem('tower-comments-v1','true');
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await page.locator('#project-kind').selectOption('example:increment');
   const note='5: the old value, then 6: the updated variable.';
   let previousC='';

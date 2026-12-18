@@ -119,7 +119,7 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
       }
     };
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#build-targets summary').click();
   for (const box of await page.locator('#target-options input').all())

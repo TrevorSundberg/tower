@@ -203,7 +203,7 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
   }
 
   try {
-    await page.goto('/');
+    await page.goto('/playground/');
     await expect(page.locator('#status')).toContainText('Complete');
     await page.locator('#auto-execute').uncheck();
     await project.selectOption('example:base64');
@@ -318,7 +318,7 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
 });
 
 async function openTemporalProject(page, name, source) {
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   page.once('dialog',dialog => dialog.accept(name));

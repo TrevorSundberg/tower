@@ -7,7 +7,7 @@ test('fresh Mac hints select its platform plus Wasm and preserve subsequent nati
     Object.defineProperty(navigator,'platform',{value:'MacIntel'});
     Object.defineProperty(navigator,'userAgentData',{value:{platform:'macOS',getHighEntropyValues:async()=>({architecture:'arm',bitness:'64'})}});
   });
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/playground/'); await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#target-options input:checked')).toHaveCount(4);
   await expect(page.locator('#target-mac-arm')).toBeChecked();
   await expect(page.locator('#target-wasm')).toBeChecked();
@@ -34,12 +34,12 @@ test('unknown browser falls back to Windows x64 and unavailable mobile ABI uses 
     Object.defineProperty(navigator,'userAgentData',{value:location.search.includes('mobile') ?
       {platform:'Android',getHighEntropyValues:async()=>({architecture:'arm',bitness:'64'})} : undefined});
   });
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/playground/'); await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#target-windows')).toBeChecked();
   await expect(page.locator('#target-wasm')).toBeChecked();
   await expect(page.locator('#target-options input:checked')).toHaveCount(4);
   await expect(page.locator('#target-options')).not.toContainText('(detected)');
-  await page.goto('/?mobile'); await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/playground/?mobile'); await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#target-options input:checked')).toHaveCount(3);
   await expect(page.locator('#target-wasm')).toBeChecked();
   await expect(page.locator('#target-options')).not.toContainText('(detected)');
@@ -51,7 +51,7 @@ test('pre-update saved selections cannot override Windows plus Wasm defaults', {
     localStorage.setItem('tower-build-targets-v1',JSON.stringify({wasm:true,x86:true,arm:false}));
     localStorage.setItem('tower-build-targets-v2',JSON.stringify({wasm:true,windows:true,linux:true,'linux-arm':true,mac:true,'mac-arm':true}));
   });
-  await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/playground/');await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#target-options input:checked')).toHaveCount(4);
   await expect(page.locator('#target-wasm')).toBeChecked();
   await expect(page.locator('#target-windows')).toBeChecked();
@@ -70,7 +70,7 @@ test('a single selected native profile fetches no sibling platform runtimes', {t
     localStorage.setItem('tower-playground-source-v1','import foundation; print(42);');
   });
   const requests=[];page.on('request',r=>requests.push(r.url()));
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#linux-downloads a')).toHaveCount(1,{timeout:45000});
   await expect(page.locator('.execution-column:visible:not(#wasm-disassembly-column):not(#fast-disassembly-column)').filter({has:page.locator('[id$="-downloads"]')})).toHaveCount(1);
   await expect(page.locator('#linux-column h2')).toHaveText('Linux x64 disassembly');

@@ -14,7 +14,7 @@ async function downloadSource(page, filename) {
   return (await downloadedProject(download)).builtins[filename.replace('.tower','')];
 }
 test('Bedrock and Foundation show their own source and distinguish syntax from execution', async ({page,request}, info) => {
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const foundation = await (await request.get('/foundation.tower')).text();

@@ -65,7 +65,7 @@ export async function revealDiagnostics(page) {
 }
 // Start a fresh project store in the requested example. Remove the
 // startup preference before any reload so the editor owns subsequent selection.
-export async function openExample(page, id, url = '/') {
+export async function openExample(page, id, url = '/playground/') {
   const preference = await page.addInitScript(name => localStorage.setItem('tower-project-selected-v1', 'example:' + name), id);
   try { await page.goto(url); } finally { await preference.dispose(); }
   await expect(page.locator('#filename')).toHaveText(id + '.tower');
@@ -77,7 +77,7 @@ export async function openIncrement(page) {
 }
 export async function openCompilerProject(page) {
   const preference = await page.addInitScript(() => localStorage.setItem('tower-project-selected-v1', 'tower:compiler'));
-  await page.goto('/');
+  await page.goto('/playground/');
   await preference.dispose();
   await expect(page.locator('#compiler-controls')).toBeVisible();
 }

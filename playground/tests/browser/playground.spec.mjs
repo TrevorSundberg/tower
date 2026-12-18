@@ -30,7 +30,7 @@ async function checkLessonNumber(page, filename, source, declaration) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
 });
 

@@ -15,7 +15,7 @@ async function prompt(page,button,text) { page.once('dialog', d => d.accept(text
 test.beforeEach(async({page}) => {
   await page.addInitScript(observeTemporalGraph);
   const manual = await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
-  await page.goto('/');
+  await page.goto('/playground/');
   await manual.dispose();
   await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#auto-execute')).not.toBeChecked();

@@ -52,7 +52,7 @@ async function holdFrontendReplies(page, source) {
 }
 
 async function openEditor(page) {
- await page.goto('/');
+ await page.goto('/playground/');
  await expect(page.locator('#status')).toContainText('Complete');
 }
 
@@ -159,7 +159,7 @@ test('reload restores the selected document and its text together',async({page,r
 test('legacy saved example text recovers its filename without discarding edits', {tag:'@mobile-only'}, async({page,request})=>{
  const source=await(await request.get('/execution.tower')).text();
  await page.addInitScript(source=>localStorage.setItem('tower-playground-source-v1',source),source);
- await page.goto('/');
+ await page.goto('/playground/');
  await expect(page.locator('#filename')).toHaveText('execution.tower');
  expect(await savedSource(page)).toBe(source);
  await expect(page.locator('#status')).toContainText('Complete');

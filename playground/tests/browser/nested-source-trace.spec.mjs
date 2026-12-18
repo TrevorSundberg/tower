@@ -20,7 +20,7 @@ test('Graph distinguishes entered blocks from reached expressions in each invoca
       }
     };
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   await page.locator('#build-targets summary').click();

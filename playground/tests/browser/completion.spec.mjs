@@ -50,7 +50,7 @@ async function nextCompletion(page, source, hold = false) {
 
 async function openEditor(page) {
   const preference = await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
-  await page.goto('/');
+  await page.goto('/playground/');
   await preference.dispose();
   await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#auto-execute')).not.toBeChecked();

@@ -20,7 +20,8 @@ const objectHostMarker = 'TOWER_OBJECT_HOST_SHA256'.padEnd(64, '_');
 await build({ define: {TOWER_OBJECT_HOST:JSON.stringify(objectHostMarker)}, absWorkingDir: root,
   entryPoints: ['src/app.mjs', 'src/worker.mjs', 'src/execution-worker.mjs', 'src/target-worker.mjs',
     'src/language-worker.mjs', 'src/compiler-build-worker.mjs', 'src/compiler-thread-worker.mjs',
-    'src/compiler-isolation-worker.mjs', 'src/temporal-project-worker.mjs', 'src/graphics-worker.mjs', 'src/frame-worker.mjs'],
+    'src/compiler-isolation-worker.mjs', 'src/temporal-project-worker.mjs', 'src/graphics-worker.mjs', 'src/frame-worker.mjs',
+    'src/landing.mjs', 'src/landing-worker.mjs', 'src/landing-compiler-worker.mjs'],
   outdir: dist, bundle: true, format: 'esm', target: 'es2022', minify: true,
   sourcemap: true, outExtension: { '.js': '.js' }, legalComments: 'linked' });
 const workerPath = path.join(dist, 'compiler-build-worker.js');
@@ -28,10 +29,20 @@ const workerText = await readFile(workerPath, 'utf8');
 if (!workerText.includes(objectHostMarker)) throw new Error('Missing compiler object host stamp');
 const objectHost = createHash('sha256').update(workerText).digest('hex');
 await writeFile(workerPath, workerText.replaceAll(objectHostMarker, objectHost));
-for (const file of ['index.html', 'style.css', 'CNAME']) await copyFile(path.join(root, file), path.join(dist, file));
+// The landing page owns the site root. The playground keeps every asset at
+// the root and loads them through its document base URL.
+await mkdir(path.join(dist, 'playground'));
+for (const [file, destination] of [['landing.html', 'index.html'], ['landing.css', 'landing.css'],
+  ['index.html', 'playground/index.html'], ['style.css', 'style.css'], ['CNAME', 'CNAME']])
+  await copyFile(path.join(root, file), path.join(dist, destination));
 for (const file of ['frame-math.o','native_opcode_host.o','script_watch.wasm','script_runtime.wasm','stream_history.wasm','script_program.json'])
   await copyFile(path.join(root, '../build/browser-wasi', file), path.join(dist, file));
 await copyFile(path.join(root, '../build/browser-wasi/tower.wasm'), path.join(dist, 'tower.wasm'));
+// prepare-landing-demos.mjs formats the demos with this exact reactor.
+await copyFile(path.join(root, '../build/browser-wasi/landing_demos.json'), path.join(dist, 'landing-demos.json'));
+if (JSON.parse(await readFile(path.join(dist, 'landing-demos.json'), 'utf8')).engineHash !==
+    createHash('sha256').update(await readFile(path.join(dist, 'tower.wasm'))).digest('hex'))
+  throw new Error('Landing demos belong to a different tower.wasm. Run prepare-landing-demos.mjs with the installed reactor.');
 let threads = false;
 try {
   await copyFile(path.join(root, '../build/browser-wasi-threads/tower.wasm'), path.join(dist, 'tower-threads.wasm'));

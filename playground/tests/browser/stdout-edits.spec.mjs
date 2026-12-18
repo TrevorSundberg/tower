@@ -79,7 +79,7 @@ for (const profile of ['bundled','standard']) {
     if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
     await page.addInitScript(() => localStorage.setItem('tower-project-selected-v1','example:base64'));
     await page.addInitScript(observeGraph);
-    await page.goto('/');
+    await page.goto('/playground/');
     const input = page.locator('#program-input'), status = page.locator('#execution-status');
     await expect(page.locator('#project-kind')).toHaveValue('example:base64');
     await expect(page.locator('#auto-execute')).toBeChecked();
@@ -207,7 +207,7 @@ for (const profile of ['bundled','standard']) {
 test('Graph shows disjoint removals at their previous display coordinates', {tag:'@desktop-only'}, async ({page}, info) => {
   test.setTimeout(90000);
   await page.addInitScript(observeGraph);
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   page.once('dialog', dialog => dialog.accept('Removed writes'));
@@ -327,7 +327,7 @@ test('legacy stream-key requests render their single acknowledged removal', {tag
       return post.call(this,request,...transfer);
     };
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#project-kind')).toHaveValue('example:base64');
   const pane = page.locator('#execution-output');
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});

@@ -28,7 +28,7 @@ test('a retained script shows Graph operations from the current input repair', {
       }
     };
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   await importLegacyScript(page);
   const host = page.locator('#execution-output'), input = page.locator('#program-input');

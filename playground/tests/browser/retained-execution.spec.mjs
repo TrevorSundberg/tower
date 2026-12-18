@@ -6,14 +6,14 @@ import {importLegacyScript, revealDiagnostics, savedProject} from './project-hel
 import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
 
 async function openArchiveEditor(page) {
-  await page.goto('/');
+  await page.goto('/playground/');
   // The selected project's files and builtins are ready before its diagnostics.
   await page.locator('#file-tree button').first().waitFor({state:'visible'});
 }
 
 test('byte edits report actual callback entries and fresh runs', async ({page, isMobile}, info) => {
   test.setTimeout(150000);
-  await page.goto('/');
+  await page.goto('/playground/');
   await openTemporalFixture(page, 'byte_inspector', ['byte_project.tower','browser.tower'], 'A');
   const input = page.locator('#program-input');
   const output = page.locator('#project-output');
@@ -247,7 +247,7 @@ test('checked script generations publish after VFS edits and preserve ordinary h
 
 test('ordinary script calls publish ordered stdout per engine', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(180000);
-  await page.goto('/');
+  await page.goto('/playground/');
   await page.locator('#project-kind').selectOption('example:script_import');
   const outputs = ['execution-output','fast-output','llvm-output'];
   const receipts = [];

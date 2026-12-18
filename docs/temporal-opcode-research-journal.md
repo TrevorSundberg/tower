@@ -235894,3 +235894,249 @@ program_slots audits. Tower replayed 1158 declarations for each at one
 and four workers with identical verdicts. Both Stronghold interpreters
 printed 42. Other integer widths, conversions and the correspondence
 between the full driver and this model remain open.
+## 2026-12-18 — Landing page with a live temporal demo
+
+Status: implemented locally and left uncommitted for review. The full
+Jenkins recipe has not run on this tree.
+
+The site root becomes a landing page. Its demo runs the Graph reactor in
+the browser and shows which operations run again after an input edit. The
+playground document moves to `/playground/`. It keeps every asset at the
+site root through `<base href="../">`, so workers, examples, the isolation
+service worker scope and the deployment manifest paths are unchanged.
+
+Sources were the worked example in [temporal opcodes](temporal-opcode.md),
+the playground host API in `playground/src/tower-host.mjs` and the existing
+`prepare-script-image.mjs` build boundary.
+
+Approach and decisions:
+
+- The page loads `tower.wasm` and `landing-demos.json` only. It does not
+  load the playground app, LLVM, threaded reactors or builtin sources.
+- `prepare-landing-demos.mjs` runs after `build-wasm.sh` and the LLVM
+  build's script image step. It compiles each demo from its Tower source
+  and records the expected output through temporal stdin. It packages the
+  mapped Foundation, execution ranges, source map and syntax highlights
+  with the SHA-256 of the installed reactor. It then recompiles that
+  Foundation with only `bedrock`, `foundation_syntax`, `foundation`,
+  `types` and `tower` and checks the output again. `build.mjs` refuses a
+  package whose engine hash differs from the copied reactor.
+- The landing worker compiles the packaged Foundation, checks the recorded
+  output and opens `openGraphInput` with a projection to the demo's own
+  source file. Every edit is a UTF-8 byte splice against the revision the
+  page last sent. A stale base sends the complete input image instead.
+- The new demo program is `scaffolding/examples/temporal_tour/products.tower`.
+  It computes `(a + b) * (c + d)` from four stdin digits, as in the worked
+  example. The second demo reuses `examples/base64/main.tower`.
+- The page says Tower is a pilot in the hero and in the footer.
+
+Experiments, including failures:
+
+- Compiling the Tower source of a demo in Node costs about 1.3 s for the
+  first compile, mostly grammar setup. Compiling the mapped Foundation text
+  of the same program costs 70–77 ms. The page therefore ships Foundation.
+- A `.towerbc` handle refused temporal stdin with "Cannot enable temporal
+  stdin on this execution". Bytecode was dropped for this page.
+- Builtins without `types` failed during configuration. The five listed
+  above are the smallest set that compiled and matched.
+
+Measurements on the Windows 11 development machine in Node 22.23.5 and
+Playwright Chromium. The reactor came from the live deployment of
+`9dcfa5e335`. These are single-machine samples, not release numbers.
+
+| Asset | Raw bytes | gzip -9 bytes |
+| --- | ---: | ---: |
+| `index.html` (landing) | 13,823 | 4,309 |
+| `landing.css` | 11,968 | 3,399 |
+| `landing.js` | 9,556 | 4,124 |
+| `landing-worker.js` | 42,560 | 15,337 |
+| `landing-demos.json` | 93,527 | 23,309 |
+| `tower.wasm` | 2,585,361 | 827,330 |
+
+- Engine open in Node: `tw_set_bootstrap` 233 ms and `tw_set_bedrock` 61 ms.
+  A fresh demo run took 25–38 ms and a repair 0.3–15 ms.
+- In an idle local Chromium, the engine reported ready 387 ms after worker
+  start and the page was interactive about 1 s after navigation. With a
+  four-worker Playwright run on the same machine, five cold contexts took
+  1.12–1.20 s to become interactive. The engine reported 523–745 ms.
+- Products, starting from `3 5 9 1` (8,435 operations): changing c re-ran
+  299 and reused the left sum. Swapping a and b re-ran 101. `a + b` came
+  out equal, so `left * right` and the output after it were reused.
+  Retyping d was a no-op with no operations run.
+- Base64 of `catdogx` (2,305 operations): changing one letter re-ran 49.
+
+Validation:
+
+- `tests/browser/landing.spec.mjs` passed on desktop and mobile. It checks
+  each digit and text edit against an independent reference: arithmetic
+  for the digits and Node's Base64 encoder for text. It covers the
+  reported splice, reuse and convergence, a no-op, a multibyte insertion,
+  deletion and the assets the page requests. A second test follows the
+  playground link and checks the playground's base URL.
+- The browser tests now open the playground at `/playground/`.
+  `isolation-navigation.spec.mjs` checks that root assets resolve from the
+  playground document. It passed on desktop and mobile.
+- A broader run of eleven playground spec files passed 100 tests and
+  failed 28. The failures were in graphics projects (missing WebGPU
+  adapter in headless Windows Chromium, CRLF source comparisons, and
+  examples overlaid from the live deployment), one hover completion test
+  and one retained script test. The same three spec files at HEAD,
+  served from a copy of the same dist with the playground at the root,
+  failed 29 tests. That set contains all 28 current failures plus one
+  more retained execution test. The move added no failure.
+- `build-packaging.test.mjs` now checks the landing files, the moved
+  playground document and the refusal of a mismatched demo package.
+  Those checks passed with the WSL-built packager, along with all 220
+  emitted asset hashes. The test then fails at the existing stock shader
+  refresh assertion. HEAD fails at the same assertion on this machine with
+  213 hashes, so that failure predates this change.
+- `verify-deployment.mjs` now checks a landing repair and opens the
+  playground at its new path. It has not run against a deployment.
+
+Performance: the playground path changed only its document URL. The
+landing page is new, so there is no earlier measurement to compare.
+
+Limitations and next steps:
+
+- `build/` was staged from live deployment artifacts rather than built from
+  source. `playground/dist` was rebuilt with `build.mjs`, then overlaid
+  with full-release files that only the Linux packaging produces.
+- Run the full Jenkins recipe, including the Linux browser suite and
+  deployment verification, before committing.
+- Bookmarks of the old root playground URL now open the landing page. A
+  redirect is still to be decided.
+
+## 2026-12-18 — Simpler landing demo
+
+Status: implemented locally and left uncommitted for review. The full
+Jenkins recipe has not run on this tree.
+
+Review found the first landing page too complicated for its audience.
+It needed one example that a child could follow, with fewer words. This
+entry replaces the page described in the previous entry. The playground
+move and the build boundary stay the same.
+
+Decisions:
+
+- The four-digit product and Base64 demos are gone. The new example is
+  `scaffolding/examples/fruit_stand`. `main.tower` reads two digits,
+  computes `apple_cost = apples * 2`, `pear_cost = pears * 3` and their
+  total, and prints three lines. Reading and printing live in the sibling
+  module `fruit_io.tower`, so the page shows only the eight working lines.
+- The page marks each program line "ran again" or "remembered". The first
+  run defines which lines do work. A line counts as ran again when a span
+  on it appears in the projected trace of the edit. Byte cells, splice
+  text, operation counts, timing and expression chips were removed.
+- If the engine omits trace rows, the worker reports an error. Without
+  this check, a line that ran could appear as remembered.
+- The page text is the headline, two sentences, the pilot note and three
+  numbered steps.
+
+Evidence, using the same live reactor and Windows machine as the previous
+entry:
+
+- In Node, changing apples from 3 to 5 re-ran 267 of 5,065 operations.
+  It marked the apple read, `apple_cost`, `total`, and the apple and total
+  output lines. Changing pears marked the matching pear lines. An
+  unchanged value ran nothing. Every output matched the arithmetic.
+- `landing.spec.mjs` passed on desktop and mobile. It checks the exact
+  sets of rerun and remembered lines for one apple edit and one pear edit,
+  the changed output lines, five queued edits up to the limit of 9, and
+  the requested assets.
+- Sizes: `index.html` 1,370 bytes gzip, `landing.css` 1,897, `landing.js`
+  1,696, `landing-worker.js` 15,160 and `landing-demos.json` 14,406
+  (55,517 raw). Five cold Chromium contexts showed the first run after
+  969–1,031 ms, with the engine ready in 0.4 s. A click showed its result
+  after 51–67 ms.
+
+Limitations: the demo does not show a recomputed step that keeps its
+previous value and stops the change from spreading. That case is in the
+[worked example](temporal-opcode.md) and in the playground.
+
+## 2026-12-18 — Editable landing demo with registered inputs
+
+Status: committed at the owner's request without the full Jenkins recipe.
+The recipe needs a Linux x64 executor with Jenkins' toolchain, which this
+Windows machine does not have. The checks below are the evidence.
+
+Request: give the helper module a generic name, make both files editable on
+the page and let `read_number("🍎 Apples")` register its own control.
+
+Decisions:
+
+- `fruit_io.tower` became `io.tower`. `read_number(label)` writes
+  `input: LABEL` to stderr and reads two digits and a newline from stdin.
+  An unanswered control reads as zero. Fixed-width fields keep a value
+  change from shifting the bytes of later inputs.
+- The page builds one control per registration from the run's stderr. A
+  control change becomes the smallest byte splice between the old and new
+  stdin images, so it also covers an input that a code edit has just added.
+- The runner worker splits the interleaved output by each write's stream.
+  It converts stdout change ranges to stdout text offsets.
+- A second worker, `landing-compiler-worker.js`, starts after the first run.
+  It loads `builtin-sources.json` and compiles the unchanged project once to
+  warm up. Each edit is compiled 250 ms after typing stops. The compiler
+  checks the project and formats mapped Foundation with execution ranges
+  and highlights. The runner then replaces its program and records it fresh.
+  A compile error names its file and line and keeps the last program running.
+- The editor is a transparent textarea over the highlighted lines. Until the
+  compiler classifies new text, highlights before an edit stay in place and
+  highlights after it move with the text.
+
+Findings:
+
+- The fresh run of the new project produced more trace events than the
+  playground's 4,096-event limit, and 194 rows were omitted.
+  `openGraphInput` now takes an optional `traceLimit`. The default stays
+  4,096. The landing runner asks for 8,192, which is `InterpreterTraceLimit`
+  in `compiler/interpreter_trace.tower`. The engine refused 16,384. With
+  8,192, the fresh run omitted no rows. A run that still omits rows keeps its
+  output and controls live, and the page says it cannot mark lines.
+- `executionSpanProjection` compares spans with the Foundation text. The
+  earlier landing worker passed the Tower source in that position. The
+  runner now passes the Foundation.
+- A trap reached through a newly taken branch was refused during repair
+  with "Temporal repair requires a new control path". The runner now
+  records the program again from the complete input, and the page states
+  that every line ran again. If that fresh run fails too, the page shows the
+  program's own error. The next input after a failed run also starts a new
+  recording and says why.
+
+Evidence, using the same live reactor and Windows machine as the previous
+entries:
+
+- In Node, warm recompiles took 256–407 ms after a cold first compile of
+  1.8–2.1 s. Compiling the Foundation and opening the session took 38 ms.
+  A fresh run took 58–65 ms. Changing apples from 3 to 5 re-ran 290
+  operations and marked the apple and total lines. Changing the tens digit
+  of pears marked the pear and total lines. Compile errors reported their
+  file and byte offset.
+- In Chromium, the first run appeared after 1,074 ms and the editor's
+  compiler was ready after 4,017 ms. Changing a price showed the new output
+  1.4 s after the edit, including the 250 ms typing delay. The compile took
+  599–607 ms and the run took 29–37 ms. Adding a banana input added a
+  control, and changing it marked 3 lines that ran again and 6 that were
+  remembered.
+- Text and caret alignment were checked by drawing the textarea text in red
+  over the highlighted lines. No line drifted on desktop or mobile.
+- `landing.spec.mjs` passed on desktop and mobile. It covers registered
+  controls, exact rerun and remembered lines, queued edits across a tens
+  digit, price edits, a new input, a compile error, a trap in `io.tower`,
+  the fresh recording after the trap, the playground link, a reset of
+  both files and the inputs, and the rotating headline under Playwright's
+  clock. `whole-program-temporal.spec.mjs` and `stdout-edits.spec.mjs`
+  passed on the rebuilt site, which uses the changed host. After rebasing
+  onto `94725e7c31` and rebuilding the packager, the packaging test
+  verified 223 asset hashes and again stopped at the existing shader
+  refresh assertion.
+- Gzip sizes: `landing.js` 3,305 bytes, `landing-worker.js` 15,683,
+  `landing-compiler-worker.js` 14,750, `landing-demos.json` 19,196 and
+  `builtin-sources.json` 167,294 (loaded after the first run).
+
+Reset reloads the packaged demo in the runner, so it does not wait for the
+editor's compiler. The header names Tower as a pilot, and the headline
+rotates through short feature claims taken from the repository's docs.
+
+Limitations: an edit compiles the whole project each time, so recording a
+code edit is not temporal. On iOS, the 13 px mobile editor font may zoom
+the page when the editor gets focus.

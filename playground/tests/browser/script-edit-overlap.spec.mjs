@@ -12,7 +12,7 @@ const test = base.extend({
       // Copy only the saved host. The rest of the bundled project catalog,
       // including the editable compiler, is initialized by the application.
       const page = await seed.newPage();
-      await page.goto('/');
+      await page.goto('/playground/');
       await expect(page.locator('#status')).toContainText('Complete');
       await importLegacyScript(page);
       await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
@@ -137,7 +137,7 @@ async function startTrial(page, holdInitialLoad = false) {
     if (new URL(worker.url()).pathname.endsWith('/execution-worker.js'))
       probes.push(worker.evaluate(observeWrites));
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   return {errors, probes};
 }
 
@@ -161,7 +161,7 @@ async function checkFresh(context, files, input, value) {
   page.on('pageerror', error => errors.push(error.message));
   try {
     await page.addInitScript(observeAnalysis, false);
-    await page.goto('/');
+    await page.goto('/playground/');
     await expect(page.locator('#program-input')).toHaveValue(input);
     await expect(page.locator('#script-result')).toHaveText(
       'Recorded · generation 1 · value ' + value + ' · 1 guest entry · 1 compilation', {timeout:30000});

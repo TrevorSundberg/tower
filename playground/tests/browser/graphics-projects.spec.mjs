@@ -45,7 +45,7 @@ async function openManualExample(page, id) {
     localStorage.setItem('tower-project-selected-v1', 'example:' + example);
     localStorage.setItem('tower-auto-execute-v1', 'false');
   }, id);
-  await page.goto('/');
+  await page.goto('/playground/');
   await preference.dispose();
   await expect(page.locator('#project-kind')).toHaveValue('example:' + id);
   await expect(page.locator('#auto-execute')).not.toBeChecked();
@@ -242,7 +242,7 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
     localStorage.setItem('tower-project-selected-v1', 'example:gpu_vertex_color');
     localStorage.setItem('tower-auto-execute-v1', 'false');
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#filename')).toHaveText('playground_vertex_color/webgpu.tower');
   await page.evaluate(() => { window.traceShaderImports = window.captureImportPixels = true; });
   const canvas = page.locator('#graphics-canvas');
@@ -395,7 +395,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     localStorage.setItem('tower-project-selected-v1', 'example:gpu_perspective');
     localStorage.setItem('tower-auto-execute-v1', 'false');
   });
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#project-kind')).toHaveValue('example:gpu_perspective');
   const canvas = page.locator('#graphics-canvas');
   const controls = [[13,6],[17,7],[10,11],[13,13]];
@@ -582,7 +582,7 @@ test('switching directly between fare and perspective drains the previous projec
   }
 
   await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
-  await page.goto('/');
+  await page.goto('/playground/');
   const fareId = await openTemporalFixture(page, 'temporal_receipt', ['fare_project.tower','meter.tower'], '63');
   await page.evaluate(observeFareReplies);
   const readTrace = () => page.evaluate(() => ({fare:window.fareReplies.events, gpu:window.pendingDraw?.events}));
@@ -966,7 +966,7 @@ async function boundResults(page, info, label, output, colors) {
 test('Guarded word transform executes its checked import and reopens its saved packet', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(120000);
   await observeFrameWorker(page);
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   await page.locator('#build-targets summary').click();
@@ -1051,7 +1051,7 @@ async function openManualFrameEditor(page, project) {
     localStorage.setItem('tower-auto-execute-v1', 'false');
     localStorage.setItem('tower-project-selected-v1', 'example:' + id);
   }, project);
-  await page.goto('/');
+  await page.goto('/playground/');
   await initial.dispose();
   await expect(page.locator('#project-kind')).toHaveValue('example:' + project);
 }

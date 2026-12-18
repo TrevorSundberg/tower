@@ -16,7 +16,7 @@ test('Templates run in both workers and show concrete shared foundation output',
 });
 
 test('Tower match and collection examples execute and expose imported libraries',async({page})=>{
- await page.goto('/');
+ await page.goto('/playground/');
  for(const [name,output] of [['match','10\n20\n20\n30\n'],['collections','30\n20\n10\n10\n20\n30\n']]) {
   await selectDocument(page,name+'.tower');
   await expect(page.locator('#filename')).toHaveText(name+'.tower');

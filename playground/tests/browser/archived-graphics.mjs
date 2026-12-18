@@ -12,7 +12,7 @@ test('Pong retains its checked script and recompiles its ordinary fragment',{tag
 test.setTimeout(150000);const catalog=await (await request.get('/examples.json')).json();const source=catalog.find(p=>p.id==='example:pong');
 if(!source || catalog.some(p=>['example:gpu_indirect','example:gpu_vertex_color','example:gpu_perspective'].includes(p.id)))throw Error('Incorrect public graphics catalog');
 await page.addInitScript(()=>localStorage.setItem('tower-project-selected-v1','example:pong'));
-await page.goto('/');
+await page.goto('/playground/');
 const box=page.locator('#frame-controls'), canvas=page.locator('#graphics-canvas');
 async function waitStatus(pattern,previous){await page.waitForFunction(([pattern,previous])=>{const s=document.querySelector('#frame-controls output')?.value;return s!==undefined && s!==previous && new RegExp(pattern).test(s);},[pattern,previous],{timeout:55000});}
 async function edit(path,before,after){

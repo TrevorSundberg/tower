@@ -1,0 +1,68 @@
+import tower;
+import library.platform;
+
+// Input and output for a page that shows the program's inputs as controls.
+// read_number registers a control by writing "input: LABEL" to stderr. The
+// page answers on stdin with two digits and a newline per number, in the
+// order the program asks, such as "03\n04\n".
+var StandardInput: u32 = 0;
+var StandardOutput: u32 = 1;
+var StandardError: u32 = 2;
+var Base: u32 = 10;
+
+fn read_number(label: u8*): u32 {
+    write_text(StandardError, "input: ");
+    write_text(StandardError, label);
+    write_text(StandardError, "\n");
+    var field: u8[3];
+    var digits = sizeof(decltype(field)) - 1;
+    // No answer yet: the page has not shown this control.
+    if read_bytes(&field[0], sizeof(decltype(field))) < digits { return 0; }
+    var value: u32 = 0;
+    for (var i: usize = 0; i < digits; i++) {
+        if field[i] < b'0' || field[i] > b'9' { trap("Expected two digits per number", 0); }
+        value = value * Base + convert(u32, field[i] - b'0');
+    }
+    return value;
+}
+
+fn say(label: u8*, value: u32): void {
+    write_text(StandardOutput, label);
+    var digits: u8[10];
+    var start = sizeof(decltype(digits));
+    var rest = value;
+    loop {
+        start -= 1;
+        digits[start] = convert(u8, rest % Base) + b'0';
+        rest /= Base;
+        if rest == 0 { break; }
+    }
+    write_bytes(StandardOutput, &digits[start], sizeof(decltype(digits)) - start);
+    write_text(StandardOutput, "\n");
+}
+
+fn read_bytes(bytes: u8*, capacity: usize): usize {
+    var count: usize = 0;
+    while count < capacity {
+        var n = platform_read(StandardInput, bytes + count, capacity - count);
+        if n < 0 { trap("Could not read stdin", 0); }
+        if n == 0 { break; }
+        count += convert(usize, n);
+    }
+    return count;
+}
+
+fn write_text(stream: u32, text: u8*): void {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    write_bytes(stream, text, length);
+}
+
+fn write_bytes(stream: u32, bytes: u8*, count: usize): void {
+    var offset: usize = 0;
+    while offset < count {
+        var n = platform_write(stream, bytes + offset, count - offset);
+        if n <= 0 { trap("Could not write output", 0); }
+        offset += convert(usize, n);
+    }
+}

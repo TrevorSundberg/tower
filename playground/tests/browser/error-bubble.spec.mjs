@@ -4,7 +4,7 @@ import {test,expect} from './failure-diagnostics.mjs';
 test('error bubble connects to the marked text at both corners, across wide and wrapped tokens',async({page},info)=>{
   const errors=[]; page.on('pageerror',error=>errors.push(error.message));
   if(info.project.name==='mobile')await page.setViewportSize({width:390,height:844});
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/playground/'); await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#filename')).toHaveText('foreach.tower');
   // Measure the editor with the same grammar and gutter used by each fixture.
   const grammar = "import bedrock;\n[number] token Number = /[0-9]+/;\nparse Statement = Number ';';\n";

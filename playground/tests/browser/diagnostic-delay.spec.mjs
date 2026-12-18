@@ -19,7 +19,7 @@ async function expectMissingSemicolon(page) {
 }
 test.beforeEach(async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:false,interpreter:true,fast:false})));
-  await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/playground/');await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#filename')).toHaveText('foreach.tower');
 });
 test('new parse errors wait ten seconds from the last edit while analysis continues', {tag:'@desktop-only'}, async({page})=>{

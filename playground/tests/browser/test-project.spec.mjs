@@ -10,7 +10,7 @@ for (const serviceWorkers of ['block', 'allow']) {
         localStorage.setItem('tower-auto-execute-v1', 'false');
         localStorage.setItem('tower-build-targets-v3', '{"wasm":true,"fast":true,"interpreter":true}');
       });
-      await page.goto(baseURL);
+      await page.goto(new URL('playground/', baseURL).href);
       const projects = page.locator('#project-kind');
       await projects.selectOption('example:stdin');
       await expect(page.locator('#filename')).toHaveText('main.tower');

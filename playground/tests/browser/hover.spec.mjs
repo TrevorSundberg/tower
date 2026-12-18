@@ -56,7 +56,7 @@ test.beforeEach(async({page})=>{
       return post.call(this,data,...rest);
     };
   });
-  await page.goto(process.env.TOWER_HOVER_TEST_URL || '/');await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto(process.env.TOWER_HOVER_TEST_URL || '/playground/');await expect(page.locator('#status')).toContainText('Complete');
 });
 
 test('Foundation completion and declaration range follow the Bedrock keyword through undo', {tag:'@desktop-only'}, async({page,request})=>{

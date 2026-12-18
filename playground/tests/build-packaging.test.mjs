@@ -19,7 +19,7 @@ test('deployment bundles remove stale backends, require complete packs and check
   const fixture = await mkdtemp(path.join(tmpdir(), 'tower-package-'));
   try {
     for (const name of ['playground/scripts/build.mjs', 'playground/scripts/linux-tool.mjs', 'playground/scripts/package-first-edit.mjs', 'playground/scripts/package-shaders.mjs',
-      'playground/scripts/serve.mjs', 'playground/src', 'playground/index.html',
+      'playground/scripts/serve.mjs', 'playground/src', 'playground/index.html', 'playground/landing.html', 'playground/landing.css',
       'playground/style.css', 'playground/CNAME', 'playground/licenses', 'scaffolding/examples', 'scaffolding/bedrock.tower',
       'scaffolding/builtin_modules.txt', 'scaffolding/foundation.tower', 'scaffolding/foundation_syntax.tower', 'scaffolding/types.tower',
       'scaffolding/tower.tower', 'scaffolding/library', 'scaffolding/stronghold', 'scaffolding/backend/foreign_grammar.tower']) {
@@ -44,6 +44,8 @@ test('deployment bundles remove stale backends, require complete packs and check
     const fixtureHash = createHash('sha256').update('fixture').digest('hex');
     await put('build/browser-wasi/script_program.json',
       JSON.stringify({graphHash:fixtureHash,runtimeHash:fixtureHash,recorderHash:fixtureHash}));
+    const landingDemos = JSON.stringify({version:1, engineHash:fixtureHash, builtins:{}, demos:[]});
+    await put('build/browser-wasi/landing_demos.json', landingDemos);
     await put('build/browser-wasi-threads/tower.wasm');
     await put('build/browser-wasi-llvm/tower-llvm.wasm');
     await put('build/browser-wasi-llvm/tower-cross.wasm');
@@ -103,6 +105,13 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const name of ['tower-llvm.wasm', 'tower-cross.wasm'])
       await assert.rejects(readFile(path.join(dist,name)), {code:'ENOENT'});
     await checkManifest();
+    // The landing page owns the root. The playground document moves under it.
+    assert.equal(await readFile(path.join(dist, 'index.html'), 'utf8'), await readFile(path.join(fixture, 'playground/landing.html'), 'utf8'));
+    assert.equal(await readFile(path.join(dist, 'playground/index.html'), 'utf8'), await readFile(path.join(fixture, 'playground/index.html'), 'utf8'));
+    assert.match(await readFile(path.join(dist, 'playground/index.html'), 'utf8'), /<base href="\.\.\/">/);
+    assert.equal(await readFile(path.join(dist, 'landing-demos.json'), 'utf8'), landingDemos);
+    for (const name of ['landing.js', 'landing-worker.js', 'landing-compiler-worker.js', 'landing.css'])
+      assert.ok(JSON.parse(await readFile(path.join(dist, 'deployment-manifest.json'))).assets[name], 'missing landing asset ' + name);
     const catalog = JSON.parse(await readFile(path.join(dist, 'examples.json')));
     const archived = JSON.parse(await readFile(path.join(dist, 'archived-examples.json')));
     const ids = catalog.map(project => project.id);
@@ -206,7 +215,13 @@ test('deployment bundles remove stale backends, require complete packs and check
       'byte_inspector/byte_inspector.wasm'];
     for (const name of retired) await assert.rejects(readFile(path.join(dist, name)), {code:'ENOENT'});
     await assert.rejects(readdir(path.join(dist, 'downloads')), {code:'ENOENT'});
-    assert.doesNotMatch(await readFile(path.join(dist, 'index.html'), 'utf8'), /href=["'][^"']*downloads\//i);
+    for (const page of ['index.html', 'playground/index.html'])
+      assert.doesNotMatch(await readFile(path.join(dist, page), 'utf8'), /href=["'][^"']*downloads\//i);
+    await put('build/browser-wasi/landing_demos.json', JSON.stringify({version:1, engineHash:'0'.repeat(64)}));
+    result = build(true, true);
+    assert.notEqual(result.status, 0, 'landing demos must belong to the packaged tower.wasm');
+    assert.match(result.stderr, /Landing demos belong to a different tower\.wasm/);
+    await put('build/browser-wasi/landing_demos.json', landingDemos);
     await rm(path.join(fixture, 'build/browser-wasi/script_runtime.wasm'));
     result = build(true, true);
     assert.notEqual(result.status, 0, 'script controls require the checked script runtime');

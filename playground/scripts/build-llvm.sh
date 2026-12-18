@@ -6,6 +6,8 @@ prepare_script_image() {
     node "$repo/playground/scripts/prepare-script-image.mjs" "$repo/build/browser-wasi" "$repo/scaffolding" \
       "$repo/scaffolding/examples/editable_program" main.tower scripts/score.tower scripts/points.tower
   fi
+  # The landing page compiles these Foundation images with this tower.wasm.
+  node "$repo/playground/scripts/prepare-landing-demos.mjs" "$repo/build/browser-wasi" "$repo/scaffolding"
 }
 if [[ ${1:-} == --script-only && $# == 1 ]]; then
   test -f "$repo/build/browser-wasi/script_runtime.wasm"

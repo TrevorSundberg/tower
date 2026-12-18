@@ -103,7 +103,7 @@ test('a backend mismatch is reported automatically and does not survive an edit'
     const script = await response.text();
     await route.fulfill({ response, body: script + `\nconst send = self.postMessage.bind(self); self.restoreTestOutput = () => { self.postMessage = send; }; self.postMessage = data => { if (data.backend === 'llvm' && data.result?.status === 'done') data.result.output += 'mismatch'; send(data); };` });
   });
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/playground/'); await expect(page.locator('#status')).toContainText('Complete');
   await setSource(page, program('print(42);'));
   await expect(page.locator('#execution-status')).toHaveText('Backend mismatch · output');
   await expect(page.locator('#execution-output')).toHaveText('42\n');

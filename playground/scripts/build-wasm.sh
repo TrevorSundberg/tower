@@ -39,3 +39,4 @@ if [[ $mode == llvm ]]; then
 fi
 node "$repo/playground/scripts/prepare-script-image.mjs" "$repo/build/browser-wasi" "$repo/scaffolding" \
   "$repo/scaffolding/examples/editable_program" main.tower scripts/score.tower scripts/points.tower
+node "$repo/playground/scripts/prepare-landing-demos.mjs" "$repo/build/browser-wasi" "$repo/scaffolding"

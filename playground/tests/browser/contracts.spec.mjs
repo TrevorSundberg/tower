@@ -3,7 +3,7 @@ import {outputText} from './output-text.mjs';
 
 async function openProject(page, id) {
   const selection = await page.addInitScript(id => localStorage.setItem('tower-project-selected-v1', 'example:' + id), id);
-  try { await page.goto('/'); } finally { await selection.dispose(); }
+  try { await page.goto('/playground/'); } finally { await selection.dispose(); }
 }
 
 async function checkProgram(page, id, title, file, expected, entry) {

@@ -63,7 +63,7 @@ async function blank(page, text) {
 
 async function openCheckedEditor(page) {
   await page.addInitScript(observe);
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
 }
 
