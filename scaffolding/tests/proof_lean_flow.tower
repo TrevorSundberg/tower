@@ -2792,7 +2792,7 @@ struct ProjectedAccess {
     address: u64;
     size: usize;
 }
-enum WriteFixture: u8 { None, Counter, Control }
+enum WriteFixture: u8 { None, Counter, Control, RangeError }
 struct AccessAudit {
     events: vector(TraceEvent);
     values: vector(u64);
@@ -2814,7 +2814,7 @@ struct AccessAudit {
 
 // The fixture checker computes values from the typed tree and live cells.
 // Observations are compared only after deriving the expected operation.
-enum TraceAction: u8 { Prepare, Read, Write, Then, Else }
+enum TraceAction: u8 { Prepare, Read, Write, Then, Else, RangeError }
 struct TraceEvent {
     action: TraceAction;
     node: void*;
@@ -2833,12 +2833,17 @@ struct TraceCursor {
     frame: usize;
     stack: usize;
     control: MeaningControl;
+    range_error: bool;
 }
 
 fn record_event(m: Meaning*, node: void*, action: TraceAction, address: u64, size: usize, value: u64): void {
     var audit = bits(AccessAudit*, m.context);
     var event: TraceEvent = {action:action, node:node, frame:m.frame, address:address, size:size, value:value};
     if !audit.events.push(event) { audit.failed = true; }
+}
+
+fn observe_conversion_trap(m: Meaning*, node: void*, value: u64): void {
+    record_event(m, node, TraceAction.RangeError, 0, 0, value);
 }
 
 fn observe_branch(m: Meaning*, node: void*, taken: bool): void {
@@ -3008,7 +3013,12 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
     if k == KCall { return trace_call(c, n); }
     if k == KConvert {
         if !flow_word_conversion(n) || !trace_node(c, n.value) { return false; }
-        return c.value < 2147483648 || (c.value < 4294967296 && sem_get(n.value).type.scalar == n.type.scalar);
+        if c.value >= 4294967296 { return false; }
+        if c.value < 2147483648 || sem_get(n.value).type.scalar == n.type.scalar { return true; }
+        // Abort every pending initializer. Only the outermost replay can
+        // accept this stop, after checking that the trace ends here.
+        c.range_error = consume_event(c, node, TraceAction.RangeError, 0, 0, c.value);
+        return false;
     }
     if k == KBinary { return trace_binary(c, n); }
     if k == KPrint { return trace_node(c, n.value); }
@@ -3039,18 +3049,21 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
     return false;
 }
 
-fn trace_matches(events: vector(TraceEvent)*, root: void*): bool {
+fn trace_matches(events: vector(TraceEvent)*, root: void*, expect_range: bool): bool {
     var c: TraceCursor = {events:events, budget:100000, frame:MeaningBase,
         stack:MeaningBase + meaning_align(sem_get(root).frame_size), ..default};
     defer c.cells.dispose();
-    return trace_node(&c, root) && c.index == events.length
-        && (c.control == MeaningControl.Next || c.control == MeaningControl.Return);
+    var complete = trace_node(&c, root);
+    if c.index != events.length || c.cells.length != 0 || c.frame != MeaningBase
+        || c.stack != MeaningBase + meaning_align(sem_get(root).frame_size) { return false; }
+    if expect_range { return !complete && c.range_error; }
+    return complete && !c.range_error && (c.control == MeaningControl.Next || c.control == MeaningControl.Return);
 }
 
 // A write and its next read can agree with each other but disagree with
 // the expression that produced the write. Test each change independently
 // and the pair together, keeping the complete sequence of actions intact.
-fn reject_forged_values(events: vector(TraceEvent)*, root: void*): bool {
+fn reject_forged_values(events: vector(TraceEvent)*, root: void*, expect_range: bool): bool {
     for (var i = 0 .. events.length) {
         var store = &events.data[i];
         if store.action != TraceAction.Write { continue; }
@@ -3060,17 +3073,17 @@ fn reject_forged_values(events: vector(TraceEvent)*, root: void*): bool {
             if load.action != TraceAction.Read || load.size != store.size || load.value != store.value { break; }
             var original = *load;
             load.address++;
-            var shifted = trace_matches(events, root);
+            var shifted = trace_matches(events, root, expect_range);
             *load = original;
             load.size++;
-            var widened = trace_matches(events, root);
+            var widened = trace_matches(events, root, expect_range);
             *load = original;
             load.value ^= 1;
-            var bad_read = trace_matches(events, root);
+            var bad_read = trace_matches(events, root, expect_range);
             store.value ^= 1;
-            var pair = trace_matches(events, root);
+            var pair = trace_matches(events, root, expect_range);
             *load = original;
-            var bad_write = trace_matches(events, root);
+            var bad_write = trace_matches(events, root, expect_range);
             store.value ^= 1;
             return !shifted && !widened && !bad_read && !pair && !bad_write;
         }
@@ -3078,16 +3091,16 @@ fn reject_forged_values(events: vector(TraceEvent)*, root: void*): bool {
     return false;
 }
 
-fn check_order(events: vector(TraceEvent)*, root: void*): bool {
-    if events.length < 2 || !trace_matches(events, root) { return false; }
-    if !reject_forged_values(events, root) { return false; }
+fn check_order(events: vector(TraceEvent)*, root: void*, expect_range: bool): bool {
+    if events.length < 2 || !trace_matches(events, root, expect_range) { return false; }
+    if !reject_forged_values(events, root, expect_range) { return false; }
     // The first conditional in each fixture has distinguishable arms.
     var tested_branch = false;
     foreach (var &event in events) {
         if event.action != TraceAction.Then && event.action != TraceAction.Else { continue; }
         var original = event.action;
         event.action = original == TraceAction.Then ? TraceAction.Else : TraceAction.Then;
-        var changed = trace_matches(events, root);
+        var changed = trace_matches(events, root, expect_range);
         event.action = original;
         if changed { return false; }
         tested_branch = true;
@@ -3100,16 +3113,16 @@ fn check_order(events: vector(TraceEvent)*, root: void*): bool {
             var read = events.data[i-1];
             events.data[i-1] = events.data[i];
             events.data[i] = read;
-            var reordered = trace_matches(events, root);
+            var reordered = trace_matches(events, root, expect_range);
             events.data[i] = events.data[i-1];
             events.data[i-1] = read;
             if reordered { return false; }
             events.data[i-1].frame++;
-            var moved = trace_matches(events, root);
+            var moved = trace_matches(events, root, expect_range);
             events.data[i-1] = read;
             if moved { return false; }
             events.length--;
-            var truncated = trace_matches(events, root);
+            var truncated = trace_matches(events, root, expect_range);
             events.length++;
             return !truncated;
         }
@@ -3330,7 +3343,49 @@ fn reject_store_types(audit: AccessAudit*, program: SemanticProgram*, budget: Wo
     return stronghold_check(program, budget, &at) == null;
 }
 
-fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: WriteFixture): bool {
+// The failed conversion must leave both the callee temporary and the
+// caller result uninitialized. Check the concrete bytes after unwinding.
+fn audit_range_error(audit: AccessAudit*, m: Meaning*, root: void*, name: u8*): bool {
+    if audit.failed || m.outcome != MeaningOutcome.Trap || m.undefined != null || m.fuel == 0
+        || m.error != "Numeric conversion out of range; use bits for bit reinterpretation"
+        || m.output.length != 0 || m.truncated || m.frame != MeaningBase || m.depth != 1
+        || m.stack != MeaningBase + meaning_align(sem_get(root).frame_size)
+        || audit.pending.length != 2 || !pending_clear(audit, m, 0, 0)
+        || audit.events.length == 0 { return false; }
+    var outer = &audit.pending.data[0];
+    var inner = &audit.pending.data[1];
+    var decl = sem_get(inner.node);
+    var events = &audit.events;
+    var index = events.length - 1;
+    var last = events.data[index];
+    if last.action != TraceAction.RangeError || last.node != decl.value || last.frame != inner.frame
+        || outer.frame != MeaningBase || inner.frame != m.stack || m.offset != decl.start
+        || sem_get(sem_get(outer.node).value).kind != KCall || last.value != 2147483648
+        || !check_order(events, root, true) || trace_matches(events, root, false) { return false; }
+    var cast = sem_get(last.node);
+    var src = sem_get(cast.value).type.scalar;
+    if src != SU32 || cast.type.scalar != SI32 { return false; }
+    events.data[index].value ^= 1;
+    if trace_matches(events, root, true) { return false; }
+    events.data[index] = last;
+    events.data[index].node = inner.node;
+    if trace_matches(events, root, true) { return false; }
+    events.data[index] = last;
+    events.data[index].frame = outer.frame;
+    if trace_matches(events, root, true) { return false; }
+    events.data[index] = last;
+    var extra: TraceEvent = {action:TraceAction.Write, node:outer.node, frame:outer.frame,
+        address:outer.address, size:outer.size, value:0};
+    if !events.push(extra) || trace_matches(events, root, true) { return false; }
+    events.length--;
+    if !trace_matches(events, root, true) { return false; }
+    lean_text("def "); lean_text(name); lean_text("Exit := rangeMatches "); lean_text(name);
+    lean_text(" "); lean_index(convert(usize, src)); lean_text(" "); lean_index(convert(usize, cast.type.scalar));
+    lean_text(" "); lean_decimal(last.value); puts("");
+    return true;
+}
+
+fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: WriteFixture, name: u8*): bool {
     // Derive the expected sequence from the source examples, independently
     // of the projected nodes and interpreter. Initializers are separate.
     defer audit.events.dispose();
@@ -3353,11 +3408,19 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
             }
             if !audit.values.push(group * total) { return false; }
         }
-    } else { return false; }
+    } else if fixture != WriteFixture.RangeError { return false; }
     var m: Meaning = {context:bits(void*, audit), after_condition:observe_branch,
+        after_conversion_trap:observe_conversion_trap,
         after_prepare:observe_prepare, after_scalar_read:observe_read, after_scalar_write:observe_write, ..default};
     defer meaning_close(&m);
     foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), 100000);
+    if fixture == WriteFixture.RangeError {
+        if !audit_range_error(audit, &m, program.root, name) {
+            puts("Foundation conversion failure did not match the checked trace");
+            return false;
+        }
+        return true;
+    }
     // Both lowered fixtures capture one destination pointer per assignment.
     // Pin all operand loads too, including compiler-generated temporaries.
     var expected_reads: usize = fixture == WriteFixture.Counter ? 391 : 1629;
@@ -3372,7 +3435,7 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
         if m.undefined != null { puts(m.undefined); }
         return false;
     }
-    if !check_order(&audit.events, program.root) {
+    if !check_order(&audit.events, program.root, false) {
         puts("Foundation access or value replay failed, or accepted an altered trace");
         return false;
     }
@@ -3729,8 +3792,8 @@ fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, 
     if !flow_node(&out, program.root) { puts("Unsupported or incomplete Stronghold control flow"); return false; }
     for (var i: usize = 0 .. roots) { lean_text(")"); }
     puts("");
-    if fixture != WriteFixture.None && !audit_accesses(&out.audit, program, fixture) { return false; }
-    if mutate && fixture != WriteFixture.None && !reject_store_types(&out.audit, program, budget) { puts("store mutation unchecked"); return false; }
+    if fixture != WriteFixture.None && !audit_accesses(&out.audit, program, fixture, name) { return false; }
+    if mutate && (fixture == WriteFixture.Counter || fixture == WriteFixture.Control) && !reject_store_types(&out.audit, program, budget) { puts("store mutation unchecked"); return false; }
     if mutate && out.local_slot != null {
         lean_text("example : checkFlow (.seq "); lean_text(name); lean_text(" (.readSlot ");
         out.frame = out.local_frame;

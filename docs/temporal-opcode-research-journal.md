@@ -236410,3 +236410,39 @@ leanexport and tower-check-lean replayed program_slots for counter,
 control, conversion, unsigned, arithmetic, numbers and exports.
 Each reported no axioms and 1183 declarations with matching reports
 at one and four workers.
+
+## 2026-12-18 — Concrete range failure at a Stronghold entry
+
+The old trace replay returned false for both an invalid trace and a
+valid checked conversion failure. Foundation now observes a conversion
+trap at the actual expression before retiring the frame. The independent
+Tower replay derives the operand from live cells and requires the exact
+terminal event. A range exit cannot count as successful completion.
+The new fixture checks the restored frame, stack and depth, no undefined
+access, no output and two uninitialized destinations after the failed
+call. Mutations cover changed reads and stores, branch direction, node,
+frame, operand, reordered or missing events and a write after failure.
+
+The range fixture emits the observed tags and bits into program_slots.
+At depth 64 Lean proves the projected entries stop on that conversion
+with no live slots or output and the input sentinel intact. A catch-all
+pattern initially introduced propext and Classical.choice. Explicit
+cases removed both dependencies. This supplements the general progress
+theorem. Concrete trace agreement is tested for this execution. The
+exporter and correspondence to the actual profile remain trusted work
+to reduce. The proof does not certify native or browser execution.
+
+Both towerc --profile stronghold --interpret and --interpret-fast on
+scaffolding/examples/stronghold_range_error.tower failed with status 1
+and empty stdout. Changing the argument to 2147483647 printed that value
+and returned status 0. The diagnostic names the function opening brace
+at line 5. The conversion is on line 7. Source mapping needs
+follow-up. Next extend correspondence beyond this specific trap fixture.
+
+Linux x64, LLVM 19 and Lean 4.37.0 passed all 21 tests with
+ctest -R '^tower-proof-' in 96.61 seconds. TowerLeanAudit.cmake with
+leanexport and tower-check-lean replayed program_slots for counter,
+control, range error, conversion, unsigned, arithmetic, numbers and
+exports. All eight reported no axioms and matching one-worker and
+four-worker output. The range error replay checked 1191 declarations
+and the other seven checked 1183 each.

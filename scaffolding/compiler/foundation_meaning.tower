@@ -345,7 +345,12 @@ fn meaning_value(m: Meaning*, node: void*, at: usize): u64 {
     if n.kind == KConvert || n.kind == KBits {
         var value = meaning_value(m, n.value, at);
         if n.kind == KBits { return value & meaning_mask(&n.type); }
-        return meaning_conversion(m, value, &sem_get(n.value).type, &n.type, at);
+        if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return 0; }
+        var converted = meaning_conversion(m, value, &sem_get(n.value).type, &n.type, at);
+        if m.outcome == MeaningOutcome.Trap && m.after_conversion_trap != null {
+            m.after_conversion_trap(m, node, value);
+        }
+        return converted;
     }
     meaning_fail(m, MeaningOutcome.Unsupported, "Unsupported Foundation value", at);
     return 0;

@@ -312,6 +312,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     if mutate { argc--; argv++; }
     if argc == 4 && argv[2] == "--slots" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, false) ? 0 : 1; }
     if argc == 4 && argv[2] == "--progress" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, true) ? 0 : 1; }
+    if argc == 5 && mutate && argv[2] == "--progress" && argv[4] == "range-error" {
+        return lean_slots(argv[1], argv[3], true, WriteFixture.RangeError, true) ? 0 : 1;
+    }
     if argc == 5 && mutate && argv[2] == "--progress" && (argv[4] == "score" || argv[4] == "tick" || argv[4] == "conversion") {
         if !lean_slots(argv[1], argv[3], true, WriteFixture.None, true) { return 1; }
         if argv[4] == "conversion" { lean_conversion_tests(); }

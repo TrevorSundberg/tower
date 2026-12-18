@@ -88,6 +88,18 @@ test('Stronghold checked conversion reaches the signed limit on every backend', 
   await edit(page, source.replace('as_signed(42)', 'as_signed(2147483647)'));
   await executeProject(page, '2147483647\n');
 });
+test('Stronghold range failure stops before print and recovers after an edit', async ({page}) => {
+  await page.locator('#project-kind').selectOption('example:stronghold_range_error');
+  await expect(page.locator('#filename')).toHaveText('stronghold_range_error.tower');
+  await page.locator('#execute').click();
+  await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
+  await expect(page.locator('#editor-error')).toHaveAttribute('title', /Numeric conversion out of range/);
+  for (const id of ['execution-output', 'fast-output', 'llvm-output'])
+    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '');
+  const source = await outputText(page, 'editor');
+  await edit(page, source.replace('signed_count(2147483648)', 'signed_count(2147483647)'));
+  await executeProject(page, '2147483647\n');
+});
 test('Stronghold exports run independently of the module entry', async ({page}) => {
   await page.locator('#project-kind').selectOption('example:stronghold_exports');
   await expect(page.locator('#filename')).toHaveText('stronghold_exports.tower');

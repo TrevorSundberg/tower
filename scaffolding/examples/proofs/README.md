@@ -317,9 +317,24 @@ initializing that slot. The signal propagates through statements, loops
 and calls, unwinding active scopes. The event model covers the path
 that ends after preparation and operand reads as well as successful
 initialization. Other conversion positions and widths remain unsupported.
-The concrete trace replay still requires a successful example entry.
 The audit independently invokes both exports on both sides of the
 range boundary.
+
+[Stronghold range error](../stronghold_range_error.tower) intentionally
+fails inside a call. Run the audit with
+`ctest -R tower-proof-lean-export-stronghold_range_error` in a Lean-enabled
+build. For this fixture, program_slots also proves that running each
+projected entry at depth 64 reports the observed u32 to i32 failure on
+2147483648 with no output and an empty live stack. The general progress
+theorem covers arbitrary depth limits.
+
+The independent Tower trace replay checks the concrete operand,
+conversion node and frame, requires the trap to be the last event and
+checks that neither pending destination was initialized. Altered reads,
+writes, branch decisions and terminal events must fail replay. This
+checks one execution of the Foundation interpreter. The Lean theorem
+still assumes the exporter faithfully translates the program. It does
+not prove the interpreter or the browser backends correct.
 
 The additional checkedRun replay validates the supplied writes before
 applying them. It requires a four-byte i32 or u32, or a one-byte Boolean with

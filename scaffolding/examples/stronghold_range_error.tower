@@ -1,0 +1,10 @@
+import tower;
+
+// This counter is one past the largest signed 32-bit number.
+// Change it to 2147483647 to let the call finish and print the result.
+fn signed_count(count: u32): i32 {
+    if count == 0 { return 0; }
+    return convert(i32, count);
+}
+
+print(signed_count(2147483648));

@@ -673,6 +673,13 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 5, 4, 4, 16⟩, none⟩ [firstCell] = false := by decide");
         puts("example : fresh ⟨1, 0, 0, 4, ⟨16, 16, 4, 4, 16⟩, none⟩ [firstCell] = false := by decide");
     }
+    if fixture == WriteFixture.RangeError {
+        puts("def rangeMatches (f : Flow) (src dst x : Nat) : Bool :=");
+        puts("  match runFlow 64 f externalState with");
+        puts("  | .done q (.rangeError a b y) =>");
+        puts("    decide (a = src ∧ b = dst ∧ y = x ∧ q.mem.live.length = 0 ∧ q.output.length = 0 ∧ q.mem.values 0 = 999)");
+        puts("  | .exhausted | .rejected | .done _ .normal | .done _ (.jump _) | .done _ (.returned _ _) => false");
+    }
     for (var width: u32 = 4; width <= 8; width += 4) {
         if mutate && fixture == WriteFixture.Control && !lean_reject_callback(root, bedrock.data, foundation.data, width) { return false; }
         var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock.data, foundation.data, root);
@@ -690,13 +697,13 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         if error != null { puts(error); return false; }
         if !lean_program_flow(program, frontend_units_work_budget(batch), width == 4 ? "flow32" : "flow64", mutate, fixture, progress) { return false; }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
-        if mutate && fixture != WriteFixture.None && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), fixture) { return false; }
+        if mutate && (fixture == WriteFixture.Counter || fixture == WriteFixture.Control) && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), fixture) { return false; }
         if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_layout(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_retyped(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_trace(program, &events, width == 4 ? "bad32" : "bad64", true) { return false; }
     }
-    if fixture != WriteFixture.None {
+    if fixture == WriteFixture.Counter || fixture == WriteFixture.Control {
         puts("example : executable (.jump true) [] entryExits = false := by decide");
         puts("example : executable (.giveBack (.literal 0 1)) [] entryExits = false := by decide");
         puts("example : executable (.emit (.address firstCell)) [firstCell] entryExits = false := by decide");
@@ -731,8 +738,12 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     puts("theorem slotPaths : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
     puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide) (by decide) (by decide), paths (by decide) (by decide) (by decide)⟩");
     if progress {
-        puts("theorem program_slots : ConversionSafe ∧ ModuleSafe flow32Types flow32 ∧ ModuleSafe flow64Types flow64 ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
-        puts("  exact ⟨conversionSafe, moduleProgress (by decide), moduleProgress (by decide), slotPaths⟩");
+        lean_text("theorem program_slots : ");
+        if fixture == WriteFixture.RangeError { lean_text("flow32Exit = true ∧ flow64Exit = true ∧ "); }
+        puts("ConversionSafe ∧ ModuleSafe flow32Types flow32 ∧ ModuleSafe flow64Types flow64 ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
+        lean_text("  exact ⟨");
+        if fixture == WriteFixture.RangeError { lean_text("by decide, by decide, "); }
+        puts("conversionSafe, moduleProgress (by decide), moduleProgress (by decide), slotPaths⟩");
     } else {
         puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := slotPaths");
     }

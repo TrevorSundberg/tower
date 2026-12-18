@@ -56,6 +56,7 @@ struct Meaning {
     cursor: usize;
     context: void*;
     call_site: usize;
+    after_conversion_trap: function(void, Meaning*, void*, u64);
     after_condition: function(void, Meaning*, void*, bool);
     after_prepare: function(void, Meaning*, void*, u64, usize);
     after_scalar_read: function(void, Meaning*, void*, u64, usize, u64);
