@@ -1,0 +1,132 @@
+import tower;
+import fixed_trig;
+import gameplay.player_motion;
+import inputs;
+import .fixed_point.fixed_q32;
+
+// The facing code is verified on the 1/64 aim grid only.
+if InputAimUnits != 64 { trap("player_facing assumes the 1/64 aim grid", 1); }
+
+// The arctangent as first ported, before the narrowed series. The checks below compare
+// against this copy so they do not rest on the code they test.
+fn reference_series(x: FixedQ32): FixedQ32 {
+    var result = x;
+    var square = fixed_q32_multiply(x, x);
+    var power = x;
+    var subtract = true;
+    for (var divisor: i32 = 3; divisor < 15; divisor += 2) {
+        power = fixed_q32_multiply(power, square);
+        var term = fixed_q32_divide(power, fixed_q32_from_int(divisor));
+        if term.raw == 0 { break; }
+        result = subtract ? fixed_q32_subtract(result, term) : fixed_q32_add(result, term);
+        subtract = !subtract;
+    }
+    return result;
+}
+fn reference_reduce(x: FixedQ32): FixedQ32 {
+    var one = fixed_q32_from_int(1);
+    return fixed_q32_divide(fixed_q32_subtract(one, x), fixed_q32_add(one, x));
+}
+fn reference_unit(x: FixedQ32): FixedQ32 {
+    if x.raw == FixedQ32Unit { return {raw: FixedQuarterPiRaw}; }
+    if x.raw > FixedQ32Unit / 2 {
+        return fixed_q32_subtract({raw: FixedQuarterPiRaw}, reference_series(reference_reduce(x)));
+    }
+    return reference_series(x);
+}
+fn reference_atan(z: FixedQ32): FixedQ32 {
+    var magnitude = z.raw < 0 ? fixed_q32_negate(z) : z;
+    var result: FixedQ32;
+    if magnitude.raw > FixedQ32Unit {
+        var reduced = reference_reduce(magnitude);
+        var inner = reference_unit(fixed_q32_negate(reduced));
+        result = fixed_q32_subtract({raw: FixedQuarterPiRaw}, fixed_q32_negate(inner));
+    } else { result = reference_unit(magnitude); }
+    return z.raw < 0 ? fixed_q32_negate(result) : result;
+}
+fn reference_atan2(y: FixedQ32, x: FixedQ32): FixedQ32 {
+    if x.raw == 0 || y.raw == 0 {
+        var horizontal: i64 = x.raw < 0 ? FixedPiRaw : 0;
+        var vertical = y.raw > 0 ? FixedHalfPiRaw : -FixedHalfPiRaw;
+        return {raw: y.raw == 0 ? horizontal : vertical};
+    }
+    var angle = reference_atan(fixed_q32_divide(y, x));
+    if x.raw < 0 { return fixed_q32_add(angle, {raw: y.raw >= 0 ? FixedPiRaw : -FixedPiRaw}); }
+    return angle;
+}
+
+// A stationary player's aim offset is a signed 16-bit pair on the aim grid.
+// player_facing computes that facing directly. It and intgine_atan2 must match
+// the reference for every such pair, and player_facing must defer to
+// intgine_atan2 for any offset off the grid.
+var checked: i64 = 0;
+fn compare(y: FixedQ32, x: FixedQ32): void {
+    var fast = player_facing(y, x);
+    var slow = intgine_atan2(y, x);
+    var reference = reference_atan2(y, x);
+    if fast.raw != reference.raw || slow.raw != reference.raw {
+        print(x.raw); print(y.raw); print(fast.raw); print(slow.raw); print(reference.raw);
+        trap("player facing differs from the reference arctangent", 1);
+    }
+    ++checked;
+}
+fn compare_grid(b: i64, a: i64): void { compare({raw: b << 26}, {raw: a << 26}); }
+
+// Every offset within the original level limits, then both axes and diagonals out to the grid edge.
+for (var b: i64 = -520; b <= 520; ++b) {
+    for (var a: i64 = -520; a <= 520; ++a) { compare_grid(b, a); }
+}
+for (var m: i64 = 1; m <= 32768; ++m) {
+    compare_grid(0, m); compare_grid(0, -m); compare_grid(m, 0); compare_grid(-m, 0);
+    compare_grid(m, m); compare_grid(-m, m); compare_grid(m, -m); compare_grid(-m, -m);
+    compare_grid(m, m / 2); compare_grid(m / 2, -m); compare_grid(-m, 3 * m / 4); compare_grid(32768, m); compare_grid(-32768, -m);
+}
+// The grid lattice at a coarse stride, including both edges, and 400,000 pseudo-random pairs.
+for (var b: i64 = -32768; b <= 32768; b += 251) {
+    for (var a: i64 = -32768; a <= 32768; a += 257) { compare_grid(b, a); }
+}
+var state: u64 = 88172645463325252;
+for (var i: i32 = 0; i < 400000; ++i) {
+    state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+    var a = convert(i64, (state >> 8) % 65537) - 32768;
+    state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+    var b = convert(i64, (state >> 8) % 65537) - 32768;
+    compare_grid(b, a);
+}
+// Offsets off the grid and beyond its edge use the general path.
+for (var i: i32 = 0; i < 2000; ++i) {
+    state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+    var x: FixedQ32 = {raw: convert(i64, state >> 12) - 2251799813685248};
+    state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+    var y: FixedQ32 = {raw: convert(i64, state >> 12) - 2251799813685248};
+    compare(y, x);
+}
+compare({raw: 33000 * 67108864}, {raw: 5 * 67108864});
+compare({raw: 5 * 67108864}, {raw: -32769 * 67108864});
+
+// The narrowed series equals the reference on its whole range. Check the smallest raw values, where
+// every term rounds to zero or one, the edges, a stride through the rest and pseudo-random values.
+var series: i64 = 0;
+fn compare_series(raw: i64): void {
+    var fast = intgine_atan_series({raw: raw});
+    var reference = reference_series({raw: raw});
+    if fast.raw != reference.raw {
+        print(raw); print(fast.raw); print(reference.raw);
+        trap("arctangent series differs from the reference", 1);
+    }
+    ++series;
+}
+for (var raw: i64 = 0; raw < 4194304; ++raw) { compare_series(raw); }
+for (var raw: i64 = 4194304; raw <= FixedQ32Unit / 2; raw += 4099) { compare_series(raw); }
+for (var raw: i64 = FixedQ32Unit / 2 - 4096; raw <= FixedQ32Unit / 2 + 4096; ++raw) { compare_series(raw); }
+for (var i: i32 = 0; i < 1000000; ++i) {
+    state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+    compare_series(convert(i64, (state >> 8) % 2147483649));
+}
+// Outside [0, 1/2] the series is unchanged.
+for (var i: i32 = 0; i < 20000; ++i) {
+    state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+    compare_series(convert(i64, state >> 12) - 2251799813685248);
+}
+print(checked);
+print(series);

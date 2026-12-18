@@ -289,6 +289,20 @@ opt -passes=verify -disable-output "$span/retained.cells.ll"
 "$tc" "$f/span_serial.tower" "${flags[@]}" -o "$span/host.o"
 run_interval "$work/borrowed_span.serial" borrowed_span "$span/host.o" "$work/span.o" "$span/retained.o"
 run_interval "$work/borrowed_span.interval" borrowed_span "$work/interval.o" "$work/span.o" "$span/retained.o"
+# The serial recorder can preview a corrected interval from its dependency slice.
+# This guest and driver compare every preview, refusal and discard with an
+# independent model and with a fresh execution of the original guest.
+preview="$work/configured-serial-preview"
+mkdir -p "$preview"
+(cd "$preview" && TOWERC="$tc" TOWER_FIXTURE="$root/scaffolding/tests/whole_program_serial_preview_fixture.tower" \
+    TOWER_OPCODE_TARGET="$target" TOWER_FIXTURE_OPTION= "$configured")
+opt -passes=verify -disable-output "$preview/retained.cells.ll"
+sed -e 's/@tower_main(/@fresh_root(/g' -e 's/@platform_read(/@fresh_read(/g' \
+    -e 's/@platform_write(/@fresh_write(/g' -e 's/@tower_print(/@fresh_print(/g' "$preview/plain.ll" |
+    opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
+    llc -filetype=obj -relocation-model=pic -o "$preview/fresh.o"
+"$tc" "$f/serial_preview.tower" "${flags[@]}" -o "$preview/host.o"
+run_interval "$work/serial_preview" serial_preview "$preview/host.o" "$preview/retained.o" "$preview/fresh.o"
 if [[ $suffix = linux-x64 ]]; then
     if "$work/bulk_expression" parser 83 41 1 > "$work/wrong-dispatch.log" 2>&1; then
         echo "Swapped LLVM dispatch sites unexpectedly passed" >&2; exit 1

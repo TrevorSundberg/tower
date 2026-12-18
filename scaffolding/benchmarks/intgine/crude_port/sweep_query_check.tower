@@ -26,15 +26,17 @@ fn require(condition: bool, message: u8*): void { if !condition { trap(message, 
 var u = FixedQ32Unit;
 // Exact axial squares and their immediate neighbours must produce the same
 // length and direction as the general rounded and saturating calculation.
-var steps: i64[10] = {0, 1, 65535, 65536, -65536, 65537, -u, 46340*u, 46341*u, FixedQ32Min};
+var steps: i64[13] = {0, 1, 65535, 65536, -65536, 65537, -u, 46340*u, 46341*u, FixedQ32Min, -46340*u, -2*u, 3*u};
 for (var i: usize = 0; i < countof(steps); ++i) {
-    var delta: FixedVec2 = {x: {raw: i % 2 == 0 ? steps[i] : 0}, y: {raw: i % 2 == 0 ? 0 : steps[i]}};
-    var length = fixed_q32_sqrt(fixed_vec2_dot(delta, delta));
-    var normalized: FixedVec2 = default;
-    if length.raw != 0 { normalized = fixed_vec2_divide(delta, length); }
-    var direction: FixedVec2;
-    require(measure_sweep(delta, &direction).raw == length.raw && direction.x.raw == normalized.x.raw &&
-        direction.y.raw == normalized.y.raw, "swept direction changed at a fixed-point boundary");
+    for (var axis: usize = 0; axis < 2; ++axis) {
+        var delta: FixedVec2 = {x: {raw: axis == 0 ? steps[i] : 0}, y: {raw: axis == 1 ? steps[i] : 0}};
+        var length = fixed_q32_sqrt(fixed_vec2_dot(delta, delta));
+        var normalized: FixedVec2 = default;
+        if length.raw != 0 { normalized = fixed_vec2_divide(delta, length); }
+        var direction: FixedVec2;
+        require(measure_sweep(delta, &direction).raw == length.raw && direction.x.raw == normalized.x.raw &&
+            direction.y.raw == normalized.y.raw, "swept direction changed at a fixed-point boundary");
+    }
 }
 var ids: i16[3] = {4, 12, 30};
 var order: i32[3] = {1, 0, 2};
@@ -77,6 +79,17 @@ require(sparse.entity == 4 && sparse.pairs == 1 && sparse.narrow_tests == 1 && f
     "ordered sweep skipped the wrong candidate");
 rows[0].raw = -5*u;
 require(!sweep_y_ordered(&groups[0]), "disordered edges accepted");
+// Rows ordered by x can still have top or bottom edges that are out of order.
+var skew_y: FixedQ32[2] = {default, {raw: 50*u}};
+var skew_extent: FixedQ32[2] = {{raw: 100*u}, {raw: u}};
+var skew_order: i32[2] = {0, 1};
+var skew: SweepGroup = {count: 2, order: &skew_order[0], y: &skew_y[0], extent: &skew_extent[0], ..default};
+require(!sweep_y_ordered(&skew), "descending tops accepted");
+skew_y[1].raw = 0;
+skew_extent = {{raw: u}, {raw: 2*u}};
+require(!sweep_y_ordered(&skew), "descending bottoms accepted");
+skew_extent = {{raw: 2*u}, {raw: 2*u}};
+require(sweep_y_ordered(&skew), "equal edges rejected");
 groups[0].y = &zeros[0];
 box_id = 4;
 picked = select_swept_contact(&query, &groups[0], 2, &policy, skip_entity);

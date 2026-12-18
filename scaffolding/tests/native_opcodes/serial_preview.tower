@@ -1,0 +1,460 @@
+import ..host.memory;
+import tower;
+import oracle;
+import ..backend.native_opcode_types;
+import ..host.native_opcode_serial;
+import ..library.bytes;
+
+// Every guest block, model, loan and edit list is this many bytes.
+var BlockSize: usize = 193;
+fn require(ok: bool, reason: u8*): void { if !ok { trap(reason,1); } }
+
+// Every retained line must still be found through the hash slots.
+fn slots_consistent(s:Serial*):bool {
+    var pages = &s.old.pages;
+    for (var i:usize=0;i<pages.lines.length;++i) {
+        var line = &pages.lines.data[i];
+        if find_line(pages,line.base,line.owner,line.generation) != line { return false; }
+    }
+    return true;
+}
+fn project(s:Serial*, ptr:u8*, delta:Edit*):usize {
+    var count:usize = 0;
+    var n:usize = 0;
+    var loan:Region;
+    require(tw_native_project_heap(s,s.accepted,&loan,1,&count,delta,BlockSize,&n) && count == 1 &&
+        loan.start == bits(usize,ptr) && loan.size == BlockSize,"Wrong loan");
+    return n;
+}
+
+fn start(prior:Serial*,ptr:u8*,data:u8*):Serial* {
+    var loan:Region = {bits(usize,ptr),BlockSize};
+    var s = tw_native_open();
+    require(s != null && tw_native_record_next(prior,s,data,sizeof(ptr)+4,&loan,1),tw_native_problem(s) ?? "record failed");
+    require(s.plan.ready,"No plan");
+    var changes:Edit[BlockSize];
+    require(project(s,ptr,&changes[0]) == 0,"Forward delta");
+    return s;
+}
+fn set_packet(data:u8*,ptr:u8*,a:u8,b:u8,pick:u8,flag:u8):void {
+    copy(data,&ptr,sizeof(ptr));
+    data[sizeof(ptr)] = a;
+    data[sizeof(ptr)+1] = b;
+    data[sizeof(ptr)+2] = pick;
+    data[sizeof(ptr)+3] = flag;
+}
+fn check_fresh(root:u8*,packet:u8*,offset:usize,length:usize):void {
+    var other:u8[BlockSize];
+    copy(&other[0],root,BlockSize);
+    var point=&other[offset];
+    var actual:u8[sizeof(point)+5] = default;
+    copy(&actual[0],packet,length);
+    copy(&actual[0],&point,sizeof(point));
+    fresh(&actual[0],length);
+    require(oracle_reads==2 && oracle_position==sizeof(point)+4 && oracle_short_reads==0 &&
+        oracle_stdout.length==0 && oracle_stderr.length==0,"Fresh effects");
+    var want=root+offset;
+    var arg = packet+sizeof(u8*);
+    var a = arg[0];
+    var b = arg[1];
+    want[0] = a;
+    want[1] = b;
+    want[2] = (arg[2]&1) != 0 ? a : b;
+    want[3] = want[2]^13;
+    want[4] = want[5]+a;
+    want[6+(arg[3]&1)] = a^b;
+    if (arg[3]&2) != 0 { want[9] = b; }
+    want[12+(arg[3]&3)] = (arg[2]&1) != 0 ? b : a;
+    require(bytes_compare(root,BlockSize,&other[0],BlockSize)==0,"Independent model and fresh guest differ");
+}
+fn model(root:u8*,packet:u8*):void {
+    check_fresh(root,packet,0,sizeof(u8*)+4);
+}
+fn proof(s:Serial*,ptr:u8*,want:u8*):void {
+    var got:u8[BlockSize];
+    require(tw_native_read_heap(s,s.accepted,bits(usize,ptr),&got[0],BlockSize),"Read heap");
+    require(bytes_compare(&got[0],BlockSize,want,BlockSize) == 0,"Logical bytes differ");
+}
+fn apply_delta(ptr:u8*,list:Edit*,n:usize,want:u8*):void {
+    var seen:bool[BlockSize] = default;
+    for (var i:usize = 0;i < n;++i) {
+        var e = &list[i];
+        var k = e.address-bits(usize,ptr);
+        require(k < BlockSize && !seen[k] && ptr[k] == e.before && e.before != e.after && e.after == want[k],"Bad edit");
+        seen[k] = true;
+        ptr[k] = e.after;
+    }
+    require(bytes_compare(ptr,BlockSize,want,BlockSize) == 0,"Lost edit");
+}
+fn single():void {
+    var block:u8[BlockSize];
+    var ptr = &block[0];
+    for (var i:usize=0;i<BlockSize;++i) { ptr[i] = convert(u8,i); }
+    var initial:u8[BlockSize] = block;
+    var wanted:u8[BlockSize] = initial;
+    var packet:u8[sizeof(ptr)+4];
+    var data = &packet[0];
+    set_packet(data,ptr,11,15,1,0);
+    model(&wanted[0],data);
+    var s=start(null,ptr,data);
+    defer tw_native_close(s);
+    require(bytes_compare(ptr,BlockSize,&wanted[0],BlockSize)==0,"Forward model");
+    proof(s,ptr,&wanted[0]);
+    var edits:Edit[BlockSize];
+    var m:Receipt;
+    require(tw_native_heap_image(s,1,2,data,sizeof(packet),null,0) && tw_native_metrics(s,&m) &&
+        m.executed==0 && m.inspected==0 && !s.staged && tw_native_accept(s,2) &&
+        project(s,ptr,&edits[0])==0,"no change");
+    set_packet(data,ptr,11,11,0,0);
+    require(tw_native_heap_image(s,2,3,data,sizeof(packet),null,0) && s.staged,"equal select");
+    proof(s,ptr,&wanted[0]);
+    require(!tw_native_accept(s,4) && tw_native_discard(s,3) && !tw_native_accept(s,3) &&
+        !tw_native_heap_image(s,2,3,data,sizeof(packet),null,0),"discard");
+    proof(s,ptr,&wanted[0]);
+    for (var r:u32=4;r<=35;++r) {
+        if r==5 { set_packet(data,ptr,11,11,1,0); }
+        if r==6 { set_packet(data,ptr,11,19,1,0); }
+        if r>6 { set_packet(data,ptr,convert(u8,2*r),convert(u8,3*r),convert(u8,r),0); }
+        require(tw_native_heap_image(s,s.accepted,r,data,sizeof(packet),null,0) && s.staged,"Fast change");
+        // The slice has 37 visits. The evaluated count is the changed work and may not grow.
+        var most:usize = r == 4 ? 11 : (r == 5 ? 6 : (r == 6 ? 7 : (r == 7 ? 18 : 19)));
+        require(tw_native_metrics(s,&m) && m.inspected == 37 && m.executed != 0 && m.executed <= most &&
+            m.validated+m.executed == m.occurrences,"metrics");
+        proof(s,ptr,&wanted[0]);
+        require(tw_native_accept(s,r),"accept");
+        wanted=initial;
+        model(&wanted[0],data);
+        var n=project(s,ptr,&edits[0]);
+        if r==5 { require(n==0,"Equal select changed loan"); }
+        apply_delta(ptr,&edits[0],n,&wanted[0]);
+        proof(s,ptr,&wanted[0]);
+    }
+}
+// A correction that cannot be previewed and follows an accepted preview starts from the previewed
+// values. The preview flips a select, then the next correction moves two stores' addresses.
+fn preview_then_ordinary(first:u8, most:usize):void {
+    var block:u8[BlockSize];
+    var ptr = &block[0];
+    for (var i:usize=0;i<BlockSize;++i) { ptr[i] = convert(u8,i); }
+    var initial:u8[BlockSize] = block;
+    var wanted:u8[BlockSize] = initial;
+    var packet:u8[sizeof(ptr)+4];
+    var data = &packet[0];
+    set_packet(data,ptr,11,15,first,0);
+    model(&wanted[0],data);
+    var s=start(null,ptr,data);
+    defer tw_native_close(s);
+    var edits:Edit[BlockSize];
+    set_packet(data,ptr,11,15,first^1,0);
+    require(tw_native_heap_image(s,1,2,data,sizeof(packet),null,0) && s.staged && tw_native_accept(s,2),"Preview");
+    wanted=initial;
+    model(&wanted[0],data);
+    var n=project(s,ptr,&edits[0]);
+    apply_delta(ptr,&edits[0],n,&wanted[0]);
+    proof(s,ptr,&wanted[0]);
+    // Only the visits fed by the flag run again. The select keeps the operand its previewed arm chose.
+    var m:Receipt;
+    set_packet(data,ptr,11,15,first^1,1);
+    require(tw_native_heap_image(s,2,3,data,sizeof(packet),null,0) && !s.staged && tw_native_metrics(s,&m) &&
+        m.executed != 0 && m.executed <= most && tw_native_accept(s,3),"Ordinary after preview");
+    wanted=initial;
+    model(&wanted[0],data);
+    n=project(s,ptr,&edits[0]);
+    apply_delta(ptr,&edits[0],n,&wanted[0]);
+    proof(s,ptr,&wanted[0]);
+}
+fn fallback(mode:u8):void {
+    var block:u8[BlockSize];
+    var ptr = &block[0];
+    for (var i:usize=0;i<BlockSize;++i) { ptr[i] = convert(u8,i); }
+    var initial:u8[BlockSize] = block;
+    var wanted:u8[BlockSize] = initial;
+    var packet:u8[sizeof(ptr)+5] = default;
+    var data = &packet[0];
+    var n = sizeof(packet)-1;
+    set_packet(data,ptr,11,15,1,0);
+    model(&wanted[0],data);
+    var s=start(null,ptr,data);
+    defer tw_native_close(s);
+    var edits:Edit[BlockSize];
+    var a = bits(usize,ptr+5);
+    edits[0]={a,33,9};
+    require(!tw_native_heap_image(s,1,2,data,n,&edits[0],1),"Stale edit");
+    edits[0]={a,5,9};
+    edits[1]={a,9,10};
+    require(!tw_native_heap_image(s,1,3,data,n,&edits[0],2),"Duplicate edit");
+    edits[0]={a,5,5};
+    require(!tw_native_heap_image(s,1,4,data,n,&edits[0],1),"Empty edit");
+    edits[0]={bits(usize,ptr+BlockSize),BlockSize,65};
+    require(!tw_native_heap_image(s,1,5,data,n,&edits[0],1),"Outside loan");
+    require(s.plan.ready && s.accepted==1 && s.pending==0 && s.old.deltas.length==0,"Mutated failed revision");
+    proof(s,ptr,&wanted[0]);
+    set_packet(data,ptr,18,14,0,0);
+    require(tw_native_heap_image(s,1,6,data,n,null,0) && s.staged && tw_native_accept(s,6),"Lost fast path on refusal");
+    wanted = initial;
+    model(&wanted[0],data);
+    var changes = project(s,ptr,&edits[0]);
+    apply_delta(ptr,&edits[0],changes,&wanted[0]);
+    proof(s,ptr,&wanted[0]);
+    var count:usize = 0;
+    set_packet(data,ptr,55,37,1,0);
+    if mode == 0 { data[n-1]=1; }
+    if mode == 1 { data[n-1]=2; }
+    if mode == 2 { edits[0]={a,5,17}; count=1; initial[5]=17; }
+    if mode == 3 { set_packet(data,ptr+16,55,37,1,0); }
+    if mode == 4 { ++n; }
+    require(tw_native_heap_image(s,6,7,data,n,&edits[0],count),tw_native_problem(s) ?? "replay");
+    require(!s.staged && tw_native_discard(s,7) && s.plan.ready,"Changed control, address, or consumed input used fast path");
+    proof(s,ptr,&wanted[0]);
+    require(tw_native_heap_image(s,6,8,data,n,&edits[0],count) && !s.staged && tw_native_accept(s,8) && !s.plan.ready,"Full fallback");
+    wanted=initial;
+    check_fresh(&wanted[0],data,mode==3?16:0,n);
+    changes=project(s,ptr,&edits[0]);
+    apply_delta(ptr,&edits[0],changes,&wanted[0]);
+    proof(s,ptr,&wanted[0]);
+    if mode == 4 {
+        --n;
+        require(tw_native_heap_image(s,8,9,data,n,null,0) && !s.staged && tw_native_accept(s,9),"Delete trailing byte");
+        require(project(s,ptr,&edits[0]) == 0,"Delete changed loan");
+        proof(s,ptr,&wanted[0]);
+        set_packet(data,ptr,11,15,1,0);
+        require(tw_native_heap_image(s,9,10,data,n,null,0) && tw_native_accept(s,10),"Undo");
+        wanted = initial;
+        model(&wanted[0],data);
+        changes=project(s,ptr,&edits[0]);
+        apply_delta(ptr,&edits[0],changes,&wanted[0]);
+        proof(s,ptr,&wanted[0]);
+    }
+}
+// A predecessor and the interval recorded after it, both over one guest block. The tail
+// writes at `far` bytes from the block start and so overlaps the head's bytes or not.
+struct Link {
+    block: u8[BlockSize];
+    initial: u8[BlockSize];
+    head_bytes: u8[BlockSize];
+    tail_bytes: u8[BlockSize];
+    head_packet: u8[sizeof(u8*)+4];
+    tail_packet: u8[sizeof(u8*)+4];
+    edits: Edit[BlockSize];
+    head: Serial*;
+    tail: Serial*;
+    far: usize;
+}
+fn open_link(l:Link*, far:usize):void {
+    var ptr = &l.block[0];
+    for (var i:usize=0;i<BlockSize;++i) { ptr[i] = convert(u8,i); }
+    l.initial = l.block;
+    l.head_bytes = l.initial;
+    l.far = far;
+    set_packet(&l.head_packet[0],ptr,11,15,1,0);
+    model(&l.head_bytes[0],&l.head_packet[0]);
+    l.head = start(null,ptr,&l.head_packet[0]);
+    set_packet(&l.tail_packet[0],ptr+far,35,31,1,1);
+    l.tail_bytes = l.head_bytes;
+    check_fresh(&l.tail_bytes[0],&l.tail_packet[0],far,sizeof(l.tail_packet));
+    l.tail = start(l.head,ptr,&l.tail_packet[0]);
+    proof(l.head,ptr,&l.head_bytes[0]);
+    proof(l.tail,ptr,&l.tail_bytes[0]);
+}
+fn close_link(l:Link*):void {
+    tw_native_close(l.tail);
+    tw_native_close(l.head);
+}
+// The head's packet for revision i. The tail's follows it, so a change reaches the tail.
+fn set_head(l:Link*, i:u32):void {
+    set_packet(&l.head_packet[0],&l.block[0],convert(u8,i*3),convert(u8,i*2),convert(u8,i),0);
+}
+// The head accepts revision i. The edits it sends the tail are left in l.edits.
+fn change_head(l:Link*, i:u32):usize {
+    var ptr = &l.block[0];
+    set_head(l,i);
+    require(tw_native_heap_image(l.head,l.head.accepted,i,&l.head_packet[0],sizeof(l.head_packet),null,0) &&
+        l.head.staged && tw_native_accept(l.head,i),"Change first");
+    var n = project(l.head,ptr,&l.edits[0]);
+    l.head_bytes = l.initial;
+    model(&l.head_bytes[0],&l.head_packet[0]);
+    proof(l.head,ptr,&l.head_bytes[0]);
+    set_packet(&l.tail_packet[0],ptr+l.far,convert(u8,i*3),convert(u8,i*2),convert(u8,i),1);
+    require(n != 0,"No incoming edits");
+    return n;
+}
+// The head takes its own input again.
+fn repeat_head(l:Link*, r:u32):void {
+    require(tw_native_heap_image(l.head,l.head.accepted,r,&l.head_packet[0],sizeof(l.head_packet),null,0) &&
+        !l.head.staged && tw_native_accept(l.head,r) && project(l.head,&l.block[0],&l.edits[0]) == 0,"Repeat first");
+}
+// The tail takes its own input again.
+fn repeat_tail(l:Link*, r:u32):void {
+    var none:Edit[BlockSize];
+    require(tw_native_heap_image(l.tail,l.tail.accepted,r,&l.tail_packet[0],sizeof(l.tail_packet),null,0) &&
+        !l.tail.staged && tw_native_accept(l.tail,r) && project(l.tail,&l.block[0],&none[0]) == 0,"Repeat second");
+    proof(l.tail,&l.block[0],&l.tail_bytes[0]);
+}
+// Tail bytes after its latest packet runs over the given head bytes.
+fn expect_tail(l:Link*, head:u8*, out:u8*):void {
+    copy(out,head,BlockSize);
+    check_fresh(out,&l.tail_packet[0],l.far,sizeof(l.tail_packet));
+}
+fn stage_tail(l:Link*, r:u32, n:usize):bool {
+    return tw_native_heap_image(l.tail,l.tail.accepted,r,&l.tail_packet[0],sizeof(l.tail_packet),&l.edits[0],n);
+}
+// Accept the tail's pending revision, bring the process memory to its bytes, and check them.
+fn settle_tail(l:Link*, r:u32, want:u8*):void {
+    var changes:Edit[BlockSize];
+    var ptr = &l.block[0];
+    require(tw_native_accept(l.tail,r),"Accept second");
+    var count = project(l.tail,ptr,&changes[0]);
+    apply_delta(ptr,&changes[0],count,want);
+    copy(&l.tail_bytes[0],want,BlockSize);
+    proof(l.tail,ptr,&l.tail_bytes[0]);
+    require(slots_consistent(l.tail),"Slots after accept");
+}
+// Every revision of the head reaches the tail as edits. With `preview` the tail evaluates
+// each from its dependency slice. Without it the head's edits touch a byte the tail read,
+// so the tail takes the ordinary path from the first revision on.
+fn chain(far:usize, preview:bool):void {
+    var l:Link;
+    open_link(&l,far);
+    defer close_link(&l);
+    var ptr = &l.block[0];
+    for (var i:u32=2;i<=30;++i) {
+        var n = change_head(&l,i);
+        var old = l.edits[n-1];
+        var lines = l.tail.old.pages.lines.length;
+        l.edits[n-1].before ^= 128;
+        require(!stage_tail(&l,i*3,n) && l.tail.pending==0 && l.tail.plan.ready == (preview || i == 2),"Bad predecessor");
+        l.edits[n-1]=old;
+        require(lines == l.tail.old.pages.lines.length && slots_consistent(l.tail),"Rejected edit added line");
+        proof(l.tail,ptr,&l.tail_bytes[0]);
+        require(stage_tail(&l,i*3+1,n) && l.tail.staged == preview && tw_native_discard(l.tail,i*3+1),"Discard second");
+        require(lines == l.tail.old.pages.lines.length && slots_consistent(l.tail),"Discard added line");
+        proof(l.tail,ptr,&l.tail_bytes[0]);
+        var next:u8[BlockSize];
+        expect_tail(&l,&l.head_bytes[0],&next[0]);
+        require(stage_tail(&l,i*3+2,n) && l.tail.staged == preview,"Change second");
+        settle_tail(&l,i*3+2,&next[0]);
+        proof(l.head,ptr,&l.head_bytes[0]);
+    }
+}
+// Revisions that change no byte, the head's and then the tail's own, do not stop the tail from
+// previewing the next real change.
+fn chain_quiet(far:usize):void {
+    var l:Link;
+    open_link(&l,far);
+    defer close_link(&l);
+    var head:u32 = 1;
+    var tail:u32 = 1;
+    for (var round:u32=0;round<4;++round) {
+        for (var again:u32=0;again<(round == 2 ? 2 : 1);++again) {
+            ++head;
+            repeat_head(&l,head);
+            ++tail;
+            repeat_tail(&l,tail);
+        }
+        ++head;
+        var n = change_head(&l,head);
+        var next:u8[BlockSize];
+        expect_tail(&l,&l.head_bytes[0],&next[0]);
+        ++tail;
+        require(stage_tail(&l,tail,n) && l.tail.staged,"Quiet revisions lost the preview");
+        settle_tail(&l,tail,&next[0]);
+    }
+}
+// The head accepts another revision after the tail evaluated one and before the tail accepts it.
+// The tail's accept stands for the edits it applied, so the next revision's edits still preview.
+fn chain_late(far:usize, gap:bool):void {
+    var l:Link;
+    open_link(&l,far);
+    defer close_link(&l);
+    var ptr = &l.block[0];
+    var n = change_head(&l,2);
+    var middle:u8[BlockSize];
+    expect_tail(&l,&l.head_bytes[0],&middle[0]);
+    require(stage_tail(&l,2,n) && l.tail.staged,"Preview");
+    var m = change_head(&l,3);
+    var last:u8[BlockSize];
+    expect_tail(&l,&l.head_bytes[0],&last[0]);
+    settle_tail(&l,2,&middle[0]);
+    if !gap {
+        require(stage_tail(&l,3,m) && l.tail.staged,"Late accept lost the next preview");
+        settle_tail(&l,3,&last[0]);
+        return;
+    }
+    // The tail never applied the head's third revision. Edits of the fourth name bytes it still knows
+    // by their older values and are refused.
+    var k = change_head(&l,4);
+    var applied = stage_tail(&l,3,k);
+    require(!l.tail.staged,"Edits that skip a revision were previewed");
+    if applied { require(tw_native_discard(l.tail,3),"Discard skipped"); }
+    require(l.tail.pending == 0 && l.tail.plan.ready && slots_consistent(l.tail),"Skipped revision left state");
+    proof(l.tail,ptr,&l.tail_bytes[0]);
+}
+// Edits the tail may not preview. Modes 0, 1 and 4 end with the tail accepting by the ordinary path.
+fn chain_refusals(far:usize, mode:u8):void {
+    var l:Link;
+    open_link(&l,far);
+    defer close_link(&l);
+    var ptr = &l.block[0];
+    var n = change_head(&l,2);
+    var want:u8[BlockSize];
+    expect_tail(&l,&l.head_bytes[0],&want[0]);
+    if mode == 0 {
+        // The head is part way through another revision.
+        set_head(&l,3);
+        require(tw_native_heap_image(l.head,2,3,&l.head_packet[0],sizeof(l.head_packet),null,0) && l.head.staged,"Head pending");
+        require(stage_tail(&l,2,n) && !l.tail.staged,"Pending head was previewed");
+        settle_tail(&l,2,&want[0]);
+        require(tw_native_discard(l.head,3),"Discard head");
+        proof(l.head,ptr,&l.head_bytes[0]);
+    } else if mode == 1 {
+        // One edit fewer than the head sent: its byte keeps the old value.
+        var last = l.edits[n-1];
+        var partial:u8[BlockSize] = l.head_bytes;
+        partial[last.address-bits(usize,ptr)] = last.before;
+        expect_tail(&l,&partial[0],&want[0]);
+        require(stage_tail(&l,2,n-1) && !l.tail.staged,"Short list was previewed");
+        settle_tail(&l,2,&want[0]);
+    } else if mode == 2 {
+        // The tail takes an unchanged revision and so never applies the head's second.
+        set_packet(&l.tail_packet[0],ptr+far,35,31,1,1);
+        repeat_tail(&l,2);
+        var k = change_head(&l,3);
+        var applied = stage_tail(&l,3,k);
+        require(!l.tail.staged,"Edits after a missed revision were previewed");
+        if applied { require(tw_native_discard(l.tail,3),"Discard missed"); }
+        require(l.tail.pending == 0 && l.tail.plan.ready && slots_consistent(l.tail),"Missed revision left state");
+        proof(l.tail,ptr,&l.tail_bytes[0]);
+    } else {
+        // The ordinary path takes any edit as input. A preview applies only the head's own.
+        var spot = l.edits[0].address-bits(usize,ptr);
+        var forged:u8[BlockSize] = l.head_bytes;
+        l.edits[0].after = convert(u8,l.edits[0].after^1);
+        require(l.edits[0].after != l.edits[0].before,"Forged edit is no edit");
+        forged[spot] = l.edits[0].after;
+        expect_tail(&l,&forged[0],&want[0]);
+        require(stage_tail(&l,2,n) && !l.tail.staged,"Forged edit was previewed");
+        settle_tail(&l,2,&want[0]);
+    }
+}
+export fn main(argc:i32,argv:u8**):i32 {
+    single();
+    preview_then_ordinary(1,18);
+    preview_then_ordinary(0,18);
+    for (var i:u8=0;i<5;++i) { fallback(i); }
+    // Byte 6 is both written by the head and read by the tail when the tail starts one byte in.
+    chain(0,true);
+    chain(1,false);
+    chain(4,true);
+    chain(60,true);
+    chain(64,true);
+    chain(128,true);
+    chain_quiet(0);
+    chain_quiet(128);
+    for (var far:usize=0;far<=128;far+=128) {
+        chain_late(far,false);
+        chain_late(far,true);
+        for (var mode:u8=0;mode<3;++mode) { chain_refusals(far,mode); }
+        chain_refusals(far,3);
+    }
+    return 0;
+}

@@ -352,8 +352,10 @@ transitive imports from exporting duplicate copies of the same functions.
 
 On Linux x64 the driver builds a native SHA-256 compression routine when
 it finds both the LLVM 19 shared library and LLD. Set `LLVM_SHARED` and
-`LLVM_LLD` to their absolute paths if they are installed elsewhere. The
-defaults are `/usr/lib/llvm-19/lib/libLLVM-19.so` and `/usr/bin/ld.lld-19`.
+`LLVM_LLD` to their absolute paths if they are installed elsewhere, and put
+the library's directory on `LD_LIBRARY_PATH`, because the emitter records only
+the library's name. The defaults are `/usr/lib/llvm-19/lib/libLLVM-19.so` and
+`/usr/bin/ld.lld-19`.
 Set `INTGINE_NATIVE_SHA256=0` for a portable build or
 `INTGINE_NATIVE_SHA256=1` to require the native routine at build time.
 
@@ -753,7 +755,20 @@ remain bridge work.
 
 The gameplay collision layer module also retains the managed 32-bit layer values, and the diagnostics library accumulates collision counters by coordinator merge after worker contact passes. `MatchPhase` is exposed as the `GameState` layout and the starting weapon value remains stable.
 
-The standalone archive also exposes fixed-point orientation operations through the `intgine_rotation_*_v1` functions. The Tower implementations are in `library.intgine.math.orientation` and `library.intgine.math.rotation_matrix`. Euler constructors take pitch, yaw and roll. Euler extraction yields roll, pitch and yaw in degrees. The point transform rotates a point of any length without normalizing it. The matrix interfaces use row-major Q32.32 values, and the 4×4 constructor reads the upper-left 3×3 block. The algorithms follow the public FixedMathSharp revision attributed by the pinned engine. Comparison with the engine's own copies is pending. [FixedMathSharp df8d45c](https://github.com/mrdav30/FixedMathSharp/tree/df8d45c2b2e9eb0235c49471bfc0222e3d56b0d5)
+The standalone archive exposes fixed-point orientation operations through
+`intgine_rotation_*_v1`. The implementations live in
+`library.intgine.math.orientation` and `library.intgine.math.rotation_matrix`.
+Euler constructors take pitch, yaw and roll. Euler extraction returns roll,
+pitch and yaw in degrees. The point transform accepts a point of any length
+without normalizing it.
+
+The two Euler constructors, Euler extraction, angle, angle-axis,
+direction and point transform matched the pinned engine's C# assembly
+on 4,096 sets of raw fixed-point inputs. Matrix conversion and look
+rotation are additional helpers outside that comparison. The matrix
+interfaces use row-major Q32.32 values. The 4×4 constructor reads the
+upper-left 3×3 block. These operations follow the
+[FixedMathSharp revision attributed by the engine](https://github.com/mrdav30/FixedMathSharp/tree/df8d45c2b2e9eb0235c49471bfc0222e3d56b0d5).
 
 The stream driver reads one 192-byte match header, then a 56-byte block of eight player input lanes for each tick. It confirms completed frames and writes ordered event deliveries as consecutive 76-byte records. The included level has a controller and player, weapon and projectile prefabs. An embedding Tower program can call `gameplay_open_level` from `gameplay.world_scene` with decoded entity slots, poses, parent links and a typed component loader. The loader attaches ECS components after all identities exist. It can call `gameplay_scene_ensure_slot` to revisit a live slot and update its prefab provenance while retaining its existing components. The caller supplies the memory and worker providers used in `main.tower` and closes the world after the match. The navigation binder retains its own copy of the selected mesh.
 
@@ -823,7 +838,7 @@ Comparison against a complete private recording is pending.
 
 ## Run the checks
 
-From the repository root on Linux x64 with Clang 19, compile each checker as an ordinary program. The compiler follows its imports.
+From the repository root on Linux x64 with Clang 19, compile each checker as an ordinary program with the deterministic numeric profile, which the reference traces assume. The compiler follows its imports.
 
 ```sh
 set -eu
@@ -832,7 +847,7 @@ out=$(mktemp -d)
 trap 'rm -r -- "$out"' EXIT
 for entry in "$port"/*_check.tower; do
   ./bootstrap/linux-x64/towerc "$entry" --target x86_64-pc-linux-gnu \
-    --cc clang-19 --jobs 1 -o "$out/check"
+    --cc clang-19 --numeric-semantics deterministic --jobs 1 -o "$out/check"
   "$out/check"
 done
 ```
@@ -862,6 +877,20 @@ The same checker exercises the component registration path and its enabled singl
 Echo playback maps the current frame into the source round and reads the recorded input for the echo's source player. Before and after the source interval, the getter returns a neutral input. The standalone Release engine uses match width to map the echo ID and the allocated eight-lane timeline to bound the read. The echo checker covers 2,112 requests across all 11 match modes, including skipped frames, clock overflow, invalid indices and disabled controllers. Set `INTGINE_ECHO_INPUTS=1` or `INTGINE_ECHO_TRACE=1` to emit the generated requests or the observed results.
 
 A persistent world can set `sim.retire_entity` to release the ECS node, transform and other components owned by each simulation entity. The callback receives the live generation, once per removed leaf, after child retirement and before slot reuse. Use `simulation_destroy` for immediate removal. The regular simulation tick flushes pending removals after the world update, and `simulation_dispose` retires remaining live roots. The coordinator must drain borrowed views and workers before structural removal and keep the hierarchy stable during the callback. The circle world and projectile world register this callback. They own their ECS nodes through `library/intgine/entity_nodes.tower`. A system borrows the value of `simulation_node` until that generation retires. After slot reuse, an old handle returns null and cannot remove its replacement. Worlds with additional row owners release them in the same callback.
+
+A stationary player faces its aim offset, a pair of signed 16-bit
+coordinates on the 1/64 grid. `player_facing` computes that angle with the
+same two rounded range reductions as `intgine_atan2` and a narrowed
+arctangent series, and calls `intgine_atan2` for any other offset.
+`player_facing_check.tower` keeps a copy of the arctangent as first
+ported and compares both functions with it over every offset within the
+original level limits, both axes and the diagonals out to the edge of the
+grid, a coarse lattice and 400,000 pseudo-random pairs. It compares the
+narrowed series with the original over the 4,194,304 smallest raw values,
+a stride through the rest of its range, both sides of one half and a
+million pseudo-random values. A private comparison over all 4,295,098,369
+grid pairs and four million off-grid values also matched. The checker
+stops if `InputAimUnits` is not 64, because the grid it covers is fixed.
 
 Declare a prefab world's copy operations in a `PrefabSchema(World, count)`
 in the order their awake handlers should run. Pass the schema and the map from
@@ -1202,8 +1231,29 @@ must be data-race free. A correction scans the active trace serially in
 the recorded synchronization order. It can change the job's data and
 control flow. A change to the synchronization sites or their operands
 fails the preview. The caller can retry against the accepted revision.
-This path has no performance qualification. The concurrent recovery host
-and `native_opcode_entry.tower` remain separate.
+The journal records paired timings of the original 195-frame replay on this
+path. The concurrent recovery host and `native_opcode_entry.tower` remain
+separate.
+
+An interval that reads exactly two input records, writes no stream output
+and holds no fresh allocation also keeps the slice of visits that consume
+those inputs (`Serial.plan`). A later `tw_native_heap_image` on the
+adjacent accepted revision that changes only loaned bytes first evaluates
+that slice, taking the operands of both arms of every select, and
+publishes only the bytes the slice changes. A changed branch, address,
+effect, synchronization operand, projection or consumed initial byte, an
+interval of another length, edits that are not the predecessor's
+projection, or edits that name a byte the interval knows by another value
+return to ordinary validation. The preview does not read the host's memory.
+The host passes the predecessor's projection of each revision, in order, and
+leaves the loaned bytes as that projection left them. A refused or discarded
+preview leaves the accepted revision as it was. `tw_native_metrics` reports the
+length of the slice as `inspected` and the visits it evaluated as
+`executed`. `scaffolding/tests/native_opcodes/serial_preview.tower` drives
+the fast changes, each refusal and two-interval chains at six offsets,
+including revisions that change nothing, a predecessor revision accepted
+late and edit lists that must not be previewed, against an independent
+model and a fresh execution of the guest on both targets.
 
 For a gameplay match, load the scene and initialize the reflection catalog
 with `intgine_reflection_component_count`. Set the simulation, input stream
@@ -1520,7 +1570,16 @@ The reference revision is pinned above. The archived live-match comparison ran t
 | Physics and navigation | Ordered contacts matched in forward play and on the delayed wall map. All 470 movement segments and 92 wall contacts matched the 1,200-tick map audit at one, two and four workers. Baking the 19 eligible shipped level and mode combinations produced the same 20,011,158 bytes as the managed fixture. | Extend the 120-frame correction tests to multi-round play. |
 | Prediction | All 13 recorded comparisons matched, including seven input cases, both projectile ID reuse cases, event replacement, the late shot, the thin-wall rewind and 234 ticks of direction changes. The stock recorded scene also passed. The single-lane guest matched 222,366 visits across the 48 delayed cases below. | Compare the retained histories on other supported hosts. |
 | Profiles | The public roster and replay functions matched 12 player profile cases and five saved replay cases, including older records with no profile. Both reconnect messages matched for three mid-match rosters, including legacy profiles. | Repeat the loss and reconnect checks across independent machines. |
-| Performance | Three paired rounds on one pinned core with a steady clock compared the original standalone performance cases with Tower on Linux x64. Tower was faster on bot input, fixed-array access, the 100-segment swept-point fixture, all three hill fixtures and all 77 navigation bundle, lookup, visibility and route metrics. | The 195-frame detailed replay still takes 887 ms against 13.0 ms. Repeat the paired rounds after each change. |
+| Performance | On Linux x64 the paired medians favored Tower for bot input, fixed-array access, swept points, all three hill workloads, all 77 navigation metrics and the 195-frame correction. The correction took 6.42 ms with one worker and 8.62 ms with four, against 12.62 ms for C#. | Measure initial recording, memory use and corrections outside the preview conditions separately. |
+
+These figures cover the timed regions in the standalone tests on an
+i7-12700KF. For each navigation bundle, three to six paired measurements
+were available under default garbage collection. The managed test failed
+its zero-allocation check in six of 42 attempts and printed no timings
+for those attempts. A separate three-round run with blocking collection
+passed on all seven levels. The project journal records the sample counts
+and the costs of separate submissions and ordinary validation. The
+preview took more resident memory than the C# replay.
 
 The playback comparison also covered a 2,235-frame bot match and two
 3,000-frame matches with recorded human inputs, one with bots and one
@@ -1722,6 +1781,13 @@ At each worker count, 70,926 published frames and 195,716 corrected
 visits matched C#. The comparison covered 216,300,501 component rows.
 These totals count each case once per worker count and include cases
 from earlier comparisons.
+
+The serial recorder with input previews passed the same 51 cases at
+both worker counts. The 48 shorter cases and three five-round cases
+used identical recorder, runtime and instrumented guest binaries. At
+each worker count the five-round runs contributed 44,276 visits. The
+checks compared every visit, the published world and the component
+payloads with the earlier C# results.
 
 The 195-frame detailed replay used both direct and scheduled predictions
 at one, two and four workers. For each of those six configurations one

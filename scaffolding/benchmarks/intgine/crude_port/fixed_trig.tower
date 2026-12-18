@@ -36,7 +36,25 @@ fn intgine_cos(angle: FixedQ32): FixedQ32 {
     return intgine_sin({raw: angle.raw + shift});
 }
 
+// The range reduction below gives the series a value in [0, 1/2].
+// In raw units its square fits in 62 bits. Higher powers only shrink.
+// Round the product at bit 31 and each quotient at half its odd divisor.
+fn atan_small_series(raw: i64): FixedQ32 {
+    var half = FixedQ32Unit / 2;
+    var square = (raw * raw + half) >> 32;
+    var result = raw;
+    var power = raw;
+    for (var divisor: i64 = 3; divisor < 15; divisor += 2) {
+        power = (power * square + half) >> 32;
+        var term = (power + divisor / 2) / divisor;
+        // Once a term rounds to zero, higher terms also round to zero.
+        result += (divisor & 2) != 0 ? -term : term;
+    }
+    return {raw: result};
+}
+
 fn intgine_atan_series(x: FixedQ32): FixedQ32 {
+    if x.raw >= 0 && x.raw <= FixedQ32Unit / 2 { return atan_small_series(x.raw); }
     var result = x;
     var square = fixed_q32_multiply(x, x);
     var power = x;

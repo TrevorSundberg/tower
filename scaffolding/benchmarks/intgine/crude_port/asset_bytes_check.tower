@@ -68,6 +68,55 @@ require(!asset_open(encoded.data, encoded.length, sizeof(i32), &schema, &rejecte
 encoded.data[encoded.length - 1] ^= 1;
 schema.bytes[0] ^= 1;
 require(!asset_open(encoded.data, encoded.length, sizeof(i32), &schema, &rejected), "wrong root schema accepted");
+schema.bytes[0] ^= 1;
+
+// The native compression routine takes whole blocks and leaves the length and padding to the scalar
+// code. This stand-in has its shape and runs the shared block function, so every host drives the same
+// plumbing: the block count, the remainder, the byte count and the store's use of the routine.
+var compress_calls: usize = 0;
+var compress_blocks: usize = 0;
+fn compress_double(state: u32*, rounds: u32*, data: u8*, count: usize): void {
+    var work: Sha256 = default;
+    for (var i: usize = 0; i < Sha256StateWords; ++i) { work.state[i] = state[i]; }
+    for (var i: usize = 0; i < Sha256Rounds; ++i) { work.rounds[i] = rounds[i]; }
+    for (var i: usize = 0; i < count; ++i) { sha256_block(&work, data + i * Sha256BlockBytes); }
+    for (var i: usize = 0; i < Sha256StateWords; ++i) { state[i] = work.state[i]; }
+    ++compress_calls;
+    compress_blocks += count;
+}
+var bulk: u8[8195];
+for (var i: usize = 0; i < countof(bulk); ++i) { bulk[i] = convert(u8, (i * 131 + (i >> 8)) & 255); }
+var lengths: usize[13] = {0, 1, 63, 64, 65, 127, 128, 129, 191, 192, 193, 1000, 8195};
+for (var k: usize = 0; k < countof(lengths); ++k) {
+    var length = lengths[k];
+    compress_calls = 0;
+    compress_blocks = 0;
+    var through = asset_sha256_using(&bulk[0], length, compress_double);
+    var plain = asset_sha256(&bulk[0], length);
+    require(bytes_compare(&through.bytes[0], Sha256DigestBytes, &plain.bytes[0], Sha256DigestBytes) == 0, "block routine digest");
+    var handed = length >= 2 * Sha256BlockBytes;
+    require(compress_calls == (handed ? 1 : 0) && compress_blocks == (handed ? length / Sha256BlockBytes : 0), "block routine use");
+}
+var large_bytes: usize = 3000;
+var large: AssetPayload = default;
+var large_encoded: ByteBuffer = default;
+var large_range: AssetRange = default;
+require(asset_begin(&large, sizeof(i32)) && asset_append(&large, &bulk[0], sizeof(u8), large_bytes, &large_range) &&
+    asset_encode(&large, bits(u8*, &root), &schema, &large_encoded), "large asset");
+var routine_store = intgine_immutable_open();
+routine_store.compress = compress_double;
+var routine_id: ImmutableAssetId = default;
+var routine_view: AssetBytesView = default;
+compress_calls = 0;
+require(intgine_immutable_load_view(routine_store, &schema.bytes[0], large_encoded.data, large_encoded.length, sizeof(i32),
+    &routine_id, &routine_view) && compress_calls == 1 && routine_view.length == sizeof(i32) + large_bytes, "load through the block routine");
+intgine_immutable_release(routine_store, &routine_id);
+large_encoded.data[large_encoded.length - 1] ^= 1;
+require(!intgine_immutable_load_view(routine_store, &schema.bytes[0], large_encoded.data, large_encoded.length, sizeof(i32),
+    &routine_id, &rejected) && compress_calls == 2, "damaged asset accepted through the block routine");
+intgine_immutable_close(routine_store);
+bytes_dispose(&large_encoded);
+bytes_dispose(&large.bytes);
 bytes_dispose(&encoded);
 bytes_dispose(&builder.bytes);
 print(sizeof(decltype(reference)));

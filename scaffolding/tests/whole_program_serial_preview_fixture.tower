@@ -1,0 +1,18 @@
+import tower;
+import library.platform;
+
+var block: u8*;
+var payload: u8[4];
+if platform_read(0,bits(u8*,&block),sizeof(block)) != convert(i64,sizeof(block)) ||
+    platform_read(0,&payload[0],sizeof(payload)) != 4 || block == null { trap("Missing buffer",1); }
+var a = payload[0];
+var b = payload[1];
+var pick = (payload[2]&1) != 0;
+block[0] = a;
+block[1] = b;
+block[2] = pick ? a : b;
+block[3] = block[2]^13;
+block[4] = block[5]+a;
+block[6+(payload[3]&1)] = a^b;
+if (payload[3]&2) != 0 { block[9] = b; }
+block[12+(payload[3]&3)] = pick ? b : a;

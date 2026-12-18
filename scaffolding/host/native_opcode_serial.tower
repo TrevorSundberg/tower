@@ -74,6 +74,7 @@ struct Line {
     generation: u32;
     writers: u32;
     known: u64;
+    exposed: u64;
     before: u8[LineSize];
     after: u8[LineSize];
 }
@@ -96,6 +97,14 @@ struct Trace {
     stats: Receipt;
 }
 struct Serial {
+    plan: Plan;
+    // recent: the revision accepted before the latest, where its edits start. coupled: the
+    // predecessor revision these bytes follow. later: the one they follow once it is accepted.
+    recent: u32;
+    coupled: u32;
+    later: u32;
+    eligible: bool;
+    staged: bool;
     coordinator: Lane;
     lane: Lane*;
     order: vector(Boundary);
@@ -323,6 +332,7 @@ fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
                 line.after[lane] = buf[done+j];
             } else {
                 var from = writers == null ? 0 : writers.ids[lane];
+                if from == 0 { line.exposed |= mask; }
                 if prior != from && s.lane.pc != 0 {
                     prior = from;
                     if !vector_push(&s.draft.uses,init(ByteUse){reader,prior}) { fail(s,"Cannot retain load dependency"); return; }
@@ -635,6 +645,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var cold = s.accepted == 0;
     var next = pc+1;
     var phi = kind == NativeOpcode.Phi || kind == NativeOpcode.IncomingPhi || kind == NativeOpcode.JoinPhi;
+    var alternate: u32 = 0;
     var args: u64[3] = default;
     var count: usize = kind == NativeOpcode.Conditional || phi ? 1 : countof(args);
     for (var i: usize = 0; i < count; ++i) {
@@ -643,7 +654,16 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
             if phi { fail(s,"Missing phi input"); return 0; }
             continue;
         }
-        if kind == NativeOpcode.Select && i > 0 && i != (args[0] != 0 ? 1 : 2) { continue; }
+        if kind == NativeOpcode.Select && i > 0 && i != (args[0] != 0 ? 1 : 2) {
+            if cold && s.eligible {
+                if (convert(usize,src)&CompiledLiteralSite) != 0 { alternate = source_id(s,src,false); }
+                else if src < s.sites {
+                    var group = s.lane.map[src/BindingCount];
+                    if group != null { alternate = group[src%BindingCount].latest; }
+                }
+            }
+            continue;
+        }
         var from = source_id(s,src,phi);
         if from == 0 { return 0; }
         v.inputs[i] = from;
@@ -704,6 +724,9 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     } else { fail(s,"Unsupported serial operation"); return 0; }
     if !reuse { t.stats.executed++; }
     t.stats.occurrences++;
+    if cold && s.eligible && kind == NativeOpcode.Select {
+        if alternate == 0 || !vector_push(&s.plan.other,alternate) { s.eligible = false; }
+    }
     append(s,v,b);
     s.lane.pc = next;
     return v.value;
@@ -742,7 +765,10 @@ export fn tower_native_initialized_v1(lane: Lane*, raw: u64, size: u64): void {
     claim(s,r.start,r.size,Area.Global,0);
     // Initialized globals are private to this invocation of the guest.
     if !bytes_reserve(&s.temp,r.size) { fail(s,"Global initialization"); return; }
+    var pc = lane.pc;
+    lane.pc = 0;
     transfer(s,r.start,r.size,s.temp.data,0);
+    lane.pc = pc;
 }
 
 export fn tower_native_global_v1(lane: Lane*, raw: u64, size: u64): void {
@@ -841,16 +867,7 @@ fn finish(s: Serial*): bool {
     t.stats.inspected = t.stats.occurrences;
     t.stats.validated = t.stats.occurrences-t.stats.executed;
     t.stats.edges += t.uses.length;
-    t.stats.history = sizeof(Serial)+t.visits.capacity*sizeof(Visit)+t.uses.capacity*sizeof(ByteUse)
-        + t.pages.lines.capacity*sizeof(Line)+t.pages.slots.capacity*sizeof(u32)+t.pages.sources.capacity*sizeof(LineWriters)
-        + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
-        + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+t.runs.capacity*sizeof(LaneRun)+s.order.capacity*sizeof(Boundary)
-        + t.first.capacity*sizeof(u32)
-        + (s.loans.capacity+s.constants.capacity+s.globals.capacity+t.births.capacity)*sizeof(Region);
-    for (var lane = &s.coordinator; lane != null; lane = lane.next) {
-        t.stats.history += lane.roots.capacity*sizeof(Root);
-        if lane != &s.coordinator { t.stats.history += sizeof(Lane); }
-    }
+    t.stats.history = history_storage(s,t);
     return true;
 }
 
@@ -868,6 +885,7 @@ export fn tw_native_close(s: Serial*): void {
     if s == null { return; }
     if s.prior != null { invalidate(s.prior); s.prior.follows = null; }
     if s.follows != null { s.follows.prior = null; }
+    clear_plan(&s.plan);
     dispose(&s.draft);
     dispose(&s.old);
     vector_dispose(&s.loans);
@@ -900,6 +918,19 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
         if j != prior.old.live.length { return false; }
     }
     s.latest = 1;
+    s.eligible = true;
+    // Adjacent recorded intervals usually have similar lengths. A failed
+    // allocation is only a missed hint. Normal append still decides when
+    // to grow the recording and enforces the session limit.
+    if prior != null {
+        var previous = prior.old.visits.length;
+        if previous > 0 && previous <= s.limit {
+            var extra = previous/32;
+            if extra > s.limit-previous { extra = 0; }
+            vector_reserve(&s.draft.visits,previous+extra);
+        }
+    }
+    s.coupled = prior == null ? 0 : prior.accepted;
     for (var i: usize = 0; i < count; ++i) { if !vector_push(&s.loans,regions[i]) { return false; } }
     defer release_work(s);
     if !begin(s,input,length) { return false; }
@@ -907,6 +938,9 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
     tower_native_record_v1(&s.coordinator);
     close_threads(s);
     if !finish(s) { invalidate(prior); return false; }
+    if !s.eligible || !build_plan(s,prior) { clear_plan(&s.plan); }
+    vector_dispose(&s.plan.other);
+    s.draft.stats.history = history_storage(s,&s.draft);
     s.old = s.draft;
     s.draft = default;
     s.accepted = 1;
@@ -938,12 +972,33 @@ export fn tw_native_write(s: Serial*, i: usize, r: Write*): bool {
     return true;
 }
 
+// An interval stays coupled while its bytes reflect the predecessor's latest revision, so that
+// the predecessor's next edits apply to them. Taking those edits brings it up to date. A
+// predecessor revision that changed no loan byte leaves it up to date as well. Anything else
+// loses the coupling, and later previews take the ordinary path until it is recorded again.
+// Judge this when the revision is evaluated, not when it is accepted: the predecessor may
+// accept another revision in between, which this one never applied.
+fn next_coupling(s: Serial*, applied: bool): u32 {
+    var prior = s.prior;
+    if prior == null { return 0; }
+    if applied { return prior.accepted; }
+    if s.coupled == prior.accepted { return s.coupled; }
+    return s.coupled == prior.recent && prior.old.deltas.length == 0 ? prior.accepted : 0;
+}
+
 export fn tw_native_accept(s: Serial*, revision: u32): bool {
     if s == null || s.incomplete || revision == 0 || s.pending != revision { return false; }
-    if s.unchanged {
+    s.recent = s.accepted;
+    if s.staged {
+        publish_plan(s);
+        s.coupled = s.later;
+        s.staged = false;
+    } else if s.unchanged {
         s.old.deltas.length = 0;
         s.old.stats = s.draft.stats;
+        s.coupled = s.later;
     } else {
+        clear_plan(&s.plan);
         dispose(&s.old);
         s.old = s.draft;
     }
@@ -956,6 +1011,8 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
 export fn tw_native_discard(s: Serial*, revision: u32): bool {
     if s == null || revision == 0 || s.pending != revision { return false; }
     s.pending = 0;
+    if s.staged { cancel_inbox(s); }
+    s.staged = false;
     dispose(&s.draft);
     return true;
 }
@@ -971,9 +1028,18 @@ export fn tw_native_heap_image(s: Serial*, base: u32, revision: u32, input: u8*,
     if s.unchanged {
         t.stats = {occurrences:s.old.stats.occurrences,history:s.old.stats.history,writes:s.old.stats.writes,
             stdout_bytes:s.old.stats.stdout_bytes,stderr_bytes:s.old.stats.stderr_bytes,reads:s.old.stats.reads,..default};
+        s.later = next_coupling(s,false);
         s.pending = revision;
         return true;
     }
+    if s.plan.ready && length == s.old.input.length && try_preview(s,input,length,delta,n) {
+        s.later = next_coupling(s,n != 0);
+        s.pending = revision;
+        s.staged = true;
+        return true;
+    }
+    dispose(t);
+    s.problem = null;
     defer {
         release_work(s);
         if s.pending == 0 { dispose(t); }
@@ -1316,4 +1382,395 @@ fn validate_order(s: Serial*): bool {
         if s.problem != null { return false; }
     }
     return true;
+}
+
+fn history_storage(s: Serial*, t: Trace*): usize {
+    var total = sizeof(Serial)+t.visits.capacity*sizeof(Visit)+t.uses.capacity*sizeof(ByteUse)
+        + t.pages.lines.capacity*sizeof(Line)+t.pages.slots.capacity*sizeof(u32)+t.pages.sources.capacity*sizeof(LineWriters)
+        + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
+        + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+t.runs.capacity*sizeof(LaneRun)+s.order.capacity*sizeof(Boundary)
+        + t.first.capacity*sizeof(u32)
+        + (s.loans.capacity+s.constants.capacity+s.globals.capacity+t.births.capacity)*sizeof(Region);
+    for (var lane = &s.coordinator; lane != null; lane = lane.next) {
+        total += lane.roots.capacity*sizeof(Root);
+        if lane != &s.coordinator { total += sizeof(Lane); }
+    }
+    return total+s.plan.items.capacity*sizeof(Item)+(s.plan.internal.capacity+s.plan.publishes.capacity)*sizeof(Publish)+s.plan.inbox.capacity*sizeof(Inbox)+(s.plan.guards.capacity+s.plan.retired.capacity)*sizeof(u32);
+}
+
+// An optional dependency slice. The first read must stay identical.
+// Record both possible operands for a select. A changed branch,
+// projection, effect, address, synchronization or consumed initial
+// memory byte returns to ordinary serial validation.
+struct Item {
+    id: u32;
+    tag: u32;
+    site: u32;
+    sources: u32[3];
+    arguments: u32[3];
+    values: u64[3];
+    value: u64;
+    next: u64;
+    offset: u32;
+    width: u32;
+    extra: u32;
+    peer: u32;
+}
+struct Publish { line: u32; item: u32; byte: u32; from: u32; }
+struct Inbox { line: u32; byte: u8; after: u8; pass: bool; }
+struct Plan {
+    ready: bool; prefix: usize;
+    edges: usize;
+    guards: vector(u32);
+    original_lines: usize;
+    internal: vector(Publish);
+    other: vector(u32);
+    items: vector(Item);
+    publishes: vector(Publish);
+    inbox: vector(Inbox);
+    retired: vector(u32);
+}
+fn clear_plan(p: Plan*): void {
+    vector_dispose(&p.other);
+    vector_dispose(&p.internal);
+    vector_dispose(&p.items);
+    vector_dispose(&p.publishes);
+    vector_dispose(&p.inbox);
+    vector_dispose(&p.retired);
+    vector_dispose(&p.guards);
+    *p = default;
+}
+
+fn build_plan(s: Serial*, prior: Serial*): bool {
+    var t = &s.draft;
+    if t.stats.reads != 2 || t.effects.length != 0 || t.input.length > 65536 || t.visits.length >= ~convert(u32,0) { return false; }
+    var p = &s.plan;
+    foreach (var &span in &t.live) {
+        if span.kind == Area.Fresh { return false; }
+    }
+    p.edges = t.stats.edges;
+    var taint = alloc(u32,t.visits.length+1);
+    if taint == null { return false; }
+    defer free(taint);
+    taint[0] = 0;
+    var at: usize = 0;
+    var seen = false;
+    var selection: usize = 0;
+    for (var j: usize = 1; j <= t.visits.length; ++j) {
+        var v = &t.visits.data[j-1];
+        taint[j] = 0;
+        while at < t.uses.length && t.uses.data[at].reader < j {
+            if t.uses.data[at].writer != 0 { return false; }
+            ++at;
+        }
+        if v.site == 0 { continue; }
+        var d = &s.steps[v.site];
+        if d.tag == 0 {
+            // Thread and signal operations are separate from the entry
+            // directory. Their recorded operands must keep the same values.
+            // An address root also has tag zero, but has no operands.
+            foreach (var id in &v.inputs) {
+                if id >= j { return false; }
+                if taint[id] != 0 && !vector_push(&p.guards,taint[id]) { return false; }
+            }
+            continue;
+        }
+        var k = bits(NativeOpcode,convert(u64,d.tag-1));
+        if k == NativeOpcode.Move || k == NativeOpcode.Write || k == NativeOpcode.Reallocate { return false; }
+        var active = false;
+        if k == NativeOpcode.Read {
+            active = seen;
+            if !seen { p.prefix = convert(usize,v.value); seen = true; }
+        }
+        var alternate: u32 = 0;
+        if k == NativeOpcode.Select {
+            if selection >= p.other.length { return false; }
+            alternate = p.other.data[selection++];
+        }
+        foreach (var operand in &v.inputs) {
+            if operand >= j { return false; }
+            if taint[operand] != 0 { active = true; }
+        }
+        var begin = at;
+        var touched: u32 = 0;
+        while at < t.uses.length && t.uses.data[at].reader == j {
+            var src = t.uses.data[at++].writer;
+            if src >= j { return false; }
+            if taint[src] != 0 { touched = taint[src]; active = true; }
+        }
+        if !active { continue; }
+        if k == NativeOpcode.Scalar {
+            var layout = native_entry_width(d.width);
+            if native_width_is_aggregate(layout) || native_is_projection(layout) || d.callback == null { return false; }
+        }
+        if !vector_reserve(&p.items,p.items.length+1) { return false; }
+        var item = &p.items.data[p.items.length++];
+        *item = {id:convert(u32,j),tag:d.tag,site:v.site,value:v.value,..default};
+        for (var i:usize=0;i<3;++i) {
+            var id = v.inputs[i];
+            if k == NativeOpcode.Select && i != 0 && id == 0 { id = alternate; }
+            if id >= j { return false; }
+            item.sources[i] = id;
+            item.arguments[i] = taint[id];
+            if id != 0 { item.values[i] = t.visits.data[id-1].value; }
+        }
+        if touched != 0 {
+            if k != NativeOpcode.Load || begin+1 != at || d.width == 0 || d.width > 64 || d.width % 8 != 0 { return false; }
+            var from = &p.items.data[touched-1];
+            var memory = bits(NativeOpcode,convert(u64,from.tag-1));
+            if memory != NativeOpcode.Read && memory != NativeOpcode.Store { return false; }
+            var address = item.values[0];
+            var ptr = from.values[1];
+            var n = memory == NativeOpcode.Read ? from.value : convert(u64,from.width);
+            var width = convert(u64,d.width/8);
+            if address < ptr || width > n || address-ptr > n-width { return false; }
+            item.width = convert(u32,width);
+            item.offset = convert(u32,address-ptr);
+            if memory == NativeOpcode.Read { item.offset += convert(u32,p.prefix); }
+            else { item.extra = touched; }
+        }
+        if k == NativeOpcode.Store { item.width = d.width/8; }
+        if k == NativeOpcode.Read && (v.value > t.input.length || p.prefix > t.input.length-convert(usize,v.value)) { return false; }
+        if k == NativeOpcode.Scalar || k == NativeOpcode.Phi || k == NativeOpcode.JoinPhi ||
+            k == NativeOpcode.IncomingPhi || k == NativeOpcode.Select || k == NativeOpcode.Read ||
+            (k == NativeOpcode.Store && item.arguments[0] != 0) || touched != 0 {
+            taint[j] = convert(u32,p.items.length);
+        }
+    }
+    if at != t.uses.length || selection != p.other.length || p.prefix > t.input.length { return false; }
+    for (var i:usize=0;i<t.pages.lines.length;++i) {
+        var line = &t.pages.lines.data[i];
+        if line.generation != 0 {
+            // An ephemeral allocation has no incoming bytes on validation.
+            // Refuse any load that observed it before a store.
+            if line.exposed != 0 || !vector_push(&p.retired,convert(u32,i)) { return false; }
+        }
+        if line.writers == 0 { continue; }
+        var live = survives(t,line.owner,line.generation);
+        var writers = &t.pages.sources.data[line.writers-1];
+        for (var b:usize=0;b<LineSize;++b) {
+            var q = taint[writers.ids[b]];
+            if q == 0 { continue; }
+            var item = &p.items.data[q-1];
+            var ptr = convert(usize,item.values[1]);
+            var a = line.base+b;
+            if item.tag == convert(u32,NativeOpcode.Read)+1 {
+                if live || ptr > a || a-ptr >= item.value { return false; }
+                if !vector_push(&p.internal,init(Publish){convert(u32,i),0,convert(u32,b),convert(u32,p.prefix+a-ptr)}) { return false; }
+            } else {
+                if item.tag != convert(u32,NativeOpcode.Store)+1 || ptr > a || a-ptr >= item.width { return false; }
+                var targets = live ? &p.publishes : &p.internal;
+                if !vector_push(targets,init(Publish){convert(u32,i),q,convert(u32,b),convert(u32,a-ptr)}) { return false; }
+            }
+        }
+    }
+    p.ready = true;
+    // Store a hint for each scalar. Scheduling can perturb the relative
+    // order of unrelated expressions. Match one occurrence per site and
+    // compare all operands before using a prior result.
+    if prior != null && prior.steps == s.steps && prior.plan.ready &&
+        prior.plan.items.length == p.items.length {
+        var head = alloc(u32,s.sites);
+        if head == null { return true; }
+        defer free(head);
+        fill(head,0,s.sites*sizeof(u32));
+        var peer = prior.plan.items.data;
+        for (var i = p.items.length; i != 0; --i) {
+            var a = &peer[i-1];
+            if a.tag != convert(u32,NativeOpcode.Scalar)+1 { continue; }
+            taint[i] = head[a.site];
+            head[a.site] = convert(u32,i);
+        }
+        foreach (var &item in &p.items) {
+            if item.tag != convert(u32,NativeOpcode.Scalar)+1 { continue; }
+            item.peer = head[item.site];
+            if item.peer != 0 { head[item.site] = taint[item.peer]; }
+        }
+    }
+    return true;
+}
+
+fn evaluate(s: Serial*, input: u8*): bool {
+    var p = &s.plan;
+    var stats = &s.draft.stats;
+    var saved = s.coordinator.pc;
+    var lane = s.lane;
+    s.lane = &s.coordinator;
+    defer { s.coordinator.pc = saved; s.lane = lane; }
+    var same: Item* = null;
+    if s.prior != null && s.prior.steps == s.steps && !s.prior.incomplete && s.prior.pending == 0 &&
+        s.prior.plan.ready && s.prior.plan.items.length == p.items.length { same = s.prior.plan.items.data; }
+    for (var pos:usize=0;pos<p.items.length;++pos) {
+        var item=&p.items.data[pos];
+        var k = bits(NativeOpcode,convert(u64,item.tag-1));
+        var args: u64[3];
+        for (var i: usize = 0; i < 3; ++i) {
+            var q = item.arguments[i];
+            args[i] = q == 0 ? item.values[i] : p.items.data[q-1].next;
+        }
+        item.next = item.value;
+        var a = args[0] != item.values[0];
+        var b = args[1] != item.values[1];
+        var c = args[2] != item.values[2];
+        if k == NativeOpcode.Read {
+            if a || b || c { return false; }
+        } else if k == NativeOpcode.Load {
+            if a { return false; }
+            if item.width == 0 { continue; }
+            args[1] = 0;
+            var source = item.extra == 0 ? input : bits(u8*,&p.items.data[item.extra-1].next);
+            copy(&args[1],source+item.offset,item.width);
+            if args[1] == item.value { continue; }
+            s.lane.pc = item.site;
+            item.next = 0;
+            execute(s,&s.steps[s.lane.pc],&args[0],bits(u8*,&item.next),sizeof(item.next));
+            if s.problem != null { return false; }
+        } else if k == NativeOpcode.Store {
+            if b || c { return false; }
+            if !a { continue; }
+            item.next = args[0];
+        } else if k == NativeOpcode.Select {
+            if !a && !(args[0] != 0 ? b : c) { continue; }
+            item.next = args[0] != 0 ? args[1] : args[2];
+        } else {
+            if !a && !b && !c { continue; }
+            if k == NativeOpcode.Scalar {
+                // The preceding interval can supply a cached scalar even
+                // when this interval's previous operands differ. Require
+                // this exact compiled site and all three input values.
+                var peer_id = item.peer;
+                if same != null && peer_id != 0 && same[peer_id-1].site == item.site &&
+                    same[peer_id-1].values[0] == args[0] && same[peer_id-1].values[1] == args[1] && same[peer_id-1].values[2] == args[2] {
+                    item.next = same[peer_id-1].value;
+                    continue;
+                }
+                s.lane.pc = item.site;
+                item.next = 0;
+                execute(s,&s.steps[s.lane.pc],&args[0],bits(u8*,&item.next),sizeof(item.next));
+                if s.problem != null { return false; }
+            } else if k == NativeOpcode.IncomingPhi || k == NativeOpcode.Phi || k == NativeOpcode.JoinPhi {
+                item.next = args[0];
+            } else { return false; }
+        }
+        ++stats.executed;
+    }
+    foreach (var q in &p.guards) {
+        var item = &p.items.data[q-1];
+        if item.next != item.value { return false; }
+    }
+    return true;
+}
+
+// Projecting an incoming edit can encounter an untouched byte. Keep newly
+// allocated empty lines only for an accepted revision. A resize can have
+// changed the hash slots even for lines that were already present.
+fn cancel_inbox(s: Serial*): void {
+    var pages = &s.old.pages;
+    s.plan.inbox.length = 0;
+    if pages.lines.length == s.plan.original_lines { return; }
+    pages.lines.length = s.plan.original_lines;
+    fill(pages.slots.data,0,pages.slots.length*sizeof(u32));
+    for (var i:usize=0; i < pages.lines.length; ++i) {
+        var line = &pages.lines.data[i];
+        pages.slots.data[line_slot(pages,line.base,line.owner,line.generation)] = convert(u32,i+1);
+    }
+}
+fn try_preview(s: Serial*, input:u8*, length:usize, edits:Edit*, n:usize):bool {
+    s.plan.original_lines = s.old.pages.lines.length;
+    if inspect_changes(s,input,length,edits,n) { return true; }
+    cancel_inbox(s);
+    return false;
+}
+
+fn inspect_changes(s: Serial*, input:u8*, length:usize, edits:Edit*, n:usize):bool {
+    var p = &s.plan;
+    var t = &s.draft;
+    var old = &s.old;
+    if bytes_compare(input,p.prefix,old.input.data,p.prefix) != 0 { return false; }
+    var prior = s.prior;
+    if n != 0 && (prior == null || prior.follows != s || s.coupled == 0 || prior.recent != s.coupled ||
+        prior.pending != 0 || prior.accepted != prior.projected || prior.old.deltas.length != n) { return false; }
+    t.stats = old.stats;
+    t.stats.edges = p.edges;
+    t.stats.inspected = p.items.length;
+    t.stats.executed = 0;
+    if !evaluate(s,input) { return false; }
+    if n > ~convert(usize,0)-p.publishes.length || !vector_reserve(&t.deltas,n+p.publishes.length) ||
+        !vector_reserve(&p.inbox,n) || !bytes_append(&t.input,input,length) { return false; }
+    p.inbox.length = 0;
+    var span: Span* = null;
+    var saved:Line* = null;
+    var index: u32 = 0;
+    for (var i:usize=0;i<n;++i) {
+        var e = &edits[i];
+        var witness = &prior.old.deltas.data[i];
+        if e.address != witness.address || e.before != witness.before || e.after != witness.after { return false; }
+        var a = e.address;
+        var lane = a%LineSize;
+        var start = a-lane;
+        if span == null || a < span.start || a >= span.end {
+            span = lookup(old,a);
+            if span == null || span.kind != Area.Loan { return false; }
+            saved = null;
+        }
+        if saved == null || saved.base != start {
+            saved = find_line(&old.pages,start,span.start,0);
+            if saved == null { saved = get_line(&old.pages,start,span.start,0); }
+            if saved == null { return false; }
+            index = convert(u32,(bits(usize,saved)-bits(usize,old.pages.lines.data))/sizeof(Line));
+        }
+        var mask = convert(u64,1)<<convert(u64,lane);
+        if (saved.exposed&mask) != 0 || ((saved.known&mask) != 0 && saved.before[lane] != e.before) { return false; }
+        var pass = saved.writers == 0 || old.pages.sources.data[saved.writers-1].ids[lane] == 0;
+        p.inbox.data[p.inbox.length++] = {index,convert(u8,lane),e.after,pass};
+        if pass { t.deltas.data[t.deltas.length++] = *e; }
+    }
+    foreach (var &entry in &p.publishes) {
+        var line = &old.pages.lines.data[entry.line];
+        var next = bits(u8*,&p.items.data[entry.item-1].next)[entry.from];
+        var before = line.after[entry.byte];
+        if next != before { t.deltas.data[t.deltas.length++] = {line.base+entry.byte,before,next}; }
+    }
+    t.stats.validated = t.stats.occurrences-t.stats.executed;
+    return true;
+}
+
+fn publish_plan(s:Serial*):void {
+    var p = &s.plan;
+    var old = &s.old;
+    foreach (var &item in &p.items) {
+        var v = &old.visits.data[item.id-1];
+        for (var i:usize=0;i<3;++i) {
+            var q = item.arguments[i];
+            if q != 0 { item.values[i] = p.items.data[q-1].next; }
+        }
+        if item.tag == convert(u32,NativeOpcode.Select)+1 {
+            v.inputs[1] = item.values[0] != 0 ? item.sources[1] : 0;
+            v.inputs[2] = item.values[0] != 0 ? 0 : item.sources[2];
+        }
+        item.value = item.next;
+        v.value = item.next;
+    }
+    foreach (var &entry in &p.internal) {
+        var line = &old.pages.lines.data[entry.line];
+        line.after[entry.byte] = entry.item == 0 ? s.draft.input.data[entry.from] :
+            bits(u8*,&p.items.data[entry.item-1].next)[entry.from];
+    }
+    foreach (var i in &p.retired) { fill(&old.pages.lines.data[i].before[0],0,LineSize); }
+    foreach (var &m in &p.inbox) {
+        var line = &old.pages.lines.data[m.line];
+        line.known |= convert(u64,1)<<convert(u64,m.byte);
+        line.before[m.byte] = m.after;
+        if m.pass { line.after[m.byte] = m.after; }
+    }
+    foreach (var &entry in &p.publishes) {
+        var line = &old.pages.lines.data[entry.line];
+        line.after[entry.byte] = bits(u8*,&p.items.data[entry.item-1].next)[entry.from];
+    }
+    vector_dispose(&old.deltas);
+    old.deltas = s.draft.deltas;
+    bytes_dispose(&old.input);
+    old.input = s.draft.input;
+    old.stats = s.draft.stats;
+    old.stats.history = history_storage(s,old);
 }

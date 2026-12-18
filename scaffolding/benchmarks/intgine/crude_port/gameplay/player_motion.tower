@@ -22,7 +22,7 @@ fn move_and_aim_player(player: Player*, pose: CrudeTransform*, input: Simulation
         var velocity = fixed_vec2_scale(input_movement(input), speed);
         pose.position = fixed_vec2_add(pose.position, fixed_vec2_scale(velocity, delta));
     }
-    var facing = intgine_atan2(fixed_q32_subtract(pose.position.y, aim.y), fixed_q32_subtract(aim.x, pose.position.x));
+    var facing = player_facing(fixed_q32_subtract(pose.position.y, aim.y), fixed_q32_subtract(aim.x, pose.position.x));
     pose.rotation = fixed_q32_add(facing, {raw: FixedHalfPiRaw});
     return aim;
 }
@@ -68,4 +68,47 @@ fn try_move_match_player(W: type, sim: Simulation(W)*, matches: SwitchableKind(M
     transforms: CrudeTransformStore*, entity: CrudeEntityHandle, player: Player*, owner_lane: i32, aim: FixedVec2*): bool {
     var frame: PlayerFrameInput;
     return try_move_match_player_frame(sim, matches, history, transforms, entity, player, owner_lane, aim, &frame);
+}
+
+// A stationary player's aim offset is a pair of signed 16-bit coordinates
+// on a common grid. Preserve both rounded range reductions, including the
+// division at the boundary between octants.
+fn grid_facing(y: i64, x: i64): i64 {
+    var ax = x < 0 ? -x : x;
+    var ay = y < 0 ? -y : y;
+    var dx = ax == 0 ? 1 : ax;
+    var slope = ((ay << 32) + dx / 2) / dx;
+    var sum = slope + FixedQ32Unit;
+    // For slopes above one, (slope - 1) / (slope + 1) equals
+    // 1 - 2 / (slope + 1). Divide 2^65 as twice (2^64-1) plus two,
+    // breaking ties toward zero on the subtracted term.
+    var den = bits(u64, sum);
+    var max = ~convert(u64, 0);
+    var quotient = max / den;
+    var remainder = max % den + 1;
+    var complement = quotient * 2 + (remainder * 2 + (den-1)/2) / den;
+    var large = slope > FixedQ32Unit;
+    var inner = large ? FixedQ32Unit - convert(i64, complement) : slope;
+    var upper = inner > FixedQ32Unit / 2;
+    var argument = upper ? inner : FixedQ32Unit;
+    var divisor = FixedQ32Unit + argument;
+    var numerator = bits(u64, FixedQ32Unit - argument) << 32;
+    var reduced = convert(i64, (numerator + bits(u64, divisor / 2)) / bits(u64, divisor));
+    var a = atan_small_series(upper ? reduced : inner).raw;
+    var unit = upper ? FixedQuarterPiRaw - a : a;
+    var angle = large ? FixedQuarterPiRaw + unit : unit;
+    var vertical = ay == 0 ? 0 : FixedHalfPiRaw;
+    var first = ax == 0 ? vertical : angle;
+    var second = x < 0 ? FixedPiRaw - first : first;
+    return y < 0 ? -second : second;
+}
+
+fn player_facing(y: FixedQ32, x: FixedQ32): FixedQ32 {
+    var step = FixedQ32Unit / InputAimUnits;
+    var a = x.raw >> 26;
+    var b = y.raw >> 26;
+    if ((y.raw | x.raw) & (step - 1)) != 0 || a < -32768 || a > 32768 || b < -32768 || b > 32768 {
+        return intgine_atan2(y, x);
+    }
+    return {raw: grid_facing(b,a)};
 }

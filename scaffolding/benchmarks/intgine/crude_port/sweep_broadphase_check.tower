@@ -87,6 +87,65 @@ fn check_enabled_partition(store: EntityStore*): void {
     require(entity_query_enabled_count(kind.row.entity) == 0 && entity_query_count(kind.row.entity) == 0, "destroyed owners stayed enabled");
     release_switchable(&kind);
 }
+// A group of at least 32 rows keeps its index between gathers and reorders only when the new poses
+// disagree with it. The kept world must match one gathered from nothing after every frame, with equal
+// minima in dense order. Quantized positions make ties common, and every third frame moves every row.
+fn check_retained_order(): void {
+    var scene: CircleScene = default;
+    open_scene(&scene, 64);
+    var kinds: PointColliderKinds = {circles: scene.sim.world.kinds,
+        rectangles: register_switchable(RectangleShape, scene.store, null),
+        static_rectangles: register_switchable(StaticRectangleShape, scene.store, null)};
+    var entities = &scene.sim.entities;
+    var transforms = &scene.sim.world.transforms;
+    var calls: i32 = 0;
+    var u = FixedQ32Unit;
+    var members: Member[40] = default;
+    for (var i: usize = 0; i < countof(members); ++i) {
+        members[i] = add_member(&scene, default);
+        var circle = add_switchable(members[i].node, kinds.circles.mobile, default, true);
+        *circle = {radius: {raw: u}, filter: {layer: 2, contacts: 1, ..default}, ..default};
+    }
+    var kept: SweepWorld = default;
+    var state: u64 = 88172645463325252;
+    var reordered: i32 = 0;
+    for (var frame: usize = 0; frame < 12; ++frame) {
+        for (var i: usize = 0; i < countof(members); ++i) {
+            if frame != 0 && frame % 3 != 2 && (i + frame) % 7 != 0 { continue; }
+            state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+            var x = convert(i64, (state >> 8) % 41) - 20;
+            crude_transform_store_set_local(transforms, members[i].id, {position: {x: {raw: x*u}, ..default}, ..default});
+        }
+        require(open_sweep_world(&kept, kinds, entities, transforms, &calls, tagged_circle), "kept broadphase");
+        var count = kept.views[0].count;
+        require(count == convert(i32, countof(members)), "kept broadphase lost rows");
+        var order: i32[countof(members)];
+        var left: i64[countof(members)];
+        for (var j: usize = 0; j < countof(members); ++j) {
+            order[j] = kept.views[0].order[j];
+            left[j] = kept.views[0].min_x[j].raw;
+        }
+        close_sweep_world(&kept);
+        var fresh: SweepWorld = default;
+        require(open_sweep_world(&fresh, kinds, entities, transforms, &calls, tagged_circle), "fresh broadphase");
+        var view = &fresh.views[0];
+        require(view.count == count, "fresh broadphase lost rows");
+        for (var j: usize = 0; j < countof(members); ++j) {
+            require(order[j] == view.order[j] && left[j] == view.min_x[j].raw, "kept order differs from a fresh gather");
+            if j != 0 && order[j] < order[j - 1] { ++reordered; }
+        }
+        for (var j: usize = 1; j < countof(members); ++j) {
+            var a = order[j - 1];
+            var b = order[j];
+            require(left[a] < left[b] || (left[a] == left[b] && a < b), "order is not strictly ascending in (minimum, row)");
+        }
+        dispose_sweep_world(&fresh);
+    }
+    require(reordered != 0, "no frame disturbed the order");
+    dispose_sweep_world(&kept);
+    release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
+    close_scene(&scene);
+}
 fn check_swept_scene(reordered: bool): void {
     var scene: CircleScene = default;
     open_scene(&scene, 32);
@@ -216,6 +275,7 @@ if getenv("INTGINE_SWEEP_WORLD_TRACE") != null {
     check_swept_scene(getenv("INTGINE_SWEEP_WORLD_REORDER") != null);
 } else {
     check_column_reuse();
+    check_retained_order();
     check_swept_scene(false);
     check_swept_scene(true);
     print(1);

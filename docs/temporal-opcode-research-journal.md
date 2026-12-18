@@ -236772,3 +236772,204 @@ range error and partial output each checked 1471. These nine replays
 and CTest together took 269.17 s. Counter and control check their
 long concrete transcripts in Tower, with separate general Lean proofs.
 Only the seven smaller entries require EntryReplay in program_slots.
+
+### 2026-12-18 · Previewing a corrected interval from its dependency slice
+
+The 195-frame replay correction dispatched 457,011 operations but validated
+27 million reused ones, 887 ms against 13.0 ms for the managed snapshot replay.
+Most of the time went to re-checking visits that the correction never
+touched.
+
+While recording, the serial host now keeps the slice of visits that consume
+the interval's two input reads (`Serial.plan`). The slice holds each
+select's operands for both arms, the bytes each store and load can see and the
+lines a published edit reaches. A later interval on the adjacent accepted
+revision that changes only loaned input bytes evaluates the slice with its
+new words, reusing a scalar from the previous interval only when the compiled
+site and all three operands match. It publishes the changed bytes of the slice
+and leaves every other visit alone. A changed branch, address, effect, worker
+launch, synchronization operand, projection or consumed initial byte, an
+interval that is not the same length, edits that are not the predecessor's
+projection, a recorded fresh allocation, or anything outside the pattern
+(not exactly two reads, output, or more than 64 KiB of input) falls back to
+the ordinary validation. A follower previews its predecessor's edits only
+while its bytes still follow the revision those edits start from. That
+coupling is judged when a revision is evaluated, because the predecessor may
+accept another revision before this one is accepted, and a predecessor revision
+that changed no loan byte keeps it. A refused or discarded preview restores the
+hash slots and lines it added. Earlier drafts either fell back where ordinary
+validation accepted the edit or published bytes that differed after private
+global initialization and reads of memory that had not been written. The
+final draft suppresses the synthetic initialization reads and clears the old
+bytes of a retired fresh allocation only after proving that no visit consumed
+them.
+
+The work the corrected inputs did reach was mostly the facing of every
+player, an `atan2` with long range reductions evaluated every frame. A
+stationary player's aim offset is a pair of signed 16-bit
+coordinates on the 1/64 grid, so `player_facing` computes it with the same two
+rounded range reductions and a narrowed series, and defers to `intgine_atan2`
+for any other offset. A comparison over all 4,295,098,369 grid pairs and four
+million off-grid values matched. `player_facing_check` repeats a 1.98 million
+pair subset in the fixture suite against a copy of the original arctangent and
+compares the narrowed series with the original over 5.7 million raw values. A
+one-rounding change to either division makes it fail.
+
+`serial_preview.tower` drives the fast changes, the refusals (stale, duplicate,
+empty and out-of-loan edits and five changes of control, address or consumed
+input), a correction that falls back to ordinary validation right after a
+preview flipped a select, and two-interval chains at six offsets, one of which
+makes the second interval read a byte the first writes. The chains cover a
+rejected predecessor, a discarded second link, revisions that change nothing, a
+predecessor revision accepted between the second interval's evaluation and its
+accept, and edits the second interval must not preview: a predecessor with a
+revision pending, a shortened or altered list and a revision it never applied.
+Removing any one of those checks from the host, binding the coupling when a
+revision is accepted instead of when it is evaluated, or dropping the select's
+update when a preview is published fails its case. Each result is compared with
+an independent model and a fresh execution of the guest. The driver passes on
+x86-64 and wasm32.
+
+An earlier draft also refused an edit whose byte differed from the live memory,
+as the ordinary path does. To find that byte's value it walked every later
+interval, and the 195-frame correction took 155 ms instead of 6.4 ms. The
+preview checks the predecessor's revision, edit count and edit content instead
+and does not read the host's memory. A host that rewrites a loaned byte between
+the predecessor's projection and the next revision breaks the documented
+protocol. The ordinary path rejects that and the preview does not.
+
+Private runs on the final host also covered the eight native recorder suites,
+address and thread sanitizers over the driver, a build that runs the full serial
+validation beside every preview and compares every recorded scalar, source, use,
+writer, byte and edit across twelve original detailed windows at one, two and
+four lanes with direct and scheduled predictions, and 48 of the 51 delayed-input
+comparisons with C# at two and four workers. The three long five-round cases were
+not repeated. An earlier draft of this host also ran 128 independent two-worker
+sessions that must reject a changed worker pointer or launch count.
+
+Three alternating rounds on core 8 with a steady clock (nanoseconds, one
+correction of the three remote lanes at frame zero). With the preview the
+corrected interval dispatches 41,495 of 27.06 million operations on one lane:
+
+| 195-frame detailed replay | Round 1 | Round 2 | Round 3 | Median |
+| --- | ---: | ---: | ---: | ---: |
+| C# | 14,171,000 | 12,308,000 | 12,403,000 | 12,403,000 |
+| Tower, one lane, preview | 6,447,691 | 6,374,635 | 6,376,409 | 6,376,409 |
+| Tower, four lanes, preview | 9,329,150 | 8,412,980 | 8,629,153 | 8,629,153 |
+| Tower, one lane, no preview | 873,612,812 | 853,466,802 | 854,586,135 | 854,586,135 |
+
+The no-preview row uses the same arithmetic. The three long five-round
+delayed-input cases last ran on the earlier package and have not been repeated
+on this combination. The preview applies to the pattern above, and other
+corrections keep the ordinary cost.
+
+### 2026-12-18 · Five-round verification with the preview recorder
+
+Rebuilt the staged standalone package with the repository Linux x64
+compiler, LLVM 19 and `INTGINE_EMIT_BITCODE=1`. The archive, both commands,
+301 exported names and three LLVM modules passed in 186.89 s. The first
+asset check looked for its scalar control in the new output directory.
+Pointing the comparison back to the saved control fixed the harness.
+Digest, ownership and world checks passed on native x64 and under
+`qemu-x86_64` with `-cpu max,-sha-ni` and `-cpu qemu64`. Each profile
+checked 32,961 digests. All 128 Intgine fixtures passed. The differential
+recorder suite also passed 86 native and 55 WebAssembly traces.
+
+The pinned reference still has 118 inventoried engine files. The file
+map alone cannot establish parity. A new check sent the same raw angles
+and axes to the standalone orientation ABI and the original .NET 8 test
+assembly's copy of the engine. With seed 1253, 4,096 inputs including
+zero and positive and negative quarter turns produced identical 720,896
+bytes across seven operations. These covered both Euler constructors,
+angle-axis construction, Euler extraction, angle, direction and point
+transformation. The matrix helpers and look rotation have no equivalent
+member on the pinned quaternion type.
+
+The forward checks matched 1,020,319 frames across 32 configurations at
+each of one, two and four workers. Six 71,416-frame capacity tests at
+each count matched all 17 component peaks. The original headroom checks
+on maps 2 and 3 still fail in C#. Matching those peaks preserves that
+limitation. Two shipped navigation bundles also disagree with their
+original manifests on levels 0 and 2. Keep those reference failures
+separate from engine differences.
+
+The rebuild produced the same serial recorder object, runtime object
+and instrumented guest as the 48 shorter delayed comparisons above. All
+three normalized LLVM modules and all archive members' code sections
+matched too. Rechecked the 48 pairs of saved results and ran the missing
+five-round games with both two and four simulation workers in the guest.
+For each worker count the new runs gave the following results.
+
+| Delay | Published ticks | Corrected visits | All visits | Component rows |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 8,551 | 143 | 8,694 | 5,382,196 |
+| 30 | 8,551 | 4,290 | 12,841 | 7,949,520 |
+| 100 | 8,551 | 14,190 | 22,741 | 14,079,681 |
+
+All 51 cases agreed with the saved C# comparisons at both worker counts.
+This includes 70,926 published frames, 195,716 corrected visits and
+216,300,501 component rows per count. The accepted visit stream, world
+and component bytes also matched across worker counts. Separate checks
+of the 195-frame window matched all 12 combinations of one, two or four
+workers, scheduled or direct execution and batched or separate submissions.
+The 51 comparisons extend the earlier totals to the preview build. They
+do not add new scenarios to that set.
+
+### 2026-12-18 · Standalone timings after the five-round checks
+
+The same build ran all 22 regular performance cases and the separate
+BenchmarkDotNet diagnostic. The .NET 8 Release tests used the pinned
+engine and their normal non-tiered compilation setting. On the i7-12700KF
+the single-core runs alternated order on CPU 8. The short native programs
+kept that core busy for 150 ms before startup. Each table entry is a
+median of three launches. The hill figures give the time per frame and
+the array figure gives the time per indexed read/write pair.
+
+| Workload | C# | Tower |
+| --- | ---: | ---: |
+| Bot input, 64 controllers over 195 ticks | 1.339 ms | 0.668 ms |
+| Fixed array, one million indices | 0.440 ns | 0.324 ns |
+| 100,000 swept-point casts | 28.178 ms | 22.460 ms |
+| Hill, no pieces or reads | 20.539 µs | 14.704 µs |
+| Hill, eight pieces and one read | 48.532 µs | 32.226 µs |
+| Hill, eight pieces and two reads | 58.560 µs | 39.704 µs |
+| Three late inputs submitted together, 195 frames | 12.615 ms | 6.417 ms |
+| Three late inputs submitted separately, 195 frames | 37.816 ms | 14.215 ms |
+
+The original submission test checks replay counts. Both runtimes
+performed one correction for a batch and three for separate submissions.
+For the final row, a .NET binding also read the existing sequential
+method's own stopwatch result. Both sides prepared a fresh predicted
+window for every sample, warmed up three times and took the median of
+the next five samples. Calling the original batch method through that
+binding gave 12.601 ms. The separate BenchmarkDotNet run reported
+14.24 ms for the C# batch. Tower's scheduled four-worker batch took
+8.619 ms with CPUs 0, 2, 4, 6 and 8 available.
+
+The navigation tests have 36 level lookup, visibility and route metrics,
+six generated-arena metrics and 35 bundle metrics. Under default garbage
+collection the original bundle test reported unexpected allocations on
+levels 3 and 4, then 2 and 4, then 4. It asserts before printing any
+timings. Repeating all seven levels in fresh processes in each of three
+rounds gave one more such failure on level 1. Kept every failure and
+compared only matching level and round pairs. Levels 0, 1, 2, 3, 4, 5
+and 7 contributed 6, 5, 5, 5, 3, 6 and 6 pairs respectively. All 77
+metrics had lower best and median times in Tower. Median ratios ranged
+from 0.023 to 0.942, with the smallest advantage on the arena route.
+A control using `DOTNET_gcConcurrent=0` passed all 21 bundle cases
+and gave the same ordering on every metric.
+
+These timings exclude preparation of the predicted window. Median
+peak resident memory for the whole detailed replay process was 483,748
+KiB for C#, 1,214,480 KiB for one Tower lane and 1,290,884 KiB for four.
+Changes that invalidate the preview still pay for ordinary validation.
+The earlier disabled-preview measurement of 854.586 ms illustrates that
+cost. A faster timed correction does not establish lower end-to-end
+recording costs or lower memory use.
+
+The first resumed local hook on tree `75291518f` reached the 900 s
+limit during the compiler comparison. The log had 237 browser passes,
+one skip and complete native and WebAssembly recorder checks. The
+reconciliation with `d00e04bd7` changed none of the measured library,
+recorder, bootstrap or gameplay code. The next qualification uses
+the tracked hook, including the full browser and compiler checks.
