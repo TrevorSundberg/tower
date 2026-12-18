@@ -12,6 +12,8 @@ import ...library.entity_types;
 import ...host.memory;
 import ...host.work_portable;
 import .fixed_point.fixed_q32;
+import .fixed_point.fixed_vec2;
+import .fixed_point.square_root;
 import ...library.intgine.physics.sweep_query;
 
 struct RejectedEntity { entity: i32; calls: i32; }
@@ -22,6 +24,18 @@ fn skip_entity(context: RejectedEntity*, entity: i32): bool {
 fn require(condition: bool, message: u8*): void { if !condition { trap(message, 1); } }
 
 var u = FixedQ32Unit;
+// Exact axial squares and their immediate neighbours must produce the same
+// length and direction as the general rounded and saturating calculation.
+var steps: i64[10] = {0, 1, 65535, 65536, -65536, 65537, -u, 46340*u, 46341*u, FixedQ32Min};
+for (var i: usize = 0; i < countof(steps); ++i) {
+    var delta: FixedVec2 = {x: {raw: i % 2 == 0 ? steps[i] : 0}, y: {raw: i % 2 == 0 ? 0 : steps[i]}};
+    var length = fixed_q32_sqrt(fixed_vec2_dot(delta, delta));
+    var normalized: FixedVec2 = default;
+    if length.raw != 0 { normalized = fixed_vec2_divide(delta, length); }
+    var direction: FixedVec2;
+    require(measure_sweep(delta, &direction).raw == length.raw && direction.x.raw == normalized.x.raw &&
+        direction.y.raw == normalized.y.raw, "swept direction changed at a fixed-point boundary");
+}
 var ids: i16[3] = {4, 12, 30};
 var order: i32[3] = {1, 0, 2};
 var centers: FixedQ32[3] = {default, default, {raw: 20*u}};
@@ -52,6 +66,18 @@ require(picked.group == 1 && picked.dense == 0 && picked.entity == 3 && picked.k
     picked.end.x.raw == -u && picked.impact.fraction.raw == u/2 && picked.impact.normal.x.raw == -u &&
     picked.point_contact && !picked.other_contact && picked.pairs == 3 && picked.narrow_tests == 3 && policy.calls == 3,
     "nearest cross-group tie or directional static contact");
+var rows: FixedQ32[3] = {default, {raw: -4*u}, {raw: 4*u}};
+groups[0].y = &rows[0];
+var ordered = sweep_y_ordered(&groups[0]);
+require(ordered && first_sweep_top(&groups[0], -3*u) == 0 && first_sweep_top(&groups[0], -3*u + 1) == 1,
+    "row tangent to the path must remain a candidate");
+var filtered: RejectedEntity = {entity: -1, ..default};
+var sparse = select_swept_contact_ordered(&query, &groups[0], 1, &filtered, skip_entity, &ordered);
+require(sparse.entity == 4 && sparse.pairs == 1 && sparse.narrow_tests == 1 && filtered.calls == 1,
+    "ordered sweep skipped the wrong candidate");
+rows[0].raw = -5*u;
+require(!sweep_y_ordered(&groups[0]), "disordered edges accepted");
+groups[0].y = &zeros[0];
 box_id = 4;
 picked = select_swept_contact(&query, &groups[0], 2, &policy, skip_entity);
 require(picked.group == 0 && picked.entity == 4 && picked.dense == 0 && picked.other_contact,

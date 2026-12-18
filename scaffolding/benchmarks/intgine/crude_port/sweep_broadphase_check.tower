@@ -42,6 +42,17 @@ fn check_column_reuse(): void {
         "changing shape width reused the old layout");
     require(reserve_sweep_group(&owner, tag, false, false, 3) && owner.view.contacts == null,
         "removing contact columns reused the old layout");
+    for (var i: i32 = 0; i < 3; ++i) { append_sorted_sweep_body(&owner, default); }
+    var view = &owner.view;
+    require(valid_sweep_order(view), "dense ties rejected");
+    view.order[0] = 1;
+    require(!valid_sweep_order(view), "duplicate sweep row accepted");
+    view.order[1] = 0;
+    require(!valid_sweep_order(view), "unstable dense ties accepted");
+    view.min_x[1].raw = -1;
+    require(valid_sweep_order(view), "valid reordered minima rejected");
+    view.order[2] = -1;
+    require(!valid_sweep_order(view), "invalid sweep row accepted");
     dispose_sweep_group(&owner);
 }
 

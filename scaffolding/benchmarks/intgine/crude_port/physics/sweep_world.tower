@@ -58,6 +58,35 @@ fn reserve_initial_sweep_rows(world: SweepWorld*, kinds: PointColliderKinds): bo
         reserve_sweep_rows(StaticRectangleShape, &world.groups[3], ShapeKind.StaticRectangle, entity_query_count(kinds.static_rectangles.row.entity), true);
 }
 
+// The prior permutation may still be valid after gathering new poses.
+// Check the dense tie-breaker as well as the minimum coordinate. Strict
+// order over all n rows proves the valid indices are a permutation.
+fn valid_sweep_order(g: SweepGroup*): bool {
+    var prior: i32 = -1;
+    for (var i: i32 = 0; i < g.count; ++i) {
+        var row = g.order[i];
+        if row < 0 || row >= g.count || (i != 0 && !sweep_row_less(g, prior, row)) { return false; }
+        prior = row;
+    }
+    return true;
+}
+
+// The pinned query has already resolved the component owner's identity.
+// A bound transform store can use that node directly if its slot still
+// refers to this exact generation. Separate stores keep their own lookup.
+fn sweep_world_pose(transforms: CrudeTransformStore*, entities: CrudeEntityStore*, node: Entity*,
+    identity: ComponentKind(CrudeEntityHandle), key: CrudeEntityHandle*, id: CrudeEntityHandle): CrudeTransform {
+    var nodes = transforms.rows.nodes;
+    if nodes == null || nodes.identity.entity != identity.entity || id.index >= nodes.slots.length ||
+        nodes.slots.data[id.index] != node || key.index != id.index || key.generation != id.generation {
+        return crude_transform_store_world(transforms, entities, id);
+    }
+    var local = sim_component(node, transforms.rows.kind).value;
+    var parent = crude_entity_store_parent(entities, id);
+    if parent.index == 0 && parent.generation == 0 { return local; }
+    return apply_parent_transforms(transforms, entities, parent, local);
+}
+
 // The coordinator freezes identities, transforms, collider payloads and filters
 // during preparation. Workers only read views. Receiver pointers are private
 // to the coordinator and live through publication under the same ECS view.
@@ -67,6 +96,12 @@ fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: Switchabl
     resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool): bool {
     var n = entity_query_count(kind.row.entity);
     var keep_ordered = n < 256;
+    var old = &group.columns;
+    var prior_count = old.view.count;
+    var retain_order = prior_count >= 32 && keep_ordered && convert(usize, old.row_limit) == n &&
+        old.view.kind == convert(u8, tag) &&
+        (old.view.half_width != null) == (T == RectangleShape || T == StaticRectangleShape) &&
+        (old.view.contacts != null) == (T == CircleShape || T == RectangleShape);
     group.receivers.length = 0;
     group.bounds = default;
     group.response.length = 0;
@@ -78,7 +113,8 @@ fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: Switchabl
         if node.stage != null { return false; }
         var row = bits(SwitchableValue(T)*, entity_component_data(cell));
         if !row.enabled { continue; }
-        var id = *sim_component(node, identity);
+        var key = sim_component(node, identity);
+        var id = *key;
         if !crude_entity_store_is_valid(entities, id) { trap("stale swept collider", 1); }
         if !crude_entity_store_is_enabled(entities, id) { continue; }
         var short_id = convert(i16, id.index);
@@ -89,12 +125,13 @@ fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: Switchabl
             if resolve == null { trap("missing swept circle filter resolver", 1); }
             filter = resolve(context, node, shape.flagged_circle);
         }
-        var pose = crude_transform_store_world(transforms, entities, id);
+        var pose = sweep_world_pose(transforms, entities, node, identity, key, id);
         var contacts = filter.contacts | filter.separates;
         var body: SweepBody = {center: pose.position, half_size: shape.half_size,
             rotation: fixed_q32_add(pose.rotation, shape.rotation), entity: short_id, layer: filter.layer,
             collides: filter.collides | contacts, contacts: contacts};
-        if keep_ordered { append_sorted_sweep_body(&group.columns, body); }
+        if retain_order { write_sweep_columns(&group.columns, body); ++group.columns.view.count; }
+        else if keep_ordered { append_sorted_sweep_body(&group.columns, body); }
         else { gather_sweep_body(&group.columns, body); }
         if T != RectangleShape {
             var dense = group.columns.view.count - 1;
@@ -114,6 +151,12 @@ fn gather_sweep_group(T: type, C: type, group: SweepWorldGroup*, kind: Switchabl
         if T == RectangleShape { receiver.contacts = &bits(RectangleShape*, &row.value).hits; }
         group.receivers.data[group.receivers.length] = receiver;
         ++group.receivers.length;
+    }
+    if retain_order {
+        var g = &group.columns.view;
+        if g.count != prior_count || !valid_sweep_order(g) {
+            for (var i: i32 = 0; i < g.count; ++i) { insert_sweep_row(g, i, i, g.min_x[i].raw); }
+        }
     }
     return true;
 }
@@ -211,10 +254,12 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
     for (var i: usize = 0; i < n; ++i) {
         var cell = entity_query_at(kind.row.entity, i);
         var row = bits(SwitchableValue(SweptPointShape)*, entity_component_data(cell));
-        var id = *sim_component(entity_component_owner(cell), identity);
+        var node = entity_component_owner(cell);
+        var key = sim_component(node, identity);
+        var id = *key;
         if !crude_entity_store_is_valid(entities, id) { trap("stale swept point", 1); }
         if !crude_entity_store_is_enabled(entities, id) { continue; }
-        var end = crude_transform_store_world(transforms, entities, id).position;
+        var end = sweep_world_pose(transforms, entities, node, identity, key, id).position;
         if row.value.has_previous == 0 { capture_sweep(&row.value, end); }
         include_collision_bounds(&paths, collision_path_bounds(row.value.previous, end));
         world.points.data[world.points.length] = {owner: id, point: &row.value, end: end};
@@ -230,6 +275,12 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         if shape == ShapeKind.StaticCircle { totals.static_circles = convert(usize, groups[i].count); }
         if shape == ShapeKind.StaticRectangle { totals.static_rectangles = convert(usize, groups[i].count); }
     }
+    var y_ordered: bool[countof(world.views)] = default;
+    if world.points.length >= 16 {
+        for (var i: usize = 0; i < countof(groups); ++i) {
+            y_ordered[i] = groups[i].count >= 24 && sweep_y_ordered(&groups[i]);
+        }
+    }
     for (var i: usize = 0; i < world.points.length; ++i) {
         var input = &world.points.data[i];
         input.point.hit = default;
@@ -238,7 +289,7 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         var segment: SweepSegment = {start: input.point.previous, end: input.end,
             entity: convert(i32, input.owner.index), ignored_entity: convert(i32, input.point.ignored_entity),
             layer: filter.layer, collides: filter.collides | filter.contacts, contacts: filter.contacts};
-        var hit = select_swept_contact(&segment, &groups[0], convert(i32, countof(groups)), &eligibility, reject);
+        var hit = select_swept_contact_ordered(&segment, &groups[0], convert(i32, countof(groups)), &eligibility, reject, &y_ordered[0]);
         totals.pairs += convert(usize, hit.pairs);
         totals.narrow_tests += convert(usize, hit.narrow_tests);
         if hit.group >= 0 { ++totals.hits; }

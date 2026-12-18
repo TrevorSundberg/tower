@@ -188,6 +188,7 @@ struct EntityTable {
     length: usize;
     capacity: usize;
     pending: usize;
+    early: u8[16];
 }
 struct EntityTableMatch {
     table: EntityTable*;

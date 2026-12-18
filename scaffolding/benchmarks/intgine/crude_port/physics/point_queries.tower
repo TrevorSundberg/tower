@@ -26,11 +26,17 @@ fn point_in_bounds(point: FixedVec2, center: FixedVec2, extent: i64): bool {
 }
 
 fn overlap_circle_points(points: PointQuery*, count: usize, layers: i32, shape: FixedCircle): void {
+    var radius_squared = fixed_q32_multiply(shape.radius, shape.radius);
     for (var i: usize = 0; i < count; ++i) {
         var point = &points[i];
         if point.hit || (point.layer & layers) == 0 || !point_in_bounds(point.position, shape.center, shape.radius.raw) { continue; }
-        var contact: FixedContact;
-        point.hit = fixed_circle_contact({center: point.position, ..default}, shape, &contact);
+        // Overlap queries consume only the hit bit. Use the same raw differences
+        // and saturated dot product as fixed_circle_contact, including tangency.
+        var delta: FixedVec2 = {
+            x: {raw: point.position.x.raw - shape.center.x.raw},
+            y: {raw: point.position.y.raw - shape.center.y.raw}
+        };
+        point.hit = fixed_vec2_dot(delta, delta).raw <= radius_squared.raw;
     }
 }
 

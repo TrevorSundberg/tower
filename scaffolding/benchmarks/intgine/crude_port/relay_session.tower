@@ -12,6 +12,7 @@ import ...library.vector;
 struct RelayClient {
     profile: usize;
     connected: bool;
+    left: bool;
     endpoint: u64;
 }
 struct RelaySession {
@@ -86,9 +87,19 @@ fn relay_register(s: RelaySession*, key: u8*, length: usize, endpoint: u64): i32
     }
     if slot < 0 { return -1; }
     var assigned = &s.clients[slot];
+    if endpoint == 0 && assigned.left { return -1; }
     assigned.profile = index;
     if endpoint == 0 { assigned.connected = true; } else { assigned.endpoint = endpoint; }
     return slot;
+}
+
+// A transport failure permits a new handshake. An explicit departure is
+// permanent for this match. Keep the slot for subsequent deadline fills.
+fn relay_disconnect(s: RelaySession*, slot: i32, voluntary: bool): bool {
+    if !relay_human(&s.history, slot) || !s.clients[slot].connected { return false; }
+    s.clients[slot].connected = false;
+    s.clients[slot].left = voluntary;
+    return true;
 }
 fn relay_begin(s: RelaySession*, now: i64): bool {
     if s.started || s.history.count == 0 { return false; }

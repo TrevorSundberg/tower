@@ -19,6 +19,23 @@ fn relay_decode_frame(data: u8*): i32 {
 fn relay_encode_frame(data: u8*, frame: i32): void {
     for (var j: u32 = 0; j < 4; ++j) { data[j] = convert(u8, (bits(u32, frame) >> (8 * j)) & 255); }
 }
+enum RelayBundle: u8 { Invalid, WrongWidth, Received }
+fn relay_apply_inputs(lane: RelayLane*, data: u8*, size: usize): RelayBundle {
+    var header = convert(usize, RelayClientInputsHeaderBytes);
+    if data == null || size < header || size > convert(usize, RelayMaxPacketBytes) ||
+        data[0] != convert(u8, RelayPacketType.Inputs) { return RelayBundle.Invalid; }
+    var start = relay_decode_frame(data + 1);
+    var count = convert(i32, data[5]) + 256 * convert(i32, data[6]);
+    if start < 0 || (count != 0 && start > 2147483647 - (count - 1)) { return RelayBundle.Invalid; }
+    if count == 0 { return size == header ? RelayBundle.Received : RelayBundle.Invalid; }
+    if size == header || (size - header) % convert(usize, count) != 0 { return RelayBundle.Invalid; }
+    if (size - header) / convert(usize, count) != sizeof(SimulationInputs) { return RelayBundle.WrongWidth; }
+    var frames = bits(SimulationInputs*, data + header);
+    for (var i: i32 = 0; i < count; ++i) {
+        if !relay_pending(lane, start + i, frames[i]) { return RelayBundle.Invalid; }
+    }
+    return relay_advance(lane) ? RelayBundle.Received : RelayBundle.Invalid;
+}
 fn relay_receive(s: RelaySession*, endpoint: u64, data: u8*, size: usize): bool {
     var recipient = relay_recipient(s, endpoint);
     if recipient < 0 || data == null || size == 0 || size > convert(usize, RelayMaxPacketBytes) { return false; }
@@ -31,18 +48,33 @@ fn relay_receive(s: RelaySession*, endpoint: u64, data: u8*, size: usize): bool 
         if frame > *current { *current = frame; }
         return true;
     }
-    var header = convert(usize, RelayClientInputsHeaderBytes);
-    if data[0] != convert(u8, RelayPacketType.Inputs) || size < header { return false; }
-    var start = relay_decode_frame(data + 1);
-    var count = convert(i32, data[5]) + 256 * convert(i32, data[6]);
-    if start < 0 || (count != 0 && start > 2147483647 - (count - 1)) ||
-        size - header != convert(usize, count) * sizeof(SimulationInputs) { return false; }
-    var lane = &s.history.lanes[recipient];
-    var frames = bits(SimulationInputs*, data + header);
-    for (var i: i32 = 0; i < count; ++i) {
-        if !relay_pending(lane, start + i, frames[i]) { return false; }
-    }
-    return relay_advance(lane);
+    return relay_apply_inputs(&s.history.lanes[recipient], data, size) == RelayBundle.Received;
+}
+
+fn relay_write_ack(out: u8*, capacity: usize, frame: i32): usize {
+    if out == null || capacity < convert(usize, RelayServerAckBytes) { return 0; }
+    out[0] = convert(u8, RelayPacketType.Ack);
+    relay_encode_frame(out + 1, frame);
+    return convert(usize, RelayServerAckBytes);
+}
+
+// An immediate reply covers heartbeats and duplicates, even when no frame
+// has committed. A different input width must never advance authority.
+fn relay_input_reply(s: RelaySession*, endpoint: u64, data: u8*, size: usize, out: u8*, capacity: usize): usize {
+    var index = relay_recipient(s, endpoint);
+    if index < 0 || out == null || capacity < convert(usize, RelayServerAckBytes) { return 0; }
+    var lane = &s.history.lanes[index];
+    if relay_apply_inputs(lane, data, size) == RelayBundle.Invalid { return 0; }
+    return relay_write_ack(out, capacity, relay_authority(lane));
+}
+
+// The sender may have lost every reply. Repeat its latest committed frame
+// after each deadline tick, even if no new input has arrived.
+fn relay_deadline_ack(s: RelaySession*, endpoint: u64, out: u8*, capacity: usize): usize {
+    var index = relay_recipient(s, endpoint);
+    if index < 0 { return 0; }
+    var frame = relay_authority(&s.history.lanes[index]);
+    return frame < 0 ? 0 : relay_write_ack(out, capacity, frame);
 }
 fn relay_packet(s: RelaySession*, sender: i32, recipient: i32, data: u8*, capacity: usize): usize {
     if !s.started || data == null || !relay_human(&s.history, sender) ||
@@ -92,6 +124,17 @@ fn relay_match_fields(s: RelaySession*, out: ByteBuffer*): bool {
         replay_field_number(out, "matchMode", s.start.match_mode) && replay_field_number(out, "levelIndex", s.level) &&
         replay_field_number(out, "gameMode", crude_game_mode_to_id(s.start.game_mode)) &&
         replay_field_number(out, "seed", s.start.seed) && replay_field_number(out, "customizations", s.start.customizations.value);
+}
+
+// The host sends this notification to the other connected players only.
+fn relay_player_dropped(s: RelaySession*, slot: i32, out: ByteBuffer*): bool {
+    if !relay_human(&s.history, slot) || !s.clients[slot].left { return false; }
+    var json: ByteBuffer = default;
+    defer bytes_dispose(&json);
+    if !replay_literal(&json, "{\"action\":\"player_dropped\"") ||
+        !replay_field_number(&json, "playerIndex", slot) || !bytes_push(&json, 125) { return false; }
+    replay_commit(out, &json);
+    return true;
 }
 
 enum RelayMessage: u8 { Roster, Start, Rejoin }

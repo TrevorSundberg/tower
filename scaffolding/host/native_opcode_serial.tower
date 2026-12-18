@@ -32,6 +32,7 @@ struct Visit {
 }
 struct Effect { row: usize; stream: u32; offset: usize; start: usize; size: usize; }
 struct Binding { latest: u32; prior: u32; first: u32; }
+var BindingCount: usize = 256;
 
 // The coordinator and each recorded thread have independent stacks, SSA
 // bindings and control predecessors. The heap and its byte writers are shared.
@@ -45,7 +46,7 @@ struct Lane {
     roots: vector(Root);
     root: usize;
     pc: usize; pred: usize; phi: usize; control: u32;
-    map: Binding*;
+    map: Binding**;
     returned: bool;
     argument: u32;
     target: u32;
@@ -71,14 +72,16 @@ struct Line {
     base: usize;
     owner: usize;
     generation: u32;
+    writers: u32;
     known: u64;
     before: u8[LineSize];
     after: u8[LineSize];
-    source: u32[LineSize];
 }
-struct PageMap { lines: vector(Line); slots: vector(u32); }
+struct LineWriters { ids: u32[LineSize]; }
+struct PageMap { lines: vector(Line); slots: vector(u32); sources: vector(LineWriters); }
 
 struct Trace {
+    first: vector(u32);
     runs: vector(LaneRun);
     visits: vector(Visit);
     uses: vector(ByteUse);
@@ -126,11 +129,13 @@ fn fail(s: Serial*, reason: u8*): void {
 }
 
 fn clear_map(p: PageMap*): void {
+    vector_dispose(&p.sources);
     vector_dispose(&p.lines);
     vector_dispose(&p.slots);
 }
 
 fn dispose(t: Trace*): void {
+    vector_dispose(&t.first);
     vector_dispose(&t.runs);
     vector_dispose(&t.visits);
     vector_dispose(&t.uses);
@@ -149,6 +154,9 @@ fn dispose(t: Trace*): void {
 // temporary allocation occupies an address released earlier in the tick.
 fn line_slot(p: PageMap*, base: usize, owner: usize, generation: u32): usize {
     var key = base/LineSize ^ ((owner + convert(usize,generation))*2654435761);
+    // Adjacent lines from two allocations can otherwise form long
+    // overlapping runs in the power-of-two table. Mix the low bits too.
+    key = (key ^ (key >> 16)) * 73244475;
     var mask = p.slots.length-1;
     var at = (key ^ (key>>16)) & mask;
     while p.slots.data[at] != 0 {
@@ -285,6 +293,17 @@ fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
         var line = get_line(pages,a-index,area.start,area.generation);
         if line == null { fail(s,"Cannot retain byte versions"); return; }
         var width = n-done < LineSize-index ? n-done : LineSize-index;
+        // Untouched bytes all have the incoming producer. Allocate a
+        // writer array only when this line receives its first store.
+        if writer != 0 && line.writers == 0 {
+            var sources = &pages.sources;
+            if sources.length == convert(usize,~convert(u32,0)) || !vector_reserve(sources,sources.length+1) {
+                fail(s,"Cannot retain byte writers"); return;
+            }
+            sources.data[sources.length++] = default;
+            line.writers = convert(u32,sources.length);
+        }
+        var writers = line.writers == 0 ? null : &pages.sources.data[line.writers-1];
         for (var j: usize = 0; j < width; ++j) {
             var lane = index+j;
             var mask = convert(u64,1)<<convert(u64,lane);
@@ -300,11 +319,12 @@ fn transfer(s: Serial*, addr: usize, n: usize, buf: u8*, writer: u32): void {
                 line.known |= mask;
             }
             if writer != 0 {
-                line.source[lane] = writer;
+                writers.ids[lane] = writer;
                 line.after[lane] = buf[done+j];
             } else {
-                if prior != line.source[lane] && s.lane.pc != 0 {
-                    prior = line.source[lane];
+                var from = writers == null ? 0 : writers.ids[lane];
+                if prior != from && s.lane.pc != 0 {
+                    prior = from;
                     if !vector_push(&s.draft.uses,init(ByteUse){reader,prior}) { fail(s,"Cannot retain load dependency"); return; }
                 }
                 buf[done+j] = line.after[lane];
@@ -434,12 +454,14 @@ fn seed(s: Serial*, delta: Edit*, count: usize): bool {
         if s.problem != null || b != edit.before { fail(s,"Stale input edit"); return false; }
         var lane = a%LineSize;
         var line = find_line(&t.pages,a-lane,region.start,0);
-        if line.source[lane] != 0 { fail(s,"Duplicate input edit"); return false; }
-        line.before[lane] = edit.after;
+        // All accepted edits change a byte. Keep the original value
+        // beside it until the batch is checked, including chained edits.
+        if line.before[lane] != line.after[lane] { fail(s,"Duplicate input edit"); return false; }
         line.after[lane] = edit.after;
-        line.source[lane] = ~convert(u32,0);
     }
-    foreach (var &item in &t.pages.lines) { fill(&item.source[0],0,sizeof(item.source)); }
+    if count != 0 {
+        foreach (var &item in &t.pages.lines) { copy(&item.before[0],&item.after[0],LineSize); }
+    }
     return true;
 }
 
@@ -466,16 +488,32 @@ fn projected(s: Serial*): bool {
     return true;
 }
 
-fn append(s: Serial*, v: Visit): u32 {
-    var t = &s.draft;
-    if t.runs.length == 0 || t.runs.data[t.runs.length-1].lane != s.lane {
-        if !vector_push(&t.runs,init(LaneRun){t.visits.length,s.lane}) { fail(s,"Cannot track lane"); return 0; }
+// Allocate a block on the first visit to any of its sites. All pointers
+// into that block remain stable through the end of this validation.
+fn site_binding(lane: Lane*, site: usize): Binding* {
+    var group = &lane.map[site/BindingCount];
+    if *group == null {
+        var block = alloc(Binding,BindingCount);
+        if block == null { fail(lane.owner,"Cannot allocate bindings"); return null; }
+        fill(block,0,BindingCount*sizeof(Binding));
+        *group = block;
     }
+    return *group + site%BindingCount;
+}
+
+fn append(s: Serial*, v: Visit, b: Binding*): u32 {
+    var t = &s.draft;
     if t.visits.length >= s.limit || !vector_push(&t.visits,v) { fail(s,"Trace limit"); return 0; }
     var id = convert(u32,t.visits.length);
     if v.site != 0 {
-        var b = &s.lane.map[v.site];
+        if b == null { fail(s,"Missing binding"); return 0; }
         if b.latest != 0 { t.visits.data[b.latest-1].next = id; }
+        else {
+            if t.runs.length == 0 || t.runs.data[t.runs.length-1].lane != s.lane {
+                if !vector_push(&t.runs,init(LaneRun){t.first.length,s.lane}) { fail(s,"Cannot track lane"); return 0; }
+            }
+            if !vector_push(&t.first,id) { fail(s,"Cannot track first visit"); return 0; }
+        }
         b.prior = b.latest;
         b.latest = id;
     }
@@ -499,14 +537,16 @@ fn source_id(s: Serial*, source: u32, phi: bool): u32 {
             if tower_native_lookup_literal_v1(NativeLiteralSite|convert(u64,site),&result) != 1 {
                 fail(s,"Missing compiled literal"); return 0;
             }
-            table.data[index] = append(s,{value:result,..default});
+            table.data[index] = append(s,{value:result,..default},null);
         }
         return table.data[index];
     }
     if site == 0 || site >= s.sites { fail(s,"Invalid producer site"); return 0; }
     // All phis in a block select their operands on the incoming edge.
     // Do not let an earlier phi from this visit shadow the prior visit.
-    var link = &s.lane.map[site];
+    var block = s.lane.map[site/BindingCount];
+    if block == null { fail(s,"Missing reaching definition"); return 0; }
+    var link = &block[site%BindingCount];
     var id = phi && link.latest > s.lane.phi ? link.prior : link.latest;
     if id == 0 { fail(s,"Missing reaching definition"); }
     return id;
@@ -588,7 +628,8 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     var d = &s.steps[pc];
     var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
     var old: Visit* = null;
-    var b = &s.lane.map[pc];
+    var b = site_binding(s.lane,pc);
+    if b == null { return 0; }
     if b.first != 0 { old = &s.old.visits.data[b.first-1]; b.first = old.next; }
     var reuse = old != null;
     var cold = s.accepted == 0;
@@ -663,7 +704,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     } else { fail(s,"Unsupported serial operation"); return 0; }
     if !reuse { t.stats.executed++; }
     t.stats.occurrences++;
-    append(s,v);
+    append(s,v,b);
     s.lane.pc = next;
     return v.value;
 }
@@ -671,10 +712,10 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
 // The compiler emits address declarations outside the entry table. Their
 // raw stack addresses are identifiers only. Repairs never access that stack.
 fn add_root(s: Serial*, root: Root): void {
-    if root.site != s.lane.pc || root.site >= s.sites || s.lane.map[root.site].latest != 0 {
-        fail(s,"Unexpected root"); return;
-    }
-    var id = append(s,{site:convert(u32,root.site),value:convert(u64,root.address),..default});
+    if root.site != s.lane.pc || root.site >= s.sites { fail(s,"Unexpected root"); return; }
+    var b = site_binding(s.lane,root.site);
+    if b == null || b.latest != 0 { fail(s,"Unexpected root"); return; }
+    var id = append(s,{site:convert(u32,root.site),value:convert(u64,root.address),..default},b);
     if root.size != 0 { claim(s,root.address,root.size,Area.Stack,id); }
     s.lane.pc++;
 }
@@ -777,7 +818,14 @@ fn begin(s: Serial*, input: u8*, length: usize): bool {
 }
 
 fn release_work(s: Serial*): void {
-    for (var lane = &s.coordinator; lane != null; lane = lane.next) { free(lane.map); lane.map = null; }
+    for (var lane = &s.coordinator; lane != null; lane = lane.next) {
+        if lane.map == null { continue; }
+        for (var i: usize = 0; i < binding_blocks(s); ++i) {
+            if lane.map[i] != null { free(lane.map[i]); }
+        }
+        free(lane.map);
+        lane.map = null;
+    }
     clear_map(&s.locals);
     bytes_dispose(&s.temp);
     vector_dispose(&s.literals);
@@ -794,9 +842,10 @@ fn finish(s: Serial*): bool {
     t.stats.validated = t.stats.occurrences-t.stats.executed;
     t.stats.edges += t.uses.length;
     t.stats.history = sizeof(Serial)+t.visits.capacity*sizeof(Visit)+t.uses.capacity*sizeof(ByteUse)
-        + t.pages.lines.capacity*sizeof(Line)+t.pages.slots.capacity*sizeof(u32)
+        + t.pages.lines.capacity*sizeof(Line)+t.pages.slots.capacity*sizeof(u32)+t.pages.sources.capacity*sizeof(LineWriters)
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
         + t.live.capacity*sizeof(Span)+t.deltas.capacity*sizeof(Edit)+t.runs.capacity*sizeof(LaneRun)+s.order.capacity*sizeof(Boundary)
+        + t.first.capacity*sizeof(u32)
         + (s.loans.capacity+s.constants.capacity+s.globals.capacity+t.births.capacity)*sizeof(Region);
     for (var lane = &s.coordinator; lane != null; lane = lane.next) {
         t.stats.history += lane.roots.capacity*sizeof(Root);
@@ -929,7 +978,15 @@ export fn tw_native_heap_image(s: Serial*, base: u32, revision: u32, input: u8*,
         release_work(s);
         if s.pending == 0 { dispose(t); }
     }
-    if !begin(s,input,length) || !vector_reserve(&t.visits,s.old.visits.length) || !seed(s,delta,n) { return false; }
+    if !begin(s,input,length) { return false; }
+    // A single extra visit beyond the exact previous length would double
+    // the retained buffer. Leave room for small changes in loop counts.
+    var previous = s.old.visits.length;
+    var extra = previous/32;
+    if extra > s.limit-previous { extra = 0; }
+    if !vector_reserve(&t.visits,previous+extra) &&
+        (extra == 0 || !vector_reserve(&t.visits,previous)) { return false; }
+    if !seed(s,delta,n) { return false; }
     if !validate_order(s) || !projected(s) || !finish(s) { return false; }
     s.pending = revision;
     return true;
@@ -1002,10 +1059,12 @@ export fn tw_native_read_heap(s: Serial*, revision: u32, address: usize, dst: u8
     }
     return true;
 }
+fn binding_blocks(s: Serial*): usize { return (s.sites-1)/BindingCount+1; }
 fn open_lane(s: Serial*, lane: Lane*): bool {
-    lane.map = alloc(Binding,s.sites);
+    var count = binding_blocks(s);
+    lane.map = alloc(Binding*,count);
     if lane.map == null { return false; }
-    fill(lane.map,0,s.sites*sizeof(Binding));
+    fill(lane.map,0,count*sizeof(Binding*));
     lane.pc = 1;
     lane.pred = 0;
     lane.phi = 0;
@@ -1181,7 +1240,7 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
     if cold && !vector_push(&s.order,*step) { fail(s,"Cannot retain synchronization"); return 0; }
     v.inputs[2] = s.last;
     foreach (var input in &v.inputs) { if input != 0 { s.draft.stats.edges++; } }
-    var id = append(s,v);
+    var id = append(s,v,site_binding(lane,lane.pc));
     s.last = id;
     if kind == NativeOpcode.ThreadStart {
         step.child.argument = v.inputs[0];
@@ -1218,12 +1277,16 @@ fn validate_order(s: Serial*): bool {
     var t = &s.old;
     // Link visits to the earlier execution of the same lane. Two workers
     // can enter the very same compiled callback with different arguments.
-    var end = t.visits.length;
+    // Only the first visit of each site and lane needs an index. Later
+    // visits follow the links established by append.
+    var end = t.first.length;
     for (var i = t.runs.length; i != 0; --i) {
         var range = &t.runs.data[i-1];
         while end > range.first {
-            range.lane.map[t.visits.data[end-1].site].first = convert(u32,end);
-            --end;
+            var id = t.first.data[--end];
+            var b = site_binding(range.lane,t.visits.data[id-1].site);
+            if b == null { return false; }
+            b.first = id;
         }
     }
     foreach (var &step in &s.order) {

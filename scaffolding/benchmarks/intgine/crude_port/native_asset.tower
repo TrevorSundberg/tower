@@ -1,0 +1,16 @@
+import tower;
+import immutable_asset_types;
+
+// The native build gives the portable constructor a local name when
+// linking this wrapper. The recorded program keeps the portable entry.
+extern fn tower_immutable_open_portable(): ImmutableAssetStore*;
+extern fn tower_x64_has_sha256(): u32;
+extern fn tower_x64_sha256_blocks(state: u32*, constants: u32*, data: u8*, count: usize): void;
+
+export fn intgine_immutable_open(): ImmutableAssetStore* {
+    var store = tower_immutable_open_portable();
+    if store != null && tower_x64_has_sha256() != 0 {
+        store.compress = tower_x64_sha256_blocks;
+    }
+    return store;
+}

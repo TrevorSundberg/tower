@@ -6,6 +6,40 @@ import ..library.bytes;
 import oracle;
 
 extern fn strcmp(left: u8*, right: u8*): i32;
+// The same site on two workers has two reaching definitions. A repeat
+// on the first worker also has a previous definition for an incoming phi.
+fn check_sparse_bindings(): void {
+    var s: Serial = {sites:4*BindingCount+1,limit:10,..default};
+    var worker: Lane = {owner:&s,..default};
+    var main_lane = &s.coordinator;
+    main_lane.owner = &s;
+    main_lane.next = &worker;
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    require(open_lane(&s,main_lane) && open_lane(&s,&worker),"Missing lanes");
+    var last = convert(u32,s.sites-1);
+    s.lane = main_lane;
+    var first = append(&s,{site:last,..default},site_binding(main_lane,last));
+    s.lane = &worker;
+    var second = append(&s,{site:last,..default},site_binding(&worker,last));
+    s.lane = main_lane;
+    main_lane.phi = second;
+    var repeat = append(&s,{site:last,..default},site_binding(main_lane,last));
+    var low = append(&s,{site:1,..default},site_binding(main_lane,1));
+    require(s.problem == null && first == 1 && second == 2 && repeat == 3 && low == 4,"Lost site visit");
+    require(source_id(&s,last,false) == repeat && source_id(&s,last,true) == first,"Lost earlier phi");
+    s.lane = &worker;
+    require(source_id(&s,last,false) == second,"Worker read coordinator binding");
+    release_work(&s);
+    s.old = s.draft;
+    s.draft = default;
+    require(open_lane(&s,main_lane) && open_lane(&s,&worker) && validate_order(&s),"Cannot reopen bindings");
+    require(site_binding(main_lane,last).first == first && s.old.visits.data[first-1].next == repeat &&
+        site_binding(&worker,last).first == second && site_binding(main_lane,1).first == low,"Broken visit chain");
+    require(source_id(&s,convert(u32,BindingCount),false) == 0 && s.problem != null,"Accepted unseen site");
+}
+
 
 fn require(ok: bool, reason: u8*): void { if !ok { trap(reason,1); } }
 
@@ -79,7 +113,10 @@ fn check_loan(s: Serial*): void {
         previous = want[i];
     }
     require(!tw_native_heap_image(s,7,8,&packet[0],sizeof(packet),&edit,1),"Accepted stale byte");
-    require(tw_native_heap_image(s,7,9,&packet[0],sizeof(packet),null,0) && tw_native_discard(s,9),"Lost state on rejection");
+    var edits: Edit[2] = {{edit.address,47,60},{edit.address,60,47}};
+    require(!tw_native_heap_image(s,7,9,&packet[0],sizeof(packet),&edits[0],2) &&
+        tw_native_problem(s) != null && strcmp(tw_native_problem(s),"Duplicate input edit") == 0,"Accepted two edits to a byte");
+    require(tw_native_heap_image(s,7,10,&packet[0],sizeof(packet),null,0) && tw_native_discard(s,10),"Lost state on rejection");
 }
 
 // The second interval covers the first interval's conditional byte.
@@ -206,7 +243,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer bytes_dispose(&oracle_stderr);
     var frames = strcmp(argv[1],"serial_frames") == 0;
     var resize = strcmp(argv[1],"local_resize") == 0;
-    if resize { check_recycled_storage(); }
+    if resize { check_recycled_storage(); check_sparse_bindings(); }
     var typed = strcmp(argv[1],"typed_blocks") == 0;
     var parallel = strcmp(argv[1],"worker_parallel") == 0;
     var posts = strcmp(argv[1],"worker_posts") == 0;

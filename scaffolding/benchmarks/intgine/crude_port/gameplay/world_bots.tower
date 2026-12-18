@@ -60,6 +60,10 @@ export fn intgine_bots_bind_navigation(world: GameplayWorld*, asset: AssetBytesV
     var schema = navigation_asset_schema();
     if !intgine_immutable_acquire(world.immutable_assets, &schema.bytes[0], asset.data, asset.length,
         asset.root_size, &next, &owned.data) { return false; }
+    return install_navigation_mesh(world, owned, next);
+}
+
+fn install_navigation_mesh(world: GameplayWorld*, owned: AssetBytesView, next: ImmutableAssetId): bool {
     var mesh: NavigationMeshView;
     if !mesh_open(owned, &mesh) { intgine_immutable_release(world.immutable_assets, &next); return false; }
     intgine_immutable_release(world.immutable_assets, &world.navigation_lease);
@@ -74,7 +78,10 @@ export fn intgine_bots_bind_bundle(world: GameplayWorld*, data: u8*, size: usize
     if !navigation_find_mesh({data: data, length: size}, game, match_mode, &selected) { return false; }
     var schema = navigation_asset_schema();
     var asset: AssetBytesView;
-    return asset_open(selected.data, selected.length, sizeof(MeshRoot), &schema, &asset) && intgine_bots_bind_navigation(world, &asset);
+    var next: ImmutableAssetId = default;
+    return world != null && world.store != null &&
+        intgine_immutable_load_view(world.immutable_assets, &schema.bytes[0], selected.data, selected.length,
+            sizeof(MeshRoot), &next, &asset) && install_navigation_mesh(world, asset, next);
 }
 
 export fn intgine_bots_begin_round(sim: Simulation(GameplayWorld)*, round: i32): bool {

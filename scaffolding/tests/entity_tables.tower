@@ -11,6 +11,37 @@ import entity_storage_finalizer as lifecycle;
 
 var failures:i32=0;
 fn check(ok:bool):void { if !ok { failures++; } }
+// Insert out of order across the direct index and binary search. Check
+// every owner lookup after each transition, including absent columns.
+fn mixed_column_ids(): void {
+    var store = entity_store_create_pooled();
+    var types: Entity*[21];
+    var cells: EntityComponent*[countof(types)] = default;
+    for (var i: usize = 0; i < countof(types); ++i) {
+        types[i] = entity_create(store);
+        check(entity_register(types[i], sizeof(u32), 4, 0));
+    }
+    var node = entity_create(store);
+    for (var pass: usize = 0; pass < 2; ++pass) {
+        for (var step: usize = 0; step < countof(types); ++step) {
+            var row = (5 * step + 16) % countof(types);
+            if pass == 0 {
+                cells[row] = entity_component_add(node, types[row]);
+                check(cells[row] != null);
+            } else {
+                check(entity_component_remove_result(node, types[row]) == WorkBudgetError.None);
+                cells[row] = null;
+            }
+            for (var i: usize = 0; i < countof(types); ++i) {
+                check(entity_component_published(node, types[i]) == cells[i]);
+            }
+        }
+    }
+    entity_release(node);
+    for (var i: usize = 0; i < countof(types); ++i) { entity_release(types[i]); }
+    check(entity_store_dispose(store));
+}
+
 
 
 // Two terms in query order. Exercise all layouts through the same
@@ -836,6 +867,7 @@ reserve_pooled_storage();
 reserve_query_index();
 pooled_component_indexes(false);
 pooled_component_indexes(true);
+mixed_column_ids();
 tables();
 payload_spans();
 payload_budget();

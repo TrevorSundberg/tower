@@ -163,14 +163,25 @@ fn check_relay_history(): void {
     input[5] = 1;
     input[7] = 40;
     var sender = &relay.history.lanes[2];
+    var reply: u8[6] = {0, 0, 0, 0, 0, 77};
+    require(relay_input_reply(&relay, 11, &input[0], 14, &reply[0], 4) == 0 &&
+        relay_input_reply(&relay, 44, &input[0], 14, &reply[0], 5) == 0 &&
+        sender.pending.length == 0 && relay_deadline_ack(&relay, 11, &reply[0], 5) == 0, "invalid reply target");
     require(!relay_receive(&relay, 44, &input[0], 14) && relay_receive(&relay, 11, &input[0], 14) &&
         relay_authority(sender) == -1, "future input remains pending");
     input[7] = 99;
-    require(relay_receive(&relay, 11, &input[0], 14), "duplicate input");
+    require(relay_input_reply(&relay, 11, &input[0], 14, &reply[0], 5) == 5 &&
+        reply[0] == 2 && relay_decode_frame(&reply[1]) == -1 && reply[5] == 77, "duplicate input");
     input[1] = 0;
     input[7] = 10;
-    require(relay_receive(&relay, 11, &input[0], 14) && relay_authority(sender) == 1 &&
+    require(relay_input_reply(&relay, 11, &input[0], 13, &reply[0], 5) == 5 &&
+        relay_decode_frame(&reply[1]) == -1 && sender.committed.length == 0, "wrong input width");
+    require(relay_input_reply(&relay, 11, &input[0], 14, &reply[0], 5) == 5 &&
+        relay_decode_frame(&reply[1]) == 1 && relay_authority(sender) == 1 &&
         sender.committed.data[1].flags == 40, "close gap in authority");
+    input[5] = 0;
+    require(relay_input_reply(&relay, 11, &input[0], 7, &reply[0], 5) == 5 &&
+        relay_decode_frame(&reply[1]) == 1, "heartbeat");
     var empty = "{\"action\":\"all_player_inputs\",\"lastFrame\":-1,\"inputSize\":7,\"players\":{}}";
     var snap: RelayRejoin;
     require(relay_rejoin(&relay.history, 2, 3, &snap) && snap.last_frame == -1 &&
@@ -194,6 +205,16 @@ fn check_relay_history(): void {
     var ack: u8[6] = {2, 2, 3, 0, 0, 0};
     require(relay_receive(&relay, 33, &ack[0], 6) && relay_packet(&relay, 2, 3, &packet[0], 64) == 0 &&
         relay_packet(&relay, 2, 2, &packet[0], 64) == 36, "other recipients still need history");
+    var drop = "{\"action\":\"player_dropped\",\"playerIndex\":2}";
+    require(!relay_disconnect(&relay, 1, true) && relay_disconnect(&relay, 2, false) &&
+        !relay_player_dropped(&relay, 2, &out) &&
+        relay_register(&relay, "a", 1, 0) == 2 && relay_disconnect(&relay, 2, true) &&
+        relay_player_dropped(&relay, 2, &out) && bytes_compare(out.data, out.length, drop, strlen(drop)) == 0 &&
+        !relay_disconnect(&relay, 2, false) && relay_register(&relay, "a", 1, 0) == -1 &&
+        relay_deadline(&relay.history, RelayDeadlineFrames + 10) &&
+        relay_deadline_ack(&relay, 22, &reply[0], 5) == 0 &&
+        relay_deadline_ack(&relay, 33, &reply[0], 5) == 5 && relay_decode_frame(&reply[1]) == 10 &&
+        relay_authority(sender) == 10, "permanent departure keeps the slot and deadline");
 }
 check_relay_history();
 struct BuildProbe { locked: bool; fail: bool; stale: bool; slot: i32; published: i32; }

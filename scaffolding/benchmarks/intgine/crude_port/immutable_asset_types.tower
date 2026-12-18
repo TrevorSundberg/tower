@@ -20,6 +20,7 @@ struct ImmutableAssetStore {
     owners: usize;
     next_id: i64;
     records: ImmutableAssetRecord*;
+    compress: function(void, u32*, u32*, u8*, usize);
 }
 
 fn ImmutableArray(T: type): type {

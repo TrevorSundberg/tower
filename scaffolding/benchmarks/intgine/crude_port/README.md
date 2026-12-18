@@ -350,6 +350,19 @@ Tower callers can import them directly. Only the units that own public
 symbols go into the native archive and the linked LLVM modules. This keeps
 transitive imports from exporting duplicate copies of the same functions.
 
+On Linux x64 the driver builds a native SHA-256 compression routine when
+it finds both the LLVM 19 shared library and LLD. Set `LLVM_SHARED` and
+`LLVM_LLD` to their absolute paths if they are installed elsewhere. The
+defaults are `/usr/lib/llvm-19/lib/libLLVM-19.so` and `/usr/bin/ld.lld-19`.
+Set `INTGINE_NATIVE_SHA256=0` for a portable build or
+`INTGINE_NATIVE_SHA256=1` to require the native routine at build time.
+
+The constructor checks for SHA and SSSE3 on the running CPU. A store on
+an unsupported CPU uses the portable implementation, as do the recorded
+LLVM programs. Both paths use the same padding, schema checks and
+ownership rules. Callers use `intgine_immutable_open` or
+`intgine_world_open` in either build.
+
 Set `INTGINE_EMIT_BITCODE=1` to produce `<executable>.bc` for the stream CLI and `<executable>-recovery.bc` for the native opcode session. The third module, `<executable>-interval.bc`, advances a borrowed world by one recorded gameplay tick. The recovery entry requires the tagged match header and reads eight input lanes and an authority mask per tick. The build compiles the library units once for all three bitcode entries, links each entry’s dependencies and verifies all three modules with LLVM 19. The recovery module retains `tower_main` and `work_thread_entry`, and passes that worker function directly to the Linux thread launcher. A named pool can still request its own entry. Pass this ordinary module directly to the temporal backend for scalar optimization and instrumentation. Its gate, counting-signal and worker-capacity imports bind to the Linux host. Recording retains each gate’s lifetime and ordered acquisitions and releases, the post consumed by each successful wait, and the CPU capacity observed at each query. A correction that needs different synchronization bindings still requires recorder support. The compiler assigns sites to linked worker bodies and their arguments. For a callback loaded from a job slot, it compares the live function pointer with compatible stored targets, including player motion, bot controls and sweep ordering. The Linux recording host starts the compiled worker on a platform thread, retains its argument and SSA definitions, and records the join against its return.
 
 When linking a custom Linux executable that uses the named worker pool,
@@ -909,6 +922,13 @@ For separately registered, independently copyable components, use
 A finish callback receives the complete subtree map and the clone frame.
 Components that own external resources need their own copy and lifetime operations.
 
+Use `intgine_immutable_load_view` to validate an encoded asset, acquire a
+lease and read the store's payload in one call. Pass a zero lease ID and
+an output `AssetBytesView`. On success the caller may discard the original
+buffer. The view borrows the immutable copy until the lease is released.
+Loading another copy still checks its schema, root size and payload digest,
+even if a matching lease already exists. Failure leaves both outputs intact.
+
 A host with multiple simulations can open one store with `intgine_immutable_open` and pass it to each `intgine_world_open_with_assets`. Each world retains the store. A single-world caller can use `intgine_world_open` to create a private store. Matching navigation and animation payloads share bytes within a store. Clip descriptors retain their world-specific ECS bindings. Replacing or closing a world releases its leases. Release the host's own store reference with `intgine_immutable_close`.
 
 Generic simulations import `library.intgine.simulation_assets`. After initialization and before the first tick, call `intgine_simulation_load_animations` with an encoded animation library. For navigation, set the start data first and pass the complete mesh bundle to `intgine_simulation_load_navigation`. Each loader validates the asset and installs it once. A failed load leaves the handle available for a retry. The simulation holds its own leases until disposal.
@@ -1394,16 +1414,39 @@ For an assigned match, import `relay_session`, `relay_history` and
 the profiles. Serialize calls for this session. Use endpoint zero for
 the connection handshake and a distinct nonzero handle per datagram
 endpoint. Call `relay_begin` when the human connections are ready.
-Feed packets to `relay_receive` and the current server frame to
-`relay_deadline`. On reconnect, `relay_rejoin` returns the last
+Pass client acknowledgements to `relay_receive`. For input bundles and
+heartbeats, call `relay_input_reply` once and send its five-byte reply
+back to the sender if the returned length is nonzero. A reply can report
+frame -1 before the first input commits. A bundle with a different record
+width receives the current frame without changing the input history.
+Call `relay_deadline` with the current server frame on every tick.
+Resend outstanding inputs with `relay_packet` to each human recipient,
+including the sender, then send any nonempty `relay_deadline_ack` to each
+registered human endpoint. This lets a silent client learn which inputs
+the deadline has supplied.
+
+Call `relay_disconnect` for the current connection when it closes.
+Pass `true` only for an explicit departure. Send the `relay_player_dropped`
+document to the other clients in that case. A departed player keeps
+their slot for deadline fills and cannot open a new connection in this
+match. A transport failure permits a new handshake.
+On reconnect, `relay_rejoin` returns the last
 shared committed frame. Pass the same result to `relay_message` with
 `RelayMessage.Rejoin` and to `relay_rejoin_inputs`. Use separate
 zero-initialized byte buffers. Once both calls succeed, send the two
 JSON documents in that order with a newline after each. The second
 contains the human input streams through the shared frame, or an empty
 players object when the shared frame is -1. Dispose both buffers with
-`bytes_dispose`. Use `relay_packet` for subsequent inputs for each human
-sender and recipient. Free session storage with `relay_session_close`.
+`bytes_dispose`. Free session storage with `relay_session_close`.
+
+A Linux loopback test sent two human streams through frame 719. The
+test discarded 266 client and 1,534 server datagrams after delivery,
+checked 113,379 duplicate records and rejoined on a new port through
+frame 234. Both clients recovered all 720 frames. After an explicit
+departure, simulated deadline ticks filled the missing inputs through
+frame 725. Replaying the same requests and ticks against the standalone
+managed relay produced identical replies and reconnect records across
+1,237,814 bytes. Separate checks covered one and seven bots.
 
 The optional `relay_build` module chooses a build slot. Supply the
 active slot index, or -1 for a missing manifest or legacy root.
@@ -1473,11 +1516,11 @@ The reference revision is pinned above. The archived live-match comparison ran t
 | Area | Verified on the standalone port | Remaining comparison |
 | --- | --- | --- |
 | Simulation | Across 32 configurations from the original bot fixtures, C# and Tower matched the observed state on all 1,020,319 forward frames at one, two and four Tower workers. Ten 3v3 late-input configurations matched at each of three delays. The original late-human setup also matched through five rounds at each delay. | Extend full-length delayed play to more game modes. |
-| Entities | All 17 gameplay component registrations match the managed names and order. Enabled and total population peaks matched in the six sustained-fire scenarios. The delayed input checks cover every dense owner and generation, 279 exposed members and the packed component records described below. | Extend the five-round threaded runs to all three delays. |
-| Physics and navigation | Ordered contacts matched in forward play and on the delayed wall map. All 470 movement segments and 92 wall contacts matched the 1,200-tick map audit at one, two and four workers. Baking the 19 eligible shipped level and mode combinations produced the same 20,011,158 bytes as the managed fixture. | Extend the 120-frame threaded check to the other maps. |
-| Prediction | All 13 recorded comparisons matched, including seven input cases, both projectile ID reuse cases, event replacement, the late shot, the thin-wall rewind and 234 ticks of direction changes. The stock recorded scene also passed. The single-lane guest matched 222,366 visits across the 48 delayed cases below. | Check all 51 scheduled games with multiple simulation workers. |
-| Profiles | The public roster and replay functions matched 12 player profile cases and five saved replay cases, including older records with no profile. Both reconnect messages matched for three mid-match rosters, including legacy profiles. | Exercise delivery to a live client with packet loss. |
-| Performance | Three paired rounds covered the original standalone workloads on Linux x64. | Close the measured gaps in collision, hill, asset loading and corrected ticks. Repeat after each change. |
+| Entities | All 17 gameplay component registrations match the managed names and order. Enabled and total population peaks matched in the six sustained-fire scenarios. The delayed input checks cover every dense owner and generation, 279 exposed members and the packed component records described below. | Compare five-round threaded games in other modes. |
+| Physics and navigation | Ordered contacts matched in forward play and on the delayed wall map. All 470 movement segments and 92 wall contacts matched the 1,200-tick map audit at one, two and four workers. Baking the 19 eligible shipped level and mode combinations produced the same 20,011,158 bytes as the managed fixture. | Extend the 120-frame correction tests to multi-round play. |
+| Prediction | All 13 recorded comparisons matched, including seven input cases, both projectile ID reuse cases, event replacement, the late shot, the thin-wall rewind and 234 ticks of direction changes. The stock recorded scene also passed. The single-lane guest matched 222,366 visits across the 48 delayed cases below. | Compare the retained histories on other supported hosts. |
+| Profiles | The public roster and replay functions matched 12 player profile cases and five saved replay cases, including older records with no profile. Both reconnect messages matched for three mid-match rosters, including legacy profiles. | Repeat the loss and reconnect checks across independent machines. |
+| Performance | Three paired rounds on one pinned core with a steady clock compared the original standalone performance cases with Tower on Linux x64. Tower was faster on bot input, fixed-array access, the 100-segment swept-point fixture, all three hill fixtures and all 77 navigation bundle, lookup, visibility and route metrics. | The 195-frame detailed replay still takes 887 ms against 13.0 ms. Repeat the paired rounds after each change. |
 
 The playback comparison also covered a 2,235-frame bot match and two
 3,000-frame matches with recorded human inputs, one with bots and one
@@ -1671,13 +1714,14 @@ across all 1,941 visits. This entry produces no diagnostic stream. A
 separate two-worker run forced reuse of an earlier temporary allocation
 during correction and checked the observation guest output as well.
 
-The packaged tick subsequently passed **40 delayed-input cases** with
-two and four simulation workers. They included all ten bot configurations
-at delays of 1, 30 and 100 frames, nine wall and obstacle configurations
-at seven frames and the original wall case at 120 frames. For each worker
-count, 34,713 published frames and 41,733 corrected visits matched the
-reference, including 55,738,520 component rows. These runs overlap the
-earlier evidence. Their totals count each case once per worker count.
+The packaged tick at `262ffe0c1` passed **51 delayed-input cases** with
+two and four simulation workers. These include all ten short bot setups
+and the five-round match at delays of 1, 30 and 100 frames, nine wall and
+obstacle configurations at seven frames and the same nine at 120 frames.
+At each worker count, 70,926 published frames and 195,716 corrected
+visits matched C#. The comparison covered 216,300,501 component rows.
+These totals count each case once per worker count and include cases
+from earlier comparisons.
 
 The 195-frame detailed replay used both direct and scheduled predictions
 at one, two and four workers. For each of those six configurations one
@@ -1783,6 +1827,13 @@ INTGINE_HILL_PIECES=0 INTGINE_HILL_READS=0 "$out/hill"
 INTGINE_HILL_PIECES=8 INTGINE_HILL_READS=1 "$out/hill"
 INTGINE_HILL_PIECES=8 INTGINE_HILL_READS=2 "$out/hill"
 ```
+
+Run each program on one pinned core after holding that core busy for
+about 150 ms, for example with `taskset -c 8 bash -c 'for ((i=0;i<150000;++i)); do :; done; exec "$@"' warm "$out/bot_input"`.
+The managed runtime's startup and JIT already do this before its timed region,
+while a native program that runs for a few milliseconds is otherwise timed
+while the core is still leaving its idle frequency. Without it the same bot
+input binary took 0.68 ms or 1.6 ms from one launch to the next.
 
 Times are nanoseconds per complete sample. Bot input reports the best
 of four samples after one warmup, followed by a digest and the first

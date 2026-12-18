@@ -1,0 +1,199 @@
+// Linux x86-64 native SHA-256 block compressor. Write one verified LLVM module to stdout.
+// The portable digest implementation handles short tails and padding.
+import tower;
+
+extern fn LLVMCreateBuilderInContext(c: void*): void*;
+extern fn LLVMDisposeBuilder(b: void*): void;
+extern fn LLVMInt32TypeInContext(c: void*): void*;
+extern fn LLVMStructTypeInContext(c: void*, members: void**, count: u32, packed: i32): void*;
+extern fn LLVMFunctionType(ret: void*, args: void**, n: u32, va: i32): void*;
+extern fn LLVMAddFunction(m: void*, name: u8*, ty: void*): void*;
+extern fn LLVMSetLinkage(value: void*, linkage: u32): void;
+extern fn LLVMSetAlignment(value: void*, align: u32): void;
+extern fn LLVMAppendBasicBlockInContext(c: void*, f: void*, name: u8*): void*;
+extern fn LLVMPositionBuilderAtEnd(b: void*, block: void*): void;
+extern fn LLVMConstInt(ty: void*, x: u64, extend: i32): void*;
+extern fn LLVMGetInlineAsm(ty: void*, asm_text: u8*, len: usize, constraints: u8*, length: usize, effects: i32, align_stack: i32, dialect: u32, throws: i32): void*;
+extern fn LLVMBuildCall2(b: void*, ty: void*, f: void*, args: void**, n: u32, name: u8*): void*;
+extern fn LLVMBuildExtractValue(b: void*, value: void*, i: u32, name: u8*): void*;
+extern fn LLVMBuildICmp(b: void*, p: u32, a: void*, v: void*, name: u8*): void*;
+extern fn LLVMBuildCondBr(b: void*, pred: void*, yes: void*, no: void*): void*;
+extern fn LLVMBuildAnd(b: void*, a: void*, d: void*, name: u8*): void*;
+extern fn LLVMBuildLoad2(b: void*, ty: void*, ptr: void*, name: u8*): void*;
+extern fn LLVMBuildStore(b: void*, value: void*, ptr: void*): void*;
+extern fn LLVMBuildRet(b: void*, value: void*): void*;
+extern fn strlen(s: u8*): usize;
+
+fn read_cpuid(b: void*, sig: void*, instruction: void*, word: void*, leaf: u32, index: u32): void* {
+    var args: void*[2] = {LLVMConstInt(word,leaf,0), LLVMConstInt(word,0,0)};
+    var registers = LLVMBuildCall2(b,sig,instruction,&args[0],2,"");
+    return LLVMBuildExtractValue(b,registers,index,"");
+}
+
+fn emit_x64_sha256_query(c: void*, m: void*): void* {
+    // Query once per store. This module uses XMM instructions only.
+    var word = LLVMInt32TypeInContext(c);
+    var f = LLVMAddFunction(m,"tower_x64_has_sha256",LLVMFunctionType(word,null,0,0));
+    LLVMSetLinkage(f,0);
+    var entry = LLVMAppendBasicBlockInContext(c,f,"entry");
+    var features = LLVMAppendBasicBlockInContext(c,f,"features");
+    var extended = LLVMAppendBasicBlockInContext(c,f,"extended");
+    var yes = LLVMAppendBasicBlockInContext(c,f,"available");
+    var no = LLVMAppendBasicBlockInContext(c,f,"unavailable");
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    LLVMPositionBuilderAtEnd(b,entry);
+    var regs: void*[4] = {word,word,word,word};
+    var tuple = LLVMStructTypeInContext(c,&regs[0],4,0);
+    var sig = LLVMFunctionType(tuple,&regs[0],2,0);
+    var operands = "={ax},={bx},={cx},={dx},{ax},{cx}";
+    var cpuid = LLVMGetInlineAsm(sig,"cpuid",5,operands,strlen(operands),1,0,0,0);
+    var max_leaf = read_cpuid(b,sig,cpuid,word,0,0);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,35,max_leaf,LLVMConstInt(word,7,0),""),features,no);
+    LLVMPositionBuilderAtEnd(b,features);
+    var ecx = read_cpuid(b,sig,cpuid,word,1,2);
+    var ssse3 = LLVMConstInt(word,0x200,0);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,32,LLVMBuildAnd(b,ecx,ssse3,""),ssse3,""),extended,no);
+    LLVMPositionBuilderAtEnd(b,extended);
+    var ebx = read_cpuid(b,sig,cpuid,word,7,1);
+    var sha = LLVMConstInt(word,0x20000000,0);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,32,LLVMBuildAnd(b,ebx,sha,""),sha,""),yes,no);
+    LLVMPositionBuilderAtEnd(b,yes);
+    LLVMBuildRet(b,LLVMConstInt(word,1,0));
+    LLVMPositionBuilderAtEnd(b,no);
+    LLVMBuildRet(b,LLVMConstInt(word,0,0));
+    return f;
+}
+
+extern fn LLVMContextCreate(): void*;
+extern fn LLVMContextDispose(c: void*): void;
+extern fn LLVMModuleCreateWithNameInContext(name: u8*, c: void*): void*;
+extern fn LLVMDisposeModule(m: void*): void;
+extern fn LLVMSetTarget(m: void*, triple: u8*): void;
+extern fn LLVMVoidTypeInContext(c: void*): void*;
+extern fn LLVMInt64TypeInContext(c: void*): void*;
+extern fn LLVMPointerTypeInContext(c: void*, space: u32): void*;
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMGetParam(f: void*, i: u32): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+extern fn LLVMBuildShuffleVector(b: void*, x: void*, y: void*, mask: void*, name: u8*): void*;
+extern fn LLVMBuildGEP2(b: void*, t: void*, p: void*, indices: void**, count: u32, name: u8*): void*;
+extern fn LLVMBuildAdd(b: void*, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildPhi(b: void*, ty: void*, name: u8*): void*;
+extern fn LLVMBuildBr(b: void*, block: void*): void*;
+extern fn LLVMBuildRetVoid(b: void*): void*;
+extern fn LLVMAddIncoming(phi: void*, vs: void**, bs: void**, n: u32): void;
+extern fn LLVMCreateStringAttribute(c: void*, key: u8*, n: u32, val: u8*, len: u32): void*;
+extern fn LLVMAddAttributeAtIndex(f: void*, i: u32, attr: void*): void;
+extern fn LLVMVerifyModule(module: void*, action: u32, message: u8**): i32;
+extern fn LLVMWriteBitcodeToFD(m: void*, fd: i32, close_fd: i32, unbuffered: i32): i32;
+extern fn LLVMGlobalGetValueType(v: void*): void*;
+extern fn LLVMLookupIntrinsicID(name: u8*, size: usize): u32;
+extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
+
+struct Emitter { b: void*; word: void*; wide: void*; words: void*; }
+
+fn reorder(e: Emitter*, a: void*, b: void*, i: u64, j: u64, k: u64, l: u64): void* {
+    var indices: void*[4] = {LLVMConstInt(e.word,i,0),LLVMConstInt(e.word,j,0),LLVMConstInt(e.word,k,0),LLVMConstInt(e.word,l,0)};
+    return LLVMBuildShuffleVector(e.b,a,b,LLVMConstVector(&indices[0],4),"");
+}
+
+fn word_row(e: Emitter*, base: void*, n: u64): void* {
+    var index = LLVMConstInt(e.wide,n,0);
+    return LLVMBuildGEP2(e.b,e.words,base,&index,1,"");
+}
+
+fn unaligned(e: Emitter*, source: void*): void* {
+    var value = LLVMBuildLoad2(e.b,e.words,source,"");
+    LLVMSetAlignment(value,1);
+    return value;
+}
+
+fn instruction(module: void*, name: u8*, ty: void*): void* {
+    var id = LLVMLookupIntrinsicID(name,strlen(name));
+    if id == 0 { trap(name,1); }
+    return LLVMGetIntrinsicDeclaration(module,id,&ty,ty == null ? 0 : 1);
+}
+
+fn use_packed(e: Emitter*, op: void*, a: void*, b: void*, c: void*): void* {
+    var args: void*[3] = {a,b,c};
+    return LLVMBuildCall2(e.b,LLVMGlobalGetValueType(op),op,&args[0],b == null ? 1 : (c == null ? 2 : 3),"");
+}
+
+fn generate(c: void*, m: void*): void {
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var word = LLVMInt32TypeInContext(c);
+    var wide = LLVMInt64TypeInContext(c);
+    var words = LLVMVectorType(word,4);
+    var e: Emitter = {b,word,wide,words};
+    var p = LLVMPointerTypeInContext(c,0);
+    var args: void*[4] = {p,p,p,wide};
+    var f = LLVMAddFunction(m,"tower_x64_sha256_blocks",LLVMFunctionType(LLVMVoidTypeInContext(c),&args[0],4,0));
+    LLVMAddAttributeAtIndex(f,0xffffffff,LLVMCreateStringAttribute(c,"target-features",15,"+sha,+ssse3",11));
+    var initial = LLVMGetParam(f,0);
+    var constants = LLVMGetParam(f,1);
+    var data = LLVMGetParam(f,2);
+    var limit = LLVMGetParam(f,3);
+    var swap = instruction(m,"llvm.bswap",words);
+    var message1 = instruction(m,"llvm.x86.sha256msg1",null);
+    var message2 = instruction(m,"llvm.x86.sha256msg2",null);
+    var rounds = instruction(m,"llvm.x86.sha256rnds2",null);
+    var entry = LLVMAppendBasicBlockInContext(c,f,"entry");
+    var body = LLVMAppendBasicBlockInContext(c,f,"compress");
+    var done = LLVMAppendBasicBlockInContext(c,f,"finish");
+    LLVMPositionBuilderAtEnd(b,entry);
+    var last = word_row(&e,initial,1);
+    var abcd = unaligned(&e,initial);
+    var efgh = unaligned(&e,last);
+    var first = reorder(&e,abcd,efgh,5,4,1,0);
+    var second = reorder(&e,abcd,efgh,7,6,3,2);
+    var zero = LLVMConstInt(wide,0,0);
+    var block = LLVMVectorType(word,16);
+    // The caller passes a positive block count and the current chaining words.
+    LLVMBuildBr(b,body);
+    LLVMPositionBuilderAtEnd(b,body);
+    var index = LLVMBuildPhi(b,wide,"index");
+    var start_a = LLVMBuildPhi(b,words,"abef");
+    var start_c = LLVMBuildPhi(b,words,"cdgh");
+    LLVMAddIncoming(index,&zero,&entry,1);
+    LLVMAddIncoming(start_a,&first,&entry,1);
+    LLVMAddIncoming(start_c,&second,&entry,1);
+    var at = LLVMBuildGEP2(b,block,data,&index,1,"");
+    var a = start_a;
+    var z = start_c;
+    var w: void*[16];
+    for (var i: u64 = 0; i < 16; ++i) {
+        if i < 4 {
+            w[i] = use_packed(&e,swap,unaligned(&e,word_row(&e,at,i)),null,null);
+        } else {
+            var partial = use_packed(&e,message1,w[i-4],w[i-3],null);
+            var addends = reorder(&e,w[i-2],w[i-1],1,2,3,4);
+            w[i] = use_packed(&e,message2,LLVMBuildAdd(b,partial,addends,""),w[i-1],null);
+        }
+        var k = unaligned(&e,word_row(&e,constants,i));
+        var input = LLVMBuildAdd(b,k,w[i],"");
+        z = use_packed(&e,rounds,z,a,input);
+        a = use_packed(&e,rounds,a,z,reorder(&e,input,input,2,3,0,1));
+    }
+    var next_a = LLVMBuildAdd(b,a,start_a,"");
+    var next_c = LLVMBuildAdd(b,z,start_c,"");
+    var next = LLVMBuildAdd(b,index,LLVMConstInt(wide,1,0),"");
+    LLVMAddIncoming(index,&next,&body,1);
+    LLVMAddIncoming(start_a,&next_a,&body,1);
+    LLVMAddIncoming(start_c,&next_c,&body,1);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,36,next,limit,""),body,done);
+    LLVMPositionBuilderAtEnd(b,done);
+    LLVMSetAlignment(LLVMBuildStore(b,reorder(&e,next_a,next_c,3,2,7,6),initial),1);
+    LLVMSetAlignment(LLVMBuildStore(b,reorder(&e,next_a,next_c,1,0,5,4),last),1);
+    LLVMBuildRetVoid(b);
+}
+
+var context = LLVMContextCreate();
+defer LLVMContextDispose(context);
+var module = LLVMModuleCreateWithNameInContext("sha256_x64",context);
+defer LLVMDisposeModule(module);
+LLVMSetTarget(module,"x86_64-pc-linux-gnu");
+emit_x64_sha256_query(context,module);
+generate(context,module);
+if LLVMVerifyModule(module,1,null) != 0 || LLVMWriteBitcodeToFD(module,1,0,0) != 0 { trap("invalid generated module",1); }

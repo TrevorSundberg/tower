@@ -30,8 +30,22 @@ fn asset_append(builder: AssetPayload*, source: u8*, stride: usize, count: usize
 }
 
 fn asset_sha256(data: u8*, length: usize): Sha256Digest {
+    return asset_sha256_using(data, length, null);
+}
+
+// The native block operation consumes unpadded 64-byte blocks.
+// The shared scalar code still owns the length and final padding.
+fn asset_sha256_using(data: u8*, length: usize, compress: function(void, u32*, u32*, u8*, usize)): Sha256Digest {
     var state: Sha256 = default;
     sha256_init(&state);
+    if compress != null && data != null && length >= 128 && length <= ~convert(usize, 0) / 8 {
+        var count = length / 64;
+        compress(&state.state[0], &state.rounds[0], data, count);
+        var consumed = count * 64;
+        state.bytes = convert(u64, consumed);
+        data += consumed;
+        length -= consumed;
+    }
     if !sha256_update(&state, data, length) { trap("invalid asset digest input", 1); }
     return sha256_finish(&state);
 }
@@ -61,6 +75,11 @@ fn asset_encode(builder: AssetPayload*, root: u8*, schema: Sha256Digest*, output
 
 // The caller owns encoded storage for the lifetime of the returned view.
 fn asset_open(encoded: u8*, length: usize, root_size: usize, schema: Sha256Digest*, view: AssetBytesView*): bool {
+    return asset_open_checked(encoded, length, root_size, schema, view, null, null);
+}
+
+fn asset_open_checked(encoded: u8*, length: usize, root_size: usize, schema: Sha256Digest*,
+    view: AssetBytesView*, checked: Sha256Digest*, compress: function(void, u32*, u32*, u8*, usize)): bool {
     var header = asset_header_size();
     if encoded == null || view == null || schema == null || root_size == 0 ||
         length < header || length - header < root_size { return false; }
@@ -70,8 +89,9 @@ fn asset_open(encoded: u8*, length: usize, root_size: usize, schema: Sha256Diges
     if bytes_compare(encoded + sizeof(u32), AssetDigestSize, &schema.bytes[0], AssetDigestSize) != 0 { return false; }
     var body = encoded + header;
     var size = length - header;
-    var digest = asset_sha256(body, size);
+    var digest = asset_sha256_using(body, size, compress);
     if bytes_compare(encoded + sizeof(u32) + AssetDigestSize, AssetDigestSize, &digest.bytes[0], AssetDigestSize) != 0 { return false; }
+    if checked != null { *checked = digest; }
     *view = {data: body, length: size, root_size: root_size};
     return true;
 }

@@ -34,8 +34,10 @@ struct SweepSelection {
 // The coordinator owns all column storage until readers finish. The query
 // can share even a cold cache across workers: it computes missing axes
 // privately and leaves their publication to the coordinator.
-fn select_swept_contact(C: type, segment: SweepSegment*, groups: SweepGroup*, count: i32,
-    context: C*, reject_entity: function(bool, C*, i32)): SweepSelection {
+// A true flag requires sweep_y_ordered on this frozen group. A null array
+// searches every group using only its ordinary left-bound order.
+fn select_swept_contact_ordered(C: type, segment: SweepSegment*, groups: SweepGroup*, count: i32,
+    context: C*, reject_entity: function(bool, C*, i32), ordered: bool*): SweepSelection {
     var result: SweepSelection = {group: -1, dense: -1, entity: -1, end: segment.end,
         impact: {fraction: {raw: FixedQ32Unit}, ..default}, ..default};
     var delta = fixed_vec2_subtract(segment.end, segment.start);
@@ -46,11 +48,14 @@ fn select_swept_contact(C: type, segment: SweepSegment*, groups: SweepGroup*, co
     var measured = false;
     for (var g: i32 = 0; g < count; ++g) {
         var group = &groups[g];
-        for (var i: i32 = 0; i < group.count; ++i) {
+        var monotone = ordered != null && ordered[g];
+        var start: i32 = monotone ? first_sweep_top(group, bounds.min_y) : 0;
+        for (var i: i32 = start; i < group.count; ++i) {
             var j = group.order[i];
             if j < 0 || j >= group.count { trap("invalid swept broadphase order", 1); }
             if group.min_x[j].raw > bounds.max_x { break; }
             var extent = group.extent[j];
+            if monotone && group.y[j].raw - extent.raw > bounds.max_y { break; }
             if group.max_x[j].raw < bounds.min_x || group.y[j].raw + extent.raw < bounds.min_y ||
                 group.y[j].raw - extent.raw > bounds.max_y { continue; }
             ++result.pairs;
@@ -63,8 +68,7 @@ fn select_swept_contact(C: type, segment: SweepSegment*, groups: SweepGroup*, co
             var intersects: bool;
             if group.half_width == null {
                 if !measured {
-                    length = fixed_q32_sqrt(fixed_vec2_dot(delta, delta));
-                    if length.raw != 0 { direction = fixed_vec2_divide(delta, length); }
+                    length = measure_sweep(delta, &direction);
                     measured = true;
                 }
                 intersects = fixed_sweep_circle(fixed_vec2_subtract(segment.start, center), direction, length, extent, &hit);
@@ -91,4 +95,58 @@ fn select_swept_contact(C: type, segment: SweepSegment*, groups: SweepGroup*, co
     }
     if result.group >= 0 { result.end = fixed_vec2_add(segment.start, fixed_vec2_scale(delta, result.impact.fraction)); }
     return result;
+}
+
+// An x-ordered group can also have ordered top and bottom edges. In that
+// case casts can skip the rows entirely above or below their path bounds.
+fn sweep_y_ordered(group: SweepGroup*): bool {
+    var low: i64 = 0;
+    var high: i64 = 0;
+    for (var i: i32 = 0; i < group.count; ++i) {
+        var j = group.order[i];
+        if j < 0 || j >= group.count { return false; }
+        var y = group.y[j].raw;
+        var extent = group.extent[j].raw;
+        var bottom = y - extent;
+        var top = y + extent;
+        if i > 0 && (bottom < low || top < high) { return false; }
+        low = bottom;
+        high = top;
+    }
+    return true;
+}
+
+fn first_sweep_top(group: SweepGroup*, min_y: i64): i32 {
+    var lo: i32 = 0;
+    var hi = group.count;
+    while lo < hi {
+        var mid = lo + (hi - lo) / 2;
+        var j = group.order[mid];
+        if group.y[j].raw + group.extent[j].raw < min_y { lo = mid + 1; }
+        else { hi = mid; }
+    }
+    return lo;
+}
+
+fn select_swept_contact(C: type, segment: SweepSegment*, groups: SweepGroup*, count: i32,
+    context: C*, reject_entity: function(bool, C*, i32)): SweepSelection {
+    return select_swept_contact_ordered(segment, groups, count, context, reject_entity, null);
+}
+
+// An axial displacement with 16 low bits clear has a square exactly
+// representable in Q32.32 up to the largest non-saturating integer length.
+// Retain the ordinary dot, saturation and rounding for all other paths.
+fn measure_sweep(delta: FixedVec2, direction: FixedVec2*): FixedQ32 {
+    if delta.x.raw == 0 || delta.y.raw == 0 {
+        var value = delta.x.raw == 0 ? delta.y.raw : delta.x.raw;
+        var magnitude = fixed_q32_magnitude(value);
+        if (magnitude & 65535) == 0 && magnitude <= convert(u64, 46340 * FixedQ32Unit) {
+            var unit = value < 0 ? -FixedQ32Unit : FixedQ32Unit;
+            *direction = {x: {raw: delta.x.raw == 0 ? 0 : unit}, y: {raw: delta.y.raw == 0 ? 0 : unit}};
+            return {raw: convert(i64, magnitude)};
+        }
+    }
+    var length = fixed_q32_sqrt(fixed_vec2_dot(delta, delta));
+    *direction = length.raw != 0 ? fixed_vec2_divide(delta, length) : default;
+    return length;
 }

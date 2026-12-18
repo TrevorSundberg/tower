@@ -1392,6 +1392,10 @@ export fn entity_store_component_count(store: EntityStore*): usize {
 // they do not copy payloads or introduce another semantic graph. Only published
 // membership is indexed, and all table mutation happens without pinned views.
 fn entity_table_column(table: EntityTable*, id: usize): usize {
+    if id < countof(table.early) {
+        var encoded = table.early[id];
+        return encoded == 0 ? table.arity : convert(usize, encoded) - 1;
+    }
     var low: usize = 0;
     var high = table.arity;
     while low < high {
@@ -1595,6 +1599,13 @@ fn entity_table_prepare_rows_result(owner: Entity*, added: Entity*, removed: Ent
                 j--;
             }
             table.types[j] = id;
+        }
+        // Component IDs are unique and sorted. The column of a low ID
+        // cannot exceed that ID, so a byte holds its one-based index.
+        for (var i: usize = 0; i < count; ++i) {
+            var id = table.types[i];
+            if id >= countof(table.early) { break; }
+            table.early[id] = convert(u8, i + 1);
         }
         table.next = store.tables[bucket];
         store.tables[bucket] = table;

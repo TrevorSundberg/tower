@@ -52,7 +52,12 @@ export fn intgine_immutable_acquire(store: ImmutableAssetStore*, schema: u8*, da
     root_size: usize, lease: ImmutableAssetId*, borrowed: u8**): bool {
     if store == null || schema == null || data == null || lease == null || borrowed == null ||
         root_size == 0 || length < root_size || length > 2147483647 { return false; }
-    var digest = asset_sha256(data, length);
+    var digest = asset_sha256_using(data, length, store.compress);
+    return immutable_acquire_bytes(store, schema, data, length, root_size, lease, borrowed, digest);
+}
+
+fn immutable_acquire_bytes(store: ImmutableAssetStore*, schema: u8*, data: u8*, length: usize,
+    root_size: usize, lease: ImmutableAssetId*, borrowed: u8**, digest: Sha256Digest): bool {
     asset_store_enter(store);
     defer asset_store_leave(store);
     if lease.value != 0 { return false; }
@@ -89,9 +94,22 @@ export fn intgine_immutable_acquire(store: ImmutableAssetStore*, schema: u8*, da
 export fn intgine_immutable_load(store: ImmutableAssetStore*, schema: u8*, encoded: u8*, length: usize,
     root_size: usize, lease: ImmutableAssetId*): bool {
     var payload: AssetBytesView;
+    return intgine_immutable_load_view(store, schema, encoded, length, root_size, lease, &payload);
+}
+
+// Validate the encoded header and payload together. Only pass the digest
+// computed from the payload, and return the view over the store's copy.
+export fn intgine_immutable_load_view(store: ImmutableAssetStore*, schema: u8*, encoded: u8*, length: usize,
+    root_size: usize, lease: ImmutableAssetId*, result: AssetBytesView*): bool {
+    if store == null || result == null || lease == null || length > 2147483647 { return false; }
+    var view: AssetBytesView;
+    var checked: Sha256Digest;
+    if !asset_open_checked(encoded, length, root_size, bits(Sha256Digest*, schema), &view, &checked, store.compress) { return false; }
     var borrowed: u8*;
-    return length <= 2147483647 && asset_open(encoded, length, root_size, bits(Sha256Digest*, schema), &payload) &&
-        intgine_immutable_acquire(store, schema, payload.data, payload.length, root_size, lease, &borrowed);
+    if !immutable_acquire_bytes(store, schema, view.data, view.length, root_size, lease, &borrowed, checked) { return false; }
+    view.data = borrowed;
+    *result = view;
+    return true;
 }
 
 fn immutable_free_if_detached(record: ImmutableAssetRecord*): void {

@@ -1,5 +1,8 @@
 import tower;
 import asset_bytes;
+import immutable_asset;
+import immutable_asset_types;
+import ...host.work_portable;
 import ...library.bytes;
 import ...library.bytes_types;
 import ...library.sha256;
@@ -43,8 +46,24 @@ var before = data;
 require(!asset_span(view, {offset: 3, length: 0}, 1, &data) && data == before, "root alias accepted");
 require(!asset_span(view, {offset: 7, length: 2147483647}, 8, &data), "out-of-range asset read");
 require(asset_span(view, empty, 1, &data) && data == view.data + view.length, "empty end range");
+var store = intgine_immutable_open();
+var first: ImmutableAssetId = default;
+var second: ImmutableAssetId = default;
+var owned: AssetBytesView = default;
+require(intgine_immutable_load_view(store, &schema.bytes[0], encoded.data, encoded.length, sizeof(i32), &first, &owned) &&
+    owned.data != view.data && owned.root_size == view.root_size &&
+    bytes_compare(owned.data, owned.length, view.data, view.length) == 0, "store must own the verified payload");
+var raw: u8* = null;
+require(intgine_immutable_acquire(store, &schema.bytes[0], view.data, view.length, sizeof(i32), &second, &raw) &&
+    second.value == first.value && raw == owned.data, "raw and encoded leases must share a record");
+intgine_immutable_release(store, &second);
 encoded.data[encoded.length - 1] ^= 1;
 var rejected: AssetBytesView = default;
+require(!intgine_immutable_load_view(store, &schema.bytes[0], encoded.data, encoded.length, sizeof(i32), &second, &rejected) &&
+    second.value == 0 && rejected.data == null && owned.data[owned.length - 1] == 255,
+    "a live lease must not bypass payload validation");
+intgine_immutable_release(store, &first);
+intgine_immutable_close(store);
 require(!asset_open(encoded.data, encoded.length, sizeof(i32), &schema, &rejected) && rejected.data == null, "damaged digest accepted");
 encoded.data[encoded.length - 1] ^= 1;
 schema.bytes[0] ^= 1;

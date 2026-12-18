@@ -236155,3 +236155,110 @@ reload. It rejected an empty request list, the root alone and any extra
 landing or demo document. The browser test still checks for new tabs and
 requests to the standalone demos. Run the full recipe to check the live
 browser behavior and both device profiles.
+## 2026-12-18 · Intgine component lookup, replay history and relay delivery
+
+I compared a 195-frame prediction and its correction with the standalone
+C# replay. The check reads all eight input streams, globals and four
+player observations for each retained frame. All twelve combinations of
+one, two or four lanes, direct or scheduled prediction, and one batch or
+three successive repairs matched. The Tower runs used the packaged tick
+and the Linux interval recorder. Each corrected interval still followed
+its recorded worker order.
+
+The recorder now allocates binding pages on demand. It stores the writer
+of each byte only on lines that receive a store. A second hash mixing
+step distributes nearby memory lines across the lookup table. The
+first-touch index groups consecutive entries. Input batches keep the
+original byte until every overlapping edit has been checked. A separate
+4,096-round check compared the bytes and writer IDs against flat arrays
+across edits, transfers and rollback.
+
+Source labels in the recorded program pointed to repeated component
+lookups. Archetypes now cache the columns of the first sixteen component
+IDs and search the ordered list for larger IDs. The entity test inserts
+21 IDs out of order and exercises structural changes at the boundary.
+Swept point queries retain their order between updates and check the
+current body set before using it. The sweep reads the transform from
+the queried node when the bound store, slot and entity generation match.
+Bot navigation installs the leased mesh view returned by the asset store.
+
+| 195 corrected frames | Recorded operations | Dispatched | Reused | Sum of history sizes in bytes |
+| --- | ---: | ---: | ---: | ---: |
+| One lane before the column index and lazy writer storage | 34,387,369 | 457,011 | 33,930,358 | 1,660,095,520 |
+| One lane with both changes | 27,470,094 | 457,011 | 27,013,083 | 1,282,129,624 |
+| Four lanes before both changes | 34,483,504 | 457,011 | 34,026,493 | 1,599,377,280 |
+| Four lanes with both changes | 27,566,229 | 457,011 | 27,109,218 | 1,382,856,504 |
+
+These figures describe two intermediate builds. The byte column sums
+individual frame measurements. It does not measure peak process memory.
+The focused checks included 200 native repetitions and five cases each
+with address and thread sanitizers on the recorder, workers and host.
+The guest objects were uninstrumented.
+
+The immutable store can validate a blob and return its leased view in
+one call. On Linux x64 the project builds an optional SHA-256 compressor
+with LLVM 19 and LLD. The ordinary constructor checks SHA and SSSE3 once
+per store. The native package and two emulated CPU configurations without
+SHA passed 32,961 digest cases, 83 corruptions, 83 truncations and seven
+levels totaling 5,984,804 bytes. The recorded modules retain the portable
+compressor. A clean build with the repository compiler produced the archive
+and both commands in 247.82 seconds with 799,684 KiB maximum resident size
+during other work. This is a build observation only.
+
+The relay replies to input packets and heartbeats, reports progress on
+deadline ticks and distinguishes a closed connection from a player who
+left the game. Two loopback clients recovered 720 frames despite discarded
+and repeated packets. Replaying the requests and explicit clock ticks
+against the managed server matched 1,237,814 bytes, including the two
+reconnect messages and the departure notification. The test controls
+delivery after the socket read and uses a synthetic deadline clock.
+
+### 2026-12-18 · Paired timings of the staged Intgine tree
+
+The original Performance.Tests assembly at `5dee413` (.NET 8 Release, tiered
+compilation off) and the Tower workload programs built from the staged tree
+ran in alternating order on core 8 of an i7-12700KF (Linux 7.0, `powersave`
+governor with `intel_pstate` active). Every Tower run first matched the
+recorded observations of the managed run, then reported its timing. Each
+workload ran three rounds. The table gives the median of the three.
+
+The first three rounds gave bot input 0.68 ms or 1.6 ms for the same binary
+in different launches, in both the committed and staged builds. A process
+that lives a few milliseconds is timed while its core is still leaving the
+800 MHz idle clock. The managed run keeps the core busy through its startup
+and JIT before its timed region. Holding the pinned core busy for 150 ms
+before `exec` removed the effect (six of six runs 0.668 to 0.708 ms). The
+cold-start rounds are kept with the other raw outputs. All figures below use
+the steady clock.
+
+| Workload | C# | Tower | Committed tree |
+| --- | ---: | ---: | ---: |
+| Bot input, 64 controllers, 195 ticks | 1.348 ms | 0.670 ms | 0.669 ms |
+| Fixed array, one million read and write pairs | 0.450 ns | 0.319 ns | 0.324 ns |
+| 100 swept points through thin walls, 100,000 casts | 28.692 ms | 22.573 ms | 36.909 ms |
+| Hill, 240 characters, no pieces and no reads | 20.590 µs | 13.758 µs | 21.091 µs |
+| Hill, eight pieces and one read | 48.511 µs | 32.128 µs | 52.800 µs |
+| Hill, eight pieces and two reads | 58.363 µs | 39.445 µs | 74.373 µs |
+| 195-frame detailed replay, remote inputs corrected | 12.981 ms | 887.234 ms | 1,467.824 ms |
+
+The four-lane replay took 941 to 960 ms in the staged build and 2.04 to
+2.28 s in the committed one. The correction is still 68 times slower than
+the managed snapshot replay. The staged build dispatches the same 457,011
+operations as before and validates 27 million reused operations, so the
+remaining cost is validating reuse, not executing the changed work.
+
+For navigation the same alternating schedule ran the seven bundle levels, the
+six lookup levels and the generated arena. The managed shared-bundle test
+fails its own allocation assertion in some runs under the default concurrent
+collector (`SharedBundleLoading(1)` and others). With the blocking collector
+all seven levels pass. Against that
+mode Tower was faster on all 77 metrics, with Tower to C# median ratios from
+0.021 to 0.945. The largest ratio is the route cost on the arena. Against the
+default collector the 72 metrics that C# reported were also all faster. The
+bundle probes link the staged archive, whose immutable store uses the native
+SHA-256 compressor when the CPU has it. Both digest checks, the emulated CPUs
+without SHA and the corruption cases passed before timing.
+
+This is one machine, one core and three rounds per workload. The run does not
+test the Unity import, other hosts or the multi-round matches. Next: the
+detailed replay.

@@ -1,4 +1,5 @@
 import tower;
+import asset_bytes;
 import immutable_asset_types;
 
 // The store is an explicit lifetime shared by host code and its worlds.
@@ -8,6 +9,10 @@ extern fn intgine_immutable_retain(store: ImmutableAssetStore*): bool;
 extern fn intgine_immutable_close(store: ImmutableAssetStore*): void;
 extern fn intgine_immutable_load(store: ImmutableAssetStore*, schema: u8*, encoded: u8*, length: usize,
     root_size: usize, lease: ImmutableAssetId*): bool;
+// On success the lease keeps the immutable store's returned view alive.
+// The caller can immediately discard or reuse the encoded buffer.
+extern fn intgine_immutable_load_view(store: ImmutableAssetStore*, schema: u8*, encoded: u8*, length: usize,
+    root_size: usize, lease: ImmutableAssetId*, view: AssetBytesView*): bool;
 // The raw payload path is for already validated loaders. Treat borrowed bytes as read-only.
 extern fn intgine_immutable_acquire(store: ImmutableAssetStore*, schema: u8*, data: u8*, length: usize,
     root_size: usize, lease: ImmutableAssetId*, borrowed: u8**): bool;
