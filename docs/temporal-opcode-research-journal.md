@@ -236374,3 +236374,39 @@ and a shader input that produced 0, before they were published. The
 `repeat` rule produced 106 with an outer `i`, confirming that the rule's
 own loop variable does not capture the user's name. Every relative link in
 the README, the tour and `docs/install.md` resolves to a file.
+
+## 2026-12-18 — Propagating checked conversion failures
+
+The proof exporter stopped at a declaration in the typed Foundation
+for a return of convert(i32, count). Lowering had introduced a temporary.
+The new converted declaration projects the operand, preserving the live
+reads and the destination slot. Execution uses ConversionSafe to either
+initialize from the converted bits or stop with a range error before
+initialization. The progress proof requires distinct valid word tags,
+a valid input with bit 31 set and a change in the represented number
+for that error. Other failed interpreter checks still reject execution.
+
+Range errors pass through loop and statement continuations and bypass
+result initialization at calls. Existing scope retirement handles both
+successful and failing returns. The path model includes a declaration
+whose initializer exits after preparation. A nested call in a loop
+exercises this path, checking the parameter retirement, empty live
+stack, unchanged input sentinel and absent print. Tests also reject
+Boolean sources, pointer destinations and oversized bit patterns.
+
+The new stronghold_conversion example exercises both directions on
+32-bit and 64-bit layouts via independent export invocation. Changing
+as_signed(42) to as_signed(2147483648) made towerc --profile stronghold
+report Numeric conversion out of range with exit 1 in --interpret and
+--interpret-fast. These are concrete tests. The proof covers projected
+word initializers. Other widths and positions, concrete trace replay for
+a failing entry, general checker correspondence and native backend
+correctness remain open. Next connect the failing entry trace to the
+same explicit checked outcome.
+
+Linux x64, LLVM 19 and Lean 4.37.0 passed all 20 tests with
+ctest -R '^tower-proof-' in 86.09 seconds. TowerLeanAudit.cmake with
+leanexport and tower-check-lean replayed program_slots for counter,
+control, conversion, unsigned, arithmetic, numbers and exports.
+Each reported no axioms and 1183 declarations with matching reports
+at one and four workers.

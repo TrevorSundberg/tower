@@ -80,6 +80,14 @@ test('Stronghold unsigned clock skips zero on every backend', async ({page}) => 
   await edit(page, source.replace('next_tick(4294967295)', 'next_tick(100)'));
   await executeProject(page, '101\n');
 });
+test('Stronghold checked conversion reaches the signed limit on every backend', async ({page}) => {
+  await page.locator('#project-kind').selectOption('example:stronghold_conversion');
+  await expect(page.locator('#filename')).toHaveText('stronghold_conversion.tower');
+  await executeProject(page, '42\n');
+  const source = await outputText(page, 'editor');
+  await edit(page, source.replace('as_signed(42)', 'as_signed(2147483647)'));
+  await executeProject(page, '2147483647\n');
+});
 test('Stronghold exports run independently of the module entry', async ({page}) => {
   await page.locator('#project-kind').selectOption('example:stronghold_exports');
   await expect(page.locator('#filename')).toHaveText('stronghold_exports.tower');

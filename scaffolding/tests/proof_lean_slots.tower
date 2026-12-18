@@ -715,7 +715,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("def completed (fuel : Nat) (f : Flow) : Bool :=");
         puts("  match runFlow fuel f initialState with");
         puts("  | .done q .normal => decide (q.mem.live.length = 0 ∧ q.output = [42] ∧ q.mem.values 0 = 999)");
-        puts("  | .done _ (.jump _) | .done _ (.returned _ _) | .rejected | .exhausted => false");
+        puts("  | .done _ (.rangeError _ _ _) | .done _ (.jump _) | .done _ (.returned _ _) | .rejected | .exhausted => false");
         puts("#eval show IO Unit from do");
         puts("  unless completed 512 flow32 do throw (IO.userError \"Unexpected 32-bit Stronghold execution result\")");
         puts("  unless completed 512 flow64 do throw (IO.userError \"Unexpected 64-bit Stronghold execution result\")");
@@ -760,4 +760,42 @@ fn lean_export_tests(clock_case: bool): void {
     puts("#eval show IO Unit from do");
     puts("  unless outputsOK flow32Types flow32 && outputsOK flow64Types flow64 do");
     puts("    throw (IO.userError \"Stronghold export execution failed\")");
+}
+
+fn lean_conversion_tests(): void {
+    puts("def conversionCase (sig : ExportType) (f : Flow) (src dst x : Nat) (fail : Bool) :=");
+    puts("  let result := invokeChecked 64 sig f [(src,x)] externalState");
+    puts("  match result with");
+    puts("  | .done q (.returned k y) => !fail && decide (k = dst ∧ y = x ∧ q.mem.live.length = 0)");
+    puts("  | .done q (.rangeError a b y) =>");
+    puts("    fail && decide (a = src ∧ b = dst ∧ y = x ∧ q.mem.live.length = 0 ∧ q.mem.values 0 = 999)");
+    puts("  | _ => false");
+    puts("def conversionsOK (ts : List ExportType) (tree : Flow) : Bool :=");
+    puts("  match ts,tree with");
+    puts("  | [si,ui], .branch signedFn (.branch unsignedFn _) =>");
+    puts("    conversionCase si signedFn 1 0 2147483647 false &&");
+    puts("    conversionCase si signedFn 1 0 2147483648 true &&");
+    puts("    conversionCase ui unsignedFn 0 1 0 false &&");
+    puts("    conversionCase ui unsignedFn 0 1 4294967295 true");
+    puts("  | _,_ => false");
+    puts("#eval show IO Unit from do");
+    puts("  unless conversionsOK flow32Types flow32 && conversionsOK flow64Types flow64 do");
+    puts("    throw (IO.userError \"Stronghold conversion execution failed\")");
+    puts("def castSlot : Slot := ⟨2, 0, 0, 4, ⟨16, 8, 4, 4, 16⟩, none⟩");
+    puts("def failingCall : Flow :=");
+    puts("  .loop (.declare firstCell (.seq (.literal 1 2147483648)");
+    puts("    (.bind {otherCell with scalar := 1}");
+    puts("      (.converted castSlot (.readSlot {otherCell with scalar := 1}) (.giveBack (.readSlot castSlot)))))");
+    puts("    (.emit (.literal 0 42)))");
+    puts("example : Path failingCall [.prepare firstCell,.init {otherCell with scalar := 1},");
+    puts("    .prepare castSlot,.use {otherCell with scalar := 1},.retire otherCell.id] :=");
+    puts("  .step (.initializerExit (.seq .literal (.bind (.rangeExit .readSlot)))) .stop");
+    puts("example : executable failingCall [] entryExits = true := by decide");
+    puts("example : executable (.converted firstCell (.literal 2 1) .skip) [] entryExits = false := by decide");
+    puts("example : executable (.converted saved (.literal 0 1) .skip) [firstCell] entryExits = false := by decide");
+    puts("example : executable (.converted firstCell (.literal 1 4294967296) .skip) [] entryExits = false := by decide");
+    puts("example : (match runFlow 32 failingCall externalState with");
+    puts("  | .done q (.rangeError 1 0 2147483648) =>");
+    puts("    decide (q.mem.live.length = 0 ∧ q.output = [] ∧ q.mem.values 0 = 999)");
+    puts("  | _ => false) = true := by decide");
 }

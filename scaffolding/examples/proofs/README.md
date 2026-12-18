@@ -301,12 +301,25 @@ proves that evaluation produces a result in the declared range given
 valid live inputs. Both i32 and u32 use 32-bit patterns and a Boolean uses
 zero or one.
 
-The separate ConversionSafe rule compares the sign and all 32 bits.
+Try [Stronghold checked conversion](../stronghold_conversion.tower).
+Change the final argument to 2147483647 and then 2147483648. Only the
+first fits i32. The second call stops before printing.
+
+The ConversionSafe rule compares the sign and all 32 bits.
 For valid words, a successful conversion preserves both and fits the
 destination. A failure requires different types and a set high bit,
-so the same bits would denote a different number. This rule models
-a checked failure. The expression proof still rejects Foundation
-conversion nodes until it can propagate that failure through execution.
+so the same bits would denote a different number. The execution proof applies
+this rule to Foundation KConvert initializers of four-byte integer
+locals, including temporaries introduced for return expressions.
+On success the interpreter initializes the destination. On failure it
+reports the source type, destination type and offending bits without
+initializing that slot. The signal propagates through statements, loops
+and calls, unwinding active scopes. The event model covers the path
+that ends after preparation and operand reads as well as successful
+initialization. Other conversion positions and widths remain unsupported.
+The concrete trace replay still requires a successful example entry.
+The audit independently invokes both exports on both sides of the
+range boundary.
 
 The additional checkedRun replay validates the supplied writes before
 applying them. It requires a four-byte i32 or u32, or a one-byte Boolean with
@@ -402,15 +415,16 @@ lean build/proofs/Progress.lean
 
 The execution check tracks which exits a statement may take. A loop
 can consume a break or continue. A function body must return the
-expected scalar kind if it finishes. A top-level program must finish
-normally if it finishes at all. The check also verifies slot sizes.
+expected scalar kind on success. A top-level program can finish normally
+or report a checked conversion failure. The check also verifies slot sizes.
 Lean proves that every valid Boolean fits a byte and every 32-bit
 integer bit pattern fits four bytes, including the largest value.
 
 For both pointer widths, EntrySafe starts with an empty stack, arbitrary
 initial bytes and an arbitrary input stream. At every depth limit the
-interpreter either exhausts that limit or completes normally with typed
-memory, an empty stack and the original stream. This allows infinite
+interpreter exhausts that limit, completes normally or reports a checked
+range error. Both completed outcomes leave typed memory, an empty stack
+and the original stream. This allows infinite
 loops. It does not establish termination, output correctness or safety
 of generated machine code.
 
@@ -428,8 +442,9 @@ stack. The proof checks arguments in declaration order and rejects a
 missing or extra argument, a wrong scalar type or a value outside its
 representation. It proves that every checked export has at least one
 valid argument list. For every valid list and every depth limit, an
-invocation either exhausts its limit or finishes with the declared
-result, typed memory, no live slots and an unchanged input stream.
+invocation exhausts its limit, returns the declared result or reports a
+checked range error. The last two outcomes leave typed memory, no live
+slots and an unchanged input stream.
 
 The model covers i32, u32 and Boolean parameters and results, plus void
 functions that finish by falling through. Explicit empty returns are

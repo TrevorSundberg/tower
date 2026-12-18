@@ -1,0 +1,13 @@
+import tower;
+
+// Convert a counter for an interface that expects a signed number.
+// Try 2147483647, then 2147483648. The second conversion stops before print.
+export fn as_signed(count: u32): i32 {
+    return convert(i32, count);
+}
+
+export fn as_unsigned(count: i32): u32 {
+    return convert(u32, count);
+}
+
+print(as_signed(42));
