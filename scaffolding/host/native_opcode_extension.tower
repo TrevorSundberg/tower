@@ -4947,6 +4947,56 @@ fn native_preceding_incoming(s:NativeOpcodeSession*,c:NativeCandidate*,id:usize,
         h.rows.data[src.producer-1].kind==TemporalOpcode.Constant;
 }
 
+// The original exit used an earlier load. Additional iterations can
+// execute the same load again, then leave by returning a literal. Its
+// definition is immutable and cannot hide the source needed for undo.
+fn native_literal_exit(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*, join: NativeJoinedValue*): bool {
+    var h = &s.history;
+    if !run.local_join || !run.retained_cleanup || run.last_old_member != 0 ||
+        run.first_phi != join.occurrence || run.last_phi != join.occurrence || !join.inserted || !join.has_retained_arm ||
+        join.previous_control != run.guard || join.first_guard != run.guard || join.jump != join.guard ||
+        join.jump <= run.base || join.jump > run.base+run.rows.length || join.producer == 0 ||
+        join.producer != join.jump_source || join.direct_source != 0 || join.other_source != 0 ||
+        join.previous == 0 || join.previous > h.rows.length || !opcode_precedes(h,join.previous,run.guard) { return false; }
+    var member = &h.rows.data[join.occurrence-1];
+    var original = &h.rows.data[join.previous-1];
+    var prior = &h.rows.data[run.guard-1];
+    var exit = &run.rows.data[join.jump-run.base-1];
+    var table = tower_native_entries_v1();
+    var size = convert(usize,tower_native_entry_count_v1());
+    if member.kind != TemporalOpcode.Forward || member.count != 1 || member.control != run.guard ||
+        member.detail == 0 || member.detail >= size || table[member.detail].tag != convert(u32,NativeOpcode.Phi)+1 ||
+        table[member.detail].callback == null || member.dormant || original.kind != TemporalOpcode.Load ||
+        original.dormant || opcode_dormant(original,&c.repair,join.previous) || prior.kind != TemporalOpcode.Guard ||
+        exit.dormant || exit.site == 0 || exit.site >= size || table[exit.site].tag != convert(u32,NativeOpcode.Conditional)+1 ||
+        table[exit.site].callback == null { return false; }
+    var edge = opcode_edge_operand(h,convert(usize,member.first));
+    var lane = native_lane_at(s,run.guard);
+    if edge.lane != TemporalWholeWord || edge.producer != join.previous || native_lane_at(s,join.previous) != lane ||
+        native_lane_at(s,join.occurrence) != lane || convert(usize,compiled_phi_input(member.detail,prior.detail)) != original.detail ||
+        native_reaching_site(s,c,join.previous,run.guard) != join.previous { return false; }
+    var arms = bits(NativeConditionalTargets*,table[exit.site].callback);
+    if convert(usize,exit.value == 0 ? arms.on_false : arms.on_true) != member.detail { return false; }
+    var input = convert(usize,compiled_phi_input(member.detail,exit.site));
+    var index = input & ~CompiledLiteralSite;
+    if (input & CompiledLiteralSite) == 0 || index == 0 { return false; }
+    // A first use materializes the literal just after the exit test.
+    // Otherwise its original occurrence belongs to this lane's directory.
+    var last = run.base+run.rows.length;
+    if join.producer > run.base {
+        if join.producer != last || join.jump+1 != last { return false; }
+        var staged = &run.rows.data[run.rows.length-1];
+        return staged.site == input && staged.control == 0 && staged.count == 0 &&
+            !staged.dormant && staged.value == join.incoming_value;
+    }
+    var dir = native_sites_at(s,run.guard);
+    if join.jump != last || join.producer > h.rows.length || index > dir.length ||
+        dir.data[index-1] != join.producer { return false; }
+    var literal = &h.rows.data[join.producer-1];
+    return literal.kind == TemporalOpcode.Constant && literal.node == null && literal.count == 0 &&
+        literal.control == 0 && !literal.dormant && literal.value == join.incoming_value;
+}
+
 fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continuation*): bool {
     var h = &s.history;
     var sites = &run.visits;
@@ -5643,6 +5693,7 @@ fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
                     && join.previous==opcode_edge_operand(h,convert(usize,h.rows.data[join.occurrence-1].first)).producer {
                     redirected=true;
                 }
+                if list == 1 && !redirected && native_literal_exit(s,c,run,join) { redirected = true; }
                 // A value computed inside the old arm can sleep with that arm.
                 if list==1 && run.local_join && run.last_old_member!=0 && join.inserted
                     && join.previous_control==run.guard && join.first_guard==run.guard

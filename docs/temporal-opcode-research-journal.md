@@ -235317,3 +235317,61 @@ read and a missing or mistyped return.
 This check applies to the exported scalar model. The projection remains
 trusted. Independent exports, the connection to compiler admission,
 concurrency and generated code are outside this result.
+
+### 2026-12-17 — Restoring a search after it returns a literal
+
+The threaded 100-frame bot replay on a separate diagnostic build
+matched 648 observations through corrected frame 247. The two-worker
+trace stopped at an exit with five possible incoming values. The old
+path returned a loaded value. The edited loop visited that load again
+and then returned a constant. The recorder only knew how to retain the
+old input if the new producer preceded the exit inside the insertion.
+
+The Linux and WebAssembly fixture `literal_exit` uses two searches.
+A version without the invalid-byte trap compiled to a different kind
+of join and never reached this check. Keeping the trap and adding the
+second search exposed a second case. When the first search succeeds,
+the marker may first be materialized after the new exit. When the
+first search fails, the marker already exists in the lane's table.
+The test changes a matching byte while the longer search still returns
+the marker. Returning to the old key must then find the changed byte.
+
+The new check is limited to one retained result on a direct exit. It
+verifies the old load still reaches the recorded decision, the inserted
+decision takes the edge to that result, and the compiled source of
+that edge is exactly the recorded or newly created literal. Ordinary
+overlap checks still apply to other sources. In the Linux test built
+with LLVM 19, the previous recorder refused the first edit. All 14
+edits matched fresh execution in 1,200 repetitions after the change,
+including discard and retry. The original game recording is separate.
+A shorter run from frame 180 on the diagnostic build passed this check
+and stopped at a later stack lifetime in frame 248.
+
+### 2026-12-17 — A shorter walk through predecessor links
+
+At corrected frame 248, a separate diagnostic build of the threaded
+bot replay removed one iteration from the route reconstruction loop.
+The final search step produced a count of 85. Taking the earlier
+exit needed 84. The reversal after the walk kept the same number of
+pairs. Its last conditional used the same count on both incoming
+edges, including the untaken one.
+
+The recorder now checks both input definitions at the loop header,
+the counter update and its use at the exit reached by the next and
+last visit. The remaining interval checks still apply. When a join
+has two copies of the same compiled input and both point to the same
+recorded value, publishing the changed edge also updates its saved
+copy. Undo restores both.
+
+The Linux fixture `path_length` shortens a five-link walk and a
+seven-link walk, edits an unused link and restores each route.
+It checks the saved producer and the active subscription after every
+acceptance. With LLVM 19 the previous recorder refused the first edit
+at a stack release. On the same guest, the new recorder passed 1,200
+runs of 24 edits with fresh byte and effect comparisons, including
+discard and retry. The two-worker game trace is a separate check.
+
+The literal change alone passed both recorder suites on Linux and
+WebAssembly. The full local hook timed out during browser testing,
+and a session interruption stopped the next attempt. The combined
+tree goes through the full hook again.

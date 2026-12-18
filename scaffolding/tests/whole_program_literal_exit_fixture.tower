@@ -1,0 +1,25 @@
+import tower;
+import library.platform;
+
+var bytes: u8[64];
+var size = platform_read(0,&bytes[0],countof(bytes));
+if size < 4 { trap("Missing search input",1); }
+// Search for the second key first. Either search can exhaust the
+// array and return the same marker instead of the last matching byte.
+for (var pass: usize = 0; pass < 2; ++pass) {
+    var key = 1-pass;
+    var result: u8 = 255;
+    if bytes[key] != 35 {
+        for (var index: usize = 2; index < convert(usize,size); ++index) {
+            var value = bytes[index];
+            if value == 35 { trap("Bad search byte",1); }
+            if value == 0 { break; }
+            if value >= bytes[key] {
+                result = value;
+                break;
+            }
+        }
+    }
+    bytes[key] = result;
+}
+platform_write(1,&bytes[0],convert(usize,size));

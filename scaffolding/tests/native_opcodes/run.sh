@@ -95,13 +95,15 @@ run_interval() {
         node "$f/wasm_host.mjs" "$out.wasm" "$name"
     fi
 }
-for fixture in live_heap quotient range_scan local_resize bulk_expression parity branch_arms typed_blocks loop_exit loop_store store_value inactive_stack loop_decision final_iteration nested_loop inserted_visit growing_write conditional_marker edited_pool frame_task nested_inputs serial_frames last_visit carried_results unrolled_results last_phi loop_cleanup stack_phi wide_phi scalar_after heap_move slot_growth local_release advanced_release heap_entry incoming_slot grown_loop fill_exit retained_resize heap_regions heap_branches bypass bypass_worker shifted_release switch_release conditional_release null_loop local_phi scalar_arm worker_select worker_phi worker_result worker_quotient worker_loop_exit worker_parallel worker_posts worker_return paired_phi store_phi direct_store literal_store store_exit subtree frame_guard command_join stream_exit base64 base64_unoptimized rot13 rot13_unoptimized rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
+for fixture in live_heap quotient range_scan local_resize bulk_expression parity branch_arms typed_blocks loop_exit loop_store store_value inactive_stack loop_decision literal_exit path_length final_iteration nested_loop inserted_visit growing_write conditional_marker edited_pool frame_task nested_inputs serial_frames last_visit carried_results unrolled_results last_phi loop_cleanup stack_phi wide_phi scalar_after heap_move slot_growth local_release advanced_release heap_entry incoming_slot grown_loop fill_exit retained_resize heap_regions heap_branches bypass bypass_worker shifted_release switch_release conditional_release null_loop local_phi scalar_arm worker_select worker_phi worker_result worker_quotient worker_loop_exit worker_parallel worker_posts worker_return paired_phi store_phi direct_store literal_store store_exit subtree frame_guard command_join stream_exit base64 base64_unoptimized rot13 rot13_unoptimized rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
     option=
     provider=()
     host="$work/check.o"
     case "$fixture" in
+        literal_exit) args=(extension literal-exit);;
+        path_length) args=(extension path-length);;
         quotient) args=(extension quotient);;
         range_scan) args=(extension range-scan);;
         advanced_release) args=(extension advanced-release);;

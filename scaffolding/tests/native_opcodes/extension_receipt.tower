@@ -1488,7 +1488,67 @@ fn check_live_heap(): void {
         && data[13] == 89,"Heap edits escaped into the physical allocation");
 }
 
+fn check_shared_path_length(inputs: u8**, count: usize): void {
+    var owner = tw_native_open();
+    check(owner != null,"Cannot allocate path session");
+    defer tw_native_close(owner);
+    check(tw_native_record(owner,1,inputs[0],strlen(inputs[0])),"Cannot record original path");
+    var h = &owner.run.history;
+    var id: usize = 0;
+    for (var i: usize = 0; i < h.rows.length; ++i) {
+        if native_same_join_input(h,&h.rows.data[i]) {
+            check(id == 0,"Expected one shared route length");
+            id = i+1;
+        }
+    }
+    check(id != 0,"Missing shared route length");
+    var original = h.rows.data[id-1].allocation;
+    var size = h.rows.length;
+    var base: u32 = 1;
+    for (var i: usize = 0; i < count; ++i) {
+        if i != 0 {
+            var next = base+1;
+            check(tw_native_image(owner,base,next,inputs[i],strlen(inputs[i])),tw_native_problem(owner) ?? "Cannot prepare route");
+            check(tw_native_accept(owner,next),"Cannot accept route");
+            base = next;
+        }
+        compare(owner,inputs[i]);
+        check_framed_effect_order(owner);
+        var row = &h.rows.data[id-1];
+        var reduced = inputs[i][0] != inputs[0][0];
+        check(h.rows.length == size && !row.dormant && native_same_join_input(h,row),"Route lost its shared operand");
+        check((row.allocation != original) == reduced && !h.rows.data[row.allocation-1].dormant
+            && row.value == convert(u64,inputs[i][1]-inputs[i][0]),"Stale route length");
+    }
+}
+
 fn check_extension(argc: i32, argv: u8**): i32 {
+    if argc == 2 && strcmp(argv[1],"path-length") == 0 {
+        // The start moves from A to B. A five-link or seven-link walk
+        // loses one step but keeps the same number of reversal pairs.
+        var five: u8*[7] = {"AFAABCDE","BFAABCDE","BFFABCDE","AFFABCDE",
+            "BFFABCDE","BFAABCDE","AFAABCDE"};
+        var seven: u8*[7] = {"AHAABCDEFG","BHAABCDEFG","BHHABCDEFG","AHHABCDEFG",
+            "BHHABCDEFG","BHAABCDEFG","AHAABCDEFG"};
+        check_visits(&five[0],countof(five),false);
+        check_shared_path_length(&five[0],countof(five));
+        check_visits(&seven[0],countof(seven),false);
+        check_shared_path_length(&seven[0],countof(seven));
+        printf("path_length_edits=%lu\n",24,0,0,0,0,0,0,0);
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1],"literal-exit") == 0 {
+        // The first search can materialize the marker in advance.
+        // Change the previously selected byte while the marker is live.
+        var existing: u8*[8] = {"D_ABCDEFG","Z_ABCDEFG","Y_ABCDEFG","Y_ABCXEFG",
+            "D_ABCXEFG","Z_ABCXEFG","D_ABCXEFG","D_ABCDEFG"};
+        var first: u8*[8] = {"DCABCDEFG","ZCABCDEFG","YCABCDEFG","YCABCXEFG",
+            "DCABCXEFG","ZCABCXEFG","DCABCXEFG","DCABCDEFG"};
+        check_visits(&existing[0],countof(existing),false);
+        check_visits(&first[0],countof(first),false);
+        printf("literal_exit_edits=%lu\n",14,0,0,0,0,0,0,0);
+        return 0;
+    }
     if argc == 2 && strcmp(argv[1],"loop-decision") == 0 {
         // H initially wins. A wins after the cutoff drops, taking an
         // unseen arm. D has the same score as A but skips that output.

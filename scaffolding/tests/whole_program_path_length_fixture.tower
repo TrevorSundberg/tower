@@ -1,0 +1,33 @@
+import tower;
+import library.platform;
+
+var order: u8[64];
+
+// Walk predecessor links backwards, then put the path in forward order.
+fn path(): usize {
+    var bytes: u8[64];
+    var size = platform_read(0,&bytes[0],countof(bytes));
+    if size < 4 { trap("Missing path",1); }
+    var count = convert(i32,size)-2;
+    var start = convert(i32,bytes[0])-65;
+    var node = convert(i32,bytes[1])-65;
+    var length: usize = 0;
+    while node != start {
+        if length == convert(usize,count) || node < 0 || node >= count { trap("Bad path",1); }
+        order[length++] = bytes[node+2];
+        node = convert(i32,order[length-1])-65;
+    }
+    for (var i: usize = 0; i < length/2; ++i) {
+        var other = length-1-i;
+        var temp = order[other];
+        order[other] = order[i];
+        order[i] = temp;
+    }
+    // A blocked route has no result, even after the links are known.
+    if bytes[2] == 35 { return 0; }
+    return length;
+}
+
+var result = path();
+order[4] = convert(u8,result);
+platform_write(1,&order[0],5);

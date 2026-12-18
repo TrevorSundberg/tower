@@ -5400,6 +5400,60 @@ fn native_refresh_loop_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard:
     return true;
 }
 
+// A pair of loop inputs can also appear at a local join. Require the
+// next and final visit to come from this body and to exit using the
+// updated counter. The two incoming words must precede this iteration.
+fn native_counter_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, last: usize,
+    from: usize, to: usize): bool {
+    var h = &s.history;
+    var fork = &h.rows.data[guard-1];
+    var tail = &h.rows.data[last-1];
+    var start = opcode_position(h,guard);
+    var stop = opcode_position(h,last);
+    var codes = tower_native_entries_v1();
+    var limit = convert(usize,tower_native_entry_count_v1());
+    if fork.invocation != last || fork.value == tail.value || tail.invocation != 0 || tail.detail != fork.detail || tail.address != fork.address
+        || tail.kind != TemporalOpcode.Guard || tail.count != 1 || tail.extent != 0 || tail.called != null
+        || fork.known_arms != 0 || tail.known_arms != 0 || tail.dormant || fork.dormant
+        || opcode_dormant(tail,&c.repair,last) || !native_exit_has_ancestor(h,c,last,guard)
+        || stop <= start+2 || stop >= h.rows.length || !native_lane_interval(s,stop,stop+1)
+        || from+2 >= limit || codes[from+2].tag == convert(u32,NativeOpcode.Phi)+1
+        || to == 0 || to >= limit || codes[to].tag != convert(u32,NativeOpcode.Scalar)+1 { return false; }
+    var landing = &h.rows.data[opcode_at(h,stop+1)-1];
+    if landing.control != last || landing.detail != to || landing.kind != TemporalOpcode.BackendScalar
+        || landing.dormant || landing.count != 1 || landing.value_length != 0 { return false; }
+    var update = opcode_edge_operand(h,convert(usize,landing.first));
+    if update.lane != TemporalWholeWord || !native_exit_displaces(h,update.producer,start,stop) { return false; }
+    var step = &h.rows.data[update.producer-1];
+    var site = step.detail;
+    if site == 0 || site >= limit || site != convert(usize,codes[to].inputs[0])
+        || codes[site].tag != convert(u32,NativeOpcode.Scalar)+1 || step.kind != TemporalOpcode.BackendScalar
+        || step.dormant || step.count != 1 || step.value_length != 0 || !opcode_precedes(h,update.producer,last)
+        || !native_exit_has_ancestor(h,c,update.producer,guard) { return false; }
+    var counter = opcode_edge_operand(h,convert(usize,step.first));
+    var found = false;
+    for (var i: usize = 0; i < 2; ++i) {
+        var id = opcode_at(h,start+1+i);
+        var phi = &h.rows.data[id-1];
+        if phi.kind != TemporalOpcode.Forward || phi.control != guard || phi.count != 1 || phi.dormant
+            || phi.detail != from+i || phi.allocation != 0 || phi.value_length != 0 || codes[from+i].callback == null { return false; }
+        var arg = opcode_edge_operand(h,convert(usize,phi.first));
+        var source = convert(usize,compiled_phi_input(from+i,fork.detail));
+        if source == 0 || source >= limit || arg.lane != TemporalWholeWord || arg.producer == 0 || arg.producer > h.rows.length
+            || !opcode_precedes(h,arg.producer,guard) || native_lane_at(s,arg.producer) != native_lane_at(s,guard)
+            || h.rows.data[arg.producer-1].detail != source || opcode_dormant(&h.rows.data[arg.producer-1],&c.repair,arg.producer) {
+            return false;
+        }
+        if counter.producer == id {
+            if counter.lane != TemporalWholeWord || source != site || !opcode_precedes(h,id,update.producer)
+                || convert(usize,codes[site].inputs[0]) != phi.detail
+                || native_reaching_site(s,c,update.producer,guard) != arg.producer { return false; }
+            found = true;
+        }
+    }
+    return found;
+}
+
 fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, target: u64): bool {
     var h = &s.history;
     var first = opcode_position(h,guard);
@@ -5444,8 +5498,9 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
         if native_result_block(convert(usize,edges.on_false),convert(usize,edges.on_true),false)!=0 {return false;}
         var from = convert(usize,target == 0 ? edges.on_true : edges.on_false);
         var codes = tower_native_entries_v1();
-        if native_phi_group(from) && codes[from].callback!=null && compiled_phi_input(from,branch.detail)!=0 { return false; }
         var to = convert(usize,target == 0 ? edges.on_false : edges.on_true);
+        if native_phi_group(from) && codes[from].callback != null && compiled_phi_input(from,branch.detail) != 0
+            && !native_counter_exit(s,c,guard,last,from,to) { return false; }
         var bound=convert(usize,tower_native_entry_count_v1());
         var incoming=convert(u32,NativeOpcode.IncomingPhi)+1;
         if from<bound && codes[from].tag==incoming && codes[from].callback!=null &&
@@ -5589,7 +5644,10 @@ fn native_choose_exit(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize
         var swaps_join = row.kind == TemporalOpcode.Forward && (opcode_flags(&c.repair,id) & NativeSelectRebind) != 0;
         if row.kind == TemporalOpcode.Forward && row.allocation != 0 {
             var latent = swaps_join ? opcode_edge_operand(h,convert(usize,row.first)).producer : row.allocation;
-            if native_exit_displaces(h,latent,first,stop) {
+            // An unchanged join can have two copies of the same input.
+            // Its active edge then carries the only required rebinding.
+            var shared = !swaps_join && (opcode_flags(&c.repair,id) & NativeJoinRebind) == 0 && native_same_join_input(h,row);
+            if native_exit_displaces(h,latent,first,stop) && !shared {
                 var saved = native_join_slot(c,&c.joined_values,c.joins_unordered,id);
                 if saved == c.joined_values.length || swaps_join { return false; }
                 var binding = &c.joined_values.data[saved];
@@ -7297,6 +7355,8 @@ fn native_bind_exit(h: TemporalOpcodeHistory*, c: NativeCandidate*, operands: wo
             if slot != native_selected_slot(row) { row.operation = producer; continue; }
             slot = 1;
         }
+        // Preserve the other arm on both publication and undo.
+        if native_same_join_input(h,row) { row.allocation = producer; }
         opcode_rebind_use(h,convert(usize,row.first)+slot+1,opcode_word(producer));
     }
 }

@@ -159,3 +159,16 @@ two paths. The test records each of the latter two paths first. It
 checks which original result is live, compares the output with fresh
 execution after edits in both directions, then verifies that a rejected
 edit leaves the previous bytes and revision available for recovery.
+
+The `literal_exit` fixture searches the same byte array with two
+different keys. An edit takes the second search past its previous
+match to a missing-value marker. The first search may already have
+produced that marker. The test covers both cases, changes the original
+match during the longer search, and checks the restored byte against
+a fresh execution. It also checks discard and retry on each target.
+
+The `path_length` fixture walks predecessor links and reverses the
+result. Changing the start removes one step from a five-link or
+seven-link route. Both paths through the last reversal use the same
+count. The test checks the active and saved inputs on each edit,
+compares bytes against a fresh walk and exercises discard and retry.
