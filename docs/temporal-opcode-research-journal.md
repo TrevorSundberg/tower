@@ -236140,3 +236140,18 @@ rotates through short feature claims taken from the repository's docs.
 Limitations: an edit compiles the whole project each time, so recording a
 code edit is not temporal. On iOS, the 13 px mobile editor font may zoom
 the page when the editor gets focus.
+
+### 2026-12-18 — Perspective editor navigation after the landing page move
+
+Jenkins #758 reached the final desktop navigation check in
+`playground/tests/browser/graphics-projects.spec.mjs` after the drawing,
+edit, undo and worker checks. The only requested document was
+`/playground/`. The test still required the site root, which now serves
+the landing page. Mobile exits after its bitmap checks.
+
+Use one explicit editor path for navigation and the document assertion.
+A Node replay of the assertion accepted the editor alone and its same-tab
+reload. It rejected an empty request list, the root alone and any extra
+landing or demo document. The browser test still checks for new tabs and
+requests to the standalone demos. Run the full recipe to check the live
+browser behavior and both device profiles.

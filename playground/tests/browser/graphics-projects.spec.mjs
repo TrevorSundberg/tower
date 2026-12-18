@@ -395,7 +395,8 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     localStorage.setItem('tower-project-selected-v1', 'example:gpu_perspective');
     localStorage.setItem('tower-auto-execute-v1', 'false');
   });
-  await page.goto('/playground/');
+  const editorPath = '/playground/';
+  await page.goto(editorPath);
   await expect(page.locator('#project-kind')).toHaveValue('example:gpu_perspective');
   const canvas = page.locator('#graphics-canvas');
   const controls = [[13,6],[17,7],[10,11],[13,13]];
@@ -533,8 +534,8 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   expect(pixels.size).toBe(1);
   await info.attach('requests.json', {body:JSON.stringify(requests), contentType:'application/json'});
   expect(requests.filter(r => demoRoute.test(r.path))).toEqual([]);
-  // The isolation service worker can reload the root in this same tab.
-  expect(new Set(requests.filter(r => r.type === 'document').map(r => r.path))).toEqual(new Set(['/']));
+  // The isolation service worker can reload the editor in this same tab.
+  expect(new Set(requests.filter(r => r.type === 'document').map(r => r.path))).toEqual(new Set([editorPath]));
   expect(otherPages).toHaveLength(0);
   expect(await page.evaluate(() => window.presentedAdapter)).toBeNull();
 });
