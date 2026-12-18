@@ -236512,3 +236512,89 @@ leanexport and tower-check-lean replayed the counter, control, partial
 output, range error, conversion, unsigned, arithmetic, numbers and
 exports proofs. All nine reported no axioms with matching reports
 from one and four workers.
+
+## 2026-12-18 — Keeping checked exports separate from runtime functions
+
+Requalified the handoff tree 74c42a990d3736eb1e7190ad4279620a41b5605b
+against ea8552fd6, fast-forwarded main to d00e04bd7 and pushed it. The
+tracked Linux x64 recipe passed with 239 browser tests and one skip.
+The local site SHA-256 was
+7eb86a05dfb4710faf9148b247264168773abfedc8367a7706e3fa7d45ad6468.
+
+On that compiler, build this with --profile stronghold and compare the
+native executable with --interpret.
+
+```tower
+import tower;
+export fn write():i32 {return 3;}
+print(42);
+```
+
+The interpreter printed 42. The Linux x64 executable exited successfully
+with no output. llvm-objdump showed platform_write calling the exported
+zero-argument write with the runtime signature. An additional source
+unit exporting write also captured output. Separately, functions named
+abs and isdigit returning the constant 42 produced 9 and 0 for arguments
+9 and 17 with optimization. LLVM assigned library semantics before
+linking. An unused external c_name(int abs(int)) declaration survived
+in LLVM IR without a checked body. The backend retains externs even if
+the entry never calls them.
+
+Root every external declaration in stronghold_walk. Discover unsupported
+static artifact requests before checking the marker declaration, still
+before any selector runs. In checked builds set the symbol policy before
+lowering, including before scheduling any unit. Prefix every public
+source identifier with tower_stronghold_v1_ before adding it to LLVM,
+including identifiers that already start with that prefix. Disable the
+ordinary external name shortcuts for atomics and the compute key there.
+Verify LLVM identity and compare the frozen name and roles against the
+checked functions before publishing. Retain tower_main for the runtime.
+The checked public ABI changes. The runtime, SDK, compiler, LLVM and
+loader must respect the reserved namespace. Arbitrary foreign calls,
+replacement libraries and relinking outside this build are unverified.
+
+Unknown executable triples such as x86_64-unknown-elf previously reached
+the host linker after writing IR and a depfile. Require a bundled runtime
+and Tower linker target in driver_prepare. The same triple, FreeBSD,
+Linux musl and wasm32-unknown-wasi-extra now exit 1 without any of those
+outputs. The symbol example below linked for x64 GNU/Linux, Windows x64,
+macOS x64 and ARM64, wasm32-unknown-unknown and wasm32-unknown-wasi.
+Linux x64 ran and printed 42. llvm-objdump showed distinct WebAssembly
+exports. Linux ARM64 could not find Scrt1.o under its configured SDK
+paths. The cross SDK here stores it under /usr/aarch64-linux-gnu/lib.
+Checked --emit object and llvm-nm confirmed all three ARM64 public names.
+No ARM64 execution claim.
+
+```tower
+import tower;
+export fn abs(x:i32):i32 {return x+2;}
+export fn write():i32 {return 3;}
+export fn tower_stronghold_v1_write():i32 {return 40;}
+print(abs(tower_stronghold_v1_write()));
+```
+
+With LLVM 19, ninja -C "$HOME/.cache/tower/native" towerc tower-driver-tests
+and ctest -R '^tower-driver-stronghold(-units)?$' -j2 passed both suites
+in 80.04 seconds. Regressions include raw Foundation, two interpreters,
+LLVM names, checked units and compiler-special names. Six native cases
+(single and unit write, library folds, repeated prefix, unit abs and
+private write) passed with --jobs 1 and 4, default and --no-optimize.
+llvm-nm -D showed separate write@GLIBC_2.2.5 and prefixed definitions.
+An initial private comparison mixed optimization flags. Repeating with
+matching flags gave identical IR and executables for all 12 before/after
+pairs across ordinary public and private cases and checked private code.
+One warm optimized compile of the three exports at one worker took
+1.45 s and 108256 KiB peak RSS before, 1.46 s and 108692 KiB after.
+At four workers it took 1.93 s and 130568 KiB before, 1.98 s and 129248
+KiB after. These /usr/bin/time samples overlapped proof work and do
+not establish performance parity.
+
+The 22 tests under ctest -R '^tower-proof-' passed in 107.59 seconds
+with Lean 4.37.0. An additional tower-proof-check --replay-entry probe
+on the three exports above generated a file but Lean rejected checkedStores,
+moduleReady and the observed exit on both layouts. The projection spliced
+the callee's return and parameter binding directly into the caller. The
+unused alias separately failed at export time. Never count successful
+proof generation alone as proof acceptance. Next repair the call projection
+and require kernel replay of this case. The build tests do not establish
+the whole-profile theorem or verify lowering, linking or concurrent code.

@@ -15,6 +15,16 @@ extern fn driver_version(): u8*;
 
 extern fn driver_output_valid(emit: u8*): bool;
 
+// Each spelling selects a bundled runtime and a Tower linker. Other
+// triples can send ordinary executables through the host compiler driver.
+fn driver_stronghold_executable(target: u8*): bool {
+    return backend_x64_gnu_target(target) || driver_same(target, "aarch64-linux-gnu")
+        || driver_same(target, "aarch64-unknown-linux-gnu") || driver_same(target, "aarch64-pc-linux-gnu")
+        || driver_same(target, "x86_64-pc-windows-msvc") || driver_same(target, "x86_64-apple-macos11")
+        || driver_same(target, "arm64-apple-macos11") || driver_same(target, "wasm32-unknown-unknown")
+        || driver_wasi_command(target);
+}
+
 // CLI-only composition of the existing parser. 0 continues, 1 is failure,
 // 2 is an already-reported successful --help/--version early exit.
 export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, target: u8*): i32 {
@@ -74,6 +84,10 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             || options.link_count != 0 || options.providers != null
             || options.symbol != null || options.execution_profile != null || driver_same(options.target, "roku") {
             driver_error("Stronghold needs checked source inputs. Use --interpret, --interpret-fast or emit Foundation, LLVM, object or executable output.", "");
+            return 1;
+        }
+        if !options.interpret && driver_same(options.emit, "exe") && !driver_stronghold_executable(options.target) {
+            driver_error("Stronghold needs a bundled runtime and Tower linker. Use --interpret or change the target from ", options.target);
             return 1;
         }
     }

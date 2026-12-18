@@ -149,7 +149,7 @@ fn stronghold_operation(n: FoundationNode*): u8* {
     var kind = n.kind;
     if kind == KProgram || kind == KBlock || kind == KType { return null; }
     if kind == KFunction && (n.external || n.body == null) {
-        return "Stronghold needs a checked body for this function. An external declaration cannot establish what it accesses.";
+        return "Stronghold needs a checked body for this function. Define it in source, supply a matching export with --unit or remove the unused declaration.";
     }
     if kind == KFunction && n.exported {
         var problem = stronghold_public_name(n);
@@ -392,12 +392,13 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
     visited.length = program.functions.length;
     fill(visited.data, 0, visited.length);
     if !stronghold_visit(&pending, budget, program.root) { return full; }
-    // Exports may run before any top-level code. Check them with no globals
-    // in scope, before the first call from a module initializer.
+    // The backend retains external declarations even without calls. Require
+    // a checked unit definition for each. Exports may run before any
+    // top-level code, so check them with no globals in scope.
     foreach (var fn_node in &program.functions) {
         if fn_node == null || sem_get(fn_node) == null { return missing; }
         var f = sem_get(fn_node);
-        if (f.exported || exports != null && f.external) && !stronghold_visit(&pending, budget, fn_node) { return full; }
+        if (f.exported || f.external) && !stronghold_visit(&pending, budget, fn_node) { return full; }
     }
     var frame = sem_get(program.root);
     var in_loop = false;

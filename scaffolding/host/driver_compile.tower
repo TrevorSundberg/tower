@@ -87,13 +87,13 @@ fn driver_compile_program(state: DriverCompilation*): bool {
             driver_error("Stronghold cannot check a separately loaded script. Import the source directly instead of loading ", path);
             return false;
         }
+        // Diagnose the request before its external marker. Stronghold
+        // stops discovery before running a selector or generating anything.
+        var requested = false;
+        if !driver_static_artifacts(state.request, &state.execution.program, state.backend, &requested) { return false; }
         var at: usize = 0;
         var reason = stronghold_check(&state.execution.program, compiler_world_work_budget(state.request.world), &at);
         if reason != null { driver_compile_report(state, reason, at); return false; }
-        // Check metadata roots for every consumer, including Foundation output
-        // and interpretation. Stronghold stops discovery before generation.
-        var requested = false;
-        if !driver_static_artifacts(state.request, &state.execution.program, state.backend, &requested) { return false; }
     }
     return true;
 }
@@ -428,6 +428,9 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     var options = state.request.options;
     var program = &state.execution.program;
     var parsed = driver_clock();
+    if options.stronghold && !backend_enable_stronghold_symbols(state.backend) {
+        driver_error("Stronghold cannot isolate public symbols before lowering.", ""); return 1;
+    }
     if options.execution_profile != null && !backend_enable_temporal_profile(state.backend, options.profile) {
         driver_backend_failed(state);
         return 1;
@@ -473,6 +476,13 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         options.library || binding != null, binding) {
         driver_backend_failed(state);
         return 1;
+    }
+    if options.stronghold {
+        var unverified = driver_unverified_symbol(program, state.backend);
+        if unverified != null {
+            driver_compile_report(state, "Stronghold cannot verify the lowered function symbol.", unverified.start);
+            return 1;
+        }
     }
     var lowered = driver_clock();
     if !backend_optimize(state.backend, options.optimize) {

@@ -128,11 +128,6 @@ fn driver_link_compile_arguments(link: DriverLink*, args: DriverArguments*): voi
 
 extern fn strstr(text: u8*, part: u8*): u8*;
 
-fn driver_wasi_command(target: u8*): bool {
-    return driver_same(target, "wasm32-wasi") || driver_same(target, "wasm32-unknown-wasi")
-        || driver_same(target, "wasm32-wasip1") || driver_same(target, "wasm32-unknown-wasip1");
-}
-
 fn driver_runtime_resource(target: u8*): u8* {
     if driver_wasi_command(target) { return "/runtime-wasip1.ll"; }
     if strstr(target, "wasm32") == target {

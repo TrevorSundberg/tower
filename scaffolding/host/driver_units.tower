@@ -1,5 +1,7 @@
 import tower;
 import .backend.linker_wasi;
+import .backend.codegen_types;
+import .backend.text;
 import driver_api;
 import driver_types;
 import driver_support;
@@ -33,6 +35,7 @@ extern fn frontend_units_work_budget(batch: void*): WorkBudget*;
 extern fn backend_units_create_bounded(frontend: void*, count: usize, budget: usize, retained: usize,
     target: u8*, library: bool, optimize: bool): void*;
 extern fn backend_units_retain_ir(batch: void*, retain: bool): bool;
+extern fn backend_units_enable_stronghold_symbols(batch: void*): bool;
 extern fn frontend_units_failed(batch: void*): usize;
 extern fn frontend_units_cancelled(batch: void*): bool;
 extern fn frontend_units_error(batch: void*): u8*;
@@ -135,20 +138,30 @@ fn driver_units_check(batch: DriverUnits*, request: DriverRequest*, count: usize
     return true;
 }
 
+// The backend freezes names before optimization can erase declarations.
+// Check roles and the complete spelling, including repeated prefixes.
+fn driver_unverified_symbol(program: SemanticProgram*, backend: void*): FoundationNode* {
+    var prefix = stronghold_symbol_prefix();
+    var length = strlen(prefix);
+    for (var i: usize = 1; i < program.functions.length; i++) {
+        var f = sem_get(program.functions.data[i]);
+        var external = false;
+        var exported = false;
+        var name = backend_link_symbol(backend, i, &external, &exported);
+        if name == null || external != f.external || exported != f.exported
+            || (external || exported) && (!backend_prefix(name, prefix) || !driver_same(name + length, sem_name(f))) {
+            return f;
+        }
+    }
+    return null;
+}
+
 fn driver_units_symbols(batch: DriverUnits*, request: DriverRequest*, count: usize): bool {
     for (var ordinal: usize = 1; ordinal <= count; ordinal++) {
-        var program = frontend_units_program(batch.frontend, ordinal);
-        var backend = backend_units_result(batch.backend, ordinal);
-        for (var i: usize = 1; i < program.functions.length; i++) {
-            var f = sem_get(program.functions.data[i]);
-            var external = false;
-            var exported = false;
-            var name = backend_link_symbol(backend, i, &external, &exported);
-            if name == null || external != f.external || exported != f.exported
-                || (external || exported) && !driver_same(name, sem_name(f)) {
-                driver_units_report(batch, request, ordinal, "Stronghold cannot verify the lowered unit symbol.", f.start);
-                return false;
-            }
+        var f = driver_unverified_symbol(frontend_units_program(batch.frontend, ordinal), backend_units_result(batch.backend, ordinal));
+        if f != null {
+            driver_units_report(batch, request, ordinal, "Stronghold cannot verify the lowered unit symbol.", f.start);
+            return false;
         }
     }
     return true;
@@ -230,6 +243,9 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     if batch.backend == null || !backend_units_library(batch.backend, 1, false)
         || !(options.stronghold ? backend_units_retain_ir(batch.backend, false) : backend_units_link_only(batch.backend)) {
         driver_error("Unable to create backend units: check --unit-retained-bytes and allocation capacity", ""); return 1;
+    }
+    if options.stronghold && !backend_units_enable_stronghold_symbols(batch.backend) {
+        driver_error("Stronghold cannot isolate unit symbols before dispatch.", ""); return 1;
     }
     if !backend_units_set_numeric_semantics(batch.backend, options.numeric_semantics) {
         driver_error("Cannot configure numeric semantics for compilation units", ""); return 1;

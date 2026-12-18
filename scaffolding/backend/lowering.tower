@@ -1117,7 +1117,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             break;
         }
         var n = sem_get(functions[i]);
-        if semantic_indexed_compute_key_declaration(n) {
+        if !b.stronghold_symbols && semantic_indexed_compute_key_declaration(n) {
             if n.type.scalar != SU32 || n.type.pointers != 0 || n.type.record == null || n.parameters.length != 1
                 || sem_get(n.parameters.data[0]).type.scalar != SFunction || sem_get(n.parameters.data[0]).type.pointers != 0 {
                 backend_fail(b, "Invalid indexed compute key ABI");
@@ -1141,7 +1141,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         if n.exported {
             public = true;
         }
-        if public {
+        if public && !b.stronghold_symbols {
             var reserved = backend_reserved(backend_name(n));
             if reserved {
                 b.source_offset = n.start;
@@ -1172,6 +1172,17 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         var convention: u32 = 0;
         if entry {
             backend_text(&name, "tower_main");
+        }
+        else if public && b.stronghold_symbols {
+            // A source name like write could bind a runtime call. Even
+            // before linking, LLVM may fold calls named abs or isdigit.
+            // Use the checked identifier verbatim after the fixed prefix,
+            // without interpreting a foreign declaration or alias.
+            if !backend_text(&name, stronghold_symbol_prefix()) || !backend_text(&name, backend_name(n)) {
+                vector_dispose(&name);
+                backend_require(b, false);
+                return false;
+            }
         }
         else {
             if !public {
@@ -1218,6 +1229,12 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             }
         }
         var function = LLVMAddFunction(b.module, name.data, type);
+        if b.stronghold_symbols && public && LLVMGetNamedFunction(b.module, name.data) != function {
+            b.source_offset = n.start;
+            backend_fail(b, "Stronghold cannot verify the public function name after lowering.");
+            vector_dispose(&name);
+            return false;
+        }
         if imported { backend_require(b, vector_push(&b.script_symbols, function)); }
         LLVMSetFunctionCallConv(function, convention);
         var internal = !public;
@@ -1238,7 +1255,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 symbol.external = false;
             }
         }
-        if n.external && !imported && symbol.external {
+        if n.external && !imported && symbol.external && !b.stronghold_symbols {
             var op = atomic_word_operation(backend_name(n));
             if op != AtomicWord.None {
                 var target = LLVMGetTarget(b.module);

@@ -54,6 +54,29 @@ External objects, scripts and unit metadata remain unsupported.
 The current implementation retains all frontend programs until the
 backend finishes, which can increase peak memory.
 
+Even an unused `extern fn` needs a definition. For a single source root,
+define the function in the program or remove the declaration.
+
+### Public names and the link boundary
+
+Write `export fn write` and call `write` as usual. In Stronghold builds
+the compiler adds `tower_stronghold_v1_` to each public function name
+before LLVM sees it. This keeps `write` separate from the runtime's
+output routine and lets you define your own `abs` without LLVM assuming
+the C library's behavior. The prefix is always added, even to names that
+already start with it. This changes the Stronghold object and WebAssembly
+interface. Rebuild all units together. The entry remains `tower_main`.
+Ordinary Tower keeps its existing interface.
+
+Executable builds require a supported target with a bundled runtime and
+an internal Tower linker. We trust the compiler installation, LLVM,
+the runtime, the target SDK, the linker and the platform loader. They
+must reserve this prefix for the checked program. The profile covers
+the supplied sources. Relinking an emitted object with other inputs,
+replacing symbols at load time or calling exports from foreign code is
+outside the check. The native lowering and linking behavior is tested
+and remains outside the Lean proofs.
+
 ## Run the earlier library checks
 
 Run these commands from the repository root on Linux x64. The checked-in

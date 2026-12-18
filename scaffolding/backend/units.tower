@@ -68,6 +68,7 @@ struct BackendUnit {
 struct BackendUnits {
     observation: BackendObservation;
     discard_ir: bool;
+    stronghold_symbols: bool;
     frontend: void*;
     work: void*;
     graph: WorkGraph*;
@@ -151,6 +152,9 @@ fn backend_unit_execute(payload: void*): void {
     backend_observation_event(&observation, BackendPhase.Setup, false);
     if job.backend == null { return; }
     job.backend.observation = observation;
+    if batch.stronghold_symbols && !backend_enable_stronghold_symbols(job.backend) {
+        job.resource_error = "Cannot isolate checked unit symbols"; return;
+    }
     if !backend_set_float_lowering(job.backend, batch.float_lowering) { return; }
     if !backend_retain_ir(job.backend, !batch.discard_ir) {
         job.resource_error = "Cannot configure fresh backend IR retention"; return;
@@ -355,6 +359,12 @@ export fn backend_units_observer(batch: BackendUnits*, context: void*,
 export fn backend_units_retain_ir(batch: BackendUnits*, retain: bool): bool {
     if batch == null || batch.started || batch.finished { return false; }
     batch.discard_ir = !retain;
+    return true;
+}
+
+export fn backend_units_enable_stronghold_symbols(batch: BackendUnits*): bool {
+    if batch == null || batch.streaming || batch.started || batch.finished { return false; }
+    batch.stronghold_symbols = true;
     return true;
 }
 

@@ -53,6 +53,7 @@ struct BackendSymbol {
 struct Backend {
     observation: BackendObservation;
     discard_ir: bool;
+    stronghold_symbols: bool;
     context: void*;
     module: void*;
     builder: void*;
@@ -203,6 +204,12 @@ export fn backend_raw(b: Backend*): u8* {
 export fn backend_retain_ir(b: Backend*, retain: bool): bool {
     if b == null || b.source_root != null || b.raw != null || b.optimized != null || b.object != null { return false; }
     b.discard_ir = !retain;
+    return true;
+}
+
+export fn backend_enable_stronghold_symbols(b: Backend*): bool {
+    if b == null || b.source_root != null || b.raw != null || b.optimized != null || b.object != null { return false; }
+    b.stronghold_symbols = true;
     return true;
 }
 

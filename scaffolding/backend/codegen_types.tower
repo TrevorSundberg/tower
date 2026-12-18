@@ -4,6 +4,10 @@ import text;
 // LLVM19 C ABI values. Independent of the IR pass pipeline; fixed at creation.
 enum BackendCodegen: u32 { None = 0, Default = 2 }
 
+// Source exports and their checked imports share this namespace. The
+// compiler entry, runtime and platform imports keep their existing ABI.
+fn stronghold_symbol_prefix(): u8* { return "tower_stronghold_v1_"; }
+
 // Final scalar code generation is independent of the deterministic staging interpreter.
 enum NumericSemantics: u8 { Deterministic, Native }
 
