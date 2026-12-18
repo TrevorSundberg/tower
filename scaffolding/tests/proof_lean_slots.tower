@@ -775,7 +775,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("def completed (fuel : Nat) (f : Flow) : Bool :=");
         puts("  match runFlow fuel f initialState with");
         puts("  | .done q .normal => decide (q.mem.live.length = 0 ∧ q.output = [(0,42)] ∧ q.mem.values 0 = 999)");
-        puts("  | .done _ (.rangeError _ _ _) | .done _ (.jump _) | .done _ (.returned _ _) | .rejected | .exhausted => false");
+        puts("  | .done _ (.rangeError _ _ _) | .done _ (.jump _) | .done _ (.returned _ _) | .rejected | .exhausted _ => false");
         puts("#eval show IO Unit from do");
         puts("  unless completed 512 flow32 do throw (IO.userError \"Unexpected 32-bit Stronghold execution result\")");
         puts("  unless completed 512 flow64 do throw (IO.userError \"Unexpected 64-bit Stronghold execution result\")");
@@ -793,7 +793,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     if progress {
         lean_text("theorem program_slots : ");
         if replay { lean_text("flow32Exit ∧ flow64Exit ∧ "); }
-        puts("ConversionSafe ∧ ModuleSafe flow32Types flow32 ∧ ModuleSafe flow64Types flow64 ∧");
+        puts("ConversionSafe ∧ DepthRule ∧ ModuleSafe flow32Types flow32 ∧ ModuleSafe flow64Types flow64 ∧");
         puts("    RunsSafely flow32Types flow32 ∧ RunsSafely flow64Types flow64 ∧");
         puts("    StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
         puts("  have m32 : ModuleSafe flow32Types flow32 := moduleProgress (by decide)");
@@ -806,7 +806,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
             lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 32-bit entry replay failed\"), ");
             lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 64-bit entry replay failed\"), ");
         }
-        puts("conversionSafe, m32, m64, runsSafely paths32 m32, runsSafely paths64 m64, slotPaths⟩");
+        puts("conversionSafe, depthRule, m32, m64, runsSafely paths32 m32, runsSafely paths64 m64, slotPaths⟩");
     } else {
         puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := slotPaths");
     }

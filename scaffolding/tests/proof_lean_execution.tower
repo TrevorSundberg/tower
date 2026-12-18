@@ -1,5 +1,7 @@
 import tower;
 import utility_checks;
+import proof_lean_snapshot;
+import proof_lean_depth;
 
 // History is newest first. Thread a chronological tail through the
 // erasure so sequential composition needs no reverse or append axioms.
@@ -327,7 +329,7 @@ fn lean_module_paths(): void {
     puts("    exact ⟨_,.right p,h⟩");
     puts("def StartsSafely (e : Exits) (act : Action) :=");
     puts("  ∀ bytes values, let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
-    puts("    act q = .exhausted ∨ ∃ last sig, act q = .done last sig ∧ Allowed e sig ∧");
+    puts("    (∃ snapshot, act q = .exhausted snapshot) ∨ ∃ last sig, act q = .done last sig ∧ Allowed e sig ∧");
     puts("      TypedMemory last.mem ∧ last.mem.live = [] ∧ last.mem.values = values");
     puts("theorem invocationProgress {types root e act}");
     puts("    (ready : ModuleSafe types root) (member : ModuleRun types root e act) : StartsSafely e act := by");
@@ -372,7 +374,7 @@ fn lean_recorded_bytes(): void {
     puts("  | binary _ _ _ _ _ a c => exact c (a h)");
     puts("  | _ => exact h");
     puts("theorem recordInputs (f : Flow) {base q} (h : Recorded base q)");
-    puts("    (sub next sig) (step : withInputs f (dispatch sub f) q = .done next sig) :");
+    puts("    {sub result} (step : withInputs f (dispatch sub f) q = result) (ok : result ≠ .rejected) :");
     puts("    Recorded base {q with history := stepInputs (decode q.mem.bytes) q.history f} := by");
     puts("  unfold Recorded");
     puts("  dsimp only");
@@ -400,8 +402,8 @@ fn lean_recorded_bytes(): void {
     puts("      | 0 | 1 => exact .test (recordRead c h) (by decide)");
     puts("      | _+2 =>");
     puts("        by_cases gate : (checkFlow c q.mem.live && decide (scalarKind c = some 2)) = true");
-    puts("        · rw [ite_eq_left gate] at step; contradiction");
-    puts("        · rw [ite_eq_right gate] at step; contradiction");
+    puts("        · rw [ite_eq_left gate] at step; exact False.elim (ok step.symm)");
+    puts("        · rw [ite_eq_right gate] at step; exact False.elim (ok step.symm)");
     puts("  | literal | readSlot | binary | deref => exact recordRead _ h");
     puts("  | _ => exact h");
     puts("def FaultOK : Signal → Prop");
@@ -572,7 +574,7 @@ fn lean_recorded_actions(): void {
     puts("    rw [runFlow]");
     puts("    intro base q next sig typed h step valid");
     puts("    exact recordDispatch (executionSafe n) ih f (q := {q with history := stepInputs (decode q.mem.bytes) q.history f})");
-    puts("      typed (recordInputs f h _ _ _ step) step valid");
+    puts("      typed (recordInputs f h step (by intro bad; contradiction)) step valid");
     puts("theorem exportRecords (depth arity : Nat) (f : Flow) (args : Arguments) :");
     puts("    KeepsRecord (invokeExport depth arity f args) := by");
     puts("  induction arity generalizing f args with");
@@ -731,10 +733,13 @@ fn lean_execution_rules(): void {
     lean_recorded_bytes();
     lean_recorded_actions();
     lean_replayed_bytes();
+    lean_snapshot_rules();
+    lean_depth_rules();
     puts("def RunsSafely (types : List ExportType) (root : Flow) :=");
     puts("  ∀ e act, ModuleRun types root e act → ∀ bytes values,");
     puts("    let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
-    puts("    act q = .exhausted ∨ ∃ last sig, act q = .done last sig ∧ Allowed e sig ∧");
+    puts("    (∃ snapshot, act q = .exhausted snapshot ∧ SafeSnapshot root q snapshot) ∨");
+    puts("    ∃ last sig, act q = .done last sig ∧ Allowed e sig ∧");
     puts("      TypedMemory last.mem ∧ last.mem.live = [] ∧ last.mem.values = values ∧");
     puts("      memoryMatches last.history.reverse q.mem = true ∧ CheckedHistory q.mem last.history.reverse ∧");
     puts("      (∃ m, Replayed q.mem last.history.reverse m ∧ m.bytes = last.mem.bytes ∧ m.live = []) ∧");
@@ -747,7 +752,9 @@ fn lean_execution_rules(): void {
     puts("    RunsSafely types root := by");
     puts("  intro e act member bytes values q");
     puts("  cases invocationProgress ready member bytes values with");
-    puts("  | inl exhausted => exact .inl exhausted");
+    puts("  | inl exhausted =>");
+    puts("    obtain ⟨snapshot,stop⟩ := exhausted");
+    puts("    exact .inl ⟨snapshot,stop,safeSnapshot pathsOK member bytes values stop⟩");
     puts("  | inr done =>");
     puts("    obtain ⟨last,sig,step,exit,typed,live,rest⟩ := done");
     puts("    refine .inr ⟨last,sig,step,exit,typed,live,rest,?_⟩");
@@ -779,7 +786,7 @@ fn lean_execution_tests(): void {
     puts("def runEventsOf (exec : Execution) : Option (List Event) :=");
     puts("  match exec with");
     puts("  | .done q _ => some (storageEvents q.history [])");
-    puts("  | .exhausted | .rejected => none");
+    puts("  | .exhausted _ | .rejected => none");
     puts("def countExport := Flow.bind firstCell (.declare saved (.address firstCell)");
     puts("  (.seq (assign (some saved) firstCell increment) (.giveBack (.deref saved firstCell))))");
     puts("def countRoot := Flow.branch countExport (.branch incrementExport .skip)");
@@ -808,4 +815,5 @@ fn lean_execution_tests(): void {
     puts("example : countRead 20 42 = false := by decide");
     puts("example : memoryMatches [.param firstCell 41,.retire firstCell,.read firstCell 41] externalState.mem = false := by decide");
     puts("example : runEventsOf (invokeChecked 8 incrementType incrementExport [(2,1)] externalState) = none := by rfl");
+    lean_snapshot_tests();
 }

@@ -450,11 +450,24 @@ that each step has typed memory and resolved pointers, and that replay
 reconstructs the same final bytes. Changing a logged address or restoring
 the stale value in the test makes replay fail.
 
-The depth limit bounds recursive evaluation. Exhaustion returns no
-history, so this result covers prefixes of completed runs. It leaves
-open the history of a run that never finishes. The projection from typed
-Foundation to Lean remains trusted, and the audit still covers a subset
-of programs admitted by the compiler.
+The depth limit bounds recursive evaluation. On exhaustion the model
+returns the state at the cutoff. `SafeSnapshot` proves that replay
+reconstructs its live slots and bytes, including writes made by a loop
+that never finishes. For a call interrupted during an initializer,
+the callee's locals may still be live and the caller's destination
+may still be uninitialized. The proof checks a structural continuation
+of the storage path without assuming the program takes it.
+
+`DepthRule` proves that giving the same invocation more depth preserves
+the entire earlier history as a prefix. Once it finishes, increasing
+the limit leaves its state and signal unchanged. For example, the
+audit's infinite counter starts at 41. At depth 3 its last write stores
+42. At depth 4 the next iteration reads 42 and writes 43. Both cutoffs
+keep the counter live. Neither qualifies as a completed entry replay.
+
+These results cover observations at every finite depth in the model.
+The projection from typed Foundation to Lean remains trusted, and the
+audit still covers a subset of programs admitted by the compiler.
 
 ### Replaying an entry against Foundation
 

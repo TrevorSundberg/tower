@@ -2002,7 +2002,7 @@ fn lean_flow_rules(): void {
     puts("def failedCast (q : State) (src dst x : Nat) : State :=");
     puts("  {q with history := .fault src dst x :: q.history}");
     puts("inductive Execution where");
-    puts("  | exhausted");
+    puts("  | exhausted (snapshot : State)");
     puts("  | rejected");
     puts("  | done (state : State) (signal : Signal)");
     puts("abbrev Action := State → Execution");
@@ -2013,7 +2013,7 @@ fn lean_flow_rules(): void {
     puts("  match first with");
     puts("  | .done q sig => k q sig");
     puts("  | .rejected => Execution.rejected");
-    puts("  | .exhausted => Execution.exhausted");
+    puts("  | .exhausted snapshot => Execution.exhausted snapshot");
     puts("def enterScope (record : BindingEvent) (s : Slot) (init : Memory → Option Memory) (body : Action) (q : State) :=");
     puts("  match init q.mem with");
     puts("  | none => Execution.rejected");
@@ -2203,7 +2203,7 @@ fn lean_flow_rules(): void {
     puts("  intro q next sig safe run");
     puts("  exact ok {q with history := stepInputs (decode q.mem.bytes) q.history f} next sig safe run");
     puts("def runFlow : Nat → Flow → Action");
-    puts("  | 0 => fun _ _ => .exhausted");
+    puts("  | 0 => fun _ q => .exhausted q");
     puts("  | n+1 => fun f => withInputs f (dispatch (runFlow n) f)");
     puts("theorem scalarActionSafe (r returning printing) : Preserves (scalarAction r returning printing) := by");
     puts("  intro q next signal safe run");
@@ -2396,7 +2396,7 @@ fn lean_flow_rules(): void {
     puts("  | .returned k x => e.result = some k ∧ fitsScalar k x = true");
     puts("def Progress (l : List Slot) (e : Exits) (run : Action) :=");
     puts("  ∀ q : State, q.mem.live = l → TypedMemory q.mem →");
-    puts("    run q = .exhausted ∨ ∃ next sig, run q = .done next sig ∧ Allowed e sig");
+    puts("    (∃ snapshot, run q = .exhausted snapshot) ∨ ∃ next sig, run q = .done next sig ∧ Allowed e sig");
     puts("theorem inputsProgress {l e body} (f : Flow) (ok : Progress l e body) : Progress l e (withInputs f body) := by");
     puts("  intro q live safe");
     puts("  exact ok {q with history := stepInputs (decode q.mem.bytes) q.history f} live safe");
@@ -2409,7 +2409,10 @@ fn lean_flow_rules(): void {
     puts("  intro q live typed");
     puts("  unfold chain");
     puts("  cases a q live typed with");
-    puts("  | inl exhausted => rw [exhausted]; exact .inl rfl");
+    puts("  | inl exhausted =>");
+    puts("    obtain ⟨snapshot,stop⟩ := exhausted");
+    puts("    rw [stop]");
+    puts("    exact .inl ⟨snapshot,rfl⟩");
     puts("  | inr good =>");
     puts("    obtain ⟨next,sig,step,allowed⟩ := good");
     puts("    obtain ⟨valid,slots,_⟩ := safe _ _ _ typed step");
@@ -2426,9 +2429,10 @@ fn lean_flow_rules(): void {
     puts("  let mid := entered record q m s");
     puts("  cases inside mid scope valid with");
     puts("  | inl exhausted =>");
-    puts("    change resumeWith (body mid) _ = _ ∨ _");
-    puts("    left");
-    puts("    rw [exhausted]");
+    puts("    obtain ⟨snapshot,stop⟩ := exhausted");
+    puts("    refine .inl ⟨snapshot,?_⟩");
+    puts("    change resumeWith (body mid) _ = _");
+    puts("    rw [stop]");
     puts("    rfl");
     puts("  | inr good =>");
     puts("    obtain ⟨last,sig,step,allowed⟩ := good");
@@ -2614,7 +2618,7 @@ fn lean_flow_rules(): void {
     puts("  induction n with");
     puts("  | zero =>");
     puts("    intro f l e ok q live safe");
-    puts("    exact .inl rfl");
+    puts("    exact .inl ⟨q,rfl⟩");
     puts("  | succ n ih =>");
     puts("    intro f l e ok");
     puts("    rw [runFlow]");
@@ -2647,7 +2651,7 @@ fn lean_flow_rules(): void {
     puts("def entryExits : Exits := ⟨true,false,none⟩");
     puts("def EntrySafe (f : Flow) :=");
     puts("  ∀ n bytes values, let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
-    puts("    runFlow n f q = .exhausted ∨ ∃ last sig, runFlow n f q = .done last sig ∧ Allowed entryExits sig ∧");
+    puts("    (∃ snapshot, runFlow n f q = .exhausted snapshot) ∨ ∃ last sig, runFlow n f q = .done last sig ∧ Allowed entryExits sig ∧");
     puts("      TypedMemory last.mem ∧ last.mem.live = [] ∧ last.mem.values = values");
     puts("theorem entryProgress {f} (ok : executable f [] entryExits = true) : EntrySafe f := by");
     puts("  intro n bytes values");
@@ -2768,7 +2772,7 @@ fn lean_flow_rules(): void {
     puts("  (∃ args, argumentsFit sig.arity f args = true) ∧ ∀ depth args bytes values, let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
     puts("    (argumentsFit sig.arity f args = false → invokeChecked depth sig f args q = .rejected) ∧");
     puts("    (argumentsFit sig.arity f args = true →");
-    puts("      invokeChecked depth sig f args q = .exhausted ∨");
+    puts("      (∃ snapshot, invokeChecked depth sig f args q = .exhausted snapshot) ∨");
     puts("      ∃ last signal, invokeChecked depth sig f args q = .done last signal ∧");
     puts("        Allowed (exportExits sig.result) signal ∧ TypedMemory last.mem ∧");
     puts("        last.mem.live = [] ∧ last.mem.values = values)");

@@ -268,7 +268,7 @@ fn lean_entry_rules(): void {
     puts("  | .done q sig => matchesResult expected out q sig &&");
     puts("      (decide (q.history.reverse.map observe = obs) &&");
     puts("        (memoryMatches q.history.reverse externalState.mem && pendingMatches sig q.history.reverse []))");
-    puts("  | .exhausted | .rejected => false");
+    puts("  | .exhausted _ | .rejected => false");
     puts("def EntryReplay (expected : Signal) (out : List (Nat × Nat)) (obs : List Observation)");
     puts("    (types : List ExportType) (root : Flow) :=");
     puts("  ∃ q sig, runEntry types root = .done q sig ∧ matchesResult expected out q sig = true ∧");
@@ -293,7 +293,7 @@ fn lean_history_tests(): void {
     puts("def entryMatches (expected : Signal) (out : List (Nat × Nat)) (types : List ExportType) (root : Flow) :=");
     puts("  match runEntry types root with");
     puts("  | .done q sig => matchesResult expected out q sig");
-    puts("  | .exhausted | .rejected => false");
+    puts("  | .exhausted _ | .rejected => false");
     puts("example : entryMatches .normal [(1,1)] [] (.emit (.literal 0 1)) = false := by decide");
     puts("example : entryMatches .normal [(0,1),(2,1)] [] (.seq (.emit (.literal 0 1)) (.emit (.literal 2 1))) = false := by decide");
     puts("example : entryMatches .normal [] [incrementType] .skip = false := by decide");

@@ -237053,3 +237053,87 @@ checked 1335 declarations, the seven smaller entries 1555 each. The
 combined build, CTest and replay time was 310.03 s. Upstream 1e53bff0e
 then added separate recorder and Intgine work. Preserved both journal
 entries and retained the proof changes for full qualification.
+
+## 2026-12-18 — Retain and check Stronghold execution prefixes
+
+### Previous qualification and altered evidence
+
+Local qualification for 8de53ddd1 hit the 900 s cutoff during the
+platform and linker checks. The same tree
+9905800f66ec3aa64a274a0751ad717464c0b6b2 on 1e53bff0e passed in
+837581 ms on retry. The pushed commit passed all 22 proof tests in
+139.35 s and all nine Lean and Tower audits in 307.17 s including
+CTest. With Lean 4.37.0 and lean4export 3.1.0, replace the value of
+runsSafely in program_slots.ndjson at line 204131 from 188169 to
+176703, the proof of executionRecords. Separately replace executionPath's
+value 183888 by its type 183084 at line 200407 of
+export_stronghold_exports.ndjson. With IN set to each changed export,
+tower-check-lean returned 1 at the changed declaration with a type
+mismatch for TOWER_LEAN_JOBS=1 and 4. The declaration counts before
+the rejected terms were 1333 and 1508 respectively. The line and term
+numbers apply only to these exports.
+
+Jenkins tower 777 passed 8de53ddd1, queue 3598. The pipeline took
+1363669 ms including the wait for an executor. The first timed phase
+started 206 s after submission including checkout. The executor stayed
+within the 20-minute limit. Node had 555 passes and two optional skips,
+Playwright 239 passes and one mobile skip. The live receipt at
+23:17:32 UTC matched the revision and reported SHA-256
+38d79e7335bef03bddaedc86f6ca0496f15ee3e562f4f25b7e9fad6dc3cbae53.
+Both published copies of all three checked examples matched. The
+Jenkins proxy again returned 404 for the archive and checksum.
+
+### What happens when the interpreter runs out of depth?
+
+The old exhausted result discarded all observations. Even proving
+memory safety for every completed run at every depth left open a loop
+that never completes. The exported interpreter now preserves its
+state at depth zero and propagates this state through scopes, calls
+and loops. No cleanup is simulated at that point. A missing result
+or an exhausted budget still fails a concrete entry comparison.
+
+The [snapshot proof](../scaffolding/tests/proof_lean_snapshot.tower)
+extends RunsSafely for both layouts. A stopped computation has typed
+memory, resolved pointers and the original input stream. The actual
+sequence of storage operations is a prefix of a structural path for
+the entry or export. There exists a suffix completing this path in
+the storage checker. The suffix can include a loop exit or initializer
+failure that will never happen. Only the prefix is replayed against
+the recorded values. CheckedPrefix reconstructs the live stack and
+bytes at interruption and verifies each operation from the initially
+empty store. It permits live slots at the end. The completed case still
+requires their retirement.
+
+The [depth proof](../scaffolding/tests/proof_lean_depth.tower) shows
+that for any larger budget and the same initial state, a completed run
+preserves its result, state and history. If the smaller budget runs out,
+its chronological observations are a prefix of the larger run provided
+that run avoids rejection. The progress theorem discharges this condition
+for the projected entry and fitting export calls. This covers observations
+at every finite evaluation depth even for a diverging loop. It does not
+assume a step count equal to depth, nor establish termination, productivity
+or the correspondence with execution outside this model.
+
+The mutation suite now exercises an infinite counter storing 42 at
+depth 3 and 43 at depth 4, a live parameter and saved address, rejection
+of an ill-typed argument before the body, and a pending result while
+the callee's local remains live. On a temporary `--progress` export of
+stronghold_exports, replacing the depth-zero snapshot q with
+`{q with history := []}` broke executionProgress, executionPrefix,
+executionRetains and flowGrows. Lean returned failure. The unmodified
+export must pass without axioms. The depth rule applies to the projected
+calls, with the same trust in the projector and interpreter observations
+as before. Next connect the projected program to admission, including
+the remaining call forms and types. The build still lacks a theorem
+covering all admitted programs.
+
+On Linux x64 with LLVM 19 and Lean 4.37.0, the same 22 proof CTests
+passed in 177.39 s. The nine independent audits and CTest took
+384.36 s total. Lean reported no axioms in program_slots. The one-
+and four-worker reports matched in all cases, with 1413 declarations
+for counter and control and 1633 for each smaller program. Replacing
+safeSnapshot's proof 205147 by modulePrefix's 196102 in the counter
+export at line 223415 failed at that line. Changing depthRule's proof
+173994 to its type 173964 in the exports example at line 190081 failed
+there too. Both worker counts returned status 1 with the same type
+mismatch and the same declaration count for each alteration.
