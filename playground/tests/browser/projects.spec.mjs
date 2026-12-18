@@ -64,6 +64,14 @@ test('Stronghold loops and branches can be edited and run on every backend', asy
   await edit(page, source.replace('count_odds(41)', 'count_odds(39)'));
   await executeProject(page, '40\n');
 });
+test('Stronghold exports run independently of the module entry', async ({page}) => {
+  await page.locator('#project-kind').selectOption('example:stronghold_exports');
+  await expect(page.locator('#filename')).toHaveText('stronghold_exports.tower');
+  await executeProject(page, '42\n');
+  const source = await outputText(page, 'editor');
+  await edit(page, source.replace('print(42);', 'announce(choose_value(positive(7), 7));'));
+  await executeProject(page, '7\n');
+});
 async function openReturningFareWorkspace(page, request) {
   const snapshot = await savedProject(page);
   const text = 'import tower; print(896);';

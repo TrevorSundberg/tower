@@ -235375,3 +235375,28 @@ The literal change alone passed both recorder suites on Linux and
 WebAssembly. The full local hook timed out during browser testing,
 and a session interruption stopped the next attempt. The combined
 tree goes through the full hook again.
+
+### Stronghold independent scalar export invocation
+
+The progress audit now pairs each exported Foundation body with its
+arity and result kind. Parameter slots carry the scalar input types.
+ModuleSafe includes each independent invocation as well as the main
+entry. Lean proves every checked export has a valid argument list,
+malformed lists reject, and for all valid lists and depth limits the
+model either exhausts its budget or returns with the declared kind,
+typed memory, no live slots and the original external input stream.
+
+The 17 tower-proof tests passed in 49.85 seconds. Lean 4.37 reported
+no axioms on the counter, nested control, standalone next_number and
+four-export examples. Tower replayed 1,151 declarations for each at
+one and four workers with matching output. Cases cover missing and
+extra arguments, type and range errors, wrong result type, missing
+roots and a call returning 42. The new editable Stronghold exports
+example initially prints 42. A local browser preview printed 7 on all
+three backends after editing the entry to call three exports.
+
+The proof covers projected i32 and Boolean signatures and void
+fallthrough. Explicit empty returns fail the progress export to avoid
+losing early exits. The result assumes faithful projection and export
+ordering. Native calling conventions, linking, compiler admission and
+concurrent execution remain outside the theorem.

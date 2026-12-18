@@ -2436,6 +2436,158 @@ fn lean_flow_rules(): void {
     puts("    | normal => exact .inr ⟨last,run,executionSafe n f q last _ typed run⟩");
     puts("    | jump => contradiction");
     puts("    | returned => cases allowed.1");
+    puts("structure ExportType where");
+    puts("  arity : Nat");
+    puts("  result : Option Nat");
+    puts("def exportExits (k : Option Nat) : Exits :=");
+    puts("  match k with");
+    puts("  | none => entryExits");
+    puts("  | some kind => ⟨false,false,some kind⟩");
+    puts("abbrev Arguments := List (Nat × Nat)");
+    puts("def argumentsFit : Nat → Flow → Arguments → Bool");
+    puts("  | 0, _, args => args.isEmpty");
+    puts("  | n+1, f, args =>");
+    puts("    match parameterBody f, args with");
+    puts("    | some (p,b), (k,x) :: xs =>");
+    puts("      (decide (k = p.scalar) && fitsScalar k x) && argumentsFit n b xs");
+    puts("    | none, _ | some _, [] => false");
+    puts("def exportReady (e : Exits) : Nat → Flow → List Slot → Bool");
+    puts("  | 0, f, l => executable f l e");
+    puts("  | n+1, f, l =>");
+    puts("    match parameterBody f with");
+    puts("    | none => false");
+    puts("    | some (p,b) => resultReady p l && exportReady e n b (p :: l)");
+    puts("def invokeExport (depth : Nat) : Nat → Flow → Arguments → Action");
+    puts("  | 0, f, args => if args.isEmpty then runFlow depth f else rejectRun");
+    puts("  | n+1, f, args =>");
+    puts("    match parameterBody f, args with");
+    puts("    | some (p,b), (k,x) :: xs =>");
+    puts("      if decide (k = p.scalar) && fitsScalar k x then");
+    puts("        enterScope p (fun q => startLocal q p (.literal k x)) (invokeExport depth n b xs)");
+    puts("      else rejectRun");
+    puts("    | none, _ | some _, [] => rejectRun");
+    puts("theorem parameterProgress {p l k x e body} (layout : resultReady p l = true)");
+    puts("    (kind : k = p.scalar) (fit : fitsScalar k x = true)");
+    puts("    (safe : Preserves body) (inside : Progress (p :: l) e body) :");
+    puts("    Progress l e (enterScope p (fun q => startLocal q p (.literal k x)) body) :=");
+    puts("  receiveProgress layout safe inside (.returned k x) ⟨congrArg some kind.symm,fit⟩");
+    puts("theorem invokeSafe (depth arity : Nat) (f : Flow) (args : Arguments) :");
+    puts("    Preserves (invokeExport depth arity f args) := by");
+    puts("  induction arity generalizing f args with");
+    puts("  | zero =>");
+    puts("    rw [invokeExport.eq_def]; dsimp only");
+    puts("    split");
+    puts("    · exact executionSafe _ _");
+    puts("    · exact rejectSafe");
+    puts("  | succ n ih =>");
+    puts("    rw [invokeExport.eq_def]; dsimp only");
+    puts("    split");
+    puts("    · split");
+    puts("      · exact scopePreserves (localExtends _ _) (ih _ _)");
+    puts("      · exact rejectSafe");
+    puts("    · exact rejectSafe");
+    puts("    · exact rejectSafe");
+    puts("theorem invokeProgress (depth arity : Nat) {f l e args}");
+    puts("    (ready : exportReady e arity f l = true) (fit : argumentsFit arity f args = true) :");
+    puts("    Progress l e (invokeExport depth arity f args) := by");
+    puts("  induction arity generalizing f l args with");
+    puts("  | zero =>");
+    puts("    rw [invokeExport,ite_eq_left (show args.isEmpty = true from fit)]");
+    puts("    exact executionProgress depth f l e ready");
+    puts("  | succ n ih =>");
+    puts("    rw [exportReady] at ready");
+    puts("    rw [argumentsFit.eq_def] at fit; dsimp only at fit");
+    puts("    rw [invokeExport.eq_def]; dsimp only");
+    puts("    cases param : parameterBody f with");
+    puts("    | none => rw [param] at ready; contradiction");
+    puts("    | some pair =>");
+    puts("      obtain ⟨p,b⟩ := pair");
+    puts("      rw [param] at ready fit");
+    puts("      have scope := splitBool (resultReady p l) (exportReady e n b (p :: l)) ready");
+    puts("      cases args with");
+    puts("      | nil => contradiction");
+    puts("      | cons arg xs =>");
+    puts("        obtain ⟨k,x⟩ := arg");
+    puts("        have h := splitBool (decide (k = p.scalar) && fitsScalar k x) (argumentsFit n b xs) fit");
+    puts("        have value := splitBool _ _ h.1");
+    puts("        dsimp only");
+    puts("        rw [ite_eq_left h.1]");
+    puts("        exact parameterProgress scope.1 (of_decide_eq_true value.1) value.2");
+    puts("          (invokeSafe _ _ _ _) (ih scope.2 h.2)");
+    puts("def invokeChecked (depth : Nat) (sig : ExportType) (f : Flow) (args : Arguments) : Action :=");
+    puts("  if argumentsFit sig.arity f args then invokeExport depth sig.arity f args else rejectRun");
+    puts("theorem sampleArguments {e arity f l} (ok : exportReady e arity f l = true) :");
+    puts("    ∃ args, argumentsFit arity f args = true := by");
+    puts("  induction arity generalizing f l with");
+    puts("  | zero => exact ⟨[],rfl⟩");
+    puts("  | succ n ih =>");
+    puts("    rw [exportReady] at ok");
+    puts("    cases param : parameterBody f with");
+    puts("    | none => rw [param] at ok; contradiction");
+    puts("    | some pair =>");
+    puts("      obtain ⟨p,b⟩ := pair");
+    puts("      rw [param] at ok");
+    puts("      have h := splitBool (resultReady p l) (exportReady e n b (p :: l)) ok");
+    puts("      obtain ⟨args,fit⟩ := ih h.2");
+    puts("      have layout := of_decide_eq_true (splitBool (fresh p l) (scalarLayout p) h.1).2");
+    puts("      have zero : fitsScalar p.scalar 0 = true := by");
+    puts("        cases layout.2.2 with");
+    puts("        | inl word => rw [word.1]; rfl");
+    puts("        | inr flag => rw [flag.1]; rfl");
+    puts("      refine ⟨(p.scalar,0) :: args,?_⟩");
+    puts("      rw [argumentsFit.eq_def]");
+    puts("      dsimp only");
+    puts("      rw [param]");
+    puts("      dsimp only");
+    puts("      rw [zero,fit,decide_eq_true (show p.scalar = p.scalar from rfl)]");
+    puts("      rfl");
+    puts("def ExportSafe (sig : ExportType) (f : Flow) :=");
+    puts("  (∃ args, argumentsFit sig.arity f args = true) ∧ ∀ depth args bytes values, let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[]⟩");
+    puts("    (argumentsFit sig.arity f args = false → invokeChecked depth sig f args q = .rejected) ∧");
+    puts("    (argumentsFit sig.arity f args = true →");
+    puts("      invokeChecked depth sig f args q = .exhausted ∨");
+    puts("      ∃ last signal, invokeChecked depth sig f args q = .done last signal ∧");
+    puts("        Allowed (exportExits sig.result) signal ∧ TypedMemory last.mem ∧");
+    puts("        last.mem.live = [] ∧ last.mem.values = values)");
+    puts("theorem exportProgress {sig : ExportType} {f}");
+    puts("    (ready : exportReady (exportExits sig.result) sig.arity f [] = true) : ExportSafe sig f := by");
+    puts("  refine ⟨sampleArguments ready,?_⟩");
+    puts("  intro depth args bytes values");
+    puts("  let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[]⟩");
+    puts("  have typed : TypedMemory q.mem :=");
+    puts("    ⟨⟨.empty, (by intro t mem; cases mem), (by intro t mem; cases mem)⟩, by intro t mem; cases mem⟩");
+    puts("  constructor");
+    puts("  · intro bad");
+    puts("    rw [invokeChecked,bad]");
+    puts("    rfl");
+    puts("  · intro fit");
+    puts("    rw [invokeChecked,ite_eq_left fit]");
+    puts("    cases invokeProgress depth _ ready fit q rfl typed with");
+    puts("    | inl exhausted => exact .inl exhausted");
+    puts("    | inr good =>");
+    puts("      obtain ⟨last,signal,run,allowed⟩ := good");
+    puts("      exact .inr ⟨last,signal,run,allowed,invokeSafe _ _ _ _ q last signal typed run⟩");
+    puts("def splitRoot : Flow → Option (Flow × Flow)");
+    puts("  | .branch f rest => some (f,rest)");
+    puts("  | .bind _ _ | .choose _ _ _ | .jump _ | .skip | .literal _ _ | .binary _ _ _ _ _ | .readSlot _ | .address _ | .indirect _ _ | .deref _ _ | .assignment _ _ _ | .declare _ _ _ | .seq _ _ | .emit _ | .giveBack _ | .loop _ => none");
+    puts("def moduleReady : List ExportType → Flow → Bool");
+    puts("  | [], main => executable main [] entryExits");
+    puts("  | sig :: more, root =>");
+    puts("    match splitRoot root with");
+    puts("    | none => false");
+    puts("    | some (f,rest) => exportReady (exportExits sig.result) sig.arity f [] && moduleReady more rest");
+    puts("def ModuleSafe : List ExportType → Flow → Prop");
+    puts("  | [], main => EntrySafe main");
+    puts("  | sig :: more, root => ∃ f rest, root = Flow.branch f rest ∧ ExportSafe sig f ∧ ModuleSafe more rest");
+    puts("theorem moduleProgress {types root} (ok : moduleReady types root = true) : ModuleSafe types root := by");
+    puts("  induction types generalizing root with");
+    puts("  | nil => exact entryProgress ok");
+    puts("  | cons sig more ih =>");
+    puts("    cases root with");
+    puts("    | branch f rest =>");
+    puts("      have h := splitBool (exportReady (exportExits sig.result) sig.arity f []) (moduleReady more rest) ok");
+    puts("      exact ⟨f,rest,rfl,exportProgress h.1,ih h.2⟩");
+    puts("    | _ => contradiction");
     puts("def AllPaths (f : Flow) := (∀ fuel, Preserves (runFlow fuel f)) ∧ LoopSafe f [] none ∧ StoresSafe f [] ∧ ValueSafe f [] ∧ TypeSafe f ∧ Provenance f ∧ ∀ es, Path f es → runEvents es [] = some [] ∧ Scoped [] es ∧ SafeBytes [] es ∧ Initialized (fun _ => false) [] es ∧ ∀ m, Stored m [] es ∧ ∀ v, replayMemory es [] (fun _ => false) m v = true ∧ PrefixSafe es ⟨[], fun _ => false, m, v⟩ ∧ ReadRule es ⟨[], fun _ => false, m, v⟩ ∧");
     puts("  TypedPrefixes es ⟨[], fun _ => false, m, v⟩ ∧");
     puts("  finished (checkedRun es ⟨[], fun _ => false, m, v⟩) = inputsOK es v");
@@ -3013,6 +3165,7 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
 // Keep the unrounded extent for the stronger within-frame check.
 struct FlowFrame { base: usize; size: usize; }
 struct FlowExport {
+    progress: bool;
     audit: AccessAudit;
     observe: bool;
     root: FlowFrame;
@@ -3196,6 +3349,7 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     if k == KBreak { lean_text("(.jump true)"); return true; }
     if k == KContinue { lean_text("(.jump false)"); return true; }
     if k == KReturn && n.value == null {
+        if out.progress { return false; }
         lean_text(".skip");
         return true;
     }
@@ -3293,14 +3447,35 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     return false;
 }
 
-fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool, fixture: WriteFixture): bool {
-    var out: FlowExport = {remaining:10000, observe:fixture != WriteFixture.None, ..default};
+fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
+    var out: FlowExport = {progress:progress, remaining:10000, observe:fixture != WriteFixture.None, ..default};
     defer out.bindings.dispose();
     defer out.audit.reads.dispose();
     defer out.audit.writes.dispose();
     out.root = {base:MeaningBase, size:sem_get(program.root).frame_size};
     if meaning_align(out.root.size) > MeaningStack - MeaningBase { return false; }
     out.frame = out.root;
+    if progress {
+        lean_text("def "); lean_text(name); lean_text("Types : List ExportType := [");
+        var comma = false;
+        foreach (var entry in &program.functions) {
+            var f = sem_get(entry);
+            if !f.exported { continue; }
+            if f.type.pointers != 0 || f.type.record != null
+                || !(f.type.scalar == SI32 || f.type.scalar == SBool || f.type.scalar == SVoid) { return false; }
+            foreach (var param in &f.parameters) {
+                var t = &sem_get(param).type;
+                if t.pointers != 0 || t.record != null || !(t.scalar == SI32 || t.scalar == SBool) { return false; }
+            }
+            if comma { lean_text(", "); }
+            comma = true;
+            lean_text("⟨"); lean_index(f.parameters.length); lean_text(", ");
+            if f.type.scalar == SVoid { lean_text("none"); }
+            else { lean_text("some "); lean_index(convert(usize, f.type.scalar)); }
+            lean_text("⟩");
+        }
+        puts("]");
+    }
     lean_text("def "); lean_text(name); lean_text(" : Flow := ");
     // Independent entry points start without the module's globals.
     var roots: usize = 0;

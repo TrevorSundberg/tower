@@ -304,6 +304,22 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : (match exitIteration true [saved] countMemory with");
         puts("  | some (.afterLoop,q) => decide (lookupSlot saved q.live = false ∧ marked q.bits 24 4 = false ∧ decode q.bytes firstCell = 41)");
         puts("  | _ => false) = true := by decide");
+        puts("def incrementExport := Flow.bind firstCell (.giveBack (.binary .add 0 0 (.readSlot firstCell) (.literal 0 1)))");
+        puts("def incrementType : ExportType := ⟨1,some 0⟩");
+        puts("def externalState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[]⟩");
+        puts("example : moduleReady [incrementType] (.branch incrementExport .skip) = true := by decide");
+        puts("example : moduleReady [] (.branch incrementExport .skip) = false := by decide");
+        puts("example : moduleReady [incrementType] .skip = false := by decide");
+        puts("example : moduleReady [⟨1,some 2⟩] (.branch incrementExport .skip) = false := by decide");
+        puts("example : moduleReady [⟨0,some 0⟩] (.branch incrementExport .skip) = false := by decide");
+        puts("example : moduleReady [incrementType] (.branch incrementExport (.readSlot firstCell)) = false := by decide");
+        puts("example : invokeChecked 8 incrementType incrementExport [] externalState = .rejected := by rfl");
+        puts("example : invokeChecked 8 incrementType incrementExport [(0,1),(0,2)] externalState = .rejected := by rfl");
+        puts("example : invokeChecked 8 incrementType incrementExport [(2,1)] externalState = .rejected := by rfl");
+        puts("example : invokeChecked 8 incrementType incrementExport [(0,4294967296)] externalState = .rejected := by rfl");
+        puts("example : (match invokeChecked 8 incrementType incrementExport [(0,41)] externalState with");
+        puts("  | .done q (.returned 0 42) => decide (q.mem.live.length = 0 ∧ q.mem.values 0 = 999)");
+        puts("  | _ => false) = true := by decide");
         puts("def flagTrace := [Event.prepare flagCell, .init flagCell, .use flagCell, .write flagCell, .retire 3]");
         puts("example : finished (checkedRun flagTrace (sample (fun i => i))) = true := by decide");
         puts("example : checkedRun flagTrace (sample (fun _ => 2)) = none := by rfl");
@@ -407,7 +423,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
         var error = stronghold_walk(program, frontend_units_work_budget(batch), &at, null, &observer);
         if error != null { puts(error); return false; }
-        if !lean_program_flow(program, width == 4 ? "flow32" : "flow64", mutate, fixture) { return false; }
+        if !lean_program_flow(program, width == 4 ? "flow32" : "flow64", mutate, fixture, progress) { return false; }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
         if mutate && !lean_reject_layout(program, frontend_units_work_budget(batch), &events) { return false; }
         if mutate && !lean_reject_retyped(program, frontend_units_work_budget(batch), &events) { return false; }
@@ -448,8 +464,8 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     puts("theorem slotPaths : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
     puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide) (by decide) (by decide), paths (by decide) (by decide) (by decide)⟩");
     if progress {
-        puts("theorem program_slots : EntrySafe flow32 ∧ EntrySafe flow64 ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
-        puts("  exact ⟨entryProgress (by decide), entryProgress (by decide), slotPaths⟩");
+        puts("theorem program_slots : ModuleSafe flow32Types flow32 ∧ ModuleSafe flow64Types flow64 ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
+        puts("  exact ⟨moduleProgress (by decide), moduleProgress (by decide), slotPaths⟩");
     } else {
         puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := slotPaths");
     }

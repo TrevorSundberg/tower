@@ -1,0 +1,23 @@
+import tower;
+
+// Each export can be called independently. Try changing the result type
+// of choose_value to bool and check the two return statements.
+export fn choose_value(enabled: bool, value: i32): i32 {
+    if enabled { return value; }
+    return 0;
+}
+
+export fn positive(value: i32): bool {
+    return 0 < value;
+}
+
+export fn answer(): i32 {
+    return 42;
+}
+
+export fn announce(value: i32): void {
+    print(value);
+}
+
+// The progress audit checks every export even when the module never calls it.
+print(42);

@@ -118,6 +118,14 @@ if(TOWER_LEAN_EXECUTABLE)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
   endif()
+  foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports)
+    get_filename_component(export_name "${entry}" NAME)
+    add_test(NAME tower-proof-lean-export-${export_name}
+      COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
+        "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}" "-DTHEOREM=program_slots"
+        "-DEXPORT_SOURCE=${proof_root}/examples/${entry}.tower" "-DEXPORT_NAME=${export_name}"
+        ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+  endforeach()
   add_test(NAME tower-proof-lean-control_slots
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}" "-DTHEOREM=program_slots"

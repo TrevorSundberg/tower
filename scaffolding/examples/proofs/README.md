@@ -397,8 +397,28 @@ memory, an empty stack and the original stream. This allows infinite
 loops. It does not establish termination, output correctness or safety
 of generated machine code.
 
-The progress audit covers the projected scalar language. Independent
-exports and standalone parameter bindings lack an execution environment
-and fail this audit. The broader `--slots` audit still checks their scope
-and path properties. The exporter and typed Foundation projection remain
-trusted. The compiler CLI does not require this Lean replay.
+### Checking independent exports
+
+Try [Stronghold exports](../stronghold_exports.tower) in the Playground.
+Replace the last line with `announce(choose_value(positive(7), 7));`.
+The three functions together print 7. To audit the original example,
+use its path in the progress command above. The audit also covers the
+[standalone increment function](../stronghold_units/numbers.tower).
+
+ModuleSafe checks the top-level flow and each exported function, even
+if the program never calls it. Each function starts with an empty live
+stack. The proof checks arguments in declaration order and rejects a
+missing or extra argument, a wrong scalar type or a value outside its
+representation. It proves that every checked export has at least one
+valid argument list. For every valid list and every depth limit, an
+invocation either exhausts its limit or finishes with the declared
+result, typed memory, no live slots and an unchanged input stream.
+
+The model covers i32 and Boolean parameters and results, plus void
+functions that finish by falling through. Explicit empty returns are
+unsupported because the flow projection cannot yet represent their
+early exit. The theorem concerns typed values in the model. It assumes
+the exporter faithfully projects Foundation, including export order and
+signatures. It does not verify the host calling convention, symbol
+resolution or native linking. The compiler CLI does not require the
+Lean audit.
