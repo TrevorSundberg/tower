@@ -19,10 +19,14 @@ Use a separate build for LLVM output. Precompiled bytecode cannot stand
 in for source. The Playground runs the example as ordinary Tower.
 
 The profile checks the expanded program even without a Stronghold
-import. It currently covers initialized integer and boolean variables,
+import. The driver supplies the target pointer width independently for
+every source unit. The checker verifies the program layout and the widths
+of stored addresses, callbacks and `usize` values before execution or
+lowering. It currently covers initialized integer and boolean variables,
 direct calls, fixed callbacks and simple control flow. It rejects
 operations outside its rules, including most pointer uses. A passing
 build does not yet establish the [safety theorem](../../docs/research/stronghold-safety-goal.md).
+For a supported example, [replay its operations in Lean](../examples/proofs/README.md#replaying-an-entry-against-foundation).
 
 Stronghold is intended to infer routine facts for you. You do not write
 proof terms for ordinary arithmetic, lifetime endings or worker joins.

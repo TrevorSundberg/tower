@@ -92,7 +92,8 @@ fn driver_compile_program(state: DriverCompilation*): bool {
         var requested = false;
         if !driver_static_artifacts(state.request, &state.execution.program, state.backend, &requested) { return false; }
         var at: usize = 0;
-        var reason = stronghold_check(&state.execution.program, compiler_world_work_budget(state.request.world), &at);
+        var reason = stronghold_check_program(&state.execution.program, state.width,
+            compiler_world_work_budget(state.request.world), &at, null);
         if reason != null { driver_compile_report(state, reason, at); return false; }
     }
     return true;

@@ -145,9 +145,12 @@ fn stronghold_expression(n: FoundationNode*): u8* {
 // Policy is linked into the build tool. A source module cannot replace it.
 // Admission is an experimental restriction on typed Foundation.
 // There is no safety theorem yet.
-fn stronghold_operation(n: FoundationNode*): u8* {
+fn stronghold_operation(n: FoundationNode*, width: u32): u8* {
     var kind = n.kind;
     if kind == KProgram || kind == KBlock || kind == KType { return null; }
+    if !stronghold_width(&n.type, width) {
+        return "Stronghold found a value with the wrong pointer width. Rebuild for this target.";
+    }
     if kind == KFunction && (n.external || n.body == null) {
         return "Stronghold needs a checked body for this function. Define it in source, supply a matching export with --unit or remove the unused declaration.";
     }
@@ -262,14 +265,24 @@ fn stronghold_live(live: work_vector(void*)*, slot: void*): bool {
     return false;
 }
 
+// Compare with the build target independently of structural type equality.
+// Two producers can agree on the same incorrect layout.
+fn stronghold_width(t: FoundationType*, width: u32): bool {
+    return t.pointer_bytes == width || (t.pointers == 0 && t.scalar != SFunction && t.scalar != SUSize);
+}
+
 // sem_add_local appends in allocation order. Check that order before
 // trusting any offsets, including compiler-generated temporaries. Never
 // form offset + size until the subtraction check has succeeded.
-fn stronghold_frame(frame: FoundationNode*, at: usize*): u8* {
+fn stronghold_frame(frame: FoundationNode*, width: u32, at: usize*): u8* {
     var end: usize = 0;
     for (var i = 0 .. frame.locals.length) {
         var slot = sem_get(frame.locals.data[i]);
         if slot == null { return "Stronghold cannot find a variable in this frame."; }
+        if !stronghold_width(&slot.type, width) {
+            *at = slot.start;
+            return "Stronghold found a variable with the wrong pointer width. Rebuild for this target.";
+        }
         var size = semantic_size(&slot.type);
         var alignment = semantic_alignment(&slot.type);
         if slot.index != i || slot.byte_offset < end || slot.byte_offset > frame.frame_size
@@ -321,13 +334,6 @@ fn stronghold_exits(node: void*, depth: usize): StrongholdExits {
     return fallthrough;
 }
 
-// The driver owns the live semantic world until this walk and the selected
-// consumer finish. Borrow its components read-only. Recheck every invocation,
-// including exported functions that the top-level statements never call.
-fn stronghold_check(program: SemanticProgram*, budget: WorkBudget*, at: usize*): u8* {
-    return stronghold_check_program(program, budget, at, null);
-}
-
 // Each unit owns a separate world. Compare scalar representations across
 // worlds, never nominal record pointers or syntax text. All definitions in
 // the table are independently checked as export roots before any lowering.
@@ -363,8 +369,11 @@ fn stronghold_symbol(f: FoundationNode*, exports: work_vector(void*)*): u8* {
     return f.external ? "Stronghold cannot find a checked export for this declaration. Add the defining source with --unit." : null;
 }
 
-fn stronghold_check_program(program: SemanticProgram*, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*): u8* {
-    return stronghold_walk(program, budget, at, exports, null);
+// The driver owns the live semantic world until this walk and the selected
+// consumer finish. Borrow its components read-only. Recheck every invocation,
+// including exported functions that the top-level statements never call.
+fn stronghold_check_program(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*): u8* {
+    return stronghold_walk(program, width, budget, at, exports, null);
 }
 
 // Audit the same walk as the driver. Bindings are world-local identities
@@ -377,7 +386,7 @@ struct StrongholdObserver {
     record: function(bool, void*, WorkBudget*, StrongholdEvent*);
 }
 
-fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
+fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
                    trace: StrongholdObserver*): u8* {
     var pending: work_vector(StrongholdVisit) = default;
     var live: work_vector(void*) = default;
@@ -387,7 +396,11 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
     defer visited.dispose();
     var full = "Stronghold ran out of space while checking this program.";
     var missing = "Stronghold could not find a required part of this program.";
-    if program.root == null || program.functions.length == 0 || program.functions.data[0] != program.root { return missing; }
+    if (width != 4 && width != 8) || program.pointer_bytes != width {
+        return "Stronghold needs a program built for the selected 32-bit or 64-bit target.";
+    }
+    if program.root == null || program.functions.length == 0 || program.functions.data[0] != program.root
+        || sem_get(program.root) == null || sem_get(program.root).kind != KProgram { return missing; }
     if !visited.reserve(budget, program.functions.length) { return full; }
     visited.length = program.functions.length;
     fill(visited.data, 0, visited.length);
@@ -462,7 +475,7 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
                 }
             }
             if value.kind == KBits || value.kind == KFunctionReference {
-                var cause = stronghold_operation(value);
+                var cause = stronghold_operation(value, width);
                 if cause != null { return cause; }
             }
         }
@@ -479,7 +492,7 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
             }
         }
         if n.kind == KProgram || n.kind == KFunction {
-            var layout_error = stronghold_frame(n, at);
+            var layout_error = stronghold_frame(n, width, at);
             if layout_error != null { return layout_error; }
         }
         if n.kind == KFunction {
@@ -506,7 +519,7 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
             || sem_get(n.value).type.scalar != SBool || sem_get(n.value).type.pointers != 0) {
             return "Stronghold needs a boolean condition. Compare the value explicitly.";
         }
-        var error = stronghold_operation(n);
+        var error = stronghold_operation(n, width);
         if error != null { return error; }
         if n.kind == KParameter && !live.push(budget, node) { return full; }
         if trace != null && n.kind == KParameter {

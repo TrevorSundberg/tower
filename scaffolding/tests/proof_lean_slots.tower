@@ -2,6 +2,7 @@ import tower;
 import frontend_units;
 import proof_lean_nat;
 import proof_lean_flow;
+import proof_lean_history;
 import .stronghold.profile;
 import .compiler.foundation_tags;
 import .compiler.foundation_memory;
@@ -390,7 +391,7 @@ fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): b
     var events: work_vector(StrongholdEvent) = default;
     defer events.dispose();
     var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
-    var error = stronghold_walk(program, budget, &at, null, &observer);
+    var error = stronghold_walk(program, width, budget, &at, null, &observer);
     if error != null { puts(error); return false; }
     if !lean_reject_expressions(program, budget) { puts("expression mutation unchecked"); return false; }
     if !lean_reject_returns(program, budget) { puts("return mutation unchecked"); return false; }
@@ -402,6 +403,11 @@ fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): b
         if decl.value == null { continue; }
         var value = sem_get(decl.value);
         if value.kind == KFunctionReference {
+            value.type.pointer_bytes = width == 4 ? 8 : 4;
+            var wrong_width = stronghold_check(program, budget, &at);
+            value.type.pointer_bytes = width;
+            if wrong_width != "Stronghold found a value with the wrong pointer width. Rebuild for this target."
+                || at != (value.start == 0 ? decl.start : value.start) { puts("callback width unchecked"); return false; }
             var signature = sem_get(value.type.record);
             if signature.element.scalar != SI32 { return false; }
             signature.element.scalar = SU32;
@@ -433,6 +439,38 @@ fn lean_reject_offset(program: SemanticProgram*, budget: WorkBudget*, binding: v
 }
 
 fn lean_reject_layout(program: SemanticProgram*, budget: WorkBudget*, events: work_vector(StrongholdEvent)*): bool {
+    // The checker must derive the layout from the selected target, even
+    // when every operand agrees with a declaration from the wrong width.
+    var width = program.pointer_bytes;
+    var other: u32 = width == 4 ? 8 : 4;
+    var offset: usize = 0;
+    var target_error = "Stronghold needs a program built for the selected 32-bit or 64-bit target.";
+    var wrong_target = stronghold_check_program(program, other, budget, &offset, null);
+    if wrong_target == null || !sem_equal(wrong_target, target_error) {
+        puts("Stronghold failed to check a program for another target");
+        return false;
+    }
+    var root = sem_get(program.root);
+    root.kind = KBlock;
+    var wrong_root = stronghold_check(program, budget, &offset);
+    root.kind = KProgram;
+    if wrong_root != "Stronghold could not find a required part of this program." {
+        puts("Stronghold failed to check the program root"); return false;
+    }
+    program.pointer_bytes = 0;
+    var unknown = stronghold_check(program, budget, &offset);
+    program.pointer_bytes = width;
+    if unknown == null || !sem_equal(unknown, target_error) { puts("Stronghold failed to check an unknown pointer width"); return false; }
+    foreach (var &event in events) {
+        if event.action != StrongholdAction.Initialize || event.type.pointers == 0 { continue; }
+        program.pointer_bytes = other;
+        var mismatch = stronghold_check(program, budget, &offset);
+        program.pointer_bytes = width;
+        if mismatch != "Stronghold found a variable with the wrong pointer width. Rebuild for this target." {
+            puts("Stronghold failed to check a stored address from a different layout"); return false;
+        }
+        break;
+    }
     foreach (var &event in events) {
         if event.action != StrongholdAction.Initialize { continue; }
         var binding = event.binding;
@@ -471,7 +509,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     if !driver_read_file(path, &source) { return false; }
     lean_scope_rules();
     lean_flow_rules();
-    puts("def externalState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[]⟩");
+    puts("def externalState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[],[]⟩");
     if mutate {
         if !lean_memory_case(4, 4275878552, true) || !lean_memory_case(8, 18364758544493064720, true) { return false; }
         // Adjacent ranges are allowed. Each bad case changes only one
@@ -685,43 +723,10 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     }
     var replay = fixture == WriteFixture.RangeError || fixture == WriteFixture.Entry;
     if replay {
-        puts("def outputMatches : List (Nat × Nat) → List (Nat × Nat) → Bool");
-        puts("  | [], [] => true");
-        puts("  | (k,x) :: xs, (t,y) :: ys => decide (k = t ∧ x = y) && outputMatches xs ys");
-        puts("  | [], _ :: _ | _ :: _, [] => false");
-        puts("def exitMatches (expected : Signal) : Signal → Bool");
-        puts("  | .normal => match expected with");
-        puts("    | .normal => true");
-        puts("    | .jump _ | .returned _ _ | .rangeError _ _ _ => false");
-        puts("  | .rangeError a b x => match expected with");
-        puts("    | .rangeError src dst y => decide (a = src ∧ b = dst ∧ x = y)");
-        puts("    | .jump _ | .returned _ _ | .normal => false");
-        puts("  | .jump _ | .returned _ _ => false");
-        puts("def entryMatches (expected : Signal) (out : List (Nat × Nat)) : List ExportType → Flow → Bool");
-        puts("  | [], main =>");
-        puts("    match runFlow 512 main externalState with");
-        puts("    | .done q sig => exitMatches expected sig && outputMatches q.output out &&");
-        puts("        decide (q.mem.live.length = 0 ∧ q.mem.values 0 = 999)");
-        puts("    | .exhausted | .rejected => false");
-        puts("  | _ :: more, root =>");
-        puts("    match splitRoot root with");
-        puts("    | none => false");
-        puts("    | some (_,rest) => entryMatches expected out more rest");
-        if mutate {
-            puts("example : entryMatches .normal [(1,1)] [] (.emit (.literal 0 1)) = false := by decide");
-            puts("example : entryMatches .normal [(0,1),(2,1)] [] (.seq (.emit (.literal 0 1)) (.emit (.literal 2 1))) = false := by decide");
-            puts("example : entryMatches .normal [] [incrementType] .skip = false := by decide");
-            puts("def localResult := fromCall (.declare otherCell (.literal 0 42) (.giveBack (.readSlot otherCell)))");
-            puts("example : entryMatches .normal [(0,42)] [] localResult = true := by decide");
-            puts("example : entryMatches .normal [(0,41)] [] localResult = false := by decide");
-            puts("def failedScore := fromCall (.seq (.emit (.literal 0 1))");
-            puts("    (.converted otherCell (.literal 1 2147483648) (.giveBack (.readSlot otherCell))))");
-            puts("example : executable failedScore [] entryExits = true := by decide");
-            puts("example : entryMatches (.rangeError 1 0 2147483648) [(0,1)] [] failedScore = true := by decide");
-            puts("example : entryMatches .normal [(0,1)] [] failedScore = false := by decide");
-            puts("example : entryMatches .normal [] [] (.converted firstCell (.literal 1 2147483648) .skip) = false := by decide");
-            puts("example : entryMatches (.rangeError 1 0 2147483649) [] [] (.converted firstCell (.literal 1 2147483648) .skip) = false := by decide");
-        }
+        lean_history_rules();
+        lean_pending_rules();
+        lean_entry_rules();
+        if mutate { lean_history_tests(); }
     }
     for (var width: u32 = 4; width <= 8; width += 4) {
         if mutate && fixture == WriteFixture.Control && !lean_reject_callback(root, bedrock.data, foundation.data, width) { return false; }
@@ -736,7 +741,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         defer events.dispose();
         var at: usize = 0;
         var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
-        var error = stronghold_walk(program, frontend_units_work_budget(batch), &at, null, &observer);
+        var error = stronghold_walk(program, width, frontend_units_work_budget(batch), &at, null, &observer);
         if error != null { puts(error); return false; }
         if !lean_program_flow(program, frontend_units_work_budget(batch), width == 4 ? "flow32" : "flow64", mutate, fixture, progress) { return false; }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
@@ -761,7 +766,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         puts("example : executable (invoke (.jump true)) [] entryExits = false := by decide");
         puts("example : executable (invoke (.giveBack (.literal 2 1))) [] entryExits = false := by decide");
         puts("example : executable (invoke (.giveBack (.readSlot otherCell))) [] entryExits = true := by decide");
-        puts("def initialState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[]⟩");
+        puts("def initialState : State := ⟨⟨[],fun _ => false,fun _ => 0,fun _ => 999⟩,[],[]⟩");
         puts("def completed (fuel : Nat) (f : Flow) : Bool :=");
         puts("  match runFlow fuel f initialState with");
         puts("  | .done q .normal => decide (q.mem.live.length = 0 ∧ q.output = [(0,42)] ∧ q.mem.values 0 = 999)");
@@ -782,10 +787,15 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
     puts("  exact ⟨storesSafe, initializerSafe, prepareSafe, commits, slots_safe _ _ (by decide), slots_safe _ _ (by decide), paths (by decide) (by decide) (by decide), paths (by decide) (by decide) (by decide)⟩");
     if progress {
         lean_text("theorem program_slots : ");
-        if replay { lean_text("flow32Exit = true ∧ flow64Exit = true ∧ "); }
+        if replay { lean_text("flow32Exit ∧ flow64Exit ∧ "); }
         puts("ConversionSafe ∧ ModuleSafe flow32Types flow32 ∧ ModuleSafe flow64Types flow64 ∧ StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := by");
         lean_text("  exact ⟨");
-        if replay { lean_text("by decide +kernel, by decide +kernel, "); }
+        if replay {
+            // Avoid a second, expensive elaborator reduction of a failed
+            // kernel decision just to construct its diagnostic.
+            lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 32-bit entry replay failed\"), ");
+            lean_text("entryReplay (by first | decide +kernel | fail \"Stronghold 64-bit entry replay failed\"), ");
+        }
         puts("conversionSafe, moduleProgress (by decide), moduleProgress (by decide), slotPaths⟩");
     } else {
         puts("theorem program_slots : StoreRule ∧ InitializerRule ∧ PrepareRule ∧ CommitRule ∧ Scoped [] slots32 ∧ Scoped [] slots64 ∧ AllPaths flow32 ∧ AllPaths flow64 := slotPaths");

@@ -450,17 +450,38 @@ It includes the progress check. It also executes Foundation with 100000
 units of fuel and independently replays the ordered accesses, branches,
 prints and any conversion failure from the typed tree. The exported
 program_slots theorem checks the projected entry at depth 512 for both
-layouts. It traverses the export list to find the entry and compares
-each printed type and bit pattern, the terminal signal, empty live stack
-and input sentinel. The result must be normal completion or the same
-range error, including its operand and both types. The audit rejects
+layouts. It traverses the export list to find the entry. For each layout
+it proves that the run produced the exported sequence of observations,
+including the binding number, address, size and bits for each read and
+write. The sequence also includes parameter binding, preparation,
+initialization, scope exit, branch decisions, typed prints and checked
+failures. The result must be normal completion or the same range error,
+including its operand and both types, with an empty live stack and
+the original input sentinel. The audit rejects
 truncated output, unsupported operations and exhausted execution budgets.
 Use `--progress` alone for the depth-independent safety proof when
 termination is unknown.
 
-The interpreter observations and projection are trusted inputs to the
-theorem. Comparing typed print events does not verify text formatting,
-and an example replay does not establish general compiler correctness.
+Look for `flow32Trace` and `flow64Trace` in the generated file. In the
+partial output example a call prepares its result slot, binds a parameter,
+then fails during a conversion. Only initialized slots retire. Try changing
+a read's binding number in one trace and running Lean again. That layout's
+replay must fail even with the original output.
+
+The `EntryReplay` proof uses two checks on that same execution history.
+`CheckedHistory` replays from empty storage and establishes typed memory
+and resolved saved pointers at every step. Each read must equal the
+decoded bytes of a live, initialized slot. Each write needs a live writable
+scalar and a value that fits. `PendingSafe` checks that unfinished
+destinations stay separate from intervening accesses. Initializations
+commit in stack order. After a range error only cleanup is allowed.
+
+Tower supplies the projected program and the interpreter observations.
+It reconstructs retirements from block and call boundaries since the
+interpreter has no byte callback for leaving scope. This correspondence
+remains trusted. The proof covers a bounded entry execution in this model.
+It does not verify text formatting, native code generation or all builds
+accepted by the CLI.
 
 The execution check tracks which exits a statement may take. A loop
 can consume a break or continue. A function body must return the

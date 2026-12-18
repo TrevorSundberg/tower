@@ -13,6 +13,12 @@ import .compiler.foundation_meaning;
 extern fn semantic_size(t: FoundationType*): usize;
 extern fn semantic_alignment(t: FoundationType*): usize;
 
+// Mutation tests can vary the declared layout separately from slot types.
+// Production callers always supply the independently selected target width.
+fn stronghold_check(program: SemanticProgram*, budget: WorkBudget*, at: usize*): u8* {
+    return stronghold_check_program(program, program.pointer_bytes, budget, at, null);
+}
+
 // Project the admitted Foundation tree independently of the scope trace.
 // Branch conditions are unconstrained and each sequence may exit early.
 // A binding encloses only the statements after its initializer.
@@ -1968,9 +1974,33 @@ fn lean_flow_rules(): void {
     puts("  | jump (leave : Bool)");
     puts("  | rangeError (src dst bits : Nat)");
     puts("  | returned (kind value : Nat)");
+    // The execution records typed slots. Keep this history in reverse
+    // order so each operation takes constant time to append.
+    puts("inductive Seen where");
+    puts("  | prepare (s : Slot)");
+    puts("  | init (s : Slot) (x : Nat)");
+    puts("  | param (s : Slot) (x : Nat)");
+    puts("  | read (s : Slot) (x : Nat)");
+    puts("  | write (s : Slot) (x : Nat)");
+    puts("  | retire (s : Slot)");
+    puts("  | test (x : Nat)");
+    puts("  | print (kind x : Nat)");
+    puts("  | fault (src dst x : Nat)");
     puts("structure State where");
     puts("  mem : Memory");
     puts("  output : List (Nat × Nat)");
+    puts("  history : List Seen");
+    puts("abbrev BindingEvent := Slot → Nat → Seen");
+    puts("def entered (record : BindingEvent) (q : State) (m : Memory) (s : Slot) : State :=");
+    puts("  {q with mem := m, history := record s (decode m.bytes s) :: q.history}");
+    puts("def exited (q : State) (m : Memory) (s : Slot) : State :=");
+    puts("  {q with mem := m, history := .retire s :: q.history}");
+    puts("def written (q : State) (m : Memory) (t : Slot) : State :=");
+    puts("  {q with mem := m, history := .write t (decode m.bytes t) :: q.history}");
+    puts("def printed (q : State) (k x : Nat) : State :=");
+    puts("  {q with output := (k,x) :: q.output, history := .print k x :: q.history}");
+    puts("def failedCast (q : State) (src dst x : Nat) : State :=");
+    puts("  {q with history := .fault src dst x :: q.history}");
     puts("inductive Execution where");
     puts("  | exhausted");
     puts("  | rejected");
@@ -1984,13 +2014,13 @@ fn lean_flow_rules(): void {
     puts("  | .done q sig => k q sig");
     puts("  | .rejected => Execution.rejected");
     puts("  | .exhausted => Execution.exhausted");
-    puts("def enterScope (s : Slot) (init : Memory → Option Memory) (body : Action) (q : State) :=");
+    puts("def enterScope (record : BindingEvent) (s : Slot) (init : Memory → Option Memory) (body : Action) (q : State) :=");
     puts("  match init q.mem with");
     puts("  | none => Execution.rejected");
-    puts("  | some m => resumeWith (body {q with mem := m}) fun next sig =>");
+    puts("  | some m => resumeWith (body (entered record q m s)) fun next sig =>");
     puts("    match unwind [s] next.mem with");
     puts("    | none => .rejected");
-    puts("    | some rest => .done {next with mem := rest} sig");
+    puts("    | some rest => .done (exited next rest s) sig");
     puts("def Extends (s : Slot) (init : Memory → Option Memory) :=");
     puts("  ∀ q m, TypedMemory q → init q = some m →");
     puts("    TypedMemory m ∧ m.live = s :: q.live ∧ m.values = q.values");
@@ -2012,8 +2042,8 @@ fn lean_flow_rules(): void {
     puts("    rw [eq] at run");
     puts("    cases run");
     puts("    exact ⟨typed,live,values⟩");
-    puts("theorem scopePreserves {s init body} (start : Extends s init) (inside : Preserves body) :");
-    puts("    Preserves (enterScope s init body) := by");
+    puts("theorem scopePreserves {record s init body} (start : Extends s init) (inside : Preserves body) :");
+    puts("    Preserves (enterScope record s init body) := by");
     puts("  intro q next sig safe run");
     puts("  unfold enterScope at run");
     puts("  split at run");
@@ -2053,22 +2083,22 @@ fn lean_flow_rules(): void {
     puts("theorem rejectSafe : Preserves rejectRun := by");
     puts("  intro q next signal safe run");
     puts("  contradiction");
-    puts("def onResult (s : Slot) (body : Action) : Signal → Action");
+    puts("def onResult (record : BindingEvent) (s : Slot) (body : Action) : Signal → Action");
     puts("  | .rangeError a b x => keep (.rangeError a b x)");
-    puts("  | .returned kind x => enterScope s (fun q => startLocal q s (.literal kind x)) body");
+    puts("  | .returned kind x => enterScope record s (fun q => startLocal q s (.literal kind x)) body");
     puts("  | .normal | .jump _ => rejectRun");
     puts("def declaration (sub : Flow → Action) (s : Slot) (r b : Flow) : Action :=");
     puts("  match initializerOf r with");
-    puts("  | .value => enterScope s (fun q => startLocal q s r) (sub b)");
-    puts("  | .nullary callee => chain (sub callee) (onResult s (sub b))");
+    puts("  | .value => enterScope Seen.init s (fun q => startLocal q s r) (sub b)");
+    puts("  | .nullary callee => chain (sub callee) (onResult Seen.init s (sub b))");
     puts("  | .unary arg call =>");
     puts("    match parameterBody call with");
     puts("    | none => rejectRun");
     puts("    | some (p,callee) =>");
-    puts("      chain (enterScope p (fun q => startLocal q p arg) (sub callee)) (onResult s (sub b))");
+    puts("      chain (enterScope Seen.param p (fun q => startLocal q p arg) (sub callee)) (onResult Seen.init s (sub b))");
     puts("theorem declarationSafe {sub} (ih : ∀ f, Preserves (sub f)) (s r b) :");
     puts("    Preserves (declaration sub s r b) := by");
-    puts("  have receive : ∀ sig, Preserves (onResult s (sub b) sig) := by");
+    puts("  have receive : ∀ sig, Preserves (onResult Seen.init s (sub b) sig) := by");
     puts("    intro sig");
     puts("    cases sig with");
     puts("    | rangeError => exact keepSafe _");
@@ -2085,8 +2115,8 @@ fn lean_flow_rules(): void {
     puts("  match scalarKind r, evalScalar (decode q.mem.bytes) r with");
     puts("  | some src, some x =>");
     puts("    match convertWord src s.scalar x with");
-    puts("    | .value y => onResult s body (.returned s.scalar y) q");
-    puts("    | .outOfRange => .done q (.rangeError src s.scalar x)");
+    puts("    | .value y => onResult Seen.init s body (.returned s.scalar y) q");
+    puts("    | .outOfRange => .done (failedCast q src s.scalar x) (.rangeError src s.scalar x)");
     puts("  | none, _ | some _, none => .rejected");
     puts("theorem conversionPreserves {body} (safe : Preserves body) (s r) :");
     puts("    Preserves (convertLocal s r body) := by");
@@ -2094,7 +2124,7 @@ fn lean_flow_rules(): void {
     puts("  unfold convertLocal at run");
     puts("  split at run");
     puts("  · split at run");
-    puts("    · exact scopePreserves (localExtends _ _) safe _ _ _ typed run");
+    puts("    · exact scopePreserves (record := Seen.init) (localExtends _ _) safe _ _ _ typed run");
     puts("    · cases run; exact ⟨typed,rfl,rfl⟩");
     puts("  all_goals contradiction");
     puts("def scalarAction (r : Flow) (returning printing : Bool) (q : State) : Execution :=");
@@ -2103,7 +2133,7 @@ fn lean_flow_rules(): void {
     puts("    | some k, some x =>");
     puts("      if fitsScalar k x then");
     puts("        if returning then .done q (.returned k x)");
-    puts("        else if printing then .done {q with output := (k,x) :: q.output} .normal else .done q .normal");
+    puts("        else if printing then .done (printed q k x) .normal else .done q .normal");
     puts("      else .rejected");
     puts("    | none, _ | some _, none => .rejected");
     puts("  else .rejected");
@@ -2124,7 +2154,7 @@ fn lean_flow_rules(): void {
     puts("def changeCell (d r : Flow) (t : Slot) (q : State) :=");
     puts("  match computeWrite q.mem d r t with");
     puts("  | none => Execution.rejected");
-    puts("  | some m => .done {q with mem := m} .normal");
+    puts("  | some m => .done (written q m t) .normal");
     puts("def dispatch (sub : Flow → Action) : Flow → Action");
     puts("  | .skip => keep .normal");
     puts("  | .jump leave => keep (.jump leave)");
@@ -2141,9 +2171,40 @@ fn lean_flow_rules(): void {
     puts("  | .readSlot s => scalarAction (.readSlot s) false false");
     puts("  | .deref p t => scalarAction (.deref p t) false false");
     puts("  | .call0 _ | .bind _ _ | .branch _ _ | .address _ | .indirect _ _ => rejectRun");
+    // Expressions use the current byte snapshot in left-to-right order.
+    // Loading a saved destination reads its pointer, never the old value.
+    // Statements and inlined bodies add their own events as they run.
+    puts("def operandReads (v : CellValues) : Flow → List Seen → List Seen");
+    puts("  | .readSlot s, xs | .indirect s _, xs => .read s (v s) :: xs");
+    puts("  | .deref p t, xs => .read t (v t) :: .read p (v p) :: xs");
+    puts("  | .binary _ _ _ a b, xs => operandReads v b (operandReads v a xs)");
+    puts("  | .literal _ _, xs | .address _, xs | .skip, xs | .jump _, xs | .choose _ _ _, xs");
+    puts("  | .assignment _ _ _, xs | .converted _ _ _, xs | .declare _ _ _, xs | .bind _ _, xs");
+    puts("  | .seq _ _, xs | .branch _ _, xs | .call0 _, xs | .emit _, xs | .giveBack _, xs | .loop _, xs => xs");
+    puts("def stepInputs (v : CellValues) (xs : List Seen) (f : Flow) : List Seen :=");
+    puts("  match f with");
+    puts("  | .declare s r _ =>");
+    puts("    match initializerOf r with");
+    puts("    | .value => operandReads v r (.prepare s :: xs)");
+    puts("    | .nullary _ => .prepare s :: xs");
+    puts("    | .unary arg _ => operandReads v arg (.prepare s :: xs)");
+    puts("  | .converted s r _ => operandReads v r (.prepare s :: xs)");
+    puts("  | .assignment d r _ => operandReads v r (operandReads v d xs)");
+    puts("  | .emit r | .giveBack r => operandReads v r xs");
+    puts("  | .choose c _ _ =>");
+    puts("    match evalScalar v c with");
+    puts("    | none => xs");
+    puts("    | some x => .test x :: operandReads v c xs");
+    puts("  | .literal _ _ | .readSlot _ | .binary _ _ _ _ _ | .deref _ _ => operandReads v f xs");
+    puts("  | .jump _ | .skip | .address _ | .indirect _ _ | .bind _ _ | .seq _ _ | .branch _ _ | .call0 _ | .loop _ => xs");
+    puts("def withInputs (f : Flow) (body : Action) (q : State) : Execution :=");
+    puts("  body {q with history := stepInputs (decode q.mem.bytes) q.history f}");
+    puts("theorem inputsPreserve {body} (f : Flow) (ok : Preserves body) : Preserves (withInputs f body) := by");
+    puts("  intro q next sig safe run");
+    puts("  exact ok {q with history := stepInputs (decode q.mem.bytes) q.history f} next sig safe run");
     puts("def runFlow : Nat → Flow → Action");
     puts("  | 0 => fun _ _ => .exhausted");
-    puts("  | n+1 => dispatch (runFlow n)");
+    puts("  | n+1 => fun f => withInputs f (dispatch (runFlow n) f)");
     puts("theorem scalarActionSafe (r returning printing) : Preserves (scalarAction r returning printing) := by");
     puts("  intro q next signal safe run");
     puts("  unfold scalarAction at run");
@@ -2156,6 +2217,7 @@ fn lean_flow_rules(): void {
     puts("    contradiction");
     puts("  | succ n ih =>");
     puts("    rw [runFlow]");
+    puts("    apply inputsPreserve");
     puts("    cases f with");
     puts("    | skip | jump => exact keepSafe _");
     puts("    | call0 | bind | branch | address | indirect => exact rejectSafe");
@@ -2335,6 +2397,9 @@ fn lean_flow_rules(): void {
     puts("def Progress (l : List Slot) (e : Exits) (run : Action) :=");
     puts("  ∀ q : State, q.mem.live = l → TypedMemory q.mem →");
     puts("    run q = .exhausted ∨ ∃ next sig, run q = .done next sig ∧ Allowed e sig");
+    puts("theorem inputsProgress {l e body} (f : Flow) (ok : Progress l e body) : Progress l e (withInputs f body) := by");
+    puts("  intro q live safe");
+    puts("  exact ok {q with history := stepInputs (decode q.mem.bytes) q.history f} live safe");
     puts("theorem keepProgress {l e sig} (ok : Allowed e sig) : Progress l e (keep sig) := by");
     puts("  intro q _ _");
     puts("  exact .inr ⟨q,sig,rfl,ok⟩");
@@ -2350,15 +2415,15 @@ fn lean_flow_rules(): void {
     puts("    obtain ⟨valid,slots,_⟩ := safe _ _ _ typed step");
     puts("    rw [step]");
     puts("    exact b sig allowed next (slots.trans live) valid");
-    puts("theorem scopeProgress {s r l e body} (init : localReady s r l = true)");
+    puts("theorem scopeProgress {record s r l e body} (init : localReady s r l = true)");
     puts("    (safe : Preserves body) (inside : Progress (s :: l) e body) :");
-    puts("    Progress l e (enterScope s (fun q => startLocal q s r) body) := by");
+    puts("    Progress l e (enterScope record s (fun q => startLocal q s r) body) := by");
     puts("  intro q live typed");
     puts("  obtain ⟨m,start⟩ := localStarts init live typed");
     puts("  obtain ⟨valid,slots,_⟩ := localExtends s r _ _ typed start");
     puts("  have scope := slots.trans (congrArg (List.cons s) live)");
     puts("  rw [enterScope,start]");
-    puts("  let mid := {q with mem := m}");
+    puts("  let mid := entered record q m s");
     puts("  cases inside mid scope valid with");
     puts("  | inl exhausted =>");
     puts("    change resumeWith (body mid) _ = _ ∨ _");
@@ -2369,15 +2434,15 @@ fn lean_flow_rules(): void {
     puts("    obtain ⟨last,sig,step,allowed⟩ := good");
     puts("    obtain ⟨kept,stack,_⟩ := safe mid _ _ valid step");
     puts("    obtain ⟨rest,done,_⟩ := unwindSafe [s] (caller := l) (stack.trans scope) kept");
-    puts("    refine .inr ⟨{last with mem := rest},sig,?_,allowed⟩");
+    puts("    refine .inr ⟨exited last rest s,sig,?_,allowed⟩");
     puts("    dsimp only");
-    puts("    rw [show body {q with mem := m} = _ from step]");
+    puts("    rw [show body (entered record q m s) = _ from step]");
     puts("    dsimp only [resumeWith]");
     puts("    rw [done]");
     puts("def resultReady (s : Slot) (l : List Slot) := fresh s l && scalarLayout s");
-    puts("theorem receiveProgress {s l e body} (ok : resultReady s l = true)");
+    puts("theorem receiveProgress (record : BindingEvent) {s l e body} (ok : resultReady s l = true)");
     puts("    (safe : Preserves body) (inside : Progress (s :: l) e body) :");
-    puts("    ∀ sig, Allowed ⟨false,false,some s.scalar⟩ sig → Progress l e (onResult s body sig) := by");
+    puts("    ∀ sig, Allowed ⟨false,false,some s.scalar⟩ sig → Progress l e (onResult record s body sig) := by");
     puts("  intro sig allowed");
     puts("  cases sig with");
     puts("  | normal | jump => contradiction");
@@ -2451,7 +2516,7 @@ fn lean_flow_rules(): void {
     puts("    | true => exact .inr ⟨q,.returned k x,rfl,of_decide_eq_true pair.2,fit⟩");
     puts("    | false =>");
     puts("      cases showValue with");
-    puts("      | true => exact .inr ⟨{q with output := (k,x) :: q.output},.normal,rfl,pair.2⟩");
+    puts("      | true => exact .inr ⟨printed q k x,.normal,rfl,pair.2⟩");
     puts("      | false => exact .inr ⟨q,.normal,rfl,pair.2⟩");
     puts("theorem writeRuns {d r t l e} (ok : (writeReady d r t l && e.normal) = true) :");
     puts("    Progress l e (changeCell d r t) := by");
@@ -2467,7 +2532,7 @@ fn lean_flow_rules(): void {
     puts("  | inl good =>");
     puts("    obtain ⟨_,m,run,_⟩ := good");
     puts("    rw [changeCell,run]");
-    puts("    exact .inr ⟨{q with mem := m},.normal,rfl,pair.2⟩");
+    puts("    exact .inr ⟨written q m t,.normal,rfl,pair.2⟩");
     puts("def RunsAt (n : Nat) := ∀ f l e, executable f l e = true → Progress l e (runFlow n f)");
     puts("theorem seqRuns {n a b l e} (ih : RunsAt n) (ok : executable (.seq a b) l e = true) :");
     puts("    Progress l e (chain (runFlow n a) (afterStatement (runFlow n b))) := by");
@@ -2519,10 +2584,10 @@ fn lean_flow_rules(): void {
     puts("    cases outcome : convertWord k s.scalar x with");
     puts("    | value y =>");
     puts("      rw [outcome] at rule");
-    puts("      exact receiveProgress h.1 safe inside (.returned s.scalar y) ⟨rfl,rule.1⟩ q rfl typed");
+    puts("      exact receiveProgress Seen.init h.1 safe inside (.returned s.scalar y) ⟨rfl,rule.1⟩ q rfl typed");
     puts("    | outOfRange =>");
     puts("      rw [outcome] at rule");
-    puts("      exact .inr ⟨q,.rangeError k s.scalar x,rfl,tags.1,tags.2.1,fit,rule⟩");
+    puts("      exact .inr ⟨failedCast q k s.scalar x,.rangeError k s.scalar x,rfl,tags.1,tags.2.1,fit,rule⟩");
     puts("theorem declRuns {n s r b l e} (ih : RunsAt n) (ok : executable (.declare s r b) l e = true) :");
     puts("    Progress l e (declaration (runFlow n) s r b) := by");
     puts("  rw [executable.eq_def] at ok");
@@ -2533,7 +2598,7 @@ fn lean_flow_rules(): void {
     puts("  | call0 callee =>");
     puts("    have parts := splitBool (resultReady s l) (executable callee l ⟨false,false,some s.scalar⟩) source");
     puts("    exact chainProgress (executionSafe n callee) (ih _ _ _ parts.2)");
-    puts("      (receiveProgress parts.1 (executionSafe n b) inner)");
+    puts("      (receiveProgress Seen.init parts.1 (executionSafe n b) inner)");
     puts("  | seq arg call =>");
     puts("    cases call with");
     puts("    | bind p callee =>");
@@ -2542,7 +2607,7 @@ fn lean_flow_rules(): void {
     puts("      have inputs := splitBool _ _ gate.2");
     puts("      exact chainProgress (scopePreserves (localExtends p arg) (executionSafe n callee))");
     puts("        (scopeProgress inputs.1 (executionSafe n callee) (ih _ _ _ inputs.2))");
-    puts("        (receiveProgress gate.1 (executionSafe n b) inner)");
+    puts("        (receiveProgress Seen.init gate.1 (executionSafe n b) inner)");
     puts("    | _ => contradiction");
     puts("  | _ => exact scopeProgress source (executionSafe n b) inner");
     puts("theorem executionProgress (n : Nat) : RunsAt n := by");
@@ -2553,6 +2618,7 @@ fn lean_flow_rules(): void {
     puts("  | succ n ih =>");
     puts("    intro f l e ok");
     puts("    rw [runFlow]");
+    puts("    apply inputsProgress");
     puts("    cases f with");
     puts("    | skip => exact keepProgress (sig := .normal) ok");
     puts("    | jump leave => exact keepProgress (sig := .jump leave) ok");
@@ -2580,12 +2646,12 @@ fn lean_flow_rules(): void {
     puts("      | inr yes => rw [yes.2.1]; exact ih _ _ _ arms.1 q live safe");
     puts("def entryExits : Exits := ⟨true,false,none⟩");
     puts("def EntrySafe (f : Flow) :=");
-    puts("  ∀ n bytes values, let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[]⟩");
+    puts("  ∀ n bytes values, let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
     puts("    runFlow n f q = .exhausted ∨ ∃ last sig, runFlow n f q = .done last sig ∧ Allowed entryExits sig ∧");
     puts("      TypedMemory last.mem ∧ last.mem.live = [] ∧ last.mem.values = values");
     puts("theorem entryProgress {f} (ok : executable f [] entryExits = true) : EntrySafe f := by");
     puts("  intro n bytes values");
-    puts("  let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[]⟩");
+    puts("  let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
     puts("  have typed : TypedMemory q.mem :=");
     puts("    ⟨⟨.empty, (by intro t mem; cases mem), (by intro t mem; cases mem)⟩, by intro t mem; cases mem⟩");
     puts("  cases executionProgress n f [] entryExits ok q rfl typed with");
@@ -2620,14 +2686,14 @@ fn lean_flow_rules(): void {
     puts("    match parameterBody f, args with");
     puts("    | some (p,b), (k,x) :: xs =>");
     puts("      if decide (k = p.scalar) && fitsScalar k x then");
-    puts("        enterScope p (fun q => startLocal q p (.literal k x)) (invokeExport depth n b xs)");
+    puts("        enterScope Seen.param p (fun q => startLocal q p (.literal k x)) (invokeExport depth n b xs)");
     puts("      else rejectRun");
     puts("    | none, _ | some _, [] => rejectRun");
     puts("theorem parameterProgress {p l k x e body} (layout : resultReady p l = true)");
     puts("    (kind : k = p.scalar) (fit : fitsScalar k x = true)");
     puts("    (safe : Preserves body) (inside : Progress (p :: l) e body) :");
-    puts("    Progress l e (enterScope p (fun q => startLocal q p (.literal k x)) body) :=");
-    puts("  receiveProgress layout safe inside (.returned k x) ⟨congrArg some kind.symm,fit⟩");
+    puts("    Progress l e (enterScope Seen.param p (fun q => startLocal q p (.literal k x)) body) :=");
+    puts("  receiveProgress Seen.param layout safe inside (.returned k x) ⟨congrArg some kind.symm,fit⟩");
     puts("theorem invokeSafe (depth arity : Nat) (f : Flow) (args : Arguments) :");
     puts("    Preserves (invokeExport depth arity f args) := by");
     puts("  induction arity generalizing f args with");
@@ -2699,7 +2765,7 @@ fn lean_flow_rules(): void {
     puts("      rw [zero,fit,decide_eq_true (show p.scalar = p.scalar from rfl)]");
     puts("      rfl");
     puts("def ExportSafe (sig : ExportType) (f : Flow) :=");
-    puts("  (∃ args, argumentsFit sig.arity f args = true) ∧ ∀ depth args bytes values, let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[]⟩");
+    puts("  (∃ args, argumentsFit sig.arity f args = true) ∧ ∀ depth args bytes values, let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
     puts("    (argumentsFit sig.arity f args = false → invokeChecked depth sig f args q = .rejected) ∧");
     puts("    (argumentsFit sig.arity f args = true →");
     puts("      invokeChecked depth sig f args q = .exhausted ∨");
@@ -2710,7 +2776,7 @@ fn lean_flow_rules(): void {
     puts("    (ready : exportReady (exportExits sig.result) sig.arity f [] = true) : ExportSafe sig f := by");
     puts("  refine ⟨sampleArguments ready,?_⟩");
     puts("  intro depth args bytes values");
-    puts("  let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[]⟩");
+    puts("  let q : State := ⟨⟨[],fun _ => false,bytes,values⟩,[],[]⟩");
     puts("  have typed : TypedMemory q.mem :=");
     puts("    ⟨⟨.empty, (by intro t mem; cases mem), (by intro t mem; cases mem)⟩, by intro t mem; cases mem⟩");
     puts("  constructor");
@@ -2835,7 +2901,7 @@ struct AccessAudit {
 
 // The fixture checker computes values from the typed tree and live cells.
 // Observations are compared only after deriving the expected operation.
-enum TraceAction: u8 { Prepare, Read, Write, Then, Else, Print, RangeError }
+enum TraceAction: u8 { Prepare, Read, Write, Then, Else, Print, RangeError, Retire }
 struct TraceEvent {
     action: TraceAction;
     node: void*;
@@ -2845,8 +2911,14 @@ struct TraceEvent {
     value: u64;
 }
 struct TraceCell { binding: void*; address: u64; size: usize; value: u64; }
+struct Observation {
+    event: TraceEvent;
+    binding: void*;
+}
 struct TraceCursor {
     events: vector(TraceEvent)*;
+    observations: vector(Observation)*;
+    failed: bool;
     cells: vector(TraceCell);
     value: u64;
     index: usize;
@@ -2875,11 +2947,30 @@ fn observe_branch(m: Meaning*, node: void*, taken: bool): void {
     record_event(m, node, taken ? TraceAction.Then : TraceAction.Else, 0, 0, 0);
 }
 
-fn consume_event(c: TraceCursor*, node: void*, action: TraceAction, address: u64, size: usize, value: u64): bool {
+fn trace_observation(c: TraceCursor*, event: TraceEvent, binding: void*): void {
+    if c.observations == null { return; }
+    var item: Observation = {event:event, binding:binding};
+    if !c.observations.push(item) { c.failed = true; }
+}
+
+// Scope exit has no byte callback. Reconstruct it from the typed block
+// and call boundaries, including propagation of a checked failure.
+fn trace_pop(c: TraceCursor*, mark: usize): void {
+    while c.cells.length > mark {
+        var cell = &c.cells.data[c.cells.length - 1];
+        var end: TraceEvent = {action:TraceAction.Retire, node:cell.binding,
+            frame:c.frame, address:cell.address, size:cell.size, value:0};
+        trace_observation(c, end, cell.binding);
+        c.cells.length--;
+    }
+}
+
+fn consume_event(c: TraceCursor*, node: void*, action: TraceAction, address: u64, size: usize, value: u64, binding: void*): bool {
     if c.index >= c.events.length { return false; }
     var event = c.events.data[c.index];
     if event.action != action || event.node != node || event.frame != c.frame
         || event.address != address || event.size != size || event.value != value { return false; }
+    trace_observation(c, event, binding);
     c.index++;
     return true;
 }
@@ -2901,7 +2992,7 @@ fn trace_bind(c: TraceCursor*, cell: TraceCell): bool {
         if old.address < cell.address + convert(u64, cell.size)
             && cell.address < old.address + convert(u64, old.size) { return false; }
     }
-    return consume_event(c, cell.binding, TraceAction.Write, cell.address, cell.size, cell.value)
+    return consume_event(c, cell.binding, TraceAction.Write, cell.address, cell.size, cell.value, cell.binding)
         && c.cells.push(cell);
 }
 
@@ -2951,7 +3042,7 @@ fn trace_call(c: TraceCursor*, call: FoundationNode*): bool {
     if size > MeaningStack - c.stack { return false; }
     c.stack += size;
     var mark = c.cells.length;
-    defer c.cells.length = mark;
+    defer trace_pop(c, mark);
     for (var i = 0 .. args.length) {
         var cell: TraceCell = default;
         cell.value = args.data[i];
@@ -2999,7 +3090,7 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
     var k = n.kind;
     if k == KBlock || k == KProgram {
         var mark = c.cells.length;
-        defer c.cells.length = mark;
+        defer trace_pop(c, mark);
         foreach (var item in &n.items) {
             if sem_get(item).kind == KFunction || sem_get(item).kind == KType { continue; }
             if !trace_node(c, item) { return false; }
@@ -3010,7 +3101,7 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
     if k == KDeclare {
         var cell: TraceCell = default;
         if !trace_storage(c, node, &cell)
-            || !consume_event(c, node, TraceAction.Prepare, cell.address, cell.size, 0)
+            || !consume_event(c, node, TraceAction.Prepare, cell.address, cell.size, 0, node)
             || !trace_node(c, n.value) { return false; }
         cell.value = c.value;
         return trace_bind(c, cell);
@@ -3021,7 +3112,7 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
         if !trace_place(c, n.target, &index) || !trace_node(c, n.value) || index >= c.cells.length { return false; }
         var dest = &c.cells.data[index];
         dest.value = c.value;
-        return consume_event(c, node, TraceAction.Write, dest.address, dest.size, dest.value);
+        return consume_event(c, node, TraceAction.Write, dest.address, dest.size, dest.value, dest.binding);
     }
     if k == KAddress {
         if !trace_place(c, n.value, &index) { return false; }
@@ -3033,7 +3124,7 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
         if !trace_place(c, node, &index) { return false; }
         var source = &c.cells.data[index];
         c.value = source.value;
-        return consume_event(c, node, TraceAction.Read, source.address, source.size, source.value);
+        return consume_event(c, node, TraceAction.Read, source.address, source.size, source.value, source.binding);
     }
     if k == KCall { return trace_call(c, n); }
     if k == KConvert {
@@ -3042,17 +3133,17 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
         if c.value < 2147483648 || sem_get(n.value).type.scalar == n.type.scalar { return true; }
         // Abort every pending initializer. Only the outermost replay can
         // accept this stop, after checking that the trace ends here.
-        c.range_error = consume_event(c, node, TraceAction.RangeError, 0, 0, c.value);
+        c.range_error = consume_event(c, node, TraceAction.RangeError, 0, 0, c.value, null);
         return false;
     }
     if k == KBinary { return trace_binary(c, n); }
     if k == KPrint {
-        return trace_node(c, n.value) && consume_event(c, node, TraceAction.Print, 0, 0, c.value);
+        return trace_node(c, n.value) && consume_event(c, node, TraceAction.Print, 0, 0, c.value, null);
     }
     if k == KIf {
         if !trace_node(c, n.value) { return false; }
         var taken = c.value != 0;
-        if !consume_event(c, node, taken ? TraceAction.Then : TraceAction.Else, 0, 0, 0) { return false; }
+        if !consume_event(c, node, taken ? TraceAction.Then : TraceAction.Else, 0, 0, 0, null) { return false; }
         if taken { return trace_node(c, n.body); }
         return n.otherwise == null || trace_node(c, n.otherwise);
     }
@@ -3076,15 +3167,19 @@ fn trace_node(c: TraceCursor*, node: void*): bool {
     return false;
 }
 
-fn trace_matches(events: vector(TraceEvent)*, root: void*, expect_range: bool): bool {
-    var c: TraceCursor = {events:events, budget:100000, frame:MeaningBase,
+fn trace_check(events: vector(TraceEvent)*, root: void*, expect_range: bool, log: vector(Observation)*): bool {
+    var c: TraceCursor = {events:events, observations:log, budget:100000, frame:MeaningBase,
         stack:MeaningBase + meaning_align(sem_get(root).frame_size), ..default};
     defer c.cells.dispose();
     var complete = trace_node(&c, root);
-    if c.index != events.length || c.cells.length != 0 || c.frame != MeaningBase
+    if c.failed || c.index != events.length || c.cells.length != 0 || c.frame != MeaningBase
         || c.stack != MeaningBase + meaning_align(sem_get(root).frame_size) { return false; }
     if expect_range { return !complete && c.range_error; }
     return complete && !c.range_error && (c.control == MeaningControl.Next || c.control == MeaningControl.Return);
+}
+
+fn trace_matches(events: vector(TraceEvent)*, root: void*, expect_range: bool): bool {
+    return trace_check(events, root, expect_range, null);
 }
 
 // A write and its next read can agree with each other but disagree with
@@ -3412,14 +3507,50 @@ fn audit_range_error(audit: AccessAudit*, m: Meaning*, root: void*): bool {
 
 // Replay the observed entry independently before asking Lean to compare
 // the projected entry with its typed output and terminal signal.
-fn replay_entry(audit: AccessAudit*, m: Meaning*, root: void*, name: u8*): bool {
+// Keep the observed byte range and bits independent of the Lean layout.
+// Only the stable binding number comes from the flow exporter's table.
+fn lean_observation(item: Observation*, bindings: vector(void*)*): bool {
+    var event = &item.event;
+    var k = event.action;
+    var node = sem_get(event.node);
+    if k == TraceAction.Then || k == TraceAction.Else {
+        lean_text(k == TraceAction.Then ? ".test 1" : ".test 0");
+        return true;
+    }
+    if k == TraceAction.Print || k == TraceAction.RangeError {
+        lean_text(k == TraceAction.Print ? ".print " : ".fault ");
+        lean_index(convert(usize, sem_get(node.value).type.scalar));
+        if k == TraceAction.RangeError { lean_text(" "); lean_index(convert(usize, node.type.scalar)); }
+        lean_text(" "); lean_decimal(event.value);
+        return true;
+    }
+    var id: usize = 0;
+    while id < bindings.length && bindings.data[id] != item.binding { id++; }
+    if id == bindings.length { return false; }
+    if k == TraceAction.Prepare { lean_text(".prepare "); }
+    else if k == TraceAction.Read { lean_text(".read "); }
+    else if k == TraceAction.Write {
+        if node.kind == KAssign { lean_text(".write "); }
+        else if node.kind == KParameter { lean_text(".param "); }
+        else if node.kind == KDeclare { lean_text(".init "); }
+        else { return false; }
+    } else if k == TraceAction.Retire { lean_text(".retire "); }
+    else { return false; }
+    lean_index(id); lean_text(" "); lean_decimal(event.address); lean_text(" "); lean_index(event.size);
+    if k == TraceAction.Read || k == TraceAction.Write { lean_text(" "); lean_decimal(event.value); }
+    return true;
+}
+
+fn replay_entry(audit: AccessAudit*, m: Meaning*, root: void*, name: u8*, bindings: vector(void*)*): bool {
     var events = &audit.events;
+    var log: vector(Observation) = default;
+    defer log.dispose();
     var trapped = m.outcome == MeaningOutcome.Trap;
     if audit.failed || m.undefined != null || m.fuel == 0 || m.truncated
         || m.frame != MeaningBase || m.depth != 1
         || m.stack != MeaningBase + meaning_align(sem_get(root).frame_size)
         || (!trapped && m.outcome != MeaningOutcome.Returned)
-        || !trace_matches(events, root, trapped) { return false; }
+        || !trace_check(events, root, trapped, &log) { return false; }
     if trapped {
         if audit.pending.length == 0 || !pending_clear(audit, m, 0, 0)
             || m.error != "Numeric conversion out of range; use bits for bit reinterpretation" { return false; }
@@ -3441,7 +3572,14 @@ fn replay_entry(audit: AccessAudit*, m: Meaning*, root: void*, name: u8*): bool 
         if forged { return false; }
         break;
     }
-    lean_text("def "); lean_text(name); lean_text("Exit := entryMatches ");
+    lean_text("def "); lean_text(name); puts("Trace : List Observation := [");
+    for (var i = 0 .. log.length) {
+        lean_text("  ");
+        if !lean_observation(&log.data[i], bindings) { return false; }
+        puts(i + 1 == log.length ? "" : ",");
+    }
+    puts("]");
+    lean_text("def "); lean_text(name); lean_text("Exit := EntryReplay ");
     if trapped {
         var event = &events.data[events.length - 1];
         var cast = sem_get(event.node);
@@ -3460,11 +3598,11 @@ fn replay_entry(audit: AccessAudit*, m: Meaning*, root: void*, name: u8*): bool 
         lean_text("("); lean_index(convert(usize, sem_get(sem_get(event.node).value).type.scalar));
         lean_text(", "); lean_decimal(event.value); lean_text(")");
     }
-    lean_text("] "); lean_text(name); lean_text("Types "); puts(name);
+    lean_text("] "); lean_text(name); lean_text("Trace "); lean_text(name); lean_text("Types "); puts(name);
     return true;
 }
 
-fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: WriteFixture, name: u8*): bool {
+fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: WriteFixture, name: u8*, bindings: vector(void*)*): bool {
     // Derive the expected sequence from the source examples, independently
     // of the projected nodes and interpreter. Initializers are separate.
     defer audit.events.dispose();
@@ -3495,7 +3633,7 @@ fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: Write
     defer meaning_close(&m);
     foundation_meaning(&m, program.root, convert(usize, program.pointer_bytes), 100000);
     if fixture == WriteFixture.RangeError || fixture == WriteFixture.Entry {
-        if !replay_entry(audit, &m, program.root, name)
+        if !replay_entry(audit, &m, program.root, name, bindings)
             || (fixture == WriteFixture.RangeError && !audit_range_error(audit, &m, program.root)) {
             puts("Foundation entry did not match the checked trace or exceeded its execution budget");
             return false;
@@ -3877,7 +4015,7 @@ fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, 
     if !flow_node(&out, program.root) { puts("Unsupported or incomplete Stronghold control flow"); return false; }
     for (var i: usize = 0 .. roots) { lean_text(")"); }
     puts("");
-    if fixture != WriteFixture.None && !audit_accesses(&out.audit, program, fixture, name) { return false; }
+    if fixture != WriteFixture.None && !audit_accesses(&out.audit, program, fixture, name, &out.bindings) { return false; }
     if mutate && (fixture == WriteFixture.Counter || fixture == WriteFixture.Control) && !reject_store_types(&out.audit, program, budget) { puts("store mutation unchecked"); return false; }
     if mutate && out.local_slot != null {
         lean_text("example : checkFlow (.seq "); lean_text(name); lean_text(" (.readSlot ");

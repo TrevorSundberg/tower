@@ -98,7 +98,7 @@ fn driver_units_frontend_ok(batch: DriverUnits*, request: DriverRequest*): bool 
     return false;
 }
 
-fn driver_units_check(batch: DriverUnits*, request: DriverRequest*, count: usize): bool {
+fn driver_units_check(batch: DriverUnits*, request: DriverRequest*, count: usize, width: u32): bool {
     var budget = frontend_units_work_budget(batch.frontend);
     var exports: work_vector(void*) = default;
     defer exports.dispose();
@@ -132,7 +132,7 @@ fn driver_units_check(batch: DriverUnits*, request: DriverRequest*, count: usize
     for (var ordinal: usize = 1; ordinal <= count; ordinal++) {
         var program = frontend_units_program(batch.frontend, ordinal);
         var at: usize = 0;
-        var problem = stronghold_check_program(program, budget, &at, &exports);
+        var problem = stronghold_check_program(program, width, budget, &at, &exports);
         if problem != null { driver_units_report(batch, request, ordinal, problem, at); return false; }
     }
     return true;
@@ -231,7 +231,7 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
         // No backend can consume or discard a program before the entire
         // source batch passes. Hand the same finished worlds to LLVM.
         while !frontend_units_step(batch.frontend, true) {}
-        if !driver_units_frontend_ok(&batch, request) || !driver_units_check(&batch, request, count) { return 1; }
+        if !driver_units_frontend_ok(&batch, request) || !driver_units_check(&batch, request, count, width) { return 1; }
         var ledger = frontend_units_work_budget(batch.frontend);
         if ledger.used_bytes >= ledger.bytes { driver_error("No remaining unit budget for lowering", ""); return 1; }
         batch.backend = backend_units_create_bounded(batch.frontend, count, budget, ledger.bytes - ledger.used_bytes,

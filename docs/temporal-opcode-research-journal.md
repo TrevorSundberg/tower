@@ -236663,3 +236663,112 @@ replayed the counter, control, partial output, range error, conversion,
 unsigned, arithmetic, numbers and exports proofs without axioms. The
 one-worker and four-worker reports were byte-identical for each proof.
 Two checked 1193 declarations and seven checked 1211.
+
+## 2026-12-18 — Target widths and observed Stronghold storage lifetimes
+
+Jenkins tower 773 passed revision 4488ea98b in 1095349 ms. This work
+continues its call example and the first two checks in
+[the safety goal](research/stronghold-safety-goal.md).
+
+### Which layout does the build check?
+
+The checker compared address-bearing types with one another. A mutation
+of the typed counter's SemanticProgram.pointer_bytes to zero still
+passed stronghold_check. This was a private typed-world test. I found
+no source spelling that selected zero. The single-source and unit
+drivers now supply the backend width independently. Require four or
+eight bytes, check the program against that width and check every
+visited frame's variables before computing sizes and alignments.
+Check pointer, function and usize representations on operations as well.
+Require the entry component to be a program. The width supplied by the
+backend remains trusted. No pointer grammar or ordinary build path changed.
+
+The counter, control and export audits mutate the program width, target,
+root and stored addresses where present. The callback fixture mutates
+a function reference. A test initially compared diagnostic pointers,
+fixed by comparing the text with sem_equal. Two of 22 tests initially
+reported the callback width unchecked. The declaration comparison ran
+before the operand visit. Checking widths in stronghold_operation also
+covers the early callback check and reports the original source location.
+The existing incompatible signature test still runs.
+
+On Linux x64 with LLVM 19, rebuild towerc and tower-driver-tests.
+`ctest -R '^tower-driver-stronghold(-units)?$' -j2 --no-tests=error --output-on-failure`
+passed both tests in 85.85 s. An extra probe declared
+`fn increment(n: usize): usize { return n + 1; }` and
+`fn apply(f: function(usize, usize), x: usize): usize { return f(x); }`.
+With `import tower;` and
+`var count: usize = 41; count = apply(increment, count); print(count);`
+all eight Stronghold interpretations printed 42. Use --target
+wasm32-unknown-unknown and x86_64-unknown-linux-gnu, --jobs 1 and 4,
+and --interpret and --interpret-fast. This is a compatibility test.
+The Lean execution projection still excludes callbacks and usize.
+
+### What exactly ran?
+
+The [replay guide](../scaffolding/examples/proofs/README.md#replaying-an-entry-against-foundation)
+gives the commands. Previously the Tower access audit and the Lean
+entry result could agree about a print without comparing the intervening
+operations. The proof exporter now records the binding number from the
+final typed graph alongside the observed address, size and bits. It
+consumes each Foundation callback at its checked node and frame. The
+interpreter has no retirement callback, so the Tower trace walker adds
+scope exits from its live stack on leaving each block and call, including
+early returns and conversion failures. No physical erasure is implied.
+
+In proof_lean_flow.tower, runFlow records operand reads at the current
+byte snapshot in evaluation order. Reading a saved destination records
+its pointer. Forming an address does not load its contents. The model
+records declarations before evaluating their initializers, parameter
+binding separately, and stores and retirements at successful transitions.
+Control, prints and range errors share the history. The preservation
+and progress proofs apply to the instrumented execution.
+
+In proof_lean_history.tower, EntryReplay identifies a completed run of
+the projected module entry. Its chronological history projected to
+observations must equal the entire Foundation transcript. CheckedHistory
+replays that same history independently from empty storage. Every step
+has typed memory, resolved pointer targets and a legal operation.
+Reads require initialized live storage and the exact decoded value.
+Writes require a live writable slot and an encodable value. The final
+stack is empty. PendingSafe tracks nested preparations, disjoint accesses
+and commits in stack order. Normal completion leaves no pending slot.
+A failed conversion matches the signal and the pending destination type.
+Only retirement of separate live slots may follow.
+
+The exports example has 28 observations per layout and reuses address
+36 after the first call returns. In a generated file I changed only
+`.read 10 36 4 40` to `.read 7 36 4 40` in flow32Trace and
+`.param 9 32 4 40` to `.init 9 32 4 40` in flow64Trace. Both retained
+output 42. Lean 4.37.0 proved each altered replay decision false without
+axioms. Trying to prove true with a bare decide +kernel triggered costly
+diagnostic reduction. I stopped it at 94 s and 11663048 KiB RSS.
+Naming the two decisions still timed out at 35 s. Using the same kernel
+decision with an explicit failure message for each layout rejected both
+in 9 s. The unmodified theorem passed without axioms. Other development
+failures included a duplicate lemma name, reversed equality in the fault
+proof and a missing utility_checks import when separating the history
+module. The partial output example has 48 observations on each layout,
+including the write, two prints, failed conversion and scope exits.
+
+The concrete replay covers one bounded entry run at depth 512 with
+100000 units of Foundation fuel. The projection, binding identities,
+interpreter callbacks, reconstructed scope exits and the correspondence
+of modeled reads with expression evaluation remain trusted. The driver
+does not require this evidence on every build. The general progress
+theorem still permits depth exhaustion. No native lowering, shared
+memory, concurrency or general compiler correctness proof follows.
+Next connect the memory history to execution for arbitrary accepted
+inputs and depths and close the gap with profile admission, including
+indirect calls. Keep unsupported paths out of any proof claim.
+
+With the final exporter and diagnostic, `ctest -R '^tower-proof-'
+--no-tests=error --output-on-failure` passed 22 of 22 in 126.37 s.
+Rerunning cmake/TowerLeanAudit.cmake with Lean 4.37.0, leanexport and
+tower-check-lean reported no axioms for program_slots and byte-identical
+reports at one and four workers. Counter and control each checked 1219
+declarations. Numbers, exports, arithmetic, unsigned, conversion,
+range error and partial output each checked 1471. These nine replays
+and CTest together took 269.17 s. Counter and control check their
+long concrete transcripts in Tower, with separate general Lean proofs.
+Only the seven smaller entries require EntryReplay in program_slots.
