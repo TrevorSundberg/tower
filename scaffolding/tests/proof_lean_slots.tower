@@ -573,7 +573,7 @@ fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progres
         var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot};
         var error = stronghold_walk(program, frontend_units_work_budget(batch), &at, null, &observer);
         if error != null { puts(error); return false; }
-        if !lean_program_flow(program, width == 4 ? "flow32" : "flow64", mutate, fixture, progress) { return false; }
+        if !lean_program_flow(program, frontend_units_work_budget(batch), width == 4 ? "flow32" : "flow64", mutate, fixture, progress) { return false; }
         if !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }
         if mutate && fixture != WriteFixture.None && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), fixture) { return false; }
         if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }

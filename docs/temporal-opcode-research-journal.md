@@ -235485,3 +235485,26 @@ jumps outside the current function's loops. Four existing Lean audits
 replayed at one and four workers with 1151 declarations each. The new
 control-flow checks are tested compiler code. A proof relating all
 admitted function bodies to the executable semantics remains open.
+
+## 2026-12-18 — Stronghold initializers and writes
+
+After visiting the children of a declaration or assignment, the driver
+requires an expression that produces a value of the destination type.
+An assignment needs a writable operand or a checked dereference. The
+saved address must agree with the original slot's type and target width.
+This check relies on Foundation's type equality and the existing
+frame, initialization and immutable address checks.
+
+Both the counter and control examples lower assignments through saved
+addresses. The projection tests select actual writes, then also test
+each with the original direct operand. At both pointer widths, an i32
+literal passes while a u32 literal of the same size and type metadata
+carrying the same i32 tag fail. Tests also reject a constant destination,
+a missing value and a mistyped dereference. The restored trees pass.
+
+LLVM 19 passed both Stronghold driver suites and 17 proof tests. Explicit
+conversions around a call printed 42 in both interpreters from source
+and emitted Foundation. Four existing Lean audits replayed at one and
+four workers with 1151 declarations each. These are compiler regression
+tests and replay of the existing projected cases. The correspondence
+between admission and executable semantics for all programs remains open.

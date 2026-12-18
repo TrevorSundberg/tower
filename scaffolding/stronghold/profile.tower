@@ -20,20 +20,21 @@ extern fn foundation_execution_reference(node: FoundationNode*): void*;
 // Allow only an immutable address of a scalar slot. Pointer assignments,
 // copies, arguments, returns, arithmetic and nested addresses stay forbidden.
 fn stronghold_slot(address: FoundationNode*): bool {
-    if address.kind != KAddress || address.type.pointers != 1 || address.value == null { return false; }
+    if address == null || address.kind != KAddress || address.type.pointers != 1 || address.value == null { return false; }
     var place = sem_get(address.value);
-    if place.kind != KOperand || place.constant || place.binding == null || place.type.pointers != 0
+    if place == null || place.kind != KOperand || place.constant || place.binding == null || place.type.pointers != 0
         || place.type.scalar == SFunction { return false; }
     var slot = sem_get(place.binding);
-    return (slot.kind == KDeclare && slot.value != null || slot.kind == KParameter)
-        && slot.type.scalar == address.type.scalar && slot.type.pointers == 0;
+    var element = address.type;
+    element.pointers--;
+    return slot != null && (slot.kind == KDeclare && slot.value != null || slot.kind == KParameter)
+        && slot.type.pointer_bytes == address.type.pointer_bytes && semantic_type_equal(&slot.type, &element);
 }
 
 fn stronghold_saved_slot(n: FoundationNode*): bool {
-    if n.kind != KDeclare || n.type.pointers != 1 || n.value == null { return false; }
+    if n == null || n.kind != KDeclare || n.type.pointers != 1 || n.value == null { return false; }
     var address = sem_get(n.value);
-    return stronghold_slot(address) && n.type.scalar == address.type.scalar
-        && n.type.pointer_bytes == address.type.pointer_bytes;
+    return stronghold_slot(address) && semantic_type_equal(&n.type, &address.type);
 }
 
 // Check every callback body when its reference enters the program. The only
@@ -83,6 +84,16 @@ fn stronghold_call(call: FoundationNode*, callee: FoundationNode*, result: Found
         }
     }
     return null;
+}
+
+// A statement may carry a scalar type for lowering without producing
+// a value. Only expression forms admitted by this profile can be stored.
+fn stronghold_stored_value(value: FoundationNode*, destination: FoundationType*): bool {
+    if value == null || destination.scalar == SVoid { return false; }
+    var kind = value.kind;
+    if !(kind == KOperand || kind == KBinary || kind == KConvert || kind == KCall
+        || kind == KAddress || kind == KLoad || kind == KFunctionReference) { return false; }
+    return semantic_type_equal(destination, &value.type);
 }
 
 // Policy is linked into the build tool. A source module cannot replace it.
@@ -142,13 +153,22 @@ fn stronghold_operation(n: FoundationNode*): u8* {
     if kind == KBits || kind == KCopy || kind == KFill {
         return "Stronghold cannot verify the type of these raw bytes. Use a typed assignment or conversion.";
     }
-    if kind == KAssign && n.target != null && sem_get(n.target).type.pointers != 0 {
-        return "Stronghold cannot change which variable this address refers to. Assign the new value to the variable itself.";
+    if kind == KAssign {
+        var target = sem_get(n.target);
+        if target == null || !(target.kind == KLoad || target.kind == KOperand && !target.constant && target.binding != null) {
+            return "Stronghold needs a writable variable on the left side of this assignment.";
+        }
+        if target.type.pointers != 0 {
+            return "Stronghold cannot change which variable this address refers to. Assign the new value to the variable itself.";
+        }
+        if target.type.scalar == SFunction {
+            return "Stronghold needs the callback to stay fixed. Choose the function when declaring this variable.";
+        }
     }
     if stronghold_saved_slot(n) || stronghold_slot(n) { return null; }
     if kind == KLoad && n.value != null {
         var ref = sem_get(n.value);
-        if ref.kind == KOperand && !ref.constant && ref.binding != null && stronghold_saved_slot(sem_get(ref.binding)) {
+        if ref != null && ref.kind == KOperand && !ref.constant && ref.binding != null && stronghold_saved_slot(sem_get(ref.binding)) {
             return null;
         }
     }
@@ -339,6 +359,17 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
         var n = sem_get(node);
         if n == null { return missing; }
         if visit.leave {
+            // Check the value after its own operation and binding have
+            // passed. A load used as a destination has also been checked
+            // against the live slot named by its immutable initializer.
+            if n.kind == KDeclare || n.kind == KAssign {
+                var destination = n.kind == KDeclare ? n : sem_get(n.target);
+                var incoming = sem_get(n.value);
+                if !stronghold_stored_value(incoming, &destination.type) {
+                    *at = n.start;
+                    return "Stronghold needs a value of the variable's type. Convert the value before storing it.";
+                }
+            }
             in_loop = visit.in_loop;
             if n.kind == KFunction {
                 if n.type.scalar != SVoid {
@@ -366,9 +397,11 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
         *at = n.start;
         if n.kind == KDeclare && n.value != null {
             var value = sem_get(n.value);
+            if value == null { return missing; }
             if value.start != 0 { *at = value.start; }
             if value.kind == KAddress && value.value != null {
                 var dest = sem_get(value.value);
+                if dest == null { return missing; }
                 if dest.start != 0 { *at = dest.start; }
                 if dest.type.scalar == SFunction {
                     return "Stronghold needs the callback to stay fixed. Choose the function when declaring this variable.";
@@ -459,7 +492,7 @@ fn stronghold_walk(program: SemanticProgram*, budget: WorkBudget*, at: usize*, e
                 if !trace.record(trace.context, budget, &use_event) { return full; }
             }
         }
-        if n.kind == KBlock || n.kind == KFunction || n.kind == KDeclare || n.kind == KProgram || n.kind == KLoop {
+        if n.kind == KBlock || n.kind == KFunction || n.kind == KDeclare || n.kind == KProgram || n.kind == KLoop || n.kind == KAssign {
             visit.in_loop = in_loop;
             if n.kind == KLoop { in_loop = true; }
             if n.kind == KFunction { in_loop = false; }

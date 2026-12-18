@@ -1,5 +1,7 @@
 import tower;
 import frontend_units;
+import .stronghold.profile;
+import .library.work_budget_types;
 import proof_lean_nat;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
@@ -3103,6 +3105,76 @@ fn counter_boundary(audit: AccessAudit*, program: SemanticProgram*, fuel: usize,
     return raw == 11 && m.undefined != null && m.site == 1;
 }
 
+// Make the RHS a self-contained literal so an operand/binding check
+// cannot mask a missing comparison with the destination. Restore the
+// original operand before returning, including on a failed assertion.
+fn reject_store_rhs(program: SemanticProgram*, budget: WorkBudget*, write: FoundationNode*): bool {
+    var rhs = sem_get(write.value);
+    if rhs.kind != KOperand || rhs.type.scalar != SI32 || rhs.type.pointers != 0 { return false; }
+    var binding = rhs.binding;
+    var immediate = rhs.constant;
+    var bits_value = rhs.bits;
+    defer rhs.binding = binding;
+    defer rhs.constant = immediate;
+    defer rhs.bits = bits_value;
+    defer rhs.type.scalar = SI32;
+    rhs.constant = true;
+    rhs.binding = null;
+    rhs.bits = 1;
+    var at: usize = 0;
+    if stronghold_check(program, budget, &at) != null { return false; }
+    // Type metadata with exactly the same type does not compute a value.
+    rhs.kind = KType;
+    var metadata = stronghold_check(program, budget, &at);
+    rhs.kind = KOperand;
+    if at != write.start || metadata != "Stronghold needs a value of the variable's type. Convert the value before storing it." { return false; }
+    rhs.type.scalar = SU32;
+    var problem = stronghold_check(program, budget, &at);
+    return at == write.start && problem == "Stronghold needs a value of the variable's type. Convert the value before storing it.";
+}
+
+// sem_lift_target saves the address before evaluating the RHS. Test
+// both that location and its original direct operand on each fixture.
+fn reject_store_types(audit: AccessAudit*, program: SemanticProgram*, budget: WorkBudget*): bool {
+    var declaration: void* = null;
+    var assignment: void* = null;
+    foreach (var &entry in &audit.writes) {
+        var n = sem_get(entry.node);
+        if n.kind == KDeclare && n.type.scalar == SI32 && n.type.pointers == 0 {
+            var value = sem_get(n.value);
+            if value.kind == KOperand && value.constant { declaration = entry.node; }
+        }
+        if n.kind == KAssign && sem_get(n.target).kind == KLoad && sem_get(n.target).type.scalar == SI32 {
+            assignment = entry.node;
+        }
+    }
+    if declaration == null || assignment == null { return false; }
+    var write = sem_get(assignment);
+    if !reject_store_rhs(program, budget, sem_get(declaration)) || !reject_store_rhs(program, budget, write) { return false; }
+    var at: usize = 0;
+    var destination = write.target;
+    var place = sem_get(destination);
+    var saved = sem_get(sem_get(place.value).binding);
+    write.target = sem_get(saved.value).value;
+    var direct = reject_store_rhs(program, budget, write);
+    write.target = destination;
+    if !direct { return false; }
+    write.target = sem_get(declaration).value;
+    var immutable = stronghold_check(program, budget, &at);
+    write.target = destination;
+    if at != write.start || immutable != "Stronghold needs a writable variable on the left side of this assignment." { return false; }
+    var original = write.value;
+    write.value = null;
+    var missing = stronghold_check(program, budget, &at);
+    write.value = original;
+    if at != write.start || missing != "Stronghold needs a value of the variable's type. Convert the value before storing it." { return false; }
+    place.type.scalar = SU32;
+    var load = stronghold_check(program, budget, &at);
+    place.type.scalar = SI32;
+    if at != place.start || load != "Stronghold needs this saved address to refer to a live variable of the same type." { return false; }
+    return stronghold_check(program, budget, &at) == null;
+}
+
 fn audit_accesses(audit: AccessAudit*, program: SemanticProgram*, fixture: WriteFixture): bool {
     // Derive the expected sequence from the source examples, independently
     // of the projected nodes and interpreter. Initializers are separate.
@@ -3447,7 +3519,7 @@ fn flow_node(out: FlowExport*, node: void*): bool {
     return false;
 }
 
-fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
+fn lean_program_flow(program: SemanticProgram*, budget: WorkBudget*, name: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
     var out: FlowExport = {progress:progress, remaining:10000, observe:fixture != WriteFixture.None, ..default};
     defer out.bindings.dispose();
     defer out.audit.reads.dispose();
@@ -3491,6 +3563,7 @@ fn lean_program_flow(program: SemanticProgram*, name: u8*, mutate: bool, fixture
     for (var i: usize = 0 .. roots) { lean_text(")"); }
     puts("");
     if fixture != WriteFixture.None && !audit_accesses(&out.audit, program, fixture) { return false; }
+    if mutate && fixture != WriteFixture.None && !reject_store_types(&out.audit, program, budget) { puts("store mutation unchecked"); return false; }
     if mutate && out.local_slot != null {
         lean_text("example : checkFlow (.seq "); lean_text(name); lean_text(" (.readSlot ");
         out.frame = out.local_frame;
