@@ -236299,3 +236299,34 @@ Two local qualification attempts timed out. The third passed both
 unsigned browser cases but failed the perspective test expecting /
 instead of /playground/. Integrated upstream 68bc476f3 for the route
 correction before rerunning qualification.
+
+### 2026-12-18 · Start the opcode matrix earlier on the six-lane build
+
+Jenkins #761 on `e9dea50f3a` reached its 1200 s executor limit during
+wasm32. The 229 browser passes and one skip had already printed. All five
+platform packages rebuilt in 831 s. The six-lane Make invocation in
+`internal.sh` started bootstrap comparison at 11:41:03 UTC, WASI at
+11:42:35 and the opcode fixture compiler at 11:43:44. The comparison
+took 579 s. After fixture setup and 560 s of x86 tests, only 128 s
+remained for wasm32. Builds #758, #759 and #760 took 220, 214 and 219 s
+respectively just for wasm32 on the same executor.
+
+Exchange the order of the comparison and opcode goals, keeping the site,
+browser and package priorities, all dependency edges and job limits.
+A six-slot GNU Make replay of the embedded rules with scaled #761 job
+durations put the opcode start 162 simulated seconds earlier. The old
+order failed the check that opcode work starts before comparison and
+WASI. The new order passed with both a package rebuild and a cache hit.
+The browser still waited for Node exports in the low-memory replay.
+This estimates scheduling only. Real contention and archive time need
+the full Linux recipe and a cold Jenkins run. Retain both targets and
+the 20-minute limit.
+
+The first full Linux qualification on tree `07897d55ce` against
+`e9dea50f3a` prepared all five packages. The opcode setup started
+68 s before comparison. Both targets completed (214 s native and
+206 s wasm32). The full recipe passed but main advanced, so the hook
+withheld the commit. Incorporated Stronghold's unsigned clock case
+and kept the scheduling change for a fresh run. Jenkins #762 on the
+unchanged #761 revision restored all five packages in 10 s and passed
+with 215 s in wasm32. That retry used the old schedule.

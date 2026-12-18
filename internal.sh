@@ -312,7 +312,9 @@ if (( budget >= 12 )); then
     # None of those fixtures are produced by CTest or the sanitizer lanes.
     node_jobs=6
     node_deps='site-inputs compiler-project script-image threaded'
-    release_goals=(reactors browser native-language handoffs core comparison node-exports ide-tests platforms deployment wasi opcode-targets)
+    # Start both serial opcode targets in the first slot after browser and handoffs.
+    # The shorter bootstrap comparison can take the later slot.
+    release_goals=(reactors browser native-language handoffs core opcode-targets node-exports ide-tests platforms deployment wasi comparison)
     browser_dep=
     # The Node compiler matrices and Chromium first-edit tests together
     # exceeded 20 GiB before counting the native lanes and the host.
