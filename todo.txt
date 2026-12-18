@@ -10684,12 +10684,13 @@ ok lastly, in order to run continuously and not stop I want to plan out our curr
 
 show the number of loop iterations on replay if we can just from the graph interpreter
 
-C parity
+C parity language
  - I want you to do an audit of all the rules we have and all of our code
  - I want to make sure that we've reached parity with C (can do everything C can do, similar statements that cover features that are in C etc)
  - audit C language features and grammar and make sure we support everything
  - provide a table report at the end of all the features we're missing, and prioritize the ones that would affect most of our code positively (compiler, any .tower we have)
 
+SENT
 I want to know if theres a clever way we can add Lean style support into tower
  - so that we can somehow formally prove projects and type safety (part of our stronghold safety layer)
  - but also in a way where we add the actual sytnax into the language in some way that makes sense
@@ -10719,3 +10720,67 @@ how do we currently do conditional compilation in tower?
  - syntax only checked, or fully type checked but just not compiled/linked in etc
  - and ideally this system is unified and somehow uses our comptime decltype like lazy dependency graph all that
  - what would be our proposed syntax?
+
+it appears claude also has an api key
+ - right now we have a browser flow that opens up and then automates a part to automatically generate the api key and handle any platform stuff
+ - please make this also work with claude API keys as well, we have a pro account so we should be able to redeep a promotional api key
+
+SENT
+I want you to add a Google Gemeni login so we can use neon
+ - just like we have claude and codex, I want you to get agy working as well with our terminal
+ - make sure goals work and resume, handoff between claude/codex/opencode/agy work well as well
+ - make sure sending messages (text into the terminal works too)
+ - make sure the accounts page has a way to add the google login just like this
+
+lets make this, a really stupid system that uses each persons harnesses
+ - and can restart conversations all that, lets extract our whole gross system out of here
+ - and API-ify it, tokenmaxxing!
+ - and the whole account brokering service
+
+when the port is finished for draw, I want to move all wgsl over to being generated AFTER spriv
+ - because ultimately in the future this is what we'll be doing
+
+anycode-cli
+
+SENT
+I want you to extract all the logic we do for the claude/codex/agy/opencode switching
+ - I want you to create a single cli that can run all of these as a package for windows/mac/linux
+ - including our custom modification of codex for kinmen cloud
+ - create curl/wget/powershell commands for installing them one liners that are short and clean (including adding itself to the PATH etc)
+ - add an auto update checker that checks when we deploy new versions of this, lets make it an npm package for now so its easy to install and keep versioned
+ - this idea may be closely related to cmux so we may want to clone that repo and examine it or take concepts from it
+ - my goal is that the remote instances that we have are already switching between terminals, I want them to ALL use this new package as a single entity
+ - I want as much as possible a generic interface between it while keeping everything we have working currently
+ - I want to be able to install it on my local machine and have it be able to take the admin key + website (kinmenkill.com/... in this case but we would type that in installing it locally)
+ - and it should be able to connect to our account service and pull from there and switch when usage runs out just the same (but on my machine)
+ - including resuming goals, the whole way it summarizes or uses past info etc, using the journals all that
+ - although I think journals was part of our prompt that we had for the server, not some generic summary, so not sure how this should work or if we need to tell it to keep a journal somehow, unsure
+ - let me know if you have a good solution for this
+Create a plan and then discuss
+
+
+I want you to add to the 6 hour sweep that we should also do a consistency sweep.
+We want to make sure that all of our machines (including the president) are equal in terms of functionality, setup, config, etc.
+For example, I would constantly see inconsistencies between different tabs (some tabs showing the proper name, others show a completely different inconsistent way)
+ - Burst shows "Burst" as its name yet on the top right bar it says PID - Windows RTX 5090 (inconsistent)
+ - Temporal says Workspace
+ - President says President (expected)
+ - Stronghold says Vast 65840485
+The links that are available in that top right menu is not consistent on all machines
+The fleet view is not consistent for all machines
+Always share ui and make ui generic so we can treat all of these machines the same / generically
+We're striving for uniformity
+Some conversations are under /hosts/ while others are not
+ - https://kinmenkill.com/agents/conversations/f211f311-5746-4497-875e-5b09a3f9065d
+ - https://kinmenkill.com/agents/hosts/language/conversations/6baeee51-7e9a-4207-a81c-f342fa2f7de5
+Where possible write and fix the code that originally caused these issues so that when we provision things in the future it all works consistently the same way (audit our code and logs etc)
+and self heal by creating code to fix this as well in a clean and maintainable way
+Make sure all machines have similar install and setup scripts (npm/gh/git/wranger) etc all installed and working/any can publish and wrangler etc
+Audit our whole system
+-------
+The above is the general thing I want you to add to our 6 hour sweep so that we always do these things
+ - but I want you to do a quick audit now to be sure if there's any other inconstistencies
+ - summarize them and make the above into something generic prompt (not mentioning specifics) but in a way that you will always run and fix all these things correctly
+ - include that generic prompt with the 6 hour sweep
+
+
